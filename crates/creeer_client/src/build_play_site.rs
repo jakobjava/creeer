@@ -344,9 +344,17 @@ fn load(p: &mut Player, start: DVec3, deck: Deck) -> Result<(), String> {
     p.play(0.3, DVec3::ZERO);
     p.shot("kit-at-the-deck")?;
     for k in 1..=3 {
+        let aim = p.eye() + p.camera.forward();
+        let known: Vec<EntityId> = p.nearest(aim).into_iter().map(|(id, _)| id).collect();
         put_down(p, "test weight")?;
         p.play(3.0, DVec3::ZERO);
         p.shot(&format!("test-weight-{k}"))?;
+        // Where it came to lie, against the deck's top (the start's level and 0.2 m).
+        let new = (p.nearest(aim).into_iter()).find(|(id, _)| !known.contains(id));
+        if let Some((id, at)) = new {
+            let up = (at - start).dot(p.up());
+            p.note(&format!("test weight {k} ({id:?}): its middle {up:.2} m above the start"));
+        }
     }
     p.key(KeyCode::KeyC);
     look(p, at(p, 4.0, deck.n), 2.0);
