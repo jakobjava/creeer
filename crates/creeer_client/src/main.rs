@@ -90,6 +90,7 @@ mod loose_view;
 mod menu;
 mod menu_controls;
 mod models;
+mod part_crate;
 mod part_fit;
 mod part_meshes;
 mod part_view;

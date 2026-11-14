@@ -28,6 +28,18 @@ const PATTERN_FABRIC: u32 = 5u;
 const PATTERN_LEATHER: u32 = 6u;
 const PATTERN_HAIR: u32 = 8u;
 const PATTERN_SKIN: u32 = 9u;
+// A coarse-grained rock's (no palette token's: `parts::CRYSTALS`): stone with its crystals.
+const PATTERN_CRYSTALS: u32 = 10u;
+// Its crystals per metre: dark ones (mica, hornblende) and light ones (feldspar), a few in ten.
+// Granite's are about 3 mm (`geology/rocks.ron`), finer than a pixel a step away at 1600 × 900:
+// drawn as the clusters the eye makes of them, about a centimetre, seen within a few metres.
+const CRYSTALS: f32 = 110.0;
+// A rotation (about (1, 2, 3), 0.9 rad; its columns) the crystals' noise is turned by.
+const CRYSTAL_TURN: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(0.6486, 0.6821, -0.3376),
+    vec3<f32>(-0.5740, 0.7297, 0.3716),
+    vec3<f32>(0.4998, -0.0472, 0.8649),
+);
 // Skin's reflectance at normal incidence: ((1.38 − 1) / (1.38 + 1))², its index measured by
 // Weyrich et al. (2006) after Tuchin (2000).
 const SKIN_F0: f32 = 0.0255;
@@ -129,6 +141,23 @@ fn pattern_of(kind: u32, at: Place) -> f32 {
         }
         case PATTERN_STONE: {
             return 0.88 + 0.12 * (local_fbm(at, 40.0, 4u) + local_fbm(at, 220.0, 2u));
+        }
+        case PATTERN_CRYSTALS: {
+            // The stone's speckle, and its crystals as spots of a few millimetres: seen within a
+            // few metres, their mean (about the rock's own colour) beyond.
+            let speckle = 0.88 + 0.12 * (local_fbm(at, 40.0, 4u) + local_fbm(at, 220.0, 2u));
+            let seen = 1.0 - smoothstep(0.25, 0.5, at.footprint * CRYSTALS);
+            var spots = 1.0;
+            if seen > 0.0 {
+                // Two scales in turned frames: the noise lattice's axes do not show as square
+                // spots (`art-style.md` pillar 9).
+                let a = noise(CRYSTAL_TURN * at.local * CRYSTALS + vec3<f32>(3.1, 7.7, 1.3));
+                let b = noise(at.local * (1.7 * CRYSTALS) * CRYSTAL_TURN + vec3<f32>(9.2, 0.4, 5.5));
+                let n = 0.6 * a + 0.4 * b;
+                let crystals = 1.0 - 0.45 * smoothstep(0.61, 0.66, n) + 0.15 * smoothstep(0.41, 0.36, n);
+                spots = mix(1.0, crystals, seen);
+            }
+            return speckle * spots;
         }
         case PATTERN_FABRIC: {
             return 0.94 + 0.12 * grain_fbm(at, vec2<f32>(400.0, 400.0), 7.7, 1u);

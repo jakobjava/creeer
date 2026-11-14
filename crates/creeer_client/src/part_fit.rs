@@ -122,6 +122,7 @@ pub fn piece(key: u32, (p, q): (DVec3, DQuat), corners: &[DVec3]) -> Option<Thin
         made: Made::Built,
         key: u64::from(key),
         age: (0.0, 0.0),
+        mass: 0.0,
     })
 }
 

@@ -206,8 +206,13 @@ impl PlanetSession {
                     });
                     // An item (G2.11): a block of its material, as what it is (`part_view.rs`).
                     if let Some(colour) = matter.colour {
-                        out.things
-                            .push(crate::part_view::block(id.0, (p, q), *half, colour, age));
+                        out.things.push(crate::part_view::block(
+                            id.0,
+                            (p, q),
+                            *half,
+                            colour,
+                            (age, matter.mass),
+                        ));
                         continue;
                     }
                     out.boxes.push((p, q, *half));
@@ -218,7 +223,13 @@ impl PlanetSession {
                 Kind::Body(Shape::Sphere(radius), matter) => match matter.colour {
                     Some(colour) => out.things.push(crate::part_view::Thing {
                         form: crate::part_view::Form::Lump(DVec3::splat(*radius)),
-                        ..crate::part_view::block(id.0, (p, q), DVec3::ZERO, colour, (0.0, 0.0))
+                        ..crate::part_view::block(
+                            id.0,
+                            (p, q),
+                            DVec3::ZERO,
+                            colour,
+                            ((0.0, 0.0), 0.0),
+                        )
                     }),
                     None => out.spheres.push((p, *radius)),
                 },

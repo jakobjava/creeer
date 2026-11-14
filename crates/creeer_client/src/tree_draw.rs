@@ -74,6 +74,7 @@ fn log<F: Fn(DVec3) -> DVec3>(
         made: Made::Log(at.species),
         key,
         age: (0.0, 0.0),
+        mass: 0.0,
     });
 }
 

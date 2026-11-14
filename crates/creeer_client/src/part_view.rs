@@ -39,7 +39,8 @@ pub enum Made {
 }
 
 /// A thing to draw: where, turned how, its form, what it is made of, a key that makes it its
-/// own (its tone and grain), and its age (years weathered, wear).
+/// own (its tone and grain), its age (years weathered, wear), and its mass if known (kg, 0
+/// unknown: a block's tells whether it is hollow, `PartMeshes::hollow`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thing {
     pub centre: DVec3,
@@ -48,6 +49,7 @@ pub struct Thing {
     pub made: Made,
     pub key: u64,
     pub age: (f32, f32),
+    pub mass: f64,
 }
 
 /// How a rod's hull is told (a prism along x: both its ends' rings of one radius), if it is one:
@@ -87,6 +89,7 @@ pub fn item(
                 made: Made::Colour(part.colour),
                 key: key.wrapping_mul(31).wrapping_add(k as u64),
                 age: (0.0, 0.0),
+                mass: 0.0,
             });
         }
         return;
@@ -108,17 +111,19 @@ pub fn item(
         made: Made::Colour(colour),
         key,
         age: (0.0, 0.0),
+        mass: 0.0,
     });
 }
 
 /// An item body that is a block of `half` extents of the material coloured `colour` (a sill, a
-/// crate, a strip), about `p` turned by `q`, `age` weathered.
+/// crate, a strip, a granite block, a sack of gravel), about `p` turned by `q`, `age` weathered,
+/// of `mass` (kg).
 pub fn block(
     key: u32,
     (p, q): (DVec3, DQuat),
     half: DVec3,
     colour: [u8; 3],
-    age: (f32, f32),
+    (age, mass): ((f32, f32), f64),
 ) -> Thing {
     Thing {
         centre: p,
@@ -127,6 +132,7 @@ pub fn block(
         made: Made::Colour(colour),
         key: u64::from(key),
         age,
+        mass,
     }
 }
 
@@ -145,6 +151,7 @@ pub fn member(key: u32, k: usize, (a, b): (DVec3, DVec3), radius: f64) -> Option
         made: Made::Built,
         key: u64::from(key) << 16 | (k as u64 & 0xffff),
         age: (0.0, 0.0),
+        mass: 0.0,
     })
 }
 
@@ -185,6 +192,18 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
         (Form::Piece(half), _) => Form::Lump(half),
         (form, _) => form,
     };
+    // A block of rock: dressed stone if solid, a sack if loose ground (it keeps no block's shape
+    // without one); both in their own colour with their pattern (G2.11 L2).
+    if let (Form::Block(half), Made::Colour(c)) = (form, thing.made)
+        && meshes.rock(c).is_some()
+    {
+        return Some((
+            meshes.block_of(c)?,
+            Frame64::new(thing.centre, thing.turn),
+            (half * 2.0).as_vec3(),
+            1.0,
+        ));
+    }
     #[allow(clippy::cast_possible_truncation)] // render-space sizes
     match (form, thing.made) {
         (
@@ -218,8 +237,11 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
             (half * 2.0).as_vec3(),
             1.0,
         )),
-        (Form::Lump(half), _) => Some((
-            meshes.stone?,
+        (Form::Lump(half), made) => Some((
+            match made {
+                Made::Colour(c) => meshes.lump_of(c)?,
+                _ => meshes.stone?,
+            },
             Frame64::new(thing.centre, thing.turn),
             (half * 2.0).as_vec3(),
             1.0,
@@ -232,17 +254,36 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
 /// of a material that is not wood), for the caller to draw plainly.
 pub fn draw(scene: &mut Scene, meshes: &PartMeshes, origin: DVec3, things: &[Thing]) -> Vec<Thing> {
     let mut rest = Vec::new();
+    let mut boards = Vec::new();
     for thing in things {
+        // A hollow wooden block is a crate: drawn as its boards (`part_crate.rs`).
+        if let (Form::Block(half), Made::Colour(c)) = (thing.form, thing.made)
+            && meshes.board_of(c).is_some()
+            && meshes.hollow(half, thing.mass)
+        {
+            boards.clear();
+            crate::part_crate::boards(thing, half, &mut boards);
+            rest.extend(draw(scene, meshes, origin, &boards));
+            continue;
+        }
         let Some((mesh, frame, scale, taper)) = placed(thing, meshes) else {
             rest.push(*thing);
             continue;
         };
-        let material = if Some(mesh) == meshes.stone {
-            let Made::Colour([r, g, b]) = thing.made else {
+        let material = if meshes.plain(mesh) {
+            let Made::Colour(rock) = thing.made else {
                 rest.push(*thing);
                 continue;
             };
-            Material::dielectric([r, g, b].map(|c| f32::from(c) / 255.0), 0.9)
+            // A stone or a block in its rock's colour; a sack in its cloth's. Each its own tone,
+            // ±10 % (`art-style.md` §6, layer 1: no two alike).
+            let colour = if Some(mesh) == meshes.sack {
+                meshes.cloth
+            } else {
+                rock
+            };
+            let tone = 0.9 + 0.2 * tone_seed(thing.key).0;
+            Material::dielectric(colour.map(|c| f32::from(c) / 255.0 * tone), 0.9)
         } else {
             let (tone, seed) = tone_seed(thing.key);
             Material::part(tone, seed, taper)
@@ -263,6 +304,72 @@ pub fn draw(scene: &mut Scene, meshes: &PartMeshes, origin: DVec3, things: &[Thi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bridge site's loads (`data/kit.ron`) drawn as what they are (G2.11 L2): a granite
+    /// block dressed stone with its crystals, a sack of gravel a sack in its cloth's colour, the
+    /// load crate its boards, a sleeper a sawn block; none plainly.
+    #[test]
+    fn the_loads_are_drawn_as_what_they_are() {
+        let data = creeer_data::Data::base();
+        let palette = creeer_art::Palette::from_data(&data).expect("the palette");
+        let rocks = creeer_terrain::geology::rocks::RockTable::from_data(&data).expect("rocks");
+        let materials = creeer_materials::MaterialTable::from_data(&data).expect("materials");
+        let mut arena = creeer_render::MeshArena::default();
+        let meshes =
+            PartMeshes::register(&mut arena, &palette, &[]).with_matter(&rocks, &materials);
+        let colour = |name| rocks.rocks[usize::from(rocks.rock(name).expect(name))].color;
+        let timber = (palette.token("timber").and_then(|t| t.shade.fixed()))
+            .expect("timber")
+            .0;
+        let at = (DVec3::ZERO, DQuat::IDENTITY);
+        let crate_half = DVec3::new(0.4, 0.25, 0.25);
+        let things = [
+            block(
+                1,
+                at,
+                DVec3::new(0.16, 0.075, 0.1),
+                colour("granite"),
+                ((0.0, 0.0), 25.5),
+            ),
+            block(
+                2,
+                at,
+                DVec3::new(0.225, 0.05, 0.145),
+                colour("gravel"),
+                ((0.0, 0.0), 25.0),
+            ),
+            block(3, at, crate_half, timber, ((0.0, 0.0), 18.0)),
+            block(
+                4,
+                at,
+                DVec3::new(0.6, 0.05, 0.075),
+                timber,
+                ((0.0, 0.0), 7.56),
+            ),
+        ];
+        let mut scene = Scene::default();
+        let rest = draw(&mut scene, &meshes, DVec3::ZERO, &things);
+        assert!(rest.is_empty(), "drawn plainly: {rest:?}");
+        let count = |mesh: Option<MeshId>| mesh.map_or(0, |m| scene.instances_of(m).len());
+        assert_eq!(count(meshes.block_of(colour("granite"))), 1);
+        assert_eq!(
+            meshes.dressed.map(|d| d[1]),
+            meshes.block_of(colour("granite"))
+        );
+        let sack = scene.instances_of(meshes.sack.expect("a sack"));
+        assert_eq!(sack.len(), 1);
+        // In its cloth's colour, in a tone of its own.
+        let cloth = meshes.cloth.map(|c| f32::from(c) / 255.0);
+        let tone = sack[0].material.base_color[0] / cloth[0];
+        assert!((0.9..=1.1).contains(&tone), "{tone}");
+        assert!((0..3).all(|k| (sack[0].material.base_color[k] - cloth[k] * tone).abs() < 1e-6));
+        // The crate's boards and the solid block, all sawn timber.
+        assert!(
+            count(meshes.board_of(timber)) > 16,
+            "{}",
+            count(meshes.board_of(timber))
+        );
+    }
 
     /// A rod's prism is told from a stone's ellipsoid; tones differ from part to part.
     #[test]

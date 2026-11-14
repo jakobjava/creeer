@@ -187,6 +187,7 @@ impl LooseView {
                 made: Made::Colour(t.colour),
                 key: t.id,
                 age: (0.0, 0.0),
+                mass: t.mass,
             };
             if !parts.is_empty() {
                 let at = (t.centre, t.turn);
