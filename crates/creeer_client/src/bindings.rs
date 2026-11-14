@@ -65,6 +65,7 @@ pub enum Action {
     Unfasten,
     SetPost,
     StandOrLay,
+    Roll,
     Turn,
     Fine,
     Slide,
@@ -178,6 +179,7 @@ pub const TABLE: &[Entry] = &[
     row(A::Unfasten, "unfasten", "Take apart the joint at the crosshair", BUILDING, Planet, &[Key(K::KeyU)]),
     row(A::SetPost, "set_post", "Set the post at the crosshair in its hole", BUILDING, Planet, &[Key(K::KeyP)]),
     row(A::StandOrLay, "stand_or_lay", "Stand it up, or lay it down", HOLDING, Holding, &[Key(K::KeyR)]),
+    row(A::Roll, "roll", "Roll it a quarter turn about its length (flat, on edge)", HOLDING, Holding, &[Key(K::KeyZ)]),
     hold(row(A::Turn, "turn", "Turn it with the mouse", HOLDING, Holding, &[Key(K::KeyQ)])),
     hold(row(A::Fine, "fine", "Finer: turn, slide and look slower", HOLDING, Holding, &[Key(K::ControlLeft), Key(K::ControlRight)])),
     fixed(row(A::Slide, "slide", "Slide it along itself", HOLDING, Holding, &[Wheel])),
@@ -247,6 +249,18 @@ impl Bindings {
         (TABLE.iter().zip(&self.inputs))
             .filter(move |(_, inputs)| inputs.contains(&input))
             .map(|(e, _)| e.action)
+    }
+
+    /// The actions `input` does, in the order the game tries them (`app/input.rs`): those of
+    /// every context first, then holding a part's, then the rest.
+    pub fn in_order(&self, input: Input) -> Vec<Action> {
+        let mut actions: Vec<Action> = self.actions(input).collect();
+        actions.sort_by_key(|a| match entry(*a).context {
+            Context::Always => 0,
+            Context::Holding => 1,
+            Context::Planet | Context::System => 2,
+        });
+        actions
     }
 
     /// Binds `action` to `input` alone. Other actions that would clash on it lose it; they are
