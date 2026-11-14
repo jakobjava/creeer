@@ -8,7 +8,7 @@ use super::*;
 use creeer_building::assembly::{Motion, Part, Profile, assemble};
 use creeer_building::fasteners::{Fastener, side};
 use creeer_building::law::Placement;
-use creeer_physics::structure::{ImplicitSolver, Scheme};
+use creeer_physics::structure::{ImplicitSolver, Scheme, statics};
 use creeer_physics::world::surface::Surface;
 use creeer_sim::items::{Form, Item, Piece};
 
@@ -16,6 +16,11 @@ use creeer_sim::items::{Form, Item, Piece};
 const ROOM: f64 = 293.15;
 /// A joint this close to a member's node is made at the node (m).
 const AT_NODE: f64 = 0.01;
+/// A body touching something this close below it rests on it (m).
+const RESTING: f64 = 0.001;
+/// The most a member made where it lies may sag, of its length: held so little that it would
+/// sag more, it is left straight (a 4 m board laid flat across its ends sags 6 mm).
+const SAGS: f64 = 0.01;
 
 /// A buildable body as a member, before it is one: where it lies, its wood, and the item it is.
 pub(super) struct Geometry {
@@ -101,6 +106,18 @@ impl ServerWorld {
         }))
     }
 
+    /// Where body `i` rests on something below it (world points).
+    fn rests_on(&self, i: usize) -> Vec<DVec3> {
+        let s = &self.world.bodies[i].structure;
+        let down =
+            (self.world.planet.as_ref()).map_or(s.gravity, |p| p.acceleration(s.position[0]));
+        let up = -down.normalize_or_zero();
+        (self.world.touching(i, RESTING).into_iter())
+            .filter(|t| t.normal.dot(up) > 0.5)
+            .map(|t| t.point)
+            .collect()
+    }
+
     pub(super) fn wood(&self, id: &str) -> Result<&creeer_materials::Material, String> {
         (self.building.materials.as_ref())
             .and_then(|m| m.get(id))
@@ -118,6 +135,7 @@ impl ServerWorld {
         };
         let built = assemble(std::slice::from_ref(&g.part), &[])?;
         let i = self.index(id).ok_or("it is gone")?;
+        let rests = self.rests_on(i);
         let mut body = Body::structure(built.structure, DT);
         body.shapes = built.shapes;
         body.surface = Surface::of(&g.part.material);
@@ -126,6 +144,21 @@ impl ServerWorld {
             body.structure.planet = Some(planet.clone());
             body.structure.gravity = DVec3::ZERO;
         }
+        // In its sag where it rests, not straight: it would fall into it and ring (G2.11,
+        // ADR-0005). Held at its nodes nearest where it rests; left straight if they do not
+        // hold it (`statics::settle`).
+        let s = &body.structure;
+        let held: Vec<usize> = (rests.iter())
+            .filter_map(|p| {
+                (0..s.node_count()).min_by(|a, b| {
+                    (s.position[*a] - *p)
+                        .length_squared()
+                        .total_cmp(&(s.position[*b] - *p).length_squared())
+                })
+            })
+            .collect();
+        let length = (g.part.end - g.part.start).length();
+        let _ = statics::settle(&mut body.structure, &held, SAGS * length);
         self.world.bodies[i] = body;
         self.world.bodies[i].solver =
             ImplicitSolver::new(&self.world.bodies[i].structure, Scheme::Newmark, DT, 1);

@@ -675,3 +675,32 @@ The blow-up the wood patch showed (above: *log_bridge*'s pile in the gap, 233 GJ
 ### Limits (`docs/future-improvements.md`)
 - **A non-converged solve's end is still where the bodies go**: they are moved apart, not thrown apart; what it costs is G2P's pile work.
 - **A born body's contacts' debt lasts one step** (above): an overlap a stopped solve leaves that the next step does not undo is the motion's after that.
+
+## Amended in G2.11 (2026-11-14): a member made where it lies starts in its sag
+
+A rigid item made a member (to be nailed, set as a post, joined to a tree: `make_built`) became a straight structure where it lay and was released under its own weight between what it rests on: it fell into its sag and rang. Wood at its own damping (the patch above, 1 % of critical at 20 Hz) rang for seconds, and *log_bridge*'s nailing took 181 Newton iterations against its ceiling of 142.
+
+### Decision (`structure/statics.rs`, `settle`; `creeer_server/src/world/building_parts.rs`, `make_built` and `rests_on`)
+- **A member made where it lies is settled into the static equilibrium of its weight on what it rests on**: the points where it touches something below it (within 1 mm, the touch's normal within 60° of up) hold its nodes nearest them; the rest of it settles. Its motion is kept.
+- **It rests as a board lies across sills**: the held node nearest its middle a pin, the others rollers, so its ends may come closer as it sags. Large deformation, by the solver's own statics (a backward-Euler step of 1,000 s), in a frame turned so that its weight acts along −y, where a roller is a mask.
+- **Left straight** if fewer than two nodes hold it, or it would sag more than 1 % of its length (held too little to lie as it is).
+- Only the member just made, on its own (a few nodes): no cost in the world's step.
+
+### Prior work
+| Source | What it does | For Creëer |
+|---|---|---|
+| LS-DYNA, dynamic relaxation (`*CONTROL_DYNAMIC_RELAXATION`) | A gravity preload: a damped pseudo-dynamic run to static equilibrium before the transient analysis | The same aim; a static solve of the member alone, in one call |
+| Abaqus, a static (or `*GEOSTATIC`) step before the dynamic one | The initial state in equilibrium under gravity | The same |
+| OpenSees: gravity analysis, `loadConst`, then the time history | Standard in earthquake engineering: a structure starts in its own weight's equilibrium | The same |
+| Games (rigid parts: nothing sags) | — | No precedent |
+
+### Measured and rejected
+| Tried | Measured | Why rejected |
+|---|---|---|
+| **Small deformation**: K·u = f with every held node pinned (`docs/adr/0005/sag-small-deformation.diff`) | The board's sag right (5.93 mm), but the chord's second-order stretch (micrometres, at EA = 110 MN) left its nodes up to 1,108 m/s² from balance in the solver's members: 99–276 Newton iterations a step for eight steps, 1,688 over a second against 226 for the board laid straight | Not an equilibrium of the members the solver steps |
+| Large deformation with every held node pinned | The sag 4.8 % short: ends that cannot come closer hold it as a cable | Rollers |
+
+### Validation (`structure/sag_tests.rs`)
+- **A 4 m spruce board** (200 × 50 mm laid flat, 8 elements) held at its ends: its middle sags 5.930 mm against 5.918 mm by Euler–Bernoulli with its weight lumped at its nodes (+0.2 %: its shear; 5wL⁴/384EI, spread evenly, is 5.993 mm), tolerance 0.5 %. Its roller end slides in 22 µm; its velocities are kept.
+- **Then on a pin and a roller for a second**: laid straight, it falls 11.7 mm (twice its sag) and rings, 226 Newton iterations; settled, it moves under a nanometre, one iteration a step (60).
+- **Held at one node, or too little** (two neighbouring nodes, a 3.5 m overhang sagging 4 cm): left straight.

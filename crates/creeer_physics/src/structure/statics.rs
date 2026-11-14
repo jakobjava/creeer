@@ -9,7 +9,7 @@
 use super::Structure;
 use super::solver::{ImplicitSolver, Refactoring, Scheme};
 use crate::sparse::{Cholesky, NotPositiveDefinite};
-use creeer_math::glam::{DMat3, DVec3};
+use creeer_math::glam::{DMat3, DQuat, DVec3};
 
 /// Small-deformation equilibrium: returns the displacement and the rotation vector of every
 /// node, without changing the structure.
@@ -56,6 +56,87 @@ pub fn nonlinear(s: &mut Structure, max_iterations: u32) -> u32 {
             return iterations;
         }
     }
+}
+
+/// Settles a member just made into its sag: moves it to the equilibrium of its weight and loads
+/// on nodes `held` (where it rests), its velocities kept. A member made from a rigid item starts
+/// in it rather than straight, where it would fall into it and ring (G2.11, ADR-0005).
+///
+/// It rests on its supports as a board lies across two sills: the one nearest its middle a pin,
+/// the others rollers that let it slide along them. (All pinned, its sag would stretch it
+/// between them as a cable: a 4 m board 4 % stiffer. A board's ends slide on their sills, its
+/// sag's pull being far beyond what friction holds.) The equilibrium is found in a frame
+/// turned so that its weight acts along −y, where a roller is a mask, and turned back.
+///
+/// Returns how far a node moved most (m); `None`, the structure as it was, if fewer than two
+/// nodes are held, it is held fast already, the solve did not converge, or a node would move
+/// further than `most` (m: held too little to stand as it lies).
+pub fn settle(s: &mut Structure, held: &[super::NodeId], most: f64) -> Option<f64> {
+    let mut nodes = held.to_vec();
+    nodes.sort_unstable();
+    nodes.dedup();
+    if nodes.len() < 2 || s.is_anchored() {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)] // a member's few nodes
+    let centre = s.position.iter().sum::<DVec3>() / s.node_count() as f64;
+    let field = (s.planet.as_ref()).map_or(DVec3::ZERO, |p| p.acceleration(centre));
+    let weight = s.gravity + field;
+    if weight.length() <= 0.0 {
+        return None;
+    }
+    let turn = DQuat::from_rotation_arc(-weight.normalize(), DVec3::Y);
+    let saved = s.clone();
+    for p in &mut s.position {
+        *p = turn * (*p - centre);
+    }
+    for q in &mut s.orientation {
+        *q = turn * *q;
+    }
+    for f in s.load.iter_mut().chain(&mut s.torque) {
+        *f = turn * *f;
+    }
+    (s.gravity, s.planet) = (DVec3::NEG_Y * weight.length(), None);
+    let pin = (nodes.iter().copied())
+        .min_by(|a, b| s.position[*a].length().total_cmp(&s.position[*b].length()))
+        .expect("two held");
+    for &n in &nodes {
+        s.free_translation[n] = if n == pin {
+            DVec3::ZERO
+        } else {
+            DVec3::X + DVec3::Z
+        };
+    }
+    for (v, w) in s.velocity.iter_mut().zip(&mut s.angular_velocity) {
+        *v = DVec3::ZERO;
+        *w = DVec3::ZERO;
+    }
+    let mut solver = ImplicitSolver::new(s, Scheme::BackwardEuler, 1.0e3, 1);
+    solver.max_iterations = 100;
+    solver.refactoring = Refactoring::EveryIteration;
+    solver.tolerance = 1.0e-10;
+    solver.step(s);
+    let back = turn.conjugate();
+    for p in &mut s.position {
+        *p = centre + back * *p;
+    }
+    for q in &mut s.orientation {
+        *q = (back * *q).normalize();
+    }
+    let moved = (s.position.iter().zip(&saved.position))
+        .map(|(a, b)| (*a - *b).length())
+        .fold(0.0, f64::max);
+    if solver.unconverged || s.node_count() != saved.node_count() || !(moved <= most) {
+        *s = saved;
+        return None;
+    }
+    (s.gravity, s.planet) = (saved.gravity, saved.planet);
+    s.load = saved.load;
+    s.torque = saved.torque;
+    s.free_translation = saved.free_translation;
+    s.velocity = saved.velocity;
+    s.angular_velocity = saved.angular_velocity;
+    Some(moved)
 }
 
 /// One solve of [`nonlinear`].
