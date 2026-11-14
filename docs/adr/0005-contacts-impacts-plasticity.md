@@ -636,9 +636,42 @@ The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how 
 
 ### Why it is held back (for the user and the coordinator)
 - **A work ceiling would rise.** Every play hash at CI's length holds but *builders* and *log_bridge*. *log_bridge*'s nailing (tick 360): 133 → 181 Newton iterations (ceiling 142): the plank, a rigid item until nailed, is made a member straight and released under its own weight (`building_parts.rs`); at its real damping it rings, and its friction takes a third refresh (64 iterations after refreshes against 42). Its ticks after: 111 and 75 against 117 and 71. *builders*: the same most work (1,031), another hash. Raising the ceiling, or the part settled into its sag when it is made (the building stream's), is the decision asked.
-- **A blow-up it showed.** With the patch, *log_bridge*'s second crate lands on the pile in the gap (the man, the first crate, the plank's pieces). The pile's Newton steps end at their limit, leave bodies deep in each other, and the next turn substeps find contacts holding up to 233 GJ that the energy guard admits: at tick 1029 the man's segments leave at up to 170 km/s. Without the patch the same scene plays to tick 1100 without it. The hole is the guard's (found-anew energy is held to the last step's books only where they are known and an impact did not drop them, ADR-0005 F6, G2.9) and the pile's non-convergence: G2P's next work, not the patch's.
+- **A blow-up it showed.** With the patch, *log_bridge*'s second crate lands on the pile in the gap (the man, the first crate, the plank's pieces). The pile's Newton steps end at their limit, leave bodies deep in each other, and the next turn substeps find contacts holding up to 233 GJ that the energy guard admits: at tick 1029 the man's segments leave at up to 170 km/s. Without the patch the same scene plays to tick 1100 without it. The hole is the guard's (found-anew energy is held to the last step's books only where they are known and an impact did not drop them, ADR-0005 F6, G2.9) and the pile's non-convergence: G2P's next work, not the patch's. (The guard's hole is closed: the next amendment.)
 
 ### Measured and rejected
 | Tried | Measured | Why rejected |
 |---|---|---|
 | **The dashpot beside a brittle member's slider** (it breaks on its spring's stress alone), the damping value left at 0.02 s (`docs/adr/0005/brittle-dashpot-beside.diff`) | ASTM D143: 41.1 MPa; struck: 99 % (both met). *log_bridge*: the plank held a crate and a man as a viscous beam until tick 975, then broke and the world's energy rose by 11 kJ in one tick (pieces at up to 93 m/s) | A dashpot of 120 % of critical beside the slider carries forces far past the member's strength; the value is what was wrong |
+
+## Amended in G2.11 (2026-11-14): what a solve that ran out of iterations leaves never becomes motion
+
+The blow-up the wood patch showed (above: *log_bridge*'s pile in the gap, 233 GJ, the man's segments at 170 km/s at tick 1029) was taken apart through the energy guard's books in every substep (a temporary trace, not kept), on the patched scene from the same start.
+
+### The cause: a non-converged end counted as the next substep's energy
+- The pile (the man's 14 segments, two crates, the plank's pieces: a group of 19–20 bodies) is stepped in impact substeps (0.5 ms). Some of its Newton solves end at the 500-iteration safety net (ADR-0004: "converge, don't truncate"; the limit only a safety net). Such an end is no minimum of the step's incremental potential: it can leave bodies pressed into each other.
+- The guard holds what contacts found anew hold to what the last substep's books say they held, but only where the bodies stand exactly where the books left them, and an impact's step drops the books (`set_left(None)`, G2.9). Here neither held: the next substep found contacts holding 17 kJ and counted them as energy the group had. Released, they became motion; the guard takes only kinetic energy above its target, and its target now held the overlap. Each round pressed deeper, the next solve again ran out: within a few substeps contacts held gigajoules.
+- The guard bounds each substep's gain from its starting energy; the starting energy was what an unconverged solve made.
+
+### Decision (`structure/minimise.rs`, `structure/group.rs`, `world/turn.rs`)
+- **`minimise` says whether it converged.**
+- **After a substep whose solve ran out of iterations, everything the group's contacts hold is owed** (`Coupling::owe_all`), as a body put into the world pressed in owes its contacts' energy (G2.11, above): what they release from then on is taken back out of what the substeps gain (`owed::remove_gained`); what they gain after is the motion's.
+- **And at the world's next step:** a body whose solve ran out in a step is born again for the next (`ImplicitSolver::unconverged`, taken into `Body::born` after `World::step`), so the contacts found afresh there owe what they hold too. A step redone for its turn starts without it.
+- **Where every solve converges, nothing changes, bit for bit**: no flag is set and every target is the old one.
+
+### Prior work
+| Source | What it does | For Creëer |
+|---|---|---|
+| Abaqus/Standard, automatic incrementation ("Automatic incrementation control", *Getting Started with Abaqus*) | An increment whose iterations do not converge is abandoned and tried again at a quarter of its size, up to five times | Cutting the step: not taken. The pile is already in 0.5 ms impact substeps at the 500-iteration net; a retry adds at least as much again in the ticks already slowest (100,000–150,000 iterations here), and a cut step that still does not converge leaves the same question. The pile's convergence is its own work (`docs/g2p-plan.md`) |
+| LS-DYNA implicit (`*CONTROL_IMPLICIT_AUTO`) | The same: the step reduced and retried after a failed solve | The same |
+| Rejecting the step (its start kept) | — | A falling pile would stand still for a substep, every time: no |
+| Li et al., "Incremental Potential Contact" (*SIGGRAPH* 2020) | Newton with a line search on the incremental potential, filtered by continuous collision detection: every iterate is free of overlap, so a solve stopped early leaves none | Creëer's minimiser already searches its line on the incremental potential (each iterate lowers it); its penalty contacts allow overlap, and its energy shows in the next detection, not in that merit. A merit line search does not reach it |
+| Bullet's split impulse (Coumans); PhysX `maxDepenetrationVelocity`; Box2D v3's soft step (Catto, "Solver2D", 2024: a pass without the push-out's bias after each substep) | An overlap's push-out moves the bodies, and the velocity it gives is dropped or capped | Taken: the overlap a stopped solve leaves is owed, as a born body's (the mechanism above) |
+
+### Validation
+- **The pile, from the same start** (*log_bridge* with the wood patch, play ticks 1020–1100, `break_probe.rs`). Before: at tick 1029 the contacts held 233 GJ and the man's segments left at 170 km/s. After: no body faster than 9.4 m/s (a 0.9 kg piece of the plank thrown at its break before tick 1020, falling); the world's energy (kinetic, gravity's and the members' and contacts' elastic) falls from −2,750 J to −4,978 J and rises once, by 25 J at tick 1050, in the crate dropped at 1020 as it rocks on the pile (not taken apart); the pile is at rest from about tick 1064 (its kinetic energy 0.008 J at 1096).
+- **Bit for bit where every solve converges**: every physics test (225, the solver's golden hashes among them) as before.
+- No test built by hand reproduced the hole: five boxes (7 and 200 kg) falling onto each other and the ground with every solve capped at 3 iterations kept their energy below their start with or without the change, and was not kept. The hole needs a stopped solve and an impact's dropped books in the same group (the trace showed both), as the pile has; its states are the case (`break_probe.rs`).
+
+### Limits (`docs/future-improvements.md`)
+- **A non-converged solve's end is still where the bodies go**: they are moved apart, not thrown apart; what it costs is G2P's pile work.
+- **A born body's contacts' debt lasts one step** (above): an overlap a stopped solve leaves that the next step does not undo is the motion's after that.

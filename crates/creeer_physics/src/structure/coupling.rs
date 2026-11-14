@@ -112,6 +112,11 @@ pub trait Coupling: Sync {
         0.0
     }
 
+    /// Takes everything the coupling holds from here on as owed, as if every member were new to
+    /// the world (`Self::owed`): after a substep whose solve ran out of iterations, whose end
+    /// state is not a minimum and may hold bodies pressed into each other (`group.rs`).
+    fn owe_all(&mut self) {}
+
     /// Makes the members' velocities at the end of a substep consistent with the coupling's
     /// constraints (a joint's points moving apart: `world/joint/project.rs`).
     fn project(&mut self, _members: &mut [super::group::Member<'_>]) {}
