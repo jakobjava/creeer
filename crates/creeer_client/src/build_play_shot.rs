@@ -219,6 +219,15 @@ impl Player {
         let _ = writeln!(self.log, "  {text}");
     }
 
+    /// The kit's part `name` put down with the palette's button (C open): where it was asked for.
+    pub(crate) fn put_down(&mut self, name: &str) -> Result<Option<DVec3>, String> {
+        let k = (crate::kit_ui::parts().iter().position(|k| k.name == name))
+            .ok_or(format!("no {name} in the kit"))?;
+        let item = u8::try_from(k).map_err(|e| e.to_string())?;
+        let camera = self.camera;
+        Ok(crate::kit_ui::put_down(&mut self.view, &camera, item))
+    }
+
     /// `at` from the gully's middle at ground level: across, along, up (m).
     pub(crate) fn site_place(&self, at: DVec3) -> (f64, f64, f64) {
         let Some(site) = &self.site else {
@@ -243,9 +252,16 @@ impl Player {
         let seconds = heard.last().map_or(0.0, |h| h.0) + 3.0;
         let rate = creeer_audio::report::RATE;
         #[allow(clippy::cast_precision_loss)] // the rate
-        let (frames, _) = creeer_audio::offline::render(lib.settings(), rate as f32, seconds, &heard);
+        let (frames, stats) =
+            creeer_audio::offline::render(lib.settings(), rate as f32, seconds, &heard);
         creeer_audio::wav::write(&self.dir.join("heard.wav"), &frames, rate)?;
-        Ok(())
+        let peak = 20.0 * creeer_math::det::log10(f64::from(stats.peak.max(1e-9)));
+        self.note(&format!(
+            "heard.wav: {seconds:.0} s, {} sounds begun ({} too quiet to begin), the mix's peak \
+             {peak:.1} dBFS",
+            stats.started, stats.culled
+        ));
+        Ok(std::fs::write(self.dir.join("steps.txt"), &self.log)?)
     }
 
     /// The game's whole screen over the world seen from `camera` (`hud::game_screen`), laid out a
