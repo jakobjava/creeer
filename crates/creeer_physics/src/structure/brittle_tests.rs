@@ -18,7 +18,12 @@ const PIECES: usize = 8;
 
 fn spruce() -> Material {
     let table = creeer_materials::MaterialTable::reference();
-    Material::from(table.get("spruce_green").expect("shipped").structural(293.15))
+    Material::from(
+        table
+            .get("spruce_green")
+            .expect("shipped")
+            .structural(293.15),
+    )
 }
 
 /// The bar loaded at its middle by a load growing at `rate` (N/s), stepped by `h` seconds:
@@ -45,7 +50,12 @@ fn bend(rate: f64, h: f64) -> (f64, f64) {
         },
     );
     for k in 0..PIECES {
-        b.beam(nodes[k], nodes[k + 1], Section::rectangle(SIDE, SIDE), spruce());
+        b.beam(
+            nodes[k],
+            nodes[k + 1],
+            Section::rectangle(SIDE, SIDE),
+            spruce(),
+        );
     }
     let mut s = b.build();
     s.gravity = DVec3::ZERO;
@@ -83,9 +93,20 @@ fn a_green_spruce_bar_breaks_at_its_modulus_of_rupture() {
     let (load, carried) = bend(breaking / 10.0, 1.0 / 60.0);
     let mor = 3.0 * load * SPAN / (2.0 * SIDE * SIDE * SIDE);
     let table = spruce().yield_strength;
-    println!("MOR {:.2} MPa (table {:.2}), carried {carried:.1} of {:.1} N·m", mor / 1e6, table / 1e6, rupture());
-    assert!((mor / table - 1.0).abs() < 0.01, "MOR {mor:.4e} against {table:.4e}");
-    assert!(carried <= rupture() * 1.001, "carried {carried:.1} N·m before breaking");
+    println!(
+        "MOR {:.2} MPa (table {:.2}), carried {carried:.1} of {:.1} N·m",
+        mor / 1e6,
+        table / 1e6,
+        rupture()
+    );
+    assert!(
+        (mor / table - 1.0).abs() < 0.01,
+        "MOR {mor:.4e} against {table:.4e}"
+    );
+    assert!(
+        carried <= rupture() * 1.001,
+        "carried {carried:.1} N·m before breaking"
+    );
 }
 
 #[test]
@@ -95,7 +116,17 @@ fn a_bar_struck_breaks_on_its_stress_not_its_damping() {
     // stress in its fibres reaches the strength, not before.
     let breaking = 4.0 * rupture() / SPAN;
     let (load, carried) = bend(breaking / 0.03, 0.5e-3);
-    println!("struck: broke at {load:.0} N, carried {carried:.1} of {:.1} N·m", rupture());
-    assert!(carried >= 0.97 * rupture(), "carried {carried:.1} N·m, breaks at {:.1}", rupture());
-    assert!(carried <= rupture() * 1.001, "carried {carried:.1} N·m before breaking");
+    println!(
+        "struck: broke at {load:.0} N, carried {carried:.1} of {:.1} N·m",
+        rupture()
+    );
+    assert!(
+        carried >= 0.97 * rupture(),
+        "carried {carried:.1} N·m, breaks at {:.1}",
+        rupture()
+    );
+    assert!(
+        carried <= rupture() * 1.001,
+        "carried {carried:.1} N·m before breaking"
+    );
 }
