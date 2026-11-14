@@ -77,14 +77,13 @@ fn item(p: &Player, name: &str, k: usize) -> Result<EntityId, String> {
         .ok_or(format!("no {name} {k} at the site"))
 }
 
-/// The kit's part `name` put down with the palette's button (C open), before the player.
-fn put_down(p: &mut Player, name: &str) -> Result<(), String> {
+/// The kit's part `name` put down with the palette's button (C open): where it was asked for.
+fn put_down(p: &mut Player, name: &str) -> Result<Option<DVec3>, String> {
     let k = (crate::kit_ui::parts().iter().position(|k| k.name == name))
         .ok_or(format!("no {name} in the kit"))?;
     let item = u8::try_from(k).map_err(|e| e.to_string())?;
     let camera = p.camera;
-    crate::kit_ui::put_down(&mut p.view, &camera, item);
-    Ok(())
+    Ok(crate::kit_ui::put_down(&mut p.view, &camera, item))
 }
 
 /// The menu's page `page` opened, as its button does (the controls seen once: the first start's
@@ -346,14 +345,15 @@ fn load(p: &mut Player, start: DVec3, deck: Deck) -> Result<(), String> {
     for k in 1..=3 {
         let aim = p.eye() + p.camera.forward();
         let known: Vec<EntityId> = p.nearest(aim).into_iter().map(|(id, _)| id).collect();
-        put_down(p, "test weight")?;
+        let asked = put_down(p, "test weight")?;
         p.play(3.0, DVec3::ZERO);
         p.shot(&format!("test-weight-{k}"))?;
-        // Where it came to lie, against the deck's top (the start's level and 0.2 m).
+        // Where it was set and came to lie (m across, along and up from the gully's middle at
+        // the rims' level; the gully is 1.8 m deep).
         let new = (p.nearest(aim).into_iter()).find(|(id, _)| !known.contains(id));
-        if let Some((id, at)) = new {
-            let up = (at - start).dot(p.up());
-            p.note(&format!("test weight {k} ({id:?}): its middle {up:.2} m above the start"));
+        if let (Some((id, at)), Some(asked)) = (new, asked) {
+            let (a, b) = (p.site_place(asked), p.site_place(at));
+            p.note(&format!("test weight {k} ({id:?}) set at {a:.2?}, 3 s on {b:.2?}"));
         }
     }
     p.key(KeyCode::KeyC);
