@@ -190,26 +190,44 @@ impl GroundLook {
     /// The share of the ground each layer covers at the surface point `p` of `terrain` (its
     /// natural height read by `heights`, a sampler at the chunk's own spacing: a finer one
     /// would make tiles of a metre for every vertex of a chunk kilometres wide), and how fully
-    /// a forest grows there; nothing if `p` lies more than `tolerance` (m) below the natural
-    /// surface: dug.
+    /// a forest grows there. Ground dug below the natural surface is bare: the cover there is
+    /// the natural ground's (of its slope, not the dug wall's), all of it within `tolerance` (m)
+    /// of that surface, none `fade` deeper, fading smoothly with the depth between the two. (Cut
+    /// off at once, and judged by the steepening rim's own slope, the cover's edge fell between
+    /// two vertices, and the triangles drew it as a saw-tooth round a dug rim and a checker on a
+    /// steep wall: G2.11 L2.)
     pub fn cover_on(
         &self,
         terrain: &Terrain,
         heights: &mut HeightSampler<'_>,
         (p, normal): (DVec3, DVec3),
         rock: u16,
-        tolerance: f64,
+        (tolerance, fade): (f64, f64),
     ) -> ([f32; 4], f32) {
         let up = p.normalize_or(DVec3::Y);
-        let datum = terrain.planet().datum.radius(up);
-        let natural = heights.height(up);
-        let elevation = p.length() - datum;
-        if elevation < natural - tolerance {
+        let datum = terrain.planet().datum;
+        let (natural, slope) = heights.height_gradient(p);
+        let depth = natural - (p.length() - datum.radius(up));
+        let dug = depth - tolerance;
+        if dug >= fade {
             return ([0.0; 4], 0.0);
         }
-        #[allow(clippy::cast_possible_truncation)] // a share, 0–1
-        let forest = self.forest_at(p, normal, rock, natural) as f32;
-        (self.cover(p, normal, rock, natural), forest)
+        let smooth = |x: f64| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        let kept = 1.0 - smooth(dug / fade);
+        // The natural ground's normal (the density's gradient as generated, as the levels of
+        // detail take it), turned to from the vertex's own as it lies deeper than the surface.
+        let natural_normal = (up - datum.radius_gradient(p).1 - slope).normalize_or(up);
+        let normal = normal.lerp(natural_normal, smooth(depth / tolerance));
+        #[allow(clippy::cast_possible_truncation)] // shares, 0–1
+        let (forest, cover) = (
+            (self.forest_at(p, normal, rock, natural) * kept) as f32,
+            self.cover(p, normal, rock, natural)
+                .map(|s| s * kept as f32),
+        );
+        (cover, forest)
     }
 }
 

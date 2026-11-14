@@ -167,42 +167,17 @@ impl Terrain {
         if !samples.has_surface() {
             return None;
         }
-        let geology = &self.planet.geology;
-        let reach = key.size() * 0.87; // half the chunk's diagonal
-        let deposits = geology.deposits_near(key.center(), reach);
-        let chunk_edits = self.chunk_edits(key);
-        let tolerance = 0.5 * key.cell_size();
-        let mut sampler = self.heights.sampler(key.cell_size());
-        let datum = self.planet.datum;
         let (lo, hi) = (key.origin(), key.origin() + DVec3::splat(key.size()));
         let mut levels = Levels::new(self, lo, hi, key.cell_size());
+        // The rock each vertex shows: at the natural surface, or a dug wall's at its depth.
+        let mut bands = self.bands(key);
         let world = surface_nets::mesh_world(&samples, &mut |point, normal, site| {
             let refined = match site {
                 Site::Cell { low, edge } => levels.refine(point, normal, (low, edge)),
                 Site::Cap { depth } => levels.fixed(point, normal, depth),
             };
-            let p = refined.anchor;
-            if let Some(rock) = Edits::material(&chunk_edits, p, tolerance) {
-                return (refined, rock);
-            }
-            // A vertex lies up to a cell off the surface it approximates, and a coarse cell is
-            // far thicker than the soil: the natural surface shows the rock *at* the surface,
-            // the same at every level of detail. Only what lies below the natural surface (a
-            // wall dug into the ground) shows the rock at its depth, so the layers appear on it
-            // as level bands. (Whether a vertex lay within half a cell of a dig brush decided
-            // it before: on a dug rim, neighbours flipped between soil and rock, a sawtooth of
-            // colour; G1.3c.)
-            let up = p.normalize();
-            let height = sampler.height(p);
-            let surface = up * (datum.radius(up) + height);
-            let at = if surface.length() - p.length() > tolerance {
-                p
-            } else {
-                surface
-            };
-            let slope = natural_slope(&datum, &mut sampler, p);
-            let cover = Geology::cover_on_slope(slope);
-            (refined, geology.sample(at, height, &deposits, cover).rock)
+            let rock = bands.rock(refined.anchor);
+            (refined, rock)
         });
         Some((samples, world?))
     }
@@ -266,7 +241,7 @@ const SKY_VIEW_MIN_STEP: f64 = 0.25;
 /// soil stays (`Geology::cover_on_slope`) whatever was dug there since: a dug wall is steep, but
 /// its column's soil is not gone (judged by the wall, a hole in soil drew its walls and rims as
 /// the sandstone beneath, in jagged spikes, and its walls dug as sandstone: G2.9).
-fn natural_slope(datum: &Datum, sampler: &mut HeightSampler<'_>, p: DVec3) -> f64 {
+pub(crate) fn natural_slope(datum: &Datum, sampler: &mut HeightSampler<'_>, p: DVec3) -> f64 {
     let (_, height) = sampler.height_gradient(p);
     let (_, radius) = datum.radius_gradient(p);
     let up = p.normalize();

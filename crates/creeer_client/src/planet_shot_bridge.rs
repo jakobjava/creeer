@@ -1,7 +1,7 @@
 //! Frames of the bridge site (G2.11, ADR-0039), for reviewing what the player sees:
 //!
 //! `creeer_client --planet bridge <file.png> [--built] [--blocks <n>] [--weights <n>]
-//! [--after <s>] [--save <file>] [--look <near|side|deck|high>] [--overlay]`
+//! [--after <s>] [--save <file>] [--look <near|side|deck|high|rim|loads>] [--overlay]`
 //!
 //! - without `--save`: the site as `--bridge` starts it, its parts settled; with `--built`, the
 //!   *bridge_demo* scene's footbridge nailed across the gully; then `--blocks` granite blocks
@@ -11,8 +11,9 @@
 //!   (`BRIDGE_SAVES`), loaded into the site's game and played on `--after` seconds (1 by default)
 //!   in real time, as a player would see it go on;
 //! - `--look`: from the player's eyes on the near bank (`near`, the default), from 5 m along the
-//!   gully at the bank's height (`side`), from the far end of the deck (`deck`), or from above
-//!   behind the start (`high`);
+//!   gully at the bank's height (`side`), from the far end of the deck (`deck`), from above
+//!   behind the start (`high`), standing at the near rim looking down at the floor (`rim`), or
+//!   beside the loads looking down at them (`loads`);
 //! - `--overlay`: the creative stress overlay on (O in the game), with its legend.
 //!
 //! What failed is marked and told as the game shows it on a creative server, overlay or not.
@@ -184,6 +185,16 @@ fn camera(site: &BridgeSite, look: &str) -> Result<Camera, String> {
             middle - site.across * 1.0 - up * 0.2,
         ),
         "high" => towards(site.stand - site.across * 2.5 + up * 4.5, middle),
+        // Standing beside the loads, looking down at them (G2.11 L2).
+        "loads" => towards(
+            site.at(0.9, -0.6) + up * 1.5,
+            site.at(-0.6, -2.7) - up * 0.3,
+        ),
+        // Standing at the near rim, looking down across the gully's floor (G2.11 L2).
+        "rim" => towards(
+            middle - site.across * 1.5 + site.along * 1.5 + up * 1.6,
+            middle + site.across * 0.4 - site.along * 1.0 - up * 1.7,
+        ),
         other => return Err(format!("no look `{other}` at the bridge")),
     })
 }

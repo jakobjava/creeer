@@ -1,9 +1,9 @@
 # ADR-0040: The ground, its cover, and the light on it (G2.11 A1)
 
-- **Status:** Accepted (2026-11-14).
+- **Status:** Accepted (2026-11-14). Amended 2026-11-15 (G2.11 L2): decision 7, a dug wall's bands.
 - **Context:** the user's verdict after playing G2, "looks horrible" (`docs/playability-plan.md`). Frames of 2026-11-13 showed the ground one flat brown, shaded in visible triangles, with nothing on it; shadow edges stair-stepped; things not seated on the ground. `docs/art-style.md` pillars 1, 3, 4, 5, 7 and 9 were not met.
 - **Builds on:** ADR-0003 (render architecture, shadows, atmosphere), ADR-0006 (terrain, its levels of detail), ADR-0026 (the look, ambient occlusion), ADR-0031 (trees' ranges), ADR-0029 (loose things).
-- **Evidence:** `crates/creeer_render/src/shaders/{ground,terrain,lighting,ao_denoise,ao_sample}.wgsl`, `crates/creeer_render/src/{terrain,shadow_filter}.rs`, `crates/creeer_client/src/{ground_look,terrain_mesh}.rs`, `crates/creeer_art/src/ground.rs`, `data/flora/{ground_layers,decoratives}.ron`. Frames: `creeer_client --planet <view> <png>`; cost: `--planet <view> <png> --frames 120` (GPU time per pass).
+- **Evidence:** `crates/creeer_render/src/shaders/{ground,terrain,lighting,ao_denoise,ao_sample}.wgsl`, `crates/creeer_render/src/{terrain,shadow_filter}.rs`, `crates/creeer_client/src/{ground_look,terrain_mesh}.rs`, `crates/creeer_art/src/ground.rs`, `data/flora/{ground_layers,decoratives}.ron`, `crates/creeer_terrain/src/{bands,bands_tests}.rs`. Frames: `creeer_client --planet <view> <png>` (the bridge site: `--planet bridge <png> --look side|high|rim`); cost: `--planet <view> <png> --frames 120` (GPU time per pass).
 
 ## Prior work
 
@@ -31,6 +31,11 @@
 
 6. **The forest from afar** (distance reads). Trees are drawn within 160 m (`tree_view.rs`); beyond, a forested land was bare floor, so from 300 m up the land read as an empty brown plain. Each terrain vertex now also carries how fully a forest grows there (the best of the tree species' ranges, in the coarse normal's spare byte), and beyond where trees are drawn (blending in from 104 to 168 m) the ground shows the crowns: the mean of the species' foliage colours, darkened by half for the crowns shading one another and the gaps (a conifer forest's albedo is about half its needles' reflectance), mottled crown by crown (5 m) and stand by stand (60 m), seen through the atmosphere's own aerial perspective. The sky itself is the physical model of ADR-0003 and unchanged: clouds, which it lacks, are a limit.
 
+7. **A dug wall's bands and the cover's edge drawn smooth** (amended 2026-11-15, G2.11 L2). At the bridge site's gully a play-through found "the rim's shadow" on the floor drawn as a saw-tooth with teeth 0.3–0.5 m long, and a checker of light and dark on the steep walls. It was no shadow. Turning off, one at a time, the terrain's casters in the shadow maps, the casters' depth bias, their culling, the contact shadows and the baked sky view left the teeth where they were; drawing each pixel's light from the shadow maps alone showed the whole floor in the rim's cast shadow, and drawing the vertex colours alone showed the teeth (measured and rejected, below). They were the edge between two colours that a vertex carries one of: the soil and the sandstone beneath it, where the gully cuts the layers (1.4 m down here), and the ground's layers (litter, moss) on the rim, cut off where a vertex lay more than half a cell below the natural surface or past a layer's slope. Each vertex is one colour or the other, so the edge falls between two vertices and is blended across the one triangle between them; Surface Nets' triangles lean one way and the other from cell to cell, so the edge is drawn as a saw-tooth a cell deep, stretched along the gully, and on a steep wall, where neighbours lie at nearly the same depth, as a checker. In the gully's shade, sandstone against soil reads as light against shadow. The checker under a built deck is the deck's shadow (light through its gaps), and real.
+   - **Bands** (`creeer_terrain::bands`): as texture splatting lays its materials by a weight at each vertex (Prior work) rather than one material a vertex, a dug vertex within a cell of a band's edge (up or down its column, found by halving) also carries the rock beyond the edge and how much of it to blend in, from none a cell away to half at the edge; the client blends the colours in linear light (`terrain_mesh.rs`). The colour is then a smooth function of depth, which the triangles interpolate faithfully: the edge is a straight band across each cell, soft over two cells (25 cm at 12.5 cm cells), as soil grades into the rock beneath. The rock a vertex shows is decided in one place for the mesh and for the bands (`Bands::rock`, before inline in `Terrain::mesh_world`). Natural ground is never blended (`bands_tests.rs`: of 1,306 triangle edges between two rocks round the gully, the largest step is 0.51 of the way from one colour to the other; before, every one stepped all the way).
+   - **The cover's edge** (`ground_look.rs`, `cover_on`): below the natural surface the layers fade with depth, all of them within half a cell and 5 cm of it, none three cells deeper, smoothly between; and dug ground takes the natural ground's slope, turned to from its own as it lies deeper, so a rim's steepening round no longer takes the layers off within a triangle. Natural ground's cover is unchanged (its normal and the natural one agree to 1e-7).
+   - Dug holes for posts and any trench a player digs are drawn the same way.
+
 ## Measured and rejected
 
 | Variant | Measured | Why not |
@@ -40,6 +45,8 @@
 | Contact shadows read with the occlusion's bilinear sampler | A thing's rim took the ground's shadow from its neighbour pixel: a dark line round it (forbidden, art-style §5) | Read unfiltered, each pixel its own |
 | The ground's noise computed (hashed value noise, eight hashes an octave, as the old detail texture was) | 17 octaves on a forest floor: the scene pass 1.18 → 2.06 ms (0.23 ms the rock's detail, 0.65 ms two layers); working out the period's wrap once per axis instead of per corner changed nothing | One fetch from the noise volume an octave: 1.08 → 1.41 ms |
 | Moss at full density in patches of 2.2 m | The forest floor read as a lawn in camouflage blobs | Density 0.55, patches of 1.4 m, their edges broken by a third octave |
+| Decision 7, looking for a shadow: the gully's saw-tooth as a shadow-map artefact (`--planet bridge --look side`, one setting changed at a time) | Unchanged with the casters' depth bias off (constant and slope 0), with their culling off, with the terrain's crease vertices projected onto the surface (they lie up to 1.7 cm off it, mean 2 mm: a probe of the 12.5 cm level), with no terrain in the shadow maps at all, with no contact shadows, and with no baked sky view (which only lightened the band) | Not a shadow: the frame of each pixel's map visibility showed the floor all in the rim's cast shadow, the frame of the vertex colours the teeth |
+| Decision 7: the layers fading over one cell below the natural surface, judged by the vertex's own slope | The rim's teeth stayed: the round steepens past the layers' slopes within a triangle | Over three cells, by the natural ground's slope |
 
 ## Cost
 
@@ -55,6 +62,8 @@ Surface view (forest clearing, 1600×900, RTX 4070 SUPER, other agents' builds r
 
 The decoratives' CPU work each frame (gathering the cells about the camera, a few thousand instances) did not show in the frame's time against the noise of other builds (p50 8.5–8.7 ms either way); filling a cell runs on its own thread.
 
+Decision 7 costs no GPU time (the vertices' colours and shares change, not their size). Finding the bands' edges costs a chunk with edits 1.1–1.8 ms of its 13–16 ms meshed and shaded on a mesh worker (the gully's chunks on the finest four levels, best of five, `terrain_mesh.rs`'s `bands_cost`); chunks without edits do not look.
+
 The vertices' four bytes of cover cost 14 % more terrain vertex memory; working them out costs one height lookup a vertex on the mesh workers (a sampler at the chunk's own spacing: one at a metre made metre tiles for every vertex of kilometre chunks, and streaming never settled).
 
 ## Limits
@@ -67,3 +76,4 @@ Each is also in `docs/future-improvements.md`.
 - The forest from afar is flat colour on the ground: no canopy height on the horizon. `ground_look::TREES_DRAWN` must be kept equal to `tree_view.rs`'s `DRAWN` by hand.
 - No clouds: the sky is the atmosphere's clear sky.
 - The shadow passes cost 2.3 ms of the frame at the spawn, mostly the near terrain's fine chunks drawn into every cascade; not looked into here.
+- A dug wall's band edges are soft over two cells (25 cm near the player, wider on coarser levels), not a line; a line would need each pixel to know its depth below the natural surface and the band's (four more bytes a vertex). A layer still ends where a rock it grows on gives way on natural ground, and there the same cell-sized saw-tooth can show (outcrops on slopes: none at the spawn).
