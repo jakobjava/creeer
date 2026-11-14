@@ -712,4 +712,4 @@ A rigid item made a member (to be nailed, set as a post, joined to a tree: `make
 | *builders* (1,134) | 1,031 | 1,031 | 1,031 | 1,031 |
 | *bridge_demo* (680) | 618 | — | 626 | 623 |
 
-Every client within its ceiling (*log_bridge* 393 → 366 of 420, *builders* 1,176 of 1,294). Their hashes change, as intended (the members built start bent, and wood breaks and damps as validated); every other scene and every stress scene holds bit for bit.
+Every client within its ceiling (*log_bridge* 393 → 366 of 420, *builders* 1,176 of 1,294). Their hashes change, as intended (the members built start bent, and wood breaks and damps as validated); every other scene and every stress scene holds bit for bit. At full length *log_bridge* (1,800 ticks, its collapse and the pile after) takes most 396,288 Newton iterations in a tick (tick 1796), p99 3.3 s, worst 7.4 s on a busy machine, against 388,254, 1.5 s and 4.4 s with the guard's hole closed alone: the pile's convergence is what remains (`docs/g2p-plan.md`).

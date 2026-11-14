@@ -46,17 +46,15 @@ fn board() -> (Structure, NodeId) {
 /// Euler–Bernoulli: a simply supported beam's middle under its own weight, 5wL⁴/(384EI).
 fn sag() -> f64 {
     let w = 420.0 * WIDTH * THICK * 9.81;
-    let i = WIDTH * THICK.powi(3) / 12.0;
-    5.0 * w * SPAN.powi(4) / (384.0 * 11.0e9 * i)
+    let i = WIDTH * THICK * THICK * THICK / 12.0;
+    5.0 * w * SPAN * SPAN * SPAN * SPAN / (384.0 * 11.0e9 * i)
 }
 
 #[test]
 fn a_board_held_at_its_ends_settles_into_its_sag_its_motion_kept() {
     let (mut s, middle) = board();
     let speed = DVec3::new(0.3, 0.0, 0.1);
-    for v in &mut s.velocity {
-        *v = speed;
-    }
+    s.velocity.fill(speed);
     let ends = [0, ELEMENTS];
     let moved = statics::settle(&mut s, &ends, 0.1 * SPAN).expect("settled");
     let down = -s.position[middle].y;

@@ -126,7 +126,8 @@ pub fn settle(s: &mut Structure, held: &[super::NodeId], most: f64) -> Option<f6
     let moved = (s.position.iter().zip(&saved.position))
         .map(|(a, b)| (*a - *b).length())
         .fold(0.0, f64::max);
-    if solver.unconverged || s.node_count() != saved.node_count() || !(moved <= most) {
+    if solver.unconverged || s.node_count() != saved.node_count() || moved.is_nan() || moved > most
+    {
         *s = saved;
         return None;
     }
