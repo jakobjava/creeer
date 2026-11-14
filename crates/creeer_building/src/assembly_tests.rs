@@ -16,7 +16,7 @@ pub(crate) fn spruce() -> Material {
         elongation: 0.0,
         hardening_start: 0.0,
         uniform_elongation: 0.0,
-        damping: 0.01,
+        damping: 6.4e-5,
         ..STEEL_S235
     }
 }

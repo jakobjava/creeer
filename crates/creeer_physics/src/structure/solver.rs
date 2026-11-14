@@ -86,6 +86,9 @@ pub struct ImplicitSolver {
     /// Plastic flow and fracture in the last step, and the plastic work of all (J, not saved).
     pub last_yielding: super::Yielding,
     pub plastic_work: f64,
+    /// Whether a substep since this was last cleared ended its solve at `max_iterations`,
+    /// unconverged (`group.rs`; the world clears it, not saved).
+    pub unconverged: bool,
     /// When to re-linearise (default [`Refactoring::WhenSlow`]).
     pub refactoring: Refactoring,
     /// Factorisations computed so far.
@@ -237,6 +240,7 @@ impl ImplicitSolver {
             timings: Timings::default(),
             last_yielding: super::Yielding::default(),
             plastic_work: 0.0,
+            unconverged: false,
             refactoring: Refactoring::WhenSlow,
             factorisations: 0,
             factor_orientation: vec![DQuat::IDENTITY; n],

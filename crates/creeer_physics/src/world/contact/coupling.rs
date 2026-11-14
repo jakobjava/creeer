@@ -328,6 +328,11 @@ impl Coupling for Contacts {
         self.owed_energy(states)
     }
 
+    fn owe_all(&mut self) {
+        let every = vec![true; self.born.len()];
+        self.set_born(every);
+    }
+
     fn project(&mut self, members: &mut [crate::structure::group::Member<'_>]) {
         self.joints.project(members);
     }

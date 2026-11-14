@@ -604,15 +604,15 @@ The bound: the bodies' energy never above what they had plus what lifting the pu
 - **What a born body's contacts still hold after its first step is the motion's.** A 13.4 cm overlap is resolved 79 % in one 60 Hz step; the rest lifted the box 6.8 mm above where it rests (0.47 J).
 - **A ragdoll is still laid out inside what knocked it down** (the character's): now pushed out, not thrown.
 
-## Amended in G2.11 (2026-11-14): how wood breaks (fixed and validated; held back for a work ceiling and a blow-up it showed)
+## Amended in G2.11 (2026-11-14): how wood breaks (fixed and validated; applied once the two below were done)
 
-The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how brittle members break. Both are fixed and validated in `docs/adr/0005/brittle-elastic-and-wood-damping.diff`, **not applied**: with it, *log_bridge*'s work at CI's length would rise over its ceiling, and its full length showed a blow-up of the pile it leaves (below). The user's question, "do beams still break realistically?", has this answer: they did not fully before either.
+The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how brittle members break. Both are fixed and validated in `docs/adr/0005/brittle-elastic-and-wood-damping.diff`, **applied** with the amendment "a member made where it lies starts in its sag" (below), which took the work ceiling's rise away, after the guard's hole was closed (below). First held back: with it, *log_bridge*'s work at CI's length would rise over its ceiling, and its full length showed a blow-up of the pile it leaves (below). The user's question, "do beams still break realistically?", has this answer: they did not fully before either.
 
 ### The defects
 1. **A plank held 1.5 times its strength under a slow load.** A brittle member's bending capacity was σ·Z, the plastic section modulus (bh²/4). A modulus of rupture (MOR), the strength the tables give, is the stress at failure computed as if the beam stayed elastic: the breaking moment is MOR·bh²/6 (*Wood Handbook* ch. 5; ASTM D143; EN 1995-1-1 checks bending as M/W). A round member held 1.7 times.
 2. **A plank broke at a third to a half of its strength in fast loading, by its damping force.** A member's material damping acts in series with its plastic slider, so spring and dashpot together are capped at the capacity; a brittle member breaks when anything flows. Green woods' damping c = 0.02 s (ζ = c·ω/2) is 120 % of critical at a 2 m plank's first mode (19 Hz), where timber has about 1 % (its loss factor about 0.02 green, 0.008 seasoned: Wegst 2006, the sound's `sound/materials.ron`). In an impact's 0.5 ms substeps (γ = c/β ≈ 60) the dashpot carried most of the force: *log_bridge*'s plank broke at a spring moment of 23 % of its capacity under a crate and a man lying still on it. Timber is in fact *stronger* under fast loading (the duration-of-load effect: Wood 1951's Madison curve; Gerhards 1977). The bridge-site stream saw the same: a 25 kg block landing from 0.2 m broke a deck board, a 1 cm drop of a nailed bridge broke two nails and a stringer piece.
 
-### Decision (in the patch)
+### Decision (the patch, applied)
 - **Brittle members** (a material with no elongation at break, no joint) break in bending at σ·W_el, W_el = I/c from the section (`plastic.rs`, `Element::brittle`).
 - **Wood's damping from its own loss**: c = η/ω at 20 Hz, the first modes of what is built from it (a 2 m plank 19 Hz, a 3 m pole 18 Hz): 1.6·10⁻⁴ s for the green woods, 6.4·10⁻⁵ s for C24 (`data/materials/engineering.ron`). About 1 % of critical at 20 Hz, less below, more above (stiffness-proportional damping grows with frequency; a frequency-independent model is a limit). No tree sways by it: standing trees and felled parts do not bend in the solver. The sound keeps its own loss factors.
 - **The dashpot stays in series** (a dashpot beside a brittle member's slider was built and rejected, below).
@@ -627,7 +627,7 @@ The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how 
 | Wegst (2006), *Am. J. Bot.* 93; Ono & Norimoto (1983) | Wood's loss factor along the grain 0.006–0.012, nearly independent of frequency | The damping's value |
 | Chopra, *Dynamics of Structures*; Hall (2006), *EESD* 35 | Stiffness-proportional (Rayleigh) damping: ζ grows with ω; damping forces taken for stress at failure are spurious | Why c must be chosen at the members' frequencies, and its limit |
 
-### Validation (`structure/brittle_tests.rs` in the patch; `docs/physics/g2p-validation.md`)
+### Validation (`structure/brittle_tests.rs`; `docs/physics/g2p-validation.md`)
 | Case (green spruce from the materials table, MOR 41 MPa) | Before | After | Tolerance |
 |---|---|---|---|
 | ASTM D143 static bending, loaded to failure in about 10 s | MOR 61.6 MPa (1.50 times) | 41.07 MPa (+0.2 %) | 1 % |
@@ -636,9 +636,80 @@ The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how 
 
 ### Why it is held back (for the user and the coordinator)
 - **A work ceiling would rise.** Every play hash at CI's length holds but *builders* and *log_bridge*. *log_bridge*'s nailing (tick 360): 133 → 181 Newton iterations (ceiling 142): the plank, a rigid item until nailed, is made a member straight and released under its own weight (`building_parts.rs`); at its real damping it rings, and its friction takes a third refresh (64 iterations after refreshes against 42). Its ticks after: 111 and 75 against 117 and 71. *builders*: the same most work (1,031), another hash. Raising the ceiling, or the part settled into its sag when it is made (the building stream's), is the decision asked.
-- **A blow-up it showed.** With the patch, *log_bridge*'s second crate lands on the pile in the gap (the man, the first crate, the plank's pieces). The pile's Newton steps end at their limit, leave bodies deep in each other, and the next turn substeps find contacts holding up to 233 GJ that the energy guard admits: at tick 1029 the man's segments leave at up to 170 km/s. Without the patch the same scene plays to tick 1100 without it. The hole is the guard's (found-anew energy is held to the last step's books only where they are known and an impact did not drop them, ADR-0005 F6, G2.9) and the pile's non-convergence: G2P's next work, not the patch's.
+- **A blow-up it showed.** With the patch, *log_bridge*'s second crate lands on the pile in the gap (the man, the first crate, the plank's pieces). The pile's Newton steps end at their limit, leave bodies deep in each other, and the next turn substeps find contacts holding up to 233 GJ that the energy guard admits: at tick 1029 the man's segments leave at up to 170 km/s. Without the patch the same scene plays to tick 1100 without it. The hole is the guard's (found-anew energy is held to the last step's books only where they are known and an impact did not drop them, ADR-0005 F6, G2.9) and the pile's non-convergence: G2P's next work, not the patch's. (The guard's hole is closed: the next amendment.)
 
 ### Measured and rejected
 | Tried | Measured | Why rejected |
 |---|---|---|
 | **The dashpot beside a brittle member's slider** (it breaks on its spring's stress alone), the damping value left at 0.02 s (`docs/adr/0005/brittle-dashpot-beside.diff`) | ASTM D143: 41.1 MPa; struck: 99 % (both met). *log_bridge*: the plank held a crate and a man as a viscous beam until tick 975, then broke and the world's energy rose by 11 kJ in one tick (pieces at up to 93 m/s) | A dashpot of 120 % of critical beside the slider carries forces far past the member's strength; the value is what was wrong |
+
+## Amended in G2.11 (2026-11-14): what a solve that ran out of iterations leaves never becomes motion
+
+The blow-up the wood patch showed (above: *log_bridge*'s pile in the gap, 233 GJ, the man's segments at 170 km/s at tick 1029) was taken apart through the energy guard's books in every substep (a temporary trace, not kept), on the patched scene from the same start.
+
+### The cause: a non-converged end counted as the next substep's energy
+- The pile (the man's 14 segments, two crates, the plank's pieces: a group of 19–20 bodies) is stepped in impact substeps (0.5 ms). Some of its Newton solves end at the 500-iteration safety net (ADR-0004: "converge, don't truncate"; the limit only a safety net). Such an end is no minimum of the step's incremental potential: it can leave bodies pressed into each other.
+- The guard holds what contacts found anew hold to what the last substep's books say they held, but only where the bodies stand exactly where the books left them, and an impact's step drops the books (`set_left(None)`, G2.9). Here neither held: the next substep found contacts holding 17 kJ and counted them as energy the group had. Released, they became motion; the guard takes only kinetic energy above its target, and its target now held the overlap. Each round pressed deeper, the next solve again ran out: within a few substeps contacts held gigajoules.
+- The guard bounds each substep's gain from its starting energy; the starting energy was what an unconverged solve made.
+
+### Decision (`structure/minimise.rs`, `structure/group.rs`, `world/turn.rs`)
+- **`minimise` says whether it converged.**
+- **After a substep whose solve ran out of iterations, everything the group's contacts hold is owed** (`Coupling::owe_all`), as a body put into the world pressed in owes its contacts' energy (G2.11, above): what they release from then on is taken back out of what the substeps gain (`owed::remove_gained`); what they gain after is the motion's.
+- **And at the world's next step:** a body whose solve ran out in a step is born again for the next (`ImplicitSolver::unconverged`, taken into `Body::born` after `World::step`), so the contacts found afresh there owe what they hold too. A step redone for its turn starts without it.
+- **Where every solve converges, nothing changes, bit for bit**: no flag is set and every target is the old one.
+
+### Prior work
+| Source | What it does | For Creëer |
+|---|---|---|
+| Abaqus/Standard, automatic incrementation ("Automatic incrementation control", *Getting Started with Abaqus*) | An increment whose iterations do not converge is abandoned and tried again at a quarter of its size, up to five times | Cutting the step: not taken. The pile is already in 0.5 ms impact substeps at the 500-iteration net; a retry adds at least as much again in the ticks already slowest (100,000–150,000 iterations here), and a cut step that still does not converge leaves the same question. The pile's convergence is its own work (`docs/g2p-plan.md`) |
+| LS-DYNA implicit (`*CONTROL_IMPLICIT_AUTO`) | The same: the step reduced and retried after a failed solve | The same |
+| Rejecting the step (its start kept) | — | A falling pile would stand still for a substep, every time: no |
+| Li et al., "Incremental Potential Contact" (*SIGGRAPH* 2020) | Newton with a line search on the incremental potential, filtered by continuous collision detection: every iterate is free of overlap, so a solve stopped early leaves none | Creëer's minimiser already searches its line on the incremental potential (each iterate lowers it); its penalty contacts allow overlap, and its energy shows in the next detection, not in that merit. A merit line search does not reach it |
+| Bullet's split impulse (Coumans); PhysX `maxDepenetrationVelocity`; Box2D v3's soft step (Catto, "Solver2D", 2024: a pass without the push-out's bias after each substep) | An overlap's push-out moves the bodies, and the velocity it gives is dropped or capped | Taken: the overlap a stopped solve leaves is owed, as a born body's (the mechanism above) |
+
+### Validation
+- **The pile, from the same start** (*log_bridge* with the wood patch, play ticks 1020–1100, `break_probe.rs`). Before: at tick 1029 the contacts held 233 GJ and the man's segments left at 170 km/s. After: no body faster than 9.4 m/s (a 0.9 kg piece of the plank thrown at its break before tick 1020, falling); the world's energy (kinetic, gravity's and the members' and contacts' elastic) falls from −2,750 J to −4,978 J and rises once, by 25 J at tick 1050, in the crate dropped at 1020 as it rocks on the pile (not taken apart); the pile is at rest from about tick 1064 (its kinetic energy 0.008 J at 1096).
+- **Bit for bit where every solve converges**: every physics test (225, the solver's golden hashes among them), every play scene at CI's length and every stress scene as before. At full length *log_bridge* changes (its pile from tick 997 has solves at the net; golden renewed): its most work in a tick 467,868 (tick 1742) → 388,254 (tick 1210), p99 3.8 → 1.5 s on a busy machine. *builders*' full-length golden was stale already at the merge before (1eef7d0 gives the new hash too, with no solve at the net in it): renewed with it.
+- No test built by hand reproduced the hole: five boxes (7 and 200 kg) falling onto each other and the ground with every solve capped at 3 iterations kept their energy below their start with or without the change, and was not kept. The hole needs a stopped solve and an impact's dropped books in the same group (the trace showed both), as the pile has; its states are the case (`break_probe.rs`).
+
+### Limits (`docs/future-improvements.md`)
+- **A non-converged solve's end is still where the bodies go**: they are moved apart, not thrown apart; what it costs is G2P's pile work.
+- **A born body's contacts' debt lasts one step** (above): an overlap a stopped solve leaves that the next step does not undo is the motion's after that.
+
+## Amended in G2.11 (2026-11-14): a member made where it lies starts in its sag
+
+A rigid item made a member (to be nailed, set as a post, joined to a tree: `make_built`) became a straight structure where it lay and was released under its own weight between what it rests on: it fell into its sag and rang. Wood at its own damping (the patch above, 1 % of critical at 20 Hz) rang for seconds, and *log_bridge*'s nailing took 181 Newton iterations against its ceiling of 142.
+
+### Decision (`structure/statics.rs`, `settle`; `creeer_server/src/world/building_parts.rs`, `make_built` and `rests_on`)
+- **A member made where it lies is settled into the static equilibrium of its weight on what it rests on**: the points where it touches something below it (within 1 mm, the touch's normal within 60° of up) hold its nodes nearest them; the rest of it settles. Its motion is kept.
+- **It rests as a board lies across sills**: the held node nearest its middle a pin, the others rollers, so its ends may come closer as it sags. Large deformation, by the solver's own statics (a backward-Euler step of 1,000 s), in a frame turned so that its weight acts along −y, where a roller is a mask.
+- **Left straight** if fewer than two nodes hold it, or it would sag more than 1 % of its length (held too little to lie as it is).
+- Only the member just made, on its own (a few nodes): no cost in the world's step.
+
+### Prior work
+| Source | What it does | For Creëer |
+|---|---|---|
+| LS-DYNA, dynamic relaxation (`*CONTROL_DYNAMIC_RELAXATION`) | A gravity preload: a damped pseudo-dynamic run to static equilibrium before the transient analysis | The same aim; a static solve of the member alone, in one call |
+| Abaqus, a static (or `*GEOSTATIC`) step before the dynamic one | The initial state in equilibrium under gravity | The same |
+| OpenSees: gravity analysis, `loadConst`, then the time history | Standard in earthquake engineering: a structure starts in its own weight's equilibrium | The same |
+| Games (rigid parts: nothing sags) | — | No precedent |
+
+### Measured and rejected
+| Tried | Measured | Why rejected |
+|---|---|---|
+| **Small deformation**: K·u = f with every held node pinned (`docs/adr/0005/sag-small-deformation.diff`) | The board's sag right (5.93 mm), but the chord's second-order stretch (micrometres, at EA = 110 MN) left its nodes up to 1,108 m/s² from balance in the solver's members: 99–276 Newton iterations a step for eight steps, 1,688 over a second against 226 for the board laid straight | Not an equilibrium of the members the solver steps |
+| Large deformation with every held node pinned | The sag 4.8 % short: ends that cannot come closer hold it as a cable | Rollers |
+
+### Validation (`structure/sag_tests.rs`)
+- **A 4 m spruce board** (200 × 50 mm laid flat, 8 elements) held at its ends: its middle sags 5.930 mm against 5.918 mm by Euler–Bernoulli with its weight lumped at its nodes (+0.2 %: its shear; 5wL⁴/384EI, spread evenly, is 5.993 mm), tolerance 0.5 %. Its roller end slides in 22 µm; its velocities are kept.
+- **Then on a pin and a roller for a second**: laid straight, it falls 11.7 mm (twice its sag) and rings, 226 Newton iterations; settled, it moves under a nanometre, one iteration a step (60).
+- **Held at one node, or too little** (two neighbouring nodes, a 3.5 m overhang sagging 4 cm): left straight.
+
+### With it, how wood breaks is applied (the amendment above)
+| Most Newton iterations in a tick, at CI's length (ceiling) | Before both | The wood patch alone | The sag alone | Both |
+|---|---|---|---|---|
+| *log_bridge* (142) | 133 (tick 390, the nailing) | 181 | 106 (tick 1) | 127 (tick 390) |
+| *builders* (1,134) | 1,031 | 1,031 | 1,031 | 1,031 |
+| *bridge_demo* (680) | 618 | — | 626 | 623 |
+
+Every client within its ceiling (*log_bridge* 393 → 366 of 420, *builders* 1,176 of 1,294). Their hashes change, as intended (the members built start bent, and wood breaks and damps as validated); every other scene and every stress scene holds bit for bit. At full length *log_bridge* (1,800 ticks, its collapse and the pile after) takes most 396,288 Newton iterations in a tick (tick 1796), p99 3.3 s, worst 7.4 s on a busy machine, against 388,254, 1.5 s and 4.4 s with the guard's hole closed alone: the pile's convergence is what remains (`docs/g2p-plan.md`).

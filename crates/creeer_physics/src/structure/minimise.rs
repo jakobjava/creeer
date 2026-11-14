@@ -44,8 +44,9 @@ fn downhill(residual: &[DVec3], direction: &[DVec3]) -> f64 {
 }
 
 /// Newton/L-BFGS iterations with line search on the group's incremental potential, until
-/// the estimated remaining error is below the tolerance.
-pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) {
+/// the estimated remaining error is below the tolerance. Returns whether it got there before
+/// its `max_iterations` ran out.
+pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) -> bool {
     let t = Instant::now();
     let mut gradient: Vec<Vec<DVec3>> = members
         .iter()
@@ -125,6 +126,7 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
     // piles of sliding rocks creeping, 50–400 iterations a step (F6).
     let relinear = coupled.is_none() && rigid.iter().all(Option::is_some);
     let mut refactored = false;
+    let mut converged = false;
     for iteration in 0..max_iterations {
         // (Not at the very end: within ten tolerances the last iterate's matrix serves as well,
         // and making it again cost a stack of crates a tenth of its step.)
@@ -248,6 +250,7 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
             // are refreshed as below. (Stopping here without the refresh left a box starting
             // exactly on a ramp without friction for its first step, found in F5.)
             if lag_updates == 3 || !coupling.update_lag(&states(members)) {
+                converged = true;
                 break;
             }
             lag_updates += 1;
@@ -296,6 +299,7 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
             // Converged with the lagged quantities: refresh them (at most 3 times) and go on
             // if they moved (IPC's lagged friction iterations).
             if lag_updates == 3 || !coupling.update_lag(&states(members)) {
+                converged = true;
                 break;
             }
             crate::profile::add(crate::profile::Slot::LagUpdates, 1);
@@ -343,4 +347,5 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
         }
         members[0].1.timings.residual += t.elapsed();
     }
+    converged
 }

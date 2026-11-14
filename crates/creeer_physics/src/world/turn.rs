@@ -46,9 +46,11 @@ impl World {
     /// box turned more than twice [`MAX_TURN`] per substep.
     pub fn step(&mut self) {
         self.step_turned();
-        // Bodies put in since the last step have had their first (`Body::born`).
+        // Bodies put in since the last step have had their first (`Body::born`). Bodies whose
+        // solve ran out of iterations are taken as put where they are: what their contacts
+        // hold when found next is owed too (`Coupling::owe_all`).
         for body in &mut self.bodies {
-            body.born = false;
+            body.born = std::mem::take(&mut body.solver.unconverged);
         }
     }
 
@@ -239,6 +241,9 @@ impl Saved {
                 state.restore(&mut body.structure, &mut body.solver);
                 body.sleep = sleep;
                 body.crushing = crushing;
+                // The step is redone from its start: what its first try's solves did not reach
+                // is not this step's (`World::step` cleared it before).
+                body.solver.unconverged = false;
             }
             Self::Whole(saved) => *body = *saved,
         }
