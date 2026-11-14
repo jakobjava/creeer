@@ -604,15 +604,15 @@ The bound: the bodies' energy never above what they had plus what lifting the pu
 - **What a born body's contacts still hold after its first step is the motion's.** A 13.4 cm overlap is resolved 79 % in one 60 Hz step; the rest lifted the box 6.8 mm above where it rests (0.47 J).
 - **A ragdoll is still laid out inside what knocked it down** (the character's): now pushed out, not thrown.
 
-## Amended in G2.11 (2026-11-14): how wood breaks (fixed and validated; held back for a work ceiling and a blow-up it showed)
+## Amended in G2.11 (2026-11-14): how wood breaks (fixed and validated; applied once the two below were done)
 
-The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how brittle members break. Both are fixed and validated in `docs/adr/0005/brittle-elastic-and-wood-damping.diff`, **not applied**: with it, *log_bridge*'s work at CI's length would rise over its ceiling, and its full length showed a blow-up of the pile it leaves (below). The user's question, "do beams still break realistically?", has this answer: they did not fully before either.
+The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how brittle members break. Both are fixed and validated in `docs/adr/0005/brittle-elastic-and-wood-damping.diff`, **applied** with the amendment "a member made where it lies starts in its sag" (below), which took the work ceiling's rise away, after the guard's hole was closed (below). First held back: with it, *log_bridge*'s work at CI's length would rise over its ceiling, and its full length showed a blow-up of the pile it leaves (below). The user's question, "do beams still break realistically?", has this answer: they did not fully before either.
 
 ### The defects
 1. **A plank held 1.5 times its strength under a slow load.** A brittle member's bending capacity was σ·Z, the plastic section modulus (bh²/4). A modulus of rupture (MOR), the strength the tables give, is the stress at failure computed as if the beam stayed elastic: the breaking moment is MOR·bh²/6 (*Wood Handbook* ch. 5; ASTM D143; EN 1995-1-1 checks bending as M/W). A round member held 1.7 times.
 2. **A plank broke at a third to a half of its strength in fast loading, by its damping force.** A member's material damping acts in series with its plastic slider, so spring and dashpot together are capped at the capacity; a brittle member breaks when anything flows. Green woods' damping c = 0.02 s (ζ = c·ω/2) is 120 % of critical at a 2 m plank's first mode (19 Hz), where timber has about 1 % (its loss factor about 0.02 green, 0.008 seasoned: Wegst 2006, the sound's `sound/materials.ron`). In an impact's 0.5 ms substeps (γ = c/β ≈ 60) the dashpot carried most of the force: *log_bridge*'s plank broke at a spring moment of 23 % of its capacity under a crate and a man lying still on it. Timber is in fact *stronger* under fast loading (the duration-of-load effect: Wood 1951's Madison curve; Gerhards 1977). The bridge-site stream saw the same: a 25 kg block landing from 0.2 m broke a deck board, a 1 cm drop of a nailed bridge broke two nails and a stringer piece.
 
-### Decision (in the patch)
+### Decision (the patch, applied)
 - **Brittle members** (a material with no elongation at break, no joint) break in bending at σ·W_el, W_el = I/c from the section (`plastic.rs`, `Element::brittle`).
 - **Wood's damping from its own loss**: c = η/ω at 20 Hz, the first modes of what is built from it (a 2 m plank 19 Hz, a 3 m pole 18 Hz): 1.6·10⁻⁴ s for the green woods, 6.4·10⁻⁵ s for C24 (`data/materials/engineering.ron`). About 1 % of critical at 20 Hz, less below, more above (stiffness-proportional damping grows with frequency; a frequency-independent model is a limit). No tree sways by it: standing trees and felled parts do not bend in the solver. The sound keeps its own loss factors.
 - **The dashpot stays in series** (a dashpot beside a brittle member's slider was built and rejected, below).
@@ -627,7 +627,7 @@ The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how 
 | Wegst (2006), *Am. J. Bot.* 93; Ono & Norimoto (1983) | Wood's loss factor along the grain 0.006–0.012, nearly independent of frequency | The damping's value |
 | Chopra, *Dynamics of Structures*; Hall (2006), *EESD* 35 | Stiffness-proportional (Rayleigh) damping: ζ grows with ω; damping forces taken for stress at failure are spurious | Why c must be chosen at the members' frequencies, and its limit |
 
-### Validation (`structure/brittle_tests.rs` in the patch; `docs/physics/g2p-validation.md`)
+### Validation (`structure/brittle_tests.rs`; `docs/physics/g2p-validation.md`)
 | Case (green spruce from the materials table, MOR 41 MPa) | Before | After | Tolerance |
 |---|---|---|---|
 | ASTM D143 static bending, loaded to failure in about 10 s | MOR 61.6 MPa (1.50 times) | 41.07 MPa (+0.2 %) | 1 % |
@@ -704,3 +704,12 @@ A rigid item made a member (to be nailed, set as a post, joined to a tree: `make
 - **A 4 m spruce board** (200 × 50 mm laid flat, 8 elements) held at its ends: its middle sags 5.930 mm against 5.918 mm by Euler–Bernoulli with its weight lumped at its nodes (+0.2 %: its shear; 5wL⁴/384EI, spread evenly, is 5.993 mm), tolerance 0.5 %. Its roller end slides in 22 µm; its velocities are kept.
 - **Then on a pin and a roller for a second**: laid straight, it falls 11.7 mm (twice its sag) and rings, 226 Newton iterations; settled, it moves under a nanometre, one iteration a step (60).
 - **Held at one node, or too little** (two neighbouring nodes, a 3.5 m overhang sagging 4 cm): left straight.
+
+### With it, how wood breaks is applied (the amendment above)
+| Most Newton iterations in a tick, at CI's length (ceiling) | Before both | The wood patch alone | The sag alone | Both |
+|---|---|---|---|---|
+| *log_bridge* (142) | 133 (tick 390, the nailing) | 181 | 106 (tick 1) | 127 (tick 390) |
+| *builders* (1,134) | 1,031 | 1,031 | 1,031 | 1,031 |
+| *bridge_demo* (680) | 618 | — | 626 | 623 |
+
+Every client within its ceiling (*log_bridge* 393 → 366 of 420, *builders* 1,176 of 1,294). Their hashes change, as intended (the members built start bent, and wood breaks and damps as validated); every other scene and every stress scene holds bit for bit.

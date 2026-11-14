@@ -11,6 +11,8 @@ use rayon::prelude::*;
 mod added;
 mod assemble;
 mod booked;
+#[cfg(test)]
+mod brittle_tests;
 mod buckling;
 #[cfg(test)]
 mod buckling_tests;

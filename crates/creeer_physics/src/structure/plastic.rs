@@ -31,6 +31,14 @@
 //! depth, torsional shear strain over √3) breaks the member once it exceeds the material's
 //! elongation at break. Necking is not modelled: past its ultimate strength a member flows
 //! on at it until it breaks, where a real bar would lose strength at its narrowest point.
+//!
+//! **Brittle members** (a material with no elongation at break: wood, stone, concrete, glass,
+//! ice; G2.11, `docs/physics/g2p-validation.md`) break in bending at σ·W, the elastic section
+//! modulus (bh²/6 for a rectangle), not the plastic one: a modulus of rupture is the stress at
+//! failure as if the beam were elastic to the end (*Wood Handbook* ch. 5, ASTM D143), and on Z
+//! a plank carried 1.5 times its breaking moment. Their dashpot stays in series: what it adds
+//! to a member's force is c·ω of it at a vibration of ω, a percent or two with a timber's own
+//! damping (`data/materials/engineering.ron`).
 
 use super::Structure;
 use super::element::{Element, MEASURES, Stiffness};
@@ -94,12 +102,21 @@ impl Element {
         } else {
             (1.0 - (axial / n_p) * (axial / n_p)).max(0.0)
         };
-        let (my, mz) = (
-            sy * sec.plastic_modulus[0] * room,
-            sy * sec.plastic_modulus[1] * room,
-        );
+        // A brittle member breaks in bending at its elastic section modulus (module docs).
+        let modulus = if self.brittle() {
+            [sec.i_y / sec.extent[1], sec.i_z / sec.extent[0]]
+        } else {
+            sec.plastic_modulus
+        };
+        let (my, mz) = (sy * modulus[0] * room, sy * modulus[1] * room);
         let caps = [n_p, sy / 3f64.sqrt() * sec.plastic_torsion, my, my, mz, mz];
         (caps, force)
+    }
+
+    /// Whether the member is brittle (module docs): of a material that breaks without
+    /// elongating, and no joint (a joint's fasteners have their own law, `fastened.rs`).
+    pub(crate) fn brittle(&self) -> bool {
+        !self.is_joint() && self.material.elongation <= 0.0
     }
 
     /// What each measure carries before it flows in a step from elastic measures `s_hat`,

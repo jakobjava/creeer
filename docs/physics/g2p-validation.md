@@ -1,6 +1,6 @@
 # G2P validation report (tick time, G2.11 A6)
 
-What changed in the physics for G2P's work brought forward into G2.11 (`docs/g2p-plan.md`), and what proves it. Every other physics test passes at its present tolerance (`cargo test -p creeer_physics`, 225 tests, the solver's golden hashes among them, bit for bit).
+What changed in the physics for G2P's work brought forward into G2.11 (`docs/g2p-plan.md`), and what proves it. Every other physics test passes at its present tolerance (`cargo test -p creeer_physics`, 230 tests with this report's own, the solver's golden hashes among them).
 
 ## A body put into the world inside another (ADR-0005, amended in G2.11)
 
@@ -18,11 +18,38 @@ The tenth allowed above m·g·d is the limit recorded in ADR-0005: what a new bo
 
 **In the play scene** (`creeer_server/src/play/break_probe.rs`): across *log_bridge*'s breaking tick the world's energy rose from 4,299 J to 388,487 J before the change; after it, it only falls (the audit: `docs/g2p-plan.md`).
 
-## How wood breaks (ADR-0005, G2.11: fixed in a patch, held back)
+## What a solve that ran out of iterations leaves (ADR-0005, amended in G2.11)
+
+**The physics.** A Newton solve stopped at its iteration limit ends at no minimum of the step's incremental potential; it may leave bodies pressed into each other. That overlap's energy never existed: resolving it may move the bodies apart, never throw them.
+
+**The case** (`creeer_server/src/play/break_probe.rs`, by hand): *log_bridge* with the wood patch, the pile in the gap (a fallen man, two crates, the plank's pieces), play ticks 1020–1100 from the same start.
+
+| Measure | Before | After |
+|---|---|---|
+| the most energy found in its contacts | 233 GJ (tick 1029) | — |
+| the fastest body | 170 km/s (the man's segments) | 9.4 m/s (a 0.9 kg piece thrown at the plank's break, falling) |
+| the world's energy over the 80 ticks | rose to 3·10⁹ J | fell from −2,750 J to −4,978 J (rose once by 25 J, a crate rocking on the pile) |
+| the pile | thrown apart | at rest from tick 1064 (0.008 J of motion at 1096) |
+
+Where every solve converges nothing changes, bit for bit: every physics test, every play scene at CI's length, every stress scene.
+
+## A member made where it lies starts in its sag (ADR-0005, amended in G2.11)
+
+**The physics.** A board lying across two sills is bent by its weight before anyone touches it. Made a member straight, it falls into its bend and rings at its first mode; it should start in the static equilibrium of its weight on its supports, which let its ends slide (a pin and rollers).
+
+**The case** (`structure/sag_tests.rs`): a 4 m spruce board (C24: E 11 GPa, 420 kg/m³), 200 × 50 mm laid flat, 8 elements, held at its ends.
+
+| Measure | Reference | Measured | Tolerance |
+|---|---|---|---|
+| its middle's sag | 5.918 mm (Euler–Bernoulli, its weight lumped at its 9 nodes; 5.993 mm spread evenly) | 5.930 mm (+0.2 %, its shear) | 0.5 % |
+| on a pin and a roller for a second, settled: how far its middle moves | 0 | under 1 nm (straight: 11.7 mm, twice its sag) | 10⁻⁶ of its sag |
+| Newton iterations over that second | — | 60, one a step (straight: 226) | one a step |
+
+## How wood breaks (ADR-0005, G2.11: fixed, applied 2026-11-14)
 
 **The physics.** A timber member breaks in bending where the stress the tables give reaches its strength: the modulus of rupture (MOR) is computed from the breaking load as if the beam stayed elastic, so the breaking moment is MOR·W_el (bh²/6 for a rectangle). Its damping (losses in joints and connections) must not count towards its strength; timber is, if anything, stronger under fast loading.
 
-**The cases** (`structure/brittle_tests.rs` in `docs/adr/0005/brittle-elastic-and-wood-damping.diff`): ASTM D143's static bending of green spruce from the materials table (MOR 41 MPa, E 9.2 GPa): a 50 × 50 mm bar on a 710 mm span, pinned at one end and on a roller at the other, loaded at its middle until it breaks.
+**The cases** (`structure/brittle_tests.rs`, from `docs/adr/0005/brittle-elastic-and-wood-damping.diff`): ASTM D143's static bending of green spruce from the materials table (MOR 41 MPa, E 9.2 GPa): a 50 × 50 mm bar on a 710 mm span, pinned at one end and on a roller at the other, loaded at its middle until it breaks.
 
 | Case | Measure | Before | With the patch | Tolerance |
 |---|---|---|---|---|
