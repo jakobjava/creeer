@@ -86,7 +86,8 @@ impl Apart {
                 self.waiting.push((id, clock));
                 continue;
             };
-            if old.frame.members != frame.members {
+            // (By their count: a large structure's members compared each frame cost tens of µs.)
+            if old.frame.members.len() != frame.members.len() {
                 let fewer = frame.members.len() < old.frame.members.len();
                 let guess = fewer && !self.told.contains_key(&id);
                 if let (true, Some(was)) = (guess, old.pose) {

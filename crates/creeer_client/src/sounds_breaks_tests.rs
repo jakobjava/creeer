@@ -96,7 +96,10 @@ fn what_came_into_view_with_a_structure_is_not_its_piece() {
     let none = HashSet::new();
     let (whole, b) = (deck(4), board());
     let off = (DVec3::new(10.5, -0.1, 0.0), DQuat::IDENTITY);
-    let start = [(EntityId(1), &whole, Some(AT)), (EntityId(2), &b, Some(off))];
+    let start = [
+        (EntityId(1), &whole, Some(AT)),
+        (EntityId(2), &b, Some(off)),
+    ];
     assert!(apart.step(&start, &none, 0.0).is_empty());
     let rest = deck(3);
     let now = [(EntityId(1), &rest, Some(AT)), (EntityId(2), &b, Some(off))];
