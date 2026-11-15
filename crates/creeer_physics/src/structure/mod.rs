@@ -78,6 +78,8 @@ mod step;
 mod step_flows;
 #[cfg(test)]
 mod validation_tests;
+#[cfg(test)]
+mod withdrawal_tests;
 
 pub use added::AddedMass;
 pub use builder::StructureBuilder;

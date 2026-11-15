@@ -68,7 +68,7 @@ The survey is in `docs/g2-plan.md` ("Prior work"); what decided this ADR:
 
 - A joint's rotation about its lateral axes (members rocking on each other) is resisted by its equivalent bending stiffness and capped at F_y·L/2, not by the members bearing on each other. Members colliding with each other come in G2.5.
 - The backbone is piecewise linear (elastic, linear hardening, plateau), not Foschi's exponential, and has no falling branch (failure at the last slip). There is no cyclic pinching (CASHEW).
-- Withdrawal is brittle at its capacity, with no slip before it.
+- Withdrawal is brittle at its capacity, with no slip before it. (Replaced in G2.11: a fastener pulled yields and draws out along a falling curve, below.)
 
 ## G2.2: the laws from the fasteners (2026-10-23)
 
@@ -280,3 +280,57 @@ Found building the bridge site's deck (ADR-0039): a player's J could not nail tw
 | A joint refastened with the law of two, loaded | moves as a joint made with that law, to 10⁻¹² m; turns by T/k (0.0100 rad, then 0.0025) |
 
 **Limits:** a joint's nails are known by their count and spread only, so a third nail driven where the second was is not refused for its spacing (only the first's place is known). A joint of nails of two sizes is refused another. The joint is at the crossing's middle: nails off it stiffen its turning, they do not shift it.
+
+## G2.11: a fastener pulled yields and draws out (2026-11-15, stream A6)
+
+**Why.** At the bridge site a builder's held post struck the built footbridge, and in one server tick sixteen or more deck nails let go, pulled with 583–1,616 N against a withdrawal of 706 N (`client::bridge_bench`, ADR-0043's gate: a client's work 514 against 52). A nail's withdrawal was checked only after the step and let go at once (`Fastened::withdrawn`): a strike carried many nails to up to 2.3 times their capacity in one step, before any of them gave, and each took only its elastic energy (about 0.03 J) with it. The joints' damping had hidden this until wood's damping became its own (ADR-0005, G2.11: 120 % of critical at 20 Hz before).
+
+**Prior work** (for what is decided here; the laws' sources are G2.2's above):
+
+| Source | What it says | For Creëer |
+|---|---|---|
+| EN 1995-1-1 §8.3.2 | Smooth nails: F_ax = f_ax·d·t_pen with f_ax = 20·10⁻⁶·ρ_k², from 8·d (nothing) to 12·d (all); head pull-through 70·10⁻⁶·ρ_k²·d_h²; two thirds for timber nailed near fibre saturation that dries under load | The capacity (G2.2, `law.rs`), unchanged |
+| EN 1995-1-1 §8.3.3 (eq. 8.27, 8.28) | Pull and slip together: F_ax/R_ax + F_la/R_la ≤ 1 for smooth nails, squared terms for others | A capacity, so it lessens what the fastener holds in pull while it slips across, rather than breaking it |
+| *Wood Handbook* (FPL-GTR-282, 2021), ch. 8 (Rammer) | Withdrawal of bright smooth nails from side grain p = 54.12·G^2.5·D·L (N, mm; a mean); the maximum load "occurs at relatively small values of displacement" (its Fig. 8-2); green wood pulled at once holds as seasoned | The peak within a small slip: here the joint's elastic rise, a tenth of a millimetre at the bearing's stiffness. EN's value is used (about 0.6 of the handbook's mean for C24) |
+| Zhang et al. (2024), "Experimental investigation on withdrawal resistance performance of nails in southern pine", *Eng. Struct.* (doi 10.1016/j.engstruct.2024.117755) | Smooth-shank nails' load–slip in three stages: a linear rise, a plunge of 70–90 % of the load after the peak, then failure; they fail by the shank sliding in the wood (from its abstract: the full text could not be read here) | The falling branch: past the peak a fastener holds a fifth of it (`SLIDING`) |
+| Skulteti et al. (1997), FPL; *Wood Handbook* ch. 8 | Smooth nails hold by friction on the shank, greatest just after driving; ring-shank nails about twice | Friction: what it holds falls with what is still in the wood |
+| Gečys, Bader, Olsson & Kajėnas (2019), *Constr. Build. Mater.* 228:116702 | Laterally loaded nails and screws: the withdrawal capacity (rope effect) does not change the initial slip modulus but shapes the slip curve at large slips, up to 15 mm | What pulling does to a slipping nail is §8.3.3's interaction (kept); the rope effect is G2.2's |
+| Members' plasticity (ADR-0005, `plastic.rs`) | Capacities from the start of the step, yielding within the step's minimisation, its work dissipated | The same machinery for the pull |
+
+**Decision** (`structure/fastened.rs`, `plastic.rs`, `step_flows.rs`):
+- **In tension a joint yields within the step at what its fasteners hold**, perfectly plastic within the step as members' hinges are, scaled for the series damper as they are (`Element::pulled`): it draws. What they hold is the withdrawal while undrawn, then their sliding friction, a fifth of it (`SLIDING`), falling with what is still in the wood to nothing when drawn by the joint's last slip (`Element::pull_hold`), lessened by the slip force by §8.3.3's interaction (`Element::pull_capacity`): a joint slipping at its peak holds no pull.
+- **What it holds is the step's start's** (drawn as far as the last step left it), as members' capacities are: within a step the incremental potential stays convex. A falling branch inside the step makes it non-convex (the step's matrix indefinite); stepped, the fall lags by a step (Limits).
+- **Out at a slip, not at a force**: drawn by its last slip, the joint lets go (`Element::drawn_free`). The check after the step at a force is gone.
+- **Pressed back, a drawn fastener slides back in at the same hold** until the parts bear again; undrawn, the bearing flows as before.
+- **Its work is plastic work** (`StepFlows::work`), booked with the members' (`ImplicitSolver::plastic_work`); a drawing joint counts as flowing.
+- **A soil spring's tension is its skin friction**, its bearing both ways: not a withdrawal, it never pulls out (G2.4), bit for bit as before.
+- **The step's matrix stays the elastic one** (ADR-0004): the yielding's tangent enters the solve through its quasi-Newton (L-BFGS) updates, as members' hinges and the joints' slip across do.
+- **Nothing more is kept**: the drawn length is the joint's axial plastic offset, and its last slip is read back from its equivalent member: no save or protocol change.
+- The stress overlay (`Structure::carried`) measures a joint's pull against what it holds drawn as it is, and how far it is drawn towards out.
+
+**Measured and rejected:**
+
+| Tried | Measured | Why rejected |
+|---|---|---|
+| The fall within the step (the hold falling with the draw inside the step's minimisation) | Not built: softening makes the incremental potential non-convex where the fall is steeper than the masses' β²-stiffness (a 1 kg node at 60 Hz: 14 kN/m against 35 kN/m for a nail's fall to nothing over its last slip; a plunge is a vertical fall) | Stepped instead (Limits); members' hardening is in the step because it keeps it convex |
+| The energy audit on a 10 kg block drawing the nail at 0.5 m/s in 60 Hz steps | 2.29 J booked of the 1.25 J the block had: under Newmark's trapezoid a force that starts within a step (the nail yielding from rest) acts for the whole step in the incremental potential and for half of it in the velocity: the step's own error, a member's alike | The audit is taken where the pull is slow (Validation) |
+
+**With it, at the bridge site** (`client::bridge_bench`, the builder holding the post beside the built footbridge; ADR-0043's gate, ceilings 52 and 52 lossless, 53 and 49 over the slow link): her client's most Newton iterations in a tick and its 99th percentile, 514 and 132 → 47 and 47 lossless, 48 and 44 over the slow link (what the gate was set from before the wood was fixed): the deck's nails no longer let go under the held post.
+
+**Validation** (`structure/withdrawal_tests.rs`; `docs/physics/g2p-validation.md`), a 4 × 100 mm nail through 50 mm of C24 into 50 mm more (withdrawal 705.6 N, last slip 20 mm):
+
+| Test | Before | After |
+|---|---|---|
+| Pulled at 2 mm/s by a stiff rod: its peak | let go at once at 706 N, drawn 0 | 705.4 N (1 %) |
+| Its pull drawn 5, 10, 15 mm against 0.2·R·(1 − w/20 mm) | — | 105.9, 70.7, 35.4 N against 105.6, 70.5, 35.1 (2 % of R) |
+| Drawn when it lets go | 0 | 20.03 mm (1 %) |
+| Plastic work booked, against the work done less what it holds and the jolt past its peak; against its curve's area | 0 | 1.419 J against 1.428 and 1.411 J (1 %) |
+| A board nailed at five crossings, its end pulled up by 1 kN for 50 ms | all five let go, one a tick: torn off | three let go (ticks 2, 3, 3); the two farthest hold |
+
+Every other physics test as before (235 with these, the solver's golden hashes among them; `fastened_tests.rs`' pulled, pressed and interacting joints let go and hold as before), and `creeer_building`'s.
+
+**Limits** (also in `docs/future-improvements.md`):
+- **The fall lags a step.** Within a step a fastener draws at what it held at the step's start: one struck at v draws up to v·h at its peak before it slides (at 2 m/s, 33 mm in a 60 Hz step; 1 mm in an impact's 0.5 ms substep), and takes that much more work.
+- **Out at the joint's last slip** (the lateral backbone's, `failure_slip` in `data/fasteners.ron`: 20 mm for a 100 mm nail), not at its pointside penetration (50 mm through a 50 mm board): a joint does not keep its fasteners' penetration (keeping it changes the save format). A nail drawn out takes 40 % of the work a whole penetration's friction would.
+- **A fifth after the peak for every fastener** (smooth nails' measured plunge): pegs hold by friction alike; a lashing's cord would snap, not slide.
+- **A drawn fastener pushed back in regains its peak** once wholly back (the drawn length is its offset, not the most it ever drew).

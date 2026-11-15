@@ -95,7 +95,7 @@ impl Element {
         let force = self.stiffness.apply(s);
         let axial = force[0];
         // A joint's slip and its bearing do not share a section: its own interaction is the
-        // fasteners' (`Fastened::withdrawn`). (A soil spring's skin friction is far below its
+        // fasteners' (`Element::pull_capacity`). (A soil spring's skin friction is far below its
         // pressure across: shared, a post's turning lost its springs' hold, ADR-0033.)
         let room = if self.is_joint() {
             1.0
@@ -123,7 +123,12 @@ impl Element {
     /// with damping `gamma`: the capacities over 1 + γ, the scaled flows' (`Flow::scaled`)
     /// bit for bit.
     pub(crate) fn limits(&self, s_hat: &[f64; MEASURES], gamma: f64) -> [f64; MEASURES] {
-        self.capacity_values(s_hat).0.map(|c| c / (1.0 + gamma))
+        let mut limits = self.capacity_values(s_hat).0.map(|c| c / (1.0 + gamma));
+        // A joint's fasteners pull out before its bearing flows (`fastened.rs`).
+        if let Some(pull) = self.pull_capacity(s_hat) {
+            limits[0] = limits[0].min(pull / (1.0 + gamma));
+        }
+        limits
     }
 
     /// Whether measures `s` split with no plastic part at all: what `plastic_split_from`
@@ -165,12 +170,18 @@ impl Element {
             guess[MEASURES..].fill(0.0);
             return [0.0; MEASURES];
         }
+        // A joint's fasteners pulling out (`fastened.rs`), their hold scaled as the flows are.
+        let pull = (self.pull_capacity(flows.s_hat))
+            .map(|c| c / (1.0 + self.material.damping / flows.step.1));
         let flows = &flows.get(self)[1];
         let k = |m: usize, n: usize| self.stiffness.entry(m, n);
         let mut p = [0.0; MEASURES];
         for m in 0..2 {
             if k(m, m) > 0.0 {
-                p[m] = flows[m].increment_from(s[m], k(m, m), &mut guess[m]);
+                p[m] = match pull {
+                    Some(t) if m == 0 => self.pulled(s[0], k(0, 0), t, &flows[0], &mut guess[0]),
+                    _ => flows[m].increment_from(s[m], k(m, m), &mut guess[m]),
+                };
             }
         }
         // End-moment pairs (a, b) about each axis are coupled by k₁₂: coordinate descent,
@@ -294,19 +305,6 @@ impl Structure {
                 // Compressed enough to be split (`buckling.rs`), on its elastic part.
                 let elastic = std::array::from_fn(|m| s[m] - p[m]);
                 let wants = splits && e.wants_split(&elastic);
-                // A joint's fasteners pulled out (`fastened.rs`): brittle, it lets go at once.
-                if let Some(f) = e.fastened
-                    && f.withdrawn(&e.stiffness.apply(&elastic), e.rest_length)
-                {
-                    e.broken = true;
-                    e.stiffness = Stiffness::zeroed();
-                    let y = Yielding {
-                        broke: 1,
-                        work: dissipated,
-                        ..Yielding::default()
-                    };
-                    return (y, false);
-                }
                 if p.iter().all(|v| *v == 0.0) {
                     return (Yielding::default(), wants);
                 }
@@ -315,15 +313,17 @@ impl Structure {
                 }
                 let strain = e.strain_of(&p);
                 e.plastic_strain += strain;
-                let broke = e.plastic_strain > e.material.elongation;
+                // A joint lets go at its last slip across, or drawn out (`fastened.rs`).
+                let broke = e.plastic_strain > e.material.elongation || e.drawn_free();
                 if broke {
                     e.broken = true;
                     e.stiffness = Stiffness::zeroed();
                 }
+                let drawing = e.is_joint() && p[0] > FLOWING * e.rest_length;
                 let y = Yielding {
                     yielded: 1,
                     broke: usize::from(broke),
-                    flowing: usize::from(strain > FLOWING),
+                    flowing: usize::from(strain > FLOWING || drawing),
                     work: dissipated,
                 };
                 (y, wants && !broke)

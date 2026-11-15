@@ -13,8 +13,12 @@
 //!   fastener's yield, harden it to its peak and break it at its last slip: Johansen's
 //!   ductile modes (EN 1995-1-1 §8.2) as the members' own plasticity;
 //! - **along the fastener** the joint presses on the wood (bearing, stiff and strong) and
-//!   pulls the fastener out (withdrawal): a capacity of its own, brittle, met with the slip
-//!   force by EN 1995-1-1 §8.3.3's interaction (`Fastened::withdrawn`);
+//!   pulls the fastener out (withdrawal, G2.11): in tension it yields within the step at its
+//!   withdrawal capacity, lessened by its slip force by EN 1995-1-1 §8.3.3's interaction, as
+//!   the slip yields across. Once drawn, it slides on at its sliding friction, a fifth of its
+//!   peak ([`SLIDING`]), falling as it draws further, and it is out, and lets go, when drawn by
+//!   its last slip ([`Element::pull_capacity`], [`Element::pulled`]). Pushed back, a drawn
+//!   fastener slides back in at the same friction until the parts bear again;
 //! - **turning about the fastener** resists by its stiffness and yields at its torque: one
 //!   nail is nearly a pin, a group of n holds Σ K·r².
 //!
@@ -22,7 +26,9 @@
 //! collides as nothing (`extent` 0).
 
 use super::element::{Element, MEASURES};
+use super::flow::Flow;
 use super::section::{Material, RateSensitivity, Section};
+use creeer_math::det::pow;
 use creeer_math::glam::DQuat;
 
 /// The equivalent member's Φ: shear dominates its lateral stiffness a hundredfold, so it
@@ -132,30 +138,114 @@ impl JointLaw {
     }
 }
 
-impl Fastened {
-    /// Whether a joint member of length `length` with forces `force` (its measures' K·s) has
-    /// its fasteners pulled out: tension along it against withdrawal, with the slip force.
-    pub(crate) fn withdrawn(&self, force: &[f64; MEASURES], length: f64) -> bool {
-        let pull = force[0];
-        if pull <= 0.0 {
-            return false;
+/// What a fastener drawn from its hole still holds against pulling, of its peak. A smooth nail
+/// holds by the friction of the wood on its shank; once the peak is passed and the shank slides,
+/// the load drops by 70–90 % (Zhang et al. 2024, *Eng. Struct.*, smooth-shank nails in
+/// southern pine: an elastic rise, a plunge, failure by the shank sliding): a fifth, the middle
+/// of that. The same for every fastener (ADR-0033, G2.11: one law).
+pub const SLIDING: f64 = 0.2;
+
+impl Element {
+    /// Whether the joint's tension is its fasteners' withdrawal: a soil spring's is not (its skin
+    /// friction is its bearing both ways, and it never pulls out, G2.4: its withdrawal is
+    /// `f64::MAX`).
+    fn pulls_out(&self) -> Option<Fastened> {
+        self.fastened.filter(|f| f.withdrawal < f64::MAX)
+    }
+
+    /// How far the joint's fasteners draw before they are out (m): its last slip, as its
+    /// equivalent member keeps it (`JointLaw::equivalent`: its plastic slip at failure over its
+    /// length, and its peak's elastic slip). A fastener's own penetration is not kept.
+    fn drawn_out(&self, f: &Fastened) -> f64 {
+        let length = self.rest_length;
+        let slip_modulus = self.material.shear_modulus * self.section.area
+            / (length * (1.0 + 1.0 / SHEAR_DOMINATED));
+        self.material.elongation * length + f.lateral / slip_modulus
+    }
+
+    /// What of its withdrawal the joint's fasteners hold, drawn as far as they are: all of it
+    /// until they are drawn, then their sliding friction ([`SLIDING`]), falling with what is
+    /// still in the wood to nothing at their last slip. 1 if its tension is not a withdrawal.
+    pub(crate) fn pull_hold(&self) -> f64 {
+        let Some(f) = self.pulls_out() else {
+            return 1.0;
+        };
+        let drawn = self.plastic[0];
+        if drawn <= 0.0 {
+            1.0
+        } else {
+            SLIDING * (1.0 - drawn / self.drawn_out(&f)).max(0.0)
         }
+    }
+
+    /// How far its fasteners are drawn towards out (0–1; 0 if its tension is not a withdrawal).
+    pub(crate) fn drawn_share(&self) -> f64 {
+        self.pulls_out().map_or(0.0, |f| {
+            (self.plastic[0].max(0.0) / self.drawn_out(&f)).min(1.0)
+        })
+    }
+
+    /// Whether its fasteners are out: drawn by their last slip. It lets go.
+    pub(crate) fn drawn_free(&self) -> bool {
+        self.drawn_share() >= 1.0
+    }
+
+    /// The pull (N) the joint's fasteners hold in a step whose elastic measures at its start
+    /// (its velocity reference) are `s_hat`, if its tension is their withdrawal: what they hold
+    /// drawn as they are ([`Self::pull_hold`]), lessened by the slip force they carry
+    /// (EN 1995-1-1 §8.3.3: (F_ax/R_ax)^e + (F_la/R_la)^e ≤ 1; e = 1 for smooth nails, 2 for
+    /// other fasteners). A joint slipping at its peak holds no pull: it draws.
+    pub(crate) fn pull_capacity(&self, s_hat: &[f64; MEASURES]) -> Option<f64> {
+        let f = self.pulls_out()?;
+        let force = self.stiffness.apply(s_hat);
         // Each plane's shear is its end moments' sum over the length.
-        let (vy, vz) = (
+        let length = self.rest_length;
+        let slip = creeer_math::det::hypot(
             (force[2] + force[3]) / length,
             (force[4] + force[5]) / length,
         );
-        let slip = (vy * vy + vz * vz).sqrt();
-        let e = self.interaction;
-        // Beyond the interaction, not on it: a joint slipping at its peak (its ratio 1, to
-        // rounding) holds until something pulls (a post's soil, which never pulls apart, broke
-        // at its full pressure on it).
-        let slipping = (slip / self.lateral).min(1.0);
-        creeer_math::det::pow(pull / self.withdrawal, e) + creeer_math::det::pow(slipping, e) > 1.0
+        let ratio = (slip / f.lateral).min(1.0);
+        let e = f.interaction;
+        #[allow(clippy::float_cmp)] // smooth nails' linear interaction, exactly
+        let room = if e == 1.0 {
+            1.0 - ratio
+        } else {
+            pow(1.0 - pow(ratio, e), 1.0 / e)
+        };
+        Some(f.withdrawal * self.pull_hold() * room)
     }
-}
 
-impl Element {
+    /// The plastic increment along a joint whose fasteners hold `pull` (N) in tension, for its
+    /// measure `x` and stiffness `k`: past its hold it draws, perfectly plastic within the step
+    /// (the hold is the step's start's, as members' capacities are). Pressed, a drawn fastener
+    /// slides back in at the same hold until the parts bear again; then, or undrawn, the bearing
+    /// flows as before. `pull` and `bearing` scaled alike (the series damper, `plastic.rs`).
+    pub(crate) fn pulled(&self, x: f64, k: f64, pull: f64, bearing: &Flow, guess: &mut f64) -> f64 {
+        if x >= 0.0 {
+            return (x - pull / k).max(0.0);
+        }
+        let drawn = self.plastic[0].max(0.0);
+        if drawn <= 0.0 {
+            return bearing.increment_from(x, k, guess);
+        }
+        let back = (-x - pull / k).max(0.0);
+        if back <= drawn {
+            return -back;
+        }
+        -(drawn + bearing.increment_from(-x - drawn, k, guess))
+    }
+
+    /// The plastic work (J) of increment `p` along such a joint ([`Self::pulled`]), `pull` and
+    /// `bearing` unscaled.
+    pub(crate) fn pulled_work(&self, p: f64, pull: f64, bearing: &Flow) -> f64 {
+        if p >= 0.0 {
+            return pull * p;
+        }
+        let drawn = self.plastic[0].max(0.0);
+        pull * (-p).min(drawn) + bearing.work((-p - drawn).max(0.0))
+    }
+
+    /// Whether it is a fastened joint, not a member.
     /// Whether it is a fastened joint, not a member.
     pub(crate) fn is_joint(&self) -> bool {
         self.fastened.is_some()

@@ -16,6 +16,6 @@ collapse 600 a6757c66464a3d9d
 drop 300 0d63d35f82755fa4
 builders 600 fccc13ce4fdb4d9b
 log_bridge 600 78fff589e7cdb132
-bridge_demo 150 e1687e0c9569e396
-builders 1800 80ffd1e368fa2e3b
-log_bridge 1800 7956011723b113d1
+bridge_demo 150 44203b8b070a20f2
+builders 1800 46063a7e782b6b20
+log_bridge 1800 0260dde8baacb557

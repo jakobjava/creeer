@@ -1,6 +1,6 @@
 # G2P validation report (tick time, G2.11 A6)
 
-What changed in the physics for G2P's work brought forward into G2.11 (`docs/g2p-plan.md`), and what proves it. Every other physics test passes at its present tolerance (`cargo test -p creeer_physics`, 230 tests with this report's own, the solver's golden hashes among them).
+What changed in the physics for G2P's work brought forward into G2.11 (`docs/g2p-plan.md`), and what proves it. Every other physics test passes at its present tolerance (`cargo test -p creeer_physics`, 235 tests with this report's own, the solver's golden hashes among them).
 
 ## A body put into the world inside another (ADR-0005, amended in G2.11)
 
@@ -55,3 +55,20 @@ Where every solve converges nothing changes, bit for bit: every physics test, ev
 |---|---|---|---|---|
 | loaded to the breaking load in about 10 s, 60 Hz steps | MOR = 3PL/(2bh²) at the breaking load | 61.6 MPa | 41.07 MPa | within 1 % of 41.0 |
 | loaded to it in 30 ms, 0.5 ms steps (an impact's) | the largest elastic moment before it broke, of MOR·W_el = 854 N·m | 400 N·m (47 %) | 846 N·m (99.0 %) | 97–100 % |
+
+## A nail pulled out (ADR-0033, amended in G2.11)
+
+**The physics.** A smooth nail resists pulling by the friction of the wood on its shank: its load rises to its withdrawal capacity within a small slip (EN 1995-1-1 §8.3.2: 20·10⁻⁶·ρ²·d·t_pen; *Wood Handbook* ch. 8), then drops as the shank slides (by 70–90 %: Zhang et al. 2024) and falls further as it draws, until it is out. A nail pulled harder than it holds does not let go at once: it draws, taking the work of its friction, and passes what it cannot hold to the nails beside it.
+
+**The cases** (`structure/withdrawal_tests.rs`), a 4 × 100 mm nail through a 50 mm C24 board into another (G2.2's law: withdrawal 705.6 N, last slip 20 mm), pulled by a stiff steel rod whose end is drawn away at 2 mm/s, as a testing machine pulls; and a 2 m board nailed at five crossings, its end pulled up by 1 kN for 50 ms.
+
+| Case | Measure | Before | After | Tolerance |
+|---|---|---|---|---|
+| pulled slowly | its peak pull | 638 N in its last tick, then gone at once (drawn 0) | 705.4 N | within 1 % of 705.6 |
+| | its pull drawn 5 / 10 / 15 mm, against the curve 0.2·R·(1 − w/20 mm) | — | 105.9 / 70.7 / 35.4 N against 105.6 / 70.5 / 35.1 | within 2 % of R |
+| | drawn when it lets go | 0 (let go at its peak) | 20.03 mm | within 1 % of its last slip |
+| | the plastic work booked, against the work done on it less what it holds and the jolt at its peak (0.64·R²/2k = 0.035 J) | 0 | 1.419 J against 1.428 J (−0.6 %) | 1 % |
+| | the same, against the area under its curve | — | 1.419 J against 1.411 J (+0.6 %) | 1 % |
+| the board's end pulled up by 1 kN for 50 ms | nails let go, tick by tick | all five, one a tick from the first (ticks 0, 1, 2, 3 and 28): torn off | three (ticks 2, 3, 3); the two farthest hold | none in the first tick; at most three |
+
+The work a step books for a fastener is what it holds at the step's start times the way it drew in the step: in an impact's 0.5 ms substeps exact to a millimetre's draw. Under Newmark's trapezoid a fastener (or a member) that starts to yield inside a step books more than the motion it stops (a 10 kg block at 0.5 m/s on the nail: 2.29 J booked of 1.25 J: the step's own error where a force starts within it), so the audit is taken where the pull is slow.

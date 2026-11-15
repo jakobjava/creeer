@@ -19,8 +19,8 @@ pub struct Carried {
     /// - A member: its plastic capacity's use, as [`Structure::utilization`] (for brittle wood,
     ///   its strength's).
     /// - A joint: the most of its fasteners' pull-out interaction, (F_ax/R_ax)^e + (F_la/R_la)^e
-    ///   (EN 1995-1-1 §8.3.3, as `Fastened::withdrawn` breaks it), and of its slip's way to its
-    ///   last slip.
+    ///   (EN 1995-1-1 §8.3.3, R_ax what they hold drawn as they are: `Element::pull_capacity`),
+    ///   and of its way to its last slip, across or drawn.
     pub share: f64,
     /// A member: its tension (N; compression negative). A joint: its fasteners' pull (N, apart
     /// positive).
@@ -28,7 +28,8 @@ pub struct Carried {
     /// A member: its largest bending moment at either end (N·m). A joint: its fasteners' slip
     /// force (N).
     pub across: f64,
-    /// A joint: how far it has slipped past its peak towards its last slip (0–1).
+    /// A joint: how far it has slipped past its peak towards its last slip, or drawn towards
+    /// out, whichever is further (0–1).
     pub slipped: f64,
 }
 
@@ -84,8 +85,8 @@ fn joint(e: &Element, force: &[f64; MEASURES]) -> Carried {
     let Some(f) = e.fastened else {
         return Carried::default();
     };
-    // As `Fastened::withdrawn` measures them: each plane's shear its end moments' sum over the
-    // length.
+    // As `Element::pull_capacity` measures them: each plane's shear its end moments' sum over
+    // the length.
     let length = e.rest_length;
     let (vy, vz) = (
         (force[2] + force[3]) / length,
@@ -94,14 +95,21 @@ fn joint(e: &Element, force: &[f64; MEASURES]) -> Carried {
     let (pull, slip) = (force[0], creeer_math::det::hypot(vy, vz));
     let x = f.interaction;
     let slipping = creeer_math::det::pow((slip / f.lateral).min(1.0), x);
-    let pulling = creeer_math::det::pow(pull.max(0.0) / f.withdrawal, x);
+    // Against what the fasteners hold drawn as they are (`Element::pull_hold`).
+    let hold = f.withdrawal * e.pull_hold();
+    let pulling = if hold > 0.0 {
+        creeer_math::det::pow(pull.max(0.0) / hold, x)
+    } else {
+        f64::from(u8::from(pull > 0.0))
+    };
     let elongation = e.material.elongation;
     let start = e.material.uniform_elongation.min(elongation);
     let slipped = if elongation > start {
         ((e.plastic_strain - start) / (elongation - start)).clamp(0.0, 1.0)
     } else {
         0.0
-    };
+    }
+    .max(e.drawn_share());
     Carried {
         joint: true,
         share: if e.broken {
