@@ -102,8 +102,8 @@ fn the_crates_are_drawn_where_the_server_rests_them() {
 }
 
 /// A body resting on a structure is not predicted (the prediction has no structures: it fell
-/// through the footbridge's deck while the snapshots were late, G2.11 Q); one as near beside it
-/// is.
+/// through the footbridge's deck while the snapshots were late, G2.11 Q), nor one on top of it
+/// (the second test weight fell through the first); one as near beside them is.
 #[test]
 fn a_body_resting_on_a_structure_is_not_predicted() {
     use creeer_math::glam::DQuat;
@@ -135,11 +135,13 @@ fn a_body_resting_on_a_structure_is_not_predicted() {
         (EntityId(1), Kind::Structure(board)),
         (EntityId(2), weight()),
         (EntityId(3), weight()),
+        (EntityId(4), weight()),
     ]);
     let states = BTreeMap::from([
         (EntityId(1), still(at)),
         (EntityId(2), still(at + DVec3::new(0.0, 0.33, 0.0))),
         (EntityId(3), still(at + DVec3::new(0.0, 0.33, 2.0))),
+        (EntityId(4), still(at + DVec3::new(0.0, 0.94, 0.0))),
     ]);
     let snapshot = Snapshot {
         tick: 1,

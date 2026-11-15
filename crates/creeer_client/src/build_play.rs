@@ -131,6 +131,11 @@ impl Player {
             None => (PlanetView::singleplayer(true)?, None),
         };
         crate::planet_shot_build::play(&mut view, 2.0)?;
+        // (On a machine busy with other builds the avatar came after the site's first 2 s.)
+        let waiting = Instant::now();
+        while view.session.connection.avatar().is_none() && waiting.elapsed().as_secs() < 20 {
+            crate::planet_shot_build::play(&mut view, 0.5)?;
+        }
         view.walking = true;
         let me = (view.session.connection.avatar())
             .ok_or("no avatar")?

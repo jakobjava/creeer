@@ -237,11 +237,27 @@ pub(super) fn chosen<'a>(
             _ => None,
         })
         .collect();
+    // Not those resting on a structure, nor on what rests on one: the prediction has neither.
     // (The structures placed only when there is a body to try against them.)
     if !near.is_empty() {
         let structures = structures(snapshot, kinds);
-        near.retain(|(_, _, state, shape, _)| {
-            !against(&structures, state.position(), radius(shape))
+        let sphere = |k: usize| (near[k].2.position(), radius(near[k].3));
+        let mut on: Vec<bool> = (0..near.len())
+            .map(|k| against(&structures, sphere(k).0, sphere(k).1))
+            .collect();
+        let touch = |k: usize, j: usize| {
+            let ((p, r), (q, s)) = (sphere(k), sphere(j));
+            (p - q).length() <= r + s + CLEAR_OF_STRUCTURES
+        };
+        while let Some(k) =
+            (0..near.len()).find(|&k| !on[k] && (0..near.len()).any(|j| on[j] && touch(k, j)))
+        {
+            on[k] = true;
+        }
+        let mut k = 0;
+        near.retain(|_| {
+            k += 1;
+            !on[k - 1]
         });
     }
     near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

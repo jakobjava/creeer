@@ -8,12 +8,16 @@
 //!   builders nail a plank across two sills, crates fall on it until it breaks) as its first
 //!   builder hears it, through the game's own hooks (`sounds.rs`): `<dir>/log-bridge-played.wav`,
 //!   with what the gathering cost a frame.
+//! - `creeer_client --sound-play <dir> --bridge [--seconds <s>]`: the bridge site's footbridge
+//!   (*bridge demo*'s), a test weight set from the kit on its middle at 2 s, as the player on the
+//!   near bank hears it come apart (G2.11 Q): `<dir>/footbridge-collapse-played.wav`.
 
 use crate::sounds::{Heard, Sounds};
 use creeer_audio::Library;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::{EntityId, Kind};
 use creeer_net::message::Command;
+use creeer_server::play::record::Act;
 use std::path::PathBuf;
 
 /// Runs `--sound` or `--sound-play`.
@@ -44,17 +48,49 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let seconds: f64 = (args.iter().position(|a| a == "--seconds"))
         .and_then(|i| args.get(i + 1)?.parse().ok())
         .unwrap_or(30.0);
-    played(&lib, &dir, seconds)
+    played(&lib, &dir, (seconds, args.iter().any(|a| a == "--bridge")))
 }
 
-/// The log bridge as its first builder hears it.
+/// When the test weight is set on the footbridge (tick: 2 s, the bridge settled).
+const WEIGHT_AT: u32 = 120;
+
+/// The bridge site's players standing by; at [`WEIGHT_AT`] the first sets a test weight from the
+/// kit on the footbridge's middle, a centimetre over the deck's top (as *bridge demo* proof-loads
+/// it).
+fn weight_set(tick: u32, play: &creeer_server::play::Play) -> Vec<Act> {
+    use creeer_server::world::site::BridgeSite;
+    let mut acts = vec![Act::default(); play.players()];
+    if tick != WEIGHT_AT {
+        return acts;
+    }
+    let w = &play.server.world;
+    let site = BridgeSite::of(w, 1);
+    let up = site.middle.normalize();
+    // The deck's top: the highest a ray down meets across its middle (between boards, a ray
+    // meets a stringer).
+    let top = (-5..=5)
+        .filter_map(|k| {
+            let from = site.middle + site.across * (0.05 * f64::from(k)) + up * 3.0;
+            play.client(0).aim(from, -up, 5.0).map(|a| a.point)
+        })
+        .max_by(|a, b| a.dot(up).total_cmp(&b.dot(up)));
+    let item = BridgeSite::kit_index(&w.data, "test weight");
+    if let (Some(item), Some(top), Some(act)) = (item, top, acts.first_mut()) {
+        let at = top + up * 0.31;
+        act.commands.push(Command::Kit { item, at });
+    }
+    acts
+}
+
+/// The log bridge as its first builder hears it, or (`bridge`) the footbridge coming apart.
 fn played(
     lib: &Library,
     dir: &std::path::Path,
-    seconds: f64,
+    (seconds, bridge): (f64, bool),
 ) -> Result<(), Box<dyn std::error::Error>> {
     use creeer_server::play::{Play, scenes};
-    let scene = scenes::scene("log_bridge").ok_or("no log_bridge scene")?;
+    let name = if bridge { "bridge_demo" } else { "log_bridge" };
+    let scene = scenes::scene(name).ok_or("no such scene")?;
     let terrain = scenes::terrain();
     let world = (scene.build)(std::sync::Arc::clone(&terrain));
     let mut play = Play::new(world, scene.name, scene.players, &terrain);
@@ -66,7 +102,11 @@ fn played(
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few thousand ticks
     let ticks = (seconds / dt) as u32;
     for tick in 0..ticks {
-        let acts = (scene.script)(tick, &play);
+        let acts = if bridge {
+            weight_set(tick, &play)
+        } else {
+            (scene.script)(tick, &play)
+        };
         // What the first builder fastens is what its crosshair was on.
         for command in acts
             .first()
@@ -114,7 +154,12 @@ fn played(
         &recording,
     );
     std::fs::create_dir_all(dir)?;
-    let path = dir.join("log-bridge-played.wav");
+    let file = if bridge {
+        "footbridge-collapse-played.wav"
+    } else {
+        "log-bridge-played.wav"
+    };
+    let path = dir.join(file);
     creeer_audio::wav::write(&path, &frames, creeer_audio::report::RATE)?;
     let cost = sounds.cost;
     #[allow(clippy::cast_precision_loss)] // frames
