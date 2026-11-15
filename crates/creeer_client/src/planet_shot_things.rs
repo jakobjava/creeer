@@ -321,6 +321,9 @@ pub(crate) fn time_frames(
     let mut passes = crate::gpu_passes::GpuPasses::default();
     let (mut told, mut built) = (f64::MAX, f64::MAX);
     let mut counts = (0, 0);
+    // The renderer's CPU side (culling and uploads, all passes recorded) and its wait for the
+    // GPU, each frame's (G2.11 L2).
+    let mut cpu: [Vec<f32>; 4] = Default::default();
     for _ in 0..n {
         let started = Instant::now();
         view.update_cover(renderer, at.camera);
@@ -348,7 +351,30 @@ pub(crate) fn time_frames(
         });
         stats.push(started.elapsed());
         passes.push(renderer.gpu_times());
+        let s = renderer.stats();
+        let ms = [s.prepare_ms, s.finish_ms, s.encode_ms, s.wait_ms];
+        for (list, ms) in cpu.iter_mut().zip(ms) {
+            list.push(ms);
+        }
     }
+    let median = |list: &mut Vec<f32>| {
+        list.sort_by(f32::total_cmp);
+        list.get(list.len() / 2).copied().unwrap_or(0.0)
+    };
+    let [prepare, finish, encode, wait] = cpu.each_mut().map(median);
+    let least = cpu
+        .each_ref()
+        .map(|list| list.first().copied().unwrap_or(0.0));
+    println!(
+        "the render's CPU side (p50): {prepare:.2} ms culling and uploads, {finish:.2} ms wgpu \
+         translating {} terrain draws and the rest, {encode:.2} ms in all; then {wait:.2} ms \
+         waiting for the GPU (least: {:.2}, {:.2}, {:.2}, {:.2} ms)",
+        renderer.stats().terrain_draws,
+        least[0],
+        least[1],
+        least[2],
+        least[3]
+    );
     let (p, s) = (|q| stats.percentile_ms(q).unwrap_or(0.0), renderer.stats());
     println!(
         "{n} frames: p50 {:.2} ms, p99 {:.2} ms; {} things, {} masses of foliage; {} drawn, \

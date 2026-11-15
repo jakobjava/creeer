@@ -14,7 +14,9 @@
 //!   gully at the bank's height (`side`), from the far end of the deck (`deck`), from above
 //!   behind the start (`high`), standing at the near rim looking down at the floor (`rim`), or
 //!   beside the loads looking down at them (`loads`);
-//! - `--overlay`: the creative stress overlay on (O in the game), with its legend.
+//! - `--overlay`: the creative stress overlay on (O in the game), with its legend;
+//! - `--frames <n>`: the view drawn n times more, timed: the CPU's side and the GPU's, pass by
+//!   pass (`planet_shot_things::time_frames`).
 //!
 //! What failed is marked and told as the game shows it on a creative server, overlay or not.
 
@@ -103,9 +105,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // From the eyes, the player's own body seen from within, as the game's first person draws it.
     let own = (view.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
     people.first_person = own.filter(|_| look == "near");
-    let ground = crate::people_ground::PlanetGround {
-        terrain: &view.terrain,
-    };
+    let terrain = std::sync::Arc::clone(&view.terrain);
+    let ground = crate::people_ground::PlanetGround { terrain: &terrain };
     people.draw(&snapshot.people, 0.0, &ground, &mut scene);
     let tick = view.session.tick_times().map_or(0, |t| t.1);
     let ui = egui::Context::default();
@@ -133,6 +134,20 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         seen.failures.len(),
         seen.shares.len()
     );
+    // `--frames n`: the same view drawn n times more, timed (G2.11 L2: what drawing costs at
+    // the site), its ground cover kept as the game keeps it.
+    if let Some(n) = value("--frames").and_then(|n| n.parse::<usize>().ok()) {
+        let timed = crate::planet_shot_things::Timed {
+            camera: &camera,
+            lighting: &lighting,
+            sky: &sky,
+            meshes: &meshes,
+            drawn: &snapshot.people,
+            ground: &ground,
+        };
+        let gpu = (&mut renderer, &mut people);
+        crate::planet_shot_things::time_frames(n, &mut view, gpu, &timed);
+    }
     Ok(())
 }
 

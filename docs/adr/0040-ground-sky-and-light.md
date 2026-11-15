@@ -1,6 +1,6 @@
 # ADR-0040: The ground, its cover, and the light on it (G2.11 A1)
 
-- **Status:** Accepted (2026-11-14). Amended 2026-11-15 (G2.11 L2): decision 7, a dug wall's bands.
+- **Status:** Accepted (2026-11-14). Amended 2026-11-15 (G2.11 L2): decision 7, a dug wall's bands; what a frame costs at the bridge site, and caps left out of the coarse cascades (Cost).
 - **Context:** the user's verdict after playing G2, "looks horrible" (`docs/playability-plan.md`). Frames of 2026-11-13 showed the ground one flat brown, shaded in visible triangles, with nothing on it; shadow edges stair-stepped; things not seated on the ground. `docs/art-style.md` pillars 1, 3, 4, 5, 7 and 9 were not met.
 - **Builds on:** ADR-0003 (render architecture, shadows, atmosphere), ADR-0006 (terrain, its levels of detail), ADR-0026 (the look, ambient occlusion), ADR-0031 (trees' ranges), ADR-0029 (loose things).
 - **Evidence:** `crates/creeer_render/src/shaders/{ground,terrain,lighting,ao_denoise,ao_sample}.wgsl`, `crates/creeer_render/src/{terrain,shadow_filter}.rs`, `crates/creeer_client/src/{ground_look,terrain_mesh}.rs`, `crates/creeer_art/src/ground.rs`, `data/flora/{ground_layers,decoratives}.ron`, `crates/creeer_terrain/src/{bands,bands_tests}.rs`. Frames: `creeer_client --planet <view> <png>` (the bridge site: `--planet bridge <png> --look side|high|rim`); cost: `--planet <view> <png> --frames 120` (GPU time per pass).
@@ -62,6 +62,19 @@ Surface view (forest clearing, 1600×900, RTX 4070 SUPER, other agents' builds r
 
 The decoratives' CPU work each frame (gathering the cells about the camera, a few thousand instances) did not show in the frame's time against the noise of other builds (p50 8.5–8.7 ms either way); filling a cell runs on its own thread.
 
+**At the bridge site** (G2.11 L2; `--planet bridge <png> --built --frames 300`, the built footbridge from the near bank, 1600 × 900, RTX 4070 SUPER). The play bench's render phase of 15 ms at the median (ADR-0043, the machine at 94 % load) was the CPU's side of the frame and the GPU's run one after the other (`render_offscreen` waits for the GPU; a window's frame does not), with other work on both: the CPU was at 99–100 % throughout these measurements, and in one run the frame waited 33 ms at the median for 5 ms of passes (another process on the GPU). Measured apart (best of three runs once the machine had quietened, p50):
+
+| Part of the frame | Time |
+|---|---|
+| The snapshot drawn; the scene made of it | 0.8–0.9 ms; 0.16 ms |
+| The renderer's CPU side: culling and uploads | 1.2–1.3 ms |
+| wgpu checking and translating the recorded passes (`finish`), most of it the terrain's draws: 8,117 a frame (947 chunks for the camera, drawn twice with the depth prepass, and 260, 477, 682 and 831 into the four cascades, each with its caps) | 1.3–1.4 ms |
+| The renderer's CPU side in all | 2.9–3.1 ms |
+| The GPU (waited for): shadows 0.37, 0.65, 0.98, 0.67 ms; prepass 0.55; scene 0.96; the rest 0.3 | 4.4–4.5 ms |
+| The play bench's render phase after (`--play-bench bridge --seconds 25`, the machine still busy: the session's p99 73 ms) | p50 9.6 ms |
+
+Cut: a terrain chunk's caps (the slivers they close between two levels are a few centimetres wide at most) are drawn into a cascade only if its texels are narrower than 4 cm (cascades 0 and 1 at High): 2,290 fewer draws a frame (10,407 → 8,117), wgpu's translation 1.29–1.32 → 1.18–1.19 ms and the CPU side 2.86–2.94 → 2.68–2.70 ms (best of three alternating runs); no change on the GPU (the caps are a few triangles) or in the frames. What is left of the CPU's side is the terrain's draws, one a chunk and pass with its buffers bound anew (Limits).
+
 Decision 7 costs no GPU time (the vertices' colours and shares change, not their size). Finding the bands' edges costs a chunk with edits 1.1–1.8 ms of its 13–16 ms meshed and shaded on a mesh worker (the gully's chunks on the finest four levels, best of five, `terrain_mesh.rs`'s `bands_cost`); chunks without edits do not look.
 
 The vertices' four bytes of cover cost 14 % more terrain vertex memory; working them out costs one height lookup a vertex on the mesh workers (a sampler at the chunk's own spacing: one at a metre made metre tiles for every vertex of kilometre chunks, and streaming never settled).
@@ -75,5 +88,5 @@ Each is also in `docs/future-improvements.md`.
 - Decoratives cast no shadow-map shadows and do not sway; there are no bushes or ferns yet; none on other bodies. They and the layers are read once a run (no hot-reload).
 - The forest from afar is flat colour on the ground: no canopy height on the horizon. `ground_look::TREES_DRAWN` must be kept equal to `tree_view.rs`'s `DRAWN` by hand.
 - No clouds: the sky is the atmosphere's clear sky.
-- The shadow passes cost 2.3 ms of the frame at the spawn, mostly the near terrain's fine chunks drawn into every cascade; not looked into here.
+- The shadow passes cost 2.3 ms of the frame at the spawn, mostly the near terrain's fine chunks drawn into every cascade; not looked into here. At the bridge site 2.7 ms of the GPU's 4.4 (Cost); and the terrain's 8,117 draws a frame, each binding its chunk's own buffers, are most of the CPU's 1.3 ms in wgpu: chunks in one arena drawn by indirect draws, and casters culled by the relief that can shade a cascade's slice, would cut both.
 - A dug wall's band edges are soft over two cells (25 cm near the player, wider on coarser levels), not a line; a line would need each pixel to know its depth below the natural surface and the band's (four more bytes a vertex). A layer still ends where a rock it grows on gives way on natural ground, and there the same cell-sized saw-tooth can show (outcrops on slopes: none at the spawn).

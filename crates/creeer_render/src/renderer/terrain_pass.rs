@@ -22,6 +22,8 @@ const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
 const INSTANCE_SIZE: u64 = 48;
 /// Floats per instance.
 const INSTANCE_FLOATS: usize = 12;
+/// Cascades whose texels are this wide (m) or wider draw no caps (`TerrainPass::prepare`).
+const CAP_TEXEL: f32 = 0.04;
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
     [
@@ -246,6 +248,23 @@ impl TerrainPass {
         self.draws.len()
     }
 
+    /// The draws recorded for the last frame's terrain: each chunk's surface and caps, for the
+    /// camera (twice with the depth prepass) and into each cascade.
+    pub(super) fn draw_count(&self, prepassed: bool) -> usize {
+        let count = |draws: &[(u64, u32, u8)]| -> usize {
+            (draws.iter())
+                .map(|&(id, _, caps)| {
+                    let chunk = &self.chunks[&id];
+                    let drawn =
+                        |f: &usize| caps & (1 << f) != 0 && chunk.caps[*f].1 > chunk.caps[*f].0;
+                    1 + (0..6).filter(drawn).count()
+                })
+                .sum()
+        };
+        let camera = count(&self.draws) * if prepassed { 2 } else { 1 };
+        camera + self.shadow_draws.iter().map(|d| count(d)).sum::<usize>()
+    }
+
     /// Culls the chunks `ids` against the camera and the cascades and uploads the instances.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare(
@@ -295,6 +314,9 @@ impl TerrainPass {
             {
                 for (c, cascade) in cascades.iter().enumerate() {
                     if cascade.may_cast_into(basis, center, chunk.radius) {
+                        // A cap closes a sliver a few cm wide at most: wider texels cannot let
+                        // light through it (one of the filter's 49 texels; G2.11 L2).
+                        let caps = if cascade.texel < CAP_TEXEL { caps } else { 0 };
                         per_cascade[c].push((id, caps, instance_data));
                     }
                 }

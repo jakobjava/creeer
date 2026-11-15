@@ -128,6 +128,7 @@ impl Renderer {
             self.sky_pipeline.prepare(&self.queue, &sky.atmosphere);
         }
 
+        let preparing = std::time::Instant::now();
         self.stats = self.mesh_pass.prepare(
             &self.device,
             &self.queue,
@@ -162,6 +163,8 @@ impl Renderer {
         );
         self.stats.terrain_chunks_drawn = self.terrain.drawn();
         self.stats.terrain_triangles = self.terrain.triangles;
+        self.stats.terrain_draws = self.terrain.draw_count(self.ao.on());
+        self.stats.prepare_ms = preparing.elapsed().as_secs_f32() * 1e3;
         frame
             .lines
             .write_vertices(frame.camera.position, &mut self.line_vertices);
@@ -332,7 +335,11 @@ impl Renderer {
         if let Some(timer) = &mut self.timer {
             timer.resolve(&mut encoder);
         }
+        // wgpu checks and translates the recorded passes here: most of the CPU's side.
+        let finishing = std::time::Instant::now();
         commands.push(encoder.finish());
+        self.stats.finish_ms = finishing.elapsed().as_secs_f32() * 1e3;
+        self.stats.encode_ms = now.elapsed().as_secs_f32() * 1e3;
         commands
     }
 }

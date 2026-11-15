@@ -144,6 +144,16 @@ pub struct RenderStats {
     pub exposure: f32,
     /// Average scene luminance the exposure was derived from (only filled in by capture).
     pub average_luminance: f32,
+    /// Terrain draws recorded (a chunk's surface and each of its caps, in every pass).
+    pub terrain_draws: usize,
+    /// The CPU's side of the frame (ms): its instances, characters and terrain culled and
+    /// uploaded (`prepare`), wgpu's checking and translating the recorded passes (`finish`),
+    /// and all of it with the passes recorded (`encode`).
+    pub prepare_ms: f32,
+    pub finish_ms: f32,
+    pub encode_ms: f32,
+    /// How long [`Renderer::render_offscreen`] waited for the GPU after submitting (ms).
+    pub wait_ms: f32,
 }
 
 /// Owns the GPU device, the output surface (if any) and all render pipelines.
@@ -350,10 +360,12 @@ impl Renderer {
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
         let commands = self.encode(&frame, &view, None, false);
+        let submitted = std::time::Instant::now();
         self.submit(commands);
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("GPU poll failed");
+        self.stats.wait_ms = submitted.elapsed().as_secs_f32() * 1e3;
         if let Some(timer) = &mut self.timer {
             timer.collect();
         }
