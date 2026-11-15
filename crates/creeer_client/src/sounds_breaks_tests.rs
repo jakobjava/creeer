@@ -35,16 +35,24 @@ fn board() -> Frame {
 
 const AT: Pose = (DVec3::new(10.0, 0.0, 0.0), DQuat::IDENTITY);
 
+/// A frame with structures only in view: what cracks (no lone piece among it).
+fn step(
+    apart: &mut Apart,
+    now: &[(EntityId, &Frame, Option<Pose>)],
+    told: &HashSet<EntityId>,
+    clock: f64,
+) -> Vec<Crack> {
+    let (cracks, lone) = apart.step((now, &[]), told, clock);
+    assert!(lone.is_empty());
+    cracks
+}
+
 #[test]
 fn a_deck_coming_apart_cracks_its_lost_member_and_each_piece() {
     let mut apart = Apart::default();
     let none = HashSet::new();
     let whole = deck(4);
-    assert!(
-        apart
-            .step(&[(EntityId(1), &whole, Some(AT))], &none, 0.0)
-            .is_empty()
-    );
+    assert!(step(&mut apart, &[(EntityId(1), &whole, Some(AT))], &none, 0.0).is_empty());
     // Two boards pulled off as pieces, the rest a smaller deck.
     let rest = deck(2);
     let off = (DVec3::new(10.5, -0.1, 0.0), DQuat::IDENTITY);
@@ -55,14 +63,48 @@ fn a_deck_coming_apart_cracks_its_lost_member_and_each_piece() {
         (EntityId(2), &b, Some(off)),
         (EntityId(3), &c, Some(off2)),
     ];
-    let cracks = apart.step(&now, &none, 0.1);
+    let cracks = step(&mut apart, &now, &none, 0.1);
     let ids: Vec<EntityId> = cracks.iter().map(|c| c.id).collect();
     assert_eq!(ids, [EntityId(1), EntityId(2), EntityId(3)], "{cracks:?}");
     // The deck's crack is a member it no longer has, as it was; each piece's its board.
     assert_eq!(cracks[0].frame, whole);
     assert_eq!((cracks[1].member, cracks[1].pose), (0, off));
     // Heard once.
-    assert!(apart.step(&now, &none, 0.2).is_empty());
+    assert!(step(&mut apart, &now, &none, 0.2).is_empty());
+}
+
+#[test]
+fn a_board_come_loose_as_a_body_of_its_own_cracks_as_itself() {
+    let mut apart = Apart::default();
+    let none = HashSet::new();
+    let whole = deck(4);
+    let far = DVec3::new(40.0, 0.0, 0.0);
+    // A loose body far off is in view from the start.
+    let start = [(EntityId(9), Some(far))];
+    apart.step((&[(EntityId(1), &whole, Some(AT))], &start), &none, 0.0);
+    // The deck loses its last board; it comes as a lone piece (placed a frame later), and
+    // another loose body comes into view far off.
+    let rest = deck(3);
+    let now = [(EntityId(1), &rest, Some(AT))];
+    let lone = [
+        (EntityId(9), Some(far)),
+        (EntityId(4), None),
+        (EntityId(5), Some(far)),
+    ];
+    let (cracks, pieces) = apart.step((&now, &lone), &none, 0.1);
+    assert_eq!((cracks.len(), pieces.len()), (1, 0));
+    let off = DVec3::new(10.75, -0.3, 0.4);
+    let lone = [
+        (EntityId(9), Some(far)),
+        (EntityId(4), Some(off)),
+        (EntityId(5), Some(far)),
+    ];
+    let (cracks, pieces) = apart.step((&now, &lone), &none, 0.2);
+    assert_eq!((cracks.len(), pieces), (0, vec![EntityId(4)]));
+    assert_eq!(
+        apart.step((&now, &lone), &none, 0.3),
+        (Vec::new(), Vec::new())
+    );
 }
 
 #[test]
@@ -70,21 +112,18 @@ fn a_structure_coming_into_view_is_not_heard() {
     let mut apart = Apart::default();
     let none = HashSet::new();
     let whole = deck(3);
-    apart.step(&[(EntityId(1), &whole, Some(AT))], &none, 0.0);
+    step(&mut apart, &[(EntityId(1), &whole, Some(AT))], &none, 0.0);
     // A board 20 m off comes into view, its pose a frame later: no crack, now or after.
     let b = board();
     let far = (DVec3::new(30.0, 0.0, 0.0), DQuat::IDENTITY);
-    let mut cracks = apart.step(
-        &[(EntityId(1), &whole, Some(AT)), (EntityId(5), &b, None)],
-        &none,
-        0.1,
-    );
+    let first = [(EntityId(1), &whole, Some(AT)), (EntityId(5), &b, None)];
+    let mut cracks = step(&mut apart, &first, &none, 0.1);
     for k in 2..40 {
         let now = [
             (EntityId(1), &whole, Some(AT)),
             (EntityId(5), &b, Some(far)),
         ];
-        cracks.extend(apart.step(&now, &none, 0.1 * f64::from(k)));
+        cracks.extend(step(&mut apart, &now, &none, 0.1 * f64::from(k)));
     }
     assert!(cracks.is_empty(), "{cracks:?}");
 }
@@ -100,10 +139,11 @@ fn what_came_into_view_with_a_structure_is_not_its_piece() {
         (EntityId(1), &whole, Some(AT)),
         (EntityId(2), &b, Some(off)),
     ];
-    assert!(apart.step(&start, &none, 0.0).is_empty());
+    assert!(step(&mut apart, &start, &none, 0.0).is_empty());
     let rest = deck(3);
     let now = [(EntityId(1), &rest, Some(AT)), (EntityId(2), &b, Some(off))];
-    let ids: Vec<EntityId> = apart.step(&now, &none, 0.1).iter().map(|c| c.id).collect();
+    let cracks = step(&mut apart, &now, &none, 0.1);
+    let ids: Vec<EntityId> = cracks.iter().map(|c| c.id).collect();
     assert_eq!(ids, [EntityId(1)]);
 }
 
@@ -112,24 +152,20 @@ fn a_piece_told_before_the_change_it_came_of_is_heard_when_the_change_comes() {
     let mut apart = Apart::default();
     let none = HashSet::new();
     let whole = deck(4);
-    apart.step(&[(EntityId(1), &whole, Some(AT))], &none, 0.0);
+    step(&mut apart, &[(EntityId(1), &whole, Some(AT))], &none, 0.0);
     let b = board();
     let off = (DVec3::new(10.5, -0.1, 0.0), DQuat::IDENTITY);
-    let early = apart.step(
-        &[
-            (EntityId(1), &whole, Some(AT)),
-            (EntityId(2), &b, Some(off)),
-        ],
-        &none,
-        0.1,
+    let before = [
+        (EntityId(1), &whole, Some(AT)),
+        (EntityId(2), &b, Some(off)),
+    ];
+    assert!(
+        step(&mut apart, &before, &none, 0.1).is_empty(),
+        "not yet a piece"
     );
-    assert!(early.is_empty(), "not yet a piece");
     let rest = deck(3);
-    let later = apart.step(
-        &[(EntityId(1), &rest, Some(AT)), (EntityId(2), &b, Some(off))],
-        &none,
-        0.5,
-    );
+    let after = [(EntityId(1), &rest, Some(AT)), (EntityId(2), &b, Some(off))];
+    let later = step(&mut apart, &after, &none, 0.5);
     let ids: Vec<EntityId> = later.iter().map(|c| c.id).collect();
     assert_eq!(ids, [EntityId(1), EntityId(2)]);
 }
@@ -144,11 +180,11 @@ fn a_structure_whose_breaks_were_told_is_not_guessed_at() {
     let now = [(EntityId(1), &rest, Some(AT)), (EntityId(2), &b, Some(off))];
     // Told as it changes, or told a frame before (the change is what was told).
     let mut apart = Apart::default();
-    apart.step(&[(EntityId(1), &whole, Some(AT))], &none, 0.0);
-    assert!(apart.step(&now, &told, 0.1).is_empty());
+    step(&mut apart, &[(EntityId(1), &whole, Some(AT))], &none, 0.0);
+    assert!(step(&mut apart, &now, &told, 0.1).is_empty());
     let mut apart = Apart::default();
-    apart.step(&[(EntityId(1), &whole, Some(AT))], &told, 0.0);
-    assert!(apart.step(&now, &none, 0.1).is_empty());
+    step(&mut apart, &[(EntityId(1), &whole, Some(AT))], &told, 0.0);
+    assert!(step(&mut apart, &now, &none, 0.1).is_empty());
 }
 
 #[test]

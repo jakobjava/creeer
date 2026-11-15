@@ -252,7 +252,17 @@ impl Sounds {
                 _ => None,
             })
             .collect();
-        let apart = self.apart.step(&now, &told, self.clock);
+        // A structure's lone pieces: colourless hulls, not items (`planet_net.rs` draws them so).
+        let lone: Vec<_> = (c.kinds.iter())
+            .filter(|(id, kind)| match kind {
+                Kind::Body(creeer_net::entity::Shape::Hull(_), m) => {
+                    m.colour.is_none() && c.items.get(id).is_none_or(|i| i.parts.is_empty())
+                }
+                _ => false,
+            })
+            .map(|(id, _)| (*id, crate::sounds_things::pose(c, *id).map(|p| p.0)))
+            .collect();
+        let (apart, pieces) = self.apart.step((&now, &lone), &told, self.clock);
         for (id, member) in cracks.into_iter().take(MOST) {
             let seed = self.next_seed();
             let Some(lib) = &self.lib else { return };
@@ -269,6 +279,17 @@ impl Sounds {
             let seed = self.next_seed();
             let Some(lib) = &self.lib else { return };
             if let Some(body) = crate::sounds_things::member_at(lib, &crack) {
+                let spec = creeer_audio::happenings::crack(&body, 0.5, seed);
+                self.play(spec, h.ears.0);
+            }
+        }
+        for id in pieces.into_iter().take(MOST) {
+            let seed = self.next_seed();
+            let (Some(lib), Some(at)) = (&self.lib, crate::sounds_things::pose(c, id)) else {
+                continue;
+            };
+            let extra = &self.extra;
+            if let Some(body) = crate::sounds_things::sounding(lib, extra, c, id, at.0) {
                 let spec = creeer_audio::happenings::crack(&body, 0.5, seed);
                 self.play(spec, h.ears.0);
             }

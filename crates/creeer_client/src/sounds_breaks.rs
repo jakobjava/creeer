@@ -8,7 +8,8 @@
 //! - the structure's largest member it no longer has cracks, where it was;
 //! - each piece that appears where it was (within two seconds of the change, either side: they
 //!   come in the order the server's paced queue sends them) cracks as its largest member, where it
-//!   appears, as loud as that member's breaking (`happenings::crack`).
+//!   appears, as loud as that member's breaking (`happenings::crack`); a piece of a single member
+//!   (a board come loose) comes as a body of its own and cracks as itself.
 //!
 //! Members the server tells broken (`Plastic::broken`, and whatever stream B2 adds to tell which
 //! element broke) crack as told (`Sounds::breaks`), and a structure so told is not guessed at here
@@ -64,17 +65,28 @@ pub(crate) struct Apart {
     waiting: Vec<(EntityId, f64)>,
     /// Structures told broken members, and when (the change that follows is what was told).
     told: HashMap<EntityId, f64>,
+    /// The lone pieces seen.
+    loose: HashSet<EntityId>,
 }
+
+/// What is in view this frame: the structures, each with its pose if the snapshots have it yet;
+/// and the lone pieces, where each is (a structure's piece of a single member comes as a body of
+/// its own: a colourless hull, not an item).
+pub(crate) type Now<'a> = (
+    &'a [(EntityId, &'a Frame, Option<Pose>)],
+    &'a [(EntityId, Option<DVec3>)],
+);
 
 impl Apart {
     /// One frame at `clock` (s): the structures now (`now`: each with its pose, if the snapshots
-    /// have it yet), those whose breaks were told (`told`). Returns what cracks.
+    /// have it yet), the lone pieces now (`lone`: where each is), those whose breaks were told
+    /// (`told`). Returns the members that crack, and the lone pieces that crack as themselves.
     pub(crate) fn step(
         &mut self,
-        now: &[(EntityId, &Frame, Option<Pose>)],
+        (now, lone): Now<'_>,
         told: &HashSet<EntityId>,
         clock: f64,
-    ) -> Vec<Crack> {
+    ) -> (Vec<Crack>, Vec<EntityId>) {
         let mut cracks = Vec::new();
         self.told.extend(told.iter().map(|&id| (id, clock)));
         self.told.retain(|_, at| clock - *at <= WINDOW);
@@ -117,30 +129,49 @@ impl Apart {
         }
         self.seen.retain(|id, _| ids.contains(id));
         self.came.retain(|c| clock - c.at <= WINDOW);
-        // The new structures placed now: each a piece if it lies where one came apart.
+        // The lone pieces come into view now wait as the structures do.
+        let loose: HashSet<EntityId> = lone.iter().map(|l| l.0).collect();
+        for id in &loose {
+            if self.loose.insert(*id) {
+                self.waiting.push((*id, clock));
+            }
+        }
+        self.loose.retain(|id| loose.contains(id));
+        // What came into view: each a piece if it lies where a structure came apart.
+        let mut pieces = Vec::new();
         let mut waiting = std::mem::take(&mut self.waiting);
         waiting.retain(|&(id, since)| {
-            let Some(&(_, frame, Some(pose))) = now.iter().find(|n| n.0 == id) else {
-                return ids.contains(&id) && clock - since <= WINDOW;
+            let structure = now.iter().find(|n| n.0 == id);
+            let (at, frame) = match (structure, lone.iter().find(|l| l.0 == id)) {
+                (Some(&(_, frame, Some(pose))), _) => (middle(frame, pose), Some((frame, pose))),
+                (None, Some(&(_, Some(at)))) => (at, None),
+                // (Not placed yet by the snapshots.)
+                _ => return (ids.contains(&id) || loose.contains(&id)) && clock - since <= WINDOW,
             };
-            let at = middle(frame, pose);
             let piece = (self.came.iter()).any(|c| {
                 let near = (at - c.centre).length() <= c.reach + AROUND;
                 near && since > c.first && (c.at - since).abs() <= WINDOW
             });
-            if piece && let Some(member) = largest(frame) {
-                cracks.push(Crack {
-                    id,
-                    frame: frame.clone(),
-                    pose,
-                    member,
-                });
+            match frame {
+                Some((frame, pose)) if piece => {
+                    if let Some(member) = largest(frame) {
+                        let frame = frame.clone();
+                        cracks.push(Crack {
+                            id,
+                            frame,
+                            pose,
+                            member,
+                        });
+                    }
+                }
+                None if piece => pieces.push(id),
+                _ => {}
             }
             // (Not a piece yet: it may be, until the change it came of is told.)
             !piece && clock - since <= WINDOW
         });
         self.waiting = waiting;
-        cracks
+        (cracks, pieces)
     }
 }
 
