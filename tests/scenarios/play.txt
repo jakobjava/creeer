@@ -14,8 +14,8 @@ toolmaking 1800 2aecb130040fa3ec
 tower 600 2248821f4b6bac0e
 collapse 600 a6757c66464a3d9d
 drop 300 0d63d35f82755fa4
-bridge_demo 150 78a6a9d188557a7e
-builders 600 0139e8c90ce95a59
-builders 1800 6d013fbfd6447733
-log_bridge 600 2de99b15e02be2b8
-log_bridge 1800 7be7650da88b2b89
+builders 600 fccc13ce4fdb4d9b
+log_bridge 600 78fff589e7cdb132
+bridge_demo 150 44203b8b070a20f2
+builders 1800 46063a7e782b6b20
+log_bridge 1800 0260dde8baacb557

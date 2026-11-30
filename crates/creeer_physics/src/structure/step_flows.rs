@@ -57,10 +57,15 @@ impl StepFlows<'_> {
         if p.iter().all(|p| *p == 0.0) {
             return std::iter::empty::<f64>().sum();
         }
-        p.iter()
-            .zip(&self.get(e)[0])
-            .filter(|(p, _)| **p != 0.0)
-            .map(|(p, f)| f.work(p.abs()))
+        // A joint's fasteners pulled or pushed back along it (`fastened.rs`).
+        let pull = e.pull_capacity(self.s_hat);
+        let flows = self.get(e)[0];
+        (p.iter().zip(&flows).enumerate())
+            .filter(|(_, (p, _))| **p != 0.0)
+            .map(|(m, (p, f))| match pull {
+                Some(pull) if m == 0 => e.pulled_work(*p, pull, f),
+                _ => f.work(p.abs()),
+            })
             .sum()
     }
 }

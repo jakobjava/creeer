@@ -165,7 +165,7 @@ pub fn step_group_with(
                 }
             };
             members[0].1.timings.guard += t.elapsed();
-            substep(members, coupling, scheme);
+            let mut converged = substep(members, coupling, scheme);
             let t = Instant::now();
             let (after, active_after, held_after) = group_energy(members, coupling, true);
             let after = net(members, after, scheme, coupling.driven_work());
@@ -220,7 +220,7 @@ pub fn step_group_with(
                         v.restore(s);
                         v.fallbacks += 1;
                     }
-                    substep(members, coupling, fallback);
+                    converged = substep(members, coupling, fallback);
                     used = fallback;
                     target = before - owed + owed_now(members, coupling);
                     let energy = group_energy(members, coupling, true).0;
@@ -247,8 +247,15 @@ pub fn step_group_with(
                 v.snapshot.end_x.clone_from(&s.position);
                 v.snapshot.end_q.clone_from(&s.orientation);
             }
-        } else {
-            substep(members, coupling, scheme);
+            // A solve that ran out of iterations ends at no minimum: what its contacts hold
+            // from here on is owed (`Coupling::owe_all`). It left a pile of crates, a fallen man
+            // and a bridge's pieces pressed into each other, and the next substeps found up to
+            // 233 GJ in their contacts and threw them apart at kilometres a second (G2.11).
+            if !converged {
+                coupling.owe_all();
+            }
+        } else if !substep(members, coupling, scheme) {
+            coupling.owe_all();
         }
         // What the next substep's prediction carries: these loads.
         for (s, v) in members.iter_mut() {
@@ -297,7 +304,7 @@ pub fn step_group_with(
     }
 }
 
-fn substep(members: &mut [Member<'_>], coupling: &mut dyn Coupling, scheme: Scheme) {
+fn substep(members: &mut [Member<'_>], coupling: &mut dyn Coupling, scheme: Scheme) -> bool {
     let t = Instant::now();
     let start: Vec<(Vec<DVec3>, Vec<DQuat>)> = members
         .iter()
@@ -342,11 +349,13 @@ fn substep(members: &mut [Member<'_>], coupling: &mut dyn Coupling, scheme: Sche
         tau: members[0].1.work.tau,
     });
     members[0].1.timings.predict += t.elapsed();
-    minimise(members, coupling);
+    let converged = minimise(members, coupling);
     for (s, v) in members.iter_mut() {
+        v.unconverged |= !converged;
         v.finish_substep(s);
     }
     coupling.project(members);
+    converged
 }
 
 /// Scales all velocities of the group so that its kinetic energy drops by `excess`.

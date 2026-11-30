@@ -346,6 +346,8 @@ mod deck_probe;
 #[cfg(test)]
 mod held_tests;
 #[cfg(test)]
+mod pile_probe;
+#[cfg(test)]
 mod poles_probe;
 #[cfg(test)]
 mod rest_probe;

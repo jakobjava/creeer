@@ -1,0 +1,98 @@
+diff --git a/crates/creeer_physics/src/structure/statics.rs b/crates/creeer_physics/src/structure/statics.rs
+--- a/crates/creeer_physics/src/structure/statics.rs
++++ b/crates/creeer_physics/src/structure/statics.rs
+@@ -78,64 +78,39 @@ pub fn settle(s: &mut Structure, held: &[super::NodeId], most: f64) -> Option<f6
+     if nodes.len() < 2 || s.is_anchored() {
+         return None;
+     }
+-    #[allow(clippy::cast_precision_loss)] // a member's few nodes
+-    let centre = s.position.iter().sum::<DVec3>() / s.node_count() as f64;
+-    let field = (s.planet.as_ref()).map_or(DVec3::ZERO, |p| p.acceleration(centre));
+-    let weight = s.gravity + field;
+-    if weight.length() <= 0.0 {
+-        return None;
+-    }
+-    let turn = DQuat::from_rotation_arc(-weight.normalize(), DVec3::Y);
+-    let saved = s.clone();
+-    for p in &mut s.position {
+-        *p = turn * (*p - centre);
+-    }
+-    for q in &mut s.orientation {
+-        *q = turn * *q;
+-    }
+-    for f in s.load.iter_mut().chain(&mut s.torque) {
+-        *f = turn * *f;
+-    }
+-    (s.gravity, s.planet) = (DVec3::NEG_Y * weight.length(), None);
+-    let pin = (nodes.iter().copied())
+-        .min_by(|a, b| s.position[*a].length().total_cmp(&s.position[*b].length()))
+-        .expect("two held");
+-    for &n in &nodes {
+-        s.free_translation[n] = if n == pin {
+-            DVec3::ZERO
+-        } else {
+-            DVec3::X + DVec3::Z
+-        };
+-    }
+-    for (v, w) in s.velocity.iter_mut().zip(&mut s.angular_velocity) {
+-        *v = DVec3::ZERO;
+-        *w = DVec3::ZERO;
+-    }
+-    let mut solver = ImplicitSolver::new(s, Scheme::BackwardEuler, 1.0e3, 1);
+-    solver.max_iterations = 100;
+-    solver.refactoring = Refactoring::EveryIteration;
+-    solver.tolerance = 1.0e-10;
+-    solver.step(s);
+-    let back = turn.conjugate();
+-    for p in &mut s.position {
+-        *p = centre + back * *p;
++    // REJECTED (ADR-0005, G2.11): small deformation, K·u = f with every held node pinned.
++    // The sag is right, but the chord's second-order stretch (micrometres, EA = 110 MN) left
++    // the nodes up to 1,108 m/s² from balance in the solver's large-deformation members.
++    let free = s.free_translation.clone();
++    for &k in &nodes {
++        s.free_translation[k] = DVec3::ZERO;
+     }
+-    for q in &mut s.orientation {
+-        *q = (back * *q).normalize();
+-    }
+-    let moved = (s.position.iter().zip(&saved.position))
+-        .map(|(a, b)| (*a - *b).length())
+-        .fold(0.0, f64::max);
+-    if solver.unconverged || s.node_count() != saved.node_count() || !(moved <= most) {
+-        *s = saved;
++    let n = s.node_count();
++    let mut diag = vec![DMat3::ZERO; 2 * n];
++    let mut off = vec![DMat3::ZERO; s.off_block_count()];
++    s.assemble(true, 1.0e-6, |_| 1.0, &mut diag, &mut off);
++    let mut f: Vec<DVec3> = (0..n)
++        .map(|i| {
++            let field = (s.planet.as_ref())
++                .map_or(DVec3::ZERO, |g| g.acceleration(s.position[i]) * s.mass[i]);
++            (s.gravity * s.mass[i] + s.load[i] + field) * s.free_translation[i]
++        })
++        .chain((0..n).map(|i| s.torque[i] * s.free_rotation[i]))
++        .collect();
++    s.free_translation = free;
++    let mut chol = Cholesky::new(s.symbolic());
++    chol.factor(&diag, &off).ok()?;
++    chol.solve(&mut f);
++    let turns = f.split_off(n);
++    let moved = f.iter().map(|u| u.length()).fold(0.0, f64::max);
++    if !(moved <= most) {
+         return None;
+     }
+-    (s.gravity, s.planet) = (saved.gravity, saved.planet);
+-    s.load = saved.load;
+-    s.torque = saved.torque;
+-    s.free_translation = saved.free_translation;
+-    s.velocity = saved.velocity;
+-    s.angular_velocity = saved.angular_velocity;
++    let nodes = (s.position.iter_mut()).zip(&mut s.orientation);
++    for ((x, q), (u, r)) in nodes.zip(f.iter().zip(&turns)) {
++        *x += *u;
++        *q = (crate::so3::exp(*r) * *q).normalize();
++    }
+     Some(moved)
+ }
+ 
