@@ -275,7 +275,8 @@ impl SkinPass {
                     frame: Frame64::from_position(camera),
                     scale: Vec3::ONE,
                     material: character.material,
-                    heat: None,
+                    // People are the overlay's surroundings, left as they are (G2.11 L2).
+                    heat: Some(crate::scene::SURROUNDINGS),
                 },
                 camera,
             ));

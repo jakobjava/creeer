@@ -33,9 +33,12 @@ pub enum Made {
     Log(u16),
     /// Dead wood lying about.
     Deadwood,
-    /// A built structure's member: the frame tells no member's wood, and every part G2 builds
-    /// with is wood (`creeer_server`'s `building_parts.rs`), so `timber` (ADR-0041, Limits).
+    /// A built structure's piece broken free (`part_fit.rs`): the frame tells no member's wood,
+    /// and every part G2 builds with is wood (`creeer_server`'s `building_parts.rs`), so
+    /// `timber` (ADR-0041, Limits).
     Built,
+    /// A built structure's member, as [`Made::Built`]: the stress overlay draws it itself.
+    Member,
 }
 
 /// A thing to draw: where, turned how, its form, what it is made of, a key that makes it its
@@ -148,7 +151,7 @@ pub fn member(key: u32, k: usize, (a, b): (DVec3, DVec3), radius: f64) -> Option
             length,
             taper: 1.0,
         },
-        made: Made::Built,
+        made: Made::Member,
         key: u64::from(key) << 16 | (k as u64 & 0xffff),
         age: (0.0, 0.0),
         mass: 0.0,
@@ -218,7 +221,7 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
                 Made::Colour(c) => meshes.round_of(c)?,
                 Made::Log(k) => meshes.log(usize::from(k))?,
                 Made::Deadwood => meshes.deadwood?,
-                Made::Built => meshes.built?,
+                Made::Built | Made::Member => meshes.built?,
             };
             let d = (2.0 * radius) as f32;
             Some((
@@ -228,7 +231,7 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
                 taper as f32,
             ))
         }
-        (Form::Block(half), made @ (Made::Colour(_) | Made::Built)) => Some((
+        (Form::Block(half), made @ (Made::Colour(_) | Made::Built | Made::Member)) => Some((
             match made {
                 Made::Colour(c) => meshes.board_of(c)?,
                 _ => meshes.built_board?,
@@ -288,13 +291,17 @@ pub fn draw(scene: &mut Scene, meshes: &PartMeshes, origin: DVec3, things: &[Thi
             let (tone, seed) = tone_seed(thing.key);
             Material::part(tone, seed, taper)
         };
+        // Trees and dead wood are an overlay's surroundings, left as they are; parts and items
+        // without data recede (`art-style.md` §3.7; G2.11 L2).
+        let heat = matches!(thing.made, Made::Log(_) | Made::Deadwood)
+            .then_some(creeer_render::SURROUNDINGS);
         scene.add(
             mesh,
             Instance {
                 frame: Frame64::new(origin + frame.position, frame.rotation),
                 scale,
                 material: material.aged(thing.age.0, thing.age.1),
-                heat: None,
+                heat,
             },
         );
     }

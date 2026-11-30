@@ -96,12 +96,19 @@ pub struct Instance {
     pub scale: Vec3,
     /// Surface.
     pub material: Material,
-    /// Measured value shown by an engineering overlay ([`crate::Heatmap`]), if any.
+    /// Measured value shown by an engineering overlay ([`crate::Heatmap`]), if any; or
+    /// [`SURROUNDINGS`].
     pub heat: Option<f32>,
 }
 
 /// Marks "no overlay value" on the GPU (below any real measurement).
 pub(crate) const NO_HEAT: f32 = -3.0e38;
+
+/// The overlay value of what surrounds the parts an engineering overlay is about: trees, people,
+/// the ground's cover (G2.11 L2). The overlay leaves it as it is, so the player still sees where
+/// they are; only parts without data recede to dim grey (`art-style.md` §3.7). Above any real
+/// measurement.
+pub const SURROUNDINGS: f32 = f32::MAX;
 
 /// Instance data as uploaded to the GPU (64 bytes: one is copied for the camera and each shadow
 /// cascade it reaches; 16 bytes more cost 0.08 ms of a frame of 10,000 parts, ADR-0026).
@@ -380,18 +387,14 @@ mod tests {
         let raw = InstanceRaw::new(&instance, camera);
         assert_eq!(raw.position, [1.5, -2.0, 3.25]);
         assert_eq!(raw.surface, 128, "roughness 0.5, new by default");
-        let old = InstanceRaw::new(
-            &Instance {
-                material: instance.material.aged(3.5, 0.25),
-                ..instance
-            },
-            camera,
-        );
-        // 3.5 years is exact in half precision (0x4300); wear 0.25 is 64 of 255.
+        let old_inst = Instance {
+            material: instance.material.aged(3.5, 0.25),
+            ..instance
+        };
+        let old = InstanceRaw::new(&old_inst, camera);
         assert_eq!(old.surface, 0x4300 << 16 | 64 << 8 | 128);
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 64);
         let ancient = pack_surface(1.0, 1.0, 1.0e9);
-        assert_eq!(ancient >> 16, 0x7bef, "capped below infinity");
-        assert_eq!(ancient & 0xffff, 0xffff);
+        assert_eq!((ancient >> 16, ancient & 0xffff), (0x7bef, 0xffff));
     }
 }

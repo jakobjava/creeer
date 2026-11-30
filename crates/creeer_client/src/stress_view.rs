@@ -82,11 +82,14 @@ impl StressView {
         }
     }
 
-    /// Leaves out of `beams` what the overlay draws itself while it is on: the structures'
-    /// members (a planet's snapshot has no other beams).
-    pub fn leave_out(self, beams: &mut Vec<(DVec3, DVec3, f64, f32, bool)>) {
+    /// Leaves out of `snapshot` what the overlay draws itself while it is on: the structures'
+    /// members, as beams (a planet's snapshot has no other beams) and as timber (drawn in the
+    /// same place, the two showed through each other in stripes along every member: G2.11 L2).
+    pub fn leave_out(self, snapshot: &mut crate::physics_sandbox::PhysicsSnapshot) {
         if self.on {
-            beams.clear();
+            snapshot.beams.clear();
+            let member = |t: &crate::part_view::Thing| t.made == crate::part_view::Made::Member;
+            snapshot.things.retain(|t| !member(t));
         }
     }
 }

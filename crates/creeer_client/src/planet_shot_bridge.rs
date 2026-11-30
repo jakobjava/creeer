@@ -90,7 +90,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     lighting.shadow_distance = 250.0;
     let mut scene = Scene::default();
     let mut snapshot = view.snapshot();
-    view.stress.leave_out(&mut snapshot.beams);
+    view.stress.leave_out(&mut snapshot);
     let pair = (&snapshot, &snapshot, 1.0);
     physics_view::draw(
         &mut scene,

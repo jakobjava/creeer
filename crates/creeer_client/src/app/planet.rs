@@ -148,7 +148,7 @@ impl Running {
         let seen = planet.session.inspection(stress.on);
         self.screen.creative = seen.is_some();
         let seen = seen.unwrap_or_default();
-        stress.leave_out(&mut snapshot.beams);
+        stress.leave_out(&mut snapshot);
         physics_view::draw(
             &mut self.scene,
             &self.meshes,

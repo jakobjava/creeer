@@ -233,7 +233,9 @@ fn lit(
     // Its own roughness r, widened by the pixel's spread of normals: α² + spread, α = r².
     let own = clamp(surface.roughness, 0.045, 1.0);
     var roughness = sqrt(sqrt(min(own * own * own * own + spread, 1.0)));
-    if globals.heatmap.x > 0.5 {
+    // What surrounds the parts (trees, people: `scene::SURROUNDINGS`, the largest f32) is left as
+    // it is under an overlay.
+    if globals.heatmap.x > 0.5 && heat < 3.0e38 {
         if heat > -1.0e37 {
             // Overlay: the measured value replaces the material; keep a matte finish so
             // reflections cannot be mistaken for data.

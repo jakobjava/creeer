@@ -31,7 +31,9 @@ pub use debug_lines::{Color, DebugLines, LineVertex};
 pub use heatmap::{Heatmap, Palette};
 pub use mesh::{MeshArena, MeshData, MeshId, MeshVertex};
 pub use renderer::{Frame, GpuTime, OverlayFrame, RenderError, RenderStats, Renderer};
-pub use scene::{Character, Instance, Lighting, Material, Preview, Scene, srgb_to_linear};
+pub use scene::{
+    Character, Instance, Lighting, Material, Preview, SURROUNDINGS, Scene, srgb_to_linear,
+};
 pub use shadow::ShadowQuality;
 pub use terrain::{GroundLayer, TerrainFrame, TerrainMeshData, TerrainVertex};
 pub use vertex::Grain;

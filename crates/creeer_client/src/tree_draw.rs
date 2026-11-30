@@ -265,7 +265,8 @@ pub fn draw(
                 frame: Frame64::new(origin + f.centre, f.turn),
                 scale: (f.half * 2.0).as_vec3(),
                 material: Material::dielectric([1.0; 3], 0.8),
-                heat: None,
+                // The forest is an overlay's surroundings, left as it is (G2.11 L2).
+                heat: Some(creeer_render::SURROUNDINGS),
             },
         );
     }

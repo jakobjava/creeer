@@ -78,7 +78,7 @@ impl Player {
         let seen = self.view.session.inspection(stress.on);
         self.screen.creative = seen.is_some();
         let seen = seen.unwrap_or_default();
-        stress.leave_out(&mut snapshot.beams);
+        stress.leave_out(&mut snapshot);
         let pair = (&snapshot, &snapshot, 1.0);
         physics_view::draw(
             &mut scene,

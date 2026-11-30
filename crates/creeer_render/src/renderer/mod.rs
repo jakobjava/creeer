@@ -1,8 +1,4 @@
-//! GPU device, render targets and the per-frame passes (ADR-0003):
-//!
-//! scene pass (HDR, 4× MSAA, reversed-Z) → tonemap → UI.
-//!
-//! The renderer works with a window surface or headless (for screenshots and tests).
+//! GPU device, render targets and per-frame passes (ADR-0003: HDR, 4x MSAA, reversed-Z, tonemap, UI).
 
 use crate::atmosphere::{Atmosphere, MULTISCATTER_LUT, Sky, TRANSMITTANCE_LUT, atmosphere_luts};
 use crate::camera::Camera;
