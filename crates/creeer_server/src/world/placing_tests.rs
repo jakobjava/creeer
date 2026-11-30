@@ -196,3 +196,135 @@ fn bridge_deck_built_with_kinematic_place_and_fastened_solid() {
     assert_eq!(joints, 3, "all 3 stringer crossings nailed solid");
     assert_eq!(s.elements_broken(), 0, "zero broken stringers");
 }
+
+#[test]
+#[ignore = "profiler for stepping on un-nailed stacked planks"]
+fn probe_unnailed_stacked_planks_walk() {
+    let mut w = world();
+    w.creative = true;
+    let site = w.prepare_bridge_site();
+    let ada = w.avatar_of("ada");
+    wait(&mut w, ada, 60);
+    let up = site.stand.normalize();
+    let (across, along) = (site.across, site.along);
+    let at = |w: &ServerWorld, x: f64, y: f64| w.ground_under(site.at(x, y));
+    let move_ada = |w: &mut ServerWorld, pos: DVec3| {
+        let i = w.index(ada).expect("ada");
+        let b = &mut w.world.bodies[i];
+        b.structure.position[0] = pos;
+        b.solver.reset_history(&b.structure);
+    };
+    let on_edge = DQuat::from_mat3(&DMat3::from_cols(across, up, across.cross(up))).normalize();
+    let mut placed_stringers = Vec::new();
+    for (k, y) in [0.0, -0.4, 0.4].into_iter().enumerate() {
+        let sid = site.item("stringer", k).expect("stringer");
+        let spos = w.world.bodies[w.index(sid).expect("s")].structure.position[0];
+        let dest = w.ground_under(spos - along * 0.9) + up * 0.95;
+        move_ada(&mut w, dest);
+        wait(&mut w, ada, 5);
+        let tgt = target_of(&w, sid);
+        w.apply(&Command::TakeToPlace(tgt), Some(ada))
+            .expect("take stringer");
+        let dest = at(&w, super::site::OUT - 1.8, y) + up * 0.95;
+        move_ada(&mut w, dest);
+        wait(&mut w, ada, 5);
+        let mid = 0.5 * (at(&w, super::site::OUT - 1.4, y) + at(&w, super::site::OUT + 1.4, y))
+            + up * 0.075;
+        w.apply(
+            &Command::Place {
+                at: mid,
+                turn: on_edge,
+            },
+            Some(ada),
+        )
+        .expect("place stringer");
+        placed_stringers.push(*w.ids.last().expect("placed stringer"));
+        wait(&mut w, ada, 5);
+    }
+    let top_y = w.world.bodies[w.index(placed_stringers[0]).expect("s0")]
+        .structure
+        .position[0]
+        .dot(up)
+        + 0.075;
+    let flat = DQuat::from_mat3(&DMat3::from_cols(along, up, along.cross(up))).normalize();
+    for k in 0..4 {
+        let bid = site.item("deck board", 11 - k).expect("board");
+        let bpos = w.world.bodies[w.index(bid).expect("b")].structure.position[0];
+        let dest = w.ground_under(bpos + across * 0.7) + up * 0.95;
+        move_ada(&mut w, dest);
+        wait(&mut w, ada, 5);
+        let tgt = target_of(&w, bid);
+        w.apply(&Command::TakeToPlace(tgt), Some(ada))
+            .expect("take board");
+        let x = super::site::OUT - 1.35 + 0.25 * (k as f64);
+        let dest = at(&w, x - 0.9, 0.0) + up * 0.95;
+        move_ada(&mut w, dest);
+        wait(&mut w, ada, 5);
+        let p = site.at(x, 0.0);
+        let board_centre = p + up * (top_y - p.dot(up) + 0.025);
+        w.apply(
+            &Command::Place {
+                at: board_centre,
+                turn: flat,
+            },
+            Some(ada),
+        )
+        .expect("place board");
+        wait(&mut w, ada, 5);
+    }
+    // Stand right on the un-nailed boards and walk slowly across them.
+    move_ada(
+        &mut w,
+        site.at(super::site::OUT - 1.25, 0.0) + up * (0.20 + 0.95),
+    );
+    let mut worst_ms = 0.0f64;
+    for tick in 0..90 {
+        let before: u64 = w
+            .world
+            .bodies
+            .iter()
+            .map(|b| b.solver.iterations_total)
+            .sum();
+        let _ = creeer_physics::profile::take();
+        let t = std::time::Instant::now();
+        w.steer(
+            ada,
+            &creeer_net::message::AvatarInput {
+                walk: across * 0.8,
+                ..Default::default()
+            },
+        );
+        w.step();
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        worst_ms = worst_ms.max(ms);
+        let phases = creeer_physics::profile::take();
+        let work = w
+            .world
+            .bodies
+            .iter()
+            .map(|b| b.solver.iterations_total)
+            .sum::<u64>()
+            - before;
+        if ms > 3.0 || tick % 15 == 0 {
+            let detail: Vec<String> = creeer_physics::profile::NAMES
+                .iter()
+                .filter(|(s, _)| phases[*s as usize] > 0)
+                .map(|(s, n)| {
+                    let v = phases[*s as usize];
+                    if creeer_physics::profile::is_count(*s) {
+                        format!("{n} {v}")
+                    } else {
+                        #[allow(clippy::cast_precision_loss)]
+                        let ms_p = v as f64 * 1e-6;
+                        format!("{n} {ms_p:.2}ms")
+                    }
+                })
+                .collect();
+            println!(
+                "tick {tick:2}: {ms:6.2} ms, {work:5} iter | {}",
+                detail.join(", ")
+            );
+        }
+    }
+    println!("worst tick: {worst_ms:.2} ms");
+}

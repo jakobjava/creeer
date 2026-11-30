@@ -11,7 +11,7 @@
 //! landing on the terrain spent 2 ms a step finding their contacts, F5.)
 
 use super::contact::law::FACING;
-use super::ground::{BULGE, FLAT, Ground, project};
+use super::ground::{BULGE, FLAT, Ground, estimate, project};
 use super::ground_rise::{FaceGround, reach};
 use super::shape::{Domain, Sampled};
 use creeer_math::glam::{DMat3, DVec3};
@@ -49,6 +49,26 @@ impl<'g> Feet<'g> {
             .entry(p.to_array().map(f64::to_bits))
             .or_insert_with(|| project(ground, p))
     }
+
+    /// Surface projection when within `clear` of the ground, or a guaranteed-clear first-order
+    /// lower bound from one field evaluation (`towards`: `d / |∇d|.max(1)` never overestimates
+    /// true clearance, so points strictly farther than `clear` cannot touch during this step).
+    pub fn near_or_clear(&mut self, p: DVec3, clear: f64) -> Option<(DVec3, DVec3)> {
+        let key = p.to_array().map(f64::to_bits);
+        if let Some(hit) = self.found.get(&key) {
+            return *hit;
+        }
+        let (d, g) = self.ground.density_gradient(p);
+        let len = g.length();
+        let hit = if len > 1e-9 && d / len.max(1.0) > clear {
+            let n = g / len;
+            Some((p - n * (d / len.max(1.0)), n))
+        } else {
+            project(self.ground, p)
+        };
+        self.found.insert(key, hit);
+        hit
+    }
 }
 
 /// A face measured over the ground: the ground under it and its domain.
@@ -74,7 +94,8 @@ pub(super) fn measure_face(
     let edges = (corners[1] - corners[0], corners[3] - corners[0]);
     let at = |[s, t]: [f64; 2]| corners[0] + edges.0 * s + edges.1 * t;
     let centre = centre(points);
-    let (q, up) = feet.at(at(centre))?;
+    let clear = margin + 0.05;
+    let (q, up) = feet.near_or_clear(at(centre), clear)?;
     // Turned towards the ground by the normal its patch weighs its facing with
     // (`Patch::new`): it enters as that weight rises from zero.
     if normal.dot(up) >= -FACING {
@@ -82,7 +103,7 @@ pub(super) fn measure_face(
     }
     let outline: Vec<(DVec3, (DVec3, DVec3))> = points
         .iter()
-        .filter_map(|&p| feet.at(at(p)).map(|f| (at(p), f)))
+        .filter_map(|&p| feet.near_or_clear(at(p), clear).map(|f| (at(p), f)))
         .collect();
     let under = FaceGround {
         at: q,
@@ -96,7 +117,7 @@ pub(super) fn measure_face(
     if lowest - reach(corners, &under) >= margin {
         return None;
     }
-    let (domain, least) = sampled(corners, points, &under, feet);
+    let (domain, least) = sampled(corners, points, &under, feet, margin);
     (least < margin).then_some(Measured { under, domain })
 }
 
@@ -160,6 +181,7 @@ pub(super) fn sampled(
     points: &[[f64; 2]],
     under: &FaceGround,
     feet: &mut Feet<'_>,
+    margin: f64,
 ) -> (Domain, f64) {
     let edges = (corners[1] - corners[0], corners[3] - corners[0]);
     let at = |[s, t]: [f64; 2]| corners[0] + edges.0 * s + edges.1 * t;
@@ -176,8 +198,11 @@ pub(super) fn sampled(
     let sag = |e: DVec3| e.dot(bend * e).abs() / 8.0;
     let mid = |p: [f64; 2], q: [f64; 2]| [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
     let centre = centre(points);
+    let clear = margin + 0.05;
     // Split level by level (first in, first out): a face too large for [`MOST_TRIANGLES`] at
     // the tolerance stops at a level all over, not fine in one corner and coarse elsewhere.
+    // Triangles guaranteed strictly clear of the ground (`est > radius + clear`) need no
+    // subdivision: no point in them can touch during this step.
     let mut pending: VecDeque<[[f64; 2]; 3]> = (0..points.len())
         .map(|k| [centre, points[k], points[(k + 1) % points.len()]])
         .collect();
@@ -185,10 +210,22 @@ pub(super) fn sampled(
     let mut index = HashMap::new();
     let mut triangles = Vec::new();
     while let Some(t) = pending.pop_front() {
+        let p = [at(t[0]), at(t[1]), at(t[2])];
         let off = (0..3)
-            .map(|j| sag(at(t[j]) - at(t[(j + 1) % 3])))
+            .map(|j| sag(p[j] - p[(j + 1) % 3]))
             .fold(0.0, f64::max);
-        if off > RISE_TOLERANCE && triangles.len() + pending.len() + 4 <= MOST_TRIANGLES {
+        let split = off > RISE_TOLERANCE && triangles.len() + pending.len() + 4 <= MOST_TRIANGLES;
+        let far = if split {
+            let c = (p[0] + p[1] + p[2]) / 3.0;
+            let r = (p[0] - c)
+                .length()
+                .max((p[1] - c).length())
+                .max((p[2] - c).length());
+            estimate(feet.ground, c).is_some_and(|est| est > r + clear)
+        } else {
+            false
+        };
+        if split && !far {
             let (a, b, c) = (mid(t[0], t[1]), mid(t[1], t[2]), mid(t[2], t[0]));
             pending.extend([[t[0], a, c], [a, t[1], b], [c, b, t[2]], [a, b, c]]);
         } else {
@@ -205,7 +242,7 @@ pub(super) fn sampled(
         .iter()
         .map(|&v| {
             let p = at(v);
-            feet.at(p)
+            feet.near_or_clear(p, clear)
                 .unwrap_or_else(|| (p - under.normal(p) * under.gap(p), under.normal(p)))
         })
         .collect();
