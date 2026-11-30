@@ -88,9 +88,16 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# Keep CPU-heavy sim crates fast during `cargo test` (`xtask ci`).
+[profile.dev.package.creeer_physics]
+opt-level = 2
+
+[profile.dev.package.creeer_terrain]
+opt-level = 2
+
 # Day-to-day optimised builds: fast to compile, keeps line tables for profilers.
 [profile.release]
-lto = "thin"
+lto = false
 debug = "line-tables-only"
 
 # Shipping builds: maximum optimisation (plan.md §5).

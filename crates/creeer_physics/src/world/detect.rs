@@ -6,6 +6,7 @@ use super::shape::{Pose, RawContact, Shape, StaticShape};
 use super::{World, narrow};
 use crate::structure::NodeId;
 use creeer_math::glam::DVec3;
+use rayon::prelude::*;
 
 /// A contact found at the start of a step: body A, node A, body and node B (or fixed
 /// geometry), and its geometry.
@@ -121,7 +122,8 @@ impl World {
         let unjoined = self.unjoined_pairs();
         let bumps = super::anchor::bumps(&self.anchors);
         let joined = |a: usize, b: usize| unjoined.binary_search(&(a.min(b), a.max(b))).is_ok();
-        for (i, a) in items.iter().enumerate() {
+        let one = |(i, a): (usize, &Item)| {
+            let mut local = Vec::new();
             for b in &items[i + 1..] {
                 if b.pose.position.x - b.reach > a.pose.position.x + a.reach {
                     break;
@@ -135,38 +137,44 @@ impl World {
                 }
                 let margin = a.margin + b.margin;
                 for raw in narrow::shapes((a.pose, &a.shape), (b.pose, &b.shape), margin) {
-                    found.push((a.body, a.node, Some((b.body, b.node)), raw));
+                    local.push((a.body, a.node, Some((b.body, b.node)), raw));
                 }
             }
             if asleep(a.body) {
-                continue;
+                return local;
             }
             for fixed in &self.statics {
-                // A box whose ball is apart from the shape's reach meets nothing (G1.7: the
-                // trunks of the trees about the players).
                 if let StaticShape::Box { center, half, .. } = fixed
                     && (*center - a.pose.position).length() > a.reach + half.length()
                 {
                     continue;
                 }
                 for raw in narrow::with_static((a.pose, &a.shape), fixed, a.margin) {
-                    found.push((a.body, a.node, None, raw));
+                    local.push((a.body, a.node, None, raw));
                 }
             }
             if let Some(ground) = &self.ground {
-                // The bumps it had: kept as the last step left them (`ground_rise::bump`).
                 let had = bumps.get(&(a.body, a.node)).map_or(&[][..], Vec::as_slice);
                 let kept = |p: DVec3| {
-                    let local = a.pose.rotation.conjugate() * (p - a.pose.position);
+                    let local_p = a.pose.rotation.conjugate() * (p - a.pose.position);
                     (had.iter())
-                        .find(|(at, _)| (*at - local).length() < SAME_BUMP)
+                        .find(|(at, _)| (*at - local_p).length() < SAME_BUMP)
                         .map(|&(_, inset)| inset)
                 };
                 let shape = &a.shape;
                 for raw in contacts_kept(&**ground, a.pose, shape, a.margin, &kept) {
-                    found.push((a.body, a.node, None, raw));
+                    local.push((a.body, a.node, None, raw));
                 }
             }
+            local
+        };
+        let chunks: Vec<Vec<Found>> = if items.len() >= 8 {
+            items.par_iter().enumerate().map(one).collect()
+        } else {
+            items.iter().enumerate().map(one).collect()
+        };
+        for local in chunks {
+            found.extend(local);
         }
         found
     }

@@ -286,9 +286,11 @@ impl PlanetSession {
                 Kind::Tree(_) => {}
                 Kind::Structure(frame) => {
                     let broken = c.broken.get(id);
-                    // Built by hand (it has fastened joints, radius 0): its members as wood
-                    // (`part_view::Made::Built`, G2.11); else (a steel frame) as tubes.
-                    let built = frame.radii.contains(&0.0);
+                    // Built by hand (it has fastened joints, radius 0, or rectangular timber
+                    // sections): its members as wood (`part_view::Made::Built`, G2.11); else
+                    // (a steel frame) as tubes.
+                    let built =
+                        frame.radii.contains(&0.0) || frame.boxes.iter().any(Option::is_some);
                     for (k, [a, b]) in frame.members.iter().enumerate() {
                         let (Some(na), Some(nb)) =
                             (frame.nodes.get(*a as usize), frame.nodes.get(*b as usize))

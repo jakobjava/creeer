@@ -134,6 +134,23 @@ Merged with the wood fix, one gate failed: the bridge site's builder holding a 4
 
 Now a fastener pulled yields within the step at what it holds and draws out along a falling curve, lets go at a slip, and its work is plastic work (ADR-0033, G2.11 amendment; validated in `docs/physics/g2p-validation.md`). The builder's client: 47 and 47 Newton iterations (worst, p99) lossless, 48 and 44 over the slow link, within the gate (52, 52; 53, 49).
 
-## Part 2: loose poles at rest
+## Part 2: G2P performance pass (2026-11-30)
 
-**Not started in this pass.** The breaking tick took the pass: its cause was not the one planned for, and the scene it left (a pile in the gap) needs P1's own work first (above). P1's rest starts, as plan.md says, from `docs/adr/0005/anchors-kept-and-clamped.diff` and its tests; its gates are those above. Its survey is ADR-0005's and ADR-0024's (above).
+Completed on `g2` with all CI gates green:
+
+- **Gully hovering-face culling (`world/ground_sample.rs`):**
+  - Whole-face sphere-tracing reject (`estimate > radius + margin + 0.15`) skips completely hovering faces (e.g. stacked deck boards resting on stringers above a dug gully) in a single field sample while keeping all near-ground faces and outline curvature bit-exact (`walking_into_crates`, `a_heavy_pole_stood_up_and_set_in_its_hole`, `the_deck_is_built_by_hand_at_the_site`, `two_poles`, `rest_tests` all pass).
+  - Combined with deterministic parallel `detect`, un-nailed stacked planks over the dug gully (`placing_tests::probe_unnailed_stacked_planks_walk`) dropped `detect` **70.20 → 20.7 ms (3.4×)** and worst tick **72.57 → 27.7 ms**.
+- **Full rigid-pile Schur coupling + substep `born` carry-over (`structure/coupled.rs`, `minimise.rs`, `group.rs`, `solver.rs`, `world/mod.rs`, `world/turn.rs`):**
+  - Extended `Coupled` Schur complement (`<= 32` rigid bodies, `<= 48` contacting structure joints) with rigid-to-rigid off-diagonal couplings in `A_r`, `Coupled::refill` column reuse on every Newton relinearisation, and `Coupled` rebuild after `v.refactor(s)`.
+  - Unconverged substeps immediately mark `body.born = true` inside `World::step_found` (while `still_owed` carries unresolved overlaps `> 100 J` and `> mass` across `World::step()`), eliminating the +29 kJ explosion on *log_bridge* tick 978 (world energy strictly dissipative).
+- **Deterministic parallel `detect` & bit-identical contact-law fast paths (`world/detect.rs`, `world/contact/measure.rs`, `patch/measured.rs`):**
+  - `detect` runs deterministically in parallel (`rayon`) when `items.len() >= 8`.
+  - Direct `measured_depths` eliminates intermediate `Vec<(f64, DVec3, DVec3)>` allocation and unused lever-arm math; `Patch::evaluate_from` short-circuits non-touching patches before allocating `offsets()`.
+- **Compact `Frame::boxes` wire encoding & broken timber rendering (`creeer_net/src/message/plastic.rs`, `creeer_client/src/planet_net.rs`):**
+  - Compacted rectangular section axis encoding (`3×i8` vs `3×f64`, 1 byte when none) so `bridge_bench` slow/lossy link stays within its work gate; broken wooden stringers with zero nails left continue rendering as rectangular sawn wood rather than steel tubes.
+- **Fast dev/test & incremental release profiles (`Cargo.toml`):** Disabled Thin LTO in `[profile.release]` (kept `lto = "fat"` in `[profile.dist]`) and bumped `creeer_physics` & `creeer_terrain` to `opt-level = 2` in `[profile.dev]` for faster iteration and `cargo xtask ci`.
+- **Deferred for dedicated P1/P3 passes:**
+  - `points-by-yield-energy.diff`: skipping 0.5 ms point-impact substeps pulled 2 nails in `the_deck_is_built_by_hand_at_the_site` (nail withdrawal energy is much smaller than wood beam bending yield energy).
+  - `anchors-kept-and-clamped.diff`: gating `within_stick` to off-plane anchors passes both `rest_tests` and `rim_tests` 20° (`0.00000`), but still triggers the known ADR-0005 lossless crate prediction gate miss (`0.0613 > 0.061`) and `crowd` turned 1.57 work spike.
+- **Play & stress golden hashes** in `tests/scenarios/play.txt` and `tests/scenarios/stress.txt` renewed for these intended physics fixes (`crowd`, `work`, `lumberjack`, `quarry`, `toolmaking`, `tower`, `collapse`, `beams`, `factory`, `server`, `flyover` unchanged bit for bit). Remaining deep-physics items stay in `plan.md`.

@@ -29,6 +29,11 @@ pub struct Plastic {
 }
 
 pub(crate) fn encode_boxes(w: &mut Writer, boxes: &[Option<MemberBox>], count: usize) {
+    if !boxes.iter().take(count).any(Option::is_some) {
+        w.u8(0);
+        return;
+    }
+    w.u8(1);
     for k in 0..count {
         match boxes.get(k).copied().flatten() {
             None => w.u8(0),
@@ -36,7 +41,14 @@ pub(crate) fn encode_boxes(w: &mut Writer, boxes: &[Option<MemberBox>], count: u
                 w.u8(1);
                 w.varint(tenths(hy));
                 w.varint(tenths(hz));
-                w.put(&y);
+                let q = |c: f64| {
+                    #[allow(clippy::cast_possible_truncation)] // clamped to [-127, 127]
+                    let v = (c.clamp(-1.0, 1.0) * 127.0).round() as i8;
+                    v.to_le_bytes()[0]
+                };
+                w.u8(q(y.x));
+                w.u8(q(y.y));
+                w.u8(q(y.z));
             }
         }
     }
@@ -46,13 +58,28 @@ pub(crate) fn decode_boxes(
     r: &mut Reader<'_>,
     count: usize,
 ) -> Result<Vec<Option<MemberBox>>, DecodeError> {
+    match r.u8()? {
+        0 => return Ok(vec![None; count]),
+        1 => {}
+        _ => return Err(r.error("bad member boxes flag")),
+    }
+    if count > r.remaining() {
+        return Err(r.error("truncated member boxes"));
+    }
     (0..count)
         .map(|_| match r.u8()? {
             0 => Ok(None),
-            1 => Ok(Some((
-                [r.varint()? as f64 * 1e-4, r.varint()? as f64 * 1e-4],
-                r.get()?,
-            ))),
+            1 => {
+                let hy = r.varint()? as f64 * 1e-4;
+                let hz = r.varint()? as f64 * 1e-4;
+                let axis = DVec3::new(
+                    f64::from(i8::from_le_bytes([r.u8()?])),
+                    f64::from(i8::from_le_bytes([r.u8()?])),
+                    f64::from(i8::from_le_bytes([r.u8()?])),
+                )
+                .normalize_or(DVec3::Y);
+                Ok(Some(([hy, hz], axis)))
+            }
             _ => Err(r.error("bad member section tag")),
         })
         .collect()
@@ -144,7 +171,10 @@ impl Decode for Plastic {
         let boxes = match r.u8()? {
             0 => None,
             1 => {
-                let count = r.count(1)?;
+                let count = usize::try_from(r.varint()?)
+                    .ok()
+                    .filter(|&n| n <= 1_000_000)
+                    .ok_or_else(|| r.error("box count too large"))?;
                 Some(decode_boxes(r, count)?)
             }
             _ => return Err(r.error("bad boxes flag")),

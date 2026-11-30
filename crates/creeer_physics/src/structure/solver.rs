@@ -89,6 +89,9 @@ pub struct ImplicitSolver {
     /// Whether a substep since this was last cleared ended its solve at `max_iterations`,
     /// unconverged (`group.rs`; the world clears it, not saved).
     pub unconverged: bool,
+    /// Whether this body's group ended its step still holding unresolved owed overlap energy
+    /// (`group.rs`, `turn.rs`; not saved).
+    pub still_owed: bool,
     /// When to re-linearise (default [`Refactoring::WhenSlow`]).
     pub refactoring: Refactoring,
     /// Factorisations computed so far.
@@ -241,6 +244,7 @@ impl ImplicitSolver {
             last_yielding: super::Yielding::default(),
             plastic_work: 0.0,
             unconverged: false,
+            still_owed: false,
             refactoring: Refactoring::WhenSlow,
             factorisations: 0,
             factor_orientation: vec![DQuat::IDENTITY; n],

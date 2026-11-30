@@ -206,6 +206,7 @@ pub fn step_group_with(
                 }
             };
             let (mut after, mut removed) = (after, false);
+            let mut final_owed = owed_after;
             if after > limit(target) {
                 // Fall back to ever more dissipative schemes; in non-convex contact situations
                 // even BDF2 can gain a little. As a last resort the excess is taken from the
@@ -222,7 +223,8 @@ pub fn step_group_with(
                     }
                     converged = substep(members, coupling, fallback);
                     used = fallback;
-                    target = before - owed + owed_now(members, coupling);
+                    final_owed = owed_now(members, coupling);
+                    target = before - owed + final_owed;
                     let energy = group_energy(members, coupling, true).0;
                     after = net(members, energy, fallback, coupling.driven_work());
                     if after <= limit(target) {
@@ -232,6 +234,14 @@ pub fn step_group_with(
                 if after > limit(target) {
                     remove(members, after - target);
                     (after, removed) = (target, true);
+                }
+            }
+            if owed > 0.0 {
+                let mass: f64 = members.iter().map(|(s, _)| s.total_mass()).sum();
+                if final_owed > 100.0 && final_owed > mass {
+                    for (_, v) in members.iter_mut() {
+                        v.still_owed = true;
+                    }
                 }
             }
             if after > limit(target) - surplus {

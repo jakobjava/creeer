@@ -270,6 +270,14 @@ impl World {
             self.contacts.extend(contacts.list.iter().copied());
         }
         self.update_sleep(&groups);
+        // If a substep ran out of iterations, immediately mark its bodies `born` so the very
+        // next substep of `step_in(n)` treats any leftover overlap as owed (`Coupling::owe_all`);
+        // clearing `born` happens only at the end of the full `World::step()`.
+        for b in 0..self.bodies.len() {
+            if self.in_step(b) && self.bodies[b].solver.unconverged {
+                self.bodies[b].born = true;
+            }
+        }
         timer.stop(Slot::After);
     }
 

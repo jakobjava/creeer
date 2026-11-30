@@ -87,8 +87,16 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
             v.update_turns(s);
         }
     }
-    // Rigid bodies resting only on structures: solved jointly with them (`coupled.rs`).
-    let coupled = Coupled::new(members, coupling, &rigid, system.as_ref());
+    // Rigid bodies resting on structures (including rigid piles): solved jointly with them.
+    let mut coupled = Coupled::new(members, coupling, &rigid, system.as_ref());
+    if coupled.as_ref().is_some_and(|c| {
+        rigid
+            .iter()
+            .enumerate()
+            .all(|(m, r)| r.is_none() || c.contains(m))
+    }) {
+        system = None;
+    }
     setup.stop(crate::profile::Slot::Setup);
     let offsets: Vec<usize> = members
         .iter()
@@ -120,23 +128,37 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
     let mut direction = residual.clone();
     let (mut previous_move, mut previous_rate) = (f64::INFINITY, None);
     let mut lag_updates = 0;
-    // A group of rigid bodies alone (no structure) takes its contacts' stiffness at each
-    // iteration's state into its matrices: Newton's method proper. Their friction's stiffness
-    // turns with the slip (`Coupling::relinearise`), and frozen at the step's start it left
-    // piles of sliding rocks creeping, 50–400 iterations a step (F6).
-    let relinear = coupled.is_none() && rigid.iter().all(Option::is_some);
+    // Rigid bodies (including mixed groups with structures, G2P) take their contacts' stiffness
+    // at each iteration's state into their matrices: Newton's method proper. Frozen at iteration 0
+    // whenever a structure touched a pile, sliding/rocking bodies crept to the 500-iteration limit.
+    let relinear = rigid.iter().any(Option::is_some);
     let mut refactored = false;
     let mut converged = false;
     for iteration in 0..max_iterations {
         // (Not at the very end: within ten tolerances the last iterate's matrix serves as well,
         // and making it again cost a stack of crates a tenth of its step.)
+        // Dense Schur coupled groups reuse their fixed A_s⁻¹·E columns (`Coupled::refill`).
         if relinear
             && iteration > 0
             && previous_move > 10.0 * tolerance
             && coupling.relinearise(&states(members))
         {
             let timer = crate::profile::start();
-            system = remake(system.take(), members, coupling, &mut rigid);
+            if let Some(c) = coupled.as_mut() {
+                for (m, slot) in rigid.iter_mut().enumerate() {
+                    *slot = members[m]
+                        .1
+                        .rigid_matrix(members[m].0, coupling.rigid_stiffness(m));
+                }
+                if !c.refill(members, coupling, &rigid) {
+                    coupled = None;
+                }
+                if system.is_some() || coupled.is_none() {
+                    system = remake(system.take(), members, coupling, &mut rigid);
+                }
+            } else {
+                system = remake(system.take(), members, coupling, &mut rigid);
+            }
             timer.stop(crate::profile::Slot::Relinearise);
             #[cfg(feature = "profile")]
             if std::env::var_os("CREEER_CHECK_HESSIAN").is_some() {
@@ -312,11 +334,16 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
         // (Backtracking, not a step stopped where a contact closes, says the matrix is off.)
         if alpha < 0.25 * first_alpha && !refactored {
             refactored = true;
+            let mut any_refactored = false;
             for (s, v) in members.iter_mut() {
                 if v.refactoring == Refactoring::WhenSlow && !s.elements.is_empty() {
                     v.refactor(s);
                     v.update_turns(s);
+                    any_refactored = true;
                 }
+            }
+            if any_refactored && coupled.is_some() {
+                coupled = Coupled::new(members, coupling, &rigid, system.as_ref());
             }
             lbfgs.clear();
         }
