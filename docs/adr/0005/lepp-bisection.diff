@@ -1,0 +1,320 @@
+diff --git a/crates/creeer_physics/src/world/ground_refine.rs b/crates/creeer_physics/src/world/ground_refine.rs
+new file mode 100644
+index 0000000..96031b9
+--- /dev/null
++++ b/crates/creeer_physics/src/world/ground_refine.rs
+@@ -0,0 +1,203 @@
++//! A face's domain over curved ground cut into triangles fine enough that the depth
++//! interpolated across each is within a tolerance of the ground's (`ground_sample.rs`), by
++//! longest-edge bisection: Rivara's Lepp algorithm (Rivara, "Algorithms for refining
++//! triangular grids suitable for adaptive and multigrid techniques", *IJNME* 20, 1984; "New
++//! longest-edge algorithms for the refinement and/or improvement of unstructured
++//! triangulations", *IJNME* 40, 1997; reviewed in *Appl. Numer. Math.* 59, 2009).
++//!
++//! A triangle too coarse is split across its longest edge, together with the triangle on the
++//! other side of it, after that one's own longest-edge path is split first: every edge two
++//! triangles share stays whole in both, so the depth interpolated across the face is
++//! continuous (a vertex in the middle of a neighbour's edge, a T-junction, made the face's
++//! energy jump as it moved; `docs/g2p-plan.md`). Splitting only across the longest edge cuts
++//! a slender face along its length alone: a pole's 2.9 m × 2 cm face over ground curving at
++//! 0.01 m⁻¹ took 160 triangles and 101 points to project when every split halved all three
++//! edges (its 2 cm ones too), and 1,024 (the cap, short of the tolerance) at 14 m⁻¹ (G2P).
++//! The smallest angle of any triangle is at least half its first ancestor's (Rivara).
++
++use std::cmp::Ordering;
++use std::collections::{BinaryHeap, HashMap};
++
++/// No triangle on that side of an edge (the domain's boundary).
++const NONE: usize = usize::MAX;
++
++/// A triangle waiting to be split: its worst edge's sag, then its index (the earliest first).
++struct Pending(f64, usize);
++
++impl PartialEq for Pending {
++    fn eq(&self, other: &Self) -> bool {
++        self.cmp(other) == Ordering::Equal
++    }
++}
++
++impl Eq for Pending {}
++
++impl PartialOrd for Pending {
++    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
++        Some(self.cmp(other))
++    }
++}
++
++impl Ord for Pending {
++    fn cmp(&self, other: &Self) -> Ordering {
++        self.0.total_cmp(&other.0).then(other.1.cmp(&self.1))
++    }
++}
++
++/// The triangulation as it is refined.
++struct Mesh<'f> {
++    vertices: Vec<[f64; 2]>,
++    triangles: Vec<[usize; 3]>,
++    alive: Vec<bool>,
++    count: usize,
++    /// Each edge (its vertices, the lower first) and the triangles on its two sides.
++    edges: HashMap<(usize, usize), [usize; 2]>,
++    /// An edge's length (m, on the face).
++    length: &'f dyn Fn([f64; 2], [f64; 2]) -> f64,
++}
++
++fn key(a: usize, b: usize) -> (usize, usize) {
++    (a.min(b), a.max(b))
++}
++
++impl Mesh<'_> {
++    fn add(&mut self, t: [usize; 3]) -> usize {
++        let i = self.triangles.len();
++        self.triangles.push(t);
++        self.alive.push(true);
++        self.count += 1;
++        for j in 0..3 {
++            let sides = self
++                .edges
++                .entry(key(t[j], t[(j + 1) % 3]))
++                .or_insert([NONE; 2]);
++            let free = usize::from(sides[0] != NONE);
++            sides[free] = i;
++        }
++        i
++    }
++
++    fn remove(&mut self, i: usize) {
++        self.alive[i] = false;
++        self.count -= 1;
++        let t = self.triangles[i];
++        for j in 0..3 {
++            let k = key(t[j], t[(j + 1) % 3]);
++            if let Some(sides) = self.edges.get_mut(&k) {
++                for side in sides.iter_mut().filter(|s| **s == i) {
++                    *side = NONE;
++                }
++                if sides.iter().all(|&s| s == NONE) {
++                    self.edges.remove(&k);
++                }
++            }
++        }
++    }
++
++    /// The order edges are compared in: by length, then by their vertices (one strict order
++    /// for every triangle, so a longest-edge path ends).
++    fn rank(&self, (a, b): (usize, usize)) -> (f64, usize, usize) {
++        let (a, b) = key(a, b);
++        ((self.length)(self.vertices[a], self.vertices[b]), a, b)
++    }
++
++    fn longest(&self, i: usize) -> (usize, usize) {
++        let t = self.triangles[i];
++        (0..3)
++            .map(|j| key(t[j], t[(j + 1) % 3]))
++            .max_by(|&e, &f| {
++                let (r, s) = (self.rank(e), self.rank(f));
++                r.0.total_cmp(&s.0).then((r.1, r.2).cmp(&(s.1, s.2)))
++            })
++            .expect("three edges")
++    }
++
++    /// The triangle across edge `e` from triangle `i`, if any.
++    fn across(&self, i: usize, e: (usize, usize)) -> Option<usize> {
++        self.edges
++            .get(&e)
++            .and_then(|sides| sides.iter().copied().find(|&s| s != NONE && s != i))
++    }
++
++    /// Splits edge `e` at its midpoint, with both triangles on it; the new triangles.
++    fn bisect(&mut self, e: (usize, usize)) -> Vec<usize> {
++        let (a, b) = e;
++        let (p, q) = (self.vertices[a], self.vertices[b]);
++        let m = self.vertices.len();
++        self.vertices.push([0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])]);
++        let sides = self.edges.get(&e).copied().unwrap_or([NONE; 2]);
++        let mut made = Vec::with_capacity(4);
++        for side in sides.into_iter().filter(|&s| s != NONE) {
++            let t = self.triangles[side];
++            self.remove(side);
++            // Keeps the triangle's orientation: b replaced by m, then a by m.
++            made.push(self.add(t.map(|v| if v == b { m } else { v })));
++            made.push(self.add(t.map(|v| if v == a { m } else { v })));
++        }
++        made
++    }
++}
++
++/// The polygon `points` (s, t, in order) fanned from its centre `centre` into triangles, each
++/// split by longest-edge bisection while its worst edge's `sag` is over `tolerance`, the
++/// worst first, until `most` triangles: the vertices (s, t) and the triangles (indices into
++/// them, as the fan turns). `length` is an edge's length on the face.
++pub(super) fn refine(
++    centre: [f64; 2],
++    points: &[[f64; 2]],
++    length: &dyn Fn([f64; 2], [f64; 2]) -> f64,
++    sag: &dyn Fn([f64; 2], [f64; 2]) -> f64,
++    tolerance: f64,
++    most: usize,
++) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
++    let n = points.len();
++    let mut mesh = Mesh {
++        vertices: std::iter::once(centre).chain(points.iter().copied()).collect(),
++        triangles: Vec::new(),
++        alive: Vec::new(),
++        count: 0,
++        edges: HashMap::new(),
++        length,
++    };
++    let worst = |mesh: &Mesh<'_>, i: usize| {
++        let t = mesh.triangles[i].map(|v| mesh.vertices[v]);
++        (0..3)
++            .map(|j| sag(t[j], t[(j + 1) % 3]))
++            .fold(0.0, f64::max)
++    };
++    let mut pending = BinaryHeap::new();
++    for k in 0..n {
++        let i = mesh.add([0, 1 + k, 1 + (k + 1) % n]);
++        let off = worst(&mesh, i);
++        if off > tolerance {
++            pending.push(Pending(off, i));
++        }
++    }
++    'refine: while let Some(Pending(_, target)) = pending.pop() {
++        // Splits along the target's longest-edge path, from its end, until the target is split.
++        while mesh.alive[target] {
++            let mut at = target;
++            let edge = loop {
++                let e = mesh.longest(at);
++                match mesh.across(at, e) {
++                    Some(next) if mesh.longest(next) != e => at = next,
++                    _ => break e,
++                }
++            };
++            if mesh.count + 2 > most {
++                break 'refine;
++            }
++            for i in mesh.bisect(edge) {
++                let off = worst(&mesh, i);
++                if off > tolerance {
++                    pending.push(Pending(off, i));
++                }
++            }
++        }
++    }
++    let triangles = (0..mesh.triangles.len())
++        .filter(|&i| mesh.alive[i])
++        .map(|i| mesh.triangles[i])
++        .collect();
++    (mesh.vertices, triangles)
++}
+diff --git a/crates/creeer_physics/src/world/ground_sample.rs b/crates/creeer_physics/src/world/ground_sample.rs
+index eb2294c..8fad659 100644
+--- a/crates/creeer_physics/src/world/ground_sample.rs
++++ b/crates/creeer_physics/src/world/ground_sample.rs
+@@ -12,11 +12,12 @@
+ 
+ use super::contact::law::FACING;
+ use super::ground::{BULGE, FLAT, Ground, estimate, project};
++use super::ground_refine::refine;
+ use super::ground_rise::{FaceGround, reach};
+ use super::shape::{Domain, Sampled};
+ use creeer_math::glam::{DMat3, DVec3};
+ use rayon::prelude::*;
+-use std::collections::{HashMap, VecDeque};
++use std::collections::HashMap;
+ use std::sync::Arc;
+ 
+ /// How far the depth interpolated across a triangle may be off the ground's (m): the
+@@ -149,8 +150,8 @@ fn fit(q: DVec3, up: DVec3, outline: &[(DVec3, (DVec3, DVec3))]) -> DMat3 {
+ 
+ /// A face's domain over curved ground, and the least gap its patch sees across it: the
+ /// polygon `points` (s, t in the parallelogram `corners`, in order), fanned from its centre
+-/// into triangles split level by level until the depth interpolated across each is within
+-/// [`RISE_TOLERANCE`] of the ground's (along an edge e it is off by |eᵀSe|/8 at most, S the
++/// into triangles split by longest-edge bisection (`ground_refine.rs`) until the depth
++/// interpolated across each is within [`RISE_TOLERANCE`] of the ground's (along an edge e it is off by |eᵀSe|/8 at most, S the
+ /// curvature of the ground `under` the face), each of their corners measured to the ground
+ /// under it (`Domain::Sampled`). The patch presses with the ground's own depth there, a
+ /// crest under the middle of a face as much as its corners: it rests on a hump as a rocking
+@@ -182,34 +183,19 @@ pub(super) fn sampled(
+             return (Domain::part(points), least);
+         }
+     };
+-    let sag = |e: DVec3| e.dot(bend * e).abs() / 8.0;
+-    let mid = |p: [f64; 2], q: [f64; 2]| [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
+-    let centre = centre(points);
+-    // Split level by level (first in, first out): a face too large for [`MOST_TRIANGLES`] at
+-    // the tolerance stops at a level all over, not fine in one corner and coarse elsewhere.
+-    let mut pending: VecDeque<[[f64; 2]; 3]> = (0..points.len())
+-        .map(|k| [centre, points[k], points[(k + 1) % points.len()]])
+-        .collect();
+-    let mut vertices: Vec<[f64; 2]> = Vec::new();
+-    let mut index = HashMap::new();
+-    let mut triangles = Vec::new();
+-    while let Some(t) = pending.pop_front() {
+-        let off = (0..3)
+-            .map(|j| sag(at(t[j]) - at(t[(j + 1) % 3])))
+-            .fold(0.0, f64::max);
+-        if off > RISE_TOLERANCE && triangles.len() + pending.len() + 4 <= MOST_TRIANGLES {
+-            let (a, b, c) = (mid(t[0], t[1]), mid(t[1], t[2]), mid(t[2], t[0]));
+-            pending.extend([[t[0], a, c], [a, t[1], b], [c, b, t[2]], [a, b, c]]);
+-        } else {
+-            // Shared corners once: the midpoints of an edge two triangles share are the same.
+-            triangles.push(t.map(|p| {
+-                *index.entry(p.map(f64::to_bits)).or_insert_with(|| {
+-                    vertices.push(p);
+-                    vertices.len() - 1
+-                })
+-            }));
+-        }
+-    }
++    let sag = |p: [f64; 2], q: [f64; 2]| {
++        let e = at(p) - at(q);
++        e.dot(bend * e).abs() / 8.0
++    };
++    let length = |p: [f64; 2], q: [f64; 2]| (at(p) - at(q)).length();
++    let (vertices, triangles) = refine(
++        centre(points),
++        points,
++        &length,
++        &sag,
++        RISE_TOLERANCE,
++        MOST_TRIANGLES,
++    );
+     // Parallel projection for large curved-ground meshes (e.g. a timber spanning a dug gully):
+     // each missing vertex is projected independently and inserted in deterministic vertex order,
+     // producing bit-identical feet and cache state.
+@@ -246,6 +232,21 @@ pub(super) fn sampled(
+         .zip(&feet)
+         .map(|(&v, &(foot, n))| n.dot(at(v) - foot))
+         .fold(f64::INFINITY, f64::min);
++    {
++        static TRACE: std::sync::LazyLock<bool> =
++            std::sync::LazyLock::new(|| std::env::var_os("SAMPLED_TRACE").is_some());
++        if *TRACE && triangles.len() >= 1 {
++            eprintln!(
++                "sampled: {} triangles, {} vertices, edges {:.3} x {:.3} m, bend {:.2}",
++                triangles.len(),
++                vertices.len(),
++                edges.0.length(),
++                edges.1.length(),
++                bend.to_cols_array().iter().fold(0.0f64, |m, x| m.max(x.abs()))
++            );
++            eprintln!("  points {:?}", points.iter().map(|p| [(p[0]*1e4).round()/1e4, (p[1]*1e4).round()/1e4]).collect::<Vec<_>>());
++        }
++    }
+     let domain = Domain::Sampled(Arc::new(Sampled {
+         points: points.to_vec(),
+         vertices,
+diff --git a/crates/creeer_physics/src/world/mod.rs b/crates/creeer_physics/src/world/mod.rs
+index f957f0a..b74146e 100644
+--- a/crates/creeer_physics/src/world/mod.rs
++++ b/crates/creeer_physics/src/world/mod.rs
+@@ -23,6 +23,7 @@ mod grip_tests;
+ pub mod ground;
+ mod ground_hull;
+ mod ground_rise;
++mod ground_refine;
+ mod ground_sample;
+ #[cfg(test)]
+ mod ground_tests;

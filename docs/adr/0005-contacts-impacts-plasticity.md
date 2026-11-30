@@ -713,3 +713,47 @@ A rigid item made a member (to be nailed, set as a post, joined to a tree: `make
 | *bridge_demo* (680) | 618 | — | 626 | 623 |
 
 Every client within its ceiling (*log_bridge* 393 → 366 of 420, *builders* 1,176 of 1,294). Their hashes change, as intended (the members built start bent, and wood breaks and damps as validated); every other scene and every stress scene holds bit for bit. At full length *log_bridge* (1,800 ticks, its collapse and the pile after) takes most 396,288 Newton iterations in a tick (tick 1796), p99 3.3 s, worst 7.4 s on a busy machine, against 388,254, 1.5 s and 4.4 s with the guard's hole closed alone: the pile's convergence is what remains (`docs/g2p-plan.md`).
+
+## Measured in G2P P1 (2026-11-30): friction anchors, the ground's surface and faces over curved ground
+
+Nothing here is applied yet: the measurements below are where G2P's P1 stands, and its next steps wait on decisions for the user (`docs/g2p-plan.md`, Part 3). Probes run by hand on `g2` at `2b566c3`, not kept: the lone felled trunk of `play/rest_tests.rs` (82 kg, 14.4 m long, 14 cm across, a 12-sided tapered hull) stepped alone tick by tick: its energy (kinetic and m·g·h), its roll about its axis, each contact's friction offset at the step's end, and the energy guard's books in every substep.
+
+### Found: today's anchors hold the trunk still by the guard, not by friction
+- **At `HEAD` the trunk's friction offsets reach 15–19 mm** (the stick distance is 0.1 mm): friction loaded to its sliding limit, as G2.10 found for the 20° pole. It falls asleep because the energy guard falls back on **every step** once it lies still (153 → 239 fallbacks over 186 ticks) and stops it dead each time: it rests on the guard.
+- **Even a body truly at rest trips the guard on almost every step.** At rest the guard sees gains of 0.2–1.2 µJ a step against a limit of 2–7 nJ (1 nJ and a thousandth of what moves): the contacts found anew each step differ (57–64 a tick, as the sampled points of its faces come and go within the margin), and what they hold moves by about 6 µJ. Each such step is solved two or three times (7–16 Newton iterations against 5). Booking the friction springs' stored energy as the contacts' is booked (μ·F·(f₀(|ξ|) − f₀(0))) took away some of these fallbacks, not most: it is the contacts found anew, not friction.
+
+### Measured: friction as a spring carried from step to step
+Prior work: discrete-element contact models carry each contact's tangential spring ξ as a vector, project it into the next step's tangent plane, and start a new contact's at zero (Cundall & Strack, *Géotechnique* 29, 1979; Luding, "Cohesive, frictional powders: contact models for tension", *Granular Matter* 10, 2008). Creëer already does so for contacts with spheres and for a face's corners on B (`Kept::Slip`, `anchor.rs`, `pass.rs`). `docs/adr/0005/carried-springs.diff` does it for every contact (27 lines fewer than today). The anchor's offset along the normal, which a turned normal brought out across it (G2.10), is then never part of the spring.
+
+| | `HEAD` | carried springs |
+|---|---|---|
+| rim pole 20°, last second (gates 0.05 m/s, 0.1 rad/s, 1 mm) | 0.087 m/s, 0.88 rad/s, 13 mm | **0, 0, 0** |
+| rim pole 30°, last second | 0.054 m/s, 1.18 rad/s, 12.5 mm | **0.042 m/s, 0.057 rad/s, 0.50 mm** |
+| rim pole 10°, last second | 0.021 m/s, 0.038 rad/s, 0.49 mm | 0.055 m/s, 0.13 rad/s, 2.6 mm (its round-bottom cycle) |
+| the lone trunk's friction offsets | up to 19 mm | the stick distance at most as a step starts |
+| the lone trunk asleep (gate: within 5 s) | 3.1 s, held by the guard | **7.8 s**: it rocks on a crest of the ground, 0.65 rad/s at first, dying away |
+| *crowd*, most work in a tick | 11,947 | **5,088** |
+| *builders*: p99 / worst (ms), most work | 11.5 / 47.1, 1,054 | 10.1 / 46.4, 1,037 |
+| *lumberjack*: p50 / p99 / worst (ms) | 1.20 / 13.9 / 34.3 | 0.99 / 15.9 / **69.2** |
+| *log_bridge*: p99 / worst (ms), most work | 71.0 / 522, 51,856 | **196.6** / 478, 50,943 |
+| *drop*: worst (ms), most work | 285, 804 | 318, 846 |
+| *toolmaking*: worst (ms), most work | 6.3, 74 | 7.2, 78 |
+
+Scenes at full length, one run each on a quiet machine; every scene's trajectory differs (chaotic). *lumberjack*'s worst tick is tick 1319, where two trunks land (3 turn substeps, detection 22 ms), not more iterations.
+
+**The rocking.** Rolling about its axis on a 2° slope, the trunk swings ±7° with a steady angular acceleration of about 3 rad/s² each way and a period of 0.9 s: a face rocking on a crest of the ground, as `ground_sample.rs` means it to ("it rests on a hump as a rocking chair does"). It loses 30–40 mJ at each swing's end and swings on for 6 s, its centre settling 0.5 mm meanwhile. The terrain's contacts are made of **concrete** in every world (`World::static_surface`, 30 GPa). On soil-like ground (E = 30 MPa, ν = 0.3; a forest floor's soil is about 5–50 MPa) the same trunk stops rocking within 2 s and sleeps at about 4 s. But on soil the 10° rim pole is worse (0.094 m/s at its end, failing `a_pole_leaning_on_a_narrow_holes_rim_rests`): the ground's surface is not a fix on its own.
+
+### Measured and rejected: cutting faces over curved ground more cheaply
+The time of *lumberjack*'s slow ticks is in the contacts' laws, not in iterations: tick 1128 took 28.7 ms in 45 iterations, 14.8 ms of it the faces' laws over sampled ground. Every trunk face (2.9 m or 5.7 m long, 1.4–2.8 cm wide) is cut into 160 triangles and 101 points, at a fitted curvature of 0.01 m⁻¹ as at 14.6 m⁻¹: each split halves all three edges, the 2 cm ones too.
+
+| Tried | Measured | Why rejected |
+|---|---|---|
+| **Longest-edge bisection** (Rivara's Lepp; Rivara, *IJNME* 20, 1984 and 40, 1997; *Appl. Numer. Math.* 59, 2009): each triangle split across its longest edge with the one beyond it, conforming (`docs/adr/0005/lepp-bisection.diff`) | A box's 0.3 × 0.6 m face on a hollow's flank was cut into 74–93 triangles from one step to the next as the curvature fitted under it wobbled; the box never slept (`a_box_at_rest_on_a_ground_slope_never_creeps`, case 3) | Every triangle decides alone: the cut is not the same from step to step |
+| **A grid of 2ᵃ × 2ᵇ cells** in a four-cornered face, each direction halved while its own edges sag more than the tolerance (whole levels, as the fan's), started at the lowest corner, 2 × 2 at least so that its middle is measured (`docs/adr/0005/quad-grid.diff`) | Slender faces 6–10 times fewer points. But `a_pole_turning_in_a_slot_beside_a_hole_gains_nothing` gained 1,155 J: the 3 m pole, swung and rolled, lost every contact for two steps over the hole's rim, fell, and was found pressed deep. (Started at 1 × 1, the 2 m slab over a 1 cm bump under its middle saw no bump: the fan always measures its centre.) | One curvature fitted under a whole face is no bound on a dug rim. Trusted in its directions, the grid measured the pole too sparsely along it; the fan, halving every edge, measures every face finely both ways, and that is what catches what the fit misses |
+
+So a slender face stays measured as finely as today until the ground under a face is known better than by one fitted curvature (the terrain's own cells, or the feet measured before deciding where to split).
+
+### Open (G2P P1, `docs/g2p-plan.md`)
+- Today's anchors are wrong in kind (19 mm offsets); the carried spring is the method the literature gives. With it, bodies that today are held still by the guard rock on crests of concrete ground until they settle, and the chaotic scenes come out slower or faster by the trajectory they take.
+- Whether the ground's contacts should be soil where the terrain is soil (its material, from the terrain's data) is a question of realism for every scene: the user's.
+- The guard trips on what contacts found anew hold at rest (above).

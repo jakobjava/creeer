@@ -1,6 +1,6 @@
 # G2P plan: tick time (the A6 stream of G2.11)
 
-Status: **in progress** (written 2026-11-13, at the start of the stream, as plan.md's G2P asks). G2.11's pass (2026-11-14) found and fixed the breaking tick's cause, energy from nothing; its gates are not met, and what remains is measured below ("What comes next"). 2026-11-15: how wood breaks applied, and a nail pulled now yields and draws out (Part 1b). The loose poles are not started. Branch `g2`. This plan covers the parts of G2P that G2.11 brought forward (`docs/playability-plan.md`, stream A6): P3's *log_bridge* breaking tick and P1's loose poles at rest. The rest of G2P (P2's second pass, P1's ragdolls and piles, *builders*' and *drop*'s worst ticks) keeps plan.md's order and is planned when it starts.
+Status: **in progress** (written 2026-11-13, at the start of the stream, as plan.md's G2P asks). G2.11's pass (2026-11-14) found and fixed the breaking tick's cause, energy from nothing; its gates are not met, and what remains is measured below ("What comes next"). 2026-11-15: how wood breaks applied, and a nail pulled now yields and draws out (Part 1b). 2026-11-30: the baseline after `2b566c3` measured, and P1's rest taken apart (Part 3); its next steps wait on the user. Branch `g2`. This plan covers the parts of G2P that G2.11 brought forward (`docs/playability-plan.md`, stream A6): P3's *log_bridge* breaking tick and P1's loose poles at rest. The rest of G2P (P2's second pass, P1's ragdolls and piles, *builders*' and *drop*'s worst ticks) keeps plan.md's order and is planned when it starts.
 
 ## Why
 
@@ -154,3 +154,42 @@ Completed on `g2` with all CI gates green:
   - `points-by-yield-energy.diff`: skipping 0.5 ms point-impact substeps pulled 2 nails in `the_deck_is_built_by_hand_at_the_site` (nail withdrawal energy is much smaller than wood beam bending yield energy).
   - `anchors-kept-and-clamped.diff`: gating `within_stick` to off-plane anchors passes both `rest_tests` and `rim_tests` 20° (`0.00000`), but still triggers the known ADR-0005 lossless crate prediction gate miss (`0.0613 > 0.061`) and `crowd` turned 1.57 work spike.
 - **Play & stress golden hashes** in `tests/scenarios/play.txt` and `tests/scenarios/stress.txt` renewed for these intended physics fixes (`crowd`, `work`, `lumberjack`, `quarry`, `toolmaking`, `tower`, `collapse`, `beams`, `factory`, `server`, `flyover` unchanged bit for bit). Remaining deep-physics items stay in `plan.md`.
+
+## Part 3: the baseline after `2b566c3`, and P1's rest measured (2026-11-30)
+
+### The baseline
+Every play and stress scene at full length, `--release`, one run each on a quiet development machine (`creeer_tools play --check`, `stress --check`). Times in ms; work is the most Newton iterations in a tick.
+
+| Play scene | p50 | p99 | worst | work (tick) | a client: p99 / worst |
+|---|---|---|---|---|---|
+| *crowd* | 0.718 | 14.8 | 62.0 | 11,947 (1545) | 2.55 / 5.22 |
+| *work* | 0.525 | 1.50 | 2.20 | 212 | 1.45 / 2.20 |
+| *lumberjack* | 1.20 | 13.9 | 34.3 | 200 | 0.08 / 0.54 |
+| *quarry* | 0.134 | 0.81 | 1.17 | 192 | 0.05 / 0.15 |
+| *toolmaking* | 0.192 | 2.59 | 6.26 | 74 | 0.06 / 0.08 |
+| *tower* | 25.6 | 123.9 | 136.8 | 6 | 0.03 / 0.49 |
+| *collapse* | 25.8 | 120.8 | 125.6 | 6 | 0.03 / 0.57 |
+| *drop* | 3.25 | 183.6 | 285.0 | 804 (198) | 0.05 / 0.43 |
+| *builders* | 1.61 | 11.5 | 47.1 | 1,054 (875) | 5.95 / 6.55 |
+| *log_bridge* | 0.80 | 71.0 | 521.7 | 51,856 (973) | 3.37 / 8.39 |
+
+| Stress scene | first | p50 | p99 | worst |
+|---|---|---|---|---|
+| *beams* (50,000 under moving loads) | 18.2 | 14.0 | 16.2 | 16.6 |
+| *cars* (10 crashing) | 0.55 | 0.48 | 24.8 | 101.1 |
+| *factory* | 37.0 | 1.94 | 3.20 | 4.83 |
+| *server* (8 players, 100,000 parked) | 2.59 | 0.83 | 1.67 | 2.20 |
+| *flyover* | 0.04 | 0.47 | 0.72 | 8.20 (longest wait for detail 8.2 s) |
+
+Within the play gates (worst ≤ 5 ms, p99 ≤ 2 ms): *work* and *quarry*. Every hash is deterministic across runs and thread counts (1, 3, 16). Three full-length goldens committed in `ed80cc9` were stale (*drop*, *log_bridge*, stress *server*: `ed80cc9`'s own build gives today's hashes, so `2b566c3` is bit for bit); they are renewed. CI checks the short lengths, which held.
+
+### P1's rest: what was measured (ADR-0005, "Measured in G2P P1")
+- **Today's friction anchors hold bodies still by the energy guard, not by friction.** The lone felled trunk's offsets reach 15–19 mm against a stick distance of 0.1 mm, and it sleeps because the guard falls back on every step and stops it dead. Bodies truly at rest trip the guard too (0.2–1.2 µJ a step from the contacts found anew, against a limit of nanojoules): each such step is solved two or three times.
+- **Friction carried as a spring** (the discrete-element method's; `docs/adr/0005/carried-springs.diff`, 27 lines fewer) makes the 20° and 30° rim poles rest over a whole second and *crowd*'s worst tick 57 % less work, but the trunk then rocks on a crest of the ground for 6 s before it sleeps (7.8 s against the gate's 5), the 10° pole misses its rest by a little, and *lumberjack*'s worst tick (34 → 69 ms) and *log_bridge*'s p99 (71 → 197 ms) come out slower on their changed trajectories.
+- **The terrain's contacts are made of concrete** (30 GPa) in every world. On soil-like ground (30 MPa) the carried-spring trunk stops rocking within 2 s and sleeps at about 4 s; the 10° pole is then worse.
+- **Faces over curved ground cut more cheaply** (two ways, both rejected): *lumberjack*'s slow ticks are the faces' laws over sampled ground (14.8 of 28.7 ms in tick 1128), every slender trunk face 101 points. A cut along the length alone measured a pole too sparsely over a hole's rim (it fell through and gained 1,155 J); the fan's fine cut both ways is what catches what one fitted curvature misses.
+
+### Decisions for the user (asked 2026-11-30)
+1. **Friction carried as a spring**: it is what the literature does and what today's anchors are not, at the cost of slower settling (and some chaotic scenes' times) until the rocking on concrete ground is taken in hand.
+2. **The ground's contacts made of what the ground is** (soil where it is soil, from the terrain's data): a change of realism in every scene.
+3. **Order**: whether P1's rest continues with these before P3 (struck structures) and P2's second pass (SIMD members), as plan.md orders, or P3 and P2 go first while P1's physics is settled.
