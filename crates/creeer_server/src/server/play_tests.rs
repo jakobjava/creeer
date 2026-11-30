@@ -299,3 +299,62 @@ fn a_frame_broken_in_a_crash_is_drawn_broken_or_in_pieces() {
         assert_eq!(client.broken.get(&frame), Some(&broken));
     }
 }
+
+/// The bridge site's footbridge cut through across the gully (every member crossing its middle
+/// severed, as a collapse breaks it): what the client draws of each structure is what the server
+/// has, the bridge's own entity among them (G2.11 Q: the deck was drawn whole after it fell).
+#[test]
+fn a_footbridge_that_comes_apart_is_drawn_as_its_pieces() {
+    use crate::world::site::BridgeSite;
+    let w = crate::play::bridge_demo::bridge_demo_world(crate::world::tests::terrain());
+    let site = BridgeSite::of(&w, 1);
+    let bridge = crate::play::bridge_demo::bridge(&site).expect("built");
+    let mut game = Game::new(w);
+    game.join("ada", None);
+    game.run(120, |_| (DVec3::ZERO, false));
+    let i = game.server.world.index(bridge).expect("there");
+    let s = &mut game.server.world.world.bodies[i].structure;
+    let across = |s: &creeer_physics::structure::Structure, n: usize| {
+        (s.position[n] - site.middle).dot(site.across)
+    };
+    // Every nail pulled (each board its own piece) and every member across the middle broken.
+    let cut: Vec<usize> = (0..s.element_count())
+        .filter(|&e| {
+            s.member(e)
+                .is_none_or(|(a, b, _)| across(s, a) * across(s, b) < 0.0)
+        })
+        .collect();
+    assert!(!cut.is_empty());
+    for e in cut {
+        s.sever(e);
+    }
+    let whole = |c: &crate::client::Connection| match c.kinds.get(&bridge) {
+        Some(Kind::Structure(f)) => f.members.len(),
+        _ => 0,
+    };
+    let before: Vec<_> = game.clients[0].0.kinds.keys().copied().collect();
+    let members = whole(&game.clients[0].0);
+    for _ in 0..60 {
+        game.tick(|_| (DVec3::ZERO, false));
+        // Never its pieces drawn beside the whole bridge.
+        let c = &game.clients[0].0;
+        let pieces = c.kinds.keys().any(|id| !before.contains(id));
+        assert!(
+            !pieces || whole(c) < members,
+            "pieces beside the whole bridge"
+        );
+    }
+    let client = &game.clients[0].0;
+    let world = &game.server.world;
+    for (id, body) in world.ids().iter().zip(&world.world.bodies) {
+        let s = &body.structure;
+        let Some(Kind::Structure(drawn)) = client.kinds.get(id) else {
+            continue;
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let pairs: Vec<[u32; 2]> = (s.members().iter())
+            .map(|m| [m.0 as u32, m.1 as u32])
+            .collect();
+        assert_eq!(drawn.members, pairs, "{id:?} drawn as it was");
+    }
+}

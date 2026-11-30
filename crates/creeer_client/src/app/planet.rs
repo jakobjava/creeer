@@ -16,6 +16,10 @@ pub(crate) enum Start {
     Bridge,
 }
 
+/// Where leaving the planet goes, as the menu's button says it, when the planet was entered from
+/// the tech sandbox's windows.
+const BACK: &str = "Back to the tech sandbox";
+
 /// Walking speed (m/s), and running.
 const WALK: f64 = 3.0;
 const RUN: f64 = 6.5;
@@ -30,18 +34,22 @@ impl Running {
                 self.camera = view.orbit_camera();
                 self.planet = Some(view);
                 self.lighting_key = None;
+                self.screen.back = Some(BACK);
             }
             Err(e) => eprintln!("could not load the planet: {e}"),
         }
     }
 
-    /// Starts as asked (`main.rs`).
+    /// Starts as asked (`main.rs`). A game started straight into has no screen to go back to:
+    /// its menu leaves to the desktop only.
     pub(super) fn start(&mut self, start: Start) -> Result<(), String> {
-        match start {
+        let started = match start {
             Start::Demo => Ok(()),
             Start::Connect(server, name) => self.enter_connected(server, &name),
             Start::Bridge => self.enter_bridge(),
-        }
+        };
+        self.screen.back = None;
+        started
     }
 
     /// Opens the bridge site (G2.11, ADR-0039; `bridge_site.rs`): a creative game at a gully, the
@@ -53,6 +61,7 @@ impl Running {
         self.window.set_title("Creëer: the bridge site");
         self.planet = Some(view);
         self.lighting_key = None;
+        self.screen.back = Some(BACK);
         Ok(())
     }
 
@@ -84,6 +93,8 @@ impl Running {
     /// Back to the tech demo.
     pub(super) fn leave_planet(&mut self) {
         self.planet = None;
+        self.screen.back = None;
+        self.window.set_title("Creëer — tech sandbox");
         self.camera = demo::camera_preset("overview", self.scene_origin()).expect("preset exists");
         self.lighting_key = None;
     }

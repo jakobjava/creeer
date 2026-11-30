@@ -51,7 +51,7 @@ impl Extra {
 }
 
 /// Where entity `id` is as the newest snapshot has it (its node 0 for a structure).
-fn pose(c: &Connection, id: EntityId) -> Option<(DVec3, DQuat)> {
+pub(crate) fn pose(c: &Connection, id: EntityId) -> Option<(DVec3, DQuat)> {
     let s = c.receiver().newest()?.states.get(&id)?;
     Some((s.position.value(POSITION_SCALE), s.rotation.value()))
 }
@@ -80,6 +80,18 @@ pub fn member<'l>(
         .get(member as usize)
         .copied()
         .unwrap_or(frame.radius);
+    (radius > 0.0).then(|| Body::member(lib.structures(), (p + q * *a, p + q * *b), radius))
+}
+
+/// A member to crack (`sounds_breaks.rs`) as it rings, where it was.
+pub(crate) fn member_at<'l>(lib: &'l Library, c: &crate::sounds_breaks::Crack) -> Option<Body<'l>> {
+    let (p, q) = c.pose;
+    let [a, b] = *c.frame.members.get(c.member as usize)?;
+    let (a, b) = (
+        c.frame.nodes.get(a as usize)?,
+        c.frame.nodes.get(b as usize)?,
+    );
+    let radius = (c.frame.radii.get(c.member as usize).copied()).unwrap_or(c.frame.radius);
     (radius > 0.0).then(|| Body::member(lib.structures(), (p + q * *a, p + q * *b), radius))
 }
 

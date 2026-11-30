@@ -7,7 +7,7 @@
 
 use crate::world::DT;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::entity::{EntityId, Kind, Matter, Shape as NetShape};
+use creeer_net::entity::{EntityId, Frame, Kind, Matter, Shape as NetShape};
 use creeer_net::predict::{MOST_NEARBY, NEARBY};
 use creeer_net::quant::{BodyState, POSITION_SCALE, VELOCITY_SCALE};
 use creeer_net::snapshot::Snapshot;
@@ -214,8 +214,9 @@ fn radius(shape: &NetShape) -> f64 {
 
 /// The predictable bodies in `snapshot` the avatar could touch before its next correction
 /// (`reach`), at once or through others it could touch: nearest first, at most
-/// [`MOST_NEARBY`], within [`NEARBY`]. Each body is the sphere about it, reaching as far as it
-/// moves in the time (one touched moving at least as fast as what touches it), and a margin.
+/// [`MOST_NEARBY`], within [`NEARBY`], none resting on or against a structure (`against`).
+/// Each body is the sphere about it, reaching as far as it moves in the time (one touched
+/// moving at least as fast as what touches it), and a margin.
 /// Those predicted now (`kept`) stay while within [`STAY`] more. (Unreal's resimulation
 /// bubble likewise takes only what the corrected motion could reach; every body predicted
 /// costs its own step in each input replayed.)
@@ -236,6 +237,29 @@ pub(super) fn chosen<'a>(
             _ => None,
         })
         .collect();
+    // Not those resting on a structure, nor on what rests on one: the prediction has neither.
+    // (The structures placed only when there is a body to try against them.)
+    if !near.is_empty() {
+        let structures = structures(snapshot, kinds);
+        let sphere = |k: usize| (near[k].2.position(), radius(near[k].3));
+        let mut on: Vec<bool> = (0..near.len())
+            .map(|k| against(&structures, sphere(k).0, sphere(k).1))
+            .collect();
+        let touch = |k: usize, j: usize| {
+            let ((p, r), (q, s)) = (sphere(k), sphere(j));
+            (p - q).length() <= r + s + CLEAR_OF_STRUCTURES
+        };
+        while let Some(k) =
+            (0..near.len()).find(|&k| !on[k] && (0..near.len()).any(|j| on[j] && touch(k, j)))
+        {
+            on[k] = true;
+        }
+        let mut k = 0;
+        near.retain(|_| {
+            k += 1;
+            !on[k - 1]
+        });
+    }
     near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     // Spheres that could touch: the avatar's (its box's), then each body one of them reaches.
     let mut touching = vec![(reach.at, character::torso().length(), reach.speed)];
@@ -266,6 +290,59 @@ pub(super) fn chosen<'a>(
         .take(MOST_NEARBY)
         .map(|((_, id, s, sh, m), _)| (id, s, sh, m))
         .collect()
+}
+
+/// How near a structure's member a body's bounding sphere may come and still be predicted (m).
+const CLEAR_OF_STRUCTURES: f64 = 0.05;
+
+/// A structure as the snapshot places it: its node 0's place and turn, its frame, and the box
+/// about its nodes in its own axes (widened by its thickest member).
+type Placed<'a> = (DVec3, DQuat, &'a Frame, (DVec3, DVec3));
+
+/// The structures in `snapshot` (`kinds`' frames at their node 0's pose).
+fn structures<'a>(snapshot: &Snapshot, kinds: &'a BTreeMap<EntityId, Kind>) -> Vec<Placed<'a>> {
+    (kinds.iter())
+        .filter_map(|(id, kind)| {
+            let Kind::Structure(frame) = kind else {
+                return None;
+            };
+            let state = snapshot.states.get(id)?;
+            let thickest = (frame.radii.iter().copied()).fold(frame.radius, f64::max);
+            let (lo, hi) = (frame.nodes.iter()).fold(
+                (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
+                |(lo, hi), n| (lo.min(*n), hi.max(*n)),
+            );
+            let wide = DVec3::splat(thickest);
+            let bounds = (lo - wide, hi + wide);
+            Some((state.position(), state.orientation(), frame, bounds))
+        })
+        .collect()
+}
+
+/// Whether a body at `at` reaching `r` about it rests on or against a structure: within
+/// [`CLEAR_OF_STRUCTURES`] of a member. Such a body is not predicted: the prediction world has
+/// the terrain, the trunks and the bodies near, not the structures, and it would fall through
+/// one while the snapshots are late (G2.11 Q: a 1 t test weight resting on the footbridge was
+/// drawn on the gully's floor while the server, seconds a tick under it, still had it on the
+/// deck). It is drawn as the snapshots have it.
+fn against(structures: &[Placed<'_>], at: DVec3, r: f64) -> bool {
+    structures.iter().any(|(p, q, frame, (lo, hi))| {
+        let local = q.inverse() * (at - *p);
+        let reach = DVec3::splat(r + CLEAR_OF_STRUCTURES);
+        if local.cmplt(*lo - reach).any() || local.cmpgt(*hi + reach).any() {
+            return false;
+        }
+        (frame.members.iter().enumerate()).any(|(k, [a, b])| {
+            let (Some(a), Some(b)) = (frame.nodes.get(*a as usize), frame.nodes.get(*b as usize))
+            else {
+                return false;
+            };
+            let rk = frame.radii.get(k).copied().unwrap_or(frame.radius);
+            let along = *b - *a;
+            let t = ((local - *a).dot(along) / along.length_squared().max(1e-12)).clamp(0.0, 1.0);
+            (local - (*a + along * t)).length() <= r + rk + CLEAR_OF_STRUCTURES
+        })
+    })
 }
 
 /// The bodies kept to clone from, by entity.

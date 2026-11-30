@@ -14,8 +14,9 @@ use creeer_ui::egui::{self, RichText};
 use creeer_ui::theme::TEXT_DIM;
 use std::sync::OnceLock;
 
-/// A part of the kit as the palette shows it, its half height as it is put down (m), the edges
-/// of the box it fits in (m, longest first), and whether it is a container.
+/// A part of the kit as the palette shows it, its half height and how far its footprint reaches
+/// from its middle as it is put down (m), the edges of the box it fits in (m, longest first), and
+/// whether it is a container.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct KitPart {
     pub name: String,
@@ -23,6 +24,7 @@ pub(crate) struct KitPart {
     pub size: String,
     pub mass: f64,
     pub half_up: f64,
+    pub reach: f64,
     pub extents: [f64; 3],
     pub container: bool,
 }
@@ -49,15 +51,15 @@ pub(crate) fn parts() -> &'static [KitPart] {
         (kit.iter())
             .map(|k| {
                 let item = densities.as_ref().and_then(|d| d.make(k).ok());
-                let (size, mass, half_up, extents) = match &item {
+                let (size, mass, (half_up, reach), extents) = match &item {
                     Some(item @ Item::Piece(p, _)) => (
                         size_words(&p.form),
                         item.mass(),
-                        half_up(&p.form),
+                        laid(&p.form),
                         p.form.extents(),
                     ),
-                    Some(item) => (String::new(), item.mass(), 0.1, [0.0; 3]),
-                    None => (String::new(), 0.0, 0.1, [0.0; 3]),
+                    Some(item) => (String::new(), item.mass(), (0.1, 0.1), [0.0; 3]),
+                    None => (String::new(), 0.0, (0.1, 0.1), [0.0; 3]),
                 };
                 let material = (materials.as_ref())
                     .and_then(|m| m.get(&k.material).map(|m| short(&m.name)))
@@ -68,6 +70,7 @@ pub(crate) fn parts() -> &'static [KitPart] {
                     size,
                     mass,
                     half_up,
+                    reach,
                     extents,
                     container: k.wall > 0.0,
                 }
@@ -76,12 +79,14 @@ pub(crate) fn parts() -> &'static [KitPart] {
     })
 }
 
-/// A shape's half height as the server puts it down (upright: a block's second size up, a rod
-/// lying), m.
-fn half_up(form: &Form) -> f64 {
+/// A shape as the server puts it down (upright: a block's second size up, a rod lying): its half
+/// height, and how far its footprint reaches from its middle (its half diagonal), m.
+fn laid(form: &Form) -> (f64, f64) {
+    use creeer_math::det::hypot;
     match *form {
-        Form::Rod { radius, .. } | Form::Ball { radius } => radius,
-        Form::Block { size } | Form::Lump { size } => size.y * 0.5,
+        Form::Ball { radius } => (radius, radius),
+        Form::Rod { radius, length } => (radius, hypot(0.5 * length, radius)),
+        Form::Block { size } | Form::Lump { size } => (size.y * 0.5, 0.5 * hypot(size.x, size.z)),
     }
 }
 
@@ -126,10 +131,13 @@ fn weight(kg: f64) -> String {
 const AHEAD: f64 = 1.3;
 const CLEAR: f64 = 0.01;
 
-/// Where a part `half_up` m half high is put down: where the crosshair meets something within
-/// the hands' reach, else on the ground 1.3 m before the player; there on top of whatever is
-/// under that spot (a deck, a crate, the ground), a centimetre clear of it.
-fn where_put(view: &PlanetView, camera: &Camera, half_up: f64) -> Option<DVec3> {
+/// Where a part `half_up` m half high, its footprint reaching `reach` m from its middle, is put
+/// down: where the crosshair meets something within the hands' reach, else on the ground 1.3 m
+/// before the player; there on top of the highest thing under its footprint (a deck, a crate, the
+/// ground), a centimetre clear of it. (One ray under its middle missed what lies under its edge:
+/// a 1 t test weight 1.0 m × 0.63 m was set into the granite block beside the crosshair on the
+/// deck, G2.11 Q.)
+fn where_put(view: &PlanetView, camera: &Camera, (half_up, reach): (f64, f64)) -> Option<DVec3> {
     let c = &view.session.connection;
     let me = c.avatar()?.position;
     let up = me.normalize();
@@ -142,11 +150,23 @@ fn where_put(view: &PlanetView, camera: &Camera, half_up: f64) -> Option<DVec3> 
     .filter(|a| (a.point - eye).length() <= creeer_sim::reach::PLACING);
     let ahead = camera.forward().reject_from(up).normalize_or_zero();
     let spot = aimed.map_or(me + ahead * AHEAD, |a| a.point);
-    // The top of what is under the spot, from above whatever is there.
-    let above = spot + up * (2.0 * half_up + 1.0);
-    let rest = c.aim(above, -up, 2.0 * half_up + 4.0)?.point;
-    Some(rest + up * (half_up + CLEAR))
+    let side = ahead.cross(up).normalize_or_zero();
+    // Under its middle, and round the edge of its footprint, from above whatever is there.
+    let rest = (0..=FOOTPRINT)
+        .map(|k| {
+            let turn = std::f64::consts::TAU * f64::from(k) / f64::from(FOOTPRINT);
+            let (s, cos) = creeer_math::det::sin_cos(turn);
+            let out = if k == 0 { 0.0 } else { reach };
+            spot + (ahead * cos + side * s) * out
+        })
+        .filter_map(|p| c.aim(p + up * (2.0 * half_up + 1.0), -up, 2.0 * half_up + 4.0))
+        .map(|hit| (hit.point - spot).dot(up))
+        .reduce(f64::max)?;
+    Some(spot + up * (rest + half_up + CLEAR))
 }
+
+/// How many rays round a footprint's edge find what it rests on.
+const FOOTPRINT: u32 = 8;
 
 /// The palette's window, while `open`: at the right below what failed (told at the top), as tall
 /// as the screen leaves above what the hands hold (its list scrolls). `take` names the key that
@@ -206,12 +226,12 @@ fn rows(ui: &mut egui::Ui, asked: &mut Option<u8>) {
 }
 
 /// The kit's part `item` put down (its "Put down" button; the played frames press it too,
-/// `build_play_site.rs`).
-pub(crate) fn put_down(view: &mut PlanetView, camera: &Camera, item: u8) {
-    let half_up = parts().get(usize::from(item)).map_or(0.1, |p| p.half_up);
-    if let Some(at) = where_put(view, camera, half_up) {
-        view.send(Command::Kit { item, at });
-    }
+/// `build_play_site.rs`): where it was asked for, if anywhere.
+pub(crate) fn put_down(view: &mut PlanetView, camera: &Camera, item: u8) -> Option<DVec3> {
+    let laid = (parts().get(usize::from(item))).map_or((0.1, 0.1), |p| (p.half_up, p.reach));
+    let at = where_put(view, camera, laid)?;
+    view.send(Command::Kit { item, at });
+    Some(at)
 }
 
 #[cfg(test)]
@@ -257,5 +277,12 @@ mod tests {
         assert_eq!(half("deck board"), Some(0.025));
         assert_eq!(half("test weight"), Some(0.3));
         assert_eq!(half("post"), Some(0.05));
+        // Its footprint's half diagonal: the test weight's 1.0 × 0.63 m.
+        let reach = parts
+            .iter()
+            .find(|p| p.name == "test weight")
+            .map(|p| p.reach);
+        let diagonal = 0.5 * creeer_math::det::hypot(1.0, 0.63);
+        assert!(reach.is_some_and(|r| (r - diagonal).abs() < 1e-12));
     }
 }

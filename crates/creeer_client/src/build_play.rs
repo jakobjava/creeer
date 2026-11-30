@@ -12,7 +12,8 @@
 //! `site` (G2.11 Q, the play-through) is the user's first ten minutes at the bridge site
 //! (`bridge_site.rs`, `build_play_site.rs`): its frames have the game's whole screen drawn over
 //! them (`hud::game_screen`: the HUD, the kit, the inventory, the menu, the overlay's legend and
-//! what failed), as the player sees it, and its log what was heard at each step.
+//! what failed), as the player sees it, its log what was heard at each step, and `<dir>/heard.wav`
+//! the sound of it all.
 
 use crate::DemoMeshes;
 use crate::bindings::{Action, Context, Input, entry};
@@ -110,8 +111,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         Err(e) if e == UNTIL => {}
         other => other?,
     }
-    std::fs::write(player.dir.join("steps.txt"), &player.log)?;
-    Ok(())
+    player.finish()
 }
 
 impl Player {
@@ -131,6 +131,11 @@ impl Player {
             None => (PlanetView::singleplayer(true)?, None),
         };
         crate::planet_shot_build::play(&mut view, 2.0)?;
+        // (On a machine busy with other builds the avatar came after the site's first 2 s.)
+        let waiting = Instant::now();
+        while view.session.connection.avatar().is_none() && waiting.elapsed().as_secs() < 20 {
+            crate::planet_shot_build::play(&mut view, 0.5)?;
+        }
         view.walking = true;
         let me = (view.session.connection.avatar())
             .ok_or("no avatar")?

@@ -101,6 +101,62 @@ fn the_crates_are_drawn_where_the_server_rests_them() {
     assert!(resting >= 6, "{resting} at rest");
 }
 
+/// A body resting on a structure is not predicted (the prediction has no structures: it fell
+/// through the footbridge's deck while the snapshots were late, G2.11 Q), nor one on top of it
+/// (the second test weight fell through the first); one as near beside them is.
+#[test]
+fn a_body_resting_on_a_structure_is_not_predicted() {
+    use creeer_math::glam::DQuat;
+    use creeer_net::entity::{EntityId, Frame, Kind, Matter, Shape};
+    use creeer_net::quant::BodyState;
+    use creeer_net::snapshot::Snapshot;
+    use std::collections::BTreeMap;
+    let still = |p: DVec3| BodyState::new(p, DQuat::IDENTITY, (DVec3::ZERO, DVec3::ZERO), true);
+    // A deck board 1 m long, 50 mm thick; a 1 t test weight on it, and one 2 m along beside it.
+    let at = DVec3::new(0.0, 6_370_000.0, 0.0);
+    let board = Frame {
+        nodes: vec![DVec3::new(-0.5, 0.0, 0.0), DVec3::new(0.5, 0.0, 0.0)],
+        members: vec![[0, 1]],
+        radius: 0.025,
+        radii: vec![0.025],
+    };
+    let weight = || {
+        let matter = Matter {
+            mass: 1000.0,
+            friction: 0.6,
+            restitution: 0.1,
+            surface: [1e10, 0.3, 0.002],
+            predicted: true,
+            colour: None,
+        };
+        Kind::Body(Shape::Box(DVec3::new(0.5, 0.3, 0.315)), matter)
+    };
+    let kinds = BTreeMap::from([
+        (EntityId(1), Kind::Structure(board)),
+        (EntityId(2), weight()),
+        (EntityId(3), weight()),
+        (EntityId(4), weight()),
+    ]);
+    let states = BTreeMap::from([
+        (EntityId(1), still(at)),
+        (EntityId(2), still(at + DVec3::new(0.0, 0.33, 0.0))),
+        (EntityId(3), still(at + DVec3::new(0.0, 0.33, 2.0))),
+        (EntityId(4), still(at + DVec3::new(0.0, 0.94, 0.0))),
+    ]);
+    let snapshot = Snapshot {
+        tick: 1,
+        last_input: 0,
+        states,
+        stale: Vec::new(),
+    };
+    // The player between the two, as near each.
+    let reach = super::nearby::Reach::of(&still(at + DVec3::new(0.0, 1.0, 1.0)), 0);
+    let chosen: Vec<EntityId> = (super::nearby::chosen(&snapshot, &kinds, &reach, &[]).iter())
+        .map(|c| c.0)
+        .collect();
+    assert_eq!(chosen, [EntityId(3)]);
+}
+
 #[test]
 #[ignore = "measures the corrections walking into crates and the client's cost"]
 fn measure_walking_into_crates() {

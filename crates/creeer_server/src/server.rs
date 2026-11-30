@@ -359,10 +359,11 @@ impl Server {
             for id in &changed {
                 session.forget(*id);
             }
-            session.update_view(world, &grid, &mut self.shapes, self.net_tick);
+            // A structure's change before its pieces (G2.11 Q: else drawn whole beside them).
             for (id, change) in &changes {
                 session.plastic(*id, change);
             }
+            session.update_view(world, &grid, &mut self.shapes, self.net_tick);
             for (id, _) in &aged {
                 if let Some(age) = world.age_told(*id, self.net_tick) {
                     session.age(*id, age);

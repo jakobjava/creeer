@@ -119,3 +119,13 @@ A client predicted the twelve nearest bodies within 5.7 m, and each costs its ow
 
 - The gates are a tenth above (`play/tests.rs`).
 - *builders*' poles lie at its players' feet, so they are rightly predicted. The cost there is each pole's own step on the fine terrain: 7–15 ms a step until it sleeps, against 0.4–0.8 ms on the coarse terrain (`play/poles_probe.rs`). It is being worked on.
+
+## Amended in G2.11 Q (2026-11-15): nothing resting on a structure
+
+The prediction world has the terrain, the trunks and the bodies near: not the structures. At the bridge site a 1 t test weight set on the footbridge's deck was drawn on the gully's floor, 1.8 m under the deck still drawn whole, while the server, at 1–6 s a tick under the weight, had it resting on the deck (its newest snapshot 0.52 m above the gully's rims, the drawn weight 1.29 m below them): between the late snapshots the client replayed up to two seconds of its inputs with the weight falling through where the deck is.
+
+**Decision** (`predicted/nearby.rs`, `against`): a body whose bounding sphere comes within 5 cm of a structure's member (the structure placed as the snapshot has its node 0) is not predicted, nor one whose sphere comes within 5 cm of such a body's (a second test weight set on the first fell through both); they are drawn as the snapshots have them. A structure's box about its nodes is tried first, so a body far from a large structure costs one test. *Prior work:* the bubble's rule (Chaos, Unity, above) predicts what the avatar could touch; it presumes the prediction world holds what those bodies rest on.
+
+**Measured.** The bridge site's play-through (`--build-play site-load`), the test weight 3 s after it was set: drawn where the server's snapshot has it (below). Test: `a_body_resting_on_a_structure_is_not_predicted` (a test weight on a deck board and one on top of it left out, one 2 m beside them predicted).
+
+**Limit.** The player's own avatar standing on a structure is predicted without it, corrected at every snapshot (read from the code, not measured: the bridge site's ticks were fast while the player walked the deck). Putting the structures near the avatar into the prediction world as fixed boxes (as the trunks are) would carry both; its cost is to measure first (`docs/future-improvements.md`).

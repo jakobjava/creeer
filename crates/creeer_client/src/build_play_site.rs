@@ -72,16 +72,6 @@ fn item(p: &Player, name: &str, k: usize) -> Result<EntityId, String> {
         .ok_or(format!("no {name} {k} at the site"))
 }
 
-/// The kit's part `name` put down with the palette's button (C open), before the player.
-fn put_down(p: &mut Player, name: &str) -> Result<(), String> {
-    let k = (crate::kit_ui::parts().iter().position(|k| k.name == name))
-        .ok_or(format!("no {name} in the kit"))?;
-    let item = u8::try_from(k).map_err(|e| e.to_string())?;
-    let camera = p.camera;
-    crate::kit_ui::put_down(&mut p.view, &camera, item);
-    Ok(())
-}
-
 /// The menu's page `page` opened, as its button does (the controls seen once: the first start's
 /// hint goes, as `app/menu.rs` has it).
 fn page(p: &mut Player, page: Page) {
@@ -127,7 +117,7 @@ pub(crate) fn ten_minutes(p: &mut Player) -> Result<(), String> {
     p.key(KeyCode::KeyC);
     p.play(0.3, DVec3::ZERO);
     p.shot("kit-open")?;
-    put_down(p, "deck board")?;
+    p.put_down("deck board")?;
     p.play(1.5, DVec3::ZERO);
     p.shot("kit-deck-board-put-down")?;
     p.key(KeyCode::Escape);
@@ -337,9 +327,25 @@ fn load(p: &mut Player, start: DVec3, deck: Deck) -> Result<(), String> {
     p.play(0.3, DVec3::ZERO);
     p.shot("kit-at-the-deck")?;
     for k in 1..=3 {
-        put_down(p, "test weight")?;
+        let aim = p.eye() + p.camera.forward();
+        let known: Vec<EntityId> = p.nearest(aim).into_iter().map(|(id, _)| id).collect();
+        let asked = p.put_down("test weight")?;
         p.play(3.0, DVec3::ZERO);
         p.shot(&format!("test-weight-{k}"))?;
+        // Where it was set, is drawn and the server's newest snapshot has it (m across, along
+        // and up from the gully's middle at the rims' level; the gully is 1.8 m deep).
+        let new = (p.nearest(aim).into_iter()).find(|(id, _)| !known.contains(id));
+        if let (Some((id, at)), Some(asked)) = (new, asked) {
+            let newest = p.view.session.connection.receiver().newest();
+            let told = newest
+                .and_then(|s| s.states.get(&id))
+                .map(|s| p.site_place(s.position()));
+            let (a, b) = (p.site_place(asked), p.site_place(at));
+            p.note(&format!(
+                "test weight {k} ({id:?}) set at {a:.2?}; 3 s on drawn at {b:.2?}, the server's \
+                 snapshot {told:.2?}"
+            ));
+        }
     }
     p.key(KeyCode::KeyC);
     look(p, at(p, 4.0, deck.n), 2.0);

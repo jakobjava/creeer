@@ -32,6 +32,10 @@ pub(crate) struct Screen {
     /// What failed, told at the top (`stress_view::hud`): the server's note of it is not told
     /// again above the crosshair.
     pub failed: Vec<String>,
+    /// Where leaving the world goes, as its button says it, if anywhere: back to the screen it
+    /// was entered from. A game started straight into (`--bridge`, `--connect`) has none: its
+    /// menu offers quitting only (G2.11 Q: leaving the bridge site landed in the tech demo).
+    pub back: Option<&'static str>,
     /// Settings changed and not yet saved (saved as the menu closes).
     pub dirty: bool,
     pub note: Option<(String, Instant)>,
@@ -120,7 +124,10 @@ pub(crate) fn draw(
             });
             ui.separator();
             match page {
-                Page::Main => main(ui, screen, &mut asked, (hosted, on_planet)),
+                Page::Main => {
+                    let back = screen.back.filter(|_| on_planet);
+                    main(ui, screen, &mut asked, (hosted, back));
+                }
                 Page::Controls => crate::menu_controls::page(ui, screen, game),
                 Page::Settings => settings(ui, screen, game, planet),
             }
@@ -148,7 +155,12 @@ fn title(page: Page) -> &'static str {
 }
 
 /// The main page's buttons, one under the other.
-fn main(ui: &mut egui::Ui, screen: &mut Screen, asked: &mut Asked, (hosted, planet): (bool, bool)) {
+fn main(
+    ui: &mut egui::Ui,
+    screen: &mut Screen,
+    asked: &mut Asked,
+    (hosted, back): (bool, Option<&str>),
+) {
     let button = |ui: &mut egui::Ui, text: &str| {
         ui.add(egui::Button::new(RichText::new(text).size(17.0)).min_size(BUTTON))
             .clicked()
@@ -164,10 +176,10 @@ fn main(ui: &mut egui::Ui, screen: &mut Screen, asked: &mut Asked, (hosted, plan
         if hosted {
             asked.save = button(ui, "Save the world");
         }
-        if planet {
-            asked.leave = button(ui, "Leave the planet");
+        if let Some(back) = back {
+            asked.leave = button(ui, back);
         }
-        asked.quit = button(ui, "Quit the game");
+        asked.quit = button(ui, "Quit to the desktop");
     });
 }
 

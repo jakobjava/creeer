@@ -70,9 +70,10 @@ pub struct Sounds {
     pub(crate) seen: u32,
     pub(crate) velocities: HashMap<EntityId, (DVec3, u32)>,
     pub(crate) rubbing: HashMap<EntityId, (u64, f64)>,
-    /// The members known broken, by structure, and each structure's frame as last seen to change.
+    /// The members known broken, by structure, and the structures as last seen, to hear them
+    /// come apart (`sounds_breaks.rs`).
     broken: HashMap<EntityId, BTreeSet<u32>>,
-    frames: HashMap<EntityId, creeer_net::entity::Frame>,
+    apart: crate::sounds_breaks::Apart,
     pub(crate) note: Option<Instant>,
     pub(crate) blows: Vec<Blow>,
     pub(crate) swung: Option<f64>,
@@ -230,7 +231,9 @@ impl Sounds {
         self.wind = Some(speed);
     }
 
-    /// Members broken since the last frame: each cracks.
+    /// Members told broken since the last frame: each cracks. A structure come apart (its
+    /// members replaced by fewer, its pieces new entities: `sounds_breaks.rs`): what it lost and
+    /// each piece crack.
     fn breaks(&mut self, h: &Heard<'_>) {
         let c = h.connection;
         let mut cracks = Vec::new();
@@ -242,22 +245,24 @@ impl Sounds {
             known.clone_from(members);
         }
         self.broken.retain(|id, _| c.broken.contains_key(id));
-        // A structure come apart is told as its members replaced by fewer (its pieces entities
-        // of their own), not which broke: the largest member gone cracks.
-        let mut apart = Vec::new();
-        for (id, kind) in &c.kinds {
-            let Kind::Structure(frame) = kind else {
-                continue;
-            };
-            let known = self.frames.get(id).map(|f| f.members.len());
-            if known != Some(frame.members.len()) {
-                let old = self.frames.insert(*id, frame.clone());
-                if let Some(old) = old.filter(|o| o.members.len() > frame.members.len()) {
-                    apart.push((*id, old));
+        let told: std::collections::HashSet<EntityId> = cracks.iter().map(|c| c.0).collect();
+        let now: Vec<_> = (c.kinds.iter())
+            .filter_map(|(id, kind)| match kind {
+                Kind::Structure(frame) => Some((*id, frame, crate::sounds_things::pose(c, *id))),
+                _ => None,
+            })
+            .collect();
+        // A structure's lone pieces: colourless hulls, not items (`planet_net.rs` draws them so).
+        let lone: Vec<_> = (c.kinds.iter())
+            .filter(|(id, kind)| match kind {
+                Kind::Body(creeer_net::entity::Shape::Hull(_), m) => {
+                    m.colour.is_none() && c.items.get(id).is_none_or(|i| i.parts.is_empty())
                 }
-            }
-        }
-        self.frames.retain(|id, _| c.kinds.contains_key(id));
+                _ => false,
+            })
+            .map(|(id, _)| (*id, crate::sounds_things::pose(c, *id).map(|p| p.0)))
+            .collect();
+        let (apart, pieces) = self.apart.step((&now, &lone), &told, self.clock);
         for (id, member) in cracks.into_iter().take(MOST) {
             let seed = self.next_seed();
             let Some(lib) = &self.lib else { return };
@@ -270,16 +275,21 @@ impl Sounds {
                 self.play(spec, h.ears.0);
             }
         }
-        for (id, old) in apart.into_iter().take(MOST) {
+        for crack in apart.into_iter().take(MOST) {
             let seed = self.next_seed();
             let Some(lib) = &self.lib else { return };
-            let Some(Kind::Structure(now)) = c.kinds.get(&id) else {
+            if let Some(body) = crate::sounds_things::member_at(lib, &crack) {
+                let spec = creeer_audio::happenings::crack(&body, 0.5, seed);
+                self.play(spec, h.ears.0);
+            }
+        }
+        for id in pieces.into_iter().take(MOST) {
+            let seed = self.next_seed();
+            let (Some(lib), Some(at)) = (&self.lib, crate::sounds_things::pose(c, id)) else {
                 continue;
             };
-            let gone = crate::sounds_things::gone(&old, now);
-            if let Some(body) =
-                gone.and_then(|k| crate::sounds_things::member(lib, c, (id, &old), k))
-            {
+            let extra = &self.extra;
+            if let Some(body) = crate::sounds_things::sounding(lib, extra, c, id, at.0) {
                 let spec = creeer_audio::happenings::crack(&body, 0.5, seed);
                 self.play(spec, h.ears.0);
             }
