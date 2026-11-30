@@ -1,19 +1,8 @@
 //! Building played as the player plays it, a frame at every step (G2.11 B, `docs/playability-
-//! plan.md` rule 2): `creeer_client --build-play <bridge|frame|site> <dir>`.
+//! plan.md` rule 2): `creeer_client --build-play <bridge|frame|site|deck> <dir>`.
 //!
-//! A singleplayer game (its server hosted here, as the game hosts it) is played in real time
-//! through the client's own path: the camera at the eyes looking where the script looks, the
-//! held part placed each frame as `holding.rs` places it, the keys pressed as a player presses
-//! them, through the controls' table and the game's own actions (`bindings.rs`,
-//! `PlanetView::act`: G takes and puts down, R stands up or lays down, Q with the mouse turns, J
-//! fastens, P sets a post). Each step saves `<dir>/<nn>-<step>.png` (first person) and a line of
-//! what the player was told and where the held part is (`<dir>/steps.txt`).
-//!
-//! `site` (G2.11 Q, the play-through) is the user's first ten minutes at the bridge site
-//! (`bridge_site.rs`, `build_play_site.rs`): its frames have the game's whole screen drawn over
-//! them (`hud::game_screen`: the HUD, the kit, the inventory, the menu, the overlay's legend and
-//! what failed), as the player sees it, its log what was heard at each step, and `<dir>/heard.wav`
-//! the sound of it all.
+//! Plays a hosted singleplayer game through the real client path (`bindings.rs`, `PlanetView::act`),
+//! saving `<dir>/<nn>-<step>.png`, `<dir>/steps.txt`, and (for `site`) `<dir>/heard.wav`.
 
 use crate::DemoMeshes;
 use crate::bindings::{Action, Context, Input, entry};
