@@ -7,8 +7,7 @@ use crate::animate::Body;
 use crate::people::DrawnPerson;
 use crate::physics_sandbox::{Look, PhysicsSnapshot};
 use creeer_math::Frame64;
-use creeer_math::glam::DQuat;
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::channel::TICK_RATE;
 use creeer_net::entity::{EntityId, Kind, Shape};
 use creeer_net::message::Command;
@@ -48,22 +47,18 @@ impl std::fmt::Debug for PlanetSession {
 }
 
 impl PlanetSession {
-    /// A singleplayer game on the reference planet (`creative`: the sandbox's tools, the
-    /// jetpack and the kit; else survival, G1.6b): a server hosted in this process, and
-    /// this client joined to it. Returns it with the client's terrain.
+    /// A singleplayer game on the reference planet (`creative`: sandbox tools, jetpack, kit).
     ///
     /// # Errors
     /// If the planet cannot be loaded.
     pub fn singleplayer(creative: bool) -> Result<(Self, Arc<Terrain>), String> {
         let data = crate::content::data();
         let mut world = ServerWorld::new(Arc::clone(&data), load_terrain(&data, PLANET)?, PLANET);
-        // Survival (G1.6b); creative, the sandbox's tools drop crates and dig within 500 m.
         world.creative = creative;
         Self::hosting(world)
     }
 
-    /// A singleplayer game of `world` (on the reference planet), hosted as `singleplayer`
-    /// hosts its own: a bench's world (`play_bench.rs`).
+    /// A singleplayer game of `world` on the reference planet.
     ///
     /// # Errors
     /// If the planet cannot be loaded.
@@ -74,12 +69,15 @@ impl PlanetSession {
         let mut connection = Connection::memory(end, PLAYER, data.hash());
         let terrain = load_terrain(&data, PLANET)?;
         connection.attach_terrain(Arc::clone(&terrain), &data);
-        let session = Self {
-            connection,
-            host: Some(Host::spawn(server)),
-            behind: 0.0,
-        };
-        Ok((session, terrain))
+        let host = Some(Host::spawn(server));
+        Ok((
+            Self {
+                connection,
+                host,
+                behind: 0.0,
+            },
+            terrain,
+        ))
     }
 
     /// A game on the dedicated server at `server`, as `name`: waits (up to ten seconds) to
@@ -125,12 +123,15 @@ impl PlanetSession {
         self.host.is_some()
     }
 
-    /// A frame of `dt` seconds passed: takes in what the server sent, and runs the client's
-    /// ticks due (each the player's input `walk`, `jump` and `thrust` for its avatar), each at
-    /// its moment within the frame, so the avatar is drawn the time since its last tick on.
+    /// Runs client ticks due in `dt` seconds, capping multi-tick catch-up wall time.
     pub fn update(&mut self, dt: f64, (walk, jump, thrust): (DVec3, bool, DVec3)) {
-        let (to_each, after, behind) = frame_ticks(self.behind, dt);
-        for to in to_each {
+        let (to_each, after, mut behind) = frame_ticks(self.behind, dt);
+        let started = Instant::now();
+        for (k, to) in to_each.into_iter().enumerate() {
+            if k > 0 && started.elapsed() > Duration::from_millis(33) {
+                behind = 0.0;
+                break;
+            }
             self.connection.update(Duration::from_secs_f64(to));
             self.connection.input(walk, jump, thrust);
             self.connection.flush();
@@ -152,7 +153,6 @@ impl PlanetSession {
     }
 
     /// Saves the world to `path` (hosted games only).
-    ///
     /// # Errors
     /// If this process does not host the game, or the file cannot be written.
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -161,7 +161,6 @@ impl PlanetSession {
     }
 
     /// Loads the world from `path`, a save of any version (hosted games only).
-    ///
     /// # Errors
     /// If this process does not host the game, or the file is no save of this planet.
     pub fn load(&self, path: &Path) -> Result<(), String> {

@@ -16,13 +16,18 @@ use crate::cube::CubeCoord;
 use crate::elevation::Elevation;
 use creeer_math::glam::DVec3;
 use rayon::prelude::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+static NEXT_CACHE_ID: AtomicU64 = AtomicU64::new(1);
+type LocalTile = (u64, TileKey, Arc<HeightTile>);
+
 thread_local! {
-    /// Whether this thread generates tiles by itself (`generate_serially_here`).
     static SERIAL: Cell<bool> = const { Cell::new(false) };
+    static LOCAL_TILES: RefCell<[Option<LocalTile>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
 }
 
 /// Makes this thread generate height tiles by itself, not on the thread pool: a terrain
@@ -234,6 +239,8 @@ type TileMap = HashMap<TileKey, (Arc<HeightTile>, u64)>;
 /// the capacity.
 #[derive(Debug)]
 pub struct HeightCache {
+    id: u64,
+    finest_level: u8,
     elevation: Arc<Elevation>,
     capacity: usize,
     /// Tiles with the clock value of their last use, and the clock.
@@ -243,7 +250,11 @@ pub struct HeightCache {
 impl HeightCache {
     /// A cache holding up to `capacity` tiles (each about 18 KB).
     pub fn new(elevation: Arc<Elevation>, capacity: usize) -> Self {
+        let finest_level = level_for_spacing(elevation.radius, FINEST_SPACING);
+        let id = NEXT_CACHE_ID.fetch_add(1, Ordering::Relaxed);
         Self {
+            id,
+            finest_level,
             elevation,
             capacity: capacity.max(16),
             tiles: Mutex::new((HashMap::new(), 0)),
@@ -271,8 +282,7 @@ impl HeightCache {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The tile for `key`, generated if needed (outside the lock, so threads generating
-    /// different tiles do not wait for each other).
+    /// The tile for `key`, generated outside the lock when missing.
     pub fn tile(&self, key: TileKey) -> Arc<HeightTile> {
         {
             let mut guard = self.lock();
@@ -289,7 +299,6 @@ impl HeightCache {
         *clock += 1;
         let tile = Arc::clone(&map.entry(key).or_insert((tile, *clock)).0);
         if map.len() > self.capacity {
-            // Drop the oldest quarter at once, so eviction is rare.
             let mut ages: Vec<u64> = map.values().map(|&(_, used)| used).collect();
             ages.sort_unstable();
             let cutoff = ages[map.len() / 4];
@@ -308,13 +317,47 @@ impl HeightCache {
             recent: Vec::new(),
         }
     }
+
+    /// Runs `f` with the finest-level tile containing `dir` (lock-free on thread-local hits).
+    fn with_finest_tile<R>(&self, dir: DVec3, f: impl FnOnce(&HeightTile, CubeCoord) -> R) -> R {
+        let c = CubeCoord::from_direction(dir);
+        let key = TileKey::containing(c, self.finest_level);
+        LOCAL_TILES.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(s) = slots
+                .iter()
+                .flatten()
+                .find(|s| s.0 == self.id && s.1 == key)
+            {
+                return f(&s.2, c);
+            }
+            let tile = self.tile(key);
+            let out = f(&tile, c);
+            slots.rotate_right(1);
+            slots[0] = Some((self.id, key, tile));
+            out
+        })
+    }
+
+    /// Finest-resolution height (m) in direction `dir`.
+    pub fn height_finest(&self, dir: DVec3) -> f64 {
+        self.with_finest_tile(dir, |t, c| t.sample(c.s, c.t))
+    }
+
+    /// Finest-resolution height (m) and gradient at `p`.
+    pub fn height_gradient_finest(&self, p: DVec3) -> (f64, DVec3) {
+        self.with_finest_tile(p, |t, c| {
+            let (h, hs, ht) = t.sample_with_slopes(c.s, c.t);
+            let (gs, gt) = c.gradients(p);
+            (h, gs * hs + gt * ht)
+        })
+    }
 }
 
 /// Tiles a sampler keeps (a chunk touches at most a few).
 const RECENT_TILES: usize = 16;
 
-/// Looks up heights at one level, keeping the tiles it used (no locking after the first
-/// lookup in a tile).
+/// Looks up heights at one level, keeping the tiles it used.
 #[derive(Debug)]
 pub struct HeightSampler<'a> {
     cache: &'a HeightCache,
@@ -347,8 +390,7 @@ impl HeightSampler<'_> {
         tile.sample(c.s, c.t)
     }
 
-    /// Height (m) above the datum in the direction of point `p`, and its gradient with
-    /// respect to `p` (per metre): exact for the interpolated surface.
+    /// Height (m) and exact gradient at `p`.
     pub fn height_gradient(&mut self, p: DVec3) -> (f64, DVec3) {
         let (tile, c) = self.tile(p);
         let (h, hs, ht) = tile.sample_with_slopes(c.s, c.t);

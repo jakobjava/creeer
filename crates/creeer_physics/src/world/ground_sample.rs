@@ -15,6 +15,7 @@ use super::ground::{BULGE, FLAT, Ground, estimate, project};
 use super::ground_rise::{FaceGround, reach};
 use super::shape::{Domain, Sampled};
 use creeer_math::glam::{DMat3, DVec3};
+use rayon::prelude::*;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -207,6 +208,29 @@ pub(super) fn sampled(
                     vertices.len() - 1
                 })
             }));
+        }
+    }
+    // Parallel projection for large curved-ground meshes (e.g. a timber spanning a dug gully):
+    // each missing vertex is projected independently and inserted in deterministic vertex order,
+    // producing bit-identical feet and cache state.
+    if vertices.len() >= 32 {
+        let ground = feet.ground;
+        let missing: Vec<([u64; 3], DVec3)> = vertices
+            .iter()
+            .filter_map(|&v| {
+                let p = at(v);
+                let key = p.to_array().map(f64::to_bits);
+                (!feet.found.contains_key(&key)).then_some((key, p))
+            })
+            .collect();
+        if missing.len() >= 16 {
+            let computed: Vec<_> = missing
+                .into_par_iter()
+                .map(|(key, p)| (key, project(ground, p)))
+                .collect();
+            for (key, res) in computed {
+                feet.found.insert(key, res);
+            }
         }
     }
     let feet: Vec<(DVec3, DVec3)> = vertices

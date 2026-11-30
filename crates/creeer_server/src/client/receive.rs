@@ -3,8 +3,10 @@
 
 use super::{Connection, Status, Welcome};
 use creeer_net::channel::TICK_RATE;
-use creeer_net::interp::sample;
+use creeer_net::entity::EntityId;
+use creeer_net::interp::{Pose, sample};
 use creeer_net::message::ServerMessage;
+use std::collections::BTreeMap;
 
 impl Connection {
     pub(super) fn handle(&mut self, message: ServerMessage) {
@@ -78,13 +80,35 @@ impl Connection {
     }
 
     pub(super) fn snapshot(&mut self, bytes: &[u8]) {
-        // Where each entity is drawn before this snapshot (a body coming into the prediction
-        // slides from there).
-        let drawn = sample(&self.receiver, self.drawn_at, 1.0 / f64::from(TICK_RATE));
-        let Ok(snapshot) = self.receiver.read(bytes) else {
-            return;
-        };
-        if let (Some(w), Some(p)) = (&self.welcome, &mut self.predicted) {
+        let mut drawn = None;
+        self.ingest_snapshot(bytes, &mut drawn);
+        if let Some(drawn) = drawn {
+            self.reconcile_newest(&drawn);
+        }
+    }
+
+    /// Decodes a queued snapshot into `self.receiver`, capturing the pre-batch drawn poses once
+    /// so `Connection::update` reconciles only the newest snapshot after draining the queue
+    /// (preventing exponential replay spirals when multiple snapshots arrive after a frame stall).
+    pub(super) fn ingest_snapshot(
+        &mut self,
+        bytes: &[u8],
+        drawn: &mut Option<BTreeMap<EntityId, Pose>>,
+    ) {
+        if drawn.is_none() {
+            *drawn = Some(sample(
+                &self.receiver,
+                self.drawn_at,
+                1.0 / f64::from(TICK_RATE),
+            ));
+        }
+        let _ = self.receiver.read(bytes);
+    }
+
+    pub(super) fn reconcile_newest(&mut self, drawn: &BTreeMap<EntityId, Pose>) {
+        if let (Some(w), Some(p), Some(snapshot)) =
+            (&self.welcome, &mut self.predicted, self.receiver.newest())
+        {
             let at = |id| drawn.get(&id).map(|pose| pose.position);
             p.reconcile(snapshot, (w.avatar, &self.kinds), at);
         }

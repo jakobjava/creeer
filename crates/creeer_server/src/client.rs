@@ -274,13 +274,21 @@ impl Connection {
                 self.handle(message);
             }
         }
+        let mut got_snapshot = None;
         while let Some(bytes) = self.renet.receive_message(UNRELIABLE) {
             // (Its own character's state comes this way too, with every round.)
-            if let Ok(m @ (ServerMessage::Snapshot(_) | ServerMessage::Own { .. })) =
-                from_bytes::<ServerMessage>(&bytes)
-            {
-                self.handle(m);
+            if let Ok(m) = from_bytes::<ServerMessage>(&bytes) {
+                match m {
+                    ServerMessage::Snapshot(snapshot) => {
+                        self.ingest_snapshot(&snapshot, &mut got_snapshot)
+                    }
+                    ServerMessage::Own { .. } => self.handle(m),
+                    _ => {}
+                }
             }
+        }
+        if let Some(drawn) = got_snapshot {
+            self.reconcile_newest(&drawn);
         }
         let newest = self.receiver.newest().map(|s| s.tick);
         self.drawn_at = self

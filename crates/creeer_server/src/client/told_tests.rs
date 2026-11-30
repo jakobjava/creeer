@@ -77,3 +77,32 @@ fn parts_fastened_unheld_are_told_as_the_structure_they_became() {
     let ids: Vec<EntityId> = predicted.nearby_motions().iter().map(|m| m.0).collect();
     assert!(!ids.contains(&upper), "{ids:?}");
 }
+
+/// If the client stalls while the server sends many snapshots, draining them in one
+/// `Connection::update` reconciles prediction only once on the newest snapshot (preventing
+/// exponential replay freezes).
+#[test]
+fn queued_snapshots_reconcile_only_once() {
+    let w = crate::world::tests::world();
+    let mut game = Game::new(w);
+    game.join("ada", None);
+    game.run(90, still);
+    let before = game.clients[0].0.corrections();
+    // Server runs 20 ticks (10 snapshots queued) while the client is stalled.
+    for _ in 0..20 {
+        game.server.tick();
+    }
+    game.clients[0]
+        .0
+        .update(std::time::Duration::from_millis(16));
+    let after = game.clients[0].0.corrections();
+    let reconciles = (after.count - before.count) + (after.rewinds - before.rewinds);
+    assert!(
+        reconciles <= 1,
+        "expected at most 1 reconcile for 10 queued snapshots, got {reconciles}"
+    );
+    assert!(
+        game.clients[0].0.receiver().newest().expect("newest").tick >= 108,
+        "all queued snapshots were still ingested into the receiver"
+    );
+}

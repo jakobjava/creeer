@@ -66,6 +66,9 @@ impl Edits {
     /// [`Edits::density`] with its gradient, from the generated density's and its gradient's
     /// at `p`: every edit near `p` applied in order with the finest grid's rounds.
     pub fn density_gradient(&self, p: DVec3, generated: (f64, DVec3)) -> (f64, DVec3) {
+        if self.is_empty() {
+            return generated;
+        }
         let round = round(FINEST_CELL);
         self.near(p)
             .fold(generated, |dg, e| e.apply_gradient(p, dg, round))

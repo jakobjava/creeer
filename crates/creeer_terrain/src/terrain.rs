@@ -11,17 +11,30 @@ use crate::planet::Planet;
 use crate::surface_nets::{self, Site, TerrainMesh, WorldMesh};
 use crate::tiles::{HeightCache, HeightSampler};
 use creeer_math::glam::DVec3;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 /// Height tiles kept in memory (about 18 KB each).
 const HEIGHT_TILES: usize = 4096;
 
+static NEXT_TERRAIN_ID: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    /// Thread-local snapshot of the last terrain's edits: makes hot-path `density` and
+    /// `density_gradient` calls lock-free across worker threads with zero cache-line contention.
+    static LOCAL_EDITS: RefCell<Option<(u64, u64, Arc<Edits>)>> = const { RefCell::new(None) };
+}
+
 /// A planet's terrain, shared by the simulation and the mesh workers.
 #[derive(Debug)]
 pub struct Terrain {
+    id: u64,
     planet: Arc<Planet>,
     heights: HeightCache,
     edits: RwLock<Edits>,
+    edits_version: AtomicU64,
+    edits_snap: RwLock<(u64, Arc<Edits>)>,
 }
 
 impl Terrain {
@@ -30,9 +43,12 @@ impl Terrain {
         let planet = Arc::new(planet);
         let heights = HeightCache::new(Arc::clone(&planet.elevation), HEIGHT_TILES);
         Self {
+            id: NEXT_TERRAIN_ID.fetch_add(1, Ordering::Relaxed),
             planet,
             heights,
             edits: RwLock::new(Edits::default()),
+            edits_version: AtomicU64::new(1),
+            edits_snap: RwLock::new((1, Arc::new(Edits::default()))),
         }
     }
 
@@ -40,9 +56,12 @@ impl Terrain {
     /// clients each have their own).
     pub fn sibling(&self) -> Self {
         Self {
+            id: NEXT_TERRAIN_ID.fetch_add(1, Ordering::Relaxed),
             planet: Arc::clone(&self.planet),
             heights: HeightCache::new(Arc::clone(&self.planet.elevation), HEIGHT_TILES),
             edits: RwLock::new(Edits::default()),
+            edits_version: AtomicU64::new(1),
+            edits_snap: RwLock::new((1, Arc::new(Edits::default()))),
         }
     }
 
@@ -65,43 +84,98 @@ impl Terrain {
 
     /// Applies an edit.
     pub fn edit(&self, edit: Edit) {
-        self.edits
+        let mut edits = self
+            .edits
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(edit);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        edits.push(edit);
+        self.edits_version.fetch_add(1, Ordering::Release);
     }
 
     /// Replaces edit `k` in its place ([`Edits::replace`]).
     pub fn replace_edit(&self, k: usize, edit: Edit) {
-        self.edits
+        let mut edits = self
+            .edits
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .replace(k, edit);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        edits.replace(k, edit);
+        self.edits_version.fetch_add(1, Ordering::Release);
     }
 
     /// Replaces all edits (loading a save).
     pub fn set_edits(&self, edits: Edits) {
-        *self
+        let mut guard = self
             .edits
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = edits;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = edits;
+        self.edits_version.fetch_add(1, Ordering::Release);
+    }
+
+    /// Runs `f` with a consistent snapshot of the current edits, lock-free on the hot path.
+    fn with_edits<R>(&self, f: impl FnOnce(&Edits) -> R) -> R {
+        let ver = self.edits_version.load(Ordering::Acquire);
+        LOCAL_EDITS.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if let Some((id, v, ref edits)) = *slot
+                && id == self.id
+                && v == ver
+            {
+                return f(edits);
+            }
+            let (cur_ver, arc) = {
+                let snap = self
+                    .edits_snap
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if snap.0 == ver {
+                    (ver, Arc::clone(&snap.1))
+                } else {
+                    drop(snap);
+                    let mut snap = self
+                        .edits_snap
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let edits = self
+                        .edits
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let cur = self.edits_version.load(Ordering::Acquire);
+                    if snap.0 != cur {
+                        *snap = (cur, Arc::new(edits.clone()));
+                    }
+                    (snap.0, Arc::clone(&snap.1))
+                }
+            };
+            let out = f(&arc);
+            *slot = Some((self.id, cur_ver, arc));
+            out
+        })
     }
 
     /// Height (m) of the generated surface above the datum under `p`, at full resolution.
     pub fn surface_height(&self, p: DVec3) -> f64 {
-        self.heights.sampler(1.0).height(p)
+        self.heights.height_finest(p)
     }
 
     /// Density (m) at `p` at full resolution, edits included: the height above the surface
     /// (along the vertical; negative in rock).
     pub fn density(&self, p: DVec3) -> f64 {
-        let generated = generated(&self.planet.datum, &mut self.heights.sampler(1.0), p);
-        self.edits().density(p, generated)
+        let generated = if p == DVec3::ZERO {
+            -self.planet.datum.polar_radius
+        } else {
+            p.length() - self.planet.datum.radius(p) - self.heights.height_finest(p)
+        };
+        self.with_edits(|e| e.density(p, generated))
     }
 
     /// Density (m) at `p` as generated, before any edit.
     pub fn generated_density(&self, p: DVec3) -> f64 {
-        generated(&self.planet.datum, &mut self.heights.sampler(1.0), p)
+        if p == DVec3::ZERO {
+            -self.planet.datum.polar_radius
+        } else {
+            p.length() - self.planet.datum.radius(p) - self.heights.height_finest(p)
+        }
     }
 
     /// The density and its gradient at `p` (the gradient points into the air). The distance to
@@ -113,14 +187,14 @@ impl Terrain {
         if p == DVec3::ZERO {
             return (self.density(p), DVec3::ZERO); // the centre: no direction, no slope
         }
-        let (height, height_gradient) = self.heights.sampler(1.0).height_gradient(p);
+        let (height, height_gradient) = self.heights.height_gradient_finest(p);
         let (radius, radius_gradient) = self.planet.datum.radius_gradient(p);
         let length = p.length();
         let generated = (
             length - radius - height,
             p / length - radius_gradient - height_gradient,
         );
-        self.edits().density_gradient(p, generated)
+        self.with_edits(|e| e.density_gradient(p, generated))
     }
 
     /// The rock at `p` (material id), edits included; `None` in air.
