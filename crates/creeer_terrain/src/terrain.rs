@@ -65,6 +65,11 @@ impl Terrain {
         }
     }
 
+    /// This terrain's own id (no other terrain, sibling or later, has it).
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
     /// The planet.
     pub fn planet(&self) -> &Planet {
         &self.planet
@@ -113,7 +118,7 @@ impl Terrain {
     }
 
     /// Runs `f` with a consistent snapshot of the current edits, lock-free on the hot path.
-    fn with_edits<R>(&self, f: impl FnOnce(&Edits) -> R) -> R {
+    pub(crate) fn with_edits<R>(&self, f: impl FnOnce(&Edits) -> R) -> R {
         let ver = self.edits_version.load(Ordering::Acquire);
         LOCAL_EDITS.with(|cell| {
             let mut slot = cell.borrow_mut();

@@ -36,6 +36,7 @@ pub fn shapes(a: (Pose, &Shape), b: (Pose, &Shape), margin: f64) -> Vec<RawConta
                     bend: None,
                     follows: Follows::Neither,
                     inset: 0.0,
+                    surface: None,
                 },
                 margin,
             )
@@ -87,6 +88,7 @@ pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawCo
                     bend: None,
                     follows: Follows::Neither,
                     inset: 0.0,
+                    surface: None,
                 },
                 margin,
             )
@@ -148,6 +150,7 @@ pub fn box_plane(
                     bend: None,
                     follows: Follows::Neither,
                     inset: 0.0,
+                    surface: None,
                 });
             }
         }
@@ -197,6 +200,7 @@ fn flip(c: RawContact) -> RawContact {
             Follows::Neither => Follows::Neither,
         },
         inset: c.inset,
+        surface: c.surface,
     }
 }
 
@@ -217,6 +221,7 @@ fn sphere_box(c: DVec3, radius: f64, pose: Pose, half: DVec3, margin: f64) -> Ve
             bend: None,
             follows: Follows::ShapeB,
             inset: 0.0,
+            surface: None,
         },
         margin,
     )

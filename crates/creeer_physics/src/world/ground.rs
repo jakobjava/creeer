@@ -27,6 +27,13 @@ use creeer_math::glam::{DMat3, DVec3};
 pub trait Ground: Send + Sync + std::fmt::Debug {
     /// The density at `p` (negative inside the ground) and its gradient (pointing out).
     fn density_gradient(&self, p: DVec3) -> (f64, DVec3);
+
+    /// What the ground is made of at its surface point `p`, for contacts (a planet's soil and
+    /// rock, G2P P1); none: as the world's fixed geometry (`World::static_surface`). The same
+    /// for every `p` in a step's detection whichever thread asks (detection is parallel).
+    fn surface(&self, _p: DVec3) -> Option<super::surface::Surface> {
+        None
+    }
 }
 
 /// Spacing of the sample points on a box's surface (m).
@@ -101,6 +108,7 @@ pub(super) fn point_contact(
         bend: curvature(ground, surface, normal),
         follows: Follows::Neither,
         inset: 0.0,
+        surface: None,
     };
     (contact.gap() < margin).then_some(contact)
 }

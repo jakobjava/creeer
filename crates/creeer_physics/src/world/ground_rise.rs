@@ -98,6 +98,7 @@ impl FaceGround {
                 bend: self.bend,
                 follows: Follows::Neither,
                 inset: 0.0,
+                surface: None,
             })
             .collect()
     }

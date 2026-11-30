@@ -146,6 +146,7 @@ pub fn box_box(
                 bend: None,
                 follows: Follows::Edges((qa - pa).normalize(), (qb - pb).normalize()),
                 inset: 0.0,
+                surface: None,
             }]
         }
     }
@@ -224,6 +225,7 @@ fn clip(
                     Follows::B
                 },
                 inset: 0.0,
+                surface: None,
             }
         })
         .collect();

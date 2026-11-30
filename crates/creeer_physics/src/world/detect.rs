@@ -162,7 +162,8 @@ impl World {
                         .map(|&(_, inset)| inset)
                 };
                 let shape = &a.shape;
-                for raw in contacts_kept(&**ground, a.pose, shape, a.margin, &kept) {
+                for mut raw in contacts_kept(&**ground, a.pose, shape, a.margin, &kept) {
+                    raw.surface = ground.surface(raw.point_b);
                     local.push((a.body, a.node, None, raw));
                 }
             }

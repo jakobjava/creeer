@@ -158,6 +158,7 @@ pub(super) fn patch(
                 bend: None,
                 follows,
                 inset: 0.0,
+                surface: None,
             }
         })
         .collect()
@@ -210,6 +211,7 @@ pub fn sphere_hull(c: DVec3, radius: f64, pose: Pose, hull: &Hull, margin: f64) 
         bend: None,
         follows: Follows::ShapeB,
         inset: 0.0,
+        surface: None,
     };
     if contact.gap() < margin {
         vec![contact]

@@ -128,22 +128,7 @@ pub fn after_step(bodies: &[&mut Body], group: &[usize], contacts: &Contacts) ->
                 } => Some((group[mb], nb)),
                 Side::Fixed(_) => None,
             };
-            let kept = if c.rolls() || c.projected {
-                Kept::Slip(contacts.end_slip(i, &states))
-            } else {
-                let moved = contacts.moved_anchor(i, &states);
-                Kept::Point(match c.anchor {
-                    Side::Node {
-                        member: mb,
-                        node: nb,
-                        local: lb,
-                    } => {
-                        let s = &bodies[mb].structure;
-                        moved.map_or(lb, |p| s.orientation[nb].conjugate() * (p - s.position[nb]))
-                    }
-                    Side::Fixed(p) => moved.unwrap_or(p),
-                })
-            };
+            let kept = Kept::Slip(contacts.end_slip(i, &states));
             Some(Anchor {
                 a: (group[member], node),
                 local_a: local,

@@ -124,6 +124,9 @@ pub struct RawContact {
     /// Added to the radii: how far the point presses before it touches (a bump under a face
     /// that already presses, `ground.rs`).
     pub inset: f64,
+    /// What B is made of there, where it is the ground and the ground knows (`Ground::surface`;
+    /// none: the world's fixed geometry, `World::static_surface`).
+    pub surface: Option<super::surface::Surface>,
 }
 
 /// A corner of a face pressed against a plane: one of four, in order around the face.

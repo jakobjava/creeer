@@ -24,6 +24,7 @@ pub mod edits;
 mod edits_tests;
 pub mod elevation;
 pub mod geology;
+mod ground_rock;
 pub mod levels;
 #[cfg(test)]
 mod levels_tests;

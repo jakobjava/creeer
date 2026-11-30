@@ -102,7 +102,11 @@ impl World {
                 }
                 (None, None) => Measure::Frozen,
             });
-            let (surface_a, surface_b) = (self.bodies[a].surface, self.surface_of(b));
+            let surface_b = match (b, raw.surface) {
+                (None, Some(ground)) => ground,
+                _ => self.surface_of(b),
+            };
+            let surface_a = self.bodies[a].surface;
             let modulus = surface_a.contact_modulus(&surface_b);
             let law = match &raw.patch {
                 None => {
@@ -347,7 +351,7 @@ impl World {
         contact.bump = super::ground_rise::is_bump(&raw);
         contact.projected = raw.patch.as_ref().is_some_and(|v| !v.corner_on_a);
         let kept = anchors.find((a, na), local_a, b);
-        if contact.rolls() || contact.projected {
+        {
             // A contact with a sphere: the anchor lies under A's surface point, less the
             // stick offset carried over from the last step (`friction.rs`). So does a face's
             // corner on B, whose point on A is where it falls on A's face, found afresh: kept
@@ -362,15 +366,6 @@ impl World {
             contact.anchor = match b {
                 Some((bb, nb)) => side(bb, nb, at),
                 None => Side::Fixed(at),
-            };
-        } else if let Some(anchor::Kept::Point(point)) = kept {
-            contact.anchor = match b {
-                Some((bb, nb)) => Side::Node {
-                    member: member(bb),
-                    node: nb,
-                    local: point,
-                },
-                None => Side::Fixed(point),
             };
         }
         let mass_of = |body: usize, node: NodeId| self.bodies[body].structure.masses()[node];

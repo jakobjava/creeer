@@ -64,6 +64,7 @@ pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) ->
             bend: None,
             follows: Follows::Edges((qa - pa).normalize(), (qb - pb).normalize()),
             inset: 0.0,
+            surface: None,
         }];
     }
     let pressing = if separation_a >= separation_b {

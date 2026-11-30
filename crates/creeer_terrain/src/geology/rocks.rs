@@ -42,6 +42,11 @@ pub struct Rock {
     pub strength: Strength,
     /// The minerals its deposit's grade scales (indices into its `minerals`; none for most).
     pub graded: Vec<usize>,
+    /// Its Young's modulus (Pa): how stiff the ground made of it is where something presses
+    /// on it (`Terrain::rock_under`; intact rock's, or loose ground's own).
+    pub youngs_modulus: f64,
+    /// Its Poisson's ratio.
+    pub poisson_ratio: f64,
 }
 
 /// How hard a rock is to dig (G1.5, ADR-0032).
@@ -102,6 +107,10 @@ struct RockDef {
     friction: Option<f64>,
     #[serde(default)]
     graded: Vec<String>,
+    #[serde(default)]
+    youngs: Option<String>,
+    #[serde(default)]
+    poisson: Option<f64>,
 }
 
 impl RockTable {
@@ -220,6 +229,17 @@ impl RockTable {
             {
                 return Err(context(format!("strength {v} Pa")));
             }
+            let (youngs_modulus, poisson_ratio) = match (&r.youngs, r.poisson) {
+                (Some(e), Some(nu)) if (0.0..0.5).contains(&nu) => (pressure(e)?, nu),
+                _ => {
+                    return Err(context(
+                        "its elasticity: youngs (a pressure) and poisson (0 to 0.5)".into(),
+                    ));
+                }
+            };
+            if !(youngs_modulus > 0.0 && youngs_modulus.is_finite()) {
+                return Err(context(format!("Young's modulus {youngs_modulus} Pa")));
+            }
             let mut graded = Vec::with_capacity(r.graded.len());
             for name in &r.graded {
                 let k = (minerals.iter())
@@ -228,6 +248,8 @@ impl RockTable {
                 graded.push(k);
             }
             table.rocks.push(Rock {
+                youngs_modulus,
+                poisson_ratio,
                 strength,
                 graded,
                 breaks,
