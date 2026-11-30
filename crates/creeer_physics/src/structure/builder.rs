@@ -145,6 +145,7 @@ impl StructureBuilder {
             free_rotation,
             elements: self.elements,
             splits: true,
+            cut: false,
         }
     }
 }

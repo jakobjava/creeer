@@ -18,8 +18,10 @@ impl World {
     pub fn fall_apart(&mut self) -> Vec<Apart> {
         let mut out = Vec::new();
         for i in 0..self.bodies.len() {
-            let s = &self.bodies[i].structure;
-            if s.element_count() == 0 || s.elements_broken() == 0 {
+            let s = &mut self.bodies[i].structure;
+            // Only where something broke or was cut through (G2.6: a cut member breaks nothing).
+            let cut = std::mem::take(&mut s.cut);
+            if s.element_count() == 0 || (s.elements_broken() == 0 && !cut) {
                 continue;
             }
             let pieces = s.pieces();

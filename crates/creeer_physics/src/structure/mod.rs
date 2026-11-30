@@ -172,6 +172,9 @@ pub struct Structure {
     /// Whether slender members are split when compressed, so they can buckle
     /// (`buckling.rs`; default on).
     pub splits: bool,
+    /// Cut through since the world last looked for its pieces (`cut_at`): it may have come
+    /// apart though nothing in it broke (`World::fall_apart`). Not saved.
+    pub(crate) cut: bool,
 }
 
 impl Structure {

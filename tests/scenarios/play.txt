@@ -18,4 +18,4 @@ builders 600 fccc13ce4fdb4d9b
 log_bridge 600 78fff589e7cdb132
 bridge_demo 150 44203b8b070a20f2
 builders 1800 46063a7e782b6b20
-log_bridge 1800 0260dde8baacb557
+log_bridge 1800 467efbe5a2557275

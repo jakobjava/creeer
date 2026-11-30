@@ -1,6 +1,6 @@
 # G2P plan: tick time (the A6 stream of G2.11)
 
-Status: **in progress** (written 2026-11-13, at the start of the stream, as plan.md's G2P asks). G2.11's pass (2026-11-14) found and fixed the breaking tick's cause, energy from nothing; its gates are not met, and what remains is measured below ("What comes next"). The loose poles are not started. Branch `g2`. This plan covers the parts of G2P that G2.11 brought forward (`docs/playability-plan.md`, stream A6): P3's *log_bridge* breaking tick and P1's loose poles at rest. The rest of G2P (P2's second pass, P1's ragdolls and piles, *builders*' and *drop*'s worst ticks) keeps plan.md's order and is planned when it starts.
+Status: **in progress** (written 2026-11-13, at the start of the stream, as plan.md's G2P asks). G2.11's pass (2026-11-14) found and fixed the breaking tick's cause, energy from nothing; its gates are not met, and what remains is measured below ("What comes next"). 2026-11-15: how wood breaks applied, and a nail pulled now yields and draws out (Part 1b). The loose poles are not started. Branch `g2`. This plan covers the parts of G2P that G2.11 brought forward (`docs/playability-plan.md`, stream A6): P3's *log_bridge* breaking tick and P1's loose poles at rest. The rest of G2P (P2's second pass, P1's ragdolls and piles, *builders*' and *drop*'s worst ticks) keeps plan.md's order and is planned when it starts.
 
 ## Why
 
@@ -127,6 +127,12 @@ The bridge-site stream measured people on *bridge_demo*'s deck at 228,742 Newton
 - **The freeze is the pieces.** From then on the man, the 70-node piece and its 13 pieces are one group of 14–17 bodies, stepped in impact substeps (15–40 a tick) at 70–500 Newton iterations each: 32,000–124,000 iterations (summed over the bodies) and 1.3–3 s a tick here.
 - **With the wood patch** (ADR-0005, how wood breaks) the nails are pulled alike (the same tick, 1,240 N), and the bridge then falls into dozens of one-node pieces: the patch does not save it. A member broke at 85 % of its strength in elastic stress with the deck already falling (its dashpot, now 0.2 of its spring's rate in a 0.5 ms substep, the rest).
 - **The cause to find first:** why a person standing on a board pulls its nails with more than his weight. A board pressed down onto its stringers loads its nails in withdrawal only where it lifts (a two-span board loaded in one span lifts its far end by about a tenth of the load). The legs (struts, set each tick: the character's stream, A4) and each step's impact on the deck are the suspects; the solver's share is then the pieces' group (Part 1's pile).
+
+### Found and fixed (2026-11-15): a nail let go at once at its capacity (ADR-0033, G2.11 A6)
+
+Merged with the wood fix, one gate failed: the bridge site's builder holding a 4 kg post at the built footbridge (`client::bridge_bench`) knocked 16 or more deck nails out in one server tick, pulled with 583–1,616 N against 706 N, and her client predicted the pieces (514 Newton iterations a tick against a ceiling of 52). A nail's withdrawal was checked after the step and let go at once: a strike carried many nails past their capacity in one step before any gave, each taking only its elastic energy. Until the wood was fixed, the joints' damping (120 % of critical) had carried most of each fast pull.
+
+Now a fastener pulled yields within the step at what it holds and draws out along a falling curve, lets go at a slip, and its work is plastic work (ADR-0033, G2.11 amendment; validated in `docs/physics/g2p-validation.md`). The builder's client: 47 and 47 Newton iterations (worst, p99) lossless, 48 and 44 over the slow link, within the gate (52, 52; 53, 49).
 
 ## Part 2: loose poles at rest
 

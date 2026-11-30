@@ -271,6 +271,7 @@ impl Decode for Structure {
             free_rotation: r.get()?,
             elements: r.get()?,
             splits: r.get()?,
+            cut: false,
         };
         let n = s.position.len();
         let per_node = [

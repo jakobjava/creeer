@@ -78,6 +78,7 @@ impl Structure {
             free_rotation: pick(&self.free_rotation, nodes),
             elements,
             splits: self.splits,
+            cut: false,
         };
         (piece, kept)
     }
@@ -169,6 +170,8 @@ impl Structure {
         self.inertia[m] = first.node_inertia();
         self.inertia.push(rest.node_inertia());
         self.elements[second].a = n;
+        // Nothing broke, but its pieces may no longer be held together (`World::fall_apart`).
+        self.cut = true;
         (m, n)
     }
 }
