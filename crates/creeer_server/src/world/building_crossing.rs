@@ -49,9 +49,14 @@ impl Bar {
         self.ends.0 + d * t
     }
 
-    /// How thick it is along `way` (m).
+    /// How thick it is along `way` (m). Into the end of a member (a T-joint on a post's top),
+    /// its length along its axis is available; across it, twice its section's reach.
     pub(in crate::world) fn thickness(&self, way: DVec3) -> f64 {
-        2.0 * self.frame.reach(way)
+        if way.dot(self.axis()).abs() > 0.5 {
+            (self.ends.1 - self.ends.0).length()
+        } else {
+            2.0 * self.frame.reach(way)
+        }
     }
 
     /// How far its surface reaches from its axis across it, square to `way` (m).
@@ -85,8 +90,9 @@ impl Crossing {
 fn between(a: &Bar, b: &Bar, near: DVec3) -> Option<(f64, DVec3, DVec3, DVec3)> {
     let (pa, pb) = nearest_points(a.ends, b.ends, near);
     let way = (pb - pa).try_normalize()?;
-    // Across both (two pieces of one member, end to end, are no crossing).
-    if way.dot(a.axis()).abs() > 0.5 || way.dot(b.axis()).abs() > 0.5 {
+    // Two pieces of one member end to end are no crossing; a T-joint (beam resting on a post's
+    // top) runs across the beam and into the post's end.
+    if way.dot(a.axis()).abs() > 0.5 && way.dot(b.axis()).abs() > 0.5 {
         return None;
     }
     let gap = (pb - pa).length() - a.frame.reach(way) - b.frame.reach(way);

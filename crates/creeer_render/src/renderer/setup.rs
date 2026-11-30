@@ -147,6 +147,7 @@ impl Renderer {
             &ao.sample_layout,
         );
         let line_pass = LinePass::new(&device, &globals_layout);
+        let preview_pass = PreviewPass::new(&device, &globals_layout);
         let sky_pipeline = SkyPass::new(&device, &queue, &globals_layout);
         let terrain = TerrainPass::new(
             &device,
@@ -183,6 +184,7 @@ impl Renderer {
             globals_buffer,
             globals_bind_group,
             mesh_pass,
+            preview_pass,
             terrain,
             shadows,
             line_pass,

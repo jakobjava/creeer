@@ -168,6 +168,13 @@ impl Renderer {
         let line_count = self
             .line_pass
             .prepare(&self.device, &self.queue, &self.line_vertices);
+        self.preview_pass.prepare(
+            &self.device,
+            &self.queue,
+            &self.meshes,
+            &frame.scene.previews,
+            frame.camera.position,
+        );
 
         let mut encoder = self
             .device
@@ -264,6 +271,8 @@ impl Renderer {
             if frame.sky.is_some() {
                 self.sky_pipeline.draw(&mut pass);
             }
+            self.preview_pass
+                .draw(&mut pass, &self.meshes, &self.mesh_pass);
             self.line_pass.draw(&mut pass, line_count);
         }
 

@@ -44,24 +44,53 @@ pub(crate) struct Steered {
     follows: VecDeque<(u32, Follow)>,
     /// Where the hands grip it, in its frame (as the server last told: `Carried::grip`).
     grip: DVec3,
+    /// Angular acceleration limit matching the server's `hands_plan::directly` (rad/s²).
+    alpha: f64,
 }
 
 /// The law stepped on from `from` towards `hold` (none, or held steady: not moved), at the point
-/// the hands grip (`grip`, in the load's frame), as the server's hands bring it: turned there,
-/// a load held off its middle swings its middle on another path than its grip's.
-fn stepped(from: Follow, hold: Option<Hold>, grip: DVec3) -> Follow {
+/// the hands grip (`grip`, in the load's frame), using the same translation speed and torque-aware
+/// stopping turn curve as the server's `hands_plan::directly`.
+fn stepped(from: Follow, hold: Option<Hold>, grip: DVec3, alpha: f64) -> Follow {
     match hold {
         Some(h) if !h.steady => {
             let at = from.offset + from.turn * grip;
             let to = h.offset + h.turn * grip;
-            let (at, turn, ..) = carry::aimed_step((at, from.turn), (to, h.turn), DT);
+            let next_at = carry::steered_move_step(at, to, DT);
+            let (turn, _) = carry::steered_turn_step(from.turn, h.turn, alpha, DT);
             Follow {
-                offset: at - turn * grip,
+                offset: next_at - turn * grip,
                 turn,
             }
         }
         _ => from,
     }
+}
+
+/// Estimates the server's steered angular acceleration limit `alpha` (rad/s²) for entity `kind`.
+fn turn_alpha(kind: Option<&creeer_net::entity::Kind>) -> f64 {
+    use creeer_net::entity::{Kind, Shape};
+    let Some(Kind::Body(shape, matter)) = kind else {
+        return 60.0;
+    };
+    let mass = matter.mass.max(0.05);
+    let (radius, largest_moment) = match shape {
+        Shape::Box(h) => {
+            let r = h.length();
+            let (sx, sy, sz) = (2.0 * h.x, 2.0 * h.y, 2.0 * h.z);
+            let ix = mass * (sy * sy + sz * sz) / 12.0;
+            let iy = mass * (sx * sx + sz * sz) / 12.0;
+            let iz = mass * (sx * sx + sy * sy) / 12.0;
+            (r, ix.max(iy).max(iz))
+        }
+        Shape::Sphere(r) => (*r, 0.4 * mass * r * r),
+        Shape::Hull(pts) => {
+            let r = pts.iter().map(|p| p.length()).fold(0.05, f64::max);
+            (r, 0.4 * mass * r * r)
+        }
+    };
+    let torque = carry::two_hand_torque(2.0 * radius);
+    (0.75 * torque / largest_moment.max(1e-6)).max(4.0)
 }
 
 impl Steered {
@@ -102,6 +131,7 @@ impl Connection {
         }
         // (Where the server last told the hands grip it: aimed, at its balance point.)
         self.steered.grip = self.own_carried().map_or(DVec3::ZERO, |c| c.grip);
+        self.steered.alpha = turn_alpha(load.and_then(|id| self.kinds.get(&id)));
         let s = &mut self.steered;
         if input.hold.is_none() {
             // Held by the hands themselves (not aimed): the server's, drawn as it is; aimed
@@ -113,7 +143,7 @@ impl Connection {
         match s.follows.back() {
             Some(&(_, last)) => s
                 .follows
-                .push_back((input.seq, stepped(last, input.hold, s.grip))),
+                .push_back((input.seq, stepped(last, input.hold, s.grip, s.alpha))),
             None => s.pending.push_back((input.seq, input.hold)),
         }
     }
@@ -148,7 +178,8 @@ impl Connection {
         s.follows.push_back((seq, start));
         while let Some((seq, hold)) = s.pending.pop_front() {
             let last = s.follows.back().map_or(start, |f| f.1);
-            s.follows.push_back((seq, stepped(last, hold, s.grip)));
+            s.follows
+                .push_back((seq, stepped(last, hold, s.grip, s.alpha)));
         }
     }
 

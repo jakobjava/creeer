@@ -5,7 +5,8 @@
 //! within 2.5 m of his hands (`creeer_sim::reach`), as the server will judge it.
 
 use crate::planet_view::PlanetView;
-use creeer_net::entity::{Kind, Shape};
+use creeer_math::glam::DVec3;
+use creeer_net::entity::{EntityId, Kind, Shape};
 use creeer_render::Camera;
 use creeer_server::client::Aimed;
 use creeer_sim::reach;
@@ -42,9 +43,9 @@ pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
     let up = centre.normalize();
     let hands = reach::hands(centre, up);
     let length = (camera.position - hands).length() + reach::REACH + NAMED;
-    // Past what the hands hold, as placing it looks past it (G2.11 Q: a stringer carried along
-    // the view had the crosshair on itself, "in your hands", offering to fasten it to nothing).
-    let load = connection.own_load();
+    // While carrying unbraced, aim past the held part so you see what is ahead; once braced
+    // (`H` or after `J`), aim directly onto it so you can inspect and nail crossings accurately.
+    let load = connection.own_load().filter(|_| !view.holding.braced());
     let meant = connection.aim_skipping(camera.position, camera.forward(), length, load)?;
     // A stone or branch on the ground, if the ray meets one first (G1.6c).
     let rocks = &view.terrain.planet().geology.rocks;
@@ -138,10 +139,13 @@ fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
 }
 
 impl PlanetView {
-    /// Whether the player's character carries something in both hands (G1.4f), as the server
-    /// last told.
+    /// Whether the player's character carries something in both hands (G1.4f) or in kinematic
+    /// placement carry, as the server last told.
     pub fn carrying(&self) -> bool {
         let c = &self.session.connection;
+        if c.inventory.placing.is_some() {
+            return true;
+        }
         let avatar = c.welcome.as_ref().map(|w| w.avatar);
         matches!(
             avatar.and_then(|a| c.kinds.get(&a)),
@@ -152,11 +156,12 @@ impl PlanetView {
         )
     }
 
-    /// Takes what the crosshair is on in both hands, if within reach (the tool in hand put
-    /// away), or puts down what they hold.
+    /// Picks up what the crosshair is on (building parts & heavy blocks into crisp kinematic
+    /// placement carry; small tools/sticks/stones into hand carry), or puts down what is held.
     pub fn grab_or_drop(&mut self, camera: &Camera) {
         use creeer_net::message::{Command, Target};
         if self.carrying() {
+            self.builder.clear();
             self.send(Command::Drop);
             return;
         }
@@ -171,15 +176,44 @@ impl PlanetView {
             });
             return;
         }
-        if target.aimed.body.is_none() {
+        let Some(id) = target.aimed.body else {
             return;
-        }
+        };
         self.wielding = None;
         let a = target.aimed;
-        self.send(Command::Grab(Target {
+        let tgt = Target {
             body: a.body,
             at: a.point,
             seen: a.seen,
-        }));
+        };
+        if is_placeable_part(&self.session.connection, id) {
+            self.send(Command::TakeToPlace(tgt));
+        } else {
+            self.send(Command::Grab(tgt));
+        }
     }
+}
+
+/// True for loose building parts and heavy blocks (timbers, boards, poles, posts, crates, test
+/// weights) that should use kinematic surface/span placement rather than handheld tool carry.
+fn is_placeable_part(c: &creeer_server::Connection, id: EntityId) -> bool {
+    let Some(Kind::Body(shape, matter)) = c.kinds.get(&id) else {
+        return false;
+    };
+    if let Some(look) = c.items.get(&id)
+        && (!look.parts.is_empty() || look.word == "tool")
+    {
+        return false;
+    }
+    let max_dim = match shape {
+        Shape::Box(h) => 2.0 * h.max_element(),
+        Shape::Sphere(r) => 2.0 * *r,
+        Shape::Hull(pts) => {
+            let (lo, hi) = pts
+                .iter()
+                .fold((DVec3::MAX, DVec3::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+            (hi - lo).max_element()
+        }
+    };
+    matter.mass >= 2.0 || max_dim >= 0.45
 }

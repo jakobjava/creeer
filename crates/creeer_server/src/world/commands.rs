@@ -34,6 +34,8 @@ impl ServerWorld {
                 | Command::Fasten { .. }
                 | Command::Unfasten(_)
                 | Command::SetPost(_)
+                | Command::TakeToPlace(_)
+                | Command::Place { .. }
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -61,6 +63,12 @@ impl ServerWorld {
                 self.strike(by.ok_or("only a player strikes")?, target, *started)?;
             }
             Command::Grab(target) => self.grab(by.ok_or("only a player grabs")?, target)?,
+            Command::TakeToPlace(target) => {
+                self.take_to_place(by.ok_or("only a player takes")?, target)?;
+            }
+            Command::Place { at, turn } => {
+                self.place_part(by.ok_or("only a player places")?, *at, *turn)?;
+            }
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),
             Command::Throw(direction) => {
                 self.throw(by.ok_or("only a player throws")?, *direction)?

@@ -32,9 +32,74 @@ pub const ARMS: f64 = 2.0 * 0.0494 * BODY;
 /// The two hands this far apart on what they hold (m), each holding at most half the strength
 /// (G2.10, ADR-0036: their torque on it, and where they are drawn on a pole).
 pub const HANDS_APART: f64 = 0.4;
+/// How wide two hands comfortably spread along a long part (m: a 3 m beam held ~1.1 m apart
+/// turns crisply instead of lagging behind at shoulder width).
+pub const WIDE_HANDS: f64 = 1.1;
 /// Below this share of its largest moment a load's least is about its own long axis: a pole,
 /// held and drawn along that axis (G2.10).
 pub const SLENDER: f64 = 0.1;
+
+/// Natural two-hand span along a part of total `length` (m), clamped between shoulder width
+/// ([`HANDS_APART`]) and a comfortable wide grip ([`WIDE_HANDS`]).
+pub fn hands_span(length: f64) -> f64 {
+    (0.5 * length).clamp(HANDS_APART, WIDE_HANDS)
+}
+
+/// The most torque two hands exert on a part of total `length` (N·m): each hand up to half of
+/// [`STRENGTH`] at half of [`hands_span`].
+pub fn two_hand_torque(length: f64) -> f64 {
+    0.5 * STRENGTH * 0.5 * hands_span(length)
+}
+
+/// How fast steered hands turn a held part (rad/s: ~163°/s, a 90° turn in ~0.55 s, staying
+/// just below the physics solver's 3.0 rad/s turn-substep threshold so turning stays 1× cost).
+pub const STEERED_TURN: f64 = 2.85;
+/// Braking deceleration for steered hand translation (m/s²): full `FASTEST` (2 m/s) over moves
+/// beyond ~17 cm, smoothly easing to a gentle touchdown so setting a board onto a nailed
+/// stringer never strikes it at 2 m/s.
+pub const STEERED_BRAKE: f64 = 12.0;
+
+/// One step of `dt` s moving a steered hold from `from` towards `to`: full [`FASTEST`] at
+/// distance, smoothly decelerating at [`STEERED_BRAKE`] as it arrives so parts land gently.
+pub fn steered_move_step(from: DVec3, to: DVec3, dt: f64) -> DVec3 {
+    let delta = to - from;
+    let dist = delta.length();
+    if dist < 1e-12 {
+        return to;
+    }
+    let most = (2.0 * STEERED_BRAKE * dist).sqrt().min(FASTEST);
+    from + delta.clamp_length_max(most * dt)
+}
+
+/// One step of `dt` s turning from `from` towards `to` with angular acceleration limit `alpha`
+/// (rad/s²), capped at [`STEERED_TURN`]: exact bang-bang stopping speed `sqrt(2·α·θ)` so long
+/// beams turn briskly and stop dead on target with zero overshoot. Shared by server and client.
+pub fn steered_turn_step(from: DQuat, to: DQuat, alpha: f64, dt: f64) -> (DQuat, DVec3) {
+    let mut delta = (to * from.conjugate()).normalize();
+    // Shortest arc: q and -q are the same rotation, and negative w would spin the long way round.
+    if delta.w < 0.0 {
+        delta = -delta;
+    }
+    let v = DVec3::new(delta.x, delta.y, delta.z);
+    let s = v.length();
+    if s < 1e-12 {
+        return (to.normalize(), DVec3::ZERO);
+    }
+    let angle = 2.0 * creeer_math::det::atan2(s, delta.w);
+    let ahead = v * (angle / s);
+    let most = (2.0 * alpha.max(0.5) * angle).sqrt().min(STEERED_TURN);
+    let spin = (ahead / dt).clamp_length_max(most);
+    let step_angle = spin.length() * dt;
+    let step_q = if step_angle < 1e-12 {
+        DQuat::IDENTITY
+    } else {
+        let (sa, ca) = creeer_math::det::sin_cos(0.5 * step_angle);
+        let axis = spin / spin.length();
+        DQuat::from_xyzw(axis.x * sa, axis.y * sa, axis.z * sa, ca)
+    };
+    let next = (step_q * from).normalize();
+    (next, spin)
+}
 
 /// The hands' plan of where they bring what they hold (G2.10, ADR-0036; `creeer_server`'s
 /// `hands.rs`, and the client drawing its own load ahead of it): critically damped at this

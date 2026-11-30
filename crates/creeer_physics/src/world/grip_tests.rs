@@ -51,8 +51,8 @@ fn grip(world: &World, a: usize, at_a: DVec3, (target, turn): (DVec3, DQuat)) ->
         stiffness: k,
         damping: 2.0 * mass * w,
         most: 575.0,
-        turn_stiffness: ka,
-        turn_damping: 2.0 * ka / w,
+        turn_stiffness: [ka; 3],
+        turn_damping: [2.0 * ka / w; 3],
         most_torque: 57.5,
     }
 }

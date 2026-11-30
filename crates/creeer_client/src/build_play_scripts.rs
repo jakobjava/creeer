@@ -238,7 +238,20 @@ impl Player {
     pub(crate) fn turn_to(&mut self, yaw: f64) {
         let view = self.camera().rotation();
         let now = (self.view.session.connection.held_turn(view)).map_or(0.0, |t| t.0);
-        // (The mouse turns it 0.006 rad a pixel: `holding.rs`.)
-        self.turn((yaw - now) / 0.006, 0.0);
+        // `holding.rs` applies `-dx * 0.006` about `up`; positive yaw moves from across to ahead.
+        self.turn(-(yaw - now) / 0.006, 0.0);
+    }
+
+    /// Looks toward `world_centre` and adjusts the scroll-wheel distance so the held part's
+    /// centre settles at `world_centre`, for `seconds`.
+    pub(crate) fn place_at(&mut self, world_centre: DVec3, seconds: f64) {
+        self.look = world_centre;
+        let forward = self.camera().forward();
+        if let Some((origin, _)) = self.view.session.connection.hold_ray_origin(forward) {
+            self.view
+                .holding
+                .set_distance((world_centre - origin).length());
+        }
+        self.play(seconds, DVec3::ZERO);
     }
 }

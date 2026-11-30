@@ -1,94 +1,144 @@
-//! What the hands hold, placed in first person (G2.10, ADR-0036; the user's design,
-//! 2026-10-30): held where the crosshair meets something within reach, resting against it (laid
-//! on what lies under it, against a trunk, let down into a hole: `Connection::place_hold`);
-//! meeting nothing, before the eyes. R stands it up or lays it down; Z rolls it a quarter turn
-//! about its own length (a board flat or on edge); Q with the mouse turns it (across the view
-//! and up and down); the wheel slides it along itself (to lay a beam from one post's top to the
-//! next); Ctrl makes all of it five times finer. J fastens it wherever it touches a part, P
-//! sets a post standing in its hole; the hands keep it still meanwhile.
+//! Direct spatial handling of what the hands hold (ADR-0036 redesign):
+//!
+//! - **Move:** held smoothly along the view ray from upper-chest height; the scroll wheel moves
+//!   it closer or farther within reach (`MIN_HOLD_DIST..=reach::PLACING`). Lowering it onto the
+//!   ground or onto beams lets the server's contact-compliant hands transfer its weight cleanly
+//!   without floating, bouncing, or shoving the player.
+//! - **Orient:** picked up in its exact orientation, carried horizontally with your heading; hold
+//!   `Ctrl` for 5× finer control and to lock its world angle while adjusting position. Hold `Q`
+//!   with the mouse to rotate (yaw/pitch) or with the wheel to roll continuously; `R` toggles
+//!   standing upright ↔ lying level; `Z` rolls 90° about its length (flat ↔ on edge).
+//! - **Brace & fasten:** `H` holds the part dead still in world space so you can move your
+//!   crosshair freely to inspect or aim nails (`J`), and `G` puts it down cleanly.
 
 use crate::bindings::Action;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_render::Camera;
 use creeer_server::Connection;
+use creeer_server::client::MIN_HOLD_DIST;
+use creeer_sim::reach;
 use std::f64::consts::FRAC_PI_2;
+use std::time::Instant;
 
-/// How far a notch of the wheel slides it along itself (m), at most either way.
-const NOTCH: f64 = 0.05;
-const MOST_SLID: f64 = 1.5;
-/// How far the mouse turns it (rad per pixel).
+/// Distance change per scroll notch (m).
+const DIST_NOTCH: f64 = 0.12;
+/// Continuous roll per scroll notch while Q is held (rad).
+const ROLL_NOTCH: f64 = 0.15;
+/// Mouse rotation gain while Q is held (rad per pixel).
 const PER_PIXEL: f64 = 0.006;
-/// Fine: everything this much slower.
+/// Fine-mode multiplier (Ctrl held).
 const FINE: f64 = 0.2;
 
-/// The player's handling of what their hands hold.
-#[derive(Debug, Default)]
+/// The player's direct spatial control of what their hands hold.
+#[derive(Debug)]
 pub struct Holding {
-    /// The thing held, as the server told it.
+    /// The entity currently held (from the server).
     load: Option<EntityId>,
-    /// Its length turned from across the view (rad), tilted up from level (rad: R), and slid
-    /// along itself (m: the wheel).
-    yaw: f64,
-    tilt: f64,
-    slide: f64,
-    /// Rolled about its length (rad, quarter turns: Z): stood up, all of it on the set frame a
-    /// standing part is held in; lying, what is yet to be given the turn asked.
-    roll: f64,
-    rolling: f64,
-    /// Just taken: lifted straight up from where it lay (its middle and turn then), until when,
-    /// before it goes where it is aimed (`Connection::lifting_hold`).
-    lifting: Option<(
-        (creeer_math::glam::DVec3, creeer_math::glam::DQuat),
-        std::time::Instant,
-    )>,
-    /// The turn last asked of the hands (`Connection::place_hold`'s `from`).
-    asked: Option<creeer_math::glam::DQuat>,
-    /// Where the crosshair last rested it against something: J fastens it there (G2.11).
-    touch: Option<creeer_math::glam::DVec3>,
-    /// Nailed while held: the hands keep it still where it is (the crosshair free to aim at
-    /// another crossing) until it is let go (G2.11).
-    pinned: bool,
-    /// Q held: the mouse turns it. Ctrl held: finer.
+    /// Target orientation of the held part in world space.
+    orientation: DQuat,
+    /// Last horizontal view direction (for carrying yaw with the body unless locked by Ctrl).
+    last_heading: Option<DVec3>,
+    /// Hold distance along the view ray from the upper-chest hold origin (m).
+    distance: f64,
+    /// Manually braced still in world space (`H` toggle).
+    manual_brace: bool,
+    /// Set when `J` starts fastening what is held (auto-braces until `G`/`H` or server refusal,
+    /// without clearing a manual `H` brace if `J` is refused).
+    nailed: Option<Instant>,
+    /// Re-sync pose from the server on the next frame (after unbracing with H).
+    resync: bool,
+    /// Q held: mouse rotates yaw/pitch, wheel rolls continuously.
     turning: bool,
+    /// Ctrl held: 5× finer look/scroll/turn and locks world orientation against body yaw.
     pub fine: bool,
+    /// Pending rotation inputs applied in `update()` where planet `up` and `camera` are known.
+    pending_yaw: f64,
+    pending_pitch: f64,
+    pending_roll: f64,
+    pending_stand_or_lay: bool,
+}
+
+impl Default for Holding {
+    fn default() -> Self {
+        Self {
+            load: None,
+            orientation: DQuat::IDENTITY,
+            last_heading: None,
+            distance: 1.2,
+            manual_brace: false,
+            nailed: None,
+            resync: false,
+            turning: false,
+            fine: false,
+            pending_yaw: 0.0,
+            pending_pitch: 0.0,
+            pending_roll: 0.0,
+            pending_stand_or_lay: false,
+        }
+    }
 }
 
 impl Holding {
-    /// Whether anything is held.
+    /// Whether anything is currently held.
     pub fn holding(&self) -> bool {
         self.load.is_some()
     }
 
-    /// Where the crosshair rests what is held against something, if it does.
-    pub fn touch(&self) -> Option<creeer_math::glam::DVec3> {
-        self.touch.filter(|_| self.holding())
+    /// Whether the held part is currently braced still in world space (`H`, or after `J`).
+    pub fn braced(&self) -> bool {
+        (self.manual_brace || self.nailed.is_some()) && self.holding()
     }
 
-    /// J pressed on what is held: from now on the hands keep it still where it is.
+    /// Whether the held part was braced specifically by fastening (`J`): prompts remind that `G`
+    /// lets go while the nails hold it.
+    pub fn pinned(&self) -> bool {
+        self.nailed.is_some() && self.holding()
+    }
+
+    /// Current hold distance along the view ray (m).
+    #[cfg(test)]
+    pub fn distance(&self) -> f64 {
+        self.distance
+    }
+
+    /// Sets the hold distance directly (m, clamped within reach; for scripted playthroughs).
+    pub fn set_distance(&mut self, distance: f64) {
+        self.distance = distance.clamp(MIN_HOLD_DIST, reach::PLACING);
+    }
+
+    /// Called when `J` starts fastening what is held: braces it still in place until `G` or `H`
+    /// (or automatically unbraces if the server refuses the command and `H` was not set manually).
     pub fn pin(&mut self) {
-        self.pinned = self.holding();
+        if self.holding() {
+            self.nailed = Some(Instant::now());
+        }
     }
 
-    /// A key of the controls' table (`bindings.rs`: R stands or lays, Q turns, Ctrl is finer);
-    /// whether it was one for what is held. Turn and Fine are followed with nothing held too
-    /// (let go of while Q was down, the next thing taken turned with the mouse).
+    /// Handles a holding-context key (`bindings.rs`). Returns whether it applied.
     pub fn key(&mut self, action: Action, pressed: bool) -> bool {
+        let braced = self.manual_brace || self.nailed.is_some();
         match action {
-            Action::StandOrLay if pressed && self.holding() => {
-                self.tilt = if self.tilt > 0.25 * std::f64::consts::PI {
-                    0.0
-                } else {
-                    FRAC_PI_2
-                };
+            Action::StandOrLay if pressed && self.holding() && !braced => {
+                self.pending_stand_or_lay = true;
             }
             Action::StandOrLay => return self.holding(),
-            // A quarter turn about its own length: a board flat onto its edge, or back (G2.11
-            // B2: KSP's roll on one key; a sawn part lies two ways).
-            Action::Roll if pressed && self.holding() => {
-                self.roll = (self.roll + FRAC_PI_2) % std::f64::consts::TAU;
-                self.rolling += FRAC_PI_2;
+            Action::Roll if pressed && self.holding() && !braced => {
+                self.pending_roll += FRAC_PI_2;
             }
             Action::Roll => return self.holding(),
+            Action::Brace if pressed && self.holding() => {
+                if braced {
+                    self.manual_brace = false;
+                    self.nailed = None;
+                    self.resync = true;
+                } else {
+                    self.manual_brace = true;
+                }
+            }
+            Action::Brace => return self.holding(),
+            // Track Turn and Fine even when nothing is held so releasing a key after dropping
+            // never leaves it stuck on for the next pickup.
             Action::Turn => self.turning = pressed,
             Action::Fine => self.fine = pressed,
             _ => return false,
@@ -96,111 +146,142 @@ impl Holding {
         self.holding()
     }
 
-    /// A turn of the wheel while something is held: slid along itself. Whether it took it.
+    /// Scroll wheel: moves the held part closer or farther (or rolls it smoothly while `Q` is
+    /// held). Returns whether it consumed the scroll.
     pub fn wheel(&mut self, notches: f64) -> bool {
         if !self.holding() {
             return false;
         }
+        if self.braced() {
+            return true;
+        }
         let gain = if self.fine { FINE } else { 1.0 };
-        self.slide = (self.slide + notches * NOTCH * gain).clamp(-MOST_SLID, MOST_SLID);
+        if self.turning {
+            self.pending_roll += notches * ROLL_NOTCH * gain;
+        } else {
+            self.distance =
+                (self.distance + notches * DIST_NOTCH * gain).clamp(MIN_HOLD_DIST, reach::PLACING);
+        }
         true
     }
 
-    /// The mouse moved: with Q held it turns what is held (and not the view). Whether it took
-    /// it, and how much the view turns with the mouse (Ctrl held: finer).
+    /// Mouse movement: with `Q` held rotates the held part (yaw/pitch) instead of the view.
+    /// Returns `(consumed_mouse, camera_sensitivity_gain)`.
     pub fn mouse(&mut self, (dx, dy): (f64, f64)) -> (bool, f64) {
-        let fine = if self.holding() && self.fine {
+        let braced = self.braced();
+        let fine = if self.holding() && self.fine && !braced {
             FINE
         } else {
             1.0
         };
-        if !(self.holding() && self.turning) {
+        if !(self.holding() && self.turning && !braced) {
             return (false, fine);
         }
         let gain = PER_PIXEL * fine;
-        self.yaw += dx * gain;
-        self.tilt = (self.tilt - dy * gain).clamp(-FRAC_PI_2, FRAC_PI_2);
+        self.pending_yaw += dx * gain;
+        self.pending_pitch += dy * gain;
         (true, fine)
     }
 
-    /// Each frame: what is held now (taken: lying across the view, unslid), and the hold sent
-    /// with the inputs from now on, resting on `surface` (what the crosshair meets:
-    /// `Connection::surface_aimed`).
-    pub fn update(
-        &mut self,
-        camera: &Camera,
-        connection: &mut Connection,
-        surface: Option<creeer_server::client::Surface>,
-    ) {
+    /// Each frame: syncs newly picked-up parts, applies body heading and pending rotations, and
+    /// sends the direct spatial hold to `connection`.
+    pub fn update(&mut self, camera: &Camera, connection: &mut Connection) {
         let view = camera.rotation();
         let load = connection.own_load();
+        let up = connection.hold_origin().map_or(camera.up(), |(_, u)| u);
+        let level_forward = (view * DVec3::NEG_Z).reject_from(up).normalize_or_zero();
+
         if load != self.load {
-            // Taken, it is held the way it lay (G2.11: turned at once to lie across the view, a
-            // pole swung round in the hands as it was taken), lying level or standing, as R
-            // puts it (a pole taken from a pile, where it lay tilted 30° over another, was carried
-            // so tilted).
-            let (yaw, tilt) = connection.held_turn(view).unwrap_or_default();
-            let tilt = if tilt.abs() > 0.25 * std::f64::consts::PI {
-                FRAC_PI_2
+            self.load = load;
+            self.manual_brace = false;
+            self.nailed = None;
+            self.resync = false;
+            self.clear_pending();
+            if load.is_some() {
+                if let Some((orient, dist)) = connection.initial_hold() {
+                    self.orientation = orient;
+                    self.distance = dist;
+                }
+                self.last_heading = (level_forward != DVec3::ZERO).then_some(level_forward);
             } else {
-                0.0
-            };
-            (self.load, self.yaw, self.tilt, self.slide) = (load, yaw, tilt, 0.0);
-            (self.asked, self.pinned, self.roll, self.rolling) = (None, false, 0.0, 0.0);
-            let until = std::time::Instant::now()
-                + std::time::Duration::from_secs_f64(creeer_server::client::LIFTING);
-            self.lifting = (load).and_then(|l| {
-                let p = connection.poses().get(&l).copied()?;
-                Some(((p.position, p.orientation), until))
-            });
-        }
-        // Just taken: up clear of what lies on it first, turned as it lay (G2.11 B2).
-        if let Some((lay, until)) = self.lifting {
-            let hold = (connection.lifting_hold(lay)).filter(|_| std::time::Instant::now() < until);
-            self.lifting = hold.map(|_| (lay, until));
-            if hold.is_some() {
-                self.touch = None;
-                connection.set_hold(hold);
+                self.last_heading = None;
+                connection.set_hold(None);
                 return;
             }
-            // Lifted, it is turned on from how it lay (from how it was drawn then, a board tipped
-            // as it came up was carried rolled 18°, too thick along a nail to be nailed).
-            self.asked = self.asked.or(Some(lay.1));
         }
-        self.touch = surface.filter(|_| self.load.is_some()).map(|s| s.point);
-        // Rolled (Z): lying, the turn it is laid from is rolled once, and kept as it is turned
-        // on; standing, it is held in a set frame, rolled by all the turns asked.
-        let standing = self.tilt > 0.25 * std::f64::consts::PI;
-        if self.rolling != 0.0 && !standing {
-            let from = (self.asked).or_else(|| {
-                let load = self.load?;
-                connection.poses().get(&load).map(|p| p.orientation)
-            });
-            self.asked = from.and_then(|q| connection.rolled(q, self.rolling));
+        if self.load.is_none() {
+            connection.set_hold(None);
+            return;
         }
-        self.rolling = 0.0;
-        let turned = (self.yaw, self.tilt, self.slide);
-        let hold = (self.load)
-            .and_then(|_| connection.place_hold(view, surface, turned, self.asked))
-            .map(|h| creeer_net::message::Hold {
-                turn: (connection.rolled(h.turn, self.roll))
-                    .filter(|_| standing)
-                    .unwrap_or(h.turn),
-                ..h
-            });
-        self.asked = hold.map(|h| h.turn);
-        // Nailed while held: held still where it is (the server holds a steady hold where it is).
-        let hold = hold.map(|h| creeer_net::message::Hold {
-            steady: self.pinned,
-            ..h
-        });
+        // If `J` auto-braced the part and the server refused the fastening, release only the
+        // automatic brace (preserving any manual `H` brace the player set).
+        if let Some(when) = self.nailed
+            && connection.refused.as_ref().is_some_and(|(_, t)| *t >= when)
+        {
+            self.nailed = None;
+            if !self.manual_brace {
+                self.resync = true;
+            }
+        }
+        if self.resync {
+            self.resync = false;
+            if let Some((orient, dist)) = connection.initial_hold() {
+                self.orientation = orient;
+                self.distance = dist;
+            }
+            self.last_heading = (level_forward != DVec3::ZERO).then_some(level_forward);
+        }
+        let braced = self.manual_brace || self.nailed.is_some();
+        if !braced {
+            // Carry horizontal rotation with the body unless locked by Ctrl (fine placement).
+            if !self.fine
+                && level_forward != DVec3::ZERO
+                && let Some(prev) = self.last_heading
+            {
+                let angle =
+                    prev.angle_between(level_forward) * up.dot(prev.cross(level_forward)).signum();
+                if angle.abs() > 1e-9 {
+                    self.orientation =
+                        (DQuat::from_axis_angle(up, angle) * self.orientation).normalize();
+                }
+            }
+            if level_forward != DVec3::ZERO {
+                self.last_heading = Some(level_forward);
+            }
+            // Apply Q + mouse yaw (about planet up) and pitch (about camera horizontal right).
+            if self.pending_yaw != 0.0 {
+                self.orientation =
+                    (DQuat::from_axis_angle(up, -self.pending_yaw) * self.orientation).normalize();
+            }
+            if self.pending_pitch != 0.0 {
+                let right = (view * DVec3::X)
+                    .reject_from(up)
+                    .normalize_or(view * DVec3::X);
+                self.orientation = (DQuat::from_axis_angle(right, -self.pending_pitch)
+                    * self.orientation)
+                    .normalize();
+            }
+            if self.pending_stand_or_lay
+                && let Some(q) = connection.hold_stand_or_lay(view, self.orientation)
+            {
+                self.orientation = q;
+            }
+            if self.pending_roll != 0.0
+                && let Some(q) = connection.hold_roll(self.orientation, self.pending_roll)
+            {
+                self.orientation = q;
+            }
+        }
+        self.clear_pending();
+        let hold = connection.direct_hold(view, self.orientation, self.distance, braced);
         connection.set_hold(hold);
     }
 
-    /// Whether what is held is kept still where it is (J was pressed on it): the prompts say
-    /// then that G lets go and the nails hold it.
-    pub fn pinned(&self) -> bool {
-        self.pinned && self.holding()
+    fn clear_pending(&mut self) {
+        self.pending_yaw = 0.0;
+        self.pending_pitch = 0.0;
+        self.pending_roll = 0.0;
+        self.pending_stand_or_lay = false;
     }
 }
 
@@ -219,65 +300,71 @@ mod tests {
     fn nothing_held_takes_no_keys_wheel_or_mouse() {
         let mut h = Holding::default();
         assert!(!h.key(Action::Turn, true) && !h.key(Action::StandOrLay, true));
+        assert!(!h.key(Action::Roll, true) && !h.key(Action::Brace, true));
         assert!(!h.wheel(1.0));
         assert_eq!(h.mouse((10.0, 0.0)), (false, 1.0));
     }
 
     #[test]
-    fn r_stands_it_up_and_lays_it_down() {
+    fn r_queues_stand_or_lay_and_z_rolls_a_quarter_turn() {
         let mut h = held();
         assert!(h.key(Action::StandOrLay, true));
-        assert!((h.tilt - FRAC_PI_2).abs() < 1e-12);
-        assert!(h.key(Action::StandOrLay, false), "a press toggles");
-        h.key(Action::StandOrLay, true);
-        assert!(h.tilt.abs() < 1e-12);
-    }
-
-    #[test]
-    fn z_rolls_it_a_quarter_turn_a_press() {
-        let mut h = held();
+        assert!(h.pending_stand_or_lay);
         assert!(h.key(Action::Roll, true));
-        assert!(h.key(Action::Roll, false), "a press rolls once");
-        assert!((h.roll - FRAC_PI_2).abs() < 1e-12 && (h.rolling - FRAC_PI_2).abs() < 1e-12);
-        for _ in 0..3 {
-            h.key(Action::Roll, true);
-        }
-        assert!(h.roll.abs() < 1e-12, "four quarters: as it was");
-        let mut empty = Holding::default();
-        assert!(!empty.key(Action::Roll, true), "nothing held: not taken");
+        assert!((h.pending_roll - FRAC_PI_2).abs() < 1e-12);
     }
 
     #[test]
-    fn the_wheel_slides_it_along_itself_finer_with_ctrl_and_within_bounds() {
+    fn wheel_moves_distance_closer_and_farther_or_rolls_with_q() {
         let mut h = held();
+        let start = h.distance();
         assert!(h.wheel(1.0));
-        assert!((h.slide - NOTCH).abs() < 1e-12);
+        assert!((h.distance() - (start + DIST_NOTCH)).abs() < 1e-12);
         h.key(Action::Fine, true);
-        h.wheel(1.0);
-        assert!((h.slide - NOTCH * (1.0 + FINE)).abs() < 1e-12);
-        assert_eq!(h.mouse((0.0, 0.0)), (false, FINE), "the view finer too");
-        for _ in 0..1000 {
+        assert!(h.wheel(1.0));
+        assert!((h.distance() - (start + DIST_NOTCH * (1.0 + FINE))).abs() < 1e-12);
+        assert_eq!(h.mouse((0.0, 0.0)), (false, FINE));
+        // Q + wheel rolls smoothly without changing distance.
+        let dist_before_roll = h.distance();
+        h.key(Action::Turn, true);
+        assert!(h.wheel(2.0));
+        assert!((h.distance() - dist_before_roll).abs() < 1e-12);
+        assert!((h.pending_roll - 2.0 * ROLL_NOTCH * FINE).abs() < 1e-12);
+        // Bounds respected.
+        h.key(Action::Turn, false);
+        h.key(Action::Fine, false);
+        for _ in 0..100 {
             h.wheel(-1.0);
         }
-        assert!((h.slide + MOST_SLID).abs() < 1e-12);
+        assert!((h.distance() - MIN_HOLD_DIST).abs() < 1e-12);
+        for _ in 0..100 {
+            h.wheel(1.0);
+        }
+        assert!((h.distance() - reach::PLACING).abs() < 1e-12);
     }
 
     #[test]
-    fn with_q_the_mouse_turns_it_across_and_up() {
+    fn h_toggles_brace_and_frees_mouse() {
         let mut h = held();
-        assert!(h.key(Action::Turn, true));
-        assert_eq!(h.mouse((100.0, -50.0)), (true, 1.0), "not the view");
-        assert!((h.yaw - 100.0 * PER_PIXEL).abs() < 1e-12);
-        assert!((h.tilt - 50.0 * PER_PIXEL).abs() < 1e-12);
+        h.key(Action::Turn, true);
+        assert_eq!(h.mouse((50.0, -25.0)), (true, 1.0));
+        assert!((h.pending_yaw - 50.0 * PER_PIXEL).abs() < 1e-12);
+        assert!((h.pending_pitch + 25.0 * PER_PIXEL).abs() < 1e-12);
+        // Braced: mouse is free to aim at crossings, even if Q is pressed.
+        assert!(h.key(Action::Brace, true));
+        assert!(h.braced());
+        assert_eq!(h.mouse((50.0, 0.0)), (false, 1.0));
+        assert!(h.key(Action::Brace, true));
+        assert!(!h.braced() && h.resync);
     }
 
     #[test]
-    fn q_let_go_of_with_nothing_held_does_not_turn_the_next_thing_taken() {
+    fn q_let_go_of_with_nothing_held_does_not_stick_for_next_part() {
         let mut h = held();
         h.key(Action::Turn, true);
         h.load = None;
-        assert!(!h.key(Action::Turn, false), "passed on: nothing held");
+        assert!(!h.key(Action::Turn, false));
         h.load = Some(EntityId(6));
-        assert_eq!(h.mouse((10.0, 0.0)), (false, 1.0), "the view turns");
+        assert_eq!(h.mouse((10.0, 0.0)), (false, 1.0));
     }
 }

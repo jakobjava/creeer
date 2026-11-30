@@ -21,13 +21,8 @@ use winit::keyboard::KeyCode;
 /// laid on them (m east of the start: the near rim is 2.85 m east, the far one 5.15).
 const STRINGERS: [f64; 3] = [0.0, 0.4, 0.8];
 const BOARDS: [f64; 3] = [3.0, 3.2, 3.4];
-/// Where the player stands to lay a stringer across (m east of the start): short of the rim and
-/// near enough to slide its middle out over the gully's within reach; where it is rested on the
-/// bank first, and how many notches of the wheel slide it out (5 cm each: its middle 4.0 m east);
-/// and where the player stands to lay the deck, short of the stringers' ends.
+/// Where the player stands to lay a stringer across (m east of the start) and to lay the deck.
 const BANK: f64 = 2.2;
-const REST: f64 = 2.7;
-const SLID: u32 = 26;
 const DECKING: f64 = 2.0;
 
 /// Looks at `at` for `seconds`.
@@ -211,13 +206,10 @@ fn stringer(
         look(p, at(p, e, n), 1.2);
         p.shot(&format!("{name}-aimed-at-the-{where_}"))?;
     }
-    look(p, at(p, REST, n), 1.2);
+    let banks_mid = 0.5 * (at(p, 2.65, n) + at(p, 5.35, n));
+    p.place_at(banks_mid + p.up() * 0.35, 1.0);
     p.shot(&format!("{name}-rested-on-the-bank"))?;
-    for _ in 0..SLID {
-        p.view.holding.wheel(1.0);
-        p.play(0.03, DVec3::ZERO);
-    }
-    p.play(1.0, DVec3::ZERO);
+    p.place_at(banks_mid + p.up() * 0.06, 1.5);
     p.shot(&format!("{name}-slid-out-across"))?;
     p.key(KeyCode::KeyG);
     p.play(0.5, DVec3::ZERO);
@@ -248,9 +240,10 @@ fn boards(p: &mut Player, start: DVec3) -> Result<(), String> {
         p.walk_to(at(p, 1.0, 0.4), 0.3, 0.0);
         p.walk_to(at(p, DECKING, 0.4), 0.15, 0.0);
         p.turn_to(0.0);
-        // On the middle stringer's top, where the eye finds it (as laid, not where planned).
+        // Lower cleanly onto the middle stringer's top (direct spatial hold).
         let middle = top_of(p, lines[1], at(p, e, 0.4));
-        look(p, middle, 1.5);
+        p.place_at(middle + up * 0.2, 0.8);
+        p.place_at(middle + up * 0.02, 1.2);
         both_places(p, &format!("{name}-laid-across"))?;
         p.key(KeyCode::KeyJ);
         p.play(0.4, DVec3::ZERO);

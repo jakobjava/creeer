@@ -76,6 +76,8 @@ pub struct PlanetView {
     pub cover: Option<crate::ground_cover::GroundCover>,
     /// Steering what the hands hold (G2.10).
     pub holding: crate::holding::Holding,
+    /// Kinematic surface placement and 2-click span builder (Option 1).
+    pub builder: crate::builder::Builder,
     /// The third-person camera's boom, and the first person's eyes as they stoop (G2.11).
     pub boom: crate::planet_camera::Boom,
     pub eyes: crate::planet_camera::Eyes,
@@ -150,6 +152,7 @@ impl PlanetView {
             wielding: None,
             inventory: false,
             holding: crate::holding::Holding::default(),
+            builder: crate::builder::Builder::default(),
             boom: crate::planet_camera::Boom::default(),
             eyes: crate::planet_camera::Eyes::default(),
             loose: crate::loose_view::LooseView::new(&terrain),
@@ -319,6 +322,14 @@ impl PlanetView {
     /// G2.11 Q), with a tool or anything in the hands strikes what the crosshair is on within
     /// reach (G1.4e, G1.6d); with bare hands, digs the ground within reach (G1.5).
     pub fn use_tool(&mut self, camera: &Camera) {
+        if self.walking && self.builder.active() {
+            if let Some(p) = self.builder.preview.as_ref().filter(|p| p.valid) {
+                let (at, turn) = (p.centre, p.turn);
+                self.builder.clear();
+                self.send(Command::Place { at, turn });
+            }
+            return;
+        }
         let armed = self.wielding.is_some() || self.carrying();
         let target = (self
             .walking

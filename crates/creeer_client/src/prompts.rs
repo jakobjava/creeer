@@ -53,6 +53,14 @@ pub struct Seen {
     /// Whether what the hands hold is steered by the mouse (the holding keys apply), and
     /// whether it is a part to build with (too big for a pocket).
     pub holding: bool,
+    /// Kinematic placement mode (`Builder`): crisp preview on surfaces or 2-click span.
+    pub placing: bool,
+    /// True while Point A is pinned for 2-click spanning.
+    pub spanning: bool,
+    /// Optional status note from the builder preview (e.g. span distance or too far).
+    pub placing_note: Option<String>,
+    /// Whether it is braced still in world space (`H` or after `J`).
+    pub braced: bool,
     /// Whether it is kept still where it is (a nail was driven into it while held: G lets go).
     pub pinned: bool,
     pub hands_part: bool,
@@ -105,6 +113,27 @@ pub fn prompts(seen: &Seen) -> Prompts {
         out.hands.push(prompt(Action::WalkOrFly, "Walk"));
         return out;
     }
+    if seen.placing {
+        if let Some(note) = &seen.placing_note {
+            out.state.push(note.clone());
+        }
+        let mut add = |action, verb| out.hands.push(prompt(action, verb));
+        if seen.spanning {
+            add(Action::Use, "Place span (Point B)");
+            add(Action::Look, "Cancel pin");
+            add(Action::Roll, "Flat / on edge");
+            add(Action::Slide, "Slide overhang (Shift + Wheel)");
+            add(Action::Take, "Drop");
+        } else {
+            add(Action::Use, "Place here");
+            add(Action::Look, "Span A to B (pin Point A)");
+            add(Action::Slide, "Turn 15 deg (Ctrl: fine, Shift: slide)");
+            add(Action::StandOrLay, "Stand up / lay flat");
+            add(Action::Roll, "Flat / on edge");
+            add(Action::Take, "Drop");
+        }
+        return out;
+    }
     if seen
         .aimed
         .is_some_and(|a| !a.in_reach && a.what != What::Ground)
@@ -118,17 +147,22 @@ pub fn prompts(seen: &Seen) -> Prompts {
         let mut add = |action, verb| out.hands.push(prompt(action, verb));
         if seen.pinned {
             add(Action::Take, "Let go: the nails hold it");
+            add(Action::Brace, "Unbrace (move again)");
+        } else if seen.braced {
+            add(Action::Brace, "Unbrace (move again)");
+            add(Action::Take, "Put down");
         } else {
             add(Action::Take, "Put down");
         }
-        if seen.holding && !seen.pinned {
+        if seen.holding && !seen.braced {
+            add(Action::Slide, "Closer / farther");
+            add(Action::Turn, "Turn (hold + mouse; wheel rolls)");
             add(Action::StandOrLay, "Stand up or lay down");
             // (A squared part lies two ways: flat or on edge. A round one rolls alike.)
             if !["pole", "stick", "stone"].contains(&word.as_str()) {
                 add(Action::Roll, "Roll onto its edge, or flat");
             }
-            add(Action::Turn, "Turn (hold, move the mouse)");
-            add(Action::Slide, "Slide along itself");
+            add(Action::Brace, "Hold still (brace for nailing)");
         }
         if seen.hands_part {
             add(Action::SetPost, "Set it in the ground");
@@ -139,8 +173,8 @@ pub fn prompts(seen: &Seen) -> Prompts {
             add(Action::Strip, "Strip bark");
         }
         add(Action::Throw, "Throw");
-        if seen.holding {
-            add(Action::Fine, "Finer (hold)");
+        if seen.holding && !seen.braced {
+            add(Action::Fine, "Finer & lock angle (hold)");
         }
     }
     out
@@ -189,8 +223,8 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     if a.stone && seen.hands.as_deref() == Some("stick") {
         add(Action::Bind, "Bind on as a head");
     }
-    // Fastening where parts touch (a part held against another, or to a tree's trunk).
-    let fastens = a.part || (a.what == What::Tree && seen.holding);
+    // Fastening where parts touch (a part or built frame against another, or to a tree's trunk).
+    let fastens = a.part || a.built || (a.what == What::Tree && seen.holding);
     if fastens {
         add(Action::Fasten, &fasten);
     }

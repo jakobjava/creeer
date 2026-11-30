@@ -299,6 +299,10 @@ impl MeshPass {
         stats
     }
 
+    pub(super) fn geometry(&self) -> Option<(&wgpu::Buffer, &wgpu::Buffer)> {
+        Some((self.vertices.as_ref()?, self.indices.as_ref()?))
+    }
+
     pub(super) fn buffers(&self) -> Option<MeshBuffers<'_>> {
         Some(MeshBuffers {
             vertices: self.vertices.as_ref()?,

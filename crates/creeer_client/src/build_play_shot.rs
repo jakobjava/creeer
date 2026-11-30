@@ -87,8 +87,20 @@ impl Player {
             pair,
             crate::demo::Overlay::Off,
         );
+        let mut lines = DebugLines::default();
         let c = &self.view.session.connection;
         stress.draw(&mut scene, &self.meshes, c, &seen);
+        if self.view.builder.active() {
+            self.view.builder.draw(
+                &mut scene,
+                &mut lines,
+                self.meshes.cube,
+                self.meshes.cylinder,
+                self.meshes.sphere,
+            );
+        } else {
+            crate::builder_draw::draw_crossings(&mut lines, &camera, c);
+        }
         // Everyone, the player too: in first person seen from within (`People::first_person`).
         let drawn = snapshot.people.clone();
         let own_key = (self.view.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
@@ -122,7 +134,7 @@ impl Player {
             terrain: &self.view.draw,
             terrain_frames: &[],
             lighting: &lighting,
-            lines: &DebugLines::default(),
+            lines: &lines,
             sky: Some(&sky),
             heatmap: stress.heatmap().as_ref(),
             overlay: screen.as_mut().map(|s| OverlayFrame {

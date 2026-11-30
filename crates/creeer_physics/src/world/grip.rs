@@ -35,22 +35,49 @@ pub struct Grip {
     pub stiffness: f64,
     pub damping: f64,
     pub most: f64,
-    /// Each arm's stiffness (N/m) and damping (N·s/m), and the most torque (N·m).
-    pub turn_stiffness: f64,
-    pub turn_damping: f64,
+    /// Each arm's stiffness (N/m) and damping (N·s/m) along local X, Y, Z, and the most torque
+    /// (N·m). Per-arm stiffness lets a slender beam be critically damped at the same frequency
+    /// about all three principal axes (exact decomposition: `m_i = (I_j + I_k - I_i)/2 ≥ 0`).
+    pub turn_stiffness: [f64; 3],
+    pub turn_damping: [f64; 3],
     pub most_torque: f64,
 }
 
 impl Grip {
+    /// Exact per-arm stiffness and damping so all three principal inertia axes `moments` are
+    /// critically damped at angular frequency `omega` (rad/s).
+    pub fn principal_turn(moments: [f64; 3], omega: f64) -> ([f64; 3], [f64; 3]) {
+        let largest = moments.iter().copied().fold(0.0, f64::max).max(1e-9);
+        let floor = 1e-4 * largest;
+        let [ix, iy, iz] = moments;
+        let m = [
+            (0.5 * (iy + iz - ix)).max(floor),
+            (0.5 * (ix + iz - iy)).max(floor),
+            (0.5 * (ix + iy - iz)).max(floor),
+        ];
+        let inv_arm2 = 1.0 / (ARM * ARM);
+        let k = m.map(|mi| mi * omega * omega * inv_arm2);
+        let c = m.map(|mi| 2.0 * mi * omega * inv_arm2);
+        (k, c)
+    }
+
     /// The node's arms in the world for its turn `q`.
     pub(crate) fn arms(q: DQuat) -> [DVec3; 3] {
         [DVec3::X, DVec3::Y, DVec3::Z].map(|e| q * (e * ARM))
     }
 
-    /// The most pull on each arm: the most torque shared by the two arms that turn about an
-    /// axis, each [`ARM`] out.
-    pub(crate) fn most_arm(&self) -> f64 {
-        self.most_torque / (2.0 * ARM)
+    /// The most pull on arm `i`: shares `most_torque` across the two arms that drive an axis in
+    /// proportion to their stiffness (so on a slender rod the long-axis arm carries the full
+    /// bending torque while isotropic bodies split it 50/50 as before).
+    pub(crate) fn most_arm(&self, i: usize) -> f64 {
+        let other_min = self.turn_stiffness[(i + 1) % 3].min(self.turn_stiffness[(i + 2) % 3]);
+        let ki = self.turn_stiffness[i];
+        let share = if ki + other_min > 0.0 {
+            (ki / (ki + other_min)).clamp(0.5, 1.0)
+        } else {
+            0.5
+        };
+        self.most_torque * share / ARM
     }
 
     /// What the hands pull the body with as it stands and moves now (after a step: at its
@@ -66,10 +93,14 @@ impl Grip {
             + self.damping * (self.target_velocity - vp))
             .clamp_length_max(self.most);
         let mut torque = arm.cross(force);
-        for (own, want) in Self::arms(q).into_iter().zip(Self::arms(self.turn)) {
-            let pull = (self.turn_stiffness * (want - own)
-                + self.turn_damping * (self.spin.cross(want) - w.cross(own)))
-            .clamp_length_max(self.most_arm());
+        for (i, (own, want)) in Self::arms(q)
+            .into_iter()
+            .zip(Self::arms(self.turn))
+            .enumerate()
+        {
+            let pull = (self.turn_stiffness[i] * (want - own)
+                + self.turn_damping[i] * (self.spin.cross(want) - w.cross(own)))
+            .clamp_length_max(self.most_arm(i));
             torque += own.cross(pull);
         }
         (force, torque)

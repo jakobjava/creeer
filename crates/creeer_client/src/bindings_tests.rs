@@ -11,7 +11,8 @@ fn all() -> Vec<Action> {
             A::StressOverlay => {}
             A::Strip | A::Bind | A::Tool1 | A::Tool2 | A::Tool3 | A::Tool4 | A::ToolAway => {}
             A::Fasten | A::NextFastener | A::Unfasten | A::SetPost | A::StandOrLay | A::Roll => {}
-            A::Turn | A::Fine | A::Slide | A::Map | A::WarpUp | A::WarpDown | A::Engine => {}
+            A::Turn | A::Brace | A::Fine | A::Slide | A::Map | A::WarpUp | A::WarpDown => {}
+            A::Engine => {}
         }
     }
     let all = vec![
@@ -51,6 +52,7 @@ fn all() -> Vec<Action> {
         A::StandOrLay,
         A::Roll,
         A::Turn,
+        A::Brace,
         A::Fine,
         A::Slide,
         A::Map,

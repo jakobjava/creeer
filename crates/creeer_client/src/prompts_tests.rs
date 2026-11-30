@@ -90,9 +90,10 @@ fn holding_a_part_offers_the_holding_keys_by_the_hands_and_fastening_at_the_cros
         actions(&p.hands),
         [
             Action::Take,
-            Action::StandOrLay,
-            Action::Turn,
             Action::Slide,
+            Action::Turn,
+            Action::StandOrLay,
+            Action::Brace,
             Action::SetPost,
             Action::Throw,
             Action::Fine

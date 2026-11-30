@@ -17,6 +17,7 @@ use encode::Globals;
 use exposure_pass::ExposurePass;
 use line_pass::LinePass;
 use mesh_pass::MeshPass;
+use preview_pass::PreviewPass;
 use sea_pass::SeaPass;
 use shadow_pass::ShadowPass;
 use sky_pass::SkyPass;
@@ -38,6 +39,7 @@ mod line_pass;
 mod mesh_pass;
 pub(crate) mod noise;
 mod palette;
+mod preview_pass;
 mod readback;
 mod sea_pass;
 mod setup;
@@ -156,6 +158,7 @@ pub struct Renderer {
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
     mesh_pass: MeshPass,
+    preview_pass: PreviewPass,
     terrain: TerrainPass,
     shadows: ShadowPass,
     line_pass: LinePass,

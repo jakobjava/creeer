@@ -172,12 +172,24 @@ pub struct Character {
     pub material: Material,
 }
 
+/// Translucent placement preview instance (drawn after opaque geometry, no shadow cast).
+#[derive(Clone, Copy, Debug)]
+pub struct Preview {
+    pub mesh: MeshId,
+    pub frame: Frame64,
+    pub scale: Vec3,
+    pub color: [f32; 3],
+    pub alpha: f32,
+}
+
 /// Everything to draw this frame, grouped by mesh.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
     pub(crate) batches: Vec<Vec<Instance>>,
     /// The skinned characters.
     pub characters: Vec<Character>,
+    /// Translucent placement previews.
+    pub previews: Vec<Preview>,
 }
 
 impl Scene {
@@ -187,6 +199,12 @@ impl Scene {
             batch.clear();
         }
         self.characters.clear();
+        self.previews.clear();
+    }
+
+    /// Adds a translucent placement preview.
+    pub fn add_preview(&mut self, preview: Preview) {
+        self.previews.push(preview);
     }
 
     /// Adds one instance of `mesh`.

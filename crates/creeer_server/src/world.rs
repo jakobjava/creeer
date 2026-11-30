@@ -92,6 +92,8 @@ pub struct ServerWorld {
     started: Vec<(EntityId, u64)>,
     blows: Vec<strikes::Blow>,
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
+    /// Loose building parts parked in kinematic placement carry (by avatar).
+    placing: std::collections::BTreeMap<EntityId, placing::HeldPart>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
     /// Its trees (G1.7), what was dug (G1.5), built (G2.3) and failed (G2.11, `site_watch.rs`).
@@ -157,6 +159,7 @@ impl ServerWorld {
             started: Vec::new(),
             blows: Vec::new(),
             carrying: std::collections::BTreeMap::new(),
+            placing: std::collections::BTreeMap::new(),
             items,
             trees,
             digging: digging::Digging::default(),
@@ -352,6 +355,9 @@ mod machine_tests;
 pub mod machines;
 pub mod people;
 mod persist;
+pub mod placing;
+#[cfg(test)]
+mod placing_tests;
 pub mod reach;
 mod regions;
 pub mod strikes;

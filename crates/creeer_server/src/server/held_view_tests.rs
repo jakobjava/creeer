@@ -75,14 +75,21 @@ fn swept(link: Option<Conditions>) -> Held {
     };
     let mut out = Held::default();
     let mut last: Option<DVec3> = None;
-    let mut asked = None;
+    let (mut orient, dist) = game.clients[0].0.initial_hold().expect("initial hold");
+    let mut prev_heading: Option<DVec3> = None;
     for tick in 0..300u32 {
         let t = f64::from(tick) / 60.0;
         let view = view_at(t);
+        let level_fwd = (view * DVec3::NEG_Z).reject_from(up).normalize_or_zero();
+        if let Some(prev) = prev_heading
+            && level_fwd != DVec3::ZERO
+        {
+            let angle = prev.angle_between(level_fwd) * up.dot(prev.cross(level_fwd)).signum();
+            orient = (DQuat::from_axis_angle(up, angle) * orient).normalize();
+        }
+        prev_heading = Some(level_fwd);
         let client = &mut game.clients[0].0;
-        let surface = client.surface_aimed(view, |_, _, _| None);
-        let hold = client.place_hold(view, surface, (0.0, 0.0, 0.0), asked);
-        asked = hold.map(|h| h.turn);
+        let hold = client.direct_hold(view, orient, dist, false);
         client.set_hold(hold);
         let ahead = if (1.0..4.0).contains(&t) {
             (view * DVec3::NEG_Z).reject_from(up).normalize() * 3.0

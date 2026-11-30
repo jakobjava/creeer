@@ -30,14 +30,49 @@ impl Running {
     /// Does `action` (`pressed`: its key went down, else up); whether it applied.
     fn act(&mut self, action: Action, pressed: bool) -> bool {
         let e = entry(action);
+        if action == Action::Run
+            && let Some(planet) = &mut self.planet
+        {
+            planet.builder.shift = pressed;
+        }
+        if action == Action::Fine
+            && let Some(planet) = &mut self.planet
+        {
+            planet.builder.fine = pressed;
+        }
         if e.context == Context::Holding {
+            if let Some(planet) = &mut self.planet
+                && planet.builder.active()
+            {
+                match action {
+                    Action::StandOrLay if pressed => {
+                        planet.builder.toggle_stand();
+                        return true;
+                    }
+                    Action::Roll if pressed => {
+                        planet.builder.toggle_edge();
+                        return true;
+                    }
+                    Action::StandOrLay | Action::Roll | Action::Fine => return true,
+                    _ => {}
+                }
+            }
             return self.holding().is_some_and(|h| h.key(action, pressed));
         }
         if action == Action::Look {
-            // Captured, the mouse looks already (`menu.rs`).
-            if !self.captured {
-                self.set_looking(pressed);
+            // In first-person with mouse captured, Right Click pins/cancels 2-click Span Point A.
+            if self.captured {
+                if pressed
+                    && let Some(planet) = &mut self.planet
+                    && planet
+                        .builder
+                        .toggle_span_pin(&self.camera, &planet.session.connection)
+                {
+                    return true;
+                }
+                return true;
             }
+            self.set_looking(pressed);
             return true;
         }
         if e.held {
@@ -89,6 +124,13 @@ impl Running {
     /// The wheel turned `notches`: slides what the hands hold, zooms the map, or sets the
     /// flying speed.
     pub(super) fn wheel(&mut self, notches: f64) {
+        if self
+            .planet
+            .as_mut()
+            .is_some_and(|p| p.builder.wheel(notches))
+        {
+            return;
+        }
         let held = self.holding().is_some_and(|h| h.wheel(notches));
         if !held && !self.system_scroll(notches) {
             self.fly.scroll(notches);

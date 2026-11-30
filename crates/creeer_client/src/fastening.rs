@@ -6,6 +6,7 @@
 use crate::planet_view::PlanetView;
 use creeer_net::message::{Command, Target};
 use creeer_render::camera::Camera;
+use creeer_sim::reach;
 
 /// The catalogue's fasteners by name (`data/fasteners.ron`), and the one chosen.
 #[derive(Clone, Debug, Default)]
@@ -41,31 +42,49 @@ impl Fastening {
 }
 
 impl PlanetView {
-    /// Fastens the parts touching where the crosshair is on a part, with the chosen fastener;
-    /// on a standing tree's trunk, the part touching it there to the tree (G2.9). What the hands
-    /// hold is fastened where the crosshair rests it against something (G2.11: aimed past it,
-    /// the crosshair was on the ground and nothing was asked).
+    /// Fastens the parts touching where the crosshair aims, with the chosen fastener (or onto a
+    /// standing tree's trunk, G2.9). While holding a part, aiming directly at the held part (or
+    /// at the crossing beside it) nails there and braces the held part still while hammering.
     pub fn fasten(&mut self, camera: &Camera) {
         let Some(fastener) = self.fastening.name().map(str::to_owned) else {
             return;
         };
-        let c = &self.session.connection;
-        // Held still for nailing (a nail driven into it already: it is one with what it was
-        // nailed to, G2.11 B2), J aims as at anything: at the crossing the crosshair is on.
-        let held = (c.own_load().zip(self.holding.touch()))
-            .filter(|_| !self.holding.pinned())
-            .map(|(load, at)| Target {
-                body: Some(load),
-                at,
-                seen: c.drawn_at(),
-            });
-        let pins = held.is_some();
-        if let Some(target) = held.or_else(|| self.reached_or_trunk(camera)) {
+        let load = self.session.connection.own_load();
+        // When holding a part, first check if the crosshair directly hits it within reach so the
+        // nail goes right where the player is looking on the held part.
+        let target = self
+            .aim_held_surface(camera, true)
+            .or_else(|| self.reached_or_trunk(camera))
+            .or_else(|| self.aim_held_surface(camera, false));
+        if let Some(target) = target {
+            let pins = load.is_some();
             self.send(Command::Fasten { target, fastener });
             if pins {
                 self.holding.pin();
             }
         }
+    }
+
+    /// Surface point on the held part: along the crosshair when `by_crosshair`, or else along
+    /// the ray from the camera to the part's centre (always on the shape's surface so the
+    /// server's reach check accepts it regardless of thickness).
+    fn aim_held_surface(&self, camera: &Camera, by_crosshair: bool) -> Option<Target> {
+        let c = &self.session.connection;
+        let id = c.own_load()?;
+        let avatar = c.avatar()?;
+        let hands = reach::hands(avatar.position, avatar.position.normalize());
+        let len = (camera.position - hands).length() + reach::PLACING + 1.0;
+        let dir = if by_crosshair {
+            camera.forward()
+        } else {
+            (c.poses().get(&id)?.position - camera.position).try_normalize()?
+        };
+        let hit = c.aim(camera.position, dir, len)?;
+        ((hit.point - hands).length() <= reach::REACH && hit.body == Some(id)).then_some(Target {
+            body: Some(id),
+            at: hit.point,
+            seen: hit.seen,
+        })
     }
 
     /// What the crosshair is on within reach as a target: a body, or a point on a standing
@@ -91,9 +110,14 @@ impl PlanetView {
 }
 
 impl PlanetView {
-    /// Backfills round the part the crosshair is on where it stands in a hole: a post (G2.4).
+    /// Backfills round the part the crosshair is on (or the post currently held upright in its
+    /// hole) where it stands in loose ground (G2.4).
     pub fn set_post(&mut self, camera: &Camera) {
-        if let Some(target) = self.reached(camera) {
+        let target = self
+            .aim_held_surface(camera, true)
+            .or_else(|| self.aim_held_surface(camera, false))
+            .or_else(|| self.reached(camera));
+        if let Some(target) = target {
             self.send(Command::SetPost(target));
         }
     }

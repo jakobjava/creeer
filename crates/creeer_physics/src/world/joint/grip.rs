@@ -95,13 +95,13 @@ fn springs(g: &GroupGrip, at: &Pose, beta: f64) -> [Spring; 4] {
     let wants = Grip::arms(grip.turn);
     let arm = |i: usize| {
         let (rest, stiff) = shifted(
-            grip.turn_stiffness,
-            grip.turn_damping,
+            grip.turn_stiffness[i],
+            grip.turn_damping[i],
             wants[i],
             g.hat.map(|h| h.arms[i]),
             grip.spin.cross(wants[i]),
         );
-        huber(at.arms[i] - rest, stiff, grip.most_arm())
+        huber(at.arms[i] - rest, stiff, grip.most_arm(i))
     };
     [
         huber(at.point - rest, stiff, grip.most),
@@ -179,8 +179,8 @@ impl Joints {
         for g in &self.grips {
             let (grip, at) = (&g.grip, measured(&g.grip, states));
             stored += huber(at.point - grip.target, grip.stiffness, grip.most).0;
-            for (own, want) in at.arms.into_iter().zip(Grip::arms(grip.turn)) {
-                stored += huber(own - want, grip.turn_stiffness, grip.most_arm()).0;
+            for (i, (own, want)) in at.arms.into_iter().zip(Grip::arms(grip.turn)).enumerate() {
+                stored += huber(own - want, grip.turn_stiffness[i], grip.most_arm(i)).0;
             }
         }
         stored
@@ -198,7 +198,7 @@ impl Joints {
             let (grip, end) = (&g.grip, measured(&g.grip, states));
             work += (grip.target_velocity * grip.damping).dot(end.point - start.point);
             for (i, want) in Grip::arms(grip.turn).into_iter().enumerate() {
-                let drag = grip.spin.cross(want) * grip.turn_damping;
+                let drag = grip.spin.cross(want) * grip.turn_damping[i];
                 work += drag.dot(end.arms[i] - start.arms[i]);
             }
         }

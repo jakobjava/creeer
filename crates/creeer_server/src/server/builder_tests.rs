@@ -1,7 +1,6 @@
-//! A player building as the client builds (G2.10, G2.11 B), for the tests that play builds
-//! through the client's own path: the crosshair's surface (`Connection::surface_aimed`), the
-//! hold placed there (`Connection::place_hold`, as the client's `holding.rs` places it each
-//! frame), and the commands the keys send.
+//! A player building as the client builds (ADR-0036 redesign: direct spatial hold):
+//! parts taken in their exact pose, carried along the view ray at player-controlled distance,
+//! rotated with Q/R/Z, braced with H or nailed with J, and set in holes with P.
 
 use super::Game;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
@@ -16,14 +15,6 @@ use creeer_terrain::edits::{Brush, Edit};
 pub(super) fn looking(forward: DVec3, up: DVec3) -> DQuat {
     let right = forward.cross(up).normalize();
     DQuat::from_mat3(&DMat3::from_cols(right, right.cross(forward), -forward)).normalize()
-}
-
-/// Hold `h` as the client sends it: steady once a nail is in what is held (`holding.rs`).
-pub(super) fn held_still(h: creeer_net::message::Hold, pinned: bool) -> creeer_net::message::Hold {
-    creeer_net::message::Hold {
-        steady: pinned,
-        ..h
-    }
 }
 
 /// A green spruce pole `length` m long and `radius` m round.
@@ -50,9 +41,9 @@ pub(super) struct Builder {
     pub(super) up: DVec3,
     pub(super) east: DVec3,
     pub(super) north: DVec3,
-    /// The turn the last hold asked for (as the client's `holding.rs` keeps it), and whether a
-    /// nail is in what is held (its holds then sent steady, as the client sends them).
-    pub(super) asked: Option<DQuat>,
+    /// Target world orientation, hold distance, and braced/pinned flag (mirroring `holding.rs`).
+    pub(super) orient: DQuat,
+    pub(super) dist: f64,
     pub(super) pinned: bool,
 }
 
@@ -87,7 +78,8 @@ impl Builder {
             up,
             east,
             north,
-            asked: None,
+            orient: DQuat::IDENTITY,
+            dist: 1.2,
             pinned: false,
         }
     }
@@ -127,24 +119,15 @@ impl Builder {
         reach::eye(me, self.up)
     }
 
-    /// The view from Ada's eyes to `point`.
-    pub(super) fn view_to(&self, point: DVec3) -> DQuat {
-        looking((point - self.eye()).normalize(), self.up)
+    /// Ada's upper-chest hold origin, as her client computes it.
+    pub(super) fn hold_origin(&self) -> DVec3 {
+        self.game.clients[0]
+            .0
+            .hold_origin()
+            .map_or_else(|| self.eye(), |(o, _)| o)
     }
 
-    /// The turn (yaw, tilt 0, slide) that lays what is held, aimed at `from`, along to `to`:
-    /// squared to them (Q, as a player turns it) and slid halfway (the wheel).
-    pub(super) fn lying_along(&self, from: DVec3, to: DVec3) -> (f64, f64, f64) {
-        let way = (to - from).normalize();
-        let forward = (self.view_to(from) * DVec3::NEG_Z)
-            .reject_from(self.up)
-            .normalize();
-        let across = forward.cross(self.up).normalize();
-        let yaw = creeer_math::det::atan2(way.dot(forward), way.dot(across));
-        (yaw, 0.0, 0.5 * (to - from).length())
-    }
-
-    /// Ada takes `id` in her hands, aiming at it as drawn.
+    /// Ada takes `id` in her hands, aiming at it as drawn, and syncs `(orient, dist)` exactly.
     pub(super) fn take(&mut self, id: EntityId) {
         let client = &mut self.game.clients[0].0;
         let drawn = client.poses()[&id].position;
@@ -163,20 +146,70 @@ impl Builder {
             Some(id),
             "taken: {told:?}"
         );
-        (self.asked, self.pinned) = (None, false);
+        let (orient, dist) = self.game.clients[0].0.initial_hold().expect("initial hold");
+        (self.orient, self.dist, self.pinned) = (orient, dist, false);
     }
 
-    /// `ticks` with the crosshair on `point`, the held part placed there as the client places
-    /// it: turned (yaw, tilt), slid along itself.
-    pub(super) fn hold_at(&mut self, point: DVec3, turned: (f64, f64, f64), ticks: u32) {
+    /// Presses R: toggles the held part between standing upright and lying level.
+    pub(super) fn stand_or_lay(&mut self, view: DQuat) {
+        let client = &self.game.clients[0].0;
+        if let Some(q) = client.hold_stand_or_lay(view, self.orient) {
+            self.orient = q;
+        }
+    }
+
+    /// Presses Z: rolls the held part a quarter turn about its own length.
+    pub(super) fn roll_quarter(&mut self) {
+        let client = &self.game.clients[0].0;
+        if let Some(q) = client.hold_roll(self.orient, std::f64::consts::FRAC_PI_2) {
+            self.orient = q;
+        }
+    }
+
+    /// Rotates the held part horizontally (Q + mouse) so its long axis aligns with `axis`.
+    pub(super) fn align_long_to(&mut self, axis: DVec3) {
+        let client = &self.game.clients[0].0;
+        let Some(cur) = client.hold_long_axis(self.orient) else {
+            return;
+        };
+        let cur_h = cur.reject_from(self.up).normalize_or_zero();
+        let want_h = axis.reject_from(self.up).normalize_or_zero();
+        if cur_h == DVec3::ZERO || want_h == DVec3::ZERO {
+            return;
+        }
+        let cur_h = if cur_h.dot(want_h) < 0.0 {
+            -cur_h
+        } else {
+            cur_h
+        };
+        let angle = cur_h.angle_between(want_h) * self.up.dot(cur_h.cross(want_h)).signum();
+        self.orient = (DQuat::from_axis_angle(self.up, angle) * self.orient).normalize();
+    }
+
+    /// Steers what is held directly so its centre sits at `world_centre`, walking `walk`.
+    pub(super) fn hold_centre(&mut self, world_centre: DVec3, walk: DVec3, ticks: u32) {
         for _ in 0..ticks {
-            let view = self.view_to(point);
+            let origin = self.hold_origin();
+            let off = world_centre - origin;
+            let dist = off
+                .length()
+                .clamp(crate::client::MIN_HOLD_DIST, reach::PLACING);
+            let view = looking(off.normalize_or(self.east), self.up);
+            self.dist = dist;
             let client = &mut self.game.clients[0].0;
-            let surface = client.surface_aimed(view, |_, _, _| None);
-            let hold = client.place_hold(view, surface, turned, self.asked);
-            self.asked = hold.map(|h| h.turn);
-            client.set_hold(hold.map(|h| held_still(h, self.pinned)));
-            self.game.tick(super::still);
+            let hold = client.direct_hold(view, self.orient, self.dist, self.pinned);
+            client.set_hold(hold);
+            self.game.tick(|_| (walk, false));
+        }
+    }
+
+    /// Steers what is held along `view` at `self.dist`, walking `walk`.
+    pub(super) fn hold_in_view(&mut self, view: DQuat, walk: DVec3, ticks: u32) {
+        for _ in 0..ticks {
+            let client = &mut self.game.clients[0].0;
+            let hold = client.direct_hold(view, self.orient, self.dist, self.pinned);
+            client.set_hold(hold);
+            self.game.tick(|_| (walk, false));
         }
     }
 
@@ -193,19 +226,7 @@ impl Builder {
         self.game.run(60, super::still);
     }
 
-    /// `ticks` holding what is held lying from `from` along to `to`, kept squared to them as the
-    /// view moves (Q, as a player keeps it: its turn is the view's, and a turn fixed once
-    /// drifted 8° as the body moved, a beam slid 0.72 m along it missing the second post).
-    pub(super) fn hold_along(&mut self, from: DVec3, to: DVec3, ticks: u32) {
-        for _ in 0..ticks {
-            let turned = self.lying_along(from, to);
-            self.hold_at(from, turned, 1);
-        }
-    }
-
-    /// J at the held part where it lies across `top` (nailed through it, the thinner, into what
-    /// is under it): the crosshair nudged towards Ada a centimetre at a time until it meets one
-    /// of `parts`, as a player aims at what they see (aimed at the top itself, it passed over).
+    /// J at the held part where it lies across `top` (nailed through it into what is under it).
     pub(super) fn nail_at(&mut self, top: DVec3, parts: &[EntityId]) {
         let eye = self.eye();
         let toward = (eye - top).reject_from(self.up).normalize();
@@ -226,11 +247,9 @@ impl Builder {
             let met: Vec<_> = hits.iter().map(|a| (a.body, a.point - top)).collect();
             panic!("the held part not met: drawn {drawn:?}; met {met:?}");
         };
-        // J on what is held keeps it still from now on (`fastening.rs`, `holding.rs`).
         let held = self.game.server.world.carried(self.ada);
         self.pinned |= held.is_some() && held == aimed.body;
         let client = &mut self.game.clients[0].0;
-        // (No fastener named: the one the hand reaches for, as the client asks.)
         client.command(Command::Fasten {
             target: Target {
                 body: aimed.body,

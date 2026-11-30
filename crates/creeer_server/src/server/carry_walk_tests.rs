@@ -29,12 +29,9 @@ fn walk_and_stop(b: &mut Builder, speed: f64) -> (f64, f64) {
         if tick == 120 {
             stopped_at = Some(b.game.avatar(0));
         }
-        let turned = b.taken_turn(view);
-        let client = &mut b.game.clients[0].0;
         if b.game.server.world.carried(b.ada).is_some() {
-            let surface = client.surface_aimed(view, |_, _, _| None);
-            let hold = client.place_hold(view, surface, (turned.0, turned.1, 0.0), b.asked);
-            b.asked = hold.map(|h| h.turn);
+            let client = &mut b.game.clients[0].0;
+            let hold = client.direct_hold(view, b.orient, b.dist, false);
             client.set_hold(hold);
         }
         b.game.tick(|_| (walk, false));
@@ -59,11 +56,14 @@ fn holding_a_post_through_its_backfilling_its_holder_stays_put() {
     let post = b.lay(pole(1.6, 0.05), b.ground(0.0, -1.2), east);
     b.game.run(60, super::still);
     b.take(post);
-    let standing = (0.0, std::f64::consts::FRAC_PI_2, 0.0);
-    b.hold_at(mouth, standing, 150);
+    let up = b.up;
+    b.hold_centre(mouth + up * 1.1, DVec3::ZERO, 60);
+    b.stand_or_lay(looking(east, up));
+    b.hold_centre(mouth + up * 0.9, DVec3::ZERO, 90);
+    b.hold_centre(mouth + up * 0.25, DVec3::ZERO, 120);
     let before = b.game.avatar(0);
     b.command(post, mouth, creeer_net::message::Command::SetPost);
-    b.hold_at(mouth, standing, 9 * 60);
+    b.hold_centre(mouth + up * 0.25, DVec3::ZERO, 9 * 60);
     let slid = (b.game.avatar(0) - before).reject_from(b.up).length();
     assert!(
         b.game.server.world.carried(b.ada).is_none(),

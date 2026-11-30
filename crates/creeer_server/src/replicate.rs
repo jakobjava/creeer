@@ -67,7 +67,7 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
 }
 
 /// A shape as clients are told it.
-fn net_shape(shape: &Shape) -> NetShape {
+pub(crate) fn net_shape(shape: &Shape) -> NetShape {
     match shape {
         Shape::Box { half } => NetShape::Box(*half),
         Shape::Sphere { radius } => NetShape::Sphere(*radius),

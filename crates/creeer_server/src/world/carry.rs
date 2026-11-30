@@ -56,6 +56,10 @@ pub(super) struct Carry {
     /// How far from the shoulders the point held may be (m): as far as it was taken from (a
     /// thing on the ground, the body bent to it), closing to the arms' reach as it comes in.
     pub(super) reach: f64,
+    /// Smoothed weight-transfer share (0 = carried in air, 1 = weight resting on supports):
+    /// ramps smoothly when pressing down onto surfaces and drops immediately on lift-off,
+    /// eliminating 60 Hz contact flicker without extra collision queries.
+    pub(super) rest_share: f64,
     /// What clients were last told of the grip (`grip_told.rs`).
     pub(super) told: Option<super::grip_told::Told>,
 }
@@ -103,7 +107,7 @@ impl ServerWorld {
         if self.people.get(&by).is_some_and(people::Person::fallen) {
             return Err("down".into());
         }
-        if self.carrying.contains_key(&by) {
+        if self.carrying.contains_key(&by) || self.placing.contains_key(&by) {
             return Err("hands full".into());
         }
         let id = self.ids[load];
@@ -172,6 +176,7 @@ impl ServerWorld {
                 pull: DVec3::ZERO,
                 torn: 0,
                 reach: f64::INFINITY,
+                rest_share: 0.0,
                 told: None,
             },
         );
@@ -187,8 +192,9 @@ impl ServerWorld {
         Ok(())
     }
 
-    /// Lets go of the load, if any.
+    /// Lets go of the load, if any (also drops any part parked in placement carry).
     pub(super) fn let_go(&mut self, by: EntityId) {
+        self.drop_placing(by);
         if let Some(c) = self.carrying.remove(&by) {
             if let (Some(a), Some(b)) = (self.index(by), self.index(c.load)) {
                 self.world.let_collide(a, b);

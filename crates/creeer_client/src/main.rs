@@ -51,6 +51,8 @@ mod build_play_deck;
 mod build_play_scripts;
 mod build_play_shot;
 mod build_play_site;
+mod builder;
+mod builder_draw;
 mod circuit_bench;
 mod content;
 mod control_panel;

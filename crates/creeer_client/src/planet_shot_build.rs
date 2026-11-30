@@ -46,10 +46,10 @@ pub(crate) fn hold(view: &mut PlanetView, target: DVec3, seconds: f64) -> Result
         if left <= 0.0 {
             return Ok(camera);
         }
-        let c = &view.session.connection;
-        let surface = c.surface_aimed(camera.rotation(), |_, _, _| None);
-        view.holding
-            .update(&camera, &mut view.session.connection, surface);
+        if let Some((origin, _)) = view.session.connection.hold_origin() {
+            view.holding.set_distance((target - origin).length());
+        }
+        view.holding.update(&camera, &mut view.session.connection);
         view.session
             .update(step.as_secs_f64(), (DVec3::ZERO, false, DVec3::ZERO));
         std::thread::sleep(step);

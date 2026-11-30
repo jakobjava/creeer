@@ -63,8 +63,8 @@ pub enum Doing {
 pub struct Builder {
     pub doing: Doing,
     site: BridgeSite,
-    /// The turn the hands were last asked to hold the part at.
-    asked: Option<DQuat>,
+    /// The held part's target orientation and distance (as `holding.rs` tracks them).
+    held: Option<(DQuat, f64)>,
 }
 
 impl Builder {
@@ -73,7 +73,7 @@ impl Builder {
         Self {
             doing: Doing::default(),
             site,
-            asked: None,
+            held: None,
         }
     }
 
@@ -158,12 +158,13 @@ impl Builder {
         }
     }
 
-    /// The hands steered to what the view `view` meets (the part lying across it), as the
-    /// client's `holding.rs` places it (from the turn it last asked for).
+    /// The hands steered directly along `view`, as the client's `holding.rs` places it.
     fn hold(&mut self, c: &mut Connection, view: DQuat) {
-        let surface = c.surface_aimed(view, |_, _, _| None);
-        let hold = c.place_hold(view, surface, (0.0, 0.0, 0.0), self.asked);
-        self.asked = hold.map(|h| h.turn);
-        c.set_hold(hold);
+        if self.held.is_none() {
+            self.held = c.initial_hold();
+        }
+        if let Some((orient, dist)) = self.held {
+            c.set_hold(c.direct_hold(view, orient, dist, false));
+        }
     }
 }

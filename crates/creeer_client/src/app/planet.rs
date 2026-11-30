@@ -102,20 +102,13 @@ impl Running {
             let speed = if self.fly.running() { RUN } else { WALK };
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
             let thrust = planet.thrust(walk, self.fly.thrusting());
-            // Where the hands hold what they hold, placed where the crosshair meets something
-            // (G2.10): sent with the inputs. Standing trees are aimed at too.
-            let surface = planet.holding.holding().then(|| {
-                let c = &planet.session.connection;
-                let trees = planet.trees.as_ref();
-                c.surface_aimed(self.camera.rotation(), |from, along, most| {
-                    trees.and_then(|t| t.aim(c, from, along, most)).map(|a| a.2)
-                })
-            });
-            planet.holding.update(
-                &self.camera,
-                &mut planet.session.connection,
-                surface.flatten(),
-            );
+            // Direct spatial hold sent with each input (ADR-0036 redesign).
+            planet
+                .holding
+                .update(&self.camera, &mut planet.session.connection);
+            planet
+                .builder
+                .update(&self.camera, &planet.session.connection);
             planet
                 .session
                 .update(dt, (walk, self.fly.jumping(), thrust));
@@ -154,6 +147,17 @@ impl Running {
         );
         let c = &planet.session.connection;
         stress.draw(&mut self.scene, &self.meshes, c, &seen);
+        if planet.builder.active() {
+            planet.builder.draw(
+                &mut self.scene,
+                &mut self.lines,
+                self.meshes.cube,
+                self.meshes.cylinder,
+                self.meshes.sphere,
+            );
+        } else if planet.walking {
+            crate::builder_draw::draw_crossings(&mut self.lines, &self.camera, c);
+        }
         if let Some(people) = &mut self.people {
             // In first person the player's own body is seen from within, its head sunk into it
             // (G2.11: their own arms and hands at work; not drawn, the part floated). Not drawn

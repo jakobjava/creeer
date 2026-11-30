@@ -241,15 +241,8 @@ impl Player {
         self.last_frame = Instant::now();
         let camera = self.camera();
         let v = &mut self.view;
-        let surface = v.holding.holding().then(|| {
-            let c = &v.session.connection;
-            let trees = v.trees.as_ref();
-            c.surface_aimed(camera.rotation(), |from, along, most| {
-                trees.and_then(|t| t.aim(c, from, along, most)).map(|a| a.2)
-            })
-        });
-        v.holding
-            .update(&camera, &mut v.session.connection, surface.flatten());
+        v.holding.update(&camera, &mut v.session.connection);
+        v.builder.update(&camera, &v.session.connection);
         v.session.update(dt, (walk, false, DVec3::ZERO));
         self.camera = camera;
         if self.hud {
@@ -326,10 +319,27 @@ impl Player {
             }
             let done = match action {
                 _ if e.context == Context::Holding => {
+                    if self.view.builder.active() {
+                        match action {
+                            Action::StandOrLay => {
+                                self.view.builder.toggle_stand();
+                                return;
+                            }
+                            Action::Roll => {
+                                self.view.builder.toggle_edge();
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
                     let h = &mut self.view.holding;
                     let took = h.key(action, true);
                     h.key(action, false);
                     took
+                }
+                Action::Look => {
+                    let c = &self.view.session.connection;
+                    self.view.builder.toggle_span_pin(&camera, c)
                 }
                 Action::Menu => {
                     self.screen.escape(Some(&mut self.view.inventory));

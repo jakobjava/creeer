@@ -368,7 +368,7 @@ impl Connection {
 
 mod aim;
 pub use aim::Aimed;
-pub use place::{LIFTING, Surface};
+pub use place::{HOLD_ORIGIN_DROP, MIN_HOLD_DIST};
 mod apply;
 pub mod bridge_bench;
 mod draw;

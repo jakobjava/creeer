@@ -54,23 +54,19 @@ fn a_scenes_player_carries_and_lays_a_part_by_hand() {
             .carried(play.client(0).welcome.as_ref().expect("joined").avatar),
         Some(board)
     );
-    // Laid on the ground 1.5 m south of her, across the view, as the client places it.
+    // Laid on the ground 1.5 m south of her, directly along the view ray at that distance.
     let to = play
         .server
         .world
-        .ground_under(play.avatar(0) - site.along * 1.5);
-    let mut asked = None;
+        .ground_under(play.avatar(0) - site.along * 1.5)
+        + up * 0.025;
+    let (orient, _) = play.client(0).initial_hold().expect("initial hold");
     for _ in 0..240 {
         let c = play.client(0);
-        let eye = creeer_sim::reach::eye(c.avatar().expect("drawn").position, up);
-        let view = looking((to - eye).normalize(), up);
-        let hold = c.place_hold(
-            view,
-            c.surface_aimed(view, |_, _, _| None),
-            (0.0, 0.0, 0.0),
-            asked,
-        );
-        asked = hold.map(|h| h.turn);
+        let (origin, _) = c.hold_origin().expect("origin");
+        let off = to - origin;
+        let view = looking(off.normalize(), up);
+        let hold = c.direct_hold(view, orient, off.length(), false);
         play.tick(&[Act {
             hold,
             ..Act::default()
