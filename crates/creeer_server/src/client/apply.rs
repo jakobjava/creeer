@@ -88,6 +88,9 @@ impl Connection {
         if let Some(radii) = &plastic.radii {
             frame.radii.clone_from(radii);
         }
+        if let Some(boxes) = &plastic.boxes {
+            frame.boxes.clone_from(boxes);
+        }
         if let Some(members) = &plastic.members {
             frame.members.clone_from(members);
             self.broken.remove(&id);

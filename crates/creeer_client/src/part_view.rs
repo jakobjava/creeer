@@ -128,18 +128,42 @@ pub fn block(
     }
 }
 
-/// Member `k` of built structure `key` from `a` to `b` (world), of `radius`, as a round part.
-pub fn member(key: u32, k: usize, (a, b): (DVec3, DVec3), radius: f64) -> Option<Thing> {
+/// Member `k` of built structure `key` from `a` to `b` (world): sawn rectangular timber when
+/// `rect` is given (`[half_y, half_z]` and world section `y`), else a round rod of `radius`.
+pub fn member(
+    key: u32,
+    k: usize,
+    (a, b): (DVec3, DVec3),
+    radius: f64,
+    rect: Option<([f64; 2], DVec3)>,
+) -> Option<Thing> {
     let along = b - a;
     let length = along.length();
-    (length > 1e-6).then(|| Thing {
+    let x = (length > 1e-6).then(|| along / length)?;
+    let (turn, form) = match rect {
+        Some(([hy, hz], yh)) => {
+            let y = (yh - x * yh.dot(x))
+                .try_normalize()
+                .unwrap_or_else(|| x.any_orthonormal_vector());
+            let m = creeer_math::glam::DMat3::from_cols(x, y, x.cross(y));
+            (
+                DQuat::from_mat3(&m),
+                Form::Block(DVec3::new(0.5 * length, hy, hz)),
+            )
+        }
+        None => (
+            DQuat::from_rotation_arc(DVec3::X, x),
+            Form::Rod {
+                radius,
+                length,
+                taper: 1.0,
+            },
+        ),
+    };
+    Some(Thing {
         centre: 0.5 * (a + b),
-        turn: DQuat::from_rotation_arc(DVec3::X, along / length),
-        form: Form::Rod {
-            radius,
-            length,
-            taper: 1.0,
-        },
+        turn,
+        form,
         made: Made::Member,
         key: u64::from(key) << 16 | (k as u64 & 0xffff),
         age: (0.0, 0.0),
@@ -147,9 +171,7 @@ pub fn member(key: u32, k: usize, (a, b): (DVec3, DVec3), radius: f64) -> Option
     })
 }
 
-/// A piece of a made thing (or a thing laid) by its box and whether it is `wooden`: wood with a
-/// round section is a rod (a haft, a stick: items are made as rods, never square), other wood a
-/// block (a strip), anything else a lump (a stone).
+/// Piece form by box: round wooden rods stay rods, other wood stays blocks, else lumps.
 pub fn piece(half: DVec3, wooden: bool) -> Form {
     if wooden && (half.y - half.z).abs() <= 1e-3 * half.y.max(half.z) && half.x > half.y {
         Form::Rod {
@@ -298,98 +320,5 @@ pub fn draw(scene: &mut Scene, meshes: &PartMeshes, origin: DVec3, things: &[Thi
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The bridge site's loads (`data/kit.ron`) drawn as what they are (G2.11 L2): a granite
-    /// block dressed stone with its crystals, a sack of gravel a sack in its cloth's colour, the
-    /// load crate its boards, a sleeper a sawn block; none plainly.
-    #[test]
-    fn the_loads_are_drawn_as_what_they_are() {
-        let data = creeer_data::Data::base();
-        let palette = creeer_art::Palette::from_data(&data).expect("the palette");
-        let rocks = creeer_terrain::geology::rocks::RockTable::from_data(&data).expect("rocks");
-        let materials = creeer_materials::MaterialTable::from_data(&data).expect("materials");
-        let mut arena = creeer_render::MeshArena::default();
-        let meshes =
-            PartMeshes::register(&mut arena, &palette, &[]).with_matter(&rocks, &materials);
-        let colour = |name| rocks.rocks[usize::from(rocks.rock(name).expect(name))].color;
-        let timber = (palette.token("timber").and_then(|t| t.shade.fixed()))
-            .expect("timber")
-            .0;
-        let at = (DVec3::ZERO, DQuat::IDENTITY);
-        let crate_half = DVec3::new(0.4, 0.25, 0.25);
-        let things = [
-            block(
-                1,
-                at,
-                DVec3::new(0.16, 0.075, 0.1),
-                colour("granite"),
-                ((0.0, 0.0), 25.5),
-            ),
-            block(
-                2,
-                at,
-                DVec3::new(0.225, 0.05, 0.145),
-                colour("gravel"),
-                ((0.0, 0.0), 25.0),
-            ),
-            block(3, at, crate_half, timber, ((0.0, 0.0), 18.0)),
-            block(
-                4,
-                at,
-                DVec3::new(0.6, 0.05, 0.075),
-                timber,
-                ((0.0, 0.0), 7.56),
-            ),
-        ];
-        let mut scene = Scene::default();
-        let rest = draw(&mut scene, &meshes, DVec3::ZERO, &things);
-        assert!(rest.is_empty(), "drawn plainly: {rest:?}");
-        let count = |mesh: Option<MeshId>| mesh.map_or(0, |m| scene.instances_of(m).len());
-        assert_eq!(count(meshes.block_of(colour("granite"))), 1);
-        assert_eq!(
-            meshes.dressed.map(|d| d[1]),
-            meshes.block_of(colour("granite"))
-        );
-        let sack = scene.instances_of(meshes.sack.expect("a sack"));
-        assert_eq!(sack.len(), 1);
-        let cloth = meshes.cloth.map(|c| f32::from(c) / 255.0);
-        let tone = sack[0].material.base_color[0] / cloth[0];
-        assert!((0.9..=1.1).contains(&tone), "{tone}");
-        assert!((0..3).all(|k| (sack[0].material.base_color[k] - cloth[k] * tone).abs() < 1e-6));
-        assert!(
-            count(meshes.board_of(timber)) > 16,
-            "{}",
-            count(meshes.board_of(timber))
-        );
-    }
-
-    /// A rod's prism is told from a stone's ellipsoid; tones differ from part to part.
-    #[test]
-    fn a_rod_s_hull_is_told_by_its_rings() {
-        use creeer_math::det::sin_cos;
-        let prism: Vec<DVec3> = (0..32)
-            .map(|k| {
-                let (s, c) = sin_cos(f64::from(k % 16) * std::f64::consts::TAU / 16.0);
-                let x = if k < 16 { -0.8 } else { 0.8 };
-                DVec3::new(x, 0.05 * c, 0.05 * s)
-            })
-            .collect();
-        let (radius, length) = rod_of(&prism).expect("a rod");
-        assert!((radius - 0.05).abs() < 1e-9 && (length - 1.6).abs() < 1e-9);
-        let lump: Vec<DVec3> = (0..62)
-            .map(|k| {
-                let (s, c) = sin_cos(f64::from(k) * 0.7);
-                let (s3, _) = sin_cos(f64::from(k) * 0.21);
-                DVec3::new(0.1 * c, 0.05 * s, 0.08 * s3)
-            })
-            .collect();
-        assert!(rod_of(&lump).is_none());
-        let tones: Vec<f32> = (0..50).map(|k| tone_seed(k).0).collect();
-        let mean = tones.iter().sum::<f32>() / 50.0;
-        assert!((0.35..0.65).contains(&mean), "{mean}");
-        assert!(tones.iter().all(|t| (0.0..=1.0).contains(t)));
-        assert_ne!(tone_seed(1), tone_seed(2));
-    }
-}
+#[path = "part_view_tests.rs"]
+mod tests;

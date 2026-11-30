@@ -131,6 +131,7 @@ fn server_messages_read_back() {
         members: vec![[0, 1], [1, 2]],
         radius: 0.05,
         radii: vec![0.05, 0.0],
+        boxes: vec![Some(([0.075, 0.025], DVec3::Z)), None],
     };
     let matter = Matter {
         mass: 80.0,
@@ -233,6 +234,7 @@ fn server_messages_read_back() {
             broken: vec![3],
             node_count: 41,
             radii: None,
+            boxes: None,
         },
     ));
     back(&ServerMessage::Plastic(
@@ -243,6 +245,7 @@ fn server_messages_read_back() {
             broken: vec![],
             node_count: 42,
             radii: Some(vec![0.05, 0.0]),
+            boxes: Some(vec![Some(([0.075, 0.025], DVec3::Y)), None]),
         },
     ));
     back(&ServerMessage::Snapshot(vec![1, 2, 3]));

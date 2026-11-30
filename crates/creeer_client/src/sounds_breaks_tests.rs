@@ -15,11 +15,13 @@ fn deck(rungs: u32) -> Frame {
         }
     }
     let radii = vec![0.05; members.len()];
+    let boxes = vec![None; members.len()];
     Frame {
         nodes,
         members,
         radius: 0.05,
         radii,
+        boxes,
     }
 }
 
@@ -30,6 +32,7 @@ fn board() -> Frame {
         members: vec![[0, 1]],
         radius: 0.04,
         radii: vec![0.04],
+        boxes: vec![None],
     }
 }
 
@@ -194,6 +197,7 @@ fn a_lone_node_left_has_no_member_to_crack() {
         members: Vec::new(),
         radius: 0.0,
         radii: Vec::new(),
+        boxes: Vec::new(),
     };
     assert_eq!(largest(&lone), None);
     assert_eq!(largest(&deck(2)), Some(0));

@@ -140,7 +140,10 @@ fn two_people_walk_the_footbridge_and_back() {
     assert!(!walked.down, "somebody fell: {walked:?}");
     assert_eq!(walked.broken, 0, "{walked:?}");
     for (low, high) in &walked.feet {
-        assert!(*low > -0.04 && *high < 0.04, "the feet {low:.3}–{high:.3} m");
+        assert!(
+            *low > -0.04 && *high < 0.04,
+            "the feet {low:.3}–{high:.3} m"
+        );
     }
     assert!(walked.fastest < 0.3, "{:.2} m/s", walked.fastest);
     assert!(walked.push < 1.7, "{:.2} body weights", walked.push);

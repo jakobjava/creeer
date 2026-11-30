@@ -47,11 +47,19 @@ fn deck_of_bodies() -> World {
         world.add(b);
     };
     for z in [-0.4, 0.0, 0.4] {
-        lay(DVec3::new(2.5, 0.0751, z), DVec3::new(1.5, 0.075, 0.0375), 300.0);
+        lay(
+            DVec3::new(2.5, 0.0751, z),
+            DVec3::new(1.5, 0.075, 0.0375),
+            300.0,
+        );
     }
     for k in 0..12 {
         let x = 1.075 + 0.25 * f64::from(k);
-        lay(DVec3::new(x, 0.1752, 0.0), DVec3::new(0.075, 0.025, 0.5625), 80.0);
+        lay(
+            DVec3::new(x, 0.1752, 0.0),
+            DVec3::new(0.075, 0.025, 0.5625),
+            80.0,
+        );
     }
     for _ in 0..60 {
         world.step();
@@ -141,9 +149,16 @@ fn a_sleeper_across_the_way_is_stepped_over() {
         .filter(|(x, _, _)| (1.0..2.0).contains(x))
         .collect();
     let high = near.iter().map(|w| w.1).fold(f64::MIN, f64::max);
-    assert!(!near.is_empty() && high < 0.02, "the feet rose to {high:.3} m");
+    assert!(
+        !near.is_empty() && high < 0.02,
+        "the feet rose to {high:.3} m"
+    );
     let s = &world.bodies[1].structure;
-    assert!(s.velocity[0].x > 1.35, "slowed to {:.2} m/s", s.velocity[0].x);
+    assert!(
+        s.velocity[0].x > 1.35,
+        "slowed to {:.2} m/s",
+        s.velocity[0].x
+    );
 }
 
 /// Standing on the ground with a beam (150 mm wide, 200 mm high, heavy) lying along the way

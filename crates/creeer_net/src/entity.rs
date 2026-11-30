@@ -34,6 +34,8 @@ pub struct Frame {
     pub radius: f64,
     /// Each member's radius as drawn (m; 0 for a fastened joint, G2.3).
     pub radii: Vec<f64>,
+    /// Each member's rectangular cross-section, if sawn (`None` for round bars/tubes/joints).
+    pub boxes: Vec<Option<crate::message::MemberBox>>,
 }
 
 /// How a player's character looks (G1.3e, ADR-0026 decisions 7 and 8): the player's colour,
@@ -258,6 +260,7 @@ impl Encode for Kind {
                 for radius in &frame.radii {
                     w.varint(tenths(*radius));
                 }
+                crate::message::plastic::encode_boxes(w, &frame.boxes, frame.members.len());
             }
             Self::Tree(t) => {
                 w.u8(6);
@@ -321,11 +324,13 @@ impl Decode for Kind {
                 let radii = (0..count)
                     .map(|_| Ok(r.varint()? as f64 * 1e-4))
                     .collect::<Result<_, DecodeError>>()?;
+                let boxes = crate::message::plastic::decode_boxes(r, count)?;
                 Self::Structure(Frame {
                     nodes,
                     members,
                     radius,
                     radii,
+                    boxes,
                 })
             }
             6 => Self::Tree(TreePart {

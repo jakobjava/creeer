@@ -119,6 +119,7 @@ fn a_body_resting_on_a_structure_is_not_predicted() {
         members: vec![[0, 1]],
         radius: 0.025,
         radii: vec![0.025],
+        boxes: vec![None],
     };
     let weight = || {
         let matter = Matter {

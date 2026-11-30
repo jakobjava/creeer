@@ -301,8 +301,14 @@ impl PlanetSession {
                         let radius = frame.radii.get(k).copied().unwrap_or(frame.radius);
                         let ends = (p + q * *na, p + q * *nb);
                         if radius > 0.0 && built && !gone {
+                            let rect = frame
+                                .boxes
+                                .get(k)
+                                .copied()
+                                .flatten()
+                                .map(|(h, y)| (h, q * y));
                             out.things
-                                .extend(crate::part_view::member(id.0, k, ends, radius));
+                                .extend(crate::part_view::member(id.0, k, ends, radius, rect));
                         } else if radius > 0.0 {
                             out.beams.push((ends.0, ends.1, radius, 0.0, gone));
                         }

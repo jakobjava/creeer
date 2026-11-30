@@ -4,7 +4,6 @@ pub use super::inventory::{Inventory, ItemView, StoreView};
 pub use super::plastic::Plastic;
 use super::{read_text, text};
 use crate::entity::{EntityId, Kind};
-use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;
 
@@ -169,37 +168,7 @@ impl Encode for ServerMessage {
             Self::Plastic(id, plastic) => {
                 w.u8(5);
                 w.put(id);
-                w.varint(plastic.nodes.len() as u64);
-                for (node, at) in &plastic.nodes {
-                    w.varint(u64::from(*node));
-                    at.write(w, Quantised::default());
-                }
-                match &plastic.members {
-                    None => w.u8(0),
-                    Some(members) => {
-                        w.u8(1);
-                        w.varint(members.len() as u64);
-                        for [a, b] in members {
-                            w.varint(u64::from(*a));
-                            w.varint(u64::from(*b));
-                        }
-                    }
-                }
-                w.varint(plastic.broken.len() as u64);
-                for member in &plastic.broken {
-                    w.varint(u64::from(*member));
-                }
-                w.varint(u64::from(plastic.node_count));
-                match &plastic.radii {
-                    None => w.u8(0),
-                    Some(radii) => {
-                        w.u8(1);
-                        w.varint(radii.len() as u64);
-                        for r in radii {
-                            w.varint(crate::entity::tenths(*r));
-                        }
-                    }
-                }
+                w.put(plastic);
             }
             Self::Machines(list) => {
                 w.u8(7);
@@ -292,7 +261,6 @@ impl Encode for ServerMessage {
 
 impl Decode for ServerMessage {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        let index = |r: &mut Reader<'_>| u32::try_from(r.varint()?).map_err(|_| r.error("index"));
         Ok(match r.u8()? {
             0 => Self::Welcome {
                 client: r.u64()?,
@@ -309,45 +277,7 @@ impl Decode for ServerMessage {
                 log: r.bytes_with_length()?.to_vec(),
                 in_place: r.u8()? == 1,
             },
-            5 => {
-                let id = r.get()?;
-                let nodes = (0..r.count(4)?)
-                    .map(|_| Ok((index(r)?, Quantised::read(r, Quantised::default())?)))
-                    .collect::<Result<_, DecodeError>>()?;
-                let members = match r.u8()? {
-                    0 => None,
-                    1 => Some(
-                        (0..r.count(2)?)
-                            .map(|_| Ok([index(r)?, index(r)?]))
-                            .collect::<Result<_, DecodeError>>()?,
-                    ),
-                    _ => return Err(r.error("not a flag")),
-                };
-                let broken = (0..r.count(1)?)
-                    .map(|_| index(r))
-                    .collect::<Result<_, DecodeError>>()?;
-                let node_count =
-                    u32::try_from(r.varint()?).map_err(|_| r.error("too many nodes"))?;
-                let radii = match r.u8()? {
-                    0 => None,
-                    1 => Some(
-                        (0..r.count(1)?)
-                            .map(|_| Ok(r.varint()? as f64 * 1e-4))
-                            .collect::<Result<_, DecodeError>>()?,
-                    ),
-                    _ => return Err(r.error("not a flag")),
-                };
-                Self::Plastic(
-                    id,
-                    Plastic {
-                        nodes,
-                        members,
-                        broken,
-                        node_count,
-                        radii,
-                    },
-                )
-            }
+            5 => Self::Plastic(r.get()?, r.get()?),
             6 => Self::Snapshot(r.raw(r.remaining())?.to_vec()),
             7 => {
                 let mut list = Vec::new();

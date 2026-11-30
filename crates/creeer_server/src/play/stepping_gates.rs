@@ -111,7 +111,11 @@ fn a_sleeper_and_a_stringer_lying_on_the_ground_are_stepped_over() {
     for speed in [1.4, 3.0] {
         let mut c: Course = course(&things, &["ada"], Conditions::default());
         let (frames, ticks) = walk(&mut c, 5 * 60, |t, c| {
-            vec![Act::walk(if t >= 30 { c.east * speed } else { DVec3::ZERO })]
+            vec![Act::walk(if t >= 30 {
+                c.east * speed
+            } else {
+                DVec3::ZERO
+            })]
         });
         let terrain = &c.play.server.world.terrain;
         let top = (eyes(&frames).iter())

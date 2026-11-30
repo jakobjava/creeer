@@ -294,6 +294,24 @@ impl Structure {
         elastic.iter().sum()
     }
 
+    /// Rectangular cross-sections of each member (none for round bars, tubes, or fastened joints):
+    /// half-width along section `y`, half-depth along section `z`, and `y` in node 0's frame.
+    pub fn member_boxes(&self) -> Vec<Option<([f64; 2], DVec3)>> {
+        let back = self.orientation[0].conjugate();
+        self.elements
+            .iter()
+            .map(|e| {
+                if e.fastened.is_some() {
+                    return None;
+                }
+                let [hy, hz] = e.section.extent;
+                let rect = 4.0 * hy * hz;
+                (rect > 0.0 && (e.section.area / rect - 1.0).abs() < 0.05)
+                    .then(|| ([hy, hz], back * (self.orientation[e.a] * e.y)))
+            })
+            .collect()
+    }
+
     /// FNV-1a hash of the exact bits of the dynamic state, for determinism tests.
     pub fn state_hash(&self) -> u64 {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
