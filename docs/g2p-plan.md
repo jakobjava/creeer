@@ -189,7 +189,13 @@ Within the play gates (worst ≤ 5 ms, p99 ≤ 2 ms): *work* and *quarry*. Every
 - **The terrain's contacts are made of concrete** (30 GPa) in every world. On soil-like ground (30 MPa) the carried-spring trunk stops rocking within 2 s and sleeps at about 4 s; the 10° pole is then worse.
 - **Faces over curved ground cut more cheaply** (two ways, both rejected): *lumberjack*'s slow ticks are the faces' laws over sampled ground (14.8 of 28.7 ms in tick 1128), every slender trunk face 101 points. A cut along the length alone measured a pole too sparsely over a hole's rim (it fell through and gained 1,155 J); the fan's fine cut both ways is what catches what one fitted curvature misses.
 
-### Decisions for the user (asked 2026-11-30)
+### Decided with the user (2026-11-30)
+The user chose the recommended answer to each:
+- **Friction carried as a spring is adopted** as the basis, and what it shows is fixed until every test and gate passes before it is committed.
+- **The ground's contacts are made of what the terrain is** where they touch (soil, rock), from the terrain's data, validated against published values.
+- **P1 goes on next**, in plan.md's order (P3 and P2 after it).
+
+The questions as asked:
 1. **Friction carried as a spring**: it is what the literature does and what today's anchors are not, at the cost of slower settling (and some chaotic scenes' times) until the rocking on concrete ground is taken in hand.
 2. **The ground's contacts made of what the ground is** (soil where it is soil, from the terrain's data): a change of realism in every scene.
 3. **Order**: whether P1's rest continues with these before P3 (struck structures) and P2's second pass (SIMD members), as plan.md orders, or P3 and P2 go first while P1's physics is settled.
