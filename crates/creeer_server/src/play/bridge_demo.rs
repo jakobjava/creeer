@@ -136,7 +136,7 @@ fn place(w: &mut ServerWorld, id: EntityId, centre: DVec3, axis: DVec3, up: DVec
 
 /// The deck's top `x` m across from the start and `y` m along, as laid: the stringers' tops (a
 /// straight line from bank to bank) and a board on them.
-fn deck(w: &ServerWorld, site: &BridgeSite, x: f64, y: f64) -> DVec3 {
+pub(super) fn deck(w: &ServerWorld, site: &BridgeSite, x: f64, y: f64) -> DVec3 {
     let up = site.middle.normalize();
     let (near, far) = (bank(w, site, y, -1.0), bank(w, site, y, 1.0));
     let t = (x - (OUT - WIDTH * 0.5 - 0.2)) / (WIDTH + 0.4);

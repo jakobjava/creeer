@@ -344,6 +344,8 @@ mod client_probe;
 #[cfg(test)]
 mod deck_probe;
 #[cfg(test)]
+mod footbridge_gates;
+#[cfg(test)]
 mod held_tests;
 #[cfg(test)]
 mod pile_probe;

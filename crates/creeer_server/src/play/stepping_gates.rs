@@ -77,10 +77,50 @@ fn logs_and_a_sill_are_stepped_over_not_climbed() {
             size: DVec3::new(0.15, 0.15, 2.4),
         },
     ];
-    for (thing, (slowest, top, rising)) in things.iter().zip(crossing(&things)) {
+    let crossed = crossing(&things);
+    for (thing, (slowest, top, rising)) in things.iter().zip(&crossed) {
+        eprintln!(
+            "{thing:?}: the eye {:+.3} m, slowest {slowest:.2} m/s, rising {rising:.2} m/s",
+            top - EYE
+        );
+    }
+    for (thing, &(slowest, top, rising)) in things.iter().zip(&crossed) {
         assert!(top < EYE + 0.02, "{thing:?}: the eye {top:.3} m up");
         assert!(slowest > 1.35, "{thing:?}: slowed to {slowest:.2} m/s");
         assert!(rising < 0.15, "{thing:?}: the body rose at {rising:.2} m/s");
+    }
+}
+
+/// A sleeper lying across the way (100 mm high, 150 mm wide) and a stringer on its edge lying
+/// along it (150 mm high, 75 mm wide), walked into from its end, at a walk (1.4 m/s) and at
+/// W's 3.0 m/s: the feet step over the one and stand astride the other, the eye rising at most
+/// 2 cm, never down. (One ray under the hips: the stringer was stood on 15 cm up, a light body
+/// rolling under the feet; stream Q's play-through, `before/41`, `after1/52`.)
+#[test]
+fn a_sleeper_and_a_stringer_lying_on_the_ground_are_stepped_over() {
+    let things = [
+        Thing::Slab {
+            east: 2.0,
+            size: DVec3::new(0.15, 0.1, 1.2),
+        },
+        Thing::Slab {
+            east: 4.0,
+            size: DVec3::new(2.5, 0.15, 0.075),
+        },
+    ];
+    for speed in [1.4, 3.0] {
+        let mut c: Course = course(&things, &["ada"], Conditions::default());
+        let (frames, ticks) = walk(&mut c, 5 * 60, |t, c| {
+            vec![Act::walk(if t >= 30 { c.east * speed } else { DVec3::ZERO })]
+        });
+        let terrain = &c.play.server.world.terrain;
+        let top = (eyes(&frames).iter())
+            .filter(|(t, _)| *t >= 30)
+            .map(|(_, e)| terrain.density(*e))
+            .fold(f64::MIN, f64::max);
+        eprintln!("at {speed} m/s: the eye {:+.3} m", top - EYE);
+        assert!(top < EYE + 0.02, "at {speed} m/s: the eye {top:.3} m up");
+        assert!(ticks.iter().all(|t| !t.fallen), "at {speed} m/s: down");
     }
 }
 

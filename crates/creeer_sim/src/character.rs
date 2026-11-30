@@ -195,7 +195,15 @@ pub fn steer(
         )
     };
     let hip = x + up * hip();
-    let hit = world.ray(hip, -up, LEG_REACH, Some(index));
+    // The ground where the feet are (`footprint.rs`): along the way walked, else as it faces.
+    let way = (walk - up * walk.dot(up)).try_normalize();
+    let facing = way.unwrap_or_else(|| {
+        let z = q * DVec3::Z;
+        (z - up * z.dot(up))
+            .try_normalize()
+            .unwrap_or_else(|| up.any_orthonormal_vector())
+    });
+    let hit = footprint::ground(world, index, (hip, up), facing);
     let standing = hit.filter(|h| h.normal.dot(up) > 0.0);
     // The ground's motion at the foot (a raft, a crate, a lift), the body's rise over it, and
     // how far the legs press what they step onto (`legs.rs`).
@@ -205,15 +213,16 @@ pub fn steer(
             s.velocity[n] + s.angular_velocity[n].cross(hit.point - s.position[n])
         })
     };
+    let mass = world.bodies[index].structure.masses()[0];
     let rising = standing.map(|hit| {
         let rise = (v - ground_v(&hit)).dot(up);
-        let rest = legs::rest(hit.distance, rise, legs::stepped_onto(world, &hit));
-        (ground_v(&hit), rest)
+        let onto = legs::stepped_onto(world, &hit);
+        (ground_v(&hit), legs::rest(hit.distance, rise, (onto, mass)))
     });
     // The legs' spring and damper: a strut from the body's centre to the foot on what the
     // ray found, solved in the step with it (`world/strut.rs`; a load from it on a light body
     // threw it). Set even asleep: a support that wakes wakes the character.
-    let leg = standing.zip(rising).map(|(hit, (_, (rest, _)))| {
+    let leg = standing.zip(rising).map(|(hit, (_, (rest, _, most)))| {
         let b = hit.body;
         let at_b = b.map_or(hit.point, |(b, n)| {
             let s = &world.bodies[b].structure;
@@ -228,7 +237,7 @@ pub fn steer(
             rest: rest + CENTRE - HIP,
             stiffness: LEG_STIFFNESS,
             damping: LEG_DAMPING,
-            most: LEG_MOST,
+            most,
             fastest: LEG_FASTEST,
             walk: None,
         })
@@ -248,7 +257,7 @@ pub fn steer(
     let mut footing = Footing::default();
     let mut mine = None;
     let (mut force, mut torque) = (DVec3::ZERO, DVec3::ZERO);
-    if let Some((hit, (ground_v, (_, push)))) = standing.zip(rising) {
+    if let Some((hit, (ground_v, (_, push, _)))) = standing.zip(rising) {
         let legs = push.clamp(0.0, LEG_MOST);
         // Walking: towards the velocity asked for, along the ground, relative to it.
         let n = hit.normal;
@@ -357,6 +366,9 @@ mod fall_tests;
 mod feet;
 #[cfg(test)]
 mod feet_tests;
+mod footprint;
+#[cfg(test)]
+mod footprint_tests;
 pub use feet::{Reaction, release};
 /// Injury from impacts.
 pub mod injury;

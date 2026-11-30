@@ -12,7 +12,7 @@
 //! landing) is met as far as they are pressed; so are a light body (a pole is pressed into what
 //! is under it) and the fixed ground, as ADR-0023 has them, bit for bit.
 
-use super::{JUMP_SPEED, LANDED, LEG_DAMPING, LEG_LENGTH, LEG_STIFFNESS, MASS};
+use super::{JUMP_SPEED, LANDED, LEG_DAMPING, LEG_LENGTH, LEG_MOST, LEG_STIFFNESS, MASS};
 use creeer_math::glam::DVec3;
 use creeer_physics::world::World;
 use creeer_physics::world::ray::Hit;
@@ -23,6 +23,12 @@ const RISING: f64 = 0.035;
 /// A body coming down onto its legs at v (m/s) is met as far as they are pressed, up to v times
 /// this (s) beyond the weight's compression and [`RISING`].
 const LANDING: f64 = 0.5;
+/// The most the legs push stepping up onto a body (body weights): people's vertical force
+/// stepping up a stair peaks at 1.1–1.3 body weights (McFadyen and Winter, *J. Biomech.* 21,
+/// 1988; Riener et al. 2002). (Within [`RISING`] alone the first tick pushed k·(its weight's
+/// compression + `RISING`), 2.0 body weights: 1.74 measured stepping onto *bridge_demo*'s deck
+/// from its bank, its most pulled nail then at 0.91 of what pulls it out, G2.11.)
+const STEPPING: f64 = 1.3;
 /// What the legs step up onto at a person's pace weighs at least this (kg), half a person: a
 /// deck, a plank bridge with its sills, a big log, a crate. On a lighter body (a pole, a box, a
 /// ragdoll's limb) they press as far as they are pressed, as before: a person's weight presses
@@ -75,9 +81,10 @@ fn standing() -> f64 {
 
 /// The legs' rest length, shortened by what they are pressed beyond what they push a body
 /// stepped onto with (`capped`), for legs `distance` from the hips to the ground, the body rising
-/// at `rise` (m/s) over what is under it: their rest (as the hips' distance to the ground) and
-/// the force they push with as the step begins (N). Otherwise ADR-0023's law exactly.
-pub(super) fn rest(distance: f64, rise: f64, capped: bool) -> (f64, f64) {
+/// at `rise` (m/s) over what is under it, the body's mass `mass` (kg, with what it carries):
+/// their rest (as the hips' distance to the ground), the force they push with as the step begins
+/// and the most they push (N). Otherwise ADR-0023's law exactly.
+pub(super) fn rest(distance: f64, rise: f64, (capped, mass): (bool, f64)) -> (f64, f64, f64) {
     let pressed = LEG_LENGTH - distance;
     let allowed = standing() + RISING + LANDING * (-rise).max(0.0);
     let excess = if capped {
@@ -86,5 +93,11 @@ pub(super) fn rest(distance: f64, rise: f64, capped: bool) -> (f64, f64) {
         0.0
     };
     let push = LEG_STIFFNESS * (pressed - excess) - LEG_DAMPING * rise;
-    (LEG_LENGTH - excess, push)
+    // Stepping up onto it, not coming down onto it (a landing is met whole).
+    let most = if capped && rise > -LANDED.1 {
+        (STEPPING * mass * 9.806_65).min(LEG_MOST)
+    } else {
+        LEG_MOST
+    };
+    (LEG_LENGTH - excess, push.min(most), most)
 }
