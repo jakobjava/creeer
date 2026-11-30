@@ -1,17 +1,11 @@
-//! Things drawn as what they are (G2.11, ADR-0041): a rod round in its wood, a board sawn, a
-//! stone a speckled lump in its rock's colour, a made tool its haft and head, a dead branch with
-//! its bark. The drawn shape is the simulated one (`art-style.md` §2): a rod's hull is its
-//! sixteen-sided prism (`creeer_server`'s `item_bodies.rs`), drawn as the round it stands for;
-//! a stone's an ellipsoid. What a thing is made of shows by its token (`part_meshes.rs`).
+//! Things drawn as what they are (G2.11, ADR-0041): rods, boards, stones, tools, and deadwood.
 
 use crate::part_meshes::PartMeshes;
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_render::{Instance, Material, MeshId, Scene};
 
-/// A thing's shape, in its own frame: a rod along its x axis (its top `taper` times as thick as
-/// its bottom), a block of these half extents, a lump (an ellipsoid) of these half axes, or a
-/// piece told only by its box (a made thing's, a thing laid: by its material, see [`piece`]).
+/// A thing's shape in its own frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Form {
     Rod {
@@ -27,17 +21,12 @@ pub enum Form {
 /// What a thing is made of, as drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Made {
-    /// A material or a rock by its colour (an item's: `Matter::colour`).
     Colour([u8; 3]),
-    /// A log of species `k` (bark, cut ends).
     Log(u16),
-    /// Dead wood lying about.
     Deadwood,
-    /// A built structure's piece broken free (`part_fit.rs`): the frame tells no member's wood,
-    /// and every part G2 builds with is wood (`creeer_server`'s `building_parts.rs`), so
-    /// `timber` (ADR-0041, Limits).
+    /// Built structure piece broken free (drawn as timber).
     Built,
-    /// A built structure's member, as [`Made::Built`]: the stress overlay draws it itself.
+    /// Built structure member (stress overlay draws it itself).
     Member,
 }
 
@@ -365,12 +354,10 @@ mod tests {
         );
         let sack = scene.instances_of(meshes.sack.expect("a sack"));
         assert_eq!(sack.len(), 1);
-        // In its cloth's colour, in a tone of its own.
         let cloth = meshes.cloth.map(|c| f32::from(c) / 255.0);
         let tone = sack[0].material.base_color[0] / cloth[0];
         assert!((0.9..=1.1).contains(&tone), "{tone}");
         assert!((0..3).all(|k| (sack[0].material.base_color[k] - cloth[k] * tone).abs() < 1e-6));
-        // The crate's boards and the solid block, all sawn timber.
         assert!(
             count(meshes.board_of(timber)) > 16,
             "{}",
