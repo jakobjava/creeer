@@ -311,6 +311,9 @@ pub(crate) fn hit_normal(
             let sign = if local[k] >= 0.0 { 1.0 } else { -1.0 };
             (pose.orientation * (DVec3::AXES[k] * sign)).normalize()
         }
+        Some(Kind::Structure(frame)) => {
+            crate::builder_struct::structure_hit_normal(frame, pose, point, ray_dir, up)
+        }
         _ => {
             let out = (point - pose.position).try_normalize().unwrap_or(up);
             if out.dot(ray_dir) > 0.0 { -out } else { out }
@@ -328,8 +331,12 @@ pub(crate) fn timber_hint(
     connection: &Connection,
 ) -> Option<(DVec3, Option<f64>)> {
     let pose = connection.poses().get(&id).copied()?;
-    let Kind::Body(shape, _) = connection.kinds.get(&id)? else {
-        return None;
+    let shape = match connection.kinds.get(&id)? {
+        Kind::Body(shape, _) => shape,
+        Kind::Structure(frame) => {
+            return crate::builder_struct::structure_timber_hint(frame, pose, point, up);
+        }
+        _ => return None,
     };
     let corners = shape_corners(shape);
     let (long, len) = long_axis_and_len(&corners);

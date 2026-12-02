@@ -53,6 +53,7 @@ mod build_play_shot;
 mod build_play_site;
 mod builder;
 mod builder_draw;
+mod builder_struct;
 mod circuit_bench;
 mod content;
 mod control_panel;
@@ -87,6 +88,7 @@ mod lab_runs;
 #[cfg(test)]
 mod lab_tests;
 mod loose_view;
+mod member_runs;
 mod menu;
 mod menu_controls;
 mod models;

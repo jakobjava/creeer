@@ -4,7 +4,7 @@
 //! avatar are drawn at the avatar's own tick, the others a little in the past.
 
 use super::Connection;
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DMat3, DQuat, DVec3};
 use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
 use creeer_physics::world::hull::Hull;
 use creeer_physics::world::ray::ground_ray;
@@ -130,20 +130,28 @@ impl Connection {
         let mut best: Option<Aimed> = None;
         let mut shapes = (self.aim_shapes.0.lock()).unwrap_or_else(PoisonError::into_inner);
         for (id, pose) in self.poses() {
-            // A built structure (G2.3): its members as drawn, each a capsule round its axis.
+            // A built structure (G2.3): rectangular timber against its exact box, round members
+            // as capsules round their axes.
             if let Some(Kind::Structure(frame)) = self.kinds.get(&id)
                 && !aside(id)
             {
-                let hit = (frame.members.iter().zip(&frame.radii))
-                    .filter(|(_, r)| **r > 0.0)
-                    .filter_map(|([a, b], r)| {
-                        let node = |k: u32| {
+                let hit = (frame.members.iter().zip(&frame.radii).enumerate())
+                    .filter(|(_, (_, r))| **r > 0.0)
+                    .filter_map(|(k, ([a, b], r))| {
+                        let node = |idx: u32| {
                             frame
                                 .nodes
-                                .get(k as usize)
+                                .get(idx as usize)
                                 .map(|n| pose.position + pose.orientation * *n)
                         };
-                        capsule_ray(origin, direction, (node(*a)?, node(*b)?), *r)
+                        let (wa, wb) = (node(*a)?, node(*b)?);
+                        let rect = frame
+                            .boxes
+                            .get(k)
+                            .copied()
+                            .flatten()
+                            .map(|(h, y)| (h, pose.orientation * y));
+                        member_ray(origin, direction, (wa, wb), *r, rect)
                     })
                     .fold(None, |best: Option<f64>, t| {
                         Some(best.map_or(t, |b| b.min(t)))
@@ -334,6 +342,31 @@ impl Connection {
     }
 }
 
+/// Ray hit distance (m) against one structure member: its exact oriented box when rectangular
+/// (`rect`), else a capsule of radius `r` round `(a, b)`.
+fn member_ray(
+    origin: DVec3,
+    direction: DVec3,
+    (a, b): (DVec3, DVec3),
+    r: f64,
+    rect: Option<([f64; 2], DVec3)>,
+) -> Option<f64> {
+    let Some(([hy, hz], yh)) = rect else {
+        return capsule_ray(origin, direction, (a, b), r);
+    };
+    let along = b - a;
+    let len = along.length();
+    let x = (len > 1e-6).then(|| along / len)?;
+    let y = (yh - x * yh.dot(x))
+        .try_normalize()
+        .unwrap_or_else(|| x.any_orthonormal_vector());
+    let rot = DQuat::from_mat3(&DMat3::from_cols(x, y, x.cross(y)));
+    let half = DVec3::new(0.5 * len, hy, hz);
+    Shape::Box { half }
+        .ray(0.5 * (a + b), rot, origin, direction)
+        .map(|(t, _)| t)
+}
+
 /// Where the ray from `origin` along unit `direction` first meets the capsule of radius `r`
 /// round the segment `(a, b)` (m along the ray), if it does: the axis's point nearest the ray,
 /// the ray's point nearest that, less the half chord of the round side there.
@@ -355,16 +388,5 @@ fn capsule_ray(origin: DVec3, direction: DVec3, (a, b): (DVec3, DVec3), r: f64) 
 }
 
 #[cfg(test)]
-mod capsule_tests {
-    use super::capsule_ray;
-    use creeer_math::glam::DVec3;
-
-    #[test]
-    fn a_ray_meets_a_members_round_side_and_misses_beside_it() {
-        let member = (DVec3::new(-1.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 0.0));
-        let hit = capsule_ray(DVec3::new(0.3, 5.0, 0.0), DVec3::NEG_Y, member, 0.1);
-        assert!((hit.expect("meets it") - 4.9).abs() < 1e-12);
-        assert!(capsule_ray(DVec3::new(0.3, 5.0, 0.2), DVec3::NEG_Y, member, 0.1).is_none());
-        assert!(capsule_ray(DVec3::new(0.3, -5.0, 0.0), DVec3::NEG_Y, member, 0.1).is_none());
-    }
-}
+#[path = "aim_tests.rs"]
+mod tests;

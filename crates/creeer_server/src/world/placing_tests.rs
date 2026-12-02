@@ -195,6 +195,42 @@ fn bridge_deck_built_with_kinematic_place_and_fastened_solid() {
         .count();
     assert_eq!(joints, 3, "all 3 stringer crossings nailed solid");
     assert_eq!(s.elements_broken(), 0, "zero broken stringers");
+
+    // Placing a 25.5 kg granite block onto the nailed structure — even slightly overlapping its
+    // top face — separates cleanly instead of firing an explosive Hertz impulse that snaps it.
+    let block = site.item("granite block", 0).expect("granite block");
+    let block_pos = w.world.bodies[w.index(block).expect("block")]
+        .structure
+        .position[0];
+    let dest = w.ground_under(block_pos - along * 0.9) + up * 0.95;
+    move_ada(&mut w, dest);
+    wait(&mut w, ada, 5);
+    let mut gtgt = target_of(&w, block);
+    gtgt.at += up * 0.075;
+    w.apply(&Command::TakeToPlace(gtgt), Some(ada))
+        .expect("take granite block");
+    let dest = at(&w, super::site::OUT - 1.5, 0.0) + up * 0.95;
+    move_ada(&mut w, dest);
+    wait(&mut w, ada, 5);
+    // Deliberately aim 3 cm low into the centre stringer's midspan top.
+    let mid_at = site.at(super::site::OUT, 0.0);
+    let embedded = mid_at + up * (top_y - mid_at.dot(up) + 0.075 - 0.03);
+    w.apply(
+        &Command::Place {
+            at: embedded,
+            turn: on_edge,
+        },
+        Some(ada),
+    )
+    .expect("place granite block");
+    wait(&mut w, ada, 90);
+    let s = &w.world.bodies[w.index(placed_board).expect("bridge intact")].structure;
+    assert_eq!(s.elements_broken(), 0, "bridge must not snap on placement");
+    assert!(
+        w.inspection(false).failures.is_empty(),
+        "unexpected failures: {:?}",
+        w.inspection(false).failures
+    );
 }
 
 #[test]

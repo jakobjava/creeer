@@ -166,7 +166,7 @@ impl ServerWorld {
     }
 
     fn spawn_placed(&mut self, held: HeldPart, at: DVec3, turn: DQuat) {
-        if let Some(item) = held.item {
+        let id = if let Some(item) = held.item {
             let mut body = body_of(&item, at);
             body.structure.position[0] = at;
             body.structure.orientation[0] = turn;
@@ -175,14 +175,47 @@ impl ServerWorld {
             body.solver.reset_history(&body.structure);
             let id = self.add_unlifted(body);
             self.items.bodies.insert(id, item);
+            Some(id)
         } else if let Some(mut body) = held.body {
             body.structure.position[0] = at;
             body.structure.orientation[0] = turn;
             body.structure.velocity[0] = DVec3::ZERO;
             body.structure.angular_velocity[0] = DVec3::ZERO;
             body.solver.reset_history(&body.structure);
-            self.add_unlifted(body);
+            Some(self.add_unlifted(body))
+        } else {
+            None
+        };
+        if let Some(id) = id {
+            self.clear_placed_overlap(id);
         }
         self.world.wake_near(at, 1.5);
+    }
+
+    /// Gently separates a newly placed rigid body out of any slight initial penetration against
+    /// terrain or existing structures/parts (up to 15 cm total), preventing explosive Hertz
+    /// contact impulses on brittle built timber.
+    fn clear_placed_overlap(&mut self, id: EntityId) {
+        const CLEARANCE: f64 = 0.0005;
+        const MAX_SHIFT: f64 = 0.15;
+        let Some(i) = self.index(id) else { return };
+        let mut shifted = 0.0;
+        for _ in 0..4 {
+            let deepest = self
+                .world
+                .touching(i, 0.0)
+                .into_iter()
+                .filter(|t| t.gap < -1e-4)
+                .min_by(|a, b| a.gap.total_cmp(&b.gap));
+            let Some(t) = deepest else { break };
+            let push = (-t.gap + CLEARANCE).min(MAX_SHIFT - shifted);
+            if push <= 0.0 {
+                break;
+            }
+            let body = &mut self.world.bodies[i];
+            body.structure.position[0] += t.normal * push;
+            body.solver.reset_history(&body.structure);
+            shifted += push;
+        }
     }
 }

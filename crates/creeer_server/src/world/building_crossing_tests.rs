@@ -155,3 +155,56 @@ fn a_nail_that_would_not_hold_is_refused_in_plain_words() {
     wait(&mut w, ada, 200);
     assert!(w.index(board).is_some() && w.index(stringer).is_some());
 }
+
+/// Subdividing a plank into FEA elements and inserting nail nodes keeps its exact C24 bending
+/// stiffness and breaking capacity (no weakening from nailing/subdivision).
+#[test]
+fn subdivided_nailed_plank_keeps_exact_bending_strength() {
+    use creeer_physics::structure::{Section, StructureBuilder, Support, statics};
+
+    let data = creeer_data::Data::base();
+    let materials = creeer_materials::MaterialTable::from_data(&data).expect("materials");
+    let spruce: creeer_physics::structure::Material = materials
+        .get("spruce_c24")
+        .expect("spruce_c24")
+        .structural(293.15)
+        .into();
+
+    // 3.0 m stringer on edge (width = 0.15 m along Y, depth = 0.075 m along Z), 3 × 1 m elements.
+    let mut b = StructureBuilder::new();
+    let n0 = b.node(DVec3::new(0.0, 0.0, 0.0));
+    let n1 = b.node(DVec3::new(1.0, 0.0, 0.0));
+    let n2 = b.node(DVec3::new(2.0, 0.0, 0.0));
+    let n3 = b.node(DVec3::new(3.0, 0.0, 0.0));
+    let sec = Section::rectangle(0.15, 0.075);
+    b.beam_oriented(n0, n1, sec, spruce, DVec3::Y);
+    b.beam_oriented(n1, n2, sec, spruce, DVec3::Y);
+    b.beam_oriented(n2, n3, sec, spruce, DVec3::Y);
+    b.support(n0, Support::Pinned);
+    b.support(
+        n3,
+        Support::Custom {
+            translation: DVec3::X,
+            rotation: DVec3::ONE,
+        },
+    );
+    let mut s = b.build();
+    s.gravity = DVec3::ZERO;
+    // Split at midspan and near one end as nailing does.
+    let mid = s.insert_node(1, 0.5);
+    let _near_end = s.insert_node(0, 0.15);
+    // 1000 N midspan load: M_max = P·L/4 = 750 N·m, M_break = 6750 N·m -> share = 1/9 = 0.1111.
+    s.load[mid] = DVec3::new(0.0, -1000.0, 0.0);
+    statics::nonlinear(&mut s, 100);
+    assert!(
+        (s.position[mid].y - (-0.00254)).abs() < 2e-4,
+        "unexpected sag: {}",
+        s.position[mid].y
+    );
+    let max_share = s.carried().iter().map(|c| c.share).fold(0.0_f64, f64::max);
+    assert!(
+        (max_share - 1.0 / 9.0).abs() < 1e-3,
+        "unexpected bending share: {max_share}"
+    );
+    assert_eq!(s.elements_broken(), 0);
+}

@@ -286,31 +286,27 @@ impl PlanetSession {
                 Kind::Structure(frame) => {
                     let broken = c.broken.get(id);
                     // Built by hand (it has fastened joints, radius 0, or rectangular timber
-                    // sections): its members as wood (`part_view::Made::Built`, G2.11); else
-                    // (a steel frame) as tubes.
+                    // sections): its members as wood (`part_view::Made::Built`, G2.11), coalesced
+                    // along straight runs so subdivided planks look continuous (`member_runs.rs`);
+                    // else (a steel frame) as tubes.
                     let built =
                         frame.radii.contains(&0.0) || frame.boxes.iter().any(Option::is_some);
+                    #[allow(clippy::cast_possible_truncation)] // fewer than 4 billion
+                    let is_broken = |k: usize| broken.is_some_and(|set| set.contains(&(k as u32)));
+                    if built {
+                        crate::member_runs::emit(&mut out.things, id.0, frame, (p, q), is_broken);
+                    }
                     for (k, [a, b]) in frame.members.iter().enumerate() {
                         let (Some(na), Some(nb)) =
                             (frame.nodes.get(*a as usize), frame.nodes.get(*b as usize))
                         else {
                             continue;
                         };
-                        #[allow(clippy::cast_possible_truncation)] // fewer than 4 billion
-                        let gone = broken.is_some_and(|set| set.contains(&(k as u32)));
+                        let gone = is_broken(k);
                         // Each member at its own radius; fastened joints are not drawn (G2.3).
                         let radius = frame.radii.get(k).copied().unwrap_or(frame.radius);
-                        let ends = (p + q * *na, p + q * *nb);
-                        if radius > 0.0 && built && !gone {
-                            let rect = frame
-                                .boxes
-                                .get(k)
-                                .copied()
-                                .flatten()
-                                .map(|(h, y)| (h, q * y));
-                            out.things
-                                .extend(crate::part_view::member(id.0, k, ends, radius, rect));
-                        } else if radius > 0.0 {
+                        if radius > 0.0 && (!built || gone) {
+                            let ends = (p + q * *na, p + q * *nb);
                             out.beams.push((ends.0, ends.1, radius, 0.0, gone));
                         }
                     }
