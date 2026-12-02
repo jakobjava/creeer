@@ -67,10 +67,10 @@ pub struct Patch {
     cap: Option<Cap>,
     /// The domain's triangles: area seen along the normal, and the corners' weights at
     /// their three points.
-    triangles: Vec<(f64, [[f64; 4]; 3])>,
+    pub(crate) triangles: Vec<(f64, [[f64; 4]; 3])>,
     /// Over curved ground, the ground under the triangles' corners (`Domain::Sampled`): the
     /// depth there is measured, not blended from the face's corners (`Self::evaluate_on`).
-    sampled: Option<Arc<Sampled>>,
+    pub(crate) sampled: Option<Arc<Sampled>>,
     /// The corner depths of the face moved rigidly: B (rows: corners; columns: pushed in,
     /// tilted along s, tilted along t, about the domain's centroid).
     rigid: [[f64; 3]; 4],

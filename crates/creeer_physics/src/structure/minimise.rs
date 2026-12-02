@@ -112,13 +112,18 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
         .iter()
         .flat_map(|(s, _)| s.position.iter())
         .fold(1.0, |far: f64, p| far.max(p.abs().max_element()));
+    let rigid_count = rigid.iter().filter(|r| r.is_some()).count();
     let (tolerance, max_iterations) = (
         members[0]
             .1
             .tolerance
             .min(coupling.tolerance())
             .max(4.0 * f64::EPSILON * far),
-        members[0].1.max_iterations,
+        if rigid_count >= 3 {
+            members[0].1.max_iterations.min(25)
+        } else {
+            members[0].1.max_iterations
+        },
     );
     let mut lbfgs = Lbfgs::default();
     let mut residual: Vec<DVec3> = members

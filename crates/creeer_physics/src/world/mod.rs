@@ -67,6 +67,7 @@ mod strut_tests;
 pub mod surface;
 #[cfg(test)]
 mod tests;
+mod tgs;
 mod turn;
 #[cfg(test)]
 mod turn_tests;
@@ -126,6 +127,8 @@ pub struct World {
     /// The bodies a (sub)step is restricted to while groups turning fast are substepped apart
     /// (`turn.rs`); none: every body. Not saved.
     only: Option<Vec<bool>>,
+    /// Warm-start contact forces for TGS rigid groups across ticks (not saved).
+    tgs_warm: tgs::WarmMap,
     dt: f64,
 }
 
@@ -149,6 +152,7 @@ impl World {
             grips: Vec::new(),
             anchors: Vec::new(),
             only: None,
+            tgs_warm: tgs::WarmMap::new(),
             dt,
         }
     }
@@ -297,6 +301,11 @@ impl World {
         let contacts: f64 = self
             .groups
             .iter()
+            .filter(|(bodies, _)| {
+                bodies
+                    .iter()
+                    .any(|&b| self.bodies[b].structure.element_count() > 0)
+            })
             .map(|(bodies, contacts)| {
                 let states: Vec<MemberState<'_>> = bodies
                     .iter()

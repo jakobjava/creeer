@@ -154,7 +154,7 @@ fn a_made_axe_whose_binding_gives_comes_apart() {
         &mut w,
         ada,
         east * 1.5,
-        lump("granite", 2650.0, DVec3::new(0.3, 0.25, 0.2)),
+        lump("granite", 2650.0, DVec3::new(0.35, 0.25, 0.2)),
     );
     let haft = Piece::solid(
         "spruce_c24",

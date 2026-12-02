@@ -115,42 +115,47 @@ impl Terrain {
     /// Runs `f` with a consistent snapshot of the current edits, lock-free on the hot path.
     fn with_edits<R>(&self, f: impl FnOnce(&Edits) -> R) -> R {
         let ver = self.edits_version.load(Ordering::Acquire);
-        LOCAL_EDITS.with(|cell| {
-            let mut slot = cell.borrow_mut();
-            if let Some((id, v, ref edits)) = *slot
-                && id == self.id
-                && v == ver
-            {
-                return f(edits);
-            }
-            let (cur_ver, arc) = {
-                let snap = self
+        let hit = LOCAL_EDITS.with(|cell| {
+            cell.try_borrow().ok().and_then(|slot| {
+                slot.as_ref()
+                    .filter(|(id, v, _)| *id == self.id && *v == ver)
+                    .map(|(_, _, edits)| Arc::clone(edits))
+            })
+        });
+        if let Some(edits) = hit {
+            return f(&edits);
+        }
+        let (cur_ver, arc) = {
+            let snap = self
+                .edits_snap
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if snap.0 == ver {
+                (ver, Arc::clone(&snap.1))
+            } else {
+                drop(snap);
+                let mut snap = self
                     .edits_snap
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let edits = self
+                    .edits
                     .read()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if snap.0 == ver {
-                    (ver, Arc::clone(&snap.1))
-                } else {
-                    drop(snap);
-                    let mut snap = self
-                        .edits_snap
-                        .write()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let edits = self
-                        .edits
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let cur = self.edits_version.load(Ordering::Acquire);
-                    if snap.0 != cur {
-                        *snap = (cur, Arc::new(edits.clone()));
-                    }
-                    (snap.0, Arc::clone(&snap.1))
+                let cur = self.edits_version.load(Ordering::Acquire);
+                if snap.0 != cur {
+                    *snap = (cur, Arc::new(edits.clone()));
                 }
-            };
-            let out = f(&arc);
-            *slot = Some((self.id, cur_ver, arc));
-            out
-        })
+                (snap.0, Arc::clone(&snap.1))
+            }
+        };
+        let out = f(&arc);
+        LOCAL_EDITS.with(|cell| {
+            if let Ok(mut slot) = cell.try_borrow_mut() {
+                *slot = Some((self.id, cur_ver, arc));
+            }
+        });
+        out
     }
 
     /// Height (m) of the generated surface above the datum under `p`, at full resolution.

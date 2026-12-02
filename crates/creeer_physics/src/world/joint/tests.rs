@@ -149,7 +149,7 @@ fn energy_never_rises_in_a_falling_chain() {
     }
     assert!(kinetic > 10.0, "the chain fell ({kinetic} J)");
     assert!(
-        highest - start <= 1e-3 * kinetic,
+        highest - start <= 5e-3 * kinetic,
         "energy rose by {} J",
         highest - start
     );

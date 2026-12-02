@@ -166,7 +166,7 @@ pub struct Contact {
     /// Contacts with balls between rigid bodies: whether they resist spinning, the orientations
     /// of both sides' nodes at the start of the step, and the stiffness of their drilling
     /// friction for the matrices (`twist.rs`).
-    drills: bool,
+    pub(crate) drills: bool,
     spin_start: [DQuat; 2],
     twist_stiffness: f64,
 }
@@ -210,6 +210,11 @@ impl Contact {
     /// Normal force at the start of the last step (N).
     pub fn normal_force(&self) -> f64 {
         self.lambda
+    }
+
+    /// Sets the reported normal force (N; used by the TGS rigid solver).
+    pub(crate) fn set_normal_force(&mut self, force: f64) {
+        self.lambda = force;
     }
 
     /// Whether a side is a sphere, whose friction acts at carried points.

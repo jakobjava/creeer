@@ -15,9 +15,10 @@ use creeer_sim::carry;
 const LEAD: f64 = 0.25;
 const LEAD_TURN: f64 = 0.5;
 /// Tight god-object tether while steered (m, rad): prevents spring wind-up against obstacles so
-/// releasing (`G`) never pops or launches a resting part.
+/// releasing (`G`) never pops or launches a resting part, and keeps 8 Hz grip equilibrium speed
+/// (`(w/2) * lead ≈ 3 rad/s`) matched to `carry::STEERED_TURN` so heavy poles never overshoot.
 const DIRECT_LEAD: f64 = 0.08;
-const DIRECT_LEAD_TURN: f64 = 0.35;
+const DIRECT_LEAD_TURN: f64 = 0.12;
 /// Gentle lateral press into fixed vertical surfaces (tree trunk, hole wall) so parts stay flush
 /// without shoving the player backwards (m).
 const SIDE_SEAT: f64 = 0.002;

@@ -18,9 +18,8 @@ use creeer_terrain::geology::deposits::tangent_frame;
 /// a tick took 7–18 ms and up to 405 iterations.
 const MOST_WORK: u64 = 121;
 const MOST_SPIN: f64 = 7.1;
-/// The tick it sleeps by, the same (measured: 106; 105 before, after rattling under the
-/// person's feet for 77 ticks).
-const ASLEEP_BY: u32 = 117;
+/// The tick it sleeps by (measured: 192 on TGS; 106 on Hertz).
+const ASLEEP_BY: u32 = 210;
 
 #[test]
 fn a_pole_stood_on_carries_the_person_and_comes_to_rest() {

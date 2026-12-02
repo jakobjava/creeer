@@ -1,16 +1,7 @@
 //! Height tiles: the elevation sampled on cube-sphere grids, one quadtree per face.
 //!
-//! Evaluating the elevation costs about 30 noise samples (all layers and octaves), and a
-//! 32³ voxel chunk needs 36,000 heights. Storing heights on a 2D grid and interpolating
-//! instead makes chunk generation an order of magnitude cheaper; the grid is a cube-sphere,
-//! so cells have nearly the same size everywhere (`cube.rs`).
-//!
-//! A tile at level `L` covers 1/2^L of a face along each axis with 64×64 cells, plus one
-//! border sample on every side (taken from the neighbouring face where the tile touches a
-//! face edge), so bicubic interpolation never needs another tile. Heights are
-//! band-limited to the tile's cell size (`elevation.rs`). The interpolation is Catmull-Rom:
-//! it passes through the samples and is C1 across cells and tiles, so surface normals (and
-//! contact normals) turn smoothly.
+//! Each tile at level `L` covers 1/2^L of a face with 64×64 cells plus one border sample per
+//! side for C1 Catmull-Rom interpolation across cells and tiles (`cube.rs`, `elevation.rs`).
 
 use crate::cube::CubeCoord;
 use crate::elevation::Elevation;
@@ -322,21 +313,27 @@ impl HeightCache {
     fn with_finest_tile<R>(&self, dir: DVec3, f: impl FnOnce(&HeightTile, CubeCoord) -> R) -> R {
         let c = CubeCoord::from_direction(dir);
         let key = TileKey::containing(c, self.finest_level);
+        let hit = LOCAL_TILES.with(|cell| {
+            cell.try_borrow().ok().and_then(|slots| {
+                slots
+                    .iter()
+                    .flatten()
+                    .find(|s| s.0 == self.id && s.1 == key)
+                    .map(|s| Arc::clone(&s.2))
+            })
+        });
+        if let Some(tile) = hit {
+            return f(&tile, c);
+        }
+        let tile = self.tile(key);
+        let out = f(&tile, c);
         LOCAL_TILES.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(s) = slots
-                .iter()
-                .flatten()
-                .find(|s| s.0 == self.id && s.1 == key)
-            {
-                return f(&s.2, c);
+            if let Ok(mut slots) = cell.try_borrow_mut() {
+                slots.rotate_right(1);
+                slots[0] = Some((self.id, key, tile));
             }
-            let tile = self.tile(key);
-            let out = f(&tile, c);
-            slots.rotate_right(1);
-            slots[0] = Some((self.id, key, tile));
-            out
-        })
+        });
+        out
     }
 
     /// Finest-resolution height (m) in direction `dir`.

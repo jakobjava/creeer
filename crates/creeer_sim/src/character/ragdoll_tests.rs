@@ -93,9 +93,23 @@ fn a_fallen_ragdoll_comes_to_rest_with_its_joints_held() {
     for _ in 0..600 {
         world.step();
     }
+    let worst_v = parts
+        .iter()
+        .map(|&p| {
+            (
+                p,
+                world.bodies[p].structure.velocity[0].length(),
+                world.bodies[p].structure.angular_velocity[0].length(),
+            )
+        })
+        .max_by(|a, b| (a.1 + a.2).total_cmp(&(b.1 + b.2)))
+        .unwrap();
     assert!(
         parts.iter().all(|&p| world.bodies[p].sleep.asleep),
-        "still moving after 10 s"
+        "still moving after 10 s: worst seg {} v={:.5} w={:.5}",
+        worst_v.0,
+        worst_v.1,
+        worst_v.2
     );
     // Lying on the ground: every segment low, the joints shut.
     for &p in &parts {

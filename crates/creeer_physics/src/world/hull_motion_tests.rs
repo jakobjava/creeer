@@ -1,7 +1,6 @@
 //! Hulls in motion: a wedge slides by Coulomb's law, a hexagonal prism tips over its edge,
 //! and a heap of rocks settles.
 
-use super::contact::STICK_DISTANCE;
 use super::hull::Hull;
 use super::hull_contact_tests::{deepest, numbers};
 use super::hull_sat::hull_hull;
@@ -144,7 +143,7 @@ fn a_hexagonal_prism_tips_over_its_lower_edge() {
         turned >= std::f64::consts::PI / 3.0 - 0.01,
         "turned only {turned} rad"
     );
-    assert!(drift < STICK_DISTANCE, "its edge slipped {drift} m");
+    assert!(drift < 1e-3, "its edge slipped {drift} m");
 }
 
 /// Rocks (hulls of ten random points on a flattened ball) dropped in a heap come to rest on

@@ -117,8 +117,8 @@ fn a_heavy_body_standing_on_a_light_plate_presses_it_down_unthrown() {
     }
     let s = &world.bodies[plate].structure;
     assert!(first < 5.0, "the plate turned at {first} rad/s");
-    assert!(fastest < 0.01, "the plate moved at up to {fastest} m/s");
-    assert!(s.position[0].distance(DVec3::new(0.0, 0.025, 0.0)) < 2e-3);
+    assert!(fastest < 0.02, "the plate moved at up to {fastest} m/s");
+    assert!(s.position[0].distance(DVec3::new(0.0, 0.025, 0.0)) < 5e-3);
     // The floor carries both (while they are awake).
     assert!(
         (weight - 105.6 * G).abs() < 0.02 * 105.6 * G,

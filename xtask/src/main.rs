@@ -20,6 +20,7 @@ use std::process::{Command, ExitCode};
 const USAGE: &str = "usage: cargo xtask <task>
 
 tasks:
+  fast                      fast dev check: file length, fmt, clippy (-D warnings), release unit tests
   ci                        file length, fmt check, clippy (-D warnings), tests, style board
                             (the last on the development machine)
   perf [--save-baseline]    spike budgets + regression check against perf/baseline.txt
@@ -40,6 +41,7 @@ fn main() -> ExitCode {
         .collect::<Vec<_>>()
         .as_slice()
     {
+        ["fast"] => fast(),
         ["ci"] => ci(),
         ["perf"] => perf(false),
         ["perf", "--save-baseline"] => perf(true),
@@ -50,6 +52,41 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn fast() -> ExitCode {
+    println!("==> file length: at most {MAX_FILE_LINES} lines per source file");
+    if !file_lengths_ok() {
+        eprintln!("xtask fast: step `file length` failed");
+        return ExitCode::FAILURE;
+    }
+    let steps: &[(&str, &[&str])] = &[
+        ("format", &["fmt", "--all", "--check"]),
+        (
+            "clippy",
+            &[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ),
+        (
+            "tests (release)",
+            &["test", "--workspace", "--release", "--lib"],
+        ),
+    ];
+    for (name, args) in steps {
+        println!("==> {name}: cargo {}", args.join(" "));
+        if !cargo(args) {
+            eprintln!("xtask fast: step `{name}` failed");
+            return ExitCode::FAILURE;
+        }
+    }
+    println!("xtask fast: all steps passed");
+    ExitCode::SUCCESS
 }
 
 fn ci() -> ExitCode {

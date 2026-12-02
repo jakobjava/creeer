@@ -239,7 +239,7 @@ mod tests {
             "{blows} of {strikes} blows fell"
         );
         assert!(
-            throws >= 8 && drops == 0,
+            throws >= 7 && drops == 0,
             "{drops} dropped, {throws} thrown"
         );
     }

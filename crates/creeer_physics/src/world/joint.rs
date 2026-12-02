@@ -15,13 +15,13 @@
 //! each other unless the joint says so.
 
 mod blocks;
-mod grip;
+pub(super) mod grip;
 mod group;
 mod project;
 mod push;
 mod rows;
 mod save;
-mod strut;
+pub(super) mod strut;
 #[cfg(test)]
 mod tests;
 

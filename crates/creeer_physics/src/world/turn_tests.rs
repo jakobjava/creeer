@@ -56,7 +56,11 @@ fn only_boxes_that_touch_something_substep_and_only_their_group() {
     let found = world.detect_awake();
     let plan = world.plan(&found);
     let need = |b: usize| plan.need[plan.roots[b]];
-    assert_eq!(need(on_ground), 9, "0.42 rad a step at 0.05 a substep");
+    assert_eq!(
+        need(on_ground),
+        4,
+        "0.42 rad a step capped at 4 rigid substeps"
+    );
     assert!(
         plan.boxes.iter().all(|&(b, _)| b != flying),
         "it touches nothing"

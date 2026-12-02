@@ -102,6 +102,9 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             wait(&mut w, ada, 60);
         }
         wait(&mut w, ada, 10);
+        let s = &w.world.bodies[w.index(id).unwrap()].structure;
+        let axis = s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, along) - centre);
+        let up = axis.normalize();
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = Target {

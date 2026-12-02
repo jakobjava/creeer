@@ -241,6 +241,19 @@ impl World {
         w.put(&self.left.stepped);
         // (Version 8 on.)
         w.put(&self.joints);
+        // (Version 15 on: TGS contact warm-start cache, sorted for deterministic bytes.)
+        let mut warm: Vec<_> = self.tgs_warm.iter().map(|(&k, &v)| (k, v)).collect();
+        warm.sort_by_key(|&(k, _)| k);
+        w.varint(warm.len() as u64);
+        for ((a, b, q), (fn_prev, ft)) in warm {
+            w.put(&a);
+            w.put(&b);
+            for c in q {
+                w.put(&c.cast_unsigned());
+            }
+            w.f64(fn_prev);
+            w.put(&ft);
+        }
         w.finish()
     }
 
@@ -298,6 +311,23 @@ impl World {
                 return Err(r.error("a joint on a body the world lacks"));
             }
             world.joints = joints;
+        }
+        if r.version() >= 15 {
+            for _ in 0..r.count(8)? {
+                let a: usize = r.get()?;
+                let b: usize = r.get()?;
+                if a >= n || (b != usize::MAX && b >= n) {
+                    return Err(r.error("a warm contact on a body the world lacks"));
+                }
+                let q = [
+                    r.get::<u32>()?.cast_signed(),
+                    r.get::<u32>()?.cast_signed(),
+                    r.get::<u32>()?.cast_signed(),
+                ];
+                let fn_prev = r.finite()?;
+                let ft = r.get()?;
+                world.tgs_warm.insert((a, b, q), (fn_prev, ft));
+            }
         }
         r.end()?;
         Ok(world)

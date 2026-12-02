@@ -60,6 +60,7 @@ impl World {
             .collect();
         self.contacts.clear();
         self.groups.clear();
+        self.tgs_warm.clear();
     }
 
     /// Takes out the bodies `pick` chooses, in their order, and returns them with each old

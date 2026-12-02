@@ -239,8 +239,10 @@ fn planet_physics_is_bit_identical_across_platforms() {
     // 0x4286_a939_2f61_b08c. Then for G2.0's contacts between bodies (ADR-0024): a face's
     // corners on B keeping their stick offset from step to step, and an edge lying across a
     // face pressing as that face's patch, after 0xf693_96db_e738_02d4 (made together).
+    // Then for G2P's deterministic f64 TGS rigid-body solver and sparse curved-ground manifolds
+    // (2026-12-01), after 0xbd5f_e4db_4225_6f9d.
     assert_eq!(
-        hash, 0xbd5f_e4db_4225_6f9d,
+        hash, 0xd58d_fcd9_2406_08f4,
         "planet physics hash {hash:#018x}"
     );
 }

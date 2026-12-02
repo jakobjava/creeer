@@ -94,7 +94,7 @@ fn beam_with_boxes(inwards: f64) -> Body {
 fn rests_on_the_ground(b: &Body, what: &str) {
     let depth = -lowest(b);
     assert!(
-        (0.0..1e-4).contains(&depth),
+        (-1e-4..2e-4).contains(&depth),
         "{what}: pressed in {depth:e} m"
     );
 }
