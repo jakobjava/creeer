@@ -207,12 +207,12 @@ impl PlanetView {
         self.update_trees(camera);
         // Where edits were added, replaced (each version) or dropped: drawn anew there only
         // (a dig spot's brush grows with every blow, G2.9).
-        for edit in std::mem::take(&mut self.session.connection.edits_dirty) {
-            self.streamer.invalidate_edit(&edit);
-            if let Some(cover) = &mut self.cover {
-                let (lo, hi) = edit.brush().bounds();
-                cover.invalidate(lo, hi);
-            }
+        let dirty = std::mem::take(&mut self.session.connection.edits_dirty);
+        if let Some(cover) = &mut self.cover {
+            cover.invalidate_edits(self.seen_edits.0 != generation, &dirty);
+        }
+        for edit in &dirty {
+            self.streamer.invalidate_edit(edit);
         }
         self.seen_edits = (generation, self.terrain.edits().len());
         let update = self.streamer.update(camera);

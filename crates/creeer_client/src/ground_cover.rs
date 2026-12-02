@@ -51,9 +51,13 @@ struct Cell {
 /// The decoratives about the camera.
 pub struct GroundCover {
     cells: HashMap<Key, Cell>,
-    asked: HashSet<Key>,
-    ask: Sender<Key>,
-    done: Receiver<(Key, Cell)>,
+    /// In-flight requests and the edit generation each was requested at.
+    asked: HashMap<Key, u64>,
+    ask: Sender<(Key, u64)>,
+    done: Receiver<(Key, u64, Cell)>,
+    /// Incremented whenever terrain edits invalidate cells so stale pre-edit worker results are
+    /// discarded instead of floating over newly dug ground.
+    generation: u64,
     /// Cell side in face units.
     step: f64,
     /// Where the wanted cells were last worked out, and they.
@@ -78,13 +82,13 @@ impl GroundCover {
             colours,
             step: CELL / terrain.planet().radius,
         };
-        let (ask, asked_rx) = channel::<Key>();
+        let (ask, asked_rx) = channel::<(Key, u64)>();
         let (done_tx, done) = channel();
         std::thread::Builder::new()
             .name("ground cover".into())
             .spawn(move || {
-                for key in asked_rx {
-                    if done_tx.send((key, builder.cell(key))).is_err() {
+                for (key, epoch) in asked_rx {
+                    if done_tx.send((key, epoch, builder.cell(key))).is_err() {
                         return;
                     }
                 }
@@ -92,21 +96,45 @@ impl GroundCover {
             .expect("a thread for the ground cover");
         Self {
             cells: HashMap::new(),
-            asked: HashSet::new(),
+            asked: HashMap::new(),
             ask,
             done,
+            generation: 0,
             step: CELL / terrain.planet().radius,
             wanted: (DVec3::splat(f64::NAN), Vec::new()),
         }
     }
 
-    /// Forgets the cells an edit reaches (from `lo` to `hi`), to be filled again.
+    /// Forgets the cells an edit reaches (from `lo` to `hi`), and invalidates any in-flight
+    /// worker builds so pre-edit cells cannot arrive later and float over dug ground.
     pub fn invalidate(&mut self, lo: DVec3, hi: DVec3) {
-        let middle = (lo + hi) * 0.5;
-        let reach = (hi - lo).length() * 0.5 + CELL * 1.5;
+        self.generation += 1;
+        let pad = DVec3::splat(CELL * 1.5);
+        let (blo, bhi) = (lo - pad, hi + pad);
         self.cells
-            .retain(|_, c| (c.origin - middle).length() > reach);
+            .retain(|_, c| !(c.origin.cmpge(blo).all() && c.origin.cmple(bhi).all()));
+        self.asked.clear();
         self.wanted.0 = DVec3::splat(f64::NAN);
+    }
+
+    /// Drops all cached and in-flight cells (e.g. when the terrain edit log is replaced).
+    pub fn invalidate_all(&mut self) {
+        self.generation += 1;
+        self.cells.clear();
+        self.asked.clear();
+        self.wanted.0 = DVec3::splat(f64::NAN);
+    }
+
+    /// Invalidates cells touched by `edits` (or everything if `full_reload` is set).
+    pub fn invalidate_edits(&mut self, full_reload: bool, edits: &[creeer_terrain::edits::Edit]) {
+        if full_reload {
+            self.invalidate_all();
+            return;
+        }
+        for edit in edits {
+            let (lo, hi) = edit.brush().bounds();
+            self.invalidate(lo, hi);
+        }
     }
 
     /// This frame's decoratives about `camera` (tufts, grit), camera-relative, `forward` the
@@ -117,9 +145,13 @@ impl GroundCover {
         forward: DVec3,
         things: &[(DVec3, f64)],
     ) -> (Vec<CoverInstance>, Vec<CoverInstance>) {
-        for (key, cell) in self.done.try_iter() {
-            self.asked.remove(&key);
-            self.cells.insert(key, cell);
+        for (key, epoch, cell) in self.done.try_iter() {
+            if self.asked.get(&key) == Some(&epoch) {
+                self.asked.remove(&key);
+            }
+            if epoch == self.generation {
+                self.cells.insert(key, cell);
+            }
         }
         if (camera - self.wanted.0).length() > 1.0 || self.wanted.0.is_nan() {
             self.wanted = (camera, self.cells_near(camera));
@@ -127,8 +159,9 @@ impl GroundCover {
             self.cells.retain(|k, _| keep.contains(k));
         }
         for key in &self.wanted.1 {
-            if !self.cells.contains_key(key) && self.asked.insert(*key) {
-                let _ = self.ask.send(*key);
+            if !self.cells.contains_key(key) && !self.asked.contains_key(key) {
+                self.asked.insert(*key, self.generation);
+                let _ = self.ask.send((*key, self.generation));
             }
         }
         let (mut tufts, mut grit) = (Vec::new(), Vec::new());

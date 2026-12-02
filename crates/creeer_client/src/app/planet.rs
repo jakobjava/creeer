@@ -136,7 +136,6 @@ impl Running {
         }
         planet.advance_day(dt);
         planet.update_terrain(&mut self.renderer, self.camera.position);
-        planet.update_cover(&mut self.renderer, &self.camera);
 
         let build_start = Instant::now();
         self.scene.clear();
@@ -207,6 +206,9 @@ impl Running {
                 planet.session.connection.eyes = None;
             }
         }
+        // Ground cover is uploaded camera-relative: compute after the final eye camera position
+        // is settled so tufts and grit stay locked to the ground while walking or stooping.
+        planet.update_cover(&mut self.renderer, &self.camera);
         self.scene_build_times.push(build_start.elapsed());
         // What is heard of this frame (ADR-0037; the people's feet as just drawn).
         let mut sound = std::mem::take(&mut planet.sound);

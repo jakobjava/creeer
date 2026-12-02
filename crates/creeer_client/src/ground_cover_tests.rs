@@ -70,3 +70,56 @@ fn nothing_stands_on_dug_ground() {
     );
     assert_eq!(inside(&after), 0, "decoratives in a hole");
 }
+
+/// An edit arriving while pre-edit cells are still in-flight on the worker thread must not leave
+/// stale decoratives floating over a newly dug gully (the `--bridge` startup race).
+#[test]
+fn invalidate_discards_in_flight_pre_edit_cells() {
+    let data = creeer_data::Data::base();
+    let terrain = Arc::new(Terrain::new(
+        Planet::load(&data, "planets/home.ron").expect("the home planet"),
+    ));
+    let spawn = creeer_server::world::spawn_point(&terrain);
+    let up = spawn.normalize();
+    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let cam = spawn + up * 1.7;
+
+    let mut cover = GroundCover::new(&terrain);
+    // Queue pre-edit cells around spawn (in-flight on worker thread).
+    let _ = cover.frame(cam, east, &[]);
+
+    // Dig a gully capsule 4 m east of spawn and invalidate immediately while worker runs.
+    let mid = spawn + east * 4.0 - up * 0.4;
+    let brush = Brush::Capsule {
+        a: mid - north * 6.0,
+        b: mid + north * 6.0,
+        radius: 1.4,
+    };
+    terrain.edit(Edit::Dig(brush));
+    let (lo, hi) = brush.bounds();
+    cover.invalidate(lo, hi);
+
+    // Wait for all post-edit cells to finish building.
+    let mut final_cover = (Vec::new(), Vec::new());
+    for _ in 0..400 {
+        final_cover = cover.frame(cam, east, &[]);
+        if cover.asked.is_empty() && !cover.cells.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(cover.asked.is_empty(), "cover worker did not finish");
+    assert!(
+        !final_cover.0.is_empty() || !final_cover.1.is_empty(),
+        "bank should still have cover"
+    );
+    // Zero decoratives floating in air over the dug gully.
+    for inst in final_cover.0.iter().chain(&final_cover.1) {
+        let world = cam + Vec3::from_array(inst.position).as_dvec3();
+        assert!(
+            terrain.density(world).abs() < 0.05,
+            "floating decorative at density {:.3} m",
+            terrain.density(world)
+        );
+    }
+}
