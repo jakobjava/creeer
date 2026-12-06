@@ -169,7 +169,7 @@ impl Running {
             crate::builder_draw::draw_crossings(&mut self.lines, &self.camera, c);
         }
         if let Some(people) = &mut self.people {
-            // In first person the player's own body is seen from within, its head sunk into it
+            // In first person the player's own body is drawn without head, neck or headgear
             // (G2.11: their own arms and hands at work; not drawn, the part floated). Not drawn
             // when down (the eyes in its head) or with the third person's camera by its head.
             let own = (planet.session.connection.welcome.as_ref()).map(|w| w.avatar.0);

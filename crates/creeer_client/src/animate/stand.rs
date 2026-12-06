@@ -86,8 +86,10 @@ impl State {
         self.centre = centre;
         let along = self.velocity - up * self.velocity.dot(up);
         let speed = along.length();
-        if speed > STILL {
-            let want = along / speed;
+        if let Some(want) = (self.looking)
+            .and_then(|w| w.reject_from(up).try_normalize())
+            .or_else(|| (speed > STILL).then(|| along / speed))
+        {
             let angle = self.heading.angle_between(want);
             let step = (TURN * dt / angle.max(1e-9)).min(1.0);
             self.heading = self.heading.lerp(want, step).normalize_or(want);

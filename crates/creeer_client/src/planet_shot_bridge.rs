@@ -64,7 +64,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         play(&mut view, 0.1)?;
     }
     let look = value("--look").unwrap_or_else(|| "near".into());
-    let camera = camera(&site, &look)?;
+    let mut camera = camera(&site, &look)?;
     let mut renderer = pollster::block_on(Renderer::new_headless(SIZE))?;
     let meshes = DemoMeshes::register_for(&mut renderer);
     // The terrain first: the world goes on in real time, and the frame is of a moment.
@@ -104,10 +104,19 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut people = crate::people::People::register(&mut renderer)?;
     // From the eyes, the player's own body seen from within, as the game's first person draws it.
     let own = (view.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
-    people.first_person = own.filter(|_| look == "near");
+    let fp = matches!(look.as_str(), "near" | "down");
+    people.first_person = own.filter(|_| fp);
+    people.looking = fp.then(|| camera.forward());
     let terrain = std::sync::Arc::clone(&view.terrain);
     let ground = crate::people_ground::PlanetGround { terrain: &terrain };
+    if fp {
+        people.draw(&snapshot.people, 1.0, &ground, &mut Scene::default());
+        people.draw(&snapshot.people, 1.0, &ground, &mut Scene::default());
+    }
     people.draw(&snapshot.people, 0.0, &ground, &mut scene);
+    if fp && let Some(eye) = people.eye() {
+        camera.position = eye;
+    }
     let tick = view.session.tick_times().map_or(0, |t| t.1);
     let ui = egui::Context::default();
     let mut output = ui.run_ui(raw_input(), |ui| hud(ui.ctx(), &view, &camera, &seen, tick));
@@ -194,6 +203,11 @@ fn camera(site: &BridgeSite, look: &str) -> Result<Camera, String> {
     let middle = site.middle;
     Ok(match look {
         "near" => bridge_site::camera(site),
+        "down" => {
+            let mut cam = bridge_site::camera(site);
+            cam.pitch = -(std::f64::consts::FRAC_PI_2 - 0.01);
+            cam
+        }
         "side" => towards(middle + site.along * 5.0 + up * 0.6, middle - up * 0.4),
         "deck" => towards(
             middle + site.across * 1.6 + up * 1.7,
