@@ -205,15 +205,31 @@ impl DraftPad {
         }
         let mut open = self.open;
         let screen = ctx.content_rect().size();
-        egui::Window::new("Drafting Pad (2D Pen & Paper)")
+        let paper_frame = egui::Frame::window(&egui::Style::default())
+            .fill(egui::Color32::from_rgb(246, 243, 236))
+            .stroke(egui::Stroke::new(
+                1.2,
+                egui::Color32::from_rgb(176, 170, 158),
+            ));
+        egui::Window::new("Pen & Paper")
             .open(&mut open)
+            .frame(paper_frame)
             .resizable(true)
             .default_size(egui::vec2(
-                (screen.x * 0.84).clamp(640.0, 1340.0),
-                (screen.y * 0.84).clamp(480.0, 780.0),
+                (screen.x * 0.86).clamp(660.0, 1360.0),
+                (screen.y * 0.86).clamp(500.0, 800.0),
             ))
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
+                // Warm white paper-and-ink style inside the window instead of dark CAD chrome.
+                let mut visuals = egui::Visuals::light();
+                visuals.panel_fill = egui::Color32::from_rgb(246, 243, 236);
+                visuals.window_fill = egui::Color32::from_rgb(246, 243, 236);
+                visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(235, 230, 220);
+                visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(224, 217, 204);
+                visuals.selection.bg_fill = egui::Color32::from_rgb(176, 54, 42);
+                visuals.override_text_color = Some(egui::Color32::from_rgb(32, 30, 28));
+                ui.style_mut().visuals = visuals;
                 self.top_folio_bar(ui);
                 ui.separator();
                 self.sheet_tabs_bar(ui);

@@ -1,4 +1,4 @@
-//! Toolbar and sheet-tab bar widgets for the 2D white-paper drafting pad (ADR-0044).
+//! Pen & paper toolbar and sheet-tab strips (warm paper-and-ink drafting desk controls, ADR-0044).
 
 use super::DraftPad;
 use super::tools::{DraftTool, PRESETS};
@@ -10,19 +10,19 @@ impl DraftPad {
         ui.horizontal_wrapped(|ui| {
             ui.label("Folio:");
             ui.add(egui::TextEdit::singleline(&mut self.folio.name).desired_width(140.0));
-            if ui.button("Save").clicked() {
+            if ui.button("Save Sheet Set").clicked() {
                 self.save_folio();
             }
             egui::ComboBox::from_id_salt("load_folio")
-                .selected_text("Load...")
-                .width(110.0)
+                .selected_text("Open Folio...")
+                .width(120.0)
                 .show_ui(ui, |ui| {
-                    if ui.selectable_label(false, "Starter: Footbridge").clicked() {
+                    if ui.selectable_label(false, "Footbridge (starter)").clicked() {
                         self.push_undo();
                         self.folio = Folio::starter_footbridge();
                         self.active_sheet = 0;
                         self.selected = None;
-                        self.status = Some("Loaded starter Footbridge".into());
+                        self.status = Some("Opened Footbridge".into());
                     }
                     for name in self.saved_names.clone() {
                         if ui.selectable_label(false, &name).clicked() {
@@ -30,7 +30,7 @@ impl DraftPad {
                         }
                     }
                 });
-            if ui.button("New Blank").clicked() {
+            if ui.button("Fresh Sheet").clicked() {
                 self.push_undo();
                 self.folio = Folio::blank("Untitled");
                 self.active_sheet = 0;
@@ -65,15 +65,15 @@ impl DraftPad {
                     self.drag_start = None;
                 }
             }
-            if ui.button("+ Sheet").clicked() {
+            if ui.button("+ Page").clicked() {
                 self.push_undo();
                 let n = self.folio.sheets.len() + 1;
                 self.folio
                     .sheets
-                    .push(Sheet::new(format!("Sheet {n}"), SheetPlane::Side, 0.0));
+                    .push(Sheet::new(format!("Page {n}"), SheetPlane::Side, 0.0));
                 self.active_sheet = self.folio.sheets.len() - 1;
             }
-            if ui.button("Duplicate").clicked() {
+            if ui.button("Trace Copy").clicked() {
                 self.push_undo();
                 let mut copy = self.folio.sheets[self.active_sheet].clone();
                 copy.name = format!("{} copy", copy.name);
@@ -81,19 +81,18 @@ impl DraftPad {
                 self.folio.sheets.push(copy);
                 self.active_sheet = self.folio.sheets.len() - 1;
             }
-            if self.folio.sheets.len() > 1 && ui.button("Remove Sheet").clicked() {
+            if self.folio.sheets.len() > 1 && ui.button("Tear Page").clicked() {
                 self.push_undo();
                 self.folio.sheets.remove(self.active_sheet);
                 self.clamp_sheet();
                 self.selected = None;
             }
-        });
-        ui.horizontal_wrapped(|ui| {
+            ui.separator();
             let sheet = &mut self.folio.sheets[self.active_sheet];
-            ui.label("Sheet:");
-            ui.add(egui::TextEdit::singleline(&mut sheet.name).desired_width(120.0));
+            ui.add(egui::TextEdit::singleline(&mut sheet.name).desired_width(105.0));
             egui::ComboBox::from_id_salt("sheet_plane")
                 .selected_text(sheet.plane.label())
+                .width(88.0)
                 .show_ui(ui, |ui| {
                     for plane in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
                         ui.selectable_value(&mut sheet.plane, plane, plane.label());
@@ -104,9 +103,9 @@ impl DraftPad {
             ui.add(
                 egui::DragValue::new(&mut sheet.offset)
                     .speed(0.05)
-                    .fixed_decimals(3),
+                    .fixed_decimals(2),
             );
-            if ui.button("Mirror Horizontal").clicked() {
+            if ui.button("Flip L/R").clicked() {
                 self.push_undo();
                 self.folio.sheets[self.active_sheet].mirror_u(0.0);
             }
@@ -116,10 +115,10 @@ impl DraftPad {
     pub(super) fn tool_and_snap_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             for (tool, label) in [
-                (DraftTool::Member, "Member"),
-                (DraftTool::Line, "Pencil Line"),
-                (DraftTool::Circle, "Pencil Circle"),
-                (DraftTool::Select, "Select"),
+                (DraftTool::Member, "Ink Pen"),
+                (DraftTool::Line, "Pencil"),
+                (DraftTool::Circle, "Compass"),
+                (DraftTool::Select, "Pick / Erase"),
             ] {
                 if ui.selectable_label(self.tool == tool, label).clicked() {
                     self.tool = tool;
@@ -145,21 +144,20 @@ impl DraftPad {
                 }
             }
             ui.separator();
-            ui.label("Length (m):");
+            ui.label("Ruler (m):");
             ui.add(
                 egui::TextEdit::singleline(&mut self.typed_len)
-                    .hint_text("auto")
-                    .desired_width(48.0),
+                    .hint_text("free")
+                    .desired_width(46.0),
             );
-            ui.separator();
             let grid_label = if self.snap.grid_step <= 0.0 {
-                "Grid: Off".to_owned()
+                "Squares: Off".to_owned()
             } else {
-                format!("Grid: {:.2}m", self.snap.grid_step)
+                format!("{:.2} m", self.snap.grid_step)
             };
             egui::ComboBox::from_id_salt("grid_snap")
                 .selected_text(grid_label)
-                .width(88.0)
+                .width(74.0)
                 .show_ui(ui, |ui| {
                     for (val, txt) in [
                         (0.10, "0.10 m"),
@@ -170,9 +168,9 @@ impl DraftPad {
                         ui.selectable_value(&mut self.snap.grid_step, val, txt);
                     }
                 });
-            ui.checkbox(&mut self.snap.endpoints, "Pts");
-            ui.checkbox(&mut self.snap.angles, "15°");
-            ui.checkbox(&mut self.snap.cross_refs, "Refs");
+            ui.checkbox(&mut self.snap.endpoints, "Corners");
+            ui.checkbox(&mut self.snap.angles, "Set Square 15°");
+            ui.checkbox(&mut self.snap.cross_refs, "Page Marks");
             ui.separator();
             if ui
                 .add_enabled(!self.undo.is_empty(), egui::Button::new("Undo"))
@@ -187,12 +185,12 @@ impl DraftPad {
                 self.do_redo();
             }
             if ui
-                .add_enabled(self.selected.is_some(), egui::Button::new("Delete"))
+                .add_enabled(self.selected.is_some(), egui::Button::new("Erase"))
                 .clicked()
             {
                 self.delete_selected();
             }
-            if ui.button("Reset View").clicked() {
+            if ui.button("Center Page").clicked() {
                 self.pan = [0.0, 0.5];
                 self.zoom = 180.0;
             }

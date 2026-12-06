@@ -1,21 +1,24 @@
-//! White-paper primitives: metric grid, cross-sheet ticks, pencil guides, and scaled ink members.
+//! Real pen-and-paper drafting rendering: pale-blue quadrille engineering paper, deterministic
+//! hand-inked strokes with architectural corner overshoots, 45° graphite hatching, compass arcs,
+//! and red drafting-pencil dimension callouts (G3.0, ADR-0044).
 
 use creeer_building::draft::{CrossRef, Guide, PlannedMember};
-use creeer_ui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke};
+use creeer_ui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 
-pub(super) const PAPER_BG: Color32 = Color32::from_rgb(250, 248, 244);
-pub(super) const INK: Color32 = Color32::from_rgb(28, 32, 38);
-pub(super) const SELECTED_INK: Color32 = Color32::from_rgb(26, 98, 178);
-pub(super) const DIM_TEXT: Color32 = Color32::from_rgb(156, 46, 38);
-pub(super) const SNAP_BADGE: Color32 = Color32::from_rgb(26, 128, 86);
+pub(super) const PAPER_BG: Color32 = Color32::from_rgb(252, 251, 247);
+pub(super) const PAPER_EDGE: Color32 = Color32::from_rgb(198, 192, 180);
+pub(super) const INK: Color32 = Color32::from_rgb(30, 32, 38);
+pub(super) const RED_PENCIL: Color32 = Color32::from_rgb(176, 54, 42);
+pub(super) const GRAPHITE: Color32 = Color32::from_rgb(112, 118, 126);
 
-const GRID_MINOR: Color32 = Color32::from_rgb(233, 229, 220);
-const GRID_MAJOR: Color32 = Color32::from_rgb(206, 200, 189);
-const AXIS_LINE: Color32 = Color32::from_rgb(142, 152, 162);
-const PENCIL: Color32 = Color32::from_rgb(132, 138, 146);
-const MEMBER_FILL: Color32 = Color32::from_rgb(232, 226, 214);
-const SELECTED_FILL: Color32 = Color32::from_rgb(212, 229, 248);
-const CROSS_REF: Color32 = Color32::from_rgb(168, 174, 182);
+// Classic white engineering-pad quadrille lines (very soft pale blue-grey).
+const QUAD_MINOR: Color32 = Color32::from_rgb(232, 240, 246);
+const QUAD_MAJOR: Color32 = Color32::from_rgb(202, 218, 232);
+const QUAD_AXIS: Color32 = Color32::from_rgb(148, 170, 190);
+const HATCH: Color32 = Color32::from_rgb(154, 152, 146);
+const MEMBER_WASH: Color32 = Color32::from_rgba_premultiplied(240, 236, 226, 175);
+const SELECTED_WASH: Color32 = Color32::from_rgba_premultiplied(248, 226, 220, 190);
+const CROSS_REF: Color32 = Color32::from_rgb(146, 156, 166);
 
 pub(super) fn sheet_to_screen(rect: Rect, pan: [f64; 2], zoom: f64, p: [f64; 2]) -> Pos2 {
     let c = rect.center();
@@ -34,6 +37,106 @@ pub(super) fn screen_to_sheet(rect: Rect, pan: [f64; 2], zoom: f64, s: Pos2) -> 
     ]
 }
 
+/// Deterministic tiny hand-drawn offset in `[-1, 1]` from a seed (zero frame-to-frame jitter).
+fn wobble(seed: u64) -> f32 {
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    #[allow(clippy::cast_precision_loss)]
+    let unit = (x & 0xFFFF) as f32 / 65535.0;
+    unit * 2.0 - 1.0
+}
+
+fn coord_seed(a: [f64; 2], b: [f64; 2], salt: u64) -> u64 {
+    let q = |v: f64| (v * 1000.0).round().to_bits();
+    q(a[0])
+        .wrapping_mul(31)
+        .wrapping_add(q(a[1]).wrapping_mul(17))
+        .wrapping_add(q(b[0]).wrapping_mul(13))
+        .wrapping_add(q(b[1]).wrapping_mul(7))
+        .wrapping_add(salt)
+}
+
+/// Draws a slightly hand-drawn ink line with optional subtle corner overshoot (`over` px).
+pub(super) fn ink_line(
+    painter: &egui::Painter,
+    a: Pos2,
+    b: Pos2,
+    stroke: Stroke,
+    over: f32,
+    seed: u64,
+) {
+    let d = b - a;
+    let len = d.length();
+    if len < 1.0 {
+        return;
+    }
+    let dir = d / len;
+    let perp = Vec2::new(-dir.y, dir.x);
+    let p0 = a - dir * over + perp * (wobble(seed) * 0.45);
+    let p2 = b + dir * over + perp * (wobble(seed ^ 1) * 0.45);
+    let mid = a.lerp(b, 0.5) + perp * (wobble(seed ^ 2) * 0.65);
+    painter.line_segment([p0, mid], stroke);
+    painter.line_segment([mid, p2], stroke);
+}
+
+/// Draws a dashed graphite pencil line between `a` and `b`.
+pub(super) fn dashed_pencil(painter: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke) {
+    let d = b - a;
+    let len = d.length();
+    if len < 1.0 {
+        return;
+    }
+    let dir = d / len;
+    let (dash, gap) = (7.0f32, 5.0f32);
+    let mut t = 0.0f32;
+    while t < len {
+        let t1 = (t + dash).min(len);
+        painter.line_segment([a + dir * t, a + dir * t1], stroke);
+        t += dash + gap;
+    }
+}
+
+/// Draws an architectural dimension callout with extension lines and diagonal `/` ticks.
+pub(super) fn draw_dimension(
+    painter: &egui::Painter,
+    a: Pos2,
+    b: Pos2,
+    offset_px: f32,
+    label: &str,
+    color: Color32,
+) {
+    let d = b - a;
+    let len = d.length();
+    if len < 18.0 {
+        return;
+    }
+    let dir = d / len;
+    let n = Vec2::new(-dir.y, dir.x);
+    let da = a + n * offset_px;
+    let db = b + n * offset_px;
+    let thin = Stroke::new(0.85, color);
+    // Witness lines and main dimension line.
+    painter.line_segment([a + n * 4.0, da + n * 4.0], thin);
+    painter.line_segment([b + n * 4.0, db + n * 4.0], thin);
+    painter.line_segment([da - dir * 4.0, db + dir * 4.0], thin);
+    // Classic 45° architectural tick marks at both ends.
+    let tick = (dir + n).normalized() * 4.5;
+    let tick_stroke = Stroke::new(1.5, color);
+    painter.line_segment([da - tick, da + tick], tick_stroke);
+    painter.line_segment([db - tick, db + tick], tick_stroke);
+    let mid = da.lerp(db, 0.5) + n * 9.0;
+    painter.text(
+        mid,
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(11.5),
+        color,
+    );
+}
+
+/// Draws the pale-blue engineering-pad quadrille grid and metric margin ticks.
 pub(super) fn draw_grid(painter: &egui::Painter, rect: Rect, pan: [f64; 2], zoom: f64) {
     let minor = if zoom >= 260.0 {
         0.10
@@ -56,23 +159,23 @@ pub(super) fn draw_grid(painter: &egui::Painter, rect: Rect, pan: [f64; 2], zoom
         (max_pt[1] / minor).ceil() as i64,
     );
 
-    let font = FontId::monospace(10.5);
+    let font = FontId::proportional(10.5);
     for iu in u0..=u1 {
         #[allow(clippy::cast_precision_loss)]
         let u = iu as f64 * minor;
         let x = sheet_to_screen(rect, pan, zoom, [u, 0.0]).x;
-        let (col, w) = grid_style(u);
+        let (col, w) = quad_style(u);
         painter.line_segment(
             [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
             Stroke::new(w, col),
         );
         if (u - u.round()).abs() < 1e-6 {
             painter.text(
-                Pos2::new(x + 3.0, rect.bottom() - 4.0),
+                Pos2::new(x + 3.0, rect.bottom() - 5.0),
                 Align2::LEFT_BOTTOM,
-                format!("{u:.0}m"),
+                format!("{u:.0} m"),
                 font.clone(),
-                AXIS_LINE,
+                QUAD_AXIS,
             );
         }
     }
@@ -80,30 +183,30 @@ pub(super) fn draw_grid(painter: &egui::Painter, rect: Rect, pan: [f64; 2], zoom
         #[allow(clippy::cast_precision_loss)]
         let v = iv as f64 * minor;
         let y = sheet_to_screen(rect, pan, zoom, [0.0, v]).y;
-        let (col, w) = grid_style(v);
+        let (col, w) = quad_style(v);
         painter.line_segment(
             [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
             Stroke::new(w, col),
         );
         if (v - v.round()).abs() < 1e-6 {
             painter.text(
-                Pos2::new(rect.left() + 4.0, y - 2.0),
+                Pos2::new(rect.left() + 6.0, y - 2.0),
                 Align2::LEFT_BOTTOM,
-                format!("{v:.0}m"),
+                format!("{v:.0} m"),
                 font.clone(),
-                AXIS_LINE,
+                QUAD_AXIS,
             );
         }
     }
 }
 
-fn grid_style(coord: f64) -> (Color32, f32) {
+fn quad_style(coord: f64) -> (Color32, f32) {
     if coord.abs() < 1e-6 {
-        (AXIS_LINE, 1.4)
+        (QUAD_AXIS, 1.2)
     } else if (coord - coord.round()).abs() < 1e-6 {
-        (GRID_MAJOR, 1.0)
+        (QUAD_MAJOR, 0.9)
     } else {
-        (GRID_MINOR, 0.7)
+        (QUAD_MINOR, 0.65)
     }
 }
 
@@ -121,7 +224,7 @@ pub(super) fn draw_cross_refs(
         painter.rect_stroke(
             box_r,
             0.0,
-            Stroke::new(1.0, CROSS_REF),
+            Stroke::new(0.9, CROSS_REF),
             egui::StrokeKind::Middle,
         );
         painter.line_segment(
@@ -143,25 +246,27 @@ pub(super) fn draw_guide(
     g: &Guide,
     selected: bool,
 ) {
-    let stroke = Stroke::new(
-        if selected { 1.8 } else { 1.0 },
-        if selected { SELECTED_INK } else { PENCIL },
-    );
+    let col = if selected { RED_PENCIL } else { GRAPHITE };
+    let stroke = Stroke::new(if selected { 1.5 } else { 0.95 }, col);
     match *g {
         Guide::Line { a, b } => {
             let sa = sheet_to_screen(rect, pan, zoom, a);
             let sb = sheet_to_screen(rect, pan, zoom, b);
-            painter.line_segment([sa, sb], stroke);
+            dashed_pencil(painter, sa, sb, stroke);
         }
         Guide::Circle { centre, radius } => {
             let sc = sheet_to_screen(rect, pan, zoom, centre);
             #[allow(clippy::cast_possible_truncation)]
             let r = (radius * zoom) as f32;
             painter.circle_stroke(sc, r, stroke);
+            // Compass pinhole cross at centre.
+            painter.line_segment([sc - Vec2::new(4.0, 0.0), sc + Vec2::new(4.0, 0.0)], stroke);
+            painter.line_segment([sc - Vec2::new(0.0, 4.0), sc + Vec2::new(0.0, 4.0)], stroke);
         }
     }
 }
 
+/// Draws a planned member in fountain-pen ink with corner overshoots and 45° graphite hatching.
 pub(super) fn draw_member(
     painter: &egui::Painter,
     rect: Rect,
@@ -178,35 +283,50 @@ pub(super) fn draw_member(
     let uy = (m.end[1] - m.start[1]) / len;
     let hw = 0.5 * m.width.max(0.01);
     let (nx, ny) = (-uy * hw, ux * hw);
-    let corners = [
+    let c = [
         [m.start[0] - nx, m.start[1] - ny],
         [m.end[0] - nx, m.end[1] - ny],
         [m.end[0] + nx, m.end[1] + ny],
         [m.start[0] + nx, m.start[1] + ny],
     ]
-    .map(|p| sheet_to_screen(rect, pan, zoom, p))
-    .to_vec();
-    let (fill, ink) = if selected {
-        (SELECTED_FILL, SELECTED_INK)
-    } else {
-        (MEMBER_FILL, INK)
-    };
-    painter.add(egui::Shape::convex_polygon(
-        corners,
-        fill,
-        Stroke::new(if selected { 2.0 } else { 1.4 }, ink),
-    ));
-    let sa = sheet_to_screen(rect, pan, zoom, m.start);
-    let sb = sheet_to_screen(rect, pan, zoom, m.end);
-    painter.line_segment([sa, sb], Stroke::new(0.7, AXIS_LINE));
-    if selected || zoom >= 120.0 {
-        let mid = sheet_to_screen(rect, pan, zoom, m.midpoint());
-        painter.text(
-            mid,
-            Align2::CENTER_CENTER,
-            format!("{len:.2}m"),
-            FontId::monospace(10.5),
-            if selected { SELECTED_INK } else { DIM_TEXT },
-        );
+    .map(|p| sheet_to_screen(rect, pan, zoom, p));
+
+    // Light paper wash underneath so overlapping members read clearly.
+    let wash = if selected { SELECTED_WASH } else { MEMBER_WASH };
+    painter.add(egui::Shape::convex_polygon(c.to_vec(), wash, Stroke::NONE));
+
+    // Subtle diagonal graphite timber-hatching lines along the member.
+    let screen_len = (c[1] - c[0]).length();
+    let hatch_step = 11.0f32;
+    let hatch_stroke = Stroke::new(0.7, if selected { RED_PENCIL } else { HATCH });
+    if screen_len > 14.0 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let steps = (screen_len / hatch_step).floor().min(200.0) as usize;
+        for k in 1..steps {
+            #[allow(clippy::cast_precision_loss)]
+            let t0 = (k as f32) / (steps as f32);
+            #[allow(clippy::cast_precision_loss)]
+            let t1 = ((k as f32) + 0.35).min(steps as f32) / (steps as f32);
+            painter.line_segment([c[0].lerp(c[1], t0), c[3].lerp(c[2], t1)], hatch_stroke);
+        }
+    }
+
+    // Hand-inked outline with slight architectural corner overshoot (3.5 px).
+    let ink_col = if selected { RED_PENCIL } else { INK };
+    let stroke = Stroke::new(if selected { 2.0 } else { 1.55 }, ink_col);
+    let seed = coord_seed(m.start, m.end, 0x51);
+    for (i, (a, b)) in [(c[0], c[1]), (c[1], c[2]), (c[2], c[3]), (c[3], c[0])]
+        .into_iter()
+        .enumerate()
+    {
+        ink_line(painter, a, b, stroke, 3.0, seed.wrapping_add(i as u64 * 11));
+    }
+
+    if selected {
+        let sa = sheet_to_screen(rect, pan, zoom, m.start);
+        let sb = sheet_to_screen(rect, pan, zoom, m.end);
+        #[allow(clippy::cast_possible_truncation)]
+        let off = ((hw * zoom) as f32) + 14.0;
+        draw_dimension(painter, sa, sb, off, &format!("{len:.2} m"), RED_PENCIL);
     }
 }
