@@ -163,7 +163,7 @@ mod tests {
             controls_seen: true,
             ..GameSettings::default()
         };
-        s.bindings.bind(Action::Fasten, Input::Key(KeyCode::KeyN));
+        s.bindings.bind(Action::Fasten, Input::Key(KeyCode::F8));
         let back = GameSettings::parse(&s.text()).expect("reads");
         assert_eq!(back.bindings, s.bindings);
         assert_eq!(back.controls.len(), 1);

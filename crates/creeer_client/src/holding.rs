@@ -186,6 +186,16 @@ impl Holding {
     /// Each frame: syncs newly picked-up parts, applies body heading and pending rotations, and
     /// sends the direct spatial hold to `connection`.
     pub fn update(&mut self, camera: &Camera, connection: &mut Connection) {
+        self.update_with_draft(camera, connection, None);
+    }
+
+    /// Like [`Self::update`], softly snapping to any nearby staked blueprint slot in `draft`.
+    pub fn update_with_draft(
+        &mut self,
+        camera: &Camera,
+        connection: &mut Connection,
+        draft: Option<&mut crate::draft_site::Drafting>,
+    ) {
         let view = camera.rotation();
         let load = connection.own_load();
         let up = connection.hold_origin().map_or(camera.up(), |(_, u)| u);
@@ -273,7 +283,25 @@ impl Holding {
             }
         }
         self.clear_pending();
-        let hold = connection.direct_hold(view, self.orientation, self.distance, braced);
+        let mut hold = connection.direct_hold(view, self.orientation, self.distance, braced);
+        if !braced
+            && !self.fine
+            && let (Some(h), Some(draft), Some(avatar), Some(load)) =
+                (&mut hold, draft, connection.avatar(), connection.own_load())
+            && let Some(creeer_net::entity::Kind::Body(shape, _)) = connection.kinds.get(&load)
+        {
+            let corners = crate::builder_draw::shape_corners(shape);
+            let (local_long, part_len) = crate::builder_draw::long_axis_and_len(&corners);
+            if let Some((sc, st, id)) = draft.snap_hold(
+                avatar.position + h.offset,
+                h.turn,
+                local_long,
+                part_len,
+                connection,
+            ) {
+                (h.offset, h.turn, draft.highlighted) = (sc - avatar.position, st, Some(id));
+            }
+        }
         connection.set_hold(hold);
     }
 

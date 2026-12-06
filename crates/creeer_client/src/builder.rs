@@ -125,6 +125,17 @@ impl Builder {
 
     /// Updates the placement preview each frame from `connection.inventory.placing` and `camera`.
     pub fn update(&mut self, camera: &Camera, connection: &Connection) {
+        self.update_with_draft(camera, connection, None);
+    }
+
+    /// Updates the placement preview, snapping to any nearby staked 2D blueprint slot in `draft`
+    /// unless `Ctrl` (`fine`) or 2-click span mode is active.
+    pub fn update_with_draft(
+        &mut self,
+        camera: &Camera,
+        connection: &Connection,
+        draft: Option<&mut crate::draft_site::Drafting>,
+    ) {
         let Some(placing) = connection.inventory.placing.as_ref() else {
             self.clear();
             return;
@@ -139,12 +150,30 @@ impl Builder {
         };
         let up = avatar.position.normalize();
         let eye = reach::eye(avatar.position, up);
-        let Some(hit) = connection.aim(camera.position, camera.forward(), BUILDER_REACH) else {
+        let hit = connection.aim(camera.position, camera.forward(), BUILDER_REACH);
+        let corners = shape_corners(&placing.shape);
+        let (local_long, part_len) = long_axis_and_len(&corners);
+
+        if self.span_a.is_none()
+            && !self.fine
+            && let Some(draft) = draft
+            && let Some(snapped) = draft.snap_builder(
+                camera,
+                hit.as_ref().map(|h| h.point),
+                eye,
+                BUILDER_REACH,
+                (local_long, part_len, self.edge, self.slide),
+                &placing.shape,
+                connection,
+            )
+        {
+            self.preview = Some(snapped);
+            return;
+        }
+        let Some(hit) = hit else {
             self.preview = None;
             return;
         };
-        let corners = shape_corners(&placing.shape);
-        let (local_long, part_len) = long_axis_and_len(&corners);
 
         let placement = if let Some(a) = self.span_a {
             self.solve_span(

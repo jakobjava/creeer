@@ -74,10 +74,10 @@ pub struct PlanetView {
     /// The trees about (G1.7), and the decoratives on the ground (G2.11).
     pub trees: Option<crate::tree_view::TreeView>,
     pub cover: Option<crate::ground_cover::GroundCover>,
-    /// Steering what the hands hold (G2.10).
+    /// Steering what the hands hold (G2.10), kinematic builder, and 2D drafting (G3.0).
     pub holding: crate::holding::Holding,
-    /// Kinematic surface placement and 2-click span builder (Option 1).
     pub builder: crate::builder::Builder,
+    pub draft: crate::draft_site::Drafting,
     /// The third-person camera's boom, and the first person's eyes as they stoop (G2.11).
     pub boom: crate::planet_camera::Boom,
     pub eyes: crate::planet_camera::Eyes,
@@ -153,6 +153,7 @@ impl PlanetView {
             inventory: false,
             holding: crate::holding::Holding::default(),
             builder: crate::builder::Builder::default(),
+            draft: crate::draft_site::Drafting::default(),
             boom: crate::planet_camera::Boom::default(),
             eyes: crate::planet_camera::Eyes::default(),
             loose: crate::loose_view::LooseView::new(&terrain),

@@ -65,6 +65,7 @@ pub(crate) fn draw(
         request = planet_ui::window(ctx, planet, camera);
     }
     crate::inventory_ui::window(ctx, planet, camera, &game.bindings);
+    planet.draft.pad.window(ctx);
     if screen.kit {
         let take = game.bindings.name(Action::Take);
         crate::kit_ui::window(ctx, &mut screen.kit, (planet, camera), &take);
@@ -82,6 +83,7 @@ pub(crate) fn draw(
         let hands = (inventory, held.as_deref());
         let keys = (&game.bindings, screen.creative);
         crate::hud_hands::draw(ctx, hands, tool.as_deref(), keys);
+        planet.draft.draw_hud(ctx, &game.bindings);
     }
     crate::inventory_ui::vitals(ctx, &planet.session.connection);
     if !game.controls_seen && screen.menu.is_none() {

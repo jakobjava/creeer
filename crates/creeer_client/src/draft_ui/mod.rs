@@ -1,0 +1,240 @@
+//! Pen & paper 2D drafting pad UI (G3.0, ADR-0044): strictly 2D white drafting paper organised
+//! into multi-sheet [`Folio`]s, saved as RON files in `drawings/`.
+
+mod bars;
+mod canvas;
+mod draw;
+pub mod tools;
+
+use creeer_building::draft::{Folio, Sheet, SheetPlane};
+use creeer_ui::egui;
+use std::path::{Path, PathBuf};
+use tools::{DraftTool, PRESETS, SnapSettings};
+
+/// Directory where user-saved Folios are stored as RON files.
+const DRAWINGS_DIR: &str = "drawings";
+
+/// Currently selected 2D item on the active sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Selection {
+    Member(usize),
+    Guide(usize),
+}
+
+/// Interactive state of the 2D white-paper drafting pad.
+#[derive(Debug)]
+pub struct DraftPad {
+    pub open: bool,
+    pub folio: Folio,
+    pub active_sheet: usize,
+    pub tool: DraftTool,
+    pub preset: usize,
+    pub on_edge: bool,
+    pub snap: SnapSettings,
+    pub(super) pan: [f64; 2],
+    pub(super) zoom: f64,
+    pub(super) drag_start: Option<[f64; 2]>,
+    pub(super) typed_len: String,
+    pub(super) selected: Option<Selection>,
+    pub(super) undo: Vec<Folio>,
+    pub(super) redo: Vec<Folio>,
+    pub(super) status: Option<String>,
+    pub(super) saved_names: Vec<String>,
+    /// Set by clicking "Stake on Site" or "Clear Stake" inside the pad.
+    pub request_stake: bool,
+    pub request_clear_stake: bool,
+}
+
+impl Default for DraftPad {
+    fn default() -> Self {
+        let mut pad = Self {
+            open: false,
+            folio: Folio::starter_footbridge(),
+            active_sheet: 0,
+            tool: DraftTool::Member,
+            preset: 0,
+            on_edge: PRESETS[0].default_edge,
+            snap: SnapSettings::default(),
+            pan: [0.0, 0.5],
+            zoom: 180.0,
+            drag_start: None,
+            typed_len: String::new(),
+            selected: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            status: None,
+            saved_names: Vec::new(),
+            request_stake: false,
+            request_clear_stake: false,
+        };
+        pad.refresh_saved();
+        pad
+    }
+}
+
+impl DraftPad {
+    /// Records the current Folio on the undo stack before mutating it.
+    pub(super) fn push_undo(&mut self) {
+        self.undo.push(self.folio.clone());
+        if self.undo.len() > 64 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    pub(super) fn do_undo(&mut self) {
+        if let Some(prev) = self.undo.pop() {
+            self.redo.push(self.folio.clone());
+            self.folio = prev;
+            self.clamp_sheet();
+            self.selected = None;
+            self.drag_start = None;
+        }
+    }
+
+    pub(super) fn do_redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(self.folio.clone());
+            self.folio = next;
+            self.clamp_sheet();
+            self.selected = None;
+            self.drag_start = None;
+        }
+    }
+
+    pub(super) fn clamp_sheet(&mut self) {
+        if self.folio.sheets.is_empty() {
+            self.folio
+                .sheets
+                .push(Sheet::new("Side Elevation", SheetPlane::Side, 0.0));
+        }
+        self.active_sheet = self.active_sheet.min(self.folio.sheets.len() - 1);
+    }
+
+    fn refresh_saved(&mut self) {
+        let Ok(entries) = std::fs::read_dir(DRAWINGS_DIR) else {
+            self.saved_names.clear();
+            return;
+        };
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                (p.extension().and_then(|s| s.to_str()) == Some("ron"))
+                    .then(|| p.file_stem().and_then(|s| s.to_str()).map(str::to_owned))
+                    .flatten()
+            })
+            .collect();
+        names.sort();
+        self.saved_names = names;
+    }
+
+    pub(super) fn save_folio(&mut self) {
+        let safe = sanitise_name(&self.folio.name);
+        if safe.is_empty() {
+            self.status = Some("Give the Folio a name first".into());
+            return;
+        }
+        let dir = Path::new(DRAWINGS_DIR);
+        let path: PathBuf = dir.join(format!("{safe}.ron"));
+        let res = self.folio.to_ron().and_then(|text| {
+            std::fs::create_dir_all(dir)
+                .and_then(|()| std::fs::write(&path, text))
+                .map_err(|e| e.to_string())
+        });
+        match res {
+            Ok(()) => {
+                self.status = Some(format!("Saved {}", path.display()));
+                self.refresh_saved();
+            }
+            Err(e) => self.status = Some(format!("Save failed: {e}")),
+        }
+    }
+
+    pub(super) fn load_folio(&mut self, name: &str) {
+        let path = Path::new(DRAWINGS_DIR).join(format!("{name}.ron"));
+        match std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| Folio::from_ron(&t))
+        {
+            Ok(loaded) => {
+                self.push_undo();
+                self.folio = loaded;
+                self.active_sheet = 0;
+                self.selected = None;
+                self.drag_start = None;
+                self.status = Some(format!("Loaded {name}"));
+            }
+            Err(e) => self.status = Some(format!("Load failed: {e}")),
+        }
+    }
+
+    pub(super) fn delete_selected(&mut self) {
+        let Some(sel) = self.selected.take() else {
+            return;
+        };
+        self.push_undo();
+        let sheet = &mut self.folio.sheets[self.active_sheet];
+        match sel {
+            Selection::Member(i) if i < sheet.members.len() => {
+                sheet.members.remove(i);
+            }
+            Selection::Guide(i) if i < sheet.guides.len() => {
+                sheet.guides.remove(i);
+            }
+            _ => {}
+        }
+    }
+
+    /// Renders the white-paper 2D drafting pad window when `self.open` is true.
+    pub fn window(&mut self, ctx: &egui::Context) {
+        if !self.open {
+            return;
+        }
+        self.clamp_sheet();
+        if !ctx.egui_wants_keyboard_input() {
+            ctx.input(|i| {
+                if i.modifiers.ctrl && i.key_pressed(egui::Key::Z) {
+                    self.do_undo();
+                } else if i.modifiers.ctrl && i.key_pressed(egui::Key::Y) {
+                    self.do_redo();
+                } else if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
+                    self.delete_selected();
+                }
+            });
+        }
+        let mut open = self.open;
+        let screen = ctx.content_rect().size();
+        egui::Window::new("Drafting Pad (2D Pen & Paper)")
+            .open(&mut open)
+            .resizable(true)
+            .default_size(egui::vec2(
+                (screen.x * 0.84).clamp(640.0, 1340.0),
+                (screen.y * 0.84).clamp(480.0, 780.0),
+            ))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                self.top_folio_bar(ui);
+                ui.separator();
+                self.sheet_tabs_bar(ui);
+                ui.separator();
+                self.tool_and_snap_bar(ui);
+                ui.separator();
+                canvas::draw_canvas(self, ui);
+            });
+        self.open = open;
+    }
+}
+
+fn sanitise_name(name: &str) -> String {
+    name.trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}

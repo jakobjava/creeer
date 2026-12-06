@@ -60,13 +60,14 @@ impl Running {
             return self.holding().is_some_and(|h| h.key(action, pressed));
         }
         if action == Action::Look {
-            // In first-person with mouse captured, Right Click pins/cancels 2-click Span Point A.
+            // In first-person with mouse captured, Right Click cancels staking/tape or pins Span A.
             if self.captured {
                 if pressed
                     && let Some(planet) = &mut self.planet
-                    && planet
-                        .builder
-                        .toggle_span_pin(&self.camera, &planet.session.connection)
+                    && (planet.draft.cancel()
+                        || planet
+                            .builder
+                            .toggle_span_pin(&self.camera, &planet.session.connection))
                 {
                     return true;
                 }
@@ -96,6 +97,13 @@ impl Running {
                 self.release_keys();
                 true
             }
+            Action::DraftPad if self.planet.is_some() => {
+                if let Some(p) = &mut self.planet {
+                    p.draft.toggle_pad();
+                }
+                self.release_keys();
+                true
+            }
             Action::Profiler => {
                 self.profiler.toggle();
                 true
@@ -109,6 +117,9 @@ impl Running {
     /// solar system.
     fn use_at_crosshair(&mut self) -> bool {
         if let Some(planet) = &mut self.planet {
+            if planet.draft.click(&self.camera, &planet.session.connection) {
+                return true;
+            }
             planet.use_tool(&self.camera);
             return true;
         }
@@ -124,10 +135,8 @@ impl Running {
     /// The wheel turned `notches`: slides what the hands hold, zooms the map, or sets the
     /// flying speed.
     pub(super) fn wheel(&mut self, notches: f64) {
-        if self
-            .planet
-            .as_mut()
-            .is_some_and(|p| p.builder.wheel(notches))
+        if let Some(p) = &mut self.planet
+            && (p.draft.wheel(notches, p.builder.fine, p.builder.shift) || p.builder.wheel(notches))
         {
             return;
         }

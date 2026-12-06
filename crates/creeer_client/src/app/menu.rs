@@ -11,6 +11,15 @@ impl Running {
     /// Esc: lets go of what is open on top (a key being rebound, a page of the menu, the kit,
     /// the inventory), else opens or closes the menu.
     pub(super) fn escape(&mut self) {
+        if let Some(p) = &mut self.planet {
+            if p.draft.pad.open {
+                p.draft.pad.open = false;
+                return;
+            }
+            if p.draft.cancel() {
+                return;
+            }
+        }
         let inventory = self.planet.as_mut().map(|p| &mut p.inventory);
         match self.screen.escape(inventory) {
             Escaped::Opened => self.release_keys(),
@@ -127,7 +136,8 @@ impl Running {
                 planet.sound.set_volumes(volumes);
             }
         }
-        let walking = (self.planet.as_ref()).is_some_and(|p| p.walking && !p.inventory);
+        let walking =
+            (self.planet.as_ref()).is_some_and(|p| p.walking && !p.inventory && !p.draft.pad.open);
         let capture = walking && self.screen.menu.is_none() && !self.screen.kit;
         if capture != self.captured {
             self.captured = capture;

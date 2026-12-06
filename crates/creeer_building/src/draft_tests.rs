@@ -1,0 +1,94 @@
+use crate::draft::{Folio, Guide, PlannedMember, Sheet, SheetPlane};
+use creeer_math::Frame64;
+use creeer_math::glam::{DQuat, DVec3};
+
+#[test]
+fn sheet_planes_project_orthogonally_with_offsets() {
+    let origin = Frame64::new(DVec3::new(10.0, 20.0, 30.0), DQuat::IDENTITY);
+    let side = Sheet::new("Side", SheetPlane::Side, 0.45);
+    let front = Sheet::new("Front", SheetPlane::Front, -1.2);
+    let top = Sheet::new("Top", SheetPlane::Top, 0.175);
+
+    assert!((side.to_world(origin, 1.5, 0.8) - DVec3::new(11.5, 20.8, 30.45)).length() < 1e-12);
+    assert!((front.to_world(origin, 0.4, 1.1) - DVec3::new(8.8, 21.1, 30.4)).length() < 1e-12);
+    assert!((top.to_world(origin, -0.5, 0.3) - DVec3::new(9.5, 20.175, 30.3)).length() < 1e-12);
+}
+
+#[test]
+fn world_slots_are_right_handed_and_match_endpoints() {
+    let folio = Folio::starter_footbridge();
+    let origin = Frame64::new(
+        DVec3::new(100.0, 200.0, -50.0),
+        DQuat::from_rotation_y(0.73),
+    );
+    let slots = folio.world_slots(origin, None);
+    assert_eq!(slots.len(), 6 + 6 + 11);
+    for slot in &slots {
+        let len = (slot.end - slot.start).length();
+        assert!((len - slot.length).abs() < 1e-9);
+        assert!((slot.centre - 0.5 * (slot.start + slot.end)).length() < 1e-9);
+        assert!((slot.axis().dot((slot.end - slot.start) / len) - 1.0).abs() < 1e-9);
+        let x = slot.turn * DVec3::X;
+        let y = slot.turn * DVec3::Y;
+        let z = slot.turn * DVec3::Z;
+        assert!((x.cross(y).dot(z) - 1.0).abs() < 1e-9);
+    }
+    assert_eq!(folio.world_slots(origin, Some(0)).len(), 6);
+    assert_eq!(folio.world_slots(origin, Some(2)).len(), 11);
+}
+
+#[test]
+fn cross_references_detect_perpendicular_sheets() {
+    let folio = Folio::starter_footbridge();
+    // Deck Plan sits at height y = 0.175; the four handrail posts (two per side) pierce y = 0.175.
+    let refs = folio.cross_references(2);
+    assert!(
+        refs.len() >= 4,
+        "expected posts piercing deck plan, got {refs:?}"
+    );
+    assert!(
+        refs.iter()
+            .any(|r| (r.at[0] - (-1.1)).abs() < 1e-6 && (r.at[1] - (-0.45)).abs() < 1e-6),
+        "missing left-front post cross-ref: {refs:?}"
+    );
+}
+
+#[test]
+fn mirror_flips_members_and_guides_about_axis() {
+    let mut s = Sheet::new("Truss", SheetPlane::Side, 0.0);
+    s.guides.push(Guide::Line {
+        a: [0.2, 0.0],
+        b: [1.0, 1.0],
+    });
+    s.guides.push(Guide::Circle {
+        centre: [0.5, 0.5],
+        radius: 0.25,
+    });
+    s.members.push(PlannedMember {
+        start: [0.0, 0.0],
+        end: [1.2, 0.8],
+        width: 0.1,
+        thickness: 0.05,
+        part_name: None,
+        on_edge: false,
+    });
+    s.mirror_u(0.0);
+    assert!((s.members[0].start[0] - 0.0).abs() < 1e-12);
+    assert!((s.members[0].end[0] - (-1.2)).abs() < 1e-12);
+    assert!((s.members[0].end[1] - 0.8).abs() < 1e-12);
+    match s.guides[1] {
+        Guide::Circle { centre, radius } => {
+            assert!((centre[0] - (-0.5)).abs() < 1e-12);
+            assert!((radius - 0.25).abs() < 1e-12);
+        }
+        _ => panic!("expected circle"),
+    }
+}
+
+#[test]
+fn ron_round_trip_is_exact() {
+    let folio = Folio::starter_footbridge();
+    let ron = folio.to_ron().expect("serialize");
+    let loaded = Folio::from_ron(&ron).expect("deserialize");
+    assert_eq!(folio, loaded);
+}

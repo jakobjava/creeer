@@ -11,6 +11,7 @@ fn all() -> Vec<Action> {
             A::StressOverlay => {}
             A::Strip | A::Bind | A::Tool1 | A::Tool2 | A::Tool3 | A::Tool4 | A::ToolAway => {}
             A::Fasten | A::NextFastener | A::Unfasten | A::SetPost | A::StandOrLay | A::Roll => {}
+            A::DraftPad | A::StakeFolio | A::PrevSheet | A::NextSheet | A::Measure => {}
             A::Turn | A::Brace | A::Fine | A::Slide | A::Map | A::WarpUp | A::WarpDown => {}
             A::Engine => {}
         }
@@ -49,6 +50,11 @@ fn all() -> Vec<Action> {
         A::NextFastener,
         A::Unfasten,
         A::SetPost,
+        A::DraftPad,
+        A::StakeFolio,
+        A::PrevSheet,
+        A::NextSheet,
+        A::Measure,
         A::StandOrLay,
         A::Roll,
         A::Turn,
@@ -144,11 +150,11 @@ fn esc_the_wheel_and_fixed_actions_are_not_moved() {
 #[test]
 fn the_players_changes_are_kept_by_id_and_come_back_the_same() {
     let mut b = Bindings::default();
-    b.bind(A::Fasten, Input::Key(KeyCode::KeyN));
+    b.bind(A::Fasten, Input::Key(KeyCode::F8));
     b.bind(A::Use, Input::Mouse(MouseButton::Middle));
     let changes = b.changes();
     assert_eq!(changes.len(), 2, "{changes:?}");
-    assert_eq!(changes["fasten"], vec!["KeyN".to_owned()]);
+    assert_eq!(changes["fasten"], vec!["F8".to_owned()]);
     assert_eq!(changes["use"], vec!["MouseMiddle".to_owned()]);
     let (back, unknown) = Bindings::with_changes(&changes);
     assert_eq!(back, b);

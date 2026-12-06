@@ -59,6 +59,9 @@ mod content;
 mod control_panel;
 mod control_rigs;
 mod demo;
+mod draft_site;
+mod draft_snap;
+mod draft_ui;
 mod drive_bench;
 mod fastening;
 mod fly_camera;
@@ -88,6 +91,7 @@ mod lab_runs;
 #[cfg(test)]
 mod lab_tests;
 mod loose_view;
+mod measure;
 mod member_runs;
 mod menu;
 mod menu_controls;

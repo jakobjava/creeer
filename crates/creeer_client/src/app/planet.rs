@@ -113,13 +113,20 @@ impl Running {
             let speed = if self.fly.running() { RUN } else { WALK };
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
             let thrust = planet.thrust(walk, self.fly.thrusting());
-            // Direct spatial hold sent with each input (ADR-0036 redesign).
+            // Direct spatial hold & kinematic builder, snapping to any staked 2D Folio (G3.0).
             planet
-                .holding
-                .update(&self.camera, &mut planet.session.connection);
-            planet
-                .builder
+                .draft
                 .update(&self.camera, &planet.session.connection);
+            planet.holding.update_with_draft(
+                &self.camera,
+                &mut planet.session.connection,
+                Some(&mut planet.draft),
+            );
+            planet.builder.update_with_draft(
+                &self.camera,
+                &planet.session.connection,
+                Some(&mut planet.draft),
+            );
             planet
                 .session
                 .update(dt, (walk, self.fly.jumping(), thrust));
@@ -168,6 +175,7 @@ impl Running {
         } else if planet.walking {
             crate::builder_draw::draw_crossings(&mut self.lines, &self.camera, c);
         }
+        planet.draft.draw_world(&mut self.lines, c);
         if let Some(people) = &mut self.people {
             // In first person the player's own body is drawn without head, neck or headgear
             // (G2.11: their own arms and hands at work; not drawn, the part floated). Not drawn
@@ -366,6 +374,7 @@ impl PlanetView {
                 self.stress.on = !self.stress.on;
                 return true;
             }
+            other if self.draft.act(other) => return true,
             _ => return false,
         };
         let tool = if tool == self.wielding { None } else { tool };
