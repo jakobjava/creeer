@@ -8,6 +8,8 @@ use std::f64::consts::PI;
 pub enum DraftTool {
     #[default]
     Member,
+    /// Straight-piece circle (regular `N`-gon of real members for arches, wheels, hubs, towers).
+    Ring,
     Line,
     Circle,
     Select,
@@ -72,68 +74,32 @@ impl PartPreset {
     }
 }
 
-/// Buildable part presets shown in the drafting toolbar.
+const fn preset(
+    name: &'static str,
+    edge_width: f64,
+    edge_thickness: f64,
+    default_edge: bool,
+) -> PartPreset {
+    PartPreset {
+        name,
+        edge_width,
+        edge_thickness,
+        default_edge,
+    }
+}
+
+/// Buildable part presets shown in the drafting pad.
 pub const PRESETS: &[PartPreset] = &[
-    PartPreset {
-        name: "stringer",
-        edge_width: 0.15,
-        edge_thickness: 0.075,
-        default_edge: true,
-    },
-    PartPreset {
-        name: "deck board",
-        edge_width: 0.15,
-        edge_thickness: 0.05,
-        default_edge: false,
-    },
-    PartPreset {
-        name: "sleeper",
-        edge_width: 0.15,
-        edge_thickness: 0.10,
-        default_edge: false,
-    },
-    PartPreset {
-        name: "handrail post",
-        edge_width: 0.10,
-        edge_thickness: 0.075,
-        default_edge: true,
-    },
-    PartPreset {
-        name: "handrail",
-        edge_width: 0.075,
-        edge_thickness: 0.05,
-        default_edge: true,
-    },
-    PartPreset {
-        name: "brace",
-        edge_width: 0.10,
-        edge_thickness: 0.038,
-        default_edge: true,
-    },
-    PartPreset {
-        name: "sill",
-        edge_width: 0.15,
-        edge_thickness: 0.15,
-        default_edge: true,
-    },
-    PartPreset {
-        name: "pole",
-        edge_width: 0.12,
-        edge_thickness: 0.12,
-        default_edge: true,
-    },
-    PartPreset {
-        name: "post",
-        edge_width: 0.10,
-        edge_thickness: 0.10,
-        default_edge: true,
-    },
-    PartPreset {
-        name: "rail",
-        edge_width: 0.06,
-        edge_thickness: 0.06,
-        default_edge: true,
-    },
+    preset("stringer", 0.15, 0.075, true),
+    preset("deck board", 0.15, 0.05, false),
+    preset("sleeper", 0.15, 0.10, false),
+    preset("handrail post", 0.10, 0.075, true),
+    preset("handrail", 0.075, 0.05, true),
+    preset("brace", 0.10, 0.038, true),
+    preset("sill", 0.15, 0.15, true),
+    preset("pole", 0.12, 0.12, true),
+    preset("post", 0.10, 0.10, true),
+    preset("rail", 0.06, 0.06, true),
 ];
 
 /// Resolves a raw 2D cursor position `raw` (meters) using `snap`, `sheet`, `cross_refs`, optional
@@ -312,6 +278,39 @@ fn intersect(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<[f64;
     }
 }
 
+/// Builds `sides` (clamped to `3..=64`) straight [`PlannedMember`] chords forming a circle of
+/// `radius` around `centre`, starting from `start_angle` (rad).
+pub fn ring_members(
+    centre: [f64; 2],
+    radius: f64,
+    start_angle: f64,
+    sides: usize,
+    preset: PartPreset,
+    on_edge: bool,
+) -> Vec<PlannedMember> {
+    let n = sides.clamp(3, 64);
+    let (width, thickness) = preset.section(on_edge);
+    let step = (2.0 * PI) / (n as f64);
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        #[allow(clippy::cast_precision_loss)]
+        let a0 = start_angle + (i as f64) * step;
+        #[allow(clippy::cast_precision_loss)]
+        let a1 = start_angle + ((i + 1) as f64) * step;
+        let (s0, c0) = creeer_math::det::sin_cos(a0);
+        let (s1, c1) = creeer_math::det::sin_cos(a1);
+        out.push(PlannedMember {
+            start: [centre[0] + c0 * radius, centre[1] + s0 * radius],
+            end: [centre[0] + c1 * radius, centre[1] + s1 * radius],
+            width,
+            thickness,
+            part_name: Some(preset.name.to_owned()),
+            on_edge,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,5 +351,17 @@ mod tests {
         assert_eq!(kind2, SnapKind::Angle);
         assert!((dist(pt2, [0.0, 0.0]) - 2.0).abs() < 1e-6);
         assert!((pt2[0] - pt2[1]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ring_members_builds_closed_polygon_with_requested_subdivisions() {
+        let ring = ring_members([1.0, 2.0], 1.5, 0.0, 12, PRESETS[0], true);
+        assert_eq!(ring.len(), 12);
+        let chord = 2.0 * 1.5 * creeer_math::det::sin(PI / 12.0);
+        for (i, m) in ring.iter().enumerate() {
+            assert!((m.length() - chord).abs() < 1e-9);
+            let next = &ring[(i + 1) % 12];
+            assert!(dist(m.end, next.start) < 1e-9);
+        }
     }
 }

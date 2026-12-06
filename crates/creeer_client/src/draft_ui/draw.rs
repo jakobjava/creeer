@@ -11,10 +11,9 @@ pub(super) const INK: Color32 = Color32::from_rgb(30, 32, 38);
 pub(super) const RED_PENCIL: Color32 = Color32::from_rgb(176, 54, 42);
 pub(super) const GRAPHITE: Color32 = Color32::from_rgb(112, 118, 126);
 
-// Classic white engineering-pad quadrille lines (very soft pale blue-grey).
-const QUAD_MINOR: Color32 = Color32::from_rgb(232, 240, 246);
-const QUAD_MAJOR: Color32 = Color32::from_rgb(202, 218, 232);
-const QUAD_AXIS: Color32 = Color32::from_rgb(148, 170, 190);
+// Subtle uniform graph-paper squares (no Desmos coordinate axes or edge numbers).
+const QUAD_MINOR: Color32 = Color32::from_rgb(241, 244, 246);
+const QUAD_MAJOR: Color32 = Color32::from_rgb(225, 232, 238);
 const HATCH: Color32 = Color32::from_rgb(154, 152, 146);
 const MEMBER_WASH: Color32 = Color32::from_rgba_premultiplied(240, 236, 226, 175);
 const SELECTED_WASH: Color32 = Color32::from_rgba_premultiplied(248, 226, 220, 190);
@@ -136,7 +135,7 @@ pub(super) fn draw_dimension(
     );
 }
 
-/// Draws the pale-blue engineering-pad quadrille grid and metric margin ticks.
+/// Draws quiet, uniform graph-paper squares and a small physical `1 m` scale bar — no math axes.
 pub(super) fn draw_grid(painter: &egui::Painter, rect: Rect, pan: [f64; 2], zoom: f64) {
     let minor = if zoom >= 260.0 {
         0.10
@@ -159,55 +158,66 @@ pub(super) fn draw_grid(painter: &egui::Painter, rect: Rect, pan: [f64; 2], zoom
         (max_pt[1] / minor).ceil() as i64,
     );
 
-    let font = FontId::proportional(10.5);
     for iu in u0..=u1 {
         #[allow(clippy::cast_precision_loss)]
         let u = iu as f64 * minor;
         let x = sheet_to_screen(rect, pan, zoom, [u, 0.0]).x;
-        let (col, w) = quad_style(u);
+        let (col, w) = if (u - u.round()).abs() < 1e-6 {
+            (QUAD_MAJOR, 0.85)
+        } else {
+            (QUAD_MINOR, 0.55)
+        };
         painter.line_segment(
             [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
             Stroke::new(w, col),
         );
-        if (u - u.round()).abs() < 1e-6 {
-            painter.text(
-                Pos2::new(x + 3.0, rect.bottom() - 5.0),
-                Align2::LEFT_BOTTOM,
-                format!("{u:.0} m"),
-                font.clone(),
-                QUAD_AXIS,
-            );
-        }
     }
     for iv in v0..=v1 {
         #[allow(clippy::cast_precision_loss)]
         let v = iv as f64 * minor;
         let y = sheet_to_screen(rect, pan, zoom, [0.0, v]).y;
-        let (col, w) = quad_style(v);
+        let (col, w) = if (v - v.round()).abs() < 1e-6 {
+            (QUAD_MAJOR, 0.85)
+        } else {
+            (QUAD_MINOR, 0.55)
+        };
         painter.line_segment(
             [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
             Stroke::new(w, col),
         );
-        if (v - v.round()).abs() < 1e-6 {
-            painter.text(
-                Pos2::new(rect.left() + 6.0, y - 2.0),
-                Align2::LEFT_BOTTOM,
-                format!("{v:.0} m"),
-                font.clone(),
-                QUAD_AXIS,
-            );
-        }
     }
-}
 
-fn quad_style(coord: f64) -> (Color32, f32) {
-    if coord.abs() < 1e-6 {
-        (QUAD_AXIS, 1.2)
-    } else if (coord - coord.round()).abs() < 1e-6 {
-        (QUAD_MAJOR, 0.9)
-    } else {
-        (QUAD_MINOR, 0.65)
+    // Tiny subtle stake-origin cross (+) on the paper (just 8 px, not infinite axes).
+    let o = sheet_to_screen(rect, pan, zoom, [0.0, 0.0]);
+    if rect.contains(o) {
+        let s = Stroke::new(1.0, Color32::from_rgb(165, 170, 176));
+        painter.line_segment([o - Vec2::new(6.0, 0.0), o + Vec2::new(6.0, 0.0)], s);
+        painter.line_segment([o - Vec2::new(0.0, 6.0), o + Vec2::new(0.0, 6.0)], s);
     }
+
+    // Small hand-drawn physical scale bar in the bottom-left corner.
+    let bar_m = if zoom >= 240.0 {
+        0.5
+    } else if zoom >= 75.0 {
+        1.0
+    } else {
+        2.0
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let bar_px = (bar_m * zoom) as f32;
+    let p0 = Pos2::new(rect.left() + 18.0, rect.bottom() - 16.0);
+    let p1 = Pos2::new(p0.x + bar_px, p0.y);
+    let s = Stroke::new(1.2, GRAPHITE);
+    painter.line_segment([p0, p1], s);
+    painter.line_segment([p0 - Vec2::new(0.0, 4.0), p0 + Vec2::new(0.0, 3.0)], s);
+    painter.line_segment([p1 - Vec2::new(0.0, 4.0), p1 + Vec2::new(0.0, 3.0)], s);
+    painter.text(
+        Pos2::new(0.5 * (p0.x + p1.x), p0.y - 5.0),
+        Align2::CENTER_BOTTOM,
+        format!("{bar_m:.1} m"),
+        FontId::proportional(10.5),
+        GRAPHITE,
+    );
 }
 
 pub(super) fn draw_cross_refs(

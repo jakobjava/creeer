@@ -21,6 +21,14 @@ pub(super) enum Selection {
     Guide(usize),
 }
 
+/// Optional small paper-slip popover opened from the bottom margin strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Slip {
+    Ruler,
+    Page,
+    Folio,
+}
+
 /// Interactive state of the 2D white-paper drafting pad.
 #[derive(Debug)]
 pub struct DraftPad {
@@ -30,12 +38,15 @@ pub struct DraftPad {
     pub tool: DraftTool,
     pub preset: usize,
     pub on_edge: bool,
+    /// Number of straight member segments used by [`DraftTool::Ring`] (`3..=64`).
+    pub ring_sides: usize,
     pub snap: SnapSettings,
     pub(super) pan: [f64; 2],
     pub(super) zoom: f64,
     pub(super) drag_start: Option<[f64; 2]>,
     pub(super) typed_len: String,
     pub(super) selected: Option<Selection>,
+    pub(super) slip: Option<Slip>,
     pub(super) undo: Vec<Folio>,
     pub(super) redo: Vec<Folio>,
     pub(super) status: Option<String>,
@@ -54,12 +65,14 @@ impl Default for DraftPad {
             tool: DraftTool::Member,
             preset: 0,
             on_edge: PRESETS[0].default_edge,
+            ring_sides: 12,
             snap: SnapSettings::default(),
             pan: [0.0, 0.5],
             zoom: 180.0,
             drag_start: None,
             typed_len: String::new(),
             selected: None,
+            slip: None,
             undo: Vec::new(),
             redo: Vec::new(),
             status: None,
@@ -203,42 +216,49 @@ impl DraftPad {
                 }
             });
         }
-        let mut open = self.open;
-        let screen = ctx.content_rect().size();
-        let paper_frame = egui::Frame::window(&egui::Style::default())
-            .fill(egui::Color32::from_rgb(246, 243, 236))
-            .stroke(egui::Stroke::new(
-                1.2,
-                egui::Color32::from_rgb(176, 170, 158),
-            ));
-        egui::Window::new("Pen & Paper")
-            .open(&mut open)
-            .frame(paper_frame)
-            .resizable(true)
-            .default_size(egui::vec2(
-                (screen.x * 0.86).clamp(660.0, 1360.0),
-                (screen.y * 0.86).clamp(500.0, 800.0),
-            ))
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        let full = ctx.content_rect();
+        // Gently dim the 3D world behind the sheet of paper.
+        let bg = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("paper_dim"),
+        ));
+        bg.rect_filled(full, 0.0, egui::Color32::from_black_alpha(115));
+
+        let sheet_w = (full.width() * 0.86).clamp(620.0, 1380.0);
+        let sheet_h = (full.height() * 0.84).clamp(440.0, 820.0);
+        let sheet_rect = egui::Rect::from_center_size(full.center(), egui::vec2(sheet_w, sheet_h));
+        // Soft drop shadow beneath the sheet of paper.
+        bg.rect_filled(
+            sheet_rect.translate(egui::vec2(5.0, 6.0)),
+            1.0,
+            egui::Color32::from_black_alpha(80),
+        );
+
+        let mut slip_anchor = sheet_rect.center_bottom();
+        egui::Area::new(egui::Id::new("bare_paper_sheet"))
+            .order(egui::Order::Middle)
+            .fixed_pos(sheet_rect.left_top() - egui::vec2(0.0, 26.0))
             .show(ctx, |ui| {
-                // Warm white paper-and-ink style inside the window instead of dark CAD chrome.
-                let mut visuals = egui::Visuals::light();
-                visuals.panel_fill = egui::Color32::from_rgb(246, 243, 236);
-                visuals.window_fill = egui::Color32::from_rgb(246, 243, 236);
-                visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(235, 230, 220);
-                visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(224, 217, 204);
-                visuals.selection.bg_fill = egui::Color32::from_rgb(176, 54, 42);
-                visuals.override_text_color = Some(egui::Color32::from_rgb(32, 30, 28));
-                ui.style_mut().visuals = visuals;
-                self.top_folio_bar(ui);
-                ui.separator();
-                self.sheet_tabs_bar(ui);
-                ui.separator();
-                self.tool_and_snap_bar(ui);
-                ui.separator();
-                canvas::draw_canvas(self, ui);
+                ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+                self.page_tabs_row(ui);
+                let paper_frame = egui::Frame::NONE
+                    .fill(draw::PAPER_BG)
+                    .stroke(egui::Stroke::new(1.0, draw::PAPER_EDGE));
+                paper_frame.show(ui, |ui| {
+                    ui.set_width(sheet_w);
+                    let canvas_h = (sheet_h - 32.0).max(300.0);
+                    canvas::draw_canvas(self, ui, egui::vec2(sheet_w, canvas_h));
+                    let strip_frame = egui::Frame::NONE
+                        .fill(egui::Color32::from_rgb(246, 243, 236))
+                        .inner_margin(egui::Margin::symmetric(12, 6));
+                    let resp = strip_frame.show(ui, |ui| {
+                        ui.set_width(sheet_w - 24.0);
+                        self.bottom_ink_strip(ui);
+                    });
+                    slip_anchor = resp.response.rect.center_top();
+                });
             });
-        self.open = open;
+        self.draw_slip(ctx, slip_anchor);
     }
 }
 

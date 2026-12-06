@@ -1,71 +1,50 @@
-//! Pen & paper toolbar and sheet-tab strips (warm paper-and-ink drafting desk controls, ADR-0044).
+//! Paper notebook page tabs and quiet bottom-margin ink strip (no CAD window chrome or rows of
+//! grey software buttons, ADR-0044).
 
-use super::DraftPad;
+use super::draw::{GRAPHITE, INK, PAPER_BG, PAPER_EDGE, RED_PENCIL};
 use super::tools::{DraftTool, PRESETS};
+use super::{DraftPad, Slip};
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
-use creeer_ui::egui;
+use creeer_ui::egui::{self, Color32, RichText, Stroke, Vec2};
+
+const TAB_INACTIVE: Color32 = Color32::from_rgb(236, 232, 223);
+const SLIP_BG: Color32 = Color32::from_rgb(248, 245, 238);
 
 impl DraftPad {
-    pub(super) fn top_folio_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Folio:");
-            ui.add(egui::TextEdit::singleline(&mut self.folio.name).desired_width(140.0));
-            if ui.button("Save Sheet Set").clicked() {
-                self.save_folio();
-            }
-            egui::ComboBox::from_id_salt("load_folio")
-                .selected_text("Open Folio...")
-                .width(120.0)
-                .show_ui(ui, |ui| {
-                    if ui.selectable_label(false, "Footbridge (starter)").clicked() {
-                        self.push_undo();
-                        self.folio = Folio::starter_footbridge();
-                        self.active_sheet = 0;
-                        self.selected = None;
-                        self.status = Some("Opened Footbridge".into());
-                    }
-                    for name in self.saved_names.clone() {
-                        if ui.selectable_label(false, &name).clicked() {
-                            self.load_folio(&name);
-                        }
-                    }
-                });
-            if ui.button("Fresh Sheet").clicked() {
-                self.push_undo();
-                self.folio = Folio::blank("Untitled");
-                self.active_sheet = 0;
-                self.selected = None;
-                self.drag_start = None;
-            }
-            ui.separator();
-            if ui.button("Stake on Site").clicked() {
-                self.request_stake = true;
-                self.open = false;
-            }
-            if ui.button("Clear Stake").clicked() {
-                self.request_clear_stake = true;
-            }
-            if let Some(msg) = &self.status {
-                ui.separator();
-                ui.label(msg);
-            }
-        });
-    }
-
-    pub(super) fn sheet_tabs_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
+    /// Physical index tabs peeking above the top edge of the white paper sheet.
+    pub(super) fn page_tabs_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
             for i in 0..self.folio.sheets.len() {
-                let label = format!(
-                    "{} ({:+.2}m)",
-                    self.folio.sheets[i].name, self.folio.sheets[i].offset
-                );
-                if ui.selectable_label(self.active_sheet == i, label).clicked() {
+                let active = self.active_sheet == i;
+                let bg = if active { PAPER_BG } else { TAB_INACTIVE };
+                let fg = if active { INK } else { GRAPHITE };
+                let label = format!(" {} ", self.folio.sheets[i].name);
+                let btn = egui::Button::new(RichText::new(label).color(fg).size(12.5))
+                    .fill(bg)
+                    .stroke(Stroke::new(1.0, PAPER_EDGE))
+                    .corner_radius(egui::CornerRadius {
+                        nw: 4,
+                        ne: 4,
+                        sw: 0,
+                        se: 0,
+                    });
+                if ui.add(btn).clicked() {
                     self.active_sheet = i;
                     self.selected = None;
                     self.drag_start = None;
                 }
             }
-            if ui.button("+ Page").clicked() {
+            let add_btn = egui::Button::new(RichText::new(" + ").color(GRAPHITE).size(12.5))
+                .fill(TAB_INACTIVE)
+                .stroke(Stroke::new(1.0, PAPER_EDGE))
+                .corner_radius(egui::CornerRadius {
+                    nw: 4,
+                    ne: 4,
+                    sw: 0,
+                    se: 0,
+                });
+            if ui.add(add_btn).clicked() {
                 self.push_undo();
                 let n = self.folio.sheets.len() + 1;
                 self.folio
@@ -73,6 +52,174 @@ impl DraftPad {
                     .push(Sheet::new(format!("Page {n}"), SheetPlane::Side, 0.0));
                 self.active_sheet = self.folio.sheets.len() - 1;
             }
+        });
+    }
+
+    /// Quiet flat ink-on-paper margin strip along the bottom edge of the sheet.
+    pub(super) fn bottom_ink_strip(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            for (tool, name) in [
+                (DraftTool::Member, "Pen"),
+                (DraftTool::Ring, "Ring"),
+                (DraftTool::Line, "Pencil"),
+                (DraftTool::Circle, "Compass"),
+                (DraftTool::Select, "Eraser"),
+            ] {
+                let on = self.tool == tool;
+                let txt = if on {
+                    RichText::new(name).color(RED_PENCIL).strong().underline()
+                } else {
+                    RichText::new(name).color(INK)
+                };
+                if ui.add(egui::Button::new(txt).frame(false)).clicked() {
+                    self.tool = tool;
+                    self.drag_start = None;
+                }
+            }
+
+            if self.tool == DraftTool::Ring {
+                ui.label(RichText::new("|").color(PAPER_EDGE));
+                if ink_link(ui, "−", GRAPHITE) && self.ring_sides > 3 {
+                    self.ring_sides -= 1;
+                }
+                ui.label(RichText::new(format!("{} sides", self.ring_sides)).color(INK));
+                if ink_link(ui, "+", GRAPHITE) && self.ring_sides < 64 {
+                    self.ring_sides += 1;
+                }
+            }
+
+            if matches!(self.tool, DraftTool::Member | DraftTool::Ring) {
+                ui.label(RichText::new("|").color(PAPER_EDGE));
+                let p = PRESETS[self.preset.min(PRESETS.len() - 1)];
+                if ink_link(ui, p.name, INK) {
+                    self.preset = (self.preset + 1) % PRESETS.len();
+                    self.on_edge = PRESETS[self.preset].default_edge;
+                }
+                let orient = if self.on_edge { "on edge" } else { "flat" };
+                if ink_link(ui, orient, GRAPHITE) {
+                    self.on_edge = !self.on_edge;
+                }
+            }
+
+            if self.selected.is_some() && ink_link(ui, "erase", RED_PENCIL) {
+                self.delete_selected();
+            }
+            if !self.undo.is_empty() && ink_link(ui, "undo", GRAPHITE) {
+                self.do_undo();
+            }
+
+            ui.label(RichText::new("|").color(PAPER_EDGE));
+            for (slip, label) in [
+                (Slip::Ruler, "Ruler ▾"),
+                (Slip::Page, "Page ▾"),
+                (Slip::Folio, "Folio ▾"),
+            ] {
+                let open = self.slip == Some(slip);
+                let col = if open { RED_PENCIL } else { GRAPHITE };
+                if ink_link(ui, label, col) {
+                    self.slip = if open { None } else { Some(slip) };
+                }
+            }
+
+            ui.label(RichText::new("|").color(PAPER_EDGE));
+            if ink_link(ui, "Stake on Site", RED_PENCIL) {
+                self.request_stake = true;
+                self.open = false;
+                self.slip = None;
+            }
+            if ink_link(ui, "Put Away (N)", GRAPHITE) {
+                self.open = false;
+                self.slip = None;
+            }
+            if let Some(msg) = &self.status {
+                ui.label(RichText::new(msg).color(GRAPHITE).italics());
+            }
+        });
+    }
+
+    /// Small paper slip popover shown only when the player clicks `Ruler ▾`, `Page ▾`, or `Folio ▾`.
+    pub(super) fn draw_slip(&mut self, ctx: &egui::Context, anchor: egui::Pos2) {
+        let Some(slip) = self.slip else {
+            return;
+        };
+        let frame = egui::Frame::NONE
+            .fill(SLIP_BG)
+            .stroke(Stroke::new(1.0, PAPER_EDGE))
+            .inner_margin(egui::Margin::same(10));
+        egui::Area::new(egui::Id::new("draft_slip"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(anchor - Vec2::new(140.0, 145.0))
+            .show(ctx, |ui| {
+                let mut visuals = egui::Visuals::light();
+                visuals.override_text_color = Some(INK);
+                visuals.selection.bg_fill = RED_PENCIL;
+                ui.style_mut().visuals = visuals;
+                frame.show(ui, |ui| {
+                    ui.set_min_width(270.0);
+                    match slip {
+                        Slip::Ruler => self.slip_ruler(ui),
+                        Slip::Page => self.slip_page(ui),
+                        Slip::Folio => self.slip_folio(ui),
+                    }
+                });
+            });
+    }
+
+    fn slip_ruler(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Exact length (m):");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.typed_len)
+                    .hint_text("free")
+                    .desired_width(60.0),
+            );
+        });
+        ui.horizontal(|ui| {
+            ui.label("Grid snap:");
+            for (v, t) in [(0.10, "10cm"), (0.05, "5cm"), (0.01, "1cm"), (0.0, "Off")] {
+                let on = (self.snap.grid_step - v).abs() < 1e-6;
+                if ui.selectable_label(on, t).clicked() {
+                    self.snap.grid_step = v;
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.snap.endpoints, "Corners");
+            ui.checkbox(&mut self.snap.angles, "15°");
+            ui.checkbox(&mut self.snap.cross_refs, "Other pages");
+        });
+        ui.horizontal(|ui| {
+            ui.label("Ring pieces:");
+            ui.add(egui::DragValue::new(&mut self.ring_sides).range(3..=64));
+            if ui.button("Center").clicked() {
+                self.pan = [0.0, 0.5];
+                self.zoom = 180.0;
+            }
+        });
+    }
+
+    fn slip_page(&mut self, ui: &mut egui::Ui) {
+        let sheet = &mut self.folio.sheets[self.active_sheet];
+        ui.horizontal(|ui| {
+            ui.label("Name:");
+            ui.add(egui::TextEdit::singleline(&mut sheet.name).desired_width(130.0));
+        });
+        ui.horizontal(|ui| {
+            for plane in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
+                ui.selectable_value(&mut sheet.plane, plane, plane.label());
+            }
+        });
+        let (_, _, off_label) = sheet.plane.axes_labels();
+        ui.horizontal(|ui| {
+            ui.label(format!("{off_label}:"));
+            ui.add(
+                egui::DragValue::new(&mut sheet.offset)
+                    .speed(0.05)
+                    .fixed_decimals(2),
+            );
+        });
+        ui.horizontal(|ui| {
             if ui.button("Trace Copy").clicked() {
                 self.push_undo();
                 let mut copy = self.folio.sheets[self.active_sheet].clone();
@@ -81,119 +228,59 @@ impl DraftPad {
                 self.folio.sheets.push(copy);
                 self.active_sheet = self.folio.sheets.len() - 1;
             }
+            if ui.button("Flip L/R").clicked() {
+                self.push_undo();
+                self.folio.sheets[self.active_sheet].mirror_u(0.0);
+            }
             if self.folio.sheets.len() > 1 && ui.button("Tear Page").clicked() {
                 self.push_undo();
                 self.folio.sheets.remove(self.active_sheet);
                 self.clamp_sheet();
                 self.selected = None;
             }
-            ui.separator();
-            let sheet = &mut self.folio.sheets[self.active_sheet];
-            ui.add(egui::TextEdit::singleline(&mut sheet.name).desired_width(105.0));
-            egui::ComboBox::from_id_salt("sheet_plane")
-                .selected_text(sheet.plane.label())
-                .width(88.0)
-                .show_ui(ui, |ui| {
-                    for plane in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
-                        ui.selectable_value(&mut sheet.plane, plane, plane.label());
-                    }
-                });
-            let (_, _, off_label) = sheet.plane.axes_labels();
-            ui.label(format!("{off_label}:"));
-            ui.add(
-                egui::DragValue::new(&mut sheet.offset)
-                    .speed(0.05)
-                    .fixed_decimals(2),
-            );
-            if ui.button("Flip L/R").clicked() {
-                self.push_undo();
-                self.folio.sheets[self.active_sheet].mirror_u(0.0);
-            }
         });
     }
 
-    pub(super) fn tool_and_snap_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            for (tool, label) in [
-                (DraftTool::Member, "Ink Pen"),
-                (DraftTool::Line, "Pencil"),
-                (DraftTool::Circle, "Compass"),
-                (DraftTool::Select, "Pick / Erase"),
-            ] {
-                if ui.selectable_label(self.tool == tool, label).clicked() {
-                    self.tool = tool;
-                    self.drag_start = None;
-                }
-            }
-            if self.tool == DraftTool::Member {
-                let p = PRESETS[self.preset.min(PRESETS.len() - 1)];
-                egui::ComboBox::from_id_salt("part_preset")
-                    .selected_text(p.name)
-                    .width(105.0)
-                    .show_ui(ui, |ui| {
-                        for (i, pr) in PRESETS.iter().enumerate() {
-                            if ui.selectable_label(self.preset == i, pr.name).clicked() {
-                                self.preset = i;
-                                self.on_edge = pr.default_edge;
-                            }
-                        }
-                    });
-                let orient = if self.on_edge { "On edge" } else { "Flat" };
-                if ui.button(orient).clicked() {
-                    self.on_edge = !self.on_edge;
-                }
-            }
-            ui.separator();
-            ui.label("Ruler (m):");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.typed_len)
-                    .hint_text("free")
-                    .desired_width(46.0),
-            );
-            let grid_label = if self.snap.grid_step <= 0.0 {
-                "Squares: Off".to_owned()
-            } else {
-                format!("{:.2} m", self.snap.grid_step)
-            };
-            egui::ComboBox::from_id_salt("grid_snap")
-                .selected_text(grid_label)
-                .width(74.0)
-                .show_ui(ui, |ui| {
-                    for (val, txt) in [
-                        (0.10, "0.10 m"),
-                        (0.05, "0.05 m"),
-                        (0.01, "0.01 m"),
-                        (0.0, "Off"),
-                    ] {
-                        ui.selectable_value(&mut self.snap.grid_step, val, txt);
-                    }
-                });
-            ui.checkbox(&mut self.snap.endpoints, "Corners");
-            ui.checkbox(&mut self.snap.angles, "Set Square 15°");
-            ui.checkbox(&mut self.snap.cross_refs, "Page Marks");
-            ui.separator();
-            if ui
-                .add_enabled(!self.undo.is_empty(), egui::Button::new("Undo"))
-                .clicked()
-            {
-                self.do_undo();
-            }
-            if ui
-                .add_enabled(!self.redo.is_empty(), egui::Button::new("Redo"))
-                .clicked()
-            {
-                self.do_redo();
-            }
-            if ui
-                .add_enabled(self.selected.is_some(), egui::Button::new("Erase"))
-                .clicked()
-            {
-                self.delete_selected();
-            }
-            if ui.button("Center Page").clicked() {
-                self.pan = [0.0, 0.5];
-                self.zoom = 180.0;
+    fn slip_folio(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Folio:");
+            ui.add(egui::TextEdit::singleline(&mut self.folio.name).desired_width(130.0));
+            if ui.button("Save").clicked() {
+                self.save_folio();
             }
         });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Blank").clicked() {
+                self.push_undo();
+                self.folio = Folio::blank("Untitled");
+                self.active_sheet = 0;
+                self.selected = None;
+            }
+            if ui.button("Footbridge").clicked() {
+                self.push_undo();
+                self.folio = Folio::starter_footbridge();
+                self.active_sheet = 0;
+                self.selected = None;
+            }
+            if ui.button("Clear Stake").clicked() {
+                self.request_clear_stake = true;
+            }
+        });
+        if !self.saved_names.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Saved:");
+                for name in self.saved_names.clone() {
+                    if ink_link(ui, &name, INK) {
+                        self.load_folio(&name);
+                        self.slip = None;
+                    }
+                }
+            });
+        }
     }
+}
+
+fn ink_link(ui: &mut egui::Ui, label: &str, color: Color32) -> bool {
+    ui.add(egui::Button::new(RichText::new(label).color(color)).frame(false))
+        .clicked()
 }
