@@ -65,6 +65,18 @@ impl Material {
         }
     }
 
+    /// A part's (G2.11, ADR-0041; a mesh of [`crate::parts`], whose tokens give its colour,
+    /// roughness and pattern): its tone (0–1: its token's colour ±18 %, `art-style.md` §6), a
+    /// seed (0–1) for where its grain lies, and its taper (its top's radius over its bottom's;
+    /// 1 for none). They reach the shader as the instance's linear colour, which a part's
+    /// tokens do not use.
+    pub fn part(tone: f32, seed: f32, taper: f32) -> Self {
+        Self::dielectric(
+            [tone, seed, taper].map(|x| linear_to_srgb(x.clamp(0.0, 1.0))),
+            1.0,
+        )
+    }
+
     /// This material on an object that has weathered `exposure` years and has `wear` from use.
     pub const fn aged(self, exposure: f32, wear: f32) -> Self {
         Self {
@@ -84,12 +96,19 @@ pub struct Instance {
     pub scale: Vec3,
     /// Surface.
     pub material: Material,
-    /// Measured value shown by an engineering overlay ([`crate::Heatmap`]), if any.
+    /// Measured value shown by an engineering overlay ([`crate::Heatmap`]), if any; or
+    /// [`SURROUNDINGS`].
     pub heat: Option<f32>,
 }
 
 /// Marks "no overlay value" on the GPU (below any real measurement).
 pub(crate) const NO_HEAT: f32 = -3.0e38;
+
+/// The overlay value of what surrounds the parts an engineering overlay is about: trees, people,
+/// the ground's cover (G2.11 L2). The overlay leaves it as it is, so the player still sees where
+/// they are; only parts without data recede to dim grey (`art-style.md` §3.7). Above any real
+/// measurement.
+pub const SURROUNDINGS: f32 = f32::MAX;
 
 /// Instance data as uploaded to the GPU (64 bytes: one is copied for the camera and each shadow
 /// cascade it reaches; 16 bytes more cost 0.08 ms of a frame of 10,000 parts, ADR-0026).
@@ -160,12 +179,24 @@ pub struct Character {
     pub material: Material,
 }
 
+/// Translucent placement preview instance (drawn after opaque geometry, no shadow cast).
+#[derive(Clone, Copy, Debug)]
+pub struct Preview {
+    pub mesh: MeshId,
+    pub frame: Frame64,
+    pub scale: Vec3,
+    pub color: [f32; 3],
+    pub alpha: f32,
+}
+
 /// Everything to draw this frame, grouped by mesh.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
     pub(crate) batches: Vec<Vec<Instance>>,
     /// The skinned characters.
     pub characters: Vec<Character>,
+    /// Translucent placement previews.
+    pub previews: Vec<Preview>,
 }
 
 impl Scene {
@@ -175,6 +206,12 @@ impl Scene {
             batch.clear();
         }
         self.characters.clear();
+        self.previews.clear();
+    }
+
+    /// Adds a translucent placement preview.
+    pub fn add_preview(&mut self, preview: Preview) {
+        self.previews.push(preview);
     }
 
     /// Adds one instance of `mesh`.
@@ -203,6 +240,15 @@ pub fn srgb_to_linear(c: f32) -> f32 {
         c / 12.92
     } else {
         ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Encodes a linear channel (0–1) as sRGB: the inverse of [`srgb_to_linear`].
+pub fn linear_to_srgb(c: f32) -> f32 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
     }
 }
 
@@ -311,6 +357,22 @@ mod tests {
         assert!((srgb_to_linear(1.0) - 1.0).abs() < 1e-6);
         // sRGB 0.5 is about 21.4 % linear light.
         assert!((srgb_to_linear(0.5) - 0.214_04).abs() < 1e-4);
+        // A part's tone, seed and taper reach the shader as they were given.
+        for x in [0.0, 0.001, 0.2, 0.5, 0.77, 1.0] {
+            assert!((srgb_to_linear(linear_to_srgb(x)) - x).abs() < 1e-5, "{x}");
+        }
+        let raw = InstanceRaw::new(
+            &Instance {
+                frame: Frame64::IDENTITY,
+                scale: Vec3::ONE,
+                material: Material::part(0.3, 0.9, 0.6),
+                heat: None,
+            },
+            DVec3::ZERO,
+        );
+        for (got, want) in raw.color.iter().zip([0.3, 0.9, 0.6]) {
+            assert!((got - want).abs() < 1e-5);
+        }
     }
 
     #[test]
@@ -325,18 +387,14 @@ mod tests {
         let raw = InstanceRaw::new(&instance, camera);
         assert_eq!(raw.position, [1.5, -2.0, 3.25]);
         assert_eq!(raw.surface, 128, "roughness 0.5, new by default");
-        let old = InstanceRaw::new(
-            &Instance {
-                material: instance.material.aged(3.5, 0.25),
-                ..instance
-            },
-            camera,
-        );
-        // 3.5 years is exact in half precision (0x4300); wear 0.25 is 64 of 255.
+        let old_inst = Instance {
+            material: instance.material.aged(3.5, 0.25),
+            ..instance
+        };
+        let old = InstanceRaw::new(&old_inst, camera);
         assert_eq!(old.surface, 0x4300 << 16 | 64 << 8 | 128);
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 64);
         let ancient = pack_surface(1.0, 1.0, 1.0e9);
-        assert_eq!(ancient >> 16, 0x7bef, "capped below infinity");
-        assert_eq!(ancient & 0xffff, 0xffff);
+        assert_eq!((ancient >> 16, ancient & 0xffff), (0x7bef, 0xffff));
     }
 }

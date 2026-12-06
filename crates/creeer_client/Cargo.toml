@@ -10,6 +10,7 @@ publish = false
 creeer_math.workspace = true
 creeer_core.workspace = true
 creeer_data.workspace = true
+creeer_building.workspace = true
 creeer_art.workspace = true
 creeer_render.workspace = true
 creeer_physics.workspace = true
@@ -26,10 +27,14 @@ creeer_materials.workspace = true
 creeer_mech.workspace = true
 creeer_chem.workspace = true
 creeer_ui.workspace = true
+creeer_audio.workspace = true
 winit.workspace = true
 egui.workspace = true
 egui-winit.workspace = true
 pollster.workspace = true
+# The player's settings file (G2.11 A3: `settings.rs`).
+serde.workspace = true
+ron.workspace = true
 
 [dev-dependencies]
 

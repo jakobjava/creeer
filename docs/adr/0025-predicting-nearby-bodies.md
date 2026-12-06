@@ -73,3 +73,59 @@ The client's replay cost over the slow link rose with the mispredictions: 4.5–
 ## Amended in G1.4a (2026-10-22): the avatar drawn between its ticks
 
 The user saw the upper body "four times, flickering every frame". The predicted avatar was drawn where its newest tick left it, so on a screen drawing faster than the 60 ticks a second it stood still for a frame or two and then moved a whole tick at once (5.8 cm running), and the animation (ADR-0027, G1.4a), measuring its motion frame by frame, read it as stop and go. Now `Predicted` keeps the avatar's pose before its last tick and the time since, and draws it between the two by the share of a tick passed: render interpolation (Fiedler, "Fix Your Timestep!", 2004; Unity's rigidbody interpolation). A correction moves the tick before with it, so the drawn avatar stays where it was and the smoothing takes it on as before. It is drawn at most a tick (17 ms) late. `Play::draw_later` lets the harness pass time between ticks as a client's frames do; the motion probe draws at 144 a second (`animate/probe_tests.rs`). The corrections themselves, and what is measured of them, are unchanged: they compare the prediction's own ticks.
+
+## Amended after the user's play (2026-10-28): the clients' work measured and gated
+
+The user's knapping gave 30 ms frames (ADR-0030, amended). Its cause was this prediction: a struck core, a body rocking beside the knapper for its swing's second, mispredicted at every snapshot, and every snapshot replayed the inputs not yet applied (3 in real time) with it, each step about 1 ms for the core's ground sampling. The client's session took 7–11 ms a frame. The core is now a body only from its blow on, so nothing is predicted while knapping.
+
+**Measured.** The play harness timed only the server's tick. It now also times each client's own work (`Tick::client_ms`, the most of any client in a tick), counts its prediction's Newton iterations (`Corrections::work`, replays included; `Tick::client_work`) and takes the physics' phases of the clients' steps (`Tick::client_phases`); `creeer_tools play` prints them. A client's most work in a tick at CI's length:
+
+| Scene | A client's most work in a tick (Newton iterations) | Its worst tick (ms, full length) | What it predicts then |
+|---|---|---|---|
+| crowd | 158 (tick 219) | 5.5 | crates dropped beside the players |
+| work | 238 (tick 1) | 2.2 | crates struck, boxes carried |
+| lumberjack | 5 | 0.5 | (felled parts are not predicted) |
+| quarry | 468 (tick 45) | 2.8 | boulders rolling in the pit |
+| toolmaking | 226 (tick 875) | 17.5 | four hammerstones put down, settling |
+| builders | 1,955 (tick 521) | 317 (2,198 iterations at tick 623) | loose poles beside eight players |
+| log_bridge | 144 (tick 143) | 220 (10,584 at tick 1,783) | poles and crates, the bridge breaking |
+
+Each is gated a tenth above at CI's length (`play/tests.rs`, `CLIENT_WORK`). The worst are bodies settling or pushed beside the avatar: a replay's cost is the bodies' steps times the inputs replayed, at every snapshot that mispredicts them. *builders*' and *log_bridge*'s clients take up to 220–317 ms a tick (p99 106–111 ms) and *toolmaking*'s put-down 17 ms: a game's frames there are over budget. They are recorded in `docs/future-improvements.md` (*A client replays every body it predicts*) for the user to schedule. Choosing the bubble by what the avatar can touch within the replay (Unity's prediction switching), or cheaper hulls on the ground (P1's contacts), would cut them.
+
+## Amended in G2.10 (2026-10-28): only what the avatar could touch
+
+A client predicted the twelve nearest bodies within 5.7 m, and each costs its own step in every input replayed: boulders rolling across a pit 4 m away, or crates struck by others, were replayed at every snapshot that mispredicted them though the avatar could not reach them before the next correction.
+
+**Prior work.** Unity's prediction switching predicts ghosts within a radius of the player and keeps them until they pass a margin beyond it, so they do not switch at its edge. Unreal Chaos' resimulation bubble re-simulates only the particles a correction could reach (both above).
+
+**Decision** (`predicted/nearby.rs`, `Reach`, `chosen`):
+- A body is predicted if the sphere about it could meet the avatar's (its box's) or another predicted body's before the next correction, each reaching as far as it moves in that time and a margin of 0.5 m. One touched moves at least as fast as what touches it.
+- The time: the inputs replayed and four ticks more (to the next snapshot, and one lost).
+- The avatar's speed: as now, grown by a jump at once (2.8 m/s) and its jetpack's most thrust (1,500 N on 105 kg: 14 m/s², more than the legs' 4 m/s²).
+- A body predicted stays while within 1 m more (Unity's margin): one at the edge would otherwise switch, and rewind, at every snapshot.
+- The twelve nearest of those at most, within 5.7 m, as before.
+
+**Measured.**
+- Walking into the six crates, the eight placements: the same corrections over 1 cm and the same largest on both links. The replays' work on the lossless link is 16–35 % less (placement 0: 7,482 Newton iterations against 8,944; 0.29 against 0.32 ms a reconciliation). On the slow link it is the same, since all six crates are within reach at its 0.3 s horizon.
+- A client's most work in a tick at CI's length:
+
+| Scene | Before | Now |
+|---|---|---|
+| work | 238 | 94 |
+| quarry | 468 | 5 |
+| toolmaking | 226 | 6 |
+| builders | 1,955 | 1,917 |
+| crowd, lumberjack, log_bridge | 158, 5, 144 | the same |
+
+- The gates are a tenth above (`play/tests.rs`).
+- *builders*' poles lie at its players' feet, so they are rightly predicted. The cost there is each pole's own step on the fine terrain: 7–15 ms a step until it sleeps, against 0.4–0.8 ms on the coarse terrain (`play/poles_probe.rs`). It is being worked on.
+
+## Amended in G2.11 Q (2026-11-15): nothing resting on a structure
+
+The prediction world has the terrain, the trunks and the bodies near: not the structures. At the bridge site a 1 t test weight set on the footbridge's deck was drawn on the gully's floor, 1.8 m under the deck still drawn whole, while the server, at 1–6 s a tick under the weight, had it resting on the deck (its newest snapshot 0.52 m above the gully's rims, the drawn weight 1.29 m below them): between the late snapshots the client replayed up to two seconds of its inputs with the weight falling through where the deck is.
+
+**Decision** (`predicted/nearby.rs`, `against`): a body whose bounding sphere comes within 5 cm of a structure's member (the structure placed as the snapshot has its node 0) is not predicted, nor one whose sphere comes within 5 cm of such a body's (a second test weight set on the first fell through both); they are drawn as the snapshots have them. A structure's box about its nodes is tried first, so a body far from a large structure costs one test. *Prior work:* the bubble's rule (Chaos, Unity, above) predicts what the avatar could touch; it presumes the prediction world holds what those bodies rest on.
+
+**Measured.** The bridge site's play-through (`--build-play site-load`), the test weight 3 s after it was set: drawn where the server's snapshot has it (below). Test: `a_body_resting_on_a_structure_is_not_predicted` (a test weight on a deck board and one on top of it left out, one 2 m beside them predicted).
+
+**Limit.** The player's own avatar standing on a structure is predicted without it, corrected at every snapshot (read from the code, not measured: the bridge site's ticks were fast while the player walked the deck). Putting the structures near the avatar into the prediction world as fixed boxes (as the trunks are) would carry both; its cost is to measure first (`docs/future-improvements.md`).

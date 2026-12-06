@@ -3,7 +3,7 @@
 use super::NONE;
 use crate::entity::EntityId;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 
 /// What a client asks the world for (reliable).
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +69,21 @@ pub enum Command {
         height: f64,
         started: f64,
     },
+    /// Fastens the two parts touching nearest the target with one of a fastener (G2.3: its
+    /// name in the catalogue, `data/fasteners.ron`); a target on no body is a point on a
+    /// standing tree's trunk, and the part touching it there is fastened to the tree (G2.9).
+    Fasten { target: Target, fastener: String },
+    /// Takes the fasteners out of the joint nearest the target on a built structure (G2.6), or
+    /// (on no body) of the joint to the standing tree's trunk there (G2.9).
+    Unfasten(Target),
+    /// Backfills round the part targeted where it stands in a hole: a post (G2.4).
+    SetPost(Target),
+    /// Takes a loose building part cleanly out of active physics into kinematic placement carry
+    /// (keeping its real mass on the player while aiming a crisp placement preview).
+    TakeToPlace(Target),
+    /// Places the currently carried part at exact world pose `(at, turn)` with zero velocity,
+    /// returning it immediately to full physics simulation.
+    Place { at: DVec3, turn: DQuat },
 }
 
 /// What a player aims at, as they saw it (G1.4d): a point on a body (none: the ground), in the
@@ -216,6 +231,28 @@ impl Encode for Command {
                 w.f64(*height);
                 w.f64(*started);
             }
+            Self::Fasten { target, fastener } => {
+                w.u8(25);
+                w.put(target);
+                w.put(fastener);
+            }
+            Self::SetPost(target) => {
+                w.u8(27);
+                w.put(target);
+            }
+            Self::Unfasten(target) => {
+                w.u8(26);
+                w.put(target);
+            }
+            Self::TakeToPlace(target) => {
+                w.u8(28);
+                w.put(target);
+            }
+            Self::Place { at, turn } => {
+                w.u8(29);
+                w.put(at);
+                w.put(turn);
+            }
         }
     }
 }
@@ -274,6 +311,17 @@ impl Decode for Command {
                 tree: r.u64()?,
                 height: r.f64()?,
                 started: r.f64()?,
+            },
+            25 => Self::Fasten {
+                target: r.get()?,
+                fastener: r.get()?,
+            },
+            26 => Self::Unfasten(r.get()?),
+            27 => Self::SetPost(r.get()?),
+            28 => Self::TakeToPlace(r.get()?),
+            29 => Self::Place {
+                at: r.get()?,
+                turn: r.get()?,
             },
             _ => return Err(r.error("unknown command")),
         })

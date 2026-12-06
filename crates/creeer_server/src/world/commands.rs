@@ -31,6 +31,11 @@ impl ServerWorld {
                 | Command::BindLying(_)
                 | Command::StrikeLoose { .. }
                 | Command::StrikeTree { .. }
+                | Command::Fasten { .. }
+                | Command::Unfasten(_)
+                | Command::SetPost(_)
+                | Command::TakeToPlace(_)
+                | Command::Place { .. }
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -58,6 +63,12 @@ impl ServerWorld {
                 self.strike(by.ok_or("only a player strikes")?, target, *started)?;
             }
             Command::Grab(target) => self.grab(by.ok_or("only a player grabs")?, target)?,
+            Command::TakeToPlace(target) => {
+                self.take_to_place(by.ok_or("only a player takes")?, target)?;
+            }
+            Command::Place { at, turn } => {
+                self.place_part(by.ok_or("only a player places")?, *at, *turn)?;
+            }
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),
             Command::Throw(direction) => {
                 self.throw(by.ok_or("only a player throws")?, *direction)?
@@ -80,6 +91,44 @@ impl ServerWorld {
                 self.reached(by, target.body, target.at, target.seen)?;
                 let head = target.body.ok_or("nothing there to bind on")?;
                 self.bind(by, making::Head::Body(head))?;
+            }
+            Command::Fasten { target, fastener } => {
+                let by = by.ok_or("only a player")?;
+                let part = if let Some(part) = target.body {
+                    // In the hands, it is where the hands hold it; the point is where the
+                    // crosshair rests it against something (G2.11).
+                    if self.carried(by) == Some(part) {
+                        within(target.at)?;
+                    } else {
+                        self.reached(by, Some(part), target.at, target.seen)?;
+                    }
+                    part
+                } else {
+                    // A standing tree's trunk aimed at (G2.9): the part touching it there.
+                    within(target.at)?;
+                    self.within_reach(by, target.at)?;
+                    self.part_at_trunk(target.at)?
+                };
+                self.begin_fastening(by, part, target.at, fastener)?;
+            }
+            Command::SetPost(target) => {
+                let by = by.ok_or("only a player")?;
+                self.reached(by, target.body, target.at, target.seen)?;
+                let part = target.body.ok_or("nothing there to set")?;
+                self.begin_post(by, part, target.at)?;
+            }
+            Command::Unfasten(target) => {
+                let by = by.ok_or("only a player")?;
+                let built = if let Some(built) = target.body {
+                    self.reached(by, Some(built), target.at, target.seen)?;
+                    built
+                } else {
+                    // A standing tree's trunk aimed at (G2.9): what is fastened to it there.
+                    within(target.at)?;
+                    self.within_reach(by, target.at)?;
+                    self.joint_to_tree_near(target.at)?
+                };
+                self.begin_unfastening(by, built, target.at)?;
             }
             Command::BindLying(id) => {
                 self.bind(by.ok_or("only a player")?, making::Head::Lying(*id))?

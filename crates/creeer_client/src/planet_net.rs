@@ -7,8 +7,7 @@ use crate::animate::Body;
 use crate::people::DrawnPerson;
 use crate::physics_sandbox::{Look, PhysicsSnapshot};
 use creeer_math::Frame64;
-use creeer_math::glam::DQuat;
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::channel::TICK_RATE;
 use creeer_net::entity::{EntityId, Kind, Shape};
 use creeer_net::message::Command;
@@ -48,28 +47,37 @@ impl std::fmt::Debug for PlanetSession {
 }
 
 impl PlanetSession {
-    /// A singleplayer game on the reference planet (`creative`: the sandbox's tools, the
-    /// jetpack and the kit; else survival, G1.6b): a server hosted in this process, and
-    /// this client joined to it. Returns it with the client's terrain.
+    /// A singleplayer game on the reference planet (`creative`: sandbox tools, jetpack, kit).
     ///
     /// # Errors
     /// If the planet cannot be loaded.
     pub fn singleplayer(creative: bool) -> Result<(Self, Arc<Terrain>), String> {
         let data = crate::content::data();
         let mut world = ServerWorld::new(Arc::clone(&data), load_terrain(&data, PLANET)?, PLANET);
-        // Survival (G1.6b); creative, the sandbox's tools drop crates and dig within 500 m.
         world.creative = creative;
+        Self::hosting(world)
+    }
+
+    /// A singleplayer game of `world` on the reference planet.
+    ///
+    /// # Errors
+    /// If the planet cannot be loaded.
+    pub fn hosting(world: ServerWorld) -> Result<(Self, Arc<Terrain>), String> {
+        let data = Arc::clone(&world.data);
         let mut server = Server::new(world);
         let end = server.connect_memory();
         let mut connection = Connection::memory(end, PLAYER, data.hash());
         let terrain = load_terrain(&data, PLANET)?;
         connection.attach_terrain(Arc::clone(&terrain), &data);
-        let session = Self {
-            connection,
-            host: Some(Host::spawn(server)),
-            behind: 0.0,
-        };
-        Ok((session, terrain))
+        let host = Some(Host::spawn(server));
+        Ok((
+            Self {
+                connection,
+                host,
+                behind: 0.0,
+            },
+            terrain,
+        ))
     }
 
     /// A game on the dedicated server at `server`, as `name`: waits (up to ten seconds) to
@@ -115,12 +123,15 @@ impl PlanetSession {
         self.host.is_some()
     }
 
-    /// A frame of `dt` seconds passed: takes in what the server sent, and runs the client's
-    /// ticks due (each the player's input `walk`, `jump` and `thrust` for its avatar), each at
-    /// its moment within the frame, so the avatar is drawn the time since its last tick on.
+    /// Runs client ticks due in `dt` seconds, capping multi-tick catch-up wall time.
     pub fn update(&mut self, dt: f64, (walk, jump, thrust): (DVec3, bool, DVec3)) {
-        let (to_each, after, behind) = frame_ticks(self.behind, dt);
-        for to in to_each {
+        let (to_each, after, mut behind) = frame_ticks(self.behind, dt);
+        let started = Instant::now();
+        for (k, to) in to_each.into_iter().enumerate() {
+            if k > 0 && started.elapsed() > Duration::from_millis(33) {
+                behind = 0.0;
+                break;
+            }
             self.connection.update(Duration::from_secs_f64(to));
             self.connection.input(walk, jump, thrust);
             self.connection.flush();
@@ -142,7 +153,6 @@ impl PlanetSession {
     }
 
     /// Saves the world to `path` (hosted games only).
-    ///
     /// # Errors
     /// If this process does not host the game, or the file cannot be written.
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -151,7 +161,6 @@ impl PlanetSession {
     }
 
     /// Loads the world from `path`, a save of any version (hosted games only).
-    ///
     /// # Errors
     /// If this process does not host the game, or the file is no save of this planet.
     pub fn load(&self, path: &Path) -> Result<(), String> {
@@ -164,6 +173,11 @@ impl PlanetSession {
         self.host.as_ref().map(|h| (h.tick_times(), h.tick()))
     }
 
+    /// What a creative server this process hosts shows of its built structures (ADR-0039).
+    pub fn inspection(&self, shares: bool) -> Option<creeer_server::world::site::Inspection> {
+        self.host.as_ref().and_then(|h| h.inspection(shares))
+    }
+
     /// What there is to draw: every entity in view where it is drawn now.
     pub fn snapshot(&self) -> PhysicsSnapshot {
         let c = &self.connection;
@@ -172,7 +186,7 @@ impl PlanetSession {
         // The made tools in hands, drawn in them, not as bodies (G1.10).
         let in_hand: std::collections::BTreeSet<EntityId> = (c.kinds.values())
             .filter_map(|k| match k {
-                Kind::Character { carries, .. } => *carries,
+                Kind::Character { carries, .. } => carries.map(|c| c.load),
                 _ => None,
             })
             .filter(|t| c.items.get(t).is_some_and(|l| l.grip.is_some()))
@@ -182,9 +196,6 @@ impl PlanetSession {
             let (p, q) = (pose.position, pose.orientation);
             match kind {
                 Kind::Body(Shape::Box(half), matter) => {
-                    out.boxes.push((p, q, *half));
-                    out.box_look
-                        .push(matter.colour.map_or(Look::Crate, Look::Colour));
                     // Its age as of the moment drawn (G1.3c).
                     let age = c.ages.get(id).map_or((0.0, 0.0), |a| {
                         let exposure = a.exposure_at(c.drawn_at(), TICK_RATE);
@@ -192,9 +203,35 @@ impl PlanetSession {
                         let drawn = (exposure as f32, a.wear as f32);
                         drawn
                     });
+                    // An item (G2.11): a block of its material, as what it is (`part_view.rs`).
+                    if let Some(colour) = matter.colour {
+                        out.things.push(crate::part_view::block(
+                            id.0,
+                            (p, q),
+                            *half,
+                            colour,
+                            (age, matter.mass),
+                        ));
+                        continue;
+                    }
+                    out.boxes.push((p, q, *half));
+                    out.box_look.push(Look::Crate);
                     out.box_age.push(age);
                 }
-                Kind::Body(Shape::Sphere(radius), _) => out.spheres.push((p, *radius)),
+                // An item (a cobble, G2.11) as a stone in its rock's colour; else the sandbox's ball.
+                Kind::Body(Shape::Sphere(radius), matter) => match matter.colour {
+                    Some(colour) => out.things.push(crate::part_view::Thing {
+                        form: crate::part_view::Form::Lump(DVec3::splat(*radius)),
+                        ..crate::part_view::block(
+                            id.0,
+                            (p, q),
+                            DVec3::ZERO,
+                            colour,
+                            ((0.0, 0.0), 0.0),
+                        )
+                    }),
+                    None => out.spheres.push((p, *radius)),
+                },
                 // A character (G1.3e): standing, its body's frame; fallen, its segments'.
                 Kind::Character {
                     look,
@@ -209,7 +246,7 @@ impl PlanetSession {
                         Some(Body::Standing(p, q))
                     };
                     // A made tool in one hand (G1.10), drawn there, not as its body.
-                    let made = (carries.and_then(|t| c.items.get(&t)))
+                    let made = (carries.and_then(|t| c.items.get(&t.load)))
                         .and_then(|l| Some((l.parts.clone(), l.grip?)));
                     if let Some(body) = body {
                         let look = look.clone();
@@ -219,53 +256,59 @@ impl PlanetSession {
                             body,
                             wields: *wields,
                             swing: c.swinging(*id),
-                            carrying: carries.is_some() && made.is_none(),
+                            // What the hands hold, reached for where they hold it (G2.10).
+                            holding: (carries.filter(|_| made.is_none()))
+                                .and_then(|h| crate::held_load::load(&h, &c.kinds, &poses)),
                             made,
                         });
                     }
                 }
                 // Drawn with its person.
                 Kind::Segment { .. } => {}
-                // An item's hull (a stone, a stick: G1.6c) as the box about it in its colour; the
-                // sandbox's other hulls as the ball around them.
+                // An item's hull (a stone, a rod, a made thing's pieces: G1.6c, G2.11) as what it
+                // is (`part_view.rs`); a colourless one, a broken structure's lone piece, fitted
+                // as its member's piece (`part_fit.rs`).
                 Kind::Body(Shape::Hull(corners), matter) => {
                     if in_hand.contains(id) {
                         continue;
                     }
-                    let parts = c.items.get(id).map(|l| &l.parts).filter(|p| !p.is_empty());
-                    if let Some(parts) = parts {
-                        // A made thing as its pieces (G1.6).
-                        for part in parts {
-                            out.boxes.push((p + q * part.at, q * part.turn, part.half));
-                            out.box_look.push(Look::Colour(part.colour));
-                            out.box_age.push((0.0, 0.0));
-                        }
-                    } else if let Some(colour) = matter.colour {
-                        let (lo, hi) = (corners.iter())
-                            .fold((DVec3::MAX, DVec3::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
-                        out.boxes
-                            .push((p + q * ((lo + hi) * 0.5), q, (hi - lo) * 0.5));
-                        out.box_look.push(Look::Colour(colour));
-                        out.box_age.push((0.0, 0.0));
+                    let parts = c.items.get(id).map_or(&[][..], |l| l.parts.as_slice());
+                    let at = (p, q);
+                    if !parts.is_empty() || matter.colour.is_some() {
+                        let colour = matter.colour.unwrap_or([128, 120, 110]);
+                        crate::part_view::item(&mut out.things, at, corners, colour, parts, id.0);
                     } else {
-                        let radius = corners.iter().map(|v| v.length()).fold(0.0, f64::max);
-                        out.spheres.push((p, radius));
+                        out.things.extend(crate::part_fit::piece(id.0, at, corners));
                     }
                 }
                 // Drawn as their trees (`tree_view.rs`).
                 Kind::Tree(_) => {}
                 Kind::Structure(frame) => {
                     let broken = c.broken.get(id);
+                    // Built by hand (it has fastened joints, radius 0, or rectangular timber
+                    // sections): its members as wood (`part_view::Made::Built`, G2.11), coalesced
+                    // along straight runs so subdivided planks look continuous (`member_runs.rs`);
+                    // else (a steel frame) as tubes.
+                    let built =
+                        frame.radii.contains(&0.0) || frame.boxes.iter().any(Option::is_some);
+                    #[allow(clippy::cast_possible_truncation)] // fewer than 4 billion
+                    let is_broken = |k: usize| broken.is_some_and(|set| set.contains(&(k as u32)));
+                    if built {
+                        crate::member_runs::emit(&mut out.things, id.0, frame, (p, q), is_broken);
+                    }
                     for (k, [a, b]) in frame.members.iter().enumerate() {
                         let (Some(na), Some(nb)) =
                             (frame.nodes.get(*a as usize), frame.nodes.get(*b as usize))
                         else {
                             continue;
                         };
-                        #[allow(clippy::cast_possible_truncation)] // fewer than 4 billion
-                        let gone = broken.is_some_and(|set| set.contains(&(k as u32)));
-                        out.beams
-                            .push((p + q * *na, p + q * *nb, frame.radius, 0.0, gone));
+                        let gone = is_broken(k);
+                        // Each member at its own radius; fastened joints are not drawn (G2.3).
+                        let radius = frame.radii.get(k).copied().unwrap_or(frame.radius);
+                        if radius > 0.0 && (!built || gone) {
+                            let ends = (p + q * *na, p + q * *nb);
+                            out.beams.push((ends.0, ends.1, radius, 0.0, gone));
+                        }
                     }
                 }
             }

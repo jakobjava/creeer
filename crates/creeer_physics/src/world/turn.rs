@@ -8,22 +8,28 @@ use crate::structure::NodeId;
 use crate::structure::history::NodeState;
 use creeer_math::glam::DQuat;
 
-/// Largest turn of a box within one (sub)step (rad). An angle, not the sweep of its corners:
-/// a many-faced hull's contact features change with its turn whatever its size (a limit of
-/// 1.5 cm of sweep let two heap rocks of 0.25 m, turning 0.15 rad a step in two substeps,
-/// sink 27 mm into each other, G1.8; `overlap_tests.rs`).
+/// Largest turn of a box within one (sub)step (rad) for deformable groups and hull-hull piles.
 const MAX_TURN: f64 = 0.05;
+/// Largest turn per outer step for pure-rigid box TGS groups (TGS already runs 4 internal substeps).
+const RIGID_MAX_TURN: f64 = 0.12;
 /// Most substeps per step.
-const MAX_SUBSTEPS: usize = 16;
+const MAX_SUBSTEPS: usize = 6;
+/// Most outer substeps for pure-rigid TGS groups (4 x 4 = 16 internal TGS substeps).
+const RIGID_MAX_SUBSTEPS: usize = 4;
 /// A contact found this close (m) beyond what its two sides travel in the step counts as one
 /// the step may close (the detection's own least margin).
 const REACH: f64 = 0.005;
 
 /// The substeps a box turning `turn` (rad) in a step needs.
-fn substeps(turn: f64) -> usize {
+fn substeps(turn: f64, fine: bool) -> usize {
+    let (limit, cap) = if fine {
+        (MAX_TURN, MAX_SUBSTEPS)
+    } else {
+        (RIGID_MAX_TURN, RIGID_MAX_SUBSTEPS)
+    };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // small, clamped
-    let n = (turn / MAX_TURN).ceil() as usize;
-    n.clamp(1, MAX_SUBSTEPS)
+    let n = (turn / limit).ceil() as usize;
+    n.clamp(1, cap)
 }
 
 impl World {
@@ -45,14 +51,37 @@ impl World {
     /// the turn it made, and redone from the start with the substeps that turn needs when a
     /// box turned more than twice [`MAX_TURN`] per substep.
     pub fn step(&mut self) {
+        self.step_turned();
+        // Bodies put in since the last step have had their first (`Body::born`). Bodies whose
+        // solve ran out of iterations or left unresolved overlap energy keep `born` for the next
+        // step so their overlap never becomes motion (`Coupling::owe_all`).
+        for body in &mut self.bodies {
+            let unconverged = std::mem::take(&mut body.solver.unconverged);
+            let still_owed = std::mem::take(&mut body.solver.still_owed);
+            body.born = unconverged || (body.born && still_owed);
+        }
+    }
+
+    fn step_turned(&mut self) {
         let _scope = creeer_core::profile::scope("physics");
         let found = self.detect_awake();
-        let Plan { boxes, roots, need } = self.plan(&found);
+        let Plan {
+            boxes,
+            roots,
+            need,
+            fine,
+        } = self.plan(&found);
         let n = need.iter().copied().max().unwrap_or(1);
         let saved = (!boxes.is_empty() && n < MAX_SUBSTEPS).then(|| {
             let bodies: Vec<Saved> = self.bodies.iter().map(Saved::of).collect();
             let multipliers: Vec<_> = self.joints.iter().map(|j| j.multipliers).collect();
-            (bodies, self.anchors.clone(), self.left.clone(), multipliers)
+            (
+                bodies,
+                self.anchors.clone(),
+                self.left.clone(),
+                multipliers,
+                self.tgs_warm.clone(),
+            )
         });
         let fast: Vec<bool> = roots.iter().map(|&r| need[r] > 1).collect();
         if n == 1 {
@@ -67,21 +96,24 @@ impl World {
             self.step_in(n);
             self.only = None;
         }
-        let Some((bodies, anchors, left, multipliers)) = saved else {
+        let Some((bodies, anchors, left, multipliers, tgs_warm)) = saved else {
             return;
         };
         // Redone, group by group, where a box turned more than twice what its group's substeps
         // allow: those groups' bodies as they were, then stepped alone in the substeps the turn
         // needs (redone, the whole world took a play scene's tick to 79 ms, G1.8).
-        let (mut turned, mut redo) = (0.0f64, vec![false; self.bodies.len()]);
+        let (mut turned, mut redo_fine, mut redo) = (0.0f64, false, vec![false; self.bodies.len()]);
         for &(i, node) in &boxes {
             let before = bodies[i].orientation(node);
             let after = self.bodies[i].structure.orientation[node];
             let turn = crate::so3::log(after * before.conjugate()).length();
+            let is_fine = fine[roots[i]];
+            let limit = if is_fine { MAX_TURN } else { RIGID_MAX_TURN };
             #[allow(clippy::cast_precision_loss)] // a few substeps
-            let allowed = 2.0 * MAX_TURN * need[roots[i]] as f64;
+            let allowed = 2.0 * limit * need[roots[i]] as f64;
             if turn > allowed {
                 redo[roots[i]] = true;
+                redo_fine |= is_fine;
                 turned = turned.max(turn);
             }
         }
@@ -97,6 +129,9 @@ impl World {
         self.anchors.retain(|a| !redo[a.a.0]);
         self.anchors
             .extend(anchors.into_iter().filter(|a| redo[a.a.0]));
+        self.tgs_warm.retain(|&(ga, _, _), _| !redo[ga]);
+        self.tgs_warm
+            .extend(tgs_warm.into_iter().filter(|&((ga, _, _), _)| redo[ga]));
         let inside = |side: Option<(usize, NodeId)>| side.is_some_and(|(b, _)| redo[b]);
         (self.left.energies).retain(|((a, b), _)| !inside(*a) && !inside(*b));
         (self.left.energies)
@@ -110,7 +145,7 @@ impl World {
         }
         crate::profile::add(crate::profile::Slot::TurnRedos, 1);
         self.only = Some(redo);
-        self.step_in(substeps(turned));
+        self.step_in(substeps(turned, redo_fine));
         self.only = None;
     }
 
@@ -155,13 +190,31 @@ impl World {
         // once while the others substep (one fast box made every group of a world substep,
         // G1.8): no contact joins two groups within the step, each found closed at its start.
         let roots = self.roots(found);
+        let mut fine = vec![false; self.bodies.len()];
+        for (i, b) in self.bodies.iter().enumerate() {
+            if b.structure.element_count() > 0
+                || b.held
+                || b.shapes.iter().any(|(_, s)| matches!(s, Shape::Hull(_)))
+            {
+                fine[roots[i]] = true;
+            }
+        }
+        for j in &self.joints {
+            fine[roots[j.a.0]] = true;
+        }
         let mut need = vec![1; self.bodies.len()];
         for &(i, node) in &boxes {
             let spin = self.bodies[i].structure.angular_velocity[node].length();
-            let n = &mut need[roots[i]];
-            *n = (*n).max(substeps(spin * self.dt));
+            let r = roots[i];
+            let n = &mut need[r];
+            *n = (*n).max(substeps(spin * self.dt, fine[r]));
         }
-        Plan { boxes, roots, need }
+        Plan {
+            boxes,
+            roots,
+            need,
+            fine,
+        }
     }
 
     /// One step in `n` substeps.
@@ -204,7 +257,7 @@ impl World {
 #[allow(clippy::large_enum_variant)] // the usual one, kept without an allocation per body
 enum Saved {
     /// A body of one node.
-    Rigid(NodeState, sleep::Sleep, bool),
+    Rigid(NodeState, sleep::Sleep, bool, bool),
     /// A structure.
     Whole(Box<Body>),
 }
@@ -212,7 +265,7 @@ enum Saved {
 impl Saved {
     fn of(body: &Body) -> Self {
         match NodeState::of(&body.structure, &body.solver) {
-            Some(state) => Self::Rigid(state, body.sleep.clone(), body.crushing),
+            Some(state) => Self::Rigid(state, body.sleep.clone(), body.crushing, body.born),
             None => Self::Whole(Box::new(body.clone())),
         }
     }
@@ -227,10 +280,15 @@ impl Saved {
 
     fn restore(self, body: &mut Body) {
         match self {
-            Self::Rigid(state, sleep, crushing) => {
+            Self::Rigid(state, sleep, crushing, born) => {
                 state.restore(&mut body.structure, &mut body.solver);
                 body.sleep = sleep;
                 body.crushing = crushing;
+                body.born = born;
+                // The step is redone from its start: what its first try's solves did not reach
+                // is not this step's (`World::step_found` cleared it before).
+                body.solver.unconverged = false;
+                body.solver.still_owed = false;
             }
             Self::Whole(saved) => *body = *saved,
         }
@@ -245,4 +303,6 @@ pub(super) struct Plan {
     pub(super) roots: Vec<usize>,
     /// The substeps each group needs, by its least body.
     pub(super) need: Vec<usize>,
+    /// Whether each group needs the finer 0.05 rad turn limit (deformable or hull-hull piles).
+    pub(super) fine: Vec<bool>,
 }

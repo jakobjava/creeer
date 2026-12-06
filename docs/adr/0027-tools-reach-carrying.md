@@ -1,6 +1,6 @@
 # ADR-0027: Tools, reach and carrying, and the body's motion (G1.4)
 
-**Status:** accepted (2026-10-22: G1.4 done, the user having played it; compliant hands at their ask). The user approved the plan (`docs/g1-plan.md`, G1.4) and chose, as recommended: the motion first, full finger bones, tools picked by number keys until G1.6's inventory, reach 2.5 m from the hands.
+**Status:** accepted (2026-10-22: G1.4 done, the user having played it; compliant hands at their ask). The user approved the plan (`docs/g1-plan.md`, G1.4) and chose, as recommended: the motion first, full finger bones, tools picked by number keys until G1.6's inventory, reach 2.5 m from the hands. The carrying (G1.4f) and its G2.9 raising are superseded by ADR-0036 (G2.10, 2026-10-28): see the last section.
 **Context:** `docs/g1-plan.md`, G1.4: the engineer's first work. He holds tools and strikes with them, reaches what the crosshair finds, carries and throws bodies. The user's first play (2026-10-22, after G1.3) asked for the motion to be better first: "the animation is very rough and it sometimes glitches, when running the player does not lean forward, also when stopping walking it does some more steps without moving, the arms look robotic, the fingers do not move and are always apart from each other: we can improve these things in 1.4".
 **Builds on:** ADR-0022 (joints), ADR-0023 (the character: one rigid body, legs as a strut, balance within its strength), ADR-0025 (prediction of the bodies near the avatar), ADR-0026 (the engineer skinned on the ragdoll's fifteen bones; the gait from measurements, decision 9).
 **Evidence:** G1.4a (the body's motion): `crates/creeer_client/src/animate/probe_tests.rs`, `animate_tests.rs`, the walk and run sheets of the style board; G1.4b (the hands): `animate/hands_tests.rs`, `hands.png`; G1.4c (tools): `art/tools.py`'s checks, `creeer_sim/src/tools.rs`, `world/looks_tests.rs`, `tools.png` and the icons; G1.4d (reach): `creeer_sim/src/reach.rs`, `world/reach_tests.rs`, `server/reach_tests.rs`; G1.4e (strikes): `creeer_sim/src/strike_tests.rs`, `world/strike_tests.rs`, `server/reach_tests.rs`; G1.4f (carrying): `world/carry_tests.rs`, `server/reach_tests.rs`, `joint/tests/motion.rs`; G1.4g: `play/work.rs`, `tests/scenarios/play.txt`.
@@ -251,3 +251,28 @@ Found by a test walking a stick through the forest (ADR-0031): a 1.2 m stick car
 ## Amended after the user's play (2026-10-23): a tool in one hand
 
 A made tool (G1.6d) is held as the catalogue's are: in the right hand at its balance, by the body's side (`carry::at_side`), its haft the way the body faces, drawn in the hand's grip (`ItemLook::grip`, protocol 24) rather than where its body is. The hands bring it from as taken to as held along the lift (turned at once, a tool spun at 30–60 rad/s on the hands' spring and a 1.6 m branch struck the ground, knocking its holder down: "one can not walk anymore"). Measured over the real client: 7.6 m walked in 3 s with a 0.6 m and a 1.6 m haft, the prediction within 2 mm. Loose matter is not taken in the hands: E scoops a pocketful.
+
+## Amended in G2.9 (2026-10-26): raising a long thing by one end
+
+The user's play: "how to dig it into the ground?" A carried load kept the turn it was taken with, so a log lifted lying stayed lying, and no post could be stood in its hole by hand.
+
+**Prior work.** One person raises a pole or post by setting its foot against something (a hole's wall, a stake, a foot), lifting the top end overhead, and walking towards the foot, hands moving along it, until it stands. Linemen "pike" poles up the same way with several people. Games that stand posts place them upright at once (Valheim, Rust); none we know of raises them by hand.
+
+**Decision** (`raising.rs`):
+- What the hands cannot hold level is held by one point. The test: a lone node (a log, a pole, a plank) whose weight times its lever about the grip is more than the grip's torque (`hands::grip`, 50 N·m). That point is on its long axis.
+- **No torque:** it turns as it will about the hands, the other end resting where it lies.
+- **The force** is the arms' (stiffness 445 N/m, damping, strength as for carrying), plus the share of its weight a beam resting on its far end puts at the hands: its centre's lever about that end over the hands', across the vertical.
+- **The plan:** the hands rise to about head height before the body (0.6 m above the elbows). The plan advances only while the end keeps within 10 cm of it: the hands wait for a heavy end. Planned on regardless, the end fell behind out of the arms' reach and dropped.
+- **Hand over hand:** the hands move along it at up to 0.5 m/s towards the point nearest where they mean to be, so walking towards its foot raises it.
+- **Weight:** raising by one end needs strength for half its weight. Lifting it whole would need all of it.
+
+Validation (`raising_tests.rs`):
+- A 3 m green spruce pole (27 kg) grabbed at its end is held by that point and raised to 20–80° from the vertical.
+- A crate is still held level.
+- Walked under with its foot over a 30 cm hole, the pole comes up to 22° from the vertical (gate 30°) with its foot 47 cm down the hole (gate 20 cm), at 0.45 m/s at most.
+  - At first it came up to 44° with its foot 24 cm down, and then, pressed against the hole's rim, was thrown at 1,254 m/s: the energy guard stopped it dead, and the next step exploded.
+  - That was the terrain's gradient on the hole's axis (central differences across its ridge) and a redone step that lost the guard's books, not the raising: fixed in ADR-0005 ("Amended in G2.9: a rod against a narrow hole's rim"). The raising controller is unchanged.
+
+## Superseded in G2.10 (2026-10-28): holding by hand
+
+The user's play of G2: carrying was "absolutely horrible: things float, are not properly grabbed by the hand, start spinning for some reason, go through the player". G1.4f's compliant hands (445 N/m applied as the step's load) and this raising controller (`raising.rs`, removed) are replaced by ADR-0036: a grip solved in the body's group by frequency, its pull and torque within one or two hands' strength, steered where the player means it. A long thing is raised by one end because one hand's or two hands' torque cannot hold it level, not by a test of its own. A made tool is still held at the body's side when not steered, the fist's hold of a handle's axis (G1.7) is kept (`twist.rs`), and `raising_tests.rs` now walks the pole up as the player steers it.

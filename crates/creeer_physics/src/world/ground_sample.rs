@@ -11,20 +11,20 @@
 //! landing on the terrain spent 2 ms a step finding their contacts, F5.)
 
 use super::contact::law::FACING;
-use super::ground::{BULGE, FLAT, Ground, project};
+use super::ground::{FLAT, Ground, estimate, project};
 use super::ground_rise::{FaceGround, reach};
 use super::shape::{Domain, Sampled};
 use creeer_math::glam::{DMat3, DVec3};
+use rayon::prelude::*;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-/// How far the depth interpolated across a triangle may be off the ground's (m): the
-/// [`BULGE`] beyond which the ground counts as a bump of its own.
-const RISE_TOLERANCE: f64 = BULGE;
+/// How far the depth interpolated across a triangle may be off the ground's (m).
+const RISE_TOLERANCE: f64 = 0.0015;
 
-/// Triangles of a face's domain at most (a 0.5 m square face on ground curving by 1 m⁻¹
-/// takes 64; flat ground none).
-const MOST_TRIANGLES: usize = 1024;
+/// Triangles of a face's domain at most (~40 vertices max; keeps terrain contact detection
+/// fast while resolving 30 cm dug holes, bumps, and gully rims cleanly).
+const MOST_TRIANGLES: usize = 64;
 
 /// The ground under points of one body, each projected once (`ground::project`).
 pub(super) struct Feet<'g> {
@@ -74,7 +74,15 @@ pub(super) fn measure_face(
     let edges = (corners[1] - corners[0], corners[3] - corners[0]);
     let at = |[s, t]: [f64; 2]| corners[0] + edges.0 * s + edges.1 * t;
     let centre = centre(points);
-    let (q, up) = feet.at(at(centre))?;
+    let mid = at(centre);
+    let radius = points
+        .iter()
+        .map(|&p| (at(p) - mid).length())
+        .fold(0.0, f64::max);
+    if estimate(feet.ground, mid).is_some_and(|est| est > radius + margin + 0.15) {
+        return None;
+    }
+    let (q, up) = feet.at(mid)?;
     // Turned towards the ground by the normal its patch weighs its facing with
     // (`Patch::new`): it enters as that weight rises from zero.
     if normal.dot(up) >= -FACING {
@@ -199,6 +207,29 @@ pub(super) fn sampled(
                     vertices.len() - 1
                 })
             }));
+        }
+    }
+    // Parallel projection for large curved-ground meshes (e.g. a timber spanning a dug gully):
+    // each missing vertex is projected independently and inserted in deterministic vertex order,
+    // producing bit-identical feet and cache state.
+    if vertices.len() >= 32 {
+        let ground = feet.ground;
+        let missing: Vec<([u64; 3], DVec3)> = vertices
+            .iter()
+            .filter_map(|&v| {
+                let p = at(v);
+                let key = p.to_array().map(f64::to_bits);
+                (!feet.found.contains_key(&key)).then_some((key, p))
+            })
+            .collect();
+        if missing.len() >= 16 {
+            let computed: Vec<_> = missing
+                .into_par_iter()
+                .map(|(key, p)| (key, project(ground, p)))
+                .collect();
+            for (key, res) in computed {
+                feet.found.insert(key, res);
+            }
         }
     }
     let feet: Vec<(DVec3, DVec3)> = vertices

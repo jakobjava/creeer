@@ -52,6 +52,12 @@ pub trait Coupling: Sync {
     fn found_energy(&self, states: &[MemberState<'_>]) -> f64 {
         self.elastic_energy(states)
     }
+    /// [`Self::elastic_energy`] and its part held under the members' weight, which the energy
+    /// guard counts only by its change (`group.rs`): what is found or set anew each step, the
+    /// contacts' [`Self::found_energy`] and the struts' (one evaluation where they share it).
+    fn elastic_and_held(&self, states: &[MemberState<'_>]) -> (f64, f64) {
+        (self.elastic_energy(states), self.found_energy(states))
+    }
     /// Adds the gradient of [`Self::energy`] to `gradient[member][block]` (translation
     /// blocks, then rotation blocks).
     fn add_gradient(&self, states: &[MemberState<'_>], gradient: &mut [Vec<DVec3>]);
@@ -98,6 +104,18 @@ pub trait Coupling: Sync {
     fn carried(&mut self) -> Option<f64> {
         None
     }
+
+    /// The part of the coupling's elastic energy at `states` that never existed (J): what it held
+    /// when first measured between bodies new to the world, put there pressed in, as far as it
+    /// still holds it. None of it may become motion (`group.rs`).
+    fn owed(&mut self, _states: &[MemberState<'_>]) -> f64 {
+        0.0
+    }
+
+    /// Takes everything the coupling holds from here on as owed, as if every member were new to
+    /// the world (`Self::owed`): after a substep whose solve ran out of iterations, whose end
+    /// state is not a minimum and may hold bodies pressed into each other (`group.rs`).
+    fn owe_all(&mut self) {}
 
     /// Makes the members' velocities at the end of a substep consistent with the coupling's
     /// constraints (a joint's points moving apart: `world/joint/project.rs`).

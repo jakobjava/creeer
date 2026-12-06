@@ -10,10 +10,14 @@ use rayon::prelude::*;
 
 mod added;
 mod assemble;
+mod booked;
+#[cfg(test)]
+mod brittle_tests;
 mod buckling;
 #[cfg(test)]
 mod buckling_tests;
 mod builder;
+mod carried;
 mod coupled;
 mod coupling;
 mod dashpot;
@@ -25,8 +29,14 @@ mod element;
 #[cfg(test)]
 mod element_tests;
 mod factor;
+pub mod fastened;
+#[cfg(test)]
+mod fastened_tests;
 mod flow;
 pub mod group;
+mod grow;
+#[cfg(test)]
+mod grow_tests;
 #[cfg(test)]
 mod hardening_tests;
 mod heat;
@@ -36,20 +46,31 @@ mod heat_tests;
 mod hessian_check;
 pub mod history;
 mod lbfgs;
+#[cfg(test)]
+mod ltb_tests;
 mod mass;
 mod minimise;
+pub mod nails;
+#[cfg(test)]
+mod nails_tests;
 mod objective;
+mod owed;
 mod plastic;
 #[cfg(test)]
 mod plastic_tests;
 mod rigid_system;
 #[cfg(test)]
 mod rigid_tests;
+#[cfg(test)]
+mod sag_tests;
 mod save;
 pub mod section;
 mod settle;
 pub mod shapes;
 mod solver;
+mod split;
+#[cfg(test)]
+mod split_pieces_tests;
 #[cfg(test)]
 mod split_tests;
 pub mod statics;
@@ -57,11 +78,15 @@ mod step;
 mod step_flows;
 #[cfg(test)]
 mod validation_tests;
+#[cfg(test)]
+mod withdrawal_tests;
 
 pub use added::AddedMass;
 pub use builder::StructureBuilder;
+pub use carried::Carried;
 pub use dashpot::Dashpot;
 use element::Element;
+pub use fastened::JointLaw;
 pub use heat::BUILT_AT;
 pub use plastic::Yielding;
 pub(crate) use save::{read_solver, write_solver};
@@ -147,6 +172,9 @@ pub struct Structure {
     /// Whether slender members are split when compressed, so they can buckle
     /// (`buckling.rs`; default on).
     pub splits: bool,
+    /// Cut through since the world last looked for its pieces (`cut_at`): it may have come
+    /// apart though nothing in it broke (`World::fall_apart`). Not saved.
+    pub(crate) cut: bool,
 }
 
 impl Structure {
@@ -178,6 +206,13 @@ impl Structure {
     /// Displacement of `node` from its rest position (m).
     pub fn displacement(&self, node: NodeId) -> DVec3 {
         self.position[node] - self.rest[node]
+    }
+
+    /// Holds `node` by `support` from now on (its solver must be made again, or reset).
+    pub fn set_support(&mut self, node: NodeId, support: Support) {
+        let (t, r) = support.masks();
+        self.free_translation[node] = t;
+        self.free_rotation[node] = r;
     }
 
     /// Whether any node is held by a support (then the structure cannot rotate as a whole).
@@ -240,7 +275,7 @@ impl Structure {
 
     /// Elastic energy of all members (per-element work in parallel, summed in element order:
     /// deterministic).
-    pub(crate) fn elastic_energy(&self) -> f64 {
+    pub fn elastic_energy(&self) -> f64 {
         let rotations: Vec<DMat3> = self
             .orientation
             .par_iter()
@@ -257,6 +292,24 @@ impl Structure {
             })
             .collect();
         elastic.iter().sum()
+    }
+
+    /// Rectangular cross-sections of each member (none for round bars, tubes, or fastened joints):
+    /// half-width along section `y`, half-depth along section `z`, and `y` in node 0's frame.
+    pub fn member_boxes(&self) -> Vec<Option<([f64; 2], DVec3)>> {
+        let back = self.orientation[0].conjugate();
+        self.elements
+            .iter()
+            .map(|e| {
+                if e.fastened.is_some() {
+                    return None;
+                }
+                let [hy, hz] = e.section.extent;
+                let rect = 4.0 * hy * hz;
+                (rect > 0.0 && (e.section.area / rect - 1.0).abs() < 0.05)
+                    .then(|| ([hy, hz], back * (self.orientation[e.a] * e.y)))
+            })
+            .collect()
     }
 
     /// FNV-1a hash of the exact bits of the dynamic state, for determinism tests.

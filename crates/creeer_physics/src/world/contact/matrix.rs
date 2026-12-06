@@ -120,6 +120,11 @@ impl Contacts {
     }
 
     /// The translation blocks of a structure's nodes.
+    ///
+    /// A face's corners on a node (a member's prism, G2.3) give only these too: adding the
+    /// face's coupled blocks and its corners' turning blocks at their arms, as rigid bodies
+    /// take them, made poles settling on the ground take 3.5 times the iterations (ADR-0005,
+    /// amended in G2.3).
     pub(super) fn node_blocks(&self, member: usize) -> Vec<(usize, DMat3)> {
         let mut blocks = Vec::new();
         for c in &self.list {
@@ -129,7 +134,16 @@ impl Contacts {
                 } = side
                     && m == member
                 {
-                    blocks.push((node, self.stiffness(c)));
+                    // A face's lifted corner may pull (λ < 0, ADR-0005): its friction's
+                    // stiffness μ·λ/slip is negative, and on a node's own block it could make
+                    // the matrix indefinite (rigid bodies take a face's corners together). The
+                    // matrix is the step's preconditioner: such a corner gives its normal part.
+                    let block = if c.lambda < 0.0 {
+                        self.stiffness_parts(c).0
+                    } else {
+                        self.stiffness(c)
+                    };
+                    blocks.push((node, block));
                 }
             }
         }

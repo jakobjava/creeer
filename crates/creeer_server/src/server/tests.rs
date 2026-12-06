@@ -353,3 +353,23 @@ fn a_client_is_told_each_crates_age_and_its_wear_when_it_changes() {
         client.ages[&dropped].wear
     );
 }
+
+#[path = "steered_tests.rs"]
+mod steered;
+
+#[path = "held_view_tests.rs"]
+mod held_view;
+
+#[path = "builder_tests.rs"]
+mod builder;
+
+#[path = "build_flow_tests.rs"]
+mod build_flow;
+
+#[path = "build_play_tests.rs"]
+mod build_play;
+
+#[path = "build_deck_tests.rs"]
+mod build_deck;
+#[path = "carry_walk_tests.rs"]
+mod carry_walk;

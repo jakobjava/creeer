@@ -1,7 +1,8 @@
 //! The physics world as a save holds it: its settings, fixed geometry, every body (its
 //! structure, solver history, shapes, surface and sleep), and what the next step continues
 //! from: the friction anchors, the energy the contacts held (from version 5) and the joints
-//! (from version 8, their constraint forces with them). The ground
+//! (from version 8, their constraint forces with them), and the bumps of the ground the
+//! contacts kept (from version 13, `ground_rise::bump`). The ground
 //! is not in it: it is the terrain's, which a save holds as its edits (`creeer_sim::save`);
 //! nor are the pairs of bodies let pass through each other (`World::let_pass`), its owner's;
 //! whoever loads a world gives it both again.
@@ -164,6 +165,8 @@ impl Decode for Body {
             sleep,
             crushing: r.get()?,
             held: if r.version() >= 8 { r.get()? } else { false },
+            // A body saved was in the world before: not new to it (not saved).
+            born: false,
         })
     }
 }
@@ -184,6 +187,8 @@ fn write_anchor(a: &Anchor, w: &mut Writer) {
             w.put(&s);
         }
     }
+    // (Version 13 on.)
+    w.put(&a.bump);
 }
 
 fn read_anchor(r: &mut Reader<'_>) -> Result<Anchor, DecodeError> {
@@ -199,11 +204,13 @@ fn read_anchor(r: &mut Reader<'_>) -> Result<Anchor, DecodeError> {
         1 => Kept::Slip(r.get()?),
         _ => return Err(r.error("unknown anchor")),
     };
+    let bump = if r.version() >= 13 { r.get()? } else { None };
     Ok(Anchor {
         a,
         local_a,
         b,
         kept,
+        bump,
     })
 }
 
@@ -234,6 +241,19 @@ impl World {
         w.put(&self.left.stepped);
         // (Version 8 on.)
         w.put(&self.joints);
+        // (Version 15 on: TGS contact warm-start cache, sorted for deterministic bytes.)
+        let mut warm: Vec<_> = self.tgs_warm.iter().map(|(&k, &v)| (k, v)).collect();
+        warm.sort_by_key(|&(k, _)| k);
+        w.varint(warm.len() as u64);
+        for ((a, b, q), (fn_prev, ft)) in warm {
+            w.put(&a);
+            w.put(&b);
+            for c in q {
+                w.put(&c.cast_unsigned());
+            }
+            w.f64(fn_prev);
+            w.put(&ft);
+        }
         w.finish()
     }
 
@@ -291,6 +311,23 @@ impl World {
                 return Err(r.error("a joint on a body the world lacks"));
             }
             world.joints = joints;
+        }
+        if r.version() >= 15 {
+            for _ in 0..r.count(8)? {
+                let a: usize = r.get()?;
+                let b: usize = r.get()?;
+                if a >= n || (b != usize::MAX && b >= n) {
+                    return Err(r.error("a warm contact on a body the world lacks"));
+                }
+                let q = [
+                    r.get::<u32>()?.cast_signed(),
+                    r.get::<u32>()?.cast_signed(),
+                    r.get::<u32>()?.cast_signed(),
+                ];
+                let fn_prev = r.finite()?;
+                let ft = r.get()?;
+                world.tgs_warm.insert((a, b, q), (fn_prev, ft));
+            }
         }
         r.end()?;
         Ok(world)

@@ -67,7 +67,7 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
 }
 
 /// A shape as clients are told it.
-fn net_shape(shape: &Shape) -> NetShape {
+pub(crate) fn net_shape(shape: &Shape) -> NetShape {
     match shape {
         Shape::Box { half } => NetShape::Box(*half),
         Shape::Sphere { radius } => NetShape::Sphere(*radius),
@@ -124,6 +124,8 @@ fn frame(s: &Structure, nodes: &[Quantised]) -> Frame {
         nodes: nodes.iter().map(|q| q.value(POSITION_SCALE)).collect(),
         members,
         radius,
+        radii: s.members().iter().map(|m| m.2).collect(),
+        boxes: s.member_boxes(),
     }
 }
 
@@ -205,6 +207,10 @@ impl Shapes {
                 .map(|(i, q)| (i as u32, *q))
                 .collect();
             let new_members = (members != told.members).then(|| members.clone());
+            let radii_if_new = new_members
+                .is_some()
+                .then(|| s.members().iter().map(|m| m.2).collect());
+            let boxes_if_new = new_members.is_some().then(|| s.member_boxes());
             #[allow(clippy::cast_possible_truncation)]
             let newly_broken: Vec<u32> = broken
                 .iter()
@@ -214,7 +220,8 @@ impl Shapes {
                 })
                 .map(|(i, _)| i as u32)
                 .collect();
-            if nodes.is_empty() && new_members.is_none() && newly_broken.is_empty() {
+            let shrunk = now.len() < told.nodes.len();
+            if nodes.is_empty() && new_members.is_none() && newly_broken.is_empty() && !shrunk {
                 continue;
             }
             told.nodes.resize(now.len(), Quantised::default());
@@ -230,6 +237,10 @@ impl Shapes {
                     nodes,
                     members: new_members,
                     broken: newly_broken,
+                    #[allow(clippy::cast_possible_truncation)] // fewer than 4 billion nodes
+                    node_count: now.len() as u32,
+                    radii: radii_if_new,
+                    boxes: boxes_if_new,
                 },
             ));
         }

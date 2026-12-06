@@ -1,24 +1,11 @@
 //! What the server sends a client.
 
 pub use super::inventory::{Inventory, ItemView, StoreView};
+pub use super::plastic::Plastic;
 use super::{read_text, text};
 use crate::entity::{EntityId, Kind};
-use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;
-
-/// A structure's lasting change of shape: nodes now elsewhere relative to node 0 (in its
-/// frame; an index past its nodes is a node new to it: a member buckling splits in two),
-/// its members anew if they changed, and members now broken.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Plastic {
-    /// Nodes moved for good: index and where they are now (1/1024 m).
-    pub nodes: Vec<(u32, Quantised)>,
-    /// All its members, if they changed (a member split where it buckles).
-    pub members: Option<Vec<[u32; 2]>>,
-    /// Members broken (in the members as they are now).
-    pub broken: Vec<u32>,
-}
 
 /// From the server to a client.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,12 +30,15 @@ pub enum ServerMessage {
     /// An entity left view (or the world).
     Despawn(EntityId),
     /// Terrain edits, as `creeer_terrain::edits` writes a log, the first of them the
-    /// `first`-th edit of the world (a client joining gets the whole log).
+    /// `first`-th edit of the world (a client joining gets the whole log); `in_place`: these
+    /// replace those edits only, the rest kept (a dig spot's brush grown: G2.9).
     Edits {
         /// The index of the first edit.
         first: u64,
         /// The edits.
         log: Vec<u8>,
+        /// Whether these replace those edits only.
+        in_place: bool,
     },
     /// A structure deformed for good.
     Plastic(EntityId, Plastic),
@@ -96,6 +86,11 @@ pub enum ServerMessage {
     Item(EntityId, super::ItemLook),
     /// Standing trees cut into or felled since last told (G1.7; everyone's, as the terrain is).
     Trees(Vec<super::TreeCut>),
+    /// The reliable messages after it went with the snapshot of this network tick (sent before
+    /// the first of a round's, 2026-10-28): a client drawing the past changes what it draws at
+    /// that tick, with that snapshot's bodies, not before (a felled part replaced by its pieces
+    /// was drawn by none for 3 ticks).
+    Round(u32),
 }
 
 /// An entity's age as a client draws it: its exposure (years of weathering) as of network
@@ -160,34 +155,20 @@ impl Encode for ServerMessage {
                 w.u8(3);
                 w.put(id);
             }
-            Self::Edits { first, log } => {
+            Self::Edits {
+                first,
+                log,
+                in_place,
+            } => {
                 w.u8(4);
                 w.varint(*first);
                 w.bytes_with_length(log);
+                w.u8(u8::from(*in_place));
             }
             Self::Plastic(id, plastic) => {
                 w.u8(5);
                 w.put(id);
-                w.varint(plastic.nodes.len() as u64);
-                for (node, at) in &plastic.nodes {
-                    w.varint(u64::from(*node));
-                    at.write(w, Quantised::default());
-                }
-                match &plastic.members {
-                    None => w.u8(0),
-                    Some(members) => {
-                        w.u8(1);
-                        w.varint(members.len() as u64);
-                        for [a, b] in members {
-                            w.varint(u64::from(*a));
-                            w.varint(u64::from(*b));
-                        }
-                    }
-                }
-                w.varint(plastic.broken.len() as u64);
-                for member in &plastic.broken {
-                    w.varint(u64::from(*member));
-                }
+                w.put(plastic);
             }
             Self::Machines(list) => {
                 w.u8(7);
@@ -270,13 +251,16 @@ impl Encode for ServerMessage {
                 w.u8(18);
                 w.put(cuts);
             }
+            Self::Round(tick) => {
+                w.u8(19);
+                w.u32(*tick);
+            }
         }
     }
 }
 
 impl Decode for ServerMessage {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        let index = |r: &mut Reader<'_>| u32::try_from(r.varint()?).map_err(|_| r.error("index"));
         Ok(match r.u8()? {
             0 => Self::Welcome {
                 client: r.u64()?,
@@ -291,33 +275,9 @@ impl Decode for ServerMessage {
             4 => Self::Edits {
                 first: r.varint()?,
                 log: r.bytes_with_length()?.to_vec(),
+                in_place: r.u8()? == 1,
             },
-            5 => {
-                let id = r.get()?;
-                let nodes = (0..r.count(4)?)
-                    .map(|_| Ok((index(r)?, Quantised::read(r, Quantised::default())?)))
-                    .collect::<Result<_, DecodeError>>()?;
-                let members = match r.u8()? {
-                    0 => None,
-                    1 => Some(
-                        (0..r.count(2)?)
-                            .map(|_| Ok([index(r)?, index(r)?]))
-                            .collect::<Result<_, DecodeError>>()?,
-                    ),
-                    _ => return Err(r.error("not a flag")),
-                };
-                let broken = (0..r.count(1)?)
-                    .map(|_| index(r))
-                    .collect::<Result<_, DecodeError>>()?;
-                Self::Plastic(
-                    id,
-                    Plastic {
-                        nodes,
-                        members,
-                        broken,
-                    },
-                )
-            }
+            5 => Self::Plastic(r.get()?, r.get()?),
             6 => Self::Snapshot(r.raw(r.remaining())?.to_vec()),
             7 => {
                 let mut list = Vec::new();
@@ -362,6 +322,7 @@ impl Decode for ServerMessage {
             16 => Self::Note(read_text(r)?),
             17 => Self::Item(r.get()?, r.get()?),
             18 => Self::Trees(r.get()?),
+            19 => Self::Round(r.u32()?),
             _ => return Err(r.error("unknown server message")),
         })
     }

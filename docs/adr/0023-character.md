@@ -162,3 +162,122 @@ That is P1's work (the large group's contact solve), brought forward from G1.8 t
 - **Stopping brakes at the legs' most.** Letting go of the keys, the walk eased to a stop with its own response (0.25 s), creeping on for 1.3 s and 1.4 m from a 3 m/s walk while the legs stepped on (the user: "walks way too long after stopping"). People stop in about a step (Ridge et al. 2013). The client marks the inputs of the second after the last walk as stopping (`AvatarInput::stopping`, protocol 25), and the legs then close the gap in 0.05 s, within their 420 N: from 3 m/s it stands within 0.9 s and 1.2 m (`it_stops_from_a_walk_or_a_run_within_a_second`). A body pushed while standing is not braked so: braking every slowing (and standing still) stiffly toppled a player struck by a rolling trunk and worsened prediction against crates.
 - **A held jump waits for the landing.** Held, the key jumped again at the legs' first touch, still falling, so the push only cancelled part of the fall and the character bounced in 0.2 m hops on its legs' tips. A jump now needs the legs to bear half the weight and the fall stopped (`running_with_jump_held_it_lands_between_full_jumps`).
 - **The drawn stop** (`creeer_client::animate::stop`) finishes the step in hand and the other foot's closing step, then stands; a foot steps into place only past 15 cm once the body is at rest. The hips give a landing leg a stance's bent knee through late swing (it snapped 13° in the landing frame).
+
+## Amended in G2.10 (2026-10-28): standing on a light body
+
+A loose green spruce pole (1.6 m, 50 mm, 2.5 kg, a 16-sided prism) lying near the players cost 7–15 ms a server tick for 105 ticks, and *builders*' first 100 ticks 20–30 ms. It had been put down to the terrain's 12.5 cm cells near players. It was a player standing on it: the players spawn 0, 2, 4, … m east of the spawn, and the third stands where *builders*' first pair (and the probe's pole) lies, 4 m east. The same pole 4 m north, among the same players, costs what it does on coarse terrain: 244 world steps in 240 ticks, no turn redone, about 560 Newton iterations of its own (580 on coarse terrain).
+
+### How it was measured
+
+- `play/poles_probe.rs` (by hand): the pole under the third player (`poles_settling`, `COUNT=1 POLES=lower`; `FIRST=2` moves it 4 m north), the same pole alone on coarse terrain (`a_pole_settling`), *builders* tick by tick at CI's length with its clients (`builders_first_ticks`) and its heavy ticks' groups and its poles' fastest spin (`builders_heavy_ticks`). Physics counters with `--features creeer_physics/profile`.
+- Temporary prints, not kept: the turn check's turns (`world/turn.rs`), each step of the pole's group (velocities before and after the impulses, the impact's budget), the hull's ground detection (`ground_hull.rs`), and the loads the feet put on the body under them (`character::steer`).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Jolt's `CharacterVirtual` (`CharacterVirtual.h`: `mMass` 70 kg "used to push down objects with gravity when the character is standing on top", `mMaxStrength` 100 N "maximum force with which the character can push other bodies") | A kinematic character presses what it stands on with its weight and pushes others with a capped force | What a character puts on a body under it is a push where it stands, within a strength; nothing turns the body but where the push lands |
+| PhysX's character controller (`PxUserControllerHitReport::onShapeHit`) | Kinematic; pushing dynamic bodies is left to the game, an impulse at the body's centre scaled by the masses (the samples skip vertical pushes as "useless stress on the solver") | A load at the centre ignores where and how the feet press |
+| Winter, "Human balance and posture control during standing and walking" (*Gait & Posture* 3, 1995); Horak & Nashner, *J. Neurophysiol.* 55 (1986) | The ankle's torque on the ground is the normal force times the centre of pressure's offset, which stays within the base of support | The balance's torque reaches a body only as far as the soles' patch on it lets the pressure's centre move |
+| Winter, *Biomechanics and Motor Control of Human Movement* (2009), table 4.1 | Foot length 0.152 of the stature | The feet's reach about the point under the hips: 0.133 m for 1.75 m |
+| Catto, "Solver2D" (box2d.org, 2024): soft steps; Baraff & Witkin, "Large steps in cloth simulation" (SIGGRAPH 1998) | A constraint or damper solved with both bodies' masses is stable whatever their ratio; taken explicitly a damper c is stable only on a mass above c·h/2 | The walk's damper on a pole's top (0.94 kg) at 420 N·s/m and 60 Hz is not; solved in the step, it is |
+| Coulomb's friction cone; Lubkin (1951) for the torsion over a contact (as `contact/twist.rs`) | Within the cone a sole grips; beyond it slides with μ·N against the slip; a patch's torsion is μ·N times its mean distance | The walk's grip and the balance's torsion are bounded so |
+
+### Found
+
+1. **The balance's torque was put whole on the body stood on, at its centre.** A person leaning a few milliradians puts 10.8 N·m on it, 7.1 about the pole's own axis of 7.85·10⁻⁴ kg·m²: 9,000 rad/s². One step turned the pole 1.1–1.9 rad and left it at over 100 rad/s; the turn check (`MAX_TURN`, G1.8, unchanged) redid every tick in 16 substeps, 17 world steps a tick even at rest.
+2. **The legs' strut pressed a point of the body turning with it.** Under a person's 2 kN a pole was an inverted pendulum about its axis, −N·r = −50 N·m/rad, and rolled out from under the foot at 30–40 rad/s.
+3. **The walk was a damper put on as a load from the speeds as the step began.** That is stable only on what is heavier than c·h/2 where it pushes, 3.5 kg at 420 N·s/m and 60 Hz; a rolling pole's top is 0.94 kg. It rolled the pole at up to 76 rad/s, back and forth tick by tick.
+4. **A foot on a body steeper than the friction holds** put the part of the legs' push that friction does not hold on as a load for the step: 800–980 N where a foot met a pole's side 43–51° steep near its end, 400–560 N·m about its middle. A pole spun at 790 rad/s.
+5. **The legs' vertical push on a tilted face holds friction of N·sin φ itself** (a sole gripping). It acts whether or not the sole grips. With the walk's grip set at μ·N·cos φ − N·sin φ both ways, a body slipping under the soles was held by μ·cos φ − 2·sin φ of N only, and a pole spun under a standing player at 30–40 rad/s for 20 ticks.
+
+6. **The impact's budget forgot the legs before the step** (`world/stepping.rs`, ADR-0005). It counted the bodies' energy before the step and, after it, the bodies', the contacts' and the joints' (struts and grips). A person's legs hold 17–41 J under them. The budget fell below nought, and every impact in the group stopped every body of it dead: the pole and the person on it, every other 1 ms substep, the pole hanging 7–10 mm above the ground, its contacts found and lost in turn. It had hidden Found 1–4: with it mended alone, *builders*' poles spun at up to 290 rad/s.
+
+### Kept
+
+| Change | Where | Measured |
+|---|---|---|
+| **The impact's budget counts the joints' and struts' energy before the step as after** | `world/stepping.rs` (ADR-0005) | The pole under a person: 1,072 → 344 world steps, 96 → 2 turns redone, 10,901 → 2,530 Newton iterations (this change alone); with the rest it sleeps (Found 6) |
+| **A strut's points move with their sides' turns to first order**, p = x + a₀ + θ × a₀ from the step's start: a sole presses a round body through its axis however it turns, and a plank pressed at its end is turned by the lever it was pressed at. The rows are the length's slope by the solver's turn (J⁻¹(θ), checked by finite differences) | `world/joint/strut.rs` | No inverted pendulum (Found 2) |
+| **A foot sliding on a body presses along its friction cone's edge**: the strut turned that way, its rest giving that force as the step begins; none of it a load | `character/feet.rs` `slides` | No 400–560 N·m kicks (Found 4) |
+| **The walk on a body is the strut's** (`world::strut::Walk`): a damper along the ground on the person's speed over the body's point, towards the speed asked for within the walk's strength, solved in the step; its drive booked as a grip's (`walk_work`); its grip μ·N·cos φ − N·sin φ uphill, μ·N·cos φ + N·sin φ downhill, μ·N·cos φ across, so a body slipping under the soles meets μ·N against the slip; asking for a walk wakes the person and the body | `world/strut.rs`, `world/joint/strut.rs`, `character/feet.rs` `walks` | What rolls under the soles carries the person (Found 3, 5) |
+| **The balance's torque reaches a body only through the soles' patch on it**: the face of its shape the legs' ray met, clipped to the feet's reach, 0.133 m. About the axes in its plane the pressure's centre stays within the patch, a moment N·r × n; about its normal μ·N times the patch's mean distance from that centre (exact, by fans). The person's balance is the same torque: what the feet do not carry it does not get. A ball carries none; a face that holds the whole of the feet holds them as the ground does. | `character/feet.rs` `carried` | A pole's 9.75 mm faces carry 4.9 N·m about its axis under 1 kN (Found 1) |
+
+Fixed ground under the feet keeps all of it as it was: the balance whole (its 600 N·m), the walk a load (steady on what does not yield), the legs' strut on a fixed point.
+
+### Measured and rejected
+
+| What | Measured | Why rejected |
+|---|---|---|
+| **The impact's budget alone** | *builders* at CI's length: poles up to 290 rad/s, 57 ticks with one over 20 rad/s (49 and 13 before), most work 2,555 at tick 493 (ceiling 1,659) | The zeroing had hidden the loads' spin-ups (Found 1–4); kept with the rest |
+| The budget counting the joints as the lesser of before and after (a strut is set anew each step: on a landing it starts pressed by what it never stored) | The raising test and *log_bridge*'s ceilings pass, but the pole under the third player 213 Newton iterations at its landing and 9.5 rad/s; *work*'s client 150, the crate walk's prediction as below; *crowd* at full length still two players toppled | It takes back a strut's real release, and keeps what moves the other gates |
+| **The walk through the body's mobility at the step's start**, (1 + c·h·W)·F = c·(wanted − going) as the step's load (`docs/adr/0023/walk-through-mobility.rs.txt`) | Stable, but it holds nothing within the step: with the strut's turning point, the pole under the person 1,507 world steps and 164 turns redone; with the patch and the first-order point, *builders*' poles up to 790 rad/s (Found 4 not yet kept), then 169 rad/s with it | The soles grip within the step or not at all: superseded by the walk in the strut |
+| The walk in the strut, its grip μ·cos φ − sin φ both ways | *builders*: 48 ticks with a pole over 20 rad/s, one spinning under a standing player at 30–40 rad/s for 20 ticks | Found 5 |
+| The patch clipped to the feet's reach on every face | On a crate a quarter of the ground's 600 N·m: *crowd*'s players landing on crates fell over where on the ground they stand | A face that holds the whole of the feet holds them as the ground does |
+| The walk in the strut, its work unbooked | A person asked to walk on a crate on ice went at 0.4 mm/s: the energy guard took the walk's gain for the step's and stopped it | Its work is the person's, as a grip's is the hands' |
+| The legs pushing along the face's normal, all the friction the walk's (considered, not built) | A damper alone holds a person on a tilted face only by creeping: 0.47 m/s on a pole's 11° face at 420 N·s/m | A sole's grip needs an anchor, as the contacts' friction has (`docs/future-improvements.md`) |
+
+### Validation
+
+- `world/strut_tests.rs`: a 2.5 kg plank landing under a 105 kg body on its legs stops only itself, the body going on down on its legs and no energy gained (fails before: both stopped dead); a pole stood on over its axis, set rolling, comes to rest under the foot; a walk gets its speed over the body within its most, momentum kept to 10⁻⁹.
+- `world/joint/strut.rs`: a body turned under a strut by up to 0.6 rad is pressed where it lies (a turning point falls by r·(1 − cos θ)), the rows the length's slope at a turned state; the walk's spring each way its own most.
+- `character/feet_tests.rs`: a pole's top face carries 1 kN times half its 9.75 mm about its axis and half a foot along it, μ·N times the strip's mean distance about the vertical; a crate holds the feet whole and, near its edge, keeps the pressure's centre on it; a ball nothing; fixed ground the torque whole; a square's mean distance from its centre and a corner, a strip clipped to the feet.
+- `character/tests.rs` unchanged: walking on a crate on ice keeps momentum within 10⁻³, slopes hold at 25° and slide at 36°.
+- **The gate** (`play/stood_on_tests.rs`): *builders*' players by a pole where the third spawns: at most 121 Newton iterations a tick (110 measured, at the landing in tick 0), the pole's spin at most 7.1 rad/s (6.5 at the landing, under 0.001 rad/s after the first second), asleep by tick 117 (106). Before: 405 iterations, 125 rad/s within each tick's first step. *builders*' work ceilings a tenth above what it measures now (1,134 and its client's 1,294).
+
+### Measured (development machine; g2 at d6a86c7 → the feet alone (the first commit) → with the impact's budget)
+
+| | before | the feet | with the budget |
+|---|---|---|---|
+| The pole under the third player, 240 ticks: world steps, turns redone, Newton iterations (players' 1,208 in) | 1,072, 96, 10,901 | 248, 0, 3,200 | 248, 0, 1,927 |
+| Its ticks (the players' own 0.3 ms in) and sleep | 7–18 ms for 105 ticks, then asleep | 1.2–1.4 ms, awake at tick 240 (every impact under the person stops it dead) | 6.8 ms at the landing, 1.2–2.0 ms to tick 30, 0.6–1.0 ms to tick 106, then asleep |
+| The same pole 4 m north among the players; alone on coarse terrain | 244 steps, no redo, 1,769 iterations; asleep at tick 110 | the same | the same |
+| *builders*' first 100 server ticks, mean and worst | 33.2 ms, 55.0 ms | 13.2 ms, 25.8 ms | 6.6 ms, 29.4 ms |
+| *builders* at CI's length: most work in a tick; a client's most | 1,537 at tick 5; 1,917 at tick 521 | 1,039; 1,667 | 1,031 at tick 5; 1,176 at tick 211 |
+| *builders* at CI's length: worst tick; a client's worst | 69.5 ms; 106.6 ms | 28.5 ms; 60.9 ms | 34.6 ms; 47.2 ms |
+| *builders*' poles: the fastest; ticks with one over 20 rad/s | 49 rad/s; 13 | 27 rad/s; 2 | 45 rad/s; 7 |
+
+### Where this leaves G2.10
+
+- **Five gates move with the impact's budget alone, not raised here (for the user).** Impacts under a person no longer stop everything in its group dead, and what rested on that moves:
+  - `world::raising_tests::walked_up_its_foot_in_a_hole_a_pole_comes_up_to_stand`: the hands' pull draws the pole's foot 0.77 m out of the hole's mouth while it is raised (the zeroing held it there); it comes up to 20° and, let go, falls to 89°. The steering it scripts, or what it asks, is a gameplay matter.
+  - `predicted::tests::walking_into_crates_is_predicted`, lossless: one placement of eight has 5.5 % of its corrections over 1 cm (gate 2.7 %; the others 0.6–2.5 %, the median 0.9 %): a player walking into a crate is no longer stopped dead on both sides alike.
+  - *log_bridge*'s work 110 at tick 1 (ceiling 84; 94 with the budget alone, 78–82 without) and its client's 176 (159): the players standing on the logs as they settle. *work*'s client 136 (104; 94 without).
+  - At full length *crowd* has players toppled off its piles of crates (three in 1,800 ticks, none before; with the budget alone, one), each a ragdoll of 1,500–3,700 Newton iterations a tick, the worst 11,606: p99 2.0 → 20.6 ms, the worst tick 3.1 → 68.9 ms. *log_bridge*'s breaking tick 941 takes 445,513 Newton iterations (368,146 before, 428,020 with the feet alone).
+- *builders*' first 100 ticks are not under 5 ms: past the players' arrival its eight crossed pairs of poles rock at 2–40 mrad/s and never sleep, about 0.6–0.8 ms a pair a tick, the upper pole on the lower (ADR-0024, G2.0's hull contacts; `docs/future-improvements.md`).
+- A pole on its own needs no rolling resistance: its faces already hold it with a lever of R·sin(π/16) = 4.9 mm (above dry sand's 4.2 mm by Bekker's law and wood on wood's 0.5–1 mm, Blau 1905) and it sleeps within 2 s. A smooth cylinder with a measured rolling resistance would be the better body (`docs/future-improvements.md`).
+
+## Amended in G2.10 (2026-10-29): the legs push no faster than legs extend
+
+In *crowd* (full length), player 5 jumped (2.69 m/s up, the jump's own 2.8), met a 200 kg crate mid-air and tipped over it. With nothing touching its body, its upward speed then grew from 0.57 to 3.93 m/s in nine ticks: its kinetic energy rose from 160 to 1,024 J in 0.15 s, and it rose 1.1 m in all (`play/poles_probe.rs`, `WATCH`). The legs did it.
+- The legs are a ray from the hip to what lies below it, and a spring of 30 kN/m to their length, at most 3,600 N.
+- The ray found the crate's top just under the hip: the spring 0.5–0.65 m short of its length, so it pushed its whole 3,600 N as it extended, some 2 kJ.
+- A person's squat jump gives about a quarter of that. Any step up the ray finds suddenly would do the same.
+- Since an impact's budget counts the joints (ADR-0005, G2.10), such a push is no longer stopped dead at the next impact.
+
+### Prior work
+| Source | What it measured | For Creëer |
+|---|---|---|
+| Hill, "The heat of shortening and the dynamic constants of muscle" (*Proc. R. Soc. B*, 1938) | A muscle's force falls as it shortens faster: hyperbolic in the fibre, with a most force at no speed and a speed at which it pushes no more | The legs' push falls as they extend |
+| Samozino, Morin, Hintzy & Belli, "A simple method for measuring force, velocity and power output during squat jump" (*J. Biomech.* 41, 2008) | The lower limbs' force–velocity relation in jumping, linear over the whole push: F = F₀·(1 − v/V₀), from body mass, jump height and push-off distance; within 3 % of force plates | The law's shape: linear in the extension speed, the legs' own (the whole limb, not one fibre) |
+| Jiménez-Reyes, Samozino, Brughelli & Morin, "Effectiveness of an individualized training based on force-velocity profiling during jumping" (*Front. Physiol.* 7:677, 2017) | 84 athletes' squat-jump profiles: F₀ 29.1 ± 4.1 to 43.4 ± 6.1 N/kg by group (controls 31.9 ± 6.8), V₀ 2.21 ± 0.16 to 4.29 ± 0.93 m/s (controls 3.05 ± 0.82), the most power 23–31 W/kg | V₀ = 3.5 m/s, within their spread; F₀ the legs' 3,600 N, 34 N/kg of the 105 kg body with its suit and pack |
+| Thirteen judokas' countermovement jumps, Samozino's method against a force plate (PMC6714365, 2019) | V₀ 2.98 ± 0.64 m/s (3.06 ± 0.42 on the plate) | The same range |
+| Jolt's `CharacterVirtual`, PhysX's character controller | Characters stepped up by a step height and kept on the ground by a stick-down distance, not by legs | No legs to push with: no comparison for a push's work |
+
+### Decision (`world/strut.rs`, `world/joint/strut.rs`, `creeer_sim::character`)
+- **A strut's push falls with the speed it lengthens at**: at most `most`·(1 − v/`fastest`) lengthening at v, as Samozino measures legs. Compressing, at most `most` as before. In the step the strut's force is the least of falling lines in its length: the spring's, its most, and this one. So its energy stays convex for the minimisation (`joint/strut.rs`, `pushing`).
+- **The legs: at most 3,600 N at no extension speed, nothing at 3.5 m/s** (`LEG_FASTEST`). Their most power is then 3,600 × 3.5 / 4 = 3.15 kW, 30 W/kg: the top of Jiménez-Reyes' range.
+- Where the line never binds before the spring lets go, the strut is the one-sided Huber spring it was, bit for bit: standing, walking, carrying and landing (where the legs shorten).
+
+### Validation
+- `character/tests.rs`, `legs_pressed_deep_push_no_faster_than_legs_extend`: legs pressed 0.45 m under the body leave the ground at 2.14 m/s (gate 2.6, a squat jump's from that depth). Without the limit they left at 3.01 m/s.
+- `world/joint/push.rs`: the push matches its energy's slope (finite differences) and never rises with the strut's length. It stays under the line and under the spring, and equals the Huber spring bit for bit standing, landing and still.
+- Unchanged: standing, walking, slopes, the jump (2.8 m/s), the step down, stopping from a run, sleeping (`character/tests.rs`); carrying, and the whole server suite.
+- **The 3 m fall onto rock** (`fall_tests.rs`): the legs' rebound before the knockdown is weaker, and each lean lands its body differently.
+  - Per lean before: 0.076, 0.145, 0.000, 0.049, 0.109 (mean 0.076).
+  - Since: 0.158, 0.012, 0.054, 0.000, 0.098 (mean 0.064).
+  - The worst lean's gate is 0.15 → 0.174, a tenth above.
+- **The 10 m fall** the same: per lean 0.881, 0.749, 0.533, 0.682, 0.835 before (mean 0.736), 0.944, 0.753, 0.583, 0.710, 0.816 since (mean 0.761). Its gate kept its meaning, seriously hurt but never killed: under 0.95, the 20 m case's killed (0.9 before), not a tenth above (1.04 would let a 10 m fall kill).
+
+### Not settled (G2P P1, `plan.md`)
+*crowd*'s player 5 still rises after tipping over the crate: 0.82 m, at up to 2.35 m/s and 596 J, against 1.1 m, 3.93 m/s and 1,024 J without the limit; it still falls (tick 1760). The legs are one vertical ray, and leant 40° over the crate they push straight up. At 2.35 m/s their line still allows 1.2 kN, above the body's weight. An option to measure there: the legs' most scaled by how upright the body is, nothing at the knocked-down lean of 45°.

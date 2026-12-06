@@ -18,6 +18,8 @@ pub(super) enum Aim {
     Body(EntityId, usize, DVec3),
     /// A standing tree (G1.7, `felling.rs`), by its id, at its cut's height up its stem.
     Tree(u64, f64),
+    /// What lies on the ground (G1.6c), by its id: made a body when the blow falls (`loose.rs`).
+    Lying(u64),
 }
 
 /// A swing on its way.
@@ -182,9 +184,16 @@ impl ServerWorld {
                 energy: swing.energy,
             });
         }
-        let (on, at) = match s.aim {
+        let aim = match s.aim {
+            Aim::Lying(lying) => {
+                let (body, local) = self.rouse_struck(s.by, lying)?;
+                Aim::Body(body, 0, local)
+            }
+            aim => aim,
+        };
+        let (on, at) = match aim {
             Aim::Ground(at) => (None, at),
-            Aim::Tree(..) => return None,
+            Aim::Tree(..) | Aim::Lying(_) => return None,
             Aim::Body(id, node, local) => {
                 let b = &self.world.bodies[self.index(id)?].structure;
                 (
@@ -227,9 +236,20 @@ impl ServerWorld {
         // What the blow breaks (G1.6d, `making.rs`): its collision's energy into the struck.
         let reduced = swing.mass * mass / (swing.mass + mass);
         let energy = 0.5 * reduced * swing.speed * swing.speed;
-        self.broken_by(s.by, id, energy, j);
-        // What it cuts, if it is a felled tree's part (G1.7, `bucking.rs`).
-        self.chop_part(s.by, id, (at, way), (energy, s.tool));
+        // What it cuts, if it is a felled tree's part (G1.7, `bucking.rs`). An edge cutting in
+        // stops over the depth it cuts, as a dig's does (`dig::peak_force`): taken as its whole
+        // impulse stopped in a millisecond, every blow on a felled trunk broke a made tool's
+        // binding (G2.3, the user's play).
+        let cut = (self.chop_part(s.by, id, (at, way), (energy, s.tool)))
+            .or_else(|| self.cut_member(s.by, id, at, (energy, s.tool)));
+        match cut {
+            Some(cut) => {
+                let contact = super::making::CONTACT;
+                let force = creeer_sim::dig::peak_force(energy, cut, (j, contact));
+                self.binding_bears(s.by, force);
+            }
+            None => self.broken_by(s.by, id, energy, j),
+        }
         Some(Blow {
             by: s.by,
             tool: s.tool,

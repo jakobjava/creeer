@@ -51,6 +51,7 @@ impl World {
     fn renumber(&mut self, map: &[Option<usize>]) {
         self.renumber_joints(map);
         self.renumber_struts(map);
+        self.renumber_grips(map);
         self.left = self.left.renumbered(map);
         self.anchors = self
             .anchors
@@ -59,6 +60,7 @@ impl World {
             .collect();
         self.contacts.clear();
         self.groups.clear();
+        self.tgs_warm.clear();
     }
 
     /// Takes out the bodies `pick` chooses, in their order, and returns them with each old

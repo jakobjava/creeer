@@ -1,11 +1,14 @@
-//! The physics world: bodies (structures and rigid bodies), fixed geometry and contacts
-//! (ADR-0005).
+//! The physics world: bodies (structures and rigid bodies), fixed geometry and contacts (ADR-0005).
 //!
 //! Every step: find contacts at the start of the step (with a speculative margin, so fast
 //! bodies meet the face in front of them before they could pass it), join bodies that touch
 //! into groups, and step every group as one implicit minimisation, the groups in parallel.
 
 mod anchor;
+mod apart;
+mod body;
+#[cfg(test)]
+mod born_tests;
 pub mod contact;
 #[cfg(test)]
 mod crush_tests;
@@ -14,6 +17,9 @@ pub mod frame;
 mod friction;
 #[cfg(test)]
 mod friction_tests;
+pub mod grip;
+#[cfg(test)]
+mod grip_tests;
 pub mod ground;
 mod ground_hull;
 mod ground_rise;
@@ -61,109 +67,27 @@ mod strut_tests;
 pub mod surface;
 #[cfg(test)]
 mod tests;
+mod tgs;
 mod turn;
 #[cfg(test)]
 mod turn_tests;
 
 use crate::gravity::PlanetGravity;
 use crate::profile::{self, Slot};
-use crate::structure::{ImplicitSolver, NodeId, Scheme, Structure, StructureBuilder};
+use crate::structure::{NodeId, Structure};
+pub use apart::Apart;
+pub use body::Body;
 use contact::{Contact, Contacts};
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::{DQuat, DVec3};
 use detect::Found;
 use ground::Ground;
 use left::Left;
 pub use query::{Support, Touch};
-use shape::{Shape, StaticShape};
+#[cfg(test)]
+use shape::Shape;
+use shape::StaticShape;
 use std::sync::Arc;
 use surface::Surface;
-
-/// A body of the world: a structure (or a rigid body: one node, no members) with collision
-/// shapes on its nodes.
-#[derive(Clone, Debug)]
-pub struct Body {
-    /// The physical body.
-    pub structure: Structure,
-    /// Its time stepper.
-    pub solver: ImplicitSolver,
-    /// Collision shapes and the nodes they belong to.
-    pub shapes: Vec<(NodeId, Shape)>,
-    /// Coulomb friction coefficient of its surface.
-    pub friction: f64,
-    /// Coefficient of restitution of its surface (0: no bounce, 1: elastic).
-    pub restitution: f64,
-    /// What its surface is made of (contact stiffness, `surface.rs`).
-    pub surface: Surface,
-    /// Whether it is asleep (at rest, not stepped).
-    pub sleep: sleep::Sleep,
-    /// Whether its last step was an impact in which members still flowed plastically.
-    crushing: bool,
-    /// Stepped as a body in contact is (BDF2), even touching nothing: a character standing on
-    /// its legs, and what its legs push in a step. Their loads are equal and opposite, and keep
-    /// momentum only under one scheme (Newmark averages a load over the step's two ends,
-    /// BDF2 takes the end's: a character walking on a crate on ice gave the pair 2.8 kg·m/s).
-    pub held: bool,
-}
-
-impl Body {
-    /// Whether its last step was an impact in which members still flowed plastically (it is
-    /// then stepped in impact substeps).
-    pub fn crushing(&self) -> bool {
-        self.crushing
-    }
-
-    /// A rigid body of the given shape and mass at `position`.
-    pub fn rigid(shape: Shape, mass: f64, position: DVec3, dt: f64) -> Self {
-        let structure = StructureBuilder::rigid_body(position, mass, shape.inertia(mass));
-        Self::new(structure, vec![(0, shape)], dt)
-    }
-
-    /// A rigid body of the given shape, mass and rotational inertia (kg·m², about its node,
-    /// in its own frame) at `position`: a body whose mass is not spread evenly through its
-    /// shape (a felled tree: its crown's mass hangs on its stem).
-    pub fn rigid_with(shape: Shape, mass: f64, inertia: DMat3, position: DVec3, dt: f64) -> Self {
-        let structure = StructureBuilder::rigid_body(position, mass, inertia);
-        Self::new(structure, vec![(0, shape)], dt)
-    }
-
-    /// A structure whose joints collide as balls as thick as their thickest member, with the
-    /// surface of its members' material (the first member's).
-    pub fn structure(structure: Structure, dt: f64) -> Self {
-        let surface = structure
-            .elements
-            .first()
-            .map_or(Surface::STEEL, |e| Surface::of(&e.material));
-        let mut radius = vec![0.0f64; structure.node_count()];
-        for e in &structure.elements {
-            let r = e.section.extent[0].max(e.section.extent[1]);
-            radius[e.a] = radius[e.a].max(r);
-            radius[e.b] = radius[e.b].max(r);
-        }
-        let shapes = radius
-            .into_iter()
-            .enumerate()
-            .filter(|(_, r)| *r > 0.0)
-            .map(|(node, radius)| (node, Shape::Sphere { radius }))
-            .collect();
-        let mut body = Self::new(structure, shapes, dt);
-        body.surface = surface;
-        body
-    }
-
-    fn new(structure: Structure, shapes: Vec<(NodeId, Shape)>, dt: f64) -> Self {
-        Self {
-            solver: ImplicitSolver::new(&structure, Scheme::Newmark, dt, 1),
-            structure,
-            shapes,
-            friction: 0.5,
-            restitution: 0.2,
-            surface: Surface::STEEL,
-            sleep: sleep::Sleep::default(),
-            crushing: false,
-            held: false,
-        }
-    }
-}
 
 /// Bodies, fixed geometry, and how contacts behave.
 #[derive(Clone, Debug)]
@@ -184,17 +108,16 @@ pub struct World {
     pub static_surface: Surface,
     /// Contacts of the last step.
     pub contacts: Vec<Contact>,
-    /// The groups of the last step: their bodies and contacts (member indices refer to the
-    /// bodies listed).
+    /// The groups of the last step: their bodies and contacts (members index the bodies).
     groups: Vec<(Vec<usize>, Contacts)>,
     /// Joints between bodies, or bodies and the world (`joint.rs`).
     joints: Vec<joint::Joint>,
-    /// Pairs of bodies that pass through each other, beyond those a joint keeps from colliding
-    /// (`joint.rs`): a ragdoll's limbs, for one. Not saved: whoever loads a world gives them
-    /// again, as its ground.
+    /// Pairs of bodies that pass through each other beyond a joint's (a ragdoll's limbs). Not
+    /// saved: whoever loads a world gives them again, as its ground.
     passing: Vec<(usize, usize)>,
-    /// Struts for the next step (`strut.rs`).
+    /// Struts and grips for the next step (`strut.rs`, `grip.rs`).
     struts: Vec<strut::Strut>,
+    grips: Vec<grip::Grip>,
     /// Friction anchors of the last step.
     anchors: Vec<anchor::Anchor>,
     /// The elastic energy each point contact and face held at the end of the last step, by
@@ -202,8 +125,10 @@ pub struct World {
     /// `structure/group.rs`).
     left: Left,
     /// The bodies a (sub)step is restricted to while groups turning fast are substepped apart
-    /// from the rest (`turn.rs`); none: every body. Not saved: set only within a step.
+    /// (`turn.rs`); none: every body. Not saved.
     only: Option<Vec<bool>>,
+    /// Warm-start contact forces for TGS rigid groups across ticks (not saved).
+    tgs_warm: tgs::WarmMap,
     dt: f64,
 }
 
@@ -224,8 +149,10 @@ impl World {
             joints: Vec::new(),
             passing: Vec::new(),
             struts: Vec::new(),
+            grips: Vec::new(),
             anchors: Vec::new(),
             only: None,
+            tgs_warm: tgs::WarmMap::new(),
             dt,
         }
     }
@@ -255,8 +182,18 @@ impl World {
         }
         // The body may have been changed since its solver was made (velocity, gravity).
         body.solver.reset_history(&body.structure);
+        body.born = true;
         self.bodies.push(body);
         self.bodies.len() - 1
+    }
+
+    /// Adds a copy of a body as it is in another world (a client's prediction of the server's
+    /// bodies), as [`Self::add`] does, but not as new (`Body::born`): what its contacts hold
+    /// exists there.
+    pub fn add_copy(&mut self, body: Body) -> usize {
+        let index = self.add(body);
+        self.bodies[index].born = false;
+        index
     }
 
     /// One (sub)step of `self.dt`.
@@ -337,6 +274,14 @@ impl World {
             self.contacts.extend(contacts.list.iter().copied());
         }
         self.update_sleep(&groups);
+        // If a substep ran out of iterations, immediately mark its bodies `born` so the very
+        // next substep of `step_in(n)` treats any leftover overlap as owed (`Coupling::owe_all`);
+        // clearing `born` happens only at the end of the full `World::step()`.
+        for b in 0..self.bodies.len() {
+            if self.in_step(b) && self.bodies[b].solver.unconverged {
+                self.bodies[b].born = true;
+            }
+        }
         timer.stop(Slot::After);
     }
 
@@ -356,6 +301,11 @@ impl World {
         let contacts: f64 = self
             .groups
             .iter()
+            .filter(|(bodies, _)| {
+                bodies
+                    .iter()
+                    .any(|&b| self.bodies[b].structure.element_count() > 0)
+            })
             .map(|(bodies, contacts)| {
                 let states: Vec<MemberState<'_>> = bodies
                     .iter()

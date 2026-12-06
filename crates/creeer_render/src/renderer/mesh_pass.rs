@@ -113,6 +113,8 @@ impl MeshPass {
             "\n",
             include_str!("../shaders/surface.wgsl"),
             "\n",
+            include_str!("../shaders/parts.wgsl"),
+            "\n",
             include_str!("../shaders/mesh.wgsl")
         );
         let module = shader(device, "mesh", source);
@@ -295,6 +297,10 @@ impl MeshPass {
         }
         queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.scratch));
         stats
+    }
+
+    pub(super) fn geometry(&self) -> Option<(&wgpu::Buffer, &wgpu::Buffer)> {
+        Some((self.vertices.as_ref()?, self.indices.as_ref()?))
     }
 
     pub(super) fn buffers(&self) -> Option<MeshBuffers<'_>> {

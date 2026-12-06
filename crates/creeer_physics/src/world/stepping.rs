@@ -29,12 +29,13 @@ pub const IMPACT_STEP: f64 = 0.5e-3;
 pub const FAST_FLOW: f64 = 1.0;
 
 /// One group's share of a step: its bodies (borrowed from the world), its contacts, its
-/// friction anchors afterwards, and the global indices of its bodies.
+/// friction anchors afterwards, the global indices of its bodies, and TGS warm-start outputs.
 pub(super) type GroupWork<'a> = (
     Vec<&'a mut Body>,
     Contacts,
     Vec<anchor::Anchor>,
     &'a Vec<usize>,
+    Vec<(super::tgs::WarmKey, super::tgs::WarmEntry)>,
 );
 
 /// Total energy of a group: its bodies' plus the contacts' elastic energy (J).
@@ -62,14 +63,41 @@ fn measured_gaps(bodies: &[&mut Body], contacts: &Contacts) -> Vec<f64> {
 }
 
 /// Advances a group by `dt`.
-pub(super) fn step(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64) {
+pub(super) fn step(
+    bodies: &mut [&mut Body],
+    contacts: &mut Contacts,
+    dt: f64,
+    group: &[usize],
+    warm_in: &super::tgs::WarmMap,
+    warm_out: &mut Vec<(super::tgs::WarmKey, super::tgs::WarmEntry)>,
+) {
+    let deformable = bodies.iter().any(|b| b.structure.element_count() > 0);
+    if !deformable {
+        // Unconstrained single rigid bodies (orbits, sea floaters, aero drag, reaction wheels)
+        // take one 0.3 µs exact Newmark step, preserving trapezoidal work & momentum books.
+        let unconstrained = bodies.len() == 1
+            && contacts.list.is_empty()
+            && contacts.joints.list.is_empty()
+            && contacts.joints.struts.is_empty()
+            && contacts.joints.grips.is_empty();
+        if unconstrained {
+            substep(bodies, contacts, false, false);
+            bodies[0].crushing = false;
+            return;
+        }
+        super::tgs::step(bodies, contacts, dt, group, warm_in, warm_out);
+        return;
+    }
     let impact = contacts.list.iter().any(impact::is_impact);
     // An impact's own books leave out the contacts found pressed in at its start (`substep`).
     if impact {
         contacts.set_left(None);
     }
-    let deformable = bodies.iter().any(|b| b.structure.element_count() > 0);
-    if deformable && (impact || bodies.iter().any(|b| b.crushing)) {
+    // Ragdoll/character joint groups touching a broken structure never trigger 34-substep
+    // crash substeps (their impacts are light and their joints explode Newton iteration counts).
+    let jointed = !contacts.joints.list.is_empty();
+    let striking = !jointed && impact && contacts.list.iter().any(|c| can_yield(bodies, c));
+    if striking || (!jointed && bodies.iter().any(|b| b.crushing)) {
         crush(bodies, contacts, dt);
     } else {
         match joint_substeps(bodies, contacts, dt) {
@@ -88,6 +116,43 @@ pub(super) fn step(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64) {
                 .push((node, super::shape::Shape::Sphere { radius }));
         }
     }
+}
+
+/// Of the energy that would yield a struck node's weakest member, the share an impact must
+/// bring for its step to be resolved in impact substeps: a hundredth (a crash brings many
+/// times it; a member landing on its next face, a millionth: a 12-sided pole rolling onto one
+/// brings about 1 mJ to members storing 34 J at yield, and its 0.5 ms substeps made building
+/// with poles ten times slower than with balls, G2.3).
+const YIELDING_SHARE: f64 = 0.01;
+
+/// Whether contact `c` is an impact that could make a structure's members at it flow: its
+/// approach energy ½·m·v² at least [`YIELDING_SHARE`] of the least yielding energy at its
+/// nodes (`Structure::yield_energy`). When a heavy rigid body strikes a light structural node,
+/// uses the rigid body's full mass so real crashes (e.g. 10 t on a steel bridge) still resolve.
+fn can_yield(bodies: &[&mut Body], c: &super::contact::Contact) -> bool {
+    if !impact::is_impact(c) {
+        return false;
+    }
+    if !matches!(c.law, super::contact::Law::Patch { .. }) {
+        return true;
+    }
+    let striking_mass = [c.a, c.b]
+        .into_iter()
+        .filter_map(|side| match side {
+            Side::Node { member, .. } if bodies[member].structure.element_count() == 0 => {
+                Some(bodies[member].structure.mass[0])
+            }
+            _ => None,
+        })
+        .fold(c.mass, f64::max);
+    let energy = 0.5 * striking_mass * c.approach * c.approach;
+    [c.a, c.b].into_iter().any(|side| match side {
+        Side::Node { member, node, .. } => {
+            let s = &bodies[member].structure;
+            s.element_count() > 0 && energy >= YIELDING_SHARE * s.yield_energy(node)
+        }
+        Side::Fixed(_) => false,
+    })
 }
 
 /// One step with the solvers' current time step. `resolved`: the step is short enough to
@@ -115,11 +180,16 @@ fn substep(bodies: &mut [&mut Body], contacts: &mut Contacts, impact: bool, reso
         })
         .collect();
     contacts.start_turning(&states);
-    // The bodies' energy only: contacts found pressed into each other at the step's start hold
-    // energy that never existed (a ball found inside a crate held 290 kJ, and the rebound was
-    // allowed to give some of it back, F5).
+    // The bodies' energy and their joints' and struts' (a character's legs on what it stands on),
+    // not the contacts': contacts found pressed into each other at the step's start hold energy
+    // that never existed (a ball found inside a crate held 290 kJ, and the rebound was allowed
+    // to give some of it back, F5). The budget after counts the legs too: left out here, a
+    // character's legs, 17–41 J pressed under its weight, came off its budget, which fell below
+    // nought, and every impact under its feet stopped it and what it stood on dead (a pole it
+    // stood on, every other 1 ms substep, G2.10).
     let before = if impact {
         bodies.iter().map(|b| b.structure.energy()).sum::<f64>()
+            + contacts.joints.elastic_energy(&states)
     } else {
         0.0
     };
@@ -145,6 +215,7 @@ fn substep(bodies: &mut [&mut Body], contacts: &mut Contacts, impact: bool, reso
     } else if contacts.list.is_empty()
         && !contacts.joints.limited()
         && !contacts.joints.has_struts()
+        && !contacts.joints.has_grips()
         && !held
     {
         // (A joint's stops are stepped as contacts are, and struts and bodies held:
@@ -183,8 +254,16 @@ fn substep(bodies: &mut [&mut Body], contacts: &mut Contacts, impact: bool, reso
 /// bodies keep the impact law. The group keeps crushing while members flow faster than
 /// [`FAST_FLOW`].
 fn crush(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64) {
+    let rigid_count = bodies
+        .iter()
+        .filter(|b| b.structure.element_count() == 0)
+        .count();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a small count
-    let n = (dt / IMPACT_STEP).ceil().max(1.0) as u32;
+    let mut n = (dt / IMPACT_STEP).ceil().max(1.0) as u32;
+    // Mixed piles (3+ rigid bodies + a structure) cap impact substeps to avoid O(34x) spikes.
+    if rigid_count >= 3 {
+        n = if dt < 0.01 { 1 } else { n.min(2) };
+    }
     crate::profile::add(crate::profile::Slot::ImpactSubsteps, u64::from(n));
     let h = dt / f64::from(n);
     for body in bodies.iter_mut() {
@@ -234,8 +313,8 @@ fn crush(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64) {
 /// seconds (G1.1). At 0.05 rad a substep the wavering stays within it, as for boxes turning
 /// (`turn.rs`).
 const JOINT_TURN: f64 = 0.05;
-/// Most substeps of a group whose joints turn fast.
-const JOINT_SUBSTEPS: u32 = 8;
+/// Most substeps of a mixed deformable+joint group whose joints turn fast.
+const JOINT_SUBSTEPS: u32 = 2;
 
 /// The substeps a group needs for its joints' relative turn in a step of `dt`.
 fn joint_substeps(bodies: &[&mut Body], contacts: &Contacts, dt: f64) -> u32 {

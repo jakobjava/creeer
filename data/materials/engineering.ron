@@ -186,7 +186,8 @@
         elongation: 0.0,
         hardening_start: 0.0,
         uniform_elongation: 0.0,
-        damping: 0.01,
+        // Damping: see the green woods below; seasoned wood's loss factor 0.008 at 20 Hz.
+        damping: 6.4e-5,
         conductivity: "0.13 W/(m·K)",
         specific_heat: "1600 J/(kg·K)",
         expansion: "4e-6 K^-1",
@@ -332,6 +333,14 @@
     // Handbook's green specific gravity) with its water, sapwood 120–160 % and heartwood
     // 30–50 % moisture in spruce and pine (Swedish Wood), birch's about 75 %: whole-stem
     // estimates. `across` is compression across the grain (stress at the proportional limit).
+    // `damping` is the structure solver's stiffness-proportional c (s): a vibration of ω gets
+    // ζ = c·ω/2, where wood's own loss is about the same at every frequency (its loss factor η,
+    // green about 0.02, seasoned 0.008: Wegst 2006, and `sound/materials.ron`). So c = η/ω at
+    // 20 Hz, the first modes of what is built from it (a 2 m plank 19 Hz, a 3 m pole 18 Hz):
+    // about 1 % of critical there, less below, more above. (0.02 s, a hundred times it, made a
+    // plank's first mode 120 % of critical and broke it by its dashpot at a quarter of its
+    // strength, G2.11. Standing trees and felled parts do not bend in the solver: no tree sways
+    // by it.)
     (
         id: "spruce_green",
         name: "Spruce, green (Norway spruce; red spruce's values)",
@@ -345,10 +354,12 @@
         ultimate_strength: "41 MPa",
         compressive_strength: Some("18.8 MPa"),
         across: Some("1.8 MPa"),
+        // Seasoned to 12 %: red spruce's specific gravity 0.40 there (Wood Handbook Table 5-3a).
+        seasoned: Some("450 kg/m^3"),
         elongation: 0.0,
         hardening_start: 0.0,
         uniform_elongation: 0.0,
-        damping: 0.02,
+        damping: 1.6e-4,
         conductivity: "0.25 W/(m·K)",
         specific_heat: "2800 J/(kg·K)",
         expansion: "4e-6 K^-1",
@@ -370,10 +381,12 @@
         ultimate_strength: "40 MPa",
         compressive_strength: Some("18.8 MPa"),
         across: Some("1.8 MPa"),
+        // Seasoned to 12 %: red pine's specific gravity 0.46 there (Wood Handbook Table 5-3a).
+        seasoned: Some("515 kg/m^3"),
         elongation: 0.0,
         hardening_start: 0.0,
         uniform_elongation: 0.0,
-        damping: 0.02,
+        damping: 1.6e-4,
         conductivity: "0.25 W/(m·K)",
         specific_heat: "2700 J/(kg·K)",
         expansion: "4e-6 K^-1",
@@ -395,10 +408,12 @@
         ultimate_strength: "44 MPa",
         compressive_strength: Some("16.3 MPa"),
         across: Some("1.9 MPa"),
+        // Seasoned to 12 %: paper birch's specific gravity 0.55 there (Wood Handbook Table 5-3a).
+        seasoned: Some("620 kg/m^3"),
         elongation: 0.0,
         hardening_start: 0.0,
         uniform_elongation: 0.0,
-        damping: 0.02,
+        damping: 1.6e-4,
         conductivity: "0.25 W/(m·K)",
         specific_heat: "2600 J/(kg·K)",
         expansion: "4e-6 K^-1",

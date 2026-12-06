@@ -34,6 +34,12 @@ impl Server {
             },
             Command::Open(t) => Command::Open(seen(t)),
             Command::Bind(t) => Command::Bind(seen(t)),
+            Command::Unfasten(t) => Command::Unfasten(seen(t)),
+            Command::SetPost(t) => Command::SetPost(seen(t)),
+            Command::Fasten { target, fastener } => Command::Fasten {
+                target: seen(target),
+                fastener: fastener.clone(),
+            },
             Command::StrikeLoose { loose, started } => Command::StrikeLoose {
                 loose: *loose,
                 started: self.world_tick(*started),

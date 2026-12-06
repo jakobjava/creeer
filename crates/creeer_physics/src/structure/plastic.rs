@@ -31,6 +31,14 @@
 //! depth, torsional shear strain over √3) breaks the member once it exceeds the material's
 //! elongation at break. Necking is not modelled: past its ultimate strength a member flows
 //! on at it until it breaks, where a real bar would lose strength at its narrowest point.
+//!
+//! **Brittle members** (a material with no elongation at break: wood, stone, concrete, glass,
+//! ice; G2.11, `docs/physics/g2p-validation.md`) break in bending at σ·W, the elastic section
+//! modulus (bh²/6 for a rectangle), not the plastic one: a modulus of rupture is the stress at
+//! failure as if the beam were elastic to the end (*Wood Handbook* ch. 5, ASTM D143), and on Z
+//! a plank carried 1.5 times its breaking moment. Their dashpot stays in series: what it adds
+//! to a member's force is c·ω of it at a vibration of ω, a percent or two with a timber's own
+//! damping (`data/materials/engineering.ron`).
 
 use super::Structure;
 use super::element::{Element, MEASURES, Stiffness};
@@ -86,20 +94,41 @@ impl Element {
         let n_p = sy * sec.area;
         let force = self.stiffness.apply(s);
         let axial = force[0];
-        let room = (1.0 - (axial / n_p) * (axial / n_p)).max(0.0);
-        let (my, mz) = (
-            sy * sec.plastic_modulus[0] * room,
-            sy * sec.plastic_modulus[1] * room,
-        );
+        // A joint's slip and its bearing do not share a section: its own interaction is the
+        // fasteners' (`Element::pull_capacity`). (A soil spring's skin friction is far below its
+        // pressure across: shared, a post's turning lost its springs' hold, ADR-0033.)
+        let room = if self.is_joint() {
+            1.0
+        } else {
+            (1.0 - (axial / n_p) * (axial / n_p)).max(0.0)
+        };
+        // A brittle member breaks in bending at its elastic section modulus (module docs).
+        let modulus = if self.brittle() {
+            [sec.i_y / sec.extent[1], sec.i_z / sec.extent[0]]
+        } else {
+            sec.plastic_modulus
+        };
+        let (my, mz) = (sy * modulus[0] * room, sy * modulus[1] * room);
         let caps = [n_p, sy / 3f64.sqrt() * sec.plastic_torsion, my, my, mz, mz];
         (caps, force)
+    }
+
+    /// Whether the member is brittle (module docs): of a material that breaks without
+    /// elongating, and no joint (a joint's fasteners have their own law, `fastened.rs`).
+    pub(crate) fn brittle(&self) -> bool {
+        !self.is_joint() && self.material.elongation <= 0.0
     }
 
     /// What each measure carries before it flows in a step from elastic measures `s_hat`,
     /// with damping `gamma`: the capacities over 1 + γ, the scaled flows' (`Flow::scaled`)
     /// bit for bit.
     pub(crate) fn limits(&self, s_hat: &[f64; MEASURES], gamma: f64) -> [f64; MEASURES] {
-        self.capacity_values(s_hat).0.map(|c| c / (1.0 + gamma))
+        let mut limits = self.capacity_values(s_hat).0.map(|c| c / (1.0 + gamma));
+        // A joint's fasteners pull out before its bearing flows (`fastened.rs`).
+        if let Some(pull) = self.pull_capacity(s_hat) {
+            limits[0] = limits[0].min(pull / (1.0 + gamma));
+        }
+        limits
     }
 
     /// Whether measures `s` split with no plastic part at all: what `plastic_split_from`
@@ -141,12 +170,18 @@ impl Element {
             guess[MEASURES..].fill(0.0);
             return [0.0; MEASURES];
         }
+        // A joint's fasteners pulling out (`fastened.rs`), their hold scaled as the flows are.
+        let pull = (self.pull_capacity(flows.s_hat))
+            .map(|c| c / (1.0 + self.material.damping / flows.step.1));
         let flows = &flows.get(self)[1];
         let k = |m: usize, n: usize| self.stiffness.entry(m, n);
         let mut p = [0.0; MEASURES];
         for m in 0..2 {
             if k(m, m) > 0.0 {
-                p[m] = flows[m].increment_from(s[m], k(m, m), &mut guess[m]);
+                p[m] = match pull {
+                    Some(t) if m == 0 => self.pulled(s[0], k(0, 0), t, &flows[0], &mut guess[0]),
+                    _ => flows[m].increment_from(s[m], k(m, m), &mut guess[m]),
+                };
             }
         }
         // End-moment pairs (a, b) about each axis are coupled by k₁₂: coordinate descent,
@@ -218,8 +253,12 @@ impl Element {
 
     /// Plastic strain represented by plastic increments `p`.
     pub(crate) fn strain_of(&self, p: &[f64; MEASURES]) -> f64 {
+        // A joint fails by its slip (`fastened.rs`): its bearing crushing and turning flow on
+        // (a post's soil, pressed and turned, broke its springs long before they slipped).
+        let from = if self.is_joint() { 2 } else { 0 };
         p.iter()
             .zip(self.per_unit())
+            .skip(from)
             .map(|(p, g)| (p * g).abs())
             .sum()
     }
@@ -264,7 +303,8 @@ impl Structure {
                 let dissipated = step.work(e, &p);
                 e.flow_rate = p.map(|p| p / work.h);
                 // Compressed enough to be split (`buckling.rs`), on its elastic part.
-                let wants = splits && e.wants_split(&std::array::from_fn(|m| s[m] - p[m]));
+                let elastic = std::array::from_fn(|m| s[m] - p[m]);
+                let wants = splits && e.wants_split(&elastic);
                 if p.iter().all(|v| *v == 0.0) {
                     return (Yielding::default(), wants);
                 }
@@ -273,15 +313,17 @@ impl Structure {
                 }
                 let strain = e.strain_of(&p);
                 e.plastic_strain += strain;
-                let broke = e.plastic_strain > e.material.elongation;
+                // A joint lets go at its last slip across, or drawn out (`fastened.rs`).
+                let broke = e.plastic_strain > e.material.elongation || e.drawn_free();
                 if broke {
                     e.broken = true;
                     e.stiffness = Stiffness::zeroed();
                 }
+                let drawing = e.is_joint() && p[0] > FLOWING * e.rest_length;
                 let y = Yielding {
                     yielded: 1,
                     broke: usize::from(broke),
-                    flowing: usize::from(strain > FLOWING),
+                    flowing: usize::from(strain > FLOWING || drawing),
                     work: dissipated,
                 };
                 (y, wants && !broke)

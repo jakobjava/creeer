@@ -1,7 +1,7 @@
 //! Every message reads back as written, and bytes that are no message are refused.
 
 use super::*;
-use crate::entity::{EntityId, Kind};
+use crate::entity::{Carried, EntityId, Kind};
 use crate::entity::{Frame, Look, Matter, Shape};
 use crate::quant::Quantised;
 use inputs::SAME_WALK;
@@ -34,6 +34,7 @@ fn client_messages_read_back() {
         // Thrust coming and going (on alternate thirds).
         thrust: DVec3::new(0.0, if seq % 3 == 0 { 0.5 } else { 0.0 }, -0.25),
         stopping: false,
+        hold: None,
     };
     back(&ClientMessage::Hello {
         protocol: crate::PROTOCOL_VERSION,
@@ -129,6 +130,8 @@ fn server_messages_read_back() {
         nodes: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
         members: vec![[0, 1], [1, 2]],
         radius: 0.05,
+        radii: vec![0.05, 0.0],
+        boxes: vec![Some(([0.075, 0.025], DVec3::Z)), None],
     };
     let matter = Matter {
         mass: 80.0,
@@ -159,7 +162,11 @@ fn server_messages_read_back() {
             },
             fallen: true,
             wields: None,
-            carries: Some(EntityId(9)),
+            carries: Some(Carried::new(
+                EntityId(9),
+                DVec3::new(0.2, -1.3, 0.05),
+                false,
+            )),
         },
         Kind::Character {
             player: "bob".into(),
@@ -171,7 +178,11 @@ fn server_messages_read_back() {
             },
             fallen: false,
             wields: Some(2),
-            carries: None,
+            carries: Some(Carried::new(
+                EntityId(1 << 20),
+                DVec3::new(0.0, 0.3, 1.4),
+                true,
+            )),
         },
         Kind::Segment {
             person: EntityId(9),
@@ -183,6 +194,7 @@ fn server_messages_read_back() {
         back(&ServerMessage::Spawn(EntityId(3), kind));
     }
     back(&ServerMessage::Despawn(EntityId(1 << 30)));
+    back(&ServerMessage::Round(u32::MAX - 7));
     back(&ServerMessage::Own {
         gas: 2.25,
         health: 0.75,
@@ -208,6 +220,7 @@ fn server_messages_read_back() {
     back(&ServerMessage::Edits {
         first: 17,
         log: vec![9; 300],
+        in_place: true,
     });
     let nodes = vec![
         (4, Quantised([1, -2, 3])),
@@ -219,6 +232,9 @@ fn server_messages_read_back() {
             nodes: nodes.clone(),
             members: None,
             broken: vec![3],
+            node_count: 41,
+            radii: None,
+            boxes: None,
         },
     ));
     back(&ServerMessage::Plastic(
@@ -227,6 +243,9 @@ fn server_messages_read_back() {
             nodes,
             members: Some(vec![[0, 41], [41, 1]]),
             broken: vec![],
+            node_count: 42,
+            radii: Some(vec![0.05, 0.0]),
+            boxes: Some(vec![Some(([0.075, 0.025], DVec3::Y)), None]),
         },
     ));
     back(&ServerMessage::Snapshot(vec![1, 2, 3]));
@@ -265,6 +284,7 @@ fn inputs_cost_a_byte_or_two_each() {
                 jump: seq == 104,
                 thrust: DVec3::ZERO,
                 stopping: false,
+                hold: None,
             }
             .quantised()
         })

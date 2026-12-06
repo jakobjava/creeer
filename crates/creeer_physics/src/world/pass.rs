@@ -142,6 +142,7 @@ impl World {
         let joints = self.group_joints(&groups, &group_of);
         let dt = self.dt;
         let ground = self.ground.clone();
+        let warm_in = &self.tgs_warm;
         let mut members: Vec<Vec<&mut Body>> =
             groups.iter().map(|g| Vec::with_capacity(g.len())).collect();
         for (b, body) in self.bodies.iter_mut().enumerate() {
@@ -159,30 +160,39 @@ impl World {
                 |((((g, (c, p, measures, shapes)), left), bodies), joints)| {
                     let mut contacts = Contacts::new(c, p, measures, (ground.clone(), shapes));
                     contacts.set_left(left);
+                    contacts.set_born(bodies.iter().map(|b| b.born).collect());
                     contacts.joints = joints;
-                    (bodies, contacts, Vec::new(), g)
+                    (bodies, contacts, Vec::new(), g, Vec::new())
                 },
             )
             .collect();
         setup.stop(crate::profile::Slot::PassSetup);
         work.par_iter_mut()
-            .for_each(|(bodies, contacts, anchors, group)| {
+            .for_each(|(bodies, contacts, anchors, group, warm_out)| {
                 let _scope = creeer_core::profile::scope("physics: group");
                 let timer = crate::profile::start();
-                stepping::step(bodies, contacts, dt);
+                stepping::step(bodies, contacts, dt, group, warm_in, warm_out);
                 *anchors = anchor::after_step(bodies, group, contacts);
                 timer.stop(crate::profile::Slot::GroupWorld);
             });
         // The joints' constraint forces, carried to the next step.
-        for (_, contacts, _, _) in &work {
+        for (_, contacts, _, _, _) in &work {
             for (index, joint) in &contacts.joints.list {
                 self.joints[*index].multipliers = joint.multipliers;
                 self.joints[*index].anchor = joint.anchor;
                 self.joints[*index].applied = joint.applied;
             }
         }
+        let only = self.only.as_deref();
+        self.tgs_warm
+            .retain(|&(a, _, _), _| only.is_some_and(|o| !o[a]));
+        for (_, _, _, _, warm_out) in &mut work {
+            for (k, v) in warm_out.drain(..) {
+                self.tgs_warm.insert(k, v);
+            }
+        }
         work.into_iter()
-            .map(|(_, contacts, anchors, g)| (g.clone(), contacts, anchors))
+            .map(|(_, contacts, anchors, g, _)| (g.clone(), contacts, anchors))
             .collect()
     }
 
@@ -241,6 +251,20 @@ impl World {
                 local.b = Some((b, node));
             }
             joints[g].add_strut(local, [rigid(Some(strut.a)), rigid(strut.b)]);
+        }
+        // The grips alike (`grip.rs`): on their body's group.
+        for grip in &self.grips {
+            let Some(&g) = group_of.get(grip.a.0).filter(|&&g| g != usize::MAX) else {
+                continue;
+            };
+            let Some(a) = groups[g].iter().position(|&b| b == grip.a.0) else {
+                continue;
+            };
+            let s = &self.bodies[grip.a.0].structure;
+            let rigid = s.node_count() == 1 && s.element_count() == 0;
+            let mut local = *grip;
+            local.a.0 = a;
+            joints[g].add_grip(local, rigid);
         }
         joints
     }
@@ -301,10 +325,7 @@ impl World {
         );
         let local_a = body_a.structure.orientation[na].conjugate()
             * (raw.point_a - body_a.structure.position[na]);
-        // A turning normal starts from the bodies as they are found (the step's start): the
-        // energy guard measures the contacts before the step sets them up, and with no start
-        // (identity) it turned each normal by its body's whole orientation (a ragdoll's foot
-        // under a crate found 21 J in an edge 6 mm apart, every step, `turning.rs`).
+        // A turning normal starts from the step's start orientation (`turning.rs`).
         let orientation = |body: usize, node: NodeId| self.bodies[body].structure.orientation[node];
         let body = |(m, body, node)| Turning::Body {
             at: (m, node),
@@ -329,10 +350,11 @@ impl World {
         };
         contact.radius_a = raw.radius_a;
         contact.radius_b = raw.radius_b;
+        contact.bump = super::ground_rise::is_bump(&raw);
+        contact.projected = raw.patch.as_ref().is_some_and(|v| !v.corner_on_a);
         let kept = anchors.find((a, na), local_a, b);
-        if contact.rolls() {
-            // A contact with a sphere: the anchor lies under A's surface point, less the
-            // stick offset carried over from the last step (`friction.rs`).
+        if contact.rolls() || contact.projected {
+            // Rolling or projected corner: anchor lies under A's surface point minus carried slip.
             let slip = match kept {
                 Some(anchor::Kept::Slip(u)) => u,
                 _ => DVec3::ZERO,

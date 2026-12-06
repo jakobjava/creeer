@@ -2,8 +2,9 @@
 //!
 //! The physics crate does not know the terrain; it sees a [`Ground`]: a field that is
 //! negative inside the solid, with a gradient pointing out of it. The distance to the
-//! surface is about density / |gradient|; contact points are refined by one projection
-//! step, and the contact normal is the gradient direction at the surface point.
+//! surface is about density / |gradient|, never more than the density itself where the
+//! gradient is shorter than a distance's; contact points are projected onto the surface
+//! (`ground/projection.rs`), and the contact normal is the gradient direction there.
 //!
 //! - **Spheres** (balls, structure joints): one contact, centre to surface.
 //! - **Boxes:** every face turned towards the ground within the margin is a contact patch
@@ -13,9 +14,10 @@
 //!   what its patches see: a bump, a point contact of that size. It presses
 //!   with what it rises beyond the face that already presses there: it starts to touch where
 //!   it first counts. (Counted only from 1 mm above the plane, under a face resting on the
-//!   ground it began 1 mm deep, and a rock on a hump was kicked every few steps, F5.)
+//!   ground it began 1 mm deep, and a rock on a hump was kicked every few steps, F5.) A bump
+//!   found again keeps the inset it had while it presses (`ground_rise::bump`, G2.0).
 
-use super::ground_rise::{Pressing, face_gap};
+use super::ground_rise::{Kept, Pressing, bump, face_gap, none_kept};
 use super::ground_sample::{Feet, measure_face};
 use super::shape::{Domain, Follows, Pose, RawContact, Shape};
 use super::surface::Feature;
@@ -32,28 +34,13 @@ pub(super) const BOX_SAMPLE_SPACING: f64 = 0.5;
 /// How much farther than the corner plane a surface point must reach to count (m).
 pub(super) const BULGE: f64 = 1e-3;
 
-/// Distance (m) from `p` to the ground's surface (negative inside), to first order.
-pub(super) fn estimate(ground: &dyn Ground, p: DVec3) -> Option<f64> {
-    let (d, g) = ground.density_gradient(p);
-    let length = g.length();
-    (length > 1e-9).then(|| d / length)
-}
-
-/// The surface point nearest `p` and the outward normal there: two projection steps.
-pub(super) fn project(ground: &dyn Ground, p: DVec3) -> Option<(DVec3, DVec3)> {
-    let mut q = p;
-    let mut normal = DVec3::Y;
-    for _ in 0..2 {
-        let (d, g) = ground.density_gradient(q);
-        let length = g.length();
-        if length <= 1e-9 {
-            return None;
-        }
-        normal = g / length;
-        q -= normal * (d / length);
-    }
-    Some((q, normal))
-}
+#[cfg(test)]
+mod hole_tests;
+mod projection;
+#[cfg(test)]
+mod rim_probe;
+pub use projection::closest;
+pub(super) use projection::{estimate, project};
 
 /// Step of the finite differences for the ground's curvature (m).
 const CURVATURE_STEP: f64 = 0.02;
@@ -88,36 +75,6 @@ pub fn curvature(ground: &dyn Ground, q: DVec3, n: DVec3) -> Option<DMat3> {
 /// than any planet; over a metre it sags 10⁻¹⁰ m.
 pub(super) const FLAT: f64 = 1e-9;
 
-/// The point of the ground closest to `c` and the outward normal there, starting the search
-/// from the surface point `start`: alternately onto the surface along the gradient and
-/// sideways to the foot of `c`. A round contact on the ground is measured with it at every
-/// evaluation of its energy: the distance to the closest point is a smooth function of `c`
-/// whose gradient is the normal there, so energy and force agree, and no geometry is frozen
-/// for the step (a ball rolling at 3 m/s over 5 mm bumps saw its normal force swing from
-/// 108 to 1,125 N against 284 N with the ground frozen at the start of each 60 Hz step,
-/// measured in F5).
-pub fn closest(ground: &dyn Ground, c: DVec3, start: DVec3) -> Option<(DVec3, DVec3)> {
-    let mut q = start;
-    let mut normal = DVec3::Y;
-    for k in 0..CLOSEST_STEPS {
-        let (d, g) = ground.density_gradient(q);
-        let length = g.length();
-        if length <= 1e-9 {
-            return None;
-        }
-        normal = g / length;
-        q -= normal * (d / length);
-        if k + 1 < CLOSEST_STEPS {
-            let towards = c - q;
-            q += towards - normal * normal.dot(towards);
-        }
-    }
-    Some((q, normal))
-}
-
-/// Projection steps of [`closest`].
-const CLOSEST_STEPS: usize = 4;
-
 /// A contact of point `p` (with `offset` for a sphere's radius) with the ground.
 pub(super) fn point_contact(
     ground: &dyn Ground,
@@ -150,6 +107,18 @@ pub(super) fn point_contact(
 
 /// Contacts of a shape at `pose` with the ground (gap below `margin`).
 pub fn contacts(ground: &dyn Ground, pose: Pose, shape: &Shape, margin: f64) -> Vec<RawContact> {
+    contacts_kept(ground, pose, shape, margin, &none_kept)
+}
+
+/// Contacts of a shape at `pose` with the ground (gap below `margin`), keeping the bumps the
+/// last step had (`kept`, `ground_rise::bump`).
+pub(super) fn contacts_kept(
+    ground: &dyn Ground,
+    pose: Pose,
+    shape: &Shape,
+    margin: f64,
+    kept: Kept<'_>,
+) -> Vec<RawContact> {
     // Cheap rejection from the centre's distance. The first-order distance can
     // underestimate the true one on steep slopes, never by more than half.
     let Some(center) = estimate(ground, pose.position) else {
@@ -162,12 +131,18 @@ pub fn contacts(ground: &dyn Ground, pose: Pose, shape: &Shape, margin: f64) -> 
         Shape::Sphere { radius } => point_contact(ground, pose.position, *radius, margin)
             .into_iter()
             .collect(),
-        Shape::Box { half } => box_contacts(ground, pose, *half, margin),
-        Shape::Hull(hull) => super::ground_hull::hull_contacts(ground, pose, hull, margin),
+        Shape::Box { half } => box_contacts(ground, pose, *half, margin, kept),
+        Shape::Hull(hull) => super::ground_hull::hull_contacts(ground, pose, hull, margin, kept),
     }
 }
 
-fn box_contacts(ground: &dyn Ground, pose: Pose, half: DVec3, margin: f64) -> Vec<RawContact> {
+fn box_contacts(
+    ground: &dyn Ground,
+    pose: Pose,
+    half: DVec3,
+    margin: f64,
+    kept: Kept<'_>,
+) -> Vec<RawContact> {
     let r = DMat3::from_quat(pose.rotation);
     let at = |s: DVec3| pose.position + r * (half * s);
     // Gaps of the eight corners (s = ±1 per axis), corner c has bits x, y, z.
@@ -234,14 +209,7 @@ fn box_contacts(ground: &dyn Ground, pose: Pose, half: DVec3, margin: f64) -> Ve
                 let Some(gap) = estimate(ground, p) else {
                     continue;
                 };
-                if gap < margin && gap < plane - BULGE {
-                    let bump = Feature::Round(BOX_SAMPLE_SPACING);
-                    found.extend(point_contact(ground, p, 0.0, margin).map(|mut c| {
-                        c.features = [Feature::Face, bump];
-                        c.inset = (plane - BULGE).min(0.0);
-                        c
-                    }));
-                }
+                found.extend(bump(ground, (p, Feature::Face), (gap, plane), margin, kept));
             }
         }
     }

@@ -29,6 +29,15 @@ impl Patch {
         measured: &[f64],
         guess: DVec3,
     ) -> (f64, [f64; 4], DVec3) {
+        let nowhere = if measured.is_empty() {
+            depths.iter().all(|&d| d <= 0.0)
+        } else {
+            measured.iter().all(|&d| d <= 0.0)
+        };
+        if nowhere {
+            crate::profile::add(crate::profile::Slot::FaceSearches, 1);
+            return (0.0, [0.0; 4], DVec3::ZERO);
+        }
         self.minimise(depths, &self.offsets(depths, measured), guess)
     }
 

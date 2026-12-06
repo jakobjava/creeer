@@ -20,8 +20,7 @@ use creeer_sim::surroundings::Surroundings;
 use creeer_sim::{TerrainGround, character, planet_gravity};
 use creeer_terrain::edits::{Brush, Edit, Edits};
 use creeer_terrain::{Planet, Terrain};
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 /// The time step (s).
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
@@ -93,11 +92,15 @@ pub struct ServerWorld {
     started: Vec<(EntityId, u64)>,
     blows: Vec<strikes::Blow>,
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
+    /// Loose building parts parked in kinematic placement carry (by avatar).
+    placing: std::collections::BTreeMap<EntityId, placing::HeldPart>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
-    /// What was done to its trees (G1.7, `trees.rs`) and dug from its ground (G1.5, `digging.rs`).
+    /// Its trees (G1.7), what was dug (G1.5), built (G2.3) and failed (G2.11, `site_watch.rs`).
     trees: trees::Trees,
     digging: digging::Digging,
+    building: building::Building,
+    watch: site::Watch,
     /// A creative (or test) server: its players may drop crates, frames and machines and dig
     /// and fill anywhere within 500 m ([`REACH`]); on others, only what they reach (G1.4d).
     pub creative: bool,
@@ -127,6 +130,7 @@ impl ServerWorld {
         let tools = creeer_sim::tools::Tool::all(&data).unwrap_or_default();
         let items = items::Items::from_data(&data, &terrain);
         let trees = trees::Trees::from_data(&data, &terrain, spawn);
+        let building = building::Building::from_data(&data);
         Self {
             data,
             terrain,
@@ -155,9 +159,12 @@ impl ServerWorld {
             started: Vec::new(),
             blows: Vec::new(),
             carrying: std::collections::BTreeMap::new(),
+            placing: std::collections::BTreeMap::new(),
             items,
             trees,
             digging: digging::Digging::default(),
+            building,
+            watch: site::Watch::default(),
             creative: false,
         }
     }
@@ -235,29 +242,6 @@ impl ServerWorld {
         id
     }
 
-    /// Lifts body `index` along the vertical until no part of it is in the ground or in
-    /// another body (one put on a slope, or where a crate stands, would be in it, and be
-    /// thrown out of it), with a centimetre to spare.
-    fn lift_clear(&mut self, index: usize) {
-        let up = self.world.bodies[index].structure.position[0].normalize();
-        for _ in 0..20 {
-            let lift = self
-                .world
-                .touching(index, 0.0)
-                .iter()
-                .map(|t| (0.01 - t.gap) / t.normal.dot(up).max(0.2))
-                .fold(0.0, f64::max);
-            if lift <= 0.0 {
-                break;
-            }
-            let body = &mut self.world.bodies[index];
-            for p in &mut body.structure.position {
-                *p += up * lift;
-            }
-            body.solver.reset_history(&body.structure);
-        }
-    }
-
     /// `player`'s avatar: the one they left, or a new one at the spawn point.
     pub fn avatar_of(&mut self, player: &str) -> EntityId {
         // Its look, chosen once (G1.3e).
@@ -291,6 +275,10 @@ impl ServerWorld {
         if self.people.get(&id).is_some_and(people::Person::fallen) {
             return;
         }
+        // Where the player steers what the hands hold (G2.10).
+        if let Some(c) = self.carrying.get_mut(&id) {
+            c.input = input.hold;
+        }
         if let Some(i) = self.index(id) {
             let at = self.world.bodies[i].structure.position[0];
             let water = self.surroundings.sea.as_ref().map(|sea| sea.depth(at));
@@ -305,46 +293,19 @@ impl ServerWorld {
             character::steer(&mut self.world, i, act, (up, water), &mut self.reactions);
         }
     }
-
-    /// One step.
-    pub fn step(&mut self) {
-        let scope = profile::scope("machines");
-        self.tick_machines();
-        drop(scope);
-        let scope = profile::scope("surroundings");
-        self.surroundings.push(&mut self.world);
-        drop(scope);
-        self.people_before();
-        self.carry_before();
-        self.world.step();
-        // (What the legs pushed with, for the people's injuries: before their struts come off.)
-        let pushes = self.world.strut_pushes();
-        character::release(&mut self.world, &mut self.reactions);
-        self.carry_after();
-        let scope = profile::scope("people");
-        self.people_after(&pushes);
-        drop(scope);
-        let scope = profile::scope("surroundings");
-        self.surroundings.settle(&mut self.world, DT);
-        drop(scope);
-        self.tick += 1;
-        let scope = profile::scope("history");
-        self.remember();
-        drop(scope);
-        self.blows_fall();
-        self.lay_resting();
-        let scope = profile::scope("trees");
-        self.trees_after_step();
-        drop(scope);
-        let _scope = profile::scope("ageing");
-        self.age_after_step();
-    }
 }
 
+mod apart;
 mod bucking;
+mod building;
+mod building_parts;
+#[cfg(test)]
+mod building_tests;
 mod carry;
+mod courses;
 mod digging;
 mod felling;
+mod holes;
 mod item_bodies;
 mod items;
 #[cfg(test)]
@@ -353,18 +314,38 @@ mod laid;
 mod loose;
 #[cfg(test)]
 mod loose_tests;
+#[cfg(test)]
+mod made_tools_tests;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
+mod nailing;
+mod posts;
+#[cfg(test)]
+mod raising_tests;
+#[cfg(test)]
+mod rim_tests;
+pub mod site;
 mod spawn;
+mod step;
 mod survival;
 #[cfg(test)]
 mod survival_tests;
+mod tacking;
+#[cfg(test)]
+mod tacking_tests;
+mod tree_joints;
+#[cfg(test)]
+mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
 mod trees_tests;
+mod unbuilding;
 use spawn::ground_under;
 pub use spawn::spawn_point;
+mod grip_told;
+#[cfg(test)]
+mod grip_told_tests;
 mod hands;
 #[cfg(test)]
 mod lod_tests;
@@ -374,9 +355,13 @@ mod machine_tests;
 pub mod machines;
 pub mod people;
 mod persist;
+pub mod placing;
+#[cfg(test)]
+mod placing_tests;
 pub mod reach;
 mod regions;
 pub mod strikes;
+mod twist;
 pub use regions::Tag;
 mod ageing;
 #[cfg(test)]

@@ -8,7 +8,7 @@ use crate::predicted::Predicted;
 use creeer_math::glam::DVec3;
 use creeer_net::channel::{RELIABLE, TICK_RATE, UNRELIABLE, config};
 use creeer_net::entity::{EntityId, Kind};
-use creeer_net::interp::{Playback, Pose, sample};
+use creeer_net::interp::Playback;
 use creeer_net::link::MemoryEnd;
 use creeer_net::message::{ClientMessage, Command, ServerMessage, from_bytes, to_bytes};
 use creeer_net::predict::INPUT_EVERY;
@@ -103,11 +103,22 @@ pub struct Connection {
     pub edits: Edits,
     /// Changes whenever edits were replaced rather than added to.
     pub edits_generation: u64,
+    /// Edits added, replaced or dropped since the views last took them (each version of a
+    /// replaced one): where the terrain must be drawn anew (G2.9).
+    pub edits_dirty: Vec<creeer_terrain::edits::Edit>,
     receiver: Receiver,
     playback: Playback,
     drawn_at: f64,
+    /// The shapes aimed at, built once each (`aim.rs`).
+    aim_shapes: aim::AimShapes,
+    /// What changes the drawn world, held until its round is drawn (`held.rs`); the own load as
+    /// steered (`steered.rs`).
+    held: held::Held,
+    steered: steered::Steered,
     terrain: Option<Arc<Terrain>>,
     pub(crate) predicted: Option<Predicted>,
+    /// Where the eyes are drawn, stooping (first person; G2.11 A4): placing aims from there.
+    pub eyes: Option<DVec3>,
     /// Whether this tick is a send round (every [`INPUT_EVERY`]: the inputs, and renet's
     /// acknowledgements with them, go out together).
     due: bool,
@@ -154,11 +165,16 @@ impl Connection {
             items: BTreeMap::new(),
             edits: Edits::default(),
             edits_generation: 0,
+            edits_dirty: Vec::new(),
             receiver: Receiver::default(),
             playback: Playback::new(DELAY),
             drawn_at: 0.0,
+            aim_shapes: aim::AimShapes::default(),
+            held: held::Held::default(),
+            steered: steered::Steered::default(),
             terrain: None,
             predicted: None,
+            eyes: None,
             due: true,
             recording: None,
         }
@@ -258,18 +274,28 @@ impl Connection {
                 self.handle(message);
             }
         }
+        let mut got_snapshot = None;
         while let Some(bytes) = self.renet.receive_message(UNRELIABLE) {
             // (Its own character's state comes this way too, with every round.)
-            if let Ok(m @ (ServerMessage::Snapshot(_) | ServerMessage::Own { .. })) =
-                from_bytes::<ServerMessage>(&bytes)
-            {
-                self.handle(m);
+            if let Ok(m) = from_bytes::<ServerMessage>(&bytes) {
+                match m {
+                    ServerMessage::Snapshot(snapshot) => {
+                        self.ingest_snapshot(&snapshot, &mut got_snapshot)
+                    }
+                    ServerMessage::Own { .. } => self.handle(m),
+                    _ => {}
+                }
             }
+        }
+        if let Some(drawn) = got_snapshot {
+            self.reconcile_newest(&drawn);
         }
         let newest = self.receiver.newest().map(|s| s.tick);
         self.drawn_at = self
             .playback
             .advance(dt.as_secs_f64() * f64::from(TICK_RATE), newest);
+        self.apply_drawn();
+        self.steered_advance();
         if let Some(p) = &mut self.predicted {
             p.advance(dt.as_secs_f64());
         }
@@ -286,22 +312,23 @@ impl Connection {
     /// goes to the server (with the last few).
     pub fn input(&mut self, walk: DVec3, jump: bool, thrust: DVec3) {
         let Some(p) = &mut self.predicted else { return };
+        let input = p.input(walk, jump, thrust);
         if let Some((acts, commands)) = &mut self.recording {
             acts.push(Act {
                 walk,
                 jump,
                 thrust,
+                hold: input.hold,
                 commands: std::mem::take(commands),
             });
         }
-        let input = p.input(walk, jump, thrust);
-        if input.seq % INPUT_EVERY != 0 {
-            return;
-        }
+        let inputs = (input.seq % INPUT_EVERY == 0).then(|| p.to_send());
+        self.steered_input(&input);
+        let Some(inputs) = inputs else { return };
         self.due = true;
         let message = ClientMessage::Inputs {
             ack: self.receiver.newest().map_or(0, |s| s.tick),
-            inputs: p.to_send(),
+            inputs,
         };
         self.renet.send_message(UNRELIABLE, to_bytes(&message));
     }
@@ -345,49 +372,18 @@ impl Connection {
             }
         }
     }
-
-    /// How far the prediction of the player's avatar was corrected.
-    pub fn corrections(&self) -> crate::predicted::Corrections {
-        self.predicted
-            .as_ref()
-            .map(|p| p.corrections)
-            .unwrap_or_default()
-    }
-
-    /// The player's own avatar as drawn, once it has come.
-    pub fn avatar(&self) -> Option<Pose> {
-        if self.fallen {
-            // Down: its pelvis as the server has it.
-            let pelvis = self.welcome.as_ref()?.avatar;
-            let poses = sample(&self.receiver, self.drawn_at, 1.0 / f64::from(TICK_RATE));
-            return poses.get(&pelvis).copied();
-        }
-        self.predicted.as_ref()?.pose()
-    }
-
-    /// The server tick drawn at (fractional; a little in the past).
-    pub fn drawn_at(&self) -> f64 {
-        self.drawn_at
-    }
-
-    /// How the connection fares: round trip, loss, bytes a second each way.
-    pub fn network(&self) -> creeer_net::renet::NetworkInfo {
-        self.renet.network_info()
-    }
-
-    /// The terrain it was given.
-    pub fn terrain(&self) -> Option<&Arc<Terrain>> {
-        self.terrain.as_ref()
-    }
-
-    /// The snapshots received (for tests and diagnostics).
-    pub fn receiver(&self) -> &Receiver {
-        &self.receiver
-    }
 }
 
 mod aim;
 pub use aim::Aimed;
+pub use place::{HOLD_ORIGIN_DROP, MIN_HOLD_DIST};
 mod apply;
+pub mod bridge_bench;
 mod draw;
+mod held;
+mod hold;
+mod place;
 mod receive;
+mod steered;
+#[cfg(test)]
+mod told_tests;

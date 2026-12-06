@@ -1,4 +1,4 @@
-//! Making by hand (G1.6d, ADR-0030): what a blow breaks off a stone, bark stripped from a branch,
+﻿//! Making by hand (G1.6d, ADR-0030): what a blow breaks off a stone, bark stripped from a branch,
 //! and a head bound to a haft. No recipe: each is physics on the pieces as they are, so the same
 //! blow knaps chert to a sharp edge and crumbles granite.
 //!
@@ -11,7 +11,8 @@
 //!
 //! **Bark** peels off a fresh branch by hand as a strip of inner bark (bast), its mass the
 //! branch's loss. **Binding** sets a head across a haft's end and winds a strip about the joint;
-//! what it holds is the strip's strength times its wraps and friction.
+//! what it holds is the strip's strength times its wraps and friction, and a head wedged into
+//! the haft's split end the wood's bearing across its grain besides (G2.3, `bind_split`).
 
 use crate::items::{Assembly, Bulk, Edge, Form, Item, Part, Piece};
 use creeer_math::det;
@@ -138,6 +139,26 @@ pub fn strip(branch: &mut Piece, bast: (&str, f64)) -> Option<Piece> {
 /// # Errors
 /// If the haft is no rod, or the binding no strip long enough for two wraps.
 pub fn bind(haft: Piece, head: Piece, binding: Piece, strength: f64) -> Result<Assembly, String> {
+    bind_split(haft, head, binding, strength, None)
+}
+
+/// As [`bind`], the haft's wood `across` its grain this strong (Pa): a head no thicker than the
+/// haft goes into its split end, the two halves sprung apart about it and lashed shut (a knapped
+/// flake is a fifth as thick as long: thinner than the haft's radius only up to 9 cm, and every
+/// blow broke a 10 cm one off its stick, G2.8, the user's play): the split haft of Neolithic
+/// axes (the Ötzi axe's forked yew, split-hafted adzes). A blow drives it against the split's
+/// two walls, which bear across the grain over the face of the head they hold: the haft's
+/// diameter across, its width along the haft. That comes on top of what the lashing holds by
+/// friction (it keeps the split closed). A thicker head is only lashed on. (Over the diameter
+/// squared, a bigger head held less than its blows load it: a 15 cm flake on a 1 m haft took
+/// 6–8 kN a blow into a tree on 7 kN, G2.8, the user's play.)
+pub fn bind_split(
+    haft: Piece,
+    head: Piece,
+    binding: Piece,
+    strength: f64,
+    across: Option<f64>,
+) -> Result<Assembly, String> {
     let Form::Rod { radius, length } = haft.form else {
         return Err("a haft is a stick".into());
     };
@@ -152,7 +173,13 @@ pub fn bind(haft: Piece, head: Piece, binding: Piece, strength: f64) -> Result<A
         return Err(format!("too short a binding: {wraps} wraps"));
     }
     let tension = strength * strip.y * strip.z;
-    let hold = 2.0 * wraps * tension * FRICTION;
+    let lashed = 2.0 * wraps * tension * FRICTION;
+    let diameter = 2.0 * radius;
+    let wedged = match across {
+        Some(across) if thin < diameter => across * 2.0 * diameter * mid,
+        _ => 0.0,
+    };
+    let hold = lashed + wedged;
     // The head's longest axis across the haft (along y), its edge outward.
     let turn = match head.form {
         Form::Block { size } | Form::Lump { size } if size.y > size.x => DQuat::IDENTITY,
@@ -176,6 +203,32 @@ pub fn bind(haft: Piece, head: Piece, binding: Piece, strength: f64) -> Result<A
         bindings: vec![binding],
         hold,
     })
+}
+
+/// The share of a blow's force on `made`'s striking head that its binding bears. What it
+/// strikes stops the head; the binding only stops the rest of the tool behind it. The head
+/// taken as its mass at the striking point and the rest as its own effective mass there, the
+/// binding bears J = F · m_rest / (m_rest + m_head). (Taken as all of F, a 0.8 kg core lashed on
+/// a 1.2 m stick came off at its first blow into a tree, G2.8, the user's play.)
+pub fn binding_share(made: &Assembly) -> f64 {
+    let s = made.swinging();
+    let Some(head) = made.parts.get(s.head) else {
+        return 1.0;
+    };
+    let rest = Assembly {
+        parts: (made.parts.iter().enumerate())
+            .filter(|(k, _)| *k != s.head)
+            .map(|(_, p)| p.clone())
+            .collect(),
+        bindings: Vec::new(),
+        hold: 0.0,
+    };
+    if rest.parts.is_empty() {
+        return 1.0;
+    }
+    let r = rest.swinging();
+    let behind = crate::strike::swing_of(r.mass, r.gyration, r.carry, s.strike).mass;
+    behind / (behind + head.piece.mass())
 }
 
 /// The pieces a made thing falls into when it comes apart.

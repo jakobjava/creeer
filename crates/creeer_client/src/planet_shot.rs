@@ -1,6 +1,6 @@
 //! Headless screenshots of the planet sandbox, for reviewing terrain and lighting:
-//!
-//! `creeer_client --planet <orbit|high|low|coast|surface|avatar|tunnel|night> <file.png> [--sun <deg>]`
+//! `creeer_client --planet <orbit|high|low|coast|surface|avatar|tunnel|night|holes|post|rail> <file.png> [--sun <deg>]
+//! [--ao <off|low|medium|high>] [--frames <n>]` (`--frames`: the view drawn n times more, timed, GPU pass by pass)
 //!
 //! The camera looks at a land spot with the sun `--sun` degrees above its horizon (40° by
 //! default; `night` puts it 30° below). The terrain is streamed until nothing is left to build
@@ -8,6 +8,7 @@
 
 use crate::DemoMeshes;
 use crate::physics_view;
+use crate::planet_shot_build::play;
 use crate::planet_view::PlanetView;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
@@ -17,28 +18,6 @@ use creeer_terrain::edits::{Brush, Edit};
 use creeer_terrain::elevation::fibonacci_sphere;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-/// Runs the game for `seconds` of real time (the hosted server steps on its own; the client
-/// takes in what it is told), first until the client has joined.
-fn play(view: &mut PlanetView, seconds: f64) -> Result<(), String> {
-    let start = Instant::now();
-    let step = Duration::from_millis(10);
-    while view.session.connection.status() != &creeer_server::client::Status::Joined {
-        if start.elapsed() > Duration::from_secs(10) {
-            return Err("the hosted server did not welcome the client".into());
-        }
-        view.session
-            .update(step.as_secs_f64(), (DVec3::ZERO, false, DVec3::ZERO));
-        std::thread::sleep(step);
-    }
-    let start = Instant::now();
-    while start.elapsed().as_secs_f64() < seconds {
-        view.session
-            .update(step.as_secs_f64(), (DVec3::ZERO, false, DVec3::ZERO));
-        std::thread::sleep(step);
-    }
-    Ok(())
-}
 
 /// Renders one planet view and saves it.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
@@ -61,8 +40,18 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if view_name == "night" {
         sun_elevation = -30.0;
     }
+    // `--hud`: the game's screen drawn over it (`hud_shot.rs`).
+    let hud = crate::hud_shot::HudShot::parse(args)?;
+    // The bridge site's frames (G2.11): a game of their own (`planet_shot_bridge.rs`).
+    if view_name == "bridge" {
+        return crate::planet_shot_bridge::run(args);
+    }
 
-    let mut view = PlanetView::singleplayer(true)?;
+    let mut view = if crate::planet_shot_things::VIEWS.contains(&view_name.as_str()) {
+        crate::planet_shot_things::view(&view_name)?
+    } else {
+        PlanetView::singleplayer(true)?
+    };
     let terrain = Arc::clone(&view.terrain);
     play(&mut view, 0.0)?;
     // Where players appear (land with relief at a temperate latitude, G1.3i): bodies are
@@ -109,8 +98,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
             view.day_fraction = day_for_sun(&view, up, sun_elevation);
             let mut camera = view.ground_camera(up, 2.0, east, 12f64.to_radians());
-            view.follow(&mut camera);
+            // From behind, as the game's third person (F5) follows it (G2.11: it was taken at
+            // the eyes, from inside the head).
+            view.first_person = false;
+            view.follow(&mut camera, 1.0);
             camera
+        }
+        other if crate::planet_shot_walk::VIEWS.contains(&other) => {
+            crate::planet_shot_walk::camera(&mut view, other)?
         }
         "surface" => {
             // Drop a few crates and balls in front of the camera and let them land.
@@ -147,16 +142,57 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             }
             crate::planet_view::place(a - east * 1.5 + up * 0.5, (b - a).normalize())
         }
+        "holes" => {
+            // Holes as a pick digs them (G2.9): a dent, shafts 0.3 and 0.7 m deep, one widened.
+            let ground = |d: DVec3| {
+                let p = up * terrain.planet().datum.radius(up) + d;
+                p.normalize() * (terrain.planet().datum.radius(p) + terrain.surface_height(p))
+            };
+            let (_, north) = creeer_terrain::geology::deposits::tangent_frame(up);
+            let shaft = |at: DVec3, depth: f64, radius: f64| {
+                Edit::Dig(Brush::Capsule {
+                    a: at,
+                    b: at - at.normalize() * depth,
+                    radius,
+                })
+            };
+            let spots = [-1.2, -0.4, 0.4, 1.2].map(|s| ground(east * 2.5 + north * (s + 8.0)));
+            view.session.edit(shaft(spots[0], 0.0, 0.08));
+            view.session.edit(shaft(spots[1], 0.3, 0.15));
+            view.session.edit(shaft(spots[2], 0.7, 0.15));
+            view.session.edit(shaft(spots[3], 1.0, 0.35));
+            play(&mut view, 0.5)?;
+            if terrain.edits().len() < 4 {
+                return Err("the server did not dig the holes".into());
+            }
+            let eye = ground(north * 8.0) + up * 1.7;
+            crate::planet_view::place(eye, (ground(east * 2.5 + north * 8.0) - eye).normalize())
+        }
+        other if crate::planet_shot_build::VIEWS.contains(&other) => {
+            crate::planet_shot_build::camera(&mut view, other)?
+        }
+        other if crate::planet_shot_things::VIEWS.contains(&other) => {
+            crate::planet_shot_things::camera(&mut view, other)?
+        }
+        other if crate::hud_shot::VIEWS.contains(&other) => {
+            crate::hud_shot::camera(&mut view, other)?
+        }
         other => return Err(format!("unknown planet view `{other}`").into()),
     };
 
-    let mut renderer = pollster::block_on(Renderer::new_headless((1600, 900)))?;
+    let size = hud.as_ref().map_or((1600, 900), |h| h.size);
+    let mut renderer = pollster::block_on(Renderer::new_headless(size))?;
+    renderer.set_ao(creeer_render::renderer::AoSettings {
+        quality: crate::headless::ao_quality(args)?,
+        ..renderer.ao_settings()
+    });
     let meshes = DemoMeshes::register_for(&mut renderer);
     // Stream until settled.
     let start = Instant::now();
     loop {
         view.update_terrain(&mut renderer, camera.position);
-        if view.streaming().1 == 0 && start.elapsed() > Duration::from_millis(500) {
+        let filling = view.update_cover(&mut renderer, &camera);
+        if view.streaming().1 + filling == 0 && start.elapsed() > Duration::from_millis(500) {
             view.update_terrain(&mut renderer, camera.position);
             break;
         }
@@ -183,10 +219,23 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     );
     // The players' characters (G1.3e).
     let mut people = crate::people::People::register(&mut renderer)?;
-    let ground = crate::people_ground::PlanetGround {
-        terrain: &view.terrain,
-    };
-    people.draw(&snapshot.people, 0.0, &ground, &mut scene);
+    // In first person the player's own body seen from within, as the game draws it (down, not
+    // drawn: the eyes are in its head).
+    people.first_person = crate::planet_shot_build::first_person(&view, &view_name);
+    people.looking = Some(camera.forward());
+    let mut drawn = snapshot.people.clone();
+    crate::planet_shot_walk::people(&view, &view_name, &mut drawn);
+    let ground = crate::people_ground::PlanetGround { terrain: &terrain };
+    // (The arms given the time they take to reach what the hands hold, as `build_play_shot`.)
+    people.draw(&drawn, 1.0, &ground, &mut Scene::default());
+    people.draw(&drawn, 0.0, &ground, &mut scene);
+    // In first person the eyes where the drawn head's are, as the game puts them (A4).
+    let mut camera = camera;
+    if people.first_person.is_some() {
+        let mut eyes = crate::planet_camera::Eyes::default();
+        camera.position = eyes.follow(camera.position, people.eye(), 10.0);
+    }
+    let mut overlay = (hud.as_ref()).map(|h| crate::hud_shot::overlay(h, &mut view, &camera));
     let image = renderer.capture(Frame {
         camera: &camera,
         scene: &scene,
@@ -196,7 +245,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         lines: &DebugLines::default(),
         sky: Some(&sky),
         heatmap: None,
-        overlay: None,
+        overlay: overlay.as_mut().map(crate::hud_shot::Overlay::frame),
         clear_color: crate::BACKGROUND,
     });
     image.save_png(std::path::Path::new(&path))?;
@@ -211,53 +260,27 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         snapshot.counts.0,
     );
     // `--frames n`: the same view drawn n times more, each from the snapshot on (G1.7: what a
-    // forest costs a frame).
+    // forest costs a frame; `planet_shot_things::time_frames`).
     let frames = (args.iter().position(|a| a == "--frames"))
         .and_then(|i| args.get(i + 1)?.parse::<usize>().ok());
     if let Some(n) = frames {
-        let mut stats = creeer_core::TimingStats::new(n);
-        for _ in 0..n {
-            let started = Instant::now();
-            let snapshot = view.snapshot();
-            let mut scene = Scene::default();
-            let pair = (&snapshot, &snapshot, 1.0);
-            physics_view::draw(
-                &mut scene,
-                &meshes,
-                DVec3::ZERO,
-                pair,
-                crate::demo::Overlay::Off,
-            );
-            people.draw(&snapshot.people, 0.0, &ground, &mut scene);
-            renderer.render_offscreen(Frame {
-                camera: &camera,
-                scene: &scene,
-                terrain: &view.draw,
-                terrain_frames: &[],
-                lighting: &lighting,
-                lines: &DebugLines::default(),
-                sky: Some(&sky),
-                heatmap: None,
-                overlay: None,
-                clear_color: crate::BACKGROUND,
-            });
-            stats.push(started.elapsed());
-        }
-        let p = |q| stats.percentile_ms(q).unwrap_or(0.0);
-        println!(
-            "{n} frames: p50 {:.2} ms, p99 {:.2} ms; {} rods, {} blobs",
-            p(50.0),
-            p(99.0),
-            snapshot.rods.len(),
-            snapshot.blobs.len()
-        );
+        let timed = crate::planet_shot_things::Timed {
+            camera: &camera,
+            lighting: &lighting,
+            sky: &sky,
+            meshes: &meshes,
+            drawn: &drawn,
+            ground: &ground,
+        };
+        let gpu = (&mut renderer, &mut people);
+        crate::planet_shot_things::time_frames(n, &mut view, gpu, &timed);
     }
     Ok(())
 }
 
 /// The time of day (fraction) at which the sun stands `elevation` degrees above the horizon
 /// at `up`, in the morning.
-fn day_for_sun(view: &PlanetView, up: DVec3, elevation: f64) -> f64 {
+pub(crate) fn day_for_sun(view: &PlanetView, up: DVec3, elevation: f64) -> f64 {
     let target = det::sin(elevation.to_radians());
     let mut best = (f64::MAX, 0.0);
     for i in 0..4000 {

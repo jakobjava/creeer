@@ -1,11 +1,11 @@
 # Stress scenarios' state hashes (`creeer_tools stress --save-golden`): name, ticks, FNV-1a hash.
-beams 600 c07ba6c8b231499e
-cars 300 8c438a261fb0e382
-factory 600 c17a25c927ab0539
-server 1200 5888009826b39720
-flyover 1200 5937ab06d64307fe
 beams 60 2b518d0c6470bd21
-cars 120 2af52b3c14c76821
+cars 120 4106cdaf157c01be
 factory 60 ec3242e4eccd4f55
-server 120 be17c88c26bd0d79
-flyover 240 5937ab06d64307fe
+server 120 da8946bf908437c7
+flyover 240 436c6b672d2910f0
+beams 600 c07ba6c8b231499e
+cars 300 862b62d866dfbf2a
+factory 600 c17a25c927ab0539
+server 1200 f2bb4eed77c6d066
+flyover 1200 436c6b672d2910f0

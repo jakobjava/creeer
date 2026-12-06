@@ -301,3 +301,248 @@ G1.10 added *lumberjack*, *quarry* and *toolmaking* (`docs/g1-plan.md`). Measure
 | lumberjack | 1.9 / 11.0 / 29.4 | Felled trunks: detection 3–4 ms a tick (a 12-sided hull's faces sampled against the ground, `ground_hull.rs`), and they rarely rest: 3 of 4 trunks still awake 25 s after the last blow (one creeping 2–4 cm/s, the others held awake by touching it), about 7 ms a tick with nobody near |
 
 Tried for the trunks: rings every 1 m instead of 3 m (to make their faces shorter on curved ground): no better at rest, and slower. The trunks' unrest is the never-resting contacts of the first pass (contacts found anew hold more energy than the step before; the guard zeroes velocities; bodies jitter), not something new; the persistent contacts it needs are this ADR's open work. Each is in `docs/future-improvements.md`.
+
+## G2.0: rest (2026-10-23)
+
+G2.0's task: felled trunks lying on the terrain never come to rest (`docs/g2-plan.md`). The prior work was surveyed before any change (the plan's G2.0 entry): persistent manifolds with feature identity (Box2D, Bullet, Jolt, PhysX), contacts born with no energy, guards that do not zero velocities, clean terrain manifolds, friction regularisation, island sleep.
+
+### How it was measured
+
+- **The scene's state, kept.** *lumberjack* played (1,800 ticks) and left alone for 10 s by the code before this change; its felled parts (players taken out) written as a world, `play/fixtures/lumberjack-felled.bin` (version 12). Stepped from there, trunk by trunk or together, each variant is tried on the very state `rest_probe.rs` measured.
+- **Each contact's elastic energy, matched from step to step.** At each step's start every contact found was keyed by its kind (point, bump, patch), its bodies and its point in A's frame, and its energy compared with what the same key held at the last step's end, with the guard's books beside it (its energy before and after, the surplus found anew). This names the contacts whose energy appears from nothing.
+
+### Found
+
+**1. Bumps of the ground found, lost and found again (the trunk creeping alone).** Trunk 5 (82 kg, 19 m) alone on the terrain, tick by tick: one point contact, a *bump* (`ground.rs`: a point of a face or an edge where the ground rises more than 1 mm beyond what the face's patch sees), held 20 µm in at a step's end and was not found at the next step's start, because the face's patch, measured again, now saw the ground there within 1 mm. Without it the trunk sank 26–46 µm into the ground there within the step, unopposed, and the next detection found the bump again holding 9–37 mJ (the guard's surplus 9–100 mJ). The step then threw the trunk 1–2 mm (the probe's *jumps*), the guard took the kinetic energy (velocities to nought), and the cycle began again every 5–6 ticks: the stick-slip creep downhill. With μ = 5 the same cycle, stiffer. Friction, the stick spring and the guard only carried it; the energy came from the bump losing its identity. With no bumps at all (a diagnostic) the trunk slept at 5 s.
+
+**2. Contacts between hulls that hop (the trunks on trunks).** With the bumps kept, three restless cases remained, all between two hulls (`hull_sat.rs`), each one point or patch chosen afresh every step by the separating-axis test:
+- *The rims of two bucked halves* (the fixture's trunks 4 and 5, cut apart and touching end to end): the contact is a crossing of two edges of their twelve-sided rims. As the trunk rocks, the deepest crossing moves to the next edge pair, found 66 µm in and holding 60 mJ where the last held 9 mJ at 27 µm. Every few ticks a surplus of 7–51 mJ; the trunk rocks about its axis at 50–180 mrad/s and never sleeps. Edges are the chosen axis throughout.
+- *A log across a log* (the scene after this change, bodies 6 and 8): the contact flips between a face patch (7 mJ) and an edge pair's point (38 mJ at 71 µm, the same overlap). The face's separation swings by a millimetre for a turn of 0.3 mrad: a long hull's face axis is set by the other hull's far vertices, metres away (−126, −492, −1,237 µm in three ticks), so the 0.1 mm bias for faces decides one way and then the other. An exact 11-tick cycle, 0.3–0.9 mJ of motion, for good.
+- *A trunk against a player's body* (bodies 2 and 4): a face patch the trunk sinks into (3 → 62 mJ in five ticks) until the edge axis is better by 0.1 mm, then a point holding 548 mJ at 161 µm; a 7-tick cycle.
+
+This is ADR-0005's open limit (*Edge contacts and face patches disagree*) and this ADR's first pass (*Ragdolls that never rest*): one physical contact, representations whose laws hold different energies for the same overlap, chosen anew every step.
+
+**3. Rolling with the crown's inertia.** A felled part's inertia includes its crown, whose branches do not collide (ADR-0031's limits): a 125 kg trunk alone rolled to and fro in a hollow at up to 1 rad/s for 6 s before it slept. Each face it rolls onto takes only about 6 % of its energy (Housner's rocking polygon with the crown's radius of gyration, 0.19 m, about a 0.1 m stem) where a real crown would dig in at once. Motion of the model as it is, not of the contacts; recorded with the trees (`docs/future-improvements.md`).
+
+### Kept
+
+| Change | Measured |
+|---|---|
+| **Bumps kept from step to step** (`ground_rise::bump`, boxes and hulls alike). A bump found again (its point in the body's frame within 0.1 mm of the last step's, kept with its friction anchor) stays while it presses or is within 1 mm of pressing, with the inset the last step gave it while it presses; not pressing, its inset follows the patch again but no deeper than touching. A bump found for the first time is as before (an impact may find it pressed). Saved with the anchors (version 13) | The fixture's trunk alone: asleep at 3.7 s and staying asleep, where before it crept 10 mm in 1.5 s and never slept in 10 s (`play/rest_tests.rs`, in CI, 0.7 s; the rule itself in `ground_tests.rs`). The fixture's trunk 4 alone 6.1 s, its 125 kg trunk alone 7.6 s (rolling, Found 3) |
+
+### Measured and rejected
+
+The experiments below, each behind a switch, are in `docs/adr/0024/g2.0-experiments.diff` (against 2add7e6; switches `REST`, `LOCAL`, `MANIFOLD`, `EDGES`, `ALLEDGES`, `NOKEEP`, and the energy trace above as `TRACE`).
+
+| What | Measured | Why rejected |
+|---|---|---|
+| **Point contacts born with no energy** (`REST`): a point contact found with no anchor, in a group the last step left, offset to just touching if found pressed in; the offset kept in its anchor and let go only where that adds no energy | The log across a log: its edge point born touching, but the face patch it flips back to was found 11.8 mJ in, and the cycle went on at 0.3 mJ (against 0.9) | A contact born touching lets its body sink unopposed until it carries the load: gravity's work becomes motion as the surplus did. Patches would need it too, and the flips remain |
+| **The face's depth where its patch would press** (`LOCAL`: the incident face clipped to the reference face, its deepest point, instead of the slab's separation) | Where a face and an edge cross, the clipped depth is the edge's (−71.3 µm both); where the clip is empty only the slab's separation is left, and the flip came back unchanged. A hull-of-a-box test fails without the same in `sat.rs` | Not the lever: the choice still flips |
+| **Edge axes as patches** (`MANIFOLD`, after Bullet's clipping: the face beside the crossing edges most turned to the axis, clipped against the other's) | On the bucked rims the faces beside the edges are the end caps, which do not overlap: no patch, the point as before | A rim needs a manifold of points, not a face |
+| **Edges always** (`EDGES`), and **every crossing within 1 mm of the deepest** (`ALLEDGES`, up to four) | The bucked rims unchanged: edges were the axis already, and the pair the trunk rocks onto does not cross within both edges until the last one stops crossing. Every crossing within the margin threw the lighter half off at 9.7 m/s (pairs on the rims' far sides) | The hop is from a crossing that ends to one that begins deeper: a persistent manifold must keep the last step's points beside the new ones, as `crossed-edges.patch` does |
+| A synthetic test (a 12 m twelve-sided log, its crown offset, on rough Catmull–Rom terrain at 4° and 7°) | Logs rolled or rested alike with bumps kept or not (asleep 1.4–6.8 s) | It did not reproduce the lost bump; the kept test uses the scene's own state |
+
+### Where this leaves G2.0
+
+- **Trunks asleep within 5 s of the last blow: not met.** The whole scene (`lumberjack_s_trunks_sleep_within_5_s_of_the_last_blow`, run by hand): the last blow at tick 1,747, and three parts still awake 15 s on: a 125 kg trunk against a player (Found 2, third case) and the log across a log (second case). The ground's share is fixed; what remains is between hulls.
+- **lumberjack's times** (development machine, full length, p50 / p99 / worst; the machine busy with other builds, so runs spread): this change 0.9–1.7 / 21–28 / 37–59 ms over three runs; 2add7e6 run beside them 1.7–4.1 / 52–84 / 103–164 ms. Gates (2 and 5 ms) not met: the scene's slow ticks are the felling and bucking themselves and the hull–hull groups above, and G1.10's ground sampling (3–4 ms of detection a tick) remains. To be measured again on a quiet machine.
+- **Goldens renewed:** play at full and short length. With the save format's version written into the recordings, every scene's hash changes by the version alone (13 against 12); with the version held at 12, *lumberjack* and *toolmaking* hashed as before at short length and *crowd*, *work* and *quarry* differed: crates and boulders on the terrain whose bumps are now kept. Stress at both lengths: *cars* and *server* differ by motion even with the version held at 12 (cars and crates on the terrain), *beams*, *factory* and *flyover* not; *cars* still does 568.5 kJ of plastic work with 80 members buckled. Every test, the physics accuracy tests among them, passes at its tolerance (`cargo xtask ci`).
+- **Next** (`docs/future-improvements.md`): a persistent manifold between hulls, its points kept in the bodies' frames while they still touch, the new ones added beside them (Bullet, Jolt; this ADR's `crossed-edges.patch`, measured on the ragdolls only, to be measured again on the fixture's rims); or one law for an edge crossing whichever way it is found.
+
+## G2.0, continued: contacts between hulls (2026-10-24)
+
+The remainder of G2.0: hull–hull contacts that hop (Found 2 above). Measured first on the fixture's pair (bodies 0 and 1 of `lumberjack-felled.bin`, the only pair still awake there), and on the scene's state after its last blow kept as a world (players taken out), so each variant steps the same state. The probes are not kept (a trace of each pair's separations, chosen axis and faces, per tick).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Bullet `btPersistentManifold` (Coumans) | Up to four points a pair, kept in both bodies' frames while they still touch, new points merged by proximity | All its points obey one law; Creëer's points and patches do not, and a point kept beside a patch counts one overlap twice. The persistence that matters here is the friction anchor's |
+| Box2D (Catto, GDC 2006–2014): feature ids; v3's speculative contacts | Contact points identified by the features that make them, to warm start their impulses | No impulses to warm start; `anchor.rs` already keys anchors by the point on A |
+| Jolt body-pair cache (Rouwé) | A pair's manifold reused while the relative pose changes by less than about 1 mm and 2° | Not taken: a millimetre unseen is many times the micrometre overlaps that hold the energy here |
+| Gregorius, "The Separating Axis Test between Convex Polyhedra" (GDC 2013), "Robust Contact Creation" (GDC 2015) | A bias for face axes over edge axes; the incident face as the most antiparallel; clipping | The bias kept; the most antiparallel face is wrong for long hulls (Found 2) |
+| Mindlin (1949); Johnson, *Contact Mechanics* §7.4; Cundall & Strack (1979); Tsuji et al. (1992) | A sticking contact dissipates by microslip; discrete element models damp their tangential springs | Measured as a sticking dashpot and rejected (below) |
+
+### Found
+
+1. **The log across a log is an edge lying across a face, and the edge pair names one end.** Body 0's long edge lies across body 1's face (33° apart, the face 3 cm wide). Edge pairs (51, 70) and (53, 70) are the line's two ends; for 600 ticks the test took one or the other (255 and 345 ticks), 27 µm in at one end and 57–94 µm found at the other, the guard zeroing the motion every 5–6 ticks. The face's own separation was −0.2 to −9 mm, set by vertices metres away.
+2. **The incident face was the most antiparallel of all.** A long hull has nearly parallel faces at every ring; the most antiparallel lay in another ring, its clip against the reference face was empty, and the pair had no contact for a tick (tick 220; 1 mm in at the next).
+3. **A patch with its corners on B forgot its friction every step.** A's point is where B's corner falls on A's face, found afresh; its anchor (B's corner) was under it again each step, so static friction held only within a step. A 40 kg crate on a 400 kg crate on a 20° ramp (μ = 0.6) crept 4.5 mm in 2 s (`stick_tests.rs`); the fixture's logs crept and rocked at 3–5 mrad/s with no guard fallback.
+4. **`World::touching` reported a patch at its rectangle's corners**, up to 0.8 m from where two poles cross: with crossing edges now patches, fastening there failed ("not on the body as it was").
+5. **The log bridge's stringer never touches its abutments** (`play/log_bridge.rs`, for its author): `across * s.orientation[0]` turns the item's upright frame, whose x is not the world's. The three rods lie within 21° of each other, the stringer 0.8 m beside the abutments, all on the ground from the first tick. A scene set-up fault, not detection's.
+6. **The builders scene panicked** once its motion changed: `Hull::new` of a member's half-prism (two nearly coplanar twelve-sided rings) gave edges with one face. The incremental hull took every face a new point saw by more than ε; a face within ε lay between them, so the horizon was no loop.
+
+### Kept
+
+| Change | Measured |
+|---|---|
+| **An edge lying across a face is that face's patch** (`hull_sat::edge_on_face`; the same in `sat.rs` for boxes, so a box's hull still touches as the box): where the edges are within the bias of the faces or better, their axis within about a degree (`sat::ACROSS`) of a face beside one of them, pressed as deep as the edges (within the bias). That face is the reference, the face beside the other edge most opposed to it the incident; of several, the face the edge lies flattest across | The whole crossing presses (`hull_across_tests.rs`: one patch, about 50 cm², its deepest point within 2 µm of the line's deeper end, tilted ±2 mrad); the fixture pair a patch every tick, the same faces from tick to tick; a box hull and a box alike in 2,000 random poses |
+| **The incident face**: of those reaching over the reference face within the margin, the most opposed within the bias of the deepest (`hull_sat::pressing`) | No tick without a contact; boxes as before |
+| **A patch's corners on B keep their stick offset** (`Contact::projected`; `pass.rs`, `anchor.rs`), as a rolling contact keeps its (`Kept::Slip`) | The crate on a crate: 4.5 mm → under 10 µm in 2 s, either body as A |
+| **`touching` reports a patch at its pressing polygon's middle**, at its least gap (`query.rs`) | The building tests' crossed poles are fastened where they cross |
+| **The hull's visible region grown from the face seen best** (`hull_build::visible_region`); a corner dropped only where no face bends | The builders' member hull, now a test (14 faces, 24 corners) |
+
+### Measured and rejected
+
+| What | Measured | Why rejected |
+|---|---|---|
+| Edge-across-face patches alone, friction as before | The fixture pair rocked at 4–8 mrad/s for 10 s, energy falling 12 µJ a tick, no guard fallbacks | Friction forgot each step's slip (Found 3) |
+| Swapping A and B in detection so a patch's corners are always on A | The fixture pair slept (tick 311); a character walked past a standing trunk (`a_character_walks_into_a_trunk_and_stops`): static geometry cannot be A | Replaced by the kept stick offset, which covers fixed geometry too |
+| The incident face as the first in order of opposition whose clip is not empty | A face of the next ring, short of the crossing; the face then taken was 0.36 mm off the edges' depth, or 4.5 mm out: 17 J out of nothing in the scene's pair | The deepest within the bias, then the most opposed |
+| The face beside the edges nearest in depth (not in direction) | A trunk against a player's box flipped between its two faces beside the edge every few ticks | The face the edge lies flattest across |
+| Edge-across-face only where the edges are clearly better | The trunk against the player's box alternated between the face test's flank (its separation set far away) and the edge test's box face | Within the bias as well |
+| **A sticking dashpot** (`docs/adr/0024/sticking-dashpot.diff`): the stick spring damped critically, c = 2·√(2μλ/e·m), capped (Huber) at a share of μλ, only while sticking at the step's start | Uncapped: a wedge on a 40° ramp held at 1 cm/s (6 m expected), a tumbling cube's spin turned back, the pile gained 100 kJ. Capped at 0.1·μλ and gated to contacts at rest (moved under 5 µm the last step): every accuracy test passed, but the single trunk no longer slept and the scene's pair still rocked. Capped at 0.1 without the rest gate: the scene's pair slept at 9.6 s, the fixture's at 3.75 s, but accuracy tests failed | It decided sleep one way or the other by its gates, and broke accuracy tests ungated. A damping inside Coulomb's cone, not added to it, is the lesson |
+
+### Measured (development machine, shared with other builds)
+
+- **Gate, trunks asleep within 5 s of the last blow: not met.** After these changes three parts awake 15 s on (4: 0.0, 5: 8, 6: 55 mrad/s; before: 4, 6, 8). Found on the scene's state with the players taken out: an 82 kg log balanced across another (its ground contacts carrying 0–2 N) rocks about its own axis at 3 Hz, 1–5 mrad/s, its energy constant to 10⁻⁷ J for 15 s, an undamped mode on the friction anchors' springs (with friction between the logs off it sleeps in 6 s). Trunk 6 rests against a held player's body, one patch now, moving with the player.
+- **lumberjack**, full length, p50 / p99 / worst: 1.08–1.34 / 14.6–18.3 / 45.6–48.2 ms over three runs (before: 0.9–1.7 / 21–28 / 37–59). Short: 0.21 / 0.35 / 0.40–0.57. Gates (2 and 5 ms) not met.
+- **builders**, full length: 3.7–3.8 / 53.7–64.6 / 80–90 ms, its most work 1,508 at tick 127 (gate 4,792); 26 ms p50 measured before by the parent. It ran only after the hull fix (it panicked before).
+- **lumberjack's work** at short length 41 → 52 at tick 145: two players' torsos pressed together, their faces' friction now kept. Its ceiling raised 50 → 57 (`play/tests.rs`): a gate raised, for the parent to confirm.
+
+### Goldens renewed
+
+Play and stress at both lengths. Motion changes: crates and boxes on one another (friction kept, edges across faces), trunks (edges across faces); with ADR-0034's self-contacts *cars* (569.3 kJ of plastic work against 568.5, 80 members buckled) and the G2.8 scenes. `planet_physics_is_bit_identical_across_platforms` renewed with its note.
+
+### Where this leaves G2.0
+
+The hops are gone: one physical contact keeps one representation from step to step, and friction keeps what a step built. What keeps felled trunks awake now is an undamped elastic mode of sticking contacts (the anchors' springs, e = 0.1 mm) and a trunk resting on a held player. Next (`docs/future-improvements.md`): damping the stick springs within Coulomb's cone, or a stiffer stick so that mode is fast and the face dashpots reach it. (Corrected below: it was not that mode.)
+
+## G2.0: at rest (2026-10-26)
+
+What kept felled trunks awake after the hull–hull hops were fixed (*G2.0, continued*): the 82 kg log balanced across another, and the 125 kg trunk lying on a standing player.
+
+### How it was measured
+
+- **The scene's own state.** *lumberjack* played to its end by the build under test, its felled parts written as a world with the players taken out (`play/rest_stick_probe.rs`, `rest_stick_write`), then stepped 20 s by any build or switch (`rest_stick_step`: `ONLY` keeps some bodies; `TRACE` prints one second tick by tick: each body's spin, Newton iterations, the guard's fallbacks, its height and kinetic energy, and each contact's normal force, stick offset and torque).
+- **With the players.** `rest_stick_scene`: the scene left alone with its players; one body's group and contacts tick by tick, and what `World::touching` reports against another body (`World::group_contacts`, added for it).
+- **The gate.** `lumberjack_s_trunks_sleep_within_5_s_of_the_last_blow` (run by hand) now also prints each part's last tick awake and the ticks' mean cost from 10 to 15 s after the last blow.
+- **The guard's books**, step by step (a temporary print, not kept): energy before and after, the limit, the surplus found anew; and, temporarily, the hull test's candidate faces.
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Cundall & Strack (1979); Tsuji, Tanaka & Ishida (1992); LAMMPS' and LIGGGHTS' granular history models | A sticking contact's tangential spring damped like the normal one, the sum of spring and dashpot capped at μ·F_n (the spring rescaled where it is exceeded) | Built (friction's argument the damped slip u + γ·u̇: its force inside the cone by construction) and measured: not needed once the guard was right (*Measured and rejected*) |
+| Box2D v3's soft step and soft contacts (Catto, *Solver2D*, 2024; GDC 2011, "Soft Constraints"); Bullet's ERP/CFM; MuJoCo's solref/solimp (a time constant and a damping ratio, 1 by default) | Contacts are damped springs of a chosen frequency and damping ratio; friction is a velocity-level constraint inside the cone (impulses clamped by μ·λ in Box2D, Bullet and PhysX; MuJoCo's friction rows have no position term, only the reference velocity's damping): the tangential motion within the cone is taken each step, Moreau's maximal dissipation | Creëer's static friction is a position-level anchor spring (it never creeps, ADR-0005) and stores energy where impulse friction does not. The undamped stick mode the last section named was looked for: no sustained motion here was that mode |
+| Box2D, PhysX and Jolt sleeping (islands asleep once every body has been slow for a while; PhysX's threshold on mass-normalised kinetic energy) | Sleep is a test of rest | Creëer's thresholds (1 mm/s and 1 mrad/s for 1 s) kept: what failed was rest, not the test |
+| Simo & Tarnow (1992); Laursen & Love (2002); Hauret & Le Tallec (2006) | Energy-conserving and energy-controlling schemes with contact: the scheme's energy may not rise, and where contacts act it is made to fall | ADR-0004/0005's guard is of this kind. Its tolerance is what this section is about: a rise allowed in proportion to energy that does not move lets energy in |
+| Jolt's manifold reduction (`mUseManifoldReduction`: a pair's manifolds of nearly one normal merged into one); Gregorius, "Implementing Quickhull" (GDC 2014: nearly coplanar faces merged as the hull is built) | One contact region where a shape's faces lie nearly in one plane | Taken at the contact (*Kept*): a trunk's faces are bent at each ring, and merged they would not be a plane face |
+
+### Found
+
+1. **The log balanced across another was not an undamped stick mode.** On the scene's state (82 kg on a 69 kg log, 700 of its 800 N on one patch, its far end on the ground) it rocked at 2–3 Hz, 5–16 mrad/s, for 20 s. Its stick offsets moved by under 1 µm while it rocked (the stick distance is 100 µm): friction's springs barely took part. The face dashpots five times critical, or a stick dashpot five times critical, left it rocking (6 and 7 mrad/s at 19 s). Converging each step to 3·10⁻⁹ m instead of 3·10⁻⁷ m made it decay (27 → 0.8 mrad/s in 19 s): its motion was being fed. The guard's books, step by step: gains of up to 92 µJ a step accepted, 1.4 mJ net in 20 s. The guard allows a rise of a thousandth of the kinetic and elastic energy, and the elastic energy was the 62 mJ its contacts held under its weight: 62 µJ a step allowed, against a rocking of 0.2 mJ. With the allowance a hundred times smaller the log slept at 3.9 s.
+2. **The trunk on a standing player hopped between two of its own faces.** The player's body box lies with an edge across the trunk where two of its rings meet, whose faces (16 and 17) lie within 0.1° of one plane. The edge test named one end of the line or the other as the trunk rocked, and with it one face, whose patch held its part of the line alone. Each time the choice changed (every ten ticks, exactly) the other part was found pressed in, 388 µm against 362 µm, 0.34 J beyond what the last step left; the guard took it from the motion (the trunk stopped dead), and the cycle began again (55–138 mrad/s).
+3. **No longer hopping, the trunk on the player still rocks at 1–3 mrad/s**, fed as the log was through the allowance. Its group holds the player's legs, struts storing 82 J under the player and the trunk: 82 mJ a step allowed. Unsolved (*Where this leaves G2.0*).
+
+### Kept
+
+| Change | Measured |
+|---|---|
+| **The guard's allowance counts of the contacts' energy only its change over the step** (`structure/group.rs`; both energies in one evaluation, `Coupling::elastic_and_found`): the kinetic energy and the members', joints' and struts' elastic energy whole as before, and what the contacts' elastic energy changed by. A resting body's contacts hold its weight; a bounce or a landing changes their energy by about as much as they hold, so contacts in motion keep their allowance | The log across a log asleep at 3.5 s in the scene, where it rocked for good. Every accuracy test as before |
+| **A hull's faces in one plane with the pressed face are pressed too** (`hull_sat::clip_flat`): the reference hull's other faces within `ACROSS` (about 1°) of it that the same incident face presses give their own patches, the incident face clipped to each one's sides (disjoint parts of the overlap); in the face test and the edge-across-face test | The trunk on the player: no hop in 900 ticks (no surplus, no velocities zeroed). Boxes have no such faces: a box's hull touches as the box (`hull_across_tests`) |
+
+### Measured and rejected
+
+| What | Measured | Why rejected |
+|---|---|---|
+| **Static friction damped within Coulomb's cone** (`docs/adr/0024/stick-in-cone.diff`, against bb006a4): friction's argument the damped slip s = u + γ·u̇, γ = 2·√(m/k) critical for the stick spring k = 2μλ/e at the contact's mass, u̇ the scheme's slip rate from its reference at x̂ (as the normal dashpot's); its energy μλ·f₀(\|s\|)/(1 + γ/β), whose force μλ·f₀'(\|s\|)·ŝ is spring and dashpot while it sticks and never beyond μλ; the matrix 1 + γ/β times stiffer | Alone, on the first scene state, the log pair slept in 2 s (it rocked before); in the scene the log still rocked (8.5 mrad/s at 15 s). With γ fixed at the step's start the tumbling cube's spin turned back on landing (4.96 → −0.18 rad/s: λ ≈ 0 at the start made γ huge, then λ was refreshed); γ refreshed with λ, every physics test passed. With the kept changes: the scene's logs asleep at 4.4 s with it, 3.5 s without; the 100 kg trunk at 6.7 s with it, 5.1 s without | Not what kept the log awake (*Found* 1), slower to rest in the scene, and it changes every friction contact. Kept as a patch, with its pitfall |
+| Every step converged to 3·10⁻⁸ or 3·10⁻⁹ m (with the stick dashpot) | The log decayed (asleep at 13 s; 0.8 mrad/s at 19 s); the scene's log still 9 mrad/s at 15 s | Starves the feed instead of closing it; dearer |
+| **The allowance without any coupling energy held whole** (contacts, joints and struts all by their change; with the stick dashpot) | The gate met: every part asleep 3.9 s after the last blow. But a standing character's own step gains up to 30 mJ while its legs hold 20 J: 1,080 more steps of *builders* redone by backward Euler, its most work 2,801 Newton iterations at tick 273 (short length, ceiling 1,659; 1,259 without the change), p99 70–78 ms against 55 | The characters' legs need their own books first (*Where this leaves G2.0*) |
+| The same, the loads' booked work added to the allowance | *builders* as above (2,801) | The characters' gains are not their loads' work |
+
+### Validation
+
+- **The gate** (the whole scene; the last blow at tick 1,778; each part's last tick awake after it):
+
+  | | 69 kg log (4) | 82 kg log across it (5) | 125 kg trunk on a player (6) | 100 kg trunk (7) | ms a tick 10–15 s after |
+  |---|---|---|---|---|---|
+  | bb006a4 | awake at 15 s | awake (8.0 mrad/s) | awake (55 mrad/s) | 5.4 s | 6.87 |
+  | this change | 3.5 s | 3.5 s | awake (1.3 mrad/s) | 5.1 s | 1.73 |
+
+  Not met: the trunk on the standing player, and the 100 kg trunk 0.1 s late.
+- `a_felled_trunk_alone_on_the_terrain_comes_to_rest` (CI) passes; every test at its tolerance (`cargo xtask ci`).
+- **lumberjack**, full length: 1.17 / 16.2 / 59.6 ms p50 / p99 / worst (before 1.08–1.34 / 14.6–18.3 / 45.6–48.2 over three runs); its slow ticks are the felling and bucking. *builders* full length 3.6 / 62.7 / 89.4 ms, its most work 1,518 at tick 127 at both lengths (ceiling 1,659).
+- *log_bridge*'s full run spends 412,756 Newton iterations at tick 941 (about 2.5 s), exactly as bb006a4 does: not this change's.
+- **One test's window lengthened.** `overloaded_the_nail_lets_go_and_the_pole_falls` looked at the pole 2 s after the nail let go, but the 2.5 kN until then flings it 5–6 m up at about 20 m/s with either build: bb006a4 caught it falling past 0.7 m, this build at 2.1 m. It now looks after 5 s, when it is down.
+
+### Goldens renewed
+
+- **The allowance** (with it alone, every scene hashes as with both at short length): play *crowd*, *work*, *quarry*, *toolmaking* and *builders* at both lengths and *log_bridge* at full length: crates, boulders, stones and poles at rest on one another or on the terrain, their steps' small gains now redone or taken from the motion where they were let in before. Stress *cars* and *server* at both lengths: cars and crates resting on one another and the terrain.
+- **Both changes:** play *lumberjack* at full length (its felled trunks; at short length nothing is felled yet, and it hashes as before).
+- Every other hash is unchanged, and the save fixtures in `creeer_sim` pass unchanged.
+
+### Where this leaves G2.0
+
+- Logs lying on logs rest within 3.5 s, and a trunk on a standing player no longer hops; a tick with the parts lying costs 1.73 ms instead of 6.87.
+- **Not met:** a trunk resting on a standing player stays awake at 1–3 mrad/s. The guard allows each step a thousandth of the player's legs' 82 J, and a character standing alone gains up to 30 mJ a step that it lets in. Until the legs' work is booked (as the joints' drives' is, `Coupling::driven_work`), their energy cannot leave the allowance. Next: find and book what the legs gain, then count the struts by their change as the contacts are. (Done: *G2.0: the standing character's books*, below.)
+- The 100 kg trunk sleeps at 5.1 s, at the gate's edge.
+
+## G2.0: the standing character's books (2026-10-26)
+
+What the characters' steps gain that kept the legs' energy in the guard's allowance, and the trunk on the standing player asleep.
+
+### How it was measured
+
+- **The guard's books, group by group** (a temporary print in `structure/group.rs`, not kept): for every step over its allowance, or every step while tracing, the members' masses and scheme, the gain and the allowance, and its parts: the kinetic energy's change, the potential's (gravity and loads), the coupling's, the contacts', the work booked; for each member its load and torque, what BDF2 carries of them (below), its displacement and the loads' work along it.
+- **One character alone** (a temporary test beside `character/tests.rs`): standing on a plane; walking from rest to 1.4 m/s and stopping again, on the level and on 10° up and down.
+- ***builders* tick by tick** at full length (1,800 ticks), its work and the steps redone, by the groups' members (players 105 kg, poles 3 kg): every step of the world, the clients' predictions with the server's.
+- **The gate** as before (`lumberjack_s_trunks_sleep_within_5_s_of_the_last_blow`, by hand), and *lumberjack*'s state with the players kept (`rest_stick_scene`).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Dahlquist, "G-stability is equivalent to A-stability" (BIT 18, 1978); Hairer & Wanner, *Solving ODEs II* (1996), V.6 | BDF2 is G-stable: what it never lets grow is a norm over two steps, not one step's energy. Its step is v₁ = (4v₀ − v₋₁)/3 + (2h/3)·f/m: a third of the last step's change of velocity is carried into the next | The energy of one step may rise by BDF2 itself where the forces change from step to step. A load set anew each tick changes in a jump: the third carried is the last step's load, not this one's |
+| Krenk, "Energy conservation in Newmark based time integration algorithms" (CMAME 195, 2006); Simo & Tarnow (1992) | The discrete energy balance of a scheme: the external forces' work is the work of the force the scheme applies over the step (Newmark's: the mean of its ends) | The guard books Newmark's mean already (F6). The same for BDF2: the loads it applies are (g₋₁ + 2f)/3, g₋₁ the loads' share of the last step's |
+| Character controllers: PhysX's and Jolt's (`CharacterVirtual`) kinematic capsules; Jolt's `Character` and Bullet's `btKinematicCharacterController` moved by set velocities; active ragdolls (NaturalMotion's Euphoria; Geijtenbeek, van de Panne & van der Stappen, "Flexible muscle-based locomotion", 2013) and MuJoCo's actuators, forces set each step | The kinematic ones keep no energy books at all; the dynamic ones apply muscles' and controllers' forces as forces of the step, set from the state each step | Creëer's character is of the second kind (ADR-0023): its walk, balance and its reactions on what it stands on are loads set each tick, its legs a strut set each tick. Their work is the muscles', and is to be booked as work, not taken for the scheme's gain |
+
+### Found
+
+1. **What a standing or walking character's step gains is BDF2 carrying the last tick's loads.** A character is stepped as held (BDF2, ADR-0023), and its walk is a load set anew each tick that closes a fifteenth of the gap to the speed asked for: it falls by about 7 % a step. BDF2 carries a third of the last step's change of momentum, so of a load it gives (g₋₁ + 2f)/3 while the potential books f·Δx. Walking on the level from rest to 1.4 m/s, the steps gained up to 0.11 J (kinetic energy 27 J at 0.7 m/s), and every other step was over the allowance and redone by backward Euler, even with the legs' 17.7 J counted whole in it. The same in *builders*: of the 5,271 steps it redid in 1,800 ticks, 868 were lone players'.
+2. **Counted by their change, the struts gave no slack, and the walks were redone.** The struts alone counted by their change: 8,036 steps redone, 991 a lone player's, and every group's history moved: most work 2,138 at tick 358 (full length; ceiling 1,659).
+3. **Booked, a walk gains at most 5 mJ** (its second-order error, 3·10⁻⁴ of its kinetic energy), on the level and on 10° up or down, starting and stopping: no step redone.
+4. **After a history reset every force acts two thirds** in BDF2's first step: the reset's velocities carry no change of momentum (`reset_history`: "as if it had been moving uniformly"). A body moving against its forces then gains a third of their work: a player braking at 1.1 m/s gained up to 0.48 J a step. With the loads' share taken as nought there (as the velocities say), a player's walk pressing the pole it stands on into the ground was booked at two thirds against its contacts' whole and redone (*Measured and rejected*). Taken as the loads now (as Newmark's accelerations are after a reset), the books are whole for the loads and the forces that hold them alike, and a braking body's restart gains as before. Such resets are a client's prediction set back to the server's state every tick (`predicted.rs`) and a body woken; *builders* redid 1,029 of its lone players' steps, and its server's work is under its ceiling (*Validation*).
+
+### Kept
+
+| Change | Measured |
+|---|---|
+| **BDF2's carried loads booked** (`structure/booked.rs`): each solver keeps its loads' and torques' share of the last substep's change of momentum (`given`: the loads after backward Euler, the mean with the last step's after Newmark, (g₋₁ + 2f)/3 after BDF2; the loads now after a history reset, and on loading a save: not saved), and the guard books what the potential misses, (g₋₁ − f)/3·Δx, and the torques' work at (g₋₁ + 2τ)/3 | Walking on the level: gains of up to 0.11 J a step become at most 5 mJ, none redone (*Found* 1, 3) |
+| **The struts counted by their change** (`Coupling::elastic_and_held`: the contacts' energy found anew and the struts' set anew each step under the weight, both only by their change in the guard's allowance; the joints' drives whole) | The trunk on the standing player asleep 3.3 s after the last blow, where it rocked for good |
+
+### Measured and rejected
+
+| What | Measured | Why rejected |
+|---|---|---|
+| **The carried loads taken as nought after a history reset** (`docs/adr/0024/bdf2-given-from-nought.diff`, against the kept change) | *builders* at full length: lone players' steps redone 104 (1,029 kept), but players with the poles they stand on 191 (55 kept): a 420 N walk pressing a 3 kg pole into the ground booked at two thirds against its contacts' whole, 3.6 mJ gained by a group at rest; most work 1,756 at tick 482 (ceiling 1,659) | Every force acts two thirds in the first step after a reset; booking the loads alone so is a gain wherever contacts hold them |
+| The struts counted by their change without the booking | 8,036 steps of *builders* redone against 5,271; most work 2,138 at tick 358 at full length (ceiling 1,659) | *Found* 2 |
+| The booking without the struts counted by their change | The trunk on the player asleep at 3.7 s; but the felling played otherwise, and the 69 and 82 kg logs lay awake 15 s on (1.2 and 4.2 mrad/s) | Half the kept change: the struts' 82 mJ of slack remains for any body a player stands on or against |
+
+### Validation
+
+- **The gate** (the whole scene; the last blow at tick 1,778; each part's last tick awake after it):
+
+  | | 69 kg log (4) | 82 kg log across it (5) | 125 kg trunk on a player (6) | 100 kg trunk (7) | ms a tick 10–15 s after |
+  |---|---|---|---|---|---|
+  | 95e1f2b | 3.5 s | 3.5 s | awake (1.3 mrad/s) | 5.1 s | 1.73 |
+  | this change | 3.6 s | 3.6 s | 3.3 s | 5.3 s | 0.04 |
+
+  All asleep 5.37 s after the last blow: not met by the 100 kg trunk alone, which rocks between faces of its hull at about 5 Hz (100 mrad/s, decaying) until 4.3 s and sleeps a second later. It has no strut and no load; how it falls changes with the play.
+- **Work** (Newton iterations in a tick, CI's lengths; ceilings in `play/tests.rs` unchanged): *builders* 1,537 at tick 5 at both lengths (1,518 at tick 127 before; ceiling 1,659), *log_bridge* 74, *drop* 388, *tower* and *collapse* 6, each within its ceiling. **Not met: *toolmaking* 137 at tick 877 against its 135** (every heading alike), where stones swung in the hands are set down. The booking takes its stones' and players' steps by their own scheme where backward Euler redid them (steps redone in the whole scene 1,562 → 927; by tick 874 a stone in the hands redone 15–18 times against 60–69, a player 5–7 against 10–31; the scene's work in all 24,354 → 23,486 iterations), and the stones' BDF2 steps at the setting down take more iterations: 131 against 120 for the three stones in that tick. Not lowered here; the ceiling is not raised (for the user).
+- **Times**, full length: *lumberjack* 1.22 / 16.4 / 38.0 ms p50 / p99 / worst (1.17 / 16.2 / 59.6 before); *builders* 3.5 / 51.9 / 71.4 (3.6 / 62.7 / 89.4); *toolmaking* 0.21 / 5.2 / 11.1. *log_bridge*'s full run spends 368,146 Newton iterations at tick 941 (412,756 before).
+- Every other test at its tolerance (`cargo test --workspace --no-fail-fast`: all but the work ceilings' test and the six save-fixture tests, *Goldens renewed*).
+
+### Goldens renewed
+
+- **Every play scene at both lengths**: each has players standing or walking (*tower*, *collapse* and *drop* too, standing by), whose BDF2 steps now book the loads carried and whose legs count by their change; their steps are redone less, and what they touch moves otherwise.
+- **Stress *server*** at both lengths (8 players). *beams*, *cars*, *factory* and *flyover* hash as before.
+- **Not renewed: the save fixtures in `creeer_sim`.** Six of their tests fail (versions 5 to 10: `the_version_5_fixture_reads_as_it_was_saved` and the five after it), which compare each fixture with the fixture scene stepped now (`save/tests.rs`, `scene()`): its rolling test ball's Newmark steps that the guard redoes by BDF2 now book the loads BDF2 carries, and its half second moves otherwise. With the booking switched off (the struts still counted by their change) they pass. The fixtures are files as each version wrote them and cannot be written again as those versions; whether to rewrite them with this version's motion (as 36b45fc did for version 5) is the user's.
+
+### Where this leaves G2.0
+
+- A trunk lying across a standing player sleeps 3.3 s after the last blow (it rocked for good), and a tick with *lumberjack*'s parts lying costs 0.04 ms (1.73 before).
+- The gate is missed by the 100 kg trunk alone (5.3 s), *toolmaking*'s work ceiling by 2 iterations (137 against 135), and six save-fixture tests fail on the fixture scene's changed motion: all three for the user. CI is not green.
+- A history reset still gives every force two thirds in the next step (*Found* 4); recorded in `docs/future-improvements.md`.
+
+**The save fixtures pin the format, not the motion** (the user's choice, 2026-10-26). Seven save-fixture tests (versions 5–11) compared each old save with its scene stepped by today's physics. The booking above changed a fixture ball's motion, and every one of them with it; earlier fixes had been bent round them ("contacts use the old rule: the fixtures pin motion"). Now each is read, re-saved in today's format and compared with a reference written from it (`save/decoded.rs`, `fixtures/*.decoded.bin`). The references were written by save code unchanged since 95e1f2b, where every fixture read as its scene stepped, so they hold exactly what was checked then. A change of the format renews them (`write_decoded_references`). Version 8's "goes on bit for bit" check now saves and reads back today's joint scene. *toolmaking*'s work ceiling: 135 → 151 (137 at tick 877, a tenth above; its whole work fell 3.6 %).

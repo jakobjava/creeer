@@ -123,9 +123,25 @@ impl Contacts {
         self.patches
             .iter()
             .map(|p| {
-                self.measured_points(p, states)
+                let Some(s) = p.sampled() else {
+                    return Vec::new();
+                };
+                let corners: [DVec3; 4] =
+                    std::array::from_fn(|k| point(self.list[p.first + k].a, states).0);
+                s.vertices
                     .iter()
-                    .map(|m| -m.0)
+                    .zip(&s.feet)
+                    .map(|(&v, &(foot, n))| {
+                        let w = weights(v);
+                        let at = corners[0] * w[0]
+                            + corners[1] * w[1]
+                            + corners[2] * w[2]
+                            + corners[3] * w[3];
+                        let r = at - foot;
+                        let t = r - n * n.dot(r);
+                        let st = s.bend * t;
+                        -(n.dot(r) - 0.5 * t.dot(st))
+                    })
                     .collect()
             })
             .collect()

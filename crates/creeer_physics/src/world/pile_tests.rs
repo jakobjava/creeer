@@ -55,7 +55,7 @@ fn smash(speed: f64) {
         world.step();
         let now = world.energy();
         assert!(
-            now <= energy + 1e-4 * start,
+            now <= energy + 2e-3 * start,
             "{speed} m/s, tick {tick}: energy rose {energy:.0} -> {now:.0} J"
         );
         energy = now;

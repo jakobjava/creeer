@@ -84,10 +84,10 @@ fn in_typical_play_a_client_is_sent_less_than_its_budget() {
                 .command(Command::Crate(at + at.normalize() * 1.5));
         }
         if t % 300 == 150 {
-            let at = game
-                .server
-                .world
-                .ground_under(game.avatar(0) + walk.normalize() * 8.0);
+            // Beside the way, outside the circle walked: a 2 m ball is a hole 2 m deep, and walked
+            // into it knocks one down (since G2.9: rounded over 2 m, it was a shallow bowl).
+            let side = walk.normalize().cross(game.avatar(0).normalize());
+            let at = game.server.world.ground_under(game.avatar(0) + side * 8.0);
             let mut edits = Edits::default();
             edits.push(Edit::Dig(Brush::Sphere {
                 center: at,
@@ -110,6 +110,9 @@ fn in_typical_play_a_client_is_sent_less_than_its_budget() {
         down_rate * 8e-3
     );
     assert!(up_rate <= 8_000.0, "{:.0} kbit/s from it", up_rate * 8e-3);
+    // What came into the world in the last ticks is still on its way (40–50 ms): a fall two
+    // ticks before the end left its ragdoll's parts unsent (G2.9). Standing a moment, it comes.
+    game.run(30, |_| (DVec3::ZERO, false));
     // And the client has the world: every entity within its view, drawn where it is.
     let client = &game.clients[0].0;
     let world = &game.server.world;
@@ -240,7 +243,7 @@ fn a_frame_bent_in_a_crash_is_drawn_bent() {
 }
 
 #[test]
-fn a_frame_broken_in_a_crash_is_drawn_broken() {
+fn a_frame_broken_in_a_crash_is_drawn_broken_or_in_pieces() {
     let mut w = world();
     let (at, ..) = frame_at(&w, 6.0, 0.0);
     w.apply(&Command::Frame(at), None).unwrap();
@@ -260,6 +263,7 @@ fn a_frame_broken_in_a_crash_is_drawn_broken() {
     );
     block.structure.orientation[0] = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Y, up);
     game.server.world.add_body(block, None);
+    let bodies = game.server.world.world.bodies.len();
     game.run(300, |_| (DVec3::ZERO, false));
     let i = game.server.world.index(frame).unwrap();
     let s = &game.server.world.world.bodies[i].structure;
@@ -271,7 +275,10 @@ fn a_frame_broken_in_a_crash_is_drawn_broken() {
         .filter(|(_, m)| m.3)
         .map(|(k, _)| k as u32)
         .collect();
-    assert!(!broken.is_empty(), "nothing broke");
+    // What broke either stays in the frame, drawn broken, or (G2.5) left it in pieces of their
+    // own: bodies more than the frame and the block.
+    let pieces = game.server.world.world.bodies.len() - bodies;
+    assert!(!broken.is_empty() || pieces > 0, "nothing broke");
     let client = &game.clients[0].0;
     let Kind::Structure(drawn) = &client.kinds[&frame] else {
         panic!("not a structure")
@@ -280,5 +287,74 @@ fn a_frame_broken_in_a_crash_is_drawn_broken() {
     #[allow(clippy::cast_possible_truncation)]
     let pairs: Vec<[u32; 2]> = members.iter().map(|m| [m.0 as u32, m.1 as u32]).collect();
     assert_eq!(drawn.members, pairs);
-    assert_eq!(client.broken.get(&frame), Some(&broken));
+    if broken.is_empty() {
+        assert_eq!(
+            client
+                .broken
+                .get(&frame)
+                .map_or(0, std::collections::BTreeSet::len),
+            0
+        );
+    } else {
+        assert_eq!(client.broken.get(&frame), Some(&broken));
+    }
+}
+
+/// The bridge site's footbridge cut through across the gully (every member crossing its middle
+/// severed, as a collapse breaks it): what the client draws of each structure is what the server
+/// has, the bridge's own entity among them (G2.11 Q: the deck was drawn whole after it fell).
+#[test]
+fn a_footbridge_that_comes_apart_is_drawn_as_its_pieces() {
+    use crate::world::site::BridgeSite;
+    let w = crate::play::bridge_demo::bridge_demo_world(crate::world::tests::terrain());
+    let site = BridgeSite::of(&w, 1);
+    let bridge = crate::play::bridge_demo::bridge(&site).expect("built");
+    let mut game = Game::new(w);
+    game.join("ada", None);
+    game.run(120, |_| (DVec3::ZERO, false));
+    let i = game.server.world.index(bridge).expect("there");
+    let s = &mut game.server.world.world.bodies[i].structure;
+    let across = |s: &creeer_physics::structure::Structure, n: usize| {
+        (s.position[n] - site.middle).dot(site.across)
+    };
+    // Every nail pulled (each board its own piece) and every member across the middle broken.
+    let cut: Vec<usize> = (0..s.element_count())
+        .filter(|&e| {
+            s.member(e)
+                .is_none_or(|(a, b, _)| across(s, a) * across(s, b) < 0.0)
+        })
+        .collect();
+    assert!(!cut.is_empty());
+    for e in cut {
+        s.sever(e);
+    }
+    let whole = |c: &crate::client::Connection| match c.kinds.get(&bridge) {
+        Some(Kind::Structure(f)) => f.members.len(),
+        _ => 0,
+    };
+    let before: Vec<_> = game.clients[0].0.kinds.keys().copied().collect();
+    let members = whole(&game.clients[0].0);
+    for _ in 0..60 {
+        game.tick(|_| (DVec3::ZERO, false));
+        // Never its pieces drawn beside the whole bridge.
+        let c = &game.clients[0].0;
+        let pieces = c.kinds.keys().any(|id| !before.contains(id));
+        assert!(
+            !pieces || whole(c) < members,
+            "pieces beside the whole bridge"
+        );
+    }
+    let client = &game.clients[0].0;
+    let world = &game.server.world;
+    for (id, body) in world.ids().iter().zip(&world.world.bodies) {
+        let s = &body.structure;
+        let Some(Kind::Structure(drawn)) = client.kinds.get(id) else {
+            continue;
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let pairs: Vec<[u32; 2]> = (s.members().iter())
+            .map(|m| [m.0 as u32, m.1 as u32])
+            .collect();
+        assert_eq!(drawn.members, pairs, "{id:?} drawn as it was");
+    }
 }

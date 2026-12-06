@@ -126,6 +126,12 @@ pub struct Contact {
     /// Whether it touches at the start of the step or will within it (set when the step
     /// begins): its stiffness then counts in the step's matrix.
     touching: bool,
+    /// Whether it is a bump of the ground (`ground_rise::bump`): its offset is kept for the
+    /// next step (`anchor.rs`).
+    pub bump: bool,
+    /// Whether A's point is found afresh each step (a face's corner on B, projected on A's
+    /// face): it keeps its stick offset for the next step, not its anchor (`anchor.rs`).
+    pub projected: bool,
     /// Coulomb friction coefficient μ.
     pub friction: f64,
     /// Coefficient of restitution for the impact law after the step.
@@ -160,7 +166,7 @@ pub struct Contact {
     /// Contacts with balls between rigid bodies: whether they resist spinning, the orientations
     /// of both sides' nodes at the start of the step, and the stiffness of their drilling
     /// friction for the matrices (`twist.rs`).
-    drills: bool,
+    pub(crate) drills: bool,
     spin_start: [DQuat; 2],
     twist_stiffness: f64,
 }
@@ -179,6 +185,8 @@ impl Contact {
             damping: 0.0,
             dashpot: true,
             touching: false,
+            bump: false,
+            projected: false,
             friction,
             restitution: 0.0,
             approach: 0.0,
@@ -202,6 +210,11 @@ impl Contact {
     /// Normal force at the start of the last step (N).
     pub fn normal_force(&self) -> f64 {
         self.lambda
+    }
+
+    /// Sets the reported normal force (N; used by the TGS rigid solver).
+    pub(crate) fn set_normal_force(&mut self, force: f64) {
+        self.lambda = force;
     }
 
     /// Whether a side is a sphere, whose friction acts at carried points.
@@ -266,6 +279,10 @@ pub struct Contacts {
     weight: f64,
     /// The elastic energy the last step left in these contacts, if known (`Self::set_left`).
     left: Option<f64>,
+    /// Which members are new to the world this step (`Self::set_born`), and what their
+    /// contacts held when first measured (index in `Self::energies`, J; `Self::owed_energy`).
+    born: Vec<bool>,
+    owed: Option<Vec<(usize, f64)>>,
     /// The twist (rad) within which drilling friction sticks in this step (`twist.rs`).
     twist_smoothing: f64,
     /// The group's joints (`world/joint.rs`): terms of the same minimisation.
@@ -300,6 +317,8 @@ impl Contacts {
             kept: geometry::Kept::default(),
             weight: 0.0,
             left: None,
+            born: Vec::new(),
+            owed: None,
             twist_smoothing: 1.0,
             joints: crate::world::joint::Joints::default(),
         }

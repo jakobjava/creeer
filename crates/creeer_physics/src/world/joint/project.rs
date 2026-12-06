@@ -110,6 +110,17 @@ impl Joints {
     /// friction's anchors that slipped.
     pub(crate) fn project(&mut self, members: &mut [Member<'_>]) {
         if self.list.is_empty() {
+            // A grip alone (a thing held in the air), or a walk on a body: the hands' and the
+            // feet's work booked all the same.
+            if self.has_grips() || self.walking() {
+                let states: Vec<MemberState<'_>> = (members.iter())
+                    .map(|(s, _)| MemberState {
+                        position: &s.position,
+                        orientation: &s.orientation,
+                    })
+                    .collect();
+                self.driven = self.grip_work(&states) + self.walk_work(&states);
+            }
             return;
         }
         let timer = crate::profile::start();
@@ -150,11 +161,15 @@ impl Joints {
                 self.driven += force.dot(opened) * h;
             }
         }
+        // The hands' work on what they grip (`grip.rs`), as a moved point's; the walks' alike.
+        self.driven += self.grip_work(&states) + self.walk_work(&states);
     }
 
-    /// Whether any joint's points are moved.
+    /// Whether any joint's points are moved, or anything is gripped.
     pub(crate) fn driven(&self) -> bool {
         self.list.iter().any(|(_, j)| j.moving != [DVec3::ZERO; 2])
+            || self.has_grips()
+            || self.walking()
     }
 
     /// The work the moved points did over the last substep (J; the end's force: a joint's terms

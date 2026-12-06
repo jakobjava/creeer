@@ -12,7 +12,7 @@
 //! only 2.4 in speed). Its energy A was 94–179 J, 128 J on average.
 
 use crate::character::{self, bones};
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 
 /// Standard gravity (m/s²).
 const G: f64 = 9.806_65;
@@ -28,6 +28,115 @@ const BODY: f64 = 80.0;
 /// Both arms' mass (kg): upper arm, forearm and hand, 4.94 % of a man's each (de Leva 1996).
 /// The hands' strength moves them too, so even a pebble is lifted no faster than an arm moves.
 pub const ARMS: f64 = 2.0 * 0.0494 * BODY;
+
+/// The two hands this far apart on what they hold (m), each holding at most half the strength
+/// (G2.10, ADR-0036: their torque on it, and where they are drawn on a pole).
+pub const HANDS_APART: f64 = 0.4;
+/// How wide two hands comfortably spread along a long part (m: a 3 m beam held ~1.1 m apart
+/// turns crisply instead of lagging behind at shoulder width).
+pub const WIDE_HANDS: f64 = 1.1;
+/// Below this share of its largest moment a load's least is about its own long axis: a pole,
+/// held and drawn along that axis (G2.10).
+pub const SLENDER: f64 = 0.1;
+
+/// Natural two-hand span along a part of total `length` (m), clamped between shoulder width
+/// ([`HANDS_APART`]) and a comfortable wide grip ([`WIDE_HANDS`]).
+pub fn hands_span(length: f64) -> f64 {
+    (0.5 * length).clamp(HANDS_APART, WIDE_HANDS)
+}
+
+/// The most torque two hands exert on a part of total `length` (N·m): each hand up to half of
+/// [`STRENGTH`] at half of [`hands_span`].
+pub fn two_hand_torque(length: f64) -> f64 {
+    0.5 * STRENGTH * 0.5 * hands_span(length)
+}
+
+/// How fast steered hands turn a held part (rad/s: ~163°/s, a 90° turn in ~0.55 s, staying
+/// just below the physics solver's 3.0 rad/s turn-substep threshold so turning stays 1× cost).
+pub const STEERED_TURN: f64 = 2.85;
+/// Braking deceleration for steered hand translation (m/s²): full `FASTEST` (2 m/s) over moves
+/// beyond ~17 cm, smoothly easing to a gentle touchdown so setting a board onto a nailed
+/// stringer never strikes it at 2 m/s.
+pub const STEERED_BRAKE: f64 = 12.0;
+
+/// One step of `dt` s moving a steered hold from `from` towards `to`: full [`FASTEST`] at
+/// distance, smoothly decelerating at [`STEERED_BRAKE`] as it arrives so parts land gently.
+pub fn steered_move_step(from: DVec3, to: DVec3, dt: f64) -> DVec3 {
+    let delta = to - from;
+    let dist = delta.length();
+    if dist < 1e-12 {
+        return to;
+    }
+    let most = (2.0 * STEERED_BRAKE * dist).sqrt().min(FASTEST);
+    from + delta.clamp_length_max(most * dt)
+}
+
+/// One step of `dt` s turning from `from` towards `to` with angular acceleration limit `alpha`
+/// (rad/s²), capped at [`STEERED_TURN`]: exact bang-bang stopping speed `sqrt(2·α·θ)` so long
+/// beams turn briskly and stop dead on target with zero overshoot. Shared by server and client.
+pub fn steered_turn_step(from: DQuat, to: DQuat, alpha: f64, dt: f64) -> (DQuat, DVec3) {
+    let mut delta = (to * from.conjugate()).normalize();
+    // Shortest arc: q and -q are the same rotation, and negative w would spin the long way round.
+    if delta.w < 0.0 {
+        delta = -delta;
+    }
+    let v = DVec3::new(delta.x, delta.y, delta.z);
+    let s = v.length();
+    if s < 1e-12 {
+        return (to.normalize(), DVec3::ZERO);
+    }
+    let angle = 2.0 * creeer_math::det::atan2(s, delta.w);
+    let ahead = v * (angle / s);
+    let most = (2.0 * alpha.max(0.5) * angle).sqrt().min(STEERED_TURN);
+    let spin = (ahead / dt).clamp_length_max(most);
+    let step_angle = spin.length() * dt;
+    let step_q = if step_angle < 1e-12 {
+        DQuat::IDENTITY
+    } else {
+        let (sa, ca) = creeer_math::det::sin_cos(0.5 * step_angle);
+        let axis = spin / spin.length();
+        DQuat::from_xyzw(axis.x * sa, axis.y * sa, axis.z * sa, ca)
+    };
+    let next = (step_q * from).normalize();
+    (next, spin)
+}
+
+/// The hands' plan of where they bring what they hold (G2.10, ADR-0036; `creeer_server`'s
+/// `hands.rs`, and the client drawing its own load ahead of it): critically damped at this
+/// frequency (Hz), at most this fast (m/s: peak hand speeds in reaching, 1.5–2 m/s) and turning
+/// it at most this fast (rad/s).
+pub const PLAN_HZ: f64 = 3.0;
+pub const FASTEST: f64 = 2.0;
+pub const TURNING_AT_MOST: f64 = 6.0;
+/// How fast the hands turn a thing the player aims (rad/s: a flick of the wrists; G2.10, the
+/// first-person placing, `creeer_server`'s `hands.rs` and the client drawing its own load): it
+/// moves at most [`FASTEST`] (as fast as hands reach; at 4 m/s a post driven into its hole
+/// struck its floor and was thrown).
+pub const AIMED_TURN: f64 = 8.0;
+
+/// One step of `dt` s of the hands bringing a thing the player aims from `(at, turn)` to where
+/// it is aimed, `(to, to_turn)`: straight there, at most [`FASTEST`] and [`AIMED_TURN`]. Returns
+/// where and how it is turned then, its velocity and its spin. The server's hands and the client
+/// drawing its own load step by this one law, so the drawn load goes where the server's will.
+pub fn aimed_step(
+    (at, turn): (DVec3, DQuat),
+    (to, to_turn): (DVec3, DQuat),
+    dt: f64,
+) -> (DVec3, DQuat, DVec3, DVec3) {
+    let velocity = ((to - at) / dt).clamp_length_max(FASTEST);
+    let spin = ((to_turn * turn.conjugate()).normalize().to_scaled_axis() / dt)
+        .clamp_length_max(AIMED_TURN);
+    let turned = (DQuat::from_scaled_axis(spin * dt) * turn).normalize();
+    (at + velocity * dt, turned, velocity, spin)
+}
+
+/// The most the hands' plan accelerates a load of `mass` (kg) in one hand or two, under gravity
+/// `g` (m/s²): half what their strength leaves over its weight gives it and the arms
+/// ([`spare`]'s law), at least 0.5 m/s² (a load too heavy to lift still slides along).
+pub fn plan_spare(mass: f64, g: f64, one_hand: bool) -> f64 {
+    let strength = if one_hand { 0.5 } else { 1.0 } * STRENGTH;
+    (0.5 * (strength - mass * g) / (mass + ARMS)).max(0.5)
+}
 
 /// The acceleration the hands lift a load of `mass` (kg) with: half what their strength leaves
 /// over its weight gives it and the arms (m/s²; not positive: too heavy to lift).
@@ -67,9 +176,23 @@ pub fn forearm() -> f64 {
     hold().1
 }
 
-/// How far above the body's centre the elbows are, and how far ahead of the body's axis the
-/// hands then hold (m), from the skeleton standing.
+/// How far the forearms are raised from level carrying (rad): things are carried before the
+/// chest (the user, 2026-10-29: "things are usually carried in front of the chest and not at
+/// some random position close to the body"), held against it, the upper arms hanging.
+const FOREARMS_RAISED: f64 = 30.0 * std::f64::consts::PI / 180.0;
+
+/// How far above the body's centre the hands hold what they carry, and how far ahead of the
+/// body's axis (m), from the skeleton standing: the elbows at the body's sides, the forearms
+/// raised [`FOREARMS_RAISED`] from level.
 fn hold() -> (f64, f64) {
+    let (elbow, forearm) = elbows();
+    let (up, ahead) = creeer_math::det::sin_cos(FOREARMS_RAISED);
+    (elbow + forearm * up, forearm * ahead)
+}
+
+/// How far above the body's centre the elbows are, and the forearm's length to the hand's
+/// centre (m), from the skeleton standing.
+fn elbows() -> (f64, f64) {
     let joints = bones::joints();
     let at = |child: usize| {
         joints
@@ -108,14 +231,16 @@ mod tests {
     }
 
     #[test]
-    fn a_load_is_held_at_the_elbows_a_forearm_ahead() {
+    fn a_load_is_carried_before_the_chest() {
         let (centre, up) = (DVec3::new(0.0, 1.0, 0.0), DVec3::Y);
         let feet = centre - up * character::heights().0;
         let p = held(centre, up, DVec3::Z);
-        // About a metre up (people's elbows about 1.1 m), 0.25–0.4 m ahead.
+        // Before the lower chest (the user, 2026-10-29): the breastbone's lower end is about 0.72
+        // of the stature up, 1.33 m on the 1.85 m engineer (elbows about 1.1 m); a forearm, raised
+        // 30°, ahead of the elbows.
         let (height, ahead) = ((p - feet).y, p.z);
-        assert!((0.95..1.2).contains(&height), "{height} m up");
-        assert!((0.2..0.45).contains(&ahead), "{ahead} m ahead");
+        assert!((1.25..1.4).contains(&height), "{height} m up");
+        assert!((0.15..0.35).contains(&ahead), "{ahead} m ahead");
         // The hands hold up what a man lifts to his elbows.
         assert!((STRENGTH - 574.7).abs() < 0.1);
     }

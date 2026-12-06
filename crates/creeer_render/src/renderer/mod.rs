@@ -1,8 +1,4 @@
-//! GPU device, render targets and the per-frame passes (ADR-0003):
-//!
-//! scene pass (HDR, 4× MSAA, reversed-Z) → tonemap → UI.
-//!
-//! The renderer works with a window surface or headless (for screenshots and tests).
+//! GPU device, render targets and per-frame passes (ADR-0003: HDR, 4x MSAA, reversed-Z, tonemap, UI).
 
 use crate::atmosphere::{Atmosphere, MULTISCATTER_LUT, Sky, TRANSMITTANCE_LUT, atmosphere_luts};
 use crate::camera::Camera;
@@ -17,6 +13,7 @@ use encode::Globals;
 use exposure_pass::ExposurePass;
 use line_pass::LinePass;
 use mesh_pass::MeshPass;
+use preview_pass::PreviewPass;
 use sea_pass::SeaPass;
 use shadow_pass::ShadowPass;
 use sky_pass::SkyPass;
@@ -28,6 +25,7 @@ use terrain_pass::TerrainPass;
 use tonemap_pass::TonemapPass;
 
 mod ao_pass;
+mod cover_pass;
 mod encode;
 mod encode_occlusion;
 mod exposure_pass;
@@ -35,8 +33,9 @@ mod grown;
 mod levels;
 mod line_pass;
 mod mesh_pass;
-mod noise;
+pub(crate) mod noise;
 mod palette;
+mod preview_pass;
 mod readback;
 mod sea_pass;
 mod setup;
@@ -46,6 +45,7 @@ mod skin_pass;
 pub use skin_layout::SkinnedVertex;
 mod sky_pass;
 mod targets;
+mod terrain_api;
 mod terrain_pass;
 mod timing;
 mod tonemap_pass;
@@ -140,6 +140,16 @@ pub struct RenderStats {
     pub exposure: f32,
     /// Average scene luminance the exposure was derived from (only filled in by capture).
     pub average_luminance: f32,
+    /// Terrain draws recorded (a chunk's surface and each of its caps, in every pass).
+    pub terrain_draws: usize,
+    /// The CPU's side of the frame (ms): its instances, characters and terrain culled and
+    /// uploaded (`prepare`), wgpu's checking and translating the recorded passes (`finish`),
+    /// and all of it with the passes recorded (`encode`).
+    pub prepare_ms: f32,
+    pub finish_ms: f32,
+    pub encode_ms: f32,
+    /// How long [`Renderer::render_offscreen`] waited for the GPU after submitting (ms).
+    pub wait_ms: f32,
 }
 
 /// Owns the GPU device, the output surface (if any) and all render pipelines.
@@ -154,6 +164,7 @@ pub struct Renderer {
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
     mesh_pass: MeshPass,
+    preview_pass: PreviewPass,
     terrain: TerrainPass,
     shadows: ShadowPass,
     line_pass: LinePass,
@@ -345,10 +356,12 @@ impl Renderer {
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
         let commands = self.encode(&frame, &view, None, false);
+        let submitted = std::time::Instant::now();
         self.submit(commands);
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("GPU poll failed");
+        self.stats.wait_ms = submitted.elapsed().as_secs_f32() * 1e3;
         if let Some(timer) = &mut self.timer {
             timer.collect();
         }

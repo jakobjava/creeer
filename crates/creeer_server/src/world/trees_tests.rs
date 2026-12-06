@@ -8,7 +8,7 @@ use creeer_net::message::Target;
 use creeer_sim::trees::{Standing, Tree};
 
 /// The nearest standing tree to the spawn of 15–30 cm, grown.
-fn a_tree(w: &ServerWorld) -> (Standing, Tree) {
+pub(super) fn a_tree(w: &ServerWorld) -> (Standing, Tree) {
     let forest = Arc::clone(w.forest().expect("the packs have trees"));
     let spawn = w.spawn();
     let mut near: Vec<Standing> = (forest.cells_near(spawn, 40.0).into_iter())
@@ -26,14 +26,14 @@ fn a_tree(w: &ServerWorld) -> (Standing, Tree) {
 
 /// Avatar `ada` stood (anew) at the ground beside tree `t`, `away` m from its axis on `side`
 /// (unit, across its stem).
-fn stand(w: &mut ServerWorld, ada: EntityId, t: &Standing, side: DVec3, away: f64) {
+pub(super) fn stand(w: &mut ServerWorld, ada: EntityId, t: &Standing, side: DVec3, away: f64) {
     let feet = w.ground_under(t.base + side * away);
     put(w, ada, feet);
     wait(w, ada, 30);
 }
 
 /// Avatar `ada` moved to stand on `feet`, at rest.
-fn put(w: &mut ServerWorld, ada: EntityId, feet: DVec3) {
+pub(super) fn put(w: &mut ServerWorld, ada: EntityId, feet: DVec3) {
     let i = w.index(ada).unwrap();
     let up = feet.normalize();
     let body = &mut w.world.bodies[i];
@@ -48,7 +48,7 @@ fn put(w: &mut ServerWorld, ada: EntityId, feet: DVec3) {
     w.lay_trunks_now();
 }
 
-fn wait(w: &mut ServerWorld, ada: EntityId, n: u64) {
+pub(super) fn wait(w: &mut ServerWorld, ada: EntityId, n: u64) {
     for _ in 0..n {
         w.steer(ada, &AvatarInput::default());
         w.step();
@@ -57,7 +57,7 @@ fn wait(w: &mut ServerWorld, ada: EntityId, n: u64) {
 
 /// Swings at tree `t` at `height` until `done` or `most` blows: the blows, and the slowest
 /// step (ms).
-fn chop(
+pub(super) fn chop(
     w: &mut ServerWorld,
     ada: EntityId,
     t: &Standing,
@@ -88,7 +88,7 @@ fn chop(
 }
 
 /// A world with ada beside a tree, the axe in hand, and the tree with its frame's east.
-fn feller() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
+pub(super) fn feller() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
     let mut w = world();
     let ada = w.avatar_of("ada");
     w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
@@ -295,4 +295,21 @@ fn a_branch_carried_into_a_trunk_stays_steady_in_the_hands() {
     );
     assert!(most < 10.0, "spins at {most} rad/s");
     let _ = tree;
+}
+
+/// Trees that do not load stop the world being made, as its species do. They were dropped for
+/// a world without a forest: a tool built before `flora/trees.ron` gained a field, run on the
+/// data after, did so, and the stress scene `server` gave another hash on "the same binary"
+/// (G2.11). Here the base's trees with a field this build does not know.
+#[test]
+#[should_panic(expected = "the packs' trees load")]
+fn trees_that_do_not_load_stop_the_world_being_made() {
+    let mut base = creeer_data::Data::base().packs()[0].clone();
+    let trees = base
+        .files
+        .get_mut("flora/trees.ron")
+        .expect("the base's trees");
+    *trees = trees.replace("fresh:", "unknown: 0.0, fresh:");
+    let data = creeer_data::Data::from_packs(base, Vec::new()).expect("the packs");
+    let _ = ServerWorld::new(Arc::new(data), super::tests::terrain(), "planets/home.ron");
 }

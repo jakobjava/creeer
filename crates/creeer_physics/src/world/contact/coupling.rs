@@ -139,10 +139,13 @@ impl Coupling for Contacts {
     }
 
     fn elastic_energy(&self, states: &[MemberState<'_>]) -> f64 {
-        let geometry = self.geometry(states);
-        self.normal_forces(&geometry.gaps(), &geometry.measured, false)
-            .0
-            + self.joints.elastic_energy(states)
+        self.found_energy(states) + self.joints.elastic_energy(states)
+    }
+
+    fn elastic_and_held(&self, states: &[MemberState<'_>]) -> (f64, f64) {
+        let found = self.found_energy(states);
+        let (drives, struts) = self.joints.stored(states);
+        (found + drives + struts, found + struts)
     }
 
     fn found_energy(&self, states: &[MemberState<'_>]) -> f64 {
@@ -319,6 +322,15 @@ impl Coupling for Contacts {
 
     fn carried(&mut self) -> Option<f64> {
         self.left.take()
+    }
+
+    fn owed(&mut self, states: &[MemberState<'_>]) -> f64 {
+        self.owed_energy(states)
+    }
+
+    fn owe_all(&mut self) {
+        let every = vec![true; self.born.len()];
+        self.set_born(every);
     }
 
     fn project(&mut self, members: &mut [crate::structure::group::Member<'_>]) {

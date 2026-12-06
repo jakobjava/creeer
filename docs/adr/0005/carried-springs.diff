@@ -1,0 +1,57 @@
+diff --git a/crates/creeer_physics/src/world/anchor.rs b/crates/creeer_physics/src/world/anchor.rs
+index aa28bbc..11905aa 100644
+--- a/crates/creeer_physics/src/world/anchor.rs
++++ b/crates/creeer_physics/src/world/anchor.rs
+@@ -128,22 +128,7 @@ pub fn after_step(bodies: &[&mut Body], group: &[usize], contacts: &Contacts) ->
+                 } => Some((group[mb], nb)),
+                 Side::Fixed(_) => None,
+             };
+-            let kept = if c.rolls() || c.projected {
+-                Kept::Slip(contacts.end_slip(i, &states))
+-            } else {
+-                let moved = contacts.moved_anchor(i, &states);
+-                Kept::Point(match c.anchor {
+-                    Side::Node {
+-                        member: mb,
+-                        node: nb,
+-                        local: lb,
+-                    } => {
+-                        let s = &bodies[mb].structure;
+-                        moved.map_or(lb, |p| s.orientation[nb].conjugate() * (p - s.position[nb]))
+-                    }
+-                    Side::Fixed(p) => moved.unwrap_or(p),
+-                })
+-            };
++            let kept = Kept::Slip(contacts.end_slip(i, &states));
+             Some(Anchor {
+                 a: (group[member], node),
+                 local_a: local,
+diff --git a/crates/creeer_physics/src/world/pass.rs b/crates/creeer_physics/src/world/pass.rs
+index ad64d0c..0793c9d 100644
+--- a/crates/creeer_physics/src/world/pass.rs
++++ b/crates/creeer_physics/src/world/pass.rs
+@@ -347,7 +347,7 @@ impl World {
+         contact.bump = super::ground_rise::is_bump(&raw);
+         contact.projected = raw.patch.as_ref().is_some_and(|v| !v.corner_on_a);
+         let kept = anchors.find((a, na), local_a, b);
+-        if contact.rolls() || contact.projected {
++        {
+             // A contact with a sphere: the anchor lies under A's surface point, less the
+             // stick offset carried over from the last step (`friction.rs`). So does a face's
+             // corner on B, whose point on A is where it falls on A's face, found afresh: kept
+@@ -363,15 +363,6 @@ impl World {
+                 Some((bb, nb)) => side(bb, nb, at),
+                 None => Side::Fixed(at),
+             };
+-        } else if let Some(anchor::Kept::Point(point)) = kept {
+-            contact.anchor = match b {
+-                Some((bb, nb)) => Side::Node {
+-                    member: member(bb),
+-                    node: nb,
+-                    local: point,
+-                },
+-                None => Side::Fixed(point),
+-            };
+         }
+         let mass_of = |body: usize, node: NodeId| self.bodies[body].structure.masses()[node];
+         let inverse = 1.0 / mass_of(a, na) + b.map_or(0.0, |(b, nb)| 1.0 / mass_of(b, nb));

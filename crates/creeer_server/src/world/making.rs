@@ -39,9 +39,15 @@ impl ServerWorld {
         let Some(Item::Made(made)) = self.items.bodies.get(&held) else {
             return;
         };
+        let force = force * making::binding_share(made);
         if force <= made.hold {
             return;
         }
+        let why = format!(
+            "the binding gave: a blow of {:.1} kN on its {:.1} kN",
+            force / 1e3,
+            made.hold / 1e3
+        );
         let at = self.hands_point(by);
         self.let_go(by);
         if let Some(Item::Made(made)) = self.remove_item(held) {
@@ -53,7 +59,7 @@ impl ServerWorld {
                 self.lay(piece, at + along, DQuat::from_rotation_arc(DVec3::Z, up));
             }
         }
-        self.note(by, "the binding gave: it came apart".into());
+        self.note(by, format!("{why}: it came apart"));
     }
 
     /// Item body `id`, if a brittle piece, struck by avatar `by` with `energy` (J): what breaks
@@ -177,7 +183,8 @@ impl ServerWorld {
         let strength = densities
             .strength(&binding.material)
             .ok_or("a binding of what?")?;
-        let made = making::bind(haft, stone.clone(), binding, strength)?;
+        let across = densities.across(&haft.material);
+        let made = making::bind_split(haft, stone.clone(), binding, strength, across)?;
         match from {
             StripAt::Pocket(pocket, k) => {
                 self.change_pockets(by, |p| p[pocket].take(k));
@@ -222,6 +229,14 @@ impl ServerWorld {
                 }
                 _ => None,
             })
+    }
+
+    /// A strip in avatar `by`'s pockets (its pocket and place): to lash with (G2.3).
+    pub(super) fn find_pocket_strip(&self, by: EntityId) -> Option<(usize, usize)> {
+        match self.find_strip(by)? {
+            (_, StripAt::Pocket(p, k)) => Some((p, k)),
+            (_, StripAt::Lying(_)) => None,
+        }
     }
 
     /// What avatar `by` holds, made into `item`: the old put down, the new taken in the hands.

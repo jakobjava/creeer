@@ -20,6 +20,7 @@
 //! balance's) are loads for that step alone: [`release`] takes them off after it, with the struts.
 
 use creeer_math::glam::{DQuat, DVec3};
+use creeer_physics::world::ray::Hit;
 use creeer_physics::world::shape::Shape;
 use creeer_physics::world::strut::Strut;
 use creeer_physics::world::{Body, World};
@@ -53,6 +54,12 @@ pub const LEG_STIFFNESS: f64 = 30_000.0;
 const LEG_DAMPING: f64 = 1.2 * 1774.8;
 /// The most the legs push (N): about 3.5 times the body's weight.
 pub const LEG_MOST: f64 = 3600.0;
+/// The speed the legs extend at (m/s) at which they push no more: their push falls linearly
+/// with it from [`LEG_MOST`], as jumpers' do (Samozino et al. 2008; Jiménez-Reyes et al. 2017
+/// measured 2.2–4.3 m/s, about 3.0 on average; G2.10, ADR-0023). (Without it, legs that found
+/// a crate's top just under the hip pushed their whole 3,600 N as they straightened, and a
+/// person tipping over it rose 1.1 m at 3.9 m/s.)
+pub const LEG_FASTEST: f64 = 3.5;
 /// The most the legs push sideways for walking (N): about 4 m/s² of this mass.
 const STRIDE_MOST: f64 = 420.0;
 /// The time a walk closes the gap to the velocity asked for (s); stopping, at the legs' most.
@@ -113,19 +120,6 @@ pub fn body(feet: DVec3, up: DVec3, dt: f64) -> Body {
     body.restitution = 0.0;
     body.solver.reset_history(&body.structure);
     body
-}
-
-/// A force (and torque) put on another body for one step: taken off by [`release`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Reaction {
-    pub body: usize,
-    pub node: usize,
-    pub force: DVec3,
-    pub torque: DVec3,
-    /// Whether the body was stepped as held (`Body::held`) before it was pushed.
-    pub held: bool,
-    /// The body's mass after the step (a jetpack's gas spent in it), if it changes.
-    pub mass: Option<f64>,
 }
 
 /// What a player asks of their character for one step.
@@ -201,12 +195,34 @@ pub fn steer(
         )
     };
     let hip = x + up * hip();
-    let hit = world.ray(hip, -up, LEG_REACH, Some(index));
+    // The ground where the feet are (`footprint.rs`): along the way walked, else as it faces.
+    let way = (walk - up * walk.dot(up)).try_normalize();
+    let facing = way.unwrap_or_else(|| {
+        let z = q * DVec3::Z;
+        (z - up * z.dot(up))
+            .try_normalize()
+            .unwrap_or_else(|| up.any_orthonormal_vector())
+    });
+    let hit = footprint::ground(world, index, (hip, up), facing);
     let standing = hit.filter(|h| h.normal.dot(up) > 0.0);
+    // The ground's motion at the foot (a raft, a crate, a lift), the body's rise over it, and
+    // how far the legs press what they step onto (`legs.rs`).
+    let ground_v = |hit: &Hit| {
+        hit.body.map_or(DVec3::ZERO, |(b, n)| {
+            let s = &world.bodies[b].structure;
+            s.velocity[n] + s.angular_velocity[n].cross(hit.point - s.position[n])
+        })
+    };
+    let mass = world.bodies[index].structure.masses()[0];
+    let rising = standing.map(|hit| {
+        let rise = (v - ground_v(&hit)).dot(up);
+        let onto = legs::stepped_onto(world, &hit);
+        (ground_v(&hit), legs::rest(hit.distance, rise, (onto, mass)))
+    });
     // The legs' spring and damper: a strut from the body's centre to the foot on what the
     // ray found, solved in the step with it (`world/strut.rs`; a load from it on a light body
     // threw it). Set even asleep: a support that wakes wakes the character.
-    if let Some(hit) = standing {
+    let leg = standing.zip(rising).map(|(hit, (_, (rest, _, most)))| {
         let b = hit.body;
         let at_b = b.map_or(hit.point, |(b, n)| {
             let s = &world.bodies[b].structure;
@@ -218,12 +234,14 @@ pub fn steer(
             b,
             at_b,
             direction: up,
-            rest: LEG_LENGTH + CENTRE - HIP,
+            rest: rest + CENTRE - HIP,
             stiffness: LEG_STIFFNESS,
             damping: LEG_DAMPING,
-            most: LEG_MOST,
-        });
-    }
+            most,
+            fastest: LEG_FASTEST,
+            walk: None,
+        })
+    });
     // Asleep and asked for nothing: it stands as it fell asleep. (Its walk's force taken
     // again from where it rests differs from the force it fell asleep under in its last
     // bits, and a changed load wakes a body: it never slept, and was never parked.)
@@ -239,27 +257,15 @@ pub fn steer(
     let mut footing = Footing::default();
     let mut mine = None;
     let (mut force, mut torque) = (DVec3::ZERO, DVec3::ZERO);
-    if let Some(hit) = standing {
-        // The ground's motion at the foot (a raft, a crate, a lift).
-        let ground_v = hit.body.map_or(DVec3::ZERO, |(b, n)| {
-            let s = &world.bodies[b].structure;
-            s.velocity[n] + s.angular_velocity[n].cross(hit.point - s.position[n])
-        });
-        let closing = (v - ground_v).dot(up);
-        let legs = (LEG_STIFFNESS * (LEG_LENGTH - hit.distance) - LEG_DAMPING * closing)
-            .clamp(0.0, LEG_MOST);
+    if let Some((hit, (ground_v, (_, push, _)))) = standing.zip(rising) {
+        let legs = push.clamp(0.0, LEG_MOST);
         // Walking: towards the velocity asked for, along the ground, relative to it.
         let n = hit.normal;
         let along = |u: DVec3| u - up * u.dot(up);
-        let (mut wanted, going) = (along(walk), along(v - ground_v));
-        if wanted.length() > MOST_SPEED {
-            wanted = wanted.normalize() * MOST_SPEED;
-        }
+        let (wanted, going) = (legs::most(along(walk), MOST_SPEED), along(v - ground_v));
         let stop = usize::from(intent.stopping && wanted == DVec3::ZERO);
-        let mut stride = (wanted - going) * (MASS / [RESPONSE.0, RESPONSE.1][stop]);
-        if stride.length() > STRIDE_MOST {
-            stride = stride.normalize() * STRIDE_MOST;
-        }
+        let c = MASS / [RESPONSE.0, RESPONSE.1][stop];
+        let stride = legs::most((wanted - going) * c, STRIDE_MOST);
         // The foot's force within the friction cone of the ground under it.
         let mu = BOOTS.min(
             hit.body
@@ -268,7 +274,8 @@ pub fn steer(
         let foot = up * legs + stride;
         let pressing = foot.dot(n).max(0.0);
         let mut sliding = foot - n * foot.dot(n);
-        if sliding.length() > mu * pressing {
+        let slides = sliding.length() > mu * pressing;
+        if slides {
             sliding = sliding.normalize_or_zero() * mu * pressing;
         }
         // The foot's force in all; the strut gives its legs' part (as it is when the step ends,
@@ -278,6 +285,15 @@ pub fn steer(
             ground: Some(n),
         };
         force = footing.legs - up * legs;
+        // On a body the legs' strut carries the foot's force (`feet.rs`): sliding, along its
+        // friction cone's edge; else the walk too, as a damper along the ground.
+        let leg = (leg.expect("standing"), &hit);
+        force = if slides {
+            feet::slides(world, leg, (x, v), footing.legs)
+        } else {
+            feet::walks(world, leg, (up, going + stride / c), (c, legs, mu))
+        }
+        .unwrap_or(force);
         // Upright, within the body's strength; and the feet hold its spin about the vertical.
         let tilt = (q * DVec3::Y).cross(up);
         let (k, c, most) = BALANCE;
@@ -286,6 +302,8 @@ pub fn steer(
         if torque.length() > most {
             torque = torque.normalize() * most;
         }
+        // On a body, what the feet can carry to it through the face under them (`feet.rs`).
+        torque = feet::carried(world, &hit, (pressing, mu), torque);
         if let Some((b, node)) = hit.body {
             let s = &world.bodies[b].structure;
             mine = Some(Reaction {
@@ -297,35 +315,11 @@ pub fn steer(
                 mass: None,
             });
         }
-        // Once landed (held, the key jumped again at the legs' first touch, still falling: hops).
-        let spring = LEG_STIFFNESS * (LEG_LENGTH - hit.distance);
-        let landed = spring >= LANDED.0 && (v - ground_v).dot(up) > -LANDED.1;
-        if jump && v.dot(up) < 0.5 * JUMP_SPEED && legs > 0.0 && landed {
-            let impulse = up * (MASS * (JUMP_SPEED - v.dot(up).max(0.0)));
-            world.apply_impulse(index, 0, impulse, x);
-            if let Some((other, node)) = hit.body {
-                world.apply_impulse(other, node, -impulse, hit.point);
-            }
+        if jump && legs > 0.0 {
+            legs::jump(world, (index, &hit), (x, v, ground_v, up));
         }
     } else if water.is_some_and(|depth| depth > -SWIMS_ABOVE) {
-        // Swimming: towards the velocity asked for, up while asked to rise, within a
-        // swimmer's thrust; the sea's buoyancy and drag are its own (`surroundings.rs`).
-        let along = |u: DVec3| u - up * u.dot(up);
-        let mut stroke = (along(walk) - along(v)) * (MASS / RESPONSE.0);
-        if jump {
-            stroke += up * SWIM_MOST;
-        }
-        if stroke.length() > SWIM_MOST {
-            stroke = stroke.normalize() * SWIM_MOST;
-        }
-        force = stroke;
-        // A swimmer keeps upright too, more weakly.
-        let tilt = (q * DVec3::Y).cross(up);
-        let (k, c, _) = BALANCE;
-        torque = tilt * k - w * c;
-        if torque.length() > SWIM_BALANCE {
-            torque = torque.normalize() * SWIM_BALANCE;
-        }
+        (force, torque) = swim::stroke((walk, jump), (up, q, v, w));
     }
     if let Some((push, hold, mass)) = jetpack(world, index, intent.thrust, w, intent.load) {
         force += push;
@@ -360,21 +354,6 @@ pub fn steer(
     footing
 }
 
-/// Takes the step's reactions off the bodies they were put on, and the legs' struts off.
-pub fn release(world: &mut World, reactions: &mut Vec<Reaction>) {
-    world.clear_struts();
-    for r in reactions.drain(..) {
-        if let Some(body) = world.bodies.get_mut(r.body) {
-            body.take_load(r.node, r.force);
-            body.structure.torque[r.node] -= r.torque;
-            body.held = r.held;
-            if let Some(mass) = r.mass {
-                body.solver.set_mass(&mut body.structure, r.node, mass);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;
 
@@ -384,10 +363,19 @@ pub mod bones;
 mod drawn_tests;
 #[cfg(test)]
 mod fall_tests;
+mod feet;
+#[cfg(test)]
+mod feet_tests;
+mod footprint;
+#[cfg(test)]
+mod footprint_tests;
+pub use feet::{Reaction, release};
 /// Injury from impacts.
 pub mod injury;
 mod jetpack;
+mod legs;
 mod mass;
+mod swim;
 use jetpack::jetpack;
 pub use mass::{gas, refill, set_load};
 #[cfg(test)]

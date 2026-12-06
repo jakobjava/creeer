@@ -11,19 +11,30 @@ use crate::planet::Planet;
 use crate::surface_nets::{self, Site, TerrainMesh, WorldMesh};
 use crate::tiles::{HeightCache, HeightSampler};
 use creeer_math::glam::DVec3;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 /// Height tiles kept in memory (about 18 KB each).
 const HEIGHT_TILES: usize = 4096;
-/// Step of the finite differences for density gradients (m).
-const GRADIENT_STEP: f64 = 0.01;
+
+static NEXT_TERRAIN_ID: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    /// Thread-local snapshot of the last terrain's edits: makes hot-path `density` and
+    /// `density_gradient` calls lock-free across worker threads with zero cache-line contention.
+    static LOCAL_EDITS: RefCell<Option<(u64, u64, Arc<Edits>)>> = const { RefCell::new(None) };
+}
 
 /// A planet's terrain, shared by the simulation and the mesh workers.
 #[derive(Debug)]
 pub struct Terrain {
+    id: u64,
     planet: Arc<Planet>,
     heights: HeightCache,
     edits: RwLock<Edits>,
+    edits_version: AtomicU64,
+    edits_snap: RwLock<(u64, Arc<Edits>)>,
 }
 
 impl Terrain {
@@ -32,9 +43,12 @@ impl Terrain {
         let planet = Arc::new(planet);
         let heights = HeightCache::new(Arc::clone(&planet.elevation), HEIGHT_TILES);
         Self {
+            id: NEXT_TERRAIN_ID.fetch_add(1, Ordering::Relaxed),
             planet,
             heights,
             edits: RwLock::new(Edits::default()),
+            edits_version: AtomicU64::new(1),
+            edits_snap: RwLock::new((1, Arc::new(Edits::default()))),
         }
     }
 
@@ -42,9 +56,12 @@ impl Terrain {
     /// clients each have their own).
     pub fn sibling(&self) -> Self {
         Self {
+            id: NEXT_TERRAIN_ID.fetch_add(1, Ordering::Relaxed),
             planet: Arc::clone(&self.planet),
             heights: HeightCache::new(Arc::clone(&self.planet.elevation), HEIGHT_TILES),
             edits: RwLock::new(Edits::default()),
+            edits_version: AtomicU64::new(1),
+            edits_snap: RwLock::new((1, Arc::new(Edits::default()))),
         }
     }
 
@@ -67,63 +84,122 @@ impl Terrain {
 
     /// Applies an edit.
     pub fn edit(&self, edit: Edit) {
-        self.edits
+        let mut edits = self
+            .edits
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(edit);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        edits.push(edit);
+        self.edits_version.fetch_add(1, Ordering::Release);
+    }
+
+    /// Replaces edit `k` in its place ([`Edits::replace`]).
+    pub fn replace_edit(&self, k: usize, edit: Edit) {
+        let mut edits = self
+            .edits
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        edits.replace(k, edit);
+        self.edits_version.fetch_add(1, Ordering::Release);
     }
 
     /// Replaces all edits (loading a save).
     pub fn set_edits(&self, edits: Edits) {
-        *self
+        let mut guard = self
             .edits
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = edits;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = edits;
+        self.edits_version.fetch_add(1, Ordering::Release);
+    }
+
+    /// Runs `f` with a consistent snapshot of the current edits, lock-free on the hot path.
+    fn with_edits<R>(&self, f: impl FnOnce(&Edits) -> R) -> R {
+        let ver = self.edits_version.load(Ordering::Acquire);
+        let hit = LOCAL_EDITS.with(|cell| {
+            cell.try_borrow().ok().and_then(|slot| {
+                slot.as_ref()
+                    .filter(|(id, v, _)| *id == self.id && *v == ver)
+                    .map(|(_, _, edits)| Arc::clone(edits))
+            })
+        });
+        if let Some(edits) = hit {
+            return f(&edits);
+        }
+        let (cur_ver, arc) = {
+            let snap = self
+                .edits_snap
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if snap.0 == ver {
+                (ver, Arc::clone(&snap.1))
+            } else {
+                drop(snap);
+                let mut snap = self
+                    .edits_snap
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let edits = self
+                    .edits
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let cur = self.edits_version.load(Ordering::Acquire);
+                if snap.0 != cur {
+                    *snap = (cur, Arc::new(edits.clone()));
+                }
+                (snap.0, Arc::clone(&snap.1))
+            }
+        };
+        let out = f(&arc);
+        LOCAL_EDITS.with(|cell| {
+            if let Ok(mut slot) = cell.try_borrow_mut() {
+                *slot = Some((self.id, cur_ver, arc));
+            }
+        });
+        out
     }
 
     /// Height (m) of the generated surface above the datum under `p`, at full resolution.
     pub fn surface_height(&self, p: DVec3) -> f64 {
-        self.heights.sampler(1.0).height(p)
+        self.heights.height_finest(p)
     }
 
     /// Density (m) at `p` at full resolution, edits included: the height above the surface
     /// (along the vertical; negative in rock).
     pub fn density(&self, p: DVec3) -> f64 {
-        let generated = generated(&self.planet.datum, &mut self.heights.sampler(1.0), p);
-        self.edits().density(p, generated)
+        let generated = if p == DVec3::ZERO {
+            -self.planet.datum.polar_radius
+        } else {
+            p.length() - self.planet.datum.radius(p) - self.heights.height_finest(p)
+        };
+        self.with_edits(|e| e.density(p, generated))
     }
 
     /// Density (m) at `p` as generated, before any edit.
     pub fn generated_density(&self, p: DVec3) -> f64 {
-        generated(&self.planet.datum, &mut self.heights.sampler(1.0), p)
+        if p == DVec3::ZERO {
+            -self.planet.datum.polar_radius
+        } else {
+            p.length() - self.planet.datum.radius(p) - self.heights.height_finest(p)
+        }
     }
 
     /// The density and its gradient at `p` (the gradient points into the air). The distance to
-    /// the surface is about `density / |gradient|`. Away from edits the gradient is exact (the
-    /// derivative of the interpolated heights, the datum and the distance from the centre: one
-    /// height lookup); near them, where brushes and ground meet in creases, central
-    /// differences over 1 cm.
+    /// the surface is about `density / |gradient|`. The gradient is exact: the derivative of
+    /// the interpolated heights, the datum and the distance from the centre (one height
+    /// lookup), carried through the rounded max or min of each edit near `p`
+    /// (`edit_gradient.rs`). The value is [`Self::density`]'s, bit for bit.
     pub fn density_gradient(&self, p: DVec3) -> (f64, DVec3) {
-        let edits = self.edits();
-        if p != DVec3::ZERO && edits.near(p).next().is_none() {
-            let (height, height_gradient) = self.heights.sampler(1.0).height_gradient(p);
-            let (radius, radius_gradient) = self.planet.datum.radius_gradient(p);
-            let length = p.length();
-            return (
-                length - radius - height,
-                p / length - radius_gradient - height_gradient,
-            );
+        if p == DVec3::ZERO {
+            return (self.density(p), DVec3::ZERO); // the centre: no direction, no slope
         }
-        let mut sampler = self.heights.sampler(1.0);
-        let datum = self.planet.datum;
-        let mut d = |q: DVec3| edits.density(q, generated(&datum, &mut sampler, q));
-        let h = GRADIENT_STEP;
-        let gradient = DVec3::new(
-            d(p + DVec3::X * h) - d(p - DVec3::X * h),
-            d(p + DVec3::Y * h) - d(p - DVec3::Y * h),
-            d(p + DVec3::Z * h) - d(p - DVec3::Z * h),
-        ) / (2.0 * h);
-        (d(p), gradient)
+        let (height, height_gradient) = self.heights.height_gradient_finest(p);
+        let (radius, radius_gradient) = self.planet.datum.radius_gradient(p);
+        let length = p.length();
+        let generated = (
+            length - radius - height,
+            p / length - radius_gradient - height_gradient,
+        );
+        self.with_edits(|e| e.density_gradient(p, generated))
     }
 
     /// The rock at `p` (material id), edits included; `None` in air.
@@ -133,9 +209,9 @@ impl Terrain {
         }
         let near: Vec<Edit> = self.edits().near(p).copied().collect();
         Some(Edits::material(&near, p, 0.0).unwrap_or_else(|| {
-            // The same soil rule as the meshes: none on steep slopes.
-            let (_, gradient) = self.density_gradient(p);
-            let cover = Geology::cover_on_slope(gradient.angle_between(p.normalize()));
+            // The same soil rule as the meshes: none on steep natural slopes.
+            let slope = natural_slope(&self.planet.datum, &mut self.heights.sampler(1.0), p);
+            let cover = Geology::cover_on_slope(slope);
             let geology = &self.planet.geology;
             let deposits = geology.deposits_near(p, 0.0);
             geology
@@ -170,42 +246,17 @@ impl Terrain {
         if !samples.has_surface() {
             return None;
         }
-        let geology = &self.planet.geology;
-        let reach = key.size() * 0.87; // half the chunk's diagonal
-        let deposits = geology.deposits_near(key.center(), reach);
-        let chunk_edits = self.chunk_edits(key);
-        let tolerance = 0.5 * key.cell_size();
-        let mut sampler = self.heights.sampler(key.cell_size());
-        let datum = self.planet.datum;
         let (lo, hi) = (key.origin(), key.origin() + DVec3::splat(key.size()));
         let mut levels = Levels::new(self, lo, hi, key.cell_size());
+        // The rock each vertex shows: at the natural surface, or a dug wall's at its depth.
+        let mut bands = self.bands(key);
         let world = surface_nets::mesh_world(&samples, &mut |point, normal, site| {
             let refined = match site {
                 Site::Cell { low, edge } => levels.refine(point, normal, (low, edge)),
                 Site::Cap { depth } => levels.fixed(point, normal, depth),
             };
-            let (p, normal) = (refined.anchor, refined.normal);
-            if let Some(rock) = Edits::material(&chunk_edits, p, tolerance) {
-                return (refined, rock);
-            }
-            // A vertex lies up to a cell off the surface it approximates, and a coarse cell is
-            // far thicker than the soil: the natural surface shows the rock *at* the surface,
-            // the same at every level of detail. Only what lies below the natural surface (a
-            // wall dug into the ground) shows the rock at its depth, so the layers appear on it
-            // as level bands. (Whether a vertex lay within half a cell of a dig brush decided
-            // it before: on a dug rim, neighbours flipped between soil and rock, a sawtooth of
-            // colour; G1.3c.)
-            let up = p.normalize();
-            let height = sampler.height(p);
-            let surface = up * (datum.radius(up) + height);
-            let at = if surface.length() - p.length() > tolerance {
-                p
-            } else {
-                surface
-            };
-            let slope = f64::from(normal.angle_between(up.as_vec3()));
-            let cover = Geology::cover_on_slope(slope);
-            (refined, geology.sample(at, height, &deposits, cover).rock)
+            let rock = bands.rock(refined.anchor);
+            (refined, rock)
         });
         Some((samples, world?))
     }
@@ -257,13 +308,24 @@ impl Terrain {
 }
 
 /// Finest levels whose edited chunks get a sky view (cells up to 4 m).
-const SKY_VIEW_LEVELS: u8 = 2;
+const SKY_VIEW_LEVELS: u8 = crate::chunk::METRE_LEVEL + 2;
 /// Where sky-view rays start, past the vertex's own surface (m).
 const SKY_VIEW_START: f64 = 1.0;
 /// Length of the sky-view rays (m).
 const SKY_VIEW_REACH: f64 = 32.0;
 /// Smallest step of a sky-view ray (m): rock thinner than this may be missed.
 const SKY_VIEW_MIN_STEP: f64 = 0.25;
+
+/// The slope of the ground as generated under `p` (rad from the vertical), which decides where
+/// soil stays (`Geology::cover_on_slope`) whatever was dug there since: a dug wall is steep, but
+/// its column's soil is not gone (judged by the wall, a hole in soil drew its walls and rims as
+/// the sandstone beneath, in jagged spikes, and its walls dug as sandstone: G2.9).
+pub(crate) fn natural_slope(datum: &Datum, sampler: &mut HeightSampler<'_>, p: DVec3) -> f64 {
+    let (_, height) = sampler.height_gradient(p);
+    let (_, radius) = datum.radius_gradient(p);
+    let up = p.normalize();
+    (up - radius - height).angle_between(up)
+}
 
 /// The generated density at `p` (m): its height above the surface, from `sampler`'s heights.
 /// The planet's centre has no direction to look up a height in and is deep rock (it gave NaN,

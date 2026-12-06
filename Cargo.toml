@@ -17,10 +17,12 @@ creeer_data = { path = "crates/creeer_data" }
 creeer_art = { path = "crates/creeer_art" }
 creeer_render = { path = "crates/creeer_render" }
 creeer_ui = { path = "crates/creeer_ui" }
+creeer_audio = { path = "crates/creeer_audio" }
 creeer_physics = { path = "crates/creeer_physics" }
 creeer_rates = { path = "crates/creeer_rates" }
 creeer_terrain = { path = "crates/creeer_terrain" }
 creeer_orbit = { path = "crates/creeer_orbit" }
+creeer_building = { path = "crates/creeer_building" }
 creeer_materials = { path = "crates/creeer_materials" }
 creeer_sim = { path = "crates/creeer_sim" }
 creeer_net = { path = "crates/creeer_net" }
@@ -56,6 +58,8 @@ gltf = { version = "1.4.1", default-features = false, features = ["utils", "name
 
 # Simulation
 rayon = "1.12.0"
+# Runtime dispatch of SIMD kernels (AVX2 on x86-64), safe; ADR-0035.
+multiversion = "0.8.0"
 
 # Networking (F5, ADR-0008): renet's reliable and unreliable channels over any transport,
 # and its netcode UDP transport.
@@ -84,9 +88,16 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# Keep CPU-heavy sim crates fast during `cargo test` (`xtask ci`).
+[profile.dev.package.creeer_physics]
+opt-level = 2
+
+[profile.dev.package.creeer_terrain]
+opt-level = 2
+
 # Day-to-day optimised builds: fast to compile, keeps line tables for profilers.
 [profile.release]
-lto = "thin"
+lto = false
 debug = "line-tables-only"
 
 # Shipping builds: maximum optimisation (plan.md §5).

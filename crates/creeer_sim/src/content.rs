@@ -71,7 +71,25 @@ const KNOWN: &[Known] = &[
 pub fn validate(data: &Data) -> Report {
     let mut report = Report::default();
     match MaterialTable::from_data(data) {
-        Ok(t) => report.counts.push(("materials", t.all().len())),
+        Ok(t) => {
+            report.counts.push(("materials", t.all().len()));
+            // The fasteners (G2.2): each of a known material, of sizes and slips in reason.
+            match creeer_building::fasteners::Fastener::all(data) {
+                Ok(f) => {
+                    report.counts.push(("fasteners", f.len()));
+                    (report.errors).extend(creeer_building::fasteners::problems(&f, &t));
+                }
+                Err(e) => report.errors.push(e),
+            }
+        }
+        Err(e) => report.errors.push(e),
+    }
+    // Driving nails by hand (G2.11): blows of reason.
+    match creeer_building::hammering::Hammering::all(data) {
+        Ok(h) => {
+            report.counts.push(("hammering", h.len()));
+            (report.errors).extend(creeer_building::hammering::problems(&h));
+        }
         Err(e) => report.errors.push(e),
     }
     let species = match SpeciesTable::from_data(data) {
@@ -127,6 +145,15 @@ fn art(data: &Data, rocks: &RockTable, report: &mut Report) {
         report.warnings.push(format!("art style: {finding}"));
     }
     models(data, &palette, report);
+    // The ground's look (G2.11): its layers' and decoratives' tokens, grounds and sizes.
+    match creeer_art::ground::Ground::from_data(data) {
+        Ok(ground) => {
+            report.counts.push(("ground layers", ground.layers.len()));
+            let names: Vec<&str> = rocks.iter().map(|r| r.name).collect();
+            report.errors.extend(ground.problems(&palette, &names));
+        }
+        Err(e) => report.errors.push(e),
+    }
     // The hand tools (G1.4c): catalogue tools, each with its model.
     match (crate::tools::Tool::all(data), Entry::all(data)) {
         (Ok(tools), Ok(entries)) => {

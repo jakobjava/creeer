@@ -11,11 +11,8 @@ use crate::planet_net::PlanetSession;
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::Command;
-use creeer_render::{
-    Atmosphere, Camera, Renderer, SeaSurface, Sky, TerrainMeshData, TerrainVertex,
-};
+use creeer_render::{Atmosphere, Camera, Renderer, SeaSurface, Sky, TerrainMeshData};
 use creeer_terrain::Terrain;
-use creeer_terrain::chunk::ChunkKey;
 use creeer_terrain::stream::{StreamSettings, Streamer};
 use std::sync::Arc;
 
@@ -67,13 +64,23 @@ pub struct PlanetView {
     pub session: PlanetSession,
     /// Whether the player walks their avatar (else the camera flies free).
     pub walking: bool,
+    /// Seen from the avatar's eyes (G2.10: building is done in first person), or from behind.
+    pub first_person: bool,
     /// The tool the player asked to hold (G1.4c), by its index in the tools' table.
     pub wielding: Option<u8>,
     /// Whether the inventory window is shown (G1.6a), and what lies loose about (G1.6c).
     pub inventory: bool,
     pub loose: Option<crate::loose_view::LooseView>,
-    /// The trees about (G1.7).
+    /// The trees about (G1.7), and the decoratives on the ground (G2.11).
     pub trees: Option<crate::tree_view::TreeView>,
+    pub cover: Option<crate::ground_cover::GroundCover>,
+    /// Steering what the hands hold (G2.10).
+    pub holding: crate::holding::Holding,
+    /// Kinematic surface placement and 2-click span builder (Option 1).
+    pub builder: crate::builder::Builder,
+    /// The third-person camera's boom, and the first person's eyes as they stoop (G2.11).
+    pub boom: crate::planet_camera::Boom,
+    pub eyes: crate::planet_camera::Eyes,
     streamer: Streamer<TerrainMeshData>,
     /// Edit count and generation the streamed chunks reflect.
     seen_edits: (u64, usize),
@@ -87,6 +94,12 @@ pub struct PlanetView {
     pub day_fraction: f64,
     /// How much faster than real time the sun moves.
     pub day_speed: f64,
+    /// The fastener chosen to fasten parts with (G2.3).
+    pub fastening: crate::fastening::Fastening,
+    /// What is heard (G2.11, ADR-0037), and its volumes (`Sounds::set_volumes`).
+    pub sound: crate::sounds::Sounds,
+    /// The stress overlay, a creative server's (G2.11, ADR-0039: O).
+    pub stress: crate::stress_view::StressView,
 }
 
 impl std::fmt::Debug for PlanetView {
@@ -98,35 +111,7 @@ impl std::fmt::Debug for PlanetView {
     }
 }
 
-/// A chunk mesh for the GPU: rock colours, openness, roughness.
-pub fn render_mesh(terrain: &Terrain, key: ChunkKey) -> Option<TerrainMeshData> {
-    let mesh = terrain.mesh_chunk(key)?;
-    let rocks = &terrain.planet().geology.rocks.rocks;
-    let vertices = mesh
-        .positions
-        .iter()
-        .zip(&mesh.normals)
-        .zip(&mesh.materials)
-        .zip(&mesh.openness)
-        .zip(mesh.coarse_normals.iter().zip(&mesh.morph))
-        .map(|((((p, n), &m), &open), (coarse, &morph))| {
-            let color = rocks.get(usize::from(m)).map_or([128; 3], |r| r.color);
-            TerrainVertex::new(*p, *n, open, color, 0.88).with_coarser(*coarse, morph)
-        })
-        .collect();
-    let index = |i: usize| u32::try_from(i).expect("chunk mesh too large");
-    Some(TerrainMeshData {
-        vertices,
-        surface_indices: index(mesh.surface_indices),
-        caps: mesh
-            .cap_faces
-            .clone()
-            .map(|r| (index(r.start), index(r.end))),
-        indices: mesh.indices,
-        #[allow(clippy::cast_possible_truncation)] // chunk sizes fit f32
-        chunk_size: key.size() as f32,
-    })
-}
+pub use crate::terrain_mesh::render_mesh;
 
 impl PlanetView {
     /// A singleplayer game on the reference planet (its server hosted in this process),
@@ -136,6 +121,15 @@ impl PlanetView {
     /// If the planet cannot be loaded.
     pub fn singleplayer(creative: bool) -> Result<Self, String> {
         let (session, terrain) = PlanetSession::singleplayer(creative)?;
+        Ok(Self::new(session, terrain))
+    }
+
+    /// A singleplayer game of `world` (`PlanetSession::hosting`).
+    ///
+    /// # Errors
+    /// If the planet cannot be loaded.
+    pub fn hosting(world: creeer_server::ServerWorld) -> Result<Self, String> {
+        let (session, terrain) = PlanetSession::hosting(world)?;
         Ok(Self::new(session, terrain))
     }
 
@@ -154,10 +148,16 @@ impl PlanetView {
         Self {
             session,
             walking: false,
+            first_person: true,
             wielding: None,
             inventory: false,
+            holding: crate::holding::Holding::default(),
+            builder: crate::builder::Builder::default(),
+            boom: crate::planet_camera::Boom::default(),
+            eyes: crate::planet_camera::Eyes::default(),
             loose: crate::loose_view::LooseView::new(&terrain),
             trees: crate::tree_view::TreeView::new(&terrain),
+            cover: Some(crate::ground_cover::GroundCover::new(&terrain)),
             streamer,
             seen_edits: (0, 0),
             draw: Vec::new(),
@@ -165,6 +165,9 @@ impl PlanetView {
             fill_rock,
             day_fraction: 0.05,
             day_speed: 1.0,
+            fastening: crate::fastening::Fastening::from_data(),
+            sound: crate::sounds::Sounds::default(),
+            stress: crate::stress_view::StressView::default(),
             terrain,
         }
     }
@@ -202,21 +205,16 @@ impl PlanetView {
             loose.update(&self.terrain, camera, edits);
         }
         self.update_trees(camera);
-        if generation != self.seen_edits.0 {
-            // All edits were replaced: rebuild everything that is cached.
-            self.streamer
-                .invalidate(DVec3::splat(-1e9), DVec3::splat(1e9));
-            self.seen_edits = (generation, 0);
+        // Where edits were added, replaced (each version) or dropped: drawn anew there only
+        // (a dig spot's brush grows with every blow, G2.9).
+        let dirty = std::mem::take(&mut self.session.connection.edits_dirty);
+        if let Some(cover) = &mut self.cover {
+            cover.invalidate_edits(self.seen_edits.0 != generation, &dirty);
         }
-        let log_len = self.terrain.edits().len();
-        if log_len > self.seen_edits.1 {
-            let new: Vec<_> = self.terrain.edits().log()[self.seen_edits.1..].to_vec();
-            for edit in new {
-                let (lo, hi) = edit.brush().bounds();
-                self.streamer.invalidate(lo, hi);
-            }
-            self.seen_edits.1 = log_len;
+        for edit in &dirty {
+            self.streamer.invalidate_edit(edit);
         }
+        self.seen_edits = (generation, self.terrain.edits().len());
         let update = self.streamer.update(camera);
         for (key, mesh) in &update.ready {
             renderer.insert_terrain(key.id(), key.origin(), mesh);
@@ -227,6 +225,9 @@ impl PlanetView {
         self.draw.clear();
         self.draw
             .extend(update.draw.iter().map(|(key, caps)| (key.id(), *caps)));
+        let look = crate::ground_look::GroundLook::current();
+        renderer.set_ground_layers(&look.drawn());
+        renderer.set_canopy(look.canopy, crate::ground_look::TREES_DRAWN);
     }
 
     /// Height of `p` above the ground below it (m; negative underground).
@@ -255,17 +256,6 @@ impl PlanetView {
         (avatar.position.normalize() + walk.normalize_or_zero() * 0.4).clamp_length_max(1.0)
     }
 
-    /// Puts the camera behind and above the avatar, looking the way it looks, never in the
-    /// ground.
-    pub fn follow(&self, camera: &mut Camera) {
-        let Some(avatar) = self.session.connection.avatar() else {
-            return;
-        };
-        let up = avatar.position.normalize();
-        camera.level_to(up);
-        camera.position = avatar.position + up * 1.2 - camera.forward() * 4.5;
-        self.constrain_camera(camera);
-    }
     /// Keeps the camera level with the local horizon and above the ground.
     pub fn constrain_camera(&self, camera: &mut Camera) {
         let up = camera.position.normalize();
@@ -328,18 +318,27 @@ impl PlanetView {
         None
     }
 
-    /// Applies the active tool where the camera looks; walking with a tool or anything in the
-    /// hands (G1.6d: a stone, a made axe), strikes what the crosshair is on within reach (G1.4e);
-    /// with bare hands, digs the ground within reach (G1.5).
+    /// Flying, applies the sandbox tool where the camera looks. Walking (never the sandbox tool,
+    /// G2.11 Q), with a tool or anything in the hands strikes what the crosshair is on within
+    /// reach (G1.4e, G1.6d); with bare hands, digs the ground within reach (G1.5).
     pub fn use_tool(&mut self, camera: &Camera) {
+        if self.walking && self.builder.active() {
+            if let Some(p) = self.builder.preview.as_ref().filter(|p| p.valid) {
+                let (at, turn) = (p.centre, p.turn);
+                self.builder.clear();
+                self.send(Command::Place { at, turn });
+            }
+            return;
+        }
         let armed = self.wielding.is_some() || self.carrying();
         let target = (self
             .walking
             .then(|| crate::planet_aim::target(self, camera)))
         .flatten()
         .filter(|t| t.in_reach && (armed || t.aimed.body.is_none() && t.loose.is_none()));
-        if self.walking && (armed || target.as_ref().is_some_and(|t| t.tree.is_none())) {
-            match target.map(|t| (t.loose, t.tree, t.aimed)) {
+        if self.walking {
+            let can = armed || target.as_ref().is_some_and(|t| t.tree.is_none());
+            match target.map(|t| (t.loose, t.tree, t.aimed)).filter(|_| can) {
                 Some((Some(loose), ..)) => self.session.connection.strike_loose(loose),
                 Some((_, Some((tree, z)), _)) => self.session.connection.strike_tree(tree, z),
                 Some((.., aimed)) => self.session.connection.strike(aimed),

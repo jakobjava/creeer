@@ -38,6 +38,46 @@ pub fn shoulders(centre: DVec3, up: DVec3) -> DVec3 {
     centre + up.normalize() * heights().2
 }
 
+/// How far the shoulders come down and out towards what the hands reach below them, stooping
+/// and squatting (m; G2.10, ADR-0036): from 0.818 of the stature standing to about 0.43 of it
+/// squatting, the trunk leant forward (Winter's segments: a 1.75 m person's shoulders 0.7 m
+/// lower, 0.35 m on), so the hands reach down to the ground just before the feet.
+pub const STOOP_DOWN: f64 = 0.7;
+pub const STOOP_OUT: f64 = 0.35;
+
+/// The `shoulders` (standing, upright along `up`) as near `target` as stooping and squatting
+/// bring them: down to it by [`STOOP_DOWN`] at most, and out towards it as they come down. The
+/// server's hands reach from there (`creeer_server`'s `hands.rs`), and the drawn body stoops so.
+pub fn stooped(shoulders: DVec3, up: DVec3, target: DVec3) -> DVec3 {
+    let off = target - shoulders;
+    let down = (-off.dot(up)).clamp(0.0, STOOP_DOWN);
+    let out = off.reject_from(up);
+    let on = out.length().min(STOOP_OUT * down / STOOP_DOWN);
+    shoulders - up * down + out.normalize_or_zero() * on
+}
+
+/// The farthest what the hands hold is from the shoulders (m: forward grip reach about 0.7 m;
+/// G2.10, ADR-0036).
+pub const ARM: f64 = 0.75;
+
+/// How far from the eyes a player places what their hands hold (m; G2.10, the user,
+/// 2026-10-30: "a couple of metres", as far as tools reach, [`REACH`]; an arm extender later).
+pub const PLACING: f64 = REACH;
+
+/// `target` brought within the arms' reach of the shoulders as they stoop to it ([`stooped`]),
+/// for a body at `centre` upright along `up`: where the hands can hold a point meant there. The
+/// server's hands hold there (`hands.rs`), and a client steers there (G2.10: a hold meant
+/// beyond it was drawn where no hand reached, the arm through the body).
+pub fn within_arms(centre: DVec3, up: DVec3, target: DVec3) -> DVec3 {
+    let shoulders = stooped(shoulders(centre, up), up, target);
+    let off = target - shoulders;
+    if off.length() > ARM {
+        shoulders + off * (ARM / off.length())
+    } else {
+        target
+    }
+}
+
 /// Where a character sees from (its head's centre).
 pub fn eye(centre: DVec3, up: DVec3) -> DVec3 {
     centre + up.normalize() * heights().1
