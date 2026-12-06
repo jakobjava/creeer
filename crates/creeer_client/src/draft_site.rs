@@ -210,7 +210,8 @@ impl Drafting {
     }
 
     /// Draws compact HUD status strips for staking, active Folio sheet, and measuring tape.
-    pub fn draw_hud(&self, ctx: &egui::Context, bindings: &Bindings) {
+    /// `below_hint` shifts the strip beneath `hud::first_hint` while the controls hint is visible.
+    pub fn draw_hud(&self, ctx: &egui::Context, bindings: &Bindings, below_hint: bool) {
         let mut rows: Vec<(Option<String>, String)> = Vec::new();
         if self.staking {
             rows.push((
@@ -268,7 +269,10 @@ impl Drafting {
                 size: BODY,
             })
             .collect();
-        let top = ctx.content_rect().center_top() + egui::vec2(0.0, 18.0);
+        // `paint::strip` anchors its bottom-middle at `top`, so keep >= 48 px from the top edge
+        // (and 100 px when `hud::first_hint` occupies y = 18..56).
+        let y = if below_hint { 100.0 } else { 48.0 };
+        let top = ctx.content_rect().center_top() + egui::vec2(0.0, y);
         paint::strip(&painter, top, &built);
     }
 }

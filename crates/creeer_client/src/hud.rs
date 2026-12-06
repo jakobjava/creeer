@@ -83,7 +83,9 @@ pub(crate) fn draw(
         let hands = (inventory, held.as_deref());
         let keys = (&game.bindings, screen.creative);
         crate::hud_hands::draw(ctx, hands, tool.as_deref(), keys);
-        planet.draft.draw_hud(ctx, &game.bindings);
+        planet
+            .draft
+            .draw_hud(ctx, &game.bindings, !game.controls_seen);
     }
     crate::inventory_ui::vitals(ctx, &planet.session.connection);
     if !game.controls_seen && screen.menu.is_none() {

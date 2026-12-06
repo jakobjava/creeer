@@ -268,8 +268,16 @@ impl Running {
                 (&seen, tick),
             );
         });
+        if self.captured {
+            // Prevent egui_winit from re-showing the cursor after a UI window (like the drafting
+            // pad) closes and the cursor icon transitions back to Default.
+            output.platform_output.cursor_icon = egui::CursorIcon::None;
+        }
         self.egui_state
             .handle_platform_output(&self.window, output.platform_output);
+        if self.captured {
+            self.window.set_cursor_visible(false);
+        }
         let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
         self.renderer.render(Frame {
             camera: &self.camera,
