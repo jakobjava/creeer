@@ -161,9 +161,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             (&snapshot, &snapshot, 1.0),
             crate::demo::Overlay::Off,
         );
-        let ground = crate::people_ground::PlanetGround {
-            terrain: &view.terrain,
-        };
+        let ground =
+            crate::people_ground::PlanetGround::new(&view.terrain, &view.session.connection);
         people.draw(&snapshot.people, dt, &ground, &mut scene);
         mark(4, &mut lap);
         let _ = crate::planet_aim::target(&view, &camera);

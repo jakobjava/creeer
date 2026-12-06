@@ -187,9 +187,10 @@ impl Running {
                 .filter(|p| !(hide_own && Some(p.key) == own))
                 .cloned()
                 .collect();
-            let ground = crate::people_ground::PlanetGround {
-                terrain: &planet.terrain,
-            };
+            let ground = crate::people_ground::PlanetGround::new(
+                &planet.terrain,
+                &planet.session.connection,
+            );
             // The made tools in hands as their pieces, as the world's made things are drawn.
             for (c, q, half, [r, g, b]) in people.draw(&drawn_people, dt, &ground, &mut self.scene)
             {

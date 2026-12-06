@@ -96,7 +96,7 @@ fn played(
     let mut play = Play::new(world, scene.name, scene.players, &terrain);
     let mut sounds = Sounds::recording();
     let mut animator = crate::animate::Animator::default();
-    let ground = crate::people_ground::PlanetGround { terrain: &terrain };
+    let ground = crate::people_ground::PlanetGround::terrain(&terrain);
     let dt = 1.0 / f64::from(crate::TICK_RATE_HZ);
     let mut aimed: Option<(DVec3, Option<EntityId>)> = None;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few thousand ticks

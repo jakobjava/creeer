@@ -253,9 +253,10 @@ impl Player {
         }
         // (The people only: the trees and the loose things drawn too cost a frame milliseconds.)
         let snapshot = self.view.session.snapshot();
-        let ground = crate::people_ground::PlanetGround {
-            terrain: &self.view.terrain,
-        };
+        let ground = crate::people_ground::PlanetGround::new(
+            &self.view.terrain,
+            &self.view.session.connection,
+        );
         let own = (self.view.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
         let c = &self.view.session.connection;
         self.people.first_person = own.filter(|_| self.view.first_person && !c.fallen);

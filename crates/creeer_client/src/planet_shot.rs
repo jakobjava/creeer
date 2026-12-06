@@ -225,7 +225,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     people.looking = Some(camera.forward());
     let mut drawn = snapshot.people.clone();
     crate::planet_shot_walk::people(&view, &view_name, &mut drawn);
-    let ground = crate::people_ground::PlanetGround { terrain: &terrain };
+    let ground = crate::people_ground::PlanetGround::new(&terrain, &view.session.connection);
     // (The arms given the time they take to reach what the hands hold, as `build_play_shot`.)
     people.draw(&drawn, 1.0, &ground, &mut Scene::default());
     people.draw(&drawn, 0.0, &ground, &mut scene);

@@ -106,9 +106,10 @@ impl Player {
         let own_key = (self.view.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
         self.people.first_person = own_key.filter(|_| !own);
         self.people.looking = Some(self.camera.forward());
-        let ground = crate::people_ground::PlanetGround {
-            terrain: &self.view.terrain,
-        };
+        let ground = crate::people_ground::PlanetGround::new(
+            &self.view.terrain,
+            &self.view.session.connection,
+        );
         let dt = self.last_shot.elapsed().as_secs_f64();
         self.last_shot = Instant::now();
         // The body's animation is given the time since the last frame drawn, at least the time

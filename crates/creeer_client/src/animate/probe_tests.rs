@@ -64,7 +64,7 @@ fn played(ticks: u32, fps: f64) -> Vec<Drawn> {
     let mut play = Play::new(world(terrain.clone()), "probe", &["ada"], &terrain);
     let spawn = play.server.world.spawn();
     let (east, north) = creeer_terrain::geology::deposits::tangent_frame(spawn.normalize());
-    let ground = PlanetGround { terrain: &terrain };
+    let ground = PlanetGround::terrain(&terrain);
     let mut animator = Animator::default();
     let mut frames = Vec::new();
     let (dt, mut t, mut time, mut drawn_to) = (1.0 / fps, 0, 0.0, 0.0);

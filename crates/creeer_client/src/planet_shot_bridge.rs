@@ -108,7 +108,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     people.first_person = own.filter(|_| fp);
     people.looking = fp.then(|| camera.forward());
     let terrain = std::sync::Arc::clone(&view.terrain);
-    let ground = crate::people_ground::PlanetGround { terrain: &terrain };
+    let ground = crate::people_ground::PlanetGround::new(&terrain, &view.session.connection);
     if fp {
         people.draw(&snapshot.people, 1.0, &ground, &mut Scene::default());
         people.draw(&snapshot.people, 1.0, &ground, &mut Scene::default());

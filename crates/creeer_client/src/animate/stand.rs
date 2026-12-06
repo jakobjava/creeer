@@ -150,9 +150,10 @@ impl State {
         // The ground within reach under a point; with nothing to stand on within reach, the feet
         // stand as if on the level at the body's feet.
         let ground_at = |p: DVec3| {
-            ground
-                .under(p + up * 0.5, up)
-                .filter(|(g, _)| (*g - p).dot(up) > -REACH)
+            ground.under(p + up * 0.5, up).filter(|(g, n)| {
+                let lift = (*g - p).dot(up);
+                lift > -REACH && lift < REACH && n.dot(up) > 0.0
+            })
         };
         let level = |p: DVec3| ground_at(p).unwrap_or((p, up));
         if ground.depth(self.centre) > SWIMS {
@@ -171,15 +172,12 @@ impl State {
             );
             return (Mode::Swimming, root, turns, ankles);
         }
-        let beyond = spots.iter().all(|&s| {
-            ground
-                .under(s + up * 0.5, up)
-                .is_none_or(|(g, _)| (g - s).dot(up) < -REACH)
-        });
         // How far the feet's level is above the ground under the body.
         let clear = ground
             .under(base.position + up * 0.5, up)
+            .filter(|(_, n)| n.dot(up) > 0.0)
             .map_or(f64::INFINITY, |(g, _)| (base.position - g).dot(up));
+        let beyond = clear > REACH && spots.iter().all(|&s| ground_at(s).is_none());
         // In the air: moving with nothing within reach underfoot; or pushed off the ground
         // rising as a jump leaves it, the feet leaving it with the body (held down they would
         // pin the hips); and from either, as long as it falls freely with ground still below.
