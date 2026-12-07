@@ -43,6 +43,7 @@ impl ServerWorld {
                 body.structure.position[0] = c;
                 body.structure.orientation[0] = q;
                 body.structure.set_support(0, Support::Clamped);
+                body.solver.refactor(&body.structure);
                 body.solver.reset_history(&body.structure);
             }
             Some(id)

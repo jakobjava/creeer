@@ -164,3 +164,29 @@ fn standing_player_does_not_drift_or_lean_in_wind() {
         "standing player must stay upright in wind: cos(tilt)={tilt_cos:.4}"
     );
 }
+
+#[test]
+fn walking_around_mech_showcase_stations_never_explodes_prediction() {
+    let terrain = terrain();
+    let mut w = world(terrain.clone());
+    let (_, east, north) = w.prepare_mech_showcase();
+    let mut play = Play::new(w, "mech_walk", &["ada"], &terrain);
+    // Walk right up to the clamped gantry stations and sweep along all four stations.
+    for tick in 0..240 {
+        let dir = if tick < 90 { east * 2.5 } else { north * 2.5 };
+        play.tick(&[Act {
+            walk: dir,
+            ..Act::default()
+        }]);
+    }
+    let id = play.server.world.avatars()[0];
+    let pos = play.server.world.world.bodies[play.server.world.index(id).unwrap()]
+        .structure
+        .position[0];
+    let ground = play.server.world.ground_under(pos);
+    let alt = (pos - ground).dot(ground.normalize());
+    assert!(
+        alt > 0.5 && alt < 2.5,
+        "player must stay grounded near showcase gantries (never launched to atmosphere): alt={alt:.2} m"
+    );
+}

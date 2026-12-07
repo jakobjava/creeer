@@ -85,7 +85,7 @@ fn matter(body: &Body, joined: bool, colour: Option<[u8; 3]>) -> Matter {
         friction: body.friction,
         restitution: body.restitution,
         surface: [s.youngs_modulus, s.poisson_ratio, s.rounding],
-        predicted: !joined && !body.held,
+        predicted: !joined && !body.held && !body.structure.held_fast(0),
         colour,
     }
 }

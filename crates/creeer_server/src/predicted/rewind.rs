@@ -124,6 +124,9 @@ impl Predicted {
                 state.position().normalize(),
                 DT,
             ));
+            if let Some(a) = self.around.as_mut() {
+                a.spare(0);
+            }
         }
         let body = &mut world.bodies[0];
         body.wake();
