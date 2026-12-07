@@ -27,6 +27,8 @@ pub fn view() -> Result<(PlanetView, BridgeSite), String> {
     );
     world.creative = true;
     let site = world.prepare_bridge_site();
+    // Gentle breeze across the site so G3.1 windmill sails turn in real air.
+    world.set_wind(site.across * 6.0);
     hosted(world, site)
 }
 

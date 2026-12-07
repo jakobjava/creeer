@@ -1,0 +1,121 @@
+//! Mechanical primitive commands and replicated state (G3.1, ADR-0045).
+
+use crate::entity::EntityId;
+use creeer_math::glam::DVec3;
+
+#[path = "mech_codec.rs"]
+mod codec;
+#[cfg(test)]
+#[path = "mech_tests.rs"]
+mod tests;
+
+/// Compact specification of one of the eight mechanical primitives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MechSpec {
+    Axle {
+        radius: f64,
+        length: f64,
+    },
+    Gear {
+        radius: f64,
+        teeth: u16,
+    },
+    Pulley {
+        radius: f64,
+    },
+    Crank {
+        arm_radius: f64,
+    },
+    Blades {
+        count: u8,
+        length: f64,
+        chord: f64,
+        pitch: f64,
+    },
+    Winch {
+        radius: f64,
+        max_rope: f64,
+    },
+    Cam {
+        lift: f64,
+        hammer_mass: f64,
+        arm_len: f64,
+    },
+    Saw {
+        radius: f64,
+    },
+}
+
+/// Mechanical commands sent from client to server (`Command::Mech`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum MechCommand {
+    /// Mount a bearing/axle at world point `at` with unit `axis` onto `host` (None: world ground).
+    MountAxle {
+        host: Option<EntityId>,
+        at: DVec3,
+        axis: DVec3,
+        radius: f64,
+        length: f64,
+    },
+    /// Attach a gear, pulley, crank, blades, winch, cam, or saw onto an existing `axle` at `along`.
+    Attach {
+        axle: u32,
+        spec: MechSpec,
+        along: f64,
+    },
+    /// Link two pulleys `a` and `b` with a friction belt of `pretension` N.
+    LinkBelt { a: u32, b: u32, pretension: f64 },
+    /// Hook or unhook winch `winch` onto rigid body `target`.
+    HookWinch {
+        winch: u32,
+        target: Option<EntityId>,
+    },
+    /// Set this player's cranking state (`dir`: `-1`, `0`, `+1`; `crank == 0` stops cranking).
+    Crank { crank: u32, dir: i8 },
+    /// Toggle brake / ratchet / blade feathering on part `part`.
+    ToggleBrake(u32),
+    /// Remove a mechanical part or belt.
+    Remove { id: u32, is_belt: bool },
+    /// Creative: set ambient wind vector (m/s).
+    SetWind(DVec3),
+}
+
+/// One mounted mechanical part as replicated to clients for rendering and crosshair telemetry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MechPartView {
+    pub id: u32,
+    pub spec: MechSpec,
+    pub axle: Option<u32>,
+    pub pos: DVec3,
+    pub axis: DVec3,
+    pub angle: f64,
+    pub speed: f64,
+    pub torque: f64,
+    pub brake: bool,
+    pub rope_out: f64,
+    pub hooked: Option<EntityId>,
+    pub tension: f64,
+    pub cam_lift: f64,
+}
+
+/// One belt drive link as replicated to clients.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MechBeltView {
+    pub id: u32,
+    pub a: u32,
+    pub b: u32,
+    pub a_pos: DVec3,
+    pub b_pos: DVec3,
+    pub a_radius: f64,
+    pub b_radius: f64,
+    pub axis: DVec3,
+    pub slipping: bool,
+}
+
+/// Full replicated mechanical snapshot (sent when parts exist or just cleared).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MechNetState {
+    pub parts: Vec<MechPartView>,
+    pub belts: Vec<MechBeltView>,
+    pub wind: DVec3,
+}

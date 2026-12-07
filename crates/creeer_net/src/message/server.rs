@@ -91,6 +91,8 @@ pub enum ServerMessage {
     /// that tick, with that snapshot's bodies, not before (a felled part replaced by its pieces
     /// was drawn by none for 3 ticks).
     Round(u32),
+    /// Composable mechanical power primitives and belts in the world (G3.1, ADR-0045).
+    Mech(super::MechNetState),
 }
 
 /// An entity's age as a client draws it: its exposure (years of weathering) as of network
@@ -255,6 +257,10 @@ impl Encode for ServerMessage {
                 w.u8(19);
                 w.u32(*tick);
             }
+            Self::Mech(mech) => {
+                w.u8(20);
+                w.put(mech);
+            }
         }
     }
 }
@@ -323,6 +329,7 @@ impl Decode for ServerMessage {
             17 => Self::Item(r.get()?, r.get()?),
             18 => Self::Trees(r.get()?),
             19 => Self::Round(r.u32()?),
+            20 => Self::Mech(r.get()?),
             _ => return Err(r.error("unknown server message")),
         })
     }

@@ -74,10 +74,11 @@ pub struct PlanetView {
     /// The trees about (G1.7), and the decoratives on the ground (G2.11).
     pub trees: Option<crate::tree_view::TreeView>,
     pub cover: Option<crate::ground_cover::GroundCover>,
-    /// Steering what the hands hold (G2.10), kinematic builder, and 2D drafting (G3.0).
+    /// Steering holds (G2.10), builder, 2D drafting (G3.0), and mechanical parts (G3.1).
     pub holding: crate::holding::Holding,
     pub builder: crate::builder::Builder,
     pub draft: crate::draft_site::Drafting,
+    pub mech: crate::mech_ui::MechPlacer,
     /// The third-person camera's boom, and the first person's eyes as they stoop (G2.11).
     pub boom: crate::planet_camera::Boom,
     pub eyes: crate::planet_camera::Eyes,
@@ -154,6 +155,7 @@ impl PlanetView {
             holding: crate::holding::Holding::default(),
             builder: crate::builder::Builder::default(),
             draft: crate::draft_site::Drafting::default(),
+            mech: crate::mech_ui::MechPlacer::default(),
             boom: crate::planet_camera::Boom::default(),
             eyes: crate::planet_camera::Eyes::default(),
             loose: crate::loose_view::LooseView::new(&terrain),
@@ -287,7 +289,6 @@ impl PlanetView {
     /// The planet's sky: an Earth-like atmosphere scaled to its radius.
     pub fn sky(&self) -> Sky {
         let planet = self.terrain.planet();
-        // Its ocean at sea level, the datum (the planet turns about +Y in its own frame).
         let sea = planet.ocean.map(|_| SeaSurface {
             polar_radius: planet.datum.polar_radius,
             equatorial_radius: planet.datum.equatorial_radius(),
@@ -387,8 +388,7 @@ impl PlanetView {
         place(toward * (self.terrain.planet().radius * 3.2), -toward)
     }
 
-    /// A camera `height` metres above the ground in direction `up`, looking along `heading`
-    /// (tangent) and `pitch` radians down.
+    /// A camera `height` metres above ground along `up`, facing `heading` and pitched `pitch` rad.
     pub fn ground_camera(&self, up: DVec3, height: f64, heading: DVec3, pitch: f64) -> Camera {
         let up = up.normalize();
         let ground =

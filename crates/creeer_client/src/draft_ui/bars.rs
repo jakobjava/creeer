@@ -262,6 +262,12 @@ impl DraftPad {
                 self.active_sheet = 0;
                 self.selected = None;
             }
+            if ui.button("Windmill Tower").clicked() {
+                self.push_undo();
+                self.folio = Folio::starter_windmill_tower();
+                self.active_sheet = 0;
+                self.selected = None;
+            }
             if ui.button("Clear Stake").clicked() {
                 self.request_clear_stake = true;
             }

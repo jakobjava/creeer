@@ -1,0 +1,308 @@
+use super::*;
+use creeer_math::glam::DVec3;
+
+fn ctx(dt: f64) -> StepContext {
+    StepContext {
+        dt,
+        gravity: DVec3::new(0.0, -9.806_65, 0.0),
+        wind: DVec3::ZERO,
+        air_density: 1.225,
+        sea_radius: 0.0,
+        cranks: Vec::new(),
+        bodies: Vec::new(),
+    }
+}
+
+#[test]
+fn auto_meshing_spur_gears_multiply_speed_and_reverse_direction() {
+    let mut mw = MechWorld::new();
+    let a1 = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.04, 0.8);
+    let a2 = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(0.36, 0.0, 0.0),
+        DVec3::Z,
+        0.04,
+        0.8,
+    );
+    // 12T (r = 0.12) meshes with 24T (r = 0.24) at centre distance 0.36 m => ratio = -0.5.
+    mw.attach_to_axle(
+        a1,
+        MechKind::Gear {
+            radius: 0.12,
+            teeth: 12,
+        },
+        0.0,
+    )
+    .expect("gear 1");
+    mw.attach_to_axle(
+        a2,
+        MechKind::Gear {
+            radius: 0.24,
+            teeth: 24,
+        },
+        0.0,
+    )
+    .expect("gear 2");
+    let crank = mw
+        .attach_to_axle(a1, MechKind::Crank { arm_radius: 0.30 }, 0.3)
+        .expect("crank");
+    let mut c = ctx(1.0 / 60.0);
+    c.cranks.push((crank, 1.0));
+    for _ in 0..90 {
+        mw.step(&c, |_| None);
+    }
+    let w1 = mw.part(a1).unwrap().speed;
+    let w2 = mw.part(a2).unwrap().speed;
+    assert!(w1 > 5.0, "input shaft should spin up under crank: {w1}");
+    assert!(
+        (w2 + 0.5 * w1).abs() < 0.15,
+        "24T output should turn at -0.5 × 12T input: w1={w1}, w2={w2}"
+    );
+}
+
+#[test]
+fn belt_transmits_torque_and_slips_under_overload() {
+    let mut mw = MechWorld::new();
+    let a1 = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.04, 0.6);
+    let a2 = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(1.5, 0.0, 0.0),
+        DVec3::Z,
+        0.04,
+        0.6,
+    );
+    let p1 = mw
+        .attach_to_axle(a1, MechKind::Pulley { radius: 0.20 }, 0.0)
+        .unwrap();
+    let p2 = mw
+        .attach_to_axle(a2, MechKind::Pulley { radius: 0.20 }, 0.0)
+        .unwrap();
+    let crank = mw
+        .attach_to_axle(a1, MechKind::Crank { arm_radius: 0.30 }, 0.25)
+        .unwrap();
+    // Low pretension so a locked output brake forces belt slip.
+    let belt = mw.link_belt(p1, p2, 50.0, 0.3).unwrap();
+    let mut c = ctx(1.0 / 60.0);
+    c.cranks.push((crank, 1.0));
+    // Free output: belt grips and drives a2 at matching speed.
+    for _ in 0..60 {
+        mw.step(&c, |_| None);
+    }
+    let w1 = mw.part(a1).unwrap().speed;
+    let w2 = mw.part(a2).unwrap().speed;
+    assert!(w1 > 4.0 && (w1 - w2).abs() < 0.2, "w1={w1}, w2={w2}");
+    // Engage brake on a2: belt must slip while crank keeps turning a1.
+    mw.toggle_brake(a2);
+    for _ in 0..30 {
+        mw.step(&c, |_| None);
+    }
+    let b = mw.belts().find(|x| x.id == belt).unwrap();
+    assert!(b.slipping, "overloaded belt should slip");
+    assert!(mw.part(a2).unwrap().speed.abs() < 0.05);
+    assert!(mw.part(a1).unwrap().speed > 1.0);
+}
+
+#[test]
+fn wind_blades_spin_up_self_limit_and_push_host_structure() {
+    let mut mw = MechWorld::new();
+    let host = MountHost::Entity(42);
+    let axle = mw.mount_axle(host, DVec3::new(0.0, 3.0, 0.0), DVec3::X, 0.06, 0.8);
+    mw.attach_to_axle(
+        axle,
+        MechKind::Blades {
+            count: 4,
+            length: 1.6,
+            chord: 0.32,
+            pitch: 0.35,
+        },
+        0.3,
+    )
+    .unwrap();
+    let mut c = ctx(1.0 / 60.0);
+    c.wind = DVec3::new(8.0, 0.0, 0.0);
+    let mut saw_thrust = false;
+    for _ in 0..300 {
+        let out = mw.step(&c, |_| Some(HostPose::default()));
+        if out
+            .reactions
+            .iter()
+            .any(|r| r.entity == 42 && r.force.x > 1.0)
+        {
+            saw_thrust = true;
+        }
+    }
+    let w = mw.part(axle).unwrap().speed;
+    assert!(
+        w > 1.5 && w < 40.0,
+        "wind rotor should spin and self-limit: {w}"
+    );
+    assert!(
+        saw_thrust,
+        "wind rotor must apply axial thrust to host frame"
+    );
+}
+
+#[test]
+fn winch_hoists_load_applies_reaction_and_brake_holds() {
+    let mut mw = MechWorld::new();
+    let host = MountHost::Entity(10);
+    let axle = mw.mount_axle(host, DVec3::new(0.0, 2.5, 0.0), DVec3::Z, 0.05, 0.8);
+    let winch = mw
+        .attach_to_axle(
+            axle,
+            MechKind::Winch {
+                radius: 0.12,
+                max_rope: 8.0,
+            },
+            0.0,
+        )
+        .unwrap();
+    let crank = mw
+        .attach_to_axle(axle, MechKind::Crank { arm_radius: 0.35 }, 0.35)
+        .unwrap();
+    let mut load_y = 0.5_f64;
+    let mut load_vy = 0.0_f64;
+    let mass = 25.0;
+    assert!(mw.hook_winch(winch, Some((99, DVec3::new(0.0, load_y, 0.0)))));
+    let dt = 1.0 / 60.0;
+    let mut host_down_force = 0.0_f64;
+    for _ in 0..180 {
+        let mut c = ctx(dt);
+        c.cranks.push((crank, 1.0));
+        c.bodies.push(BodyProbe {
+            entity: 99,
+            position: DVec3::new(0.0, load_y, 0.0),
+            velocity: DVec3::new(0.0, load_vy, 0.0),
+            mass,
+            radius: 0.2,
+            is_timber: false,
+        });
+        let out = mw.step(&c, |_| Some(HostPose::default()));
+        let fy: f64 = out
+            .reactions
+            .iter()
+            .filter(|r| r.entity == 99)
+            .map(|r| r.force.y)
+            .sum();
+        let host_fy: f64 = out
+            .reactions
+            .iter()
+            .filter(|r| r.entity == 10)
+            .map(|r| r.force.y)
+            .sum();
+        host_down_force = host_down_force.min(host_fy);
+        load_vy += (fy / mass - 9.806_65) * dt;
+        load_y = (load_y + load_vy * dt).max(0.0);
+    }
+    assert!(
+        load_y > 1.2,
+        "cranked winch should hoist 25 kg block: y={load_y:.2}"
+    );
+    assert!(
+        host_down_force < -200.0,
+        "hoisting 25 kg must pull down on host frame: {host_down_force:.1} N"
+    );
+    // Lock ratchet brake, stop cranking: block must stay suspended.
+    let hoisted = load_y;
+    mw.toggle_brake(winch);
+    for _ in 0..120 {
+        let mut c = ctx(dt);
+        c.bodies.push(BodyProbe {
+            entity: 99,
+            position: DVec3::new(0.0, load_y, 0.0),
+            velocity: DVec3::new(0.0, load_vy, 0.0),
+            mass,
+            radius: 0.2,
+            is_timber: false,
+        });
+        let out = mw.step(&c, |_| Some(HostPose::default()));
+        let fy: f64 = out
+            .reactions
+            .iter()
+            .filter(|r| r.entity == 99)
+            .map(|r| r.force.y)
+            .sum();
+        load_vy += (fy / mass - 9.806_65) * dt;
+        load_y = (load_y + load_vy * dt).max(0.0);
+    }
+    assert!(
+        (load_y - hoisted).abs() < 0.08,
+        "ratchet brake must hold load in air: was {hoisted:.2}, now {load_y:.2}"
+    );
+}
+
+#[test]
+fn trip_hammer_cam_delivers_periodic_drop_impulses() {
+    let mut mw = MechWorld::new();
+    let axle = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(0.0, 1.0, 0.0),
+        DVec3::Z,
+        0.05,
+        0.6,
+    );
+    mw.attach_to_axle(
+        axle,
+        MechKind::Cam {
+            lift: 0.35,
+            hammer_mass: 12.0,
+            arm_len: 0.7,
+        },
+        0.0,
+    )
+    .unwrap();
+    let crank = mw
+        .attach_to_axle(axle, MechKind::Crank { arm_radius: 0.35 }, 0.25)
+        .unwrap();
+    let mut strikes = 0usize;
+    let mut c = ctx(1.0 / 60.0);
+    c.cranks.push((crank, 1.0));
+    c.bodies.push(BodyProbe {
+        entity: 77,
+        position: DVec3::new(0.0, 0.3, 0.0),
+        velocity: DVec3::ZERO,
+        mass: 10.0,
+        radius: 0.15,
+        is_timber: false,
+    });
+    for _ in 0..180 {
+        let out = mw.step(&c, |_| None);
+        for s in &out.strikes {
+            assert_eq!(s.target, Some(77));
+            assert!(s.energy > 20.0 && s.impulse.y < -15.0);
+            strikes += 1;
+        }
+    }
+    assert!(strikes >= 2, "cam should strike repeatedly: {strikes}");
+}
+
+#[test]
+fn topology_edit_preserves_running_shaft_speed() {
+    let mut mw = MechWorld::new();
+    let a1 = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.05, 0.8);
+    let crank = mw
+        .attach_to_axle(a1, MechKind::Crank { arm_radius: 0.30 }, 0.3)
+        .unwrap();
+    let mut c = ctx(1.0 / 60.0);
+    c.cranks.push((crank, 1.0));
+    for _ in 0..60 {
+        mw.step(&c, |_| None);
+    }
+    let before = mw.part(a1).unwrap().speed;
+    assert!(before > 5.0);
+    // Add an unrelated axle elsewhere (triggers P4 dirty rebuild) and step with no crank.
+    mw.mount_axle(
+        MountHost::World,
+        DVec3::new(5.0, 0.0, 0.0),
+        DVec3::Z,
+        0.05,
+        0.6,
+    );
+    c.cranks.clear();
+    mw.step(&c, |_| None);
+    let after = mw.part(a1).unwrap().speed;
+    assert!(
+        (after - before).abs() < 0.5,
+        "P4 topology rebuild must preserve speed: before={before}, after={after}"
+    );
+}

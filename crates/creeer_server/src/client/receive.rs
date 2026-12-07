@@ -54,6 +54,10 @@ impl Connection {
             ServerMessage::Plastic(id, plastic) => self.deformed(id, &plastic),
             ServerMessage::Snapshot(snapshot) => self.snapshot(&snapshot),
             ServerMessage::Machines(list) => self.machines = list,
+            ServerMessage::Mech(mech) => {
+                self.mech = mech;
+                self.mech_at = Some(std::time::Instant::now());
+            }
             ServerMessage::Profile(report) => self.profile = Some(report),
             ServerMessage::Inventory(inventory) => self.inventory = inventory,
             ServerMessage::Note(note) => self.noted = Some((note, std::time::Instant::now())),

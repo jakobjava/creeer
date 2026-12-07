@@ -64,7 +64,8 @@ impl Running {
             if self.captured {
                 if pressed
                     && let Some(planet) = &mut self.planet
-                    && (planet.draft.cancel()
+                    && (planet.mech.cancel()
+                        || planet.draft.cancel()
                         || planet
                             .builder
                             .toggle_span_pin(&self.camera, &planet.session.connection))
@@ -79,6 +80,11 @@ impl Running {
         if e.held {
             // Moving: the free camera's, or the avatar's walk.
             return self.fly.key(action, pressed);
+        }
+        if action == Action::Use
+            && let Some(planet) = &mut self.planet
+        {
+            planet.mech.left_held = pressed;
         }
         if !pressed {
             return false;
@@ -104,6 +110,13 @@ impl Running {
                 self.release_keys();
                 true
             }
+            Action::MechPalette if self.planet.is_some() => {
+                if let Some(p) = &mut self.planet {
+                    p.mech.open = !p.mech.open;
+                }
+                self.release_keys();
+                true
+            }
             Action::Profiler => {
                 self.profiler.toggle();
                 true
@@ -117,7 +130,9 @@ impl Running {
     /// solar system.
     fn use_at_crosshair(&mut self) -> bool {
         if let Some(planet) = &mut self.planet {
-            if planet.draft.click(&self.camera, &planet.session.connection) {
+            if planet.draft.click(&self.camera, &planet.session.connection)
+                || planet.mech.click(&self.camera, &planet.session.connection)
+            {
                 return true;
             }
             planet.use_tool(&self.camera);
@@ -136,7 +151,9 @@ impl Running {
     /// flying speed.
     pub(super) fn wheel(&mut self, notches: f64) {
         if let Some(p) = &mut self.planet
-            && (p.draft.wheel(notches, p.builder.fine, p.builder.shift) || p.builder.wheel(notches))
+            && (p.mech.wheel(notches)
+                || p.draft.wheel(notches, p.builder.fine, p.builder.shift)
+                || p.builder.wheel(notches))
         {
             return;
         }

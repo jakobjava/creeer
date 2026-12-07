@@ -60,12 +60,12 @@ G3.0 (Pen & paper 2D drafting + site guides + measuring tape) → **the user pla
 - Strictly **2D** on **white paper**, with snapping, angles, and metric units (`m`); true 3D editing waits for CAD.
 - Multi-sheet **Folios** (a collection of 2D drawings for different sides/plans of an assembly) staked into 3D for Litematica-style building.
 
-## Status (2026-12-06)
+## Status (2026-12-07)
 
 | Step | State |
 |---|---|
 | First-person look-down fix | Done (`e6c7bc9` on `g3`): headless first-person outfit, pitch-down eye clearance, first-person facing |
-| G3.0 Pen & paper 2D drafting | Implemented (`docs/adr/0044-pen-and-paper-drafting.md`), verified with `cargo xtask fast` + client tests; ready for user playtest |
-| G3.1 Mechanical power primitives | Outlined; detailed ADR after G3.0 playtest |
+| G3.0 Pen & paper 2D drafting | Done (`docs/adr/0044-pen-and-paper-drafting.md`, bare white paper, Ring tool, bridge-grounding fix `95a9cd4`) |
+| G3.1 Mechanical power primitives | In progress (`docs/adr/0045-composable-mechanical-power.md`) |
 | G3.2 Physical heat & casting | Outlined; detailed ADR after G3.1 playtest |
 | G3.3 Play scenes & demo | Pending |

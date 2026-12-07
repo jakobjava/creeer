@@ -113,6 +113,23 @@ pub fn window(ctx: &egui::Context, view: &mut PlanetView, camera: &Camera) -> Re
                     ui.radio_value(&mut view.day_speed, speed, format!("{speed}×"));
                 }
             });
+            let cur_wind = view.session.connection.mech.wind;
+            let mut wind_speed = cur_wind.length();
+            let dir = cur_wind.try_normalize().unwrap_or_else(|| {
+                let up = camera.position.normalize();
+                camera
+                    .forward()
+                    .reject_from(up)
+                    .normalize_or(creeer_math::glam::DVec3::X)
+            });
+            if ui
+                .add(egui::Slider::new(&mut wind_speed, 0.0..=20.0).text("wind (m/s)"))
+                .changed()
+            {
+                view.send(Command::Mech(creeer_net::message::MechCommand::SetWind(
+                    dir * wind_speed,
+                )));
+            }
             ui.separator();
             probe(ui, view, camera);
             ui.separator();

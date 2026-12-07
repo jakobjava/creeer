@@ -100,6 +100,7 @@ pub struct ServerWorld {
     trees: trees::Trees,
     digging: digging::Digging,
     building: building::Building,
+    mech: mech::MechState,
     watch: site::Watch,
     /// A creative (or test) server: its players may drop crates, frames and machines and dig
     /// and fill anywhere within 500 m ([`REACH`]); on others, only what they reach (G1.4d).
@@ -164,6 +165,7 @@ impl ServerWorld {
             trees,
             digging: digging::Digging::default(),
             building,
+            mech: mech::MechState::new(),
             watch: site::Watch::default(),
             creative: false,
         }
@@ -353,6 +355,9 @@ pub mod looks;
 #[cfg(test)]
 mod machine_tests;
 pub mod machines;
+mod mech;
+#[cfg(test)]
+mod mech_tests;
 pub mod people;
 mod persist;
 pub mod placing;

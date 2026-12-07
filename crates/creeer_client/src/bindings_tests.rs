@@ -11,7 +11,12 @@ fn all() -> Vec<Action> {
             A::StressOverlay => {}
             A::Strip | A::Bind | A::Tool1 | A::Tool2 | A::Tool3 | A::Tool4 | A::ToolAway => {}
             A::Fasten | A::NextFastener | A::Unfasten | A::SetPost | A::StandOrLay | A::Roll => {}
-            A::DraftPad | A::StakeFolio | A::PrevSheet | A::NextSheet | A::Measure => {}
+            A::DraftPad
+            | A::StakeFolio
+            | A::PrevSheet
+            | A::NextSheet
+            | A::Measure
+            | A::MechPalette => {}
             A::Turn | A::Brace | A::Fine | A::Slide | A::Map | A::WarpUp | A::WarpDown => {}
             A::Engine => {}
         }
@@ -55,6 +60,7 @@ fn all() -> Vec<Action> {
         A::PrevSheet,
         A::NextSheet,
         A::Measure,
+        A::MechPalette,
         A::StandOrLay,
         A::Roll,
         A::Turn,

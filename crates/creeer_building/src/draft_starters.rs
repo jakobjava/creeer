@@ -79,4 +79,77 @@ impl Folio {
             sheets: vec![side("Left Side", -0.45), side("Right Side", 0.45), deck],
         }
     }
+
+    /// Built-in starter Folio for G3.1: a timber A-frame windmill & winch gantry tower
+    /// (`Front Frame`, `Rear Frame`, `Top Crossbeams`).
+    pub fn starter_windmill_tower() -> Self {
+        let a_frame = |name: &str, z_off: f64| {
+            let mut s = Sheet::new(name, SheetPlane::Side, z_off);
+            s.guides.push(Guide::Line {
+                a: [-1.2, 0.0],
+                b: [1.2, 0.0],
+            });
+            s.guides.push(Guide::Circle {
+                centre: [0.0, 2.75],
+                radius: 1.6,
+            });
+            // Base sill (2.4 m).
+            s.members.push(PlannedMember {
+                start: [-1.2, 0.075],
+                end: [1.2, 0.075],
+                width: 0.15,
+                thickness: 0.15,
+                part_name: Some("sill".into()),
+                on_edge: true,
+            });
+            // Two leaning A-frame legs (3.0 m stringers).
+            s.members.push(PlannedMember {
+                start: [-1.05, 0.15],
+                end: [-0.20, 2.95],
+                width: 0.15,
+                thickness: 0.075,
+                part_name: Some("stringer".into()),
+                on_edge: true,
+            });
+            s.members.push(PlannedMember {
+                start: [1.05, 0.15],
+                end: [0.20, 2.95],
+                width: 0.15,
+                thickness: 0.075,
+                part_name: Some("stringer".into()),
+                on_edge: true,
+            });
+            // Lower winch shelf & upper rotor bearing beam.
+            for (y, half) in [(1.25, 0.72), (2.75, 0.35)] {
+                s.members.push(PlannedMember {
+                    start: [-half, y],
+                    end: [half, y],
+                    width: 0.10,
+                    thickness: 0.075,
+                    part_name: Some("handrail post".into()),
+                    on_edge: true,
+                });
+            }
+            s
+        };
+        let mut cross = Sheet::new("Top Beams", SheetPlane::Top, 2.75);
+        for x in [-0.25, 0.25] {
+            cross.members.push(PlannedMember {
+                start: [x, -0.55],
+                end: [x, 0.55],
+                width: 0.10,
+                thickness: 0.075,
+                part_name: Some("deck board".into()),
+                on_edge: false,
+            });
+        }
+        Self {
+            name: "Windmill & Winch".into(),
+            sheets: vec![
+                a_frame("Front A-Frame", -0.45),
+                a_frame("Rear A-Frame", 0.45),
+                cross,
+            ],
+        }
+    }
 }

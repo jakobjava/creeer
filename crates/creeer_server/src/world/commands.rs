@@ -36,6 +36,7 @@ impl ServerWorld {
                 | Command::SetPost(_)
                 | Command::TakeToPlace(_)
                 | Command::Place { .. }
+                | Command::Mech(_)
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -69,6 +70,7 @@ impl ServerWorld {
             Command::Place { at, turn } => {
                 self.place_part(by.ok_or("only a player places")?, *at, *turn)?;
             }
+            Command::Mech(cmd) => self.apply_mech(cmd, by)?,
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),
             Command::Throw(direction) => {
                 self.throw(by.ok_or("only a player throws")?, *direction)?

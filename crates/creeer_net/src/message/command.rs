@@ -84,6 +84,8 @@ pub enum Command {
     /// Places the currently carried part at exact world pose `(at, turn)` with zero velocity,
     /// returning it immediately to full physics simulation.
     Place { at: DVec3, turn: DQuat },
+    /// Composable mechanical power primitive action (G3.1, ADR-0045).
+    Mech(super::MechCommand),
 }
 
 /// What a player aims at, as they saw it (G1.4d): a point on a body (none: the ground), in the
@@ -253,6 +255,10 @@ impl Encode for Command {
                 w.put(at);
                 w.put(turn);
             }
+            Self::Mech(mech) => {
+                w.u8(30);
+                w.put(mech);
+            }
         }
     }
 }
@@ -323,6 +329,7 @@ impl Decode for Command {
                 at: r.get()?,
                 turn: r.get()?,
             },
+            30 => Self::Mech(r.get()?),
             _ => return Err(r.error("unknown command")),
         })
     }

@@ -159,6 +159,8 @@ pub use command::{Command, Target};
 mod inventory;
 mod laid;
 pub use laid::{ItemLook, Laid, Part};
+mod mech;
+pub use mech::{MechBeltView, MechCommand, MechNetState, MechPartView, MechSpec};
 pub(crate) mod plastic;
 pub(crate) mod profile;
 mod server;

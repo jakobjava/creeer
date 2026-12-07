@@ -113,10 +113,16 @@ impl Running {
             let speed = if self.fly.running() { RUN } else { WALK };
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
             let thrust = planet.thrust(walk, self.fly.thrusting());
-            // Direct spatial hold & kinematic builder, snapping to any staked 2D Folio (G3.0).
+            // Direct spatial hold, builder, 2D drafting (G3.0), and mechanical cranking (G3.1).
             planet
                 .draft
                 .update(&self.camera, &planet.session.connection);
+            planet
+                .mech
+                .update_crank(&self.camera, &planet.session.connection, self.fly.running());
+            for cmd in planet.mech.queue.drain(..) {
+                planet.session.command(cmd);
+            }
             planet.holding.update_with_draft(
                 &self.camera,
                 &mut planet.session.connection,
@@ -176,6 +182,8 @@ impl Running {
             crate::builder_draw::draw_crossings(&mut self.lines, &self.camera, c);
         }
         planet.draft.draw_world(&mut self.lines, c);
+        crate::mech_view::draw(&mut self.scene, &mut self.lines, &self.meshes, c);
+        planet.mech.draw_preview(&mut self.lines, &self.camera, c);
         if let Some(people) = &mut self.people {
             // In first person the player's own body is drawn without head, neck or headgear
             // (G2.11: their own arms and hands at work; not drawn, the part floated). Not drawn
@@ -310,13 +318,7 @@ impl Running {
 }
 
 impl PlanetView {
-    /// An action of the planet game (the controls' table, `bindings.rs`), the crosshair being
-    /// `camera`'s: walk or fly; take what the crosshair is on in both hands, or put down what they
-    /// hold (G1.4f); put away, put in and show what is carried (G1.6a, `inventory_ui.rs`); throw,
-    /// strip bark, bind a head on (G1.6d); fasten, set a post, take a joint apart, choose a
-    /// fastener (G2); a tool in hand (G1.4c), the same again or put away; the stress overlay.
-    /// Returns whether it was one. The game and its played frames (`build_play.rs`) both act
-    /// through this.
+    /// An action of the planet game (`PlanetView::act`, `bindings.rs`). Returns whether handled.
     pub(crate) fn act(&mut self, action: Action, camera: &Camera) -> bool {
         use creeer_net::message::Command;
         let tool = match action {
@@ -362,7 +364,9 @@ impl PlanetView {
                 return true;
             }
             Action::Unfasten => {
-                self.unfasten(camera);
+                if !self.mech.remove_aimed(camera, &self.session.connection) {
+                    self.unfasten(camera);
+                }
                 return true;
             }
             Action::NextFastener => {

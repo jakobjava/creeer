@@ -16,7 +16,11 @@ impl Running {
                 p.draft.pad.open = false;
                 return;
             }
-            if p.draft.cancel() {
+            if p.mech.open {
+                p.mech.open = false;
+                return;
+            }
+            if p.mech.cancel() || p.draft.cancel() {
                 return;
             }
         }
@@ -136,8 +140,8 @@ impl Running {
                 planet.sound.set_volumes(volumes);
             }
         }
-        let walking =
-            (self.planet.as_ref()).is_some_and(|p| p.walking && !p.inventory && !p.draft.pad.open);
+        let walking = (self.planet.as_ref())
+            .is_some_and(|p| p.walking && !p.inventory && !p.draft.pad.open && !p.mech.open);
         let capture = walking && self.screen.menu.is_none() && !self.screen.kit;
         if capture != self.captured {
             self.captured = capture;

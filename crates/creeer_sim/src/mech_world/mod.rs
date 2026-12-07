@@ -1,0 +1,21 @@
+//! Composable mechanical power primitives (G3.1, ADR-0045): bearings/axles, spur gears, pulleys,
+//! belts, hand cranks, wind/water blades, winch drums, trip-hammer cams, and driven saw blades,
+//! solved deterministically on [`creeer_mech::Drivetrain`] islands with Newton's-third-law
+//! reactions back onto the host structures and rigid bodies.
+
+mod solver;
+#[cfg(test)]
+mod tests;
+mod topology;
+mod types;
+mod work;
+
+pub use solver::MechWorld;
+pub use types::{
+    BeltLink, BodyProbe, CamStrike, HostPose, MechId, MechKind, MechPart, MechReaction, MountHost,
+    SawHit, StepContext, StepOutput,
+};
+pub use work::{
+    CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, cam_phase, crank_torque,
+    winch_rope_force,
+};

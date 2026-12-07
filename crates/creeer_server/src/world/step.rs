@@ -14,10 +14,12 @@ impl ServerWorld {
         drop(scope);
         self.people_before();
         self.carry_before();
+        self.mech_before();
         self.world.step();
         // (What the legs pushed with, for the people's injuries: before their struts come off.)
         let pushes = self.world.strut_pushes();
         character::release(&mut self.world, &mut self.reactions);
+        self.mech_after();
         self.carry_after();
         let scope = profile::scope("people");
         self.people_after(&pushes);

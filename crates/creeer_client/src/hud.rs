@@ -66,6 +66,7 @@ pub(crate) fn draw(
     }
     crate::inventory_ui::window(ctx, planet, camera, &game.bindings);
     planet.draft.pad.window(ctx);
+    planet.mech.window(ctx);
     if screen.kit {
         let take = game.bindings.name(Action::Take);
         crate::kit_ui::window(ctx, &mut screen.kit, (planet, camera), &take);
@@ -86,6 +87,10 @@ pub(crate) fn draw(
         planet
             .draft
             .draw_hud(ctx, &game.bindings, !game.controls_seen);
+        let mech_y = if !game.controls_seen { 138.0 } else { 86.0 };
+        planet
+            .mech
+            .draw_hud(ctx, camera, &planet.session.connection, mech_y);
     }
     crate::inventory_ui::vitals(ctx, &planet.session.connection);
     if !game.controls_seen && screen.menu.is_none() {

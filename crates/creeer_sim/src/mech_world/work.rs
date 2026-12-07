@@ -1,0 +1,310 @@
+//! Physical torque, force, and end-effector laws for G3.1 primitives (ADR-0045).
+
+use creeer_math::det;
+use creeer_math::glam::DVec3;
+use std::f64::consts::{PI, TAU};
+
+/// Stall torque of a human turning a hand crank (N·m; ~125 N on a 0.32 m arm).
+pub const CRANK_STALL_TORQUE: f64 = 40.0;
+/// Peak sustainable human cranking power (W).
+pub const CRANK_PEAK_POWER: f64 = 180.0;
+/// No-load cadence ceiling for a hand crank (rad/s; ~105 rpm).
+const CRANK_MAX_OMEGA: f64 = 11.0;
+
+/// Minimum angular speed (rad/s) for a circular saw blade to cut timber cleanly (~76 rpm).
+pub const SAW_MIN_OMEGA: f64 = 8.0;
+
+/// Human cranking torque (N·m) applied in direction `dir` (`±1.0`) on a crank of `arm_radius` (m)
+/// turning at `omega` (rad/s): Hill-like decline to zero at [`CRANK_MAX_OMEGA`], capped by
+/// [`CRANK_PEAK_POWER`].
+pub fn crank_torque(arm_radius: f64, omega: f64, dir: f64) -> f64 {
+    if dir == 0.0 {
+        return 0.0;
+    }
+    let sign = dir.signum();
+    let v_along = omega * sign;
+    if v_along >= CRANK_MAX_OMEGA {
+        return 0.0;
+    }
+    let scale = (arm_radius / 0.30).clamp(0.5, 1.8);
+    let stall = CRANK_STALL_TORQUE * scale;
+    // Linear Hill-like falloff with speed, further limited by peak human power.
+    let speed_factor = (1.0 - (v_along.max(0.0) / CRANK_MAX_OMEGA)).clamp(0.0, 1.0);
+    let mut mag = stall * speed_factor;
+    if v_along > 0.5 {
+        mag = mag.min(CRANK_PEAK_POWER / v_along);
+    }
+    sign * mag
+}
+
+/// Blade-element aerodynamic / hydrodynamic `(torque_nm, axial_thrust_n)` for `count` radial
+/// pitched blades of `length` (m), `chord` (m), and `pitch` (rad) spinning at `omega` (rad/s)
+/// about unit `axis` in fluid of velocity `flow` (m/s) and density `rho` (kg/m³).
+///
+/// Integrates 3 radial stations (`0.35 R`, `0.65 R`, `0.90 R`) so torque peaks near the design
+/// tip-speed ratio and naturally self-limits at runaway speed instead of diverging.
+pub fn blade_aerodynamics(
+    (count, length, chord, pitch): (u8, f64, f64, f64),
+    (axis, omega): (DVec3, f64),
+    (flow, rho): (DVec3, f64),
+) -> (f64, f64) {
+    if count == 0 || length <= 0.05 || chord <= 0.01 || rho <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let v_axial = flow.dot(axis);
+    // Keep modest drag even in calm air so free-spinning rotors settle naturally.
+    let stations = [(0.35, 0.30), (0.65, 0.40), (0.90, 0.30)];
+    let mut torque = 0.0;
+    let mut thrust = 0.0;
+    for (frac, weight) in stations {
+        let r = frac * length;
+        let dr = weight * length;
+        let v_tan = omega * r;
+        let v_rel2 = v_axial * v_axial + v_tan * v_tan;
+        if v_rel2 < 1e-8 {
+            continue;
+        }
+        let phi = det::atan2(v_axial, v_tan);
+        // Angle of attack relative to the blade's pitched chord line.
+        let alpha = (phi - pitch).clamp(-PI, PI);
+        let (sa, ca) = det::sin_cos(alpha);
+        // Thin-sail flat-plate lift & drag coefficients (stall softly near 18–25°).
+        let cl = 1.6 * sa * ca;
+        let cd = 0.06 + 1.4 * sa * sa;
+        let q = 0.5 * rho * v_rel2 * chord * dr;
+        let (sp, cp) = det::sin_cos(phi);
+        // Tangential (driving) and axial (thrust) force components per blade.
+        let f_tan = q * (cl * sp - cd * cp);
+        let f_ax = q * (cl * cp + cd * sp);
+        torque += f_tan * r;
+        thrust += f_ax;
+    }
+    let n = f64::from(count);
+    (torque * n, thrust * n)
+}
+
+/// Unilateral taut-rope tension `(tension_n, force_on_load, torque_on_drum)` for a winch drum at
+/// `drum_pos` of `radius` (m) with `rope_out` (m) paid out, attached to a load at `load_pos`
+/// moving at `load_vel` relative to the drum (`drum_vel`), with drum angular velocity `omega`.
+pub fn winch_rope_force(
+    (drum_pos, drum_vel): (DVec3, DVec3),
+    (radius, rope_out, omega): (f64, f64, f64),
+    (load_pos, load_vel, load_mass): (DVec3, DVec3, f64),
+) -> (f64, DVec3, f64) {
+    let to_drum = drum_pos - load_pos;
+    let dist = to_drum.length();
+    if dist < 1e-6 || dist <= rope_out {
+        return (0.0, DVec3::ZERO, 0.0);
+    }
+    let dir = to_drum / dist;
+    let stretch = dist - rope_out;
+    // Damper acts on the load's velocity relative to the drum (avoiding explicit `c·ω·r`
+    // instability against a low-inertia drum at 60 Hz).
+    let stretch_dot = (drum_vel - load_vel).dot(dir);
+    let _ = omega;
+    // Stiff hemp/steel rope scaled gently with mass so 60 Hz explicit/semi-implicit stays crisp.
+    let k = (load_mass.max(5.0) * 400.0).clamp(4_000.0, 40_000.0);
+    let c = 2.0 * 0.7 * (k * load_mass.max(5.0)).sqrt();
+    let max_t = 35_000.0;
+    let tension = (k * stretch + c * stretch_dot).clamp(0.0, max_t);
+    let force_on_load = dir * tension;
+    // Winding in (`omega > 0`) decreases `rope_out`, so rope tension resists positive `omega`.
+    let torque_on_drum = -tension * radius;
+    (tension, force_on_load, torque_on_drum)
+}
+
+/// Cam lobe profile from shaft angle `angle` (rad, `[0, 2π)`): returns `(lift_01, dlift_dtheta)`.
+/// Lifts smoothly over `[0, 0.82 * TAU)`, then drops sharply on `[0.82 * TAU, TAU)`.
+pub fn cam_phase(angle: f64) -> (f64, f64) {
+    let phase = angle.rem_euclid(TAU) / TAU;
+    const DROP_AT: f64 = 0.82;
+    if phase < DROP_AT {
+        let u = phase / DROP_AT;
+        // Smooth cosine rise from 0 to 1.
+        let (s, c) = det::sin_cos(PI * u);
+        let lift = 0.5 * (1.0 - c);
+        let dlift_dtheta = (0.5 * PI * s) / (DROP_AT * TAU);
+        (lift, dlift_dtheta)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// Gravity load torque (N·m) on a trip-hammer cam shaft while lifting `hammer_mass` (kg) by
+/// `lift` (m) under gravity `g` (m/s²), plus whether the hammer just dropped this tick
+/// (returning `(load_torque, dropped_energy_j, strike_impulse_ns)`).
+pub fn cam_step(
+    prev_lift: f64,
+    angle: f64,
+    lift_m: f64,
+    hammer_mass: f64,
+    g: f64,
+) -> (f64, f64, Option<(f64, f64)>) {
+    let (lift, dlift_dtheta) = cam_phase(angle);
+    let load_torque = -hammer_mass * g * lift_m * dlift_dtheta;
+    let strike = if prev_lift > 0.65 && lift < 0.15 {
+        let h = prev_lift * lift_m;
+        let energy = hammer_mass * g * h;
+        let v_hit = (2.0 * g * h).max(0.0).sqrt();
+        Some((energy, hammer_mass * v_hit))
+    } else {
+        None
+    };
+    (lift, load_torque, strike)
+}
+
+/// Computes external torques (cranks, blades, winch rope tension, cam lift, saw drag) and
+/// emits reactions, cam drop impulses, and saw cuts into `out`.
+pub(super) fn gather_work(
+    parts: &mut std::collections::BTreeMap<super::types::MechId, super::types::MechPart>,
+    ctx: &super::types::StepContext,
+    host_pose: &impl Fn(u32) -> Option<super::types::HostPose>,
+    axle_torque: &mut std::collections::BTreeMap<super::types::MechId, f64>,
+    axle_load: &mut std::collections::BTreeMap<super::types::MechId, f64>,
+    out: &mut super::types::StepOutput,
+) {
+    use super::types::{CamStrike, MechKind, MechReaction, MountHost, SawHit};
+    let g = ctx.gravity.length().max(1e-6);
+    let down = ctx.gravity.normalize_or(DVec3::NEG_Y);
+    let ids: Vec<_> = parts.keys().copied().collect();
+    for id in ids {
+        let p = parts[&id].clone();
+        let axle_id = p.axle.unwrap_or(p.id);
+        match p.kind {
+            MechKind::Crank { arm_radius } => {
+                for &(cid, dir) in &ctx.cranks {
+                    if cid == id {
+                        *axle_torque.entry(axle_id).or_default() +=
+                            crank_torque(arm_radius, p.speed, dir);
+                    }
+                }
+            }
+            MechKind::Blades {
+                count,
+                length,
+                chord,
+                pitch,
+            } => {
+                if p.brake {
+                    continue;
+                }
+                let sub = ctx.sea_radius > 0.0 && p.world_pos.length() < ctx.sea_radius;
+                let (rho, flow) = if sub {
+                    (1000.0, ctx.wind * 0.25)
+                } else {
+                    (ctx.air_density, ctx.wind)
+                };
+                let (tau, thrust) = blade_aerodynamics(
+                    (count, length, chord, pitch),
+                    (p.world_axis, p.speed),
+                    (flow, rho),
+                );
+                *axle_load.entry(axle_id).or_default() += tau;
+                if let MountHost::Entity(e) = p.host
+                    && thrust.abs() > 1e-4
+                {
+                    out.reactions.push(MechReaction {
+                        entity: e,
+                        force: p.world_axis * thrust,
+                        torque: DVec3::ZERO,
+                        at: p.world_pos,
+                    });
+                }
+            }
+            MechKind::Winch { radius, max_rope } => {
+                let next_out = (p.rope_out - p.speed * radius * ctx.dt).clamp(0.15, max_rope);
+                let drum_vel = match p.host {
+                    MountHost::Entity(e) => host_pose(e).map_or(DVec3::ZERO, |h| h.velocity),
+                    MountHost::World => DVec3::ZERO,
+                };
+                let mut tension = 0.0;
+                if let Some(hooked) = p.hooked
+                    && let Some(body) = ctx.bodies.iter().find(|b| b.entity == hooked)
+                {
+                    let (t, force_load, tau) = winch_rope_force(
+                        (p.world_pos, drum_vel),
+                        (radius, next_out, p.speed),
+                        (body.position, body.velocity, body.mass),
+                    );
+                    tension = t;
+                    if t > 0.0 {
+                        *axle_load.entry(axle_id).or_default() += tau;
+                        out.reactions.push(MechReaction {
+                            entity: hooked,
+                            force: force_load,
+                            torque: DVec3::ZERO,
+                            at: body.position,
+                        });
+                        if let MountHost::Entity(e) = p.host {
+                            out.reactions.push(MechReaction {
+                                entity: e,
+                                force: -force_load,
+                                torque: DVec3::ZERO,
+                                at: p.world_pos,
+                            });
+                        }
+                    }
+                }
+                if let Some(mp) = parts.get_mut(&id) {
+                    mp.rope_out = next_out;
+                    mp.tension = tension;
+                }
+            }
+            MechKind::Cam {
+                lift,
+                hammer_mass,
+                arm_len,
+            } => {
+                let (new_lift, tau, strike) = cam_step(p.cam_lift, p.angle, lift, hammer_mass, g);
+                *axle_load.entry(axle_id).or_default() += tau;
+                if let Some(mp) = parts.get_mut(&id) {
+                    mp.cam_lift = new_lift;
+                }
+                if let Some((energy, mag)) = strike {
+                    let anvil = p.world_pos + down * arm_len;
+                    let target = ctx
+                        .bodies
+                        .iter()
+                        .filter(|b| (b.position - anvil).length() < b.radius + 0.35)
+                        .min_by(|a, b| {
+                            (a.position - anvil)
+                                .length_squared()
+                                .total_cmp(&(b.position - anvil).length_squared())
+                        })
+                        .map(|b| b.entity);
+                    out.strikes.push(CamStrike {
+                        cam_id: id,
+                        target,
+                        at: anvil,
+                        impulse: down * mag,
+                        energy,
+                    });
+                }
+            }
+            MechKind::Saw { radius } => {
+                if p.speed.abs() < SAW_MIN_OMEGA {
+                    continue;
+                }
+                for b in &ctx.bodies {
+                    if !b.is_timber {
+                        continue;
+                    }
+                    let off = b.position - p.world_pos;
+                    let axial = off.dot(p.world_axis).abs();
+                    let radial = (off - p.world_axis * off.dot(p.world_axis)).length();
+                    if axial <= 0.08 + b.radius * 0.4 && radial <= radius + b.radius {
+                        let resist = -p.speed.signum() * 14.0 * radius;
+                        *axle_load.entry(axle_id).or_default() += resist;
+                        out.saw_hits.push(SawHit {
+                            saw_id: id,
+                            entity: b.entity,
+                            at: p.world_pos,
+                            cut_depth: p.speed.abs() * radius * ctx.dt * 0.04,
+                        });
+                    }
+                }
+            }
+            MechKind::Axle { .. } | MechKind::Gear { .. } | MechKind::Pulley { .. } => {}
+        }
+    }
+}

@@ -66,6 +66,8 @@ pub struct Session {
     laid_told: usize,
     /// How much of the log of trees changed it has been told (G1.7).
     trees_told: usize,
+    /// Last mechanical revision sent to this client (G3.1).
+    mech_rev: u64,
     commands: f64,
 }
 
@@ -87,6 +89,7 @@ impl Session {
             taken_told: 0,
             laid_told: 0,
             trees_told: 0,
+            mech_rev: 0,
             commands: COMMAND_BURST,
         }
     }
@@ -363,5 +366,11 @@ impl Session {
         self.pacer.snapshot(message.len());
         self.pacer.flush();
         renet.send_message(self.client, UNRELIABLE, message);
+        let rev = world.mech_revision();
+        if world.mech_active() || self.mech_rev != rev {
+            self.mech_rev = rev;
+            let mech = to_bytes(&ServerMessage::Mech(world.mech_view()));
+            renet.send_message(self.client, UNRELIABLE, mech);
+        }
     }
 }

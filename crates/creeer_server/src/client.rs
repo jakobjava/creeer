@@ -75,6 +75,10 @@ pub struct Connection {
     pub broken: BTreeMap<EntityId, BTreeSet<u32>>,
     /// The world's machines as the server last told them (F7.4).
     pub machines: Vec<creeer_net::message::MachineView>,
+    /// Mounted mechanical primitives and belts (G3.1, ADR-0045).
+    pub mech: creeer_net::message::MechNetState,
+    /// When `mech` was last updated locally (for smooth client-side angle extrapolation).
+    pub mech_at: Option<std::time::Instant>,
     /// The server's profile, as its last report gave it (while asked for: `watch_profile`).
     pub profile: Option<creeer_net::message::ProfileReport>,
     /// The jetpack's gas, as the server last told it (kg).
@@ -151,6 +155,8 @@ impl Connection {
             ages: BTreeMap::new(),
             swings: BTreeMap::new(),
             machines: Vec::new(),
+            mech: creeer_net::message::MechNetState::default(),
+            mech_at: None,
             profile: None,
             gas: creeer_sim::character::TANK,
             health: 1.0,
@@ -282,7 +288,7 @@ impl Connection {
                     ServerMessage::Snapshot(snapshot) => {
                         self.ingest_snapshot(&snapshot, &mut got_snapshot)
                     }
-                    ServerMessage::Own { .. } => self.handle(m),
+                    ServerMessage::Own { .. } | ServerMessage::Mech(_) => self.handle(m),
                     _ => {}
                 }
             }

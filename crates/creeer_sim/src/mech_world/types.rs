@@ -1,0 +1,231 @@
+//! Data types for mounted mechanical primitives and simulation interfaces (G3.1, ADR-0045).
+
+use creeer_math::glam::{DQuat, DVec3};
+
+/// Stable identifier of a mounted mechanical part.
+pub type MechId = u32;
+
+/// What a primary axle/bearing is bolted onto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MountHost {
+    /// Fixed in the world (anchored to terrain/ground).
+    World,
+    /// Bolted onto a physics entity (G2 structure or rigid body, by raw entity id).
+    Entity(u32),
+}
+
+/// The eight composable mechanical primitives (ADR-0045).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MechKind {
+    /// Journal bearing + rotating shaft of `radius` and `length` (m).
+    Axle { radius: f64, length: f64 },
+    /// Spur gear mounted on a shaft: pitch `radius` (m) and `teeth` count.
+    Gear { radius: f64, teeth: u16 },
+    /// Flanged pulley mounted on a shaft: `radius` (m).
+    Pulley { radius: f64 },
+    /// Hand crank mounted on a shaft: lever `arm_radius` (m).
+    Crank { arm_radius: f64 },
+    /// Radial wind / water blades on a shaft hub (`count` blades, `length` & `chord` in m,
+    /// blade `pitch` angle in rad).
+    Blades {
+        count: u8,
+        length: f64,
+        chord: f64,
+        pitch: f64,
+    },
+    /// Winch drum mounted on a shaft: drum `radius` and total `max_rope` length (m).
+    Winch { radius: f64, max_rope: f64 },
+    /// Rotating cam driving a pivoted trip hammer (`lift` m, `hammer_mass` kg, `arm_len` m).
+    Cam {
+        lift: f64,
+        hammer_mass: f64,
+        arm_len: f64,
+    },
+    /// Spinning circular saw blade of `radius` (m) mounted on a shaft.
+    Saw { radius: f64 },
+}
+
+impl MechKind {
+    /// Rotational inertia contribution about the shaft axis (kg·m²), based on timber/iron sizing.
+    pub fn inertia(self) -> f64 {
+        const PI: f64 = std::f64::consts::PI;
+        match self {
+            Self::Axle { radius, length } => {
+                // Seasoned timber / iron-banded shaft (~750 kg/m³ effective).
+                let mass = PI * radius * radius * length * 750.0;
+                (0.5 * mass * radius * radius).max(0.015)
+            }
+            Self::Gear { radius, .. } => {
+                let mass = PI * radius * radius * 0.05 * 800.0;
+                (0.5 * mass * radius * radius).max(0.01)
+            }
+            Self::Pulley { radius } => {
+                let mass = PI * radius * radius * 0.06 * 700.0;
+                (0.5 * mass * radius * radius).max(0.01)
+            }
+            Self::Crank { arm_radius } => (0.15 * arm_radius * arm_radius).max(0.01),
+            Self::Blades {
+                count,
+                length,
+                chord,
+                ..
+            } => {
+                // Each sail arm + cloth: ~1.8 kg/m² of blade area + spar.
+                let each = length * chord * 3.0 + length * 0.6;
+                (f64::from(count.max(1)) * each * length * length / 3.0).max(0.1)
+            }
+            Self::Winch { radius, .. } => {
+                let mass = PI * radius * radius * 0.28 * 700.0;
+                (0.5 * mass * radius * radius).max(0.03)
+            }
+            Self::Cam { arm_len, .. } => (0.04 + 0.05 * arm_len * arm_len).max(0.04),
+            Self::Saw { radius } => {
+                let mass = PI * radius * radius * 0.004 * 7850.0;
+                (0.5 * mass * radius * radius).max(0.02)
+            }
+        }
+    }
+
+    /// Whether this primitive defines its own shaft (rather than riding on a parent axle).
+    pub fn is_axle(self) -> bool {
+        matches!(self, Self::Axle { .. })
+    }
+
+    /// Representative visual/bounding radius for aiming and placement checks (m).
+    pub fn radius(self) -> f64 {
+        match self {
+            Self::Axle { radius, .. } => radius.max(0.05),
+            Self::Gear { radius, .. } | Self::Pulley { radius } | Self::Saw { radius } => radius,
+            Self::Crank { arm_radius } => arm_radius,
+            Self::Blades { length, .. } => length,
+            Self::Winch { radius, .. } => radius,
+            Self::Cam { arm_len, .. } => arm_len.max(0.25),
+        }
+    }
+}
+
+/// One mounted mechanical part in the world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MechPart {
+    pub id: MechId,
+    pub kind: MechKind,
+    /// Host entity (for axles; child attachments inherit their parent axle's host).
+    pub host: MountHost,
+    /// Parent axle this attachment rides on (`None` for `MechKind::Axle`).
+    pub axle: Option<MechId>,
+    /// Position in host's local frame (or world frame if `MountHost::World`).
+    pub local_pos: DVec3,
+    /// Unit spin axis in host's local frame (or world frame if `MountHost::World`).
+    pub local_axis: DVec3,
+    /// Axial offset along the parent axle (m; 0 for axles).
+    pub along: f64,
+    /// Current world-space centre (updated each tick from host pose).
+    pub world_pos: DVec3,
+    /// Current world-space unit spin axis (updated each tick from host pose).
+    pub world_axis: DVec3,
+    /// Current spin angle (rad, `[0, 2π)`).
+    pub angle: f64,
+    /// Current angular speed (rad/s) about `world_axis`.
+    pub speed: f64,
+    /// Net torque delivered through/onto this part last tick (N·m).
+    pub torque: f64,
+    /// Brake / ratchet / feathering lock engaged.
+    pub brake: bool,
+    /// For `Winch`: currently paid-out rope length (m).
+    pub rope_out: f64,
+    /// For `Winch`: entity id hooked to the rope end, if any.
+    pub hooked: Option<u32>,
+    /// For `Winch`: last computed rope tension (N).
+    pub tension: f64,
+    /// For `Cam`: current hammer lift (0..1) for animation and strike edge detection.
+    pub cam_lift: f64,
+}
+
+/// A belt/rope drive linking two pulleys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeltLink {
+    pub id: u32,
+    pub a: MechId,
+    pub b: MechId,
+    /// Belt pretension `T_0` (N).
+    pub pretension: f64,
+    /// Belt-on-pulley Coulomb friction coefficient `μ`.
+    pub mu: f64,
+    /// Whether the belt slipped during the last step.
+    pub slipping: bool,
+}
+
+/// Live world pose and velocity of a host entity (supplied by `ServerWorld` each tick).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HostPose {
+    pub position: DVec3,
+    pub orientation: DQuat,
+    pub velocity: DVec3,
+    pub angular_velocity: DVec3,
+}
+
+/// Live world pose and velocity of a rigid body hooked to a winch or beneath a cam/saw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyProbe {
+    pub entity: u32,
+    pub position: DVec3,
+    pub velocity: DVec3,
+    pub mass: f64,
+    pub radius: f64,
+    pub is_timber: bool,
+}
+
+/// Context passed into [`super::MechWorld::step`] each tick.
+#[derive(Clone, Debug, Default)]
+pub struct StepContext {
+    /// Time step (s).
+    pub dt: f64,
+    /// Local gravity vector (m/s², pointing down).
+    pub gravity: DVec3,
+    /// Ambient wind velocity in world frame (m/s).
+    pub wind: DVec3,
+    /// Ambient air density (kg/m³; ~1.225 at sea level).
+    pub air_density: f64,
+    /// Ocean surface radius (0 if no ocean, for water-wheel immersion).
+    pub sea_radius: f64,
+    /// Active player hand-cranking requests: `(crank_part_id, direction ∈ {-1.0, +1.0})`.
+    pub cranks: Vec<(MechId, f64)>,
+    /// Nearby loose rigid bodies (for winch ropes, cam strikes, and saw cutting).
+    pub bodies: Vec<BodyProbe>,
+}
+
+/// Force/torque reaction to apply onto a physics entity during this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MechReaction {
+    pub entity: u32,
+    pub force: DVec3,
+    pub torque: DVec3,
+    pub at: DVec3,
+}
+
+/// Downward strike impulse delivered by a trip-hammer cam when its lobe releases.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CamStrike {
+    pub cam_id: MechId,
+    pub target: Option<u32>,
+    pub at: DVec3,
+    pub impulse: DVec3,
+    pub energy: f64,
+}
+
+/// Saw contact cut progress on a timber body this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SawHit {
+    pub saw_id: MechId,
+    pub entity: u32,
+    pub at: DVec3,
+    pub cut_depth: f64,
+}
+
+/// Everything produced by one mechanical step to feed back into physics & server logic.
+#[derive(Clone, Debug, Default)]
+pub struct StepOutput {
+    pub reactions: Vec<MechReaction>,
+    pub strikes: Vec<CamStrike>,
+    pub saw_hits: Vec<SawHit>,
+}
