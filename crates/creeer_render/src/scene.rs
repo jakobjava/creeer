@@ -12,24 +12,21 @@ use creeer_math::glam::{DVec3, Mat4, Vec3, Vec4};
 /// "PBR-lite" surface description (ADR-0003).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Material {
-    /// Base colour in sRGB, as an artist would pick it (0–1).
+    /// Base colour in sRGB (0–1).
     pub base_color: [f32; 3],
     /// 0 = mirror-smooth, 1 = fully matte.
     pub roughness: f32,
-    /// 0 = dielectric (paint, stone, plastic), 1 = bare metal.
+    /// 0 = dielectric, 1 = bare metal.
     pub metalness: f32,
-    /// Light emitted, as a multiple of the base colour (0: none). A star is drawn with it;
-    /// it is unaffected by lighting and shadows.
+    /// Emitted light multiplier (0: none).
     pub emission: f32,
-    /// How long the object has weathered, in years at the reference rate (`art-style.md`
-    /// §6b): each palette token ages by it at its own rate. 0: new.
+    /// Years weathered outdoors (0: new).
     pub exposure: f32,
-    /// Wear from use, 0 (none) to 1 (battered): chipped edges.
+    /// Wear from use, 0 (none) to 1 (battered).
     pub wear: f32,
 }
 
 impl Material {
-    /// A non-metallic material.
     pub const fn dielectric(base_color: [f32; 3], roughness: f32) -> Self {
         Self {
             base_color,
@@ -41,7 +38,6 @@ impl Material {
         }
     }
 
-    /// A bare metal.
     pub const fn metal(base_color: [f32; 3], roughness: f32) -> Self {
         Self {
             base_color,
@@ -53,7 +49,6 @@ impl Material {
         }
     }
 
-    /// A light source of colour `base_color` (sRGB) and `strength`.
     pub const fn emissive(base_color: [f32; 3], strength: f32) -> Self {
         Self {
             base_color,
@@ -65,11 +60,7 @@ impl Material {
         }
     }
 
-    /// A part's (G2.11, ADR-0041; a mesh of [`crate::parts`], whose tokens give its colour,
-    /// roughness and pattern): its tone (0–1: its token's colour ±18 %, `art-style.md` §6), a
-    /// seed (0–1) for where its grain lies, and its taper (its top's radius over its bottom's;
-    /// 1 for none). They reach the shader as the instance's linear colour, which a part's
-    /// tokens do not use.
+    /// A part's tone (0–1), grain seed (0–1) and taper (`top / bottom`, 1 for none).
     pub fn part(tone: f32, seed: f32, taper: f32) -> Self {
         Self::dielectric(
             [tone, seed, taper].map(|x| linear_to_srgb(x.clamp(0.0, 1.0))),
@@ -77,7 +68,16 @@ impl Material {
         )
     }
 
-    /// This material on an object that has weathered `exposure` years and has `wear` from use.
+    /// A procedural tree's per-instance tone (`0..=1`), Bayer LOD cross-fade (`1.0` solid,
+    /// `0.0..0.5` fading out, `0.5..1.0` fading in), and color variation amplitude.
+    pub fn tree(tone: f32, fade: f32, variation: f32) -> Self {
+        Self::dielectric(
+            [tone, fade, variation].map(|x| linear_to_srgb(x.clamp(0.0, 1.0))),
+            0.85,
+        )
+    }
+
+    /// This material weathered `exposure` years with `wear` from use.
     pub const fn aged(self, exposure: f32, wear: f32) -> Self {
         Self {
             exposure,

@@ -211,6 +211,7 @@ impl Renderer {
             self.mesh_pass.buffers().as_ref(),
             &self.meshes,
             &self.mesh_pass.shadow_draws,
+            &self.mesh_pass.shadow_cutout_draws,
             &self.terrain,
             &self.skin,
             self.timer.as_ref(),

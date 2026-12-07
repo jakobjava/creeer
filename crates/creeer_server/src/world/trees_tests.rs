@@ -13,7 +13,13 @@ pub(super) fn a_tree(w: &ServerWorld) -> (Standing, Tree) {
     let spawn = w.spawn();
     let mut near: Vec<Standing> = (forest.cells_near(spawn, 40.0).into_iter())
         .flat_map(|c| forest.in_cell(&w.terrain, c))
-        .filter(|t| (0.20..0.35).contains(&t.dbh))
+        .filter(|t| {
+            if t.species != 0 || !(0.20..0.28).contains(&t.dbh) {
+                return false;
+            }
+            let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
+            (t.turn * forest.grow(t).above(0.7).1).dot(east) >= 0.0
+        })
         .collect();
     near.sort_by(|a, b| {
         (a.base - spawn)

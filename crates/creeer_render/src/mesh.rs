@@ -153,6 +153,10 @@ pub(crate) struct MeshRange {
     pub bounding_radius: f32,
     /// A model's (its vertices name palette tokens): drawn with the full surface.
     pub model: bool,
+    /// Uses fragment discard (botanical foliage cutout and/or Bayer dithered LOD transitions).
+    pub cutout: bool,
+    /// Drawn double-sided (`cull_mode: None`), e.g. botanical leaf-spray cards.
+    pub two_sided: bool,
     /// For a level of detail, its silhouette error as a share of the shape's radius.
     pub error: f32,
 }
@@ -204,6 +208,20 @@ impl MeshArena {
     }
 
     fn push_range(&mut self, mesh: &MeshData, error: f32) -> usize {
+        let mut cutout = false;
+        let mut two_sided = false;
+        for v in &mesh.vertices {
+            let g = ((v.detail >> 8) & 0xff) as u8;
+            if crate::vertex::Grain::is_tree_cutout(g) {
+                cutout = true;
+                if crate::vertex::Grain::is_leaf_card(g) {
+                    two_sided = true;
+                }
+                if two_sided {
+                    break;
+                }
+            }
+        }
         self.ranges.push(MeshRange {
             first_index: u32::try_from(self.indices.len()).expect("arena too large"),
             index_count: u32::try_from(mesh.indices.len()).expect("mesh too large"),
@@ -213,6 +231,8 @@ impl MeshArena {
                 .vertices
                 .iter()
                 .any(|v| v.material & 0xffff != u32::from(NO_TOKEN)),
+            cutout,
+            two_sided,
             error,
         });
         self.vertices.extend_from_slice(&mesh.vertices);

@@ -8,64 +8,11 @@ use super::*;
 use crate::scene::Instance;
 use creeer_math::glam::DVec3;
 use gather::Cull;
+pub(super) use gather::create_instance_buffer;
+pub(crate) use gather::{Draw, MeshBuffers, instanced_vertex_layouts};
 
 #[path = "mesh_gather.rs"]
 mod gather;
-
-/// One draw call: a mesh's range in the arena (one of its levels) and a range of the instance
-/// buffer.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Draw {
-    range: usize,
-    first_instance: u32,
-    instance_count: u32,
-}
-
-const MESH_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 6 => Uint32, 8 => Uint32, 9 => Float32x2];
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x3, 7 => Uint32, 5 => Float32x4];
-
-/// Vertex buffer layouts shared by every pipeline that draws instanced meshes.
-pub(crate) fn instanced_vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
-    [
-        Some(wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<MeshVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &MESH_VERTEX_ATTRIBUTES,
-        }),
-        Some(wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<InstanceRaw>() as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &INSTANCE_ATTRIBUTES,
-        }),
-    ]
-}
-
-/// The buffers needed to issue instanced draws.
-pub(crate) struct MeshBuffers<'a> {
-    vertices: &'a wgpu::Buffer,
-    indices: &'a wgpu::Buffer,
-    instances: &'a wgpu::Buffer,
-}
-
-impl MeshBuffers<'_> {
-    /// Binds the buffers and issues `draws` (pipeline and bind groups are set by the caller).
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, meshes: &MeshArena, draws: &[Draw]) {
-        if draws.is_empty() {
-            return;
-        }
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_vertex_buffer(1, self.instances.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for draw in draws {
-            let range = meshes.ranges[draw.range];
-            pass.draw_indexed(
-                range.first_index..range.first_index + range.index_count,
-                range.base_vertex,
-                draw.first_instance..draw.first_instance + draw.instance_count,
-            );
-        }
-    }
-}
 
 /// Instanced mesh rendering. One instance buffer holds the instances visible to the camera,
 /// followed by the shadow casters of each cascade.
@@ -75,24 +22,26 @@ pub(super) struct MeshPass {
     plain: [wgpu::RenderPipeline; 2],
     /// Models, with the full surface (ADR-0026): alone, and after the prepass.
     model: [wgpu::RenderPipeline; 2],
+    /// Instanced two-sided cutout meshes (botanical leaf-spray cards): alone, and after prepass.
+    foliage: [wgpu::RenderPipeline; 2],
     /// Skinned characters (G1.3e), drawn two-sided: alone, and after the prepass.
     two_sided: [wgpu::RenderPipeline; 2],
-    /// Depth only, for the prepass: procedural meshes, models, two-sided models.
-    prepass: [wgpu::RenderPipeline; 3],
+    /// Depth only, for the prepass: plain, opaque model, skinned, cutout 1-sided, cutout 2-sided.
+    prepass: [wgpu::RenderPipeline; 5],
     /// The tokens model vertices name and the noise (bind group 2).
     palette: GpuPalette,
     vertices: Option<wgpu::Buffer>,
     indices: Option<wgpu::Buffer>,
     instances: wgpu::Buffer,
     instance_capacity: usize,
-    /// Per pass (camera, then cascades): instances gathered this frame.
     pass_scratch: Vec<Vec<InstanceRaw>>,
     scratch: Vec<InstanceRaw>,
-    /// The camera's draws: of procedural meshes, and of models.
     draws: Vec<Draw>,
     model_draws: Vec<Draw>,
+    cutout_draws: Vec<Draw>,
+    foliage_draws: Vec<Draw>,
     pub(super) shadow_draws: [Vec<Draw>; CASCADES],
-    /// Each pass and level's instances while a batch is gathered (`mesh_gather.rs`).
+    pub(super) shadow_cutout_draws: [Vec<Draw>; CASCADES],
     buckets: Vec<Vec<InstanceRaw>>,
 }
 
@@ -115,6 +64,10 @@ impl MeshPass {
             "\n",
             include_str!("../shaders/parts.wgsl"),
             "\n",
+            include_str!("../shaders/foliage_cutout.wgsl"),
+            "\n",
+            include_str!("../shaders/foliage.wgsl"),
+            "\n",
             include_str!("../shaders/mesh.wgsl")
         );
         let module = shader(device, "mesh", source);
@@ -131,36 +84,23 @@ impl MeshPass {
         });
         let (plain_layouts, skinned_layouts) =
             (instanced_vertex_layouts(), skinned_vertex_layouts());
-        let pipeline = |label, vertex, fragment, depth_stencil, skinned: bool| {
-            let (buffers, cull_mode): (&[_], _) = if skinned {
-                (&skinned_layouts, None)
+        let pipeline = |label, vertex, fragment, depth_stencil, skinned: bool, cull_mode| {
+            let buffers: &[_] = if skinned {
+                &skinned_layouts
             } else {
-                (&plain_layouts, Some(wgpu::Face::Back))
+                &plain_layouts
             };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some(vertex),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers,
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode,
-                    ..Default::default()
-                },
+            scene_mesh_pipeline(
+                device,
+                label,
+                &layout,
+                &module,
+                vertex,
+                fragment,
                 depth_stencil,
-                multisample: scene_multisample(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(fragment),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(HDR_FORMAT.into())],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+                buffers,
+                cull_mode,
+            )
         };
         let back = Some(wgpu::Face::Back);
         let depths = || [scene_depth_state(), after_prepass_depth_state()];
@@ -180,15 +120,31 @@ impl MeshPass {
                 cull,
             )
         };
+        let cut_pre = |label, cull| {
+            cutout_prepass_pipeline(
+                device,
+                label,
+                globals_layout,
+                &module,
+                "vs_prepass_cutout",
+                "fs_prepass_cutout",
+                &plain_layouts,
+                cull,
+            )
+        };
         let instance_capacity = 1024;
         Self {
-            plain: depths().map(|d| pipeline("mesh", "vs_plain", "fs_plain", d, false)),
-            model: depths().map(|d| pipeline("model", "vs_main", "fs_main", d, false)),
-            two_sided: depths().map(|d| pipeline("two-sided", "vs_main", "fs_two_sided", d, true)),
+            plain: depths().map(|d| pipeline("mesh", "vs_plain", "fs_plain", d, false, back)),
+            model: depths().map(|d| pipeline("model", "vs_main", "fs_main", d, false, back)),
+            foliage: depths().map(|d| pipeline("foliage", "vs_main", "fs_main", d, false, None)),
+            two_sided: depths()
+                .map(|d| pipeline("two-sided", "vs_main", "fs_two_sided", d, true, None)),
             prepass: [
                 prepass("mesh prepass", "vs_plain", false),
                 prepass("model prepass", "vs_main", false),
                 prepass("two-sided prepass", "vs_main", true),
+                cut_pre("cutout prepass", back),
+                cut_pre("foliage prepass", None),
             ],
             palette,
             vertices: None,
@@ -199,7 +155,10 @@ impl MeshPass {
             scratch: Vec::new(),
             draws: Vec::new(),
             model_draws: Vec::new(),
+            cutout_draws: Vec::new(),
+            foliage_draws: Vec::new(),
             shadow_draws: std::array::from_fn(|_| Vec::new()),
+            shadow_cutout_draws: std::array::from_fn(|_| Vec::new()),
             buckets: vec![Vec::new(); (1 + CASCADES) * gather::MAX_LEVELS],
         }
     }
@@ -276,20 +235,41 @@ impl MeshPass {
             self.scratch.extend_from_slice(list);
         }
         let mut lists = pass_draws.into_iter();
-        (self.model_draws, self.draws) = lists
-            .next()
-            .unwrap_or_default()
-            .into_iter()
-            .partition(|draw| meshes.ranges[draw.range].model);
-        for (target, list) in self.shadow_draws.iter_mut().zip(lists) {
-            *target = list;
+        self.draws.clear();
+        self.model_draws.clear();
+        self.cutout_draws.clear();
+        self.foliage_draws.clear();
+        for draw in lists.next().unwrap_or_default() {
+            let r = meshes.ranges[draw.range];
+            if !r.model {
+                self.draws.push(draw);
+            } else if r.two_sided {
+                self.foliage_draws.push(draw);
+            } else if r.cutout {
+                self.cutout_draws.push(draw);
+            } else {
+                self.model_draws.push(draw);
+            }
+        }
+        for ((opaque, cutout), list) in self
+            .shadow_draws
+            .iter_mut()
+            .zip(&mut self.shadow_cutout_draws)
+            .zip(lists)
+        {
+            (*cutout, *opaque) = list
+                .into_iter()
+                .partition(|d| meshes.ranges[d.range].cutout);
         }
 
         stats.instances_drawn = self.pass_scratch[0].len();
         stats.shadow_instances = self.pass_scratch[1..].iter().map(Vec::len).sum();
         stats.draw_calls = self.draws.len()
             + self.model_draws.len()
-            + self.shadow_draws.iter().map(Vec::len).sum::<usize>();
+            + self.cutout_draws.len()
+            + self.foliage_draws.len()
+            + self.shadow_draws.iter().map(Vec::len).sum::<usize>()
+            + self.shadow_cutout_draws.iter().map(Vec::len).sum::<usize>();
 
         if self.scratch.len() > self.instance_capacity {
             self.instance_capacity = self.scratch.len().next_power_of_two();
@@ -329,9 +309,14 @@ impl MeshPass {
                 pass.set_pipeline(&self.plain[p]);
                 buffers.draw(pass, meshes, &self.draws);
             }
-            if !self.model_draws.is_empty() {
+            if !self.model_draws.is_empty() || !self.cutout_draws.is_empty() {
                 pass.set_pipeline(&self.model[p]);
                 buffers.draw(pass, meshes, &self.model_draws);
+                buffers.draw(pass, meshes, &self.cutout_draws);
+            }
+            if !self.foliage_draws.is_empty() {
+                pass.set_pipeline(&self.foliage[p]);
+                buffers.draw(pass, meshes, &self.foliage_draws);
             }
         }
         if !skin.camera_draws.is_empty() {
@@ -348,7 +333,12 @@ impl MeshPass {
         skin: &SkinPass,
     ) {
         if let Some(buffers) = self.buffers() {
-            for (pipeline, draws) in self.prepass.iter().zip([&self.draws, &self.model_draws]) {
+            for (pipeline, draws) in [
+                (&self.prepass[0], &self.draws),
+                (&self.prepass[1], &self.model_draws),
+                (&self.prepass[3], &self.cutout_draws),
+                (&self.prepass[4], &self.foliage_draws),
+            ] {
                 if !draws.is_empty() {
                     pass.set_pipeline(pipeline);
                     buffers.draw(pass, meshes, draws);
@@ -375,13 +365,4 @@ impl MeshPass {
     ) {
         self.palette.set(device, queue, palette);
     }
-}
-
-pub(super) fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("instances"),
-        size: (capacity * std::mem::size_of::<InstanceRaw>()) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
 }

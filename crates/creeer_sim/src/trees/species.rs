@@ -92,30 +92,7 @@ pub struct Branching {
     pub angle: (f64, f64),
 }
 
-/// Data-driven organic trunk & branching form (`flora/trees.ron`, G3.1 Phase 3).
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TreeForm {
-    /// Root-collar flare multiplier at ground level (`1.0` straight, `1.6` strong flare).
-    pub root_flare: f64,
-    /// Number of surface buttress root spurs on mature trunks (`0..=7`).
-    pub buttress_roots: u8,
-    /// Maximum organic trunk sweep/curve as a share of height (`0.0..=0.04`).
-    pub trunk_curve: f64,
-    /// Secondary branch fork lateral spread (`0.0` none, `0.6` wide forked limbs).
-    pub fork_spread: f64,
-}
-
-impl Default for TreeForm {
-    fn default() -> Self {
-        Self {
-            root_flare: 1.50,
-            buttress_roots: 4,
-            trunk_curve: 0.014,
-            fork_spread: 0.50,
-        }
-    }
-}
+pub use super::form::{LeafShape, TreeForm};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -235,6 +235,7 @@ pub fn draw(
         plain_thing(scene, meshes, origin, &t);
     }
     crate::tree_draw::draw(scene, &meshes.parts, origin, &current.foliage);
+    crate::tree_draw::draw_trees(scene, &meshes.parts, origin, &current.trees);
     if let Some(fire) = current.fire {
         fire_bed(scene, meshes, origin, fire);
     }

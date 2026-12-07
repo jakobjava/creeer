@@ -1,14 +1,14 @@
-//! The trees about the player, as this client grows them (G1.7, ADR-0031): the same forest as
-//! the server's, cell by cell near the camera, less what the server says was felled (their
-//! stumps stand). Drawn as `tree_draw.rs` draws them (G2.11): stems and branches as tapering
-//! logs in their bark, the crown as tiers or clumps of foliage, finer the nearer (branch by
-//! branch, then a few masses, then one). Felled trees' parts are drawn the same from what the
-//! server tells of them. Aimed at by the crosshair's ray against their stems; their trunks are
-//! laid as the server lays them, for the avatar's prediction.
+//! The trees about the player, as this client grows them (G1.7, G3.1, ADR-0031):
+//! standing trees render as 100% data-driven procedural whole-tree GPU instances (continuous
+//! fluted trunks, surface roots, multi-level curved branches, and alpha-cutout botanical
+//! leaf-spray cards) with silky-smooth complementary Bayer 4×4 dithered LOD cross-fades.
+//! Felled stumps, actively notched stems, and felled/debarked logs render seamlessly in place.
 
 use crate::physics_sandbox::PhysicsSnapshot;
-use crate::tree_draw::{Placing, branches, crown, felled_stem, standing_stem};
-use creeer_math::glam::DVec3;
+use crate::tree_draw::{
+    Placing, TreeInstance, branches, felled_stem, hash_signed, standing_cut_stem, up_the_stem,
+};
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::Kind;
 use creeer_physics::world::shape::StaticShape;
 use creeer_sim::scatter::Cell;
@@ -17,38 +17,30 @@ use creeer_terrain::Terrain;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// How far from the camera trees are drawn (m), with their branches, and in layers.
-const DRAWN: f64 = 160.0;
-const BRANCHES: f64 = 28.0;
-const FORKS: f64 = 18.0;
-const LAYERS: f64 = 55.0;
-/// The camera moves this far before the cells are gathered again (m).
-const REGATHER: f64 = 10.0;
-/// Beyond `LAYERS`, stems thinner than this (m) are not drawn.
-const FAR_STEMS: f64 = 0.14;
-/// A stem drawn near is this many organically curved segments.
-const SEGMENTS: usize = 5;
-/// Between `BRANCHES` and `LAYERS`, a crown is this many tiers or clumps.
-const MASSES: usize = 5;
+/// How far from the camera trees are drawn (m), with smooth overlapping Bayer cross-fade bands.
+const DRAWN: f64 = 225.0;
+const FAR_OUT: f64 = 190.0;
+const LOD0_OUT: f64 = 36.0;
+const LOD0_END: f64 = 46.0;
+const LOD1_OUT: f64 = 74.0;
+const LOD1_END: f64 = 92.0;
+/// Only nearby trees that may be chopped need full CPU branch skeletons kept ready.
+const GROW_NEAR: f64 = 16.0;
+/// The camera moves this far before cells are gathered again (m).
+const REGATHER: f64 = 12.0;
 
 /// The trees near the camera.
 #[derive(Debug)]
 pub struct TreeView {
     forest: Arc<Forest>,
     cells: BTreeMap<Cell, Vec<Standing>>,
-    /// Where they were gathered about, and the edits they were made with.
     centre: DVec3,
     edits: (u64, usize),
-    /// Grown, those near the camera.
     grown: BTreeMap<u64, Tree>,
-    /// The trees the felled parts in view are of, grown once each (by species, seed and
-    /// girth): grown anew every frame for every part, they took a tenth of a millisecond each.
     felled: BTreeMap<(u16, u64, u64), Tree>,
-    /// Where the camera was last.
     eye: DVec3,
 }
 
-/// The tree felled part `p` is of, as `TreeView::felled` keeps it.
 fn felled_key(p: &creeer_net::entity::TreePart) -> (u16, u64, u64) {
     (p.species, p.seed, p.dbh.to_bits())
 }
@@ -89,8 +81,7 @@ impl TreeView {
         }
     }
 
-    /// Keeps the cells about the camera at `eye` (made anew where the edits changed), and the
-    /// trees near it grown.
+    /// Keeps the cells about the camera at `eye`, growing only very close trees for chopping.
     pub fn update(&mut self, terrain: &Terrain, eye: DVec3, edits: (u64, usize)) {
         self.eye = eye;
         if edits != self.edits {
@@ -107,8 +98,12 @@ impl TreeView {
             }
         }
         let forest = &self.forest;
-        let near = |t: &Standing| (t.base - eye).length() <= LAYERS;
-        let standing: Vec<&Standing> = self.cells.values().flatten().filter(|t| near(t)).collect();
+        let standing: Vec<&Standing> = self
+            .cells
+            .values()
+            .flatten()
+            .filter(|t| (t.base - eye).length() <= GROW_NEAR)
+            .collect();
         self.grown
             .retain(|id, _| standing.iter().any(|t| t.id == *id));
         for t in standing {
@@ -116,8 +111,8 @@ impl TreeView {
         }
     }
 
-    /// The trees standing (and the felled ones' stumps, as `c` was told) into `out`, seen from
-    /// where the camera was last, and the felled trees' parts in view.
+    /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/felled
+    /// stems and felled log parts.
     pub fn draw(&self, out: &mut PhysicsSnapshot, c: &creeer_server::Connection) {
         let eye = self.eye;
         for t in self.cells.values().flatten() {
@@ -131,6 +126,12 @@ impl TreeView {
             let active_cut = cut_info
                 .filter(|cut| !cut.felled && !cut.notches.is_empty())
                 .map(|cut| (cut.z, cut.notches.as_slice()));
+
+            if felled.is_none() && active_cut.is_none() {
+                emit_standing_tree(out, t, species, d);
+                continue;
+            }
+
             let stem = Tree::stem_only(species, t.dbh);
             let tree = self.grown.get(&t.id).unwrap_or(&stem);
             let to = felled.unwrap_or(tree.height);
@@ -140,21 +141,8 @@ impl TreeView {
                 species: t.species,
                 key: t.id,
             };
-            // Far, a thin stem is under a pixel: its crown alone.
-            if d < LAYERS || t.dbh > FAR_STEMS || felled.is_some() {
-                let n = if felled.is_some() || d >= LAYERS {
-                    1
-                } else if d < BRANCHES {
-                    SEGMENTS
-                } else {
-                    2
-                };
-                standing_stem(out, tree, species, to, &at, n, d < BRANCHES, active_cut);
-            }
-            if felled.is_some() {
-                continue;
-            }
-            if d < BRANCHES && !tree.nodes.is_empty() {
+            standing_cut_stem(out, tree, species, to, &at, active_cut);
+            if felled.is_none() && !tree.nodes.is_empty() {
                 let all = Part {
                     species: t.species,
                     seed: t.seed,
@@ -163,10 +151,7 @@ impl TreeView {
                     to: tree.height,
                     cut: Vec::new(),
                 };
-                branches(out, tree, &all, &at, species, true, d < FORKS);
-            } else {
-                let masses = if d < LAYERS { MASSES } else { 1 };
-                crown(out, &stem, species, &at, masses);
+                branches(out, tree, &all, &at, species, false, true);
             }
         }
         let poses = c.poses();
@@ -200,18 +185,11 @@ impl TreeView {
                 species: p.species,
                 key: u64::from(id.0) << 20,
             };
-            // A felled part: one log, or two whose ends meet where its crown begins.
-            let n = if p.from < tree.crown_base && p.to > tree.crown_base + 1.0 {
-                2
-            } else {
-                1
-            };
             felled_stem(
                 out,
                 tree,
                 (p.from, p.to),
                 &at,
-                n,
                 f64::from(p.debarked) / 100.0,
             );
             branches(out, tree, &part, &at, species, false, true);
@@ -236,8 +214,6 @@ impl TreeView {
             let stem = Tree::stem_only(species, t.dbh);
             let top =
                 (c.trees.get(&t.id).filter(|cut| cut.felled)).map_or(stem.height, |cut| cut.z);
-            // In the tree's frame: the ray against the stem's radius at the height it reaches
-            // (twice, the second at the first's height).
             let (o, d) = (
                 t.turn.conjugate() * (origin - t.base),
                 t.turn.conjugate() * dir,
@@ -286,8 +262,7 @@ impl TreeView {
         Some((*t, &self.forest))
     }
 
-    /// A word for standing tree `t` (its girth, and how far it is cut), never its species: a
-    /// spruce and a pine are the player's to tell apart (principle 9).
+    /// A word for standing tree `t` (its girth, and how far it is cut), never its species.
     pub fn name(&self, c: &creeer_server::Connection, t: &Standing) -> String {
         let mut name = format!("tree, {:.0} cm thick", t.dbh * 100.0);
         if let Some(cut) = c.trees.get(&t.id) {
@@ -299,8 +274,7 @@ impl TreeView {
         name
     }
 
-    /// The trunks within `radius` of `p` as boxes, the felled ones' stumps (as the server lays
-    /// them for its world: the avatar's prediction meets the same).
+    /// The trunks within `radius` of `p` as boxes, the felled ones' stumps.
     pub fn trunks(&self, c: &creeer_server::Connection, p: DVec3, radius: f64) -> Vec<StaticShape> {
         let felled: BTreeMap<u64, f64> = (c.trees.values())
             .filter(|t| t.felled)
@@ -313,6 +287,72 @@ impl TreeView {
             .map(|t| (t.id, t))
             .collect();
         creeer_server::world::trees::trunk_shapes(&self.forest, near.into_values(), &felled)
+    }
+}
+
+/// Emits 1 (or 2 complementary Bayer cross-fading) procedural whole-tree instance(s).
+#[allow(clippy::cast_possible_truncation)]
+fn emit_standing_tree(
+    out: &mut PhysicsSnapshot,
+    t: &Standing,
+    species: &creeer_sim::trees::Species,
+    d: f64,
+) {
+    let span = (species.dbh.1 - species.dbh.0).max(0.05);
+    let girth_u = ((t.dbh - species.dbh.0) / span).clamp(0.0, 1.0);
+    let band: u8 = if girth_u < 0.30 {
+        0
+    } else if girth_u < 0.68 {
+        1
+    } else {
+        2
+    };
+    let arch = (t.seed & 1) as u8;
+    let variant = band * 2 + arch;
+
+    // Subtle per-tree organic lean so no two neighboring trunks stand identically vertical.
+    let lean_scale = (0.45 + species.form.trunk_curve * 28.0).min(1.45);
+    let lean_x = hash_signed(t.seed ^ 0x11) * 0.044 * lean_scale;
+    let lean_z = hash_signed(t.seed ^ 0x29) * 0.044 * lean_scale;
+    let turn =
+        up_the_stem(t.turn) * DQuat::from_rotation_x(lean_x) * DQuat::from_rotation_z(lean_z);
+    let tone = (0.5 + 0.5 * hash_signed(t.seed ^ 0x55)).clamp(0.0, 1.0) as f32;
+    let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+    let dbh = t.dbh as f32;
+    let height = species.height_at(t.dbh) as f32;
+
+    let mut push = |lod: u8, fade: f32| {
+        out.trees.push(TreeInstance {
+            base: t.base,
+            turn,
+            dbh,
+            height,
+            species: t.species,
+            variant,
+            lod,
+            tone,
+            fade,
+            variation,
+        });
+    };
+
+    if d < LOD0_OUT {
+        push(0, 1.0);
+    } else if d < LOD0_END {
+        let u = ((d - LOD0_OUT) / (LOD0_END - LOD0_OUT)) as f32;
+        push(0, 0.5 * (1.0 - u));
+        push(1, 0.5 + 0.5 * u);
+    } else if d < LOD1_OUT {
+        push(1, 1.0);
+    } else if d < LOD1_END {
+        let u = ((d - LOD1_OUT) / (LOD1_END - LOD1_OUT)) as f32;
+        push(1, 0.5 * (1.0 - u));
+        push(2, 0.5 + 0.5 * u);
+    } else if d < FAR_OUT {
+        push(2, 1.0);
+    } else {
+        let u = ((d - FAR_OUT) / (DRAWN - FAR_OUT)).clamp(0.0, 1.0) as f32;
+        push(2, 0.5 * (1.0 - u));
     }
 }
 

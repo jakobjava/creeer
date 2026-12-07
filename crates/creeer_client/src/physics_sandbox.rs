@@ -116,9 +116,10 @@ pub struct PhysicsSnapshot {
     pub drive: Option<String>,
     pub fluids: Option<String>,
     /// Things drawn as what they are (G2.11: parts, stones, logs, trees' stems and branches;
-    /// `part_view.rs`), and trees' foliage (`tree_draw.rs`).
+    /// `part_view.rs`), trees' foliage, and instanced procedural whole trees (`tree_draw.rs`).
     pub things: Vec<crate::part_view::Thing>,
     pub foliage: Vec<crate::tree_draw::Foliage>,
+    pub trees: Vec<crate::tree_draw::TreeInstance>,
     /// Cost of the last physics step (ms).
     pub step_ms: f64,
 }

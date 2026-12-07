@@ -53,6 +53,28 @@ pub enum Grain {
     /// and tone and the mottling, none of the weathering, grime and wear that leaves have not
     /// (and a forest's many pixels cannot pay for).
     Leaves = 5,
+    /// Alpha-cutout botanical leaf card: feathery conifer needle sprays (spruce, fir).
+    LeafNeedleSpray = 6,
+    /// Alpha-cutout botanical leaf card: radiating pine needle tufts.
+    LeafNeedleTuft = 7,
+    /// Alpha-cutout botanical leaf card: serrated ovate broadleaf twig sprays (birch, beech).
+    LeafBroad = 8,
+    /// Alpha-cutout botanical leaf card: deeply lobed broadleaf clusters (oak).
+    LeafLobed = 9,
+    /// Continuous 3D procedural tree bark (fluted trunks, roots, curved boughs) with dither LOD.
+    TreeBark = 10,
+}
+
+impl Grain {
+    /// True for alpha-cutout botanical leaf cards (`6..=9`).
+    pub const fn is_leaf_card(raw: u8) -> bool {
+        raw >= Self::LeafNeedleSpray as u8 && raw <= Self::LeafLobed as u8
+    }
+
+    /// True for procedural tree geometry supporting Bayer dithered LOD transitions.
+    pub const fn is_tree_cutout(raw: u8) -> bool {
+        Self::is_leaf_card(raw) || raw == Self::TreeBark as u8
+    }
 }
 
 /// `x` (0–1) in `bits` bits, rounded.
@@ -139,6 +161,41 @@ impl MeshVertex {
             material: pack_material(v.token, v.occlusion, v.wear),
             detail: pack_detail(v.tone, v.height),
             grain: v.grain,
+        }
+    }
+
+    /// Continuous procedural tree bark vertex (seamless trunk, fluted root collar, curved boughs).
+    pub fn tree_bark(
+        position: [f32; 3],
+        normal: [f32; 3],
+        token: u16,
+        marks: Option<u16>,
+        (occlusion, tone, height, along): (f32, f32, f32, f32),
+    ) -> Self {
+        Self {
+            position,
+            normal,
+            material: pack_material(token, occlusion, 0.0),
+            detail: pack_detail(tone, height) | u32::from(Grain::TreeBark as u8) << 8,
+            grain: [marks.map_or(-1.0, f32::from), along],
+        }
+    }
+
+    /// Alpha-cutout botanical leaf/needle card vertex (`uv` in `[-1, 1] × [0, 1]`).
+    pub fn leaf_card(
+        position: [f32; 3],
+        normal: [f32; 3],
+        token: u16,
+        grain: Grain,
+        (occlusion, seed, tone, height): (f32, f32, f32, f32),
+        uv: [f32; 2],
+    ) -> Self {
+        Self {
+            position,
+            normal,
+            material: pack_material(token, occlusion, seed),
+            detail: pack_detail(tone, height) | u32::from(grain as u8) << 8,
+            grain: uv,
         }
     }
 }

@@ -6,6 +6,73 @@ use super::*;
 use crate::mesh::Levels;
 use creeer_math::glam::{Quat, Vec3};
 
+/// One draw call: a mesh's range in the arena (one of its levels) and a range of the instance
+/// buffer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Draw {
+    pub range: usize,
+    pub first_instance: u32,
+    pub instance_count: u32,
+}
+
+const MESH_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 6 => Uint32, 8 => Uint32, 9 => Float32x2];
+const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x3, 7 => Uint32, 5 => Float32x4];
+
+/// Vertex buffer layouts shared by every pipeline that draws instanced meshes.
+pub(crate) fn instanced_vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+    [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<MeshVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &MESH_VERTEX_ATTRIBUTES,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<InstanceRaw>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &INSTANCE_ATTRIBUTES,
+        }),
+    ]
+}
+
+/// The buffers needed to issue instanced draws.
+pub(crate) struct MeshBuffers<'a> {
+    pub vertices: &'a wgpu::Buffer,
+    pub indices: &'a wgpu::Buffer,
+    pub instances: &'a wgpu::Buffer,
+}
+
+impl MeshBuffers<'_> {
+    /// Binds the buffers and issues `draws` (pipeline and bind groups are set by the caller).
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, meshes: &MeshArena, draws: &[Draw]) {
+        if draws.is_empty() {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for draw in draws {
+            let range = meshes.ranges[draw.range];
+            pass.draw_indexed(
+                range.first_index..range.first_index + range.index_count,
+                range.base_vertex,
+                draw.first_instance..draw.first_instance + draw.instance_count,
+            );
+        }
+    }
+}
+
+pub(in crate::renderer) fn create_instance_buffer(
+    device: &wgpu::Device,
+    capacity: usize,
+) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("instances"),
+        size: (capacity * std::mem::size_of::<InstanceRaw>()) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 /// The most levels of detail a mesh may have.
 pub(super) const MAX_LEVELS: usize = 16;
 

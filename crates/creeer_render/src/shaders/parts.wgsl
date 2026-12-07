@@ -54,16 +54,22 @@ fn solid_wood(p: vec3<f32>, pith: vec2<f32>, footprint: f32, seed: f32) -> f32 {
     return 0.92 + 0.16 * streaks - 0.28 * lines;
 }
 
-/// Bark's brightness at `p` (across, across, along; m): plates between dark furrows running
-/// along the stem, with fine speckle; thin stems' bark is smooth, as young bark is (its furrows
-/// are centimetres apart whatever the stem).
+/// Bark's brightness at `p` (across, across, along; m): deeply ridged vertical fissures,
+/// diagonal scaly plate breaks, and fine tactile grain; finer than a pixel fades cleanly.
 fn bark(p: vec3<f32>, footprint: f32, seed: f32) -> f32 {
     let shift = vec3<f32>(seed * 23.0, seed * 11.0, seed * 5.0);
-    let n = fbm(vec3<f32>(p.xy * FURROWS, p.z * FURROW_ALONG) + shift, 4u, footprint * FURROWS);
-    let crevice = smoothstep(0.0, 0.22, abs(2.0 * n - 1.0));
-    let fine = fbm(vec3<f32>(p.xy * 160.0, p.z * 40.0) + shift, 2u, footprint * 160.0);
+    let n1 = fbm(vec3<f32>(p.xy * FURROWS, p.z * FURROW_ALONG) + shift, 4u, footprint * FURROWS);
+    let n2 = fbm(
+        vec3<f32>(p.xy * (FURROWS * 1.85), p.z * 7.5 + p.x * 6.0) + shift + 4.3,
+        3u,
+        footprint * (FURROWS * 1.85),
+    );
+    let primary = smoothstep(0.0, 0.26, abs(2.0 * n1 - 1.0));
+    let plates = smoothstep(0.04, 0.32, abs(2.0 * n2 - 1.0));
+    let ridge = 0.44 + 0.38 * primary + 0.18 * plates;
+    let fine = fbm(vec3<f32>(p.xy * 180.0, p.z * 48.0) + shift, 2u, footprint * 180.0);
     let seen = 1.0 - smoothstep(0.25, 0.5, footprint * FURROWS);
-    return mix(0.86, 0.62 + 0.38 * crevice, seen) * (0.92 + 0.16 * fine);
+    return mix(0.84, ridge, seen) * (0.88 + 0.24 * fine);
 }
 
 /// How much of a birch's dark marks cover its bark at `p` (0–1): short dashes across the stem,

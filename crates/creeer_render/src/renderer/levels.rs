@@ -90,6 +90,8 @@ mod tests {
                 base_vertex: 0,
                 bounding_radius: 1.0,
                 model: false,
+                cutout: false,
+                two_sided: false,
                 error: sagitta(n),
             })
             .collect()

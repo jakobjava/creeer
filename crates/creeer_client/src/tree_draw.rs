@@ -1,30 +1,25 @@
-//! Realistic, GPU-instanced tree drawing (G1.7, G3.1 Phase 3, ADR-0031, ADR-0041):
-//! data-driven flared trunks with buttress roots and subtle natural curvature, visible 3D
-//! directional felling notches, progressive debarked sapwood logs, and canopy draw delegation.
+//! Realistic, GPU-instanced procedural tree drawing (G1.7, G3.1, ADR-0031, ADR-0041):
+//! 100% data-driven whole-tree instanced variants with Bayer dithered LOD cross-fades,
+//! visible 3D directional felling notches, seamless stumps, and progressive debarked sapwood.
 
 use crate::part_view::{Form, Made, Thing};
 use crate::physics_sandbox::PhysicsSnapshot;
-pub(crate) use crate::tree_canopy::{branches, crown};
-use creeer_math::glam::{DQuat, DVec3};
+pub(crate) use crate::tree_canopy::branches;
+use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_math::{Frame64, det};
-use creeer_render::{Instance, Material, Scene};
-use creeer_sim::trees::species::TreeForm;
+use creeer_render::tree_mesh::{CrownOutline, TreeSpec};
+use creeer_render::{Grain, Instance, Material, Scene};
+use creeer_sim::trees::species::{LeafShape, Outline};
 use creeer_sim::trees::{Species, Tree};
-use std::f64::consts::TAU;
 
-/// A mass of foliage's shape (`creeer_render::foliage`).
+/// A mass of foliage's shape (`creeer_render::foliage`, used on felled branches).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mass {
-    /// A lumpy clump (a broadleaf's, a pine's).
     Clump,
-    /// A conifer's whorl drooping to its tips.
     Tier,
-    /// A conifer's whole crown of tiers, far off.
-    Spire,
 }
 
-/// A mass of foliage to draw: its centre, its turn (its Y up the stem), its half extents, its
-/// shape and its species.
+/// A mass of foliage to draw on felled branches.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Foliage {
     pub centre: DVec3,
@@ -34,8 +29,23 @@ pub struct Foliage {
     pub species: u16,
 }
 
-/// How a tree is placed: tree frame to world, the tree's turn (its frame's +z up the stem), its
-/// species' index and a key that makes its parts their own.
+/// One GPU-instanced procedural standing tree draw (wood + botanical foliage cards) with
+/// complementary Bayer dithered LOD cross-fade and per-tree color variation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TreeInstance {
+    pub base: DVec3,
+    pub turn: DQuat,
+    pub dbh: f32,
+    pub height: f32,
+    pub species: u16,
+    pub variant: u8,
+    pub lod: u8,
+    pub tone: f32,
+    pub fade: f32,
+    pub variation: f32,
+}
+
+/// How a felled/notched tree is placed in world space.
 #[derive(Clone, Copy)]
 pub(crate) struct Placing<F: Fn(DVec3) -> DVec3> {
     pub place: F,
@@ -72,6 +82,58 @@ pub(crate) fn stem_bow(key: u64, z: f64, height: f64, curve: f64) -> DVec3 {
     DVec3::new(c * bow, s * bow, 0.0)
 }
 
+/// Converts a data-driven `flora/trees.ron` `Species` into a pure `TreeSpec` for procedural
+/// mesh generation (nothing hardcoded by species name).
+#[allow(clippy::cast_possible_truncation)]
+pub fn tree_spec(
+    s: &Species,
+    bark_token: u16,
+    marks_token: Option<u16>,
+    leaves_token: u16,
+) -> TreeSpec {
+    let outline = match s.crown.outline {
+        Outline::Cone => CrownOutline::Cone,
+        Outline::Paraboloid => CrownOutline::Paraboloid,
+        Outline::Ellipsoid => CrownOutline::Ellipsoid,
+    };
+    let leaf_grain = match s.form.leaf_shape {
+        LeafShape::NeedleSpray => Grain::LeafNeedleSpray,
+        LeafShape::NeedleTuft => Grain::LeafNeedleTuft,
+        LeafShape::Broadleaf => Grain::LeafBroad,
+        LeafShape::LobedLeaf => Grain::LeafLobed,
+    };
+    TreeSpec {
+        dbh_range: (s.dbh.0 as f32, s.dbh.1 as f32),
+        height_abc: (s.height.0 as f32, s.height.1 as f32, s.height.2 as f32),
+        taper: s.taper as f32,
+        crown_ratio: s.crown.ratio as f32,
+        outline,
+        crown_radius: (s.crown.radius.0 as f32, s.crown.radius.1 as f32),
+        branch_spacing: s.branching.spacing as f32,
+        branches_per_node: s.branching.per_node,
+        branch_angle_rad: (
+            s.branching.angle.0.to_radians() as f32,
+            s.branching.angle.1.to_radians() as f32,
+        ),
+        root_flare: s.form.root_flare as f32,
+        flare_height: s.form.flare_height as f32,
+        buttress_roots: s.form.buttress_roots,
+        flute_depth: s.form.flute_depth as f32,
+        trunk_curve: s.form.trunk_curve as f32,
+        gnarl: s.form.gnarl as f32,
+        crown_split: s.form.crown_split as f32,
+        fork_spread: s.form.fork_spread as f32,
+        branch_droop: s.form.branch_droop as f32,
+        tip_lift: s.form.tip_lift as f32,
+        leaf_grain,
+        leaf_card_size: s.form.leaf_card_size as f32,
+        leaf_density: s.form.leaf_density as f32,
+        bark_token,
+        marks_token,
+        leaves_token,
+    }
+}
+
 /// A tapering wooden rod (barked log or peeled sapwood) from `a` to `b` in tree frame.
 pub(crate) fn rod<F: Fn(DVec3) -> DVec3>(
     out: &mut Vec<Thing>,
@@ -102,43 +164,18 @@ pub(crate) fn rod<F: Fn(DVec3) -> DVec3>(
     });
 }
 
-/// Draws a standing stem with data-driven organic curvature, flared root collar, and buttress
-/// roots, plus a visible 3D directional felling notch when `cut` has active axe notches.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn standing_stem<F: Fn(DVec3) -> DVec3>(
+/// Draws a felled stump or a standing stem with an active 3D directional felling notch.
+/// Uses single continuous spans so `wood_cut` caps appear ONLY at the actual chop cut, never
+/// as spurious mid-trunk rings.
+pub(crate) fn standing_cut_stem<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,
     species: &Species,
     to: f64,
     at: &Placing<F>,
-    n: usize,
-    near_roots: bool,
     cut: Option<(f64, &[(f64, f64)])>,
 ) {
-    let form = species.form;
-    let base_r = tree.radius(0.0);
-    if near_roots && form.buttress_roots > 0 && tree.dbh >= 0.20 && to > 0.4 {
-        let roots = usize::from(form.buttress_roots.min(7)) + usize::from(tree.dbh >= 0.40);
-        let phase = hash_signed(at.key ^ 0x77) * TAU;
-        for k in 0..roots {
-            #[allow(clippy::cast_precision_loss)]
-            let a =
-                phase + TAU * (k as f64) / (roots as f64) + 0.22 * hash_signed(at.key + k as u64);
-            let (s, c) = det::sin_cos(a);
-            let top = DVec3::new(c * base_r * 0.42, s * base_r * 0.42, 0.65_f64.min(to * 0.8));
-            let spread = 1.35 * form.root_flare;
-            let foot = DVec3::new(c * base_r * spread, s * base_r * spread, -0.20);
-            rod(
-                &mut out.things,
-                at,
-                (foot, top),
-                (base_r * 0.42, base_r * 0.28),
-                Made::Log(at.species),
-                at.key * 97 + k as u64,
-            );
-        }
-    }
-
+    let flare = species.form.root_flare.clamp(1.0, 1.45);
     if let Some((cz, notches)) = cut
         && !notches.is_empty()
         && cz > 0.15
@@ -153,8 +190,26 @@ pub(crate) fn standing_stem<F: Fn(DVec3) -> DVec3>(
         let h_cut = (0.45 * max_d).clamp(0.06, 0.28);
         let z0 = (cz - h_cut).max(0.05);
         let z1 = (cz + h_cut).min(to - 0.05);
-        stem_curved(out, tree, form, (0.0, z0), at, 2, true);
-        stem_curved(out, tree, form, (z1, to), at, n.max(2), false);
+        // Single buried flared stump segment below the notch, single clean trunk segment above.
+        rod(
+            &mut out.things,
+            at,
+            (DVec3::new(0.0, 0.0, -0.25), DVec3::new(0.0, 0.0, z0)),
+            (
+                tree.radius(0.0).max(0.01) * flare,
+                tree.radius(z0).max(0.01),
+            ),
+            Made::Log(at.species),
+            at.key * 64 + 1,
+        );
+        rod(
+            &mut out.things,
+            at,
+            (DVec3::new(0.0, 0.0, z1), DVec3::new(0.0, 0.0, to)),
+            (tree.radius(z1).max(0.01), tree.radius(to).max(0.006)),
+            Made::Log(at.species),
+            at.key * 64 + 2,
+        );
         let (az, _) = notches
             .iter()
             .copied()
@@ -163,20 +218,19 @@ pub(crate) fn standing_stem<F: Fn(DVec3) -> DVec3>(
         let (sa, ca) = det::sin_cos(az);
         let hinge_r = (r - 0.42 * max_d).max(0.025);
         let shift = DVec3::new(-ca, -sa, 0.0) * (0.42 * max_d);
-        let bow = stem_bow(at.key, cz, tree.height, form.trunk_curve);
         rod(
             &mut out.things,
             at,
             (
-                bow + shift + DVec3::new(0.0, 0.0, z0),
-                bow + shift + DVec3::new(0.0, 0.0, z1),
+                shift + DVec3::new(0.0, 0.0, z0),
+                shift + DVec3::new(0.0, 0.0, z1),
             ),
             (hinge_r, hinge_r),
             Made::Built,
             at.key * 131 + 1,
         );
-        let floor_c = bow + DVec3::new(ca * (r - 0.55 * max_d), sa * (r - 0.55 * max_d), z0 + 0.01);
-        let roof_c = bow + DVec3::new(ca * (r * 0.92), sa * (r * 0.92), z1 - 0.01);
+        let floor_c = DVec3::new(ca * (r - 0.55 * max_d), sa * (r - 0.55 * max_d), z0 + 0.01);
+        let roof_c = DVec3::new(ca * (r * 0.92), sa * (r * 0.92), z1 - 0.01);
         rod(
             &mut out.things,
             at,
@@ -188,68 +242,27 @@ pub(crate) fn standing_stem<F: Fn(DVec3) -> DVec3>(
         return;
     }
 
-    stem_curved(out, tree, form, (0.0, to), at, n, true);
+    // Felled stump: single segment buried at -0.25 m so only the fresh cut top cap shows.
+    rod(
+        &mut out.things,
+        at,
+        (DVec3::new(0.0, 0.0, -0.25), DVec3::new(0.0, 0.0, to)),
+        (
+            tree.radius(0.0).max(0.01) * flare,
+            tree.radius(to).max(0.008),
+        ),
+        Made::Log(at.species),
+        at.key * 64,
+    );
 }
 
-fn stem_curved<F: Fn(DVec3) -> DVec3>(
-    out: &mut PhysicsSnapshot,
-    tree: &Tree,
-    form: TreeForm,
-    (from, to): (f64, f64),
-    at: &Placing<F>,
-    n: usize,
-    with_flare: bool,
-) {
-    let mut start = from;
-    if with_flare && from < 0.05 && to > 1.2 && form.root_flare > 1.02 {
-        let flare_top = 1.25_f64.min(to);
-        let ra = tree.radius(0.0).max(0.01) * form.root_flare;
-        let rb = tree.radius(flare_top).max(0.008);
-        let p0 = DVec3::new(0.0, 0.0, -0.08);
-        let p1 = stem_bow(at.key, flare_top, tree.height, form.trunk_curve)
-            + DVec3::new(0.0, 0.0, flare_top);
-        rod(
-            &mut out.things,
-            at,
-            (p0, p1),
-            (ra, rb),
-            Made::Log(at.species),
-            at.key * 64 + 63,
-        );
-        start = flare_top;
-    }
-    let segs = n.max(1);
-    #[allow(clippy::cast_precision_loss)]
-    let step = (to - start) / segs as f64;
-    if step <= 1e-4 {
-        return;
-    }
-    for k in 0..segs {
-        #[allow(clippy::cast_precision_loss)]
-        let (a, b) = (start + step * k as f64, start + step * (k + 1) as f64);
-        let pa = stem_bow(at.key, a, tree.height, form.trunk_curve) + DVec3::new(0.0, 0.0, a);
-        let pb = stem_bow(at.key, b, tree.height, form.trunk_curve) + DVec3::new(0.0, 0.0, b);
-        let ra = tree.radius(a).max(0.006);
-        let rb = tree.radius(b).max(0.004);
-        rod(
-            &mut out.things,
-            at,
-            (pa, pb),
-            (ra, rb),
-            Made::Log(at.species),
-            at.key * 64 + k as u64,
-        );
-    }
-}
-
-/// Felled log stem, progressively revealing clean bright peeled sapwood (`Made::Built`) along
-/// `debarked` (`0.0..=1.0`) as the player strips its bark.
+/// Felled log stem, progressively revealing clean peeled sapwood (`Made::Built`) along
+/// `debarked` (`0.0..=1.0`). Uses one continuous rod per span so no spurious mid-log ring appears.
 pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,
     (from, to): (f64, f64),
     at: &Placing<F>,
-    n: usize,
     debarked: f64,
 ) {
     let frac = debarked.clamp(0.0, 1.0);
@@ -258,25 +271,18 @@ pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(
         if b - a < 0.02 {
             return;
         }
-        let segs = n.max(1);
-        #[allow(clippy::cast_precision_loss)]
-        let step = (b - a) / segs as f64;
-        for k in 0..segs {
-            #[allow(clippy::cast_precision_loss)]
-            let (z0, z1) = (a + step * k as f64, a + step * (k + 1) as f64);
-            let r_scale = if made == Made::Built { 0.94 } else { 1.0 };
-            rod(
-                &mut out.things,
-                at,
-                (DVec3::new(0.0, 0.0, z0), DVec3::new(0.0, 0.0, z1)),
-                (
-                    (tree.radius(z0) * r_scale).max(0.005),
-                    (tree.radius(z1) * r_scale).max(0.004),
-                ),
-                made,
-                at.key * 64 + salt + k as u64,
-            );
-        }
+        let r_scale = if made == Made::Built { 0.94 } else { 1.0 };
+        rod(
+            &mut out.things,
+            at,
+            (DVec3::new(0.0, 0.0, a), DVec3::new(0.0, 0.0, b)),
+            (
+                (tree.radius(a) * r_scale).max(0.005),
+                (tree.radius(b) * r_scale).max(0.004),
+            ),
+            made,
+            at.key * 64 + salt,
+        );
     };
     if frac > 0.01 {
         draw_span(out, from, split, Made::Built, 0);
@@ -286,7 +292,38 @@ pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(
     }
 }
 
-/// Draws `foliage` at `origin` into `scene`, each in its species' mesh.
+/// Draws procedural whole-tree instances (fluted wood + botanical leaf-spray cards).
+pub fn draw_trees(
+    scene: &mut Scene,
+    meshes: &crate::part_meshes::PartMeshes,
+    origin: DVec3,
+    trees: &[TreeInstance],
+) {
+    for t in trees {
+        let Some(variants) = meshes.tree_variants(usize::from(t.species)) else {
+            continue;
+        };
+        let Some(var) = variants
+            .get(usize::from(t.variant))
+            .or_else(|| variants.first())
+        else {
+            continue;
+        };
+        let lod = usize::from(t.lod).min(var.wood.len() - 1);
+        let r_scale = (t.dbh / var.ref_dbh.max(0.05)).clamp(0.65, 1.55);
+        let h_scale = (t.height / var.ref_height.max(1.0)).clamp(0.70, 1.45);
+        let inst = Instance {
+            frame: Frame64::new(origin + t.base, t.turn),
+            scale: Vec3::new(r_scale, h_scale, r_scale),
+            material: Material::tree(t.tone, t.fade, t.variation),
+            heat: Some(creeer_render::SURROUNDINGS),
+        };
+        scene.add(var.wood[lod], inst);
+        scene.add(var.foliage[lod], inst);
+    }
+}
+
+/// Draws legacy clump/tier foliage on felled branches.
 pub fn draw(
     scene: &mut Scene,
     meshes: &crate::part_meshes::PartMeshes,

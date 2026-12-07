@@ -122,9 +122,11 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> ModelOut {
     out.ageing = vec2<f32>(unpack2x16float(i.surface).y, f32((i.surface >> 8u) & 0xffu) / 255.0);
     out.part = vec4<f32>(0.0);
     out.scale = i.scale;
-    // A model's foliage (`creeer_render::foliage`): its cheaper surface (`leaves_surface`).
-    if !part && ((v.detail >> 8u) & 0xffu) == GRAIN_LEAVES {
-        out.part.x = f32(GRAIN_LEAVES);
+    // Procedural tree bark and botanical foliage cards (`foliage.wgsl`).
+    let grain_tag = (v.detail >> 8u) & 0xffu;
+    if !part && grain_tag >= GRAIN_LEAVES {
+        out.part.x = f32(grain_tag);
+        out.part.w = v.grain.x;
     }
     if part {
         // Open (the screen's occlusion grounds it), worn on its rounded edges, its tone its
@@ -178,12 +180,38 @@ fn fs_main(in: ModelOut) -> @location(0) vec4<f32> {
 fn shade_model(in: ModelOut) -> vec4<f32> {
     let footprint = max(length(dpdx(in.local)), length(dpdy(in.local)));
     let grain_footprint = max(abs(dpdx(in.grain)), abs(dpdy(in.grain)));
+    let uv_fw = max(length(dpdx(in.grain)), length(dpdy(in.grain)));
     let spread = normal_spread(in.normal);
+    let tag = u32(in.part.x + 0.5);
+    if tag >= GRAIN_LEAF_NEEDLE_SPRAY && tag <= GRAIN_TREE_BARK {
+        if lod_dither_discard(in.clip.xy, in.color.g) {
+            discard;
+        }
+    }
+    if tag >= GRAIN_LEAF_NEEDLE_SPRAY && tag <= GRAIN_LEAF_LOBED {
+        let card = botanical_card(tag, in.grain, in.masks.y, uv_fw);
+        if card.x < 0.5 {
+            discard;
+        }
+        let occlusion = ambient_occlusion(in.clip.xy, palette[in.token].colour, in.masks.x);
+        return vec4<f32>(
+            botanical_leaf_lit(
+                in.world, in.normal, palette[in.token],
+                card, in.masks.z, in.color, occlusion,
+            ),
+            1.0,
+        );
+    }
     if in.material.x >= 2.0 {
         return vec4<f32>(in.color * (in.material.x - 2.0), 1.0);
     }
     let at = Place(in.local, normalize(in.local_normal), in.grain, footprint, grain_footprint);
-    if u32(in.part.x + 0.5) == GRAIN_LEAVES {
+    if tag == GRAIN_TREE_BARK {
+        let bark_s = tree_bark_surface(in.token, in.part.w, in.masks.z, in.masks.w, in.color, at);
+        let occlusion = ambient_occlusion(in.clip.xy, bark_s.colour, in.masks.x);
+        return vec4<f32>(lit(in.world, in.normal, spread, bark_s, in.heat, occlusion), 1.0);
+    }
+    if tag == GRAIN_LEAVES {
         let leaves = leaves_surface(palette[in.token], in.masks.z, at);
         let occlusion = ambient_occlusion(in.clip.xy, leaves.colour, in.masks.x);
         return vec4<f32>(lit(in.world, in.normal, spread, leaves, in.heat, occlusion), 1.0);
@@ -262,4 +290,41 @@ fn lit(
         globals.ground_ambient.rgb,
     );
     return direct + ambient;
+}
+
+struct CutoutPrepassOut {
+    @builtin(position) @invariant clip: vec4<f32>,
+    @location(0) grain: vec2<f32>,
+    @location(1) @interpolate(flat) tag: u32,
+    @location(2) @interpolate(flat) seed: f32,
+    @location(3) @interpolate(flat) fade: f32,
+};
+
+/// Depth-prepass vertex shader for cutout/dithered procedural trees (`@invariant` matches `vs_main`).
+@vertex
+fn vs_prepass_cutout(v: VertexIn, i: InstanceIn) -> CutoutPrepassOut {
+    let local = v.position * i.scale;
+    let world = rotate(i.rotation, local) + i.position_metal.xyz;
+    var out: CutoutPrepassOut;
+    out.clip = globals.view_proj * vec4<f32>(world, 1.0);
+    out.grain = v.grain;
+    out.tag = (v.detail >> 8u) & 0xffu;
+    out.seed = f32(v.material >> 24u) / 255.0;
+    out.fade = i.color.g;
+    return out;
+}
+
+/// Depth-prepass fragment discard matching `shade_model` bit-for-bit so `Equal` scene pass and
+/// GTAO agree on every leaf pixel and Bayer LOD cross-fade pixel.
+@fragment
+fn fs_prepass_cutout(in: CutoutPrepassOut) {
+    let uv_fw = max(length(dpdx(in.grain)), length(dpdy(in.grain)));
+    if lod_dither_discard(in.clip.xy, in.fade) {
+        discard;
+    }
+    if in.tag >= GRAIN_LEAF_NEEDLE_SPRAY && in.tag <= GRAIN_LEAF_LOBED {
+        if botanical_card(in.tag, in.grain, in.seed, uv_fw).x < 0.5 {
+            discard;
+        }
+    }
 }

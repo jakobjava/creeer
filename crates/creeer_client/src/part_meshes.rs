@@ -17,6 +17,15 @@ const BUILT: &str = "timber";
 /// The stone pattern's number in the shader (`surface.wgsl`'s `PATTERN_STONE`).
 const STONE: u8 = 4;
 
+/// Pre-generated whole-tree procedural variant meshes (3 matched LODs of wood + foliage).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TreeVariantMeshes {
+    pub ref_dbh: f32,
+    pub ref_height: f32,
+    pub wood: [MeshId; creeer_render::tree_mesh::TREE_LODS],
+    pub foliage: [MeshId; creeer_render::tree_mesh::TREE_LODS],
+}
+
 /// The things' meshes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PartMeshes {
@@ -24,9 +33,11 @@ pub struct PartMeshes {
     round: BTreeMap<u16, MeshId>,
     board: BTreeMap<u16, MeshId>,
     /// Each species' log (by its index in the forest): its bark and marks on its side, cut wood
-    /// on its ends; and its foliage's clump, tier and spire.
+    /// on its ends; and its felled-branch foliage's clump and tier.
     logs: Vec<MeshId>,
-    foliage: Vec<[MeshId; 3]>,
+    foliage: Vec<[MeshId; 2]>,
+    /// Each species' procedural whole-tree variants (fluted trunks + branches + botanical cards).
+    trees: Vec<Vec<TreeVariantMeshes>>,
     /// A dead branch lying about.
     pub deadwood: Option<MeshId>,
     /// A built structure's member (`part_view::Made::Built`): `timber` worked round, and sawn
@@ -97,24 +108,40 @@ impl PartMeshes {
             }
         }
         let cut = index(CUT);
-        for s in species {
-            let log = (index(&s.tokens.bark).zip(cut)).map(|(bark, cut)| {
-                let marks = s.tokens.marks.as_deref().and_then(index);
-                arena.add_levels(&parts::cylinder(Faces::log(bark, cut, marks)), round())
+        for (si, s) in species.iter().enumerate() {
+            let bark_tok = index(&s.tokens.bark);
+            let marks_tok = s.tokens.marks.as_deref().and_then(index);
+            let leaves_tok = index(&s.tokens.leaves);
+            let log = bark_tok.zip(cut).map(|(bark, cut)| {
+                arena.add_levels(&parts::cylinder(Faces::log(bark, cut, marks_tok)), round())
             });
-            // A species whose tokens are missing is drawn as the first's (never: the packs check).
             if let Some(log) = log.or_else(|| out.logs.first().copied()) {
                 out.logs.push(log);
             }
             let sphere = creeer_render::mesh::Round::Sphere;
-            let leaves = index(&s.tokens.leaves).map(|t| {
-                use creeer_render::foliage::{clump_levels, spire_levels, tier_levels};
-                [clump_levels(t), tier_levels(t), spire_levels(t)]
-                    .map(|levels| arena.add_levels(&levels, sphere))
+            let leaves = leaves_tok.map(|t| {
+                use creeer_render::foliage::{clump_levels, tier_levels};
+                [clump_levels(t), tier_levels(t)].map(|levels| arena.add_levels(&levels, sphere))
             });
             if let Some(leaves) = leaves.or_else(|| out.foliage.first().copied()) {
                 out.foliage.push(leaves);
             }
+            let variants = bark_tok
+                .zip(leaves_tok)
+                .map(|(bt, lt)| {
+                    let spec = crate::tree_draw::tree_spec(s, bt, marks_tok, lt);
+                    creeer_render::tree_mesh::build_variants(&spec, si as u64 + 1)
+                        .into_iter()
+                        .map(|v| TreeVariantMeshes {
+                            ref_dbh: v.ref_dbh,
+                            ref_height: v.ref_height,
+                            wood: v.wood.each_ref().map(|m| arena.add(m)),
+                            foliage: v.foliage.each_ref().map(|m| arena.add(m)),
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            out.trees.push(variants);
         }
         out.deadwood = index(DEADWOOD).map(|t| {
             let faces = Faces {
@@ -252,12 +279,16 @@ impl PartMeshes {
     /// Species `k`'s foliage of shape `mass`.
     pub fn foliage(&self, k: usize, mass: crate::tree_draw::Mass) -> Option<MeshId> {
         use crate::tree_draw::Mass;
-        let [clump, tier, spire] = *self.foliage.get(k)?;
+        let [clump, tier] = *self.foliage.get(k)?;
         Some(match mass {
             Mass::Clump => clump,
             Mass::Tier => tier,
-            Mass::Spire => spire,
         })
+    }
+
+    /// Species `k`'s procedural whole-tree variant meshes.
+    pub fn tree_variants(&self, k: usize) -> Option<&[TreeVariantMeshes]> {
+        self.trees.get(k).map(Vec::as_slice)
     }
 }
 

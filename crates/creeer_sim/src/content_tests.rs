@@ -31,7 +31,7 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     let count = |kind| report.counts.iter().find(|(k, _)| *k == kind).map(|c| c.1);
     assert_eq!(count("species"), Some(1798));
     assert_eq!(count("materials"), Some(13));
-    assert_eq!(count("tree species"), Some(3));
+    assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
     // The palette (G1.3a; the eyes' and the worn coverall's tokens since, G1.3f), with no

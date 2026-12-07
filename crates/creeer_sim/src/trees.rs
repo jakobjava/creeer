@@ -16,6 +16,7 @@ use creeer_terrain::Terrain;
 
 pub mod chop;
 pub mod felled;
+pub mod form;
 pub mod grow;
 mod place;
 pub mod section;

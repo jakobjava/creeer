@@ -10,6 +10,8 @@ const SHADOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub(crate) struct ShadowPass {
     pipeline: wgpu::RenderPipeline,
+    /// Alpha-cutout / dithered procedural tree casters (dappled leafy shadows).
+    cutout: wgpu::RenderPipeline,
     /// Skinned characters' casters, two-sided (G1.3e).
     two_sided: wgpu::RenderPipeline,
     /// Edge length of each cascade's map in texels.
@@ -176,7 +178,8 @@ impl ShadowPass {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow"),
             source: wgpu::ShaderSource::Wgsl(Cow::Owned(format!(
-                "{globals_wgsl}\n{}",
+                "{globals_wgsl}\n{}\n{}",
+                include_str!("../shaders/foliage_cutout.wgsl"),
                 include_str!("../shaders/shadow.wgsl")
             ))),
         });
@@ -211,8 +214,34 @@ impl ShadowPass {
             })
         };
 
+        let cutout = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow cutout"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_cutout"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &plain,
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(shadow_depth_state()),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_cutout"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         Self {
             pipeline: pipeline(Some(wgpu::Face::Back), &plain),
+            cutout,
             two_sided: pipeline(None, &skinned),
             size,
             sampler,
@@ -261,6 +290,7 @@ impl ShadowPass {
         buffers: Option<&MeshBuffers<'_>>,
         meshes: &MeshArena,
         draws: &[Vec<Draw>; CASCADES],
+        cutout_draws: &[Vec<Draw>; CASCADES],
         terrain: &super::terrain_pass::TerrainPass,
         skin: &super::skin_pass::SkinPass,
         timer: Option<&super::timing::GpuTimer>,
@@ -286,6 +316,10 @@ impl ShadowPass {
             pass.set_bind_group(1, &self.cascade_bind_groups[cascade], &[]);
             if let Some(buffers) = buffers {
                 buffers.draw(&mut pass, meshes, &draws[cascade]);
+                if !cutout_draws[cascade].is_empty() {
+                    pass.set_pipeline(&self.cutout);
+                    buffers.draw(&mut pass, meshes, &cutout_draws[cascade]);
+                }
             }
             terrain.draw_shadows(&mut pass, cascade);
             if !skin.shadow_draws[cascade].is_empty() {

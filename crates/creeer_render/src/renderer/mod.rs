@@ -18,8 +18,8 @@ use sea_pass::SeaPass;
 use shadow_pass::ShadowPass;
 use sky_pass::SkyPass;
 use targets::{
-    Targets, after_prepass_depth_state, prepass_pipeline, scene_depth_state, scene_multisample,
-    shader,
+    Targets, after_prepass_depth_state, cutout_prepass_pipeline, prepass_pipeline,
+    scene_depth_state, scene_mesh_pipeline, scene_multisample, shader,
 };
 use terrain_pass::TerrainPass;
 use tonemap_pass::TonemapPass;
