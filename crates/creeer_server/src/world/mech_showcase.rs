@@ -140,7 +140,7 @@ impl ServerWorld {
             10,
             MechSpec::Winch {
                 radius: 0.12,
-                max_rope: 8.0,
+                max_rope: 3.4,
             },
             0.0,
         ); // id 12

@@ -115,13 +115,35 @@ pub(crate) fn draw(
     if c.mech.parts.is_empty() && c.mech.belts.is_empty() {
         return;
     }
+    mech_meshes.flush_carved(arena);
+    let axle_frames: BTreeMap<u32, (DVec3, DVec3)> = c
+        .mech
+        .parts
+        .iter()
+        .filter(|p| matches!(p.spec, MechSpec::Axle { .. }))
+        .map(|p| (p.id, (p.pos, p.axis)))
+        .collect();
     let dt_since = c
         .mech_at
         .map_or(0.0, |t| t.elapsed().as_secs_f64().min(0.15));
     let poses = c.poses();
     for p in &c.mech.parts {
         let angle = (p.angle + p.speed * dt_since).rem_euclid(TAU);
-        draw_part(scene, lines, meshes, mech_meshes, arena, p, angle, &poses);
+        let custom = p.axle.and_then(|aid| {
+            let &(ap, aa) = axle_frames.get(&aid)?;
+            mech_meshes.carved_at(aid, (p.pos - ap).dot(aa))
+        });
+        draw_part(
+            scene,
+            lines,
+            meshes,
+            mech_meshes,
+            arena,
+            p,
+            angle,
+            custom,
+            &poses,
+        );
     }
     for b in &c.mech.belts {
         draw_belt(scene, meshes, b);
@@ -137,6 +159,7 @@ fn draw_part(
     arena: &mut MeshArena,
     p: &MechPartView,
     angle: f64,
+    custom: Option<MeshId>,
     poses: &BTreeMap<EntityId, Pose>,
 ) {
     let (u, _, w) = spin_frame(p.axis, angle);
@@ -144,7 +167,7 @@ fn draw_part(
     match p.spec {
         MechSpec::Axle { radius, length } => draw_axle(scene, meshes, p, q, u, w, radius, length),
         MechSpec::Gear { radius, teeth } => {
-            let gear_mesh = mech_meshes.gear(arena, radius, teeth);
+            let gear_mesh = custom.unwrap_or_else(|| mech_meshes.gear(arena, radius, teeth));
             solid(scene, gear_mesh, p.pos, q, TIMBER);
             let hub_r = (radius * 0.34).clamp(0.045, 0.11);
             cyl(scene, meshes, p.pos, q, hub_r, 0.068, DARK_WOOD);
@@ -160,7 +183,7 @@ fn draw_part(
             );
         }
         MechSpec::Pulley { radius } => {
-            let pulley_mesh = mech_meshes.pulley(arena, radius);
+            let pulley_mesh = custom.unwrap_or_else(|| mech_meshes.pulley(arena, radius));
             solid(scene, pulley_mesh, p.pos, q, TIMBER);
             let hub_r = (radius * 0.28).clamp(0.035, 0.08);
             cyl(scene, meshes, p.pos, q, hub_r, 0.09, IRON);
@@ -180,7 +203,9 @@ fn draw_part(
             chord,
             pitch,
         } => draw_blades(scene, meshes, p, q, w, angle, count, length, chord, pitch),
-        MechSpec::Winch { radius, .. } => draw_winch(scene, lines, meshes, p, q, w, radius, poses),
+        MechSpec::Winch { radius, max_rope } => {
+            draw_winch(scene, lines, meshes, p, q, w, radius, max_rope, poses);
+        }
         MechSpec::Cam { lift, arm_len, .. } => {
             draw_cam(
                 scene,
@@ -192,6 +217,7 @@ fn draw_part(
                 w,
                 lift,
                 arm_len,
+                custom,
             );
         }
         MechSpec::Saw { radius } => {

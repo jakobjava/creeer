@@ -229,6 +229,37 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
         (load_y - hoisted).abs() < 0.08,
         "ratchet brake must hold load in air: was {hoisted:.2}, now {load_y:.2}"
     );
+    // Release brake: block drops to ground, rope goes slack, crank stops quickly instead of free-spinning.
+    mw.toggle_brake(winch);
+    for _ in 0..150 {
+        let mut c = ctx(dt);
+        c.bodies.push(BodyProbe {
+            entity: 99,
+            position: DVec3::new(0.0, load_y, 0.0),
+            velocity: DVec3::new(0.0, load_vy, 0.0),
+            mass,
+            radius: 0.2,
+            is_timber: false,
+        });
+        let out = mw.step(&c, |_| Some(HostPose::default()));
+        let fy: f64 = out
+            .reactions
+            .iter()
+            .filter(|r| r.entity == 99)
+            .map(|r| r.force.y)
+            .sum();
+        load_vy += (fy / mass - 9.806_65) * dt;
+        load_y += load_vy * dt;
+        if load_y <= 0.0 {
+            load_y = 0.0;
+            load_vy = 0.0;
+        }
+    }
+    let final_omega = mw.part(axle).unwrap().speed.abs();
+    assert!(
+        final_omega < 0.25,
+        "released winch must stop spinning once load hits ground: omega={final_omega:.2}"
+    );
 }
 
 #[test]

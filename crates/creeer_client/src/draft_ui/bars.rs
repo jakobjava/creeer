@@ -4,6 +4,7 @@
 use super::draw::{GRAPHITE, INK, PAPER_BG, PAPER_EDGE, RED_PENCIL};
 use super::tools::{DraftTool, PRESETS};
 use super::{DraftPad, Slip};
+use creeer_building::carve::CarvePattern;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
 use creeer_ui::egui::{self, Color32, RichText, Stroke, Vec2};
 
@@ -62,6 +63,7 @@ impl DraftPad {
             for (tool, name) in [
                 (DraftTool::Member, "Pen"),
                 (DraftTool::Ring, "Ring"),
+                (DraftTool::Carve, "Carve"),
                 (DraftTool::Line, "Pencil"),
                 (DraftTool::Circle, "Compass"),
                 (DraftTool::Select, "Eraser"),
@@ -75,6 +77,42 @@ impl DraftPad {
                 if ui.add(egui::Button::new(txt).frame(false)).clicked() {
                     self.tool = tool;
                     self.drag_start = None;
+                    if tool == DraftTool::Carve {
+                        self.pan = [0.0, 0.0];
+                        self.zoom = 760.0;
+                    }
+                }
+            }
+
+            if self.tool == DraftTool::Carve {
+                ui.label(RichText::new("|").color(PAPER_EDGE));
+                if ink_link(ui, "−", GRAPHITE) && self.carve_pattern.symmetry > 1 {
+                    let next = (self.carve_pattern.symmetry - 1).max(1);
+                    self.carve_pattern.symmetry = next;
+                }
+                ui.label(RichText::new(format!("{}×", self.carve_pattern.symmetry)).color(INK));
+                if ink_link(ui, "+", GRAPHITE) && self.carve_pattern.symmetry < 36 {
+                    self.carve_pattern.symmetry += 1;
+                }
+                ui.label(RichText::new("|").color(PAPER_EDGE));
+                if ink_link(ui, "Gear", GRAPHITE) {
+                    let n = self.carve_pattern.symmetry.clamp(8, 32);
+                    self.carve_pattern = CarvePattern::gear_guide(n);
+                }
+                if ink_link(ui, "Cam", GRAPHITE) {
+                    self.carve_pattern = CarvePattern::cam_guide(0.09, 0.34);
+                }
+                if ink_link(ui, "Wheel", GRAPHITE) {
+                    self.carve_pattern = CarvePattern::wheel_guide(0.18);
+                }
+                if ink_link(ui, "Blank", GRAPHITE) {
+                    self.carve_pattern.sector_points.clear();
+                }
+                ui.label(RichText::new("|").color(PAPER_EDGE));
+                if ink_link(ui, "Clamp on Jig", RED_PENCIL) {
+                    self.request_carve_jig = true;
+                    self.open = false;
+                    self.slip = None;
                 }
             }
 

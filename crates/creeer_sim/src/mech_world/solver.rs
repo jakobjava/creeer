@@ -281,10 +281,10 @@ impl MechWorld {
         }
         let mut axle_torque: BTreeMap<MechId, f64> = BTreeMap::new();
         let mut axle_load: BTreeMap<MechId, f64> = BTreeMap::new();
-        let mut axle_braked: BTreeSet<MechId> = BTreeSet::new();
+        let mut axle_brake_cap: BTreeMap<MechId, f64> = BTreeMap::new();
         for p in self.parts.values() {
             if p.brake {
-                axle_braked.insert(p.axle.unwrap_or(p.id));
+                axle_brake_cap.insert(p.axle.unwrap_or(p.id), BRAKE_CAPACITY);
             }
         }
         gather_work(
@@ -293,6 +293,7 @@ impl MechWorld {
             &host_pose,
             &mut axle_torque,
             &mut axle_load,
+            &mut axle_brake_cap,
             &mut out,
         );
         for island in &mut self.islands {
@@ -304,11 +305,7 @@ impl MechWorld {
                     .drivetrain
                     .set_load(node, axle_load.get(&axle_id).copied().unwrap_or(0.0));
                 if let Some(&brake_elem) = island.axle_brake.get(&axle_id) {
-                    let cap = if axle_braked.contains(&axle_id) {
-                        BRAKE_CAPACITY
-                    } else {
-                        0.0
-                    };
+                    let cap = axle_brake_cap.get(&axle_id).copied().unwrap_or(0.0);
                     island.drivetrain.set_capacity(brake_elem, cap);
                 }
             }

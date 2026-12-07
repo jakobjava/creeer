@@ -10,6 +10,8 @@ pub enum DraftTool {
     Member,
     /// Straight-piece circle (regular `N`-gon of real members for arches, wheels, hubs, towers).
     Ring,
+    /// Radial `N`-fold symmetry pen for drafting closed carveable cogs, cams, and wheels.
+    Carve,
     Line,
     Circle,
     Select,

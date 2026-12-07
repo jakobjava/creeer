@@ -80,10 +80,13 @@ pub(crate) fn draw_winch(
     q: DQuat,
     w: DVec3,
     radius: f64,
+    max_rope: f64,
     poses: &BTreeMap<EntityId, Pose>,
 ) {
     let width = 0.30;
-    cyl(scene, meshes, p.pos, q, radius, width, ROPE);
+    let barrel_r = radius * 0.80;
+    // Bare wooden drum barrel + end flanges (red when ratchet brake is engaged).
+    cyl(scene, meshes, p.pos, q, barrel_r, width, DARK_WOOD);
     let flange = if p.brake { BRAKE_RED } else { DARK_WOOD };
     for side in [-0.5 * width, 0.5 * width] {
         cyl(
@@ -96,13 +99,48 @@ pub(crate) fn draw_winch(
             flange,
         );
     }
+    // Visible coiled rope turns growing/shrinking across the barrel as rope winds/unwinds.
+    let wound = (max_rope - p.rope_out).clamp(0.0, max_rope);
+    let circ = (TAU * radius).max(0.1);
+    let turns = (wound / circ).clamp(0.0, 24.0);
+    let rope_d = 0.022;
+    let max_per_layer = ((width - 0.03) / rope_d).floor().max(1.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let whole_coils = turns.ceil().min(max_per_layer * 2.0) as usize;
+    let usable = width - 0.036;
+    let mut last_axial = -0.5 * usable;
+    let mut outer_r = barrel_r + 0.5 * rope_d;
+    for k in 0..whole_coils {
+        #[allow(clippy::cast_precision_loss)]
+        let kf = k as f64;
+        let layer = (kf / max_per_layer).floor();
+        let slot = kf - layer * max_per_layer;
+        let axial = -0.5 * usable + (slot + 0.5) * rope_d;
+        let coil_r = barrel_r + (layer + 0.65) * rope_d;
+        cyl(
+            scene,
+            meshes,
+            p.pos + w * axial,
+            q,
+            coil_r,
+            rope_d * 0.88,
+            ROPE,
+        );
+        last_axial = axial;
+        outer_r = coil_r;
+    }
     let up = p.pos.normalize_or(DVec3::Y);
+    let side = up
+        .cross(w)
+        .try_normalize()
+        .unwrap_or_else(|| w.any_orthonormal_vector());
+    let anchor = p.pos + w * last_axial + side * outer_r;
     let end = p
         .hooked
         .and_then(|id| poses.get(&id).map(|pose| pose.position))
-        .unwrap_or_else(|| p.pos - up * p.rope_out.min(4.0));
+        .unwrap_or_else(|| anchor - up * p.rope_out.min(4.0));
     lines.line(
-        p.pos,
+        anchor,
         end,
         if p.tension > 20.0 {
             ROPE_TAUT
@@ -110,11 +148,11 @@ pub(crate) fn draw_winch(
             ROPE_LINE
         },
     );
-    let dir = end - p.pos;
+    let dir = end - anchor;
     let len = dir.length();
     if len > 0.05 {
         let rq = cyl_rot(dir.any_orthonormal_vector(), dir / len);
-        cyl(scene, meshes, 0.5 * (p.pos + end), rq, 0.012, len, ROPE);
+        cyl(scene, meshes, 0.5 * (anchor + end), rq, 0.011, len, ROPE);
     }
 }
 
@@ -129,6 +167,7 @@ pub(crate) fn draw_cam(
     w: DVec3,
     lift: f64,
     arm_len: f64,
+    custom: Option<creeer_render::MeshId>,
 ) {
     let up = p.pos.normalize_or(DVec3::Y);
     let side = up
@@ -138,7 +177,7 @@ pub(crate) fn draw_cam(
     let (s, c) = det::sin_cos(angle);
     let lobe_u = (side * c + w.cross(side) * s).normalize();
     let cam_q = cyl_rot(lobe_u, w);
-    let cam_mesh = mech_meshes.cam(arena, lift);
+    let cam_mesh = custom.unwrap_or_else(|| mech_meshes.cam(arena, lift));
     solid(scene, cam_mesh, p.pos, cam_q, IRON);
 
     let anvil_drop = arm_len * 0.92;

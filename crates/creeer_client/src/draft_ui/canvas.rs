@@ -88,13 +88,19 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
             )
         });
 
-    if let Some((pt, kind)) = hover {
+    if pad.tool == DraftTool::Carve {
+        super::carve_draw::draw_carve_sheet(pad, &painter, paper, hover.map(|(p, _)| p));
+    } else if let Some((pt, kind)) = hover {
         draw_preview(pad, &painter, paper, pt, kind);
     }
 
     if response.clicked_by(egui::PointerButton::Secondary) {
-        pad.drag_start = None;
-        pad.typed_len.clear();
+        if pad.tool == DraftTool::Carve {
+            pad.carve_pattern.sector_points.pop();
+        } else {
+            pad.drag_start = None;
+            pad.typed_len.clear();
+        }
     }
     if response.clicked_by(egui::PointerButton::Primary)
         && let Some((pt, _)) = hover
@@ -106,6 +112,9 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
 
 fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {
     match pad.tool {
+        DraftTool::Carve => {
+            pad.carve_pattern.add_radial_point(pt);
+        }
         DraftTool::Select => {
             let tol = 10.0 / pad.zoom;
             let sheet = &pad.folio.sheets[pad.active_sheet];
@@ -157,7 +166,7 @@ fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {
                                 });
                                 pad.selected = Some(Selection::Guide(sheet.guides.len() - 1));
                             }
-                            DraftTool::Select => {}
+                            DraftTool::Select | DraftTool::Carve => {}
                         }
                     }
                     pad.drag_start = None;
@@ -256,7 +265,7 @@ fn draw_preview(pad: &DraftPad, painter: &egui::Painter, rect: Rect, pt: [f64; 2
             dashed_pencil(painter, sa, sp, Stroke::new(0.8, GRAPHITE));
             draw_dimension(painter, sa, sp, -16.0, &format!("R {len:.2} m"), RED_PENCIL);
         }
-        DraftTool::Select => {}
+        DraftTool::Select | DraftTool::Carve => {}
     }
 }
 

@@ -12,6 +12,10 @@ impl Running {
     /// the inventory), else opens or closes the menu.
     pub(super) fn escape(&mut self) {
         if let Some(p) = &mut self.planet {
+            if p.mech.carve.open {
+                p.mech.carve.open = false;
+                return;
+            }
             if p.draft.pad.open {
                 p.draft.pad.open = false;
                 return;
@@ -140,8 +144,9 @@ impl Running {
                 planet.sound.set_volumes(volumes);
             }
         }
-        let walking = (self.planet.as_ref())
-            .is_some_and(|p| p.walking && !p.inventory && !p.draft.pad.open && !p.mech.open);
+        let walking = (self.planet.as_ref()).is_some_and(|p| {
+            p.walking && !p.inventory && !p.draft.pad.open && !p.mech.open && !p.mech.carve.open
+        });
         let capture = walking && self.screen.menu.is_none() && !self.screen.kit;
         if capture != self.captured {
             self.captured = capture;

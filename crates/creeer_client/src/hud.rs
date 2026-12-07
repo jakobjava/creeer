@@ -66,6 +66,21 @@ pub(crate) fn draw(
     }
     crate::inventory_ui::window(ctx, planet, camera, &game.bindings);
     planet.draft.pad.window(ctx);
+    if planet.draft.pad.request_carve_jig {
+        planet.draft.pad.request_carve_jig = false;
+        let pat = planet.draft.pad.carve_pattern.clone();
+        planet.mech.carve.clamp_pattern(pat);
+    }
+    let dt = f64::from(ctx.input(|i| i.stable_dt)).clamp(0.0, 0.05);
+    planet.mech.carve.window(ctx, dt);
+    if planet.mech.carve.request_paper {
+        planet.mech.carve.request_paper = false;
+        planet.draft.pad.tool = crate::draft_ui::tools::DraftTool::Carve;
+        planet.draft.pad.open = true;
+    }
+    if let Some(part) = planet.mech.carve.finished.take() {
+        planet.mech.arm_carved(part);
+    }
     planet.mech.window(ctx);
     if screen.kit {
         let take = game.bindings.name(Action::Take);

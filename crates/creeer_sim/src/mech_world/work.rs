@@ -161,6 +161,7 @@ pub(super) fn gather_work(
     host_pose: &impl Fn(u32) -> Option<super::types::HostPose>,
     axle_torque: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     axle_load: &mut std::collections::BTreeMap<super::types::MechId, f64>,
+    axle_brake_cap: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     out: &mut super::types::StepOutput,
 ) {
     use super::types::{CamStrike, MechKind, MechReaction, MountHost, SawHit};
@@ -244,6 +245,18 @@ pub(super) fn gather_work(
                             });
                         }
                     }
+                }
+                // Implicit Coulomb rope-on-drum drag when slack + bitter-end / top-stop arrest
+                // solved via the axle clutch (zero overshoot, stops dead at 0.0 rad/s).
+                if tension <= 1.0 && p.speed.abs() > 1e-4 {
+                    let cap = axle_brake_cap.entry(axle_id).or_default();
+                    *cap = cap.max(6.0);
+                }
+                if (next_out >= max_rope - 1e-3 && p.speed < 0.0)
+                    || (next_out <= 0.16 && p.speed > 0.0)
+                {
+                    let cap = axle_brake_cap.entry(axle_id).or_default();
+                    *cap = cap.max(super::topology::BRAKE_CAPACITY);
                 }
                 if let Some(mp) = parts.get_mut(&id) {
                     mp.rope_out = next_out;

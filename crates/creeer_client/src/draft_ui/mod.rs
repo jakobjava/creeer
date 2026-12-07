@@ -3,9 +3,11 @@
 
 mod bars;
 mod canvas;
+mod carve_draw;
 mod draw;
 pub mod tools;
 
+use creeer_building::carve::CarvePattern;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
 use creeer_ui::egui;
 use std::path::{Path, PathBuf};
@@ -51,9 +53,12 @@ pub struct DraftPad {
     pub(super) redo: Vec<Folio>,
     pub(super) status: Option<String>,
     pub(super) saved_names: Vec<String>,
-    /// Set by clicking "Stake on Site" or "Clear Stake" inside the pad.
+    /// Active 2D radial-symmetry part pattern drawn on the white paper (`DraftTool::Carve`).
+    pub carve_pattern: CarvePattern,
+    /// Set by clicking "Stake on Site", "Clear Stake", or "Clamp on Jig" inside the pad.
     pub request_stake: bool,
     pub request_clear_stake: bool,
+    pub request_carve_jig: bool,
 }
 
 impl Default for DraftPad {
@@ -77,8 +82,10 @@ impl Default for DraftPad {
             redo: Vec::new(),
             status: None,
             saved_names: Vec::new(),
+            carve_pattern: CarvePattern::gear_guide(12),
             request_stake: false,
             request_clear_stake: false,
+            request_carve_jig: false,
         };
         pad.refresh_saved();
         pad
