@@ -133,3 +133,34 @@ fn mech_showcase_spins_wind_stations_hoists_on_left_click_and_runs_saw() {
         end_h - start_h
     );
 }
+
+#[test]
+fn standing_player_does_not_drift_or_lean_in_wind() {
+    let terrain = terrain();
+    let mut w = world(terrain.clone());
+    w.prepare_mech_showcase();
+    let mut play = Play::new(w, "mech_stand", &["ada"], &terrain);
+    for _ in 0..40 {
+        play.tick(&[Act::default()]);
+    }
+    let id = play.server.world.avatars()[0];
+    let p0 = play.server.world.world.bodies[play.server.world.index(id).unwrap()]
+        .structure
+        .position[0];
+    for _ in 0..180 {
+        play.tick(&[Act::default()]);
+    }
+    let b = &play.server.world.world.bodies[play.server.world.index(id).unwrap()];
+    let p1 = b.structure.position[0];
+    let up = p1.normalize();
+    let drift = (p1 - p0).length();
+    let tilt_cos = (b.structure.orientation[0] * creeer_math::glam::DVec3::Y).dot(up);
+    assert!(
+        drift < 0.03,
+        "standing player must not drift in 7 m/s wind: drifted {drift:.3} m"
+    );
+    assert!(
+        tilt_cos > 0.998,
+        "standing player must stay upright in wind: cos(tilt)={tilt_cos:.4}"
+    );
+}

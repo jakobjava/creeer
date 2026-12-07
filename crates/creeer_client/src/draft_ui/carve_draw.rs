@@ -6,7 +6,7 @@ use creeer_math::det;
 use creeer_ui::egui::{self, Align2, Color32, FontId, Rect, Stroke, Vec2};
 use std::f64::consts::TAU;
 
-const PATTERN_WASH: Color32 = Color32::from_rgba_premultiplied(238, 232, 218, 175);
+const PATTERN_WASH: Color32 = Color32::from_rgba_premultiplied(238, 242, 248, 175);
 const SECTOR_TINT: Color32 = Color32::from_rgb(206, 210, 216);
 
 /// Draws faint compass circles, `N`-fold radial divider lines, the mirrored ink part silhouette,

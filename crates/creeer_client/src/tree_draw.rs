@@ -1,16 +1,16 @@
-//! How trees are drawn (G1.7, ADR-0031; G2.11, ADR-0041; `tree_view.rs` gathers them): the stem
-//! and branches where the tree's members are, as logs with their species' bark and cut ends,
-//! tapering as the stem does (`part_view.rs`); the foliage as masses where the crown is: a
-//! conifer's (a cone's crown) in tiers drooping from its whorls, others' in lumpy clumps. Finer
-//! the nearer: branch by branch, then a crown of a few tiers or clumps, then one mass.
+//! Realistic, GPU-instanced tree drawing (G1.7, G3.1 Phase 3, ADR-0031, ADR-0041):
+//! data-driven flared trunks with buttress roots and subtle natural curvature, visible 3D
+//! directional felling notches, progressive debarked sapwood logs, and canopy draw delegation.
 
 use crate::part_view::{Form, Made, Thing};
 use crate::physics_sandbox::PhysicsSnapshot;
-use creeer_math::Frame64;
+pub(crate) use crate::tree_canopy::{branches, crown};
 use creeer_math::glam::{DQuat, DVec3};
+use creeer_math::{Frame64, det};
 use creeer_render::{Instance, Material, Scene};
-use creeer_sim::trees::species::Outline;
-use creeer_sim::trees::{Part, Species, Tree};
+use creeer_sim::trees::species::TreeForm;
+use creeer_sim::trees::{Species, Tree};
+use std::f64::consts::TAU;
 
 /// A mass of foliage's shape (`creeer_render::foliage`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,16 +45,40 @@ pub(crate) struct Placing<F: Fn(DVec3) -> DVec3> {
 }
 
 /// Turns a mesh's +Y onto the tree frame's +z.
-fn up_the_stem(turn: DQuat) -> DQuat {
+pub(crate) fn up_the_stem(turn: DQuat) -> DQuat {
     turn * DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2)
 }
 
-/// A tapering log from `a` to `b` (tree frame), `ra` and `rb` its radii there.
-fn log<F: Fn(DVec3) -> DVec3>(
+/// Deterministic small pseudo-random value in `[-1, 1]` from a seed.
+pub(crate) fn hash_signed(seed: u64) -> f64 {
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    #[allow(clippy::cast_precision_loss)]
+    let u = (x & 0xFFFF) as f64 / 65535.0;
+    u * 2.0 - 1.0
+}
+
+/// Subtle organic trunk bow `(dx, dy)` driven by `species.form.trunk_curve`.
+pub(crate) fn stem_bow(key: u64, z: f64, height: f64, curve: f64) -> DVec3 {
+    if height < 2.0 || z <= 0.1 || curve <= 0.0 {
+        return DVec3::ZERO;
+    }
+    let u = (z / height).clamp(0.0, 1.0);
+    let bow = det::sin(u * std::f64::consts::PI) * (curve * height).min(0.32);
+    let a = hash_signed(key ^ 0x42) * std::f64::consts::PI;
+    let (s, c) = det::sin_cos(a);
+    DVec3::new(c * bow, s * bow, 0.0)
+}
+
+/// A tapering wooden rod (barked log or peeled sapwood) from `a` to `b` in tree frame.
+pub(crate) fn rod<F: Fn(DVec3) -> DVec3>(
     out: &mut Vec<Thing>,
     at: &Placing<F>,
     (a, b): (DVec3, DVec3),
     (ra, rb): (f64, f64),
+    made: Made,
     key: u64,
 ) {
     let (wa, wb) = ((at.place)(a), (at.place)(b));
@@ -71,180 +95,194 @@ fn log<F: Fn(DVec3) -> DVec3>(
             length,
             taper: (rb / ra).clamp(0.0, 1.0),
         },
-        made: Made::Log(at.species),
+        made,
         key,
         age: (0.0, 0.0),
         mass: 0.0,
     });
 }
 
-/// The stem of `tree` between heights `span` as `n` tapering logs.
-pub(crate) fn stem<F: Fn(DVec3) -> DVec3>(
+/// Draws a standing stem with data-driven organic curvature, flared root collar, and buttress
+/// roots, plus a visible 3D directional felling notch when `cut` has active axe notches.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn standing_stem<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,
+    species: &Species,
+    to: f64,
+    at: &Placing<F>,
+    n: usize,
+    near_roots: bool,
+    cut: Option<(f64, &[(f64, f64)])>,
+) {
+    let form = species.form;
+    let base_r = tree.radius(0.0);
+    if near_roots && form.buttress_roots > 0 && tree.dbh >= 0.20 && to > 0.4 {
+        let roots = usize::from(form.buttress_roots.min(7)) + usize::from(tree.dbh >= 0.40);
+        let phase = hash_signed(at.key ^ 0x77) * TAU;
+        for k in 0..roots {
+            #[allow(clippy::cast_precision_loss)]
+            let a =
+                phase + TAU * (k as f64) / (roots as f64) + 0.22 * hash_signed(at.key + k as u64);
+            let (s, c) = det::sin_cos(a);
+            let top = DVec3::new(c * base_r * 0.42, s * base_r * 0.42, 0.65_f64.min(to * 0.8));
+            let spread = 1.35 * form.root_flare;
+            let foot = DVec3::new(c * base_r * spread, s * base_r * spread, -0.20);
+            rod(
+                &mut out.things,
+                at,
+                (foot, top),
+                (base_r * 0.42, base_r * 0.28),
+                Made::Log(at.species),
+                at.key * 97 + k as u64,
+            );
+        }
+    }
+
+    if let Some((cz, notches)) = cut
+        && !notches.is_empty()
+        && cz > 0.15
+        && cz < to - 0.15
+    {
+        let r = tree.radius(cz).max(0.04);
+        let max_d = notches
+            .iter()
+            .map(|&(_, d)| d)
+            .fold(0.0, f64::max)
+            .min(1.85 * r);
+        let h_cut = (0.45 * max_d).clamp(0.06, 0.28);
+        let z0 = (cz - h_cut).max(0.05);
+        let z1 = (cz + h_cut).min(to - 0.05);
+        stem_curved(out, tree, form, (0.0, z0), at, 2, true);
+        stem_curved(out, tree, form, (z1, to), at, n.max(2), false);
+        let (az, _) = notches
+            .iter()
+            .copied()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap_or((0.0, max_d));
+        let (sa, ca) = det::sin_cos(az);
+        let hinge_r = (r - 0.42 * max_d).max(0.025);
+        let shift = DVec3::new(-ca, -sa, 0.0) * (0.42 * max_d);
+        let bow = stem_bow(at.key, cz, tree.height, form.trunk_curve);
+        rod(
+            &mut out.things,
+            at,
+            (
+                bow + shift + DVec3::new(0.0, 0.0, z0),
+                bow + shift + DVec3::new(0.0, 0.0, z1),
+            ),
+            (hinge_r, hinge_r),
+            Made::Built,
+            at.key * 131 + 1,
+        );
+        let floor_c = bow + DVec3::new(ca * (r - 0.55 * max_d), sa * (r - 0.55 * max_d), z0 + 0.01);
+        let roof_c = bow + DVec3::new(ca * (r * 0.92), sa * (r * 0.92), z1 - 0.01);
+        rod(
+            &mut out.things,
+            at,
+            (floor_c, roof_c),
+            (0.035_f64.min(r * 0.3), 0.025_f64.min(r * 0.25)),
+            Made::Built,
+            at.key * 131 + 2,
+        );
+        return;
+    }
+
+    stem_curved(out, tree, form, (0.0, to), at, n, true);
+}
+
+fn stem_curved<F: Fn(DVec3) -> DVec3>(
+    out: &mut PhysicsSnapshot,
+    tree: &Tree,
+    form: TreeForm,
     (from, to): (f64, f64),
     at: &Placing<F>,
     n: usize,
+    with_flare: bool,
 ) {
-    #[allow(clippy::cast_precision_loss)]
-    let step = (to - from) / n as f64;
-    for k in 0..n {
-        #[allow(clippy::cast_precision_loss)]
-        let (a, b) = (from + step * k as f64, from + step * (k + 1) as f64);
-        let z = |h: f64| DVec3::new(0.0, 0.0, h);
-        let radii = (tree.radius(a).max(0.004), tree.radius(b));
-        log(
+    let mut start = from;
+    if with_flare && from < 0.05 && to > 1.2 && form.root_flare > 1.02 {
+        let flare_top = 1.25_f64.min(to);
+        let ra = tree.radius(0.0).max(0.01) * form.root_flare;
+        let rb = tree.radius(flare_top).max(0.008);
+        let p0 = DVec3::new(0.0, 0.0, -0.08);
+        let p1 = stem_bow(at.key, flare_top, tree.height, form.trunk_curve)
+            + DVec3::new(0.0, 0.0, flare_top);
+        rod(
             &mut out.things,
             at,
-            (z(a), z(b)),
-            radii,
+            (p0, p1),
+            (ra, rb),
+            Made::Log(at.species),
+            at.key * 64 + 63,
+        );
+        start = flare_top;
+    }
+    let segs = n.max(1);
+    #[allow(clippy::cast_precision_loss)]
+    let step = (to - start) / segs as f64;
+    if step <= 1e-4 {
+        return;
+    }
+    for k in 0..segs {
+        #[allow(clippy::cast_precision_loss)]
+        let (a, b) = (start + step * k as f64, start + step * (k + 1) as f64);
+        let pa = stem_bow(at.key, a, tree.height, form.trunk_curve) + DVec3::new(0.0, 0.0, a);
+        let pb = stem_bow(at.key, b, tree.height, form.trunk_curve) + DVec3::new(0.0, 0.0, b);
+        let ra = tree.radius(a).max(0.006);
+        let rb = tree.radius(b).max(0.004);
+        rod(
+            &mut out.things,
+            at,
+            (pa, pb),
+            (ra, rb),
+            Made::Log(at.species),
             at.key * 64 + k as u64,
         );
     }
 }
 
-/// Whether `species`' foliage is drawn in tiers (a cone's crown: a conifer's whorls) or clumps.
-fn tiered(species: &Species) -> bool {
-    species.crown.outline == Outline::Cone
-}
-
-/// `part`'s branches of `tree`, each a tapering branch, and their foliage: a tier about the stem
-/// at each whorl (a conifer), or a clump along each branch.
-pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
+/// Felled log stem, progressively revealing clean bright peeled sapwood (`Made::Built`) along
+/// `debarked` (`0.0..=1.0`) as the player strips its bark.
+pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,
-    part: &Part,
+    (from, to): (f64, f64),
     at: &Placing<F>,
-    species: &Species,
+    n: usize,
+    debarked: f64,
 ) {
-    let kept = tree.kept(part);
-    let tiers = tiered(species);
-    for (j, &(k, b)) in kept.iter().enumerate() {
-        let node = &tree.nodes[k];
-        let branch = &node.branches[b];
-        let d = branch.direction();
-        let base = DVec3::new(0.0, 0.0, node.z);
-        let key = at.key * 4096 + 64 + j as u64;
-        log(
-            &mut out.things,
-            at,
-            (base, base + d * branch.length),
-            (branch.radius, 0.2 * branch.radius),
-            key,
-        );
-        if tiers {
-            continue;
+    let frac = debarked.clamp(0.0, 1.0);
+    let split = from + (to - from) * frac;
+    let draw_span = |out: &mut PhysicsSnapshot, a: f64, b: f64, made: Made, salt: u64| {
+        if b - a < 0.02 {
+            return;
         }
-        let l = branch.length;
-        let centre = (at.place)(base + d * (0.62 * l));
-        out.foliage.push(Foliage {
-            centre,
-            // Its x along the branch's way about the stem.
-            turn: up_the_stem(at.turn) * DQuat::from_rotation_y(branch.azimuth),
-            half: DVec3::new(0.42 * l, 0.3 * l, 0.36 * l).max(DVec3::splat(0.12)),
-            mass: Mass::Clump,
-            species: at.species,
-        });
-    }
-    if !tiers {
-        return;
-    }
-    let mut whorls: Vec<usize> = kept.iter().map(|kb| kb.0).collect();
-    whorls.dedup();
-    for k in whorls {
-        let node = &tree.nodes[k];
-        let reach = (kept.iter().filter(|kb| kb.0 == k))
-            .map(|kb| {
-                let b = &node.branches[kb.1];
-                creeer_math::det::sin(b.angle) * b.length
-            })
-            .fold(0.0, f64::max);
-        let drop = 0.9 * species.branching.spacing + 0.25 * reach;
-        out.foliage.push(Foliage {
-            centre: (at.place)(DVec3::new(0.0, 0.0, node.z - 0.35 * drop)),
-            turn: up_the_stem(at.turn),
-            half: DVec3::new(reach.max(0.2), 0.5 * drop, reach.max(0.2)),
-            mass: Mass::Tier,
-            species: at.species,
-        });
-    }
-}
-
-/// `stem`'s crown as `masses` masses over its outline: a conifer's as tiers up it (one: a whole
-/// spire), others' as clumps about it (one: a single mass).
-pub(crate) fn crown<F: Fn(DVec3) -> DVec3>(
-    out: &mut PhysicsSnapshot,
-    stem: &Tree,
-    species: &Species,
-    at: &Placing<F>,
-    masses: usize,
-) {
-    let length = stem.height - stem.crown_base;
-    let widest = species.crown.radius.0 + species.crown.radius.1 * stem.dbh;
-    let up = up_the_stem(at.turn);
-    let mut push = |z: f64, out_by: DVec3, half: DVec3, mass: Mass| {
-        out.foliage.push(Foliage {
-            centre: (at.place)(DVec3::new(0.0, 0.0, z) + out_by),
-            turn: up,
-            half,
-            mass,
-            species: at.species,
-        });
-    };
-    if masses <= 1 {
-        let mid = stem.crown_base + 0.5 * length;
-        let reach = if tiered(species) {
-            widest
-        } else {
-            0.8 * widest
-        };
-        let mass = if tiered(species) {
-            Mass::Spire
-        } else {
-            Mass::Clump
-        };
-        push(
-            mid,
-            DVec3::ZERO,
-            DVec3::new(reach, 0.5 * length, reach),
-            mass,
-        );
-        return;
-    }
-    // A conifer's tiers up the stem; others' clumps twice as many, round the stem (each turned
-    // a golden angle on from the one below), about a clump at its middle that fills it.
-    let tiers = tiered(species);
-    let count = if tiers { masses } else { 2 * masses };
-    #[allow(clippy::cast_precision_loss)]
-    let n = count as f64;
-    if !tiers {
-        let mid = stem.crown_base + 0.5 * length;
-        let size = 0.55 * widest;
-        push(
-            mid,
-            DVec3::ZERO,
-            DVec3::new(size, 0.4 * length, size),
-            Mass::Clump,
-        );
-    }
-    for k in 0..count {
+        let segs = n.max(1);
         #[allow(clippy::cast_precision_loss)]
-        let u = (k as f64 + 0.5) / n;
-        let z = stem.crown_base + length * u;
-        let reach = widest * species.crown.outline.reach((stem.height - z) / length);
-        if tiers {
-            let thick = 1.7 * length / n;
-            let half = DVec3::new(reach.max(0.2), 0.5 * thick, reach.max(0.2));
-            push(z - 0.2 * thick, DVec3::ZERO, half, Mass::Tier);
-        } else {
+        let step = (b - a) / segs as f64;
+        for k in 0..segs {
             #[allow(clippy::cast_precision_loss)]
-            let a = k as f64 * 2.4 + (at.key % 7) as f64;
-            let (s, c) = creeer_math::det::sin_cos(a);
-            let off = DVec3::new(c, s, 0.0) * (0.5 * reach);
-            let size = (0.55 * reach).max(0.25);
-            let half = DVec3::new(size, 0.8 * size.min(0.5 * length), size);
-            push(z, off, half, Mass::Clump);
+            let (z0, z1) = (a + step * k as f64, a + step * (k + 1) as f64);
+            let r_scale = if made == Made::Built { 0.94 } else { 1.0 };
+            rod(
+                &mut out.things,
+                at,
+                (DVec3::new(0.0, 0.0, z0), DVec3::new(0.0, 0.0, z1)),
+                (
+                    (tree.radius(z0) * r_scale).max(0.005),
+                    (tree.radius(z1) * r_scale).max(0.004),
+                ),
+                made,
+                at.key * 64 + salt + k as u64,
+            );
         }
+    };
+    if frac > 0.01 {
+        draw_span(out, from, split, Made::Built, 0);
+    }
+    if frac < 0.99 {
+        draw_span(out, split, to, Made::Log(at.species), 32);
     }
 }
 
@@ -265,7 +303,6 @@ pub fn draw(
                 frame: Frame64::new(origin + f.centre, f.turn),
                 scale: (f.half * 2.0).as_vec3(),
                 material: Material::dielectric([1.0; 3], 0.8),
-                // The forest is an overlay's surroundings, left as it is (G2.11 L2).
                 heat: Some(creeer_render::SURROUNDINGS),
             },
         );

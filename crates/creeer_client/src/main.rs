@@ -41,6 +41,7 @@
 //! `creeer_client --bridge` starts at the bridge site (G2.11, ADR-0039; `bridge_site.rs`): a
 //! creative game beside a gully, the timber for a footbridge and its loads a few steps away.
 
+mod action_wheel;
 mod animate;
 mod app;
 mod bindings;
@@ -169,6 +170,7 @@ mod system_sim;
 mod system_ui;
 mod system_view;
 mod terrain_mesh;
+mod tree_canopy;
 mod tree_draw;
 mod tree_view;
 mod water_bench;

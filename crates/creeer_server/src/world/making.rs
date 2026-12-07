@@ -117,10 +117,12 @@ impl ServerWorld {
         self.note(by, note);
     }
 
-    /// Avatar `by` strips bark from the branch in its hands: the strip into the first pocket it
-    /// fits, or down beside.
+    /// Avatar `by` strips bark from the branch in its hands, or debarks a felled limbed log within
+    /// reach in methodical passes (`+20%` per pass → clean sapwood + bark strips, G3.1 Phase 3).
     pub(super) fn strip(&mut self, by: EntityId) -> Result<(), String> {
-        let held = self.carried(by).ok_or("nothing in the hands to strip")?;
+        let Some(held) = self.carried(by) else {
+            return self.debark_nearest_log(by);
+        };
         let Some(Item::Piece(branch, _)) = self.items.bodies.get(&held) else {
             return Err("bark strips from a branch: hold one".into());
         };
@@ -245,6 +247,69 @@ impl ServerWorld {
         self.let_go(by);
         self.remove_item(held);
         self.put_in_hands(by, item)
+    }
+
+    /// Strips one methodical pass (`+20%`) of bark off the nearest felled limbed log within reach
+    /// of avatar `by`, spawning a real bark strip and revealing clean sapwood on the log.
+    fn debark_nearest_log(&mut self, by: EntityId) -> Result<(), String> {
+        let hands = self.hands_point(by);
+        let max_dist = creeer_sim::reach::REACH + 1.5;
+        let target = self
+            .trees
+            .parts
+            .iter()
+            .filter_map(|(&id, part)| {
+                let i = self.index(id)?;
+                let pos = self.world.bodies[i].structure.position[0];
+                let d = (pos - hands).length();
+                (d <= max_dist).then_some((id, part.clone(), pos, d))
+            })
+            .min_by(|a, b| a.3.total_cmp(&b.3));
+        let Some((id, part, pos, _)) = target else {
+            return Err("nothing in the hands or felled log in reach to debark".into());
+        };
+        let forest = self.trees.forest.as_ref().ok_or("no forest")?;
+        let tree = forest.grow_part(&part).ok_or("tree missing")?;
+        if !tree.kept(&part).is_empty() {
+            return Err("limb the branches off this trunk first before debarking".into());
+        }
+        let sp_name = forest.species[usize::from(part.species)].name.clone();
+        let cur = self.trees.debarked.get(&id).copied().unwrap_or(0);
+        if cur >= 100 {
+            return Err("log is already debarked clean sapwood".into());
+        }
+        let next = cur.saturating_add(20).min(100);
+        self.trees.debarked.insert(id, next);
+        self.changed.push(id);
+        let densities = self.items.densities.as_ref().ok_or("no materials")?;
+        let bast = densities.of(BAST).ok_or("no bast in the packs")?;
+        let len = ((part.to - part.from) * 0.20).clamp(0.25, 0.90);
+        let strip = Item::Piece(
+            Piece::solid(
+                BAST,
+                bast,
+                Form::Block {
+                    size: DVec3::new(len, 0.08, making::BARK),
+                },
+            ),
+            Vec::new(),
+        );
+        let up = character::plumb(&self.world, pos);
+        let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+        self.lay(
+            strip,
+            pos + side * 0.25 + up * 0.15,
+            DQuat::from_rotation_arc(DVec3::Z, up),
+        );
+        if next >= 100 {
+            self.note(
+                by,
+                format!("debarked {sp_name} log (100%): clean sapwood ready"),
+            );
+        } else {
+            self.note(by, format!("stripped bark from {sp_name} log ({next}%)"));
+        }
+        Ok(())
     }
 }
 

@@ -5,18 +5,18 @@
 use creeer_building::draft::{CrossRef, Guide, PlannedMember};
 use creeer_ui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 
-pub(super) const PAPER_BG: Color32 = Color32::from_rgb(252, 251, 247);
-pub(super) const PAPER_EDGE: Color32 = Color32::from_rgb(198, 192, 180);
-pub(super) const INK: Color32 = Color32::from_rgb(30, 32, 38);
-pub(super) const RED_PENCIL: Color32 = Color32::from_rgb(176, 54, 42);
-pub(super) const GRAPHITE: Color32 = Color32::from_rgb(112, 118, 126);
+pub(super) const PAPER_BG: Color32 = Color32::WHITE;
+pub(super) const PAPER_EDGE: Color32 = Color32::from_rgb(206, 210, 218);
+pub(super) const INK: Color32 = Color32::from_rgb(22, 24, 30);
+pub(super) const RED_PENCIL: Color32 = Color32::from_rgb(186, 48, 38);
+pub(super) const GRAPHITE: Color32 = Color32::from_rgb(112, 118, 128);
 
-// Subtle uniform graph-paper squares (no Desmos coordinate axes or edge numbers).
-const QUAD_MINOR: Color32 = Color32::from_rgb(241, 244, 246);
-const QUAD_MAJOR: Color32 = Color32::from_rgb(225, 232, 238);
-const HATCH: Color32 = Color32::from_rgb(154, 152, 146);
-const MEMBER_WASH: Color32 = Color32::from_rgba_premultiplied(240, 236, 226, 175);
-const SELECTED_WASH: Color32 = Color32::from_rgba_premultiplied(248, 226, 220, 190);
+// Subtle cool-white graph-paper squares (crisp pure white drafting paper, no Desmos axes).
+const QUAD_MINOR: Color32 = Color32::from_rgb(242, 246, 250);
+const QUAD_MAJOR: Color32 = Color32::from_rgb(224, 232, 242);
+const HATCH: Color32 = Color32::from_rgb(156, 160, 168);
+const MEMBER_WASH: Color32 = Color32::from_rgba_premultiplied(240, 243, 248, 170);
+const SELECTED_WASH: Color32 = Color32::from_rgba_premultiplied(255, 224, 218, 210);
 const CROSS_REF: Color32 = Color32::from_rgb(146, 156, 166);
 
 pub(super) fn sheet_to_screen(rect: Rect, pan: [f64; 2], zoom: f64, p: [f64; 2]) -> Pos2 {

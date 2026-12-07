@@ -7,7 +7,7 @@
 //! laid as the server lays them, for the avatar's prediction.
 
 use crate::physics_sandbox::PhysicsSnapshot;
-use crate::tree_draw::{Placing, branches, crown, stem as stem_logs};
+use crate::tree_draw::{Placing, branches, crown, felled_stem, standing_stem};
 use creeer_math::glam::DVec3;
 use creeer_net::entity::Kind;
 use creeer_physics::world::shape::StaticShape;
@@ -19,15 +19,15 @@ use std::sync::Arc;
 
 /// How far from the camera trees are drawn (m), with their branches, and in layers.
 const DRAWN: f64 = 160.0;
-const BRANCHES: f64 = 10.0;
-const LAYERS: f64 = 50.0;
+const BRANCHES: f64 = 28.0;
+const FORKS: f64 = 18.0;
+const LAYERS: f64 = 55.0;
 /// The camera moves this far before the cells are gathered again (m).
 const REGATHER: f64 = 10.0;
 /// Beyond `LAYERS`, stems thinner than this (m) are not drawn.
-const FAR_STEMS: f64 = 0.15;
-/// A stem drawn near is this many logs (their linear taper within a centimetre of the stem's:
-/// ADR-0041).
-const SEGMENTS: usize = 3;
+const FAR_STEMS: f64 = 0.14;
+/// A stem drawn near is this many organically curved segments.
+const SEGMENTS: usize = 5;
 /// Between `BRANCHES` and `LAYERS`, a crown is this many tiers or clumps.
 const MASSES: usize = 5;
 
@@ -126,7 +126,11 @@ impl TreeView {
                 continue;
             }
             let species = &self.forest.species[usize::from(t.species)];
-            let felled = c.trees.get(&t.id).filter(|cut| cut.felled).map(|cut| cut.z);
+            let cut_info = c.trees.get(&t.id);
+            let felled = cut_info.filter(|cut| cut.felled).map(|cut| cut.z);
+            let active_cut = cut_info
+                .filter(|cut| !cut.felled && !cut.notches.is_empty())
+                .map(|cut| (cut.z, cut.notches.as_slice()));
             let stem = Tree::stem_only(species, t.dbh);
             let tree = self.grown.get(&t.id).unwrap_or(&stem);
             let to = felled.unwrap_or(tree.height);
@@ -138,13 +142,14 @@ impl TreeView {
             };
             // Far, a thin stem is under a pixel: its crown alone.
             if d < LAYERS || t.dbh > FAR_STEMS || felled.is_some() {
-                // A stump is one piece; a stem in pieces whose ends meet within the crown.
                 let n = if felled.is_some() || d >= LAYERS {
                     1
-                } else {
+                } else if d < BRANCHES {
                     SEGMENTS
+                } else {
+                    2
                 };
-                stem_logs(out, tree, (0.0, to), &at, n);
+                standing_stem(out, tree, species, to, &at, n, d < BRANCHES, active_cut);
             }
             if felled.is_some() {
                 continue;
@@ -158,7 +163,7 @@ impl TreeView {
                     to: tree.height,
                     cut: Vec::new(),
                 };
-                branches(out, tree, &all, &at, species);
+                branches(out, tree, &all, &at, species, true, d < FORKS);
             } else {
                 let masses = if d < LAYERS { MASSES } else { 1 };
                 crown(out, &stem, species, &at, masses);
@@ -201,8 +206,15 @@ impl TreeView {
             } else {
                 1
             };
-            stem_logs(out, tree, (p.from, p.to), &at, n);
-            branches(out, tree, &part, &at, species);
+            felled_stem(
+                out,
+                tree,
+                (p.from, p.to),
+                &at,
+                n,
+                f64::from(p.debarked) / 100.0,
+            );
+            branches(out, tree, &part, &at, species, false, true);
         }
     }
 

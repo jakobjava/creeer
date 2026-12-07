@@ -111,8 +111,10 @@ impl Running {
                 true
             }
             Action::MechPalette if self.planet.is_some() => {
-                if let Some(p) = &mut self.planet {
-                    p.mech.open = !p.mech.open;
+                if let Some(p) = &mut self.planet
+                    && let Some(choice) = p.mech.wheel.toggle_or_confirm()
+                {
+                    crate::hud::apply_wheel(choice, p, &mut self.screen);
                 }
                 self.release_keys();
                 true

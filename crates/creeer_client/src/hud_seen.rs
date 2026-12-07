@@ -193,8 +193,19 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
                 aimed.standing = standing;
             }
         }
-        if let Some(Kind::Tree(_)) = kind {
+        if let Some(Kind::Tree(tp)) = kind {
             aimed.part = true;
+            let len = (tp.to - tp.from).max(0.0);
+            if tp.debarked >= 100 {
+                name = format!("debarked log ({len:.1} m, clean sapwood)");
+            } else if tp.debarked > 0 {
+                name = format!(
+                    "log ({len:.1} m, {}% debarked · X: strip bark)",
+                    tp.debarked
+                );
+            } else {
+                name = format!("felled log ({len:.1} m, bark on · X: debark)");
+            }
         }
         // Whether it is fastened to anything the client is not told: U is offered on any part.
         aimed.built = aimed.part;

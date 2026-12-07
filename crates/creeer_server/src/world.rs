@@ -234,11 +234,14 @@ impl ServerWorld {
     fn add_unlifted_as(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
+        let idx = self.ids.len();
         self.world.add(body);
-        self.index.insert(id, self.ids.len());
+        self.index.insert(id, idx);
         self.ids.push(id);
         if player.is_some() {
             self.people.insert(id, people::Person::default());
+            // Avatars are predicted without Surroundings; spare them from ambient wind drift.
+            self.surroundings.spare(idx);
         }
         self.players.push(player);
         id

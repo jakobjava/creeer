@@ -74,6 +74,7 @@ pub struct MechPlacer {
     pub(crate) queue: Vec<Command>,
     pub(crate) meshes: crate::mech_meshes::MechMeshes,
     pub carve: crate::carve_ui::CarveJig,
+    pub wheel: crate::action_wheel::ActionWheel,
     pub carved_part: Option<crate::carve_ui::CarvedPart>,
 }
 
@@ -100,6 +101,7 @@ impl Default for MechPlacer {
             queue: Vec::new(),
             meshes: crate::mech_meshes::MechMeshes::default(),
             carve: crate::carve_ui::CarveJig::default(),
+            wheel: crate::action_wheel::ActionWheel::default(),
             carved_part: None,
         }
     }

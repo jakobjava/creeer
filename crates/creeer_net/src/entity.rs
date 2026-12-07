@@ -156,6 +156,8 @@ pub struct TreePart {
     pub cut: Vec<u8>,
     pub centre: DVec3,
     pub hull: Vec<DVec3>,
+    /// Percentage of bark stripped from this felled log (`0..=100`, G3.1 Phase 3).
+    pub debarked: u8,
 }
 
 impl Encode for EntityId {
@@ -272,6 +274,7 @@ impl Encode for Kind {
                 w.bytes_with_length(&t.cut);
                 w.put(&t.centre);
                 w.put(&t.hull);
+                w.u8(t.debarked);
             }
         }
     }
@@ -342,6 +345,7 @@ impl Decode for Kind {
                 cut: r.bytes_with_length()?.to_vec(),
                 centre: r.get()?,
                 hull: r.get()?,
+                debarked: r.u8()?.min(100),
             }),
             _ => return Err(r.error("unknown kind of entity")),
         })

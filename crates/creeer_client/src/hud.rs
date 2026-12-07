@@ -81,6 +81,9 @@ pub(crate) fn draw(
     if let Some(part) = planet.mech.carve.finished.take() {
         planet.mech.arm_carved(part);
     }
+    if let Some(choice) = planet.mech.wheel.draw(ctx) {
+        apply_wheel(choice, planet, screen);
+    }
     planet.mech.window(ctx);
     if screen.kit {
         let take = game.bindings.name(Action::Take);
@@ -142,4 +145,45 @@ fn first_hint(ctx: &egui::Context, game: &GameSettings) {
     };
     let top = ctx.content_rect().center_top() + egui::vec2(0.0, 56.0);
     paint::strip(&painter, top, &[row]);
+}
+
+/// Applies a selection from the `Tab` Radial Action Wheel.
+pub(crate) fn apply_wheel(
+    choice: crate::action_wheel::WheelChoice,
+    planet: &mut PlanetView,
+    screen: &mut Screen,
+) {
+    use crate::action_wheel::WheelChoice;
+    match choice {
+        WheelChoice::DraftPaper => {
+            planet.mech.open = false;
+            planet.mech.carve.open = false;
+            planet.draft.pad.open = true;
+        }
+        WheelChoice::CarvingJig => {
+            planet.mech.open = false;
+            planet.draft.pad.open = false;
+            planet.mech.carve.open = true;
+        }
+        WheelChoice::Mechanical => {
+            planet.draft.pad.open = false;
+            planet.mech.carve.open = false;
+            planet.mech.open = true;
+        }
+        WheelChoice::BuildKit => {
+            screen.kit = !screen.kit;
+        }
+        WheelChoice::MeasureTape => {
+            planet.draft.measure.toggle();
+        }
+        WheelChoice::StakeDrawing => {
+            planet.draft.toggle_stake();
+        }
+        WheelChoice::Inventory => {
+            planet.inventory = !planet.inventory;
+        }
+        WheelChoice::StressView => {
+            planet.stress.on = !planet.stress.on;
+        }
+    }
 }

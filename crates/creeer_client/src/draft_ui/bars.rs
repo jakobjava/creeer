@@ -8,8 +8,8 @@ use creeer_building::carve::CarvePattern;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
 use creeer_ui::egui::{self, Color32, RichText, Stroke, Vec2};
 
-const TAB_INACTIVE: Color32 = Color32::from_rgb(236, 232, 223);
-const SLIP_BG: Color32 = Color32::from_rgb(248, 245, 238);
+const TAB_INACTIVE: Color32 = Color32::from_rgb(240, 242, 246);
+const SLIP_BG: Color32 = Color32::WHITE;
 
 impl DraftPad {
     /// Physical index tabs peeking above the top edge of the white paper sheet.
@@ -269,6 +269,13 @@ impl DraftPad {
             if ui.button("Flip L/R").clicked() {
                 self.push_undo();
                 self.folio.sheets[self.active_sheet].mirror_u(0.0);
+            }
+            if ui.button("Clear Page").clicked() {
+                self.push_undo();
+                let s = &mut self.folio.sheets[self.active_sheet];
+                s.members.clear();
+                s.guides.clear();
+                self.selected = None;
             }
             if self.folio.sheets.len() > 1 && ui.button("Tear Page").clicked() {
                 self.push_undo();

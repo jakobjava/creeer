@@ -46,6 +46,23 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
     let cross_refs = pad.folio.cross_references(pad.active_sheet);
     draw_cross_refs(&painter, paper, pad.pan, pad.zoom, &cross_refs);
 
+    let raw_hover = response
+        .hover_pos()
+        .filter(|p| paper.contains(*p))
+        .map(|pos| screen_to_sheet(paper, pad.pan, pad.zoom, pos));
+    let hit_tol = 16.0 / pad.zoom;
+    // Live hover highlight under Eraser (uses raw unsnapped pointer so clicking never misses!).
+    let erase_hover = if pad.tool == DraftTool::Select
+        && let Some(raw) = raw_hover
+        && let Some(sheet) = pad.folio.sheets.get(pad.active_sheet)
+    {
+        hit_member(sheet, raw, hit_tol)
+            .map(Selection::Member)
+            .or_else(|| hit_guide(sheet, raw, hit_tol).map(Selection::Guide))
+    } else {
+        None
+    };
+
     if let Some(sheet) = pad.folio.sheets.get(pad.active_sheet) {
         for (i, g) in sheet.guides.iter().enumerate() {
             draw_guide(
@@ -54,7 +71,8 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
                 pad.pan,
                 pad.zoom,
                 g,
-                pad.selected == Some(Selection::Guide(i)),
+                pad.selected == Some(Selection::Guide(i))
+                    || erase_hover == Some(Selection::Guide(i)),
             );
         }
         for (i, m) in sheet.members.iter().enumerate() {
@@ -64,50 +82,72 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
                 pad.pan,
                 pad.zoom,
                 m,
-                pad.selected == Some(Selection::Member(i)),
+                pad.selected == Some(Selection::Member(i))
+                    || erase_hover == Some(Selection::Member(i)),
             );
         }
     }
 
     let typed_len = pad.typed_len.trim().parse::<f64>().ok();
     let snap_radius = 14.0 / pad.zoom;
-    let hover = response
-        .hover_pos()
-        .filter(|p| paper.contains(*p))
-        .map(|pos| {
-            let raw = screen_to_sheet(paper, pad.pan, pad.zoom, pos);
-            let sheet = &pad.folio.sheets[pad.active_sheet];
-            snap_point(
-                raw,
-                pad.drag_start,
-                sheet,
-                &cross_refs,
-                pad.snap,
-                snap_radius,
-                typed_len,
-            )
-        });
+    let hover = raw_hover.map(|raw| {
+        let sheet = &pad.folio.sheets[pad.active_sheet];
+        snap_point(
+            raw,
+            pad.drag_start,
+            sheet,
+            &cross_refs,
+            pad.snap,
+            snap_radius,
+            typed_len,
+        )
+    });
 
     if pad.tool == DraftTool::Carve {
         super::carve_draw::draw_carve_sheet(pad, &painter, paper, hover.map(|(p, _)| p));
-    } else if let Some((pt, kind)) = hover {
+    } else if pad.tool != DraftTool::Select
+        && let Some((pt, kind)) = hover
+    {
         draw_preview(pad, &painter, paper, pt, kind);
     }
 
     if response.clicked_by(egui::PointerButton::Secondary) {
         if pad.tool == DraftTool::Carve {
             pad.carve_pattern.sector_points.pop();
-        } else {
+        } else if pad.drag_start.is_some() {
             pad.drag_start = None;
             pad.typed_len.clear();
+        } else if let Some(raw) = raw_hover {
+            // Quick right-click erase on any hovered stroke when not mid-draw.
+            erase_at(pad, raw, hit_tol);
         }
     }
-    if response.clicked_by(egui::PointerButton::Primary)
+    if pad.tool == DraftTool::Select {
+        if (response.clicked_by(egui::PointerButton::Primary)
+            || response.dragged_by(egui::PointerButton::Primary))
+            && let Some(raw) = raw_hover
+        {
+            erase_at(pad, raw, hit_tol);
+        }
+    } else if response.clicked_by(egui::PointerButton::Primary)
         && let Some((pt, _)) = hover
     {
         handle_left_click(pad, pt);
     }
     draw_corner_stamp(pad, &painter, paper);
+}
+
+fn erase_at(pad: &mut DraftPad, raw: [f64; 2], tol: f64) {
+    let hit = {
+        let sheet = &pad.folio.sheets[pad.active_sheet];
+        hit_member(sheet, raw, tol)
+            .map(Selection::Member)
+            .or_else(|| hit_guide(sheet, raw, tol).map(Selection::Guide))
+    };
+    if let Some(sel) = hit {
+        pad.selected = Some(sel);
+        pad.delete_selected();
+    }
 }
 
 fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {

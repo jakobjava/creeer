@@ -13,7 +13,7 @@ pub(super) fn a_tree(w: &ServerWorld) -> (Standing, Tree) {
     let spawn = w.spawn();
     let mut near: Vec<Standing> = (forest.cells_near(spawn, 40.0).into_iter())
         .flat_map(|c| forest.in_cell(&w.terrain, c))
-        .filter(|t| (0.15..0.3).contains(&t.dbh))
+        .filter(|t| (0.20..0.35).contains(&t.dbh))
         .collect();
     near.sort_by(|a, b| {
         (a.base - spawn)
@@ -79,9 +79,9 @@ pub(super) fn chop(
             let started = std::time::Instant::now();
             w.step();
             worst = worst.max(started.elapsed().as_secs_f64() * 1e3);
-        }
-        if done(w) {
-            return (blow, worst);
+            if done(w) {
+                return (blow, worst);
+            }
         }
     }
     panic!("not done in {most} blows");
@@ -127,12 +127,15 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
     // The notch, from the east, half through.
     stand(&mut w, ada, &t, east, r + 0.6);
     let half = |w: &ServerWorld| {
-        let cut = &w.trees.cuts[&t.id];
-        cut.notches(r).iter().any(|n| n.depth >= r)
+        w.trees
+            .cuts
+            .get(&t.id)
+            .is_some_and(|cut| cut.notches(r).iter().any(|n| n.depth >= r))
     };
     let (notch, _) = chop(&mut w, ada, &t, 400, half);
     // The back cut, from the west, until it goes.
     stand(&mut w, ada, &t, -east, r + 0.6);
+    wait(&mut w, ada, 90);
     let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
     let (back, worst) = chop(&mut w, ada, &t, 400, felled);
     let (&id, part) = w.trees.parts.iter().next().expect("its part a body");
@@ -295,6 +298,50 @@ fn a_branch_carried_into_a_trunk_stays_steady_in_the_hands() {
     );
     assert!(most < 10.0, "spins at {most} rad/s");
     let _ = tree;
+}
+
+#[test]
+fn felled_limbed_log_debarks_in_passes_and_spawns_bark_strips() {
+    let (mut w, ada, t, tree, east) = feller();
+    let base = t.base;
+    let piece = creeer_sim::trees::Part {
+        species: t.species,
+        seed: t.seed,
+        dbh: t.dbh,
+        from: 0.5,
+        to: 3.0_f64.min(tree.crown_base - 0.1).max(1.5),
+        cut: tree
+            .nodes
+            .iter()
+            .map(|n| u8::try_from(n.branches.len()).unwrap_or(0))
+            .collect(),
+    };
+    let hull = tree.part_hull(&piece);
+    let body = super::felling::part_body(&tree, &piece, &hull, (base + east * 1.2, t.turn))
+        .expect("log body");
+    let log_id = w.add_body(body, None);
+    w.trees.parts.insert(log_id, piece);
+    let pos = w.world.bodies[w.index(log_id).unwrap()].structure.position[0];
+    let feet = w.ground_under(pos + east * 0.8);
+    put(&mut w, ada, feet);
+    let before_laid = w.items.laid.len();
+    for pass in 1..=5_u8 {
+        w.apply(&Command::Strip, Some(ada))
+            .expect("debark pass succeeds");
+        assert_eq!(w.trees.debarked.get(&log_id).copied(), Some(pass * 20));
+    }
+    assert!(
+        w.items.laid.len() >= before_laid + 5,
+        "bark strips spawned on ground"
+    );
+    let tp = w
+        .tree_part(w.index(log_id).unwrap())
+        .expect("replicated tree part");
+    assert_eq!(tp.debarked, 100);
+    assert!(
+        w.apply(&Command::Strip, Some(ada)).is_err(),
+        "already 100% debarked"
+    );
 }
 
 /// Trees that do not load stop the world being made, as its species do. They were dropped for

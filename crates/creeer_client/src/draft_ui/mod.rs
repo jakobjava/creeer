@@ -256,7 +256,7 @@ impl DraftPad {
                     let canvas_h = (sheet_h - 32.0).max(300.0);
                     canvas::draw_canvas(self, ui, egui::vec2(sheet_w, canvas_h));
                     let strip_frame = egui::Frame::NONE
-                        .fill(egui::Color32::from_rgb(246, 243, 236))
+                        .fill(egui::Color32::from_rgb(252, 252, 253))
                         .inner_margin(egui::Margin::symmetric(12, 6));
                     let resp = strip_frame.show(ui, |ui| {
                         ui.set_width(sheet_w - 24.0);

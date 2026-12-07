@@ -45,6 +45,8 @@ pub(crate) struct Trees {
     /// branches so far (limbing).
     pub(super) bucks: BTreeMap<EntityId, Cut>,
     pub(super) limbing: BTreeMap<EntityId, (usize, f64)>,
+    /// Debark progress (`0..=100`) per felled tree log (G3.1 Phase 3).
+    pub(super) debarked: BTreeMap<EntityId, u8>,
     /// The trees of the cells about what moves, as made; the cells waiting to be (a few a tick);
     /// and how many of the terrain's edits they have seen.
     pub(super) cells: BTreeMap<Cell, Vec<Standing>>,
@@ -296,6 +298,12 @@ impl ServerWorld {
             cut: part.cut.clone(),
             centre,
             hull,
+            debarked: self
+                .trees
+                .debarked
+                .get(&self.ids[index])
+                .copied()
+                .unwrap_or(0),
         })
     }
 }
