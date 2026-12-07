@@ -1,35 +1,36 @@
-//! 3D rendering of composable mechanical primitives, spinning parts, belts, and winch ropes
-//! (G3.1, ADR-0045). Uses `DemoMeshes` + `DebugLines` with client-side angle extrapolation.
+//! 3D rendering of composable mechanical primitives, extruded solid gears/pulleys/saws/cams,
+//! solid leather belts, and winch ropes (G3.1, ADR-0045).
 
 use crate::demo::DemoMeshes;
+use crate::mech_meshes::MechMeshes;
+use crate::mech_view_parts::{draw_belt, draw_blades, draw_cam, draw_winch};
 use crate::physics_view::add_box;
 use creeer_math::glam::{DMat3, DQuat, DVec3, Vec3};
 use creeer_math::{Frame64, det};
 use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
-use creeer_net::message::{MechBeltView, MechPartView, MechSpec};
-use creeer_render::{DebugLines, Instance, Material, Scene};
+use creeer_net::message::{MechPartView, MechSpec};
+use creeer_render::{DebugLines, Instance, Material, MeshArena, MeshId, Scene};
 use creeer_server::client::Connection;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
-const IRON: Material = Material::metal([0.36, 0.37, 0.39], 0.45);
-const STEEL: Material = Material::metal([0.74, 0.76, 0.78], 0.30);
-const TIMBER: Material = Material::dielectric([0.74, 0.56, 0.33], 0.78);
-const DARK_WOOD: Material = Material::dielectric([0.46, 0.32, 0.18], 0.82);
-const SAIL: Material = Material::dielectric([0.92, 0.89, 0.82], 0.85);
-const ROPE: Material = Material::dielectric([0.66, 0.54, 0.34], 0.90);
-const BRAKE_RED: Material = Material::dielectric([0.78, 0.24, 0.18], 0.65);
+pub(crate) const IRON: Material = Material::metal([0.34, 0.36, 0.38], 0.44);
+pub(crate) const STEEL: Material = Material::metal([0.76, 0.78, 0.81], 0.28);
+pub(crate) const TIMBER: Material = Material::dielectric([0.74, 0.56, 0.33], 0.76);
+pub(crate) const DARK_WOOD: Material = Material::dielectric([0.46, 0.31, 0.17], 0.80);
+pub(crate) const SAIL: Material = Material::dielectric([0.92, 0.89, 0.81], 0.86);
+pub(crate) const ROPE: Material = Material::dielectric([0.66, 0.54, 0.34], 0.90);
+pub(crate) const LEATHER: Material = Material::dielectric([0.28, 0.19, 0.12], 0.78);
+pub(crate) const BELT_SLIP_MAT: Material = Material::dielectric([0.95, 0.42, 0.10], 0.45);
+pub(crate) const BRAKE_RED: Material = Material::dielectric([0.78, 0.24, 0.18], 0.62);
 
-const BELT_GRIP: [f32; 4] = [0.24, 0.18, 0.12, 1.0];
-const BELT_SLIP: [f32; 4] = [0.95, 0.46, 0.12, 1.0];
-const ROPE_LINE: [f32; 4] = [0.76, 0.63, 0.38, 1.0];
-const ROPE_TAUT: [f32; 4] = [0.95, 0.82, 0.45, 1.0];
-const SAW_TOOTH: [f32; 4] = [0.90, 0.92, 0.95, 1.0];
+pub(crate) const ROPE_LINE: [f32; 4] = [0.76, 0.63, 0.38, 1.0];
+pub(crate) const ROPE_TAUT: [f32; 4] = [0.95, 0.82, 0.45, 1.0];
 
-/// Draws a unit cylinder scaled to `(radius, length)` along local `+Y`.
+/// Draws a unit-diameter (`radius = 0.5`) `DemoMeshes::cylinder` scaled to physical `(radius, length)`.
 #[allow(clippy::cast_possible_truncation)]
-fn cyl(
+pub(crate) fn cyl(
     scene: &mut Scene,
     meshes: &DemoMeshes,
     c: DVec3,
@@ -38,22 +39,42 @@ fn cyl(
     length: f64,
     material: Material,
 ) {
+    let diam = (2.0 * radius) as f32;
     scene.add(
         meshes.cylinder,
         Instance {
             frame: Frame64::new(c, q),
-            scale: Vec3::new(radius as f32, length as f32, radius as f32),
+            scale: Vec3::new(diam, length as f32, diam),
             material,
             heat: None,
         },
     );
 }
 
-fn bx(scene: &mut Scene, meshes: &DemoMeshes, c: DVec3, q: DQuat, half: DVec3, mat: Material) {
+pub(crate) fn solid(scene: &mut Scene, mesh: MeshId, c: DVec3, q: DQuat, material: Material) {
+    scene.add(
+        mesh,
+        Instance {
+            frame: Frame64::new(c, q),
+            scale: Vec3::ONE,
+            material,
+            heat: None,
+        },
+    );
+}
+
+pub(crate) fn bx(
+    scene: &mut Scene,
+    meshes: &DemoMeshes,
+    c: DVec3,
+    q: DQuat,
+    half: DVec3,
+    mat: Material,
+) {
     add_box(scene, meshes, DVec3::ZERO, (c, q, half), mat, None);
 }
 
-/// Builds an orthonormal basis `(u, v, axis)` with `axis` unit and `u` spun by `angle` (rad).
+/// Builds a right-handed orthonormal basis `(u, v, axis)` (`u × v = +axis`) spun by `angle` (rad).
 pub(crate) fn spin_frame(axis: DVec3, angle: f64) -> (DVec3, DVec3, DVec3) {
     let w = axis.normalize_or(DVec3::X);
     let ref_v = if w.y.abs() < 0.9 { DVec3::Y } else { DVec3::Z };
@@ -63,17 +84,34 @@ pub(crate) fn spin_frame(axis: DVec3, angle: f64) -> (DVec3, DVec3, DVec3) {
     (u0 * c + v0 * s, -u0 * s + v0 * c, w)
 }
 
-/// Quaternion aligning local `+Y` with `axis` and local `+X` with `u`.
-fn cyl_rot(u: DVec3, axis: DVec3) -> DQuat {
+/// Guaranteed right-handed (`det = +1`) rotation aligning local `+X` with `x` and local `+Y` with `y`.
+pub(crate) fn frame_rot(x: DVec3, y: DVec3) -> DQuat {
+    let x = x.normalize_or(DVec3::X);
+    let y = (y - x * y.dot(x))
+        .try_normalize()
+        .unwrap_or_else(|| x.any_orthonormal_vector());
+    let z = x.cross(y);
+    DQuat::from_mat3(&DMat3::from_cols(x, y, z)).normalize()
+}
+
+/// Right-handed rotation aligning local `+Y` with `axis` and local `+X` with `u`.
+pub(crate) fn cyl_rot(u: DVec3, axis: DVec3) -> DQuat {
     let y = axis.normalize_or(DVec3::Y);
     let x = (u - y * u.dot(y))
         .try_normalize()
         .unwrap_or_else(|| y.any_orthonormal_vector());
-    DQuat::from_mat3(&DMat3::from_cols(x, y, x.cross(y))).normalize()
+    frame_rot(x, y)
 }
 
 /// Draws every mechanical primitive, belt, and winch rope replicated in `c`.
-pub(crate) fn draw(scene: &mut Scene, lines: &mut DebugLines, meshes: &DemoMeshes, c: &Connection) {
+pub(crate) fn draw(
+    scene: &mut Scene,
+    lines: &mut DebugLines,
+    meshes: &DemoMeshes,
+    mech_meshes: &mut MechMeshes,
+    arena: &mut MeshArena,
+    c: &Connection,
+) {
     if c.mech.parts.is_empty() && c.mech.belts.is_empty() {
         return;
     }
@@ -83,17 +121,20 @@ pub(crate) fn draw(scene: &mut Scene, lines: &mut DebugLines, meshes: &DemoMeshe
     let poses = c.poses();
     for p in &c.mech.parts {
         let angle = (p.angle + p.speed * dt_since).rem_euclid(TAU);
-        draw_part(scene, lines, meshes, p, angle, &poses);
+        draw_part(scene, lines, meshes, mech_meshes, arena, p, angle, &poses);
     }
     for b in &c.mech.belts {
-        draw_belt(lines, b);
+        draw_belt(scene, meshes, b);
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_part(
     scene: &mut Scene,
     lines: &mut DebugLines,
     meshes: &DemoMeshes,
+    mech_meshes: &mut MechMeshes,
+    arena: &mut MeshArena,
     p: &MechPartView,
     angle: f64,
     poses: &BTreeMap<EntityId, Pose>,
@@ -101,255 +142,180 @@ fn draw_part(
     let (u, _, w) = spin_frame(p.axis, angle);
     let q = cyl_rot(u, w);
     match p.spec {
-        MechSpec::Axle { radius, length } => {
-            cyl(scene, meshes, p.pos, q, radius, length, TIMBER);
-            bx(
-                scene,
-                meshes,
-                p.pos + u * (radius * 0.92),
-                q,
-                DVec3::new(0.012, 0.45 * length, 0.014),
-                IRON,
-            );
-            let bq = cyl_rot(w.any_orthonormal_vector(), w);
-            let pad = (0.5 * length - 0.06).max(0.0);
-            let mat = if p.brake { BRAKE_RED } else { IRON };
-            for end in [-pad, pad] {
-                bx(
-                    scene,
-                    meshes,
-                    p.pos + w * end,
-                    bq,
-                    DVec3::new(radius * 1.45, 0.045, radius * 1.45),
-                    mat,
-                );
-            }
-        }
+        MechSpec::Axle { radius, length } => draw_axle(scene, meshes, p, q, u, w, radius, length),
         MechSpec::Gear { radius, teeth } => {
-            let thick = 0.048;
-            cyl(
+            let gear_mesh = mech_meshes.gear(arena, radius, teeth);
+            solid(scene, gear_mesh, p.pos, q, TIMBER);
+            let hub_r = (radius * 0.34).clamp(0.045, 0.11);
+            cyl(scene, meshes, p.pos, q, hub_r, 0.068, DARK_WOOD);
+            cyl(scene, meshes, p.pos, q, hub_r * 0.65, 0.082, IRON);
+            let spoke_len = (radius * 0.72).max(0.05);
+            bx(
                 scene,
                 meshes,
                 p.pos,
                 q,
-                (radius - 0.016).max(0.03),
-                thick,
+                DVec3::new(spoke_len, 0.030, 0.012),
                 DARK_WOOD,
             );
-            cyl(
-                scene,
-                meshes,
-                p.pos,
-                q,
-                (radius * 0.35).max(0.03),
-                thick * 1.35,
-                IRON,
-            );
-            let n = usize::from(teeth.clamp(6, 48));
-            #[allow(clippy::cast_precision_loss)]
-            let tooth_w = (TAU * radius / (2.2 * n as f64)).clamp(0.008, 0.035);
-            for k in 0..n {
-                #[allow(clippy::cast_precision_loss)]
-                let a = angle + TAU * (k as f64) / (n as f64);
-                let (tu, tv, _) = spin_frame(w, a);
-                let tq = DQuat::from_mat3(&DMat3::from_cols(tu, w, tv)).normalize();
-                bx(
-                    scene,
-                    meshes,
-                    p.pos + tu * (radius - 0.004),
-                    tq,
-                    DVec3::new(0.018, thick * 0.46, tooth_w * 0.5),
-                    TIMBER,
-                );
-            }
         }
         MechSpec::Pulley { radius } => {
-            let width = 0.065;
-            cyl(scene, meshes, p.pos, q, radius * 0.88, width, DARK_WOOD);
-            for side in [-0.5 * width, 0.5 * width] {
-                cyl(
-                    scene,
-                    meshes,
-                    p.pos + w * side,
-                    q,
-                    radius * 1.05,
-                    0.014,
-                    TIMBER,
-                );
-            }
+            let pulley_mesh = mech_meshes.pulley(arena, radius);
+            solid(scene, pulley_mesh, p.pos, q, TIMBER);
+            let hub_r = (radius * 0.28).clamp(0.035, 0.08);
+            cyl(scene, meshes, p.pos, q, hub_r, 0.09, IRON);
             bx(
                 scene,
                 meshes,
                 p.pos,
                 q,
-                DVec3::new(radius * 0.86, width * 0.58, 0.016),
-                IRON,
+                DVec3::new(radius * 0.72, 0.038, 0.014),
+                DARK_WOOD,
             );
         }
-        MechSpec::Crank { arm_radius } => {
-            cyl(scene, meshes, p.pos, q, 0.055, 0.06, IRON);
-            bx(
-                scene,
-                meshes,
-                p.pos + u * (0.5 * arm_radius),
-                q,
-                DVec3::new(0.5 * arm_radius, 0.016, 0.022),
-                IRON,
-            );
-            cyl(
-                scene,
-                meshes,
-                p.pos + u * arm_radius + w * 0.08,
-                q,
-                0.022,
-                0.15,
-                TIMBER,
-            );
-        }
+        MechSpec::Crank { arm_radius } => draw_crank(scene, meshes, p, q, u, w, arm_radius),
         MechSpec::Blades {
             count,
             length,
             chord,
             pitch,
-        } => {
+        } => draw_blades(scene, meshes, p, q, w, angle, count, length, chord, pitch),
+        MechSpec::Winch { radius, .. } => draw_winch(scene, lines, meshes, p, q, w, radius, poses),
+        MechSpec::Cam { lift, arm_len, .. } => {
+            draw_cam(
+                scene,
+                meshes,
+                mech_meshes,
+                arena,
+                p,
+                angle,
+                w,
+                lift,
+                arm_len,
+            );
+        }
+        MechSpec::Saw { radius } => {
+            let saw_mesh = mech_meshes.saw(arena, radius);
+            solid(scene, saw_mesh, p.pos, q, STEEL);
             cyl(
                 scene,
                 meshes,
                 p.pos,
                 q,
-                0.11,
-                0.14,
-                if p.brake { BRAKE_RED } else { IRON },
+                (radius * 0.24).max(0.04),
+                0.034,
+                IRON,
             );
-            let n = usize::from(count.clamp(2, 12));
-            let blade_pitch = if p.brake { 0.0 } else { pitch };
-            for k in 0..n {
-                #[allow(clippy::cast_precision_loss)]
-                let a = angle + TAU * (k as f64) / (n as f64);
-                let (bu, bv, _) = spin_frame(w, a);
-                let spar_q = DQuat::from_mat3(&DMat3::from_cols(bu, w, bv)).normalize();
-                bx(
-                    scene,
-                    meshes,
-                    p.pos + bu * (0.5 * length),
-                    spar_q,
-                    DVec3::new(0.5 * length, 0.028, 0.028),
-                    DARK_WOOD,
-                );
-                let (sp, cp) = det::sin_cos(blade_pitch);
-                let sail_n = (w * cp + bv * sp).normalize();
-                let sail_c = bu.cross(sail_n).normalize();
-                let sail_q = DQuat::from_mat3(&DMat3::from_cols(bu, sail_n, sail_c)).normalize();
-                let sail_len = 0.78 * length;
-                bx(
-                    scene,
-                    meshes,
-                    p.pos + bu * (0.22 * length + 0.5 * sail_len) + sail_c * (0.35 * chord),
-                    sail_q,
-                    DVec3::new(0.5 * sail_len, 0.008, 0.5 * chord),
-                    SAIL,
-                );
-            }
-        }
-        MechSpec::Winch { radius, .. } => {
-            let width = 0.28;
-            cyl(scene, meshes, p.pos, q, radius, width, ROPE);
-            let flange = if p.brake { BRAKE_RED } else { DARK_WOOD };
-            for side in [-0.5 * width, 0.5 * width] {
-                cyl(
-                    scene,
-                    meshes,
-                    p.pos + w * side,
-                    q,
-                    radius * 1.4,
-                    0.022,
-                    flange,
-                );
-            }
-            let up = p.pos.normalize_or(DVec3::Y);
-            let end = p
-                .hooked
-                .and_then(|id| poses.get(&id).map(|pose| pose.position))
-                .unwrap_or_else(|| p.pos - up * p.rope_out.min(4.0));
-            lines.line(
-                p.pos,
-                end,
-                if p.tension > 20.0 {
-                    ROPE_TAUT
-                } else {
-                    ROPE_LINE
-                },
-            );
-            let dir = end - p.pos;
-            let len = dir.length();
-            if len > 0.05 {
-                let rq = cyl_rot(dir.any_orthonormal_vector(), dir / len);
-                cyl(scene, meshes, 0.5 * (p.pos + end), rq, 0.011, len, ROPE);
-            }
-        }
-        MechSpec::Cam { lift, arm_len, .. } => {
-            cyl(scene, meshes, p.pos, q, 0.09, 0.07, IRON);
-            bx(
-                scene,
-                meshes,
-                p.pos + u * 0.08,
-                q,
-                DVec3::new(0.08, 0.032, 0.04),
-                STEEL,
-            );
-            let up = p.pos.normalize_or(DVec3::Y);
-            let side = up.cross(w).try_normalize().unwrap_or(u);
-            let head = p.pos + side * (0.45 * arm_len) + up * (p.cam_lift * lift - 0.35 * arm_len);
-            let pivot = p.pos - side * (0.45 * arm_len);
-            let beam = head - pivot;
-            let blen = beam.length().max(0.1);
-            let bq = cyl_rot(w, beam / blen);
-            bx(
-                scene,
-                meshes,
-                0.5 * (pivot + head),
-                bq,
-                DVec3::new(0.04, 0.5 * blen, 0.045),
-                TIMBER,
-            );
-            bx(scene, meshes, head, bq, DVec3::new(0.09, 0.11, 0.09), IRON);
-        }
-        MechSpec::Saw { radius } => {
-            cyl(scene, meshes, p.pos, q, radius, 0.008, STEEL);
-            cyl(scene, meshes, p.pos, q, radius * 0.25, 0.03, IRON);
-            for k in 0..12 {
-                #[allow(clippy::cast_precision_loss)]
-                let a = angle + TAU * (k as f64) / 12.0;
-                let (tu, _, _) = spin_frame(w, a);
-                lines.line(
-                    p.pos + tu * (radius * 0.85),
-                    p.pos + tu * (radius * 1.04),
-                    SAW_TOOTH,
-                );
-            }
         }
     }
 }
 
-fn draw_belt(lines: &mut DebugLines, b: &MechBeltView) {
-    let span = b.b_pos - b.a_pos;
-    let dist = span.length();
-    if dist < 1e-4 {
-        return;
-    }
-    let dir = span / dist;
-    let perp = b
-        .axis
-        .cross(dir)
+#[allow(clippy::too_many_arguments)]
+fn draw_axle(
+    scene: &mut Scene,
+    meshes: &DemoMeshes,
+    p: &MechPartView,
+    q: DQuat,
+    u: DVec3,
+    w: DVec3,
+    radius: f64,
+    length: f64,
+) {
+    cyl(scene, meshes, p.pos, q, radius, length, TIMBER);
+    bx(
+        scene,
+        meshes,
+        p.pos + u * (radius * 0.94),
+        q,
+        DVec3::new(0.010, 0.44 * length, 0.012),
+        IRON,
+    );
+    let up = p.pos.normalize_or(DVec3::Y);
+    let side = up
+        .cross(w)
         .try_normalize()
-        .unwrap_or_else(|| dir.any_orthonormal_vector());
-    let col = if b.slipping { BELT_SLIP } else { BELT_GRIP };
-    for s in [-1.0, 1.0] {
-        let off_a = perp * (s * b.a_radius);
-        let off_b = perp * (s * b.b_radius);
-        lines.line(b.a_pos + off_a, b.b_pos + off_b, col);
-        let w = b.axis * 0.016;
-        lines.line(b.a_pos + off_a + w, b.b_pos + off_b + w, col);
-        lines.line(b.a_pos + off_a - w, b.b_pos + off_b - w, col);
+        .unwrap_or_else(|| w.any_orthonormal_vector());
+    let bq = cyl_rot(side, w);
+    let b_up = w.cross(side).normalize_or(up);
+    let pad = (0.5 * length - 0.065).max(0.0);
+    let housing_mat = if p.brake { BRAKE_RED } else { IRON };
+    for end in [-pad, pad] {
+        let bc = p.pos + w * end;
+        cyl(scene, meshes, bc, bq, radius * 1.38, 0.085, housing_mat);
+        bx(
+            scene,
+            meshes,
+            bc - b_up * (radius * 0.95),
+            bq,
+            DVec3::new(radius * 1.95, 0.044, radius * 0.65),
+            housing_mat,
+        );
+    }
+}
+
+fn draw_crank(
+    scene: &mut Scene,
+    meshes: &DemoMeshes,
+    p: &MechPartView,
+    q: DQuat,
+    u: DVec3,
+    w: DVec3,
+    arm_radius: f64,
+) {
+    cyl(scene, meshes, p.pos, q, 0.065, 0.068, IRON);
+    bx(
+        scene,
+        meshes,
+        p.pos + u * (0.5 * arm_radius),
+        q,
+        DVec3::new(0.5 * arm_radius, 0.018, 0.024),
+        IRON,
+    );
+    let handle_dir = -w;
+    cyl(
+        scene,
+        meshes,
+        p.pos + u * arm_radius + handle_dir * 0.085,
+        q,
+        0.022,
+        0.16,
+        TIMBER,
+    );
+    cyl(
+        scene,
+        meshes,
+        p.pos + u * arm_radius + handle_dir * 0.165,
+        q,
+        0.028,
+        0.016,
+        IRON,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotation_helpers_are_always_right_handed() {
+        for axis in [
+            DVec3::X,
+            DVec3::Y,
+            DVec3::Z,
+            DVec3::new(1.0, 2.0, -3.0).normalize(),
+        ] {
+            for step in 0..8 {
+                let a = TAU * f64::from(step) / 8.0;
+                let (u, v, w) = spin_frame(axis, a);
+                assert!((DMat3::from_cols(u, v, w).determinant() - 1.0).abs() < 1e-9);
+                let q_spar = frame_rot(u, v);
+                assert!((DMat3::from_quat(q_spar).determinant() - 1.0).abs() < 1e-9);
+                assert!((q_spar * DVec3::X - u).length() < 1e-9);
+                assert!((q_spar * DVec3::Y - v).length() < 1e-9);
+                let q_cyl = cyl_rot(u, w);
+                assert!((q_cyl * DVec3::Y - w).length() < 1e-9);
+                assert!((q_cyl * DVec3::X - u).length() < 1e-9);
+            }
+        }
     }
 }

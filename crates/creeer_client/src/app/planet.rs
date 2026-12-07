@@ -185,8 +185,17 @@ impl Running {
             crate::builder_draw::draw_crossings(&mut self.lines, &self.camera, c);
         }
         planet.draft.draw_world(&mut self.lines, c);
-        crate::mech_view::draw(&mut self.scene, &mut self.lines, &self.meshes, c);
-        planet.mech.draw_preview(&mut self.lines, &self.camera, c);
+        crate::mech_view::draw(
+            &mut self.scene,
+            &mut self.lines,
+            &self.meshes,
+            &mut planet.mech.meshes,
+            &mut self.renderer.meshes,
+            &planet.session.connection,
+        );
+        planet
+            .mech
+            .draw_preview(&mut self.lines, &self.camera, &planet.session.connection);
         // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {
             let own = (planet.session.connection.welcome.as_ref()).map(|w| w.avatar.0);

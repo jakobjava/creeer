@@ -1,6 +1,7 @@
-//! Crosshair raycasting, gear-mesh alignment checks, and telemetry strings for mounted
-//! mechanical primitives (G3.1, ADR-0045).
+//! Crosshair raycasting, attachment-first hit priority, gear-mesh alignment checks, and
+//! telemetry strings for mounted mechanical primitives (G3.1, ADR-0045).
 
+use crate::mech_view::spin_frame;
 use creeer_math::glam::DVec3;
 use creeer_net::message::{MechBeltView, MechPartView, MechSpec};
 use creeer_render::Camera;
@@ -18,33 +19,64 @@ pub(crate) enum MechHit {
 pub(crate) const MECH_REACH: f64 = 5.5;
 
 /// Finds the nearest mechanical part or belt hit by `camera`'s crosshair ray within `MECH_REACH`.
+/// Interactive attachments (`Crank`, `Winch`, `Blades`, `Gear`, `Pulley`, `Cam`, `Saw`) take
+/// priority over parent `Axle`s so aiming at a crank or winch never accidentally brakes its shaft.
 pub(crate) fn aim_mech(camera: &Camera, c: &Connection) -> Option<MechHit> {
     let origin = camera.position;
     let dir = camera.forward();
-    let mut best: Option<(f64, MechHit)> = None;
+    let dt_since = c
+        .mech_at
+        .map_or(0.0, |t| t.elapsed().as_secs_f64().min(0.15));
+    let mut best_attach: Option<(f64, MechHit)> = None;
+    let mut best_axle: Option<(f64, MechHit)> = None;
     for &part in &c.mech.parts {
-        let hit_r = hit_radius(part.spec);
-        let t = match part.spec {
-            MechSpec::Axle { length, .. } => {
+        match part.spec {
+            MechSpec::Axle { radius, length } => {
                 let half = 0.5 * length;
                 let a = part.pos - part.axis * half;
                 let b = part.pos + part.axis * half;
-                let Some((t, _)) = ray_segment(origin, dir, a, b, hit_r) else {
-                    continue;
+                let hit_r = (radius + 0.055).max(0.09);
+                if let Some((t, _)) = ray_segment(origin, dir, a, b, hit_r)
+                    && t <= MECH_REACH
+                    && best_axle.is_none_or(|(bt, _)| t < bt)
+                {
+                    best_axle = Some((t, MechHit::Part { part }));
+                }
+            }
+            MechSpec::Crank { arm_radius } => {
+                // Hit-test both the crank hub and the live spinning handle grip.
+                let angle = (part.angle + part.speed * dt_since).rem_euclid(TAU);
+                let (u, _, w) = spin_frame(part.axis, angle);
+                let handle = part.pos + u * arm_radius - w * 0.09;
+                let t_hub = ray_sphere(origin, dir, part.pos, (arm_radius + 0.06).max(0.26));
+                let t_grip = ray_sphere(origin, dir, handle, 0.16);
+                let t = match (t_hub, t_grip) {
+                    (Some((a, _)), Some((b, _))) => Some(a.min(b)),
+                    (Some((a, _)), None) | (None, Some((a, _))) => Some(a),
+                    (None, None) => None,
                 };
-                t
+                if let Some(t) = t
+                    && t <= MECH_REACH
+                    && best_attach.is_none_or(|(bt, _)| t < bt)
+                {
+                    best_attach = Some((t, MechHit::Part { part }));
+                }
             }
             _ => {
-                let Some((t, _)) = ray_sphere(origin, dir, part.pos, hit_r) else {
-                    continue;
-                };
-                t
+                let hit_r = hit_radius(part.spec);
+                if let Some((t, _)) = ray_sphere(origin, dir, part.pos, hit_r)
+                    && t <= MECH_REACH
+                    && best_attach.is_none_or(|(bt, _)| t < bt)
+                {
+                    best_attach = Some((t, MechHit::Part { part }));
+                }
             }
-        };
-        if t <= MECH_REACH && best.is_none_or(|(bt, _)| t < bt) {
-            best = Some((t, MechHit::Part { part }));
         }
     }
+    if let Some((_, hit)) = best_attach {
+        return Some(hit);
+    }
+    let mut best = best_axle;
     for &belt in &c.mech.belts {
         if let Some((t, _)) = ray_segment(origin, dir, belt.a_pos, belt.b_pos, 0.08)
             && t <= MECH_REACH
@@ -126,7 +158,10 @@ pub(crate) fn describe(hit: MechHit) -> String {
             let watts = (part.torque * part.speed).abs();
             match part.spec {
                 MechSpec::Axle { length, .. } => {
-                    format!("Shaft ({length:.1} m) · {rpm:+.0} rpm · {watts:.0} W")
+                    let b = if part.brake { "BRAKED" } else { "free" };
+                    format!(
+                        "Shaft ({length:.1} m) · {rpm:+.0} rpm · {watts:.0} W · {b} (Click: brake)"
+                    )
                 }
                 MechSpec::Gear { teeth, .. } => {
                     format!(
@@ -143,7 +178,7 @@ pub(crate) fn describe(hit: MechHit) -> String {
                 MechSpec::Blades { count, length, .. } => {
                     let lock = if part.brake { "FEATHERED" } else { "running" };
                     format!(
-                        "Wind Blades ({count}×{length:.1} m) · {rpm:+.0} rpm · {watts:.0} W · {lock}"
+                        "Wind Blades ({count}×{length:.1} m) · {rpm:+.0} rpm · {watts:.0} W · {lock} (Click: feather)"
                     )
                 }
                 MechSpec::Winch { .. } => {
@@ -171,14 +206,14 @@ pub(crate) fn describe(hit: MechHit) -> String {
 
 fn hit_radius(spec: MechSpec) -> f64 {
     match spec {
-        MechSpec::Axle { radius, .. } => (radius + 0.08).max(0.12),
+        MechSpec::Axle { radius, .. } => (radius + 0.055).max(0.09),
         MechSpec::Gear { radius, .. } | MechSpec::Pulley { radius } | MechSpec::Saw { radius } => {
             radius.max(0.14)
         }
         MechSpec::Crank { arm_radius } => (arm_radius + 0.08).max(0.28),
-        MechSpec::Blades { .. } => 0.35,
+        MechSpec::Blades { .. } => 0.32,
         MechSpec::Winch { radius, .. } => (radius + 0.14).max(0.24),
-        MechSpec::Cam { .. } => 0.25,
+        MechSpec::Cam { .. } => 0.24,
     }
 }
 

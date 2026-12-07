@@ -79,16 +79,21 @@ fn cranked_winch_physically_hoists_granite_block_and_replicates() {
 }
 
 #[test]
-fn mech_showcase_spins_wind_stations_and_meshes_gears() {
+fn mech_showcase_spins_wind_stations_hoists_on_left_click_and_runs_saw() {
     let terrain = terrain();
     let mut w = world(terrain);
-    w.prepare_mech_showcase();
+    let (stand, _, _) = w.prepare_mech_showcase();
+    let up = stand.normalize();
     for _ in 0..180 {
         w.step();
     }
     let view = w.mech_view();
-    assert!(view.parts.len() >= 23, "all 4 stations populated");
-    assert_eq!(view.belts.len(), 2, "windmill belt + slip-rig belt");
+    assert!(view.parts.len() >= 26, "all 4 stations populated");
+    assert_eq!(
+        view.belts.len(),
+        3,
+        "hammer belt + sawbench belt + slip-rig belt"
+    );
     // Station 1 windmill rotor (id 1) and belted trip-hammer shaft (id 4) both spinning in breeze.
     let s1_top = view.parts.iter().find(|p| p.id == 1).unwrap().speed.abs();
     let s1_bot = view.parts.iter().find(|p| p.id == 4).unwrap().speed.abs();
@@ -96,11 +101,35 @@ fn mech_showcase_spins_wind_stations_and_meshes_gears() {
         s1_top > 1.0 && s1_bot > s1_top * 1.2,
         "belt 1.5x speed-up: {s1_top} -> {s1_bot}"
     );
-    // Station 3 wind rotor (id 13) stepped up 3:1 to circular saw shaft (id 16).
+    // Station 3 wind rotor (id 13) stepped up 3:1 to intermediate (id 16) and belted to saw (id 19).
     let s3_top = view.parts.iter().find(|p| p.id == 13).unwrap().speed.abs();
-    let s3_saw = view.parts.iter().find(|p| p.id == 16).unwrap().speed.abs();
+    let s3_saw = view.parts.iter().find(|p| p.id == 19).unwrap().speed.abs();
     assert!(
-        s3_top > 1.0 && s3_saw > s3_top * 2.5,
-        "3:1 saw gear step-up: {s3_top} -> {s3_saw}"
+        s3_top > 1.0 && s3_saw > s3_top * 2.3,
+        "3:1 saw gear + belt step-up: {s3_top} -> {s3_saw}"
+    );
+    // Station 2: holding plain Left Click (dir = +1) on crank (id 8) hoists the hooked granite block UP!
+    let winch = view.parts.iter().find(|p| p.id == 12).unwrap();
+    let block_id = winch.hooked.expect("station 2 granite block hooked");
+    let start_h = w.world.bodies[w.index(block_id).unwrap()]
+        .structure
+        .position[0]
+        .dot(up);
+    w.apply_mech(
+        &MechCommand::Crank { crank: 8, dir: 1 },
+        Some(creeer_net::entity::EntityId(999)),
+    )
+    .expect("crank command applied");
+    for _ in 0..160 {
+        w.step();
+    }
+    let end_h = w.world.bodies[w.index(block_id).unwrap()]
+        .structure
+        .position[0]
+        .dot(up);
+    assert!(
+        end_h - start_h > 0.25,
+        "plain Left Click on Station 2 crank must hoist granite block UP: Δh = {:.2} m",
+        end_h - start_h
     );
 }

@@ -70,6 +70,7 @@ pub struct MechPlacer {
     pub(crate) pending: Option<u32>,
     active_crank: Option<(u32, i8)>,
     pub(crate) queue: Vec<Command>,
+    pub(crate) meshes: crate::mech_meshes::MechMeshes,
 }
 
 impl Default for MechPlacer {
@@ -93,6 +94,7 @@ impl Default for MechPlacer {
             pending: None,
             active_crank: None,
             queue: Vec::new(),
+            meshes: crate::mech_meshes::MechMeshes::default(),
         }
     }
 }
@@ -163,7 +165,7 @@ impl MechPlacer {
         match self.tool {
             MechTool::None => false,
             MechTool::Axle => {
-                if let Some((host, at, axis)) = self.axle_preview(camera, c) {
+                if let Some((host, at, axis, _)) = self.axle_preview(camera, c) {
                     self.queue.push(Command::Mech(MechCommand::MountAxle {
                         host,
                         at,
@@ -278,18 +280,43 @@ impl MechPlacer {
         &self,
         camera: &Camera,
         c: &Connection,
-    ) -> Option<(Option<creeer_net::entity::EntityId>, DVec3, DVec3)> {
+    ) -> Option<(
+        Option<creeer_net::entity::EntityId>,
+        DVec3,
+        DVec3,
+        Option<DVec3>,
+    )> {
         let hit = c.aim(camera.position, camera.forward(), MECH_REACH)?;
         let up = hit.point.normalize_or(DVec3::Y);
         let fwd = camera.forward().reject_from(up).normalize_or(DVec3::Z);
         let right = fwd.cross(up).normalize_or(DVec3::X);
-        let axis = match self.axis_mode {
+        let mut axis = match self.axis_mode {
             0 => right,
             1 => fwd,
             _ => up,
         };
-        let at = hit.point + up * (self.axle_radius + 0.05);
-        Some((hit.body, at, axis))
+        let mut at = hit.point + up * (self.axle_radius + 0.05);
+        // Snap parallel at exact gear-mesh pitch distance when aiming near an existing gear.
+        let mut snap_from = None;
+        let cand_r = f64::from(self.gear_teeth) * 0.01;
+        let mut best_d = 0.75;
+        for g in &c.mech.parts {
+            let MechSpec::Gear { radius: rb, .. } = g.spec else {
+                continue;
+            };
+            let diff = at - g.pos;
+            let axial = diff.dot(g.axis);
+            let radial_v = diff - g.axis * axial;
+            let dist = radial_v.length();
+            if axial.abs() <= 0.6 && dist > 0.04 && dist < best_d {
+                let dir = radial_v / dist;
+                best_d = dist;
+                axis = g.axis;
+                at = g.pos + dir * (rb + cand_r);
+                snap_from = Some(g.pos);
+            }
+        }
+        Some((hit.body, at, axis, snap_from))
     }
 
     /// Draws 3D chalk/amber placement preview and gear-mesh lock highlight.
@@ -297,11 +324,18 @@ impl MechPlacer {
         match self.tool {
             MechTool::None => {}
             MechTool::Axle => {
-                if let Some((_, at, axis)) = self.axle_preview(camera, c) {
+                if let Some((_, at, axis, snap_from)) = self.axle_preview(camera, c) {
                     let h = 0.5 * self.axle_length;
-                    let col = [0.95, 0.78, 0.25, 1.0];
+                    let col = if snap_from.is_some() {
+                        [0.32, 0.90, 0.42, 1.0]
+                    } else {
+                        [0.95, 0.78, 0.25, 1.0]
+                    };
                     lines.line(at - axis * h, at + axis * h, col);
                     draw_ring(lines, at, axis, self.axle_radius, col);
+                    if let Some(src) = snap_from {
+                        lines.line(src, at, col);
+                    }
                 }
             }
             MechTool::Belt | MechTool::HookRope => {

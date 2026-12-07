@@ -29,13 +29,21 @@ First sub-milestone — upgrades the building loop so complex structures and mec
 - **Site measuring tape (`creeer_client/src/measure.rs`):** point-to-point distance readout (`M`) showing total length (`m`), horizontal span (`Δh`), and height rise (`Δy`).
 - **Then the user plays:** measure the bridge gully, draft a multi-sheet truss + deck Folio on white paper, stake it across the gully, snap and nail real timber, and proof-load it.
 
-### G3.1 Composable mechanical power (`creeer_mech` + structures)
+### G3.1 Composable mechanical power & real woodworking (`creeer_mech` + `creeer_render::extrude` + trees)
 
-Planned in detail after G3.0 is played (ADR-0045 when started):
-- Bearing / journal mounts fastened to any G2 structure; rotating shafts/axles transmitting torque and reaction loads into the frame.
-- Parametric gears, pulleys, belts/ropes, hand crank, and attachable blades/paddles (windmill / water wheel built from parts, not prebuilt blocks).
-- Physical work end-effectors: winch drum (rope lift / crane / drawbridge), cam/lever (trip hammer), and driven saw blade.
-- **P4 (networks beside the tick)** as needed for drivetrain topology edits.
+Expanded with the user on 2026-12-07 — wooden contraptions must have real extruded 3D geometry and come from authentic, methodical woodworking rather than magic "wood → contraption" shortcuts:
+- **Phase 1 — Rock-solid mechanical geometry & primitives (ADR-0045):**
+  - 2D-contour → 3D-extruded solid mesh generator (`creeer_render::extrude`) producing real toothed spur gears, raked circular saw blades, eccentric snail cams, grooved pulleys, pillow-block bearings, solid leather belts, and properly attached windmill sails.
+  - Reliable attachment-first aiming/cranking, gear-mesh shaft snapping, and waist-high `--mech` live showcase.
+- **Phase 2 — 2D Paper Radial Symmetry Pen + Interactive Close-Up Carving Jig:**
+  - Radial `N`-fold symmetry pen and gear/cam layout guides on the `N` white drafting paper.
+  - Close-up workbench carving jig: clamp a wooden slab, scribe the 2D paper pattern onto it, manually saw & chisel along the ink outline, and bore the centre axle hole — your actual cut path shapes the real extruded 3D mesh and affects friction/balance!
+- **Phase 3 — Realistic Tree Felling, Visuals & Debarking Overhaul:**
+  - Overhaul trees from thin sticks to thick, tapered, buttressed trunks with organic branching and canopy silhouettes.
+  - Visible 3D directional felling notch, realistic felling/limbing/bucking, and debarking logs into clean sapwood + usable bark.
+- **Phase 4 — Primary Lumber Breakdown & Powered Sawmill Payoff:**
+  - Deeply methodical (~1–2 min per log/cog by hand) hewing, chalk-line rip-sawing on sawhorses (planks, beams, thick cog slabs), and shaving true round shafts — making your first G3.1 waterwheel/windmill-driven sawmill a genuine progression milestone.
+- **P4 (networks beside the tick)** for drivetrain topology edits.
 
 ### G3.2 Physical heat, smelting & casting (`creeer_thermal` + `creeer_chem`)
 
