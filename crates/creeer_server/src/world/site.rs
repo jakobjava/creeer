@@ -159,7 +159,7 @@ impl ServerWorld {
 
     /// Kit item `name` laid on the ground at `at` (under or over it), its length along `way`
     /// and its height up: a millimetre clear of the ground. Its id, if the kit has it.
-    fn lay_kit(&mut self, name: &str, at: DVec3, way: DVec3) -> Option<EntityId> {
+    pub(super) fn lay_kit(&mut self, name: &str, at: DVec3, way: DVec3) -> Option<EntityId> {
         let item = self.kit_named(name)?;
         let ground = self.ground_under(at);
         let up = ground.normalize();

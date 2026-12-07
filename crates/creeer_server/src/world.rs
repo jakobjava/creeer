@@ -356,6 +356,7 @@ pub mod looks;
 mod machine_tests;
 pub mod machines;
 mod mech;
+mod mech_showcase;
 #[cfg(test)]
 mod mech_tests;
 pub mod people;

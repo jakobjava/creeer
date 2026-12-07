@@ -6,28 +6,22 @@ use crate::bindings::Action;
 use crate::planet_ui::Request;
 use crate::planet_view::PlanetView;
 
-/// How the game starts (`main.rs`): the tech demo, a dedicated server joined at once, or the
-/// bridge site.
+/// How the game starts (`main.rs`).
 #[derive(Debug, Default)]
 pub(crate) enum Start {
     #[default]
     Demo,
     Connect(std::net::SocketAddr, String),
     Bridge,
+    Mech,
 }
 
-/// Where leaving the planet goes, as the menu's button says it, when the planet was entered from
-/// the tech sandbox's windows.
 const BACK: &str = "Back to the tech sandbox";
-
-/// Walking speed (m/s), and running.
 const WALK: f64 = 3.0;
 const RUN: f64 = 6.5;
 
 impl Running {
-    /// Opens the planet sandbox, starting in orbit.
     pub(super) fn enter_planet(&mut self) {
-        // Survival unless asked for creative (G1.6b: the user, 2026-10-22).
         let creative = std::env::args().any(|a| a == "--creative");
         match PlanetView::singleplayer(creative) {
             Ok(view) => {
@@ -40,29 +34,38 @@ impl Running {
         }
     }
 
-    /// Starts as asked (`main.rs`). A game started straight into has no screen to go back to:
-    /// its menu leaves to the desktop only.
     pub(super) fn start(&mut self, start: Start) -> Result<(), String> {
         let started = match start {
             Start::Demo => Ok(()),
             Start::Connect(server, name) => self.enter_connected(server, &name),
             Start::Bridge => self.enter_bridge(),
+            Start::Mech => {
+                let (view, cam) = crate::bridge_site::mech_view()?;
+                self.enter_site(view, cam, "Creëer: mechanical showcase");
+                Ok(())
+            }
         };
         self.screen.back = None;
         started
     }
 
-    /// Opens the bridge site (G2.11, ADR-0039; `bridge_site.rs`): a creative game at a gully, the
-    /// player on its near bank looking across.
+    /// Opens the bridge site (G2.11, ADR-0039).
     pub(super) fn enter_bridge(&mut self) -> Result<(), String> {
         let (view, site) = crate::bridge_site::view()?;
-        self.camera = crate::bridge_site::camera(&site);
-        // (Not the tech sandbox's title: the player's game, G2.11 Q.)
-        self.window.set_title("Creëer: the bridge site");
+        self.enter_site(
+            view,
+            crate::bridge_site::camera(&site),
+            "Creëer: the bridge site",
+        );
+        Ok(())
+    }
+
+    fn enter_site(&mut self, view: PlanetView, cam: Camera, title: &str) {
+        self.camera = cam;
+        self.window.set_title(title);
         self.planet = Some(view);
         self.lighting_key = None;
         self.screen.back = Some(BACK);
-        Ok(())
     }
 
     /// Joins the dedicated server at `server` as `name`, walking from the start.
@@ -184,10 +187,8 @@ impl Running {
         planet.draft.draw_world(&mut self.lines, c);
         crate::mech_view::draw(&mut self.scene, &mut self.lines, &self.meshes, c);
         planet.mech.draw_preview(&mut self.lines, &self.camera, c);
+        // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {
-            // In first person the player's own body is drawn without head, neck or headgear
-            // (G2.11: their own arms and hands at work; not drawn, the part floated). Not drawn
-            // when down (the eyes in its head) or with the third person's camera by its head.
             let own = (planet.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
             people.first_person = own.filter(|_| planet.first_person && planet.walking);
             people.looking = Some(self.camera.forward());
@@ -213,8 +214,6 @@ impl Running {
                     None,
                 );
             }
-            // In first person the eyes go where the drawn head's are as the body stoops to what
-            // the hands hold, and placing aims from there (G2.11, `planet_camera::Eyes`).
             if people.first_person.is_some() && !hide_own {
                 let eyes = (planet.eyes).follow(self.camera.position, people.eye(), dt);
                 self.camera.position = eyes;
@@ -223,17 +222,11 @@ impl Running {
                 planet.session.connection.eyes = None;
             }
         }
-        // Ground cover is uploaded camera-relative: compute after the final eye camera position
-        // is settled so tufts and grit stay locked to the ground while walking or stooping.
         planet.update_cover(&mut self.renderer, &self.camera);
         self.scene_build_times.push(build_start.elapsed());
-        // What is heard of this frame (ADR-0037; the people's feet as just drawn).
         let mut sound = std::mem::take(&mut planet.sound);
         sound.frame(planet, &self.camera, self.people.as_ref(), dt);
         planet.sound = sound;
-
-        // Lighting: colours from the atmosphere for the sun's elevation here (costly, so only
-        // when it changed), the direction every frame.
         let sky = planet.sky();
         let sun = planet.sun_direction();
         let (height, up) = sky.height_and_up(self.camera.position);

@@ -291,6 +291,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.start = match connect {
         Some((server, name)) => app::Start::Connect(server, name),
         None if args.iter().any(|a| a == "--bridge") => app::Start::Bridge,
+        None if args.iter().any(|a| a == "--mech") => app::Start::Mech,
         None => app::Start::Demo,
     };
     event_loop.run_app(&mut app)?;

@@ -149,7 +149,7 @@ impl MechPlacer {
         if !self.active() {
             if let Some(MechHit::Part { part, .. }) = aim_mech(camera, c) {
                 match part.spec {
-                    MechSpec::Winch { .. } | MechSpec::Blades { .. } => {
+                    MechSpec::Winch { .. } | MechSpec::Blades { .. } | MechSpec::Axle { .. } => {
                         self.queue
                             .push(Command::Mech(MechCommand::ToggleBrake(part.id)));
                         return true;

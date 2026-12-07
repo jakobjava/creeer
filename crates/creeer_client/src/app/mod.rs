@@ -13,24 +13,18 @@ pub(crate) mod system;
 pub(crate) struct App {
     running: Option<Running>,
     pub(crate) error: Option<String>,
-    /// How it starts: the tech demo, a dedicated server joined at once (`--connect`), or the
-    /// bridge site (`--bridge`).
     pub(crate) start: Start,
 }
 pub(crate) use planet::Start;
 
-/// User-adjustable sandbox settings.
 #[derive(Debug)]
 struct Settings {
     vsync: bool,
     tick_delay_ms: f32,
     far_origin: bool,
     factory: bool,
-    /// Sun elevation above the horizon (degrees).
     sun_elevation: f64,
-    /// Sun shadow resolution.
     shadows: ShadowQuality,
-    /// Engineering overlay shown on the factory.
     overlay: Overlay,
 }
 
@@ -114,14 +108,16 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => app.renderer.resize(size.width, size.height),
             WindowEvent::Focused(false) => app.focus_lost(),
-            // Keys and buttons, through the controls' table (`input.rs`). One going up always
-            // counts (none stays held); one going down on a window is the window's, unless a key
-            // is being rebound or the cursor is captured.
+            // Keys and buttons, through the controls' table (`input.rs`).
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let pressed = event.state == ElementState::Pressed;
                     let waiting = app.screen.rebinding.is_some();
-                    if !(pressed && response.consumed && !waiting) {
+                    let tab = code == winit::keyboard::KeyCode::Tab;
+                    let typing = app.egui_ctx.egui_wants_keyboard_input();
+                    let on_ui =
+                        !app.captured && !waiting && (typing || (response.consumed && !tab));
+                    if !(pressed && on_ui) {
                         app.input(crate::bindings::Input::Key(code), pressed);
                     }
                 }

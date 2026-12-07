@@ -77,3 +77,30 @@ fn cranked_winch_physically_hoists_granite_block_and_replicates() {
         "client sees live spinning shaft speed"
     );
 }
+
+#[test]
+fn mech_showcase_spins_wind_stations_and_meshes_gears() {
+    let terrain = terrain();
+    let mut w = world(terrain);
+    w.prepare_mech_showcase();
+    for _ in 0..180 {
+        w.step();
+    }
+    let view = w.mech_view();
+    assert!(view.parts.len() >= 23, "all 4 stations populated");
+    assert_eq!(view.belts.len(), 2, "windmill belt + slip-rig belt");
+    // Station 1 windmill rotor (id 1) and belted trip-hammer shaft (id 4) both spinning in breeze.
+    let s1_top = view.parts.iter().find(|p| p.id == 1).unwrap().speed.abs();
+    let s1_bot = view.parts.iter().find(|p| p.id == 4).unwrap().speed.abs();
+    assert!(
+        s1_top > 1.0 && s1_bot > s1_top * 1.2,
+        "belt 1.5x speed-up: {s1_top} -> {s1_bot}"
+    );
+    // Station 3 wind rotor (id 13) stepped up 3:1 to circular saw shaft (id 16).
+    let s3_top = view.parts.iter().find(|p| p.id == 13).unwrap().speed.abs();
+    let s3_saw = view.parts.iter().find(|p| p.id == 16).unwrap().speed.abs();
+    assert!(
+        s3_top > 1.0 && s3_saw > s3_top * 2.5,
+        "3:1 saw gear step-up: {s3_top} -> {s3_saw}"
+    );
+}
