@@ -244,23 +244,31 @@ impl Holding {
                 return;
             };
             let max_dist = connection.hold_max_distance().unwrap_or(reach::PLACING);
-            // If a compact stick was lying pointing straight at the player, turn it across the
-            // hands on first pickup so its near end doesn't force it out past arm reach.
+            let one_hand = connection.own_carried().is_some_and(|c| c.one_hand);
             if !self.initialized
                 && max_dist < reach::PLACING
                 && level_forward != DVec3::ZERO
                 && let Some(axis) = connection.hold_long_axis(orient)
-                && axis.dot(up).abs() < 0.707
-                && axis.dot(level_forward).abs() > 0.75
             {
-                let across = up.cross(level_forward).normalize_or(axis);
-                let flat = axis.reject_from(up).normalize_or(axis);
-                let target = if flat.dot(across) < 0.0 {
-                    -across
-                } else {
-                    across
-                };
-                orient = (DQuat::from_rotation_arc(flat, target) * orient).normalize();
+                if one_hand {
+                    // Hold a light stick naturally in the right hand: angled forward-inward and
+                    // gently pitched up so the arm stays relaxed and the stick reads clearly.
+                    let right = level_forward.cross(up).normalize_or(DVec3::X);
+                    let want = (level_forward * 0.60 - right * 0.68 + up * 0.42).normalize();
+                    let from = if axis.dot(want) < 0.0 { -axis } else { axis };
+                    orient = (DQuat::from_rotation_arc(from, want) * orient).normalize();
+                } else if axis.dot(up).abs() < 0.707 && axis.dot(level_forward).abs() > 0.75 {
+                    // Two-handed compact part lying end-on: turn across both hands so its near end
+                    // stays clear of the chest within arm reach.
+                    let across = up.cross(level_forward).normalize_or(axis);
+                    let flat = axis.reject_from(up).normalize_or(axis);
+                    let target = if flat.dot(across) < 0.0 {
+                        -across
+                    } else {
+                        across
+                    };
+                    orient = (DQuat::from_rotation_arc(flat, target) * orient).normalize();
+                }
             }
             self.orientation = orient;
             self.max_distance = max_dist;

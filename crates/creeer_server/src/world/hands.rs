@@ -24,8 +24,10 @@ mod plan;
 /// The grip's frequency (Hz): it follows the hands' plan (`carry::PLAN_HZ`, at most
 /// `carry::FASTEST` and `carry::TURNING_AT_MOST`) within a tenth of a second.
 const HZ: f64 = 8.0;
-/// A thing reaching this far from its middle (m) is long: aimed, it is turned with both hands.
-const LONG: f64 = 0.3;
+/// A thing reaching this far from its middle (m: 1.5 m overall) or weighing at least
+/// [`TWO_HAND_MASS`] (kg) is steered with both hands; lighter sticks and stones stay in one hand.
+const LONG: f64 = 0.75;
+const TWO_HAND_MASS: f64 = 3.0;
 /// How far beyond the arms' reach of the shoulders the point held may be (m: the body moved
 /// away from it, or it was pulled away) for how many ticks (half a second) before it drops.
 const OUT_OF_REACH: f64 = 0.35;
@@ -94,13 +96,13 @@ impl ServerWorld {
             c.plan.at -= c.plan.turn * c.grip;
             c.grip = DVec3::ZERO;
         }
-        // Aimed, a long thing is turned with both hands, spreading them along its length for
-        // realistic leverage instead of keeping them pinned at shoulder width.
+        // Aimed, long timbers (>= 1.5 m) and heavier loads (>= 3 kg) use both hands for leverage;
+        // light sticks, branches, and stones stay naturally in the right hand.
         let radius = (self.world.bodies[b].shapes.iter())
             .map(|(_, s)| s.bounding_radius())
             .fold(0.0, f64::max);
-        let long = radius >= LONG;
-        if c.input.is_some() && !c.tool && long {
+        let two_hands = radius >= LONG || mass >= TWO_HAND_MASS;
+        if c.input.is_some() && !c.tool && two_hands {
             c.one_hand = false;
         }
         // The body turns the way it goes, no faster than it is drawn turning.

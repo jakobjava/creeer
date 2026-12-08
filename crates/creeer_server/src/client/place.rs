@@ -122,11 +122,26 @@ impl Connection {
         // Horizontal clearance along the view heading so a tall standing post does not get
         // pushed away when looking down at its foot, while a long beam pointed along the view
         // still keeps its near end clear of the eyes.
+        let one_hand = self.own_carried().is_some_and(|c| c.one_hand);
         let level_fwd = forward.reject_from(up).normalize_or(forward);
         let near = support(&corners, turn, -level_fwd) * forward.dot(level_fwd).max(0.0);
-        let min_dist = (near + CLEAR_OF_EYES).clamp(MIN_HOLD_DIST, reach::PLACING - 0.05);
+        // One-handed sticks ride off to the right of the face, so they need less axial pushback.
+        let eye_clear = if one_hand { 0.18 } else { CLEAR_OF_EYES };
+        let min_dist = (near + eye_clear).clamp(MIN_HOLD_DIST, reach::PLACING - 0.05);
         let d = distance.clamp(min_dist, reach::PLACING);
-        let raw_centre = origin + forward * d;
+        // One-handed items (sticks, stones) ride naturally by the right hand instead of centred
+        // across the nose, blending back to centre when looking straight down to set them down.
+        let down = (-forward.dot(up)).clamp(0.0, 1.0);
+        let hand_shift = if one_hand {
+            let right = (view * DVec3::X)
+                .reject_from(up)
+                .normalize_or(view * DVec3::X);
+            let share = 1.0 - down;
+            (right * 0.17 - up * 0.05) * share
+        } else {
+            DVec3::ZERO
+        };
+        let raw_centre = origin + hand_shift + forward * d;
         // Keep the grip point within placing reach of the eyes, matching server `hands.rs`.
         let grip = turn * self.own_carried().map_or(DVec3::ZERO, |c| c.grip);
         let centre = eye + (raw_centre + grip - eye).clamp_length_max(reach::PLACING) - grip;

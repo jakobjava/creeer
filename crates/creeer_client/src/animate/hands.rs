@@ -32,8 +32,9 @@ const FINGER: f64 = 0.011;
 /// The steps a hand closes in (each joint bends at most a 400th of its range a step).
 const CLOSING: u16 = 400;
 /// The most the thumb's joints bend closing over a handle (rad): its base as modelled (turned,
-/// it tore the skin at the thumb's root), its knuckle and last joint as the fingers' do.
-const THUMB_MOST: [f64; 3] = [0.0, 1.0, 1.2];
+/// it tore the skin at the thumb's root), its knuckle and last joint kept to a natural smooth arc
+/// so the gloved thumb never kinks backward or pierces the handle.
+const THUMB_MOST: [f64; 3] = [0.0, 0.72, 0.78];
 /// The last bone's length, over the middle one's: its tip lies past its head by this share
 /// of the middle bone (Hamilton and Dunsmuir: the middle joint to the last 1.3 times the last
 /// to the tip).
@@ -293,23 +294,36 @@ impl Hand {
 }
 
 impl Hand {
-    /// The thumb's bends over a handle of `radius` (m) gripped: closing, its joints together,
-    /// until its last bone meets the side of the index finger's middle bone, closed on the
-    /// handle (the thumb lies over the fingers in a power grip).
+    /// The thumb's bends over a handle of `radius` (m) gripped: each joint (knuckle then tip)
+    /// closes smoothly until that bone meets either the handle's surface or the curled index
+    /// finger, so the thumb wraps cleanly around the stick without piercing through it.
     fn thumb_over(&self, radius: f64) -> [f64; 3] {
         let thumb = &self.digits[0];
         let index = &self.digits[1];
+        let centre = self.handle(radius);
+        let reach = radius + FINGER;
         let p = index.points(self.wrapped(1, radius), index.tip());
         let tip = thumb.tip();
+        let hits = |q: &[DVec3; 4], i: usize| {
+            distance_to_line(q[i], q[i + 1], centre, self.across) <= reach
+                || segment_distance(q[i], q[i + 1], p[1], p[2]) <= 2.0 * FINGER
+        };
         let mut bends = [0.0; 3];
+        let mut moving = 1;
         for step in 1..=CLOSING {
-            let s = f64::from(step) / f64::from(CLOSING);
-            let next = THUMB_MOST.map(|m| m * s);
-            let q = thumb.points(next, tip);
-            if segment_distance(q[2], q[3], p[1], p[2]) <= 2.0 * FINGER {
+            if moving >= 3 {
                 break;
             }
-            bends = next;
+            let s = f64::from(step) / f64::from(CLOSING);
+            let mut next = bends;
+            for j in moving..3 {
+                next[j] = THUMB_MOST[j] * s;
+            }
+            let q = thumb.points(next, tip);
+            match (moving..3).find(|&i| hits(&q, i)) {
+                Some(i) => moving = i + 1,
+                None => bends = next,
+            }
         }
         bends
     }

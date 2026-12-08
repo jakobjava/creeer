@@ -45,6 +45,8 @@ struct PlainOut {
     @location(5) @interpolate(flat) heat: f32,
     // The token pattern its vertices name over its colour (a stone's), 0 for none.
     @location(6) @interpolate(flat) pattern: u32,
+    @location(7) @interpolate(perspective, centroid) local_normal: vec3<f32>,
+    @location(8) @interpolate(flat) rot: vec4<f32>,
 };
 
 struct ModelOut {
@@ -67,6 +69,7 @@ struct ModelOut {
     // token of its marks (−1 for none); its instance's size. Zero for a model.
     @location(11) @interpolate(flat) part: vec4<f32>,
     @location(12) @interpolate(flat) scale: vec3<f32>,
+    @location(13) @interpolate(flat) rot: vec4<f32>,
 };
 
 /// An instance's metalness and roughness.
@@ -88,6 +91,8 @@ fn vs_plain(v: VertexIn, i: InstanceIn) -> PlainOut {
     out.material = instance_material(i);
     out.heat = i.color.a;
     out.pattern = (v.detail >> 8u) & 0xffu;
+    out.local_normal = normalize(v.normal / i.scale);
+    out.rot = i.rotation;
     return out;
 }
 
@@ -122,6 +127,7 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> ModelOut {
     out.ageing = vec2<f32>(unpack2x16float(i.surface).y, f32((i.surface >> 8u) & 0xffu) / 255.0);
     out.part = vec4<f32>(0.0);
     out.scale = i.scale;
+    out.rot = i.rotation;
     // Procedural tree bark and botanical foliage cards (`foliage.wgsl`).
     let grain_tag = (v.detail >> 8u) & 0xffu;
     if !part && grain_tag >= GRAIN_LEAVES {
@@ -165,10 +171,11 @@ fn fs_plain(in: PlainOut) -> @location(0) vec4<f32> {
     if in.material.x >= 2.0 {
         return vec4<f32>(in.color * (in.material.x - 2.0), 1.0);
     }
-    let at = Place(in.local, vec3<f32>(0.0, 1.0, 0.0), vec2<f32>(0.0), footprint, vec2<f32>(0.0));
+    let at = Place(in.local, normalize(in.local_normal), vec2<f32>(0.0), footprint, vec2<f32>(0.0));
     let surface = plain_surface(in.color, in.material.y, in.material.x, at, in.pattern);
+    let bumped = surface_bump(in.normal, in.rot, at, in.pattern, false);
     let occlusion = ambient_occlusion(in.clip.xy, surface.colour, 1.0);
-    return vec4<f32>(lit(in.world, in.normal, spread, surface, in.heat, occlusion), 1.0);
+    return vec4<f32>(lit(in.world, bumped, spread, surface, in.heat, occlusion), 1.0);
 }
 
 @fragment
@@ -208,8 +215,9 @@ fn shade_model(in: ModelOut) -> vec4<f32> {
     let at = Place(in.local, normalize(in.local_normal), in.grain, footprint, grain_footprint);
     if tag == GRAIN_TREE_BARK {
         let bark_s = tree_bark_surface(in.token, in.part.w, in.masks.z, in.masks.w, in.color, at);
+        let bumped = surface_bump(in.normal, in.rot, at, PATTERN_WOOD, true);
         let occlusion = ambient_occlusion(in.clip.xy, bark_s.colour, in.masks.x);
-        return vec4<f32>(lit(in.world, in.normal, spread, bark_s, in.heat, occlusion), 1.0);
+        return vec4<f32>(lit(in.world, bumped, spread, bark_s, in.heat, occlusion), 1.0);
     }
     if tag == GRAIN_LEAVES {
         let leaves = leaves_surface(palette[in.token], in.masks.z, at);
@@ -229,8 +237,10 @@ fn shade_model(in: ModelOut) -> vec4<f32> {
         in.token, in.color, in.masks.x, in.masks.y, in.masks.z, in.masks.w,
         in.ageing.x, in.ageing.y, at, pattern.x, marks,
     );
+    let is_bark = tag == GRAIN_BARK;
+    let bumped = surface_bump(in.normal, in.rot, at, palette[in.token].pattern, is_bark);
     let occlusion = ambient_occlusion(in.clip.xy, surface.colour, in.masks.x);
-    return vec4<f32>(lit(in.world, in.normal, spread, surface, in.heat, occlusion), 1.0);
+    return vec4<f32>(lit(in.world, bumped, spread, surface, in.heat, occlusion), 1.0);
 }
 
 /// A model drawn two-sided (G1.3e: the engineer's garments are single shells): a back face
@@ -278,13 +288,20 @@ fn lit(
         }
     }
     var visibility = 0.0;
-    if dot(n, l) > 0.0 {
+    let raw_ndl = dot(n, l);
+    if raw_ndl > select(0.0, -0.24, surface.skin > 0.5) {
         visibility = sun_visibility(world, n);
     }
-    // Skin reflects less than other non-metals (its index is 1.38: Weyrich et al. 2006).
+    // Skin reflects less than other non-metals (its index is 1.38: Weyrich et al. 2006) and
+    // scatters warm subsurface light gently across the shadow terminator.
     let dielectric = select(DIELECTRIC_F0, SKIN_F0, surface.skin > 0.5);
     let sun = globals.sun_color.rgb;
-    let direct = direct_light(n, v, l, base, metal, dielectric, roughness, sun, visibility);
+    var direct = direct_light(n, v, l, base, metal, dielectric, roughness, sun, visibility);
+    if surface.skin > 0.5 && visibility > 0.0 {
+        let wrap = clamp((raw_ndl + 0.24) / 1.24, 0.0, 1.0);
+        let band = wrap * (1.0 - smoothstep(0.0, 0.35, max(raw_ndl, 0.0)));
+        direct += vec3<f32>(1.0, 0.42, 0.26) * base * (band * 0.16 * visibility) * sun / PI;
+    }
     let ambient = occlusion * ambient_light(
         n, v, globals.up.xyz, base, metal, dielectric, roughness, globals.sky_ambient.rgb,
         globals.ground_ambient.rgb,

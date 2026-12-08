@@ -163,7 +163,9 @@ fn pattern_of(kind: u32, at: Place) -> f32 {
             return 0.94 + 0.12 * grain_fbm(at, vec2<f32>(400.0, 400.0), 7.7, 1u);
         }
         case PATTERN_LEATHER: {
-            return 0.9 + 0.2 * local_fbm(at, 180.0, 2u);
+            let coarse = local_fbm(at, 110.0, 2u);
+            let pebble = local_fbm(at, 380.0, 2u);
+            return 0.85 + 0.14 * coarse + 0.16 * pebble;
         }
         case PATTERN_HAIR: {
             // Strands: the crests of a fine sine across the grain, each wandering along it;
@@ -247,10 +249,75 @@ fn model_surface(
     let beneath = palette[token.wears_to];
     colour = mix(colour, beneath.colour * pattern, fresh);
 
-    let roughness = mix(token.roughness + grime * 0.15, beneath.roughness, fresh);
+    let micro_rough = clamp((1.0 - pattern) * 0.35, -0.09, 0.10);
+    let leather_sheen = select(0.0, -0.07, token.pattern == PATTERN_LEATHER);
+    let roughness = mix(
+        token.roughness + grime * 0.15 + micro_rough + leather_sheen,
+        beneath.roughness,
+        fresh,
+    );
     let skin = select(0.0, 1.0, token.pattern == PATTERN_SKIN);
     let metalness = mix(token.metalness, beneath.metalness, fresh);
     return Surface(colour, clamp(roughness, 0.0, 1.0), metalness, skin);
+}
+
+/// Procedural per-pixel micro-bump normal perturbation in local space, rotated into world space
+/// via `rot` (3 trilinear 3D noise taps; zero 2x2 quad blockiness, fades cleanly with `footprint`).
+fn surface_bump(
+    n_world: vec3<f32>, rot: vec4<f32>, at: Place, pattern: u32, bark_like: bool,
+) -> vec3<f32> {
+    var freq = vec3<f32>(0.0);
+    var strength = 0.0;
+    if bark_like {
+        freq = vec3<f32>(56.0, 14.0, 56.0);
+        strength = 0.26;
+    } else {
+        switch pattern {
+            case PATTERN_WOOD: {
+                freq = vec3<f32>(68.0, 16.0, 68.0);
+                strength = 0.13;
+            }
+            case PATTERN_LEATHER: {
+                freq = vec3<f32>(280.0);
+                strength = 0.17;
+            }
+            case PATTERN_FABRIC: {
+                freq = vec3<f32>(320.0);
+                strength = 0.11;
+            }
+            case PATTERN_STONE, PATTERN_CRYSTALS: {
+                freq = vec3<f32>(95.0);
+                strength = 0.22;
+            }
+            case PATTERN_METAL: {
+                freq = vec3<f32>(220.0);
+                strength = 0.06;
+            }
+            case PATTERN_SKIN: {
+                freq = vec3<f32>(360.0);
+                strength = 0.04;
+            }
+            default: {
+                return n_world;
+            }
+        }
+    }
+    let max_f = max(freq.x, max(freq.y, freq.z));
+    let seen = 1.0 - smoothstep(0.20, 0.45, at.footprint * max_f);
+    if seen <= 0.001 {
+        return n_world;
+    }
+    let ln = normalize(at.normal);
+    let up_ref = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(ln.y) > 0.9);
+    let t1 = normalize(cross(up_ref, ln));
+    let t2 = cross(ln, t1);
+    let eps = max(0.35 / max_f, at.footprint * 0.5);
+    let h0 = noise(at.local * freq);
+    let h1 = noise((at.local + t1 * eps) * freq);
+    let h2 = noise((at.local + t2 * eps) * freq);
+    let scale = (strength * seen) / max(eps * max_f, 0.25);
+    let delta_local = -(t1 * (h1 - h0) + t2 * (h2 - h0)) * scale;
+    return normalize(normalize(n_world) + rotate(rot, delta_local));
 }
 
 /// A procedural mesh's surface: its instance's material with mottling and fine grain only (it

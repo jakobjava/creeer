@@ -201,3 +201,27 @@ fn under_an_edge_the_fingers_curl_under_it_and_stay_out_of_the_box() {
         assert!(deepest < -FINGER + 2e-3, "{deepest} m into the box");
     }
 }
+
+#[test]
+fn gripping_the_thumb_wraps_smoothly_without_piercing_the_handle() {
+    let hands = Hands::new(&engineer()).expect("fingers");
+    for radius in [0.012, 0.018, 0.024] {
+        for hand in &hands.hands {
+            let centre = hand.handle(radius);
+            let bends = hand.thumb_over(radius);
+            assert!(
+                bends[1] <= THUMB_MOST[1] + 1e-9 && bends[2] <= THUMB_MOST[2] + 1e-9,
+                "overbent thumb {bends:?}"
+            );
+            let p = hand.digits[0].points(bends, hand.digits[0].tip());
+            // The distal thumb bone must not pierce deep inside the stick cylinder.
+            let d_tip = distance_to_line(p[2], p[3], centre, hand.across);
+            let rest_p = hand.digits[0].points([0.0; 3], hand.digits[0].tip());
+            let d_rest = distance_to_line(rest_p[2], rest_p[3], centre, hand.across);
+            assert!(
+                d_tip >= (radius + FINGER - 2e-3).min(d_rest - 1e-4),
+                "radius {radius}: thumb tip pierced handle (d={d_tip}, rest={d_rest})"
+            );
+        }
+    }
+}
