@@ -10,8 +10,16 @@ use creeer_sim::items::Item;
 use creeer_sim::reach;
 
 impl ServerWorld {
-    /// The colour item body `id` is drawn in: its material's.
+    /// The colour item body `id` is drawn in: weathered bark for deadwood branches, else its
+    /// material's colour.
     pub fn item_colour(&self, id: EntityId) -> Option<[u8; 3]> {
+        if self.items.deadwood.contains(&id) {
+            return self
+                .items
+                .densities
+                .as_ref()?
+                .token_colour("timber_weathered");
+        }
         let head = self.items.bodies.get(&id)?.head()?;
         self.items.densities.as_ref()?.colour(&head.material)
     }
@@ -24,7 +32,7 @@ impl ServerWorld {
     /// Avatar `by` picks up what lies at `id`: into its hands, or into its first pocket that it
     /// fits (`pocket`).
     pub(super) fn pick(&mut self, by: EntityId, id: u64, pocket: bool) -> Result<(), String> {
-        let (item, centre, turn) = self.lying_in_reach(by, id)?;
+        let (item, centre, turn, is_deadwood) = self.lying_in_reach(by, id)?;
         if let Item::Bulk(heap) = item {
             return self.scoop(by, id, heap, pocket);
         }
@@ -39,7 +47,7 @@ impl ServerWorld {
         }
         self.hands_free(by)?;
         self.take_lying(id);
-        let (i, top) = self.rouse(item, centre, turn);
+        let (i, top) = self.rouse(item, centre, turn, is_deadwood);
         self.take_hold(by, (i, 0), centre + centre.normalize() * top)
     }
 
@@ -65,7 +73,7 @@ impl ServerWorld {
     /// within avatar `by`'s reach, it is made a body where it lies, its node and the point of its
     /// top (in its frame).
     pub(super) fn rouse_struck(&mut self, by: EntityId, id: u64) -> Option<(EntityId, DVec3)> {
-        let (item, centre, turn) = self.lying_in_reach(by, id).ok()?;
+        let (item, centre, turn, is_deadwood) = self.lying_in_reach(by, id).ok()?;
         // Its top as it lies: the box about it, on its plumb line (`laid::half`).
         let up = centre.normalize();
         let top = (turn.conjugate() * up).abs().dot(super::laid::half(&item));
@@ -76,14 +84,17 @@ impl ServerWorld {
             return None;
         }
         self.take_lying(id);
-        let (i, top) = self.rouse(item, centre, turn);
+        let (i, top) = self.rouse(item, centre, turn, is_deadwood);
         Some((self.ids()[i], turn.conjugate() * (up * top)))
     }
 
     /// `item` made a body where it lay (`centre`, turned `turn`), at rest: its index, and how far
     /// its top is above its centre.
-    fn rouse(&mut self, item: Item, centre: DVec3, turn: DQuat) -> (usize, f64) {
+    fn rouse(&mut self, item: Item, centre: DVec3, turn: DQuat, deadwood: bool) -> (usize, f64) {
         let body = self.add_item(item, centre, false);
+        if deadwood {
+            self.items.deadwood.insert(body);
+        }
         let i = self.index(body).expect("just added");
         let b = &mut self.world.bodies[i];
         b.structure.orientation[0] = turn;
@@ -96,14 +107,19 @@ impl ServerWorld {
     }
 
     /// What lies at `id`, if untaken within reach of avatar `by`'s hands: an item laid there, or
-    /// the scatter's stone or branch as an item; with where it lies and its turn.
+    /// the scatter's stone or branch as an item; with where it lies, its turn, and deadwood flag.
     pub(super) fn lying_in_reach(
         &self,
         by: EntityId,
         id: u64,
-    ) -> Result<(Item, DVec3, DQuat), String> {
+    ) -> Result<(Item, DVec3, DQuat, bool), String> {
         let lying = if let Some((item, centre, turn)) = self.items.laid.get(&id) {
-            (item.clone(), *centre, *turn)
+            (
+                item.clone(),
+                *centre,
+                *turn,
+                self.items.deadwood_laid.contains(&id),
+            )
         } else {
             if self.items.taken_set.contains(&id) {
                 return Err("taken".into());
@@ -113,7 +129,8 @@ impl ServerWorld {
             let densities = self.items.densities.as_ref().ok_or("no materials")?;
             let item =
                 (scatter.item(&loose, &self.items.rocks, densities)).ok_or("unknown matter")?;
-            (item, loose.centre, loose.turn)
+            let is_deadwood = matches!(loose.what, creeer_sim::scatter::Lying::Branch { .. });
+            (item, loose.centre, loose.turn, is_deadwood)
         };
         let i = self.index(by).ok_or("no such avatar")?;
         let centre = self.world.bodies[i].structure.position[0];
@@ -128,6 +145,7 @@ impl ServerWorld {
     /// What lies at `id` taken from the ground: clients stop drawing it.
     pub(super) fn take_lying(&mut self, id: u64) {
         self.items.laid.remove(&id);
+        self.items.deadwood_laid.remove(&id);
         if self.items.taken_set.insert(id) {
             self.items.taken.push(id);
         }

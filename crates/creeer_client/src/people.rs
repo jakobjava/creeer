@@ -21,9 +21,9 @@ use std::collections::HashMap;
 /// centre when looking level, shifting forward and slightly down as the view pitches down (as a
 /// head tilts about the neck, keeping the collar rim behind the frustum when looking straight down).
 const HEAD: usize = 2;
-const EYE_AHEAD: f64 = 0.09;
-const LOOK_DOWN_AHEAD: f64 = 0.12;
-const LOOK_DOWN_DROP: f64 = 0.05;
+const EYE_AHEAD: f64 = 0.11;
+const LOOK_DOWN_AHEAD: f64 = 0.17;
+const LOOK_DOWN_LIFT: f64 = 0.02;
 
 /// Parts kept on the player's own first-person body: head, face, hair, neck and headgear (such as
 /// goggles) are omitted instead of sinking the head bone into the torso.
@@ -214,12 +214,12 @@ impl People {
             // as the view pitches down so the open collar rim stays behind the frustum.
             let headless = seen_from && matches!(p.body, Body::Standing(..));
             if headless && let Some(&head) = bones.get(HEAD) {
-                let up = head.rotation * DVec3::Y;
+                let up = head.position.normalize_or(head.rotation * DVec3::Y);
                 let down = self.looking.map_or(0.0, |w| (-w.dot(up)).clamp(0.0, 1.0));
                 let rest = creeer_sim::character::bones::centres()[HEAD]
                     + DVec3::new(
                         0.0,
-                        -LOOK_DOWN_DROP * down,
+                        LOOK_DOWN_LIFT * down,
                         EYE_AHEAD + LOOK_DOWN_AHEAD * down,
                     );
                 self.eye = Some(head.transform_point(rest));

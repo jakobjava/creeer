@@ -38,8 +38,9 @@ pub struct PartMeshes {
     foliage: Vec<[MeshId; 2]>,
     /// Each species' procedural whole-tree variants (fluted trunks + branches + botanical cards).
     trees: Vec<Vec<TreeVariantMeshes>>,
-    /// A dead branch lying about.
+    /// A dead branch lying about (and its palette colour so picked-up sticks stay weathered).
     pub deadwood: Option<MeshId>,
+    deadwood_colour: [u8; 3],
     /// A built structure's member (`part_view::Made::Built`): `timber` worked round, and sawn
     /// (a broken board's piece, `part_fit.rs`).
     pub built: Option<MeshId>,
@@ -151,6 +152,10 @@ impl PartMeshes {
             };
             arena.add_levels(&parts::cylinder(faces), round())
         });
+        out.deadwood_colour = palette
+            .token(DEADWOOD)
+            .and_then(|t| t.shade.fixed())
+            .map_or([0x5e, 0x4f, 0x3f], |c| c.0);
         out.built = index(BUILT).and_then(|t| out.round.get(&t).copied());
         out.built_board = index(BUILT).and_then(|t| out.board.get(&t).copied());
         out.stone = Some(arena.add_levels(
@@ -263,6 +268,9 @@ impl PartMeshes {
 
     /// A round part of the wooden material coloured `colour`, if it is one.
     pub fn round_of(&self, colour: [u8; 3]) -> Option<MeshId> {
+        if colour == self.deadwood_colour {
+            return self.deadwood;
+        }
         self.round.get(&self.material(colour)?).copied()
     }
 

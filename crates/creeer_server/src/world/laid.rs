@@ -53,8 +53,12 @@ impl ServerWorld {
         let Some(i) = self.index(id) else { return };
         let s = &self.world.bodies[i].structure;
         let (at, turn) = (s.position[0], s.orientation[0]);
+        let was_deadwood = self.items.deadwood.remove(&id);
         if let Some(item) = self.remove_item(id) {
-            self.lay(item, at, turn);
+            let laid_id = self.lay(item, at, turn);
+            if was_deadwood {
+                self.items.deadwood_laid.insert(laid_id);
+            }
         }
     }
 
@@ -79,9 +83,17 @@ impl ServerWorld {
         let new = (self.items.laid_log.get(told..).unwrap_or_default().iter())
             .filter_map(|id| {
                 let (item, centre, turn) = self.items.laid.get(id)?;
-                let colour = (item.head())
-                    .and_then(|h| self.items.densities.as_ref()?.colour(&h.material))
-                    .unwrap_or([128, 120, 110]);
+                let colour = if self.items.deadwood_laid.contains(id) {
+                    self.items
+                        .densities
+                        .as_ref()
+                        .and_then(|d| d.token_colour("timber_weathered"))
+                        .unwrap_or([0x5e, 0x4f, 0x3f])
+                } else {
+                    (item.head())
+                        .and_then(|h| self.items.densities.as_ref()?.colour(&h.material))
+                        .unwrap_or([128, 120, 110])
+                };
                 Some(Laid {
                     id: *id,
                     centre: *centre,

@@ -38,6 +38,9 @@ pub struct Items {
     pub(super) laid: BTreeMap<u64, (Item, DVec3, creeer_math::glam::DQuat)>,
     pub(super) laid_log: Vec<u64>,
     pub(super) next_laid: u64,
+    /// Bodies and laid items that came from weathered deadwood branches (kept in bark).
+    pub(super) deadwood: BTreeSet<EntityId>,
+    pub(super) deadwood_laid: BTreeSet<u64>,
     /// What came of what players did, to tell them (G1.6).
     pub(super) notes: Vec<(EntityId, String)>,
 }
@@ -169,6 +172,7 @@ impl ServerWorld {
     pub(super) fn remove_item(&mut self, id: EntityId) -> Option<Item> {
         let i = self.index(id)?;
         let item = self.items.bodies.remove(&id)?;
+        self.items.deadwood.remove(&id);
         let at = self.world.bodies[i].structure.position[0];
         let map = self.world.retain_bodies(|k, _| k != i);
         self.surroundings.retain(&map);

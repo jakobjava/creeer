@@ -132,6 +132,11 @@ impl Densities {
         Some(self.palette.token(token)?.shade.fixed()?.0)
     }
 
+    /// The sRGB colour of palette token `name`, if fixed (e.g. `"timber_weathered"`).
+    pub fn token_colour(&self, name: &str) -> Option<[u8; 3]> {
+        Some(self.palette.token(name)?.shade.fixed()?.0)
+    }
+
     /// `kit` made, as a new empty piece.
     ///
     /// # Errors

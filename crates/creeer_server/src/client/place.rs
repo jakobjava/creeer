@@ -53,26 +53,32 @@ impl Connection {
 
     /// Initial `(orientation, distance)` for a newly grabbed part: keeps its exact horizontal
     /// heading and roll while leveling any pitch tilt (or squaring upright if grabbed standing),
-    /// and starts at its current distance from the hold origin (clamped within reach).
+    /// and brings compact items comfortably into hand reach (instead of floating 1.4 m away at
+    /// ground-pickup distance while forcing full arm lockout and stooping).
     pub fn initial_hold(&self) -> Option<(DQuat, f64)> {
         let load = self.own_load()?;
         let (origin, up) = self.hold_origin()?;
         let pose = self.poses().get(&load).copied()?;
-        let distance = (pose.position - origin)
-            .length()
-            .clamp(MIN_HOLD_DIST, reach::PLACING);
         let q = pose.orientation.normalize();
-        let orientation = if let Some(corners) = self.corners(load) {
+        let (orientation, max_init) = if let Some(corners) = self.corners(load) {
             let world_long = (q * long_axis(&corners)).normalize();
             let target = if world_long.dot(up).abs() > 0.707 {
                 up * world_long.dot(up).signum()
             } else {
                 world_long.reject_from(up).normalize_or(world_long)
             };
-            (DQuat::from_rotation_arc(world_long, target) * q).normalize()
+            let turn = (DQuat::from_rotation_arc(world_long, target) * q).normalize();
+            let radius = corners.iter().map(|c| c.length()).fold(0.0, f64::max);
+            // Compact sticks/stones/blocks come cleanly into the hands (~0.66 m); long 2–3 m
+            // beams keep extra room so they don't snap into the chest.
+            let comfortable = (0.64 + 0.25 * (radius - 0.5).max(0.0)).clamp(MIN_HOLD_DIST, 1.15);
+            (turn, comfortable)
         } else {
-            q
+            (q, 0.72)
         };
+        let distance = (pose.position - origin)
+            .length()
+            .clamp(MIN_HOLD_DIST, max_init);
         Some((orientation, distance))
     }
 
