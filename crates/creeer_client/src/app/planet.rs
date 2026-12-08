@@ -195,6 +195,7 @@ impl Running {
         );
         let c = &planet.session.connection;
         planet.mech.draw_preview(&mut self.lines, &self.camera, c);
+        crate::lumber_ui::draw_cut_guides(&mut self.lines, planet, &self.camera);
         // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {
             let own = (planet.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
@@ -353,10 +354,6 @@ impl PlanetView {
                 self.first_person = !self.first_person;
                 return true;
             }
-            Action::Strip => {
-                self.send(Command::Strip);
-                return true;
-            }
             Action::Fasten => {
                 self.fasten(camera);
                 return true;
@@ -390,6 +387,7 @@ impl PlanetView {
                 return true;
             }
             other if self.draft.act(other) => return true,
+            other if self.lumber_act(other, camera) => return true,
             _ => return false,
         };
         let tool = if tool == self.wielding { None } else { tool };

@@ -1,6 +1,7 @@
 //! What a client asks the world for (reliable), and how it is written.
 
 use super::NONE;
+use super::lumber::LumberOp;
 use crate::entity::EntityId;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::{DQuat, DVec3};
@@ -86,6 +87,8 @@ pub enum Command {
     Place { at: DVec3, turn: DQuat },
     /// Composable mechanical power primitive action (G3.1, ADR-0045).
     Mech(super::MechCommand),
+    /// One pass of primary lumber breakdown on a debarked log or rough timber (G3.1 Phase 4).
+    WorkLumber { target: Target, op: LumberOp },
 }
 
 /// What a player aims at, as they saw it (G1.4d): a point on a body (none: the ground), in the
@@ -259,6 +262,11 @@ impl Encode for Command {
                 w.u8(30);
                 w.put(mech);
             }
+            Self::WorkLumber { target, op } => {
+                w.u8(31);
+                w.put(target);
+                w.put(op);
+            }
         }
     }
 }
@@ -330,6 +338,10 @@ impl Decode for Command {
                 turn: r.get()?,
             },
             30 => Self::Mech(r.get()?),
+            31 => Self::WorkLumber {
+                target: r.get()?,
+                op: r.get()?,
+            },
             _ => return Err(r.error("unknown command")),
         })
     }

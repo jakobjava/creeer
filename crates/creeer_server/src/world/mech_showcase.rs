@@ -217,10 +217,67 @@ impl ServerWorld {
         belt(self, 24, 26, 60.0);
         let _ = self.apply_mech(&MechCommand::ToggleBrake(25), None);
 
-        // Spare parts nearby for experimenting with `Tab`.
+        // Spare parts nearby for experimenting with `Tab`, Stone-Age riving (`X`/`Y`), and Station 3 sawmill.
         let _ = self.lay_kit("granite block", stand + east * 2.5 + north * -1.8, east);
         let _ = self.lay_kit("stringer", stand + east * 2.2 + north * 2.2, north);
         let _ = self.lay_kit("crate", stand + east * 2.4 + north * 0.8, east);
+        self.lay_lumber_demo(stand + east * 3.1 + north * 2.55, north, up);
         (stand, east, north)
+    }
+
+    /// Places a debarked spruce log billet and a knapped flint flake near Station 3 so the player
+    /// can test Stone-Age riving/hewing/shaving/slabbing (`X`/`Y`) or feed the log into the sawmill.
+    fn lay_lumber_demo(&mut self, at: DVec3, along: DVec3, up: DVec3) {
+        use creeer_sim::items::{Edge, Form, Item, Piece};
+        let rho = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.of("spruce_green"))
+            .unwrap_or(550.0);
+        let log = Item::Piece(
+            Piece::solid(
+                "spruce_green",
+                rho,
+                Form::Rod {
+                    radius: 0.12,
+                    length: 1.45,
+                },
+            ),
+            Vec::new(),
+        );
+        let id = self.add_item(log, at, true);
+        if let Some(i) = self.index(id) {
+            let x = along.normalize();
+            let y = up.reject_from(x).normalize_or(up);
+            let q = DQuat::from_mat3(&DMat3::from_cols(x, y, x.cross(y))).normalize();
+            let b = &mut self.world.bodies[i];
+            b.structure.orientation[0] = q;
+            b.solver.reset_history(&b.structure);
+        }
+        let flint_rho = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.of("flint"))
+            .unwrap_or(2600.0);
+        let mut flake = Piece::solid(
+            "flint",
+            flint_rho,
+            Form::Block {
+                size: DVec3::new(0.11, 0.022, 0.065),
+            },
+        );
+        flake.edge = Some(Edge {
+            angle: 0.45,
+            length: 0.09,
+            radius: 2e-5,
+        });
+        let side = along.cross(up).normalize_or(DVec3::X);
+        self.lay(
+            Item::Piece(flake, Vec::new()),
+            self.ground_under(at - side * 0.45) + up * 0.03,
+            DQuat::from_rotation_arc(DVec3::Z, up),
+        );
     }
 }

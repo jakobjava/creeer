@@ -1,0 +1,76 @@
+// Primary lumber breakdown (G3.1 Phase 4): how debarked logs and rough timber break down into
+// planks, square beams, round shafts, and thick cog-slabs across tool tiers — from Stone Age
+// riving/hewing (no metal saw required) to metal hand saws and G3.1 powered sawmills.
+//
+// All work energies are per unit cut surface area (J/m²), scaled by species cleavage toughness
+// and tool tier efficiency. Mass is strictly conserved: outputs + chips == source mass.
+(
+    default_cleave: 1.0,
+    // Relative splitting/working toughness per engineering wood material id (1.0 = straight spruce).
+    species_cleave: [
+        ("spruce_green", 1.0),
+        ("spruce_c24", 1.05),
+        ("pine_green", 1.05),
+        ("birch_green", 1.45),
+        ("oak_green", 0.92),
+    ],
+    // Tool tiers matched from real physical properties (never hardcoded item names):
+    // - stone: knapped flint/basalt flakes and bound stone axes (hardness < 3 GPa)
+    // - metal_axe: hardened metal axes (kind: Axe, hardness >= 3 GPa)
+    // - metal_saw: hardened metal hand saws (kind: Saw)
+    // - powered_saw: G3.1 mechanical circular sawbench driven by wind/water/crank torque
+    tiers: (
+        stone: (
+            label: "stone riving & hewing",
+            work_efficiency: 1.0,
+            yield_share: 0.68,
+            min_plank_thickness: 0.048,
+            kerf_m: 0.012,
+        ),
+        metal_axe: (
+            label: "steel axe splitting & hewing",
+            work_efficiency: 1.9,
+            yield_share: 0.78,
+            min_plank_thickness: 0.038,
+            kerf_m: 0.008,
+        ),
+        metal_saw: (
+            label: "hand rip-sawing",
+            work_efficiency: 2.8,
+            yield_share: 0.88,
+            min_plank_thickness: 0.026,
+            kerf_m: 0.003,
+        ),
+        powered_saw: (
+            label: "powered sawmill",
+            work_efficiency: 1.0,
+            yield_share: 0.90,
+            min_plank_thickness: 0.025,
+            kerf_m: 0.003,
+        ),
+    ),
+    // Operation parameters (SI: J/m², m).
+    rive: (
+        work_j_per_m2: 1800.0,
+        min_radius: 0.055,
+        max_planks: 4,
+    ),
+    hew: (
+        work_j_per_m2: 1500.0,
+        min_radius: 0.055,
+        square_ratio: 0.707,
+    ),
+    shave: (
+        work_j_per_m2: 950.0,
+        min_radius: 0.025,
+        radius_keep: 0.86,
+        max_shaft_radius: 0.09,
+    ),
+    slab: (
+        work_j_per_m2: 2000.0,
+        min_radius: 0.08,
+        slab_thickness: 0.068,
+        min_slab_length: 0.35,
+        max_slab_length: 0.65,
+    ),
+)

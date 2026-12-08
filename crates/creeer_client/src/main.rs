@@ -94,6 +94,7 @@ mod lab_runs;
 #[cfg(test)]
 mod lab_tests;
 mod loose_view;
+mod lumber_ui;
 mod measure;
 mod mech_aim;
 mod mech_meshes;

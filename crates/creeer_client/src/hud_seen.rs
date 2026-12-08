@@ -141,6 +141,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         fastener: view.fastening.name().map(fastener_words),
         fly_tool: (!view.walking).then(|| tool_name(view)),
         lifts: (lifts, 2.0 * lifts),
+        lumber_op: Some(view.mech.lumber_op.label()),
         aimed: None,
     };
     let Some(t) = target else {
@@ -168,6 +169,11 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         name = ground_name(view, t.aimed.point);
     }
     if let Some(id) = t.aimed.body {
+        match crate::lumber_ui::timber_kind(c, id) {
+            Some(crate::lumber_ui::TimberKind::BarkLog) => aimed.bark_log = true,
+            Some(crate::lumber_ui::TimberKind::Workable) => aimed.timber_work = true,
+            None => {}
+        }
         let kind = c.kinds.get(&id);
         if let Some(Kind::Body(shape, matter)) = kind {
             let l = look(shape);

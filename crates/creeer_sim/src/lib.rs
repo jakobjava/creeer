@@ -62,6 +62,7 @@ mod surroundings_tests;
 pub mod tools;
 pub mod trees;
 pub mod universe;
+pub mod woodworking;
 
 pub use planet::{TerrainGround, planet_gravity};
 pub use universe::Universe;

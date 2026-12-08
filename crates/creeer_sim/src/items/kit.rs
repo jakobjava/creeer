@@ -100,6 +100,13 @@ impl Densities {
         self.materials.get(material)?.across
     }
 
+    /// Whether `material` is a wood in the engineering material table.
+    pub fn is_wood(&self, material: &str) -> bool {
+        self.materials
+            .get(material)
+            .is_some_and(|m| m.kind == creeer_materials::engineering::Kind::Wood)
+    }
+
     /// The tensile strength of engineering material `material` at 20 °C (Pa).
     pub fn strength(&self, material: &str) -> Option<f64> {
         Some(self.materials.get(material)?.ultimate_strength.at(20.0))

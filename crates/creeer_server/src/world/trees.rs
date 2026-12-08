@@ -257,6 +257,9 @@ impl ServerWorld {
         self.trees.hinged.remove(&id);
         self.trees.bucks.remove(&id);
         self.trees.limbing.remove(&id);
+        self.trees.debarked.remove(&id);
+        self.lumber.progress.remove(&id);
+        self.mech.saw_cuts.remove(&id);
         self.world.wake_near(body.structure.position[0], 1.0);
         Some(body)
     }

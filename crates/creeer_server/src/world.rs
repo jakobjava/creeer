@@ -100,6 +100,7 @@ pub struct ServerWorld {
     trees: trees::Trees,
     digging: digging::Digging,
     building: building::Building,
+    lumber: lumber::LumberState,
     mech: mech::MechState,
     watch: site::Watch,
     /// A creative (or test) server: its players may drop crates, frames and machines and dig
@@ -132,6 +133,7 @@ impl ServerWorld {
         let items = items::Items::from_data(&data, &terrain);
         let trees = trees::Trees::from_data(&data, &terrain, spawn);
         let building = building::Building::from_data(&data);
+        let lumber = lumber::LumberState::from_data(&data);
         Self {
             data,
             terrain,
@@ -165,6 +167,7 @@ impl ServerWorld {
             trees,
             digging: digging::Digging::default(),
             building,
+            lumber,
             mech: mech::MechState::new(),
             watch: site::Watch::default(),
             creative: false,
@@ -319,6 +322,9 @@ mod laid;
 mod loose;
 #[cfg(test)]
 mod loose_tests;
+mod lumber;
+#[cfg(test)]
+mod lumber_tests;
 #[cfg(test)]
 mod made_tools_tests;
 pub(crate) mod making;

@@ -27,6 +27,7 @@ impl ServerWorld {
                 | Command::Open(_)
                 | Command::Pick { .. }
                 | Command::Strip
+                | Command::WorkLumber { .. }
                 | Command::Bind(_)
                 | Command::BindLying(_)
                 | Command::StrikeLoose { .. }
@@ -88,6 +89,9 @@ impl ServerWorld {
                 self.pick(by.ok_or("only a player")?, *loose, *pocket)?
             }
             Command::Strip => self.strip(by.ok_or("only a player")?)?,
+            Command::WorkLumber { target, op } => {
+                self.work_lumber(by.ok_or("only a player")?, target, *op)?;
+            }
             Command::Bind(target) => {
                 let by = by.ok_or("only a player")?;
                 self.reached(by, target.body, target.at, target.seen)?;

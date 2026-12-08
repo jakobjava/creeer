@@ -18,7 +18,7 @@ pub(super) struct MechState {
     /// One-tick mechanical loads applied to `world.bodies`, cleared after `world.step()`.
     applied: Vec<(usize, DVec3, DVec3)>,
     /// Accumulated saw cut depth (m) per timber entity.
-    saw_cuts: BTreeMap<EntityId, f64>,
+    pub(super) saw_cuts: BTreeMap<EntityId, f64>,
 }
 
 impl MechState {
@@ -238,9 +238,7 @@ impl ServerWorld {
                     .iter()
                     .map(|(_, s)| s.bounding_radius())
                     .fold(0.1, f64::max),
-                is_timber: self.items.bodies.get(&self.ids[i]).is_some_and(|it| {
-                    matches!(it, creeer_sim::items::Item::Piece(p, _) if p.material.contains("spruce"))
-                }),
+                is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
             })
             .collect();
         let sample_at = self
@@ -312,11 +310,7 @@ impl ServerWorld {
                 }
             }
         }
-        for hit in out.saw_hits {
-            let id = EntityId(hit.entity);
-            let total = self.mech.saw_cuts.entry(id).or_default();
-            *total += hit.cut_depth;
-        }
+        self.advance_saw_cuts(&out.saw_hits);
     }
 
     /// Releases one-tick mechanical loads after `world.step()`.

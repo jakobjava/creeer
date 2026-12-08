@@ -205,7 +205,7 @@ impl ServerWorld {
     /// Gently separates a newly placed rigid body out of any slight initial penetration against
     /// terrain or existing structures/parts (up to 15 cm total), preventing explosive Hertz
     /// contact impulses on brittle built timber.
-    fn clear_placed_overlap(&mut self, id: EntityId) {
+    pub(super) fn clear_placed_overlap(&mut self, id: EntityId) {
         const CLEARANCE: f64 = 0.0005;
         const MAX_SHIFT: f64 = 0.15;
         let Some(i) = self.index(id) else { return };

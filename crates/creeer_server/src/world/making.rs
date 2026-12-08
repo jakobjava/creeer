@@ -118,41 +118,41 @@ impl ServerWorld {
     }
 
     /// Avatar `by` strips bark from the branch in its hands, or debarks a felled limbed log within
-    /// reach in methodical passes (`+20%` per pass → clean sapwood + bark strips, G3.1 Phase 3).
+    /// reach in methodical passes (`+25%` per pass → clean sapwood + bark strips, G3.1 Phase 3).
     pub(super) fn strip(&mut self, by: EntityId) -> Result<(), String> {
-        let Some(held) = self.carried(by) else {
-            return self.debark_nearest_log(by);
-        };
-        let Some(Item::Piece(branch, _)) = self.items.bodies.get(&held) else {
-            return Err("bark strips from a branch: hold one".into());
-        };
-        let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        let bast = densities.of(BAST).ok_or("no bast in the packs")?;
-        let mut branch = branch.clone();
-        let strip = (making::strip(&mut branch, (BAST, bast)))
-            .ok_or("no bark peels from it: it is no branch, or thinner than 12 mm")?;
-        self.swap_held(by, Item::Piece(branch, Vec::new()))?;
-        let strip = Item::Piece(strip, Vec::new());
-        let what = describe(&strip);
-        let at = self.hands_point(by);
-        let pockets = self.items.pockets.get(&by).unwrap_or(&self.items.outfit);
-        match pockets.iter().position(|p| p.refuses(&strip).is_none()) {
-            Some(k) => {
-                let name = pockets[k].name.clone();
-                self.change_pockets(by, |p| p[k].put(strip))
-                    .map_err(|refused| refused.1)?;
-                self.note(by, format!("a strip of bark into {name}: {what}"));
+        if let Some(held) = self.carried(by)
+            && let Some(Item::Piece(branch, _)) = self.items.bodies.get(&held)
+            && matches!(branch.form, Form::Rod { .. })
+        {
+            let densities = self.items.densities.as_ref().ok_or("no materials")?;
+            let bast = densities.of(BAST).ok_or("no bast in the packs")?;
+            let mut branch = branch.clone();
+            let strip = (making::strip(&mut branch, (BAST, bast)))
+                .ok_or("no bark peels from it: it is no branch, or thinner than 12 mm")?;
+            self.swap_held(by, Item::Piece(branch, Vec::new()))?;
+            let strip = Item::Piece(strip, Vec::new());
+            let what = describe(&strip);
+            let at = self.hands_point(by);
+            let pockets = self.items.pockets.get(&by).unwrap_or(&self.items.outfit);
+            match pockets.iter().position(|p| p.refuses(&strip).is_none()) {
+                Some(k) => {
+                    let name = pockets[k].name.clone();
+                    self.change_pockets(by, |p| p[k].put(strip))
+                        .map_err(|refused| refused.1)?;
+                    self.note(by, format!("a strip of bark into {name}: {what}"));
+                }
+                None => {
+                    let up = character::plumb(&self.world, at);
+                    self.lay(strip, at, DQuat::from_rotation_arc(DVec3::Z, up));
+                    self.note(
+                        by,
+                        format!("a strip of bark, laid down (no pocket takes it): {what}"),
+                    );
+                }
             }
-            None => {
-                let up = character::plumb(&self.world, at);
-                self.lay(strip, at, DQuat::from_rotation_arc(DVec3::Z, up));
-                self.note(
-                    by,
-                    format!("a strip of bark, laid down (no pocket takes it): {what}"),
-                );
-            }
+            return Ok(());
         }
-        Ok(())
+        self.debark_nearest_log(by)
     }
 
     /// Avatar `by` binds `head` (in reach) to the haft in its hands, with the first strip in its

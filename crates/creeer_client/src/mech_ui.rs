@@ -76,6 +76,8 @@ pub struct MechPlacer {
     pub carve: crate::carve_ui::CarveJig,
     pub wheel: crate::action_wheel::ActionWheel,
     pub carved_part: Option<crate::carve_ui::CarvedPart>,
+    /// Active primary lumber breakdown mode (`Y` cycles Rive / Hew / Shave / Slab).
+    pub lumber_op: creeer_net::message::LumberOp,
 }
 
 impl Default for MechPlacer {
@@ -103,6 +105,7 @@ impl Default for MechPlacer {
             carve: crate::carve_ui::CarveJig::default(),
             wheel: crate::action_wheel::ActionWheel::default(),
             carved_part: None,
+            lumber_op: creeer_net::message::LumberOp::Rive,
         }
     }
 }
