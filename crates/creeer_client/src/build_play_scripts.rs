@@ -245,12 +245,13 @@ impl Player {
     /// Looks toward `world_centre` and adjusts the scroll-wheel distance so the held part's
     /// centre settles at `world_centre`, for `seconds`.
     pub(crate) fn place_at(&mut self, world_centre: DVec3, seconds: f64) {
-        self.look = world_centre;
-        let forward = self.camera().forward();
-        if let Some((origin, _)) = self.view.session.connection.hold_ray_origin(forward) {
-            self.view
-                .holding
-                .set_distance((world_centre - origin).length());
+        let guess_fwd = (world_centre - self.eye()).normalize_or(self.east);
+        if let Some((origin, _)) = self.view.session.connection.hold_ray_origin(guess_fwd) {
+            let ray = world_centre - origin;
+            self.look = self.camera().position + ray;
+            self.view.holding.set_distance(ray.length());
+        } else {
+            self.look = world_centre;
         }
         self.play(seconds, DVec3::ZERO);
     }

@@ -156,3 +156,65 @@ pub(super) fn slow() -> Conditions {
         loss: 0.05,
     }
 }
+
+/// Picking up a stick while looking straight down must not feed the animated stooping camera eye
+/// back into the hold ray origin: changing `client.eyes` to a deeply stooped pose must leave
+/// `hold_ray_origin` and `direct_hold` completely invariant so stooping cannot self-oscillate.
+#[test]
+fn looking_down_while_stooping_does_not_feed_back_into_hold_origin() {
+    let mut game = Game::new(crate::world::tests::world());
+    game.join("ada", None);
+    game.run(60, super::still);
+    let centre = game.avatar(0);
+    let up = centre.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let stick = Item::Piece(
+        Piece::solid(
+            "spruce_c24",
+            420.0,
+            Form::Rod {
+                radius: 0.023,
+                length: 0.95,
+            },
+        ),
+        Vec::new(),
+    );
+    let at = game.server.world.ground_under(centre + east * 0.8) + up * 0.03;
+    let id = game.server.world.add_item(stick, at, true);
+    game.run(30, super::still);
+    let client = &mut game.clients[0].0;
+    let drawn = client.poses()[&id].position;
+    let aimed = client.aim(drawn + up * 3.0, -up, 5.0).expect("the stick");
+    client.command(Command::Grab(Target {
+        body: aimed.body,
+        at: aimed.point,
+        seen: aimed.seen,
+    }));
+    game.run(30, super::still);
+    let (orient, dist) = game.clients[0].0.initial_hold().expect("initial hold");
+    let down_fwd = (-up * 0.97 + east * 0.24).normalize();
+    let view = looking(down_fwd, up);
+    let client = &mut game.clients[0].0;
+    let standing_eye = reach::eye(client.avatar().expect("avatar").position, up);
+    client.eyes = Some(standing_eye);
+    let (orig_standing, _) = client.hold_ray_origin(down_fwd).expect("origin");
+    let hold_standing = client
+        .direct_hold(view, orient, dist, false)
+        .expect("hold standing");
+    // Simulate a deep stoop moving the rendered camera eye 0.75 m down and 0.45 m forward.
+    client.eyes = Some(standing_eye - up * 0.75 + east * 0.45);
+    let (orig_stooped, _) = client.hold_ray_origin(down_fwd).expect("origin");
+    let hold_stooped = client
+        .direct_hold(view, orient, dist, false)
+        .expect("hold stooped");
+    assert!(
+        (orig_stooped - orig_standing).length() < 1e-12,
+        "hold_ray_origin drifted by {} m with stoop",
+        (orig_stooped - orig_standing).length()
+    );
+    assert!(
+        (hold_stooped.offset - hold_standing.offset).length() < 1e-12,
+        "direct_hold drifted by {} m with stoop",
+        (hold_stooped.offset - hold_standing.offset).length()
+    );
+}

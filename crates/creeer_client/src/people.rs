@@ -22,8 +22,8 @@ use std::collections::HashMap;
 /// head tilts about the neck, keeping the collar rim behind the frustum when looking straight down).
 const HEAD: usize = 2;
 const EYE_AHEAD: f64 = 0.11;
-const LOOK_DOWN_AHEAD: f64 = 0.17;
-const LOOK_DOWN_LIFT: f64 = 0.02;
+const LOOK_DOWN_AHEAD: f64 = 0.16;
+const LOOK_DOWN_LIFT: f64 = 0.04;
 
 /// Parts kept on the player's own first-person body: head, face, hair, neck and headgear (such as
 /// goggles) are omitted instead of sinking the head bone into the torso.
@@ -213,16 +213,23 @@ impl People {
             // never shows a stretched neck tunnel or clipping goggles, and shift the eyes forward
             // as the view pitches down so the open collar rim stays behind the frustum.
             let headless = seen_from && matches!(p.body, Body::Standing(..));
-            if headless && let Some(&head) = bones.get(HEAD) {
-                let up = head.position.normalize_or(head.rotation * DVec3::Y);
+            if headless
+                && let Body::Standing(_, body_rot) = p.body
+                && let Some(&head) = bones.get(HEAD)
+            {
+                let up = body_rot * DVec3::Y;
                 let down = self.looking.map_or(0.0, |w| (-w.dot(up)).clamp(0.0, 1.0));
-                let rest = creeer_sim::character::bones::centres()[HEAD]
-                    + DVec3::new(
-                        0.0,
-                        LOOK_DOWN_LIFT * down,
-                        EYE_AHEAD + LOOK_DOWN_AHEAD * down,
-                    );
-                self.eye = Some(head.transform_point(rest));
+                let head_centre =
+                    head.transform_point(creeer_sim::character::bones::centres()[HEAD]);
+                let fwd = (head.rotation * DVec3::Z)
+                    .reject_from(up)
+                    .try_normalize()
+                    .unwrap_or_else(|| head.rotation * DVec3::Z);
+                self.eye = Some(
+                    head_centre
+                        + fwd * (EYE_AHEAD + LOOK_DOWN_AHEAD * down)
+                        + up * (LOOK_DOWN_LIFT * down),
+                );
             }
             let made = p
                 .made

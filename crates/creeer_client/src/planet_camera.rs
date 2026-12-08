@@ -91,19 +91,23 @@ pub struct Eyes {
 
 /// How fast the first-person eyes follow the drawn head (s, a time constant).
 const EYES_FOLLOW: f64 = 0.08;
-/// The farthest a stooping, squatting head goes from the standing eyes (m): 0.7 down and 0.35
-/// on (`reach::STOOP_DOWN`, `reach::STOOP_OUT`), and room.
-const STOOPS: f64 = 1.0;
+/// The farthest a stooping, squatting head goes from the standing eyes (m): 0.7 down, ~0.55 on
+/// from the trunk lean and first-person eye offset, clamped smoothly rather than snapped back.
+const STOOPS: f64 = 1.35;
+/// Drawn-head offsets past this (m) are corrupted-pose glitches (e.g. a 280,000 km jump), not a
+/// real stoop, and are ignored back toward the standing eyes.
+const MAX_GLITCH_OFF: f64 = 3.0;
 
 impl Eyes {
     /// The eyes for a body standing with its eyes at `standing`, its head drawn with its eyes at
     /// `drawn` (if it was), `dt` seconds after the last frame. (A drawn head further than a
-    /// stoop takes it is not believed: in one frame of a post set in its hole the drawn head was
-    /// 280,000 km off.)
+    /// plausible pose takes it is not believed: in one frame of a post set in its hole the drawn
+    /// head was 280,000 km off.)
     pub fn follow(&mut self, standing: DVec3, drawn: Option<DVec3>, dt: f64) -> DVec3 {
-        let off = (drawn.map(|d| d - standing))
-            .filter(|o| o.length() <= STOOPS)
-            .unwrap_or(DVec3::ZERO);
+        let off = drawn
+            .map(|d| d - standing)
+            .filter(|o| o.is_finite() && o.length() <= MAX_GLITCH_OFF)
+            .map_or(DVec3::ZERO, |o| o.clamp_length_max(STOOPS));
         self.off += (off - self.off) * (1.0 - det::exp(-dt / EYES_FOLLOW));
         standing + self.off
     }
@@ -235,6 +239,46 @@ mod tests {
             last = eyes.follow(standing, Some(standing + DVec3::Y * 3e8), 1.0 / 144.0);
         }
         assert!((last - standing).length() < 1e-6, "{last}");
+    }
+
+    /// A full squat-and-stoop with the first-person look-down eye shift can exceed 1.0 m from the
+    /// standing eyes: it must follow and clamp smoothly instead of snapping back to standing.
+    #[test]
+    fn deep_stoop_past_one_metre_never_snaps_back_to_standing() {
+        let standing = DVec3::new(0.0, 1.68, 0.0);
+        let deep = standing + DVec3::new(0.0, -0.82, -0.78); // 1.13 m from standing
+        let mut eyes = Eyes::default();
+        let mut last = standing;
+        for _ in 0..144 {
+            let at = eyes.follow(standing, Some(deep), 1.0 / 144.0);
+            assert!(
+                (at - last).length() < 0.11,
+                "jump of {} while stooping",
+                (at - last).length()
+            );
+            assert!(
+                (at - deep).length() <= (last - deep).length() + 1e-12,
+                "snapped away from deep stoop"
+            );
+            last = at;
+        }
+        assert!((last - deep).length() < 0.01, "expected {deep}, got {last}");
+        // Beyond STOOPS (but still finite and plausible): clamps smoothly at STOOPS, never snaps.
+        let extreme = standing + DVec3::new(0.0, -1.2, -1.0); // 1.56 m
+        for _ in 0..144 {
+            let at = eyes.follow(standing, Some(extreme), 1.0 / 144.0);
+            assert!(
+                (at - last).length() < 0.05,
+                "jump of {} while clamping",
+                (at - last).length()
+            );
+            last = at;
+        }
+        assert!(
+            ((last - standing).length() - STOOPS).abs() < 0.01,
+            "expected clamped length {STOOPS}, got {}",
+            (last - standing).length()
+        );
     }
 
     /// Against something at the eyes' back the camera comes to the eyes, and the own body is not

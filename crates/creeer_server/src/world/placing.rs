@@ -24,6 +24,7 @@ pub(super) struct HeldPart {
     pub(super) body: Option<Body>,
     pub(super) view: PlacingView,
     pub(super) mass: f64,
+    pub(super) deadwood: bool,
 }
 
 impl ServerWorld {
@@ -61,7 +62,8 @@ impl ServerWorld {
         let (_, raw_shape) = body.shapes.first().ok_or("no shape")?;
         let shape = crate::replicate::net_shape(raw_shape);
         let orientation = body.structure.orientation[0].normalize();
-        let item_view = self
+        let deadwood = self.items.deadwood.contains(&id);
+        let mut item_view = self
             .items
             .bodies
             .get(&id)
@@ -74,6 +76,9 @@ impl ServerWorld {
                 room: 0.0,
                 swing: 0.0,
             });
+        if deadwood {
+            item_view.colour = self.item_colour(id).or(item_view.colour);
+        }
         let view = PlacingView {
             item: item_view,
             shape,
@@ -103,6 +108,7 @@ impl ServerWorld {
                 body: raw_body,
                 view,
                 mass,
+                deadwood,
             },
         );
         let after = self.carried_mass(by);
@@ -166,6 +172,7 @@ impl ServerWorld {
     }
 
     fn spawn_placed(&mut self, held: HeldPart, at: DVec3, turn: DQuat) {
+        let deadwood = held.deadwood;
         let id = if let Some(item) = held.item {
             let mut body = body_of(&item, at);
             body.structure.position[0] = at;
@@ -175,6 +182,9 @@ impl ServerWorld {
             body.solver.reset_history(&body.structure);
             let id = self.add_unlifted(body);
             self.items.bodies.insert(id, item);
+            if deadwood {
+                self.items.deadwood.insert(id);
+            }
             Some(id)
         } else if let Some(mut body) = held.body {
             body.structure.position[0] = at;

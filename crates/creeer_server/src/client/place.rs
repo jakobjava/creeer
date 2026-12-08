@@ -36,19 +36,17 @@ impl Connection {
     }
 
     /// Hold ray origin for a given camera `forward`: upper chest when carrying level (below the
-    /// horizon), blending smoothly to the actual first-person camera eye (`self.eyes`) when
-    /// pitching downward so placing parts onto surfaces has zero stoop parallax.
+    /// horizon), blending smoothly up to the standing eye when pitching downward. Anchored strictly
+    /// to the standing avatar (never to the animated stooping `self.eyes`) so carrying and picking
+    /// up off the ground can never feed back into stooping.
     pub fn hold_ray_origin(&self, forward: DVec3) -> Option<(DVec3, DVec3)> {
         let avatar = self.avatar()?;
         let up = avatar.position.normalize();
         let eye = reach::eye(avatar.position, up);
         let carry_origin = eye - up * HOLD_ORIGIN_DROP;
-        let Some(cam_eye) = self.eyes else {
-            return Some((carry_origin, up));
-        };
         let down = (-forward.dot(up)).clamp(0.0, 1.0);
         let aim_share = (down * 2.0).clamp(0.0, 1.0);
-        Some((carry_origin.lerp(cam_eye, aim_share), up))
+        Some((carry_origin.lerp(eye, aim_share), up))
     }
 
     /// Initial `(orientation, distance)` for a newly grabbed part: keeps its exact horizontal
