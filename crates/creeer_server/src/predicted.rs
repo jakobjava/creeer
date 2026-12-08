@@ -177,7 +177,11 @@ impl Predicted {
         self.world.statics = statics;
     }
 
-    /// A new input (one a tick): kept, applied to the avatar at once, and returned to be sent.
+    /// Time elapsed since the last predicted tick (s), clamped to one tick for render interpolation.
+    pub fn since_tick(&self) -> f64 {
+        self.since.clamp(0.0, DT)
+    }
+
     /// Steers the hands to `hold` from the next input on (G2.10; none: as they hold by
     /// themselves).
     pub fn set_hold(&mut self, hold: Option<creeer_net::message::Hold>) {

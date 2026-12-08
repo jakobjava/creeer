@@ -251,10 +251,10 @@ impl Holding {
                 && let Some(axis) = connection.hold_long_axis(orient)
             {
                 if one_hand {
-                    // Hold a light stick naturally in the right hand: angled forward-inward and
-                    // gently pitched up so the arm stays relaxed and the stick reads clearly.
+                    // Hold a light stick naturally in the right hand: carried forward-up at a
+                    // relaxed diagonal from the right hip/rib side (never across the face).
                     let right = level_forward.cross(up).normalize_or(DVec3::X);
-                    let want = (level_forward * 0.60 - right * 0.68 + up * 0.42).normalize();
+                    let want = (level_forward * 0.72 - right * 0.28 + up * 0.63).normalize();
                     let from = if axis.dot(want) < 0.0 { -axis } else { axis };
                     orient = (DQuat::from_rotation_arc(from, want) * orient).normalize();
                 } else if axis.dot(up).abs() < 0.707 && axis.dot(level_forward).abs() > 0.75 {

@@ -51,23 +51,31 @@ pub fn two_hand_torque(length: f64) -> f64 {
     0.5 * STRENGTH * 0.5 * hands_span(length)
 }
 
-/// How fast steered hands turn a held part (rad/s: ~163°/s, a 90° turn in ~0.55 s, staying
-/// just below the physics solver's 3.0 rad/s turn-substep threshold so turning stays 1× cost).
+/// How fast steered hands turn a heavy held part (rad/s: ~163°/s, staying below the physics
+/// solver's 3.0 rad/s turn-substep threshold so turning heavy beams stays 1× cost).
 pub const STEERED_TURN: f64 = 2.85;
-/// Braking deceleration for steered hand translation (m/s²): full `FASTEST` (2 m/s) over moves
-/// beyond ~17 cm, smoothly easing to a gentle touchdown so setting a board onto a nailed
-/// stringer never strikes it at 2 m/s.
+/// Braking deceleration for heavy steered hand translation (m/s²).
 pub const STEERED_BRAKE: f64 = 12.0;
+/// Crisp wrist/arm speed, turn rate, and braking for light one-handed items (sticks, stones) so
+/// turning the view moves the item with the arm rather than dragging the arm behind the item.
+pub const LIGHT_FASTEST: f64 = 5.5;
+pub const LIGHT_TURN: f64 = 16.0;
+pub const LIGHT_BRAKE: f64 = 80.0;
 
 /// One step of `dt` s moving a steered hold from `from` towards `to`: full [`FASTEST`] at
 /// distance, smoothly decelerating at [`STEERED_BRAKE`] as it arrives so parts land gently.
 pub fn steered_move_step(from: DVec3, to: DVec3, dt: f64) -> DVec3 {
+    steered_move_step_with(from, to, dt, FASTEST, STEERED_BRAKE)
+}
+
+/// Like [`steered_move_step`], with explicit speed and braking caps.
+pub fn steered_move_step_with(from: DVec3, to: DVec3, dt: f64, fastest: f64, brake: f64) -> DVec3 {
     let delta = to - from;
     let dist = delta.length();
     if dist < 1e-12 {
         return to;
     }
-    let most = (2.0 * STEERED_BRAKE * dist).sqrt().min(FASTEST);
+    let most = (2.0 * brake * dist).sqrt().min(fastest);
     from + delta.clamp_length_max(most * dt)
 }
 
@@ -75,6 +83,17 @@ pub fn steered_move_step(from: DVec3, to: DVec3, dt: f64) -> DVec3 {
 /// (rad/s²), capped at [`STEERED_TURN`]: exact bang-bang stopping speed `sqrt(2·α·θ)` so long
 /// beams turn briskly and stop dead on target with zero overshoot. Shared by server and client.
 pub fn steered_turn_step(from: DQuat, to: DQuat, alpha: f64, dt: f64) -> (DQuat, DVec3) {
+    steered_turn_step_with(from, to, alpha, STEERED_TURN, dt)
+}
+
+/// Like [`steered_turn_step`], with an explicit angular speed cap `max_turn` (rad/s).
+pub fn steered_turn_step_with(
+    from: DQuat,
+    to: DQuat,
+    alpha: f64,
+    max_turn: f64,
+    dt: f64,
+) -> (DQuat, DVec3) {
     let mut delta = (to * from.conjugate()).normalize();
     // Shortest arc: q and -q are the same rotation, and negative w would spin the long way round.
     if delta.w < 0.0 {
@@ -87,7 +106,7 @@ pub fn steered_turn_step(from: DQuat, to: DQuat, alpha: f64, dt: f64) -> (DQuat,
     }
     let angle = 2.0 * creeer_math::det::atan2(s, delta.w);
     let ahead = v * (angle / s);
-    let most = (2.0 * alpha.max(0.5) * angle).sqrt().min(STEERED_TURN);
+    let most = (2.0 * alpha.max(0.5) * angle).sqrt().min(max_turn);
     let spin = (ahead / dt).clamp_length_max(most);
     let step_angle = spin.length() * dt;
     let step_q = if step_angle < 1e-12 {

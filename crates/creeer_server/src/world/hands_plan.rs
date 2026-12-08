@@ -19,6 +19,9 @@ const LEAD_TURN: f64 = 0.5;
 /// (`(w/2) * lead ≈ 3 rad/s`) matched to `carry::STEERED_TURN` so heavy poles never overshoot.
 const DIRECT_LEAD: f64 = 0.08;
 const DIRECT_LEAD_TURN: f64 = 0.12;
+/// Wider tether for light one-handed items so crisp wrist turns are never throttled by lag.
+const DIRECT_LEAD_LIGHT: f64 = 0.20;
+const DIRECT_LEAD_TURN_LIGHT: f64 = 0.35;
 /// Gentle lateral press into fixed vertical surfaces (tree trunk, hole wall) so parts stay flush
 /// without shoving the player backwards (m).
 const SIDE_SEAT: f64 = 0.002;
@@ -48,15 +51,33 @@ impl ServerWorld {
         (torque, inertia): (f64, f64),
     ) -> SteeredStep {
         let prev_world = centre - v * DT + c.plan.at;
+        let (lead_cap, lead_turn_cap, fastest, brake, max_turn) = if c.one_hand {
+            (
+                DIRECT_LEAD_LIGHT,
+                DIRECT_LEAD_TURN_LIGHT,
+                carry::LIGHT_FASTEST,
+                carry::LIGHT_BRAKE,
+                carry::LIGHT_TURN,
+            )
+        } else {
+            (
+                DIRECT_LEAD,
+                DIRECT_LEAD_TURN,
+                carry::FASTEST,
+                carry::STEERED_BRAKE,
+                carry::STEERED_TURN,
+            )
+        };
         // 1. Tether current plan position to the actual physical grip (god-object rule).
         let mut cur_world = centre + c.plan.at;
         let lag = cur_world - held_world;
-        if lag.length() > DIRECT_LEAD {
-            cur_world = held_world + lag * (DIRECT_LEAD / lag.length());
+        if lag.length() > lead_cap {
+            cur_world = held_world + lag * (lead_cap / lag.length());
         }
         // 2. Advance towards target with smooth human ease-out (prevents slamming boards into
         //    nailed stringers at 2 m/s), yielding against downward supports and fixed walls.
-        let mut next_world = carry::steered_move_step(cur_world, target_world, DT);
+        let mut next_world =
+            carry::steered_move_step_with(cur_world, target_world, DT, fastest, brake);
         let mut want_rest: f64 = 0.0;
         let mut blocked_normals: Vec<DVec3> = Vec::new();
         let lifting_up = (target_world - held_world).dot(up) > 0.015;
@@ -113,13 +134,13 @@ impl ServerWorld {
             }
         }
         let post_lag = next_world - held_world;
-        if post_lag.length() > DIRECT_LEAD {
-            next_world = held_world + post_lag * (DIRECT_LEAD / post_lag.length());
+        if post_lag.length() > lead_cap {
+            next_world = held_world + post_lag * (lead_cap / post_lag.length());
         }
         let mut world_velocity = if still {
             DVec3::ZERO
         } else {
-            ((next_world - prev_world) / DT).clamp_length_max(v.length() + carry::FASTEST)
+            ((next_world - prev_world) / DT).clamp_length_max(v.length() + fastest)
         };
         for n in &blocked_normals {
             let into = world_velocity.dot(*n);
@@ -130,12 +151,11 @@ impl ServerWorld {
         // 3. Unified torque-limited rotation for every orientation (lying, standing, rolled).
         let alpha = (0.75 * torque / inertia.max(1e-6)).max(4.0);
         let (mut planned_turn, mut spin) =
-            carry::steered_turn_step(c.plan.turn, target_turn, alpha, DT);
+            carry::steered_turn_step_with(c.plan.turn, target_turn, alpha, max_turn, DT);
         let lead = creeer_physics::so3::log(planned_turn * held_turn.conjugate());
-        if lead.length() > DIRECT_LEAD_TURN {
+        if lead.length() > lead_turn_cap {
             let way = lead / lead.length();
-            planned_turn =
-                (creeer_physics::so3::exp(way * DIRECT_LEAD_TURN) * held_turn).normalize();
+            planned_turn = (creeer_physics::so3::exp(way * lead_turn_cap) * held_turn).normalize();
             spin -= way * spin.dot(way).max(0.0);
         }
         c.plan = Plan {

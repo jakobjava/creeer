@@ -20,9 +20,11 @@ const SHUFFLE: f64 = 0.6;
 const HURRY: f64 = 3.0;
 /// How far the hips may crouch before the stride hurries (m).
 const CROUCH: f64 = 0.12;
-/// How fast the motion's estimates follow the body (1/s), and the heading turns (rad/s).
+/// How fast the motion's estimates follow the body (1/s), and the heading turns (rad/s): brisk
+/// when steered directly by the player's own view so shoulders stay aligned with held items.
 const FOLLOW: f64 = 10.0;
 const TURN: f64 = 8.0;
+const AIM_TURN: f64 = 18.0;
 /// Unmoved this long, the body is still (s): nine ticks. The player's avatar moves each tick
 /// (predicted a tick at a time), others each frame (interpolated).
 const STALE: f64 = 0.15;
@@ -90,8 +92,9 @@ impl State {
             .and_then(|w| w.reject_from(up).try_normalize())
             .or_else(|| (speed > STILL).then(|| along / speed))
         {
+            let rate = self.looking.map_or(TURN, |_| AIM_TURN);
             let angle = self.heading.angle_between(want);
-            let step = (TURN * dt / angle.max(1e-9)).min(1.0);
+            let step = (rate * dt / angle.max(1e-9)).min(1.0);
             self.heading = self.heading.lerp(want, step).normalize_or(want);
         } else {
             self.face_held(up, dt);

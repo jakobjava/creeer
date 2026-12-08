@@ -22,11 +22,10 @@ use creeer_sim::reach;
 const REACHING: f64 = 0.35;
 /// How far above the ground a box's bottom must be for the fingers to get under it (m).
 const CLEAR: f64 = 0.03;
-/// How fast the hands slide to a new hold on what they hold (m/s, rad/s): faster than they move
-/// along a pole hand over hand (0.5 m/s), round to a box's other face in about a third of a
-/// second.
-const SLIDE: f64 = 1.0;
-const SLIDE_TURN: f64 = 8.0;
+/// How fast the hands slide to a new hold on what they hold (m/s, rad/s): responsive enough that
+/// the hand stays glued to the stick during quick turns while still smoothing grip changes.
+const SLIDE: f64 = 4.0;
+const SLIDE_TURN: f64 = 24.0;
 /// Standing, the body turns to face what it holds when it is more than this off its front (rad,
 /// 30°: within it the arms reach aside to it), as fast as it turns walking (rad/s).
 const FACING: f64 = 0.52;

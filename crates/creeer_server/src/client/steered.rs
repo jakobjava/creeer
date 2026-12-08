@@ -44,20 +44,36 @@ pub(crate) struct Steered {
     follows: VecDeque<(u32, Follow)>,
     /// Where the hands grip it, in its frame (as the server last told: `Carried::grip`).
     grip: DVec3,
+    /// Whether carried in one hand (uses crisp wrist speeds matching server `hands_plan::directly`).
+    one_hand: bool,
     /// Angular acceleration limit matching the server's `hands_plan::directly` (rad/s²).
     alpha: f64,
+    /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
+    pub(super) live_hold: Option<Hold>,
 }
 
 /// The law stepped on from `from` towards `hold` (none, or held steady: not moved), at the point
 /// the hands grip (`grip`, in the load's frame), using the same translation speed and torque-aware
-/// stopping turn curve as the server's `hands_plan::directly`.
-fn stepped(from: Follow, hold: Option<Hold>, grip: DVec3, alpha: f64) -> Follow {
+/// stopping turn curve as the server's `hands_plan::directly` over `dt` s.
+fn stepped(
+    from: Follow,
+    hold: Option<Hold>,
+    grip: DVec3,
+    alpha: f64,
+    one_hand: bool,
+    dt: f64,
+) -> Follow {
     match hold {
-        Some(h) if !h.steady => {
+        Some(h) if !h.steady && dt > 1e-9 => {
+            let (fastest, brake, max_turn) = if one_hand {
+                (carry::LIGHT_FASTEST, carry::LIGHT_BRAKE, carry::LIGHT_TURN)
+            } else {
+                (carry::FASTEST, carry::STEERED_BRAKE, carry::STEERED_TURN)
+            };
             let at = from.offset + from.turn * grip;
             let to = h.offset + h.turn * grip;
-            let next_at = carry::steered_move_step(at, to, DT);
-            let (turn, _) = carry::steered_turn_step(from.turn, h.turn, alpha, DT);
+            let next_at = carry::steered_move_step_with(at, to, dt, fastest, brake);
+            let (turn, _) = carry::steered_turn_step_with(from.turn, h.turn, alpha, max_turn, dt);
             Follow {
                 offset: next_at - turn * grip,
                 turn,
@@ -68,7 +84,7 @@ fn stepped(from: Follow, hold: Option<Hold>, grip: DVec3, alpha: f64) -> Follow 
 }
 
 /// Estimates the server's steered angular acceleration limit `alpha` (rad/s²) for entity `kind`.
-fn turn_alpha(kind: Option<&creeer_net::entity::Kind>) -> f64 {
+fn turn_alpha(kind: Option<&creeer_net::entity::Kind>, one_hand: bool) -> f64 {
     use creeer_net::entity::{Kind, Shape};
     let Some(Kind::Body(shape, matter)) = kind else {
         return 60.0;
@@ -89,7 +105,11 @@ fn turn_alpha(kind: Option<&creeer_net::entity::Kind>) -> f64 {
             (r, 0.4 * mass * r * r)
         }
     };
-    let torque = carry::two_hand_torque(2.0 * radius);
+    let torque = if one_hand {
+        11.0
+    } else {
+        carry::two_hand_torque(2.0 * radius)
+    };
     (0.75 * torque / largest_moment.max(1e-6)).max(4.0)
 }
 
@@ -122,16 +142,23 @@ impl Connection {
     /// An input made: the law stepped on towards its hold (none, or held steady: not moved).
     pub(super) fn steered_input(&mut self, input: &AvatarInput) {
         let load = self.own_load();
+        let live = self.steered.live_hold;
         if load != self.steered.load {
             // Taken anew (or let go): the law starts afresh.
             self.steered = Steered {
                 load,
+                live_hold: live,
                 ..Steered::default()
             };
         }
         // (Where the server last told the hands grip it: aimed, at its balance point.)
-        self.steered.grip = self.own_carried().map_or(DVec3::ZERO, |c| c.grip);
-        self.steered.alpha = turn_alpha(load.and_then(|id| self.kinds.get(&id)));
+        let carried = self.own_carried();
+        self.steered.grip = carried.map_or(DVec3::ZERO, |c| c.grip);
+        self.steered.one_hand = carried.is_some_and(|c| c.one_hand);
+        self.steered.alpha = turn_alpha(
+            load.and_then(|id| self.kinds.get(&id)),
+            self.steered.one_hand,
+        );
         let s = &mut self.steered;
         if input.hold.is_none() {
             // Held by the hands themselves (not aimed): the server's, drawn as it is; aimed
@@ -141,9 +168,10 @@ impl Connection {
             return;
         }
         match s.follows.back() {
-            Some(&(_, last)) => s
-                .follows
-                .push_back((input.seq, stepped(last, input.hold, s.grip, s.alpha))),
+            Some(&(_, last)) => s.follows.push_back((
+                input.seq,
+                stepped(last, input.hold, s.grip, s.alpha, s.one_hand, DT),
+            )),
             None => s.pending.push_back((input.seq, input.hold)),
         }
     }
@@ -179,7 +207,7 @@ impl Connection {
         while let Some((seq, hold)) = s.pending.pop_front() {
             let last = s.follows.back().map_or(start, |f| f.1);
             s.follows
-                .push_back((seq, stepped(last, hold, s.grip, s.alpha)));
+                .push_back((seq, stepped(last, hold, s.grip, s.alpha, s.one_hand, DT)));
         }
     }
 
@@ -222,7 +250,13 @@ impl Connection {
         let Some(pose) = poses.get_mut(&load) else {
             return;
         };
-        let (newest, shown) = (s.newest(), s.at(self.applied_at(self.drawn_at)));
+        let (mut newest, shown) = (s.newest(), s.at(self.applied_at(self.drawn_at)));
+        // Advance smoothly between 60 Hz ticks toward the current frame's live hold so turning the
+        // mouse at high refresh rates feels immediate with zero 60 Hz stutter.
+        let sub_dt = self.predicted.as_ref().map_or(0.0, |p| p.since_tick());
+        if sub_dt > 1e-6 {
+            newest = stepped(newest, s.live_hold, s.grip, s.alpha, s.one_hand, sub_dt);
+        }
         pose.position += newest.offset - shown.offset;
         pose.orientation = (newest.turn * shown.turn.conjugate() * pose.orientation).normalize();
     }

@@ -21,9 +21,9 @@ use creeer_sim::{carry, reach};
 #[path = "hands_plan.rs"]
 mod plan;
 
-/// The grip's frequency (Hz): it follows the hands' plan (`carry::PLAN_HZ`, at most
-/// `carry::FASTEST` and `carry::TURNING_AT_MOST`) within a tenth of a second.
+/// The grip's frequency (Hz): 8 Hz for heavy loads, 14 Hz for crisp light one-handed items.
 const HZ: f64 = 8.0;
+const HZ_LIGHT: f64 = 14.0;
 /// A thing reaching this far from its middle (m: 1.5 m overall) or weighing at least
 /// [`TWO_HAND_MASS`] (kg) is steered with both hands; lighter sticks and stones stay in one hand.
 const LONG: f64 = 0.75;
@@ -163,7 +163,8 @@ impl ServerWorld {
         // Its weight and the plan's acceleration held up as planned: the target raised by
         // what the spring then pulls with (capped with the rest). When resting on a support,
         // gravity compensation relaxes smoothly so the support carries the part's weight.
-        let w = 2.0 * std::f64::consts::PI * HZ;
+        let hz = if steered && one_hand { HZ_LIGHT } else { HZ };
+        let w = 2.0 * std::f64::consts::PI * hz;
         let k = mass * w * w;
         let (turn_stiffness, turn_damping) = if steered {
             Grip::principal_turn(moments, w)

@@ -18,9 +18,9 @@ use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
 use creeer_net::message::Hold;
 use creeer_sim::reach;
 
-/// How far below the standing eyes the spatial hold ray starts (m: collar/upper-chest height,
-/// so a carried beam sits comfortably below the horizon and never feeds back into stooping).
-pub const HOLD_ORIGIN_DROP: f64 = 0.22;
+/// How far below the standing eyes the spatial hold ray starts (m: lower-chest / upper-elbow
+/// height, so carried items stay naturally below the horizon instead of shoved in the face).
+pub const HOLD_ORIGIN_DROP: f64 = 0.40;
 /// Closest hold distance from the hold origin (m).
 pub const MIN_HOLD_DIST: f64 = 0.38;
 /// Minimum clearance between the held part's near surface and the hold origin along the view (m).
@@ -124,24 +124,32 @@ impl Connection {
         // still keeps its near end clear of the eyes.
         let one_hand = self.own_carried().is_some_and(|c| c.one_hand);
         let level_fwd = forward.reject_from(up).normalize_or(forward);
-        let near = support(&corners, turn, -level_fwd) * forward.dot(level_fwd).max(0.0);
-        // One-handed sticks ride off to the right of the face, so they need less axial pushback.
-        let eye_clear = if one_hand { 0.18 } else { CLEAR_OF_EYES };
+        let down = (-forward.dot(up)).clamp(0.0, 1.0);
+        // When carrying one-handed and looking up at trees/sky, damp upward pitch so the stick
+        // stays comfortably down by your right side instead of rising into your face.
+        let aim_dir = if one_hand && forward.dot(up) > 0.0 {
+            let flat = forward.reject_from(up);
+            (flat + up * (forward.dot(up) * 0.30)).normalize_or(forward)
+        } else {
+            forward
+        };
+        let near = support(&corners, turn, -level_fwd) * aim_dir.dot(level_fwd).max(0.0);
+        // One-handed sticks ride off to the right of the hip/ribs, so they need less axial push.
+        let eye_clear = if one_hand { 0.16 } else { CLEAR_OF_EYES };
         let min_dist = (near + eye_clear).clamp(MIN_HOLD_DIST, reach::PLACING - 0.05);
         let d = distance.clamp(min_dist, reach::PLACING);
-        // One-handed items (sticks, stones) ride naturally by the right hand instead of centred
-        // across the nose, blending back to centre when looking straight down to set them down.
-        let down = (-forward.dot(up)).clamp(0.0, 1.0);
+        // One-handed items ride naturally at right elbow/rib height (~1.18 m, 25 cm right)
+        // instead of in your face, blending smoothly to centre when looking straight down to place.
         let hand_shift = if one_hand {
             let right = (view * DVec3::X)
                 .reject_from(up)
                 .normalize_or(view * DVec3::X);
             let share = 1.0 - down;
-            (right * 0.17 - up * 0.05) * share
+            (right * 0.25 - up * 0.10) * share
         } else {
             DVec3::ZERO
         };
-        let raw_centre = origin + hand_shift + forward * d;
+        let raw_centre = origin + hand_shift + aim_dir * d;
         // Keep the grip point within placing reach of the eyes, matching server `hands.rs`.
         let grip = turn * self.own_carried().map_or(DVec3::ZERO, |c| c.grip);
         let centre = eye + (raw_centre + grip - eye).clamp_length_max(reach::PLACING) - grip;

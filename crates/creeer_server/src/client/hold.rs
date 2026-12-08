@@ -9,6 +9,7 @@ impl Connection {
     /// Steers what the hands hold to `hold` from the next input on (the client's
     /// `holding.rs`; none: as they hold it by themselves).
     pub fn set_hold(&mut self, hold: Option<creeer_net::message::Hold>) {
+        self.steered.live_hold = hold;
         if let Some(p) = &mut self.predicted {
             p.set_hold(hold);
         }
