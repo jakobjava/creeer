@@ -51,7 +51,7 @@ fn tree_bark_surface(
     }
     let shift = (inst_color.r - 0.5) * 0.24;
     col *= (1.0 + shift) * (0.84 + 0.32 * tone) * pat;
-    col *= 0.88 + 0.24 * local_fbm(at, 3.2, 3u);
+    col *= 0.90 + 0.20 * local_fbm(at, 3.2, 2u);
     // Subtle dark earthy/mossy dampness right around the root collar where trunk meets soil.
     let collar = pow(1.0 - smoothstep(0.0, 0.30, height), 1.6);
     col = mix(col, col * vec3<f32>(0.52, 0.56, 0.44), collar * 0.55);

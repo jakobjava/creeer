@@ -102,6 +102,7 @@ impl ShadowPass {
     pub fn new(
         device: &wgpu::Device,
         globals_layout: &wgpu::BindGroupLayout,
+        palette_layout: &wgpu::BindGroupLayout,
         globals_wgsl: &str,
         size: u32,
     ) -> Self {
@@ -188,6 +189,15 @@ impl ShadowPass {
             bind_group_layouts: &[Some(globals_layout), Some(&cascade_layout)],
             immediate_size: 0,
         });
+        let cutout_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow cutout"),
+            bind_group_layouts: &[
+                Some(globals_layout),
+                Some(&cascade_layout),
+                Some(palette_layout),
+            ],
+            immediate_size: 0,
+        });
         let (plain, skinned) = (
             instanced_vertex_layouts(),
             super::skin_layout::skinned_vertex_layouts(),
@@ -216,7 +226,7 @@ impl ShadowPass {
 
         let cutout = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("shadow cutout"),
-            layout: Some(&layout),
+            layout: Some(&cutout_layout),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some("vs_cutout"),
@@ -287,6 +297,7 @@ impl ShadowPass {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         globals: &wgpu::BindGroup,
+        palette: &wgpu::BindGroup,
         buffers: Option<&MeshBuffers<'_>>,
         meshes: &MeshArena,
         draws: &[Vec<Draw>; CASCADES],
@@ -318,6 +329,7 @@ impl ShadowPass {
                 buffers.draw(&mut pass, meshes, &draws[cascade]);
                 if !cutout_draws[cascade].is_empty() {
                     pass.set_pipeline(&self.cutout);
+                    pass.set_bind_group(2, palette, &[]);
                     buffers.draw(&mut pass, meshes, &cutout_draws[cascade]);
                 }
             }

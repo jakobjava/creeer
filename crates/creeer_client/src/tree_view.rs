@@ -6,7 +6,7 @@
 
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::tree_draw::{
-    Placing, TreeInstance, branches, felled_stem, hash_signed, standing_cut_stem, up_the_stem,
+    Placing, TreeInstance, branches, felled_stem, hash_signed, standing_cut_stem,
 };
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::Kind;
@@ -39,6 +39,8 @@ pub struct TreeView {
     grown: BTreeMap<u64, Tree>,
     felled: BTreeMap<(u16, u64, u64), Tree>,
     eye: DVec3,
+    /// Last `(avatar_pos, felled_count)` at which static trunk collision boxes were pushed.
+    trunks_at: (DVec3, usize),
 }
 
 fn felled_key(p: &creeer_net::entity::TreePart) -> (u16, u64, u64) {
@@ -60,6 +62,7 @@ impl TreeView {
             grown: BTreeMap::new(),
             felled: BTreeMap::new(),
             eye: DVec3::ZERO,
+            trunks_at: (DVec3::splat(f64::NAN), usize::MAX),
         })
     }
 
@@ -127,32 +130,40 @@ impl TreeView {
                 .filter(|cut| !cut.felled && !cut.notches.is_empty())
                 .map(|cut| (cut.z, cut.notches.as_slice()));
 
-            if felled.is_none() && active_cut.is_none() {
+            if felled.is_none() {
                 emit_standing_tree(out, t, species, d);
+                if let Some((cz, notches)) = active_cut {
+                    let stem = Tree::stem_only(species, t.dbh);
+                    let tree = self.grown.get(&t.id).unwrap_or(&stem);
+                    let lean_turn = creeer_sim::trees::spine::mesh_turn(
+                        t.turn,
+                        t.seed,
+                        species.form.trunk_curve,
+                    ) * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
+                    let at = Placing {
+                        place: |p: DVec3| t.base + lean_turn * p,
+                        turn: lean_turn,
+                        species: t.species,
+                        key: t.id,
+                    };
+                    crate::tree_draw::active_notch_marker(out, tree, cz, notches, &at);
+                }
                 continue;
             }
 
             let stem = Tree::stem_only(species, t.dbh);
             let tree = self.grown.get(&t.id).unwrap_or(&stem);
             let to = felled.unwrap_or(tree.height);
+            let lean_turn =
+                creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve)
+                    * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
             let at = Placing {
-                place: |p: DVec3| t.base + t.turn * p,
-                turn: t.turn,
+                place: |p: DVec3| t.base + lean_turn * p,
+                turn: lean_turn,
                 species: t.species,
                 key: t.id,
             };
-            standing_cut_stem(out, tree, species, to, &at, active_cut);
-            if felled.is_none() && !tree.nodes.is_empty() {
-                let all = Part {
-                    species: t.species,
-                    seed: t.seed,
-                    dbh: t.dbh,
-                    from: 0.0,
-                    to: tree.height,
-                    cut: Vec::new(),
-                };
-                branches(out, tree, &all, &at, species, false, true);
-            }
+            standing_cut_stem(out, tree, species, to, &at, None);
         }
         let poses = c.poses();
         for (id, kind) in &c.kinds {
@@ -214,9 +225,13 @@ impl TreeView {
             let stem = Tree::stem_only(species, t.dbh);
             let top =
                 (c.trees.get(&t.id).filter(|cut| cut.felled)).map_or(stem.height, |cut| cut.z);
+            // Raycast in the tree's actual leaned frame so aiming matches the visible curved trunk.
+            let lean_turn =
+                creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve)
+                    * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
             let (o, d) = (
-                t.turn.conjugate() * (origin - t.base),
-                t.turn.conjugate() * dir,
+                lean_turn.conjugate() * (origin - t.base),
+                lean_turn.conjugate() * dir,
             );
             let mut hit = None;
             let mut r = stem.radius(1.0);
@@ -298,24 +313,8 @@ fn emit_standing_tree(
     species: &creeer_sim::trees::Species,
     d: f64,
 ) {
-    let span = (species.dbh.1 - species.dbh.0).max(0.05);
-    let girth_u = ((t.dbh - species.dbh.0) / span).clamp(0.0, 1.0);
-    let band: u8 = if girth_u < 0.30 {
-        0
-    } else if girth_u < 0.68 {
-        1
-    } else {
-        2
-    };
-    let arch = (t.seed & 1) as u8;
-    let variant = band * 2 + arch;
-
-    // Subtle per-tree organic lean so no two neighboring trunks stand identically vertical.
-    let lean_scale = (0.45 + species.form.trunk_curve * 28.0).min(1.45);
-    let lean_x = hash_signed(t.seed ^ 0x11) * 0.044 * lean_scale;
-    let lean_z = hash_signed(t.seed ^ 0x29) * 0.044 * lean_scale;
-    let turn =
-        up_the_stem(t.turn) * DQuat::from_rotation_x(lean_x) * DQuat::from_rotation_z(lean_z);
+    let variant = creeer_sim::trees::spine::variant_of(species, t.dbh, t.seed);
+    let turn = creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve);
     let tone = (0.5 + 0.5 * hash_signed(t.seed ^ 0x55)).clamp(0.0, 1.0) as f32;
     let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
     let dbh = t.dbh as f32;
@@ -371,9 +370,16 @@ impl crate::planet_view::PlanetView {
         );
         trees.keep_felled(c);
         if let Some(avatar) = c.avatar() {
-            let near = creeer_server::world::trees::TRUNKS_NEAR_PLAYER;
-            let trunks = trees.trunks(c, avatar.position, near);
-            self.session.connection.set_statics(trunks);
+            let felled_count = c.trees.values().filter(|t| t.felled).count();
+            let moved = (avatar.position - trees.trunks_at.0).length_squared() > 4.0;
+            if !trees.trunks_at.0.is_finite() || moved || trees.trunks_at.1 != felled_count {
+                let near = creeer_server::world::trees::TRUNKS_NEAR_PLAYER;
+                let trunks = trees.trunks(c, avatar.position, near);
+                self.session.connection.set_statics(trunks);
+                if let Some(trees) = self.trees.as_mut() {
+                    trees.trunks_at = (avatar.position, felled_count);
+                }
+            }
         }
     }
 }

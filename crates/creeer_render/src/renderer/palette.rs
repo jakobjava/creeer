@@ -100,6 +100,7 @@ pub(crate) struct GpuPalette {
     pub bind_group: wgpu::BindGroup,
     buffer: wgpu::Buffer,
     noise: (wgpu::TextureView, wgpu::Sampler),
+    foliage: (wgpu::TextureView, wgpu::Sampler),
     /// The palette's own tokens (the buffer holds them, then the characters' slots, G1.3e).
     base: Vec<TokenRaw>,
     /// The per-player tokens: the jacket's colour, skin, hair (`PER_PLAYER`), if the palette
@@ -143,17 +144,40 @@ impl GpuPalette {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: fragment,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: fragment,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let noise = super::noise::upload(device, queue);
+        let foliage = super::foliage_atlas::upload(device, queue);
         let base = tokens(&Palette::default());
-        let (buffer, bind_group) =
-            Self::make(device, &layout, &noise, &with_slots(&base, [None; 3]));
+        let (buffer, bind_group) = Self::make(
+            device,
+            &layout,
+            &noise,
+            &foliage,
+            &with_slots(&base, [None; 3]),
+        );
         Self {
             layout,
             bind_group,
             buffer,
             noise,
+            foliage,
             base,
             players: [None; 3],
         }
@@ -163,6 +187,7 @@ impl GpuPalette {
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         (view, sampler): &(wgpu::TextureView, wgpu::Sampler),
+        (foliage_view, foliage_sampler): &(wgpu::TextureView, wgpu::Sampler),
         tokens: &[TokenRaw],
     ) -> (wgpu::Buffer, wgpu::BindGroup) {
         let buffer = wgpu::util::DeviceExt::create_buffer_init(
@@ -189,6 +214,14 @@ impl GpuPalette {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(foliage_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(foliage_sampler),
+                },
             ],
         });
         (buffer, bind_group)
@@ -202,7 +235,8 @@ impl GpuPalette {
         if std::mem::size_of_val(tokens.as_slice()) as u64 == self.buffer.size() {
             queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&tokens));
         } else {
-            (self.buffer, self.bind_group) = Self::make(device, &self.layout, &self.noise, &tokens);
+            (self.buffer, self.bind_group) =
+                Self::make(device, &self.layout, &self.noise, &self.foliage, &tokens);
         }
     }
 

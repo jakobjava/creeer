@@ -22,9 +22,9 @@ pub enum ShadowQuality {
     /// 1024² per cascade.
     Low,
     /// 2048² per cascade.
+    #[default]
     Medium,
     /// 4096² per cascade.
-    #[default]
     High,
 }
 
@@ -187,11 +187,12 @@ impl Cascade {
     pub fn may_cast_into(&self, basis: &LightBasis, center: Vec3, radius: f32) -> bool {
         let offset = center - self.center;
         let reach = self.radius + radius;
+        let back = (self.radius * 5.0).clamp(90.0, CASTER_RANGE);
         2.0 * radius >= MIN_CASTER_TEXELS * self.texel
             && offset.dot(basis.right.as_vec3()).abs() <= reach
             && offset.dot(basis.up.as_vec3()).abs() <= reach
             && offset.dot(basis.to_sun.as_vec3()) >= -reach
-            && offset.dot(basis.to_sun.as_vec3()) <= CASTER_RANGE + radius
+            && offset.dot(basis.to_sun.as_vec3()) <= back + radius
     }
 }
 

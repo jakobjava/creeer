@@ -125,6 +125,7 @@ pub(super) fn cutout_prepass_pipeline(
     device: &wgpu::Device,
     label: &str,
     globals_layout: &wgpu::BindGroupLayout,
+    palette_layout: &wgpu::BindGroupLayout,
     module: &wgpu::ShaderModule,
     vertex: &str,
     fragment: &str,
@@ -133,7 +134,7 @@ pub(super) fn cutout_prepass_pipeline(
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
-        bind_group_layouts: &[Some(globals_layout)],
+        bind_group_layouts: &[Some(globals_layout), None, Some(palette_layout)],
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

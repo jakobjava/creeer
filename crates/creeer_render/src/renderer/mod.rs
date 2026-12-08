@@ -29,6 +29,7 @@ mod cover_pass;
 mod encode;
 mod encode_occlusion;
 mod exposure_pass;
+mod foliage_atlas;
 mod grown;
 mod levels;
 mod line_pass;

@@ -208,6 +208,7 @@ impl Renderer {
         self.shadows.encode(
             &mut encoder,
             &self.globals_bind_group,
+            &self.mesh_pass.palette().bind_group,
             self.mesh_pass.buffers().as_ref(),
             &self.meshes,
             &self.mesh_pass.shadow_draws,

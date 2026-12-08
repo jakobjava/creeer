@@ -178,17 +178,17 @@ fn fs_plain(in: PlainOut) -> @location(0) vec4<f32> {
     return vec4<f32>(lit(in.world, bumped, spread, surface, in.heat, occlusion), 1.0);
 }
 
+/// Opaque model / solid tree wood fragment entry point: ZERO `discard` statements so hardware
+/// Early-Z runs at full speed across all buildings, parts, props, and solid forest trunks.
 @fragment
-fn fs_main(in: ModelOut) -> @location(0) vec4<f32> {
-    return shade_model(in);
+fn fs_opaque(in: ModelOut) -> @location(0) vec4<f32> {
+    return shade_opaque(in);
 }
 
-/// A model's fragment, shaded (entry points cannot call one another).
-fn shade_model(in: ModelOut) -> vec4<f32> {
-    let footprint = max(length(dpdx(in.local)), length(dpdy(in.local)));
-    let grain_footprint = max(abs(dpdx(in.grain)), abs(dpdy(in.grain)));
+/// Cutout & LOD cross-fade fragment entry point (botanical leaf cards + fading tree wood).
+@fragment
+fn fs_cutout(in: ModelOut) -> @location(0) vec4<f32> {
     let uv_fw = max(length(dpdx(in.grain)), length(dpdy(in.grain)));
-    let spread = normal_spread(in.normal);
     let tag = u32(in.part.x + 0.5);
     if tag >= GRAIN_LEAF_NEEDLE_SPRAY && tag <= GRAIN_TREE_BARK {
         if lod_dither_discard(in.clip.xy, in.color.g) {
@@ -209,6 +209,15 @@ fn shade_model(in: ModelOut) -> vec4<f32> {
             1.0,
         );
     }
+    return shade_opaque(in);
+}
+
+/// Shades any non-discarding model, part, or solid tree bark fragment.
+fn shade_opaque(in: ModelOut) -> vec4<f32> {
+    let footprint = max(length(dpdx(in.local)), length(dpdy(in.local)));
+    let grain_footprint = max(abs(dpdx(in.grain)), abs(dpdy(in.grain)));
+    let spread = normal_spread(in.normal);
+    let tag = u32(in.part.x + 0.5);
     if in.material.x >= 2.0 {
         return vec4<f32>(in.color * (in.material.x - 2.0), 1.0);
     }
@@ -253,7 +262,7 @@ fn fs_two_sided(in: ModelOut, @builtin(front_facing) front: bool) -> @location(0
         turned.normal = -in.normal;
         turned.local_normal = -in.local_normal;
     }
-    return shade_model(turned);
+    return shade_opaque(turned);
 }
 
 /// `surface` at `world` lit by the sun (with its shadows) and the sky; `spread` (from

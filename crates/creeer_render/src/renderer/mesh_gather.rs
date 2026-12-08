@@ -13,6 +13,9 @@ pub(crate) struct Draw {
     pub range: usize,
     pub first_instance: u32,
     pub instance_count: u32,
+    /// True when a single-sided cutout mesh (e.g. tree wood) has `fade >= 0.995` and can use
+    /// the zero-discard opaque shadow, prepass, and Early-Z scene pipelines.
+    pub solid: bool,
 }
 
 const MESH_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 6 => Uint32, 8 => Uint32, 9 => Float32x2];
@@ -100,17 +103,24 @@ impl MeshPass {
     ) {
         assert!(levels.count <= MAX_LEVELS, "too many levels of detail");
         let ranges = &meshes.ranges[levels.first..levels.first + levels.count];
+        let split_fade = levels.count == 1 && ranges[0].cutout && !ranges[0].two_sided;
+        let bucket_count = if split_fade { 2 } else { levels.count };
         // Each pass and level's instances, in `self.buckets[pass * MAX_LEVELS + level]`.
         for instance in batch {
             let raw = InstanceRaw::new(instance, cull.camera);
             let center = Vec3::from(raw.position);
             let bound = ranges[0].bounding_radius * instance.scale.max_element();
+            let fade_slot = usize::from(split_fade && raw.color[1] < 0.995);
             if cull.frustum.intersects_sphere(center, bound) {
                 // On screen: the coarsest level under half a pixel.
-                let k = levels.round.map_or(0, |round| {
-                    let rotation = Quat::from_array(raw.rotation);
-                    levels::level(ranges, round, center, rotation, instance.scale, cull.focal)
-                });
+                let k = if split_fade {
+                    fade_slot
+                } else {
+                    levels.round.map_or(0, |round| {
+                        let rotation = Quat::from_array(raw.rotation);
+                        levels::level(ranges, round, center, rotation, instance.scale, cull.focal)
+                    })
+                };
                 self.buckets[k].push(raw);
             } else {
                 stats.instances_culled += 1;
@@ -119,10 +129,16 @@ impl MeshPass {
                 let radius = levels
                     .round
                     .map_or(0.0, |round| levels::round_radius(round, instance.scale));
+                let skip_far_foliage = ranges[0].cutout && ranges[0].two_sided;
                 for (c, cascade) in cascades.iter().enumerate() {
+                    if skip_far_foliage && c + 1 == CASCADES {
+                        continue;
+                    }
                     if cascade.may_cast_into(basis, center, bound) {
                         // In a cascade: the coarsest level under half a texel of its map.
-                        let k = if levels.round.is_some() {
+                        let k = if split_fade {
+                            fade_slot
+                        } else if levels.round.is_some() {
                             levels::shadow_level(ranges, radius, cascade.texel)
                         } else {
                             0
@@ -133,15 +149,21 @@ impl MeshPass {
             }
         }
         for (p, list) in self.pass_scratch.iter_mut().enumerate() {
-            for k in 0..levels.count {
+            for k in 0..bucket_count {
                 let bucket = &mut self.buckets[p * MAX_LEVELS + k];
                 if bucket.is_empty() {
                     continue;
                 }
+                let range = if split_fade {
+                    levels.first
+                } else {
+                    levels.first + k
+                };
                 pass_draws[p].push(Draw {
-                    range: levels.first + k,
+                    range,
                     first_instance: u32::try_from(list.len()).expect("instance count"),
                     instance_count: u32::try_from(bucket.len()).expect("instance count"),
+                    solid: split_fade && k == 0,
                 });
                 list.append(bucket);
             }

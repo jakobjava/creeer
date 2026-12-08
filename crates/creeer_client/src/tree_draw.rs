@@ -164,6 +164,41 @@ pub(crate) fn rod<F: Fn(DVec3) -> DVec3>(
     });
 }
 
+/// Draws a crisp sapwood notch wedge right at the hit height on an actively chopped standing
+/// tree while keeping the full organic curved `TreeInstance` intact (zero straightening jump!).
+pub(crate) fn active_notch_marker<F: Fn(DVec3) -> DVec3>(
+    out: &mut PhysicsSnapshot,
+    tree: &Tree,
+    cz: f64,
+    notches: &[(f64, f64)],
+    at: &Placing<F>,
+) {
+    let Some(&(az, depth)) = notches.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
+        return;
+    };
+    let r = tree.radius(cz).max(0.04);
+    let d = depth.min(1.8 * r);
+    let (sa, ca) = det::sin_cos(az);
+    let h_cut = (0.42 * d).clamp(0.045, 0.22);
+    let radial = DVec3::new(ca, sa, 0.0);
+    let inner = radial * (r - 0.55 * d).max(-0.5 * r);
+    let outer = radial * (r * 1.03);
+    rod(
+        &mut out.things,
+        at,
+        (
+            inner + DVec3::new(0.0, 0.0, cz - h_cut),
+            outer + DVec3::new(0.0, 0.0, cz + h_cut),
+        ),
+        (
+            (0.04 + 0.35 * d).min(r * 0.55),
+            (0.025 + 0.20 * d).min(r * 0.4),
+        ),
+        Made::Built,
+        at.key * 131 + 3,
+    );
+}
+
 /// Draws a felled stump or a standing stem with an active 3D directional felling notch.
 /// Uses single continuous spans so `wood_cut` caps appear ONLY at the actual chop cut, never
 /// as spurious mid-trunk rings.

@@ -20,8 +20,10 @@ pub(super) struct MeshPass {
     /// Procedural meshes, in their instance's material: drawn alone, and after the depth
     /// prepass (ambient occlusion on).
     plain: [wgpu::RenderPipeline; 2],
-    /// Models, with the full surface (ADR-0026): alone, and after the prepass.
+    /// Models, with the full surface (ADR-0026; zero `discard` for Early-Z): alone, and after prepass.
     model: [wgpu::RenderPipeline; 2],
+    /// Single-sided cutout meshes (cross-fading tree wood): alone, and after prepass.
+    cutout: [wgpu::RenderPipeline; 2],
     /// Instanced two-sided cutout meshes (botanical leaf-spray cards): alone, and after prepass.
     foliage: [wgpu::RenderPipeline; 2],
     /// Skinned characters (G1.3e), drawn two-sided: alone, and after the prepass.
@@ -48,7 +50,7 @@ pub(super) struct MeshPass {
 impl MeshPass {
     pub(super) fn new(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        palette: GpuPalette,
         globals_layout: &wgpu::BindGroupLayout,
         shadow_sample_layout: &wgpu::BindGroupLayout,
         ao_layout: &wgpu::BindGroupLayout,
@@ -71,7 +73,6 @@ impl MeshPass {
             include_str!("../shaders/mesh.wgsl")
         );
         let module = shader(device, "mesh", source);
-        let palette = GpuPalette::new(device, queue);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh"),
             bind_group_layouts: &[
@@ -125,6 +126,7 @@ impl MeshPass {
                 device,
                 label,
                 globals_layout,
+                &palette.layout,
                 &module,
                 "vs_prepass_cutout",
                 "fs_prepass_cutout",
@@ -135,8 +137,9 @@ impl MeshPass {
         let instance_capacity = 1024;
         Self {
             plain: depths().map(|d| pipeline("mesh", "vs_plain", "fs_plain", d, false, back)),
-            model: depths().map(|d| pipeline("model", "vs_main", "fs_main", d, false, back)),
-            foliage: depths().map(|d| pipeline("foliage", "vs_main", "fs_main", d, false, None)),
+            model: depths().map(|d| pipeline("model", "vs_main", "fs_opaque", d, false, back)),
+            cutout: depths().map(|d| pipeline("cutout", "vs_main", "fs_cutout", d, false, back)),
+            foliage: depths().map(|d| pipeline("foliage", "vs_main", "fs_cutout", d, false, None)),
             two_sided: depths()
                 .map(|d| pipeline("two-sided", "vs_main", "fs_two_sided", d, true, None)),
             prepass: [
@@ -245,7 +248,7 @@ impl MeshPass {
                 self.draws.push(draw);
             } else if r.two_sided {
                 self.foliage_draws.push(draw);
-            } else if r.cutout {
+            } else if r.cutout && !draw.solid {
                 self.cutout_draws.push(draw);
             } else {
                 self.model_draws.push(draw);
@@ -259,7 +262,7 @@ impl MeshPass {
         {
             (*cutout, *opaque) = list
                 .into_iter()
-                .partition(|d| meshes.ranges[d.range].cutout);
+                .partition(|d| meshes.ranges[d.range].cutout && !d.solid);
         }
 
         stats.instances_drawn = self.pass_scratch[0].len();
@@ -309,9 +312,12 @@ impl MeshPass {
                 pass.set_pipeline(&self.plain[p]);
                 buffers.draw(pass, meshes, &self.draws);
             }
-            if !self.model_draws.is_empty() || !self.cutout_draws.is_empty() {
+            if !self.model_draws.is_empty() {
                 pass.set_pipeline(&self.model[p]);
                 buffers.draw(pass, meshes, &self.model_draws);
+            }
+            if !self.cutout_draws.is_empty() {
+                pass.set_pipeline(&self.cutout[p]);
                 buffers.draw(pass, meshes, &self.cutout_draws);
             }
             if !self.foliage_draws.is_empty() {
@@ -336,12 +342,21 @@ impl MeshPass {
             for (pipeline, draws) in [
                 (&self.prepass[0], &self.draws),
                 (&self.prepass[1], &self.model_draws),
-                (&self.prepass[3], &self.cutout_draws),
-                (&self.prepass[4], &self.foliage_draws),
             ] {
                 if !draws.is_empty() {
                     pass.set_pipeline(pipeline);
                     buffers.draw(pass, meshes, draws);
+                }
+            }
+            if !self.cutout_draws.is_empty() || !self.foliage_draws.is_empty() {
+                pass.set_bind_group(2, &self.palette.bind_group, &[]);
+                if !self.cutout_draws.is_empty() {
+                    pass.set_pipeline(&self.prepass[3]);
+                    buffers.draw(pass, meshes, &self.cutout_draws);
+                }
+                if !self.foliage_draws.is_empty() {
+                    pass.set_pipeline(&self.prepass[4]);
+                    buffers.draw(pass, meshes, &self.foliage_draws);
                 }
             }
         }

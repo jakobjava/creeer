@@ -132,16 +132,18 @@ impl Renderer {
             }],
         });
         let targets = Targets::new(&device, size);
+        let palette = palette::GpuPalette::new(&device, &queue);
         let shadows = ShadowPass::new(
             &device,
             &globals_layout,
+            &palette.layout,
             GLOBALS_WGSL,
             ShadowQuality::default().map_size(),
         );
         let ao = ao_pass::AoPass::new(&device, &targets.depth, size);
         let mesh_pass = MeshPass::new(
             &device,
-            &queue,
+            palette,
             &globals_layout,
             &shadows.sample_layout,
             &ao.sample_layout,

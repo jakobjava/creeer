@@ -303,6 +303,9 @@ fn surface_bump(
         }
     }
     let max_f = max(freq.x, max(freq.y, freq.z));
+    if at.footprint > 0.008 {
+        return n_world;
+    }
     let seen = 1.0 - smoothstep(0.20, 0.45, at.footprint * max_f);
     if seen <= 0.001 {
         return n_world;

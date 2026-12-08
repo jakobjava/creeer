@@ -16,6 +16,7 @@ Re-planned with the user on 2026-12-06 (superseding `plan.md`'s 2026-10-22 facto
 3. **Composable mechanical primitives over prebuilt machines.** Rather than separate Windmill, Water Wheel, Crane, or Sawmill blocks, provide a small set of physical primitives (bearings, shafts, gears/pulleys, belts/ropes, blades/cranks, winch drums, cams/saw blades) that bolt onto any G2 structure and run on `creeer_mech`.
 4. **Physical, tactile heat & metal.** Heating, airflow (bellows), melting, and pouring into moulds happen in the world with visible temperature glow (`creeer_thermal` + `creeer_chem`), not slot-based crafting GUIs.
 5. **Fast dev loop & invariant gates** (`status.md` rules, revised 2026-12-01): `cargo xtask fast` for commits, `cargo xtask ci` before milestone merge; max 400 lines per `.rs`/`.wgsl` file, zero `unsafe`, deterministic `f64`.
+6. **Fundamental physical interactions over specialized scripts** (`plan.md` Phase B Principle 14, ADR-0046, 2026-12-08): tree felling, limbing, bucking, debarking, riving planks, sawing on a circular sawmill, and 3D shaping emerge from ONE compound-convex solid cutting/cleaving/fracture engine and real physical tools rather than separate mode menus, 2D carving windows, or bespoke tree-chop pipelines.
 
 ## Sub-milestones
 
@@ -74,6 +75,6 @@ G3.0 (Pen & paper 2D drafting + site guides + measuring tape) → **the user pla
 |---|---|
 | First-person look-down fix | Done (`e6c7bc9` on `g3`): headless first-person outfit, pitch-down eye clearance, first-person facing |
 | G3.0 Pen & paper 2D drafting | Done (`docs/adr/0044-pen-and-paper-drafting.md`, bare white paper, Ring tool, bridge-grounding fix `95a9cd4`) |
-| G3.1 Mechanical power primitives | In progress (`docs/adr/0045-composable-mechanical-power.md`) |
+| G3.1 Mechanical power & unified physical solids | In progress (`docs/adr/0045-composable-mechanical-power.md`, `docs/adr/0046-unified-solid-interactions.md`): GPU forest perf rescue (`35.2 ms` → `< 10 ms`), shared curved tree skeleton, Option B compound-convex cuttable solids, unified real-`Item` tools, unified `ContactWork`/`Join`/`Take`, deletion of legacy specialized silos |
 | G3.2 Physical heat & casting | Outlined; detailed ADR after G3.1 playtest |
 | G3.3 Play scenes & demo | Pending |

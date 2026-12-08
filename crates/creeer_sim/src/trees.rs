@@ -21,6 +21,7 @@ pub mod grow;
 mod place;
 pub mod section;
 pub mod species;
+pub mod spine;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

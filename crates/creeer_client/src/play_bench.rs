@@ -95,6 +95,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut camera = view.orbit_camera();
     let mut player = crate::play_scripts::Player::default();
     let mut times: Vec<[f64; 7]> = Vec::new();
+    let mut gpu = crate::gpu_passes::GpuPasses::default();
     let mut drawn: Vec<(f64, usize)> = Vec::new();
     let (mut ticks, mut ticked, mut own) = (Vec::new(), 0, 0.0f64);
     let every = args.iter().any(|a| a == "--each-second");
@@ -183,6 +184,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             clear_color: crate::BACKGROUND,
         });
         mark(6, &mut lap);
+        gpu.push(renderer.gpu_times());
         // The hosted server's ticks since the last frame (on its own thread).
         let (stats, tick) =
             (view.session.tick_times()).unwrap_or_else(|| (creeer_core::TimingStats::new(1), 0));
@@ -232,6 +234,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let flashes = report(&times, &drawn);
+    println!("{}", gpu.report());
     println!("a frame's own work after the first {WARMING} s: worst {own:.2} ms");
     let c = &view.session.connection;
     let flakes = c.laid.values().filter(|l| l.word == "flake").count();
