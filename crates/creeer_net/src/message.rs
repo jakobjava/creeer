@@ -155,9 +155,7 @@ pub fn from_bytes<T: Decode>(bytes: &[u8]) -> Result<T, DecodeError> {
 
 mod command;
 mod inputs;
-mod lumber;
 pub use command::{Command, Target};
-pub use lumber::LumberOp;
 mod inventory;
 mod laid;
 pub use laid::{ItemLook, Laid, Part};

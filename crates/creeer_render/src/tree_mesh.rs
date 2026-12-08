@@ -13,15 +13,15 @@ pub const TREE_VARIANTS: usize = 6;
 /// Number of silhouette-matched LOD levels per variant (`LOD0` near, `LOD1` mid, `LOD2` far).
 pub const TREE_LODS: usize = 3;
 
-/// Pure data-driven crown outline (mirrors `flora/trees.ron`).
+/// Pure data-driven crown profile (mirrors `flora/trees.ron`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CrownOutline {
+pub enum CrownProfile {
     Cone,
     Paraboloid,
     Ellipsoid,
 }
 
-impl CrownOutline {
+impl CrownProfile {
     pub fn reach(self, u: f32) -> f32 {
         let u = u.clamp(0.0, 1.0);
         match self {
@@ -39,7 +39,7 @@ pub struct TreeSpec {
     pub height_abc: (f32, f32, f32),
     pub taper: f32,
     pub crown_ratio: f32,
-    pub outline: CrownOutline,
+    pub profile: CrownProfile,
     pub crown_radius: (f32, f32),
     pub branch_spacing: f32,
     pub branches_per_node: (u8, u8),

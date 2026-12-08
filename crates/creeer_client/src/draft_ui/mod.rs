@@ -55,10 +55,9 @@ pub struct DraftPad {
     pub(super) saved_names: Vec<String>,
     /// Active 2D radial-symmetry part pattern drawn on the white paper (`DraftTool::Carve`).
     pub carve_pattern: CarvePattern,
-    /// Set by clicking "Stake on Site", "Clear Stake", or "Clamp on Jig" inside the pad.
+    /// Set by clicking "Stake on Site" or "Clear Stake" inside the pad.
     pub request_stake: bool,
     pub request_clear_stake: bool,
-    pub request_carve_jig: bool,
 }
 
 impl Default for DraftPad {
@@ -85,7 +84,6 @@ impl Default for DraftPad {
             carve_pattern: CarvePattern::gear_guide(12),
             request_stake: false,
             request_clear_stake: false,
-            request_carve_jig: false,
         };
         pad.refresh_saved();
         pad

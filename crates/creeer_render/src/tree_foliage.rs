@@ -5,7 +5,7 @@
 //! flat-plane seams) and baked interior canopy ambient occlusion.
 
 use crate::mesh::MeshData;
-use crate::tree_mesh::{CrownOutline, FoliageAnchor, Rng, TREE_LODS, TreeSkeleton, TreeSpec};
+use crate::tree_mesh::{CrownProfile, FoliageAnchor, Rng, TREE_LODS, TreeSkeleton, TreeSpec};
 use crate::vertex::MeshVertex;
 use creeer_math::glam::Vec3;
 use std::f32::consts::PI;
@@ -27,7 +27,7 @@ fn build_lod(spec: &TreeSpec, skel: &TreeSkeleton, seed: u64, lod: usize) -> Mes
     let mut mesh = MeshData::default();
     let mut rng = Rng::new(seed);
     let density = spec.leaf_density.clamp(0.5, 1.6);
-    let is_tier = spec.outline == CrownOutline::Cone;
+    let is_tier = spec.profile == CrownProfile::Cone;
 
     if lod == 2 {
         // LOD2: volume-matched crossed macro-cards arranged directly from the skeleton's anchors
@@ -209,16 +209,16 @@ fn push_cupped_card(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tree_mesh::{CrownOutline, TreeSpec, build_variants};
+    use crate::tree_mesh::{CrownProfile, TreeSpec, build_variants};
     use crate::vertex::Grain;
 
-    fn sample_spec(outline: CrownOutline, leaf_grain: Grain) -> TreeSpec {
+    fn sample_spec(profile: CrownProfile, leaf_grain: Grain) -> TreeSpec {
         TreeSpec {
             dbh_range: (0.20, 0.72),
             height_abc: (1.75, 0.16, 2.0),
             taper: 0.72,
             crown_ratio: 0.65,
-            outline,
+            profile,
             crown_radius: (1.1, 7.5),
             branch_spacing: 0.60,
             branches_per_node: (2, 4),
@@ -229,7 +229,7 @@ mod tests {
             flute_depth: 0.36,
             trunk_curve: 0.02,
             gnarl: 0.45,
-            crown_split: if outline == CrownOutline::Cone {
+            crown_split: if profile == CrownProfile::Cone {
                 1.0
             } else {
                 0.62
@@ -248,13 +248,13 @@ mod tests {
 
     #[test]
     fn procedural_tree_variants_have_seamless_outward_wood_and_decreasing_lod_tris() {
-        for (outline, grain) in [
-            (CrownOutline::Cone, Grain::LeafNeedleSpray),
-            (CrownOutline::Paraboloid, Grain::LeafNeedleTuft),
-            (CrownOutline::Ellipsoid, Grain::LeafBroad),
-            (CrownOutline::Ellipsoid, Grain::LeafLobed),
+        for (profile, grain) in [
+            (CrownProfile::Cone, Grain::LeafNeedleSpray),
+            (CrownProfile::Paraboloid, Grain::LeafNeedleTuft),
+            (CrownProfile::Ellipsoid, Grain::LeafBroad),
+            (CrownProfile::Ellipsoid, Grain::LeafLobed),
         ] {
-            let variants = build_variants(&sample_spec(outline, grain), 12345);
+            let variants = build_variants(&sample_spec(profile, grain), 12345);
             assert_eq!(variants.len(), crate::tree_mesh::TREE_VARIANTS);
             for v in &variants {
                 // LOD triangle count decreases monotonically across LOD0 -> LOD1 -> LOD2.

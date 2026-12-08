@@ -53,6 +53,7 @@ pub mod reach;
 pub mod save;
 pub mod scatter;
 pub mod sea;
+pub mod solid;
 #[cfg(test)]
 mod station_tests;
 pub mod strike;
@@ -62,7 +63,6 @@ mod surroundings_tests;
 pub mod tools;
 pub mod trees;
 pub mod universe;
-pub mod woodworking;
 
 pub use planet::{TerrainGround, planet_gravity};
 pub use universe::Universe;

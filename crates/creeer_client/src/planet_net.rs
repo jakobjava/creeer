@@ -281,8 +281,8 @@ impl PlanetSession {
                         out.things.extend(crate::part_fit::piece(id.0, at, corners));
                     }
                 }
-                // Drawn as their trees (`tree_view.rs`).
-                Kind::Tree(_) => {}
+                // Drawn by `tree_view.rs` and `solid_view.rs`.
+                Kind::Tree(_) | Kind::Solid(_) => {}
                 Kind::Structure(frame) => {
                     let broken = c.broken.get(id);
                     // Built by hand (it has fastened joints, radius 0, or rectangular timber

@@ -4,7 +4,7 @@
 //! avatar are drawn at the avatar's own tick, the others a little in the past.
 
 use super::Connection;
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::DVec3;
 use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
 use creeer_physics::world::hull::Hull;
 use creeer_physics::world::ray::ground_ray;
@@ -78,6 +78,7 @@ fn reach_of(kind: &Kind) -> f64 {
         Kind::Structure(_) => 0.0,
         // About the centre of mass, its corners as they are.
         Kind::Tree(t) => t.hull.iter().map(|p| p.length()).fold(0.0, f64::max),
+        Kind::Solid(_) => 4.0,
     }
 }
 
@@ -98,6 +99,7 @@ fn shape(kind: &Kind) -> Option<Shape> {
             let (hull, centroid) = Hull::new(&t.hull).ok()?;
             return Some(Shape::Hull(Arc::new(hull.about(-centroid))));
         }
+        Kind::Solid(_) => return None,
     };
     Some(match net {
         NetShape::Box(half) => Shape::Box { half: *half },
@@ -171,6 +173,19 @@ impl Connection {
             let Some(kind) = (!aside(id)).then(|| self.kinds.get(&id)).flatten() else {
                 continue;
             };
+            if let Kind::Solid(sol) = kind {
+                if let Some(d) = solid_ray(&sol.spec, pose, origin, direction, length)
+                    && best.is_none_or(|b| d < b.distance)
+                {
+                    best = Some(Aimed {
+                        body: Some(id),
+                        point: origin + direction * d,
+                        distance: d,
+                        seen: self.drawn_at,
+                    });
+                }
+                continue;
+            }
             // Too far from the line to reach it (its reach first, its shape's own radius then).
             let along = (pose.position - origin).dot(direction);
             let off = (pose.position - origin - direction * along).length();
@@ -342,50 +357,11 @@ impl Connection {
     }
 }
 
-/// Ray hit distance (m) against one structure member: its exact oriented box when rectangular
-/// (`rect`), else a capsule of radius `r` round `(a, b)`.
-fn member_ray(
-    origin: DVec3,
-    direction: DVec3,
-    (a, b): (DVec3, DVec3),
-    r: f64,
-    rect: Option<([f64; 2], DVec3)>,
-) -> Option<f64> {
-    let Some(([hy, hz], yh)) = rect else {
-        return capsule_ray(origin, direction, (a, b), r);
-    };
-    let along = b - a;
-    let len = along.length();
-    let x = (len > 1e-6).then(|| along / len)?;
-    let y = (yh - x * yh.dot(x))
-        .try_normalize()
-        .unwrap_or_else(|| x.any_orthonormal_vector());
-    let rot = DQuat::from_mat3(&DMat3::from_cols(x, y, x.cross(y)));
-    let half = DVec3::new(0.5 * len, hy, hz);
-    Shape::Box { half }
-        .ray(0.5 * (a + b), rot, origin, direction)
-        .map(|(t, _)| t)
-}
-
-/// Where the ray from `origin` along unit `direction` first meets the capsule of radius `r`
-/// round the segment `(a, b)` (m along the ray), if it does: the axis's point nearest the ray,
-/// the ray's point nearest that, less the half chord of the round side there.
-fn capsule_ray(origin: DVec3, direction: DVec3, (a, b): (DVec3, DVec3), r: f64) -> Option<f64> {
-    let axis = b - a;
-    let (l2, da) = (axis.length_squared(), direction.dot(axis));
-    let w = origin - a;
-    let denominator = l2 - da * da;
-    // The axis's parameter nearest the ray (parallel: its nearest end to the origin).
-    let s = if denominator.abs() < 1e-12 * l2 {
-        (w.dot(axis) / l2).clamp(0.0, 1.0)
-    } else {
-        ((w.dot(axis) - da * direction.dot(w)) / denominator).clamp(0.0, 1.0)
-    };
-    let on_axis = a + axis * s;
-    let t = (on_axis - origin).dot(direction);
-    let gap = (origin + direction * t - on_axis).length();
-    (gap <= r && t >= 0.0).then(|| (t - (r * r - gap * gap).sqrt()).max(0.0))
-}
+#[path = "aim_rays.rs"]
+mod rays;
+#[cfg(test)]
+use rays::capsule_ray;
+use rays::{member_ray, solid_ray};
 
 #[cfg(test)]
 #[path = "aim_tests.rs"]

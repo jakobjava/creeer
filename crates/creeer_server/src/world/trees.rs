@@ -1,10 +1,5 @@
-//! Trees (G1.7, ADR-0031). Standing trees are scenery (`creeer_sim::trees`): every machine grows
-//! the same from the planet's seed, and nothing of them is simulated until struck. The server
-//! keeps what was done to them: cuts into standing trees, the trees felled (their stumps stand),
-//! and felled trees' parts as rigid bodies (`felling.rs`, `bucking.rs`). The trunks near what
-//! moves are boxes in the physics world's fixed geometry, refreshed every few ticks, so a
-//! character walks into a tree and a falling one lands on a stump; clients lay the same about
-//! their avatar for their prediction.
+//! Trees (G1.7, ADR-0031): standing trees are scenery until struck; cuts, felled stumps, and
+//! felled parts live on the server, with nearby trunks laid as fixed physics shapes.
 
 use super::*;
 use creeer_net::message::TreeCut;
@@ -55,10 +50,7 @@ pub(crate) struct Trees {
 }
 
 impl Trees {
-    /// The packs' forest for `terrain`. Trees that do not load stop the world being made, as its
-    /// species do (packs without tree species are broken: `creeer_tools validate`). A world
-    /// quietly without its forest is another world: a tool built before `flora/trees.ron` gained
-    /// a field, run on the data after, lost the stress scene `server`'s forest and its hash, G2.11.
+    /// The packs' forest for `terrain`.
     pub(super) fn from_data(data: &Data, terrain: &Terrain, spawn: DVec3) -> Self {
         let forest = Forest::from_data(data, terrain).expect("the packs' trees load");
         Self {
@@ -231,16 +223,24 @@ impl ServerWorld {
                 z,
                 notches: Vec::new(),
                 felled: true,
+                solid: Vec::new(),
             });
         }
         let cut = self.trees.cuts.get(&id)?;
         let (_, tree) = self.standing(id)?;
         let notches = cut.notches(tree.radius(cut.z));
+        let solid = self
+            .solids
+            .standing
+            .get(&id)
+            .map(super::solids::encode_solid)
+            .unwrap_or_default();
         Some(TreeCut {
             id,
             z: cut.z,
             notches: notches.iter().map(|n| (n.azimuth, n.depth)).collect(),
             felled: false,
+            solid,
         })
     }
 
@@ -258,7 +258,7 @@ impl ServerWorld {
         self.trees.bucks.remove(&id);
         self.trees.limbing.remove(&id);
         self.trees.debarked.remove(&id);
-        self.lumber.progress.remove(&id);
+        self.solids.bodies.remove(&id);
         self.mech.saw_cuts.remove(&id);
         self.world.wake_near(body.structure.position[0], 1.0);
         Some(body)

@@ -108,12 +108,6 @@ impl DraftPad {
                 if ink_link(ui, "Blank", GRAPHITE) {
                     self.carve_pattern.sector_points.clear();
                 }
-                ui.label(RichText::new("|").color(PAPER_EDGE));
-                if ink_link(ui, "Clamp on Jig", RED_PENCIL) {
-                    self.request_carve_jig = true;
-                    self.open = false;
-                    self.slip = None;
-                }
             }
 
             if self.tool == DraftTool::Ring {

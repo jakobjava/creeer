@@ -67,6 +67,8 @@ pub struct Piece {
     pub wear: f64,
     /// Its cutting edge, if it has one (G1.6d: knapped, later ground or forged).
     pub edge: Option<Edge>,
+    /// Additional specialized working end (toothed sawblade or rotary auger), if any.
+    pub working: Option<WorkingEnd>,
 }
 
 /// A cutting edge: its included angle (rad), its length (m) and its tip's radius (m: how sharp,
@@ -88,7 +90,13 @@ impl Piece {
             wall: 0.0,
             wear: 0.0,
             edge: None,
+            working: None,
         }
+    }
+
+    /// Physical contact profile of this piece when driven against matter (`ADR-0046`).
+    pub fn contact(&self) -> ContactProfile {
+        contact::profile_of(self.form, self.edge, self.working)
     }
 
     /// Its inside's edges, longest first (none: it is solid).
@@ -346,7 +354,9 @@ impl Store {
 
 mod assembly;
 mod codec;
+mod contact;
 pub use assembly::{Assembly, Part, Swinging};
+pub use contact::{ContactProfile, WorkingEnd};
 pub mod kit;
 #[cfg(test)]
 mod tests;

@@ -6,13 +6,11 @@
 
 use super::strikes::Aim;
 use super::*;
-use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec2};
 use creeer_physics::world::hull::Hull;
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
 use creeer_sim::items::{Bulk, Edge, Item};
 use creeer_sim::reach;
-use creeer_sim::strike::Swing;
 use creeer_sim::trees::{Cut, Part, Tree, chop};
 
 /// An edge ground on a catalogue tool (m): sharp.
@@ -64,68 +62,6 @@ impl ServerWorld {
             }
             None => self.items.bodies.get(&self.carried(by)?)?.head()?.edge,
         }
-    }
-
-    /// A blow of `swing` by `by` on standing tree `tree` at its cut's height `z`: the point it
-    /// fell on, if the tree still stands and the striker still reaches it.
-    pub(super) fn chop_tree(
-        &mut self,
-        by: EntityId,
-        tree: u64,
-        z: f64,
-        (swing, tool): (&Swing, Option<u8>),
-    ) -> Option<DVec3> {
-        let (standing, grown) = self.standing(tree)?;
-        let forest = Arc::clone(self.trees.forest.as_ref()?);
-        let species = &forest.species[usize::from(standing.species)];
-        let centre = self.world.bodies[self.index(by)?].structure.position[0];
-        let axis = standing.base + standing.turn * DVec3::new(0.0, 0.0, z);
-        let up = character::plumb(&self.world, centre);
-        let hands = reach::hands(centre, up);
-        if (axis - hands).length() - grown.radius(z) > reach::REACH {
-            return None;
-        }
-        // The side it is cut from: towards the striker, in the tree's frame.
-        let side = standing.turn.conjugate() * (centre - axis);
-        let azimuth = det::atan2(side.y, side.x);
-        // The energy the blow's effective mass carries into wood that does not give.
-        let energy = 0.5 * swing.mass * swing.speed * swing.speed;
-        let edge = self.striking_edge(by, tool);
-        let volume = chop::chopped(energy, edge, species.across);
-        // What a made tool's binding bears: the edge stopping over the depth it cuts, as when
-        // limbing and digging (G2.3: felling had loaded it with nothing).
-        let impulse = swing.mass * swing.speed;
-        let force = creeer_sim::dig::peak_force(energy, volume, (impulse, super::making::CONTACT));
-        self.binding_bears(by, force);
-        let r = grown.radius(z);
-        let at = axis + standing.turn * (DVec3::new(det::cos(azimuth), det::sin(azimuth), 0.0) * r);
-        if volume <= 0.0 {
-            self.note(by, "it only bruised the bark: nothing sharp".into());
-            return Some(at);
-        }
-        let cut = self.trees.cuts.entry(tree).or_insert_with(|| Cut::at(z));
-        cut.chop(azimuth, volume);
-        let cut = cut.clone();
-        self.trees.log.push(tree);
-        match grown.at_cut(species, &cut, DVec3::ZERO) {
-            Some((used, ..)) if used < 1.0 => {
-                let deepest = (cut.notches(r).iter()).map(|n| n.depth).fold(0.0, f64::max);
-                self.note(
-                    by,
-                    format!(
-                        "a notch {:.0} cm deep, {:.0} % through",
-                        deepest * 100.0,
-                        50.0 * deepest / r
-                    ),
-                );
-            }
-            held => {
-                let hinge = held.map(|h| (h.1, h.2));
-                self.fell(tree, (&standing, &grown), &cut, hinge);
-                self.note(by, "it goes over".into());
-            }
-        }
-        Some(at)
     }
 
     /// Tree `tree` goes over at `cut`, on its hinge (the middle of its edge in the cut's plane,
@@ -203,6 +139,207 @@ impl ServerWorld {
         let up = character::plumb(&self.world, at);
         self.lay(chips, at, DQuat::from_rotation_arc(DVec3::Z, up));
     }
+
+    /// Handles blows on a felled `TreePart` that still carries branches: limbs nearby branches,
+    /// or bucks the stem preserving crown biomass on the branch-bearing upper piece (once all
+    /// branches are limbed, returns `None` so unified `ContactWork` promotes the clean log to a
+    /// full editable `SolidBody`!).
+    pub(super) fn try_limb_or_buck_crowned(
+        &mut self,
+        by: EntityId,
+        id: EntityId,
+        (at, way): (DVec3, DVec3),
+        (energy, tool): (f64, Option<u8>),
+    ) -> Option<f64> {
+        let part = self.trees.parts.get(&id)?.clone();
+        let forest = self.trees.forest.clone()?;
+        let tree = forest.grow_part(&part)?;
+        if tree.kept(&part).is_empty() {
+            return None;
+        }
+        let species = &forest.species[usize::from(part.species)];
+        let i = self.index(id)?;
+        let s = &self.world.bodies[i].structure;
+        let (position, turn) = (s.position[0], s.orientation[0]);
+        let (_, centre, _) = tree.part_mass(&part);
+        let local = centre + turn.conjugate() * (at - position);
+        let z = local.z.clamp(part.from, part.to);
+        let spacing = species.branching.spacing;
+        let volume = chop::chopped(energy, self.striking_edge(by, tool), species.across);
+        if volume <= 0.0 {
+            self.note(by, "it only bruised the bark: nothing sharp".into());
+            return Some(0.0);
+        }
+        let node_idx = (0..tree.nodes.len())
+            .filter(|&k| {
+                let n = &tree.nodes[k];
+                n.z >= part.from
+                    && n.z < part.to
+                    && part.off(k) < n.branches.len()
+                    && (n.z - z).abs() <= spacing
+            })
+            .min_by(|a, b| {
+                let d = |k: usize| (tree.nodes[k].z - z).abs();
+                d(*a).total_cmp(&d(*b))
+            });
+        let Some(node_idx) = node_idx else {
+            // Bucking below/away from remaining branches: accumulate cut and split cleanly,
+            // preserving exact crown mass on the upper piece!
+            let from_dir = turn.conjugate() * -way;
+            let azimuth = creeer_math::det::atan2(from_dir.y, from_dir.x);
+            let cut = self.trees.bucks.entry(id).or_insert_with(|| Cut::at(z));
+            cut.chop(azimuth, volume);
+            let cut = cut.clone();
+            let r = tree.radius(cut.z);
+            let whole = std::f64::consts::PI * r * r;
+            let left = creeer_sim::trees::section::Section::cut(r, &cut.notches(r))
+                .map_or(0.0, |s| s.area);
+            if left > 0.02 * whole {
+                self.note(by, format!("{:.0} % through", 100.0 * (1.0 - left / whole)));
+                return Some(volume);
+            }
+            let kerf_mass = cut.removed() * tree.density;
+            let (start, width) = crown_kerf(&tree, &part, cut.z, kerf_mass);
+            let mut chips = tree.stem_exact(start, start + width).0;
+            let mut pieces = Vec::new();
+            for (from, to) in [(part.from, start), (start + width, part.to)] {
+                let p = Part {
+                    from,
+                    to,
+                    ..part.clone()
+                };
+                if to - from >= 0.02 {
+                    pieces.push(p);
+                } else {
+                    chips += tree.part_mass(&p).0;
+                }
+            }
+            let chip_at = position + turn * (DVec3::new(0.0, 0.0, start + 0.5 * width) - centre);
+            self.lay_chips(&part, chips, chip_at);
+            self.replace_tree_part(id, &part, &tree, pieces);
+            self.note(by, "cut through".into());
+            return Some(volume);
+        };
+        let progress = self.trees.limbing.entry(id).or_insert((node_idx, 0.0));
+        if progress.0 != node_idx {
+            *progress = (node_idx, 0.0);
+        }
+        progress.1 += volume;
+        let node = &tree.nodes[node_idx];
+        let order = Tree::cut_order(node);
+        let mut off = part.off(node_idx);
+        let mut came = Vec::new();
+        while let Some(&b) = order.get(off) {
+            let branch = &node.branches[b];
+            let need = chop::notch_volume(branch.radius, 2.0 * branch.radius);
+            if progress.1 < need {
+                break;
+            }
+            progress.1 -= need;
+            off += 1;
+            came.push(*branch);
+        }
+        if came.is_empty() {
+            self.note(by, "a cut into a branch".into());
+            return Some(volume);
+        }
+        let mut limbed = part.clone();
+        limbed.cut.resize(tree.nodes.len(), 0);
+        limbed.cut[node_idx] = u8::try_from(off).unwrap_or(u8::MAX);
+        let density = tree.density;
+        for b in &came {
+            let radius = (b.mass() / (density * std::f64::consts::PI * b.length)).sqrt();
+            let piece = creeer_sim::items::Piece::solid(
+                &species.wood,
+                density,
+                creeer_sim::items::Form::Rod {
+                    radius,
+                    length: b.length,
+                },
+            );
+            let middle = DVec3::new(0.0, 0.0, node.z) + b.direction() * (0.5 * b.length);
+            let world_at = position + turn * (middle - centre);
+            let up = character::plumb(&self.world, world_at);
+            let along = turn * b.direction();
+            let flat = (along - up * along.dot(up)).normalize_or(up.any_orthonormal_vector());
+            let frame = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(
+                flat,
+                up.cross(flat),
+                up,
+            ));
+            self.lay(Item::Piece(piece, Vec::new()), world_at, frame);
+        }
+        self.trees.limbing.remove(&id);
+        self.replace_tree_part(id, &part, &tree, vec![limbed]);
+        let n = came.len();
+        self.note(
+            by,
+            if n == 1 {
+                "a branch came off".into()
+            } else {
+                format!("{n} branches came off")
+            },
+        );
+        Some(volume)
+    }
+
+    fn replace_tree_part(&mut self, id: EntityId, part: &Part, tree: &Tree, pieces: Vec<Part>) {
+        let (_, centre, _) = tree.part_mass(part);
+        let debark = self.trees.debarked.remove(&id).unwrap_or(0);
+        let Some(old) = self.remove_entity(id) else {
+            return;
+        };
+        let os = &old.structure;
+        let (opos, oturn) = (os.position[0], os.orientation[0]);
+        let (ovel, ospin) = (os.velocity[0], os.angular_velocity[0]);
+        let origin = opos - oturn * centre;
+        for piece in pieces {
+            let hull = tree.part_hull(&piece);
+            if let Some(mut body) = part_body(tree, &piece, &hull, (origin, oturn)) {
+                let bat = body.structure.position[0];
+                body.structure.velocity[0] = ovel + ospin.cross(bat - opos);
+                body.structure.angular_velocity[0] = ospin;
+                body.solver.reset_history(&body.structure);
+                let new = self.add_unlifted(body);
+                self.trees.parts.insert(new, piece);
+                if debark > 0 {
+                    self.trees.debarked.insert(new, debark);
+                }
+            }
+        }
+    }
+}
+
+fn crown_kerf(tree: &Tree, part: &Part, z: f64, mass: f64) -> (f64, f64) {
+    let width = |s: f64| {
+        let (mut lo, mut hi) = (0.0, (part.to - s).max(0.0));
+        if tree.stem_exact(s, part.to).0 <= mass {
+            return hi;
+        }
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if tree.stem_exact(s, s + mid).0 < mass {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        hi
+    };
+    let mut start = z.clamp(part.from, part.to);
+    for _ in 0..4 {
+        let w = width(start);
+        match tree
+            .nodes
+            .iter()
+            .enumerate()
+            .find(|(k, n)| n.z >= start && n.z < start + w && part.off(*k) < n.branches.len())
+        {
+            Some((_, n)) => start = n.z + 1e-6,
+            None => return (start, w),
+        }
+    }
+    (start, width(start))
 }
 
 /// `part` of `tree` as a rigid body: `hull` its stem's (tree frame), its node at its centre of

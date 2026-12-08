@@ -36,13 +36,6 @@ impl MechPlacer {
                 }
                 ui.separator();
                 self.params_ui(ui);
-                if ui
-                    .button("Open Carving Jig (Custom Gear / Cam)...")
-                    .clicked()
-                {
-                    self.carve.open = true;
-                    self.open = false;
-                }
                 if self.active() && ui.button("Clear selection (Right Click)").clicked() {
                     self.tool = MechTool::None;
                     self.pending = None;
@@ -142,7 +135,7 @@ impl MechPlacer {
                     }
                 });
             }
-            MechTool::None | MechTool::Crank | MechTool::HookRope | MechTool::Carved => {}
+            MechTool::None | MechTool::Crank | MechTool::HookRope => {}
         }
     }
 
@@ -161,13 +154,7 @@ impl MechPlacer {
                 MechTool::HookRope => "Click winch drum to hook or release rope",
                 _ => "Aim at a shaft and click to bolt on · Right Click: cancel",
             };
-            let label = if self.tool == MechTool::Carved
-                && let Some(cp) = &self.carved_part
-            {
-                format!("Carved {} (Eff {:.0}%)", cp.name, cp.efficiency * 100.0)
-            } else {
-                self.tool.label().to_owned()
-            };
+            let label = self.tool.label();
             Some(format!("{label} — {hint}"))
         } else {
             aim_mech(camera, c).map(crate::mech_aim::describe)

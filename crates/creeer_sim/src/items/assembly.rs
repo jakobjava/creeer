@@ -114,7 +114,7 @@ impl Assembly {
             inertia += own.z_axis.z + m * (p.at.x * p.at.x + p.at.y * p.at.y);
             moment += p.at * m;
             let reach = (p.at.truncate() + p.half().truncate()).length();
-            let sharp = p.piece.edge.is_some();
+            let sharp = p.piece.edge.is_some() || p.piece.working.is_some();
             if (sharp && !edged) || (sharp == edged && reach > strike) {
                 (strike, head, edged) = (reach, k, sharp);
             }

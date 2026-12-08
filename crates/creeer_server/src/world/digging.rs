@@ -138,7 +138,7 @@ impl ServerWorld {
     }
 
     /// The head of what avatar `by` holds loses `lost` m³ (the catalogue's tools are not worn).
-    fn wear_head(&mut self, by: EntityId, tool: Option<u8>, lost: f64) {
+    pub(super) fn wear_head(&mut self, by: EntityId, tool: Option<u8>, lost: f64) {
         if tool.is_some() || lost <= 0.0 {
             return;
         }

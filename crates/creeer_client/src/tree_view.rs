@@ -114,6 +114,27 @@ impl TreeView {
         }
     }
 
+    /// The forest definition (species, placement).
+    pub fn forest(&self) -> &Forest {
+        &self.forest
+    }
+
+    /// Looks up standing tree `id` among currently loaded cells and returns `(Standing, Tree)`.
+    pub fn find_standing(&self, id: u64) -> Option<(Standing, Tree)> {
+        let standing = self
+            .cells
+            .values()
+            .flatten()
+            .find(|t| t.id == id)
+            .copied()?;
+        let tree = self
+            .grown
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| self.forest.grow(&standing));
+        Some((standing, tree))
+    }
+
     /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/felled
     /// stems and felled log parts.
     pub fn draw(&self, out: &mut PhysicsSnapshot, c: &creeer_server::Connection) {
@@ -126,28 +147,16 @@ impl TreeView {
             let species = &self.forest.species[usize::from(t.species)];
             let cut_info = c.trees.get(&t.id);
             let felled = cut_info.filter(|cut| cut.felled).map(|cut| cut.z);
-            let active_cut = cut_info
-                .filter(|cut| !cut.felled && !cut.notches.is_empty())
-                .map(|cut| (cut.z, cut.notches.as_slice()));
-
-            if felled.is_none() {
+            let has_solid_notch = cut_info.is_some_and(|cut| !cut.felled && !cut.solid.is_empty());
+            if felled.is_none() && !has_solid_notch {
                 emit_standing_tree(out, t, species, d);
-                if let Some((cz, notches)) = active_cut {
-                    let stem = Tree::stem_only(species, t.dbh);
-                    let tree = self.grown.get(&t.id).unwrap_or(&stem);
-                    let lean_turn = creeer_sim::trees::spine::mesh_turn(
-                        t.turn,
-                        t.seed,
-                        species.form.trunk_curve,
-                    ) * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
-                    let at = Placing {
-                        place: |p: DVec3| t.base + lean_turn * p,
-                        turn: lean_turn,
-                        species: t.species,
-                        key: t.id,
-                    };
-                    crate::tree_draw::active_notch_marker(out, tree, cz, notches, &at);
-                }
+                continue;
+            }
+            if has_solid_notch {
+                let stem = Tree::stem_only(species, t.dbh);
+                let tree = self.grown.get(&t.id).unwrap_or(&stem);
+                let cz = cut_info.map_or(0.8, |cut| cut.z);
+                crate::tree_draw::notched_tree_upper(out, t, tree, species, cz);
                 continue;
             }
 

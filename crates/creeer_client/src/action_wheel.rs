@@ -18,7 +18,7 @@ const TEXT_DIM: Color32 = Color32::from_rgb(164, 172, 186);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WheelChoice {
     DraftPaper,
-    CarvingJig,
+    TurnBlade,
     Mechanical,
     BuildKit,
     MeasureTape,
@@ -34,9 +34,9 @@ const SECTORS: [(WheelChoice, &str, &str); 8] = [
         "2D Sketch & Radial Pen",
     ),
     (
-        WheelChoice::CarvingJig,
-        "Carving Jig",
-        "Saw, Chisel & Auger",
+        WheelChoice::TurnBlade,
+        "Turn Blade",
+        "Across / Along Grain (Y)",
     ),
     (
         WheelChoice::Mechanical,

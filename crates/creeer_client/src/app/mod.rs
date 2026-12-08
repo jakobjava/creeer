@@ -6,6 +6,7 @@ mod content_reload;
 mod input;
 mod menu;
 mod planet;
+mod planet_act;
 mod sandbox_ui;
 pub(crate) mod system;
 

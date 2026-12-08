@@ -1,10 +1,4 @@
-//! The planet sandbox in the client: the planet's terrain streamed around the camera, the
-//! world on it as the server tells it (one this process hosts, or a dedicated one:
-//! `planet_net.rs`), the player's avatar to walk about with, day and night, digging and
-//! filling.
-//!
-//! Everything is in the planet's rotating frame (centre at the origin, axis +Y). The sun turns
-//! about the axis once per sidereal day (a stand-in until the orbits of F4).
+//! The planet sandbox in the client: streamed terrain, replicated world, avatar, and tools.
 
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::planet_net::PlanetSession;
@@ -74,12 +68,13 @@ pub struct PlanetView {
     /// The trees about (G1.7), and the decoratives on the ground (G2.11).
     pub trees: Option<crate::tree_view::TreeView>,
     pub cover: Option<crate::ground_cover::GroundCover>,
-    /// Steering holds (G2.10), builder, 2D drafting (G3.0), and mechanical parts (G3.1).
+    /// Steering holds (G2.10), builder, 2D drafting (G3.0), solids (ADR-0046), and mech (G3.1).
     pub holding: crate::holding::Holding,
     pub builder: crate::builder::Builder,
     pub draft: crate::draft_site::Drafting,
     pub mech: crate::mech_ui::MechPlacer,
-    /// The third-person camera's boom, and the first person's eyes as they stoop (G2.11).
+    pub solids: crate::solid_view::SolidView,
+    /// Third-person camera boom and first-person eye smoothing (G2.11).
     pub boom: crate::planet_camera::Boom,
     pub eyes: crate::planet_camera::Eyes,
     streamer: Streamer<TerrainMeshData>,
@@ -156,6 +151,7 @@ impl PlanetView {
             builder: crate::builder::Builder::default(),
             draft: crate::draft_site::Drafting::default(),
             mech: crate::mech_ui::MechPlacer::default(),
+            solids: crate::solid_view::SolidView::default(),
             boom: crate::planet_camera::Boom::default(),
             eyes: crate::planet_camera::Eyes::default(),
             loose: crate::loose_view::LooseView::new(&terrain),

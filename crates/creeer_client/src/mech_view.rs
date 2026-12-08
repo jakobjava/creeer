@@ -115,24 +115,12 @@ pub(crate) fn draw(
     if c.mech.parts.is_empty() && c.mech.belts.is_empty() {
         return;
     }
-    mech_meshes.flush_carved(arena);
-    let axle_frames: BTreeMap<u32, (DVec3, DVec3)> = c
-        .mech
-        .parts
-        .iter()
-        .filter(|p| matches!(p.spec, MechSpec::Axle { .. }))
-        .map(|p| (p.id, (p.pos, p.axis)))
-        .collect();
     let dt_since = c
         .mech_at
         .map_or(0.0, |t| t.elapsed().as_secs_f64().min(0.15));
     let poses = c.poses();
     for p in &c.mech.parts {
         let angle = (p.angle + p.speed * dt_since).rem_euclid(TAU);
-        let custom = p.axle.and_then(|aid| {
-            let &(ap, aa) = axle_frames.get(&aid)?;
-            mech_meshes.carved_at(aid, (p.pos - ap).dot(aa))
-        });
         draw_part(
             scene,
             lines,
@@ -141,7 +129,7 @@ pub(crate) fn draw(
             arena,
             p,
             angle,
-            custom,
+            None,
             &poses,
         );
     }

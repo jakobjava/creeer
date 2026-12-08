@@ -27,7 +27,7 @@ impl ServerWorld {
                 | Command::Open(_)
                 | Command::Pick { .. }
                 | Command::Strip
-                | Command::WorkLumber { .. }
+                | Command::TurnBlade(_)
                 | Command::Bind(_)
                 | Command::BindLying(_)
                 | Command::StrikeLoose { .. }
@@ -89,8 +89,11 @@ impl ServerWorld {
                 self.pick(by.ok_or("only a player")?, *loose, *pocket)?
             }
             Command::Strip => self.strip(by.ok_or("only a player")?)?,
-            Command::WorkLumber { target, op } => {
-                self.work_lumber(by.ok_or("only a player")?, target, *op)?;
+            Command::TurnBlade(turned) => {
+                let player = (by.and_then(|id| self.index(id)))
+                    .and_then(|i| self.players[i].clone())
+                    .ok_or("only a player turns a blade")?;
+                self.set_blade_turned(&player, *turned);
             }
             Command::Bind(target) => {
                 let by = by.ok_or("only a player")?;

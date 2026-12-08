@@ -41,6 +41,13 @@ fn bounds(kind: &Kind) -> Option<(DVec3, DVec3)> {
         Kind::Body(Shape::Sphere(radius), _) => Some((DVec3::ZERO, DVec3::splat(*radius))),
         Kind::Body(Shape::Hull(corners), _) => about(&mut corners.iter().copied(), 0.0),
         Kind::Tree(part) => about(&mut part.hull.iter().copied(), 0.0),
+        Kind::Solid(sol) => {
+            let spec: creeer_sim::solid::codec::SolidSpec =
+                creeer_math::codec::Reader::new(&sol.spec).get().ok()?;
+            let body = creeer_sim::solid::SolidBody::from_spec(spec);
+            let (lo, hi) = body.bounds()?;
+            Some((0.5 * (lo + hi), 0.5 * (hi - lo)))
+        }
         Kind::Structure(frame) => {
             let radius = frame.radii.iter().copied().fold(frame.radius, f64::max);
             about(&mut frame.nodes.iter().copied(), radius)

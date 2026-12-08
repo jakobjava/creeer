@@ -297,7 +297,7 @@ impl ServerWorld {
             body.structure.torque[0] += torque;
             self.mech.applied.push((i, r.force, torque));
         }
-        // Apply trip-hammer drop strike impulses directly to targeted rigid bodies.
+        // Apply trip-hammer drop strike impulses and break brittle rock/ore on the anvil.
         for strike in out.strikes {
             if let Some(target) = strike.target
                 && let Some(i) = self.index(EntityId(target))
@@ -308,6 +308,9 @@ impl ServerWorld {
                     body.wake();
                     body.structure.velocity[0] += strike.impulse / mass;
                 }
+                let j = strike.impulse.length();
+                let energy = 0.5 * j * j / 15.0;
+                self.break_item_with_hardness(None, EntityId(target), energy, 6.0e9);
             }
         }
         self.advance_saw_cuts(&out.saw_hits);

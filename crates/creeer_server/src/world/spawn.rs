@@ -61,14 +61,23 @@ impl super::ServerWorld {
     /// Standing tree `tree` notched at `z` m up its stem on its side `azimuth` (rad, in its own
     /// frame) to its axis, as blows would have notched it; false if it does not stand.
     pub fn notch_tree(&mut self, tree: u64, z: f64, azimuth: f64) -> bool {
-        let Some((_, grown)) = self.standing(tree) else {
+        let Some((standing, grown)) = self.standing(tree) else {
             return false;
         };
+        let wood = self
+            .trees
+            .forest
+            .as_ref()
+            .map(|f| f.species[usize::from(standing.species)].wood.clone())
+            .unwrap_or_else(|| "spruce_green".into());
         let r = grown.radius(z);
         let cut = (self.trees.cuts.entry(tree)).or_insert_with(|| creeer_sim::trees::Cut::at(z));
         while cut.notches(r).iter().all(|n| n.depth < r) {
             cut.chop(azimuth, 1e-4 * r * r);
         }
+        let cut_snap = cut.clone();
+        let solid = super::contact_work::standing_stem_solid(&grown, &wood, z, Some(&cut_snap));
+        self.solids.standing.insert(tree, solid);
         self.trees.log.push(tree);
         true
     }

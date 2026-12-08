@@ -119,7 +119,7 @@ impl Tree {
 
     /// Where the load on a section at height `z` bears (tree frame, in its plane), and how much
     /// it presses (N): the weight above, its line moved by the wind's moment.
-    fn load_at(&self, species: &Species, z: f64, wind: DVec3) -> (f64, DVec2) {
+    pub fn load_at(&self, species: &Species, z: f64, wind: DVec3) -> (f64, DVec2) {
         let (mass, centre) = self.above(z);
         let weight = mass * G;
         let (force, at) = self.wind_on_crown(species, wind);

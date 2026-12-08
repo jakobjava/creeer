@@ -141,7 +141,8 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         fastener: view.fastening.name().map(fastener_words),
         fly_tool: (!view.walking).then(|| tool_name(view)),
         lifts: (lifts, 2.0 * lifts),
-        lumber_op: Some(view.mech.lumber_op.label()),
+        planned_cut: view.solids.planned.map(crate::solid_view::work_label),
+        blade_turned: view.solids.blade_turned,
         aimed: None,
     };
     let Some(t) = target else {
@@ -169,11 +170,6 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         name = ground_name(view, t.aimed.point);
     }
     if let Some(id) = t.aimed.body {
-        match crate::lumber_ui::timber_kind(c, id) {
-            Some(crate::lumber_ui::TimberKind::BarkLog) => aimed.bark_log = true,
-            Some(crate::lumber_ui::TimberKind::Workable) => aimed.timber_work = true,
-            None => {}
-        }
         let kind = c.kinds.get(&id);
         if let Some(Kind::Body(shape, matter)) = kind {
             let l = look(shape);
@@ -202,16 +198,12 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         if let Some(Kind::Tree(tp)) = kind {
             aimed.part = true;
             let len = (tp.to - tp.from).max(0.0);
-            if tp.debarked >= 100 {
-                name = format!("debarked log ({len:.1} m, clean sapwood)");
-            } else if tp.debarked > 0 {
-                name = format!(
-                    "log ({len:.1} m, {}% debarked · X: strip bark)",
-                    tp.debarked
-                );
-            } else {
-                name = format!("felled log ({len:.1} m, bark on · X: debark)");
-            }
+            name = format!("felled log ({len:.1} m)");
+        }
+        if let Some(Kind::Solid(sol)) = kind {
+            aimed.part = true;
+            aimed.mass = Some(sol.matter.mass);
+            name = format!("worked timber ({:.1} kg)", sol.matter.mass);
         }
         // Whether it is fastened to anything the client is not told: U is offered on any part.
         aimed.built = aimed.part;

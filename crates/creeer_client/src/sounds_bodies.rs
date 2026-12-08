@@ -38,7 +38,7 @@ impl Sounds {
                 let v = state.velocity.value(VELOCITY_SCALE);
                 let p = state.position.value(POSITION_SCALE);
                 let was = self.velocities.insert(*id, (v, s.tick));
-                let Some(Kind::Body(..) | Kind::Tree(_)) = c.kinds.get(id) else {
+                let Some(Kind::Body(..) | Kind::Tree(_) | Kind::Solid(_)) = c.kinds.get(id) else {
                     continue;
                 };
                 if held.contains(id) {

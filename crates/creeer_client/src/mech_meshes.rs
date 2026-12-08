@@ -1,7 +1,5 @@
-//! Lazy GPU mesh cache for extruded and revolved 3D mechanical parts (G3.1, ADR-0045),
-//! including custom player-carved wooden silhouettes from the close-up carving jig.
+//! Lazy GPU mesh cache for extruded and revolved 3D mechanical parts (G3.1, ADR-0045).
 
-use crate::carve_ui::CarvedPart;
 use creeer_render::extrude;
 use creeer_render::{MeshArena, MeshId};
 use std::collections::BTreeMap;
@@ -19,41 +17,9 @@ enum Key {
 #[derive(Debug, Default)]
 pub struct MechMeshes {
     cache: BTreeMap<Key, MeshId>,
-    /// Custom hand-carved meshes bound to `(axle_id, along_mm)` slots on shafts.
-    carved_slots: BTreeMap<(u32, i32), MeshId>,
-    /// Pending carved parts waiting to be uploaded into `MeshArena` on the next render frame.
-    pending_uploads: Vec<((u32, i32), CarvedPart)>,
 }
 
 impl MechMeshes {
-    /// Queues a player-carved part's exact 2D silhouette to be extruded and bound to `(axle, along)`.
-    pub fn bind_carved(&mut self, axle: u32, along: f64, part: CarvedPart) {
-        self.pending_uploads.push(((axle, signed_mm(along)), part));
-    }
-
-    /// Uploads any freshly mounted carved parts into `arena` before drawing the frame.
-    pub fn flush_carved(&mut self, arena: &mut MeshArena) {
-        for (slot, part) in self.pending_uploads.drain(..) {
-            #[allow(clippy::cast_possible_truncation)]
-            let bore = part.bore_radius as f32;
-            #[allow(clippy::cast_possible_truncation)]
-            let half_t = (0.5 * part.thickness) as f32;
-            let mesh = extrude::extrude_polygon(&part.contour, bore, half_t);
-            let id = arena.add(&mesh);
-            self.carved_slots.insert(slot, id);
-        }
-    }
-
-    /// Looks up a player-carved custom 3D mesh bound near `(axle, along)` (within 35 mm).
-    pub fn carved_at(&self, axle: u32, along: f64) -> Option<MeshId> {
-        let target = signed_mm(along);
-        self.carved_slots
-            .iter()
-            .filter(|&(&(a, off), _)| a == axle && (off - target).abs() <= 35)
-            .min_by_key(|&(&(_, off), _)| (off - target).abs())
-            .map(|(_, &id)| id)
-    }
-
     /// Solid toothed spur gear mesh (`pitch_radius` in m, `teeth` count, extruded along `±Y`).
     pub fn gear(&mut self, arena: &mut MeshArena, radius: f64, teeth: u16) -> MeshId {
         let teeth = teeth.clamp(6, 64);
@@ -117,9 +83,4 @@ impl MechMeshes {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn mm(m: f64) -> u16 {
     (m.clamp(0.01, 5.0) * 1000.0).round() as u16
-}
-
-#[allow(clippy::cast_possible_truncation)]
-fn signed_mm(m: f64) -> i32 {
-    (m.clamp(-20.0, 20.0) * 1000.0).round() as i32
 }

@@ -10,7 +10,7 @@ fn all() -> Vec<Action> {
             A::Use | A::Take | A::Pocket | A::PutIn | A::Throw | A::Inventory | A::Kit => {}
             A::StressOverlay => {}
             A::Strip
-            | A::CycleLumberOp
+            | A::TurnBlade
             | A::Bind
             | A::Tool1
             | A::Tool2
@@ -52,7 +52,7 @@ fn all() -> Vec<Action> {
         A::Kit,
         A::StressOverlay,
         A::Strip,
-        A::CycleLumberOp,
+        A::TurnBlade,
         A::Bind,
         A::Tool1,
         A::Tool2,

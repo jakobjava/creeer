@@ -92,13 +92,6 @@ pub fn validate(data: &Data) -> Report {
         }
         Err(e) => report.errors.push(e),
     }
-    // Primary lumber breakdown (G3.1 Phase 4): data-driven stone/metal/sawmill rules.
-    match crate::woodworking::Woodworking::from_data(data) {
-        Ok(w) => report
-            .counts
-            .push(("woodworking species", w.species_cleave.len())),
-        Err(e) => report.errors.push(e),
-    }
     let species = match SpeciesTable::from_data(data) {
         Ok(t) => {
             report.counts.push(("species", t.all().len()));

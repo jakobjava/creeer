@@ -25,10 +25,18 @@ pub(super) enum Head {
 }
 
 impl ServerWorld {
-    /// Avatar `by`'s blow of `energy` (J) and impulse `j` (N·s) fell on body `on`: a brittle item
-    /// there breaks; the made thing that struck, if its binding gives, comes apart.
-    pub(super) fn broken_by(&mut self, by: EntityId, on: EntityId, energy: f64, j: f64) {
-        self.break_item(by, on, energy);
+    /// Avatar `by`'s blow of `energy` (J) and impulse `j` (N·s) fell on body `on` with a head of
+    /// `striker_hardness` (Pa): a brittle item breaks only if the striker is hard enough; the made
+    /// thing that struck comes apart if its binding gives.
+    pub(super) fn broken_by(
+        &mut self,
+        by: EntityId,
+        on: EntityId,
+        energy: f64,
+        j: f64,
+        striker_hardness: f64,
+    ) {
+        self.break_item_with_hardness(Some(by), on, energy, striker_hardness);
         self.binding_bears(by, j / CONTACT);
     }
 
@@ -62,9 +70,16 @@ impl ServerWorld {
         self.note(by, format!("{why}: it came apart"));
     }
 
-    /// Item body `id`, if a brittle piece, struck by avatar `by` with `energy` (J): what breaks
-    /// off lies beside it.
-    fn break_item(&mut self, by: EntityId, id: EntityId, energy: f64) {
+    /// Item body `id`, if a brittle piece, struck with `energy` (J) by a head of
+    /// `striker_hardness` (Pa): enforces material hardness (`ADR-0046`), so soft sticks cannot
+    /// knap chert while steel hammers and hard cobbles flake or crush it.
+    pub(super) fn break_item_with_hardness(
+        &mut self,
+        by: Option<EntityId>,
+        id: EntityId,
+        energy: f64,
+        striker_hardness: f64,
+    ) {
         let Some(Item::Piece(piece, inside)) = self.items.bodies.get(&id) else {
             return;
         };
@@ -72,9 +87,20 @@ impl ServerWorld {
         let Some(breaks) = breaks.filter(|_| inside.is_empty()) else {
             return;
         };
+        let rock_hardness = (self.items.densities.as_ref())
+            .and_then(|d| d.hardness(&piece.material))
+            .unwrap_or(1.0e9);
+        if striker_hardness < super::contact_work::HARDNESS_RATIO * rock_hardness {
+            if let Some(by) = by {
+                self.note(by, format!("too soft to break {}", piece.material));
+            }
+            return;
+        }
         let mut core = piece.clone();
         let Some(broken) = making::knap(&mut core, &breaks, energy) else {
-            self.note(by, format!("it only bruised (a blow of {energy:.0} J)"));
+            if let Some(by) = by {
+                self.note(by, format!("it only bruised (a blow of {energy:.0} J)"));
+            }
             return;
         };
         let Some(i) = self.index(id) else { return };
@@ -114,45 +140,49 @@ impl ServerWorld {
             at + side * 0.12,
             DQuat::from_rotation_arc(DVec3::Z, up),
         );
-        self.note(by, note);
+        if let Some(by) = by {
+            self.note(by, note);
+        }
     }
 
-    /// Avatar `by` strips bark from the branch in its hands, or debarks a felled limbed log within
-    /// reach in methodical passes (`+25%` per pass → clean sapwood + bark strips, G3.1 Phase 3).
+    /// Avatar `by` strips bark from the branch in its hands.
     pub(super) fn strip(&mut self, by: EntityId) -> Result<(), String> {
-        if let Some(held) = self.carried(by)
-            && let Some(Item::Piece(branch, _)) = self.items.bodies.get(&held)
-            && matches!(branch.form, Form::Rod { .. })
-        {
-            let densities = self.items.densities.as_ref().ok_or("no materials")?;
-            let bast = densities.of(BAST).ok_or("no bast in the packs")?;
-            let mut branch = branch.clone();
-            let strip = (making::strip(&mut branch, (BAST, bast)))
-                .ok_or("no bark peels from it: it is no branch, or thinner than 12 mm")?;
-            self.swap_held(by, Item::Piece(branch, Vec::new()))?;
-            let strip = Item::Piece(strip, Vec::new());
-            let what = describe(&strip);
-            let at = self.hands_point(by);
-            let pockets = self.items.pockets.get(&by).unwrap_or(&self.items.outfit);
-            match pockets.iter().position(|p| p.refuses(&strip).is_none()) {
-                Some(k) => {
-                    let name = pockets[k].name.clone();
-                    self.change_pockets(by, |p| p[k].put(strip))
-                        .map_err(|refused| refused.1)?;
-                    self.note(by, format!("a strip of bark into {name}: {what}"));
-                }
-                None => {
-                    let up = character::plumb(&self.world, at);
-                    self.lay(strip, at, DQuat::from_rotation_arc(DVec3::Z, up));
-                    self.note(
-                        by,
-                        format!("a strip of bark, laid down (no pocket takes it): {what}"),
-                    );
-                }
-            }
-            return Ok(());
+        let held = self
+            .carried(by)
+            .ok_or("hold a branch to strip bark, or graze bark with an edged tool")?;
+        let Some(Item::Piece(branch, _)) = self.items.bodies.get(&held) else {
+            return Err("hold a branch to strip bark".into());
+        };
+        if !matches!(branch.form, Form::Rod { .. }) {
+            return Err("no bark peels from it: it is no branch".into());
         }
-        self.debark_nearest_log(by)
+        let densities = self.items.densities.as_ref().ok_or("no materials")?;
+        let bast = densities.of(BAST).ok_or("no bast in the packs")?;
+        let mut branch = branch.clone();
+        let strip = (making::strip(&mut branch, (BAST, bast)))
+            .ok_or("no bark peels from it: it is no branch, or thinner than 12 mm")?;
+        self.swap_held(by, Item::Piece(branch, Vec::new()))?;
+        let strip = Item::Piece(strip, Vec::new());
+        let what = describe(&strip);
+        let at = self.hands_point(by);
+        let pockets = self.items.pockets.get(&by).unwrap_or(&self.items.outfit);
+        match pockets.iter().position(|p| p.refuses(&strip).is_none()) {
+            Some(k) => {
+                let name = pockets[k].name.clone();
+                self.change_pockets(by, |p| p[k].put(strip))
+                    .map_err(|refused| refused.1)?;
+                self.note(by, format!("a strip of bark into {name}: {what}"));
+            }
+            None => {
+                let up = character::plumb(&self.world, at);
+                self.lay(strip, at, DQuat::from_rotation_arc(DVec3::Z, up));
+                self.note(
+                    by,
+                    format!("a strip of bark, laid down (no pocket takes it): {what}"),
+                );
+            }
+        }
+        Ok(())
     }
 
     /// Avatar `by` binds `head` (in reach) to the haft in its hands, with the first strip in its
@@ -247,69 +277,6 @@ impl ServerWorld {
         self.let_go(by);
         self.remove_item(held);
         self.put_in_hands(by, item)
-    }
-
-    /// Strips one methodical pass (`+20%`) of bark off the nearest felled limbed log within reach
-    /// of avatar `by`, spawning a real bark strip and revealing clean sapwood on the log.
-    fn debark_nearest_log(&mut self, by: EntityId) -> Result<(), String> {
-        let hands = self.hands_point(by);
-        let max_dist = creeer_sim::reach::REACH + 1.5;
-        let target = self
-            .trees
-            .parts
-            .iter()
-            .filter_map(|(&id, part)| {
-                let i = self.index(id)?;
-                let pos = self.world.bodies[i].structure.position[0];
-                let d = (pos - hands).length();
-                (d <= max_dist).then_some((id, part.clone(), pos, d))
-            })
-            .min_by(|a, b| a.3.total_cmp(&b.3));
-        let Some((id, part, pos, _)) = target else {
-            return Err("nothing in the hands or felled log in reach to debark".into());
-        };
-        let forest = self.trees.forest.as_ref().ok_or("no forest")?;
-        let tree = forest.grow_part(&part).ok_or("tree missing")?;
-        if !tree.kept(&part).is_empty() {
-            return Err("limb the branches off this trunk first before debarking".into());
-        }
-        let sp_name = forest.species[usize::from(part.species)].name.clone();
-        let cur = self.trees.debarked.get(&id).copied().unwrap_or(0);
-        if cur >= 100 {
-            return Err("log is already debarked clean sapwood".into());
-        }
-        let next = cur.saturating_add(20).min(100);
-        self.trees.debarked.insert(id, next);
-        self.changed.push(id);
-        let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        let bast = densities.of(BAST).ok_or("no bast in the packs")?;
-        let len = ((part.to - part.from) * 0.20).clamp(0.25, 0.90);
-        let strip = Item::Piece(
-            Piece::solid(
-                BAST,
-                bast,
-                Form::Block {
-                    size: DVec3::new(len, 0.08, making::BARK),
-                },
-            ),
-            Vec::new(),
-        );
-        let up = character::plumb(&self.world, pos);
-        let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        self.lay(
-            strip,
-            pos + side * 0.25 + up * 0.15,
-            DQuat::from_rotation_arc(DVec3::Z, up),
-        );
-        if next >= 100 {
-            self.note(
-                by,
-                format!("debarked {sp_name} log (100%): clean sapwood ready"),
-            );
-        } else {
-            self.note(by, format!("stripped bark from {sp_name} log ({next}%)"));
-        }
-        Ok(())
     }
 }
 

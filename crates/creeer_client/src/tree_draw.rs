@@ -7,7 +7,7 @@ use crate::physics_sandbox::PhysicsSnapshot;
 pub(crate) use crate::tree_canopy::branches;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_math::{Frame64, det};
-use creeer_render::tree_mesh::{CrownOutline, TreeSpec};
+use creeer_render::tree_mesh::{CrownProfile, TreeSpec};
 use creeer_render::{Grain, Instance, Material, Scene};
 use creeer_sim::trees::species::{LeafShape, Outline};
 use creeer_sim::trees::{Species, Tree};
@@ -91,10 +91,10 @@ pub fn tree_spec(
     marks_token: Option<u16>,
     leaves_token: u16,
 ) -> TreeSpec {
-    let outline = match s.crown.outline {
-        Outline::Cone => CrownOutline::Cone,
-        Outline::Paraboloid => CrownOutline::Paraboloid,
-        Outline::Ellipsoid => CrownOutline::Ellipsoid,
+    let profile = match s.crown.outline {
+        Outline::Cone => CrownProfile::Cone,
+        Outline::Paraboloid => CrownProfile::Paraboloid,
+        Outline::Ellipsoid => CrownProfile::Ellipsoid,
     };
     let leaf_grain = match s.form.leaf_shape {
         LeafShape::NeedleSpray => Grain::LeafNeedleSpray,
@@ -107,7 +107,7 @@ pub fn tree_spec(
         height_abc: (s.height.0 as f32, s.height.1 as f32, s.height.2 as f32),
         taper: s.taper as f32,
         crown_ratio: s.crown.ratio as f32,
-        outline,
+        profile,
         crown_radius: (s.crown.radius.0 as f32, s.crown.radius.1 as f32),
         branch_spacing: s.branching.spacing as f32,
         branches_per_node: s.branching.per_node,
@@ -164,39 +164,37 @@ pub(crate) fn rod<F: Fn(DVec3) -> DVec3>(
     });
 }
 
-/// Draws a crisp sapwood notch wedge right at the hit height on an actively chopped standing
-/// tree while keeping the full organic curved `TreeInstance` intact (zero straightening jump!).
-pub(crate) fn active_notch_marker<F: Fn(DVec3) -> DVec3>(
+/// Draws the upper trunk + canopy above `cut_top` for an actively notched standing tree whose
+/// lower stem is rendered as a concave `SolidBody` by `SolidView`.
+pub(crate) fn notched_tree_upper(
     out: &mut PhysicsSnapshot,
+    t: &creeer_sim::trees::Standing,
     tree: &Tree,
+    species: &Species,
     cz: f64,
-    notches: &[(f64, f64)],
-    at: &Placing<F>,
 ) {
-    let Some(&(az, depth)) = notches.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
+    let cut_top = (cz + 1.3).min(tree.height).max(2.2).min(tree.height);
+    if cut_top >= tree.height - 0.05 {
         return;
+    }
+    let lean_turn =
+        creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+    let at = Placing {
+        place: |p: DVec3| t.base + lean_turn * p,
+        turn: lean_turn,
+        species: t.species,
+        key: t.id,
     };
-    let r = tree.radius(cz).max(0.04);
-    let d = depth.min(1.8 * r);
-    let (sa, ca) = det::sin_cos(az);
-    let h_cut = (0.42 * d).clamp(0.045, 0.22);
-    let radial = DVec3::new(ca, sa, 0.0);
-    let inner = radial * (r - 0.55 * d).max(-0.5 * r);
-    let outer = radial * (r * 1.03);
-    rod(
-        &mut out.things,
-        at,
-        (
-            inner + DVec3::new(0.0, 0.0, cz - h_cut),
-            outer + DVec3::new(0.0, 0.0, cz + h_cut),
-        ),
-        (
-            (0.04 + 0.35 * d).min(r * 0.55),
-            (0.025 + 0.20 * d).min(r * 0.4),
-        ),
-        Made::Built,
-        at.key * 131 + 3,
-    );
+    felled_stem(out, tree, (cut_top, tree.height), &at, 0.0);
+    let upper = creeer_sim::trees::Part {
+        species: t.species,
+        seed: t.seed,
+        dbh: t.dbh,
+        from: cut_top,
+        to: tree.height,
+        cut: Vec::new(),
+    };
+    branches(out, tree, &upper, &at, species, false, true);
 }
 
 /// Draws a felled stump or a standing stem with an active 3D directional felling notch.

@@ -96,11 +96,12 @@ pub struct ServerWorld {
     placing: std::collections::BTreeMap<EntityId, placing::HeldPart>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
-    /// Its trees (G1.7), what was dug (G1.5), built (G2.3) and failed (G2.11, `site_watch.rs`).
+    /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5), built (G2.3) and
+    /// failed (G2.11, `site_watch.rs`).
     trees: trees::Trees,
+    solids: solids::Solids,
     digging: digging::Digging,
     building: building::Building,
-    lumber: lumber::LumberState,
     mech: mech::MechState,
     watch: site::Watch,
     /// A creative (or test) server: its players may drop crates, frames and machines and dig
@@ -133,7 +134,6 @@ impl ServerWorld {
         let items = items::Items::from_data(&data, &terrain);
         let trees = trees::Trees::from_data(&data, &terrain, spawn);
         let building = building::Building::from_data(&data);
-        let lumber = lumber::LumberState::from_data(&data);
         Self {
             data,
             terrain,
@@ -165,9 +165,9 @@ impl ServerWorld {
             placing: std::collections::BTreeMap::new(),
             items,
             trees,
+            solids: solids::Solids::default(),
             digging: digging::Digging::default(),
             building,
-            lumber,
             mech: mech::MechState::new(),
             watch: site::Watch::default(),
             creative: false,
@@ -304,12 +304,14 @@ impl ServerWorld {
 }
 
 mod apart;
-mod bucking;
 mod building;
 mod building_parts;
 #[cfg(test)]
 mod building_tests;
 mod carry;
+mod contact_work;
+#[cfg(test)]
+mod contact_work_tests;
 mod courses;
 mod digging;
 mod felling;
@@ -322,9 +324,6 @@ mod laid;
 mod loose;
 #[cfg(test)]
 mod loose_tests;
-mod lumber;
-#[cfg(test)]
-mod lumber_tests;
 #[cfg(test)]
 mod made_tools_tests;
 pub(crate) mod making;
@@ -337,6 +336,7 @@ mod raising_tests;
 #[cfg(test)]
 mod rim_tests;
 pub mod site;
+mod solids;
 mod spawn;
 mod step;
 mod survival;

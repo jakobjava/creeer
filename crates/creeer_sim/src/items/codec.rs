@@ -1,6 +1,6 @@
 //! Items and stores as written: in saves and to clients' servers (`creeer_math::codec`).
 
-use super::{Assembly, Bulk, Edge, Form, Item, Part, Piece, Store};
+use super::{Assembly, Bulk, Edge, Form, Item, Part, Piece, Store, WorkingEnd};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 
 fn text(w: &mut Writer, s: &str) {
@@ -37,12 +37,28 @@ impl Encode for Piece {
         }
         w.f64(self.wall);
         w.f64(self.wear);
-        match self.edge {
-            Some(e) => {
+        match (self.edge, self.working) {
+            (None, None) => w.u8(0),
+            (Some(e), None) => {
                 w.u8(1);
                 w.put(&[e.angle, e.length, e.radius]);
             }
-            None => w.u8(0),
+            (
+                _,
+                Some(WorkingEnd::Toothed {
+                    kerf,
+                    pitch,
+                    length,
+                    tip,
+                }),
+            ) => {
+                w.u8(2);
+                w.put(&[kerf, pitch, length, tip]);
+            }
+            (_, Some(WorkingEnd::Auger { radius, pitch })) => {
+                w.u8(3);
+                w.put(&[radius, pitch]);
+            }
         }
     }
 }
@@ -64,15 +80,34 @@ impl Decode for Piece {
             _ => return Err(r.error("unknown form")),
         };
         let (wall, wear) = (r.finite()?, r.finite()?);
-        let edge = match r.u8()? {
-            0 => None,
+        let (edge, working) = match r.u8()? {
+            0 => (None, None),
             1 => {
                 let [angle, length, radius]: [f64; 3] = r.get()?;
-                Some(Edge {
-                    angle,
-                    length,
-                    radius,
-                })
+                (
+                    Some(Edge {
+                        angle,
+                        length,
+                        radius,
+                    }),
+                    None,
+                )
+            }
+            2 => {
+                let [kerf, pitch, length, tip]: [f64; 4] = r.get()?;
+                (
+                    None,
+                    Some(WorkingEnd::Toothed {
+                        kerf,
+                        pitch,
+                        length,
+                        tip,
+                    }),
+                )
+            }
+            3 => {
+                let [radius, pitch]: [f64; 2] = r.get()?;
+                (None, Some(WorkingEnd::Auger { radius, pitch }))
             }
             _ => return Err(r.error("not a flag")),
         };
@@ -83,6 +118,7 @@ impl Decode for Piece {
             wall,
             wear,
             edge,
+            working,
         })
     }
 }

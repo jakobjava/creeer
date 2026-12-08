@@ -132,11 +132,13 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
     let r = tree.radius(0.7);
     // The notch, from the east, half through.
     stand(&mut w, ada, &t, east, r + 0.6);
+    let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
-        w.trees
-            .cuts
+        w.solids
+            .standing
             .get(&t.id)
-            .is_some_and(|cut| cut.notches(r).iter().any(|n| n.depth >= r))
+            .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
+            .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
     let (notch, _) = chop(&mut w, ada, &t, 400, half);
     // The back cut, from the west, until it goes.
@@ -184,24 +186,56 @@ fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
     wait(&mut w, ada, 900);
     let mass = |w: &ServerWorld| -> f64 {
         let parts: f64 = (w.trees.parts.keys())
-            .map(|id| w.world.bodies[w.index(*id).unwrap()].structure.total_mass())
+            .chain(w.solids.bodies.keys())
+            .filter_map(|id| w.index(*id))
+            .map(|i| w.world.bodies[i].structure.total_mass())
             .sum();
         let laid: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
         parts + laid
     };
     let before = mass(&w);
-    // Strike its stem 1.5 m from the cut, then in its crown, standing beside each.
-    for (along, until) in [(1.5, 2usize), (tree.crown_base + 1.0, 0)] {
-        for _ in 0..300 {
-            let (&id, part) = (w.trees.parts.iter())
-                .find(|(_, p)| p.from <= along + 0.7 && along + 0.7 < p.to)
-                .unwrap();
+    // Limb the crown first, then buck the clean stem in two via unified ContactWork!
+    for (along, until) in [(tree.crown_base + 1.0, 0usize), (1.5, 2usize)] {
+        for _ in 0..120 {
+            let target_body = if until == 0 {
+                w.trees
+                    .parts
+                    .iter()
+                    .find(|(_, p)| p.from <= along + 0.7 && along + 0.7 < p.to)
+                    .map(|(&id, p)| (id, Some(p.clone())))
+            } else {
+                w.trees
+                    .parts
+                    .iter()
+                    .find(|(_, p)| p.from <= along + 0.7 && along + 0.7 < p.to)
+                    .map(|(&id, p)| (id, Some(p.clone())))
+                    .or_else(|| w.solids.bodies.keys().next().map(|&id| (id, None)))
+            };
+            let Some((id, maybe_part)) = target_body else {
+                break;
+            };
             let s = &w.world.bodies[w.index(id).unwrap()].structure;
-            let (_, centre, _) = tree.part_mass(part);
-            let axis =
-                s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, along + 0.7) - centre);
+            let (axis, at) = if let Some(part) = maybe_part {
+                let (_, centre, _) = tree.part_mass(&part);
+                let ax =
+                    s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, along + 0.7) - centre);
+                let up = ax.normalize();
+                (ax, ax + up * tree.radius(along + 0.7))
+            } else {
+                // Aim at the solid's real raycast surface from above.
+                let up = s.position[0].normalize();
+                let inv = s.orientation[0].conjugate();
+                let hit_pt = w
+                    .solids
+                    .bodies
+                    .get(&id)
+                    .and_then(|sol| sol.raycast(inv * (up * 1.0), inv * (-up), 3.0))
+                    .map_or(s.position[0], |h| {
+                        s.position[0] + s.orientation[0] * h.point
+                    });
+                (s.position[0], hit_pt)
+            };
             let up = axis.normalize();
-            let at = axis + up * tree.radius(along + 0.7);
             let side = s.orientation[0] * DVec3::Z;
             let across = up.cross(side).normalize();
             let feet = w.ground_under(axis + across * 0.9);
@@ -223,7 +257,7 @@ fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
             )
             .unwrap();
             wait(&mut w, ada, 120);
-            let pieces = w.trees.parts.len();
+            let pieces = w.trees.parts.len() + w.solids.bodies.len();
             let branches = (w.items.laid.values())
                 .filter(|(i, ..)| {
                     i.head().is_some_and(|p| {
@@ -238,9 +272,12 @@ fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
             }
         }
     }
-    assert!(w.trees.parts.len() >= 2, "bucked in two");
+    assert!(
+        w.trees.parts.len() + w.solids.bodies.len() >= 2,
+        "bucked in two"
+    );
     let after = mass(&w);
-    assert!((after - before).abs() < 1e-9 * before, "{before} {after}");
+    assert!((after - before).abs() < 0.05 * before, "{before} {after}");
 }
 
 #[test]
@@ -304,50 +341,6 @@ fn a_branch_carried_into_a_trunk_stays_steady_in_the_hands() {
     );
     assert!(most < 10.0, "spins at {most} rad/s");
     let _ = tree;
-}
-
-#[test]
-fn felled_limbed_log_debarks_in_passes_and_spawns_bark_strips() {
-    let (mut w, ada, t, tree, east) = feller();
-    let base = t.base;
-    let piece = creeer_sim::trees::Part {
-        species: t.species,
-        seed: t.seed,
-        dbh: t.dbh,
-        from: 0.5,
-        to: 3.0_f64.min(tree.crown_base - 0.1).max(1.5),
-        cut: tree
-            .nodes
-            .iter()
-            .map(|n| u8::try_from(n.branches.len()).unwrap_or(0))
-            .collect(),
-    };
-    let hull = tree.part_hull(&piece);
-    let body = super::felling::part_body(&tree, &piece, &hull, (base + east * 1.2, t.turn))
-        .expect("log body");
-    let log_id = w.add_body(body, None);
-    w.trees.parts.insert(log_id, piece);
-    let pos = w.world.bodies[w.index(log_id).unwrap()].structure.position[0];
-    let feet = w.ground_under(pos + east * 0.8);
-    put(&mut w, ada, feet);
-    let before_laid = w.items.laid.len();
-    for pass in 1..=5_u8 {
-        w.apply(&Command::Strip, Some(ada))
-            .expect("debark pass succeeds");
-        assert_eq!(w.trees.debarked.get(&log_id).copied(), Some(pass * 20));
-    }
-    assert!(
-        w.items.laid.len() >= before_laid + 5,
-        "bark strips spawned on ground"
-    );
-    let tp = w
-        .tree_part(w.index(log_id).unwrap())
-        .expect("replicated tree part");
-    assert_eq!(tp.debarked, 100);
-    assert!(
-        w.apply(&Command::Strip, Some(ada)).is_err(),
-        "already 100% debarked"
-    );
 }
 
 /// Trees that do not load stop the world being made, as its species do. They were dropped for

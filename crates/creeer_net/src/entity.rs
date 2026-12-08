@@ -114,6 +114,17 @@ pub enum Kind {
     Structure(Frame),
     /// A felled tree's part (G1.7): grown again from its species, seed and size.
     Tree(TreePart),
+    /// A compound-convex editable solid (`creeer_sim::solid`, ADR-0046): exact `SolidSpec` bytes
+    /// replayed deterministically into convex cells + physical matter properties.
+    Solid(SolidEntity),
+}
+
+/// An editable compound-convex solid replicated to clients (`ADR-0046`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SolidEntity {
+    /// Deterministic `creeer_sim::solid::codec::SolidSpec` bytes.
+    pub spec: Vec<u8>,
+    pub matter: Matter,
 }
 
 /// Steps of a grip's point per metre (about a millimetre, as a hold's offset:
@@ -172,215 +183,6 @@ impl Decode for EntityId {
             .map(Self)
             .map_err(|_| r.error("entity id beyond 32 bits"))
     }
-}
-
-impl Encode for Kind {
-    fn encode(&self, w: &mut Writer) {
-        match self {
-            Self::Body(shape, matter) => {
-                match shape {
-                    Shape::Box(half) => {
-                        w.u8(0);
-                        w.put(half);
-                    }
-                    Shape::Sphere(radius) => {
-                        w.u8(1);
-                        w.f64(*radius);
-                    }
-                    Shape::Hull(corners) => {
-                        w.u8(2);
-                        w.put(corners);
-                    }
-                }
-                for v in [matter.mass, matter.friction, matter.restitution] {
-                    w.f64(v);
-                }
-                for v in matter.surface {
-                    w.f64(v);
-                }
-                w.u8(u8::from(matter.predicted));
-                match matter.colour {
-                    Some([r, g, b]) => {
-                        w.u8(1);
-                        w.raw(&[r, g, b]);
-                    }
-                    None => w.u8(0),
-                }
-            }
-            Self::Character {
-                player,
-                look,
-                fallen,
-                wields,
-                carries,
-            } => {
-                w.u8(3);
-                w.put(player);
-                w.put(look);
-                w.u8(u8::from(*fallen));
-                w.u8(wields.unwrap_or(crate::message::NONE));
-                // Nothing held (0), held in both hands (1) or one (2); then what and where.
-                w.u8(carries.map_or(0, |c| 1 + u8::from(c.one_hand)));
-                if let Some(c) = carries {
-                    w.put(&c.load);
-                    Quantised::new(c.grip, GRIP_SCALE).write(w, Quantised::default());
-                }
-            }
-            Self::Segment {
-                person,
-                index,
-                shape,
-            } => {
-                w.u8(5);
-                w.put(person);
-                w.u8(*index);
-                match shape {
-                    Shape::Box(half) => {
-                        w.u8(0);
-                        w.put(half);
-                    }
-                    Shape::Sphere(radius) => {
-                        w.u8(1);
-                        w.f64(*radius);
-                    }
-                    Shape::Hull(corners) => {
-                        w.u8(2);
-                        w.put(corners);
-                    }
-                }
-            }
-            Self::Structure(frame) => {
-                w.u8(4);
-                w.f64(frame.radius);
-                w.put(&frame.nodes);
-                w.varint(frame.members.len() as u64);
-                for [a, b] in &frame.members {
-                    w.varint(u64::from(*a));
-                    w.varint(u64::from(*b));
-                }
-                // Each member's own radius (G2.3), to a tenth of a millimetre: 0 a joint, not drawn.
-                for radius in &frame.radii {
-                    w.varint(tenths(*radius));
-                }
-                crate::message::plastic::encode_boxes(w, &frame.boxes, frame.members.len());
-            }
-            Self::Tree(t) => {
-                w.u8(6);
-                w.u16(t.species);
-                w.u64(t.seed);
-                for v in [t.dbh, t.from, t.to] {
-                    w.f64(v);
-                }
-                w.bytes_with_length(&t.cut);
-                w.put(&t.centre);
-                w.put(&t.hull);
-                w.u8(t.debarked);
-            }
-        }
-    }
-}
-
-impl Decode for Kind {
-    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        let node = |r: &mut Reader<'_>, count: usize| {
-            u32::try_from(r.varint()?)
-                .ok()
-                .filter(|&n| (n as usize) < count)
-                .ok_or_else(|| r.error("member's node beyond the nodes"))
-        };
-        Ok(match r.u8()? {
-            0 => Self::Body(Shape::Box(r.get()?), matter(r)?),
-            1 => Self::Body(Shape::Sphere(r.finite()?), matter(r)?),
-            2 => Self::Body(Shape::Hull(r.get()?), matter(r)?),
-            3 => Self::Character {
-                player: r.get()?,
-                look: r.get()?,
-                fallen: flag(r)?,
-                wields: Some(r.u8()?).filter(|&t| t != crate::message::NONE),
-                carries: match r.u8()? {
-                    0 => None,
-                    hands @ (1 | 2) => Some(Carried {
-                        load: r.get()?,
-                        grip: Quantised::read(r, Quantised::default())?.value(GRIP_SCALE),
-                        one_hand: hands == 2,
-                    }),
-                    _ => return Err(r.error("held in neither one hand nor two")),
-                },
-            },
-            5 => Self::Segment {
-                person: r.get()?,
-                index: r.u8()?,
-                shape: match r.u8()? {
-                    0 => Shape::Box(r.get()?),
-                    1 => Shape::Sphere(r.finite()?),
-                    2 => Shape::Hull(r.get()?),
-                    _ => return Err(r.error("unknown shape")),
-                },
-            },
-            4 => {
-                let radius = r.finite()?;
-                let nodes: Vec<DVec3> = r.get()?;
-                let count = r.count(2)?;
-                let members = (0..count)
-                    .map(|_| Ok([node(r, nodes.len())?, node(r, nodes.len())?]))
-                    .collect::<Result<_, DecodeError>>()?;
-                let radii = (0..count)
-                    .map(|_| Ok(r.varint()? as f64 * 1e-4))
-                    .collect::<Result<_, DecodeError>>()?;
-                let boxes = crate::message::plastic::decode_boxes(r, count)?;
-                Self::Structure(Frame {
-                    nodes,
-                    members,
-                    radius,
-                    radii,
-                    boxes,
-                })
-            }
-            6 => Self::Tree(TreePart {
-                species: r.u16()?,
-                seed: r.u64()?,
-                dbh: r.finite()?,
-                from: r.finite()?,
-                to: r.finite()?,
-                cut: r.bytes_with_length()?.to_vec(),
-                centre: r.get()?,
-                hull: r.get()?,
-                debarked: r.u8()?.min(100),
-            }),
-            _ => return Err(r.error("unknown kind of entity")),
-        })
-    }
-}
-
-fn flag(r: &mut Reader<'_>) -> Result<bool, DecodeError> {
-    match r.u8()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(r.error("not a flag")),
-    }
-}
-
-fn matter(r: &mut Reader<'_>) -> Result<Matter, DecodeError> {
-    let (mass, friction, restitution) = (r.finite()?, r.finite()?, r.finite()?);
-    let surface = [r.finite()?, r.finite()?, r.finite()?];
-    let predicted = flag(r)?;
-    let colour = if flag(r)? {
-        let c = r.raw(3)?;
-        Some([c[0], c[1], c[2]])
-    } else {
-        None
-    };
-    if mass <= 0.0 || friction < 0.0 || !(0.0..=1.0).contains(&restitution) {
-        return Err(r.error("a body's matter out of range"));
-    }
-    Ok(Matter {
-        mass,
-        friction,
-        restitution,
-        surface,
-        predicted,
-        colour,
-    })
 }
 
 /// A radius in tenths of a millimetre (what a member is drawn to).

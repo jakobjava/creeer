@@ -84,8 +84,11 @@ impl Running {
 
     /// An action of the planet game (`PlanetView::act`). Returns whether it was one.
     pub(super) fn planet_act(&mut self, action: Action) -> bool {
-        let camera = &self.camera;
-        (self.planet.as_mut()).is_some_and(|planet| planet.act(action, camera))
+        if let Some(planet) = &mut self.planet {
+            planet.act(action, &self.camera)
+        } else {
+            false
+        }
     }
 
     /// The steering of what the hands hold, while on the planet (G2.10).
@@ -195,7 +198,13 @@ impl Running {
         );
         let c = &planet.session.connection;
         planet.mech.draw_preview(&mut self.lines, &self.camera, c);
-        crate::lumber_ui::draw_cut_guides(&mut self.lines, planet, &self.camera);
+        crate::solid_view::SolidView::draw_planet(
+            planet,
+            &self.camera,
+            &mut self.renderer.meshes,
+            &mut self.scene,
+            &mut self.lines,
+        );
         // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {
             let own = (planet.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
@@ -317,82 +326,5 @@ impl Running {
             }
         }
         self.menu_asked(asked);
-    }
-}
-
-impl PlanetView {
-    /// An action of the planet game (`PlanetView::act`, `bindings.rs`). Returns whether handled.
-    pub(crate) fn act(&mut self, action: Action, camera: &Camera) -> bool {
-        use creeer_net::message::Command;
-        let tool = match action {
-            Action::WalkOrFly => {
-                self.walking = !self.walking;
-                return true;
-            }
-            Action::Take => {
-                self.grab_or_drop(camera);
-                return true;
-            }
-            Action::Pocket => {
-                self.stow(camera);
-                return true;
-            }
-            Action::PutIn => {
-                self.put_in_or_open(camera);
-                return true;
-            }
-            Action::Inventory => {
-                self.inventory = !self.inventory;
-                return true;
-            }
-            Action::Throw => {
-                self.send(Command::Throw(camera.forward()));
-                return true;
-            }
-            // First person, or the camera behind to look at the build (G2.10).
-            Action::Camera => {
-                self.first_person = !self.first_person;
-                return true;
-            }
-            Action::Fasten => {
-                self.fasten(camera);
-                return true;
-            }
-            Action::SetPost => {
-                self.set_post(camera);
-                return true;
-            }
-            Action::Unfasten => {
-                if !self.mech.remove_aimed(camera, &self.session.connection) {
-                    self.unfasten(camera);
-                }
-                return true;
-            }
-            Action::NextFastener => {
-                self.fastening.next();
-                return true;
-            }
-            Action::Bind => {
-                self.bind(camera);
-                return true;
-            }
-            Action::Tool1 => Some(0),
-            Action::Tool2 => Some(1),
-            Action::Tool3 => Some(2),
-            Action::Tool4 => Some(3),
-            Action::ToolAway => None,
-            // The stress overlay, on a creative server this process hosts (G2.11, ADR-0039).
-            Action::StressOverlay => {
-                self.stress.on = !self.stress.on;
-                return true;
-            }
-            other if self.draft.act(other) => return true,
-            other if self.lumber_act(other, camera) => return true,
-            _ => return false,
-        };
-        let tool = if tool == self.wielding { None } else { tool };
-        self.wielding = tool;
-        self.send(Command::Wield { tool });
-        true
     }
 }

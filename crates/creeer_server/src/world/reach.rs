@@ -141,7 +141,9 @@ impl ServerWorld {
             + s.angular_velocity[*node].length() * shape.bounding_radius())
             * ahead
             * DT;
-        if shape.distance(c, q, at).abs() > ON + gone {
+        let dist = shape.distance(c, q, at);
+        let on_solid_notch = self.solids.bodies.contains_key(&id) && dist <= ON + gone;
+        if dist.abs() > ON + gone && !on_solid_notch {
             return Err("not on the body as it was".into());
         }
         let local = q.conjugate() * (at - c);

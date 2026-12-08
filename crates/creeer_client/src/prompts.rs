@@ -41,10 +41,6 @@ pub struct Aimed {
     pub container: bool,
     /// A stone (a tool's head).
     pub stone: bool,
-    /// A felled tree log still carrying bark (debarkable with `X`).
-    pub bark_log: bool,
-    /// A debarked felled log or workable timber ready for riving/hewing/shaving/slabbing.
-    pub timber_work: bool,
 }
 
 /// What the player has and sees.
@@ -80,8 +76,10 @@ pub struct Seen {
     pub fly_tool: Option<String>,
     /// The most a person lifts (kg), and what they can raise one end of, here.
     pub lifts: (f64, f64),
-    /// Label for the active primary lumber cut mode (`Y` cycles).
-    pub lumber_op: Option<&'static str>,
+    /// Planned physical cut under the crosshair (`solid::work::plan_cut`), if any.
+    pub planned_cut: Option<&'static str>,
+    /// Whether blade orientation is turned 90° along the grain (`Y`).
+    pub blade_turned: bool,
 }
 
 /// A prompt: an action and what it does now.
@@ -200,9 +198,22 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     let armed = seen.tool || (seen.hands.is_some() && !seen.hands_part);
     let empty = seen.hands.is_none();
     let mut add = |action, verb: &str| out.aimed.push(prompt(action, verb));
-    // A click: strike with what is in hand, or dig.
+    // A click: strike/cut with what is in hand, or dig.
     match a.what {
-        What::Thing | What::Tree if armed && !a.in_hands => add(Action::Use, "Strike"),
+        What::Thing | What::Tree if armed && !a.in_hands => {
+            let verb = seen.planned_cut.unwrap_or("Strike");
+            add(Action::Use, verb);
+            if seen.planned_cut.is_some() {
+                add(
+                    Action::TurnBlade,
+                    if seen.blade_turned {
+                        "Turn blade across grain"
+                    } else {
+                        "Turn blade along grain (cleave)"
+                    },
+                );
+            }
+        }
         What::Ground if armed => add(Action::Use, "Dig"),
         What::Ground if empty => add(Action::Use, "Dig with your hands"),
         _ => {}
@@ -225,13 +236,6 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
             Action::PutIn,
             if empty { "Look inside" } else { "Put inside" },
         );
-    }
-    if a.bark_log {
-        add(Action::Strip, "Debark log");
-    } else if a.timber_work && !a.in_hands {
-        let label = seen.lumber_op.unwrap_or("Rive Planks");
-        add(Action::Strip, label);
-        add(Action::CycleLumberOp, "Next cut mode");
     }
     if a.stone && seen.hands.as_deref() == Some("stick") {
         add(Action::Bind, "Bind on as a head");

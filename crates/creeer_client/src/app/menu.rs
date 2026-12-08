@@ -16,10 +16,6 @@ impl Running {
                 p.mech.wheel.open = false;
                 return;
             }
-            if p.mech.carve.open {
-                p.mech.carve.open = false;
-                return;
-            }
             if p.draft.pad.open {
                 p.draft.pad.open = false;
                 return;
@@ -149,12 +145,7 @@ impl Running {
             }
         }
         let walking = (self.planet.as_ref()).is_some_and(|p| {
-            p.walking
-                && !p.inventory
-                && !p.draft.pad.open
-                && !p.mech.open
-                && !p.mech.carve.open
-                && !p.mech.wheel.open
+            p.walking && !p.inventory && !p.draft.pad.open && !p.mech.open && !p.mech.wheel.open
         });
         let capture = walking && self.screen.menu.is_none() && !self.screen.kit;
         if capture != self.captured {

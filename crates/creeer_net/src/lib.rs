@@ -10,6 +10,7 @@
 
 pub mod channel;
 pub mod entity;
+mod entity_codec;
 pub mod interest;
 pub mod interp;
 pub mod link;
@@ -22,4 +23,4 @@ pub mod udp;
 pub use renet;
 
 /// The protocol's version: a client and server speak only if theirs are equal.
-pub const PROTOCOL_VERSION: u32 = 36;
+pub const PROTOCOL_VERSION: u32 = 37;

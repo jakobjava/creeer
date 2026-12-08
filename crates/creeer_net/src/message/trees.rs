@@ -11,6 +11,8 @@ pub struct TreeCut {
     pub z: f64,
     pub notches: Vec<(f64, f64)>,
     pub felled: bool,
+    /// Encoded `SolidSpec` of the carved lower stem section (empty if uncut or felled).
+    pub solid: Vec<u8>,
 }
 
 impl Encode for TreeCut {
@@ -23,6 +25,7 @@ impl Encode for TreeCut {
             w.f64(*depth);
         }
         w.u8(u8::from(self.felled));
+        w.bytes_with_length(&self.solid);
     }
 }
 
@@ -37,11 +40,13 @@ impl Decode for TreeCut {
             1 => true,
             _ => return Err(r.error("not a flag")),
         };
+        let solid = r.bytes_with_length()?.to_vec();
         Ok(Self {
             id,
             z,
             notches,
             felled,
+            solid,
         })
     }
 }

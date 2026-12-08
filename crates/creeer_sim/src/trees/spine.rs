@@ -48,6 +48,11 @@ pub fn mesh_turn(stem_turn: DQuat, seed: u64, trunk_curve: f64) -> DQuat {
     up_y * mesh_lean(seed, trunk_curve)
 }
 
+/// Tree-frame orientation (`+Z` along leaned trunk) matching [`mesh_turn`]'s exact lean.
+pub fn leaned_stem_turn(stem_turn: DQuat, seed: u64, trunk_curve: f64) -> DQuat {
+    mesh_turn(stem_turn, seed, trunk_curve) * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2)
+}
+
 /// World-space trunk spine point at height `z` (m) along the leaned, curved tree stem.
 pub fn world_spine(
     base: DVec3,

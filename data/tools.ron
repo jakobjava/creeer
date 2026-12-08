@@ -24,5 +24,6 @@
     // ground to 25° (an estimate: no measured felling axe's angle was found; ADR-0031).
     (name: "axe", model: "axe", kind: Axe, mass: 2.1, head: 1.6, length: 0.80, grip: 0.06, radius: 0.016, carry: 0.685, carry_radius: 0.014, gyration: 0.711, strike: 0.812, hardness: 6.0e9, tip: 0.00001, edge: Some((25.0, 0.09))),
     // A 24 in bow saw: Bahco's 10-24-51, a 607 mm blade, 743 g; its blade from the model's volume.
-    (name: "bow_saw", model: "bow_saw", kind: Saw, mass: 0.743, head: 0.116, length: 0.62, grip: 0.055, radius: 0.017, carry: 0.092, carry_radius: 0.0175, gyration: 0.330, strike: 0.615, hardness: 6.0e9, tip: 0.0005),
+    // Toothed blade: 2.2 mm kerf, 8 mm tooth pitch, 607 mm blade length (ADR-0046).
+    (name: "bow_saw", model: "bow_saw", kind: Saw, mass: 0.743, head: 0.116, length: 0.62, grip: 0.055, radius: 0.017, carry: 0.092, carry_radius: 0.0175, gyration: 0.330, strike: 0.615, hardness: 6.0e9, tip: 0.0005, teeth: Some((0.0022, 0.008, 0.607))),
 ]

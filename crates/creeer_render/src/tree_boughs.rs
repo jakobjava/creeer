@@ -21,7 +21,7 @@ pub(crate) fn add_boughs(
     let golden = 2.399_963_2_f32;
     while z < height - 0.35 * spacing {
         let u = ((height - z) / (height - crown_base).max(1.0)).clamp(0.0, 1.0);
-        let reach = widest * spec.outline.reach(u).max(0.16);
+        let reach = widest * spec.profile.reach(u).max(0.16);
         let n_lo = spec.branches_per_node.0.max(1);
         let n_hi = spec.branches_per_node.1.max(n_lo);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

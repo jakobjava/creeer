@@ -21,8 +21,6 @@ pub(crate) enum MechTool {
     HookRope,
     Cam,
     Saw,
-    /// Holding a player-carved custom 3D wooden part from the carving jig.
-    Carved,
 }
 
 impl MechTool {
@@ -40,9 +38,6 @@ impl MechTool {
     ];
 
     pub(crate) fn label(self) -> &'static str {
-        if self == Self::Carved {
-            return "Carved Wooden Part";
-        }
         Self::ALL
             .iter()
             .find(|(t, _)| *t == self)
@@ -73,11 +68,7 @@ pub struct MechPlacer {
     active_crank: Option<(u32, i8)>,
     pub(crate) queue: Vec<Command>,
     pub(crate) meshes: crate::mech_meshes::MechMeshes,
-    pub carve: crate::carve_ui::CarveJig,
     pub wheel: crate::action_wheel::ActionWheel,
-    pub carved_part: Option<crate::carve_ui::CarvedPart>,
-    /// Active primary lumber breakdown mode (`Y` cycles Rive / Hew / Shave / Slab).
-    pub lumber_op: creeer_net::message::LumberOp,
 }
 
 impl Default for MechPlacer {
@@ -102,22 +93,12 @@ impl Default for MechPlacer {
             active_crank: None,
             queue: Vec::new(),
             meshes: crate::mech_meshes::MechMeshes::default(),
-            carve: crate::carve_ui::CarveJig::default(),
             wheel: crate::action_wheel::ActionWheel::default(),
-            carved_part: None,
-            lumber_op: creeer_net::message::LumberOp::Rive,
         }
     }
 }
 
 impl MechPlacer {
-    /// Arms a freshly carved custom part from the carving jig for mounting onto any shaft.
-    pub fn arm_carved(&mut self, part: crate::carve_ui::CarvedPart) {
-        self.carved_part = Some(part);
-        self.tool = MechTool::Carved;
-        self.pending = None;
-        self.open = false;
-    }
     pub fn active(&self) -> bool {
         self.tool != MechTool::None
     }
@@ -233,33 +214,6 @@ impl MechPlacer {
                 }
                 true
             }
-            MechTool::Carved => {
-                if let Some((axle, along)) = aim_axle(camera, c)
-                    && let Some(part) = self.carved_part.clone()
-                {
-                    let spec = match part.kind {
-                        creeer_building::carve::PartKind::Gear => MechSpec::Gear {
-                            radius: part.pitch_radius,
-                            teeth: part.teeth,
-                        },
-                        creeer_building::carve::PartKind::Cam => MechSpec::Cam {
-                            lift: 0.34,
-                            hammer_mass: self.hammer_mass,
-                            arm_len: 0.72,
-                        },
-                        creeer_building::carve::PartKind::Wheel => MechSpec::Pulley {
-                            radius: part.pitch_radius,
-                        },
-                    };
-                    self.meshes.bind_carved(axle.id, along, part);
-                    self.queue.push(Command::Mech(MechCommand::Attach {
-                        axle: axle.id,
-                        spec,
-                        along,
-                    }));
-                }
-                true
-            }
             other => {
                 if let Some((axle, along)) = aim_axle(camera, c)
                     && let Some(spec) = self.attachment_spec(other)
@@ -317,23 +271,6 @@ impl MechPlacer {
             MechTool::Saw => MechSpec::Saw {
                 radius: self.saw_radius,
             },
-            MechTool::Carved => {
-                let p = self.carved_part.as_ref()?;
-                match p.kind {
-                    creeer_building::carve::PartKind::Gear => MechSpec::Gear {
-                        radius: p.pitch_radius,
-                        teeth: p.teeth,
-                    },
-                    creeer_building::carve::PartKind::Cam => MechSpec::Cam {
-                        lift: 0.34,
-                        hammer_mass: self.hammer_mass,
-                        arm_len: 0.72,
-                    },
-                    creeer_building::carve::PartKind::Wheel => MechSpec::Pulley {
-                        radius: p.pitch_radius,
-                    },
-                }
-            }
             _ => return None,
         })
     }

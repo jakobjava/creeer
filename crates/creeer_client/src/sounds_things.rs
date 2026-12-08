@@ -179,6 +179,22 @@ pub fn sounding<'l>(
                 (p + q * middle, q),
             ))
         }
+        Kind::Solid(sol) => {
+            let spec: creeer_sim::solid::codec::SolidSpec =
+                creeer_math::codec::Reader::new(&sol.spec).get().ok()?;
+            let body = creeer_sim::solid::SolidBody::from_spec(spec);
+            let (lo, hi) = body.bounds()?;
+            let (middle, half) = (0.5 * (lo + hi), 0.5 * (hi - lo));
+            let m = lib
+                .matter(&body.material)
+                .unwrap_or_else(|| lib.structures());
+            Some(Body::boxed(
+                m,
+                half,
+                (p + q * middle, q),
+                Some(sol.matter.mass),
+            ))
+        }
         Kind::Structure(frame) => {
             let nearest = (0..frame.members.len()).min_by(|&a, &b| {
                 let d = |k: usize| {
@@ -241,7 +257,10 @@ pub fn nearest<'l>(
     let mut best: Option<(f64, Body<'l>)> = None;
     for (id, kind) in &c.kinds {
         if Some(*id) == except
-            || !matches!(kind, Kind::Structure(_) | Kind::Body(..) | Kind::Tree(_))
+            || !matches!(
+                kind,
+                Kind::Structure(_) | Kind::Body(..) | Kind::Tree(_) | Kind::Solid(_)
+            )
         {
             continue;
         }
