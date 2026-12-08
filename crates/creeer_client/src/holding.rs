@@ -35,12 +35,18 @@ const FINE: f64 = 0.2;
 pub struct Holding {
     /// The entity currently held (from the server).
     load: Option<EntityId>,
+    /// True once `initial_hold()` has succeeded for `load` (freshly spawned loose items may arrive
+    /// in `kinds` a frame before their pose enters `poses()`).
+    initialized: bool,
     /// Target orientation of the held part in world space.
     orientation: DQuat,
     /// Last horizontal view direction (for carrying yaw with the body unless locked by Ctrl).
     last_heading: Option<DVec3>,
     /// Hold distance along the view ray from the upper-chest hold origin (m).
     distance: f64,
+    /// Maximum scroll distance for the current load (arm reach for sticks/stones, placing reach
+    /// for long timbers).
+    max_distance: f64,
     /// Manually braced still in world space (`H` toggle).
     manual_brace: bool,
     /// Set when `J` starts fastening what is held (auto-braces until `G`/`H` or server refusal,
@@ -63,9 +69,11 @@ impl Default for Holding {
     fn default() -> Self {
         Self {
             load: None,
+            initialized: false,
             orientation: DQuat::IDENTITY,
             last_heading: None,
-            distance: 1.2,
+            distance: 0.52,
+            max_distance: reach::PLACING,
             manual_brace: false,
             nailed: None,
             resync: false,
@@ -159,8 +167,8 @@ impl Holding {
         if self.turning {
             self.pending_roll += notches * ROLL_NOTCH * gain;
         } else {
-            self.distance =
-                (self.distance + notches * DIST_NOTCH * gain).clamp(MIN_HOLD_DIST, reach::PLACING);
+            self.distance = (self.distance + notches * DIST_NOTCH * gain)
+                .clamp(MIN_HOLD_DIST, self.max_distance);
         }
         true
     }
@@ -203,17 +211,13 @@ impl Holding {
 
         if load != self.load {
             self.load = load;
+            self.initialized = false;
+            self.max_distance = reach::PLACING;
             self.manual_brace = false;
             self.nailed = None;
             self.resync = false;
             self.clear_pending();
-            if load.is_some() {
-                if let Some((orient, dist)) = connection.initial_hold() {
-                    self.orientation = orient;
-                    self.distance = dist;
-                }
-                self.last_heading = (level_forward != DVec3::ZERO).then_some(level_forward);
-            } else {
+            if load.is_none() {
                 self.last_heading = None;
                 connection.set_hold(None);
                 return;
@@ -233,12 +237,36 @@ impl Holding {
                 self.resync = true;
             }
         }
-        if self.resync {
-            self.resync = false;
-            if let Some((orient, dist)) = connection.initial_hold() {
-                self.orientation = orient;
-                self.distance = dist;
+        if !self.initialized || self.resync {
+            let Some((mut orient, dist)) = connection.initial_hold() else {
+                // Pose for a freshly spawned loose item hasn't entered `poses()` yet: wait one
+                // frame instead of sending an uninitialized identity/fallback hold.
+                return;
+            };
+            let max_dist = connection.hold_max_distance().unwrap_or(reach::PLACING);
+            // If a compact stick was lying pointing straight at the player, turn it across the
+            // hands on first pickup so its near end doesn't force it out past arm reach.
+            if !self.initialized
+                && max_dist < reach::PLACING
+                && level_forward != DVec3::ZERO
+                && let Some(axis) = connection.hold_long_axis(orient)
+                && axis.dot(up).abs() < 0.707
+                && axis.dot(level_forward).abs() > 0.75
+            {
+                let across = up.cross(level_forward).normalize_or(axis);
+                let flat = axis.reject_from(up).normalize_or(axis);
+                let target = if flat.dot(across) < 0.0 {
+                    -across
+                } else {
+                    across
+                };
+                orient = (DQuat::from_rotation_arc(flat, target) * orient).normalize();
             }
+            self.orientation = orient;
+            self.max_distance = max_dist;
+            self.distance = dist.clamp(MIN_HOLD_DIST, max_dist);
+            self.initialized = true;
+            self.resync = false;
             self.last_heading = (level_forward != DVec3::ZERO).then_some(level_forward);
         }
         let braced = self.manual_brace || self.nailed.is_some();
@@ -314,85 +342,5 @@ impl Holding {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn held() -> Holding {
-        Holding {
-            load: Some(EntityId(5)),
-            ..Holding::default()
-        }
-    }
-
-    #[test]
-    fn nothing_held_takes_no_keys_wheel_or_mouse() {
-        let mut h = Holding::default();
-        assert!(!h.key(Action::Turn, true) && !h.key(Action::StandOrLay, true));
-        assert!(!h.key(Action::Roll, true) && !h.key(Action::Brace, true));
-        assert!(!h.wheel(1.0));
-        assert_eq!(h.mouse((10.0, 0.0)), (false, 1.0));
-    }
-
-    #[test]
-    fn r_queues_stand_or_lay_and_z_rolls_a_quarter_turn() {
-        let mut h = held();
-        assert!(h.key(Action::StandOrLay, true));
-        assert!(h.pending_stand_or_lay);
-        assert!(h.key(Action::Roll, true));
-        assert!((h.pending_roll - FRAC_PI_2).abs() < 1e-12);
-    }
-
-    #[test]
-    fn wheel_moves_distance_closer_and_farther_or_rolls_with_q() {
-        let mut h = held();
-        let start = h.distance();
-        assert!(h.wheel(1.0));
-        assert!((h.distance() - (start + DIST_NOTCH)).abs() < 1e-12);
-        h.key(Action::Fine, true);
-        assert!(h.wheel(1.0));
-        assert!((h.distance() - (start + DIST_NOTCH * (1.0 + FINE))).abs() < 1e-12);
-        assert_eq!(h.mouse((0.0, 0.0)), (false, FINE));
-        // Q + wheel rolls smoothly without changing distance.
-        let dist_before_roll = h.distance();
-        h.key(Action::Turn, true);
-        assert!(h.wheel(2.0));
-        assert!((h.distance() - dist_before_roll).abs() < 1e-12);
-        assert!((h.pending_roll - 2.0 * ROLL_NOTCH * FINE).abs() < 1e-12);
-        // Bounds respected.
-        h.key(Action::Turn, false);
-        h.key(Action::Fine, false);
-        for _ in 0..100 {
-            h.wheel(-1.0);
-        }
-        assert!((h.distance() - MIN_HOLD_DIST).abs() < 1e-12);
-        for _ in 0..100 {
-            h.wheel(1.0);
-        }
-        assert!((h.distance() - reach::PLACING).abs() < 1e-12);
-    }
-
-    #[test]
-    fn h_toggles_brace_and_frees_mouse() {
-        let mut h = held();
-        h.key(Action::Turn, true);
-        assert_eq!(h.mouse((50.0, -25.0)), (true, 1.0));
-        assert!((h.pending_yaw - 50.0 * PER_PIXEL).abs() < 1e-12);
-        assert!((h.pending_pitch + 25.0 * PER_PIXEL).abs() < 1e-12);
-        // Braced: mouse is free to aim at crossings, even if Q is pressed.
-        assert!(h.key(Action::Brace, true));
-        assert!(h.braced());
-        assert_eq!(h.mouse((50.0, 0.0)), (false, 1.0));
-        assert!(h.key(Action::Brace, true));
-        assert!(!h.braced() && h.resync);
-    }
-
-    #[test]
-    fn q_let_go_of_with_nothing_held_does_not_stick_for_next_part() {
-        let mut h = held();
-        h.key(Action::Turn, true);
-        h.load = None;
-        assert!(!h.key(Action::Turn, false));
-        h.load = Some(EntityId(6));
-        assert_eq!(h.mouse((10.0, 0.0)), (false, 1.0));
-    }
-}
+#[path = "holding_tests.rs"]
+mod tests;

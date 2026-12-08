@@ -121,10 +121,16 @@ impl State {
                 .fold(f64::MIN, f64::max)
         };
         // Held within easy reach standing (as most things are carried): no stoop.
-        if short(DVec3::ZERO) <= 0.0 {
+        let standing_short = short(DVec3::ZERO);
+        if standing_short <= 0.0 {
             return (0.0, 0.0);
         }
         let standing = reach::shoulders(self.centre, up);
+        // Never squat or stoop for something held at or near chest/shoulder height (e.g. held far
+        // out ahead): stooping only helps reach loads genuinely below the upper torso.
+        if (standing - load.held()).dot(up) < 0.30 {
+            return (0.0, 0.0);
+        }
         let to = reach::stooped(standing, up, load.held()) - standing;
         let full = leaning(to.dot(forward).max(0.0));
         let squat = skeleton::shortest_leg() + SQUAT_SPARE + self.drop;
@@ -135,7 +141,17 @@ impl State {
             short(forward * on - up * (lowered + share * down))
         };
         let share = if short(1.0) > 0.0 {
-            1.0
+            // Even full stoop cannot reach it (e.g. held far out ahead): pick the stoop share that
+            // actually minimizes the shortfall instead of blindly slamming a full squat.
+            let mut best = (0.0, standing_short);
+            for k in 1..=16 {
+                let s = f64::from(k) / 16.0;
+                let v = short(s);
+                if v < best.1 - 1e-4 {
+                    best = (s, v);
+                }
+            }
+            best.0
         } else {
             let (mut lo, mut hi) = (0.0, 1.0);
             for _ in 0..12 {

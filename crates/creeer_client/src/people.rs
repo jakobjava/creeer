@@ -81,6 +81,8 @@ pub struct People {
     outfits: HashMap<Vec<String>, (OutfitId, OutfitId)>,
     /// Their animation (G1.3g).
     animator: Animator,
+    /// The local player's own avatar key (faces `looking` while holding/wielding in third person).
+    pub own: Option<u32>,
     /// The person seen from within (first person, G2.11): drawn without head, neck or headgear,
     /// so the eyes see their own arms, hands and what they hold cleanly.
     pub first_person: Option<u32>,
@@ -147,6 +149,7 @@ impl People {
             held,
             outfits: HashMap::new(),
             animator,
+            own: None,
             first_person: None,
             looking: None,
             eye: None,
@@ -207,7 +210,9 @@ impl People {
             self.animator.swing(p.key, swing);
             self.animator.holding(p.key, p.holding);
             let seen_from = self.first_person == Some(p.key);
-            (self.animator).looking(p.key, self.looking.filter(|_| seen_from));
+            let face_aim = seen_from
+                || (self.own == Some(p.key) && (p.holding.is_some() || p.wields.is_some()));
+            (self.animator).looking(p.key, self.looking.filter(|_| face_aim));
             let bones = self.animator.bones(p.key, &p.body, dt, ground);
             // Seen from within (first person): omit head, neck and headgear so looking down
             // never shows a stretched neck tunnel or clipping goggles, and shift the eyes forward

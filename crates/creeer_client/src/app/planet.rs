@@ -193,12 +193,12 @@ impl Running {
             &mut self.renderer.meshes,
             &planet.session.connection,
         );
-        planet
-            .mech
-            .draw_preview(&mut self.lines, &self.camera, &planet.session.connection);
+        let c = &planet.session.connection;
+        planet.mech.draw_preview(&mut self.lines, &self.camera, c);
         // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {
             let own = (planet.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
+            people.own = own.filter(|_| planet.walking);
             people.first_person = own.filter(|_| planet.first_person && planet.walking);
             people.looking = Some(self.camera.forward());
             let drawn_people: Vec<_> = (snapshot.people.iter())

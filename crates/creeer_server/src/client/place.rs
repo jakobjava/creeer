@@ -22,9 +22,15 @@ use creeer_sim::reach;
 /// so a carried beam sits comfortably below the horizon and never feeds back into stooping).
 pub const HOLD_ORIGIN_DROP: f64 = 0.22;
 /// Closest hold distance from the hold origin (m).
-pub const MIN_HOLD_DIST: f64 = 0.55;
+pub const MIN_HOLD_DIST: f64 = 0.38;
 /// Minimum clearance between the held part's near surface and the hold origin along the view (m).
-pub const CLEAR_OF_EYES: f64 = 0.28;
+pub const CLEAR_OF_EYES: f64 = 0.26;
+/// Maximum hold distance for compact handheld items (sticks, stones, small parts; m) so they stay
+/// genuinely within human arm reach instead of floating out in mid-air.
+pub const HANDHELD_MAX_DIST: f64 = 0.72;
+/// Bounding radius (m) above which a carried part counts as a long timber (allowed full placing
+/// scroll reach).
+const LONG_PART_RADIUS: f64 = 0.75;
 
 impl Connection {
     /// The hold ray origin (upper chest, relative to the standing avatar) and local planet `up`.
@@ -67,17 +73,31 @@ impl Connection {
             };
             let turn = (DQuat::from_rotation_arc(world_long, target) * q).normalize();
             let radius = corners.iter().map(|c| c.length()).fold(0.0, f64::max);
-            // Compact sticks/stones/blocks come cleanly into the hands (~0.66 m); long 2–3 m
+            // Compact sticks/stones/blocks come comfortably into bent-elbow hand reach (~0.50 m,
+            // well inside `EASY * arm_reach` so arms stay locked on without stooping); long 2–3 m
             // beams keep extra room so they don't snap into the chest.
-            let comfortable = (0.64 + 0.25 * (radius - 0.5).max(0.0)).clamp(MIN_HOLD_DIST, 1.15);
+            let comfortable = (0.50 + 0.35 * (radius - 0.6).max(0.0)).clamp(MIN_HOLD_DIST, 1.15);
             (turn, comfortable)
         } else {
-            (q, 0.72)
+            (q, 0.52)
         };
         let distance = (pose.position - origin)
             .length()
             .clamp(MIN_HOLD_DIST, max_init);
         Some((orientation, distance))
+    }
+
+    /// Maximum scroll-wheel hold distance for the currently carried part: real arm reach for
+    /// compact handheld items (sticks, stones), full placing reach for long building timbers.
+    pub fn hold_max_distance(&self) -> Option<f64> {
+        let load = self.own_load()?;
+        let corners = self.corners(load)?;
+        let radius = corners.iter().map(|c| c.length()).fold(0.0, f64::max);
+        Some(if radius < LONG_PART_RADIUS {
+            HANDHELD_MAX_DIST
+        } else {
+            reach::PLACING
+        })
     }
 
     /// Computes a direct spatial [`Hold`] for what the hands carry: positioned at `distance`

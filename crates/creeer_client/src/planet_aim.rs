@@ -205,6 +205,7 @@ fn is_placeable_part(c: &creeer_server::Connection, id: EntityId) -> bool {
     {
         return false;
     }
+    let is_box = matches!(shape, Shape::Box(_));
     let max_dim = match shape {
         Shape::Box(h) => 2.0 * h.max_element(),
         Shape::Sphere(r) => 2.0 * *r,
@@ -215,5 +216,5 @@ fn is_placeable_part(c: &creeer_server::Connection, id: EntityId) -> bool {
             (hi - lo).max_element()
         }
     };
-    matter.mass >= 2.0 || max_dim >= 0.45
+    matter.mass >= 2.0 || (is_box && max_dim >= 0.45) || max_dim >= 1.5
 }

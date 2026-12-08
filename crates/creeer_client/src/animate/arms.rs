@@ -15,10 +15,8 @@ use creeer_sim::character::bones;
 
 /// The elbow's most bend from straight (rad): the ragdoll's elbow's range (`ragdoll::LINKS`).
 const ELBOW_MOST: f64 = 2.5;
-/// The elbow's pole, from the shoulder: back, out and down, in these shares.
-const POLE_BACK: f64 = 1.0;
+/// Outward elbow flare share (relative to the sagittal elbow-down direction).
 const POLE_OUT: f64 = 0.3;
-const POLE_DOWN: f64 = 1.0;
 
 /// Arm `side` (0 the right) placed so its hand's hold frame `rest` (at rest:
 /// `HandShape::rest`) lies at `held` (the world), from its shoulder where the drawn `torso` has
@@ -48,8 +46,12 @@ pub fn arm(
     let bend = chain.straightest - off.min(ELBOW_MOST);
     let left = up.cross(forward).normalize_or(DVec3::X);
     let out = if side == 0 { -left } else { left };
-    let pole = -forward * POLE_BACK + out * POLE_OUT - up * POLE_DOWN;
     let way = wrist - shoulder;
+    // Sagittal direction 90° below `way` (back when hanging down, down when reaching ahead,
+    // down-and-forward when reaching up): avoids the antiparallel singularity of a fixed
+    // down-and-back pole when reaching upward.
+    let below = left.cross(way).try_normalize().unwrap_or(-up);
+    let pole = below + out * POLE_OUT;
     // The elbow's hinge across the plane of the arm and its pole (`Chain`'s x).
     let hinge = way.cross(pole).try_normalize().unwrap_or(left);
     let ([upper, fore], reached) = limb([s, e, w], bend, (shoulder, wrist), hinge, -up);

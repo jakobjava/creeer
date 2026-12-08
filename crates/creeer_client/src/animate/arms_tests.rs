@@ -335,3 +335,48 @@ fn an_arm_reaching_its_own_hand_at_rest_is_nearly_the_model_at_rest() {
     assert!((arm[2].position - Frame64::IDENTITY.position).length() < 1e-9);
     assert!(off < 0.03, "the elbow {off} m off");
 }
+
+#[test]
+fn chest_height_far_load_does_not_force_a_squat() {
+    let stick = load(
+        DVec3::new(0.5, 0.02, 0.02),
+        DVec3::ZERO,
+        DVec3::new(0.0, 1.35, 1.25),
+        DQuat::IDENTITY,
+        false,
+    );
+    let (animator, _, _) = hold(stick, 90);
+    let state = &animator.states[&KEY];
+    assert!(
+        state.stoop[0] < 0.01 && state.stoop[2] < 0.01,
+        "unexpected stoop/squat for chest-height load: lean={}, drop={}",
+        state.stoop[0],
+        state.stoop[2]
+    );
+}
+
+#[test]
+fn reaching_up_and_forward_keeps_elbows_below_the_arms() {
+    let stick = load(
+        DVec3::new(0.5, 0.02, 0.02),
+        DVec3::ZERO,
+        DVec3::new(0.0, 1.82, 0.36),
+        DQuat::IDENTITY,
+        false,
+    );
+    let (_, bones, off) = hold(stick, 60);
+    let joints = bones::joints();
+    for side in 0..2 {
+        let gap = off[side].expect("both hands hold");
+        assert!(gap < 0.02, "side {side} off by {gap} m");
+        let sh = bones[1].transform_point(joints[SHOULDER[side]].2);
+        let el = bones[[3, 9][side]].transform_point(joints[ELBOW[side]].2);
+        let wr = bones[[4, 10][side]].transform_point(joints[ELBOW[side] + 1].2);
+        let mid_y = 0.5 * (sh.y + wr.y);
+        assert!(
+            el.y < mid_y,
+            "side {side} elbow flipped above shoulder-wrist line: elbow.y={}, mid.y={mid_y}",
+            el.y
+        );
+    }
+}
