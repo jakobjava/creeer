@@ -5,7 +5,7 @@
 //! blade orientation in body-local space, and the striking tool's [`ContactProfile`], derives the
 //! exact [`SolidCut`] that emerges physically — with zero mode menus and zero tool-name switches.
 
-use super::{FaceSurface, SolidBody, SolidCut, SolidHit};
+use super::{FaceSurface, PlaneExtent, SolidBody, SolidCut, SolidHit};
 use crate::items::ContactProfile;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
@@ -92,6 +92,14 @@ const CHIP_K: f64 = 0.26;
 /// Bark thickness shaved in a local peel pass (m).
 pub const BARK_PEEL_DEPTH: f64 = 0.004;
 
+/// `x` clamped to `[lo, cap]`, where the physical cap wins when it falls
+/// below `lo` (a blade shorter than the 60 mm reach floor, a solid
+/// smaller than the 250 mm cleave floor): `f64::clamp` panics on an
+/// inverted range, and a plan past the cap would invent work (C2).
+fn clamp_capped(x: f64, lo: f64, cap: f64) -> f64 {
+    if cap < lo { cap } else { x.clamp(lo, cap) }
+}
+
 /// Computes the exact [`WorkPlan`] that emerges from driving `tool` into `solid` at `hit`,
 /// travelling along `aim_dir` with blade edge oriented along `edge_dir` (all body-local).
 ///
@@ -137,7 +145,7 @@ pub fn plan_cut(
                 axis: into,
                 radius,
                 depth,
-                sides: 8,
+                sides: 16,
                 surface: if mat.is_wood {
                     FaceSurface::CutWood
                 } else {
@@ -165,7 +173,13 @@ pub fn plan_cut(
                 point: p,
                 normal: plane_n,
                 kerf: 0.001,
-                extent: Some((p, span)),
+                extent: Some(PlaneExtent {
+                    center: p,
+                    along: edge,
+                    half_along: span,
+                    across: plane_n.cross(edge),
+                    half_across: span,
+                }),
                 surface: FaceSurface::Natural,
             },
             line: (hit.point - edge * span, hit.point + edge * span),
@@ -180,21 +194,25 @@ pub fn plan_cut(
         let bounds = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
         // Work per unit kerf area: kerf * across * 0.35.
         let kerf_area = tool.energy / (kerf * mat.across * 0.35).max(1.0);
-        let reach = (kerf_area.sqrt() * 0.85).clamp(0.06, length.min(bounds + 0.05));
-        let full_through = reach >= bounds * 0.45;
-        let extent = if full_through {
-            None
-        } else {
-            Some((hit.point + into * (reach * 0.5), reach))
-        };
+        let reach = clamp_capped(kerf_area.sqrt() * 0.85, 0.06, length.min(bounds + 0.05));
         let half_line = (length * 0.45).min(bounds * 0.55).max(0.08);
+        // The kerf patch is reach deep along `into` and blade-length wide
+        // along `edge`. It covers the solid only by actually covering it —
+        // never an infinite plane switched on by a diagonal threshold (M1).
+        let extent = PlaneExtent {
+            center: hit.point + into * (reach * 0.5),
+            along: into,
+            half_along: reach * 0.5,
+            across: edge,
+            half_across: half_line,
+        };
         return Ok(WorkPlan {
             kind: WorkKind::Saw,
             cut: SolidCut::Plane {
                 point: hit.point,
                 normal,
                 kerf,
-                extent,
+                extent: Some(extent),
                 surface: FaceSurface::CutWood,
             },
             line: (hit.point - edge * half_line, hit.point + edge * half_line),
@@ -231,12 +249,24 @@ pub fn plan_cut(
             // runs the length of a log or board cleanly (riving / firewood splitting).
             let g_ic = (mat.cleave * 0.0009).max(180.0);
             let cleave_area = (tool.energy * sharpness * 0.45) / g_ic;
-            let reach = (cleave_area / 0.22).clamp(0.25, bounds_span + 0.15);
-            let splits_whole = reach >= bounds_span * 0.22;
-            let extent = if splits_whole {
-                None
-            } else {
-                Some((hit.point + into * (reach * 0.5), reach))
+            let reach = clamp_capped(cleave_area / 0.22, 0.25, bounds_span + 0.15);
+            // The crack patch runs `reach` along the grain centred on the
+            // wedge and `reach` deep along `into` from it. It splits the
+            // solid whole only by covering it — never by switching to an
+            // infinite plane at 22% of the bounding diagonal (M1).
+            let along = (grain - cleave_normal * grain.dot(cleave_normal))
+                .normalize_or_zero()
+                .max_or_any(
+                    (edge - cleave_normal * edge.dot(cleave_normal))
+                        .normalize_or_zero()
+                        .max_or_any(across_edge),
+                );
+            let extent = PlaneExtent {
+                center: hit.point + into * (reach * 0.5),
+                along,
+                half_along: reach * 0.5,
+                across: cleave_normal.cross(along),
+                half_across: reach * 0.5,
             };
             let line_dir = (grain - hit.normal * grain.dot(hit.normal))
                 .normalize_or_zero()
@@ -248,7 +278,7 @@ pub fn plan_cut(
                     point: hit.point,
                     normal: cleave_normal,
                     kerf: 0.0012,
-                    extent,
+                    extent: Some(extent),
                     surface: FaceSurface::CutWood,
                 },
                 line: (
@@ -294,7 +324,7 @@ pub fn plan_cut(
     });
     // A V-notch entering a curved trunk or timber edge has mean chord width ~0.45 of the full span
     // (matches ADR-0031 `chop::depth_of` cylindrical cap integral to within ~5%).
-    let cut_width = (solid_span * 0.45).clamp(wedge.length * 0.5, 2.0 * half_width);
+    let cut_width = clamp_capped(solid_span * 0.45, wedge.length * 0.5, 2.0 * half_width);
     // V-wedge volume V = cut_width * depth^2 * tan(half_angle) => solve depth!
     let denom = cut_width * det::tan(half_angle);
     let depth = (vol_budget / denom.max(1e-6)).sqrt().clamp(0.018, 0.14);

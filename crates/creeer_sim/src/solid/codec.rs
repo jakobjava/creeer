@@ -1,7 +1,7 @@
 //! Deterministic binary codec (`creeer_math::codec`) for [`SolidBase`], [`SolidCut`], and
 //! [`FaceSurface`], enabling compact network replication and save/load of edited solids.
 
-use super::{FaceSurface, SolidBase, SolidBody, SolidCut, StemRing};
+use super::{FaceSurface, PlaneExtent, SolidBase, SolidBody, SolidCut, StemRing};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 
 impl Encode for FaceSurface {
@@ -114,10 +114,13 @@ impl Encode for SolidCut {
                 w.put(normal);
                 w.f64(*kerf);
                 match extent {
-                    Some((c, r)) => {
+                    Some(e) => {
                         w.u8(1);
-                        w.put(c);
-                        w.f64(*r);
+                        w.put(&e.center);
+                        w.put(&e.along);
+                        w.f64(e.half_along);
+                        w.put(&e.across);
+                        w.f64(e.half_across);
                     }
                     None => w.u8(0),
                 }
@@ -179,7 +182,13 @@ impl Decode for SolidCut {
                 let kerf = r.finite()?;
                 let extent = match r.u8()? {
                     0 => None,
-                    1 => Some((r.get()?, r.finite()?)),
+                    1 => Some(PlaneExtent {
+                        center: r.get()?,
+                        along: r.get()?,
+                        half_along: r.finite()?,
+                        across: r.get()?,
+                        half_across: r.finite()?,
+                    }),
                     _ => return Err(r.error("bad extent flag")),
                 };
                 let surface = r.get()?;
