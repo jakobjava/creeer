@@ -62,6 +62,11 @@ pub(super) fn step(
     warm_out: &mut Vec<(WarmKey, WarmEntry)>,
 ) {
     let mut tb: Vec<TgsBody> = bodies.iter().map(|b| TgsBody::from_body(b)).collect();
+    // Share momentum with the added water once, before any substep; from here the
+    // effective mass (dry + added) carries forces and impulses.
+    for b in &mut tb {
+        b.exchange_momentum();
+    }
     #[allow(clippy::cast_precision_loss)] // constant 4
     let h = dt / SUBSTEPS as f64;
     let mut cm = manifold::build(&tb, contacts, group, warm_in, h);

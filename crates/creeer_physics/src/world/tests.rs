@@ -404,3 +404,36 @@ fn a_crate_on_a_removed_body_falls_when_its_support_gives_way() {
         "the crate floats at y={y} where its support was, not at its rest height 0.5"
     );
 }
+
+/// Submerged bodies keep the water they must move with in a collision: two 2 kg balls
+/// touching, one at 2 m/s, carrying added masses of 6 and 2 kg of still water, come to
+/// the shared speed (2·2)/(2+6+2+2) = 1/3 m/s, not the dry-mass 1 m/s.
+#[test]
+fn added_mass_moves_with_a_rigid_body_in_a_collision() {
+    use crate::structure::AddedMass;
+    let mut world = World::new(DT);
+    for (x, v, added) in [(-0.3, 2.0, 6.0), (0.3, 0.0, 2.0)] {
+        let mut ball = Body::rigid(
+            Shape::Sphere { radius: 0.3 },
+            2.0,
+            DVec3::new(x, 5.0, 0.0),
+            DT,
+        );
+        ball.restitution = 0.0;
+        ball.structure.velocity[0] = DVec3::new(v, 0.0, 0.0);
+        ball.structure.added_mass = vec![AddedMass {
+            node: 0,
+            matrix: creeer_math::glam::DMat3::IDENTITY * added,
+            momentum: DVec3::ZERO,
+        }];
+        world.add(ball);
+    }
+    world.step();
+    for (k, body) in world.bodies.iter().enumerate() {
+        let vx = body.structure.velocity[0].x;
+        assert!(
+            (vx - 1.0 / 3.0).abs() < 0.05,
+            "body {k} at {vx} m/s, not the shared 1/3 (dry mass alone gives 1)"
+        );
+    }
+}
