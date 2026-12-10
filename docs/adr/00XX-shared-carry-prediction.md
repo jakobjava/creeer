@@ -54,7 +54,17 @@
    client equivalent: after the law step, and again on the drawn pose, push the proxy out
    of the deepest reported overlap (≤4 re-asks). This also removes the grip-lag overshoot
    the delta drawing (`server pose + law travel`) would otherwise carry past a surface.
-5. **Dead wrappers deleted:** `aimed_step`/`AIMED_TURN` and the zero-caller
+   The clamp is at the drawn pose only (not in the input step): the law's own blocking
+   handles fixed/downward supports from the held pose, and one clamp site covers the rest.
+5. **The legs brace for the push** (review blocker 4, found by the post test): a sustained
+   grip pull reacted on the still avatar and the walk damper crept her backwards 122 mm,
+   carrying the avatar-relative aim with her, so a plank aimed into a post stopped 62 mm
+   short of the face however long it was held. `character::Intent::brace` now carries the
+   previous tick's grip pull into the legs' load (postural anticipation: the reaction is
+   known before it comes), and the carried box rests against the post face (touch gap
+   0.05 mm measured). Prediction passes no brace (no grip is simulated there, so no
+   reaction to brace against, and the braced server avatar matches the predicted one).
+6. **Dead wrappers deleted:** `aimed_step`/`AIMED_TURN` and the zero-caller
    `steered_move_step`/`steered_turn_step` in `sim::carry` go with the copy they belonged to.
 
 ## Measured and rejected
@@ -75,9 +85,10 @@ Play tests over the slow, lossy link (100 ms each way, 30 ms jitter, 5 % loss), 
 - Pushed 150 mm into the ground: drawn **0.1 mm** in it at most (was 142 mm for a round
   trip, then held by the display tether); over 1 cm inside for 17 ms of the first frame
   only; server's box 0.5 mm above the ground.
-- Aimed 60 mm past touching a fixed post: drawn clear in the first frame (−32 mm),
-  **at most 10.0 mm** into it during the approach, no frame moved more than 24.8 mm
-  (no snap-back; correction 0.00 mm at rest).
+- Aimed 60 mm past touching a fixed post (fixed avatar-relative aim, still avatar):
+  drawn clear in the first frame (−33 mm), **at most 10.5 mm** into it during the
+  approach, no frame moved more than 24.9 mm (no snap-back); at rest the server's own
+  touch gap at the post is 0.05 mm — resting against the face — and correction 0.00 mm.
 - Unit tests of the shared law: braking-profile step within the tether, fixed-wall stop
   with velocity into the wall removed, weight ramp 0 → 0.35 pressing down and → 0 on
   lift-off, turn tethered to the held turn.
@@ -89,9 +100,11 @@ new tests; production ≈ +400). The audit's −100 estimate assumed the client 
 prediction world's existing `supports`; it cannot (the load is never in that world), so the
 touch query (`touching_at`), the shape probe and the proxy clamp are new production code
 the estimate did not price, against ~220 lines deleted from the server/client copies of the
-law. No new per-tick physics: `touching_at` is a bounded narrow-phase query (ground +
-statics + ≤12 predicted bodies) once per input and once per drawn frame while holding
-something, against shapes already replicated.
+law. No new per-tick physics stepping: while holding something, each input makes one
+bounded narrow-phase touch query (ground + statics + ≤12 predicted bodies, shapes already
+replicated and cached per kind — no spec decode per tick), the drawn frame makes one more
+for the proxy clamp (re-asked only while actually overlapping, ≤3 extra), and the sub-tick
+live-hold step one more if drawing between ticks.
 
 ## Limits
 

@@ -39,7 +39,6 @@ impl Connection {
                 avatar,
                 s.one_hand,
                 sub_dt,
-                self.predicted.as_ref(),
             );
         }
         // God-object tether at the display (Zilles & Salisbury 1995; audit F3): the law
@@ -102,7 +101,7 @@ impl Connection {
         // law's travel to the server's pose, and where the law was blocked that travel
         // still carries the drawn load past the surface by the grip spring's lag (the
         // server's body stops, its plan — and the shown law — led it). Clamp the drawn
-        // pose out of any overlap the world reports, deepest first, as in `stepped`.
+        // pose out of any overlap the world reports, deepest first.
         if let Some(p) = &self.predicted {
             pose.position = super::push_out(p, &s.probe.shapes, pose.position, pose.orientation);
         }

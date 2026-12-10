@@ -78,10 +78,9 @@ pub(crate) struct Steered {
 /// What the law cannot do without that body is stop at a movable thing met sideways (on the
 /// server the physics stops the body and the tether stops the plan; the law's own blocking
 /// is for fixed sides and downward supports). The client has no body for the load, so the
-/// drawn proxy is clamped out of any penetration the prediction world reports at the new
-/// place — Zilles and Salisbury's proxy: where the world lets the load be, not where the
-/// aim means it. A touch reported a tick early (the law's own blocking) already stopped
-/// the plan there; this catches the rest, the same frame, and the next step starts there.
+/// drawn proxy is clamped out of any penetration the prediction world reports when it is
+/// drawn (`steered/drawn.rs`) — Zilles and Salisbury's proxy: where the world lets the load
+/// be, not where the aim means it.
 #[allow(clippy::too_many_arguments)]
 fn stepped(
     from: Follow,
@@ -92,7 +91,6 @@ fn stepped(
     avatar: (DVec3, DVec3, DVec3),
     one_hand: bool,
     dt: f64,
-    predicted: Option<&crate::predicted::Predicted>,
 ) -> Follow {
     match hold {
         Some(h) if !h.steady && dt > 1e-9 => {
@@ -115,15 +113,11 @@ fn stepped(
                 one_hand,
                 dt,
             );
-            let mut next = Follow {
+            Follow {
                 offset: out.plan.at - out.plan.turn * grip,
                 turn: out.plan.turn,
                 rest_share: out.plan.rest_share,
-            };
-            if let Some(p) = predicted {
-                next.offset = push_out(p, &probe.shapes, centre + next.offset, next.turn) - centre;
             }
-            next
         }
         Some(_) => Follow {
             rest_share: 0.0,
@@ -277,15 +271,7 @@ impl Connection {
             Some((last, supports)) => s.follows.push_back((
                 input.seq,
                 stepped(
-                    last,
-                    input.hold,
-                    grip,
-                    &probe,
-                    &supports,
-                    avatar,
-                    one_hand,
-                    DT,
-                    self.predicted.as_ref(),
+                    last, input.hold, grip, &probe, &supports, avatar, one_hand, DT,
                 ),
             )),
             None => s.pending.push_back((input.seq, input.hold)),
@@ -336,17 +322,7 @@ impl Connection {
                 )),
                 None => Vec::new(),
             };
-            let next = stepped(
-                last,
-                hold,
-                grip,
-                &probe,
-                &supports,
-                avatar,
-                one_hand,
-                DT,
-                self.predicted.as_ref(),
-            );
+            let next = stepped(last, hold, grip, &probe, &supports, avatar, one_hand, DT);
             s.follows.push_back((seq, next));
         }
     }
