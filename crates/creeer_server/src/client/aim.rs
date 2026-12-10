@@ -245,13 +245,13 @@ impl Connection {
     /// is for the others).
     pub fn strike(&mut self, aimed: Aimed) {
         let command = self.strike_command(aimed);
-        self.command_swing(command);
+        self.command_swing(command, Some(aimed));
     }
 
     /// Strikes loose thing `loose` lying on the ground (G1.6), as `strike` a body.
     pub fn strike_loose(&mut self, loose: u64) {
         let command = self.strike_loose_command(loose);
-        self.command_swing(command);
+        self.command_swing(command, None);
     }
 
     /// The command striking loose thing `loose` asks the server.
@@ -261,12 +261,39 @@ impl Connection {
         creeer_net::message::Command::StrikeLoose { loose, started }
     }
 
-    /// Sends a swing's `command`, its swing drawn from now.
-    fn command_swing(&mut self, command: creeer_net::message::Command) {
+    /// Sends a swing's `command`, its swing drawn from now (and aimed at `aimed`, if the
+    /// strike named a point, locked then). A click inside the previous swing's cycle is
+    /// refused by the server ("still swinging", its start clamped at most
+    /// [`MOST_BUFFER`](creeer_net::predict::MOST_BUFFER) ticks ahead): drawing it anyway
+    /// restarted the raise for a blow that never came, so a busy click leaves the drawn
+    /// swing — and its locked aim — standing. The jank-audit branch subtracted that buffer
+    /// from the cycle (restarting a few ticks early, for a blow the server still refused);
+    /// adding it keeps the drawn swing the server's (a few ticks' gap at the cycle's end,
+    /// while the arm is already back at rest).
+    fn command_swing(&mut self, command: creeer_net::message::Command, aimed: Option<Aimed>) {
         self.command(command);
         let own = self.predicted.as_ref().and_then(|p| p.tick());
         if let (Some(w), Some(tick)) = (&self.welcome, own) {
-            self.swings.insert(w.avatar, tick);
+            let cycle = creeer_sim::strike::CYCLE * f64::from(creeer_net::channel::TICK_RATE);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // ticks in a cycle
+            let cycle = cycle as u32;
+            #[allow(clippy::cast_possible_truncation)] // the buffer is a few ticks
+            let buffer = creeer_net::predict::MOST_BUFFER as u32;
+            let busy = self
+                .swings
+                .get(&w.avatar)
+                .is_some_and(|old| tick.saturating_sub(*old) < cycle + buffer);
+            if !busy {
+                self.swings.insert(w.avatar, tick);
+                match aimed {
+                    Some(a) => {
+                        self.swing_aims.insert(w.avatar, a);
+                    }
+                    None => {
+                        self.swing_aims.remove(&w.avatar);
+                    }
+                }
+            }
         }
     }
 
@@ -341,7 +368,7 @@ impl Connection {
     /// Strikes standing tree `tree` at `height` up its stem (G1.7), as `strike` a body.
     pub fn strike_tree(&mut self, tree: u64, height: f64) {
         let command = self.strike_tree_command(tree, height);
-        self.command_swing(command);
+        self.command_swing(command, None);
     }
 
     /// The command striking standing tree `tree` at `height` asks the server (the swing begun at

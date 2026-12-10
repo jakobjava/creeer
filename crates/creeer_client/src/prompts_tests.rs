@@ -98,6 +98,37 @@ fn an_armed_aim_is_a_strike_and_no_prompt_names_the_coming_cut() {
 }
 
 #[test]
+fn while_swinging_no_strike_is_offered_the_arm_shows_it() {
+    // The prompt never promises a blow the server will refuse as still swinging: while the
+    // player's own swing is in progress (seen in their raised arm) no Strike/Dig is offered.
+    let seen = Seen {
+        tool: true,
+        swinging: true,
+        aimed: Some(Aimed {
+            what: What::Thing,
+            in_reach: true,
+            ..Aimed::default()
+        }),
+        ..walking()
+    };
+    let p = prompts(&seen);
+    assert!(
+        !actions(&p.aimed).contains(&Action::Use),
+        "no strike while swinging: {:?}",
+        p.aimed
+    );
+    let ground = Seen {
+        swinging: true,
+        aimed: Some(Aimed {
+            in_reach: true,
+            ..Aimed::default()
+        }),
+        ..walking()
+    };
+    assert!(!actions(&prompts(&ground).aimed).contains(&Action::Use));
+}
+
+#[test]
 fn holding_a_part_offers_the_holding_keys_by_the_hands_and_fastening_at_the_crosshair() {
     let seen = Seen {
         hands: Some("stick".into()),
