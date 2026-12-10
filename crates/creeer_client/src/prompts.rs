@@ -3,7 +3,7 @@
 //! (`bindings.rs`) with a verb, its key named from the table when drawn. Only what a person on
 //! site would know: what a thing is, that it is too far, that it is too heavy to lift. No label
 //! names the coming action and no number weighs what the eye has not lifted (LAWS.md law 8,
-//! ADR-0048, plan.md principle 13).
+//! ADR-0053, plan.md principle 13).
 //!
 //! TO ADD A PROMPT: a line in [`prompts`] under the case it applies to, with its action and verb.
 
@@ -196,7 +196,7 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     let empty = seen.hands.is_none();
     let mut add = |action, verb: &str| out.aimed.push(prompt(action, verb));
     // A click: strike with what is in hand, or dig. What the strike does is the wood's
-    // answer, seen as it happens; no prompt names it beforehand (law 8, ADR-0048).
+    // answer, seen as it happens; no prompt names it beforehand (law 8, ADR-0053).
     match a.what {
         What::Thing | What::Tree if armed && !a.in_hands => {
             add(Action::Use, "Strike");
@@ -207,7 +207,7 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     }
     if a.what == What::Thing && empty {
         // Heavy or not is felt in the reaching; its kilograms are not known by sight
-        // (law 8, ADR-0048), so no number is shown here.
+        // (law 8, ADR-0053), so no number is shown here.
         match a.mass {
             Some(m) if m > seen.lifts.1 => out.state.push("too heavy".to_owned()),
             Some(m) if m > seen.lifts.0 => {

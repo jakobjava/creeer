@@ -287,7 +287,7 @@ impl TreeView {
     }
 
     /// A word for standing tree `t` (its girth), never its species and never how far it is
-    /// cut: the notch is there to be seen, not totalled (LAWS.md law 8, ADR-0048).
+    /// cut: the notch is there to be seen, not totalled (LAWS.md law 8, ADR-0053).
     pub fn name(&self, t: &Standing) -> String {
         format!("tree, {:.0} cm thick", t.dbh * 100.0)
     }

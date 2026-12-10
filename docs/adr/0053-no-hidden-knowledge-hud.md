@@ -1,4 +1,4 @@
-# ADR-0048: No hidden knowledge on the client (LAWS.md law 8)
+# ADR-0053: No hidden knowledge on the client (LAWS.md law 8)
 
 - **Status:** Accepted (2026-12-10; `LAWS.md` law 8, accepted by the user 2026-12-10).
 - **Context:** The client predicted cuts before they happened. `solid_preview.rs` ran the server's

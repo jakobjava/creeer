@@ -2,7 +2,7 @@
 //! takes its time (fastening, backfilling, taking apart) its doing is told just above the
 //! crosshair, and the server's answer beside it in plain words, fading after a few seconds:
 //! why something was refused, or what came of it. Nothing the player does is silent. No fill
-//! or percentage totals the work (LAWS.md law 8, ADR-0048): the hands' own work is seen.
+//! or percentage totals the work (LAWS.md law 8, ADR-0053): the hands' own work is seen.
 
 use creeer_ui::egui::{self, pos2};
 use creeer_ui::paint::{self, Row};
@@ -18,7 +18,7 @@ const LIFT: f32 = 34.0;
 /// Work under way, from the server's note ("backfilling: 8 s", "nailing (nail_75, 2 blows):
 /// 1.0 s"): what is being done in a word (what is in brackets left out), and how far along it is
 /// (0 to 1) `elapsed` seconds after the note came, kept only to know when the work is done.
-/// The fraction is never shown (LAWS.md law 8, ADR-0048). None if the note is not of work, or
+/// The fraction is never shown (LAWS.md law 8, ADR-0053). None if the note is not of work, or
 /// the work is done.
 pub(crate) fn work(note: &str, elapsed: f32) -> Option<(String, f32)> {
     let (doing, seconds) = work_note(note)?;
@@ -27,7 +27,7 @@ pub(crate) fn work(note: &str, elapsed: f32) -> Option<(String, f32)> {
 }
 
 /// A note totalling work as a percentage through ("notch: 43 % through", "a cut 12 % through",
-/// "73 % through"). The server still sends these (listed for deletion in ADR-0048); the client
+/// "73 % through"). The server still sends these (listed for deletion in ADR-0053); the client
 /// does not display them: how far a cut has gone is seen in the wood, never totalled (law 8).
 fn percent_through(text: &str) -> bool {
     text.contains("% through")
@@ -105,7 +105,7 @@ fn capital(s: &str) -> String {
 /// The answer to show now: the later of the last refusal and the last note, if recent, with
 /// whether it was a refusal and how faded (1 shown, 0 gone). A note of work is told by its
 /// doing while it lasts, and not as an answer after (its outcome is told when it is done); a
-/// note totalling a percentage through is never told at all (law 8, ADR-0048).
+/// note totalling a percentage through is never told at all (law 8, ADR-0053).
 pub(crate) fn answer(
     refused: Option<&(String, Instant)>,
     noted: Option<&(String, Instant)>,
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn a_note_totalling_a_percentage_through_is_never_shown() {
-        // Law 8 (ADR-0048): the server still sends these until the server agent deletes
+        // Law 8 (ADR-0053): the server still sends these until the server agent deletes
         // them; the client does not display them. How far a cut has gone is seen in the
         // wood, never totalled.
         let now = Instant::now();

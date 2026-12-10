@@ -52,7 +52,7 @@ fn out_of_reach_it_is_named_too_far_and_nothing_is_offered() {
 
 #[test]
 fn a_thing_too_heavy_is_not_offered_to_be_taken_and_is_named_without_its_kilograms() {
-    // Law 8 (ADR-0048): heavy is felt in the reaching; how many kilograms are not known
+    // Law 8 (ADR-0053): heavy is felt in the reaching; how many kilograms are not known
     // by sight, so the state names no number.
     let heavy = Seen {
         aimed: Some(pole(true, 200.0)),
@@ -72,7 +72,7 @@ fn a_thing_too_heavy_is_not_offered_to_be_taken_and_is_named_without_its_kilogra
 
 #[test]
 fn an_armed_aim_is_a_strike_and_no_prompt_names_the_coming_cut() {
-    // Law 8 (ADR-0048): there is no predicted cut to name ("Notch wood", "Cleave along
+    // Law 8 (ADR-0053): there is no predicted cut to name ("Notch wood", "Cleave along
     // grain", ...) and no blade-turn prompt hangs on such a prediction. The strike is
     // named; what it does is the wood's answer, seen as it happens.
     for what in [What::Thing, What::Tree] {

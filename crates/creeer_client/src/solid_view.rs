@@ -5,7 +5,7 @@
 //! its species' palette bark token through the procedural tree-bark shader, smooth normals,
 //! the tree's own tone — and its cut faces as a log's ends (`solid_meshes.rs`), so striking a
 //! tree once changes only the notch, never the bark's colour or pattern. No cut-line is
-//! previewed (LAWS.md law 8, ADR-0048): the crosshair shows where the edge lands, and the
+//! previewed (LAWS.md law 8, ADR-0053): the crosshair shows where the edge lands, and the
 //! notch the player cut is the only mark.
 
 use crate::planet_view::PlanetView;
@@ -44,13 +44,13 @@ pub struct SolidView {
     standing: BTreeMap<u64, CachedSolid>,
     /// Player wrist orientation (`false`: across grain, `true`: along grain / cleave).
     /// The player turns what is held (LAWS.md law 6); the server reads it as the edge's
-    /// direction at the contact. It is never shown as a predicted cut (law 8, ADR-0048).
+    /// direction at the contact. It is never shown as a predicted cut (law 8, ADR-0053).
     pub blade_turned: bool,
 }
 
 impl SolidView {
     /// Draws all editable solids and carved standing-tree notches: what is, never what a
-    /// strike will do (LAWS.md law 8, ADR-0048).
+    /// strike will do (LAWS.md law 8, ADR-0053).
     pub fn draw_planet(planet: &mut PlanetView, arena: &mut MeshArena, scene: &mut Scene) {
         let c = &planet.session.connection;
         planet.solids.emit_entities(c, arena, scene);

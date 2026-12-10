@@ -201,7 +201,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         if let Some(Kind::Solid(sol)) = kind {
             aimed.part = true;
             aimed.mass = Some(sol.matter.mass);
-            // Its mass is not known by sight (law 8, ADR-0048): it is felt when lifted,
+            // Its mass is not known by sight (law 8, ADR-0053): it is felt when lifted,
             // and then the hands' panel names what is held.
             name = "worked timber".to_owned();
         }
