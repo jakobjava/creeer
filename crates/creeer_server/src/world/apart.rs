@@ -85,8 +85,18 @@ impl ServerWorld {
     /// node, of its parent's wood, so the appended half keeps it (and stays sawn and
     /// fastenable, as the parent was).
     pub(super) fn sync_woods(&mut self) {
-        let ids: Vec<EntityId> = self.building.built.keys().copied().collect();
-        for id in ids {
+        // The common tick allocates nothing: bodies whose woods are already in sync (the
+        // usual case, every tick) are passed over by length alone; only a body a split
+        // left behind collects its members below.
+        let mut behind: Vec<EntityId> = Vec::new();
+        for (id, record) in &self.building.built {
+            if let Some(i) = self.index(*id)
+                && record.woods.len() < self.world.bodies[i].structure.element_count()
+            {
+                behind.push(*id);
+            }
+        }
+        for id in behind {
             let Some(i) = self.index(id) else {
                 continue;
             };
