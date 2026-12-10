@@ -1,7 +1,8 @@
-//! What came of what the player did, where they are looking (G2.11 A3, ADR-0038): a ring round
-//! the crosshair filling while work takes its time (fastening, backfilling, taking apart), and
-//! the server's answer just above it in plain words, fading after a few seconds: why something
-//! was refused, or what came of it. Nothing the player does is silent.
+//! What came of what the player did, where they are looking (G2.11 A3, ADR-0038): while work
+//! takes its time (fastening, backfilling, taking apart) its doing is told just above the
+//! crosshair, and the server's answer beside it in plain words, fading after a few seconds:
+//! why something was refused, or what came of it. Nothing the player does is silent. No fill
+//! or percentage totals the work (LAWS.md law 8, ADR-0048): the hands' own work is seen.
 
 use creeer_ui::egui::{self, pos2};
 use creeer_ui::paint::{self, Row};
@@ -11,17 +12,25 @@ use std::time::Instant;
 /// How long an answer is shown (s), the last of it fading.
 const SHOWN: f32 = 4.0;
 const FADES: f32 = 1.0;
-/// The work ring's radius (points).
-const RING: f32 = 20.0;
+/// How far above the crosshair the doing is told (points).
+const LIFT: f32 = 34.0;
 
 /// Work under way, from the server's note ("backfilling: 8 s", "nailing (nail_75, 2 blows):
 /// 1.0 s"): what is being done in a word (what is in brackets left out), and how far along it is
-/// (0 to 1) `elapsed` seconds after the note came. None if the note is not of work, or the work
-/// is done.
+/// (0 to 1) `elapsed` seconds after the note came, kept only to know when the work is done.
+/// The fraction is never shown (LAWS.md law 8, ADR-0048). None if the note is not of work, or
+/// the work is done.
 pub(crate) fn work(note: &str, elapsed: f32) -> Option<(String, f32)> {
     let (doing, seconds) = work_note(note)?;
     let done = elapsed / seconds.max(0.1);
     (done < 1.0).then(|| (capital(doing), done))
+}
+
+/// A note totalling work as a percentage through ("notch: 43 % through", "a cut 12 % through",
+/// "73 % through"). The server still sends these (listed for deletion in ADR-0048); the client
+/// does not display them: how far a cut has gone is seen in the wood, never totalled (law 8).
+fn percent_through(text: &str) -> bool {
+    text.contains("% through")
 }
 
 /// A note of work: what is being done, and how long it takes (s).
@@ -94,8 +103,9 @@ fn capital(s: &str) -> String {
 }
 
 /// The answer to show now: the later of the last refusal and the last note, if recent, with
-/// whether it was a refusal and how faded (1 shown, 0 gone). A note of work is shown by its ring
-/// while it lasts, and not as an answer after (its outcome is told when it is done).
+/// whether it was a refusal and how faded (1 shown, 0 gone). A note of work is told by its
+/// doing while it lasts, and not as an answer after (its outcome is told when it is done); a
+/// note totalling a percentage through is never told at all (law 8, ADR-0048).
 pub(crate) fn answer(
     refused: Option<&(String, Instant)>,
     noted: Option<&(String, Instant)>,
@@ -107,7 +117,7 @@ pub(crate) fn answer(
         (None, None) => return None,
     };
     let ((text, when), refusal) = last;
-    if !refusal && work_note(text).is_some() {
+    if !refusal && (work_note(text).is_some() || percent_through(text)) {
         return None;
     }
     let age = when.elapsed().as_secs_f32();
@@ -115,8 +125,8 @@ pub(crate) fn answer(
     (shown > 0.0).then(|| (plain(text), refusal, shown))
 }
 
-/// Draws the work ring and the answer; a note of what failed that is told at the top already
-/// (`failed`, a creative server's) not again (G2.11 Q: it was told three times at once).
+/// Draws the doing at work and the answer; a note of what failed that is told at the top
+/// already (`failed`, a creative server's) not again (G2.11 Q: it was told three times).
 pub(crate) fn draw(ctx: &egui::Context, c: &creeer_server::Connection, failed: &[String]) {
     let mut painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
@@ -131,10 +141,7 @@ pub(crate) fn draw(ctx: &egui::Context, c: &creeer_server::Connection, failed: &
                 .is_none_or(|r| Some(r.1) < c.noted.as_ref().map(|n| n.1))
         });
     let shown = match &working {
-        Some((doing, done)) => {
-            paint::ring(&painter, centre, RING, *done);
-            Some((format!("{doing}…"), false, 1.0))
-        }
+        Some((doing, _done)) => Some((format!("{doing}…"), false, 1.0)),
         None => answer(c.refused.as_ref(), c.noted.as_ref())
             .filter(|(text, _, _)| !failed.iter().any(|f| plain(f) == *text)),
     };
@@ -146,7 +153,7 @@ pub(crate) fn draw(ctx: &egui::Context, c: &creeer_server::Connection, failed: &
             colour: if refusal { WARN } else { TEXT },
             size: 16.0,
         };
-        paint::strip(&painter, pos2(centre.x, centre.y - RING - 14.0), &[row]);
+        paint::strip(&painter, pos2(centre.x, centre.y - LIFT), &[row]);
         ctx.request_repaint();
     }
 }
@@ -157,7 +164,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn work_notes_fill_the_ring_and_others_do_not() {
+    fn work_notes_time_the_doing_and_others_do_not() {
         let (doing, done) = work("fastening: 8 s", 2.0).expect("work");
         assert_eq!(doing, "Fastening");
         assert!((done - 0.25).abs() < 1e-6);
@@ -174,8 +181,30 @@ mod tests {
         assert!(work("fastening (peg_25): 10.0 s", 1.0).is_some());
     }
 
-    /// A note of work is the ring's: once done it is not shown in words (its outcome is), and
-    /// an older refusal does not come back after it.
+    #[test]
+    fn a_note_totalling_a_percentage_through_is_never_shown() {
+        // Law 8 (ADR-0048): the server still sends these until the server agent deletes
+        // them; the client does not display them. How far a cut has gone is seen in the
+        // wood, never totalled.
+        let now = Instant::now();
+        for text in [
+            "notch: 43 % through",
+            "saw kerf: 71 % through",
+            "a cut 12 % through",
+            "73 % through",
+        ] {
+            let noted = (text.to_owned(), now);
+            assert!(answer(None, Some(&noted)).is_none(), "{text}");
+        }
+        // A refusal still shows (it is why something failed, not a progress total).
+        let refused = ("200 kg: too heavy to move".to_owned(), now);
+        let (text, refusal, _) = answer(Some(&refused), None).expect("a refusal shows");
+        assert!(refusal);
+        assert_eq!(text, "Too heavy to move (200 kg)");
+    }
+
+    /// A note of work is told by its doing: once done it is not shown in words (its outcome
+    /// is), and an older refusal does not come back after it.
     #[test]
     fn a_work_note_is_not_shown_as_an_answer() {
         let now = Instant::now();
