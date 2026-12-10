@@ -156,7 +156,7 @@ impl TreeView {
                 let stem = Tree::stem_only(species, t.dbh);
                 let tree = self.grown.get(&t.id).unwrap_or(&stem);
                 let cz = cut_info.map_or(0.8, |cut| cut.z);
-                crate::tree_draw::notched_tree_upper(out, t, tree, species, cz);
+                crate::tree_draw::notched_tree_upper(out, t, tree, species, cz, eye);
                 continue;
             }
 
@@ -206,7 +206,7 @@ impl TreeView {
                 key: u64::from(id.0) << 20,
             };
             felled_stem(out, tree, (p.from, p.to), &at, 0.0);
-            branches(out, tree, &part, &at, species, true);
+            branches(out, tree, &part, &at, species, true, eye);
         }
     }
 

@@ -2,7 +2,7 @@
 
 use crate::part_view::Made;
 use crate::physics_sandbox::PhysicsSnapshot;
-use crate::tree_draw::{Foliage, Mass, Placing, hash_signed, rod, up_the_stem};
+use crate::tree_draw::{Foliage, Mass, Placing, hash_signed, lod_for_distance, rod, up_the_stem};
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::trees::species::Outline;
@@ -23,6 +23,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
     at: &Placing<F>,
     species: &Species,
     with_forks: bool,
+    eye: DVec3,
 ) {
     let kept = tree.kept(part);
     let tiers = tiered(species);
@@ -95,22 +96,26 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
                     Made::Log(at.species),
                     key * 5 + fi as u64 + 1,
                 );
+                let centre = (at.place)(fork_base + fd * (0.72 * fl));
                 out.foliage.push(Foliage {
-                    centre: (at.place)(fork_base + fd * (0.72 * fl)),
+                    centre,
                     turn: up_the_stem(at.turn) * DQuat::from_rotation_y(branch.azimuth + 0.4 * sgn),
                     half: DVec3::new(0.46 * fl, 0.36 * fl, 0.42 * fl).max(DVec3::splat(0.22)),
                     mass: Mass::Clump,
                     species: at.species,
+                    lod: lod_for_distance((centre - eye).length()),
                 });
             }
         }
         let turn = up_the_stem(at.turn) * DQuat::from_rotation_y(branch.azimuth);
+        let centre = (at.place)(base + d * (0.68 * l));
         out.foliage.push(Foliage {
-            centre: (at.place)(base + d * (0.68 * l)),
+            centre,
             turn,
             half: DVec3::new(0.50 * l, 0.38 * l, 0.46 * l).max(DVec3::splat(0.26)),
             mass: Mass::Clump,
             species: at.species,
+            lod: lod_for_distance((centre - eye).length()),
         });
     }
     if !tiers {
@@ -129,8 +134,9 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
         let drop = 1.05 * species.branching.spacing + 0.28 * reach;
         #[allow(clippy::cast_precision_loss)]
         let twist = (k as f64) * 2.399 + hash_signed(at.key + k as u64);
+        let centre = (at.place)(tree.centreline_at(node.z - 0.32 * drop));
         out.foliage.push(Foliage {
-            centre: (at.place)(tree.centreline_at(node.z - 0.32 * drop)),
+            centre,
             turn: up_the_stem(at.turn) * DQuat::from_rotation_y(twist),
             half: DVec3::new(
                 (reach * 1.12).max(0.32),
@@ -139,6 +145,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             ),
             mass: Mass::Tier,
             species: at.species,
+            lod: lod_for_distance((centre - eye).length()),
         });
     }
 }

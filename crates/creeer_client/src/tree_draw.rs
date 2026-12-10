@@ -12,14 +12,15 @@ use creeer_render::{Grain, Instance, Material, Scene};
 use creeer_sim::trees::species::{LeafShape, Outline};
 use creeer_sim::trees::{Species, Tree};
 
-/// A mass of foliage's shape (`creeer_render::foliage`, used on felled branches).
+/// A mass of foliage's shape on felled branches: the standing builder's cluster layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mass {
     Clump,
     Tier,
 }
 
-/// A mass of foliage to draw on felled branches.
+/// A mass of foliage to draw on felled branches: a standing-builder leaf cluster of `mass`
+/// at distance LOD `lod` (`lod_for_distance`, the standing trees' own bands).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Foliage {
     pub centre: DVec3,
@@ -27,6 +28,21 @@ pub struct Foliage {
     pub half: DVec3,
     pub mass: Mass,
     pub species: u16,
+    pub lod: u8,
+}
+
+/// The foliage LOD for a thing `d` (m) from the eye: the standing trees' cross-fade band
+/// midpoints (`tree_view`'s LOD0 ends at 46 m, LOD1 at 92 m), so a felled crown and a
+/// standing one at the same distance carry the same detail.
+#[must_use]
+pub fn lod_for_distance(d: f64) -> u8 {
+    if d < 41.0 {
+        0
+    } else if d < 92.0 {
+        1
+    } else {
+        2
+    }
 }
 
 /// One GPU-instanced procedural standing tree draw (wood + botanical foliage cards) with
@@ -252,6 +268,7 @@ pub(crate) fn notched_tree_upper(
     tree: &Tree,
     species: &Species,
     cz: f64,
+    eye: DVec3,
 ) {
     let cut_top = (cz + 1.3).min(tree.height).max(2.2).min(tree.height);
     if cut_top >= tree.height - 0.05 {
@@ -274,7 +291,7 @@ pub(crate) fn notched_tree_upper(
         to: tree.height,
         cut: Vec::new(),
     };
-    branches(out, tree, &upper, &at, species, true);
+    branches(out, tree, &upper, &at, species, true, eye);
 }
 
 /// A felled stump: the stem from below ground to `to` on its centreline, so only the fresh
@@ -362,7 +379,7 @@ pub fn draw(
     foliage: &[Foliage],
 ) {
     for f in foliage {
-        let Some(mesh) = meshes.foliage(usize::from(f.species), f.mass) else {
+        let Some(mesh) = meshes.foliage(usize::from(f.species), f.mass, f.lod) else {
             continue;
         };
         scene.add(

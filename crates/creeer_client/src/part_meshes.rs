@@ -33,9 +33,9 @@ pub struct PartMeshes {
     round: BTreeMap<u16, MeshId>,
     board: BTreeMap<u16, MeshId>,
     /// Each species' log (by its index in the forest): its bark and marks on its side, cut wood
-    /// on its ends; and its felled-branch foliage's clump and tier.
+    /// on its ends; and its felled-branch foliage clusters: [clump, tier] × distance LOD.
     logs: Vec<MeshId>,
-    foliage: Vec<[MeshId; 2]>,
+    foliage: Vec<[[MeshId; creeer_render::tree_mesh::TREE_LODS]; 2]>,
     /// Each species' procedural whole-tree variants (fluted trunks + branches + botanical cards).
     trees: Vec<Vec<TreeVariantMeshes>>,
     /// A dead branch lying about (and its palette colour so picked-up sticks stay weathered).
@@ -119,18 +119,28 @@ impl PartMeshes {
             if let Some(log) = log.or_else(|| out.logs.first().copied()) {
                 out.logs.push(log);
             }
-            let sphere = creeer_render::mesh::Round::Sphere;
-            let leaves = leaves_tok.map(|t| {
-                use creeer_render::foliage::{clump_levels, tier_levels};
-                [clump_levels(t), tier_levels(t)].map(|levels| arena.add_levels(&levels, sphere))
+            // Felled-branch foliage: the standing builder's spray clusters (clump and tier
+            // layouts), one mesh per distance LOD — the same cards a standing crown wears.
+            let spec = bark_tok
+                .zip(leaves_tok)
+                .map(|(bt, lt)| crate::tree_draw::tree_spec(s, bt, marks_tok, lt));
+            let leaves = spec.map(|sp| {
+                use creeer_render::tree_mesh::CrownProfile;
+                let mut clump_spec = sp;
+                clump_spec.profile = CrownProfile::Ellipsoid;
+                let mut tier_spec = sp;
+                tier_spec.profile = CrownProfile::Cone;
+                [
+                    creeer_render::tree_foliage::build_clusters(&clump_spec, 0xC10B),
+                    creeer_render::tree_foliage::build_clusters(&tier_spec, 0x71E2),
+                ]
+                .map(|levels| levels.each_ref().map(|m| arena.add(m)))
             });
             if let Some(leaves) = leaves.or_else(|| out.foliage.first().copied()) {
                 out.foliage.push(leaves);
             }
-            let variants = bark_tok
-                .zip(leaves_tok)
-                .map(|(bt, lt)| {
-                    let spec = crate::tree_draw::tree_spec(s, bt, marks_tok, lt);
+            let variants = spec
+                .map(|spec| {
                     // The six archetypes are the sim skeleton's variants, converted once.
                     let items: Vec<(u64, creeer_render::tree_mesh::SkeletonData)> = (0..6u8)
                         .map(|v| crate::tree_draw::variant_skeleton(s, v))
@@ -288,13 +298,15 @@ impl PartMeshes {
         self.logs.get(k).copied()
     }
 
-    /// Species `k`'s foliage of shape `mass`.
-    pub fn foliage(&self, k: usize, mass: crate::tree_draw::Mass) -> Option<MeshId> {
+    /// Species `k`'s felled-branch foliage cluster of shape `mass` at distance LOD `lod`:
+    /// the standing crown builder's cards, chosen by distance exactly as standing trees are.
+    pub fn foliage(&self, k: usize, mass: crate::tree_draw::Mass, lod: u8) -> Option<MeshId> {
         use crate::tree_draw::Mass;
         let [clump, tier] = *self.foliage.get(k)?;
+        let lod = (usize::from(lod)).min(creeer_render::tree_mesh::TREE_LODS - 1);
         Some(match mass {
-            Mass::Clump => clump,
-            Mass::Tier => tier,
+            Mass::Clump => clump[lod],
+            Mass::Tier => tier[lod],
         })
     }
 
@@ -386,5 +398,31 @@ mod tests {
         assert!(!meshes.hollow(sleeper, 0.0), "unknown");
         assert!(meshes.hollow(sleeper, volume * 90.0), "a thin box");
         assert!(meshes.dressed.is_some() && meshes.sack.is_some());
+    }
+    /// Felled crowns wear the standing builder's clusters at the distance LOD: every
+    /// species has clump and tier clusters at all three LODs (distinct meshes), and the
+    /// LOD bands are the standing trees' cross-fade midpoints.
+    #[test]
+    fn felled_foliage_has_standing_clusters_at_every_lod() {
+        use crate::tree_draw::{Mass, lod_for_distance};
+        let data = creeer_data::Data::base();
+        let palette = Palette::from_data(&data).expect("the palette");
+        let species = creeer_sim::trees::species::load(&data).expect("the species");
+        let meshes = PartMeshes::register(&mut MeshArena::default(), &palette, &species);
+        for k in 0..species.len() {
+            for mass in [Mass::Clump, Mass::Tier] {
+                let ids: Vec<_> = (0..3u8)
+                    .map(|lod| meshes.foliage(k, mass, lod).expect("cluster"))
+                    .collect();
+                assert_ne!(ids[0], ids[1], "species {k}: lod0/lod1 differ");
+                assert_ne!(ids[1], ids[2], "species {k}: lod1/lod2 differ");
+            }
+        }
+        assert_eq!(lod_for_distance(0.0), 0);
+        assert_eq!(lod_for_distance(40.9), 0);
+        assert_eq!(lod_for_distance(41.0), 1);
+        assert_eq!(lod_for_distance(91.9), 1);
+        assert_eq!(lod_for_distance(92.0), 2);
+        assert_eq!(lod_for_distance(500.0), 2);
     }
 }

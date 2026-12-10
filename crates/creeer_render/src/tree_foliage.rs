@@ -10,6 +10,29 @@ use crate::vertex::MeshVertex;
 use creeer_math::glam::Vec3;
 use std::f32::consts::PI;
 
+/// A felled branch's foliage: the standing builder's own spray cluster at one anchor (the
+/// same cards, grain, tokens and LOD rules as a standing crown's, instanced per branch at
+/// the fall instead of baked into the whole-tree mesh). Unit-sized about the origin along
+/// +Y; the caller scales it to the branch.
+pub fn build_clusters(spec: &TreeSpec, seed: u64) -> [MeshData; TREE_LODS] {
+    let skel = SkeletonData {
+        ref_dbh: 0.3,
+        ref_height: 2.0,
+        crown_base: 0.0,
+        crown_center: Vec3::ZERO,
+        crown_radius: 1.0,
+        lobes: Vec::new(),
+        limbs: Vec::new(),
+        anchors: vec![AnchorData {
+            pos: Vec3::ZERO,
+            dir: Vec3::Y,
+            size: 0.55,
+            seed: 0.5,
+        }],
+    };
+    build_foliage_lods(spec, &skel, seed)
+}
+
 /// Builds 3 silhouette-matched botanical foliage meshes (`LOD0`, `LOD1`, `LOD2`) from `skel`.
 pub(crate) fn build_foliage_lods(
     spec: &TreeSpec,
@@ -342,6 +365,51 @@ mod tests {
                     assert!(vt.grain[0].abs() <= 1.01 && (0.0..=1.01).contains(&vt.grain[1]));
                 }
             }
+        }
+    }
+    #[test]
+    fn felled_clusters_are_the_standing_builder_at_one_anchor() {
+        // A felled branch's cluster is literally the standing crown builder run on a
+        // one-anchor skeleton: same vertices, indices, grain and tokens at every LOD.
+        for (profile, grain) in [
+            (CrownProfile::Cone, Grain::LeafNeedleSpray),
+            (CrownProfile::Ellipsoid, Grain::LeafBroad),
+        ] {
+            let spec = sample_spec(profile, grain);
+            let clusters = super::build_clusters(&spec, 4242);
+            let skel = SkeletonData {
+                ref_dbh: 0.3,
+                ref_height: 2.0,
+                crown_base: 0.0,
+                crown_center: Vec3::ZERO,
+                crown_radius: 1.0,
+                lobes: Vec::new(),
+                limbs: Vec::new(),
+                anchors: vec![AnchorData {
+                    pos: Vec3::ZERO,
+                    dir: Vec3::Y,
+                    size: 0.55,
+                    seed: 0.5,
+                }],
+            };
+            let standing = super::build_foliage_lods(&spec, &skel, 4242);
+            for lod in 0..3 {
+                assert_eq!(
+                    clusters[lod].vertices, standing[lod].vertices,
+                    "lod {lod}: same cards"
+                );
+                assert_eq!(clusters[lod].indices, standing[lod].indices);
+                assert!(!clusters[lod].vertices.is_empty());
+                for vt in &clusters[lod].vertices {
+                    assert_eq!((vt.detail >> 8) & 0xff, grain as u32, "lod {lod} grain");
+                    assert_eq!(
+                        vt.material & 0xffff,
+                        u32::from(spec.leaves_token),
+                        "lod {lod} token"
+                    );
+                }
+            }
+            assert!(clusters[0].indices.len() >= clusters[2].indices.len());
         }
     }
 }

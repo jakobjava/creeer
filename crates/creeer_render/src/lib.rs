@@ -10,7 +10,6 @@ pub mod cover;
 pub mod debug_lines;
 pub mod extrude;
 pub mod extrude_shapes;
-pub mod foliage;
 pub mod ground_pattern;
 mod half;
 pub mod heatmap;
