@@ -273,3 +273,17 @@ the LAWS.md known breaches, except as noted for #4.
    joint during a collapse; self-corrects next step.
 7. **#6 — `statics::linear` misses thermal/plastic displacement.** Wrong results
    only for test/tool callers today; no gameplay path reaches it.
+
+## Fixes (agent/fix-structure-fea, 2026-12-10)
+
+| # | Outcome |
+|---|---|
+| 1 | FIXED dfd5957 — `Apart` carries the node mapping; physics renumbers grips/struts/joints in `forget_nodes_of`; server `come_apart` remaps `Carry` (lets go where the node dropped). Test: `holding_a_frame_that_comes_apart_keeps_the_hands_on_its_piece` (panicked at `hands.rs:113` before). |
+| 2 | FIXED a5c0f3e (server compile fix in 9b7a5ef) — cut members' hulls clipped at the cut plane in `fall_apart` and `Body::recut_shapes` (called from `cut_member`). Test: `a_cut_piece_collides_only_with_its_own_wood` (hull reached 0.5 m, not 0.25 m, before). Residual: `docs/future-improvements.md`. |
+| 3 | FIXED 9b7a5ef — `split_compressed` returns the parent element; server `sync_woods` after each world step gives appended halves their parent's wood. Tests: `a_split_posts_second_half_keeps_its_wood` (`woods.len()=2 < 3` before), parent asserted in `a_split_keeps_momentum_and_never_adds_energy`. |
+| 4 | FIXED 11b3d22 — per-batch withdrawal (`Fastened::batches`, save v17): a batch driven into a drawn joint is undrawn. Test: `a_second_nail_at_a_drawn_joint_restores_its_hold` (held 70 N before; ≈741 N peak and out at ≈35 mm drawn after). Lateral remainder: `docs/future-improvements.md`. |
+| 5 | FIXED 38a83d8 — `law::dowels`/`law::lashing` refuse non-physical inputs and check the finished law; server drops `problems()`-condemned fasteners at load. Test: `a_lashing_drawn_past_its_strength_is_refused_not_a_panic` (lashing pretension 1.5, 120 mm peg, inverted slips). |
+| 6 | FIXED bed7a0c — `statics::linear` solves `K·u = f_ext − Σ BᵀK·s_rest`. Tests: `linear_sees_thermal_expansion`, `linear_sees_a_plastic_set` (tip 0 before). |
+| 7 | FIXED 657bb4a — a split joint's `previous_q` carries its kink turn from its ends' mean, as its position carries its offset. Test: `a_split_joint_starts_with_its_ends_mean_spin` (off by 0.0430 rad ≈ kink 0.0436 before). |
+| 8 | SKIPPED — verified UNREACHABLE above: no caller heats a jointed structure; latent code fault left for the caller that needs it. |
+| 9 | SKIPPED — verified UNREACHABLE above at server level: every piece dropped needs an all-held-fast built body, which server construction never makes. |
