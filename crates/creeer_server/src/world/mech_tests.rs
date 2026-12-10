@@ -190,3 +190,108 @@ fn walking_around_mech_showcase_stations_never_explodes_prediction() {
         "player must stay grounded near showcase gantries (never launched to atmosphere): alt={alt:.2} m"
     );
 }
+
+/// A machine bolted to a resting frame must not vanish because the frame parks unseen
+/// 3 km away: parked is absent for a while, not destroyed (mech #1).
+#[test]
+fn mech_parts_survive_host_parking() {
+    use super::tests::{above, world};
+    use creeer_math::glam::DVec3;
+
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    // A crate 4 km east, left to rest there.
+    w.apply(&Command::Crate(above(&w, 4_000.0, 0.6)), None).unwrap();
+    let frame = *w.ids().last().unwrap();
+    for _ in 0..180 {
+        for id in w.avatars() {
+            w.steer(id, &creeer_net::message::AvatarInput::default());
+        }
+        w.step();
+    }
+    let frame_pos = w.world.bodies[w.index(frame).unwrap()].structure.position[0];
+    let up = frame_pos.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let mount = |w: &mut super::ServerWorld, at: DVec3| {
+        w.apply_mech(
+            &MechCommand::MountAxle {
+                host: Some(frame),
+                at,
+                axis: east,
+                radius: 0.05,
+                length: 0.9,
+            },
+            None,
+        )
+        .expect("axle mounted on the frame");
+    };
+    mount(&mut w, frame_pos + up * 0.8);
+    mount(&mut w, frame_pos + east * 1.2 + up * 0.8);
+    for (axle, along) in [(1_u32, 0.0_f64), (2, 0.0)] {
+        w.apply_mech(
+            &MechCommand::Attach {
+                axle,
+                spec: MechSpec::Pulley { radius: 0.2 },
+                along,
+            },
+            None,
+        )
+        .expect("pulley attached");
+    }
+    w.apply_mech(
+        &MechCommand::LinkBelt {
+            a: 3,
+            b: 4,
+            pretension: 300.0,
+        },
+        None,
+    )
+    .expect("belt linked");
+    let view = w.mech_view();
+    assert_eq!(view.parts.len(), 4, "two axles and two pulleys mounted");
+    assert_eq!(view.belts.len(), 1);
+    let revision = w.mech_revision();
+    let run = |w: &mut super::ServerWorld, centres: &[DVec3]| {
+        for id in w.avatars() {
+            w.steer(id, &creeer_net::message::AvatarInput::default());
+        }
+        w.regions(centres);
+        w.step();
+    };
+    let mut ticks = 0;
+    while !w.is_parked(frame) {
+        run(&mut w, &[centre]);
+        ticks += 1;
+        assert!(ticks < 3_000, "the frame never parked");
+    }
+    assert!(w.index(frame).is_none(), "parked frame leaves the live ids");
+    for _ in 0..10 {
+        run(&mut w, &[centre]);
+    }
+    let view = w.mech_view();
+    assert_eq!(view.parts.len(), 4, "parked host keeps its machine: {view:?}");
+    assert_eq!(view.belts.len(), 1);
+    assert_eq!(
+        w.mech_revision(),
+        revision,
+        "parking must not delete (or revise) the machine"
+    );
+    // Coming back near puts the frame (and its machine) back.
+    let mut ticks = 0;
+    while w.index(frame).is_none() {
+        run(&mut w, &[frame_pos]);
+        ticks += 1;
+        assert!(ticks < 3_000, "the frame never came back");
+    }
+    for _ in 0..10 {
+        run(&mut w, &[frame_pos]);
+    }
+    let view = w.mech_view();
+    assert_eq!(
+        view.parts.len(),
+        4,
+        "machine still there after the frame returned"
+    );
+    assert_eq!(view.belts.len(), 1);
+}

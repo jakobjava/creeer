@@ -306,6 +306,15 @@ impl MechWorld {
             &mut out,
         );
         for island in &mut self.islands {
+            // An island whose every host is absent (parked with its island) is frozen, not
+            // stepped blind: its shafts keep the speeds they parked with (mech #1).
+            let active = island.axle_node.keys().any(|id| match self.parts[id].host {
+                MountHost::World => true,
+                MountHost::Entity(e) => host_pose(e).is_some(),
+            });
+            if !active {
+                continue;
+            }
             for (&axle_id, &node) in &island.axle_node {
                 island
                     .drivetrain

@@ -198,8 +198,29 @@ impl ServerWorld {
         if self.mech.world.is_empty() {
             return;
         }
-        let ids_present: std::collections::HashSet<u32> = self.ids.iter().map(|id| id.0).collect();
-        self.mech.world.retain_hosts(|e| ids_present.contains(&e));
+        // A parked (or returning) host is absent for a while, not destroyed: its machine
+        // stays mounted and resumes when the island comes back (mech #1).
+        let hosts: Vec<u32> = self
+            .mech
+            .world
+            .parts()
+            .filter_map(|p| match p.host {
+                MountHost::Entity(e) => Some(e),
+                MountHost::World => None,
+            })
+            .collect();
+        let present: std::collections::HashMap<u32, bool> = hosts
+            .into_iter()
+            .map(|e| {
+                (
+                    e,
+                    self.index(EntityId(e)).is_some() || self.is_parked(EntityId(e)),
+                )
+            })
+            .collect();
+        self.mech
+            .world
+            .retain_hosts(|e| present.get(&e).copied().unwrap_or(false));
         if self.mech.world.is_empty() {
             return;
         }
