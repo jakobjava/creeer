@@ -315,7 +315,7 @@ fn a_missed_blows_whoosh_is_air_noise_that_grows_with_speed_and_stops() {
         fast.peak,
         slow.peak
     );
-    let sound = alone(fast.clone(), RATE, 0.25);
+    let sound = alone(fast, RATE, 0.25);
     let loudest = sound.iter().fold(0.0f32, |m, s| m.max(s.abs()));
     assert!(loudest > 0.0, "the whoosh sounds");
     let mut voice = Voice::new(fast, RATE, 0);

@@ -40,7 +40,7 @@ pub(super) struct Swinging {
     due: u64,
     /// Whether its blow has fallen (landed or missed): a due tick passed while its cycle
     /// runs must not fall twice.
-    fell: bool,
+    done: bool,
     aim: Aim,
 }
 
@@ -191,7 +191,7 @@ impl ServerWorld {
             started,
             swing,
             due,
-            fell: false,
+            done: false,
             aim,
         });
     }
@@ -231,8 +231,8 @@ impl ServerWorld {
         self.misses.clear();
         let mut falling: Vec<Swinging> = Vec::new();
         for s in &mut self.swings {
-            if s.due <= self.tick && !s.fell {
-                s.fell = true;
+            if s.due <= self.tick && !s.done {
+                s.done = true;
                 falling.push(*s);
             }
         }

@@ -293,7 +293,12 @@ fn no_note_totals_work_or_weighs_an_outcome() {
         );
         assert!(!src.contains("g strip"), "a weighed strip remains");
     }
-    let (mut w, ada, t, tree, east) = super::trees_tests::feller();
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
+        .unwrap();
+    let (t, tree) = super::trees_tests::a_tree(&w);
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     let mut notes = Vec::new();
     for _ in 0..3 {

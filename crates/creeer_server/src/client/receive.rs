@@ -2,6 +2,7 @@
 //! view, the snapshots, and its own character's state only the server knows.
 
 use super::{Connection, Status, Welcome};
+use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
 use creeer_net::message::ServerMessage;
