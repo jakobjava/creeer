@@ -88,7 +88,7 @@ pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
                 distance: s,
                 seen: meant.seen,
             },
-            what: v.name(connection, &t),
+            what: v.name(&t),
             from_hands,
             in_reach: from_hands <= reach::REACH,
             loose: None,
@@ -133,7 +133,7 @@ fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
         Some(Kind::Body(Shape::Hull(_), _)) => "rock".into(),
         Some(Kind::Structure(_)) => "frame".into(),
         Some(Kind::Tree(t)) => format!("log, {:.0} m", t.to - t.from),
-        Some(Kind::Solid(s)) => format!("worked timber ({:.1} kg)", s.matter.mass),
+        Some(Kind::Solid(_)) => "worked timber".into(),
         None => "something".into(),
     }
 }

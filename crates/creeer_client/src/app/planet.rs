@@ -187,10 +187,8 @@ impl Running {
         planet.mech.draw_preview(&mut self.lines, &self.camera, c);
         crate::solid_view::SolidView::draw_planet(
             planet,
-            &self.camera,
             &mut self.renderer.meshes,
             &mut self.scene,
-            &mut self.lines,
         );
         // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {

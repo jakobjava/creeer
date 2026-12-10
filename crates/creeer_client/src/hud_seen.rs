@@ -130,8 +130,6 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         fastener: view.fastening.name().map(fastener_words),
         fly_tool: (!view.walking).then(|| tool_name(view)),
         lifts: (lifts, 2.0 * lifts),
-        planned_cut: view.solids.planned.map(crate::solid_view::work_label),
-        blade_turned: view.solids.blade_turned,
         aimed: None,
     };
     let Some(t) = target else {
@@ -192,7 +190,9 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         if let Some(Kind::Solid(sol)) = kind {
             aimed.part = true;
             aimed.mass = Some(sol.matter.mass);
-            name = format!("worked timber ({:.1} kg)", sol.matter.mass);
+            // Its mass is not known by sight (law 8, ADR-0053): it is felt when lifted,
+            // and then the hands' panel names what is held.
+            name = "worked timber".to_owned();
         }
         // Whether it is fastened to anything the client is not told: U is offered on any part.
         aimed.built = aimed.part;

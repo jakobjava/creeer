@@ -146,7 +146,6 @@ mod sandbox;
 mod settings;
 mod shimmer;
 mod solid_meshes;
-mod solid_preview;
 mod solid_view;
 mod sound_render;
 mod sounds;
