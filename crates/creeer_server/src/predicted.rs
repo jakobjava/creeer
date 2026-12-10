@@ -155,6 +155,9 @@ impl Predicted {
             thrust: input.thrust,
             load,
             stopping: input.stopping,
+            // No grip is simulated in the prediction (the load is not in this world),
+            // so there is no hands' reaction to brace against here.
+            brace: DVec3::ZERO,
         };
         let up = character::plumb(world, at);
         character::steer(world, 0, act, (up, water), &mut reactions);

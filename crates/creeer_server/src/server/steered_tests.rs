@@ -274,9 +274,12 @@ fn a_load_pushed_against_a_post_is_drawn_stopped_the_frame_it_is_aimed_there() {
     };
     let settled = into_post(&game, id);
     assert!(settled < 0.01, "settled clear of the post: {settled}");
-    let aim_past = -settled + 0.06;
+    // Aim 6 cm past the face as a fixed avatar-relative offset, held still: before the
+    // brace (character::Intent::brace) the push reaction crept ada backwards under the
+    // sustained grip pull and carried this aim — and the box — 62 mm short of the face
+    // however long it was held. Bracing holds her place, so the box rests at the face.
     game.clients[0].0.set_hold(Some(Hold {
-        offset: hold.offset + east * aim_past,
+        offset: hold.offset + east * (-settled + 0.06),
         ..hold
     }));
     game.run(1, super::still);
@@ -314,8 +317,21 @@ fn a_load_pushed_against_a_post_is_drawn_stopped_the_frame_it_is_aimed_there() {
     );
     assert!(deepest < 0.02, "drawn into the post at most {deepest} m");
     assert!(jump < 0.045, "a snap of {jump} m in one frame");
+    // At rest the box lies against the face, not merely clear of it: the server's own
+    // touch gap at the post (the narrow phase's measure, corner geometry included —
+    // the east-axis extent measure above reads ~10 mm past at this yaw) is within
+    // 5 mm of touching, and the drawn pose has come to the server's.
+    let rest_gap = {
+        let w = &game.server.world.world;
+        let idx = game.server.world.index(id).expect("there");
+        w.touching(idx, 0.01)
+            .iter()
+            .filter(|t| t.other.is_none() && t.normal.dot(east) < -0.5)
+            .map(|t| t.gap)
+            .fold(f64::INFINITY, f64::min)
+    };
     assert!(
-        pen < 0.01 && by_len.length() < 0.005 && by_turn < 1e-3,
-        "{pen} {by_len} {by_turn}"
+        rest_gap.abs() < 0.005 && by_len.length() < 0.005 && by_turn < 1e-3,
+        "rest gap {rest_gap} m, correction {by_len} {by_turn}, east pen {pen}"
     );
 }
