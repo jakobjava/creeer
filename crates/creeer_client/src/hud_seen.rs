@@ -117,21 +117,10 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
     let hands_part = held
         .and_then(kind_look)
         .is_some_and(|l| l.length >= PART && l.length >= SLENDER * l.thickness);
-    let placing = c.inventory.placing.is_some();
     let mut seen = Seen {
         walking: view.walking,
-        hands: c
-            .inventory
-            .hands
-            .as_ref()
-            .or_else(|| c.inventory.placing.as_ref().map(|p| &p.item))
-            .map(|h| h.word.clone()),
+        hands: c.inventory.hands.as_ref().map(|h| h.word.clone()),
         holding: view.holding.holding(),
-        placing,
-        spanning: placing && view.builder.span_a.is_some(),
-        placing_note: placing
-            .then(|| view.builder.preview.as_ref().and_then(|p| p.note.clone()))
-            .flatten(),
         braced: view.holding.braced(),
         pinned: view.holding.pinned(),
         hands_part,
@@ -218,15 +207,6 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
 /// What the hands hold, named as the crosshair names it (a pole, not a "stick" 1.6 m long).
 pub(crate) fn held_name(view: &PlanetView) -> Option<String> {
     let c = &view.session.connection;
-    if let Some(p) = &c.inventory.placing {
-        let kit = crate::kit_ui::by_shape(extents(&p.shape), p.item.mass);
-        let word = kit.map_or(p.item.word.as_str(), |k| k.name.as_str());
-        return Some(format!(
-            "{} ({:.0} kg)",
-            named(word, look(&p.shape), (false, kit.is_some()), 0.0),
-            p.item.mass
-        ));
-    }
     let word = &c.inventory.hands.as_ref()?.word;
     match c.own_load().and_then(|id| c.kinds.get(&id)) {
         Some(Kind::Body(shape, matter)) => {

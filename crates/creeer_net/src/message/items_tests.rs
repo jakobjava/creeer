@@ -30,11 +30,6 @@ fn item_messages_read_back_as_written() {
         ],
         open: Some((EntityId(9), crate::message::StoreView::default())),
         hands: Some(item("granite, 8 cm across")),
-        placing: Some(crate::message::PlacingView {
-            item: item("stringer"),
-            shape: crate::entity::Shape::Box(DVec3::new(1.5, 0.075, 0.0375)),
-            orientation: creeer_math::glam::DQuat::IDENTITY,
-        }),
     }));
     back(&ServerMessage::Inventory(
         crate::message::Inventory::default(),

@@ -68,11 +68,6 @@ impl Items {
 }
 
 /// `i` as a player sees it (a made thing in its head's colour).
-pub(super) fn describe_view(i: &Item, densities: Option<&Densities>) -> ItemView {
-    item_view(i, densities)
-}
-
-/// `i` as a player sees it (a made thing in its head's colour).
 fn item_view(i: &Item, densities: Option<&Densities>) -> ItemView {
     ItemView {
         text: describe(i),
@@ -119,12 +114,10 @@ impl ServerWorld {
         let hands = (self.carried(id))
             .and_then(|c| self.items.bodies.get(&c))
             .map(|i| item_view(i, d));
-        let placing = self.placing.get(&id).map(|h| h.view.clone());
         Inventory {
             pockets,
             open,
             hands,
-            placing,
         }
     }
 
@@ -135,7 +128,12 @@ impl ServerWorld {
             .collect()
     }
 
-    /// What avatar `id`'s pockets and placement carry hold (kg).
+    /// Total carried mass on avatar `id` (pockets, kg): its body's load.
+    pub(super) fn carried_mass(&self, id: EntityId) -> f64 {
+        self.items.load(id)
+    }
+
+    /// What avatar `id`'s pockets hold (kg).
     pub fn load(&self, id: EntityId) -> f64 {
         self.carried_mass(id)
     }

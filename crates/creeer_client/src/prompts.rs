@@ -53,12 +53,6 @@ pub struct Seen {
     /// Whether what the hands hold is steered by the mouse (the holding keys apply), and
     /// whether it is a part to build with (too big for a pocket).
     pub holding: bool,
-    /// Kinematic placement mode (`Builder`): crisp preview on surfaces or 2-click span.
-    pub placing: bool,
-    /// True while Point A is pinned for 2-click spanning.
-    pub spanning: bool,
-    /// Optional status note from the builder preview (e.g. span distance or too far).
-    pub placing_note: Option<String>,
     /// Whether it is braced still in world space (`H` or after `J`).
     pub braced: bool,
     /// Whether it is kept still where it is (a nail was driven into it while held: G lets go).
@@ -117,27 +111,8 @@ pub fn prompts(seen: &Seen) -> Prompts {
         out.hands.push(prompt(Action::WalkOrFly, "Walk"));
         return out;
     }
-    if seen.placing {
-        if let Some(note) = &seen.placing_note {
-            out.state.push(note.clone());
-        }
-        let mut add = |action, verb| out.hands.push(prompt(action, verb));
-        if seen.spanning {
-            add(Action::Use, "Place span (Point B)");
-            add(Action::Look, "Cancel pin");
-            add(Action::Roll, "Flat / on edge");
-            add(Action::Slide, "Slide overhang (Shift + Wheel)");
-            add(Action::Take, "Drop");
-        } else {
-            add(Action::Use, "Place here");
-            add(Action::Look, "Span A to B (pin Point A)");
-            add(Action::Slide, "Turn 15 deg (Ctrl: fine, Shift: slide)");
-            add(Action::StandOrLay, "Stand up / lay flat");
-            add(Action::Roll, "Flat / on edge");
-            add(Action::Take, "Drop");
-        }
-        return out;
-    }
+    // (The kinematic placement prompts are gone with the placement carry: what the
+    // hands hold is steered, and laid down by letting go — below.)
     if seen
         .aimed
         .is_some_and(|a| !a.in_reach && a.what != What::Ground)

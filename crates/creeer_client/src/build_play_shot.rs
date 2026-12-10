@@ -90,17 +90,7 @@ impl Player {
         let mut lines = DebugLines::default();
         let c = &self.view.session.connection;
         stress.draw(&mut scene, &self.meshes, c, &seen);
-        if self.view.builder.active() {
-            self.view.builder.draw(
-                &mut scene,
-                &mut lines,
-                self.meshes.cube,
-                self.meshes.cylinder,
-                self.meshes.sphere,
-            );
-        } else {
-            crate::builder_draw::draw_crossings(&mut lines, &camera, c);
-        }
+        crate::crossings::draw_crossings(&mut lines, &camera, c);
         // Everyone, the player too: in first person seen from within (`People::first_person`).
         let drawn = snapshot.people.clone();
         let own_key = (self.view.session.connection.welcome.as_ref()).map(|w| w.avatar.0);

@@ -42,6 +42,9 @@ const SQUAT_SPARE: f64 = 0.03;
 const EASY: f64 = 0.9;
 
 impl State {
+    // (Facing what is held is `facing.rs`'s attention law since the movement merge: the
+    // head leads, the trunk follows and the pelvis steps after it. The old `face_held`
+    // turn-to-load here is gone with it; the stoop and the arms' reach stay.)
     /// The stoop to what is held low this frame (`turns` given their bend at the waist and the
     /// head's look down): the lean at the hips (rad) and how far the hips are lowered (m).
     pub(super) fn stoop(
@@ -51,8 +54,8 @@ impl State {
         forward: DVec3,
         dt: f64,
     ) -> (f64, f64) {
-        let (lean, drop) = match self.held.filter(|_| self.holding) {
-            Some(load) => self.stoop_needed(&load, up, forward),
+        let (lean, drop) = match self.held.as_ref().filter(|_| self.holding) {
+            Some(load) => self.stoop_needed(load, up, forward),
             None => (0.0, 0.0),
         };
         // Each followed critically damped, stepped exactly (as `hips.rs`).
@@ -156,7 +159,7 @@ impl State {
     ) -> Vec<Frame64> {
         let step = if self.holding { dt } else { -dt } / REACHING;
         self.reaching = (self.reaching + step).clamp(0.0, 1.0);
-        let Some(load) = self.held.filter(|_| self.reaching > 0.0) else {
+        let Some(load) = self.held.as_ref().filter(|_| self.reaching > 0.0) else {
             (self.held, self.grasps, self.holds) = (None, [None; 2], [Hold::Relaxed; 2]);
             return bones;
         };
