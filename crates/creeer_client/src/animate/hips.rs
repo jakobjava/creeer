@@ -57,7 +57,15 @@ pub(super) fn needed(root: &Frame64, going: &Going, feet: &[Reached; 2], steppin
     for (side, foot) in feet.iter().enumerate() {
         if let (true, Through::Swing(s)) = (stepping, foot.through) {
             let (g, n) = foot.aimed;
-            let (lands, _) = feet::rolled(side, g, n, going.forward, Through::Stance(0.0), false);
+            let (lands, _, _) = feet::rolled(
+                side,
+                g,
+                n,
+                going.forward,
+                going.forward,
+                Through::Stance(0.0),
+                false,
+            );
             let then = need(side, lands, foot.lands_in);
             let ramp = s * s * (3.0 - 2.0 * s);
             // And reached now with a stance's bent knee as it comes down (reaching straight to the

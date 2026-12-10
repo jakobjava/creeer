@@ -20,24 +20,23 @@ pub enum Mode {
     Swimming,
 }
 
+/// Each foot's ankle: its place, its sole's normal and the way it points (world).
+pub type Ankles = [(DVec3, DVec3, DVec3); 2];
+
 /// A pose: the pelvis in the frame of the feet (`base`), the joints' turns, and each ankle with
-/// the normal its sole is turned to in the world (the feet belong to the ground: carried in the
-/// body's frame, a foot smoothed across a change would move with the body).
+/// the normal its sole is turned to and the way the foot points, in the world (the feet belong
+/// to the ground: carried in the body's frame, a foot smoothed across a change would move with
+/// the body, and a planted foot's pointing would turn with it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub root: Frame64,
     pub turns: [DQuat; 14],
-    pub ankles: [(DVec3, DVec3); 2],
+    pub ankles: Ankles,
 }
 
 impl Pose {
     /// `world` (the pelvis and ankles in the world) in the frame `base`.
-    pub fn local(
-        base: &Frame64,
-        root: Frame64,
-        turns: [DQuat; 14],
-        ankles: [(DVec3, DVec3); 2],
-    ) -> Self {
+    pub fn local(base: &Frame64, root: Frame64, turns: [DQuat; 14], ankles: Ankles) -> Self {
         let back = base.rotation.inverse();
         Self {
             root: Frame64::new(back * (root.position - base.position), back * root.rotation),
@@ -57,9 +56,9 @@ impl Pose {
         let mut out = skeleton::posed(root, &self.turns);
         for side in 0..2 {
             let hip = root.transform_point(joints[skeleton::HIP[side]].2);
-            let (ankle, n) = self.ankles[side];
+            let (ankle, n, foot_forward) = self.ankles[side];
             let n = n.normalize();
-            let (leg, _) = skeleton::leg(side, hip, ankle, forward, up, n);
+            let (leg, _) = skeleton::leg(side, hip, ankle, forward, up, n, foot_forward);
             out[skeleton::THIGH[side]] = leg[0];
             out[skeleton::SHANK[side]] = leg[1];
             out[skeleton::FOOT[side]] = leg[2];
@@ -73,7 +72,7 @@ impl Pose {
 struct Offsets {
     root: (Curve, Curve),
     turns: [Curve; 14],
-    ankles: [(Curve, Curve); 2],
+    ankles: [(Curve, Curve, Curve); 2],
     /// Time since the transition (s).
     since: f64,
 }
@@ -108,6 +107,7 @@ impl Offsets {
                 (
                     vector((w.0, o.0), (n.0, x.0)),
                     vector((w.1, o.1), (n.1, x.1)),
+                    vector((w.2, o.2), (n.2, x.2)),
                 )
             }),
             since: 0.0,
@@ -128,8 +128,12 @@ fn carried(before: &Pose, last: &Pose, between: f64, dt: f64, carry: DVec3) -> P
         ),
         turns: std::array::from_fn(|j| turn(before.turns[j], last.turns[j])),
         ankles: std::array::from_fn(|s| {
-            let ((p0, n0), (p1, n1)) = (before.ankles[s], last.ankles[s]);
-            (on(p0, p1) + carry, on(n0, n1).normalize_or(n1))
+            let ((p0, n0, f0), (p1, n1, f1)) = (before.ankles[s], last.ankles[s]);
+            (
+                on(p0, p1) + carry,
+                on(n0, n1).normalize_or(n1),
+                on(f0, f1).normalize_or(f1),
+            )
         }),
     }
 }
@@ -175,9 +179,10 @@ impl Smoother {
             for (turn, curve) in out.turns.iter_mut().zip(&o.turns) {
                 *turn = (curve.turn(t) * *turn).normalize();
             }
-            for (ankle, (p, n)) in out.ankles.iter_mut().zip(&o.ankles) {
+            for (ankle, (p, n, f)) in out.ankles.iter_mut().zip(&o.ankles) {
                 ankle.0 += p.offset(t);
                 ankle.1 = (ankle.1 + n.offset(t)).normalize_or(ankle.1);
+                ankle.2 = (ankle.2 + f.offset(t)).normalize_or(ankle.2);
             }
             if o.since >= BLEND {
                 self.offsets = None;
@@ -196,12 +201,13 @@ pub fn free(
     place: impl Fn(f64, f64) -> DVec3,
     time: f64,
     up: DVec3,
-) -> [(DVec3, DVec3); 2] {
+    forward: DVec3,
+) -> Ankles {
     let joints = bones::joints();
     std::array::from_fn(|side| {
         #[allow(clippy::cast_precision_loss)] // 0 or 1
         let ankle =
             root.transform_point(joints[skeleton::ANKLE[side]].2 + place(side as f64, time));
-        (ankle, up)
+        (ankle, up, forward)
     })
 }
