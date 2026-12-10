@@ -98,7 +98,7 @@ impl ServerWorld {
         let (_, gradient) = self.terrain.density_gradient(at);
         let up = gradient.try_normalize().unwrap_or_else(|| at.normalize());
         let inside = at - up * 0.02;
-        let Some(rock) = self.terrain.rock_at(inside) else {
+        let Some((rock, hit)) = self.terrain.rock_deposit(inside) else {
             return;
         };
         let rocks = &self.terrain.planet().geology.rocks;
@@ -121,7 +121,7 @@ impl ServerWorld {
                 dig::efficiency(dig::FINGERS, 1.0, ground, false),
                 excavation,
             );
-            self.dug(by, (at, inside), rock, volume);
+            self.dug(by, at, rock, hit, volume);
             return;
         };
         let volume = dig::dug(
@@ -136,7 +136,7 @@ impl ServerWorld {
         let impulse = 2.0 * energy / swing.speed.max(1e-9);
         let force = dig::peak_force(energy, volume, (impulse, super::making::CONTACT));
         self.binding_bears(by, force);
-        self.dug(by, (at, inside), rock, volume);
+        self.dug(by, at, rock, hit, volume);
     }
 
     /// The head that digs for avatar `by`: its hardness (Pa) and its tip's radius (m); none if
@@ -173,9 +173,19 @@ impl ServerWorld {
         }
     }
 
-    /// `volume` m³ of rock `rock` dug by `by` at `at` (`inside` the ground there): laid on its
-    /// spot's heap, and cut from the terrain at once by its spot's hole, grown.
-    fn dug(&mut self, by: EntityId, (at, inside): (DVec3, DVec3), rock: u16, volume: f64) {
+    /// `volume` m³ of rock `rock` dug by `by` at `at`, where `hit` is the deposit the
+    /// ground there sampled with, if any: laid on its spot's heap, and cut
+    /// from the terrain at once by its spot's hole, grown. The grade is that hit's: the
+    /// same slope-scaled sample that paid the rock (a full-cover resample would bury a
+    /// steep outcrop's deposit in soil and grade it average).
+    fn dug(
+        &mut self,
+        by: EntityId,
+        at: DVec3,
+        rock: u16,
+        hit: Option<creeer_terrain::geology::deposits::DepositHit>,
+        volume: f64,
+    ) {
         if volume.is_nan() || volume <= 0.0 {
             self.note(by, "it barely marked it".into());
             return;
@@ -185,11 +195,14 @@ impl ServerWorld {
             return;
         };
         // A blow's volume is centimetres across, a deposit's grade varies over metres: its
-        // centre's grade is its own.
-        let grade = (geology
-            .sample_at(inside, self.terrain.surface_height(inside))
-            .deposit)
-            .filter(|hit| geology.deposits[usize::from(hit.kind)].rock == rock)
+        // centre's grade is its own (the hit the rock was sampled with, above).
+        let grade = hit
+            .filter(|hit| {
+                geology
+                    .deposits
+                    .get(usize::from(hit.kind))
+                    .is_some_and(|d| d.rock == rock)
+            })
             .map_or(1.0, |hit| hit.grade);
         let swell = match r.strength {
             Strength::Solid { .. } => SWELL_ROCK,
