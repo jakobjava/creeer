@@ -104,17 +104,7 @@ impl Connection {
         // server's body stops, its plan — and the shown law — led it). Clamp the drawn
         // pose out of any overlap the world reports, deepest first, as in `stepped`.
         if let Some(p) = &self.predicted {
-            for _ in 0..4 {
-                let touches = p.touching_at(&s.probe.shapes, pose.position, pose.orientation);
-                let Some(deep) = touches
-                    .iter()
-                    .filter(|t| t.gap < -1e-9)
-                    .min_by(|a, b| a.gap.total_cmp(&b.gap))
-                else {
-                    break;
-                };
-                pose.position += deep.normal * (-deep.gap);
-            }
+            pose.position = super::push_out(p, &s.probe.shapes, pose.position, pose.orientation);
         }
     }
 

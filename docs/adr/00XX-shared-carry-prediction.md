@@ -84,11 +84,14 @@ Play tests over the slow, lossy link (100 ms each way, 30 ms jitter, 5 % loss), 
 
 ## Cost
 
-`cargo xtask loc`: production lines fall (server `hands_plan` −~130 net of the adapter,
-client `turn_alpha`/`stepped` copy deleted; `sim` gains the law and its tests, client gains
-the probe/touches/clamp). No new per-tick physics: `touching_at` is a bounded narrow-phase
-query (ground + statics + ≤12 predicted bodies) once per input and once per drawn frame
-while holding something, against shapes already replicated.
+`cargo xtask loc --since 483a213`: 212,301 → 212,902 lines (+601, of which ~200 are the
+new tests; production ≈ +400). The audit's −100 estimate assumed the client could call the
+prediction world's existing `supports`; it cannot (the load is never in that world), so the
+touch query (`touching_at`), the shape probe and the proxy clamp are new production code
+the estimate did not price, against ~220 lines deleted from the server/client copies of the
+law. No new per-tick physics: `touching_at` is a bounded narrow-phase query (ground +
+statics + ≤12 predicted bodies) once per input and once per drawn frame while holding
+something, against shapes already replicated.
 
 ## Limits
 

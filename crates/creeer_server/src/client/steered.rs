@@ -116,19 +116,7 @@ fn stepped(
                 rest_share: out.plan.rest_share,
             };
             if let Some(p) = predicted {
-                // Out of the deepest overlap, then re-ask (a face's corners report the same
-                // overlap several times; the deepest one is the penetration).
-                for _ in 0..4 {
-                    let touches = p.touching_at(&probe.shapes, centre + next.offset, next.turn);
-                    let Some(deep) = touches
-                        .iter()
-                        .filter(|t| t.gap < -1e-9)
-                        .min_by(|a, b| a.gap.total_cmp(&b.gap))
-                    else {
-                        break;
-                    };
-                    next.offset += deep.normal * (-deep.gap);
-                }
+                next.offset = push_out(p, &probe.shapes, centre + next.offset, next.turn) - centre;
             }
             next
         }
@@ -138,6 +126,29 @@ fn stepped(
         },
         _ => from,
     }
+}
+
+/// A shape at `(at, turn)` pushed out of the prediction world's overlaps (m): out of the
+/// deepest overlap, then re-asked (a face's corners report the same overlap several
+/// times; the deepest one is the penetration), at most four times.
+pub(super) fn push_out(
+    p: &crate::predicted::Predicted,
+    shapes: &[creeer_physics::world::shape::Shape],
+    mut at: DVec3,
+    turn: DQuat,
+) -> DVec3 {
+    for _ in 0..4 {
+        let touches = p.touching_at(shapes, at, turn);
+        let Some(deep) = touches
+            .iter()
+            .filter(|t| t.gap < -1e-9)
+            .min_by(|a, b| a.gap.total_cmp(&b.gap))
+        else {
+            break;
+        };
+        at += deep.normal * (-deep.gap);
+    }
+    at
 }
 
 /// The predicted avatar's `(centre, velocity, up)` in the world, while it is predicted.
