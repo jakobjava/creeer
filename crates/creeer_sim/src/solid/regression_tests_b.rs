@@ -338,7 +338,7 @@ fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
     );
 }
 
-/// Blocker 4 migration: bytes written by the pre-00XX encoder (extent
+/// Blocker 4 migration: bytes written by the pre-0052 encoder (extent
 /// flag 1: centre + scalar radius) still decode, to the oriented patch
 /// the old clip built from them (square axes from the normal), and cut
 /// exactly that patch. New bytes (flag 2) round-trip unchanged.

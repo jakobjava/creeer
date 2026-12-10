@@ -116,7 +116,7 @@ impl Encode for SolidCut {
                 match extent {
                     Some(e) => {
                         // Flag 2: the oriented rectangle (ADR-0052). Flag 1 was the
-                        // pre-00XX scalar square (centre + radius); the decoder
+                        // pre-0052 scalar square (centre + radius); the decoder
                         // below still reads it (migration), the encoder never
                         // writes it again.
                         w.u8(2);
@@ -186,7 +186,7 @@ impl Decode for SolidCut {
                 let kerf = r.finite()?;
                 let extent = match r.u8()? {
                     0 => None,
-                    // Legacy (pre-00XX, save/protocol v16-era): scalar square patch
+                    // Legacy (pre-0052, save/protocol v16-era): scalar square patch
                     // (centre, radius). It rebuilds as the oriented rectangle the
                     // old clip used: `along` is the normal's orthonormal vector
                     // (the old `plane_slab` square axes), both halves the radius,
