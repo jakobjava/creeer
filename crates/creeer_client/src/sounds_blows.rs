@@ -6,7 +6,7 @@
 //!
 //! [`Swing::to_blow`]: creeer_sim::strike::Swing::to_blow
 
-use crate::sounds::{Blow, Heard, Sounds};
+use crate::sounds::{Blow, Heard, LockedAim, Sounds};
 use creeer_math::Frame64;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::{EntityId, Kind};
@@ -83,17 +83,14 @@ impl Sounds {
     ) {
         let seed = self.next_seed();
         let Some(lib) = &self.lib else { return };
-        if let Some(spec) = crate::sounds_things::blow_for(
-            lib,
-            &self.extra,
-            h,
+        let hit = crate::sounds_things::BlowHit {
             swing,
             head,
             point,
             body,
             member,
-            seed,
-        ) {
+        };
+        if let Some(spec) = crate::sounds_things::blow_for(lib, &self.extra, h, hit, seed) {
             self.play(spec, h.ears.0);
         }
     }
@@ -107,7 +104,7 @@ impl Sounds {
     ) -> Option<(bool, DVec3, Option<EntityId>, Option<StruckMember>)> {
         let c = h.connection;
         let (point, body, was, member) = match &self.locked {
-            Some(locked) => locked.clone(),
+            Some(locked) => (locked.point, locked.body, locked.was, locked.member.clone()),
             None => {
                 let (point, body) = (h.aimed)()?;
                 let member = self.member_at(h, point, body);
@@ -155,9 +152,8 @@ impl Sounds {
         let c = h.connection;
         let dropped = c.reports_dropped();
         if dropped > self.dropped_seen {
-            self.blow_seen = self
-                .blow_seen
-                .saturating_sub((dropped - self.dropped_seen) as usize);
+            let drop = usize::try_from(dropped - self.dropped_seen).unwrap_or(usize::MAX);
+            self.blow_seen = self.blow_seen.saturating_sub(drop);
             self.dropped_seen = dropped;
         }
         let fresh: Vec<BlowReport> =
@@ -228,7 +224,12 @@ impl Sounds {
                     .and_then(|id| poses.get(&id))
                     .map(|p| Frame64::new(p.position, p.orientation));
                 let member = self.member_at(h, a.point, a.body);
-                (a.point, a.body, pose, member)
+                LockedAim {
+                    point: a.point,
+                    body: a.body,
+                    was: pose,
+                    member,
+                }
             });
             self.own_swing = c.captured_swing(avatar);
             self.sounded = None;

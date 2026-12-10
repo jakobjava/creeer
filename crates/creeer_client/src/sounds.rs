@@ -80,15 +80,9 @@ pub struct Sounds {
     pub(crate) note: Option<Instant>,
     pub(crate) blows: Vec<Blow>,
     pub(crate) swung: Option<f64>,
-    /// The aim locked when the player's swing began (its point, its body, that body's
-    /// frame then, and the member there if any): the blow is heard there, not on the
-    /// crosshair at blow time.
-    pub(crate) locked: Option<(
-        DVec3,
-        Option<EntityId>,
-        Option<creeer_math::Frame64>,
-        Option<creeer_net::message::StruckMember>,
-    )>,
+    /// The aim locked when the player's swing began: the blow is heard there, not on
+    /// the crosshair at blow time.
+    pub(crate) locked: Option<LockedAim>,
     /// The player's swing as captured when it began (its own clock; never retimed).
     pub(crate) own_swing: Option<creeer_server::client::CapturedSwing>,
     /// Whether this swing's blow has been sounded as landed (true) or missed (false);
@@ -119,6 +113,16 @@ impl std::fmt::Debug for Sounds {
             .field("cost", &self.cost)
             .finish_non_exhaustive()
     }
+}
+
+/// The aim locked when a swing began: its point (m, world), its body, that body's frame
+/// then, and the member there if the blow is on no body.
+#[derive(Clone)]
+pub(crate) struct LockedAim {
+    pub point: DVec3,
+    pub body: Option<EntityId>,
+    pub was: Option<creeer_math::Frame64>,
+    pub member: Option<creeer_net::message::StruckMember>,
 }
 
 /// The wind's key, and the most sounds of one kind asked for in a frame (a collapse).

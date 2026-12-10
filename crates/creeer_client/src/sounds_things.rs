@@ -304,20 +304,33 @@ impl Extra {
     }
 }
 
-/// A swing's blow on `(point, body)` or on `member` (a standing stem, a loose thing):
-/// its head's material and speed against what it struck there, whose modes ring. `swing`
-/// and `head` (kg) are the captured swing's — a made tool's own, never the catalogue's.
+/// What a swing's blow struck: its captured swing, its head piece's mass (kg), where
+/// (m, world), the body there or the member there when on no body.
+pub struct BlowHit<'a> {
+    pub swing: &'a creeer_sim::strike::Swing,
+    pub head: f64,
+    pub point: DVec3,
+    pub body: Option<EntityId>,
+    pub member: Option<&'a creeer_net::message::StruckMember>,
+}
+
+/// A swing's blow on its `hit`: its head's material and speed against what it struck
+/// there, whose modes ring. The swing is the captured one — a made tool's own, never
+/// the catalogue's.
 pub fn blow_for(
     lib: &Library,
     extra: &Extra,
     h: &Heard<'_>,
-    swing: &creeer_sim::strike::Swing,
-    head: f64,
-    point: DVec3,
-    body: Option<EntityId>,
-    member: Option<&creeer_net::message::StruckMember>,
+    hit: BlowHit<'_>,
     seed: u64,
 ) -> Option<VoiceSpec> {
+    let BlowHit {
+        swing,
+        head,
+        point,
+        body,
+        member,
+    } = hit;
     // The head as a steel block of its mass, struck along the line from the eyes.
     let side = creeer_math::det::cbrt(head / lib.tools().acoustic.density);
     let half = DVec3::new(1.5 * side, 0.5 * side, 0.4 * side);
