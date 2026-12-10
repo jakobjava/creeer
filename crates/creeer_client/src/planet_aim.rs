@@ -145,14 +145,13 @@ impl PlanetView {
     /// swing click right after picking up is armed at once (audit F6).
     pub fn carrying(&self) -> bool {
         let c = &self.session.connection;
-        let server = c.inventory.placing.is_some()
-            || matches!(
-                c.welcome.as_ref().and_then(|w| c.kinds.get(&w.avatar)),
-                Some(Kind::Character {
-                    carries: Some(_),
-                    ..
-                })
-            );
+        let server = matches!(
+            c.welcome.as_ref().and_then(|w| c.kinds.get(&w.avatar)),
+            Some(Kind::Character {
+                carries: Some(_),
+                ..
+            })
+        );
         let refused = c.refused.as_ref().map(|(_, t)| *t);
         self.holding.predicted_carrying(server, refused)
     }
@@ -163,12 +162,11 @@ impl PlanetView {
     /// derives from their shape and weight, never in a second, kinematic carry. (The
     /// placement-preview carry this replaced drew a translucent ghost with no hands on
     /// it, snapped flush to surfaces and spawned the real part on placing: what-you-see
-    /// was not what was simulated, LAWS 4. Its server command remains for its tests;
-    /// nothing here sends it any more.)
+    /// was not what was simulated, LAWS 4. It is deleted outright: protocol, server and
+    /// preview alike, 2026-12-10.)
     pub fn grab_or_drop(&mut self, camera: &Camera) {
         use creeer_net::message::{Command, Target};
         if self.carrying() {
-            self.builder.clear();
             self.holding.predict_drop();
             self.send(Command::Drop);
             return;

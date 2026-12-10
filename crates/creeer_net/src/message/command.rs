@@ -3,7 +3,7 @@
 use super::NONE;
 use crate::entity::EntityId;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
-use creeer_math::glam::{DQuat, DVec3};
+use creeer_math::glam::DVec3;
 
 /// What a client asks the world for (reliable).
 #[derive(Clone, Debug, PartialEq)]
@@ -78,12 +78,6 @@ pub enum Command {
     Unfasten(Target),
     /// Backfills round the part targeted where it stands in a hole: a post (G2.4).
     SetPost(Target),
-    /// Takes a loose building part cleanly out of active physics into kinematic placement carry
-    /// (keeping its real mass on the player while aiming a crisp placement preview).
-    TakeToPlace(Target),
-    /// Places the currently carried part at exact world pose `(at, turn)` with zero velocity,
-    /// returning it immediately to full physics simulation.
-    Place { at: DVec3, turn: DQuat },
     /// Composable mechanical power primitive action (G3.1, ADR-0045).
     Mech(super::MechCommand),
     /// Rotates the player's blade orientation 90° (false: across grain / cross-cut; true: along
@@ -249,15 +243,6 @@ impl Encode for Command {
                 w.u8(26);
                 w.put(target);
             }
-            Self::TakeToPlace(target) => {
-                w.u8(28);
-                w.put(target);
-            }
-            Self::Place { at, turn } => {
-                w.u8(29);
-                w.put(at);
-                w.put(turn);
-            }
             Self::Mech(mech) => {
                 w.u8(30);
                 w.put(mech);
@@ -331,11 +316,6 @@ impl Decode for Command {
             },
             26 => Self::Unfasten(r.get()?),
             27 => Self::SetPost(r.get()?),
-            28 => Self::TakeToPlace(r.get()?),
-            29 => Self::Place {
-                at: r.get()?,
-                turn: r.get()?,
-            },
             30 => Self::Mech(r.get()?),
             31 => Self::TurnBlade(r.u8()? != 0),
             _ => return Err(r.error("unknown command")),
