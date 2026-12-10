@@ -14,12 +14,12 @@ use std::f64::consts::TAU;
 /// Authoritative container of all mounted mechanical primitives and belts in a world.
 #[derive(Clone, Debug, Default)]
 pub struct MechWorld {
-    parts: BTreeMap<MechId, MechPart>,
-    belts: BTreeMap<u32, BeltLink>,
-    next_id: MechId,
-    next_belt: u32,
-    islands: Vec<Island>,
-    dirty: bool,
+    pub(super) parts: BTreeMap<MechId, MechPart>,
+    pub(super) belts: BTreeMap<u32, BeltLink>,
+    pub(super) next_id: MechId,
+    pub(super) next_belt: u32,
+    pub(super) islands: Vec<Island>,
+    pub(super) dirty: bool,
     /// Monotonic counter incremented on topology/brake/hook edits (for delta network sync).
     pub revision: u64,
 }
@@ -103,6 +103,15 @@ impl MechWorld {
         if kind.is_axle() {
             return None;
         }
+        // A circular blade's kerf is its steel plate plus tooth set: real blades run
+        // 2.2-6 mm across sizes; keep a mounted blade in that physical range.
+        let kind = match kind {
+            MechKind::Saw { radius, kerf } => MechKind::Saw {
+                radius,
+                kerf: kerf.clamp(0.0015, 0.008),
+            },
+            other => other,
+        };
         let parent = self.parts.get(&axle_id)?.clone();
         let MechKind::Axle { length, .. } = parent.kind else {
             return None;

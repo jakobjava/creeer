@@ -196,7 +196,16 @@ impl ServerWorld {
         attach(self, 16, MechSpec::Pulley { radius: 0.16 }, 0.05); // id 18
         axle(self, pt(self, 5.4, y3, 0.90), east, 0.04, 0.95); // id 19 (waist-high saw arbor)
         attach(self, 19, MechSpec::Pulley { radius: 0.16 }, 0.05); // id 20
-        attach(self, 19, MechSpec::Saw { radius: 0.28 }, -0.24); // id 21
+        // 560 mm mill blade: ~4 mm kerf (plate plus tooth set).
+        attach(
+            self,
+            19,
+            MechSpec::Saw {
+                radius: 0.28,
+                kerf: 0.004,
+            },
+            -0.24,
+        ); // id 21
         belt(self, 18, 20, 420.0);
 
         // ── Station 4 (y = +5.2): Overload Belt-Slip Rig (crank against braked output) ──────

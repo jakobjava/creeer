@@ -9,7 +9,7 @@ use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::shape::Shape;
 use creeer_sim::items::{Form, Item};
-use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, SolidCut, StemRing};
+use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, StemRing};
 use std::collections::BTreeMap;
 
 /// Number of polygon sides used when promoting a round log or standing trunk to `CurvedStem`.
@@ -86,14 +86,31 @@ impl ServerWorld {
         Some((encode_solid(solid), colour))
     }
 
+    /// Whether felled part `id` still carries branches (its crown mass is not in the stem
+    /// `ensure_solid` would promote). The hand path guards this (`try_limb_or_buck_crowned`);
+    /// the powered saw must guard it too, or promoting the part deletes the crown.
+    pub(super) fn has_kept_branches(&self, id: EntityId) -> bool {
+        let Some(part) = self.trees.parts.get(&id) else {
+            return false;
+        };
+        let Some(forest) = self.trees.forest.as_ref() else {
+            return false;
+        };
+        forest
+            .grow_part(part)
+            .is_some_and(|tree| !tree.kept(part).is_empty())
+    }
+
     /// Whether entity `id` is a loose wooden solid, felled log, or wooden item that a spinning
-    /// circular sawblade (`MechKind::Saw`) can physically slice.
+    /// circular sawblade (`MechKind::Saw`) can physically slice. A felled part still carrying
+    /// branches is not sawable: limbing or bucking it (the hand path) comes first, exactly as
+    /// for hand work.
     pub(super) fn is_sawable_timber(&self, id: EntityId) -> bool {
         if let Some(solid) = self.solids.bodies.get(&id) {
             return solid.grain.is_some();
         }
         if self.trees.parts.contains_key(&id) {
-            return true;
+            return !self.has_kept_branches(id);
         }
         if let Some(Item::Piece(piece, inside)) = self.items.bodies.get(&id)
             && inside.is_empty()
@@ -308,73 +325,5 @@ impl ServerWorld {
         }
         self.world.wake_near(pos, 2.0);
         spawned
-    }
-
-    /// Powered circular sawblade (`MechKind::Saw`) cutting: applies a real planar `SolidCut::Plane`
-    /// in the sawblade's exact world plane, splitting off whatever plank/slab thickness is fed past
-    /// the blade with conserved sawdust.
-    pub(super) fn advance_saw_cuts(&mut self, hits: &[creeer_sim::mech_world::SawHit]) {
-        for hit in hits {
-            let id = EntityId(hit.entity);
-            let Some(saw_part) = self.mech.world.part(hit.saw_id) else {
-                continue;
-            };
-            let (blade_pos, blade_axis) = (
-                saw_part.world_pos,
-                saw_part.world_axis.normalize_or(DVec3::X),
-            );
-            let depth = {
-                let entry = self.mech.saw_cuts.entry(id).or_default();
-                *entry += hit.cut_depth;
-                *entry
-            };
-            if depth < 0.04 {
-                continue;
-            }
-            let Some(mut solid) = self.ensure_solid(id) else {
-                continue;
-            };
-            let Some(idx) = self.index(id) else {
-                continue;
-            };
-            let s = &self.world.bodies[idx].structure;
-            let (pos, turn) = (s.position[0], s.orientation[0]);
-            let inv = turn.conjugate();
-            let plane_pt = inv * (blade_pos - pos);
-            let plane_n = (inv * blade_axis).normalize_or(DVec3::X);
-            let span = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
-            let through = depth >= span * 0.45;
-            let res = solid.apply(SolidCut::Plane {
-                point: plane_pt,
-                normal: plane_n,
-                kerf: 0.003,
-                extent: if through {
-                    None
-                } else {
-                    Some((plane_pt, depth.min(span)))
-                },
-                surface: FaceSurface::CutWood,
-            });
-            if !res.changed {
-                continue;
-            }
-            let dust_mass = res.removed_volume * solid.density;
-            let mat = solid.material.clone();
-            let density = solid.density;
-            if dust_mass > 1e-4 {
-                self.lay_wood_chips(&mat, density, dust_mass, blade_pos);
-            }
-            let count = self.commit_solid(id, solid);
-            if count >= 2 {
-                self.mech.saw_cuts.remove(&id);
-                for av in self.avatars() {
-                    if let Some(i) = self.index(av)
-                        && (self.world.bodies[i].structure.position[0] - blade_pos).length() < 8.0
-                    {
-                        self.note(av, format!("sawblade: cut into {count} pieces"));
-                    }
-                }
-            }
-        }
     }
 }

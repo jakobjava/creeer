@@ -41,8 +41,10 @@ pub enum MechKind {
         hammer_mass: f64,
         arm_len: f64,
     },
-    /// Spinning circular saw blade of `radius` (m) mounted on a shaft.
-    Saw { radius: f64 },
+    /// Spinning circular saw blade of `radius` (m) mounted on a shaft. `kerf` (m) is the width of
+    /// material the tooth set removes: for steel circular blades it runs about 2.2–3.2 mm on a
+    /// 254 mm table-saw blade (plate ~2.2 mm, tooth set ~1.4x), up to ~6 mm on large mill blades.
+    Saw { radius: f64, kerf: f64 },
 }
 
 impl MechKind {
@@ -79,7 +81,7 @@ impl MechKind {
                 (0.5 * mass * radius * radius).max(0.03)
             }
             Self::Cam { arm_len, .. } => (0.04 + 0.05 * arm_len * arm_len).max(0.04),
-            Self::Saw { radius } => {
+            Self::Saw { radius, .. } => {
                 let mass = PI * radius * radius * 0.004 * 7850.0;
                 (0.5 * mass * radius * radius).max(0.02)
             }
@@ -95,7 +97,9 @@ impl MechKind {
     pub fn radius(self) -> f64 {
         match self {
             Self::Axle { radius, .. } => radius.max(0.05),
-            Self::Gear { radius, .. } | Self::Pulley { radius } | Self::Saw { radius } => radius,
+            Self::Gear { radius, .. } | Self::Pulley { radius } | Self::Saw { radius, .. } => {
+                radius
+            }
             Self::Crank { arm_radius } => arm_radius,
             Self::Blades { length, .. } => length,
             Self::Winch { radius, .. } => radius,
@@ -213,13 +217,15 @@ pub struct CamStrike {
     pub energy: f64,
 }
 
-/// Saw contact cut progress on a timber body this tick.
+/// A spinning blade in contact with a timber body this tick. How much material the blade has
+/// taken is read from the body's own cut geometry (the server applies the blade's disc as a
+/// planar kerf), never accumulated here: a blade merely touching wood it is not fed into removes
+/// nothing further, however long it spins.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SawHit {
     pub saw_id: MechId,
     pub entity: u32,
     pub at: DVec3,
-    pub cut_depth: f64,
 }
 
 /// Everything produced by one mechanical step to feed back into physics & server logic.
