@@ -240,7 +240,7 @@ impl Connection {
             .and_then(|species| {
                 creeer_sim::surroundings::Surroundings::of(terrain.planet(), &species).ok()
             });
-        self.predicted = Some(Predicted::new(Arc::clone(&terrain), around));
+        self.predicted = Some(Predicted::new(Arc::clone(&terrain), around, data));
         self.terrain = Some(terrain);
     }
 

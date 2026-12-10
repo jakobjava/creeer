@@ -83,3 +83,4 @@ Status is the ADR's own header, shortened. "Partly superseded" means one decisio
 | [0053](0053-no-hidden-knowledge-hud.md) | No hidden knowledge on the client (LAWS.md law 8) | Accepted | The predicted chalk cut-line, coming-action labels and percentage throughs are deleted client-side; only honest sight remains. |
 | [0054](0054-strike-timing.md) | A blow lands when the swing lands: one timing law from the tool's inertia, shared by client and server |
 | [0055](0055-shared-carry-prediction.md) | The client steps the held load with the server's own carry law; legs brace against the push |
+| [0056](0056-matter-law.md) | One material law per material id: every number the solvers read is pack data (W3-1) | Accepted |

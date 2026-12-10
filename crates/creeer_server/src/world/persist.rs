@@ -12,17 +12,41 @@ use creeer_sim::save::{ParkedBody, Save, SavedMachine};
 use creeer_terrain::Terrain;
 use std::sync::Arc;
 
+/// Tags a world's fixed geometry with its ground surface values from pack data
+/// (none loaded: frictionless fixed geometry).
+pub(super) fn tag_ground(world: &mut World, densities: Option<&creeer_sim::items::kit::Densities>) {
+    if let Some(d) = densities {
+        d.apply_ground(world);
+    }
+}
+
 impl ServerWorld {
+    /// The material id of entity `id`'s solid or held head piece, where it has one.
+    pub(super) fn workpiece_material(&self, id: EntityId) -> String {
+        self.solids
+            .bodies
+            .get(&id)
+            .map(|s| s.material.clone())
+            .or_else(|| {
+                self.items
+                    .bodies
+                    .get(&id)
+                    .and_then(|i| i.head())
+                    .map(|h| h.material.clone())
+            })
+            .unwrap_or_default()
+    }
+
     /// The world a save holds, on `terrain` (its planet's; the save's edits replace its own).
     pub fn from_save(data: Arc<Data>, save: Save, terrain: Arc<Terrain>) -> Self {
         let water = save.water.clone();
         terrain.set_edits(save.edits);
         let mut world = save.world;
         if world.planet.is_none() {
-            // A version 1 save: no world was saved with it.
+            // A version 1 save: no world was saved with it. `with` tags the
+            // ground friction from pack data, as for a new world.
             world = World::new(DT);
             world.planet = Some(planet_gravity(terrain.planet()));
-            world.static_friction = 0.7;
         }
         let mut this = Self::with(data, terrain, world, save.planet, save.tick);
         this.next_id = save.next_id;

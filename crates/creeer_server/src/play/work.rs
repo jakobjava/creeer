@@ -52,7 +52,7 @@ pub fn work_world(terrain: Arc<Terrain>) -> ServerWorld {
                 crate::world::DT,
             );
             body.structure.orientation[0] = crate::things::upright(ground);
-            body.friction = 0.6;
+            w.tag_surface(&mut body, "spruce_c24");
             w.add_body(body, None);
         }
     }

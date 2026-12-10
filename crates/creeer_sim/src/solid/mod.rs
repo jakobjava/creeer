@@ -28,7 +28,7 @@ pub mod work;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;
 pub use section::CrossSection;
-pub use work::{WorkKind, WorkMaterial, WorkPlan, WorkTool, plan_cut};
+pub use work::{WorkKind, WorkPlan, WorkTool, plan_cut};
 
 use creeer_math::glam::{DMat3, DVec3};
 use creeer_physics::world::hull::Hull;

@@ -16,9 +16,12 @@ pub struct Body {
     pub solver: ImplicitSolver,
     /// Collision shapes and the nodes they belong to.
     pub shapes: Vec<(NodeId, Shape)>,
-    /// Coulomb friction coefficient of its surface.
+    /// Coulomb friction coefficient of its surface. Zero until tagged at build
+    /// from pack data (every game body is; a body without material data is a
+    /// validator error, not a silent default: untagged bodies are frictionless).
     pub friction: f64,
-    /// Coefficient of restitution of its surface (0: no bounce, 1: elastic).
+    /// Coefficient of restitution of its surface (0: no bounce, 1: elastic),
+    /// likewise tagged at build, zero until then.
     pub restitution: f64,
     /// What its surface is made of (contact stiffness, `surface.rs`).
     pub surface: Surface,
@@ -88,8 +91,8 @@ impl Body {
             solver: ImplicitSolver::new(&structure, Scheme::Newmark, dt, 1),
             structure,
             shapes,
-            friction: 0.5,
-            restitution: 0.2,
+            friction: 0.0,
+            restitution: 0.0,
             surface: Surface::STEEL,
             sleep: sleep::Sleep::default(),
             crushing: false,
