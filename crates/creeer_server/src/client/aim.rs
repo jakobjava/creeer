@@ -359,8 +359,6 @@ impl Connection {
 
 #[path = "aim_rays.rs"]
 mod rays;
-#[cfg(test)]
-use rays::capsule_ray;
 use rays::{member_ray, solid_ray};
 
 #[cfg(test)]

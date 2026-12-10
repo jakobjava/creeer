@@ -49,18 +49,6 @@ impl Frame64 {
         self.rotation * local
     }
 
-    /// Maps a point from parent to local coordinates.
-    #[inline]
-    pub fn inverse_transform_point(&self, parent: DVec3) -> DVec3 {
-        self.rotation.conjugate() * (parent - self.position)
-    }
-
-    /// Maps a direction from parent to local coordinates.
-    #[inline]
-    pub fn inverse_transform_vector(&self, parent: DVec3) -> DVec3 {
-        self.rotation.conjugate() * parent
-    }
-
     /// The frame that undoes this one: `f.inverse() * f == IDENTITY`.
     pub fn inverse(&self) -> Self {
         let rotation = self.rotation.conjugate();
@@ -140,12 +128,6 @@ mod tests {
     }
 
     proptest! {
-        #[test]
-        fn inverse_transform_undoes_transform(frame in arb_frame(), p in arb_vec(1e9)) {
-            let back = frame.inverse_transform_point(frame.transform_point(p));
-            assert_close(back, p, frame.position.length() + p.length());
-        }
-
         #[test]
         fn inverse_frame_composes_to_identity(frame in arb_frame(), p in arb_vec(1e9)) {
             let round_trip = (frame.inverse() * frame).transform_point(p);
