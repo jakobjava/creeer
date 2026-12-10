@@ -10,7 +10,7 @@
 
 use super::SaveError;
 use crate::solid::{FaceSurface, PlaneExtent, STEM_GEN, SolidBase, SolidBody, SolidCut, StemRing};
-use crate::trees::{Cut, Tree, chop};
+use crate::trees::{Cut, Tree};
 use creeer_math::codec::{DecodeError, Reader, Writer};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
@@ -108,7 +108,9 @@ pub fn standing_stem_solid(
             let from = DVec3::new(det::cos(notch.azimuth), det::sin(notch.azimuth), 0.0);
             let point = DVec3::new(0.0, 0.0, cut.z) + from * r;
             let edge = DVec3::Z.cross(from).normalize_or(DVec3::Y);
-            let half_angle = (0.5 * chop::OPENING).clamp(0.15, 0.6);
+            // Half the 45° notch opening the legacy summary was played
+            // with (pinned here: migration replays history as it was).
+            let half_angle = (0.5 * std::f64::consts::FRAC_PI_4).clamp(0.15, 0.6);
             solid.apply(SolidCut::Wedge {
                 point,
                 into: -from,
