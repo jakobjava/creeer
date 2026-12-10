@@ -1,6 +1,7 @@
 # G2 plan: building system
 
-Status: **in progress** (planned 2026-10-23). Branch `g2`, squash-merged into main as "G2" at its end.
+Status: **done/merged** (planned 2026-10-23).
+**Landed:** `main` "G2: building system, playability & G2P" (`6543bd4`, 2026-12-06), with G2.11 playability and the G2P TGS pass.
 
 G2's loop: **build a bridge or a tower by hand from the parts you have, load it, and watch it hold or collapse.** The first version is a log bridge over a gorge in survival, lashed and pegged. On a creative server it is nailed timber, shown with the stress overlay.
 
@@ -150,7 +151,7 @@ The user found holding "absolutely horrible" (things floated, were not held in t
 
 ### G2.11 Playability (after the user's review, 2026-11-13)
 
-The user found the game buggy, bad-looking, bad to play and not fun, and asked for almost everything the player interacts with to be massively improved, the bridge first, with The Enjenir as an orientation for building. Its plan, streams and rules: `docs/playability-plan.md`.
+The user found the game buggy, bad-looking, bad to play and not fun, and asked for almost everything the player interacts with to be massively improved, the bridge first, with The Enjenir as an orientation for building. Its plan, streams and rules: `docs/milestones/playability-plan.md`.
 
 ## Order
 

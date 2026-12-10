@@ -1,4 +1,4 @@
-//! Building by hand (G2.3, `docs/g2-plan.md`, ADR-0033): two parts touching are fastened where
+//! Building by hand (G2.3, `docs/milestones/done/g2-plan.md`, ADR-0033): two parts touching are fastened where
 //! the player points, with a fastener of the catalogue (`data/fasteners.ron`), after the time
 //! it takes. Fastened, they are one structure (`building_parts.rs`): a part's item becomes a
 //! member, its fastenings joints with laws from the fasteners and the parts' woods.

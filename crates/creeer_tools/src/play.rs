@@ -1,6 +1,6 @@
 //! `creeer_tools play [--short] [--check | --save-golden] [--gate] [--metrics <file>]
 //! [--only <name>] [--record <file>] [--replay <file>] [--headings <n>]` (G1.0,
-//! `docs/g1-plan.md`): the play scenes (`creeer_server::play::scenes`), headless over the real
+//! `docs/milestones/done/g1-plan.md`): the play scenes (`creeer_server::play::scenes`), headless over the real
 //! server path, each with its tick percentiles, its most work in a tick, its bandwidth and a
 //! hash of its end state.
 //! `PLAY_TRACE=<ms>` lists the ticks over that (2 ms if not a number; with the physics phases

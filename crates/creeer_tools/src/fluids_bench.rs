@@ -19,7 +19,7 @@ use creeer_terrain::{AtmosphereData, OceanData};
 use rayon::prelude::*;
 
 const DT: f64 = 1.0 / 60.0;
-/// Budgets on the minimum-spec CPU (docs/f6-plan.md), ms per 60 Hz tick.
+/// Budgets on the minimum-spec CPU (docs/milestones/done/f6-plan.md), ms per 60 Hz tick.
 const PIPES_MS: f64 = 1.0;
 const PANELS_MS: f64 = 0.2;
 const FLOATING_MS: f64 = 0.2;

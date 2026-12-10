@@ -2,7 +2,7 @@
 
 **Status:** accepted (2026-10-22, G1.6d done).
 
-**Context:** G1's re-plan (`docs/g1-plan.md`, principles 9â€“13). A survival player starts with nothing and must make tools. The user asked for flexible, attribute-driven systems: a tool's properties come from what it is made of, not from a list of tools, and the same system later takes forged and cast heads.
+**Context:** G1's re-plan (`docs/milestones/done/g1-plan.md`, principles 9â€“13). A survival player starts with nothing and must make tools. The user asked for flexible, attribute-driven systems: a tool's properties come from what it is made of, not from a list of tools, and the same system later takes forged and cast heads.
 
 **Builds on:** ADR-0027 (strikes, carrying), ADR-0028 (items), ADR-0029 (loose stones and branches).
 

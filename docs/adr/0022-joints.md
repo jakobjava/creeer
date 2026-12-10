@@ -1,7 +1,7 @@
 # ADR-0022: Joints
 
 - **Status:** Accepted (2026-10-18)
-- **Context:** G1.1 (`docs/g1-plan.md`). The physics had contacts and welded members but no articulation. The character's ragdoll needs it (G1.2), and so do carrying (a grab is a joint), ladders, and G2's hinges, pins and bearings.
+- **Context:** G1.1 (`docs/milestones/done/g1-plan.md`). The physics had contacts and welded members but no articulation. The character's ragdoll needs it (G1.2), and so do carrying (a grab is a joint), ladders, and G2's hinges, pins and bearings.
 - **Builds on:** ADR-0004 (the implicit step as an energy minimisation), ADR-0005 (contacts, the energy guard, the lagged refresh of friction's normal forces)
 - **Evidence:** `creeer_physics::world::joint` (tests in `joint/tests.rs`, `joint/tests/motion.rs`, `joint/rows.rs`), `creeer_sim::save::joint_tests`, `creeer_tools bench-spikes --only joints`
 

@@ -2,7 +2,7 @@
 
 **Status:** accepted (2026-10-23, G1.7 done).
 
-**Context:** G1's re-plan (`docs/g1-plan.md`, principles 9–11). Trees are the first material a player who has made a stone axe works: felling, limbing, bucking, logs for building and fire. The user asked for one generic system whose attributes make the variety ("make a generic system and then the improved world generation can use that system to have biomes with different trees (shape, colour, size, etc.)"). Trees cover the land in their millions, so they must cost nothing until touched (principle 5), and be the same for every player.
+**Context:** G1's re-plan (`docs/milestones/done/g1-plan.md`, principles 9–11). Trees are the first material a player who has made a stone axe works: felling, limbing, bucking, logs for building and fire. The user asked for one generic system whose attributes make the variety ("make a generic system and then the improved world generation can use that system to have biomes with different trees (shape, colour, size, etc.)"). Trees cover the land in their millions, so they must cost nothing until touched (principle 5), and be the same for every player.
 
 **Builds on:** ADR-0004 (beams: the section mechanics), ADR-0022 (joints: the hinge), ADR-0027 (strikes: a swing's energy), ADR-0029 (the ground's cells), ADR-0030 (edges: what a made tool cuts with).
 
