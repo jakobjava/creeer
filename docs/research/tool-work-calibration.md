@@ -108,12 +108,19 @@ laurel oak, stone needed +75 strokes on average over steel (+150 strokes,
 Elburg et al. (2015, *EXARC J.*): a 55 cm oak took <5 h with up to three
 people with stone adzes vs ~1 h for one experienced man with steel.
 **Pinned ratio [E] for the game's per-blow removed volume, same log:
-steel/stone ≈2.5–4.5**, from the stone tool's lower swing energy (a made
-output stone axe's effective blow energy is 124 J against the steel axe's
-218 J in `trees/tests_cut.rs`), its steeper macro edge angle (knapped core
-70°, flake margin 20–45° measured — `making.rs`; ground stone replicas
-~50–70°), shorter edge, and larger effective edge radius after use
-(§6). Section 7 decomposes the ratio so it is not a free constant.
+steel/stone inside the literature spread, ≈2.5–7** — the experiments
+above disagree by that much (fresh flake vs used ground stone, skill,
+hafting), and the test pins the spread rather than one experiment. It
+comes from the stone tool's lower swing energy (a made stone axe's
+effective blow energy is 124 J against the steel axe's 218 J in
+`trees/tests_cut.rs`), its steeper macro edge angle (knapped core 70°,
+flake margin 20–45° measured — `making.rs`; ground stone replicas
+~50–70°), shorter edge, and larger effective edge radius after use (§6).
+Section 7 decomposes it so it is not a free constant. The calibration
+test's used ground-stone tool (60°, 7 cm, 100 µm, 150 J) lands at
+≈6.6× removed volume per blow (depth ratio ≈0.48, amplified on a round
+log because a shallower bite engages a narrower chord), at the
+Saraydar & Shimada end of the spread.
 
 ## 4. Why 45° chips a wedge, and why along the grain it cleaves
 
@@ -275,10 +282,12 @@ energy in handle and trunk, sound and chip kinetic energy; 0.2–0.35 is the
 defensible band, and p∝√η, so the whole band moves p by only ±12%.
 The product η/SEVER_RATIO is the one genuinely calibrated combination; it
 is pinned by §3's anchors (p≈16 mm spruce at 241 J), not chosen per tool.
-Steel vs stone then *emerges*: E (241 vs ~150 J), θ (25° vs 60°), L
-(90 vs 70 mm) and m_r (1 vs 2.1 at 100 µm) give p_stone/p_steel ≈0.49 and
-removed-volume ratio ≈2.9 (§3's band), with no stone-specific constant.
-
+Steel vs stone then *emerges*:
+E (241 vs ~150 J), θ (25° vs 60°), L
+(90 vs 70 mm) and m_r (1 vs 2.1 at 100 µm) give p_stone/p_steel ≈0.48;
+on a round log the shallower stone bite also engages a narrower chord,
+so the removed-volume ratio the game applies is ≈6.6 (§3's band, at its
+Saraydar & Shimada end), with no stone-specific constant.
 **Cleave (wedge along grain).** Fracture energy to run the split:
 A_crack = η_f·E/G_Ic, with η_f = 0.45 (fraction of the blow that becomes
 fracture work; the rest drives the wedge and friction) and

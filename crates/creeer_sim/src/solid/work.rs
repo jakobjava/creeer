@@ -85,10 +85,13 @@ pub struct WorkPlan {
     pub guide: Option<(DVec3, DVec3)>,
 }
 
-/// Wedge friction on wood faces (ADR-0031).
-const WEDGE_FRICTION: f64 = 0.30;
-/// Calibrated chip volume ratio (ADR-0031: 30 cm spruce felled in ~150 steel axe blows).
-const CHIP_K: f64 = 0.26;
+mod calibration;
+use calibration::*;
+
+#[cfg(test)]
+#[path = "work_tests.rs"]
+mod tests;
+
 /// Bark thickness shaved in a local peel pass (m).
 pub const BARK_PEEL_DEPTH: f64 = 0.004;
 
@@ -128,7 +131,8 @@ pub fn plan_cut(
             return Err("too hard for this bit");
         }
         let area = std::f64::consts::PI * radius * radius;
-        let depth = (tool.energy / (area * mat.across * 0.5)).clamp(0.015, 0.25);
+        // Boring depth from `BORE_U_FACTOR`'s specific energy (J/m³).
+        let depth = (tool.energy / (area * mat.across * BORE_U_FACTOR).max(1.0)).clamp(0.005, 0.25);
         let p = hit.point;
         return Ok(WorkPlan {
             kind: WorkKind::Bore,
@@ -156,7 +160,9 @@ pub fn plan_cut(
             return Err("too soft to chip this stone");
         }
         let plane_n = (into + across_edge * 0.55).normalize();
-        let depth = (creeer_math::det::cbrt(tool.energy / mat.across) * 0.6).clamp(0.01, 0.08);
+        // E ≈ CHIP_VOLUME_FACTOR × σ_c × p³ (σ_c = mat.across, Pa).
+        let depth =
+            det::cbrt(tool.energy.max(0.0) / (mat.across * CHIP_VOLUME_FACTOR)).clamp(0.01, 0.08);
         let p = hit.point + into * (depth * 0.4);
         let span = (depth * 1.4).clamp(0.025, 0.14);
         return Ok(WorkPlan {
@@ -178,9 +184,16 @@ pub fn plan_cut(
         // Saw plane contains `into` and `edge`; its normal is `across_edge`.
         let normal = across_edge;
         let bounds = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
-        // Work per unit kerf area: kerf * across * 0.35.
-        let kerf_area = tool.energy / (kerf * mat.across * 0.35).max(1.0);
-        let reach = (kerf_area.sqrt() * 0.85).clamp(0.06, length.min(bounds + 0.05));
+        // Kerf volume a stroke removes: V = E / u_saw, with u_saw scaled
+        // from spruce by the species' `across` ratio (oak ≈2.6× spruce),
+        // and cheaper when ripping along the grain (research §5).
+        let mut u_saw = SAW_U_REF * (mat.across / SPRUCE_ACROSS_REF).max(0.1);
+        if solid.grain.is_some_and(|g| into.dot(g).abs() > 0.7) {
+            u_saw *= SAW_RIP_FACTOR;
+        }
+        let kerf_area = (tool.energy.max(0.0) / u_saw) / kerf.max(1e-6);
+        // Characteristic side (m) of the kerf-plane patch this stroke cuts.
+        let reach = kerf_area.sqrt().clamp(0.004, length.min(bounds + 0.05));
         let full_through = reach >= bounds * 0.45;
         let extent = if full_through {
             None
@@ -206,13 +219,21 @@ pub fn plan_cut(
     let ContactProfile::Wedge(wedge) = tool.profile else {
         return Err("it only bruised the bark: nothing sharp");
     };
-    // Sharpness attenuation: dull blades cut poorly (fixes edge.radius being ignored!).
-    let sharpness = 1.0 / (1.0 + wedge.radius / 0.0015);
-    let vol_budget = CHIP_K * tool.energy * sharpness
-        / (mat.across * (det::tan(0.5 * wedge.angle) + WEDGE_FRICTION));
-    if vol_budget <= 1e-7 {
-        return Err("too weak or dull to bite into the wood");
+    if !(tool.energy > 0.0) {
+        return Err("too weak to bite into the wood");
     }
+    // Dullness raises severing resistance as √edge-radius (calibration.rs).
+    let m_r = edge_multiplier(wedge.radius);
+    // Useful energy on a fresh surface is its normal component, E·cos²θ
+    // (θ from the surface normal); inside an existing notch the wedge faces
+    // are guided by the notch walls, so the blow's full energy drives in.
+    let normal_cos = (-into.dot(hit.normal)).clamp(0.0, 1.0);
+    let fresh = hit.surface != FaceSurface::CutWood;
+    let energy_useful = if fresh {
+        tool.energy * normal_cos * normal_cos
+    } else {
+        tool.energy
+    };
 
     // Check alignment of the blade edge (or strike direction) with the wood's grain direction!
     if let Some(grain) = solid.grain {
@@ -226,13 +247,30 @@ pub fn plan_cut(
                 .normalize_or_zero()
                 .max_or_any(across_edge);
             let bounds_span = solid.bounds().map_or(0.5, |(lo, hi)| (hi - lo).length());
-            // Real wood Mode-I cleavage fracture energy along grain: G_Ic ≈ 250–550 J/m²
-            // (Smith, Landis & Gong 2003). Once initiated by a wedge, a straight-grain split
-            // runs the length of a log or board cleanly (riving / firewood splitting).
-            let g_ic = (mat.cleave * 0.0009).max(180.0);
-            let cleave_area = (tool.energy * sharpness * 0.45) / g_ic;
-            let reach = (cleave_area / 0.22).clamp(0.25, bounds_span + 0.15);
-            let splits_whole = reach >= bounds_span * 0.22;
+            // Mode-I fracture energy along the grain (J/m²), scaled from
+            // green spruce by the species' `across` ratio. Once initiated
+            // by a wedge, a straight-grain split runs on (riving): the
+            // crack area this blow's fracture share can create is
+            // A = FRACTURE_SHARE·E/G_Ic, and its reach along the grain is
+            // A divided by the split's width across the solid (m).
+            let g_ic = CRACK_ENERGY_REF * (mat.across / SPRUCE_ACROSS_REF).max(0.1);
+            let cleave_area = energy_useful * FRACTURE_SHARE / g_ic;
+            // The crack's other dimension is along `into` (perpendicular to
+            // the grain): its width across the solid (m).
+            let width_dir = (into - grain * into.dot(grain))
+                .normalize_or_zero()
+                .max_or_any(cleave_normal);
+            let (grain_span, split_width) = solid.bounds().map_or((0.5, 0.22), |(lo, hi)| {
+                let ext = hi - lo;
+                (
+                    ext.x * grain.x.abs() + ext.y * grain.y.abs() + ext.z * grain.z.abs(),
+                    ext.x * width_dir.x.abs()
+                        + ext.y * width_dir.y.abs()
+                        + ext.z * width_dir.z.abs(),
+                )
+            });
+            let reach = (cleave_area / split_width.max(0.02)).clamp(0.10, grain_span + 0.15);
+            let splits_whole = reach >= grain_span * 0.9;
             let extent = if splits_whole {
                 None
             } else {
@@ -281,23 +319,40 @@ pub fn plan_cut(
         });
     }
 
+    // Glance-off on a fresh surface: without bite, the blade skates when
+    // tanθ > μ + bite/m_r (θ from the normal). Inside a notch the walls
+    // guide the wedge, so no check applies there.
+    if fresh {
+        let mu_eff = WEDGE_FRICTION + BITE_ACROSS / m_r;
+        let crit_cos = 1.0 / (1.0 + mu_eff * mu_eff).sqrt();
+        if normal_cos < crit_cos {
+            return Err("glanced off the surface: too shallow an angle to bite");
+        }
+    }
+
     // Default wedge across wood grain: crisp 45° V-shaped axe notch (ADR-0031) right at `hit.point`!
     let half_angle = (0.5 * wedge.angle)
         .clamp(0.30, 0.55)
         .max(0.5 * std::f64::consts::FRAC_PI_4);
     let half_width = (wedge.length * 2.5).clamp(0.16, 0.40);
-    // Use the solid's actual chord width along `edge` for energy -> depth so narrow saplings
-    // aren't penalized for empty air outside the trunk, while keeping `half_width` wide enough.
+    // Engaged edge length (m): the edge where the solid reaches, capped by
+    // the solid's actual span along `edge` so narrow saplings are not
+    // penalised for empty air outside the trunk.
     let solid_span = solid.bounds().map_or(2.0 * half_width, |(lo, hi)| {
         let ext = hi - lo;
         ext.x * edge.x.abs() + ext.y * edge.y.abs() + ext.z * edge.z.abs()
     });
-    // A V-notch entering a curved trunk or timber edge has mean chord width ~0.45 of the full span
-    // (matches ADR-0031 `chop::depth_of` cylindrical cap integral to within ~5%).
-    let cut_width = (solid_span * 0.45).clamp(wedge.length * 0.5, 2.0 * half_width);
-    // V-wedge volume V = cut_width * depth^2 * tan(half_angle) => solve depth!
-    let denom = cut_width * det::tan(half_angle);
-    let depth = (vol_budget / denom.max(1e-6)).sqrt().clamp(0.018, 0.14);
+    let engaged = wedge.length.min(solid_span).max(0.005);
+    // Penetration from the wedge-driving integral (research §7): driving
+    // the wedge to depth p against mean severing pressure σ̄ on both faces
+    // takes W(p) = σ̄·m_r·L_eng·(tan(θ/2) + μ)·p²; equate to the transferred
+    // share of the blow's useful energy and solve for p (m).
+    let sigma_bar = mat.across * SEVER_PRESSURE_RATIO;
+    let tan_half = det::tan((0.5 * wedge.angle).clamp(0.02, 1.20));
+    let denom = sigma_bar * m_r * engaged * (tan_half + WEDGE_FRICTION);
+    let depth = (BLOW_TRANSFER * energy_useful / denom.max(1e-9))
+        .sqrt()
+        .clamp(0.0015, 0.20);
     let line_half = half_width.min(0.18);
     let mouth_half = (depth * det::tan(half_angle)).clamp(0.012, 0.09);
     Ok(WorkPlan {
