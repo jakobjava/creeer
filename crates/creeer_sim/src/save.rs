@@ -1,45 +1,27 @@
 //! Saves: a world on a planet as a file, and the files of earlier versions read as they are
 //! now (migration).
 //!
-//! **Version 14** (G2.3): as version 13, with an optional section `BILT`: what each built
-//! structure is made of (`save/built.rs`).
-//!
-//! **Version 13** (G2.0): as version 12, the physics world's friction anchors keeping the
-//! inset of each bump of the ground they belong to (`WRLD`; ADR-0024's "G2.0: rest").
-//!
-//! **Version 12** (G1.5): as version 11, with an optional section `PITS`: what was dug and not
-//! yet cut from the terrain (`save/pits.rs`).
-//!
-//! **Version 11** (G1.7): as version 10, with an optional section `TREE`: what was done to the
-//! trees: cuts, the felled, felled trees' parts as bodies (`crate::trees`; `save/trees.rs`).
-//!
-//! **Version 10** (G1.6a): as version 9, with an optional section `ITEM`: the bodies that are
-//! items, and avatars' pockets (`crate::items`; `save/items.rs`).
-//!
-//! **Version 9** (G1.3c): as version 8, with an optional section `AGES`: each entity's age (its
-//! weathering and wear, `crate::ageing`; `save/ages.rs`).
-//!
-//! **Version 8** (G1): as version 7, the physics world keeping its joints (`WRLD`; ADR-0022), and
-//! an optional section `PEOP`: players' characters as people, their health and a fallen one's
-//! ragdoll (G1.2d; ADR-0023).
-//!
-//! **Version 7** (F7): as version 6, with an optional section `MACH`: the world's machines,
-//! each as its abstract self keeps it (`save/machines.rs`).
-//!
-//! **Version 6** (F7): as version 5, with an optional section `PARK`: the islands of bodies
-//! parked far from every player (`crate::lod`), as a physics world of their bodies in island
-//! order, then for each island its number of bodies, and for each body its entity id, whose
-//! avatar it is, and the water moving with its floating shapes.
-//!
-//! **Version 5** (F6): as version 4, the world keeping the elastic energy each contact held
-//! at the end of the last step (what the next step's energy guard holds its contacts, found anew,
-//! to: `creeer_physics::world::left`).
-//!
-//! **Version 4** (F6): as version 3, a structure's solver keeping the last step's external
-//! loads and torques (what its next Newmark step carries on, for the energy guard).
-//!
-//! **Version 3** (F6): as version 2, a member of a structure keeping its thermal elongation
-//! (after its plastic strain).
+//! **Version 16** (G3.1): as 15, plus optional `MECH`: the mounted mechanical primitives
+//! (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
+//! **Version 15**: as 14 (no format change recorded here). **Version 14** (G2.3): as 13,
+//! plus optional `BILT`: what each built structure is made of (`save/built.rs`).
+//! **Version 13** (G2.0): as 12, friction anchors keeping their ground bump's inset (`WRLD`;
+//! ADR-0024). **Version 12** (G1.5): as 11, plus optional `PITS`: dug, not yet cut
+//! (`save/pits.rs`). **Version 11** (G1.7): as 10, plus optional `TREE`: cuts, felled trees
+//! and their parts as bodies (`crate::trees`; `save/trees.rs`).
+//! **Version 10** (G1.6a): as 9, plus optional `ITEM`: item bodies and pockets
+//! (`crate::items`; `save/items.rs`). **Version 9** (G1.3c): as 8, plus optional `AGES`:
+//! each entity's age (`crate::ageing`; `save/ages.rs`). **Version 8** (G1): as 7, the
+//! physics world keeping its joints (`WRLD`; ADR-0022), plus optional `PEOP`: characters as
+//! people, health and a fallen one's ragdoll (G1.2d; ADR-0023).
+//! **Version 7** (F7): as 6, plus optional `MACH`: machines as their abstract selves
+//! (`save/machines.rs`). **Version 6** (F7): as 5, plus optional `PARK`: bodies parked far
+//! from every player (`crate::lod`), as a physics world of their bodies in island order,
+//! then per island its body count, and per body its id, avatar and floating water.
+//! **Version 5** (F6): as 4, the world keeping each contact's held elastic energy
+//! (`creeer_physics::world::left`). **Version 4** (F6): as 3, a structure's solver keeping
+//! the last step's loads and torques. **Version 3** (F6): as 2, a member keeping its
+//! thermal elongation (after its plastic strain).
 //!
 //! **Version 2** (F5): the signature `CREEERSV`, the version (u32, little-endian), then
 //! sections, each a four-letter tag and its bytes with their length:
@@ -69,6 +51,7 @@ mod ages;
 mod built;
 mod items;
 mod machines;
+mod mech;
 mod park;
 mod people;
 mod pits;
@@ -76,12 +59,13 @@ pub use built::SavedBuilt;
 mod trees;
 pub use items::SavedItems;
 pub use machines::SavedMachine;
+pub use mech::SavedMech;
 use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
 /// The version this game writes.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -122,6 +106,8 @@ pub struct Save {
     pub pits: Vec<(creeer_math::glam::DVec3, f64)>,
     /// What each built structure is made of (version 13, G2.3).
     pub built: Vec<SavedBuilt>,
+    /// The mounted mechanical primitives (version 16, G3.1).
+    pub mech: SavedMech,
 }
 
 /// A body parked far from every player, with what the world keeps of it.
@@ -185,7 +171,8 @@ impl Save {
             + u64::from(!self.items.is_empty())
             + u64::from(!self.trees.is_empty())
             + u64::from(!self.pits.is_empty())
-            + u64::from(!self.built.is_empty());
+            + u64::from(!self.built.is_empty())
+            + u64::from(!self.mech.is_empty());
         w.varint(sections);
         let mut meta = Writer::new();
         meta.put(&self.planet);
@@ -233,6 +220,9 @@ impl Save {
         if !self.built.is_empty() {
             section(&mut w, b"BILT", &built::built_bytes(&self.built));
         }
+        if !self.mech.is_empty() {
+            section(&mut w, b"MECH", &mech::mech_bytes(&self.mech));
+        }
         w.finish()
     }
 
@@ -267,6 +257,7 @@ fn from_v1(bytes: &[u8]) -> Result<Save, SaveError> {
         trees: SavedTrees::default(),
         pits: Vec::new(),
         built: Vec::new(),
+        mech: SavedMech::default(),
     })
 }
 
@@ -281,6 +272,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let (mut surr, mut park, mut mach, mut peop) = (None, None, None, None);
     let (mut ages, mut item, mut tree, mut pit) = (None, None, None, None);
     let mut bilt = None;
+    let mut mech_sec = None;
     for _ in 0..r.count(5)? {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("four bytes");
         let body = r.bytes_with_length()?;
@@ -298,6 +290,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
             b"TREE" => tree = Some(body),
             b"PITS" => pit = Some(body),
             b"BILT" => bilt = Some(body),
+            b"MECH" => mech_sec = Some(body),
             _ => {} // a later version's: not needed here
         }
     }
@@ -357,6 +350,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
+    let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {
@@ -380,6 +374,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         trees,
         pits,
         built,
+        mech,
     })
 }
 
@@ -391,5 +386,8 @@ mod decoded;
 mod joint_tests;
 #[cfg(test)]
 mod machine_tests;
+#[cfg(test)]
+#[path = "save/mech_tests.rs"]
+mod mech_fixture_tests;
 #[cfg(test)]
 mod tests;

@@ -43,6 +43,8 @@ pub enum MechSpec {
     },
     Saw {
         radius: f64,
+        /// The blade's kerf width (m): the material its tooth set removes.
+        kerf: f64,
     },
 }
 

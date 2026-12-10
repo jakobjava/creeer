@@ -270,6 +270,8 @@ impl MechPlacer {
             },
             MechTool::Saw => MechSpec::Saw {
                 radius: self.saw_radius,
+                // A standard full-kerf 254 mm steel blade: 2.2 mm plate, ~3.2 mm tooth set.
+                kerf: 0.0032,
             },
             _ => return None,
         })
