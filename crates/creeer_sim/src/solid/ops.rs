@@ -1,8 +1,9 @@
 //! Geometric cutting operations on [`SolidBody`]: convex-volume subtraction (`Wedge`, `Plane`,
 //! `Bore`), local bark peeling (`Peel`), and coplanar cell coalescing.
 
-use super::clip::{ConvexCell, FaceSurface, split_cell};
-use super::{MAX_VISUAL_CELLS, SolidBody, SolidCut};
+use super::clip::{ConvexCell, FaceSurface};
+use super::subtract::{Plane, subtract_k};
+use super::{MAX_VISUAL_CELLS, PlaneExtent, SolidBody, SolidCut};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
@@ -144,60 +145,62 @@ impl SolidBody {
                 next.push(cell);
                 continue;
             }
-            if is_disjoint(&cell, planes) {
-                next.push(cell);
-                continue;
-            }
-            let mut inside = Some(cell.clone());
-            let mut outside_parts: Vec<ConvexCell> = Vec::new();
-            for &(normal, offset) in planes {
-                let Some(cur) = inside.take() else { break };
-                let (in_half, out_half) = split_cell(&cur, normal, offset, cut_surface);
-                if let Some(out) = out_half {
-                    outside_parts.push(out);
-                }
-                inside = in_half;
-            }
-            if let Some(removed) = inside {
+            let sub = subtract_k(cell, planes, cut_surface);
+            if sub.removed.is_some() || sub.culled {
                 changed = true;
+            }
+            if let Some(removed) = &sub.removed {
                 for (i, f) in removed.faces.iter().enumerate() {
                     if f.surface == FaceSurface::Bark {
                         bark_removed += removed.face_area(i);
                     }
                 }
-                next.extend(outside_parts);
-            } else {
-                // Cell did not intersect K at all: keep unsplit!
-                next.push(cell);
             }
+            next.extend(sub.kept);
         }
         self.cells = next;
         (changed, bark_removed)
     }
 
-    /// Shaves `depth` m off every `Bark` face within `radius` of `point`, converting it to
-    /// `FaceSurface::CutWood`.
+    /// Shaves `depth` m off the `Bark` faces a peel stroke touches: the
+    /// front-facing bark faces within `radius` of `point`, and only the
+    /// material inside the `point ± radius` box (C4). The shave plane is
+    /// therefore never infinite across a cell, a face on the far side of
+    /// a thin plate is not a target, and a split that removes only dust
+    /// keeps the remaining core. Returns `(any_changed, bark_area_removed)`.
     fn apply_peel(&mut self, point: DVec3, radius: f64, depth: f64) -> (bool, f64) {
         if !(radius > 0.0 && depth > 0.0) {
             return (false, 0.0);
         }
-        let r_vec = DVec3::splat(radius);
+        let lo = point - DVec3::splat(radius);
+        let hi = point + DVec3::splat(radius);
         let r2 = radius * radius;
+        let box_planes: Vec<Plane> = vec![
+            (DVec3::X, hi.x),
+            (DVec3::NEG_X, -lo.x),
+            (DVec3::Y, hi.y),
+            (DVec3::NEG_Y, -lo.y),
+            (DVec3::Z, hi.z),
+            (DVec3::NEG_Z, -lo.z),
+        ];
         let mut changed = false;
         let mut bark_area = 0.0;
         let mut next = Vec::with_capacity(self.cells.len());
 
-        for mut cell in self.cells.drain(..) {
-            if !cell.overlaps_box(point - r_vec, point + r_vec, 1e-4) {
+        for cell in self.cells.drain(..) {
+            if !cell.overlaps_box(lo, hi, 1e-4) {
                 next.push(cell);
                 continue;
             }
-            let targets: Vec<(DVec3, f64, f64)> = cell
+            // Front-facing bark faces near the point: a face whose outward
+            // normal points away from the centre cannot be the surface the
+            // tool grazes (the far side of a thin plate, C4).
+            let targets: Vec<(DVec3, f64)> = cell
                 .faces
                 .iter()
-                .enumerate()
-                .filter(|(_, f)| f.surface == FaceSurface::Bark)
-                .filter_map(|(i, f)| {
+                .filter(|f| f.surface == FaceSurface::Bark)
+                .filter(|f| f.normal.dot(point - cell.centroid) > 0.0)
+                .filter_map(|f| {
                     #[allow(clippy::cast_precision_loss)]
                     let fc = f.ring.iter().map(|&v| cell.vertices[v]).sum::<DVec3>()
                         / f.ring.len() as f64;
@@ -205,47 +208,45 @@ impl SolidBody {
                         || f.ring
                             .iter()
                             .any(|&v| cell.vertices[v].distance_squared(point) <= r2);
-                    near.then(|| (f.normal, f.offset, cell.face_area(i)))
+                    near.then_some((f.normal, f.offset))
                 })
                 .collect();
             if targets.is_empty() {
                 next.push(cell);
                 continue;
             }
-            let mut survived = true;
-            for (normal, offset, area) in targets {
-                if let (Some(kept), Some(_)) =
-                    split_cell(&cell, normal, offset - depth, FaceSurface::CutWood)
-                {
-                    cell = kept;
-                    changed = true;
-                    bark_area += area;
-                } else {
-                    // Thin cell peeled completely through; drop it.
-                    changed = true;
-                    bark_area += area;
-                    survived = false;
+            let mut pieces = vec![cell];
+            for (normal, offset) in targets {
+                // K = {x | normal·x >= offset - depth} ∩ box: the local patch.
+                let mut planes = vec![(-normal, -(offset - depth))];
+                planes.extend_from_slice(&box_planes);
+                let mut kept_pieces = Vec::with_capacity(pieces.len() + 2);
+                for piece in pieces {
+                    let sub = subtract_k(piece, &planes, FaceSurface::CutWood);
+                    if sub.removed.is_some() || sub.culled {
+                        changed = true;
+                    }
+                    if let Some(removed) = &sub.removed {
+                        for (i, f) in removed.faces.iter().enumerate() {
+                            if f.surface == FaceSurface::Bark {
+                                bark_area += removed.face_area(i);
+                            }
+                        }
+                    }
+                    kept_pieces.extend(sub.kept);
+                }
+                pieces = kept_pieces;
+                if pieces.is_empty() {
                     break;
                 }
             }
-            if survived {
-                next.push(cell);
-            }
+            next.extend(pieces);
         }
         self.cells = next;
         (changed, bark_area)
     }
 }
 
-/// Exact separating-plane quick reject: returns true if all vertices of `cell` lie strictly
-/// outside (`n · v >= d`) at least one half-space of `K`.
-fn is_disjoint(cell: &ConvexCell, planes: &[(DVec3, f64)]) -> bool {
-    planes
-        .iter()
-        .any(|&(n, d)| cell.vertices.iter().all(|&v| n.dot(v) >= d - 1e-9))
-}
-
-type Plane = (DVec3, f64);
 type Aabb = (DVec3, DVec3);
 
 /// Builds the 5 half-space planes and conservative AABB for a V-wedge.
@@ -286,31 +287,49 @@ fn wedge_planes(
 }
 
 /// Builds the 2 (or 6, if bounded) half-space planes for a planar kerf cut.
+/// A bounded patch is the caller's oriented rectangle (M1): `along` is
+/// re-orthogonalised against the normal and `across` rebuilt as
+/// `normal x along`, so the footprint reaches exactly the planned
+/// extents along the blade axes instead of an arbitrarily rotated square.
 fn plane_slab(
     point: DVec3,
     normal: DVec3,
     kerf: f64,
-    extent: Option<(DVec3, f64)>,
+    extent: Option<PlaneExtent>,
 ) -> Option<(Vec<Plane>, Option<Aabb>)> {
     let n = normal.normalize_or_zero();
     if n == DVec3::ZERO || !kerf.is_finite() {
         return None;
     }
-    let h = (kerf * 0.5).max(1e-4);
+    // Kerf floor 2 um total: above the severance touch tolerance (1 um,
+    // section.rs) and the split epsilon, below any real blade (M3).
+    let h = (kerf * 0.5).max(1e-6);
     let d0 = n.dot(point);
     let mut planes = vec![(n, d0 + h), (-n, -d0 + h)];
-    let aabb = if let Some((center, radius)) = extent {
-        if !radius.is_finite() || radius <= 1e-4 {
+    let aabb = if let Some(e) = extent {
+        if !(e.half_along.is_finite() && e.half_across.is_finite())
+            || e.half_along <= 1e-4
+            || e.half_across <= 1e-4
+        {
             return None;
         }
-        let u = n.any_orthonormal_vector();
-        let v = n.cross(u);
-        planes.push((u, u.dot(center) + radius));
-        planes.push((-u, (-u).dot(center) + radius));
-        planes.push((v, v.dot(center) + radius));
-        planes.push((-v, (-v).dot(center) + radius));
-        let pad = DVec3::splat(radius + h + 0.05);
-        Some((center - pad, center + pad))
+        let along = (e.along - n * e.along.dot(n)).normalize_or_zero();
+        if along == DVec3::ZERO {
+            return None;
+        }
+        let across = n.cross(along);
+        for (dir, half) in [
+            (along, e.half_along),
+            (-along, e.half_along),
+            (across, e.half_across),
+            (-across, e.half_across),
+        ] {
+            planes.push((dir, dir.dot(e.center) + half));
+        }
+        // Exact AABB of the rotated rectangle (plus slab half-thickness).
+        let ext = along.abs() * e.half_along + across.abs() * e.half_across;
+        let pad = ext + DVec3::splat(h + 0.05);
+        Some((e.center - pad, e.center + pad))
     } else {
         None
     };
@@ -318,6 +337,11 @@ fn plane_slab(
 }
 
 /// Builds `(sides + 2)` half-space planes and AABB for an N-sided cylindrical bore prism.
+/// The prism is **inscribed** in the bit circle: flats sit at the apothem
+/// `radius cos(pi/n)` and corners exactly on `radius`, so no corner cuts
+/// past the bit the energy budget paid for (M1). The removed section is
+/// the inscribed polygon, `(n/2) r^2 sin(2 pi/n)` — 90% of `pi r^2` at
+/// 8 sides, 97.5% at 16 — never more.
 fn bore_planes(
     point: DVec3,
     axis: DVec3,
@@ -329,7 +353,9 @@ fn bore_planes(
     if ax == DVec3::ZERO || !(radius > 1e-4 && depth > 1e-4) {
         return None;
     }
-    let n = usize::from(sides.clamp(5, 12));
+    let n = usize::from(sides.clamp(3, 32));
+    #[allow(clippy::cast_precision_loss)]
+    let apothem = radius * det::cos(std::f64::consts::PI / n as f64);
     let u = ax.any_orthonormal_vector();
     let v = ax.cross(u);
     let mut planes = Vec::with_capacity(n + 2);
@@ -337,7 +363,7 @@ fn bore_planes(
         #[allow(clippy::cast_precision_loss)]
         let theta = std::f64::consts::TAU * (k as f64) / (n as f64);
         let dir = u * det::cos(theta) + v * det::sin(theta);
-        planes.push((dir, dir.dot(point) + radius));
+        planes.push((dir, dir.dot(point) + apothem));
     }
     planes.push((ax, ax.dot(point + ax * depth)));
     planes.push((-ax, (-ax).dot(point - ax * 0.05)));

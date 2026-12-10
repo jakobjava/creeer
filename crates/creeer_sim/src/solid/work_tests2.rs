@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
-use crate::solid::{SolidBase, SolidHit, StemRing};
+use crate::solid::{PlaneExtent, SolidBase, SolidHit, StemRing};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
@@ -77,7 +77,9 @@ fn chip_depth_matches_the_pre_0048_behaviour() {
     assert_eq!(plan.kind, WorkKind::Chip);
     // Depth is encoded as span = 1.4·p in the cut's extent (unclamped here).
     let SolidCut::Plane {
-        extent: Some((_, span)),
+        extent: Some(PlaneExtent {
+            half_along: span, ..
+        }),
         ..
     } = plan.cut
     else {
@@ -170,13 +172,16 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         wedge_tool(STEEL, 2.0),
     )
     .expect("tiny cleave");
+    // The crack patch runs `reach` along the grain centred on the hit, so
+    // its half-extent along the grain is reach/2 (ADR-00XX patch).
     let SolidCut::Plane {
-        extent: Some((_, reach)),
+        extent: Some(PlaneExtent { half_along, .. }),
         ..
     } = tiny.cut
     else {
         panic!("tiny cleave must carry its reach");
     };
+    let reach = half_along * 2.0;
     println!("tiny cleave reach {reach:.4} m");
     assert!((0.006..=0.02).contains(&reach), "{reach}");
 }
