@@ -11,6 +11,7 @@ pub mod clip;
 pub mod codec;
 pub(crate) mod hulls;
 pub mod ops;
+pub(crate) mod ops_planes;
 pub(crate) mod plastic;
 #[cfg(test)]
 mod regression_tests;
