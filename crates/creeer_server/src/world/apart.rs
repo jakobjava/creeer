@@ -4,7 +4,8 @@
 //! record (its elements' woods; the items it was made of stay with the first, for G2.6).
 //! Hands holding a node of the structure as it was follow that node to its piece (and let go
 //! if the node was dropped with its piece): the pieces renumber their nodes, so a stale
-//! `(load, node)` would grip another node, or none where it stands.
+//! `(load, node)` would grip another node, or none where it stands. What clients were told
+//! of the grip (`Carry::told`) is retaken for the piece, in its node 0's frame.
 
 use super::building::Built;
 use super::*;
@@ -63,6 +64,12 @@ impl ServerWorld {
                         let c = self.carrying.get_mut(&by).expect("a carrier");
                         c.load = id;
                         c.node = node;
+                        drop(c);
+                        // What clients were told names the load in its node 0's frame:
+                        // retaken for the piece, as when the grip was first taken (else
+                        // `tell_grips`' due-check, which never compares the load, leaves
+                        // them drawing the hands on the frame as it was).
+                        self.grip_taken(by);
                         self.changed.extend([by, id]);
                         self.items.changed.insert(by);
                     }

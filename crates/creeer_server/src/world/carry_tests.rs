@@ -328,6 +328,14 @@ fn holding_a_frame_that_comes_apart_keeps_the_hands_on_its_piece() {
     assert_ne!(carried, above, "the far pole is its own entity now");
     let c = w.carrying.get(&ada).expect("carrying");
     assert_eq!(c.node, local, "the hands on the renumbered held node");
+    // Clients were told follows the piece at once: the told grip names its load in the
+    // piece's node 0 frame, not the frame as it was (else they draw the hands on the
+    // other piece until the grip moves enough to be told again).
+    let told = w.told_grip(ada).expect("told of the grip");
+    assert_eq!(
+        told.load, carried,
+        "clients told of the piece the hands now hold, not the frame as it was"
+    );
     let i = w.index(carried).expect("its piece");
     let now = w.world.bodies[i].structure.position[local];
     assert!(
