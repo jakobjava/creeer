@@ -55,6 +55,18 @@ fn bouncing(t: f64) -> BodyState {
     )
 }
 
+/// Gliding at 20 m/s: in a stall the run-on stops 10 ticks' travel (3.3 m) out
+/// while the body goes on, so the correction on resuming is metres.
+fn fast_gliding(t: f64) -> BodyState {
+    let spin = DVec3::new(0.0, 0.0, 2.0);
+    BodyState::new(
+        DVec3::new(20.0 * t, 10.0, 0.0),
+        DQuat::from_scaled_axis(spin * t),
+        (DVec3::new(20.0, 0.0, 0.0), spin),
+        false,
+    )
+}
+
 fn received(ticks: impl Iterator<Item = u32>) -> Receiver {
     let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
     for tick in ticks {
@@ -109,6 +121,8 @@ fn past_the_newest_it_runs_on_freely_then_eases_to_a_stop() {
 }
 
 struct Frame {
+    /// Local tick (sum of the frame steps and the phase) after this frame's advance.
+    local: f64,
     drawn: f64,
     newest: u32,
     dev: f64,
@@ -116,30 +130,60 @@ struct Frame {
 }
 
 /// Plays `total` local ticks against snapshots sent every other tick, delivered at
-/// the local ticks `arrival` names (`None`: lost). The sender is acked only for what
-/// was delivered, as a real one is. Returns every frame and the clock's end state.
+/// the local ticks `arrival` names (`None`: lost), one frame (one local tick) at a
+/// time. The sender is acked only for what was delivered, as a real one is.
+/// Returns every frame and the clock's end state.
 fn drive(
     truth: fn(f64) -> BodyState,
     total: u32,
     arrival: impl Fn(u32, u32) -> Option<u32>,
 ) -> (Vec<Frame>, Playback) {
+    drive_frames(truth, total, 1.0, 0.0, |tick, k| {
+        arrival(tick, k).map(f64::from)
+    })
+}
+
+/// As [`drive`], at frames of `step` local ticks (2 at 30 fps, 1 at 60, 5⁄12 at
+/// 144) offset by `phase` ticks from the snapshot grid: arrivals are delivered at
+/// the first frame at or after the local tick `arrival` names, as a real client
+/// only ever sees packets at its own frames.
+fn drive_frames(
+    truth: fn(f64) -> BodyState,
+    total: u32,
+    step: f64,
+    phase: f64,
+    arrival: impl Fn(u32, u32) -> Option<f64>,
+) -> (Vec<Frame>, Playback) {
     let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
     let mut playback = Playback::new(DT);
-    let mut pending: Vec<(u32, Vec<u8>)> = Vec::new();
+    playback.advance(phase, &receiver);
+    let mut pending: Vec<(f64, Vec<u8>)> = Vec::new();
     let mut frames = Vec::new();
-    for frame in 0..=total {
-        if frame % 2 == 0 {
-            let tick = frame;
-            let state = truth(f64::from(tick) * DT);
-            let bytes = sender.write(tick, 0, &[(EntityId(1), state, 1.0)], (usize::MAX, &[]));
-            if let Some(at) = arrival(tick, tick / 2) {
+    let mut next_send = 0u32;
+    let mut frame = 0u32;
+    loop {
+        let local = phase + f64::from(frame + 1) * step;
+        if local > f64::from(total) + step {
+            break;
+        }
+        // Sent when the frame starts (local - step), delivered by its end.
+        while next_send <= total && f64::from(next_send) <= local - step {
+            let state = truth(f64::from(next_send) * DT);
+            let bytes = sender.write(
+                next_send,
+                0,
+                &[(EntityId(1), state, 1.0)],
+                (usize::MAX, &[]),
+            );
+            if let Some(at) = arrival(next_send, next_send / 2) {
                 pending.push((at, bytes));
             }
+            next_send += 2;
         }
         // Deliver everything due, in send order (the pending list is in send order).
         let mut rest = Vec::new();
         for (at, bytes) in std::mem::take(&mut pending) {
-            if at <= frame {
+            if at <= local {
                 let tick = receiver.read(&bytes).expect("a snapshot").tick;
                 sender.ack(tick);
             } else {
@@ -147,15 +191,17 @@ fn drive(
             }
         }
         pending = rest;
-        let drawn = playback.advance(1.0, &receiver);
+        let drawn = playback.advance(step, &receiver);
         let newest = receiver.newest().map_or(0, |s| s.tick);
         let pose = playback.sample(&receiver).get(&EntityId(1)).copied();
         frames.push(Frame {
+            local,
             drawn,
             newest,
             dev: playback.rate_dev(),
             pose,
         });
+        frame += 1;
     }
     (frames, playback)
 }
@@ -251,12 +297,12 @@ fn a_stall_eases_and_blends_back_without_a_pop() {
         largest_step = largest_step.max(step);
     }
     // A frame's travel at top speed and top clock rate is about 0.18 m; blending a
-    // correction of well under SNAP metres over BLEND_TICKS (0.3 s) peaks near
-    // 1.9*offset/0.3 s more. Anything near SNAP metres in one frame would be a pop.
+    // correction of a few tenths of a metre over BLEND_TICKS (0.4 s) peaks near
+    // 1.9*offset/0.4 s more. Anything approaching a metre in one frame would be a pop.
     assert!(largest_step < 0.45, "step of {largest_step} m in one tick");
     // The truth itself peaks at 50 m/s² and 316 m/s³ through the reversal; the
     // clock adds ~1 m/s² and ~120 m/s³, blending a few tenths of a metre over
-    // 0.3 s adds up to ~13 m/s² and ~450 m/s³. The bounds leave room for all of
+    // 0.4 s adds up to ~14 m/s² and ~375 m/s³. The bounds leave room for all of
     // that and for quantisation, and nothing else.
     let (accel, jerk) = worst_accel_jerk(&frames, 120);
     assert!(accel < 120.0, "acceleration {accel} m/s² at {speed} m/s");
@@ -275,3 +321,5 @@ fn a_stall_eases_and_blends_back_without_a_pop() {
     let error = (frames[settled].pose.expect("drawn").position - truth).length();
     assert!(error < 0.02, "{error} m off after blending");
 }
+
+mod blend;

@@ -22,11 +22,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How far behind the server the client draws at the least (ticks: two snapshots,
-/// 67 ms; `creeer_net::interp::MIN_DELAY`, grown by the jitter buffer when the link
-/// needs it).
-pub const DELAY: f64 = creeer_net::interp::MIN_DELAY;
-
 /// Where the connection stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {

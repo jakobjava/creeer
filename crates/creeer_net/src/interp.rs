@@ -11,9 +11,9 @@
 //! so instead of a lurch. Past the newest snapshot a body runs on at its velocity for
 //! [`EXTRAPOLATE`] ticks, then eases to a stop over [`TAPER`] more; when snapshots
 //! resume, the difference between where it was drawn and where they put it is blended
-//! away over [`BLEND_TICKS`] ticks along a quintic curve matching its offset,
-//! velocity and acceleration there, so there is no pop and no step in them either
-//! (past [`SNAP`] metres or [`SNAP_TURN`] radians it is a jump, drawn at once).
+//! away along a quintic curve matching its offset, velocity and acceleration there
+//! (C² at both ends), over at least [`BLEND_TICKS`] ticks and longer for a larger
+//! correction, so there is no pop and no step in any of them.
 //!
 //! All times here are server ticks unless said otherwise; `dt` is seconds a tick.
 
@@ -36,7 +36,9 @@ const JITTER_GAIN: f64 = 2.0;
 /// (1/8: a time constant of eight snapshots, about a quarter of a second at 30 a
 /// second), so one bunched arrival does not step the clock.
 const PHASE_PER_SNAPSHOT: f64 = 0.125;
-/// Ticks of lag error that ask for the full rate deviation below.
+/// The lag error (ticks) the commanded rate deviation is proportional to: at
+/// `DEV_TAU` ticks of error it would ask for a deviation of 1.0, so it saturates
+/// at [`MAX_DEV`] from `DEV_TAU` · `MAX_DEV` = 7.5 ticks of error on.
 const DEV_TAU: f64 = 30.0;
 /// The fastest the drawn clock may run relative to the local clock (a drawing speed
 /// of 0.75 to 1.25): time dilation, used to catch up and to grow the buffer.
@@ -54,13 +56,9 @@ pub const EXTRAPOLATE: f64 = 4.0;
 /// of this again: a body held long enough stops [`EXTRAPOLATE`] + `TAPER` / 2 ticks'
 /// travel past the newest snapshot, 10 ticks in all).
 const TAPER: f64 = 12.0;
-/// Ticks over which a resumed snapshot's correction is blended away (0.4 s).
+/// The fewest ticks over which a resumed snapshot's correction is blended away
+/// (0.4 s); a larger correction takes longer (`clock::Playback::blend_span`).
 const BLEND_TICKS: f64 = 24.0;
-/// A correction past this (m) is a jump, drawn at once (a teleport, a respawn: the
-/// same bound as the predicted avatar's slide in `predict::Smoothing`).
-const SNAP: f64 = 2.0;
-/// A turning correction past this (rad) likewise.
-const SNAP_TURN: f64 = 1.0;
 
 /// Where an entity is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
