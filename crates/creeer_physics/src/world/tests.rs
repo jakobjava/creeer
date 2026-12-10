@@ -366,3 +366,41 @@ fn a_resting_stack_sleeps_and_wakes_when_hit() {
         "the top box was pushed"
     );
 }
+
+/// A crate asleep on a body that is taken out of the world (a fallen person's segment when
+/// she rises) must fall, not float where the support was: removal wakes what it held up.
+#[test]
+fn a_crate_on_a_removed_body_falls_when_its_support_gives_way() {
+    let mut world = World::new(DT);
+    world.statics.push(ground());
+    // Body 0: the support (1 m at y=0.5); body 1: the crate asleep on it (centre y=1.5).
+    world.add(Body::rigid(
+        Shape::Box {
+            half: DVec3::splat(0.5),
+        },
+        100.0,
+        DVec3::Y * 0.5,
+        DT,
+    ));
+    world.add(Body::rigid(
+        Shape::Box {
+            half: DVec3::splat(0.5),
+        },
+        10.0,
+        DVec3::Y * 1.5,
+        DT,
+    ));
+    for _ in 0..240 {
+        world.step();
+    }
+    assert_eq!(world.sleeping(), 2, "both settled asleep");
+    world.retain_bodies(|i, _| i != 0);
+    for _ in 0..180 {
+        world.step();
+    }
+    let y = world.bodies[0].structure.position[0].y;
+    assert!(
+        (y - 0.5).abs() < 0.02,
+        "the crate floats at y={y} where its support was, not at its rest height 0.5"
+    );
+}
