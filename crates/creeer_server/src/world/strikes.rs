@@ -51,7 +51,7 @@ pub(super) struct Swinging {
     at_start: DVec3,
 }
 
-/// [`Blow`], [`Miss`] and [`Report`] live in `strikes_fall` (where swings fall).
+// [`Blow`], [`Miss`] and [`Report`] live in `strikes_fall` (where swings land).
 
 /// Ticks in `seconds`, rounded.
 fn ticks(seconds: f64) -> u64 {

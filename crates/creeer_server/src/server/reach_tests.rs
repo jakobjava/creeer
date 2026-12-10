@@ -212,8 +212,8 @@ fn the_striker_is_told_her_landed_blow_and_her_miss() {
             .0
             .blow_reports
             .iter()
-            .cloned()
-            .find(|r| r.who == ada);
+            .find(|&r| r.who == ada)
+            .cloned();
         if told.is_some() {
             break;
         }
@@ -256,8 +256,8 @@ fn the_striker_is_told_her_landed_blow_and_her_miss() {
             .0
             .blow_reports
             .iter()
-            .cloned()
-            .find(|r| r.who == ada);
+            .find(|&r| r.who == ada)
+            .cloned();
         if told.is_some() {
             break;
         }
