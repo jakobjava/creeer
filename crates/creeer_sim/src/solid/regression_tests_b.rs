@@ -269,3 +269,59 @@ fn m8_small_section_utilisation_counts_bending() {
         "rim-loaded twig: utilisation {u} vs axial-only {axial_only} (bending lost?)"
     );
 }
+
+/// Blocker 4 migration: bytes written by the pre-00XX encoder (extent
+/// flag 1: centre + scalar radius) still decode, to the oriented patch
+/// the old clip built from them (square axes from the normal), and cut
+/// exactly that patch. New bytes (flag 2) round-trip unchanged.
+#[test]
+fn legacy_plane_extent_bytes_decode_to_the_same_patch() {
+    use creeer_math::codec::{Reader, Writer};
+    // Hand-write the old encoding of a bounded kerf on a beam.
+    let normal = DVec3::X;
+    let mut w = Writer::new();
+    w.u8(1); // SolidCut::Plane tag
+    w.put(&DVec3::ZERO);
+    w.put(&normal);
+    w.f64(0.004); // kerf
+    w.u8(1); // legacy extent flag
+    w.put(&DVec3::ZERO);
+    w.f64(0.09); // scalar radius (m)
+    w.put(&FaceSurface::CutWood);
+    let bytes = w.finish();
+    let mut r = Reader::new(&bytes);
+    let cut: SolidCut = r.get().expect("legacy plane decodes");
+    let SolidCut::Plane { extent, .. } = &cut else {
+        panic!("a plane cut");
+    };
+    let e = extent.expect("bounded legacy patch");
+    assert_eq!(e.center, DVec3::ZERO);
+    assert_eq!(e.half_along, 0.09);
+    assert_eq!(e.half_across, 0.09);
+    assert_eq!(e.along, normal.any_orthonormal_vector());
+    // It cuts the old square patch: kerf * (2r)^2 inside the beam face.
+    let mut beam = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(0.10, 0.10, 1.0),
+            surface: FaceSurface::Bark,
+        },
+        "spruce",
+        450.0,
+        Some(DVec3::Z),
+    );
+    let res = beam.apply(cut.clone());
+    assert!(res.changed);
+    let expected = 0.004 * 0.18 * 0.18;
+    assert!(
+        (res.removed_volume - expected).abs() < 1e-9,
+        "removed {} want {expected}",
+        res.removed_volume
+    );
+    // Re-encoded in the new format it decodes back to the same cut.
+    let mut w = Writer::new();
+    w.put(&cut);
+    let bytes = w.finish();
+    let mut r = Reader::new(&bytes);
+    let back: SolidCut = r.get().expect("new plane decodes");
+    assert_eq!(back, cut);
+}
