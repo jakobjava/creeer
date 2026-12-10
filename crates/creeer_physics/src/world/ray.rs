@@ -48,8 +48,22 @@ fn hit_box(o: DVec3, d: DVec3, centre: DVec3, turn: DQuat, half: DVec3) -> Optio
         }
         far = far.min(b);
     }
-    if near > far || far < 0.0 || near < 0.0 {
+    if near > far || far < 0.0 {
         return None;
+    }
+    if near < 0.0 {
+        // The origin is inside: it meets the box at once, through its nearest face
+        // (the axis of least penetration), as every shape answers alike.
+        let mut nearest = (f64::INFINITY, 0, 1.0);
+        for k in 0..3 {
+            let pen = half[k] - lo[k].abs();
+            if pen < nearest.0 {
+                nearest = (pen, k, if lo[k] < 0.0 { -1.0 } else { 1.0 });
+            }
+        }
+        let mut n = DVec3::ZERO;
+        n[nearest.1] = nearest.2;
+        return Some((0.0, turn * n));
     }
     let mut n = DVec3::ZERO;
     n[axis] = -ld[axis].signum();
@@ -84,7 +98,21 @@ fn hit_hull(
             far = far.min(t);
         }
     }
-    (near <= far && near >= 0.0).then(|| (near, turn * normal))
+    if near <= far && near >= 0.0 {
+        Some((near, turn * normal))
+    } else if near < 0.0 && near <= far {
+        // Inside: the face whose plane the origin is closest behind (maximal value).
+        let face = hull
+            .faces()
+            .iter()
+            .max_by(|a, b| {
+                (a.normal.dot(lo) - a.offset).total_cmp(&(b.normal.dot(lo) - b.offset))
+            })
+            .expect("a hull has faces");
+        Some((0.0, turn * face.normal))
+    } else {
+        None
+    }
 }
 
 /// A ray against a ball.
@@ -96,7 +124,10 @@ fn hit_ball(o: DVec3, d: DVec3, centre: DVec3, radius: f64) -> Option<(f64, DVec
         return None;
     }
     let t = (-b - disc.sqrt()).max(0.0);
-    Some((t, (m + d * t).normalize_or_zero()))
+    // Inside (t clamped to 0) the radial direction at the origin; at the very centre
+    // there is none, so against the ray: never the zero vector.
+    let n = (m + d * t).normalize_or_zero();
+    Some((t, if n == DVec3::ZERO { -d } else { n }))
 }
 
 /// A ray against a capsule of `radius` (m) round the segment `(a, b)`: where the ray from
@@ -129,7 +160,14 @@ pub fn capsule_ray(
     let t = (t_closest - (r2 - gap2).sqrt()).max(0.0);
     let hit = origin + dir * t;
     let sh = ((hit - a).dot(axis) / l2.max(1e-30)).clamp(0.0, 1.0);
-    let normal = (hit - (a + axis * sh)).normalize_or_zero();
+    // On the axis itself (inside, at the centre) there is no radial direction: against
+    // the ray, never zero, as for a ball.
+    let radial = hit - (a + axis * sh);
+    let normal = if radial.length_squared() > 0.0 {
+        radial.normalize()
+    } else {
+        -dir
+    };
     Some((t, normal))
 }
 
@@ -212,8 +250,12 @@ impl World {
         for s in &self.statics {
             match s {
                 StaticShape::Plane { normal, offset } => {
+                    let side = normal.dot(origin) - offset;
                     let dn = normal.dot(d);
-                    if dn < 0.0 {
+                    if side <= 0.0 {
+                        // Inside the solid (or on it): met at once, any way it points.
+                        offer(&mut best, 0.0, *normal, None);
+                    } else if dn < 0.0 {
                         let t = (offset - normal.dot(origin)) / dn;
                         if t >= 0.0 {
                             offer(&mut best, t, *normal, None);
@@ -279,6 +321,15 @@ pub fn ground_ray(
     })
 }
 
+/// `g` as a unit vector, or `fallback` when `g` is the zero vector (at a ground centre).
+fn unit_or(g: DVec3, fallback: DVec3) -> DVec3 {
+    if g.length_squared() > 0.0 {
+        g.normalize()
+    } else {
+        fallback
+    }
+}
+
 /// A ray marched over the ground's density (a distance to first order) within `length`:
 /// where it crosses the surface, and the normal there.
 fn march(
@@ -299,13 +350,13 @@ fn march(
         if v <= 0.0 {
             hi = t;
             if t == 0.0 {
-                return Some((0.0, g.normalize_or_zero()));
+                return Some((0.0, unit_or(g, -d)));
             }
         } else {
             lo = t;
         }
         if hi - lo <= SURFACE || v.abs() <= SURFACE * g.length() {
-            return (v <= SURFACE * g.length()).then(|| (t, g.normalize_or_zero()));
+            return (v <= SURFACE * g.length()).then(|| (t, unit_or(g, -d)));
         }
         let slope = g.dot(d);
         let newton = (slope < 0.0).then(|| t - v / slope);
@@ -321,7 +372,7 @@ fn march(
         }
     }
     hi.is_finite()
-        .then(|| (hi, density(hi).1.normalize_or_zero()))
+        .then(|| (hi, unit_or(density(hi).1, -d)))
 }
 
 #[cfg(test)]

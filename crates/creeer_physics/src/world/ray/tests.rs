@@ -239,6 +239,61 @@ fn a_ground_ray_passes_the_bodies_by() {
     assert!(world.ground_ray(o, DVec3::NEG_Y, 2.5).is_none());
 }
 
+/// A ray starting inside a shape meets it at once, whatever the shape: distance 0 and
+/// the nearest surface's outward normal (unit), never a miss or a zero normal.
+#[test]
+fn a_ray_from_inside_a_shape_meets_it_at_once() {
+    let half = DVec3::new(0.3, 0.2, 0.4);
+    let inside = DVec3::new(0.1, 0.05, 0.0);
+    let ball = Shape::Sphere { radius: 0.5 };
+    let (t, n) = ball.ray(DVec3::ZERO, DQuat::IDENTITY, inside, DVec3::X).unwrap();
+    assert_eq!(t, 0.0);
+    assert!((n - inside.normalize()).length() < 1e-12, "ball normal {n}");
+    // Exactly at the centre: the fallback is against the ray, never zero.
+    let (t, n) = ball
+        .ray(DVec3::ZERO, DQuat::IDENTITY, DVec3::ZERO, DVec3::X)
+        .unwrap();
+    assert_eq!((t, n), (0.0, DVec3::NEG_X));
+    // Box and hull: the nearest face (+Y here, 0.15 m away).
+    for shape in [
+        Shape::Box { half },
+        Shape::Hull(Arc::new(Hull::cuboid(half))),
+    ] {
+        let (t, n) = shape
+            .ray(DVec3::ZERO, DQuat::IDENTITY, inside, DVec3::X)
+            .unwrap();
+        assert_eq!(t, 0.0);
+        assert_eq!(n, DVec3::Y, "{shape:?}");
+    }
+    // A capsule from on its axis.
+    let (t, n) = capsule_ray(
+        DVec3::new(0.5, 0.0, 0.0),
+        DVec3::X,
+        (DVec3::ZERO, DVec3::X),
+        0.2,
+    )
+    .unwrap();
+    assert_eq!((t, n), (0.0, DVec3::NEG_X));
+    // Fixed geometry in a world: a plane the origin is inside of, and a static box.
+    let mut world = World::new(DT);
+    world.statics.push(StaticShape::Plane {
+        normal: DVec3::Y,
+        offset: 0.0,
+    });
+    let hit = world
+        .ray(DVec3::new(0.0, -1.0, 0.0), DVec3::X, 10.0, None)
+        .unwrap();
+    assert_eq!((hit.distance, hit.normal), (0.0, DVec3::Y));
+    let mut world = World::new(DT);
+    world.statics.push(StaticShape::Box {
+        center: DVec3::ZERO,
+        rotation: DQuat::IDENTITY,
+        half,
+    });
+    let hit = world.ray(inside, DVec3::X, 10.0, None).unwrap();
+    assert_eq!((hit.distance, hit.normal), (0.0, DVec3::Y));
+}
+
 #[test]
 fn a_shape_reaches_as_far_as_its_farthest_point() {
     let turn = DQuat::from_rotation_z(0.4);
