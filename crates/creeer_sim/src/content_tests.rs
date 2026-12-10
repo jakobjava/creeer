@@ -131,7 +131,11 @@ fn the_validator_catches_each_kind_of_broken_data() {
         "{:?}",
         errors[0]
     );
-    assert!(errors[1].contains("friction pairs unchecked"), "{:?}", errors[1]);
+    assert!(
+        errors[1].contains("friction pairs unchecked"),
+        "{:?}",
+        errors[1]
+    );
     // A rock of a mineral no pack has.
     let rock = r##"[(name: "fakeite", color: "#000000", porosity: 0.0, minerals: [("unobtainium", 1.0)])]"##;
     one_error(

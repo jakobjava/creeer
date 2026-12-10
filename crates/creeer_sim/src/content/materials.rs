@@ -18,7 +18,12 @@ pub(super) fn check(data: &Data, rocks: &RockTable) -> (usize, Vec<String>) {
     let mats = match MaterialTable::from_data(data) {
         Ok(m) => m,
         // Pair checks against an unloaded table would be vacuous: say so.
-        Err(e) => return (count, vec![format!("friction pairs unchecked: materials: {e}")]),
+        Err(e) => {
+            return (
+                count,
+                vec![format!("friction pairs unchecked: materials: {e}")],
+            );
+        }
     };
     let mut errors = Vec::new();
     for (a, b, _) in f.pairs() {

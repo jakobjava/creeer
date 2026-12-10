@@ -53,9 +53,20 @@
    values, now as data with their sources. The chip keeps the pre-0048 crushing
    depth law, additionally limited by the knapping crack-area law
    (`making::knap`'s share at the law's `g_split`), so fracture energy reaches
-   the plan. Fitted *process* constants (severing ratio × transfer, bite,
-   fracture share) stay in `work/calibration.rs`, unchanged and labelled: they
-   describe the wedge process, not a material.
+   the plan. The chip's *span* is now half the flake length that crack-area law
+   allows (`0.5·flake`, patch half-side of making's two-face flake
+   `L × 0.8L`), replacing `1.4·depth`: a deliberate physics change, justified by
+   the shipped knapping calibration it mirrors — a 20 J hard-hammer blow on
+   chert takes off a ~4 cm flake in experimental knapping (`making.rs`
+   `INTO_CRACKS`, calibrated to that; flake geometry/energy gating per Dibble &
+   Pelcin via research §3.4). A crack-separated flake's volume is far larger
+   than the crushed volume the old span implied (at 40 J on the invented stone:
+   57 mm flake against the old 5.1 mm half-side), because flaking pays new
+   surface, not bulk crushing. No ADR-0048 pin ever covered span or removed
+   volume for chips; the depth pin is unchanged where crushing governs.
+   Fitted *process* constants (severing ratio × transfer, bite, fracture share)
+   stay in `work/calibration.rs`, unchanged and labelled: they describe the
+   wedge process, not a material.
 4. **Oak gets oak data**: new `oak_green` row (white-oak green values; across
    3.4 MPa at the proportional limit — the same definition as spruce's 1.8,
    retiring the example pack's 4.6 MPa ultimate-flavoured value) and
@@ -100,9 +111,27 @@
 
 ## Cost
 
-No per-tick cost change: laws resolve at spawn/strike time (table lookups over
-small maps), `plan_cut` gains one sqrt for the chip flake limit. Friction table
-load is file-sized (46 pairs).
+Runtime: no per-tick cost change — laws resolve at spawn/strike time (small
+map lookups), `plan_cut` gains one sqrt for the chip flake limit.
+
+Lines (`cargo xtask loc`, author diff to pre-review tip): +742 net production
+(.rs, tests included in the crate totals; ARCHITECTURE estimated −120 — the
+§1.2 type cost is real and is recorded here explicitly for the lead to accept).
+What each added type replaces:
+
+| Added | Lines (approx.) | Replaces / removes |
+|---|---|---|
+| `MatterLaw` + `LawDef` parse/checks (`law.rs`) | +230 | `WorkMaterial` struct+constructors (−35), material ratios deleted from `calibration.rs` (−35), per-site across/hardness reads |
+| `FrictionTable` (`friction.rs`) | +140 | Five disagreeing friction literals (0.3–0.9) across physics/server/sim plus their call-site values |
+| `RockLaw` + `rocklaw.ron` ratios | +60 | Code formulas in rock synthesis (UCS/12, /8, /10, 8.3×, 0.3) |
+| `Densities::law/tag/ground_*` facade (`kit_law.rs`) | +120 | Duplicated spawn-tagging blocks at 5 sites, contact-work fallback (`unwrap_or(4.0e6)`), world/predicted/bubble 0.7 literals |
+| Validator friction/materials checks | +80 | — (new gate; previously unchecked) |
+| Physics kernel default removal | −10 | `UNTAGGED_*` constants; tests now state scenario values explicitly |
+
+Review shrink applied on top: `LawFields` merged into `MatterLaw` (one type,
+not two; −80), five tagging blocks collapsed into `Densities::tag` (−25),
+unused `process_zone()` deleted. Remaining growth is the facade itself and the
+data-carrying types every later wave row (W3-2 bonds, W3-4 tools) reads.
 
 ## Limits
 
@@ -113,7 +142,10 @@ load is file-sized (46 pairs).
 - Rock moduli absent (above); loose ground has no law by design.
 - Remaining code friction literals are inventoried in
   `docs/future-improvements.md` with their owning branches (legacy chop path,
-  making's bind, character/avatar/ragdoll surfaces, the two mirror worlds).
+  making's bind, character/avatar/ragdoll surfaces). The physics kernel carries
+  no friction defaults (untagged bodies/worlds are frictionless zeros; every
+  game body and world is tagged at build), and the predicted/bubble mirror
+  worlds take their ground values from the same pack data as the server.
 - Catalogue tool heads resolve friction as `steel_s235` (tools carry no head
   material in data; `Tool::to_item` assumes steel likewise) — W3-4's
   tools-as-items row removes the assumption.

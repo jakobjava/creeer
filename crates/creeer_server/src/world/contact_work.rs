@@ -86,7 +86,7 @@ impl ServerWorld {
 
     /// Tags a freshly built `body` of `material` with its pack self friction and
     /// law restitution (the kernel's untagged fallback stays where data is absent).
-    pub(super) fn tag_surface(&self, body: &mut Body, material: &str) {
+    pub(crate) fn tag_surface(&self, body: &mut Body, material: &str) {
         if let Some(d) = &self.items.densities {
             d.tag(body, material);
         }
@@ -143,10 +143,7 @@ impl ServerWorld {
         let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
         let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
         let Some(law) = law else {
-            self.note(
-                by,
-                format!("no material data for {}", species.wood),
-            );
+            self.note(by, format!("no material data for {}", species.wood));
             return Some(standing.base + leaned_turn * hit.point);
         };
         let plan = match plan_cut(solid, &law, hit, aim_local, edge_local, work_tool) {
