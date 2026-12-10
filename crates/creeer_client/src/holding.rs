@@ -385,6 +385,12 @@ impl Holding {
         self.pending_roll = 0.0;
         self.pending_stand_or_lay = false;
     }
+
+    /// Queues a yaw of the held part about planet up for the next update (rad, signed;
+    /// for scripted play that turns a part to its slot as Q + mouse would).
+    pub(crate) fn queue_yaw(&mut self, angle: f64) {
+        self.pending_yaw = -angle;
+    }
 }
 
 #[cfg(test)]
