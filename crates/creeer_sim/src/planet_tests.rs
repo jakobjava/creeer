@@ -38,6 +38,9 @@ fn spot(terrain: &Terrain, degrees: (f64, f64)) -> (DVec3, DVec3) {
 
 fn world(terrain: &Arc<Terrain>) -> World {
     let mut world = World::new(DT);
+    // The scenario's ground values (formerly the kernel defaults, now explicit).
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.planet = Some(planet_gravity(terrain.planet()));
     world.ground = Some(Arc::new(TerrainGround(Arc::clone(terrain))));
     world
@@ -64,14 +67,17 @@ fn penetration(terrain: &Terrain, world: &World, half: f64) -> f64 {
 }
 
 fn crate_at(position: DVec3) -> Body {
-    Body::rigid(
+    let mut b = Body::rigid(
         Shape::Box {
             half: DVec3::splat(0.5),
         },
         200.0,
         position,
         DT,
-    )
+    );
+    b.friction = 0.5;
+    b.restitution = 0.2;
+    b
 }
 
 #[test]
@@ -179,12 +185,10 @@ fn planet_physics_is_bit_identical_across_platforms() {
     for i in 0..3 {
         world.add(crate_at(p + normal * (1.0 + 1.2 * f64::from(i))));
     }
-    world.add(Body::rigid(
-        Shape::Sphere { radius: 0.3 },
-        30.0,
-        p + normal * 5.0,
-        DT,
-    ));
+    let mut ball = Body::rigid(Shape::Sphere { radius: 0.3 }, 30.0, p + normal * 5.0, DT);
+    ball.friction = 0.5;
+    ball.restitution = 0.2;
+    world.add(ball);
     for _ in 0..120 {
         world.step();
     }

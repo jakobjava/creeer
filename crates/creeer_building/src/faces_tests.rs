@@ -36,8 +36,13 @@ fn lowest(b: &Body) -> f64 {
 
 /// Steps `body` alone on the ground plane for four seconds (the structures measured asleep
 /// after about one, the rigid body after 2.7); returns it, asleep or not.
-fn settle(body: Body) -> (Body, bool) {
+fn settle(mut body: Body) -> (Body, bool) {
+    // The scenario's surface values (formerly the kernel defaults, now explicit).
+    body.friction = 0.5;
+    body.restitution = 0.2;
     let mut w = World::new(DT);
+    w.static_friction = 0.6;
+    w.static_restitution = 0.5;
     w.statics.push(StaticShape::Plane {
         normal: DVec3::Y,
         offset: 0.0,

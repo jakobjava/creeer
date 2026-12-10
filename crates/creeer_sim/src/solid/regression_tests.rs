@@ -22,6 +22,7 @@ fn stem(radius: f64, half_len: f64, sides: u8) -> SolidBody {
             ],
             sides,
             bark: true,
+            r#gen: STEM_GEN,
         },
         "spruce",
         450.0,
@@ -45,7 +46,9 @@ fn hit_at(point: DVec3, normal: DVec3) -> SolidHit {
 /// both panicked in the server strike path.
 #[test]
 fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
-    let wood = WorkMaterial::wood(4.0e6);
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law("spruce_green").expect("spruce law");
     let axe = WorkTool {
         profile: ContactProfile::Wedge(Edge {
             angle: 25.0_f64.to_radians(),
@@ -54,11 +57,14 @@ fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
         }),
         hardness: 6.0e9,
         energy: 95.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
     let kindling = stem(0.01, 0.04, 10);
     let plan = plan_cut(
         &kindling,
-        wood,
+        &wood,
         hit_at(DVec3::new(0.01, 0.0, 0.0), DVec3::X),
         DVec3::NEG_X,
         DVec3::Z,
@@ -77,10 +83,13 @@ fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
         },
         hardness: 6.0e9,
         energy: 60.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
     let plan = plan_cut(
         &splinter,
-        wood,
+        &wood,
         hit_at(DVec3::new(0.002, 0.0, 0.0), DVec3::X),
         DVec3::NEG_X,
         DVec3::Y,
@@ -117,14 +126,16 @@ fn c3_bore_smaller_than_the_dust_volume_still_bores() {
     assert!(res.changed, "small bore must register");
     // The plug is pi r^2 L = 4.2e-7 m3 (inscribed octagon: 3.8e-7).
     // Dust culling may also drop the one corner-wedge sliver below
-    // MIN_CELL_VOL where the last side plane closes the prism, so the
-    // measured removal can exceed the plug by under two dust cells
-    // (2 * 5e-7 m3) -- that sliver leaves as chips with the plug, keeping
-    // the world mass-exact at dust resolution.
+    // MIN_CELL_VOL where the last side plane closes the prism, and the
+    // sliver rule (g, ADR-0057) dusts any remaining
+    // sub-`SLIVER_VOL` shard the bore leaves behind. Both leave as chips
+    // inside `removed_volume`, so world mass stays exact and the removal
+    // exceeds the plug by at most the dust/sliver resolution bounds.
     let expected = std::f64::consts::PI * 0.003 * 0.003 * 0.015;
+    let bound = expected + 2.0 * MIN_CELL_VOL + super::ops::SLIVER_VOL;
     assert!(
-        res.removed_volume > 0.5 * expected && res.removed_volume < expected + 2.0 * MIN_CELL_VOL,
-        "removed {} m3, bore plug {expected} m3",
+        res.removed_volume > 0.5 * expected && res.removed_volume < bound,
+        "removed {} m3, bore plug {expected} m3, bound {bound} m3",
         res.removed_volume
     );
 }

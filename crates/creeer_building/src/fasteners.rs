@@ -124,7 +124,7 @@ impl Fastener {
                 tack: _,
                 pretension,
                 friction,
-            } => Ok(law::lashing(
+            } => law::lashing(
                 &Lashing {
                     area: width * thickness,
                     strength: self.strength.unwrap_or(s.ultimate_strength),
@@ -139,7 +139,7 @@ impl Fastener {
                 b,
                 at,
                 between,
-            )),
+            ),
         }
     }
 
