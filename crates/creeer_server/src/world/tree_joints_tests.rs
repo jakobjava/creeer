@@ -51,7 +51,22 @@ fn leant(creative: bool) -> (ServerWorld, EntityId, Standing, EntityId, DVec3) {
     let id = w.add_item(pole(along.length()), foot + along * 0.5, false);
     let i = w.index(id).expect("there");
     let body = &mut w.world.bodies[i];
-    body.structure.orientation[0] = DQuat::from_rotation_arc(DVec3::X, along.normalize());
+    // The pole rimmed about its axis so a flat facet of its 16-sided prism lies on the trunk's
+    // face: the stable rest pose a player settles a pole into by hand. On a vertex edge instead
+    // (the bare rotation arc's twist) it rolls about its own axis under the trunk's push — the
+    // friction-anchor creep of `docs/future-improvements.md` ("Friction anchors loaded beyond
+    // sticking") — walks sideways off the trunk box's face (half-width ~12 cm) and falls, which
+    // is an artifact of the prism standing on a point, not the lean this fixture means to test.
+    // A facet normal turns by 2π/16 about the axis; the nearest one to the trunk's way is laid
+    // along it (the trunk's way across the pole, `out` rejected from the pole's axis).
+    let axis = along.normalize();
+    let q0 = DQuat::from_rotation_arc(DVec3::X, axis);
+    let toward_trunk = (-out).reject_from(axis).normalize();
+    let local = q0.conjugate() * toward_trunk;
+    let alpha = creeer_math::det::atan2(local.z, local.y);
+    let step = std::f64::consts::TAU / 16.0;
+    let facet = ((alpha - step / 2.0) / step).round() * step + step / 2.0;
+    body.structure.orientation[0] = (q0 * DQuat::from_rotation_x(alpha - facet)).normalize();
     body.solver.reset_history(&body.structure);
     w.lay_trunks_now();
     wait(&mut w, ada, 120);
