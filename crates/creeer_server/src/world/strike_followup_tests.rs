@@ -52,7 +52,7 @@ fn a_blow_on_a_standing_tree_is_told_with_its_wood() {
 /// A swing whose body is gone before its blow falls misses where it fell — at the aim
 /// locked when it began — never at the world's origin.
 #[test]
-fn a_miss_sounds_where_the_swing_fell_when_its_body_is_gone() {
+fn a_miss_sounds_at_its_locked_aim_when_its_body_is_gone() {
     let (mut w, ada, id) = axe_and_crate();
     let target = on_crate(&w, ada, id);
     w.apply(
@@ -201,13 +201,13 @@ fn a_very_heavy_held_thing_blows_at_its_own_time_past_the_cycle() {
     let why = strike_it(&mut w).unwrap_err();
     assert!(why.contains("still swinging"), "{why}");
     // At its own blow time the blow falls (on the ground, dropped or not).
-    let mut fell = false;
+    let mut landed = false;
     for _ in 0..ticks(swing.to_blow()) {
         wait(&mut w, ada, 1);
-        fell |= !w.take_blows().is_empty();
-        if fell {
+        landed |= !w.take_blows().is_empty();
+        if landed {
             break;
         }
     }
-    assert!(fell, "the heavy blow fell at its own time");
+    assert!(landed, "the heavy blow landed at its own time");
 }
