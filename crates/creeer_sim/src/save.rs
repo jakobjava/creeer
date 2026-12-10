@@ -55,9 +55,7 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (19: `SOLI` specs carry each stem solid's
-/// stored pith axis, ADR-0046 addendum one-tree-look; v18 specs decode with
-/// the axis derived from their recipe rings).
+/// The version this game writes (19: SOLI specs carry pith axes; v18 derives them).
 pub const VERSION: u32 = 19;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
@@ -353,12 +351,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
     let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
-    // No `SOLI` in a pre-18 save: its solids held no shapes to migrate (the
-    // orphan-hull loss, documented in save/solids.rs); the section is empty.
-    let solids = soli.map_or_else(
-        || Ok(SavedSolids::default()),
-        |bytes| solids::solids_from(bytes, version),
-    )?;
+    let solids = match soli {
+        Some(b) => solids::solids_from(b, version),
+        None => Ok(SavedSolids::default()),
+    }?;
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {

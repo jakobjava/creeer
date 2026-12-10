@@ -3,6 +3,7 @@
 
 pub mod clip;
 pub mod codec;
+pub mod codec_spec;
 pub(crate) mod hulls;
 pub mod ops;
 pub(crate) mod plastic;
@@ -154,14 +155,9 @@ pub struct SolidBody {
     pub density: f64,
     /// Unit fiber/grain direction in body-local frame (`None` for isotropic rock/metal).
     pub grain: Option<DVec3>,
-    /// The stem's pith axis in body-local coordinates (m): one point per `CurvedStem` ring,
-    /// index-aligned with the recipe rings, carried with the body through every changing
-    /// cut, translate and sever (fragments keep their parent's points, shifted by their own
-    /// recenter — the world pith of a cut face is the same on both sides of the cut; client
-    /// and server apply the same cuts, so the axis follows on both). Empty for non-stem
-    /// shapes. Part of the truth, encoded in the spec; no mass, collision or cutting law
-    /// reads it — the renderer centres end-grain rings on it (CutWood and Split faces,
-    /// ARCHITECTURE.md §1.1 rule f).
+    /// The stem's pith axis (body-local points per `CurvedStem` ring): carried through
+    /// every cut/translate/sever (fragments keep it, shifted by their recenter — both
+    /// sides of a cut ring about the same axis). Encoded in the spec (§1.1 rule f).
     pub pith: Vec<DVec3>,
     /// Incremented on every changing cut, so a receiver can tell whether a
     /// [`SolidCut`] message follows what it holds (see `apply_message`).
