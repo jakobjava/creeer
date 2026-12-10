@@ -17,14 +17,18 @@
 
 | | Type | Role |
 |---|---|---|
-| **Truth** | `creeer_sim::solid::SolidBody { base: SolidBase, cuts: Vec<SolidCut>, material: String, density: f64, grain: Option<DVec3>, revision: u32 }` plus external bonds (§1.3) | The physical thing: shape, material, edit history. Owned by the server per entity (`world/solids.rs: Solids.bodies`), replicated as `SolidSpec` (`solid/codec.rs`), saved (§4). |
-| **Derived, rebuilt** | `cells: Vec<ConvexCell>` inside `SolidBody`; `bonds: Vec<Bond>` (§1.3); physics `creeer_physics::world::Body` with ≤ 8 `Hull`s (`SolidBody::physics_hulls`, `MAX_PHYSICS_HULLS`), mass/inertia from `mass_properties()` | Rebuilt deterministically by `SolidBody::replay(base, cuts, …)` and by `body_for_solid` (`world/solids.rs:31`) whenever `revision` changes (`commit_solid`). Pose and velocity live in the physics `Body` and are saved in `WRLD`; shape never lives there. |
+| **Truth** | `creeer_sim::solid::SolidBody { shape: Shape, material: String, density: f64, grain: Option<DVec3>, revision: u32 }` with `enum Shape { Recipe(SolidBase), Cells(Vec<ConvexCell>) }`, plus external bonds (§1.3) | The physical thing as it is now: an untouched thing is its recipe (`SolidBase`: rings, box, lump — the cheapest exact description); the first change turns it into its current cells, each face tagged with its surface (§1.1 rule f). No edit history is kept (user decision 2026-12-10: the object is the truth, a cut is only a message). Owned by the server per entity (`world/solids.rs: Solids.bodies`), replicated as `SolidSpec` (`solid/codec.rs`), saved (§4). |
+| **Derived, rebuilt** | cells of a `Recipe` (built on demand, rule d); `bonds: Vec<Bond>` (§1.3); physics `creeer_physics::world::Body` with ≤ 8 `Hull`s (`SolidBody::physics_hulls`, `MAX_PHYSICS_HULLS`), mass/inertia from `mass_properties()` | Rebuilt deterministically from the shape by `body_for_solid` (`world/solids.rs:31`) whenever `revision` changes (`commit_solid`). Pose and velocity live in the physics `Body` and are saved in `WRLD`; shape never lives there. |
 
 Rules: (a) a thing is born as a `SolidBody` — there is no lazy promotion (`ensure_solid` is deleted, §5); (b) fragments after a sever keep the parent `base`
-plus a `KeepComponent` cut, as today, and replay to the same cells on client and after load; (c) a body that cannot be rebuilt from a spec must not exist — no
+plus a `KeepComponent` cut today; instead a fragment is its own object with its own cells, never a reference to its parent (a chip is a small object); (c) a body that cannot be rebuilt from a spec must not exist — no
 entity may be physics-only matter (today's orphan-Hull bug after load is exactly this, §4); (d) derived data is a cache, built on demand and droppable: a
-forest's thousands of trees each own their spec from birth, but cells and bonds are built only for solids that are touched, loaded or near a player, and dropped
-again when far (LAWS 11). That is caching the same truth, not a second representation, so it is not promotion.
+forest's thousands of untouched trees are recipes, and their cells and bonds are built only when touched, loaded or near a player, and dropped again when far
+(LAWS 11). That is caching the same truth, not a second representation, so it is not promotion. (e) A change is applied to the current cells by the same code
+on server and client (`SolidCut` is the message: wedge, plane kerf, peel, bore, sever), so both hold bit-identical cells; a client whose revision does not
+follow is sent the whole current shape. (f) Every cell face keeps a surface tag (bark of ring k of the recipe's curved stem, cut wood with the stem-local frame
+for growth rings, split face along grain, knapped stone…) so stored cells still draw round and textured: flat-faced storage never makes things look blocky. (g)
+Slivers: after a change, cells under a minimum size (pack data per material) merge into a neighbour or leave as `Bulk` dust, mass conserved.
 
 ### 1.2 Materials are data: one `MatterLaw` per material id
 
@@ -67,7 +71,7 @@ pub struct Bond {
 - **External bonds are stored truth** (in the spec/save, §4): root-to-ground, branch-to-stem node bonds, fasteners (nails, pegs, lashings, glue, welds — law
   from `Fastener::law` → Eurocode-5 `JointLaw`, unchanged), and the hinge bond left between stump and upper stem after a sever (releases when the centre of mass
   passes the pivot, today's `trees.rs` hinge-release rule). One endpoint may be `Ground` (terrain) or another body.
-- **Damage updates, deterministically:** a clip that removes a face severs its bonds (`damage = 1`, recorded as `SolidCut::Sever { bond }` in the replay log); a
+- **Damage updates, deterministically:** a clip that removes a face severs its bonds (`damage = 1`, sent as a `SolidCut::Sever { bond }` message); a
   structural tick (§2 step 5) severs a ring's bonds tension-side first (order: traction descending, then bond id); an external load past the bond's break
   force/torque severs it; FEA joint elements keep their existing yield/pull-out law. Fixed iteration counts (≤ 4 relaxation passes over a body's bonds) and id-
   sorted traversal everywhere — the determinism rules of research §3.9.
@@ -107,7 +111,8 @@ the transient input that builds a solid at `make_built` time; the built record i
 | Today | Replaced by |
 |---|---|
 | `Standing` + `Tree` + `world.statics` trunk boxes + `Solids.standing` lazy stem | One rooted stem solid per tree entity (§1.4); `Tree` is generator output only (§3), never stored |
-| `trees::Part { species, seed, dbh, from, to, cut[] }` | `SolidBody` (base carries the rings and generator version, §3) |
+| `trees::Part { species, seed, dbh, from, to, cut[] }` | `SolidBody` (recipe carries the rings and generator version, §3; cells once changed) |
+| `SolidBody { base, cuts: Vec<SolidCut> }` replayed log | `Shape::Recipe | Shape::Cells`; `SolidCut` survives only as the change message |
 | `trees::Cut` summary + `trees::Section` utilisation | Deleted: depth/area/section from `slice_section` on the played solid; save derives from the spec |
 | `Item::Piece` analytic `Form` geometry in the world | `Piece::solid_body()` (§1.4); `Form` is recipe data only |
 | `building::Part` prism geometry + `woods[]` sidecar | Part solid + bond list (§1.5) |
@@ -134,7 +139,7 @@ structural tick. Collision energy is computed once, server-side, from effective 
 3. **Material response.** Removal test: hardness gate and specific energy `u(θ)` size the swept tool volume; `apply_contact` returns one `SolidCut` (wedge,
 plane kerf, peel, bore, chip — profile shapes, not action kinds). Removed mass is conserved into chips/dust/flake `SolidBody` or bark strip/`Bulk` at the hit
 (`lay_wood_chips`/`lay_bark_strip` law, via `Bulk::of`). Archard wear on the working head, as today.
-4. **Bonds.** `apply` clips the cells; cut faces sever bonds; the `Sever` is logged. `commit_solid` rebuilds the derived `Body`, splits components, drops grips
+4. **Bonds.** `apply` clips the cells; cut faces sever bonds; the `Sever` is sent as a message. `commit_solid` rebuilds the derived `Body`, splits components, drops grips
 on severed holders — one commit for every caller.
 5. **Gravity and bonds decide.** Every tick, each awake rooted/loaded solid runs its structural tick: sections along its grain axis are sliced and the ADR-0047
 plastic block is evaluated under current loads (own weight through lean/bow, wind turned into the stem frame, carried and bonded loads) — not only when a blow
@@ -191,15 +196,15 @@ field: saved rings make old saves stable whatever the generator becomes; bumping
 
 ## 4. Saving and network — truth only, derived rebuilt
 
-- **Saved (the next save version — `agent/solid-bugs` takes v17 for its cut encoding — new optional `SOLI` section):** per solid entity its `SolidSpec` (base incl. rings/gen, cuts incl. `Sever`, material id, grain, revision)
-  plus stored external bonds; poses stay in `WRLD`. Also saved as today: `ITEM` (incl. `Piece.edited`), `BILT`→bond records, `MECH` (v16, kept), `TREE` cells,
-  `EDIT`/`PITS`, `PEOP` (add `Person.hurt` and `blade_turned`, replicated today but lost — §5 W3-0). Never saved: cells, bonds (internal), hulls, trees (`Tree`
+- **Saved (the next save version — `agent/solid-bugs` takes v17 for its cut encoding — new optional `SOLI` section):** per solid entity its current shape (recipe incl. rings/gen if untouched, else its cells with
+  face tags), material id, grain, revision, plus stored external bonds; poses stay in `WRLD`. Also saved as today: `ITEM` (incl. `Piece.edited`), `BILT`→bond records, `MECH` (v16, kept), `TREE` cells,
+  `EDIT`/`PITS`, `PEOP` (add `Person.hurt` and `blade_turned`, replicated today but lost — §5 W3-0). Never saved: an untouched recipe's cells, bonds (internal), hulls, trees (`Tree`
   regrown only to *spawn* new solids, never to reinterpret saved ones).
 - **Versioning rule (existing `save.rs` pattern):** bump `VERSION`, add one optional section, unknown sections skipped, missing section = empty for older saves.
   Migration lives in one place (`save/solids.rs`): v ≤ 16 saves rebuild solids from `TREE` legacy `Cut`/`Part` records (the `standing_stem_solid` replay, moved,
   not kept as a runtime path); v16 `WRLD` orphan hull bodies with no record anywhere cannot recover their cuts — documented loss on those saves, never
   fabricated geometry. Fixtures v5–v16 stay; a v17 fixture is added (v12–v15 have none today — do not repeat that).
-- **Network:** `Kind::Solid(SolidEntity { spec, matter })` already replicates the spec; it gains the sever log. Deleted from the protocol in the rooted-tree
+- **Network:** `Kind::Solid(SolidEntity { spec, matter })` replicates the current shape once (on join, or when a client's revision does not follow), and every change as one `SolidCut` message with its revision. Deleted from the protocol in the rooted-tree
   branch: `TreeCut.notches`, `TreePart.debarked`, `Kind::Tree` as a separate matter kind (a standing tree replicates as its anchored solid; far-tree instancing
   is a render optimisation over spec rings, not a second truth). `MechSpec` stays as the wire encoding of `MechKind` data. Protocol bumps go in the branch that
   deletes the field, once.
@@ -212,9 +217,9 @@ Line changes are production lines removed (audit estimates, tests extra); "owns"
 
 | Branch | Becomes one (deletes) | Owns | Δ lines | Proves it | After |
 |---|---|---|---|---|---|
-| W3-0 `save-solids` | Edited solids survive save/load (merge 0b remainder): new `SOLI` section, `blade_turned`/`hurt` saved, `CurvedStem.gen` field (=1) | `crates/creeer_sim/src/save.rs`, `save/solids.rs` (new), `save/people.rs`; server save assembly + tests. Deletes nothing | +250 | Edited log round-trips and is cuttable after load (orphan regression); v16 fixture loads via migration; reload is bit-for-bit (LAWS 10) | — (first) |
+| W3-0 `shape-truth` | The object is the truth (§1.1): `Shape::{Recipe, Cells}` with face tags and sliver rule; fragments own their cells; the replayed cut log and `KeepComponent` deleted (`SolidCut` stays as the message, applied by the same code on both sides); new `SOLI` save section with current shapes; `blade_turned`/`hurt` saved; `CurvedStem.gen` field (=1) | `crates/creeer_sim/src/solid/**` except `solid/work*` (W3-1), `save.rs`, `save/solids.rs` (new), `save/people.rs`; server `solids.rs` + save assembly; net solid codec | +100 | An edited log round-trips and is cuttable after load (orphan regression); old saves load by replaying their logs once in migration; client and server cells bit-identical after 200 blows; load time of a log with 500 cuts equals one with 1 | — (first) |
 | W3-1 `matter-law` | One material law (law 2): `MatterLaw` pack fields, pair friction, `Densities::law`, oak←oak data; deletes `WorkMaterial::wood/stone` hard-codes and friction literals in physics/server defaults | `creeer_materials/**`, `data/materials/**`, `data/flora/**`, `sim/src/items/kit.rs`, `creeer_tools` validate, physics body/world default sites | −120 (data grows) | Made-up-material test drives `law()` end to end; validator range/process-zone checks; `creeer_tools validate` clean | — (parallel W3-0, W3-3) |
-| W3-2 `bond-graph` | Cohesive bonds (research Candidate A core): derive `Bond`s, `SolidCut::Sever`, components read bonds, structural-tick fn in `sim` | `sim/src/solid/{mod,ops,section,codec}.rs`, `solid/bonds.rs` (new); server `solids.rs` commit split only | +200 | Sever-by-load splits a loaded stem with no blow; replay determinism hash over cut+sever logs; mass conserved | W3-0, W3-1 (`t_peak`/`g_c` data) |
+| W3-2 `bond-graph` | Cohesive bonds (research Candidate A core): derive `Bond`s, `SolidCut::Sever`, components read bonds, structural-tick fn in `sim` | `sim/src/solid/{mod,ops,section,codec}.rs`, `solid/bonds.rs` (new); server `solids.rs` commit split only | +200 | Sever-by-load splits a loaded stem with no blow; same change messages give bit-identical cells on client and server; mass conserved | W3-0, W3-1 (`t_peak`/`g_c` data) |
 | W3-3 `dead-delete` | Truly dead code (merge 0a): `CarveWorkpiece`+tests, `debarked` map/byte/net field, `standing_cut_stem` notch branch, `sim::avatar`→test-local, dead wrappers (frame inverses), duplicate `capsule_ray` (feeds W3-12). Leaves `Tool::to_item` (W3-4 needs it) and all tree drawing/spine files (one-tree-look owns them) | `creeer_building/src/carve*.rs`, `sim/src/avatar.rs`, client `people_ground.rs`, net `entity{,_codec}.rs`, server `trees.rs` debarked lines, `sim/src/tools.rs` | −900…−1200 | Existing suites green; protocol bump is the only wire change | — (parallel all; do early) |
 | W3-4 `tools-items` | Tools are items + `apply_contact` API (merge 3): kit spawn builds `Item::Made`; held head is the only `WorkTool` source; `wields` index deleted | `sim/src/tools.rs`, `sim/src/solid/work.rs` (API extraction), server `contact_work.rs` (tool half), `strikes.rs`, `felling.rs` (`striking_edge`), `world.rs`/`looks.rs`/`carry.rs` wields sites, client `held.rs`/`people.rs`/`planet_net.rs` | −200 | Made axe and catalogue-spawned axe behave identically through player actions; stone/steel ratio band (ADR-0048 tests) holds | W3-1 |
 | W3-5 `stone-chip` | Stone through generic path (merge 1): wood gate deleted, `Chip` server-side from `law()`; flake = removed component, grit = `Bulk`; deletes `sim::knap` shrink logic, `break_item_with_hardness` | Server `contact_work.rs` (gate), `making.rs`; `sim/src/making.rs` | −200 | `--play-bench knap` conserves mass (flake+grit+core = struck mass); hardness refusal emerges from law, no ratio constant branch | W3-4 |
@@ -250,7 +255,7 @@ a red suite silently (LAWS 9/12), and never loosen a test to pass.
 
 **Open questions for the user (5):**
 
-Each has the lead's recommendation; answering "as recommended" is enough.
+**Answered by the user 2026-12-10: all five as recommended**, and the shape is the truth, not a log of cuts (§1.1).
 
 1. Slender/chunky boundary: is length ≥ 8× depth the right FEA rule, or should short chunky members (posts, lintels) also bend as beams? Decides short-member
 feel; needs a bridge-bench tick comparison. *Recommended: keep 8× (today's behaviour); a chunky post barely bends in reality, and the bench decides later.*
