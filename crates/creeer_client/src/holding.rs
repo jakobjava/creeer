@@ -30,11 +30,29 @@ const PER_PIXEL: f64 = 0.006;
 /// Fine-mode multiplier (Ctrl held).
 const FINE: f64 = 0.2;
 
+/// A grab or drop the player just asked for, not yet confirmed by the server: the hands
+/// state is predicted from it (the reach begins at the click, audit F6) and reconciled
+/// against what the server tells (`Holding::predicted_carrying`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Intent {
+    /// Taking a body (its entity), or a loose thing (its loose id), at this instant.
+    Grab {
+        body: Option<EntityId>,
+        loose: Option<u64>,
+        at: Instant,
+    },
+    /// Letting go, at this instant.
+    Drop { at: Instant },
+}
+
 /// The player's direct spatial control of what their hands hold.
 #[derive(Debug)]
 pub struct Holding {
     /// The entity currently held (from the server).
     load: Option<EntityId>,
+    /// A grab/drop asked for but unconfirmed (`Intent`); in a `Cell` so the predicted
+    /// state can be read and reconciled from `&self` (carrying, drawing).
+    pub(crate) intent: std::cell::Cell<Option<Intent>>,
     /// True once `initial_hold()` has succeeded for `load` (freshly spawned loose items may arrive
     /// in `kinds` a frame before their pose enters `poses()`).
     initialized: bool,
@@ -69,6 +87,7 @@ impl Default for Holding {
     fn default() -> Self {
         Self {
             load: None,
+            intent: std::cell::Cell::new(None),
             initialized: false,
             orientation: DQuat::IDENTITY,
             last_heading: None,
@@ -211,6 +230,7 @@ impl Holding {
 
         if load != self.load {
             self.load = load;
+            self.intent.set(None);
             self.initialized = false;
             self.max_distance = reach::PLACING;
             self.manual_brace = false;

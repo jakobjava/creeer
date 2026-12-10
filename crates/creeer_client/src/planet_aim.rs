@@ -5,8 +5,7 @@
 //! within 2.5 m of his hands (`creeer_sim::reach`), as the server will judge it.
 
 use crate::planet_view::PlanetView;
-use creeer_math::glam::DVec3;
-use creeer_net::entity::{EntityId, Kind, Shape};
+use creeer_net::entity::{Kind, Shape};
 use creeer_render::Camera;
 use creeer_server::client::Aimed;
 use creeer_sim::reach;
@@ -140,29 +139,39 @@ fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
 }
 
 impl PlanetView {
-    /// Whether the player's character carries something in both hands (G1.4f) or in kinematic
-    /// placement carry, as the server last told.
+    /// Whether the player's character carries something (G1.4f), as predicted from the
+    /// last grab/drop asked for until the server confirms it (`holding.rs`'s intent,
+    /// `held_load.rs`): a second Take inside the round trip is the drop it means, and a
+    /// swing click right after picking up is armed at once (audit F6).
     pub fn carrying(&self) -> bool {
         let c = &self.session.connection;
-        if c.inventory.placing.is_some() {
-            return true;
-        }
-        let avatar = c.welcome.as_ref().map(|w| w.avatar);
-        matches!(
-            avatar.and_then(|a| c.kinds.get(&a)),
-            Some(Kind::Character {
-                carries: Some(_),
-                ..
-            })
-        )
+        let server = c.inventory.placing.is_some()
+            || matches!(
+                c.welcome
+                    .as_ref()
+                    .and_then(|w| c.kinds.get(&w.avatar)),
+                Some(Kind::Character {
+                    carries: Some(_),
+                    ..
+                })
+            );
+        let refused = c.refused.as_ref().map(|(_, t)| *t);
+        self.holding.predicted_carrying(server, refused)
     }
 
-    /// Picks up what the crosshair is on (building parts & heavy blocks into crisp kinematic
-    /// placement carry; small tools/sticks/stones into hand carry), or puts down what is held.
+    /// Picks up what the crosshair is on, or puts down what is held. Every body is taken
+    /// the one way (LAWS 1, 7, 12): into the hands' grip, whatever its size or mass — a
+    /// stick, a plank, a log or a stone differ only in the grip and plan the physics
+    /// derives from their shape and weight, never in a second, kinematic carry. (The
+    /// placement-preview carry this replaced drew a translucent ghost with no hands on
+    /// it, snapped flush to surfaces and spawned the real part on placing: what-you-see
+    /// was not what was simulated, LAWS 4. Its server command remains for its tests;
+    /// nothing here sends it any more.)
     pub fn grab_or_drop(&mut self, camera: &Camera) {
         use creeer_net::message::{Command, Target};
         if self.carrying() {
             self.builder.clear();
+            self.holding.predict_drop();
             self.send(Command::Drop);
             return;
         }
@@ -171,6 +180,7 @@ impl PlanetView {
         };
         if let Some(loose) = target.loose {
             self.wielding = None;
+            self.holding.predict_grab(None, Some(loose));
             self.send(Command::Pick {
                 loose,
                 pocket: false,
@@ -182,40 +192,14 @@ impl PlanetView {
         };
         self.wielding = None;
         let a = target.aimed;
+        self.holding.predict_grab(Some(id), None);
         let tgt = Target {
             body: a.body,
             at: a.point,
             seen: a.seen,
         };
-        if is_placeable_part(&self.session.connection, id) {
-            self.send(Command::TakeToPlace(tgt));
-        } else {
-            self.send(Command::Grab(tgt));
-        }
+        self.send(Command::Grab(tgt));
     }
 }
 
-/// True for loose building parts and heavy blocks (timbers, boards, poles, posts, crates, test
-/// weights) that should use kinematic surface/span placement rather than handheld tool carry.
-fn is_placeable_part(c: &creeer_server::Connection, id: EntityId) -> bool {
-    let Some(Kind::Body(shape, matter)) = c.kinds.get(&id) else {
-        return false;
-    };
-    if let Some(look) = c.items.get(&id)
-        && (!look.parts.is_empty() || look.word == "tool")
-    {
-        return false;
-    }
-    let is_box = matches!(shape, Shape::Box(_));
-    let max_dim = match shape {
-        Shape::Box(h) => 2.0 * h.max_element(),
-        Shape::Sphere(r) => 2.0 * *r,
-        Shape::Hull(pts) => {
-            let (lo, hi) = pts
-                .iter()
-                .fold((DVec3::MAX, DVec3::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
-            (hi - lo).max_element()
-        }
-    };
-    matter.mass >= 2.0 || (is_box && max_dim >= 0.45) || max_dim >= 1.5
-}
+

@@ -187,6 +187,8 @@ impl PlanetView {
         if let Some(trees) = &self.trees {
             trees.draw(&mut out, &self.session.connection);
         }
+        // The reach for a just-grabbed thing, before the server tells the hands.
+        crate::held_load::predict_own(self, &mut out);
         out
     }
 
