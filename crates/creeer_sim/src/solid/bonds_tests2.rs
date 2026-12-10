@@ -273,3 +273,50 @@ fn tick_returns_only_severances_that_split() {
         "returned severances must actually split the graph"
     );
 }
+
+#[test]
+fn forest_tick_sweep_over_200_stems() {
+    // Minor 5 (forest budget at scale): 200 promoted-stem solids (13 rings
+    // = 12 cells each, the `ensure_solid` segment scale), each derived,
+    // component-checked and tick-swept under a centred load that fails no
+    // section. The printed per-stem cost is the measure for W3-9's gating
+    // decision; asserts stay on correctness, never wall-clock.
+    let law = spruce_law();
+    let mut forest: Vec<SolidBody> = Vec::with_capacity(200);
+    for i in 0..200u32 {
+        let radius = 0.10 + 0.01 * f64::from(i % 11);
+        let rings: Vec<StemRing> = (0..13)
+            .map(|k| StemRing {
+                center: DVec3::new(0.0, 0.0, -3.0 + 0.5 * f64::from(k)),
+                radius,
+            })
+            .collect();
+        forest.push(SolidBody::from_base(
+            SolidBase::CurvedStem {
+                rings,
+                sides: 12,
+                bark: true,
+                r#gen: STEM_GEN,
+            },
+            "spruce_green",
+            800.0,
+            Some(DVec3::Z),
+        ));
+    }
+    let start = std::time::Instant::now();
+    for stem in &forest {
+        assert_eq!(
+            stem.bonds(&law).len(),
+            11,
+            "12-cell chain, 11 interface bonds"
+        );
+        assert_eq!(stem.components(&law).len(), 1);
+        assert!(
+            stem.structural_severances(&law, 1_000.0, DVec3::ZERO, DVec3::Z)
+                .is_empty(),
+            "centred 1 kN fails no stem section"
+        );
+    }
+    let per_stem = start.elapsed() / 200;
+    println!("forest tick sweep: {per_stem:?} per stem (200 stems, 12 cells each)");
+}

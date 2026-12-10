@@ -98,9 +98,9 @@
 ## Validation
 
 - `cargo xtask fast`: file length, banned words, dependency direction, fmt
-  and clippy pass. Release tests: `creeer_sim` 250 passed (241 at the
+  and clippy pass. Release tests: `creeer_sim` 254 passed (241 at the
   step-0 baseline after fixing three pre-existing test-compile breaks,
-  +7 bond-graph tests, +1 48-cell timing test, +1 v20 fixture test);
+  +11 bond-graph tests, +1 48-cell timing test, +1 v20 fixture test);
   `creeer_server` 178 passed, 12 failed — the identical 12 that fail on
   the base commit (build-by-hand cluster, tree joints, parked stack;
   LAWS known breaches, proven by running both). The base tip also failed
@@ -113,7 +113,11 @@
   section utilisation in (1, 2). Server commit splits the entity, drops
   the holder, and conserves mass to <1e-9 kg.
 - Cost: a 48-cell stem's bonds + components + full tick sweep measures
-  0.45 ms per call (200 repetitions, release). `--play-bench fell` server
+  0.45 ms per call (200 repetitions, release). At forest scale, 200
+  12-cell stems sweep at ~0.08–0.2 ms per stem (three runs) — ticking
+  every stem every tick would take 16–39 ms and break the budget, so
+  W3-9 must gate by wake/near/loaded (rule d); recorded in
+  `docs/future-improvements.md`. `--play-bench fell` server
   tick p50 0.12 ms before and after (worst-tick varies 1–11 ms run to run
   on this machine; no regression signal); `knap` still takes its flake.
 - Lines: ARCHITECTURE estimated +200 for this row; the branch is +529 net

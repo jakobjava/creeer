@@ -70,6 +70,7 @@ Limits that later work already lifted are not listed. Examples: members that cou
 | **Bond scatter re-rolls after a clip**: the per-bond strength factor is seeded by the current cell-index pair, so renumbering by a geometric cut changes surviving bonds' factors | Bond identity must survive clipping (match by shared-face geometry) before scatter can be persistent | R | Medium | ADR-00XX bond graph, Limits |
 | **External bond partition at a split**: fragments of `components()` carry no external bonds; correct only while production external lists are empty (W3-7/9/14 create the first) | Partition `SolidSpec.external` by endpoint component when the creating rows land | R | Small | ADR-00XX bond graph, Limits |
 | **Tick prices bond-row stations only**: a thin ligament inside one cell (bounded kerf removing no shared face) is not priced by `structural_severances` | Slice sections the caller names (W3-9's rooted-stem rule), not only bond rows | R | Small | ADR-00XX bond graph, Limits |
+| **Forest tick gating (W3-9)**: a full tick sweep measures ~0.08–0.2 ms per 12-cell stem, so ticking 200 stems every tick costs 16–39 ms and breaks the 60 Hz budget | Gate by wake/near/loaded solids only (rule d droppable caches); cache derived bonds per revision if a tick's stem count grows | R | Medium | ADR-00XX Validation (200-stem sweep) |
 
 ### Joints
 
