@@ -5,8 +5,8 @@
 use crate::part_view::{Form, Made, Thing};
 use crate::physics_sandbox::PhysicsSnapshot;
 pub(crate) use crate::tree_canopy::branches;
+use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
-use creeer_math::{Frame64, det};
 use creeer_render::tree_mesh::{CrownProfile, TreeSpec};
 use creeer_render::{Grain, Instance, Material, Scene};
 use creeer_sim::trees::species::{LeafShape, Outline};
@@ -79,16 +79,44 @@ pub(crate) fn standing_tone(seed: u64) -> f32 {
     (0.5 + 0.5 * hash_signed(seed ^ 0x55)).clamp(0.0, 1.0) as f32
 }
 
-/// Subtle organic trunk bow `(dx, dy)` driven by `species.form.trunk_curve`.
-pub(crate) fn stem_bow(key: u64, z: f64, height: f64, curve: f64) -> DVec3 {
-    if height < 2.0 || z <= 0.1 || curve <= 0.0 {
-        return DVec3::ZERO;
+/// Draws a stem span as rod segments along the tree's skeleton centreline (`Tree::centreline_at`
+/// at its surface radius), so a felled or notched stem stands exactly where the standing mesh
+/// puts it — bow, gnarl and flare included (`r_scale` for peeled spans). Segments between the
+/// span's ends and every centreline ring height inside it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn stem_things<F: Fn(DVec3) -> DVec3>(
+    out: &mut Vec<Thing>,
+    tree: &Tree,
+    (from, to): (f64, f64),
+    at: &Placing<F>,
+    made: Made,
+    salt: u64,
+    r_scale: f64,
+) {
+    let mut zs: Vec<f64> = vec![from];
+    for r in &tree.stem_rings {
+        if r.centre.z > from && r.centre.z < to {
+            zs.push(r.centre.z);
+        }
     }
-    let u = (z / height).clamp(0.0, 1.0);
-    let bow = det::sin(u * std::f64::consts::PI) * (curve * height).min(0.32);
-    let a = hash_signed(key ^ 0x42) * std::f64::consts::PI;
-    let (s, c) = det::sin_cos(a);
-    DVec3::new(c * bow, s * bow, 0.0)
+    zs.push(to);
+    for w in zs.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if b - a < 0.02 {
+            continue;
+        }
+        rod(
+            out,
+            at,
+            (tree.centreline_at(a), tree.centreline_at(b)),
+            (
+                (tree.surface_radius(a) * r_scale).max(0.004),
+                (tree.surface_radius(b) * r_scale).max(0.003),
+            ),
+            made,
+            at.key * 64 + salt,
+        );
+    }
 }
 
 /// Converts a data-driven `flora/trees.ron` `Species` into a pure `TreeSpec` for procedural
@@ -203,98 +231,25 @@ pub(crate) fn notched_tree_upper(
         to: tree.height,
         cut: Vec::new(),
     };
-    branches(out, tree, &upper, &at, species, false, true);
+    branches(out, tree, &upper, &at, species, true);
 }
 
-/// Draws a felled stump or a standing stem with an active 3D directional felling notch.
-/// Uses single continuous spans so `wood_cut` caps appear ONLY at the actual chop cut, never
-/// as spurious mid-trunk rings.
+/// A felled stump: the stem from below ground to `to` on its centreline, so only the fresh
+/// cut top cap shows and the stump stands where the trunk stood.
 pub(crate) fn standing_cut_stem<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,
-    species: &Species,
     to: f64,
     at: &Placing<F>,
-    cut: Option<(f64, &[(f64, f64)])>,
 ) {
-    let flare = species.form.root_flare.clamp(1.0, 1.45);
-    if let Some((cz, notches)) = cut
-        && !notches.is_empty()
-        && cz > 0.15
-        && cz < to - 0.15
-    {
-        let r = tree.radius(cz).max(0.04);
-        let max_d = notches
-            .iter()
-            .map(|&(_, d)| d)
-            .fold(0.0, f64::max)
-            .min(1.85 * r);
-        let h_cut = (0.45 * max_d).clamp(0.06, 0.28);
-        let z0 = (cz - h_cut).max(0.05);
-        let z1 = (cz + h_cut).min(to - 0.05);
-        // Single buried flared stump segment below the notch, single clean trunk segment above.
-        rod(
-            &mut out.things,
-            at,
-            (DVec3::new(0.0, 0.0, -0.25), DVec3::new(0.0, 0.0, z0)),
-            (
-                tree.radius(0.0).max(0.01) * flare,
-                tree.radius(z0).max(0.01),
-            ),
-            Made::Log(at.species),
-            at.key * 64 + 1,
-        );
-        rod(
-            &mut out.things,
-            at,
-            (DVec3::new(0.0, 0.0, z1), DVec3::new(0.0, 0.0, to)),
-            (tree.radius(z1).max(0.01), tree.radius(to).max(0.006)),
-            Made::Log(at.species),
-            at.key * 64 + 2,
-        );
-        let (az, _) = notches
-            .iter()
-            .copied()
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap_or((0.0, max_d));
-        let (sa, ca) = det::sin_cos(az);
-        let hinge_r = (r - 0.42 * max_d).max(0.025);
-        let shift = DVec3::new(-ca, -sa, 0.0) * (0.42 * max_d);
-        rod(
-            &mut out.things,
-            at,
-            (
-                shift + DVec3::new(0.0, 0.0, z0),
-                shift + DVec3::new(0.0, 0.0, z1),
-            ),
-            (hinge_r, hinge_r),
-            Made::Built,
-            at.key * 131 + 1,
-        );
-        let floor_c = DVec3::new(ca * (r - 0.55 * max_d), sa * (r - 0.55 * max_d), z0 + 0.01);
-        let roof_c = DVec3::new(ca * (r * 0.92), sa * (r * 0.92), z1 - 0.01);
-        rod(
-            &mut out.things,
-            at,
-            (floor_c, roof_c),
-            (0.035_f64.min(r * 0.3), 0.025_f64.min(r * 0.25)),
-            Made::Built,
-            at.key * 131 + 2,
-        );
-        return;
-    }
-
-    // Felled stump: single segment buried at -0.25 m so only the fresh cut top cap shows.
-    rod(
+    stem_things(
         &mut out.things,
+        tree,
+        (-0.25, to),
         at,
-        (DVec3::new(0.0, 0.0, -0.25), DVec3::new(0.0, 0.0, to)),
-        (
-            tree.radius(0.0).max(0.01) * flare,
-            tree.radius(to).max(0.008),
-        ),
         Made::Log(at.species),
-        at.key * 64,
+        0,
+        1.0,
     );
 }
 
@@ -309,22 +264,13 @@ pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(
 ) {
     let frac = debarked.clamp(0.0, 1.0);
     let split = from + (to - from) * frac;
+    // On the centreline at surface radii (the skeleton stem), segments per ring height.
     let draw_span = |out: &mut PhysicsSnapshot, a: f64, b: f64, made: Made, salt: u64| {
         if b - a < 0.02 {
             return;
         }
         let r_scale = if made == Made::Built { 0.94 } else { 1.0 };
-        rod(
-            &mut out.things,
-            at,
-            (DVec3::new(0.0, 0.0, a), DVec3::new(0.0, 0.0, b)),
-            (
-                (tree.radius(a) * r_scale).max(0.005),
-                (tree.radius(b) * r_scale).max(0.004),
-            ),
-            made,
-            at.key * 64 + salt,
-        );
+        stem_things(&mut out.things, tree, (a, b), at, made, salt, r_scale);
     };
     if frac > 0.01 {
         draw_span(out, from, split, Made::Built, 0);

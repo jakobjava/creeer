@@ -49,10 +49,9 @@ pub(crate) enum HeightMode {
     /// drawn as a part before it was promoted to a solid.
     Flat,
     /// A standing tree's lower trunk: the procedural trunk mesh's own laws
-    /// (`tree_skeleton::add_trunk`'s occlusion by height over the root flare, and
+    /// (the skeleton trunk limb's occlusion by height over the root flare, and
     /// `tree_mesh`'s height = reference height / 2 m), evaluated at the reference-mesh height
-    /// this tree's variant is scaled from. The skeleton's ±6 % height jitter is not known
-    /// here; it moves the crown-base term by centimetres at trunk heights.
+    /// this tree's variant skeleton is scaled from (its jittered height included).
     Trunk {
         /// Instance height scale of the uncut tree (`height / reference height`, clamped as
         /// `tree_draw::draw_trees` clamps it).
@@ -66,25 +65,20 @@ pub(crate) enum HeightMode {
     },
 }
 
-/// The [`HeightMode::Trunk`] of a standing tree: its variant's girth band
-/// (`spine::variant_of`, as `tree_mesh::build_variants` bands dbh) and the height scale its
-/// uncut mesh is drawn at (`tree_draw::draw_trees`, clamped `0.70..=1.45`).
+/// The [`HeightMode::Trunk`] of a standing tree, from its archetype skeleton itself (the
+/// variant it draws, its jittered reference height, flare height and crown base) and the
+/// height scale its uncut mesh is drawn at (`tree_draw::draw_trees`, clamped `0.70..=1.45`):
+/// the promoted stem's baked occlusion is the trunk mesh's, evaluated on the same skeleton.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 pub(crate) fn trunk_height_mode(species: &Species, dbh: f64, seed: u64) -> HeightMode {
-    let band = usize::from(spine::variant_of(species, dbh, seed) / 2).min(2);
-    let frac = [0.16, 0.48, 0.82][band];
-    let ref_dbh = species.dbh.0 + (species.dbh.1 - species.dbh.0) * frac;
-    let ref_height = species.height_at(ref_dbh);
-    let h_scale = (species.height_at(dbh) / ref_height).clamp(0.70, 1.45) as f32;
-    // `tree_skeleton`: flare height grows with maturity (girth band 0, ½, 1).
-    let maturity = (band as f64 * 0.5).clamp(0.0, 1.0);
-    let flare_h = (species.form.flare_height * (0.75 + 0.45 * maturity)).clamp(0.55, 2.6) as f32;
-    let crown_base = (ref_height * (1.0 - species.crown.ratio).clamp(0.15, 0.72)) as f32;
+    let variant = spine::variant_of(species, dbh, seed);
+    let skel = creeer_sim::trees::skeleton::variant(species, variant);
+    let h_scale = (species.height_at(dbh) / skel.height.max(1.0)).clamp(0.70, 1.45) as f32;
     HeightMode::Trunk {
         h_scale,
-        flare_h,
-        crown_base,
-        ref_height: ref_height as f32,
+        flare_h: skel.flare_height as f32,
+        crown_base: skel.crown_base as f32,
+        ref_height: skel.height as f32,
     }
 }
 

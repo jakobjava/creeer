@@ -174,21 +174,10 @@ impl ServerWorld {
             let tree = forest.grow_part(&part)?;
             let species = &forest.species[usize::from(part.species)];
             let (_, centre, _) = tree.part_mass(&part);
-            let len = (part.to - part.from).max(0.05);
-            // Rings at most ~0.6 m apart: the frustum's linear taper then
-            // tracks the analytic pi r(z)^2 integral to well under 1% of
-            // the part mass, instead of 2 m chords on a long log (H8).
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let segs = ((len / 0.6).ceil().clamp(1.0, 16.0)) as usize;
-            let mut rings = Vec::with_capacity(segs + 1);
-            for k in 0..=segs {
-                #[allow(clippy::cast_precision_loss)]
-                let z = part.from + len * (k as f64 / segs as f64);
-                rings.push(StemRing {
-                    center: DVec3::new(0.0, 0.0, z) - centre,
-                    radius: tree.radius(z).max(0.015),
-                });
-            }
+            // The skeleton's centreline rings (bow/flare included), in the part body's frame:
+            // the promoted log is the stem as drawn, not a straightened chord of it. Ring
+            // spacing follows the skeleton's own nodes (≤ ~1 m on the trunk limb).
+            let rings = tree.stem_solid_rings(part.from, part.to.max(part.from + 0.05), centre);
             let solid = SolidBody::from_base(
                 SolidBase::CurvedStem {
                     rings,

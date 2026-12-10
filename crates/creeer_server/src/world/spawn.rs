@@ -3,7 +3,7 @@
 use super::solids::STEM_SIDES;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
-use creeer_sim::solid::{SolidBase, SolidBody, StemRing};
+use creeer_sim::solid::{SolidBase, SolidBody};
 use creeer_terrain::Terrain;
 
 /// A point on the ground of `terrain`: on land between 300 and 1500 m, at a temperate latitude
@@ -147,17 +147,10 @@ pub(super) fn standing_stem_solid(
     existing: Option<&creeer_sim::trees::Cut>,
 ) -> SolidBody {
     let cut_top = (cut_z + 1.3).min(grown.height).max(2.2).min(grown.height);
-    let segs = 5usize;
-    let rings = (0..=segs)
-        .map(|k| {
-            #[allow(clippy::cast_precision_loss)]
-            let h = cut_top * (k as f64 / segs as f64);
-            StemRing {
-                center: DVec3::new(0.0, 0.0, h),
-                radius: grown.radius(h).max(0.02),
-            }
-        })
-        .collect();
+    // The skeleton's own centreline and mean surface radii (bow, gnarl, root flare): the
+    // promoted stem is the drawn trunk, cut by the notch — the first strike changes nothing
+    // visible but the notch (LAWS law 4, deviation tested in creeer_sim::trees::tests).
+    let rings = grown.stem_solid_rings(0.0, cut_top, DVec3::ZERO);
     let mut solid = SolidBody::from_base(
         SolidBase::CurvedStem {
             rings,

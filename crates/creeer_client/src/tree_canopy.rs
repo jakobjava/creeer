@@ -2,7 +2,7 @@
 
 use crate::part_view::Made;
 use crate::physics_sandbox::PhysicsSnapshot;
-use crate::tree_draw::{Foliage, Mass, Placing, hash_signed, rod, stem_bow, up_the_stem};
+use crate::tree_draw::{Foliage, Mass, Placing, hash_signed, rod, up_the_stem};
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::trees::species::Outline;
@@ -13,37 +13,68 @@ fn tiered(species: &Species) -> bool {
 }
 
 /// Draws primary branches, optional forked sub-branches, and foliage on notched/felled trees.
+/// Branch bases sit on the skeleton centreline and, when the tree carries its skeleton, each
+/// branch is drawn as its skeleton limb's own curved segments (the standing tube, segment by
+/// segment) — branch bases keep their standing positions at the fall.
 pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,
     part: &Part,
     at: &Placing<F>,
     species: &Species,
-    curved: bool,
     with_forks: bool,
 ) {
     let kept = tree.kept(part);
     let tiers = tiered(species);
+    // The skeleton's bough limbs (order 2), in branch-record order, scaled as the tree is.
+    let limb2: Vec<&creeer_sim::trees::skeleton::LimbData> = tree
+        .skeleton
+        .as_ref()
+        .map(|skel| skel.limbs.iter().filter(|l| l.order == 2).collect())
+        .unwrap_or_default();
+    let (r_scale, h_scale) = tree.skeleton.as_ref().map_or((1.0, 1.0), |skel| {
+        creeer_sim::trees::skeleton::instance_scale(species, skel, tree.dbh)
+    });
+    let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
+    // Flat branch index of each node's first branch (records order).
+    let mut starts: Vec<usize> = Vec::with_capacity(tree.nodes.len());
+    let mut acc = 0usize;
+    for node in &tree.nodes {
+        starts.push(acc);
+        acc += node.branches.len();
+    }
     for (j, &(k, b)) in kept.iter().enumerate() {
         let node = &tree.nodes[k];
         let branch = &node.branches[b];
         let d = branch.direction();
-        let bow = if curved {
-            stem_bow(at.key, node.z, tree.height, species.form.trunk_curve)
-        } else {
-            DVec3::ZERO
-        };
-        let base = bow + DVec3::new(0.0, 0.0, node.z);
+        let base = tree.centreline_at(node.z);
         let key = at.key * 4096 + 64 + j as u64;
         let tip = base + d * branch.length;
-        rod(
-            &mut out.things,
-            at,
-            (base, tip),
-            (branch.radius.max(0.012), (0.22 * branch.radius).max(0.005)),
-            Made::Log(at.species),
-            key,
-        );
+        let flat = starts[k] + b;
+        if let Some(limb) = limb2.get(flat) {
+            for w in limb.nodes.windows(2) {
+                rod(
+                    &mut out.things,
+                    at,
+                    (scale_pt(w[0].pos), scale_pt(w[1].pos)),
+                    (
+                        (w[0].radius * r_scale).max(0.004),
+                        (w[1].radius * r_scale).max(0.003),
+                    ),
+                    Made::Log(at.species),
+                    key,
+                );
+            }
+        } else {
+            rod(
+                &mut out.things,
+                at,
+                (base, tip),
+                (branch.radius.max(0.012), (0.22 * branch.radius).max(0.005)),
+                Made::Log(at.species),
+                key,
+            );
+        }
         if tiers {
             continue;
         }
@@ -96,15 +127,10 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             })
             .fold(0.0, f64::max);
         let drop = 1.05 * species.branching.spacing + 0.28 * reach;
-        let bow = if curved {
-            stem_bow(at.key, node.z, tree.height, species.form.trunk_curve)
-        } else {
-            DVec3::ZERO
-        };
         #[allow(clippy::cast_precision_loss)]
         let twist = (k as f64) * 2.399 + hash_signed(at.key + k as u64);
         out.foliage.push(Foliage {
-            centre: (at.place)(bow + DVec3::new(0.0, 0.0, node.z - 0.32 * drop)),
+            centre: (at.place)(tree.centreline_at(node.z - 0.32 * drop)),
             turn: up_the_stem(at.turn) * DQuat::from_rotation_y(twist),
             half: DVec3::new(
                 (reach * 1.12).max(0.32),
