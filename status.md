@@ -1,41 +1,35 @@
-# Status (2026-12-02)
+# Status (2026-12-10)
 
-Read this first when resuming.
+Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/`. Decisions: `docs/adr/README.md`.
 
-## Where things are
+## Branches
 
-- **Branches.** `main`: F0–F7 and G1. `g2`: G2 building + G2.11 playability + G2P pragmatic physics pass (TGS rigid-body solver + sparse terrain manifolds + terrain cache fix), verified and pushed. `g2p-p1-ground` (old soil-plasticity WIP) is superseded.
-- **The plan.** `plan.md` (§G2P revised 2026-12-01).
-- **Not ours:** `planet_world.creeer` (untracked save in repo root): leave it.
+- `main` (`6543bd4`, 2026-12-06): F0–F7, G1, and G2 with G2.11 playability and G2P, merged as "G2: building system, playability & G2P".
+- `g2` (`105a1cc`, 2026-12-02): pre-squash tip. Its content is in `main` (squash-merged, so not an ancestor). Retained for reference; `g2p-p1-ground` is superseded.
+- `g3` (`7571bdc`, 2026-12-09): current work, a descendant of `main`. Agent branches (`agent/*`: arch-audit, axe-calibration, bark-look, failing-tests, felling-physics, jank-audit, docs-cleanup) run in parallel worktrees. Older branches (`f6`, `f7`, `g1`, ...) are historical.
+- Never commit saves (e.g. `planet_world.creeer` if present in a worktree root).
 
-## Rules (revised 2026-12-01 with user)
+## Current milestone: G3, in progress on `g3`
 
-- **Player-perceived realism + real engineering core:** keep implicit beam FEA for built structures (real E/G/A/I/J, yield, fracture, Eurocode 5 fasteners) and real G3–G8 chemistry/metallurgy/drivetrains/circuits/fluids/orbits. Loose rigid contacts, ragdolls, struts, grips, and ground manifolds use a deterministic `f64` TGS (Temporal Gauss-Seidel) + split-impulse solver with sparse curved-ground manifolds so physics feel realistic and stay fast.
-- **Fast dev loop:** `cargo xtask fast` (file length, fmt, clippy -D warnings, release unit tests) for normal commits; full `cargo xtask ci` (debug tests + visual goldens) before milestone merges.
-- **Invariant gates over chaotic micro-gates:** test physical invariants and frame budgets rather than fragile chaotic trajectory hashes.
-- **Code hygiene:** max 400 lines per `.rs`/`.wgsl` file, zero `unsafe`, deterministic (`f64`, `libm`, ordered `rayon`). ADRs for major architectural decisions only.
+Loop: measure a site, draft on white paper, stake guides in 3D, power it with composable mechanical primitives, smelt and cast metal (`docs/milestones/g3-plan.md`).
 
-## Completed: G2P pragmatic physics pass on `g2`
+- G3.0 pen-and-paper drafting, staking, measuring tape: **done** (ADR-0044).
+- G3.1 composable mechanical power and unified physical solids: **in progress** (ADR-0045, ADR-0046; `--mech` showcase, `--play-bench fell`).
+- G3.2 physical heat, smelting and casting: outlined, detailed ADR after the G3.1 playtest.
+- G3.3 play scenes and demo: pending.
 
-1. **Deterministic `f64` TGS + split-impulse rigid-body solver** (`crates/creeer_physics/src/world/tgs/`):
-   - Substepped TGS (`4` substeps, `24` vel iters, `6` split-impulse pos iters) with coupled 2×2 tangent Coulomb friction, two-stage restitution, Lubkin drilling friction, exact world angular-momentum preservation (`implicit_gyro`), coupled `3k×3k` Cholesky multi-joint solver + 2nd-order symplectic RATTLE for pure-jointed chains, Hill-capped leg struts, and exact 3-arm vector Huber hand grips.
-   - Save format v15 (`tgs_warm` deterministic persistence; v14 and older saves load cleanly).
-   - Corner-preserving `<= 8`-point curved-ground manifolds + `MOST_TRIANGLES = 64`, `RISE_TOLERANCE = 0.0015`.
-   - Fixed nested rayon `RefCell` panic in `creeer_terrain` (`tiles.rs`, `terrain.rs`) and tightened steered-hold `DIRECT_LEAD_TURN` (`0.35 -> 0.12 rad`) so heavy poles stand upright with zero overshoot (`0.0°`).
-2. **Measured release play-scene speedups (`creeer_tools play`):**
+## Known failing
 
-| Scene | Before (p99 / worst ms) | After (p50 / p99 / worst ms) | Speedup |
-|---|---:|---:|---:|
-| `crowd` (8 players + crates) | 54.0 / 180.0 | **0.45 / 5.90 / 7.81** | **23× worst** |
-| `work` (8 players striking/throwing) | 4.2 / 6.3 | **0.40 / 0.63 / 0.87** | **7.2× worst** |
-| `lumberjack` (4 players felling/bucking) | 138.9 / 172.8 | **1.32 / 14.62 / 17.42** | **9.9× worst** |
-| `quarry` (4 players digging + boulders) | 2.2 / 5.7 | **0.18 / 2.20 / 6.60** | **0.18 ms p50** |
-| `toolmaking` (4 players knapping/digging) | 5.4 / 15.8 | **0.21 / 1.62 / 3.75** | **4.2× worst** |
-| `builders` (8 players nailing poles) | 32.0 / 48.0 | **0.51 / 3.83 / 20.88** | **8.4× p99** |
-| `log_bridge` (broken bridge + crates) | 388.4 / 435.5 | **0.75 / 42.11 / 103.24** | **9.2× p99** |
-| `bridge_demo` (4200 ticks, full proof-load) | multi-second ticks | **15.78 / 150.50 / 661.00** | **> 100×** |
-| `tower` / `collapse` / `drop` (pure steel FEA) | unchanged | **27.2 / 31.5 / 4.1 p50** | FEA intact |
+- `cargo xtask fast`: file length, `fmt` and clippy pass; release tests fail with 16 failures, all in `creeer_server`. Proven pre-existing: the same 16 fail on the clean base commit (`7571bdc`) before any docs-cleanup change. Failing: `play::tests::every_scene_keeps_within_its_work_and_its_bandwidth`; `server::tests::build_deck::the_deck_is_built_by_hand_at_the_site`; `server::tests::build_flow::a_board_nailed_while_held_holds_at_its_last_blow`; `server::tests::build_flow::a_heavy_pole_stood_up_and_set_in_its_hole`; `server::tests::build_flow::a_pole_laid_across_two_logs_and_nailed_to_both`; `server::tests::build_flow::a_stringer_lying_flat_is_rolled_onto_its_edge`; `server::tests::build_flow::two_posts_set_in_their_holes_and_a_beam_nailed_across_their_tops`; `world::building::crossing_tests::a_board_nailed_to_one_stringer_is_nailed_to_the_next_and_a_crossing_takes_two_nails`; `world::lod_tests::a_resting_stack_far_away_is_parked_and_comes_back_bit_for_bit`; `world::rim_tests::a_pole_leaning_on_a_narrow_holes_rim_rests`; `world::tree_joints_tests::a_pole_nailed_to_a_tree_carries_a_load_at_its_top`; `world::tree_joints_tests::a_save_keeps_a_pole_nailed_to_a_tree`; `world::tree_joints_tests::felling_the_tree_lets_the_pole_go_and_it_falls`; `world::tree_joints_tests::in_survival_a_player_lashes_a_pole_to_a_tree_aiming_at_the_trunk`; `world::tree_joints_tests::overloaded_the_nail_lets_go_and_the_pole_falls`; `world::tree_joints_tests::unfastened_at_the_trunk_the_pole_lets_go`.
+- Awaiting the user's play (not failures): holding at `--bridge` (ADR-0036), sound (ADR-0037), moving and looking (ADR-0042), G3.0/G3.1 playtests (ADR-0044, ADR-0045).
+- Open gates on record: piles (ADR-0024) and P2/P3 targets (ADR-0035, not met). All known limits: `docs/future-improvements.md`.
 
 ## Next
 
-- Merge `g2` to `main` after playtesting `--bridge`, then begin **G3 (Mechanical power & first production chains)**.
+1. User plays G3.1 (`--mech`, drafting/staking, woodworking), then G3.2 is detailed with its own ADR.
+2. G3.3 play scenes and demo; squash-merge `g3` into `main`.
+3. Fix the 16 failing tests above so `cargo xtask fast` is green before the merge; do not loosen tests to pass.
+
+## Rules in brief
+
+Full rules: `plan.md` §§1, 5, 6 and the gameplay principles. In short: realistic physics and real-time performance together, never traded; behaviour emerges from fundamental interactions (Principle 14, ADR-0046); research before building, recorded in the ADR; `cargo xtask fast` for commits, full `cargo xtask ci` before milestone merges; gate on physical invariants and frame budgets; max 400 lines per `.rs`/`.wgsl` file, zero `unsafe`, deterministic `f64`. G2P evidence: `docs/validation/g2p-validation.md`.
