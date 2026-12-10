@@ -1,6 +1,6 @@
-//! A player strikes what they reach with the tool in hand (G1.4e): the blow falls a second after
-//! the swing starts, an impulse as the collision of the tool's and the body's effective masses
-//! says, one swing a cycle.
+//! A player strikes what they reach with the tool in hand (G1.4e): the blow falls when the
+//! swing's own raise and downswing are done, an impulse as the collision of the tool's and the
+//! body's effective masses says, one swing a cycle, and a blow that lands on nothing a miss.
 
 use super::strikes::Blow;
 use super::tests::world;
@@ -52,8 +52,13 @@ fn ticks(seconds: f64) -> u64 {
     (seconds / DT).round() as u64
 }
 
+/// Ticks until the axe in hand (tool 2)'s blow falls: its swing's raise + downswing.
+fn blow_ticks(w: &ServerWorld) -> u64 {
+    ticks(strike::swing(&w.tools[2]).to_blow())
+}
+
 #[test]
-fn an_axe_blow_falls_a_second_on_and_moves_the_crate_as_a_collision_does() {
+fn an_axe_blow_falls_when_its_raise_and_downswing_are_done_and_moves_the_crate_as_a_collision_does() {
     let (mut w, ada, id) = axe_and_crate();
     let target = on_crate(&w, ada, id);
     w.apply(
@@ -65,8 +70,11 @@ fn an_axe_blow_falls_a_second_on_and_moves_the_crate_as_a_collision_does() {
     )
     .unwrap();
     assert_eq!(w.take_swings_started(), vec![(ada, w.tick)]);
-    // Nothing until the blow.
-    wait(&mut w, ada, ticks(strike::TO_BLOW) - 1);
+    // Nothing until the blow: the axe's own to_blow ticks (its raise + downswing), not a
+    // fixed second.
+    let due = blow_ticks(&w);
+    assert!(due < ticks(strike::CYCLE) / 2, "the axe blows well inside a second: {due}");
+    wait(&mut w, ada, due - 1);
     assert!(w.take_blows().is_empty());
     let i = w.index(id).unwrap();
     let before = w.world.bodies[i].structure.velocity[0];
@@ -180,7 +188,8 @@ fn a_blow_on_the_ground_keeps_its_energy_for_digging() {
         Some(ada),
     )
     .unwrap();
-    wait(&mut w, ada, ticks(strike::TO_BLOW));
+    let due = blow_ticks(&w);
+    wait(&mut w, ada, due);
     let blows = w.take_blows();
     assert_eq!(blows.len(), 1);
     assert_eq!((blows[0].on, blows[0].impulse), (None, DVec3::ZERO));
@@ -189,11 +198,12 @@ fn a_blow_on_the_ground_keeps_its_energy_for_digging() {
 }
 
 #[test]
-fn a_crate_gone_out_of_reach_before_the_blow_is_missed() {
+fn a_crate_gone_out_of_reach_before_the_blow_is_missed_and_told() {
     let (mut w, ada, id) = axe_and_crate();
+    let target = on_crate(&w, ada, id);
     w.apply(
         &Command::Strike {
-            target: on_crate(&w, ada, id),
+            target,
             started: now(&w),
         },
         Some(ada),
@@ -205,8 +215,19 @@ fn a_crate_gone_out_of_reach_before_the_blow_is_missed() {
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
     let at = w.world.bodies[i].structure.position[0] + east * 5.0;
     w.world.bodies[i].structure.position[0] = w.ground_under(at) + up * 0.55;
-    wait(&mut w, ada, ticks(strike::TO_BLOW));
-    assert!(w.take_blows().is_empty());
+    let due = blow_ticks(&w);
+    wait(&mut w, ada, due);
+    assert!(w.take_blows().is_empty(), "nothing landed");
+    // The miss is not silent: it is recorded where the swing fell, at the crate as it moved.
+    let misses = w.take_misses();
+    assert_eq!(misses.len(), 1, "one miss told");
+    assert_eq!((misses[0].by, misses[0].tool), (ada, Some(2)));
+    assert!(
+        (misses[0].at - target.at).length() > 4.0,
+        "swung at the crate where it had gone: {:?} against {:?}",
+        misses[0].at,
+        target.at
+    );
 }
 
 /// The world's tick now, as a strike gives it.
@@ -226,7 +247,8 @@ fn a_swing_begins_at_the_players_own_tick_but_never_before_now() {
     };
     w.apply(&ahead, Some(ada)).unwrap();
     assert_eq!(w.take_swings_started(), vec![(ada, w.tick + 3)]);
-    wait(&mut w, ada, ticks(strike::TO_BLOW) + 2);
+    let due = blow_ticks(&w);
+    wait(&mut w, ada, due + 2);
     assert!(w.take_blows().is_empty());
     wait(&mut w, ada, 1);
     assert_eq!(w.take_blows().len(), 1);

@@ -35,6 +35,20 @@ pub enum Status {
     Closed(String),
 }
 
+/// A swing's blow as the server told it (landed or missed, on what, where): the contact
+/// result a client's own prediction is corrected by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlowReport {
+    /// Who struck.
+    pub who: EntityId,
+    /// What it landed on (none: the ground, or a miss).
+    pub on: Option<EntityId>,
+    /// Where it landed, or where it swung at (world, m).
+    pub at: DVec3,
+    /// Whether it landed on nothing.
+    pub missed: bool,
+}
+
 /// What the server said of the client when it joined.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Welcome {
@@ -68,6 +82,13 @@ pub struct Connection {
     pub ages: BTreeMap<EntityId, creeer_net::message::Age>,
     /// When each character last began a swing (G1.4e: the network tick).
     pub swings: BTreeMap<EntityId, u32>,
+    /// What the player's own last swing was aimed at, locked when it began (its point and
+    /// body as aimed then): its drawn swing aims there and its blow sounds there, not on
+    /// whatever the crosshair has drifted to by the time the blow falls.
+    pub swing_aims: BTreeMap<EntityId, Aimed>,
+    /// The blows the server has told of since joining, in order (landed and missed): a
+    /// client's sounds consume these by index.
+    pub blow_reports: Vec<BlowReport>,
     /// The members of structures that are broken.
     pub broken: BTreeMap<EntityId, BTreeSet<u32>>,
     /// The world's machines as the server last told them (F7.4).
@@ -151,6 +172,8 @@ impl Connection {
             broken: BTreeMap::new(),
             ages: BTreeMap::new(),
             swings: BTreeMap::new(),
+            swing_aims: BTreeMap::new(),
+            blow_reports: Vec::new(),
             machines: Vec::new(),
             mech: creeer_net::message::MechNetState::default(),
             mech_at: None,

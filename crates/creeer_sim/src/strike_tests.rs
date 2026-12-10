@@ -74,15 +74,48 @@ fn the_packs_tools_strike_hard_and_take_their_time() {
     for t in Tool::all(&data).expect("tools") {
         let s = swing(&t);
         println!(
-            "{}: {:.1} rad/s, {:.1} m/s, {:.0} J, effective {:.2} kg, raised {:.2} s, struck {:.3} s",
-            t.name, s.spin, s.speed, s.energy, s.mass, s.raise, s.strike
+            "{}: {:.1} rad/s, {:.1} m/s, {:.0} J, effective {:.2} kg, raised {:.2} s, struck {:.3} s, blow at {:.2} s",
+            t.name, s.spin, s.speed, s.energy, s.mass, s.raise, s.strike, s.to_blow()
         );
         // Heavier than the volunteers' rod: slower, and the saw lighter: faster.
         let inertia = t.mass * t.gyration * t.gyration;
         assert_eq!(s.spin < rod.spin, inertia > ROD_INERTIA, "{}", t.name);
         assert!(s.mass > 0.0 && s.mass < t.mass);
-        assert!((s.raise + s.strike - TO_BLOW).abs() < 1e-12 && s.strike < 0.3);
+        assert!(s.strike < 0.3 && s.raise > s.strike, "{}", t.name);
+        // Its blow falls at its own raise + downswing, sooner than the old fixed second and
+        // inside the sustainable cycle that gates the next swing.
+        assert!((s.to_blow() - (s.raise + s.strike)).abs() < 1e-12);
+        assert!(s.to_blow() < 1.0 && s.to_blow() < CYCLE, "{}", t.name);
     }
+}
+
+#[test]
+fn a_light_tool_blows_sooner_than_a_heavy_one_and_the_saws_stroke_is_fastest() {
+    let data = creeer_data::Data::base();
+    let tools = Tool::all(&data).expect("tools");
+    let blow = |name: &str| {
+        let t = tools.iter().find(|t| t.name == name).expect(name);
+        swing(t).to_blow()
+    };
+    let (saw, axe, pick, shovel) = (
+        blow("bow_saw"),
+        blow("axe"),
+        blow("pickaxe"),
+        blow("shovel"),
+    );
+    // The bow saw's stroke is fast (its downswing is a tenth of a second); the heavy pick
+    // and shovel are slow to raise. No two tools share a blow time.
+    assert!(saw < axe && axe < pick && axe < shovel, "{saw} {axe} {pick} {shovel}");
+    assert!(saw < 0.35 && pick > 0.6, "saw {saw} s, pick {pick} s");
+    // The same law for a made tool and bare hands, from mass and balance alone: a stone in
+    // the fist blows sooner than the axe, bare hands sooner than a stone.
+    let stone = swing_of(1.0, 0.45, 0.4, 0.55);
+    let hands = crate::dig::hands();
+    assert!(hands.to_blow() < stone.to_blow() && stone.to_blow() < axe, "{} {} {axe}", hands.to_blow(), stone.to_blow());
+    // Raising follows the hands' spare strength: a heavier tool at the same balance takes
+    // longer to raise, and one balanced further out takes longer than one at the grip.
+    assert!(raise_time(3.0, 0.7) > raise_time(1.0, 0.7));
+    assert!(raise_time(1.0, 0.7) > raise_time(1.0, 0.3));
 }
 
 #[test]
