@@ -2,7 +2,7 @@
 //! cell coalescing for [`super::SolidBody`].
 
 use super::MAX_VISUAL_CELLS;
-use super::clip::{ConvexCell, ConvexFace, FaceSurface, split_cell};
+use super::clip::{ConvexCell, ConvexFace, FaceSurface, SplitHalf, split_cell};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
@@ -46,6 +46,15 @@ pub fn cell_box(center: DVec3, half: DVec3, surface: FaceSurface) -> Option<Conv
 
 /// Builds a sheared tapered frustum cell whose parallel caps lie perpendicular to `DVec3::Z`
 /// (exact planar side quads even when `center1.xy != center0.xy`).
+///
+/// `r0`/`r1` are **area-equivalent radii** (m): the ring polygon is scaled
+/// so its area is exactly `pi r^2`, the section of the round log the
+/// frustum replaces. Vertices on the circle would inscribe the polygon
+/// and silently drop `(1 - (n/2) sin(2 pi/n) / pi)` of the mass at
+/// promotion (6.5% at 10 sides, H8 — the same equal-area convention as
+/// `trees::felled::SQUARE` for trunk boxes). The price is shape: vertices
+/// sit `1/sqrt(ratio) - 1` outside `r` (3.4% at 10 sides, 0.6% at 24)
+/// and flats sag inside by the complementary amount.
 pub fn cell_frustum(
     center0: DVec3,
     r0: f64,
@@ -58,18 +67,23 @@ pub fn cell_frustum(
     if !(r0 > 0.0 && r1 > 0.0 && center1.z > center0.z) {
         return None;
     }
+    #[allow(clippy::cast_precision_loss)]
+    let nf = n as f64;
+    // Inscribed n-gon area at circumradius 1 is (n/2) sin(2 pi/n); scale
+    // the vertices so the polygon area equals pi r^2 exactly.
+    let scale = (std::f64::consts::PI / (0.5 * nf * det::sin(std::f64::consts::TAU / nf))).sqrt();
     let mut vertices = Vec::with_capacity(2 * n);
     for k in 0..n {
         #[allow(clippy::cast_precision_loss)]
         let theta = std::f64::consts::TAU * (k as f64) / (n as f64);
         let dir = DVec3::new(det::cos(theta), det::sin(theta), 0.0);
-        vertices.push(center0 + dir * r0);
+        vertices.push(center0 + dir * (r0 * scale));
     }
     for k in 0..n {
         #[allow(clippy::cast_precision_loss)]
         let theta = std::f64::consts::TAU * (k as f64) / (n as f64);
         let dir = DVec3::new(det::cos(theta), det::sin(theta), 0.0);
-        vertices.push(center1 + dir * r1);
+        vertices.push(center1 + dir * (r1 * scale));
     }
     let side_surf = if bark {
         FaceSurface::Bark
@@ -117,7 +131,10 @@ pub fn cell_lump(half: DVec3, surface: FaceSurface) -> Option<ConvexCell> {
             for sz in [-1.0, 1.0] {
                 let n = DVec3::new(sx / half.x, sy / half.y, sz / half.z).normalize();
                 let d = n.dot(DVec3::new(sx * half.x, sy * half.y, sz * half.z)) * bevel;
-                cell = split_cell(&cell, n, d, surface).0?;
+                let SplitHalf::Cell(kept) = split_cell(&cell, n, d, surface).0 else {
+                    return None;
+                };
+                cell = kept;
             }
         }
     }
