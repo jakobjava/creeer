@@ -264,8 +264,6 @@ fn build_island(
         axle_node.insert(id, node);
         axle_brake.insert(id, brake_idx);
     }
-    let mut gear_group: BTreeMap<MechId, usize> =
-        comp.iter().enumerate().map(|(i, &id)| (id, i)).collect();
     let mut seen_pair: BTreeSet<(MechId, MechId)> = BTreeSet::new();
     for e in edges {
         let (a, b) = e.endpoints();
@@ -300,27 +298,16 @@ fn build_island(
                 if !seen_pair.insert(key) {
                     continue;
                 }
-                let (ga, gb) = (gear_group[&a], gear_group[&b]);
-                if ga != gb {
-                    for g in gear_group.values_mut() {
-                        if *g == gb {
-                            *g = ga;
-                        }
-                    }
-                    dt.add(Element::Gear {
-                        a: na,
-                        b: nb,
-                        ratio,
-                        efficiency: 0.96,
-                        backlash: 0.01,
-                    });
-                } else {
-                    dt.add(Element::Clutch {
-                        a: na,
-                        b: HOUSING,
-                        capacity: BRAKE_CAPACITY,
-                    });
-                }
+                // Always a real gear, even closing a loop: the solver drops dependent
+                // constraint rows, so a consistent loop rotates and an inconsistent
+                // one jams at ω=0 — no fake brake for either to hide behind (mech #8).
+                dt.add(Element::Gear {
+                    a: na,
+                    b: nb,
+                    ratio,
+                    efficiency: 0.96,
+                    backlash: 0.01,
+                });
             }
             Edge::Belt {
                 belt_id,

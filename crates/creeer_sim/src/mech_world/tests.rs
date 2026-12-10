@@ -191,6 +191,92 @@ fn belt_between_perpendicular_pulleys_is_refused() {
     );
 }
 
+/// Four equal gears in a square loop every neighbour meshing: the ratio product around
+/// the loop is (+1), so the loop is consistent and must rotate freely (mech #8).
+#[test]
+fn four_gear_loop_rotates() {
+    let mut mw = MechWorld::new();
+    let corners = [
+        DVec3::new(0.0, 0.0, 0.0),
+        DVec3::new(0.24, 0.0, 0.0),
+        DVec3::new(0.24, 0.24, 0.0),
+        DVec3::new(0.0, 0.24, 0.0),
+    ];
+    let mut axles = Vec::new();
+    for at in corners {
+        let axle = mw.mount_axle(MountHost::World, at, DVec3::Z, 0.04, 0.8);
+        mw.attach_to_axle(
+            axle,
+            MechKind::Gear {
+                radius: 0.12,
+                teeth: 12,
+            },
+            0.0,
+        )
+        .unwrap();
+        axles.push(axle);
+    }
+    let crank = mw
+        .attach_to_axle(axles[0], MechKind::Crank { arm_radius: 0.30 }, 0.3)
+        .unwrap();
+    let mut c = ctx(1.0 / 60.0);
+    c.cranks.push((crank, 1.0));
+    for _ in 0..360 {
+        mw.step(&c, |_| None);
+    }
+    let w: Vec<f64> = axles.iter().map(|a| mw.part(*a).unwrap().speed).collect();
+    for (i, &wi) in w.iter().enumerate() {
+        assert!(wi.abs() > 1.0, "loop gear {i} should turn: speeds {w:?}");
+        let next = w[(i + 1) % 4];
+        assert!(
+            (wi + next).abs() < 1e-6,
+            "neighbours counter-rotate at equal teeth: {w:?}"
+        );
+    }
+}
+
+/// Three equal gears in a triangle: every pair meshes, but the ratio product around the
+/// loop is (−1)³ ≠ 1, so the loop genuinely jams — at any input torque, with no fake
+/// brake for it to slip through (mech #8). The repeated crank entries stand in for a
+/// prime mover delivering ≫4000 N·m; the jam must still hold.
+#[test]
+fn three_gear_loop_jams() {
+    let mut mw = MechWorld::new();
+    let centres = [
+        DVec3::new(0.0, 0.0, 0.0),
+        DVec3::new(0.24, 0.0, 0.0),
+        DVec3::new(0.12, 0.207_846, 0.0),
+    ];
+    let mut axles = Vec::new();
+    for at in centres {
+        let axle = mw.mount_axle(MountHost::World, at, DVec3::Z, 0.04, 0.8);
+        mw.attach_to_axle(
+            axle,
+            MechKind::Gear {
+                radius: 0.12,
+                teeth: 12,
+            },
+            0.0,
+        )
+        .unwrap();
+        axles.push(axle);
+    }
+    let crank = mw
+        .attach_to_axle(axles[0], MechKind::Crank { arm_radius: 0.30 }, 0.3)
+        .unwrap();
+    let mut c = ctx(1.0 / 60.0);
+    for _ in 0..300 {
+        c.cranks.push((crank, 1.0));
+    }
+    for _ in 0..180 {
+        mw.step(&c, |_| None);
+    }
+    for a in &axles {
+        let w = mw.part(*a).unwrap().speed;
+        assert!(w.abs() < 1e-9, "jammed triangle must not turn: w={w}");
+    }
+}
+
 #[test]
 fn wind_blades_spin_up_self_limit_and_push_host_structure() {
     let mut mw = MechWorld::new();
