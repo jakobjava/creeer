@@ -109,7 +109,7 @@ impl PartMeshes {
             }
         }
         let cut = index(CUT);
-        for (si, s) in species.iter().enumerate() {
+        for s in species.iter() {
             let bark_tok = index(&s.tokens.bark);
             let marks_tok = s.tokens.marks.as_deref().and_then(index);
             let leaves_tok = index(&s.tokens.leaves);
@@ -131,7 +131,11 @@ impl PartMeshes {
                 .zip(leaves_tok)
                 .map(|(bt, lt)| {
                     let spec = crate::tree_draw::tree_spec(s, bt, marks_tok, lt);
-                    creeer_render::tree_mesh::build_variants(&spec, si as u64 + 1)
+                    // The six archetypes are the sim skeleton's variants, converted once.
+                    let items: Vec<(u64, creeer_render::tree_mesh::SkeletonData)> = (0..6u8)
+                        .map(|v| crate::tree_draw::variant_skeleton(s, v))
+                        .collect();
+                    creeer_render::tree_mesh::build_variants(&spec, &items)
                         .into_iter()
                         .map(|v| TreeVariantMeshes {
                             ref_dbh: v.ref_dbh,

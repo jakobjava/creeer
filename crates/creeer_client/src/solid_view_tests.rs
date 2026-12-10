@@ -178,12 +178,17 @@ fn bark_normals_are_smooth_and_welded() {
             }
         }
     }
-    // At the base ring's angle-0 vertex (canonical (r, 0, 0) for solid (r, 0, 0)): its two
-    // facet normals sit ±18° off radial; the averaged normal is radial to < 1°.
+    // At the base ring's angle-0 vertex (canonical (r·scale, 0, 0): the area-exact frustum
+    // scales its 10-gon to the circumradius, H8): its two facet normals sit ±18° off radial;
+    // the averaged normal is radial to < 1°.
+    let scale10 =
+        (std::f64::consts::PI / (5.0 * creeer_math::det::sin(std::f64::consts::TAU / 10.0))).sqrt();
     let vertex = bark
         .vertices
         .iter()
-        .find(|v| (Vec3::from(v.position) - Vec3::new(0.16, 0.0, 0.0)).length() < 1e-4)
+        .find(|v| {
+            (Vec3::from(v.position) - Vec3::new((0.16 * scale10) as f32, 0.0, 0.0)).length() < 1e-4
+        })
         .expect("the angle-0 base vertex");
     let n = Vec3::from(vertex.normal);
     assert!(

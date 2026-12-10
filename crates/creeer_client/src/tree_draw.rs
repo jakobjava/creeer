@@ -119,8 +119,8 @@ pub(crate) fn stem_things<F: Fn(DVec3) -> DVec3>(
     }
 }
 
-/// Converts a data-driven `flora/trees.ron` `Species` into a pure `TreeSpec` for procedural
-/// mesh generation (nothing hardcoded by species name).
+/// Converts a data-driven `flora/trees.ron` `Species` into the renderer's `TreeSpec`: only
+/// the tokens and leaf traits the meshes are drawn in (all shape is the sim skeleton's now).
 #[allow(clippy::cast_possible_truncation)]
 pub fn tree_spec(
     s: &Species,
@@ -140,35 +140,78 @@ pub fn tree_spec(
         LeafShape::LobedLeaf => Grain::LeafLobed,
     };
     TreeSpec {
-        dbh_range: (s.dbh.0 as f32, s.dbh.1 as f32),
-        height_abc: (s.height.0 as f32, s.height.1 as f32, s.height.2 as f32),
-        taper: s.taper as f32,
-        crown_ratio: s.crown.ratio as f32,
         profile,
-        crown_radius: (s.crown.radius.0 as f32, s.crown.radius.1 as f32),
-        branch_spacing: s.branching.spacing as f32,
-        branches_per_node: s.branching.per_node,
-        branch_angle_rad: (
-            s.branching.angle.0.to_radians() as f32,
-            s.branching.angle.1.to_radians() as f32,
-        ),
-        root_flare: s.form.root_flare as f32,
-        flare_height: s.form.flare_height as f32,
-        buttress_roots: s.form.buttress_roots,
         flute_depth: s.form.flute_depth as f32,
-        trunk_curve: s.form.trunk_curve as f32,
-        gnarl: s.form.gnarl as f32,
-        crown_split: s.form.crown_split as f32,
-        fork_spread: s.form.fork_spread as f32,
-        branch_droop: s.form.branch_droop as f32,
-        tip_lift: s.form.tip_lift as f32,
         leaf_grain,
-        leaf_card_size: s.form.leaf_card_size as f32,
         leaf_density: s.form.leaf_density as f32,
         bark_token,
         marks_token,
         leaves_token,
     }
+}
+
+/// One archetype's skeleton data for the renderer: the sim's `skeleton::variant` converted
+/// from the tree frame (+z up) to the mesh frame (+Y up) — `(x, y, z) → (x, z, −y)`, a proper
+/// rotation, so winding is preserved. Lobe angles shift by the sweep frame's quarter turn
+/// (its ring angle `θ` measures from mesh +z towards +x, the tree azimuth from +x: a ridge
+/// at tree azimuth `a` sits at sweep `θ = a + π/2`). Returns the variant seed too (foliage
+/// jitter in the renderer).
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn variant_skeleton(
+    s: &Species,
+    variant: u8,
+) -> (u64, creeer_render::tree_mesh::SkeletonData) {
+    use creeer_render::tree_mesh::{AnchorData, LimbData, LobeData, NodeData, SkeletonData};
+    use creeer_sim::trees::skeleton;
+    let skel = skeleton::variant(s, variant);
+    let pt = |p: DVec3| Vec3::new(p.x as f32, p.z as f32, -(p.y as f32));
+    let f = |x: f64| x as f32;
+    let data = SkeletonData {
+        ref_dbh: f(skel.dbh),
+        ref_height: f(skel.height),
+        crown_base: f(skel.crown_base),
+        crown_center: pt(skel.crown_center),
+        crown_radius: f(skel.crown_radius),
+        lobes: skel
+            .lobes
+            .iter()
+            .map(|l| LobeData {
+                angle: f(l.angle + std::f64::consts::FRAC_PI_2),
+                strength: f(l.strength),
+                width: f(l.width),
+            })
+            .collect(),
+        limbs: skel
+            .limbs
+            .iter()
+            .map(|l| LimbData {
+                nodes: l
+                    .nodes
+                    .iter()
+                    .map(|n| NodeData {
+                        pos: pt(n.pos),
+                        radius: f(n.radius),
+                        flare: f(n.flare),
+                        ao: f(n.ao),
+                        along: f(n.along),
+                    })
+                    .collect(),
+                order: l.order,
+                tone: f(l.tone),
+            })
+            .collect(),
+        anchors: skel
+            .anchors
+            .iter()
+            .map(|a| AnchorData {
+                pos: pt(a.pos),
+                dir: pt(a.dir),
+                size: f(a.size),
+                seed: f(a.seed),
+            })
+            .collect(),
+    };
+    (skeleton::variant_seed(&s.name, variant), data)
 }
 
 /// A tapering wooden rod (barked log or peeled sapwood) from `a` to `b` in tree frame.

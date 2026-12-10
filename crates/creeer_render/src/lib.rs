@@ -24,10 +24,8 @@ mod shadow;
 mod shadow_filter;
 pub mod skin;
 pub mod terrain;
-mod tree_boughs;
 pub mod tree_foliage;
 pub mod tree_mesh;
-mod tree_skeleton;
 pub mod vertex;
 
 pub use atmosphere::{Atmosphere, SeaSurface, Sky};

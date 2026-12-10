@@ -5,7 +5,7 @@
 //! flat-plane seams) and baked interior canopy ambient occlusion.
 
 use crate::mesh::MeshData;
-use crate::tree_mesh::{CrownProfile, FoliageAnchor, Rng, TREE_LODS, TreeSkeleton, TreeSpec};
+use crate::tree_mesh::{AnchorData, CrownProfile, Rng, SkeletonData, TREE_LODS, TreeSpec};
 use crate::vertex::MeshVertex;
 use creeer_math::glam::Vec3;
 use std::f32::consts::PI;
@@ -13,7 +13,7 @@ use std::f32::consts::PI;
 /// Builds 3 silhouette-matched botanical foliage meshes (`LOD0`, `LOD1`, `LOD2`) from `skel`.
 pub(crate) fn build_foliage_lods(
     spec: &TreeSpec,
-    skel: &TreeSkeleton,
+    skel: &SkeletonData,
     seed: u64,
 ) -> [MeshData; TREE_LODS] {
     [
@@ -23,7 +23,7 @@ pub(crate) fn build_foliage_lods(
     ]
 }
 
-fn build_lod(spec: &TreeSpec, skel: &TreeSkeleton, seed: u64, lod: usize) -> MeshData {
+fn build_lod(spec: &TreeSpec, skel: &SkeletonData, seed: u64, lod: usize) -> MeshData {
     let mut mesh = MeshData::default();
     let mut rng = Rng::new(seed);
     let density = spec.leaf_density.clamp(0.5, 1.6);
@@ -83,8 +83,8 @@ fn build_lod(spec: &TreeSpec, skel: &TreeSkeleton, seed: u64, lod: usize) -> Mes
 fn emit_spray_cluster(
     mesh: &mut MeshData,
     spec: &TreeSpec,
-    skel: &TreeSkeleton,
-    anchor: FoliageAnchor,
+    skel: &SkeletonData,
+    anchor: AnchorData,
     size: f32,
     count: usize,
     rng: &mut Rng,
@@ -158,7 +158,7 @@ fn emit_spray_cluster(
 fn push_cupped_card(
     mesh: &mut MeshData,
     spec: &TreeSpec,
-    skel: &TreeSkeleton,
+    skel: &SkeletonData,
     (origin, dir, right, up): (Vec3, Vec3, Vec3, Vec3),
     (half_w, len, cup): (f32, f32, f32),
     (card_seed, tone, h_norm, crown_r): (f32, f32, f32, f32),
@@ -209,40 +209,71 @@ fn push_cupped_card(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tree_mesh::{CrownProfile, TreeSpec, build_variants};
+    use crate::tree_mesh::{CrownProfile, SkeletonData, TreeSpec, build_variants};
     use crate::vertex::Grain;
 
     fn sample_spec(profile: CrownProfile, leaf_grain: Grain) -> TreeSpec {
         TreeSpec {
-            dbh_range: (0.20, 0.72),
-            height_abc: (1.75, 0.16, 2.0),
-            taper: 0.72,
-            crown_ratio: 0.65,
             profile,
-            crown_radius: (1.1, 7.5),
-            branch_spacing: 0.60,
-            branches_per_node: (2, 4),
-            branch_angle_rad: (45f32.to_radians(), 80f32.to_radians()),
-            root_flare: 1.65,
-            flare_height: 1.5,
-            buttress_roots: 5,
             flute_depth: 0.36,
-            trunk_curve: 0.02,
-            gnarl: 0.45,
-            crown_split: if profile == CrownProfile::Cone {
-                1.0
-            } else {
-                0.62
-            },
-            fork_spread: 0.55,
-            branch_droop: 0.18,
-            tip_lift: 0.24,
             leaf_grain,
-            leaf_card_size: 0.95,
             leaf_density: 1.0,
             bark_token: 3,
             marks_token: None,
             leaves_token: 7,
+        }
+    }
+
+    /// A hand-built skeleton (the sim's generator owns real ones): a buried tapered trunk
+    /// with lobes and a crown of anchors, enough for the LOD/grain assertions below.
+    fn sample_skeleton(seed: u64) -> SkeletonData {
+        use crate::tree_mesh::{AnchorData, LimbData, LobeData, NodeData};
+        let mut rng = Rng::new(seed);
+        let nodes: Vec<NodeData> = (0..15)
+            .map(|k| {
+                #[allow(clippy::cast_precision_loss)]
+                let y = -0.45 + (k as f32) * 0.75;
+                NodeData {
+                    pos: Vec3::new(0.02 * y.sin(), y, 0.0),
+                    radius: (0.16 * (1.0 - y / 12.0).max(0.05)).max(0.015),
+                    flare: if y < 1.5 { (1.5 - y) * 0.4 } else { 0.0 },
+                    ao: 0.8,
+                    along: y,
+                }
+            })
+            .collect();
+        let anchors: Vec<AnchorData> = (0..120)
+            .map(|k| {
+                #[allow(clippy::cast_precision_loss)]
+                let y = 4.0 + (k as f32) * 0.055;
+                AnchorData {
+                    pos: Vec3::new(rng.signed() * 1.5, y, rng.signed() * 1.5),
+                    dir: Vec3::Y,
+                    size: 0.95,
+                    seed: rng.unit(),
+                }
+            })
+            .collect();
+        SkeletonData {
+            ref_dbh: 0.3,
+            ref_height: 11.0,
+            crown_base: 3.5,
+            crown_center: Vec3::new(0.0, 7.0, 0.0),
+            crown_radius: 2.5,
+            lobes: (0..3)
+                .map(|k| LobeData {
+                    #[allow(clippy::cast_precision_loss)]
+                    angle: (k as f32) * 2.1,
+                    strength: 1.0,
+                    width: 0.4,
+                })
+                .collect(),
+            limbs: vec![LimbData {
+                nodes,
+                order: 0,
+                tone: 0.5,
+            }],
+            anchors,
         }
     }
 
@@ -254,7 +285,10 @@ mod tests {
             (CrownProfile::Ellipsoid, Grain::LeafBroad),
             (CrownProfile::Ellipsoid, Grain::LeafLobed),
         ] {
-            let variants = build_variants(&sample_spec(profile, grain), 12345);
+            let items: Vec<(u64, SkeletonData)> = (0..6u64)
+                .map(|v| (12345 + v, sample_skeleton(999 + v)))
+                .collect();
+            let variants = build_variants(&sample_spec(profile, grain), &items);
             assert_eq!(variants.len(), crate::tree_mesh::TREE_VARIANTS);
             for v in &variants {
                 // LOD triangle count decreases monotonically across LOD0 -> LOD1 -> LOD2.
