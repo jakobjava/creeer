@@ -1,10 +1,8 @@
 //! The authoritative world: the physics world on a planet's terrain, every body in it an
-//! entity with an id that clients know it by, and what players may ask of it.
-//!
-//! The server checks what it is asked (plan.md §1, server-authoritative): the sandbox's
-//! commands are a creative server's alone and act only within [`REACH`] of the asking player's
-//! avatar (what a player reaches for otherwise, `reach.rs`), an edit's brush is no larger than a
-//! tool makes one, and nothing is placed at a point that is not finite.
+//! entity with an id that clients know it by, and what players may ask of it. The server
+//! checks what it is asked (plan.md §1): sandbox commands are a creative server's alone and
+//! act only within [`REACH`] of the asking player's avatar (`reach.rs`), a brush is no larger
+//! than a tool makes one, and nothing is placed at a point that is not finite.
 
 use crate::things::{frame, upright};
 use creeer_core::profile;

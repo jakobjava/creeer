@@ -21,7 +21,7 @@ fn part(id: u32, kind: MechKind) -> MechPart {
         angle: 0.25 * id as f64,
         speed: -3.5,
         torque: 12.0,
-        brake: id % 2 == 0,
+        brake: id.is_multiple_of(2),
         rope_out: 0.0,
         hooked: None,
         tension: 0.0,

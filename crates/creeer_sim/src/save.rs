@@ -1,51 +1,27 @@
 //! Saves: a world on a planet as a file, and the files of earlier versions read as they are
 //! now (migration).
 //!
-//! **Version 16** (G3.1): as version 15, with an optional section `MECH`: the mounted
-//! mechanical primitives (`crate::mech_world`; `save/mech.rs`). Without it, every machine
-//! vanished on load.
-//!
-//! **Version 15**: as version 14 (no format change recorded here).
-//!
-//! **Version 14** (G2.3): as version 13, with an optional section `BILT`: what each built
-//! structure is made of (`save/built.rs`).
-//!
-//! **Version 13** (G2.0): as version 12, the physics world's friction anchors keeping the
-//! inset of each bump of the ground they belong to (`WRLD`; ADR-0024's "G2.0: rest").
-//!
-//! **Version 12** (G1.5): as version 11, with an optional section `PITS`: what was dug and not
-//! yet cut from the terrain (`save/pits.rs`).
-//!
-//! **Version 11** (G1.7): as version 10, with an optional section `TREE`: what was done to the
-//! trees: cuts, the felled, felled trees' parts as bodies (`crate::trees`; `save/trees.rs`).
-//!
-//! **Version 10** (G1.6a): as version 9, with an optional section `ITEM`: the bodies that are
-//! items, and avatars' pockets (`crate::items`; `save/items.rs`).
-//!
-//! **Version 9** (G1.3c): as version 8, with an optional section `AGES`: each entity's age (its
-//! weathering and wear, `crate::ageing`; `save/ages.rs`).
-//!
-//! **Version 8** (G1): as version 7, the physics world keeping its joints (`WRLD`; ADR-0022), and
-//! an optional section `PEOP`: players' characters as people, their health and a fallen one's
-//! ragdoll (G1.2d; ADR-0023).
-//!
-//! **Version 7** (F7): as version 6, with an optional section `MACH`: the world's machines,
-//! each as its abstract self keeps it (`save/machines.rs`).
-//!
-//! **Version 6** (F7): as version 5, with an optional section `PARK`: the islands of bodies
-//! parked far from every player (`crate::lod`), as a physics world of their bodies in island
-//! order, then for each island its number of bodies, and for each body its entity id, whose
-//! avatar it is, and the water moving with its floating shapes.
-//!
-//! **Version 5** (F6): as version 4, the world keeping the elastic energy each contact held
-//! at the end of the last step (what the next step's energy guard holds its contacts, found anew,
-//! to: `creeer_physics::world::left`).
-//!
-//! **Version 4** (F6): as version 3, a structure's solver keeping the last step's external
-//! loads and torques (what its next Newmark step carries on, for the energy guard).
-//!
-//! **Version 3** (F6): as version 2, a member of a structure keeping its thermal elongation
-//! (after its plastic strain).
+//! **Version 16** (G3.1): as 15, plus optional `MECH`: the mounted mechanical primitives
+//! (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
+//! **Version 15**: as 14 (no format change recorded here). **Version 14** (G2.3): as 13,
+//! plus optional `BILT`: what each built structure is made of (`save/built.rs`).
+//! **Version 13** (G2.0): as 12, friction anchors keeping their ground bump's inset (`WRLD`;
+//! ADR-0024). **Version 12** (G1.5): as 11, plus optional `PITS`: dug, not yet cut
+//! (`save/pits.rs`). **Version 11** (G1.7): as 10, plus optional `TREE`: cuts, felled trees
+//! and their parts as bodies (`crate::trees`; `save/trees.rs`).
+//! **Version 10** (G1.6a): as 9, plus optional `ITEM`: item bodies and pockets
+//! (`crate::items`; `save/items.rs`). **Version 9** (G1.3c): as 8, plus optional `AGES`:
+//! each entity's age (`crate::ageing`; `save/ages.rs`). **Version 8** (G1): as 7, the
+//! physics world keeping its joints (`WRLD`; ADR-0022), plus optional `PEOP`: characters as
+//! people, health and a fallen one's ragdoll (G1.2d; ADR-0023).
+//! **Version 7** (F7): as 6, plus optional `MACH`: machines as their abstract selves
+//! (`save/machines.rs`). **Version 6** (F7): as 5, plus optional `PARK`: bodies parked far
+//! from every player (`crate::lod`), as a physics world of their bodies in island order,
+//! then per island its body count, and per body its id, avatar and floating water.
+//! **Version 5** (F6): as 4, the world keeping each contact's held elastic energy
+//! (`creeer_physics::world::left`). **Version 4** (F6): as 3, a structure's solver keeping
+//! the last step's loads and torques. **Version 3** (F6): as 2, a member keeping its
+//! thermal elongation (after its plastic strain).
 //!
 //! **Version 2** (F5): the signature `CREEERSV`, the version (u32, little-endian), then
 //! sections, each a four-letter tag and its bytes with their length:
