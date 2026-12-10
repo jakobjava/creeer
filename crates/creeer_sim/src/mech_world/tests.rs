@@ -102,6 +102,60 @@ fn belt_transmits_torque_and_slips_under_overload() {
     assert!(mw.part(a1).unwrap().speed > 1.0);
 }
 
+/// Capstan capacity ΔT·r acts on the pulley the element calls `a`; the same physical belt
+/// must slip at the same driver torque whichever pulley was clicked first (mech #6).
+/// Pretension 102.7 N at μ=0.45 gives ΔT = 2·102.7·(e^μ π−1)/(e^μ π+1) ≈ 125 N, so the slip
+/// limit on the 0.24 m driver is ≈30 N·m: a 40 N·m-stall crank then settles where its
+/// Hill falloff meets 30 N·m, ω ≈ 11·(1−30/40) ≈ 2.8 rad/s, against a braked output.
+#[test]
+fn belt_slip_threshold_does_not_depend_on_click_order() {
+    fn settled_driver_speed(driver_first: bool) -> f64 {
+        let mut mw = MechWorld::new();
+        let driver = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.04, 0.6);
+        let driven = mw.mount_axle(
+            MountHost::World,
+            DVec3::new(1.5, 0.0, 0.0),
+            DVec3::Z,
+            0.04,
+            0.6,
+        );
+        let p_driver = mw
+            .attach_to_axle(driver, MechKind::Pulley { radius: 0.24 }, 0.0)
+            .unwrap();
+        let p_driven = mw
+            .attach_to_axle(driven, MechKind::Pulley { radius: 0.16 }, 0.0)
+            .unwrap();
+        let crank = mw
+            .attach_to_axle(driver, MechKind::Crank { arm_radius: 0.30 }, 0.25)
+            .unwrap();
+        if driver_first {
+            mw.link_belt(p_driver, p_driven, 102.7, 0.45).unwrap();
+        } else {
+            mw.link_belt(p_driven, p_driver, 102.7, 0.45).unwrap();
+        }
+        mw.toggle_brake(driven);
+        let mut c = ctx(1.0 / 60.0);
+        c.cranks.push((crank, 1.0));
+        for _ in 0..180 {
+            mw.step(&c, |_| None);
+        }
+        assert!(
+            mw.belts().next().unwrap().slipping,
+            "braked output must force the belt to slip"
+        );
+        assert!(mw.part(driven).unwrap().speed.abs() < 0.05);
+        mw.part(driver).unwrap().speed
+    }
+    for driver_first in [true, false] {
+        let w = settled_driver_speed(driver_first);
+        assert!(
+            (2.0..4.0).contains(&w),
+            "driver-first={driver_first}: slipping crank should settle near 2.8 rad/s \
+             (30 N·m cap), got {w:.2}"
+        );
+    }
+}
+
 #[test]
 fn wind_blades_spin_up_self_limit_and_push_host_structure() {
     let mut mw = MechWorld::new();

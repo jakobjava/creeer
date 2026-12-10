@@ -211,7 +211,9 @@ fn collect_edges(
         } else {
             -1.0
         };
-        let cap = belt_capacity(belt.pretension, ra.min(rb), PI, belt.mu);
+        // The capstan torque limit acts on node `a` (the first-clicked pulley), so it is
+        // ΔT·r_a: ΔT itself is radius-independent given the pretension (mech #6).
+        let cap = belt_capacity(belt.pretension, ra, PI, belt.mu);
         edges.push(Edge::Belt {
             belt_id: belt.id,
             a: aa,
