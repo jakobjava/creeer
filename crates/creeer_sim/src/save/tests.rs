@@ -88,6 +88,7 @@ pub(super) fn scene() -> Save {
         trees: crate::save::SavedTrees::default(),
         pits: Vec::new(),
         built: Vec::new(),
+        mech: crate::save::SavedMech::default(),
     }
 }
 

@@ -2,10 +2,8 @@
 //! as predicted.
 
 use super::Connection;
-use creeer_net::channel::TICK_RATE;
 use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
-use creeer_net::interp::sample;
 use std::collections::BTreeMap;
 
 impl Connection {
@@ -14,7 +12,7 @@ impl Connection {
         if self.fallen {
             // Down: its pelvis as the server has it.
             let pelvis = self.welcome.as_ref()?.avatar;
-            let poses = sample(&self.receiver, self.drawn_at, 1.0 / f64::from(TICK_RATE));
+            let poses = self.playback.sample(&self.receiver);
             return poses.get(&pelvis).copied();
         }
         self.predicted.as_ref()?.pose()
@@ -27,7 +25,7 @@ impl Connection {
 
     /// Every entity's pose to draw it at now (the player's own avatar where it is predicted).
     pub fn poses(&self) -> BTreeMap<EntityId, Pose> {
-        let mut poses = sample(&self.receiver, self.drawn_at, 1.0 / f64::from(TICK_RATE));
+        let mut poses = self.playback.sample(&self.receiver);
         poses.retain(|id, _| self.kinds.contains_key(id));
         if self.fallen {
             return poses;

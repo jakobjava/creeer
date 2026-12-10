@@ -2,9 +2,8 @@
 //! view, the snapshots, and its own character's state only the server knows.
 
 use super::{Connection, Status, Welcome};
-use creeer_net::channel::TICK_RATE;
 use creeer_net::entity::EntityId;
-use creeer_net::interp::{Pose, sample};
+use creeer_net::interp::Pose;
 use creeer_net::message::ServerMessage;
 use std::collections::BTreeMap;
 
@@ -100,11 +99,7 @@ impl Connection {
         drawn: &mut Option<BTreeMap<EntityId, Pose>>,
     ) {
         if drawn.is_none() {
-            *drawn = Some(sample(
-                &self.receiver,
-                self.drawn_at,
-                1.0 / f64::from(TICK_RATE),
-            ));
+            *drawn = Some(self.playback.sample(&self.receiver));
         }
         let _ = self.receiver.read(bytes);
     }

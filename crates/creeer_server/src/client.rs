@@ -22,9 +22,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How far behind the server the client draws (ticks: two snapshots, 67 ms).
-pub const DELAY: f64 = 4.0;
-
 /// Where the connection stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -173,7 +170,7 @@ impl Connection {
             edits_generation: 0,
             edits_dirty: Vec::new(),
             receiver: Receiver::default(),
-            playback: Playback::new(DELAY),
+            playback: Playback::new(1.0 / f64::from(TICK_RATE)),
             drawn_at: 0.0,
             aim_shapes: aim::AimShapes::default(),
             held: held::Held::default(),
@@ -296,10 +293,9 @@ impl Connection {
         if let Some(drawn) = got_snapshot {
             self.reconcile_newest(&drawn);
         }
-        let newest = self.receiver.newest().map(|s| s.tick);
         self.drawn_at = self
             .playback
-            .advance(dt.as_secs_f64() * f64::from(TICK_RATE), newest);
+            .advance(dt.as_secs_f64() * f64::from(TICK_RATE), &self.receiver);
         self.apply_drawn();
         self.steered_advance();
         if let Some(p) = &mut self.predicted {
