@@ -94,6 +94,11 @@ impl ServerWorld {
         Some((encode_solid(solid), colour))
     }
 
+    /// Felled part `id`'s span record, if it still is one (promoted solids are not).
+    pub(crate) fn part_record(&self, id: EntityId) -> Option<creeer_sim::trees::Part> {
+        self.trees.parts.get(&id).cloned()
+    }
+
     /// Whether felled part `id` still carries branches (its crown mass is not in the stem
     /// `ensure_solid` would promote). The hand path guards this (`try_limb_or_buck_crowned`);
     /// the powered saw must guard it too, or promoting the part deletes the crown.
