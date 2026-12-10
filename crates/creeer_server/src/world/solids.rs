@@ -9,7 +9,7 @@ use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::shape::Shape;
 use creeer_sim::items::{Form, Item};
-use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, StemRing, STEM_GEN, STEM_SIDES};
+use creeer_sim::solid::{FaceSurface, STEM_GEN, STEM_SIDES, SolidBase, SolidBody, StemRing};
 use std::collections::BTreeMap;
 
 /// Server-owned runtime state for editable compound-convex solids.
@@ -79,10 +79,7 @@ impl ServerWorld {
 
     /// Encoded `SolidSpec`, its revision and material colour for body `id`,
     /// if it is an edited solid.
-    pub(super) fn solid_drawn(
-        &self,
-        id: EntityId,
-    ) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
+    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
             .items
