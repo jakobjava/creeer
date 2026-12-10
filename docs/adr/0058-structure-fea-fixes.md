@@ -1,4 +1,4 @@
-# ADR-00XX: Structure-FEA bug fixes — hands, cut hulls, drawn joints, split records
+# ADR-0058: Structure-FEA bug fixes — hands, cut hulls, drawn joints, split records
 
 - **Status:** Accepted (2026-12-10; amends ADR-0033's joint withdrawal and ADR-0036's carry
   renumbering). Number to be assigned by the lead at merge.
