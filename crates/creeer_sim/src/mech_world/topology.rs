@@ -132,6 +132,9 @@ fn collect_edges(
             else {
                 continue;
             };
+            if !(la > 0.0 && lb > 0.0) {
+                continue;
+            }
             let dot = pa.world_axis.dot(pb.world_axis);
             if dot.abs() < PARALLEL_DOT {
                 continue;
@@ -176,6 +179,10 @@ fn collect_edges(
             else {
                 continue;
             };
+            // A zero-tooth or negative-radius gear has no mesh ratio (mech #2).
+            if ta == 0 || tb == 0 || !(ra > 0.0 && rb > 0.0) {
+                continue;
+            }
             let dot = ga.world_axis.dot(gb.world_axis);
             if dot.abs() < PARALLEL_DOT {
                 continue;
@@ -184,7 +191,7 @@ fn collect_edges(
             let axial = diff.dot(ga.world_axis).abs();
             let radial = (diff - ga.world_axis * diff.dot(ga.world_axis)).length();
             if axial <= GEAR_AXIAL_TOL && (radial - (ra + rb)).abs() <= GEAR_MESH_TOL {
-                let ratio = -dot.signum() * f64::from(ta) / f64::from(tb.max(1));
+                let ratio = -dot.signum() * f64::from(ta) / f64::from(tb);
                 edges.push(Edge::Gear {
                     a: aa,
                     b: ab,
@@ -203,7 +210,7 @@ fn collect_edges(
         else {
             continue;
         };
-        if aa == ab {
+        if aa == ab || !(ra > 0.0 && rb > 0.0) || !belt.pretension.is_finite() || !belt.mu.is_finite() {
             continue;
         }
         // No belt loop exists between non-parallel pulleys (hosts may have turned since

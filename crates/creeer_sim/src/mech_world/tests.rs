@@ -277,6 +277,63 @@ fn three_gear_loop_jams() {
     }
 }
 
+/// Degenerate specs must be refused at every boundary (command, attach, restore), never
+/// reaching the solver as a zero gear ratio, a negative capstan capacity, or a negative
+/// axle length for `clamp` to panic on (mech #2).
+#[test]
+fn degenerate_mech_specs_are_refused() {
+    let mut mw = MechWorld::new();
+    let a = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.04, 0.8);
+    for kind in [
+        MechKind::Gear { radius: 0.12, teeth: 0 },
+        MechKind::Gear { radius: f64::NAN, teeth: 12 },
+        MechKind::Gear { radius: f64::INFINITY, teeth: 12 },
+        MechKind::Gear { radius: -0.12, teeth: 12 },
+        MechKind::Pulley { radius: -0.2 },
+        MechKind::Pulley { radius: 0.0 },
+        MechKind::Crank { arm_radius: f64::INFINITY },
+        MechKind::Blades { count: 0, length: 1.0, chord: 0.3, pitch: 0.3 },
+        MechKind::Blades { count: 4, length: -1.0, chord: 0.3, pitch: 0.3 },
+        MechKind::Winch { radius: 0.1, max_rope: -1.0 },
+        MechKind::Cam { lift: 0.3, hammer_mass: -12.0, arm_len: 0.7 },
+        MechKind::Saw { radius: 0.2, kerf: f64::NAN },
+        MechKind::Saw { radius: -0.2, kerf: 0.004 },
+    ] {
+        assert_eq!(
+            mw.attach_to_axle(a, kind, 0.0),
+            None,
+            "degenerate {kind:?} refused"
+        );
+    }
+    assert_eq!(
+        mw.attach_to_axle(a, MechKind::Pulley { radius: 0.2 }, f64::NAN),
+        None,
+        "non-finite axial offset refused"
+    );
+    // mount_axle cannot refuse (it returns an id), so it sanitises instead.
+    let c = mw.mount_axle(MountHost::World, DVec3::new(5.0, 0.0, 0.0), DVec3::Z, f64::NAN, -3.0);
+    let MechKind::Axle { radius, length } = mw.part(c).unwrap().kind else {
+        panic!("expected an axle");
+    };
+    assert!(radius.is_finite() && radius > 0.0 && length.is_finite() && length > 0.0);
+    assert!(mw.attach_to_axle(c, MechKind::Pulley { radius: 0.2 }, 0.0).is_some());
+    // Negative belt capacity is nonsense at the core too: no tension, no radius, no cap.
+    assert_eq!(creeer_mech::belt_capacity(-100.0, 0.2, std::f64::consts::PI, 0.45), 0.0);
+    assert_eq!(creeer_mech::belt_capacity(100.0, -0.2, std::f64::consts::PI, 0.45), 0.0);
+    assert_eq!(creeer_mech::belt_capacity(f64::NAN, 0.2, std::f64::consts::PI, 0.45), 0.0);
+    // A restored negative-length axle is dropped, so attaching to it cannot panic in clamp.
+    let mut bad = mw.part(a).unwrap().clone();
+    bad.kind = MechKind::Axle { radius: 0.04, length: -1.0 };
+    let mut restored = MechWorld::new();
+    restored.restore(vec![bad], Vec::new(), 10, 10, 7);
+    assert!(restored.part(a).is_none(), "degenerate restored axle dropped");
+    assert_eq!(
+        restored.attach_to_axle(a, MechKind::Pulley { radius: 0.2 }, 0.0),
+        None
+    );
+    restored.step(&ctx(1.0 / 60.0), |_| None);
+}
+
 #[test]
 fn wind_blades_spin_up_self_limit_and_push_host_structure() {
     let mut mw = MechWorld::new();

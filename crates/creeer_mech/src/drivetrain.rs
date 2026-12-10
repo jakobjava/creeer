@@ -83,7 +83,17 @@ pub enum Element {
 /// radius `radius` (m) it wraps by `wrap` rad with friction μ: (T₁ − T₂)·r with
 /// T₁/T₂ = e^(μθ) (Euler–Eytelwein) and T₁ + T₂ = 2·T₀.
 pub fn belt_capacity(tension: f64, radius: f64, wrap: f64, mu: f64) -> f64 {
-    let e = creeer_math::det::exp(mu * wrap);
+    // No pretension, no pulley, or no friction carries nothing — and nothing here may
+    // be negative or non-finite, or the "capacity" would push along the slip (mech #2).
+    if ![tension, radius, wrap, mu].iter().all(|v| v.is_finite() && *v >= 0.0) {
+        return 0.0;
+    }
+    let x = mu * wrap;
+    if x > 50.0 {
+        // (e^x − 1)/(e^x + 1) saturates at 1 long before exp overflows.
+        return 2.0 * tension * radius;
+    }
+    let e = creeer_math::det::exp(x);
     2.0 * tension * (e - 1.0) / (e + 1.0) * radius
 }
 

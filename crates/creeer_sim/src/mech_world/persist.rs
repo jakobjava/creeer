@@ -4,6 +4,7 @@
 
 use super::solver::MechWorld;
 use super::types::{BeltLink, MechId, MechPart};
+use super::validate::{sanitize_belts, sanitize_parts};
 
 impl MechWorld {
     /// Everything a save keeps of this world: its parts and belts in id order, the next ids to
@@ -30,6 +31,10 @@ impl MechWorld {
         next_belt: u32,
         revision: u64,
     ) {
+        // A crafted save must not poison the solver (mech #2): degenerate parts and
+        // belts are dropped here, at the one restore boundary.
+        let parts = sanitize_parts(parts);
+        let belts = sanitize_belts(belts, &parts);
         let top_part = parts.iter().map(|p| p.id).max().unwrap_or(0);
         let top_belt = belts.iter().map(|b| b.id).max().unwrap_or(0);
         self.parts = parts.into_iter().map(|p| (p.id, p)).collect();

@@ -11,6 +11,7 @@ mod tests;
 mod tests_persist;
 mod topology;
 mod types;
+mod validate;
 mod work;
 
 pub use solver::MechWorld;

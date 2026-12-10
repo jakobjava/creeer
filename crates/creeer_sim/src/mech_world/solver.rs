@@ -5,6 +5,7 @@ use super::types::{
     BeltLink, HostPose, MechId, MechKind, MechPart, MechReaction, MountHost, StepContext,
     StepOutput,
 };
+use super::validate::{finite_or_clamp, validated_kind};
 use super::work::gather_work;
 use creeer_math::glam::DVec3;
 use creeer_mech::Grip;
@@ -62,13 +63,18 @@ impl MechWorld {
         let id = self.next_id;
         self.next_id += 1;
         let axis = local_axis.normalize_or(DVec3::X);
+        let local_pos = if local_pos.is_finite() {
+            local_pos
+        } else {
+            DVec3::ZERO
+        };
         self.parts.insert(
             id,
             MechPart {
                 id,
                 kind: MechKind::Axle {
-                    radius: radius.clamp(0.02, 0.25),
-                    length: length.clamp(0.2, 4.0),
+                    radius: finite_or_clamp(radius, 0.02, 0.25, 0.04),
+                    length: finite_or_clamp(length, 0.2, 4.0, 0.8),
                 },
                 host,
                 axle: None,
@@ -100,23 +106,18 @@ impl MechWorld {
         kind: MechKind,
         along: f64,
     ) -> Option<MechId> {
-        if kind.is_axle() {
+        if kind.is_axle() || !along.is_finite() {
             return None;
         }
-        // A circular blade's kerf is its steel plate plus tooth set: real blades run
-        // 2.2-6 mm across sizes; keep a mounted blade in that physical range.
-        let kind = match kind {
-            MechKind::Saw { radius, kerf } => MechKind::Saw {
-                radius,
-                kerf: kerf.clamp(0.0015, 0.008),
-            },
-            other => other,
-        };
+        // Every field finite and sane, or refused (mech #2); a saw kerf keeps its real
+        // 2.2–6 mm steel-blade range inside `validated_kind`.
+        let kind = validated_kind(kind)?;
         let parent = self.parts.get(&axle_id)?.clone();
         let MechKind::Axle { length, .. } = parent.kind else {
             return None;
         };
-        let along = along.clamp(-0.5 * length, 0.5 * length);
+        let half = (0.5 * length).max(0.0);
+        let along = along.clamp(-half, half);
         let id = self.next_id;
         self.next_id += 1;
         let local_pos = parent.local_pos + parent.local_axis * along;
@@ -154,7 +155,7 @@ impl MechWorld {
 
     /// Links two pulleys with a friction belt (`pretension` N, friction `mu`).
     pub fn link_belt(&mut self, a: MechId, b: MechId, pretension: f64, mu: f64) -> Option<u32> {
-        if a == b {
+        if a == b || !pretension.is_finite() || !mu.is_finite() {
             return None;
         }
         let (pa, pb) = (self.parts.get(&a)?, self.parts.get(&b)?);
@@ -204,8 +205,11 @@ impl MechWorld {
         };
         match target {
             Some((entity, body_pos)) => {
+                if !body_pos.is_finite() || !p.world_pos.is_finite() {
+                    return false;
+                }
                 let dist = (body_pos - p.world_pos).length();
-                if dist > max_rope {
+                if !dist.is_finite() || dist > max_rope {
                     return false;
                 }
                 p.hooked = Some(entity);
