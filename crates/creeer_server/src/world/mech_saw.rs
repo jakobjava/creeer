@@ -1,4 +1,4 @@
-//! The powered circular saw (`MechKind::Saw`) cutting timber solids (G3.1, ADR-0048):
+//! The powered circular saw (`MechKind::Saw`) cutting timber solids (G3.1, ADR-0049):
 //! the blade's own disc and kerf applied as a planar cut, fed material only.
 
 use super::*;

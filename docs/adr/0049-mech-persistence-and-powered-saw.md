@@ -1,4 +1,4 @@
-# ADR-0048: machines survive a save; the powered saw cuts by feeding
+# ADR-0049: machines survive a save; the powered saw cuts by feeding
 
 **Status:** Accepted (implemented on `agent/mech-save`).
 **Asks:** the G3 architecture audit (`docs/audits/g3-architecture-audit.md` §1.9:
