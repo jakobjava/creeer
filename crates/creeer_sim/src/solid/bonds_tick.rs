@@ -25,7 +25,11 @@ pub struct Severance {
 
 impl SolidBody {
     /// Bonds this load severs, in severance order (empty when the solid
-    /// carries the load, is already split, or `weight_n` is not positive).
+    /// carries the load, is already split, `weight_n` is not positive, or
+    /// severing every failing ring still leaves the graph in one piece —
+    /// such marks are discarded, never returned: a caller applying them
+    /// and committing one piece would keep server-side damage the spec
+    /// drops, diverging from a resynced client's derived bonds).
     ///
     /// `weight_n` (N) is the axial compressive resultant along `axis`
     /// (unit grain direction, body-local); `load_at` (m, body-local) is any
@@ -99,6 +103,13 @@ impl SolidBody {
                 }
             }
         }
+        // Final connectivity check (blocker 3): severing every failing
+        // ring's bonds can still leave the graph bridged (e.g. through
+        // cells centred on a station plane). Only a splitting set is
+        // returned; the rest is discarded whole.
+        if cell_groups(n, &bonds, &severed).len() <= 1 {
+            return Vec::new();
+        }
         out
     }
 }
@@ -125,15 +136,21 @@ fn cell_key(b: &Bond) -> (u16, u16) {
     (x.min(y), x.max(y))
 }
 
-/// Whether the bond's cells lie on opposite sides of the station plane
-/// `axis·x = s` (strictly; side-by-side cells never cross a grain station).
+/// Whether the bond bridges the station plane `axis·x = s`: its cells'
+/// centroids lie on opposite sides, or one lies on the plane within the
+/// seam tolerance (a cell centred on the station bridges through it —
+/// strict straddle missed those bonds, and the station float itself sits
+/// an ulp off the exact plane). A bond with both centroids on the plane
+/// lies in it and bridges nothing across it.
 fn crosses(cells: &[super::ConvexCell], b: &Bond, axis: DVec3, s: f64) -> bool {
+    const EPS: f64 = 1e-6;
     let (x, y) = cell_key(b);
     let (ca, cb) = (
         cells[usize::from(x)].centroid.dot(axis) - s,
         cells[usize::from(y)].centroid.dot(axis) - s,
     );
-    (ca < 0.0 && cb > 0.0) || (ca > 0.0 && cb < 0.0)
+    let (lo, hi) = (ca.min(cb), ca.max(cb));
+    lo <= EPS && hi >= -EPS && hi - lo > EPS
 }
 
 /// A body-local point in the section's `(u, v)` coordinates.
