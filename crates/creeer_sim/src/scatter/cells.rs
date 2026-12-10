@@ -172,11 +172,18 @@ pub(crate) fn cell_of_id(id: u64) -> Cell {
 }
 
 /// The ground along direction `d`: from the heights, then onto the terrain's density
-/// (edits included).
+/// (edits included), Newton steps along the ray until on the surface. A fixed few steps
+/// are not enough down a dug shaft (its density is the constant brush radius down the
+/// axis, so each step advances only that far and three stopped mid-shaft, floating);
+/// iterate to convergence instead, bounded like `ground_under`'s walk.
 pub(crate) fn on_ground(terrain: &Terrain, d: DVec3) -> DVec3 {
     let mut p = d * (terrain.planet().radius + terrain.surface_height(d));
-    for _ in 0..3 {
-        p -= d * terrain.density(p);
+    for _ in 0..30 {
+        let density = terrain.density(p);
+        if density.abs() < 1e-4 {
+            break;
+        }
+        p -= d * density;
     }
     p
 }
