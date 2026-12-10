@@ -166,12 +166,23 @@ pub(super) fn build(
     // Stable sort: fixed/ground contacts first (bottom-up stack convergence).
     out.sort_by_key(|c| usize::from(c.b.is_some()));
     if !warm_in.is_empty() {
+        // Several manifold points can fall in one 1 cm bucket: the stored force is
+        // the bucket's, shared between them, not seeded in full into each.
+        let mut occupancy: std::collections::HashMap<WarmKey, usize> = std::collections::HashMap::new();
+        for c in &out {
+            let key = warm_key(group, c.a, c.b, c.local_a);
+            if warm_in.contains_key(&key) {
+                *occupancy.entry(key).or_insert(0) += 1;
+            }
+        }
         for c in &mut out {
             let key = warm_key(group, c.a, c.b, c.local_a);
             if let Some(&(fn_prev, ft_world)) = warm_in.get(&key) {
-                c.jn = (fn_prev * h).max(0.0);
-                c.jt1 = ft_world.dot(c.t1) * h;
-                c.jt2 = ft_world.dot(c.t2) * h;
+                #[allow(clippy::cast_precision_loss)]
+                let share = 1.0 / occupancy[&key] as f64;
+                c.jn = (fn_prev * h * share).max(0.0);
+                c.jt1 = ft_world.dot(c.t1) * h * share;
+                c.jt2 = ft_world.dot(c.t2) * h * share;
             }
         }
     }
@@ -192,11 +203,16 @@ pub(super) fn write_back(
     }
     let inv_dt = if dt > 0.0 { 1.0 / dt } else { 0.0 };
     let inv_h = if h > 0.0 { 1.0 / h } else { 0.0 };
+    // Warm forces are summed per bucket: points sharing a key carry one force
+    // together (last-point-wins would store whichever happened to be last).
+    let mut buckets: std::collections::HashMap<WarmKey, WarmEntry> = std::collections::HashMap::new();
     for c in cm {
         if c.jn > 0.0 {
             let key = warm_key(group, c.a, c.b, c.local_a);
             let ft = (c.t1 * c.jt1 + c.t2 * c.jt2) * inv_h;
-            warm_out.push((key, (c.jn * inv_h, ft)));
+            let entry = buckets.entry(key).or_insert((0.0, DVec3::ZERO));
+            entry.0 += c.jn * inv_h;
+            entry.1 += ft;
         }
         let f = c.jn_total * inv_dt;
         match c.report {
@@ -212,5 +228,77 @@ pub(super) fn write_back(
                 }
             }
         }
+    }
+    let mut buckets: Vec<_> = buckets.into_iter().collect();
+    buckets.sort_by_key(|&(key, _)| key);
+    warm_out.extend(buckets);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Body;
+    use crate::world::contact::law::Hertz;
+    use crate::world::shape::Shape;
+    use std::collections::HashMap;
+
+    /// Two manifold points 3 mm apart fall in one 1 cm warm-start bucket: the stored
+    /// force is seeded once between them (not in full into each), and write-back sums
+    /// what they carry into one bucket entry (not last-point-wins).
+    #[test]
+    fn warm_start_force_is_seeded_once_per_key_bucket() {
+        let contact = |x: f64| {
+            crate::world::contact::Contact::new(
+                Side::Node {
+                    member: 0,
+                    node: 0,
+                    local: DVec3::new(x, 0.0, 0.0),
+                },
+                Side::Fixed(DVec3::ZERO),
+                DVec3::Y,
+                0.0,
+                Law::Hertz(Hertz::new(75.0e9, 1.0)),
+                0.5,
+            )
+        };
+        let mut contacts = Contacts::new(
+            vec![contact(0.001), contact(0.004)],
+            Vec::new(),
+            Vec::new(),
+            (None, Vec::new()),
+        );
+        let body = Body::rigid(
+            Shape::Box {
+                half: DVec3::splat(0.5),
+            },
+            2.0,
+            DVec3::ZERO,
+            1.0 / 60.0,
+        );
+        let tb = vec![TgsBody::from_body(&body)];
+        let h = 1.0 / 240.0;
+        let mut warm_in: WarmMap = HashMap::new();
+        warm_in.insert((0, usize::MAX, [0, 0, 0]), (1000.0, DVec3::ZERO));
+        let cm = build(&tb, &contacts, &[0], &warm_in, h);
+        assert_eq!(cm.len(), 2);
+        let seeded: f64 = cm.iter().map(|c| c.jn).sum();
+        assert!(
+            (seeded - 1000.0 * h).abs() < 1e-9,
+            "seeded {seeded} Ns, the bucket force only once is {}",
+            1000.0 * h
+        );
+        // Write-back: each point carrying 100 N writes one summed 200 N bucket entry.
+        let mut cm = cm;
+        for c in &mut cm {
+            c.jn = 100.0 * h;
+        }
+        let mut warm_out = Vec::new();
+        write_back(&cm, &mut contacts, 1.0 / 60.0, h, &[0], &mut warm_out);
+        assert_eq!(warm_out.len(), 1, "one entry per bucket: {warm_out:?}");
+        assert!(
+            (warm_out[0].1 .0 - 200.0).abs() < 1e-9,
+            "bucket force {}",
+            warm_out[0].1 .0
+        );
     }
 }
