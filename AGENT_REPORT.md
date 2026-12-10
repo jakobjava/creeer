@@ -1,182 +1,90 @@
-# Agent report: law8-hud (remove HUD knowledge a person could not see)
+# Agent report: architecture-draft (ARCHITECTURE.md, docs only, no compiling)
 
-Branch `agent/law8-hud`, base `54b279a`. Client-only changes, plus ADR/docs. Server code was
-not edited (per brief); the server strings to delete are listed below.
+Branch `agent/architecture-draft`, base `4fd9adb`. One commit: `cdb5591` adds `ARCHITECTURE.md`
+(250 lines, per brief). No code changed; no cargo/rustc run (readonly brief honoured).
 
-## What changed and why (the physics)
+## What I changed and why (the physics/design)
 
-LAWS.md law 8: no progress bars/percentages, no predictions, no labels naming what is about
-to happen. The feedback for cutting/felling is the notch deepening, chips flying and the
-tree creaking and going over — all simulated, all seen. Everything removed below was the
-interface *totalling or predicting* that physics instead of showing it.
+Wrote `ARCHITECTURE.md` in the repo root: the shared wave-3 target so parallel agents migrate one
+part each onto one design.
 
-### Deleted: the automatic chalk cut-line preview
+- **§1 Matter model:** `creeer_sim::solid::SolidBody` (base + cuts + material + grain) is the truth;
+  cells, bonds and the physics `Body`/hulls (≤8, `body_for_solid`) are derived and rebuilt on
+  `revision` change. One pack-row `MatterLaw` (orthotropic strengths + Hankinson, `G_c` systems,
+  Atkins cutting numbers, hardness, ductile set; pair friction as data) replaces `WorkMaterial`
+  hard-codes and the five disagreeing friction literals. One `Bond` type covers internal cell faces
+  (derived, area-weighted subdivision, `SolidCut::Sever` logged) and external attachments (roots,
+  branch nodes, nails/lashings/glue/welds via the unchanged Eurocode-5 `JointLaw`, hinge bonds).
+  Tree/log/plank/stone/tool head/built beam/held thing are each shown as this (§1.4). FEA is the
+  solver for slender bonded solids: `assemble` derives beam elements (sections re-sliced from the
+  part solid) or rigid cells by one aspect-ratio rule; cutting a member re-slices its section —
+  shrink-first, no promotion branch (§1.5). Replacement table for `Standing`/`Tree`/statics/
+  `trees::Part`/`Cut`/`Section`/`Item::Piece` geometry/`building::Part` geometry in §1.6.
+- **§2 Interaction chain:** one `creeer_sim::apply_contact` (contact → impulse → `plan_cut` removal
+  sizing → clip + bond sever → per-tick structural section check). One strike path deletes
+  `contact_standing_tree`, `try_limb_or_buck_crowned`, `cut_member`, `knap`/`break_item_with_hardness`
+  and raw-plane `advance_saw_cuts` (saw/cam emit contacts); tools become items (`wields` index gone);
+  one `sim::aim::cast` raycaster; one carry (placing already deleted — remaining: shared `directly`
+  law in client prediction, per-tool raise instead of `TO_BLOW = 0.5·CYCLE`); one joining queue.
+  Client prediction = own avatar/load/hands only, shared sim code; client never plans cuts (ADR-0053).
+- **§3 Shape source:** one `creeer_sim::trees::skeleton::grow` emitting stem/branch rings + generator
+  version; render and client derive from it; three bow formulas and `standing_cut_stem` deleted.
+- **§4 Saving/network:** save v17 `SOLI` section (specs + stored bonds; `MECH` v16 kept), truth only,
+  derived rebuilt; one-place migration from v≤16 legacy `TREE` records; orphan-Hull data loss on old
+  saves documented, not fabricated. Protocol deletions named per branch.
+- **§5 Migration:** 15 branches W3-0…W3-14 from arch-audit merges 0a–10 + quality-map/interaction
+  findings, each with owned files (non-overlapping for parallel pairs), deletions, line change,
+  proving tests/benches and ordering constraints. Net ≈ −3,500 production lines.
+- **§6:** clean parts that stay; caveat that the audits' 16-failure/85-ignored counts are at
+  `7571bdc` and must be re-baselined (wave-1 merges since changed the ground); 5 open questions.
 
-- `crates/creeer_client/src/solid_preview.rs` deleted (218 lines). It ran the server's
-  `plan_cut` under the crosshair every walking frame and drew the predicted cut (and guide)
-  in chalk on the wood, and exposed `work_label` ("Notch wood", "Cleave along grain",
-  "Saw kerf", "Peel bark", "Bore hole", "Chip stone").
-- Callers removed: `main.rs` (mod), `solid_view.rs` (`draw_cut_preview` call in
-  `draw_planet`, `planned` field, `work_label` re-export, `entity_solid`/`standing_solid`
-  accessors and the now-unread `CachedSolid.solid` field — all only the preview read them),
-  `app/planet.rs` (call-site arguments). `draw_planet` now only emits the solids that are.
-- Kept, as honest sight: the crosshair itself (`hud_crosshair.rs`, ringed Can/Far/Plain) —
-  where the edge lands. Kept untouched: pen-and-paper drafting and staked outlines
-  (`draft_ui/`, `draft_site.rs`, ADR-0044) — aids the player put in the world.
+Key judgement calls, each decided in one sentence in the doc: Candidate A over voxel/peridynamic/tet-FEM
+(research verdict); beam cutting re-slices sections from the always-cells truth (no promotion);
+terrain stays SDF as the one stated continuum exception; foliage rides bonds as mass (tick budget);
+clients never plan cuts (LAWS 8).
 
-### Deleted: labels naming the coming action
+## Evidence
 
-- `prompts.rs`: `Seen.planned_cut` and `Seen.blade_turned` removed; an armed aim at a Thing
-  or Tree is always "Strike"; the `TurnBlade` prompt conditioned on the predicted kind
-  ("Turn blade along grain (cleave)") is deleted.
-- `hud_seen.rs`: no longer fills those fields from `view.solids`.
-- `action_wheel.rs` / `bindings.rs`: the TurnBlade sector/row no longer say "Across / Along
-  Grain" / "(across / along grain)" — now just "Turn the blade (Y)" / "Turn blade 90°".
-  The blade-turn *control* stays (Y key, wheel sector, `Command::TurnBlade`): edge
-  orientation is the player's own wrist input (law 6) that the server's one `plan_cut`
-  reads at the contact. Only the predicted-outcome wording went. Open question below.
-- `work_label` is gone with the preview; grep confirms no "Notch wood"/"Cleave along
-  grain"/"Saw kerf"/"Peel bark"/"Chip stone"/"Bore hole" strings remain in the client.
+- Read in full: `LAWS.md`, `docs/audits/g3-architecture-audit.md`, `docs/audits/quality-map.md`,
+  `docs/audits/g3-interaction-audit.md`, `docs/research/unified-matter-prior-work.md` (728 lines),
+  ADR-0046/0047/0048/0049/0053, `playtest-notes.md`, `status.md` (partial).
+- Verified against current code at `4fd9adb` (audits are at `7571bdc` and stale in places):
+  the three pre-emptive strike silos are still live (`contact_work.rs:211,215`,
+  `felling.rs:147 try_limb_or_buck_crowned`, `unbuilding.rs:84 cut_member`); wood gate still at
+  `contact_work.rs:219-231`; cam magic `6.0e9` still at `mech.rs:311`; powered saw still raw-plane
+  (`mech_saw.rs:73`, ADR-0049 deferred `plan_cut`); `SolidBody` still not in any save section
+  (save is v16 with `MECH`, no solids section — grep zero hits); server "% through" strings still
+  live (`contact_work.rs:180`, `felling.rs:198`, `unbuilding.rs:118`); `TO_BLOW = 0.5*CYCLE` still
+  at `strike.rs:30`; `wields: Option<u8>` catalogue index still live; three tree generators still
+  live (`sim grow/spine`, render `tree_skeleton.rs`, client `tree_draw.rs`).
+- Already-landed work excluded from wave 3 and recorded in the doc header: placing deleted/one
+  carry (ADR-0036 amended), `MechWorld` saved v16 (ADR-0049), client law-8 HUD deletions (ADR-0053),
+  xtask law checks (ADR-0051), adaptive interpolation (ADR-0050).
+- Names spot-checked by grep/read: `SolidBody`/`SolidSpec`/`physics_hulls`/`MAX_PHYSICS_HULLS`,
+  `plan_cut`/`WorkMaterial::wood/stone`, `commit_solid`, `ensure_solid`, `body_for_solid`,
+  `standing_stem_solid`, `Densities` (`items/kit.rs:66`), `building::Part`/`assemble`/`LONGEST`,
+  `make_built`, `come_apart`, `fix_to`, `MIN_LINK_AREA`, `SawHit`/`MechKind::Saw`, `hands_plan::directly`,
+  `Kind::Solid`/`SolidEntity`, save sections in `save.rs` (VERSION=16).
+- `wc -l ARCHITECTURE.md` = 250 lines. `git show --stat`: 1 file, 250 insertions, commit `cdb5591`.
 
-### Deleted: percentage/progress readouts of cutting or felling (client-generated)
+## What I could not verify
 
-- `tree_view.rs::name`: dropped "· notch N % through" (and its now-unused `Connection`
-  parameter). The name is "tree, N cm thick" — girth by eye, as before.
-- `hud_feedback.rs`: the timed-work **ring fill is removed** (it filled by elapsed/total of
-  a hidden server duration). The doing is still told in a word ("Fastening…") — the player
-  began the work and watches their hands; law 10 feedback without the hidden fraction.
-  `work()` still returns the fraction internally only to know when the work is done.
-- Server "% through" notes are no longer displayed: `hud_feedback::answer` drops any note
-  containing "% through" (`percent_through`). Refusals and other outcomes still show.
-  See the server list below.
-
-### Deleted: sight-only kilograms (obvious hidden state found in the grep)
-
-- `hud_seen.rs` and `planet_aim.rs`: crosshair name "worked timber (12.3 kg)" → "worked
-  timber". Its mass is felt when lifted, not known by sight.
-- `prompts.rs`: "too heavy (200 kg)" / "heavy (70 kg)" → "too heavy" / "heavy" (qualitative
-  felt heaviness kept; the lifts logic is unchanged).
-
-### Docs
-
-- New `docs/adr/0048-no-hidden-knowledge-hud.md` (+ index row): prior work (law 8 itself,
-  plan principle 13 as amended, ADR-0038, ADR-0044 aids, diegetic-feedback practice),
-  decision, measured-and-rejected (toggle-behind-setting, exact-string filter, removing the
-  blade-turn control, removing the doing words), validation, limits.
-- `docs/future-improvements.md` (Elsewhere): held chalk/scribe marking tool recorded.
-- `LAWS.md` law-8 breach row updated: client side done, server strings pending.
-
-## Other HUD text grepped and reviewed (kept, with reasons)
-
-- **Stress overlay + failure readout** (`stress_view.rs`, `hud.rs` legend): KEPT. The data is
-  gated server-side to creative servers (`world/site_watch.rs::inspection` returns empty
-  unless `creative`); law 8 allows debug views there. Note: the wheel/O toggle can still
-  show the empty legend title in survival (no shares/failures data) — flagged below.
-- **Builder placement preview + span note** (`builder.rs`, `builder_draw.rs`) and **mech
-  placement preview** (`mech_preview.rs`): KEPT, out of this brief's scope. They preview
-  where a held/placing part lands (creative builder carry), not a strike's outcome; the
-  span note is the measuring the player is doing while placing. Judging them against
-  principle 13 belongs to their owners; listed as an open question.
-- **Pocket fill bars** (`hud_hands.rs`) and **vitals Health %** (`inventory_ui.rs`): KEPT.
-  Own pockets and own body, inspected by opening the inventory; not world-outcome knowledge.
-- **Held/placing item weight** (`hud_seen::held_name`, placing branch) and the refusal
-  "Too heavy to move (200 kg)" (`hud_feedback::plain`): KEPT — felt weight of what is held /
-  just attempted to move.
-- **Eye-judged dimensions**: tree girth in cm, felled-log length, target names
-  (`hud_seen.rs`): KEPT, pre-existing ADR-0038 naming by sight.
-- **Kit catalogue masses** (`kit_ui.rs`), **mech panel design numbers** (`mech_aim.rs`
-  hammer kg/rpm): KEPT — creative catalogue / the player's own chosen settings.
-- **Debug surfaces**: profiler, F3 planet window health % (`planet_ui.rs`), lab plots,
-  sandbox/demo overlays, bench stdout (incl. the play-bench's "last note"): KEPT — debug and
-  developer output, not survival HUD.
-- **Sounds from notes** (`sounds_blows.rs::driving`): untouched — audio feedback, not HUD text.
-
-## Server strings to delete (other agent's files — NOT edited here)
-
-Client now filters "% through" at the display boundary; these still get sent until deleted:
-
-1. `crates/creeer_server/src/world/contact_work.rs:165` —
-   `self.note(by, format!("{verb}: {pct:.0} % through"))` (verb "saw kerf"/"notch";
-   also delete the `pct` computation at lines 160-164).
-2. `crates/creeer_server/src/world/felling.rs:198` —
-   `self.note(by, format!("{:.0} % through", 100.0 * (1.0 - left / whole)))`.
-3. `crates/creeer_server/src/world/unbuilding.rs:118` —
-   `self.note(by, format!("a cut {:.0} % through", 100.0 * share))`.
-4. `crates/creeer_server/src/world/made_tools_tests.rs:132` — test asserting a note
-   contains "% through" (will need updating with the deletion).
-
-Still displayed by the client (past-tense outcomes, not percentages — lead/server agent to
-judge; listed in ADR-0048): `contact_work.rs` "peeled bark from {species}" (:142), "it goes
-over" (:179), and the result messages at :276-287 ("cleaved along grain into {n} pieces",
-"split deepening along grain", "sawn through into {n} pieces", "saw kerf deepened",
-"peeled bark ({:.0} g strip)", "cut through into {n} pieces", "notch carved", "hole bored",
-"chipped"), plus `plan_cut` error strings told verbatim via `self.note(by, why.into())`
-(:106, :249).
-
-## Tests
-
-Changed/added (expected values changed only where the *display string* changed by law 8 —
-no physics values touched; the server's strikes are untouched):
-
-- `prompts_tests.rs`: heavy-state strings now "too heavy"/"heavy" (test renamed
-  `..._named_without_its_kilograms`); new
-  `an_armed_aim_is_a_strike_and_no_prompt_names_the_coming_cut` — armed Thing/Tree aim is
-  "Strike", no `TurnBlade` prompt, no prompt verb contains notch/cleave/kerf/peel/chip/
-  bore/grain.
-- `hud_feedback.rs` tests: new `a_note_totalling_a_percentage_through_is_never_shown`
-  (all four "% through" shapes dropped; a refusal still shows); ring test renamed
-  `work_notes_time_the_doing_and_others_do_not` (same `work()` timing assertions).
-- Not added: a unit test for `tree_view::name` dropping the percentage — constructing a
-  `TreeView` needs a full forest/terrain; verified by compile + grep instead.
-
-Results:
-
-- `cargo test -p creeer_client --release`: **176 passed; 0 failed; 15 ignored.**
-- Focused: `prompts::` + `hud_feedback::` — 14 passed.
-- `cargo build --release -p creeer_client`: ok.
-- `./target/release/creeer_client.exe --play-bench fell --seconds 6`: completes,
-  **trees felled 1**, server p50 0.04 ms / p99 1.06 ms worst 14.63 ms (360 ticks).
-  (Render-phase ms in this headless run are environment-bound; not compared to a baseline.)
-- `cargo xtask fast`: file-length, fmt and clippy pass; release tests stop at the known
-  pre-existing failures below.
-
-Pre-existing failures (not mine): `creeer_server` — 16 failed, 160 passed, 45 ignored.
-They are exactly the 16 listed in `status.md` ("Known failing"): `play::tests::
-every_scene_keeps_within_its_work_and_its_bandwidth`; `server::tests::build_deck::
-the_deck_is_built_by_hand_at_the_site`; `server::tests::build_flow::
-a_board_nailed_while_held_holds_at_its_last_blow`, `a_heavy_pole_stood_up_and_set_in_its_hole`,
-`a_pole_laid_across_two_logs_and_nailed_to_both`, `a_stringer_lying_flat_is_rolled_onto_its_edge`,
-`two_posts_set_in_their_holes_and_a_beam_nailed_across_their_tops`;
-`world::building::crossing_tests::a_board_nailed_to_one_stringer_...`;
-`world::lod_tests::a_resting_stack_far_away_...`; `world::rim_tests::
-a_pole_leaning_on_a_narrow_holes_rim_rests`; and six `world::tree_joints_tests::*`.
-Proof they are pre-existing on this branch's base: with my changes stashed
-(`git stash push`), `cargo test -p creeer_server --release --lib
-a_pole_nailed_to_a_tree_carries_a_load_at_its_top` fails identically on the base
-("it still leans on the trunk: its top 0.54 m up", `tree_joints_tests.rs:63`) as with my
-changes applied; stash popped, tree restored intact. My diff touches no server code.
-
-Net diff (tracked, excl. this report): 115 insertions, 335 deletions; `solid_preview.rs`
-218 lines deleted outright.
-
-## What I could not do or verify
-
-- No interactive play (per rules, prefer tests/benches): the visual result — crosshair only,
-  no chalk line — is verified by code/test/bench, not by eye in a live session.
-- No unit test for the tree-name percentage removal (see Tests).
-- `cargo xtask fast` cannot go fully green until the 16 pre-existing server failures are
-  fixed by their owner; everything else in the gate passes.
+- No compilation or test run (readonly brief): nothing here proves current test status. The audits'
+  16 failing / 85 ignored counts are from `7571bdc`; whether pickup-look/law8-hud fixed the
+  fastening/placing cluster is unverified — ARCHITECTURE.md §6 requires W3-13/W3-14 to re-baseline.
+- Line-change estimates per branch are the arch audit's, not measured by me.
+- `docs/future-improvements.md` was not edited (docs-only brief named `ARCHITECTURE.md`); deferrals
+  I found (root-plate uprooting, exact disc clip, player-drawn chalk aid) are already recorded there
+  per the audits/ADRs, or appear as open questions in §6. Lead may want them cross-checked.
+- This overwrites the tracked `AGENT_REPORT.md` left by the merged law8-hud agent; per rules it is
+  written but deliberately **not committed**. (The previous content is in git history at `4fd9adb`.)
 
 ## Open questions for the lead
 
-1. Past-tense outcome notes from `contact_work.rs` (listed above) still display. Law 8 bans
-   labels naming what is *about* to happen; these report what just happened and is visible
-   (pieces, chips, strip). Keep, or delete with the "% through" strings on that branch?
-2. Blade-turn wording: I kept the control and neutralised its labels ("Turn the blade").
-   Confirm that is the intent vs. removing the wheel sector entirely.
-3. The stress legend title can show in survival when the overlay is toggled (data itself is
-   creative-gated server-side). Gate the legend/toggle to creative too?
-4. Builder/mech placement previews and the span note: left as-is (placement of a held part,
-   creative builder system). Worth a separate law-8/principle-13 judgement by their owner?
-5. Pocket fill bars and Health % in the inventory: kept as own-body/own-pocket inspection.
-   Confirm the lead agrees they are not "progress bars" in law 8's sense.
+1. W3 numbering assumes branches start from a tip containing `4fd9adb` or later; if wave-3 branches
+   base on `7571bdc`-era code, W3-3/W3-13 scopes grow (placing deletion, mech save, HUD) — confirm base.
+2. The 5 user questions in ARCHITECTURE.md §6 (slender rule value, mean vs characteristic strengths,
+   foliage collision, flint/Mode-III `G_c` placeholders, crack scatter) are routed there deliberately;
+   none blocks W3-0…W3-2.
+3. `Piece.edited: Option<SolidSpec>` (§1.4) is a new saved/net shape — the save/protocol owner should
+   confirm it lands in W3-0's v17 rather than as a second bump in W3-4.

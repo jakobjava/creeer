@@ -22,7 +22,9 @@
 
 Rules: (a) a thing is born as a `SolidBody` — there is no lazy promotion (`ensure_solid` is deleted, §5); (b) fragments after a sever keep the parent `base`
 plus a `KeepComponent` cut, as today, and replay to the same cells on client and after load; (c) a body that cannot be rebuilt from a spec must not exist — no
-entity may be physics-only matter (today's orphan-Hull bug after load is exactly this, §4).
+entity may be physics-only matter (today's orphan-Hull bug after load is exactly this, §4); (d) derived data is a cache, built on demand and droppable: a
+forest's thousands of trees each own their spec from birth, but cells and bonds are built only for solids that are touched, loaded or near a player, and dropped
+again when far (LAWS 11). That is caching the same truth, not a second representation, so it is not promotion.
 
 ### 1.2 Materials are data: one `MatterLaw` per material id
 
@@ -155,8 +157,9 @@ its `Target` once per frame and threads it to HUD/sounds (F14); blow sound uses 
 **One carry.** Already one engine since pickup-look (grip in `world/hands.rs`/`hands_plan.rs`, kernel `sim::carry`); the remaining work is prediction honesty:
 move `hands_plan::directly` (tether, support blocking via `World::supports`, weight share) into shared `sim` code and run that same stepping in client
 `steered.rs` against the prediction world's supports, deleting the `turn_alpha` inertia guess (use the replicated shape tensor). Hands/inventory intent is
-optimistic on the client and reconciled by the server's word (F6, partly landed). Swing timing: `TO_BLOW = 0.5·CYCLE` (exactly 1.000 s for every tool, F1) is
-replaced by a per-tool raise derived in `sim::strike` from shoulder torque against the tool's inertia; `CYCLE` remains the recovery.
+optimistic on the client and reconciled by the server's word (F6, partly landed). Swing timing (F1, F2, F7, F13: the fixed 1.000 s `TO_BLOW`, silent misses,
+sound on the wrong target, swing not aimed) is wave-2 work on `agent/strike-timing`, in flight while this was written: one timing law in `sim::strike`
+derived from the tool's inertia, shared by client and server. Wave 3 builds on it and does not redo it.
 
 **One joining queue.** Fastening, unfastening and tacking are one timed-work queue (`building.rs` `UnderWay`) parameterised by bond kind and target entity; the
 held/free/to-tree workflows and `fix_to` tree special-casing are deleted — fastening to a tree is fastening to a rooted solid entity. The Eurocode-5 `JointLaw`
@@ -174,6 +177,9 @@ paths that emit them; the client's display filter goes when they are gone.
 
 ## 3. Shape source — one tree generator
 
+Started early because the user hit it in play (trunk turns straight at the first strike; felled crowns switch to low-detail leaves; cut faces show no rings):
+`agent/one-tree-look` is building this section now. W3-11 takes whatever it leaves.
+
 `creeer_sim::trees::skeleton::grow(species, seed, dbh) -> GrownTree` (f64, deterministic, in `sim`) is the single generator: stem rings (centre + radius per
 ring, including bow, gnarl and root flare), branch records (base node height, own ring chain, wood/foliage kg), and `gen: u32` (`TREES_GEN_VERSION`). It
 replaces `grow.rs`'s straight stem + `spine.rs` lean-only math as the stored shape's source. Render builds its tube meshes from the same rings (through the
@@ -185,7 +191,7 @@ field: saved rings make old saves stable whatever the generator becomes; bumping
 
 ## 4. Saving and network — truth only, derived rebuilt
 
-- **Saved (save v17, new optional `SOLI` section):** per solid entity its `SolidSpec` (base incl. rings/gen, cuts incl. `Sever`, material id, grain, revision)
+- **Saved (the next save version — `agent/solid-bugs` takes v17 for its cut encoding — new optional `SOLI` section):** per solid entity its `SolidSpec` (base incl. rings/gen, cuts incl. `Sever`, material id, grain, revision)
   plus stored external bonds; poses stay in `WRLD`. Also saved as today: `ITEM` (incl. `Piece.edited`), `BILT`→bond records, `MECH` (v16, kept), `TREE` cells,
   `EDIT`/`PITS`, `PEOP` (add `Person.hurt` and `blade_turned`, replicated today but lost — §5 W3-0). Never saved: cells, bonds (internal), hulls, trees (`Tree`
   regrown only to *spawn* new solids, never to reinterpret saved ones).
@@ -209,7 +215,7 @@ Line changes are production lines removed (audit estimates, tests extra); "owns"
 | W3-0 `save-solids` | Edited solids survive save/load (merge 0b remainder): new `SOLI` section, `blade_turned`/`hurt` saved, `CurvedStem.gen` field (=1) | `crates/creeer_sim/src/save.rs`, `save/solids.rs` (new), `save/people.rs`; server save assembly + tests. Deletes nothing | +250 | Edited log round-trips and is cuttable after load (orphan regression); v16 fixture loads via migration; reload is bit-for-bit (LAWS 10) | — (first) |
 | W3-1 `matter-law` | One material law (law 2): `MatterLaw` pack fields, pair friction, `Densities::law`, oak←oak data; deletes `WorkMaterial::wood/stone` hard-codes and friction literals in physics/server defaults | `creeer_materials/**`, `data/materials/**`, `data/flora/**`, `sim/src/items/kit.rs`, `creeer_tools` validate, physics body/world default sites | −120 (data grows) | Made-up-material test drives `law()` end to end; validator range/process-zone checks; `creeer_tools validate` clean | — (parallel W3-0, W3-3) |
 | W3-2 `bond-graph` | Cohesive bonds (research Candidate A core): derive `Bond`s, `SolidCut::Sever`, components read bonds, structural-tick fn in `sim` | `sim/src/solid/{mod,ops,section,codec}.rs`, `solid/bonds.rs` (new); server `solids.rs` commit split only | +200 | Sever-by-load splits a loaded stem with no blow; replay determinism hash over cut+sever logs; mass conserved | W3-0, W3-1 (`t_peak`/`g_c` data) |
-| W3-3 `dead-delete` | Truly dead code (merge 0a): `CarveWorkpiece`+tests, `debarked` map/byte/net field, `standing_cut_stem` notch branch, `sim::avatar`→test-local, `Tool::to_item`, dead wrappers (`world_spine`, frame inverses), duplicate `capsule_ray` (feeds W3-12) | `creeer_building/src/carve*.rs`, `sim/src/avatar.rs`, client `tree_draw.rs`/`people_ground.rs`, net `entity{,_codec}.rs`, server `trees.rs` debarked lines, `sim/src/tools.rs` | −900…−1200 | Existing suites green; protocol bump is the only wire change | — (parallel all; do early) |
+| W3-3 `dead-delete` | Truly dead code (merge 0a): `CarveWorkpiece`+tests, `debarked` map/byte/net field, `standing_cut_stem` notch branch, `sim::avatar`→test-local, dead wrappers (frame inverses), duplicate `capsule_ray` (feeds W3-12). Leaves `Tool::to_item` (W3-4 needs it) and all tree drawing/spine files (one-tree-look owns them) | `creeer_building/src/carve*.rs`, `sim/src/avatar.rs`, client `people_ground.rs`, net `entity{,_codec}.rs`, server `trees.rs` debarked lines, `sim/src/tools.rs` | −900…−1200 | Existing suites green; protocol bump is the only wire change | — (parallel all; do early) |
 | W3-4 `tools-items` | Tools are items + `apply_contact` API (merge 3): kit spawn builds `Item::Made`; held head is the only `WorkTool` source; `wields` index deleted | `sim/src/tools.rs`, `sim/src/solid/work.rs` (API extraction), server `contact_work.rs` (tool half), `strikes.rs`, `felling.rs` (`striking_edge`), `world.rs`/`looks.rs`/`carry.rs` wields sites, client `held.rs`/`people.rs`/`planet_net.rs` | −200 | Made axe and catalogue-spawned axe behave identically through player actions; stone/steel ratio band (ADR-0048 tests) holds | W3-1 |
 | W3-5 `stone-chip` | Stone through generic path (merge 1): wood gate deleted, `Chip` server-side from `law()`; flake = removed component, grit = `Bulk`; deletes `sim::knap` shrink logic, `break_item_with_hardness` | Server `contact_work.rs` (gate), `making.rs`; `sim/src/making.rs` | −200 | `--play-bench knap` conserves mass (flake+grit+core = struck mass); hardness refusal emerges from law, no ratio constant branch | W3-4 |
 | W3-6 `powered-contact` | Saw/cam emit `Contact`s (merge 2): deletes raw plane `advance_saw_cuts`, magic hardness/mass in `mech.rs` | Server `mech_saw.rs`, `mech.rs` (strike block) | −150 | Powered saw cuts only by feeding at disc energy, dust = kerf volume; cam chips by blunt contact; ADR-0049 conservation tests still pass | W3-4 (parallel W3-5) |
@@ -219,10 +225,15 @@ Line changes are production lines removed (audit estimates, tests extra); "owns"
 | W3-10 `beam-cut` | Built-member cutting by re-slicing (merge 6): deletes `cut_member` counter and `chop::chopped` here; member truth = part solid (§1.5) | Server `unbuilding.rs`, `building_parts.rs`; physics `structure` section-update call sites only | −120 | Bridge proof-load and come-apart item attribution unchanged; a notched beam fails under load by utilisation, not by counter | W3-1, W3-4 (parallel W3-7…W3-9; owns `building_parts.rs`) |
 | W3-11 `one-generator` | One tree generator (merge 9, F9): `trees::skeleton` §3; deletes render/client bow formulas; bump `TREES_GEN_VERSION` + fixture | `sim/src/trees/{skeleton(new),grow,spine}.rs`, render `tree_skeleton.rs`/`tree_mesh.rs`, client `tree_draw.rs`/`tree_view.rs` | −500 | Render rings == sim rings per (species, seed, dbh); aim hits the rendered trunk; no pop standing→notched→felled in `--play-bench fell` shots | W3-9 (gen field from W3-0) |
 | W3-12 `one-aim` | One raycaster (F11/F14): `sim::aim::cast`, eye occlusion all kinds, one `Target` per frame; deletes remaining duplicate ray paths | `sim/src/aim.rs` (new), physics `world/ray.rs` (shared hull test only), server `client/aim{,_rays}.rs`, client `tree_view.rs` aim, `mech_aim.rs`, draft snap segment maths | −300 | Tree behind a crate refuses on client and server; preview-less aim==server hit points in reach tests | W3-9 (parallel W3-10, W3-13) |
-| W3-13 `hand-feel` | Shared carry law + strike timing (F1/F3): `directly` moves to `sim::carry` with supports; client steered calls it; per-tool raise replaces `TO_BLOW`; deletes `turn_alpha`, dead `aimed_step` wrappers | `sim/src/carry.rs`, `sim/src/strike.rs` (+tests), server `hands_plan.rs`/`hands.rs`/`strikes.rs` (timing), client `steered.rs`/`held.rs`/`sounds_blows.rs` | −100 | Deck scene drawn pose within lag budget with no snap (law 9 core suite); bow-saw blow time = derived raise+strike, not 1.000 s | W3-4 (`strikes.rs`); parallel most |
+| W3-13 `hand-feel` | Shared carry law (F3): `directly` moves to `sim::carry` with supports; client steered calls it; deletes `turn_alpha`, dead `aimed_step` wrappers (strike timing already done by `agent/strike-timing`) | `sim/src/carry.rs`, server `hands_plan.rs`/`hands.rs`, client `steered.rs`/`held.rs` | −100 | Deck scene drawn pose within lag budget with no snap (law 9 core suite); a carried plank stopped by a post is drawn stopped on the client the same frame | — (parallel most) |
 | W3-14 `joining-queue` | One joining queue (merge 10): workflows→bond-kind parameters; `fix_to` tree case deleted (bond to rooted solid) | Server `building.rs`, `building_held.rs`, `building_nails.rs`, `tacking.rs`, `tree_joints.rs`, `posts.rs` | −150 | Fastening cluster (tree joints, build flow, deck, crossing) green by player-action tests; second nail doubles withdrawal | W3-9; cluster green on tip first (§6) |
 
 Net effect if all land: roughly **−3,500 production lines** (the audits' estimates summed, minus W3-0/W3-2 additions).
+
+**Schedule.** First round, in parallel: W3-0, W3-1, W3-3, W3-13. Second: W3-2, W3-4. Third: W3-5, W3-6, W3-10. Then the sequential spine W3-7 → W3-8 → W3-9,
+then W3-11, W3-12, W3-14 in parallel. The spine is the critical path; each step is about half a day with review. Realistic by the end of the free API period
+(Dec 15): through W3-9, i.e. the standing tree is one rooted solid and felling is pure physics. W3-11/12/14 may follow at normal pace. A branch that runs late
+is never merged half-done: it lands complete or waits.
 
 ## 6. What stays, and open questions
 
@@ -239,12 +250,16 @@ a red suite silently (LAWS 9/12), and never loosen a test to pass.
 
 **Open questions for the user (5):**
 
+Each has the lead's recommendation; answering "as recommended" is enough.
+
 1. Slender/chunky boundary: is length ≥ 8× depth the right FEA rule, or should short chunky members (posts, lintels) also bend as beams? Decides short-member
-feel; needs a bridge-bench tick comparison.
-2. Strength basis: ship survival with characteristic (5th-percentile, weaker) or mean strengths per material? It changes how often things break in the player's hands; data must name the choice per use.
+feel; needs a bridge-bench tick comparison. *Recommended: keep 8× (today's behaviour); a chunky post barely bends in reality, and the bench decides later.*
+2. Strength basis: characteristic (5th-percentile, weaker) or mean strengths per material? *Recommended: mean, with the per-piece scatter of question 5. The 5th
+percentile is an engineer's safety margin, not how wood behaves; a real branch breaks at its own strength.*
 3. Foliage as bonded mass: acceptable that leaves never collide individually (crown drag yes, leaf contact no) in wave 3, revisited only if falling crowns look
-wrong in play?
+wrong in play? *Recommended: yes.*
 4. Measured-data gaps: flint/chert `G_c` and wood Mode-III fracture energy have no fetched measurement (research §3.4); ship flagged placeholders in pack data,
-or hold those materials unknappable until measured?
-5. Crack scatter: per-bond strength variation seeded by bond id (Wood Handbook CoV 16–34%) — how much run-out realism do you want before split faces look
-erratic rather than woody?
+or hold those materials unknappable until measured? *Recommended: placeholders from the closest measured material (glass/obsidian for flint), each flagged
+"estimate" with its source; making stone unknappable would break the first loop.*
+5. Crack scatter: per-bond strength variation seeded by bond id (Wood Handbook CoV 16–34%) — how much? *Recommended: the measured scatter, deterministic by
+seed; reduce only if splits look erratic in play.*
