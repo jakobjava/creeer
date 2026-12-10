@@ -79,6 +79,187 @@ fn q_let_go_of_with_nothing_held_does_not_stick_for_next_part() {
     assert_eq!(h.mouse((10.0, 0.0)), (false, 1.0));
 }
 
+/// A stringer carried to a staked slot is guided in by the outline (the jig) and,
+/// let go there, settles flush in it (LAWS 8/9, review blockers 1–4): the whole live
+/// path stake → kit part → grab → aim at the slot → guided travel → drop → flush rest.
+#[test]
+fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
+    use crate::draft_site::StakedFolio;
+    use crate::planet_view::PlanetView;
+    use creeer_building::draft::Folio;
+    use creeer_math::glam::{DMat3, DVec3};
+    use creeer_net::message::Command;
+    use std::time::{Duration, Instant};
+
+    fn run(view: &mut PlanetView, secs: f64) {
+        let end = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < end {
+            view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    let mut view = PlanetView::singleplayer(true).expect("a singleplayer game");
+    view.walking = true;
+    let joined = Instant::now();
+    while view.session.connection.status() != &creeer_server::client::Status::Joined {
+        assert!(joined.elapsed() < Duration::from_secs(15), "never joined");
+        run(&mut view, 0.05);
+    }
+    let terrain = std::sync::Arc::clone(&view.terrain);
+    let ground =
+        |p: DVec3| p.normalize() * (terrain.planet().datum.radius(p) + terrain.surface_height(p));
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let (east, north) =
+        creeer_terrain::geology::deposits::tangent_frame(avatar.position.normalize());
+    // Stake the starter footbridge with its origin on the ground 1.7 m east: its first
+    // slot (the 3 m stringer, centre 75 mm up) then rests on the ground along east.
+    let origin_pos = ground(avatar.position + east * 1.7);
+    let up = origin_pos.normalize();
+    let origin = creeer_math::Frame64::new(
+        origin_pos,
+        DQuat::from_mat3(&DMat3::from_cols(east, up, east.cross(up))).normalize(),
+    );
+    view.draft.pad.folio = Folio::starter_footbridge();
+    view.draft.staked = Some(StakedFolio {
+        origin,
+        active_sheet: Some(0),
+        snapping: true,
+    });
+    let slot = view.draft.pad.folio.world_slots(origin, Some(0))[0].clone();
+    // Drop the kit stringer 0.8 m north of the avatar and let it settle.
+    let kit = creeer_sim::items::kit::kit(&creeer_data::Data::base()).expect("the kit");
+    let stringer = u8::try_from(
+        kit.iter()
+            .position(|k| k.name == "stringer")
+            .expect("a stringer in the kit"),
+    )
+    .expect("kit index fits");
+    let drop_at = ground(avatar.position + north * 0.8) + avatar.position.normalize() * 0.2;
+    view.send(Command::Kit {
+        item: stringer,
+        at: drop_at,
+    });
+    run(&mut view, 1.5);
+    let own = view
+        .session
+        .connection
+        .welcome
+        .as_ref()
+        .expect("joined")
+        .avatar;
+    let part = view
+        .session
+        .connection
+        .poses()
+        .into_iter()
+        .filter(|(id, _)| *id != own)
+        .min_by(|a, b| {
+            (a.1.position - drop_at)
+                .length()
+                .total_cmp(&(b.1.position - drop_at).length())
+        })
+        .map(|(id, _)| id)
+        .expect("the stringer is there");
+    fn pose_of(view: &PlanetView, part: EntityId) -> Option<creeer_net::interp::Pose> {
+        view.session.connection.poses().get(&part).copied()
+    }
+    fn flush_of(
+        view: &PlanetView,
+        part: EntityId,
+        slot: &creeer_building::draft::WorldSlot,
+    ) -> Option<(f64, f64)> {
+        let pose = pose_of(view, part)?;
+        Some((
+            (pose.position - slot.centre).length(),
+            (pose.orientation * DVec3::X).dot(slot.axis()).abs(),
+        ))
+    }
+    // Take it as a player does: aim at it and press Take.
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let up = avatar.position.normalize();
+    let eye = creeer_sim::reach::eye(avatar.position, up);
+    let at = pose_of(&view, part).expect("stringer pose").position;
+    let camera = crate::planet_view::place(eye, (at - eye).normalize());
+    view.grab_or_drop(&camera);
+    run(&mut view, 0.5);
+    assert_eq!(
+        view.session.connection.own_load(),
+        Some(part),
+        "the stringer is taken"
+    );
+    // Aim at the slot and carry: the jig engages and draws the part in, flush.
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let mut engaged_seen = false;
+    let mut seated_since: Option<Instant> = None;
+    loop {
+        let avatar = view.session.connection.avatar().expect("avatar");
+        let up = avatar.position.normalize();
+        let eye = creeer_sim::reach::eye(avatar.position, up);
+        let camera = crate::planet_view::place(eye, (slot.centre - eye).normalize());
+        // Turn the part to the slot with Q (pending yaw), as a player would, until the
+        // jig captures it (the kit part lies at the planet frame's yaw, not the slot's).
+        if view.draft.engaged.is_none()
+            && let Some(pose) = pose_of(&view, part)
+        {
+            let axis_now = pose.orientation * DVec3::X;
+            let dir = if axis_now.dot(slot.axis()) < 0.0 {
+                -slot.axis()
+            } else {
+                slot.axis()
+            };
+            let angle = creeer_math::det::atan2(axis_now.cross(dir).dot(up), axis_now.dot(dir));
+            view.holding.pending_yaw = -angle;
+        }
+        view.holding.update_with_draft(
+            &camera,
+            &mut view.session.connection,
+            Some(&mut view.draft),
+        );
+        view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+        std::thread::sleep(Duration::from_millis(10));
+        engaged_seen |= view.draft.engaged == Some((0, 0));
+        // Seated in the jig for a second (the hands' plan at rest, as a player waits
+        // a beat before letting go), not merely passing through the slot pose.
+        let seated = flush_of(&view, part, &slot).is_some_and(|(d, a)| d < 0.04 && a > 0.98);
+        seated_since = if seated {
+            Some(seated_since.unwrap_or_else(Instant::now))
+        } else {
+            None
+        };
+        if seated_since.is_some_and(|t| t.elapsed() >= Duration::from_secs(1)) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never guided in: engaged {engaged_seen}, at {:?}",
+            flush_of(&view, part, &slot)
+        );
+    }
+    assert!(engaged_seen, "the jig engaged on the way in");
+    assert_eq!(view.draft.engaged, Some((0, 0)), "still engaged seated");
+    // Let go there: it settles flush in the slot and stays.
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let up = avatar.position.normalize();
+    let eye = creeer_sim::reach::eye(avatar.position, up);
+    let camera = crate::planet_view::place(eye, (slot.centre - eye).normalize());
+    view.grab_or_drop(&camera);
+    run(&mut view, 1.5);
+    let settled = pose_of(&view, part).expect("stringer pose");
+    run(&mut view, 0.5);
+    let later = pose_of(&view, part).expect("stringer pose");
+    let (dist, align) = flush_of(&view, part, &slot).expect("stringer pose");
+    assert!(
+        dist < 0.08 && align > 0.97,
+        "flush in the slot: dist {dist}, align {align}, off {}",
+        later.position - slot.centre
+    );
+    assert!(
+        (later.position - settled.position).length() < 0.01,
+        "settled, not still moving"
+    );
+}
+
 #[test]
 fn compact_handheld_max_distance_clamps_wheel_within_arm_reach() {
     let mut h = held();
