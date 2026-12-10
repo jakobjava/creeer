@@ -9,13 +9,11 @@
 //!   is spent (`CrossSection::utilisation >= 1.0`, ADR-0047).
 //! - Consistent Archard tool wear and attenuated binding force across every strike.
 
-use super::solids::STEM_SIDES;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Form, Item, Piece};
 use creeer_sim::reach;
 use creeer_sim::solid::work::{WorkKind, WorkMaterial, WorkTool, plan_cut};
-use creeer_sim::solid::{SolidBase, SolidBody, StemRing};
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
@@ -93,10 +91,9 @@ impl ServerWorld {
         let edge_local = if turned { DVec3::Z } else { horiz };
 
         let existing = self.trees.cuts.get(&tree).cloned();
-        let solid =
-            self.solids.standing.entry(tree).or_insert_with(|| {
-                standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
-            });
+        let solid = self.solids.standing.entry(tree).or_insert_with(|| {
+            super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
+        });
         let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
         let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
         let mat = WorkMaterial::wood(species.across);
@@ -108,7 +105,15 @@ impl ServerWorld {
             }
         };
         let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
+        // Depths played along this azimuth, measured on the solid itself
+        // (centreline ray) before releasing the borrow for the calls below.
+        let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
         let res = solid.apply(plan.cut);
+        let depth_after = solid
+            .raycast(ray_origin, aim_local, 2.0)
+            .map_or(2.0 * r_z, |h| {
+                (r_z - h.point.dot(from_dir)).clamp(0.0, 2.0 * r_z)
+            });
         let sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
         let hit_world = standing.base + leaned_turn * hit.point;
 
@@ -125,14 +130,24 @@ impl ServerWorld {
             self.wear_head(by, tool, wear);
         }
 
-        // Keep legacy Cut summary updated for v11 save fixtures & HUD.
+        // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
+        // the solid actually played: store the legacy notch volume of the
+        // depth gained on this azimuth (measured above, before/after). Replay
+        // (`depth_of` in `standing_stem_solid`) inverts exactly that
+        // volume, so a saved-and-loaded notch replays at the played depth
+        // — accumulating the blow's raw removed volume instead would
+        // replay ~33 mm for a ~240 mm played notch (ADR-0048).
         let azimuth = creeer_math::det::atan2(from_dir.y, from_dir.x);
         let cut_entry = self
             .trees
             .cuts
             .entry(tree)
             .or_insert_with(|| creeer_sim::trees::Cut::at(z));
-        cut_entry.chop(azimuth, res.removed_volume);
+        let vol_delta = creeer_sim::trees::chop::notch_volume(r_z, depth_after)
+            - creeer_sim::trees::chop::notch_volume(r_z, depth_before);
+        if vol_delta > 0.0 {
+            cut_entry.chop(azimuth, vol_delta);
+        }
         let cut_snap = cut_entry.clone();
         self.trees.log.push(tree);
 
@@ -338,62 +353,4 @@ impl ServerWorld {
             DQuat::from_rotation_arc(DVec3::Z, up),
         );
     }
-}
-
-/// Builds the lower curved-stem [`SolidBody`] for a standing tree, replaying any pre-existing
-/// notches from `existing` (e.g. `notch_tree` or save restore) so the 3D geometry matches.
-pub(super) fn standing_stem_solid(
-    grown: &creeer_sim::trees::Tree,
-    wood: &str,
-    cut_z: f64,
-    existing: Option<&creeer_sim::trees::Cut>,
-) -> SolidBody {
-    let cut_top = (cut_z + 1.3).min(grown.height).max(2.2).min(grown.height);
-    let segs = 5usize;
-    let rings = (0..=segs)
-        .map(|k| {
-            #[allow(clippy::cast_precision_loss)]
-            let h = cut_top * (k as f64 / segs as f64);
-            StemRing {
-                center: DVec3::new(0.0, 0.0, h),
-                radius: grown.radius(h).max(0.02),
-            }
-        })
-        .collect();
-    let mut solid = SolidBody::from_base(
-        SolidBase::CurvedStem {
-            rings,
-            sides: STEM_SIDES,
-            bark: true,
-        },
-        wood.to_string(),
-        grown.density,
-        Some(DVec3::Z),
-    );
-    if let Some(cut) = existing {
-        let r = grown.radius(cut.z);
-        for notch in cut.notches(r) {
-            if notch.depth <= 1e-4 {
-                continue;
-            }
-            let from = DVec3::new(
-                creeer_math::det::cos(notch.azimuth),
-                creeer_math::det::sin(notch.azimuth),
-                0.0,
-            );
-            let point = DVec3::new(0.0, 0.0, cut.z) + from * r;
-            let edge = DVec3::Z.cross(from).normalize_or(DVec3::Y);
-            let half_angle = (0.5 * creeer_sim::trees::chop::OPENING).clamp(0.15, 0.6);
-            solid.apply(creeer_sim::solid::SolidCut::Wedge {
-                point,
-                into: -from,
-                edge,
-                depth: notch.depth,
-                half_angle,
-                half_width: (r * 1.5).max(0.20),
-                surface: creeer_sim::solid::FaceSurface::CutWood,
-            });
-        }
-    }
-    solid
 }

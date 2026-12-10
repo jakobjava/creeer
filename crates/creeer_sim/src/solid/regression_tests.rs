@@ -1,5 +1,5 @@
 //! Regression tests for the solid-engine audit findings C2, C3, C4, H8, M1, M3, M8
-//! (`docs/audits/review-7571bdc-a5c339e.md` on `agent/gemini-review`, ADR-0048).
+//! (`docs/audits/review-7571bdc-a5c339e.md` on `agent/gemini-review`, ADR-00XX).
 //! Each test states the physical expectation from first principles and failed on
 //! the pre-fix code for the reason its comment names.
 

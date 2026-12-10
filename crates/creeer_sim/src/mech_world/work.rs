@@ -294,7 +294,7 @@ pub(super) fn gather_work(
                     });
                 }
             }
-            MechKind::Saw { radius } => {
+            MechKind::Saw { radius, .. } => {
                 if p.speed.abs() < SAW_MIN_OMEGA {
                     continue;
                 }
@@ -312,7 +312,6 @@ pub(super) fn gather_work(
                             saw_id: id,
                             entity: b.entity,
                             at: p.world_pos,
-                            cut_depth: p.speed.abs() * radius * ctx.dt * 0.04,
                         });
                     }
                 }

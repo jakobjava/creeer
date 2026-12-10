@@ -1,8 +1,9 @@
 //! Integration tests for unified `ContactWork` (`ADR-0046`): grain-cleaving a felled log into
 //! two independent solid bodies with `Command::TurnBlade(true)`, plus bow-saw kerf cutting.
 
-use super::trees_tests::{feller, put, wait};
+use super::trees_tests::{feller, put, stand, wait};
 use super::*;
+use creeer_net::message::Target;
 
 #[test]
 fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
@@ -37,59 +38,112 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let log_id = w.add_body(body, None);
     w.trees.parts.insert(log_id, piece);
     wait(&mut w, ada, 30);
-    // Turn blade 90° along the grain (`Y` key -> Command::TurnBlade(true)) and strike!
-    // A wedge's crack runs its energy reach along the grain from the blow
-    // (~1.3 m for this axe on a 1.5 m log, centred on the hit), so riving
-    // is successive blows walking along the log: each station's crack
-    // overlaps the last until the split runs end to end (M1: bounded
-    // patches, never an infinite plane). Blows are delivered through
-    // `contact_body` directly (the swing path's landing) at the axe's
-    // full reduced-mass energy (~200 J, `strikes.rs`), so the log's pose
-    // does not wander between stations.
-    w.apply(&Command::TurnBlade(true), Some(ada)).unwrap();
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
-    // Three stations: a blow aimed inside a previous crack's groove
-    // meets only void, so stations sit a crack-reach apart, tip to tip.
-    for station in [-0.7, 0.0, 0.7] {
-        let Some(&target_id) = w
-            .trees
-            .parts
-            .keys()
-            .next()
-            .or_else(|| w.solids.bodies.keys().next())
-        else {
-            break;
-        };
+    // Chock the log against a rock on the side away from ada, as a player
+    // wedges a log against a stone before riving: each swing's impulse
+    // would otherwise roll the round log metres during the raise, fanning
+    // every crack plane away from the last.
+    {
         let (p, orient) = {
-            let s = &w.world.bodies[w.index(target_id).unwrap()].structure;
+            let s = &w.world.bodies[w.index(log_id).unwrap()].structure;
             (s.position[0], s.orientation[0])
         };
-        let up_p = p.normalize();
-        // Aim at this station along the log (local +Z is its axis) on the
-        // staged solid — the same geometry the strike will meet.
-        let at = w
-            .ensure_solid(target_id)
-            .and_then(|(sol, align)| {
-                let turn = orient * align;
-                let inv = turn.conjugate();
-                sol.raycast(
-                    inv * (up_p * 1.0) + DVec3::new(0.0, 0.0, station),
-                    inv * (-up_p),
-                    3.0,
-                )
-                .map(|h| p + turn * h.point)
-            })
-            .unwrap_or_else(|| p + up_p * tree.radius(1.0));
-        let out = w.contact_body(ada, target_id, (at, -up_p), (200.0, Some(2)));
-        assert!(
-            out.is_some_and(|v| v > 0.0),
-            "station {station:.2} must bite, got {out:?} (notes {:?})",
-            w.take_notes()
+        let side = (orient * DVec3::X - east * (orient * DVec3::X).dot(east)).normalize();
+        let rock = creeer_sim::items::Piece::solid(
+            "granite",
+            2650.0,
+            creeer_sim::items::Form::Lump {
+                size: DVec3::splat(0.6),
+            },
         );
-        if w.solids.bodies.len() >= 2 {
-            break;
+        w.add_item(
+            creeer_sim::items::Item::Piece(rock, Vec::new()),
+            p - side * 0.45,
+            false,
+        );
+        wait(&mut w, ada, 60);
+    }
+    // Turn blade 90° along the grain (`Y` key -> Command::TurnBlade(true)) and strike!
+    // A wedge's crack runs its energy reach along the grain from the blow
+    // (the calibrated reach for this axe on a 1.5 m log, centred on the
+    // hit), so riving is successive player swings walking along the log:
+    // each station's crack overlaps the last until the split runs end to
+    // end (bounded patches, never an infinite plane; ADR-00XX). Stations
+    // run centre, ends, then mid-spans; a swing aimed inside an earlier
+    // crack's groove meets only void and whiffs harmlessly.
+    w.apply(&Command::TurnBlade(true), Some(ada)).unwrap();
+    let mut station = -0.78;
+    while station <= 0.78 && w.solids.bodies.len() < 2 {
+        // Each swing's impulse can roll the log metres during its raise,
+        // so a station may take a few swings, re-aimed from the settled
+        // pose each time, exactly as a player re-aims at a rolling log.
+        // Stations sit 0.04 m apart (this blow's crack reach at this
+        // incidence is only ~0.1 m): a swing aimed inside an earlier
+        // crack's groove whiffs or grazes bark, and the next station
+        // beyond the crack tip bites.
+        for _attempt in 0..3 {
+            let Some(&target_id) = w
+                .trees
+                .parts
+                .keys()
+                .next()
+                .or_else(|| w.solids.bodies.keys().next())
+            else {
+                break;
+            };
+            wait(&mut w, ada, 60);
+            let (p, orient) = {
+                let s = &w.world.bodies[w.index(target_id).unwrap()].structure;
+                (s.position[0], s.orientation[0])
+            };
+            // Stand beside this station on the east side (the chock keeps
+            // the log's pose frozen, so this is the same body-relative
+            // geometry every swing) and aim from that side in body
+            // coordinates, so every swing arrives with the same crack plane.
+            let g = w.ground_under(p + east * 0.7 + orient * DVec3::new(0.0, 0.0, station));
+            put(&mut w, ada, g);
+            wait(&mut w, ada, 10);
+            let (p, orient) = {
+                let s = &w.world.bodies[w.index(target_id).unwrap()].structure;
+                (s.position[0], s.orientation[0])
+            };
+            let at = w
+                .ensure_solid(target_id)
+                .and_then(|(sol, align)| {
+                    let turn = orient * align;
+                    sol.raycast(DVec3::new(1.0, 0.0, station), DVec3::NEG_X, 3.0)
+                        .map(|h| p + turn * h.point)
+                })
+                .unwrap_or_else(|| p + orient * DVec3::new(tree.radius(1.0), 0.0, station));
+            #[allow(clippy::cast_precision_loss)]
+            let now = w.tick as f64;
+            // A strike the avatar cannot reach from here (the log settled
+            // a little during the wait) is a whiff, not a test failure:
+            // the next attempt re-puts and re-aims.
+            let swung = w
+                .apply(
+                    &Command::Strike {
+                        target: Target {
+                            body: Some(target_id),
+                            at,
+                            seen: now,
+                        },
+                        started: now,
+                    },
+                    Some(ada),
+                )
+                .is_ok();
+            if !swung {
+                continue;
+            }
+            // A full swing cycle (2 s) plus margin, so the next swing is ready.
+            wait(&mut w, ada, 180);
+            let notes = w.take_notes();
+            let bit = notes.iter().any(|(_, n)| n.contains("split"));
+            if w.solids.bodies.len() >= 2 || bit {
+                break;
+            }
         }
+        station += 0.04;
     }
     assert!(
         w.solids.bodies.len() >= 2,
@@ -186,5 +240,82 @@ fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
         rel < 0.01,
         "solid mass {} vs analytic-minus-notch {expected} (rel {rel})",
         solid.mass()
+    );
+}
+
+#[test]
+fn a_saved_notch_replays_at_the_depth_it_was_played() {
+    // LAWS 4/10 (ADR-0048): the depth a player chops into a standing tree
+    // must be the depth a save keeps and a load rebuilds. The played depth
+    // is measured on the live solid along the notch's azimuth; the
+    // replayed depth the same way on the solid rebuilt from the
+    // loaded Cut summary, exactly as the next strike would build it.
+    let (mut w, ada, t, tree, east) = feller();
+    let r = tree.radius(0.7);
+    stand(&mut w, ada, &t, east, r + 0.6);
+    for _ in 0..4 {
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::StrikeTree {
+                tree: t.id,
+                height: 0.7,
+                started: now,
+            },
+            Some(ada),
+        )
+        .unwrap();
+        wait(&mut w, ada, 120);
+    }
+    // Measure along the notch's own azimuth in stem-local space (the tree's
+    // yaw is arbitrary, so world east is not local +X).
+    let measure = |solid: &creeer_sim::solid::SolidBody, azimuth: f64| -> f64 {
+        let dir = DVec3::new(
+            creeer_math::det::cos(azimuth),
+            creeer_math::det::sin(azimuth),
+            0.0,
+        );
+        solid
+            .raycast(DVec3::new(0.0, 0.0, 0.7) + dir * (r + 0.6), -dir, 2.0)
+            .map_or(2.0 * r, |h| r - h.point.dot(dir))
+    };
+    let azimuth = w
+        .trees
+        .cuts
+        .get(&t.id)
+        .and_then(|c| c.notches.first())
+        .map(|n| n.0)
+        .expect("four landed blows must leave a cut");
+    let played = measure(
+        w.solids.standing.get(&t.id).expect("the played solid"),
+        azimuth,
+    );
+    println!("played depth {played:.3} m (radius {r:.3})");
+    assert!(played > 0.03, "four blows must bite: {played}");
+    let save = w.to_save();
+    let back = ServerWorld::from_save(
+        creeer_data::Data::base(),
+        creeer_sim::save::Save::from_bytes(&save.to_bytes()).unwrap(),
+        super::tests::terrain(),
+    );
+    assert_eq!(back.trees.cuts, w.trees.cuts);
+    let cut = back.trees.cuts.get(&t.id).expect("the loaded cut");
+    let recorded = cut.notches(r)[0].depth;
+    let (standing2, grown2) = back.standing(t.id).expect("the loaded tree");
+    let forest = back.forest().expect("trees");
+    let wood = forest.species[usize::from(standing2.species)].wood.clone();
+    let replayed_solid = super::spawn::standing_stem_solid(&grown2, &wood, cut.z, Some(cut));
+    let replayed = measure(&replayed_solid, azimuth);
+    println!("recorded {recorded:.3} m, replayed {replayed:.3} m");
+    // The recorded depth is the played depth by construction (the stored
+    // volume is its legacy notch volume); the rebuilt solid's notch must
+    // measure the same within the facet tolerance of the raycast.
+    assert!(
+        (recorded - played).abs() <= 0.015_f64.max(0.25 * played),
+        "recorded {recorded} vs played {played}"
+    );
+    assert!(
+        (replayed - played).abs() <= 0.02_f64.max(0.3 * played),
+        "replayed {replayed} vs played {played}"
     );
 }

@@ -12,8 +12,6 @@ use creeer_sim::items::{Form, Item};
 use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, StemRing};
 use std::collections::BTreeMap;
 
-mod saw;
-
 /// Number of polygon sides used when promoting a round log or standing trunk to `CurvedStem`.
 /// Frustum rings are area-exact at any side count (H8, `cell_frustum`), so
 /// this only buys silhouette: at 20 sides the ring vertices sit 0.8% of
@@ -96,14 +94,31 @@ impl ServerWorld {
         Some((encode_solid(solid), colour))
     }
 
+    /// Whether felled part `id` still carries branches (its crown mass is not in the stem
+    /// `ensure_solid` would promote). The hand path guards this (`try_limb_or_buck_crowned`);
+    /// the powered saw must guard it too, or promoting the part deletes the crown.
+    pub(super) fn has_kept_branches(&self, id: EntityId) -> bool {
+        let Some(part) = self.trees.parts.get(&id) else {
+            return false;
+        };
+        let Some(forest) = self.trees.forest.as_ref() else {
+            return false;
+        };
+        forest
+            .grow_part(part)
+            .is_some_and(|tree| !tree.kept(part).is_empty())
+    }
+
     /// Whether entity `id` is a loose wooden solid, felled log, or wooden item that a spinning
-    /// circular sawblade (`MechKind::Saw`) can physically slice.
+    /// circular sawblade (`MechKind::Saw`) can physically slice. A felled part still carrying
+    /// branches is not sawable: limbing or bucking it (the hand path) comes first, exactly as
+    /// for hand work.
     pub(super) fn is_sawable_timber(&self, id: EntityId) -> bool {
         if let Some(solid) = self.solids.bodies.get(&id) {
             return solid.grain.is_some();
         }
         if self.trees.parts.contains_key(&id) {
-            return true;
+            return !self.has_kept_branches(id);
         }
         if let Some(Item::Piece(piece, inside)) = self.items.bodies.get(&id)
             && inside.is_empty()

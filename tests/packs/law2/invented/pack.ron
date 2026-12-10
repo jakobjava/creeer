@@ -1,0 +1,12 @@
+// The law-2 made-up-material test pack (LAWS.md law 2): an invented wood and an invented
+// stone, in values no shipped material has, so `crates/creeer_sim/src/law2_tests.rs` can
+// prove they work with no code change. It lives one directory deeper than the example pack
+// (`tests/packs/law2/`, not `tests/packs/` itself) so the directory scans that load every
+// pack in `tests/packs/` — the example mod's tests with their exact counts — are untouched;
+// the law-2 test opens this directory on purpose.
+Pack(
+    name: "invented",
+    version: "0.1.0",
+    description: "Invented wood and stone for the LAWS.md law 2 made-up-material test.",
+    requires: ["base"],
+)

@@ -1,6 +1,6 @@
 //! Audit regression tests, part 2: M1 (bore/full-through extents), M3
 //! (severance tolerances) and M8 (small sections and raycasts), split
-//! from `regression_tests.rs` for the 400-line limit (ADR-0048).
+//! from `regression_tests.rs` for the 400-line limit (ADR-00XX).
 
 use super::*;
 use crate::items::{ContactProfile, Edge};

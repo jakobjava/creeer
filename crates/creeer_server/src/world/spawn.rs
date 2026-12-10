@@ -1,7 +1,9 @@
 //! Where avatars first appear: flat land at a temperate latitude (G1.3i).
 
+use super::solids::STEM_SIDES;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
+use creeer_sim::solid::{SolidBase, SolidBody, StemRing};
 use creeer_terrain::Terrain;
 
 /// A point on the ground of `terrain`: on land between 300 and 1500 m, at a temperate latitude
@@ -76,7 +78,7 @@ impl super::ServerWorld {
             cut.chop(azimuth, 1e-4 * r * r);
         }
         let cut_snap = cut.clone();
-        let solid = super::contact_work::standing_stem_solid(&grown, &wood, z, Some(&cut_snap));
+        let solid = standing_stem_solid(&grown, &wood, z, Some(&cut_snap));
         self.solids.standing.insert(tree, solid);
         self.trees.log.push(tree);
         true
@@ -134,4 +136,58 @@ impl super::ServerWorld {
             body.solver.reset_history(&body.structure);
         }
     }
+}
+
+/// Builds the lower curved-stem [`SolidBody`] for a standing tree, replaying any pre-existing
+/// notches from `existing` (e.g. `notch_tree` or save restore) so the 3D geometry matches.
+pub(super) fn standing_stem_solid(
+    grown: &creeer_sim::trees::Tree,
+    wood: &str,
+    cut_z: f64,
+    existing: Option<&creeer_sim::trees::Cut>,
+) -> SolidBody {
+    let cut_top = (cut_z + 1.3).min(grown.height).max(2.2).min(grown.height);
+    let segs = 5usize;
+    let rings = (0..=segs)
+        .map(|k| {
+            #[allow(clippy::cast_precision_loss)]
+            let h = cut_top * (k as f64 / segs as f64);
+            StemRing {
+                center: DVec3::new(0.0, 0.0, h),
+                radius: grown.radius(h).max(0.02),
+            }
+        })
+        .collect();
+    let mut solid = SolidBody::from_base(
+        SolidBase::CurvedStem {
+            rings,
+            sides: STEM_SIDES,
+            bark: true,
+        },
+        wood.to_string(),
+        grown.density,
+        Some(DVec3::Z),
+    );
+    if let Some(cut) = existing {
+        let r = grown.radius(cut.z);
+        for notch in cut.notches(r) {
+            if notch.depth <= 1e-4 {
+                continue;
+            }
+            let from = DVec3::new(det::cos(notch.azimuth), det::sin(notch.azimuth), 0.0);
+            let point = DVec3::new(0.0, 0.0, cut.z) + from * r;
+            let edge = DVec3::Z.cross(from).normalize_or(DVec3::Y);
+            let half_angle = (0.5 * creeer_sim::trees::chop::OPENING).clamp(0.15, 0.6);
+            solid.apply(creeer_sim::solid::SolidCut::Wedge {
+                point,
+                into: -from,
+                edge,
+                depth: notch.depth,
+                half_angle,
+                half_width: (r * 1.5).max(0.20),
+                surface: creeer_sim::solid::FaceSurface::CutWood,
+            });
+        }
+    }
+    solid
 }

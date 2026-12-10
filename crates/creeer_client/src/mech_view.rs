@@ -208,7 +208,7 @@ fn draw_part(
                 custom,
             );
         }
-        MechSpec::Saw { radius } => {
+        MechSpec::Saw { radius, .. } => {
             let saw_mesh = mech_meshes.saw(arena, radius);
             solid(scene, saw_mesh, p.pos, q, STEEL);
             cyl(

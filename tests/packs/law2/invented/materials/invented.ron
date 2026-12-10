@@ -1,0 +1,62 @@
+// Invented materials for the law-2 test (LAWS.md law 2): plausible values, deliberately
+// unlike every shipped material (denser and stronger across the grain than spruce, pine,
+// birch or the example oak), so a pass cannot be an accident of matching a known species.
+// Nothing in the code names them; loaders and physics see only the numbers.
+[
+    (
+        // A dense green hardwood, in the Wood Handbook's ranges but no species' values:
+        // basic density about 0.62 (seasoned, below) at about 55 % moisture, fresh.
+        id: "invented_wood",
+        name: "Invented wood, green (law 2 test material)",
+        kind: Wood,
+        density: "950 kg/m^3",
+        youngs_modulus: "13.5 GPa",
+        shear_modulus: "0.85 GPa",
+        yield_strength: "68 MPa",
+        ultimate_strength: "68 MPa",
+        compressive_strength: Some("34 MPa"),
+        // Across the grain: well above spruce's 1.8 MPa and the example oak's 4.6 MPa, so
+        // cuts in it must come out shallower for the same blow. Its hardness by the packs'
+        // rule for tools (Densities: three times the tensile strength, Tabor 1951) is
+        // 204 MPa; the ignored law-2 hardness test watches for that value in plan_cut.
+        across: Some("6.8 MPa"),
+        seasoned: Some("660 kg/m^3"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.0002,
+        conductivity: "0.22 W/(m·K)",
+        specific_heat: "2300 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e5 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.65,
+        decomposes: Some("300 °C"),
+        sources: "Invented for the law-2 test: plausible dense-hardwood values, no real species",
+    ),
+    (
+        // A middling building stone, weaker and softer than the base pack's granite:
+        // a test that still plans chips under a hard striker, and refuses a soft one.
+        id: "invented_stone",
+        name: "Invented stone (law 2 test material)",
+        kind: Rock,
+        density: "2750 kg/m^3",
+        youngs_modulus: "48 GPa",
+        shear_modulus: "19 GPa",
+        yield_strength: "16 MPa",
+        ultimate_strength: "16 MPa",
+        compressive_strength: Some("175 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.004,
+        conductivity: [("20 °C", "2.2 W/(m·K)"), ("500 °C", "1.8 W/(m·K)")],
+        specific_heat: [("20 °C", "850 J/(kg·K)"), ("500 °C", "1050 J/(kg·K)")],
+        expansion: "7e-6 K^-1",
+        resistivity: "1e9 Ω·m",
+        emissivity: 0.92,
+        absorptivity: 0.6,
+        melting: Some(("1250 °C", "1300 °C", "380 kJ/kg")),
+        sources: "Invented for the law-2 test: plausible mid-range stone values, no real quarry",
+    ),
+]

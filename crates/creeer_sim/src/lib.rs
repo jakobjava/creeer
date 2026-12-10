@@ -39,6 +39,8 @@ mod hydro_tests;
 pub mod items;
 #[cfg(test)]
 mod joule_tests;
+#[cfg(test)]
+mod law2_tests;
 pub mod lod;
 #[cfg(test)]
 mod lod_tests;
