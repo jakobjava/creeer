@@ -13,6 +13,7 @@
 pub mod clip;
 pub mod codec;
 pub mod ops;
+pub(crate) mod plastic;
 pub mod section;
 pub mod shapes;
 #[cfg(test)]

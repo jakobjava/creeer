@@ -26,6 +26,8 @@ pub mod spine;
 mod tests;
 #[cfg(test)]
 mod tests_cut;
+#[cfg(test)]
+mod tests_hinge;
 
 pub use chop::Cut;
 pub use felled::Part;
@@ -102,8 +104,8 @@ impl Forest {
 }
 
 impl Tree {
-    /// The wind's force on its crown (N, tree frame) in wind `wind` (m/s), and the height it
-    /// acts at (m): drag on the crown's outline.
+    /// The wind's force on its crown (N, stem-local frame: `wind`'s x and y lie across the
+    /// stem) in wind `wind` (m/s), and the height it acts at (m): drag on the crown's outline.
     pub fn wind_on_crown(&self, species: &Species, wind: DVec3) -> (DVec3, f64) {
         let length = self.height - self.crown_base;
         let widest = species.crown.radius.0 + species.crown.radius.1 * self.dbh;
@@ -117,18 +119,55 @@ impl Tree {
         (force, self.crown_base + 0.5 * length)
     }
 
-    /// Where the load on a section at height `z` bears (tree frame, in its plane), and how much
-    /// it presses (N): the weight above, its line moved by the wind's moment.
+    /// Where the load on a section at height `z` bears (stem-local coordinates in its plane:
+    /// the leaned stem's own frame, its centreline at the origin), and how much it presses
+    /// (N): the weight above, its line of gravity meeting the section where the trunk's lean
+    /// (`tilt` times the height of the centre of mass above the cut), its bow (the mass above
+    /// bowed aside), the crown's asymmetry and the wind's moment together put it.
     pub fn load_at(&self, species: &Species, z: f64, wind: DVec3) -> (f64, DVec2) {
         let (mass, centre) = self.above(z);
         let weight = mass * G;
         let (force, at) = self.wind_on_crown(species, wind);
         let shift = force.truncate() * ((at - z).max(0.0) / weight.max(f64::MIN_POSITIVE));
-        (weight, centre.truncate() + shift)
+        let lean = self.tilt * (centre.z - z) + self.bow * self.bow_factor(z);
+        (weight, centre.truncate() + lean + shift)
+    }
+
+    /// The average of the centreline bow's shape `sin(π·z/H)` over the mass above height `z`
+    /// (0 at the base and the top, 1 at mid-height): the bow of the wood a section carries,
+    /// over the mid-height bow `bow` itself. Stem slices weighted by their section, branches
+    /// by their mass at their centres.
+    fn bow_factor(&self, z: f64) -> f64 {
+        if self.height <= 0.0 || self.bow == DVec2::ZERO {
+            return 0.0;
+        }
+        let shape = |h: f64| creeer_math::det::sin(std::f64::consts::PI * h / self.height);
+        // The stem above `z`, sliced as `stem` slices it (48 slices, section-weighted).
+        #[allow(clippy::cast_precision_loss)]
+        let dz = (self.height - z).max(0.0) / 48.0;
+        let (mut stem_w, mut stem_s) = (0.0, 0.0);
+        for k in 0..48 {
+            #[allow(clippy::cast_precision_loss)]
+            let h = z + (f64::from(k) + 0.5) * dz;
+            let w = self.radius(h) * self.radius(h);
+            stem_w += w;
+            stem_s += w * shape(h);
+        }
+        let stem_factor = if stem_w > 0.0 { stem_s / stem_w } else { 0.0 };
+        let (stem_mass, _) = self.stem_exact(z, self.height);
+        let (mut mass, mut weighted) = (stem_mass, stem_mass * stem_factor);
+        for node in self.nodes.iter().filter(|n| n.z > z) {
+            for b in &node.branches {
+                let (m, c, _) = self.branch(node, b);
+                mass += m;
+                weighted += m * shape(c.z);
+            }
+        }
+        if mass > 0.0 { weighted / mass } else { 0.0 }
     }
 
     /// The most any part of it is used (≥ 1 breaks) standing under its own weight and `wind`
-    /// (m/s, tree frame): its stem at every half metre, each branch at its base.
+    /// (m/s, stem-local): its stem at every half metre, each branch at its base.
     pub fn self_weight(&self, species: &Species, wind: DVec3) -> f64 {
         let mut most = 0.0f64;
         let mut z = 0.0;
@@ -151,7 +190,7 @@ impl Tree {
     }
 
     /// How a cut into its stem is used (≥ 1: it goes over) under its weight and `wind`, the point
-    /// (tree frame, in the cut's plane) it pivots on as it goes (its hinge's middle) and the way
+    /// (stem-local, in the cut's plane) it pivots on as it goes (its hinge's edge) and the way
     /// it goes (unit); none if nothing is left.
     pub fn at_cut(&self, species: &Species, cut: &Cut, wind: DVec3) -> Option<(f64, DVec2, DVec2)> {
         let section = section::Section::cut(self.radius(cut.z), &cut.notches(self.radius(cut.z)))?;
