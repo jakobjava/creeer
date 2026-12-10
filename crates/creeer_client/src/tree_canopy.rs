@@ -8,6 +8,29 @@ use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::trees::species::Outline;
 use creeer_sim::trees::{Part, Species, Tree};
 
+/// A point on a skeleton branch at fraction `frac` of its node-along length (scaled tree
+/// frame), with the branch tangent there: where forks leave and foliage hangs, on the
+/// curved branch as drawn — not on its straight base→tip chord.
+fn limb_at(
+    branch: &creeer_sim::trees::skeleton::BranchData,
+    scale_pt: impl Fn(DVec3) -> DVec3,
+    frac: f64,
+) -> (DVec3, DVec3) {
+    let total = branch.nodes.last().map_or(1.0, |n| n.along).max(1e-9);
+    let target = frac * total;
+    for w in branch.nodes.windows(2) {
+        if target >= w[0].along && target <= w[1].along {
+            let span = (w[1].along - w[0].along).max(1e-12);
+            let t = (target - w[0].along) / span;
+            let a = scale_pt(w[0].pos);
+            let b = scale_pt(w[1].pos);
+            return (a.lerp(b, t), (b - a).normalize_or(DVec3::Z));
+        }
+    }
+    let last = scale_pt(branch.nodes.last().expect("nodes").pos);
+    (last, DVec3::Z)
+}
+
 fn tiered(species: &Species) -> bool {
     species.crown.outline == Outline::Cone
 }
@@ -52,7 +75,8 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
         let key = at.key * 4096 + 64 + j as u64;
         let tip = base + d * branch.length;
         let flat = starts[k] + b;
-        if let Some(branch) = branch2.get(flat) {
+        let tube = branch2.get(flat).copied();
+        if let Some(branch) = tube {
             for w in branch.nodes.windows(2) {
                 rod(
                     &mut out.things,
@@ -81,11 +105,14 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
         }
         let l = branch.length;
         if with_forks && species.form.fork_spread > 0.05 && branch.radius >= 0.022 && l > 0.8 {
-            let side = d.cross(DVec3::Z).try_normalize().unwrap_or(DVec3::X);
-            let fork_base = base + d * (0.48 * l);
+            // Forks leave the curved branch where the standing skeleton forks them (its
+            // tangent there), not off the straight chord.
+            let (fork_base, tangent) =
+                tube.map_or((base + d * (0.48 * l), d), |tb| limb_at(tb, scale_pt, 0.48));
+            let side = tangent.cross(DVec3::Z).try_normalize().unwrap_or(DVec3::X);
             let spread = species.form.fork_spread;
             for (fi, sgn) in [-1.0_f64, 1.0].into_iter().enumerate() {
-                let fd = (d * 0.78 + side * (spread * sgn) + DVec3::Z * 0.25).normalize();
+                let fd = (tangent * 0.78 + side * (spread * sgn) + DVec3::Z * 0.25).normalize();
                 let fl = 0.56 * l;
                 let ftip = fork_base + fd * fl;
                 rod(
@@ -108,7 +135,8 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             }
         }
         let turn = up_the_stem(at.turn) * DQuat::from_rotation_y(branch.azimuth);
-        let centre = (at.place)(base + d * (0.68 * l));
+        let hang = tube.map_or(base + d * (0.68 * l), |tb| limb_at(tb, scale_pt, 0.68).0);
+        let centre = (at.place)(hang);
         out.foliage.push(Foliage {
             centre,
             turn,

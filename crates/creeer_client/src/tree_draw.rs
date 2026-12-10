@@ -32,13 +32,13 @@ pub struct Foliage {
 }
 
 /// The foliage LOD for a thing `d` (m) from the eye: the standing trees' cross-fade band
-/// midpoints (`tree_view`'s LOD0 ends at 46 m, LOD1 at 92 m), so a felled crown and a
-/// standing one at the same distance carry the same detail.
+/// midpoints (`tree_view`'s LOD0 cross-fade ends at 46 m, LOD1's at 92 m), so a felled
+/// crown and a standing one at the same distance carry the same detail.
 #[must_use]
 pub fn lod_for_distance(d: f64) -> u8 {
     if d < 41.0 {
         0
-    } else if d < 92.0 {
+    } else if d < 83.0 {
         1
     } else {
         2

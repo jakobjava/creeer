@@ -82,7 +82,7 @@ fn felled_foliage_has_standing_clusters_at_every_lod() {
     assert_eq!(lod_for_distance(0.0), 0);
     assert_eq!(lod_for_distance(40.9), 0);
     assert_eq!(lod_for_distance(41.0), 1);
-    assert_eq!(lod_for_distance(91.9), 1);
-    assert_eq!(lod_for_distance(92.0), 2);
+    assert_eq!(lod_for_distance(82.9), 1);
+    assert_eq!(lod_for_distance(83.0), 2);
     assert_eq!(lod_for_distance(500.0), 2);
 }

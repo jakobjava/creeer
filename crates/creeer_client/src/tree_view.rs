@@ -5,7 +5,7 @@
 //! Felled stumps, actively notched stems, and felled/debarked logs render seamlessly in place.
 
 use crate::physics_sandbox::PhysicsSnapshot;
-use crate::tree_aim::{segment_hit, stem_segments};
+use crate::tree_aim::{aim_points, segment_hit};
 use crate::tree_draw::{
     Placing, TreeInstance, branches, felled_stem, standing_cut_stem, standing_tone,
 };
@@ -249,7 +249,11 @@ impl TreeView {
                 lean_turn.conjugate() * dir,
             );
             let mut hit: Option<(f64, f64)> = None;
-            for &(a, b, ra, rb) in &stem_segments(stem) {
+            let mut prev: Option<(DVec3, f64)> = None;
+            for (centre, radius) in aim_points(stem) {
+                let seg = prev.map(|p| (p.0, centre, p.1, radius));
+                prev = Some((centre, radius));
+                let Some((a, b, ra, rb)) = seg else { continue };
                 if let Some((s, z)) = segment_hit(o, d, a, b, ra, rb)
                     && s <= length
                     && (0.0..top).contains(&z)
