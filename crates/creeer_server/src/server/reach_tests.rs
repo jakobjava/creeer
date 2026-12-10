@@ -212,7 +212,7 @@ fn the_striker_is_told_her_landed_blow_and_her_miss() {
             .0
             .blow_reports
             .iter()
-            .copied()
+            .cloned()
             .find(|r| r.who == ada);
         if told.is_some() {
             break;
@@ -256,7 +256,7 @@ fn the_striker_is_told_her_landed_blow_and_her_miss() {
             .0
             .blow_reports
             .iter()
-            .copied()
+            .cloned()
             .find(|r| r.who == ada);
         if told.is_some() {
             break;
@@ -334,3 +334,6 @@ fn walking_with_a_load_over_a_slow_link_the_avatar_is_rarely_corrected() {
     );
     assert!(largest < 0.1, "{largest} m");
 }
+
+#[path = "reach_followup_tests.rs"]
+mod followups;

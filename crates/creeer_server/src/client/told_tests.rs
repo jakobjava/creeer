@@ -6,9 +6,9 @@
 //! iterations a tick, and a rewind at every snapshot for two seconds after).
 
 use crate::server::tests::{Game, still};
-use creeer_math::glam::DQuat;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::{EntityId, Kind};
-use creeer_net::message::{Command, Target};
+use creeer_net::message::{Command, RefusalKind, ServerMessage, Target};
 use creeer_sim::items::{Form, Item, Piece};
 
 /// A green spruce pole, 1.6 m long, 5 cm across (*builders*').
@@ -105,4 +105,74 @@ fn queued_snapshots_reconcile_only_once() {
         game.clients[0].0.receiver().newest().expect("newest").tick >= 108,
         "all queued snapshots were still ingested into the receiver"
     );
+}
+
+/// A refused strike stops its drawn swing short on the refusal's KIND, whatever its
+/// wording ("taken" no English substring of the old list named), while a swing already
+/// under way ("still swinging") stands.
+#[test]
+fn a_refusal_kind_stops_the_drawn_swing_short_without_reading_its_reason() {
+    let mut game = Game::new(crate::world::tests::world());
+    game.join("ada", None);
+    game.run(90, still);
+    let centre = game.avatar(0);
+    let up = centre.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let aimed = game.clients[0]
+        .0
+        .aim(centre + east * 1.2 + up * 3.0, -up, 5.0)
+        .expect("the ground in her view");
+    let ada = game.clients[0].0.welcome.as_ref().unwrap().avatar;
+    {
+        let client = &mut game.clients[0].0;
+        client.strike(aimed);
+        assert!(client.swinging(ada).is_some(), "drawn at once");
+        client.handle(ServerMessage::Refusal(
+            "taken".into(),
+            RefusalKind::StrikeStopped,
+        ));
+        assert!(
+            client.swinging(ada).is_none(),
+            "stopped short on the kind, though no old substring matched \"taken\""
+        );
+        assert!(client.captured_swing(ada).is_none(), "its captured swing gone");
+    }
+    // A fresh swing, refused only for being inside the last: it stands.
+    let aimed = game.clients[0]
+        .0
+        .aim(centre + east * 1.2 + up * 3.0, -up, 5.0)
+        .expect("the ground again");
+    let client = &mut game.clients[0].0;
+    client.strike(aimed);
+    assert!(client.swinging(ada).is_some(), "drawn again");
+    client.handle(ServerMessage::Refusal(
+        "still swinging".into(),
+        RefusalKind::StillSwinging,
+    ));
+    assert!(client.swinging(ada).is_some(), "the swing under way stands");
+}
+
+/// Blow reports are bounded: a long session's consumed prefix is dropped (and the drop
+/// counted, so a consumer indexing by count resynchronises), never grown without end.
+#[test]
+fn blow_reports_do_not_grow_without_end() {
+    let mut game = Game::new(crate::world::tests::world());
+    game.join("ada", None);
+    game.run(30, still);
+    let client = &mut game.clients[0].0;
+    for _ in 0..9000 {
+        client.handle(ServerMessage::Blow {
+            who: EntityId(1),
+            on: None,
+            at: DVec3::ONE,
+            missed: true,
+            member: None,
+        });
+    }
+    assert!(
+        client.blow_reports.len() <= 4096,
+        "bounded: {} kept",
+        client.blow_reports.len()
+    );
+    assert!(client.reports_dropped() > 0, "the dropped prefix counted");
 }
