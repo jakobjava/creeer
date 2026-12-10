@@ -39,7 +39,7 @@ type Points = std::sync::Arc<[DVec3]>;
 /// `shared_points`' cache: entity → (corners fingerprint, corners).
 type PointsCache = BTreeMap<EntityId, (u64, Points)>;
 /// A shape's bounds: centre, half extents (m), shared corners, sphere radius if a ball.
-type Bounds = (DVec3, DVec3, Points, Option<f64>);
+pub(crate) type Bounds = (DVec3, DVec3, Points, Option<f64>);
 
 /// A hull's corners shared, built once per entity/shape: the snapshot path runs every
 /// frame, and copying a hull's corners into each frame's load allocated per frame
@@ -73,7 +73,7 @@ fn shared_points(id: EntityId, corners: &[DVec3]) -> Points {
 /// The box about a thing's shape in its own frame, its centre and half extents (m), with
 /// its hull corners (empty where the box is the shape) and its radius if it is a sphere:
 /// the hands go to the real surface (`grasp.rs`), not the box's corners.
-fn bounds(id: Option<EntityId>, kind: &Kind) -> Option<Bounds> {
+pub(crate) fn bounds(id: Option<EntityId>, kind: &Kind) -> Option<Bounds> {
     let empty = std::sync::Arc::default();
     let about = |points: &mut dyn Iterator<Item = DVec3>, pad: f64| {
         let (lo, hi) = points.fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| {

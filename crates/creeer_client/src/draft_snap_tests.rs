@@ -176,6 +176,119 @@ fn a_slot_is_not_filled_by_the_held_part_itself() {
     );
 }
 
+fn test_matter() -> creeer_net::entity::Matter {
+    creeer_net::entity::Matter {
+        mass: 14.0,
+        friction: 0.6,
+        restitution: 0.1,
+        surface: [1e9, 0.3, 0.002],
+        predicted: false,
+        colour: None,
+    }
+}
+
+fn body_at(
+    id: creeer_net::entity::EntityId,
+    kind: Kind,
+    position: DVec3,
+    orientation: DQuat,
+) -> (
+    std::collections::BTreeMap<creeer_net::entity::EntityId, Kind>,
+    std::collections::BTreeMap<creeer_net::entity::EntityId, creeer_net::interp::Pose>,
+) {
+    (
+        std::collections::BTreeMap::from([(id, kind)]),
+        std::collections::BTreeMap::from([(
+            id,
+            creeer_net::interp::Pose {
+                position,
+                orientation,
+            },
+        )]),
+    )
+}
+
+#[test]
+fn a_solid_part_in_the_slot_fills_it() {
+    let (_, slot, _) = staked();
+    let spec = creeer_sim::solid::codec::SolidSpec {
+        base: creeer_sim::solid::SolidBase::Box {
+            half: DVec3::new(1.5, 0.075, 0.0375),
+            surface: creeer_sim::solid::clip::FaceSurface::CutWood,
+        },
+        cuts: Vec::new(),
+        material: "oak".into(),
+        density: 600.0,
+        grain: Some(DVec3::X),
+    };
+    let mut w = creeer_math::codec::Writer::new();
+    creeer_math::codec::Encode::encode(&spec, &mut w);
+    let kind = Kind::Solid(creeer_net::entity::SolidEntity {
+        spec: w.finish(),
+        matter: test_matter(),
+    });
+    let id = creeer_net::entity::EntityId(9);
+    let (kinds, poses) = body_at(id, kind, slot.centre, slot.turn);
+    assert!(
+        slot_filled_in(&slot, &kinds, &poses, None),
+        "a solid seated in the slot fills it"
+    );
+}
+
+#[test]
+fn a_short_crossed_body_at_the_centre_does_not_fill() {
+    let (_, slot, _) = staked();
+    let id = creeer_net::entity::EntityId(10);
+    // A 0.3 m offcut across the slot: its frame origin sits at the slot centre,
+    // but it neither aligns with the slot nor covers it.
+    let kind = Kind::Body(
+        creeer_net::entity::Shape::Box(DVec3::new(0.15, 0.0375, 0.075)),
+        test_matter(),
+    );
+    let crossed = DQuat::from_axis_angle(DVec3::Y, std::f64::consts::FRAC_PI_2) * slot.turn;
+    let (kinds, poses) = body_at(id, kind, slot.centre, crossed);
+    assert!(
+        !slot_filled_in(&slot, &kinds, &poses, None),
+        "a short crossed offcut does not fill a 3 m slot"
+    );
+    // A short aligned offcut at the centre does not fill it either.
+    let (kinds, poses) = body_at(
+        id,
+        Kind::Body(
+            creeer_net::entity::Shape::Box(DVec3::new(0.15, 0.075, 0.0375)),
+            test_matter(),
+        ),
+        slot.centre,
+        slot.turn,
+    );
+    assert!(
+        !slot_filled_in(&slot, &kinds, &poses, None),
+        "a 0.3 m aligned offcut does not fill a 3 m slot"
+    );
+}
+
+#[test]
+fn an_overhanging_part_seated_flush_fills() {
+    let (_, slot, _) = staked();
+    let id = creeer_net::entity::EntityId(11);
+    // 3.6 m part seated flush at the start: its centre sits 0.3 m along the axis
+    // from the slot centre (the guided pose), well past the old 0.12 m test.
+    let kind = Kind::Body(
+        creeer_net::entity::Shape::Box(DVec3::new(1.8, 0.075, 0.0375)),
+        test_matter(),
+    );
+    let (kinds, poses) = body_at(
+        id,
+        kind,
+        slot.centre + slot.axis() * 0.3,
+        slot.turn,
+    );
+    assert!(
+        slot_filled_in(&slot, &kinds, &poses, None),
+        "an overhanging part seated flush fills the slot"
+    );
+}
+
 #[test]
 fn ray_to_segment_hits_midair_rail() {
     let (t, pt, d) = ray_to_segment(

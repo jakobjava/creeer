@@ -186,8 +186,8 @@ pub fn slot_filled_in(
             continue;
         };
         match kind {
-            Kind::Body(_, _) => {
-                if (pose.position - slot.centre).length() <= 0.12 {
+            Kind::Body(..) | Kind::Tree(_) | Kind::Solid(_) => {
+                if body_fills_slot(slot, kind, pose, Some(*id)) {
                     return true;
                 }
             }
@@ -216,6 +216,52 @@ pub fn slot_filled_in(
         }
     }
     false
+}
+
+/// Whether the loose body `kind` at `pose` occupies `slot`, judged on its shape's extent
+/// along the slot (as a seated timber is): its box centre (its frame origin need not be its
+/// middle) on the slot's line, its long axis along the slot's, and its length overlapping at
+/// least half the slot — so a short or crossed offcut at the centre does not block the jig,
+/// and a long part seated flush (centre shifted by half the overhang) does read as built.
+/// Every kind that can lie in a slot counts (body, tree part, editable solid alike).
+fn body_fills_slot(
+    slot: &WorldSlot,
+    kind: &Kind,
+    pose: &creeer_net::interp::Pose,
+    id: Option<creeer_net::entity::EntityId>,
+) -> bool {
+    // Cheap gate first: a far-away solid must not be decoded just to be discounted.
+    if point_to_seg3(pose.position, slot.start, slot.end) > slot.length + 5.0 {
+        return false;
+    }
+    let Some((centre_local, half, _, _)) = crate::held_load::bounds(id, kind) else {
+        return false;
+    };
+    let extents = half.to_array();
+    if !extents.iter().all(|v| v.is_finite() && *v >= 0.0) {
+        return false;
+    }
+    let mut axis_idx = 0_usize;
+    for i in 1..3 {
+        if extents[i] > extents[axis_idx] {
+            axis_idx = i;
+        }
+    }
+    let axis = slot.axis();
+    let long_world = pose.orientation * DVec3::AXES[axis_idx];
+    if long_world.dot(axis).abs() < 0.94 {
+        return false;
+    }
+    let centre = pose.position + pose.orientation * centre_local;
+    let rel = centre - slot.start;
+    let axial = rel.dot(axis);
+    let perp = (rel - axis * axial).length();
+    if perp > slot.half.y.max(slot.half.z) + 0.06 {
+        return false;
+    }
+    let hl = extents[axis_idx];
+    let overlap = (axial + hl).min(slot.length) - (axial - hl).max(0.0);
+    overlap > 0.0 && overlap >= 0.5 * slot.length
 }
 
 /// Distance from `p` to the finite 3D segment `a..b`.
