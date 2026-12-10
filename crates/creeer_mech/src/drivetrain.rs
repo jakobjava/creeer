@@ -85,7 +85,10 @@ pub enum Element {
 pub fn belt_capacity(tension: f64, radius: f64, wrap: f64, mu: f64) -> f64 {
     // No pretension, no pulley, or no friction carries nothing — and nothing here may
     // be negative or non-finite, or the "capacity" would push along the slip (mech #2).
-    if ![tension, radius, wrap, mu].iter().all(|v| v.is_finite() && *v >= 0.0) {
+    if ![tension, radius, wrap, mu]
+        .iter()
+        .all(|v| v.is_finite() && *v >= 0.0)
+    {
         return 0.0;
     }
     let x = mu * wrap;

@@ -115,12 +115,18 @@ fn mech_showcase_spins_wind_stations_hoists_on_left_click_and_runs_saw() {
         .structure
         .position[0]
         .dot(up);
-    w.apply_mech(
-        &MechCommand::Crank { crank: 8, dir: 1 },
-        Some(creeer_net::entity::EntityId(999)),
-    )
-    .expect("crank command applied");
+    // A real player standing at the crank (hands within reach of it).
+    let crank_pos = view.parts.iter().find(|p| p.id == 8).unwrap().pos;
+    let feet = crank_pos - up * 1.4;
+    let turner = w.add_body(
+        creeer_sim::character::body(feet, feet.normalize(), 1.0 / 60.0),
+        Some("ada".into()),
+    );
+    w.apply_mech(&MechCommand::Crank { crank: 8, dir: 1 }, Some(turner))
+        .expect("crank command applied");
+    let idle = creeer_net::message::AvatarInput::default();
     for _ in 0..160 {
+        w.steer(turner, &idle);
         w.step();
     }
     let end_h = w.world.bodies[w.index(block_id).unwrap()]
@@ -191,6 +197,104 @@ fn walking_around_mech_showcase_stations_never_explodes_prediction() {
     );
 }
 
+/// A crank engagement lives only while its player stands at the crank: a nonexistent or
+/// non-crank part, a fake player, or a player who is gone must leave the shaft to its
+/// bearing friction alone (mech #7).
+#[test]
+fn crank_engagement_ends_with_the_player() {
+    use super::tests::world;
+    use creeer_net::entity::EntityId;
+
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    let spawn = w.spawn();
+    let up = spawn.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let at = spawn + east * 0.8 + up * 1.0;
+    w.apply_mech(
+        &MechCommand::MountAxle {
+            host: None,
+            at,
+            axis: east,
+            radius: 0.04,
+            length: 0.8,
+        },
+        None,
+    )
+    .unwrap();
+    w.apply_mech(
+        &MechCommand::Attach {
+            axle: 1,
+            spec: MechSpec::Crank { arm_radius: 0.30 },
+            along: 0.0,
+        },
+        None,
+    )
+    .unwrap();
+    // Refused: no such part, not a crank, no such player.
+    assert!(
+        w.apply_mech(&MechCommand::Crank { crank: 99, dir: 1 }, Some(ada))
+            .is_err()
+    );
+    assert!(
+        w.apply_mech(&MechCommand::Crank { crank: 1, dir: 1 }, Some(ada))
+            .is_err()
+    );
+    assert!(
+        w.apply_mech(
+            &MechCommand::Crank { crank: 2, dir: 1 },
+            Some(EntityId(999))
+        )
+        .is_err()
+    );
+    w.apply_mech(&MechCommand::Crank { crank: 2, dir: 1 }, Some(ada))
+        .unwrap();
+    let idle = creeer_net::message::AvatarInput::default();
+    for _ in 0..60 {
+        w.steer(ada, &idle);
+        w.step();
+    }
+    let spun = w.mech_view().parts[0].speed.abs();
+    assert!(spun > 2.0, "cranked shaft should spin up: {spun}");
+    // The player entity goes away (disconnect/removal): no phantom hands remain.
+    let map = w.world.retain_bodies(|i, _| w.ids[i] != ada);
+    w.surroundings.retain(&map);
+    (w.ids, w.players) = (
+        map.iter()
+            .zip(&w.ids)
+            .filter_map(|(m, id)| m.map(|_| *id))
+            .collect(),
+        map.iter()
+            .zip(&w.players)
+            .filter_map(|(m, p)| m.map(|_| p.clone()))
+            .collect(),
+    );
+    w.reindex();
+    let mut speeds = Vec::new();
+    for _ in 0..12 {
+        for _ in 0..5 {
+            w.step();
+        }
+        speeds.push(w.mech_view().parts[0].speed.abs());
+    }
+    assert!(
+        w.mech.cranks.is_empty(),
+        "crank map emptied with the player"
+    );
+    for pair in speeds.windows(2) {
+        if pair[0] > 0.2 {
+            assert!(
+                pair[1] < pair[0],
+                "shaft decays under bearing friction alone: {speeds:?}"
+            );
+        }
+    }
+    assert!(
+        *speeds.last().unwrap() < spun * 0.5,
+        "no constant-speed plateau from phantom cranking: {speeds:?} (was {spun})"
+    );
+}
+
 /// A machine bolted to a resting frame must not vanish because the frame parks unseen
 /// 3 km away: parked is absent for a while, not destroyed (mech #1).
 #[test]
@@ -202,7 +306,8 @@ fn mech_parts_survive_host_parking() {
     let ada = w.avatar_of("ada");
     let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
     // A crate 4 km east, left to rest there.
-    w.apply(&Command::Crate(above(&w, 4_000.0, 0.6)), None).unwrap();
+    w.apply(&Command::Crate(above(&w, 4_000.0, 0.6)), None)
+        .unwrap();
     let frame = *w.ids().last().unwrap();
     for _ in 0..180 {
         for id in w.avatars() {
@@ -270,7 +375,11 @@ fn mech_parts_survive_host_parking() {
         run(&mut w, &[centre]);
     }
     let view = w.mech_view();
-    assert_eq!(view.parts.len(), 4, "parked host keeps its machine: {view:?}");
+    assert_eq!(
+        view.parts.len(),
+        4,
+        "parked host keeps its machine: {view:?}"
+    );
     assert_eq!(view.belts.len(), 1);
     assert_eq!(
         w.mech_revision(),

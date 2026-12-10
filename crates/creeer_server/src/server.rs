@@ -236,8 +236,13 @@ impl Server {
                 }
                 ServerEvent::ClientDisconnected { client_id, .. } => {
                     self.profiling.watch(client_id, false);
-                    // Its avatar stays where it is, for when the player comes again.
-                    if let Some(player) = self.sessions.remove(&client_id).and_then(|s| s.player) {
+                    // Its avatar stays where it is, for when the player comes again —
+                    // but hands that left the client turn no crank (mech #7).
+                    let session = self.sessions.remove(&client_id);
+                    if let Some(avatar) = session.as_ref().and_then(|s| s.avatar) {
+                        self.world.release_crank(avatar);
+                    }
+                    if let Some(player) = session.and_then(|s| s.player) {
                         self.events.push(Event::Left(player));
                     }
                 }

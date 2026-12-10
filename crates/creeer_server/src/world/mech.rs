@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 pub(super) struct MechState {
     pub(super) world: MechWorld,
     /// Player avatar -> `(crank_part_id, dir)` while actively turning a hand crank.
-    cranks: BTreeMap<EntityId, (u32, i8)>,
+    pub(super) cranks: BTreeMap<EntityId, (u32, i8)>,
     /// One-tick mechanical loads applied to `world.bodies`, cleared after `world.step()`.
     applied: Vec<(usize, DVec3, DVec3)>,
 }
@@ -161,6 +161,21 @@ impl ServerWorld {
                 if *crank == 0 || *dir == 0 {
                     self.mech.cranks.remove(&who);
                 } else {
+                    // Hands on a real crank, within reach of it — never a phantom entry
+                    // for a part or player that is not there (mech #7).
+                    let part = self.mech.world.part(*crank).ok_or("no such crank")?.clone();
+                    let MechKind::Crank { arm_radius } = part.kind else {
+                        return Err("that is not a crank".into());
+                    };
+                    let i = self.index(who).ok_or("only a player cranks")?;
+                    if self.players[i].is_none() {
+                        return Err("only a player cranks".into());
+                    }
+                    let at = self.world.bodies[i].structure.position[0];
+                    if (at - part.world_pos).length() > creeer_sim::reach::REACH + arm_radius + 1.0
+                    {
+                        return Err("the crank is beyond your reach".into());
+                    }
                     self.mech.cranks.insert(who, (*crank, (*dir).signum()));
                 }
             }
@@ -179,6 +194,7 @@ impl ServerWorld {
                 if !ok {
                     return Err("nothing to remove there".into());
                 }
+                self.prune_cranks();
             }
             MechCommand::SetWind(wind) => {
                 if !wind.is_finite() || wind.length() > 40.0 {
@@ -193,8 +209,40 @@ impl ServerWorld {
         Ok(())
     }
 
+    /// Drops crank engagements whose player, crank part, or reach is gone: hands that
+    /// left (or a part that was removed) turn nothing (mech #7).
+    pub(super) fn prune_cranks(&mut self) {
+        let whos: Vec<EntityId> = self.mech.cranks.keys().copied().collect();
+        for who in whos {
+            let (part_id, _) = self.mech.cranks[&who];
+            let keep = match self.mech.world.part(part_id) {
+                Some(p) if matches!(p.kind, MechKind::Crank { .. }) => {
+                    let arm = match p.kind {
+                        MechKind::Crank { arm_radius } => arm_radius,
+                        _ => 0.0,
+                    };
+                    self.index(who).is_some_and(|i| {
+                        self.players[i].is_some()
+                            && (self.world.bodies[i].structure.position[0] - p.world_pos).length()
+                                <= creeer_sim::reach::REACH + arm + 1.0
+                    })
+                }
+                _ => false,
+            };
+            if !keep {
+                self.mech.cranks.remove(&who);
+            }
+        }
+    }
+
+    /// Ends a player's crank engagement (called when their session goes away).
+    pub(crate) fn release_crank(&mut self, who: EntityId) {
+        self.mech.cranks.remove(&who);
+    }
+
     /// Steps mechanical drivetrains before `world.step()` and applies their reactions onto bodies.
     pub(super) fn mech_before(&mut self) {
+        self.prune_cranks();
         if self.mech.world.is_empty() {
             return;
         }

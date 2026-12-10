@@ -210,7 +210,11 @@ fn collect_edges(
         else {
             continue;
         };
-        if aa == ab || !(ra > 0.0 && rb > 0.0) || !belt.pretension.is_finite() || !belt.mu.is_finite() {
+        if aa == ab
+            || !(ra > 0.0 && rb > 0.0)
+            || !belt.pretension.is_finite()
+            || !belt.mu.is_finite()
+        {
             continue;
         }
         // No belt loop exists between non-parallel pulleys (hosts may have turned since
