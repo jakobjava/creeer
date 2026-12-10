@@ -291,6 +291,9 @@ fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
         surface: FaceSurface::CutWood,
         cell: 0,
     };
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law("spruce_green").expect("spruce law");
     let axe = WorkTool {
         profile: ContactProfile::Wedge(Edge {
             angle: 25.0_f64.to_radians(),
@@ -299,10 +302,13 @@ fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
         }),
         hardness: 6.0e9,
         energy: 95.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
     let plan = plan_cut(
         &log,
-        WorkMaterial::wood(1.8e6),
+        &wood,
         hit,
         DVec3::NEG_Z,
         DVec3::X,
