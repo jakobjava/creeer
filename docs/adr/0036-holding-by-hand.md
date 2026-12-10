@@ -500,7 +500,8 @@ radius than capture.
 1. **The jig is `snap_hold` v2** (`draft_snap.rs`): capture within 0.45 m (part centre to
    segment) or 0.35 m (view ray to segment, slot within placing reach of the eyes) at
    ≤35° misalignment; engaged until steered past 0.70 m (and the ray off the slot) or
-   turned past 60°; centre capture outranks ray capture. Guided pose = slot centre
+   turned past 60°; ray capture (the aimed slot) ranks ahead of centre capture (the
+   measured table below). Guided pose = slot centre
    (overhang shifted flush to the near end) with the nearest slot-frame seat (four rolls ×
    both directions). The player's own load never counts as filling its slot
    (`slot_filled_in` excludes it — the self-disengage). `Ctrl` fine and `H`/`J` brace
@@ -508,7 +509,8 @@ radius than capture.
    supports finish by millimetres).
 2. **The placing path is deleted** (LAWS 12, same branch as the diversion's removal was
    deferred from): `Command::TakeToPlace`/`Place` and `PlacingView`/`Inventory.placing`
-   (protocol 38), server `placing.rs` + tests, client builder preview/span and
+   (protocol 38, bumped to 39 at the g3 merge — both parents had used 38 for different
+   wire changes), server `placing.rs` + tests, client builder preview/span and
    `builder_struct`; `builder_draw` keeps only the crossing markers (`crossings.rs`).
    Shape geometry the guide needs (`guide_shape`) lives with the other shape bounds in
    `held_load.rs`. `carried_mass` (pockets only now) moved to `items.rs`.

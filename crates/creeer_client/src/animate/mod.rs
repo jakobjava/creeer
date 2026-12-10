@@ -185,6 +185,10 @@ impl Animator {
                         && h.centre == load.centre
                         && h.half == load.half
                         && h.ball == load.ball
+                        // A reshaped hull (a new cut) with the same box: its surface
+                        // points are new corners (a new shared Arc), so the grasp
+                        // targets must refresh too (review minor 4).
+                        && std::sync::Arc::ptr_eq(&h.points, &load.points)
                 });
                 if !unchanged {
                     if state.held.as_ref().is_some_and(|h| h.id != load.id) {

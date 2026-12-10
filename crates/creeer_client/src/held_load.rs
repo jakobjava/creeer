@@ -149,19 +149,15 @@ impl Holding {
         self.intent.get()
     }
 
-    /// Whether the hands carry, predicted: the intent's until the server's word matches
-    /// it, a refusal since it came clears it (the server's word then stands: a refused
-    /// grab leaves the thing on the ground, seen at once), and after two seconds in any
-    /// case. `server_carrying` is what the server last told (a load in the hands or in
-    /// placement carry); `refused_at` is when its last refusal was told.
-    pub(crate) fn predicted_carrying(
+    /// The pending intent if it is still live: cleared (and gone) once the server's word
+    /// matches it, a refusal since it came arrived (the server's word then stands), or
+    /// two seconds passed unconfirmed in any case.
+    pub(crate) fn live_intent(
         &self,
         server_carrying: bool,
         refused_at: Option<Instant>,
-    ) -> bool {
-        let Some(intent) = self.intent.get() else {
-            return server_carrying;
-        };
+    ) -> Option<Intent> {
+        let intent = self.intent.get()?;
         let (at, grabbed) = match intent {
             Intent::Grab { at, .. } => (at, true),
             Intent::Drop { at } => (at, false),
@@ -170,32 +166,42 @@ impl Holding {
         let refused = refused_at.is_some_and(|t| t >= at);
         if confirmed || refused || at.elapsed() > Duration::from_secs(2) {
             self.intent.set(None);
-            return server_carrying;
+            return None;
         }
-        grabbed
+        Some(intent)
+    }
+
+    /// Whether the hands carry, predicted: the intent's until the server's word matches
+    /// it, a refusal since it came clears it (the server's word then stands: a refused
+    /// grab leaves the thing on the ground, seen at once), and after two seconds in any
+    /// case. `server_carrying` is what the server last told (a load in the hands);
+    /// `refused_at` is when its last refusal was told.
+    pub(crate) fn predicted_carrying(
+        &self,
+        server_carrying: bool,
+        refused_at: Option<Instant>,
+    ) -> bool {
+        match self.live_intent(server_carrying, refused_at) {
+            Some(Intent::Grab { .. }) => true,
+            Some(Intent::Drop { .. }) => false,
+            None => server_carrying,
+        }
     }
 }
 
 /// One hand or two for a thing predicted taken: the shared rule
 /// (`creeer_sim::carry::two_hands`, the server's own in `hands.rs`), with this side's
-/// faithful bounding radius about the shape's centre (a hull measured about its box
-/// centre, as the physics measures its hulls about their centroid — not about the
-/// frame origin, which disagreed on offset hulls for a round trip).
+/// faithful bounding radius. A replicated hull's corners are already about its
+/// centroid (physics hulls are centred on their centroid, `hull.rs`, and the body
+/// node sits there), so the radius is the farthest corner from the frame origin —
+/// the server's own `bounding_radius`, not the box centre (review minor 5).
 fn predicted_one_hand(kind: Option<&Kind>) -> bool {
     let (radius, mass) = match kind {
         Some(Kind::Body(shape, matter)) => {
             let radius = match shape {
                 Shape::Box(half) => half.length(),
                 Shape::Sphere(r) => *r,
-                Shape::Hull(pts) => {
-                    let (lo, hi) = pts.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| {
-                        (lo.min(*p), hi.max(*p))
-                    });
-                    let centre = 0.5 * (lo + hi);
-                    pts.iter()
-                        .map(|p| (*p - centre).length())
-                        .fold(0.0, f64::max)
-                }
+                Shape::Hull(pts) => pts.iter().map(|p| p.length()).fold(0.0, f64::max),
             };
             (radius, matter.mass)
         }
@@ -240,12 +246,18 @@ fn loose_load(view: &PlanetView, id: u64) -> Option<Load> {
 /// still where it lies — the reach starts at the click and the hands close on the real
 /// surface, and when the server's grip arrives the drawn hands slide to it in the load's
 /// frame (`animate/holding.rs`), with no pop. A grab the server refuses is cleared by
-/// `predicted_carrying` and the hands go back.
+/// `live_intent` and the hands go back.
 pub fn predict_own(view: &PlanetView, out: &mut PhysicsSnapshot) {
-    let Some(Intent::Grab { body, loose, .. }) = view.holding.intent() else {
+    let c = &view.session.connection;
+    // Reconciled first (review minor 3): a refused grab or a timed-out intent stops
+    // the predicted reach at once — the hands go back, not reaching indefinitely
+    // until the next click happens to query the state.
+    let refused = c.refused.as_ref().map(|(_, t)| *t);
+    let Some(Intent::Grab { body, loose, .. }) =
+        view.holding.live_intent(c.own_carried().is_some(), refused)
+    else {
         return;
     };
-    let c = &view.session.connection;
     let Some(avatar) = c.welcome.as_ref().map(|w| w.avatar) else {
         return;
     };
@@ -331,5 +343,37 @@ mod tests {
         holding.predict_grab(Some(EntityId(4)), None);
         assert!(holding.predicted_carrying(true, None));
         assert!(holding.intent().is_none());
+    }
+
+    #[test]
+    fn a_refused_or_timed_out_grab_stops_the_predicted_reach() {
+        // (Review minor 3: the drawn predicted reach consulted no refusal, so a
+        // refused grab left the arms reaching indefinitely until the next click.)
+        let holding = crate::holding::Holding::default();
+        holding.predict_grab(Some(EntityId(4)), None);
+        let Intent::Grab { at, .. } = holding.intent().expect("grab") else {
+            panic!("a grab");
+        };
+        // Still live unrefused and unconfirmed.
+        assert!(holding.live_intent(false, None).is_some());
+        // A refusal since the grab: intent cleared at once (the reach stops), and a
+        // refusal from before the grab does not clear a later one.
+        assert!(holding.live_intent(false, Some(at)).is_none());
+        assert!(holding.intent().is_none());
+        holding.predict_grab(Some(EntityId(5)), None);
+        let Intent::Grab { at: later, .. } = holding.intent().expect("grab") else {
+            panic!("a grab");
+        };
+        assert!(holding.live_intent(false, Some(at)).is_some());
+        // Confirmation clears it; so does the two-second bound, backdated here.
+        assert!(holding.live_intent(true, None).is_none());
+        holding.intent.set(Some(Intent::Grab {
+            body: Some(EntityId(6)),
+            loose: None,
+            at: Instant::now() - Duration::from_secs(3),
+        }));
+        assert!(holding.live_intent(false, None).is_none());
+        assert!(holding.intent().is_none());
+        let _ = later;
     }
 }
