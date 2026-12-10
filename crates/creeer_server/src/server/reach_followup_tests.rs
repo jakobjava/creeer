@@ -9,7 +9,9 @@ use creeer_net::message::Command;
 use creeer_sim::strike;
 
 /// Ada over a slow link holding `item`, its expected swing, her avatar, centre, up, east.
-fn holding(item: creeer_sim::items::Item) -> (super::Game, strike::Swing, EntityId, DVec3, DVec3, DVec3) {
+fn holding(
+    item: creeer_sim::items::Item,
+) -> (super::Game, strike::Swing, EntityId, DVec3, DVec3, DVec3) {
     let (mut game, centre, up, east) = joined();
     let ada = game.clients[0].0.welcome.as_ref().unwrap().avatar;
     let hs = item.swinging().expect("a swinging item");
@@ -85,7 +87,10 @@ fn a_made_tools_swing_is_captured_at_the_click_and_kept() {
     );
     let aimed = ground_aim(&game, up, east);
     game.clients[0].0.strike(aimed);
-    let captured = game.clients[0].0.captured_swing(ada).expect("her swing captured");
+    let captured = game.clients[0]
+        .0
+        .captured_swing(ada)
+        .expect("her swing captured");
     assert!(
         (captured.swing.to_blow() - expected.to_blow()).abs() < 1e-9,
         "timed by her lump's own swing: {} against {}",
@@ -95,7 +100,10 @@ fn a_made_tools_swing_is_captured_at_the_click_and_kept() {
     // Letting go mid-swing does not retime it: the captured swing stands.
     game.server.world.apply(&Command::Drop, Some(ada)).unwrap();
     game.run(10, still);
-    let kept = game.clients[0].0.captured_swing(ada).expect("still captured");
+    let kept = game.clients[0]
+        .0
+        .captured_swing(ada)
+        .expect("still captured");
     assert_eq!(kept.swing, captured.swing, "not retimed by letting go");
     assert!(
         game.clients[0].0.swinging(ada).is_some(),
@@ -117,7 +125,11 @@ fn a_heavy_swing_is_drawn_past_the_cycle() {
         Vec::new(),
     );
     let (mut game, expected, ada, _centre, up, east) = holding(rod);
-    assert!(expected.to_blow() > strike::CYCLE, "blows at {}", expected.to_blow());
+    assert!(
+        expected.to_blow() > strike::CYCLE,
+        "blows at {}",
+        expected.to_blow()
+    );
     let aimed = ground_aim(&game, up, east);
     game.clients[0].0.strike(aimed);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // ticks in a cycle

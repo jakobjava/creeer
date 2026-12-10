@@ -302,7 +302,6 @@ impl Extra {
     pub fn tool(&self, index: u8) -> Option<&creeer_sim::tools::Tool> {
         self.tools.get(usize::from(index))
     }
-
 }
 
 /// A swing's blow on `(point, body)` or on `member` (a standing stem, a loose thing):
@@ -332,12 +331,12 @@ pub fn blow_for(
         ),
         Some(swing.mass),
     );
-    let struck = member.and_then(|m| lib.matter(&m.material).map(|matter| {
-        Body::member(matter, (m.a, m.b), m.radius)
-    }));
-    let target = struck.or_else(|| {
-        body.and_then(|id| sounding(lib, extra, h.connection, id, point))
+    let struck = member.and_then(|m| {
+        lib.matter(&m.material)
+            .map(|matter| Body::member(matter, (m.a, m.b), m.radius))
     });
+    let target =
+        struck.or_else(|| body.and_then(|id| sounding(lib, extra, h.connection, id, point)));
     let other = match target {
         Some(b) => Other::Body(b),
         None => Other::Ground(ground(lib, h.terrain, point - along * 0.05)),

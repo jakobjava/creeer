@@ -150,8 +150,13 @@ fn a_very_heavy_swing_blows_after_the_cycle_at_its_own_time() {
     let mid_raise = heavy.progress(0.5 * heavy.raise).unwrap();
     assert!((-1.0..0.0).contains(&mid_raise), "raising: {mid_raise}");
     let mid_strike = heavy.progress(heavy.raise + 0.5 * heavy.strike).unwrap();
-    assert!((mid_strike - 0.25).abs() < 1e-12, "spin builds evenly: {mid_strike}");
-    let freeing = heavy.progress(heavy.to_blow() + 0.5 * (span - heavy.to_blow())).unwrap();
+    assert!(
+        (mid_strike - 0.25).abs() < 1e-12,
+        "spin builds evenly: {mid_strike}"
+    );
+    let freeing = heavy
+        .progress(heavy.to_blow() + 0.5 * (span - heavy.to_blow()))
+        .unwrap();
     assert!((1.0..2.0).contains(&freeing), "freeing: {freeing}");
     // An ordinary tool's span is the cycle, unchanged.
     let axe = swing(&rod(1.0, 0.65));
@@ -193,10 +198,7 @@ fn a_wrong_prediction_is_replaced_and_never_sounded_twice() {
     );
     // Predicted landed (its thud has sounded and cannot be recalled), server missed:
     // no second sound is added.
-    assert_eq!(
-        correction(Some(true), true),
-        BlowCorrection::AlreadySounded
-    );
+    assert_eq!(correction(Some(true), true), BlowCorrection::AlreadySounded);
     // Nothing sounded yet: the report sounds alone (the pending path).
     assert_eq!(correction(None, false), BlowCorrection::SoundAlone);
     assert_eq!(correction(None, true), BlowCorrection::SoundAlone);

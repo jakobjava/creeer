@@ -111,8 +111,8 @@ impl ServerWorld {
         let now = self.tick as f64;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // within a few ticks
         let started = self.tick + (started - now).round().clamp(0.0, MOST_BUFFER as f64) as u64;
-        let busy = (self.swings.iter())
-            .any(|s| s.by == by && started < s.started + ticks(s.swing.span()));
+        let busy =
+            (self.swings.iter()).any(|s| s.by == by && started < s.started + ticks(s.swing.span()));
         if busy {
             return Err("still swinging".into());
         }
@@ -297,5 +297,4 @@ impl ServerWorld {
             member: None,
         })
     }
-
 }

@@ -250,7 +250,8 @@ impl PlanetSession {
                         .and_then(|l| Some((l.parts.clone(), l.grip?)));
                     if let Some(body) = body {
                         let look = look.clone();
-                        let swing_pitch = c.swing_aims.get(id).map(|a| { // at its locked target's elevation
+                        let swing_pitch = c.swing_aims.get(id).map(|a| {
+                            // at its locked target's elevation
                             let up = q * DVec3::Y;
                             let to = a.point - creeer_sim::reach::shoulders(p, up);
                             creeer_math::det::atan2(to.dot(up), to.reject_from(up).length())

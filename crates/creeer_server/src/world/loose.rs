@@ -68,12 +68,7 @@ impl ServerWorld {
         // Its top as it lies, as `rouse_struck` will strike it: where a miss falls.
         let up = centre.normalize();
         let top = (turn.conjugate() * up).abs().dot(super::laid::half(&item));
-        self.begin_swing(
-            by,
-            ready,
-            super::strikes::Aim::Lying(id),
-            centre + up * top,
-        );
+        self.begin_swing(by, ready, super::strikes::Aim::Lying(id), centre + up * top);
         Ok(())
     }
 

@@ -135,7 +135,10 @@ fn a_refusal_kind_stops_the_drawn_swing_short_without_reading_its_reason() {
             client.swinging(ada).is_none(),
             "stopped short on the kind, though no old substring matched \"taken\""
         );
-        assert!(client.captured_swing(ada).is_none(), "its captured swing gone");
+        assert!(
+            client.captured_swing(ada).is_none(),
+            "its captured swing gone"
+        );
     }
     // A fresh swing, refused only for being inside the last: it stands.
     let aimed = game.clients[0]

@@ -223,12 +223,7 @@ impl LooseView {
                     length,
                     radius,
                 } => {
-                    let name = self
-                        .scatter
-                        .woods
-                        .get(wood)
-                        .cloned()
-                        .unwrap_or_default();
+                    let name = self.scatter.woods.get(wood).cloned().unwrap_or_default();
                     consider(
                         l.centre,
                         l.turn,

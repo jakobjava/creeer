@@ -78,6 +78,9 @@ mod tests {
             axial(member.a),
             axial(member.b)
         );
-        assert!(view.member_at(point + DVec3::X * 50.0).is_none(), "no stem there");
+        assert!(
+            view.member_at(point + DVec3::X * 50.0).is_none(),
+            "no stem there"
+        );
     }
 }

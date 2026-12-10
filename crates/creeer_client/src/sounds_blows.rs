@@ -55,7 +55,13 @@ impl Sounds {
     }
 
     /// A swing's whoosh at `point`, playing for its downswing then stopped; its key.
-    fn whoosh(&mut self, h: &Heard<'_>, swing: &creeer_sim::strike::Swing, head: f64, point: DVec3) -> Option<u64> {
+    fn whoosh(
+        &mut self,
+        h: &Heard<'_>,
+        swing: &creeer_sim::strike::Swing,
+        head: f64,
+        point: DVec3,
+    ) -> Option<u64> {
         let seed = self.next_seed();
         let lib = self.lib.as_ref()?;
         let spec = crate::sounds_things::whoosh_for(lib, swing, head, point, seed, seed)?;
@@ -77,9 +83,17 @@ impl Sounds {
     ) {
         let seed = self.next_seed();
         let Some(lib) = &self.lib else { return };
-        if let Some(spec) =
-            crate::sounds_things::blow_for(lib, &self.extra, h, swing, head, point, body, member, seed)
-        {
+        if let Some(spec) = crate::sounds_things::blow_for(
+            lib,
+            &self.extra,
+            h,
+            swing,
+            head,
+            point,
+            body,
+            member,
+            seed,
+        ) {
             self.play(spec, h.ears.0);
         }
     }
@@ -87,7 +101,10 @@ impl Sounds {
     /// The blow predicted for the player's swing: landed on the aim locked at its start,
     /// that aim carried with its body's frame (turn included) to now — gone, or out of
     /// reach of the predicted avatar, and it is a miss through air where the aim was.
-    fn predicted(&self, h: &Heard<'_>) -> Option<(bool, DVec3, Option<EntityId>, Option<StruckMember>)> {
+    fn predicted(
+        &self,
+        h: &Heard<'_>,
+    ) -> Option<(bool, DVec3, Option<EntityId>, Option<StruckMember>)> {
         let c = h.connection;
         let (point, body, was, member) = match &self.locked {
             Some(locked) => locked.clone(),
@@ -119,8 +136,15 @@ impl Sounds {
 
     /// The member at `point` if the blow there is on no body and no ground: a standing
     /// stem or a loose thing (its point above the ground's surface).
-    fn member_at(&self, h: &Heard<'_>, point: DVec3, body: Option<EntityId>) -> Option<StruckMember> {
-        (body.is_none() && h.terrain.density(point).abs() > 0.015).then(|| (h.member)(point)).flatten()
+    fn member_at(
+        &self,
+        h: &Heard<'_>,
+        point: DVec3,
+        body: Option<EntityId>,
+    ) -> Option<StruckMember> {
+        (body.is_none() && h.terrain.density(point).abs() > 0.015)
+            .then(|| (h.member)(point))
+            .flatten()
     }
 
     /// The server's blow reports since last frame: another player's sounded on what it

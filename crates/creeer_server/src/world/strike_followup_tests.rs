@@ -31,10 +31,7 @@ fn a_blow_on_a_standing_tree_is_told_with_its_wood() {
     .unwrap();
     wait(&mut w, ada, ticks(strike::CYCLE));
     let reports = w.take_reports();
-    let report = reports
-        .iter()
-        .find(|r| r.by == ada)
-        .expect("her blow told");
+    let report = reports.iter().find(|r| r.by == ada).expect("her blow told");
     assert!(!report.missed && report.on.is_none(), "{report:?}");
     let member = report.member.as_ref().expect("the struck member told");
     let wood = &w.forest().unwrap().species[usize::from(t.species)].wood;
@@ -101,7 +98,11 @@ fn a_miss_at_a_lying_thing_taken_during_the_raise_falls_where_it_laid() {
         ),
         Vec::new(),
     );
-    let id = w.lay(stone, centre + east * 1.0, creeer_math::glam::DQuat::IDENTITY);
+    let id = w.lay(
+        stone,
+        centre + east * 1.0,
+        creeer_math::glam::DQuat::IDENTITY,
+    );
     let laid_at = w.items.laid[&id].1;
     let hammer = creeer_sim::items::Item::Piece(
         creeer_sim::items::Piece::solid(

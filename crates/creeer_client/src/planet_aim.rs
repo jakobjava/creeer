@@ -121,10 +121,7 @@ pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
 /// The member `point` (m, world) is on, loose or standing: what a blow there sounds on
 /// (its matter, the part about the point, its radius). Loose and tree both resolved; the
 /// nearer segment to the point wins.
-pub fn struck_member(
-    view: &PlanetView,
-    point: DVec3,
-) -> Option<creeer_net::message::StruckMember> {
+pub fn struck_member(view: &PlanetView, point: DVec3) -> Option<creeer_net::message::StruckMember> {
     let c = &view.session.connection;
     let loose = view.loose.as_ref().and_then(|l| {
         l.member_at(
