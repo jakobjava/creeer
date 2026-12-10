@@ -239,19 +239,22 @@ radius of 100 µm rather than a fresh knapping number.
 literature found. The physics bound is the friction cone: a blade skates
 without biting when tanθ > μ_eff, θ measured from the surface normal,
 where μ_eff = μ_face + bite, and "bite" is the tangential resistance of
-fibres splitting ahead of a sharp edge (Franz Type I). With μ=0.30:
-honed, across grain (bite ≈0.38): θ_crit ≈34°; honed with the grain
-(bite ≈0.55): ≈40°; dull at 1 mm (bite/m_r): ≈21°. Pure friction alone
-(μ=0.3) would give 17° — the bite term is the difference between a blade
-that skates and one that tracks into the cut, and it vanishes as the edge
-dulls (Franz Type III). **Pinned [E]:** glance when
-`tanθ > μ + BITE/m_r`, BITE = 0.38 across grain (0.55 with grain, only
-reached on the cleave path), applied to fresh (bark/natural) surfaces;
-inside an existing notch the wedge faces are guided by the notch walls,
-so no glance check applies there. Below the threshold the blow's useful
-energy is its normal component, E·cos²θ (at 30° that is 0.75× — a
-glancing-direction blow still bites shallower, it does not teleport its
-tangential energy into depth).
+fibres splitting ahead of a sharp edge (Franz Type I). Pure friction alone
+(μ=0.3) would skate at 17° — far below the angles at which real overhead
+blows demonstrably bite (a turned-blade cleaving blow in the server tests
+lands at ≈64° from the normal and splits the log), so the bite term for a
+honed edge must be large: the edge digs in and fibres split ahead of it.
+**Pinned [E, fitted]:** glance only near-tangentially — honed θ_crit ≈65°
+across grain, ≈70° with grain (bite 1.84 / 2.45 added to μ, chosen to hit
+those angles and labelled fitted in ADR-0048), falling as the edge dulls
+(a 1 mm edge: ≈32° across, ≈37° with grain, Franz Type III). On bark the
+peel band (cosθ < 0.42, θ > 65°) takes precedence at the same angles.
+Applied in every blade orientation (cleave included, after peel) on fresh
+(bark/natural) surfaces; inside an existing notch the wedge faces are
+guided by the notch walls, so no glance check applies there. Below the
+threshold the blow's useful energy is its normal component, E·cos²θ (at
+30° that is 0.75× — a shallow blow still bites shallower, it does not
+teleport its tangential energy into depth).
 
 ## 7. The calibrated model (what the code now computes)
 
@@ -289,14 +292,15 @@ on a round log the shallower stone bite also engages a narrower chord,
 so the removed-volume ratio the game applies is ≈6.6 (§3's band, at its
 Saraydar & Shimada end), with no stone-specific constant.
 **Cleave (wedge along grain).** Fracture energy to run the split:
-A_crack = η_f·E/G_Ic, with η_f = 0.45 (fraction of the blow that becomes
-fracture work; the rest drives the wedge and friction) and
-`G_Ic = cleave × δ₀`, δ₀ = 1.7×10⁻³ m (effective crack-opening/bridging
-separation, Pa·m = J/m²): spruce (cleave = 0.08·across = 0.144 MPa) →
-245 J/m², oak → 626 J/m² — inside §5's initiation-to-early-bridging range
-for a wedge-driven split, where bridging is only partly developed.
-Crack reach = A_crack / w, w = solid width across the split plane (m,
-from the solid's actual bounds, replacing the old hard-coded 0.22 m).
+A_crack = η_f·E/G_Ic, with η_f = 0.45 (**fitted**, see ADR-0048: the
+fraction of the blow that becomes fracture work) and
+`G_Ic = across × 1.389×10⁻⁴ m` (Pa·m = J/m², from the workpiece's own
+data `across`; no reference species in code, LAWS law 2): at spruce's
+1.8 MPa this is 250 J/m², oak at 4.6 MPa 639 J/m² — inside §5's
+initiation-to-early-bridging range for a wedge-driven split, where
+bridging is only partly developed. Crack reach = A_crack / w, w = solid
+width across the split plane (m, from the solid's actual bounds,
+replacing the old hard-coded 0.22 m), with no minimum reach.
 
 **Saw.** V_stroke = E/u_saw (§5), kerf-plane patch area A = V/kerf
 (m²), characteristic reach √A (m) — the existing extent geometry, now
@@ -305,13 +309,15 @@ energy-sized by a measured specific energy instead of `across×0.35`.
 **Bore.** Depth = E/(πR²·u_bore), u_bore = 8.3 × across (J/m³) ≈
 15 MJ/m³ in spruce — §5's power-drilling band, scaled by species.
 
-**Chip (brittle stone).** Depth from E ≈ C·σ_c·p³ (a conchoidal chip's
-volume scales as p³, σ_c the compressive strength), C=0.22 dimensionless:
-p = (E/(C·σ_c))^(1/3) — the old formula rewritten with its units named.
+**Chip (brittle stone).** Depth p = 0.6·(E/σ_c)^(1/3) (σ_c the compressive
+strength, Pa), i.e. E ≈ 4.63·σ_c·p³ for a conchoidal chip whose volume
+scales as p³. This is exactly the pre-0048 behaviour restored after review
+found the first rewrite had inverted the factor (2.76× too deep); a test
+pins the recovered depth against the old law recomputed independently.
 
 **Peel.** Unchanged: a grazing blow on bark (cosθ_n < 0.42, i.e. θ>65°)
-shaves the bark thickness (4 mm) locally; glance (§6) handles the
-intermediate band on fresh surfaces.
+shaves the bark thickness (4 mm) locally, in every blade orientation;
+on non-bark fresh surfaces the same near-tangential band glances (§6).
 
 ### What was rejected while calibrating (measured, see ADR-0048)
 
