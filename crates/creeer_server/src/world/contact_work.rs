@@ -226,10 +226,12 @@ impl ServerWorld {
         }
 
         let work_tool = self.work_tool_of(by, tool, energy);
-        let mut solid = self.ensure_solid(id)?;
+        // Staged promotion (C6): transform with the effective orientation
+        // (`body * align`); nothing persists unless a changed cut commits.
+        let (mut solid, align) = self.ensure_solid(id)?;
         let idx = self.index(id)?;
         let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], s.orientation[0]);
+        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
         let inv = turn.conjugate();
         let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
         let at_local = inv * (at - pos);

@@ -1,7 +1,7 @@
 //! Deterministic binary codec (`creeer_math::codec`) for [`SolidBase`], [`SolidCut`], and
 //! [`FaceSurface`], enabling compact network replication and save/load of edited solids.
 
-use super::{FaceSurface, SolidBase, SolidBody, SolidCut, StemRing};
+use super::{FaceSurface, PlaneExtent, SolidBase, SolidBody, SolidCut, StemRing};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 
 impl Encode for FaceSurface {
@@ -114,10 +114,17 @@ impl Encode for SolidCut {
                 w.put(normal);
                 w.f64(*kerf);
                 match extent {
-                    Some((c, r)) => {
-                        w.u8(1);
-                        w.put(c);
-                        w.f64(*r);
+                    Some(e) => {
+                        // Flag 2: the oriented rectangle (ADR-0052). Flag 1 was the
+                        // pre-0052 scalar square (centre + radius); the decoder
+                        // below still reads it (migration), the encoder never
+                        // writes it again.
+                        w.u8(2);
+                        w.put(&e.center);
+                        w.put(&e.along);
+                        w.f64(e.half_along);
+                        w.put(&e.across);
+                        w.f64(e.half_across);
                     }
                     None => w.u8(0),
                 }
@@ -175,11 +182,39 @@ impl Decode for SolidCut {
             }),
             1 => {
                 let point = r.get()?;
-                let normal = r.get()?;
+                let normal: creeer_math::glam::DVec3 = r.get()?;
                 let kerf = r.finite()?;
                 let extent = match r.u8()? {
                     0 => None,
-                    1 => Some((r.get()?, r.finite()?)),
+                    // Legacy (pre-0052, save/protocol v16-era): scalar square patch
+                    // (centre, radius). It rebuilds as the oriented rectangle the
+                    // old clip used: `along` is the normal's orthonormal vector
+                    // (the old `plane_slab` square axes), both halves the radius,
+                    // so migrated bytes cut exactly what they cut before.
+                    1 => {
+                        let center = r.get()?;
+                        let radius: f64 = r.finite()?;
+                        let n = normal.normalize_or_zero();
+                        let along = if n == creeer_math::glam::DVec3::ZERO {
+                            creeer_math::glam::DVec3::X
+                        } else {
+                            n.any_orthonormal_vector()
+                        };
+                        Some(PlaneExtent {
+                            center,
+                            along,
+                            half_along: radius,
+                            across: n.cross(along),
+                            half_across: radius,
+                        })
+                    }
+                    2 => Some(PlaneExtent {
+                        center: r.get()?,
+                        along: r.get()?,
+                        half_along: r.finite()?,
+                        across: r.get()?,
+                        half_across: r.finite()?,
+                    }),
                     _ => return Err(r.error("bad extent flag")),
                 };
                 let surface = r.get()?;
