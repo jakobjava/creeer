@@ -140,7 +140,6 @@ impl ServerWorld {
     /// promotion supersedes; called only from `commit_solid`.
     fn finish_promotion(&mut self, id: EntityId) {
         self.trees.parts.remove(&id);
-        self.trees.debarked.remove(&id);
         self.trees.bucks.remove(&id);
         self.trees.limbing.remove(&id);
         self.items.bodies.remove(&id);
