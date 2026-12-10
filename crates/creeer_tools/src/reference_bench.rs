@@ -78,6 +78,7 @@ fn players() -> Box<dyn FnMut(u32) + Send> {
                 index,
                 character::Intent::walk(walk, false),
                 (DVec3::Y, None),
+                0.0,
                 &mut reactions,
             );
         }
