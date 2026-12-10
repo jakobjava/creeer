@@ -17,8 +17,6 @@ pub(super) struct MechState {
     cranks: BTreeMap<EntityId, (u32, i8)>,
     /// One-tick mechanical loads applied to `world.bodies`, cleared after `world.step()`.
     applied: Vec<(usize, DVec3, DVec3)>,
-    /// Accumulated saw cut depth (m) per timber entity.
-    pub(super) saw_cuts: BTreeMap<EntityId, f64>,
 }
 
 impl MechState {
@@ -57,7 +55,7 @@ fn spec_to_kind(spec: MechSpec) -> MechKind {
             hammer_mass,
             arm_len,
         },
-        MechSpec::Saw { radius } => MechKind::Saw { radius },
+        MechSpec::Saw { radius, kerf } => MechKind::Saw { radius, kerf },
     }
 }
 
@@ -88,7 +86,7 @@ fn kind_to_spec(kind: MechKind) -> MechSpec {
             hammer_mass,
             arm_len,
         },
-        MechKind::Saw { radius } => MechSpec::Saw { radius },
+        MechKind::Saw { radius, kerf } => MechSpec::Saw { radius, kerf },
     }
 }
 

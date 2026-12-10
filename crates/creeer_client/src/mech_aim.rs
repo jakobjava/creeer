@@ -207,9 +207,9 @@ pub(crate) fn describe(hit: MechHit) -> String {
 fn hit_radius(spec: MechSpec) -> f64 {
     match spec {
         MechSpec::Axle { radius, .. } => (radius + 0.055).max(0.09),
-        MechSpec::Gear { radius, .. } | MechSpec::Pulley { radius } | MechSpec::Saw { radius } => {
-            radius.max(0.14)
-        }
+        MechSpec::Gear { radius, .. }
+        | MechSpec::Pulley { radius }
+        | MechSpec::Saw { radius, .. } => radius.max(0.14),
         MechSpec::Crank { arm_radius } => (arm_radius + 0.08).max(0.28),
         MechSpec::Blades { .. } => 0.32,
         MechSpec::Winch { radius, .. } => (radius + 0.14).max(0.24),

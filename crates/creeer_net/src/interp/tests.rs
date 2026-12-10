@@ -209,7 +209,7 @@ fn jitter_and_loss_move_smoothly_and_the_lag_stays_bounded() {
     // The clock can add speed*DEV_SLEW*60 ≈ 1 m/s², reversing within a frame for
     // ≈120 m/s³ of jerk; quantisation (1 mm steps through 33 ms Hermite spans) and
     // the odd blend add their share. The old clock's pull-each-frame measured
-    // 20,000 m/s³ on this same arrival pattern (see ADR-0048).
+    // 20,000 m/s³ on this same arrival pattern (see ADR-0050).
     let (accel, jerk) = worst_accel_jerk(&frames, 120);
     assert!(accel < 8.0, "acceleration {accel} m/s²");
     assert!(jerk < 500.0, "jerk {jerk} m/s³ at {speed} m/s");

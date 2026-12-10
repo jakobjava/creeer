@@ -1,4 +1,4 @@
-# ADR-0048: An adaptive jitter buffer, a time-dilated playback clock, and blended run-on
+# ADR-0050: An adaptive jitter buffer, a time-dilated playback clock, and blended run-on
 
 - **Status:** Accepted (net-judder, 2026-12-10; implements audit F8's proposal P7 for the client side).
 - **Context:** Everyone but the local avatar and the nearby predicted bodies was drawn from snapshot interpolation with three faults (audit `docs/audits/g3-interaction-audit.md` F8): a fixed 4-tick (67 ms) delay however the packets arrived; a playback clock pulled 10 % toward the newest snapshot *per update* — frame-rate dependent, and a burst of late snapshots made every body speed up together for a few frames; and run-on past the newest snapshot at constant velocity for 6 ticks, then a dead stop, then a catch-up jump when the next snapshot landed. The deterministic simulation was never the problem and is untouched here: this is presentation only, in `creeer_net::interp` and the `Connection` wiring that uses it.

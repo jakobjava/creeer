@@ -17,20 +17,27 @@ pub enum WorkingEnd {
 }
 
 /// Unified physical contact geometry of any striking/working head (`ADR-0046`).
+/// All lengths are metres; an [`Edge`]'s angle is its included angle in
+/// radians (`Edge::angle`), its `length` the edge's extent (m) and its
+/// `radius` the edge tip's radius (m: honed steel ≈10 µm, a used ground
+/// stone ≈100 µm, a rolled edge ≈1 mm). Work sizing lives in
+/// [`crate::solid::work::plan_cut`] (`docs/research/tool-work-calibration.md`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ContactProfile {
-    /// Blunt striking face or point (hammer, cobble, pick point, fist).
+    /// Blunt striking face or point (hammer, cobble, pick point, fist);
+    /// `tip_radius` (m) is the striking face's radius.
     Blunt { tip_radius: f64 },
     /// Continuous cutting wedge (axe, adze, chisel, knapped stone flake).
     Wedge(Edge),
-    /// Toothed kerf blade (bow saw, hand saw, circular sawblade).
+    /// Toothed kerf blade (bow saw, hand saw, circular sawblade): kerf
+    /// width (m), tooth pitch (m), blade length (m), tooth tip radius (m).
     Toothed {
         kerf: f64,
         pitch: f64,
         length: f64,
         tip_radius: f64,
     },
-    /// Rotary boring bit (auger, drill).
+    /// Rotary boring bit (auger, drill): bore radius and helical pitch (m).
     Auger { radius: f64, pitch: f64 },
 }
 
