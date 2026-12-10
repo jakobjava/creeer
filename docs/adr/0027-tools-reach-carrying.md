@@ -1,5 +1,7 @@
 # ADR-0027: Tools, reach and carrying, and the body's motion (G1.4)
 
+> Partly superseded by ADR-0036 (carrying and raising).
+
 **Status:** accepted (2026-10-22: G1.4 done, the user having played it; compliant hands at their ask). The user approved the plan (`docs/g1-plan.md`, G1.4) and chose, as recommended: the motion first, full finger bones, tools picked by number keys until G1.6's inventory, reach 2.5 m from the hands. The carrying (G1.4f) and its G2.9 raising are superseded by ADR-0036 (G2.10, 2026-10-28): see the last section.
 **Context:** `docs/g1-plan.md`, G1.4: the engineer's first work. He holds tools and strikes with them, reaches what the crosshair finds, carries and throws bodies. The user's first play (2026-10-22, after G1.3) asked for the motion to be better first: "the animation is very rough and it sometimes glitches, when running the player does not lean forward, also when stopping walking it does some more steps without moving, the arms look robotic, the fingers do not move and are always apart from each other: we can improve these things in 1.4".
 **Builds on:** ADR-0022 (joints), ADR-0023 (the character: one rigid body, legs as a strut, balance within its strength), ADR-0025 (prediction of the bodies near the avatar), ADR-0026 (the engineer skinned on the ragdoll's fifteen bones; the gait from measurements, decision 9).
