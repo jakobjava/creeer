@@ -472,3 +472,66 @@ short of the thing by the arm's span (measured ~0.1 m at a 0.55 m pickup — the
 depth against `reach::ARM`'s 0.75 m assumption is the movement work's, recorded in
 `docs/future-improvements.md`); first-person torso in the near plane looking down (the drawn
 shoulders fill the frame's edge — camera/eyes work, same record).
+
+## Amended 2026-12-10 (review fix): the staked outline is a jig; placing deleted
+
+Review of the amendment above (`REVIEW-1.md`, verdict FIX FIRST): routing every pickup
+through the grip had orphaned the blueprint builder-snap (its only sender was the deleted
+diversion), and the remaining held-path snap was narrow and self-disengaging. The user
+decided (option A): **one carry for everything** — a part is always held in the hands, and
+bringing it near a staked outline/drawing slot, the drawing guides it in like a jig and it
+settles flush (LAWS 8: snapping to an aid the player put in the world is allowed).
+
+**Prior work (jig/template/socket snapping in building games).** *Valheim*: pieces snap to
+existing pieces' snap points within a radius, angles quantised to the target's frame.
+*Space Engineers*: connectors magnetically capture within a field and lock aligned.
+*Litematica* (Minecraft schematic): a hologram guides placement by eye; the block is placed
+by hand, no physical capture. *Factorio* blueprint ghosts: no held physics at all (the
+builder path's ancestor — rejected here by the one-carry decision). *LEGO builders*: stud
+alignment is a full-pose constraint once seated. Common shape: a capture volume, an
+alignment tolerance, hysteresis on release, and a full-pose target from the guide's frame;
+the motion into the seat is the carrier's own (here: the hands' plan at its caps, so
+capture/release are motions, never pops). Adapted: capture by part proximity *or* by the
+view ray (aiming at the slot from across the site is how a player naturally brings a part
+to it), slot pose from the folio's frame (position and section roll), release past a wider
+radius than capture.
+
+**Decisions.**
+1. **The jig is `snap_hold` v2** (`draft_snap.rs`): capture within 0.45 m (part centre to
+   segment) or 0.35 m (view ray to segment, slot within placing reach of the eyes) at
+   ≤35° misalignment; engaged until steered past 0.70 m (and the ray off the slot) or
+   turned past 60°; centre capture outranks ray capture. Guided pose = slot centre
+   (overhang shifted flush to the near end) with the nearest slot-frame seat (four rolls ×
+   both directions). The player's own load never counts as filling its slot
+   (`slot_filled_in` excludes it — the self-disengage). `Ctrl` fine and `H`/`J` brace
+   override and disengage. Letting go seated settles flush (plan velocity ~0; gravity and
+   supports finish by millimetres).
+2. **The placing path is deleted** (LAWS 12, same branch as the diversion's removal was
+   deferred from): `Command::TakeToPlace`/`Place` and `PlacingView`/`Inventory.placing`
+   (protocol 38), server `placing.rs` + tests, client builder preview/span and
+   `builder_struct`; `builder_draw` keeps only the crossing markers (`crossings.rs`).
+   Shape geometry the guide needs (`guide_shape`) lives with the other shape bounds in
+   `held_load.rs`. `carried_mass` (pockets only now) moved to `items.rs`.
+3. **Review minors.** Steered test budgets restored to the original bounds (measured with
+   the final tether: 31.2 mm/frame against a 34.7 mm step; 142 mm transient under a
+   150 mm push — the loosened bounds dated from intermediate tether versions). One-vs-two
+   hands is `carry::two_hands` shared (client radius about the shape's centre, as the
+   physics measures hulls). No per-frame hull copies: points are `Arc`-shared and cached
+   per entity/shape (`held_load::shared_points`), the animator takes the load by
+   reference and clones only on change, pole ring radii are scanned once per reach.
+
+**Measured and rejected.** *Scoring capture by raw distance across metrics* (centre
+distance vs ray distance in one pool): a handrail the ray crossed (0.256 m) outranked the
+stringer the part was beside (0.356 m) and the guide seated the part in the wrong slot —
+centre capture now outranks ray capture outright. *Release on centre distance alone*:
+a part captured by the ray from 2 m would release the next frame (0.9 m > release) before
+travelling in; release now requires the ray off the slot too.
+
+**Validation.** Unit: capture/hysteresis/release, misaligned (90°) and unreachable
+(> placing reach) slots do not engage, own load never fills its slot. End-to-end
+(`holding_tests::a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush`):
+starter folio staked on site, kit stringer taken through `grab_or_drop`, turned to the
+slot, guided in (engagement asserted), let go seated and settled flush (<8 cm of the
+slot centre, axis >0.97, still). Shots `--planet jig` (first person) and `--planet jigback`
+(third person, stringer seated in the chalk wireframe). `cargo xtask fast` green except
+the 16 pre-existing server failures being fixed elsewhere (same list, no additions).
