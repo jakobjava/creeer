@@ -188,11 +188,12 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
         Some(part),
         "the stringer is taken"
     );
-    // Aim at the slot and carry: the jig engages and draws the part in, flush.
-    let deadline = Instant::now() + Duration::from_secs(25);
+    // Aim at the slot and carry: the jig engages and draws the part in, flush. The
+    // budget is in simulated iterations, not wall time (the suite runs in parallel;
+    // a wall deadline flakes under load while sim time crawls).
     let mut engaged_seen = false;
-    let mut seated_since: Option<Instant> = None;
-    loop {
+    let mut seated_iters = 0_u32;
+    for _iter in 0..6000 {
         let avatar = view.session.connection.avatar().expect("avatar");
         let up = avatar.position.normalize();
         let eye = creeer_sim::reach::eye(avatar.position, up);
@@ -222,17 +223,14 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
         // Seated in the jig for a second (the hands' plan at rest, as a player waits
         // a beat before letting go), not merely passing through the slot pose.
         let seated = flush_of(&view, part, &slot).is_some_and(|(d, a)| d < 0.04 && a > 0.98);
-        seated_since = if seated {
-            Some(seated_since.unwrap_or_else(Instant::now))
-        } else {
-            None
-        };
-        if seated_since.is_some_and(|t| t.elapsed() >= Duration::from_secs(1)) {
+        seated_iters = if seated { seated_iters + 1 } else { 0 };
+        if seated_iters >= 100 {
             break;
         }
         assert!(
-            Instant::now() < deadline,
-            "never guided in: engaged {engaged_seen}, at {:?}",
+            _iter < 5999,
+            "never guided in: engaged {engaged_seen} (now {:?}), at {:?}",
+            view.draft.engaged,
             flush_of(&view, part, &slot)
         );
     }

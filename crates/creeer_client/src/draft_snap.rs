@@ -94,10 +94,11 @@ impl Drafting {
                 return None;
             }
         }
-        // Capture: nearest reachable free slot — by the part's centre first (the part
-        // already there is the strongest intent), then by the view ray. (Scoring ray
-        // distance against centre distance directly let a rail the ray merely crossed
-        // outrank the slot the part was beside.)
+        // Capture: nearest reachable free slot — by the view ray first (the player
+        // aiming at a slot is the strongest intent, wherever the part is carried),
+        // then by the part's centre beside it. (Scoring ray distance against centre
+        // distance in one pool let a rail the ray crossed outrank the slot beside
+        // the part; ranking centre first let it outrank the slot aimed at dead-on.)
         let mut best: Option<((u8, f64), WorldSlot)> = None;
         for s in slots {
             if (s.centre - eye).length() > creeer_sim::reach::PLACING || !free(&s) {
@@ -110,10 +111,10 @@ impl Drafting {
             let (ray_t, _, d_ray) = ray_to_segment(ray_origin, ray_dir, s.start, s.end);
             let by_ray =
                 ray_t > 0.15 && ray_t <= creeer_sim::reach::PLACING && d_ray <= SNAP_RADIUS;
-            let score = if d_centre <= HOLD_SNAP_RADIUS {
-                Some((0_u8, d_centre))
-            } else if by_ray {
-                Some((1_u8, d_ray))
+            let score = if by_ray {
+                Some((0_u8, d_ray))
+            } else if d_centre <= HOLD_SNAP_RADIUS {
+                Some((1_u8, d_centre))
             } else {
                 None
             };
