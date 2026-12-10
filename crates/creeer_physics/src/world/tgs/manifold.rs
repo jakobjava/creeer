@@ -141,12 +141,16 @@ pub(super) fn build(
                     // Rolling resistance lever only on a long patch (a pole's generator
                     // line on the ground): a face patch already resists tipping by its
                     // pressure shifting within it, and a lever there held plates tilted
-                    // and froze flakes mid-rock (strut/making tests, 2026-12-10).
+                    // and froze flakes mid-rock (strut/making tests, 2026-12-10). On
+                    // sampled ground the lever reaches 15 mm: soil compaction ahead of a
+                    // rolling log (Bekker's lever amplified by the furrow it ploughs; a
+                    // felled trunk creeping 2 mm/s downhill on a 4 mm lever comes to rest
+                    // on this, `rest_tests`).
                     let long_edge = (la_corners[1] - la_corners[0]).length();
                     let short_edge = (la_corners[3] - la_corners[0]).length();
                     let aspect = long_edge.max(short_edge) / long_edge.min(short_edge).max(1e-12);
                     let roll_patch = if aspect > 20.0 {
-                        (p.area / std::f64::consts::PI).sqrt().min(0.004)
+                        (p.area / std::f64::consts::PI).sqrt().min(0.015)
                     } else {
                         0.0
                     };
