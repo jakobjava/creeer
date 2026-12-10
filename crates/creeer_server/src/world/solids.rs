@@ -5,18 +5,12 @@
 //! and network serialization of `SolidSpec`.
 
 use super::*;
-use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_physics::world::shape::Shape;
 use creeer_sim::items::{Form, Item};
-use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, StemRing};
+use creeer_sim::solid::{
+    FaceSurface, STEM_GEN, STEM_SIDES, SolidBase, SolidBody, SolidCut, StemRing,
+};
 use std::collections::BTreeMap;
-
-/// Number of polygon sides used when promoting a round log or standing trunk to `CurvedStem`.
-/// Frustum rings are area-exact at any side count (H8, `cell_frustum`), so
-/// this only buys silhouette: at 20 sides the ring vertices sit 0.8% of
-/// the radius outside the true bark and the flats sag 0.4% inside it.
-pub(super) const STEM_SIDES: u8 = 20;
 
 /// Server-owned runtime state for editable compound-convex solids.
 #[derive(Debug, Default)]
@@ -27,39 +21,31 @@ pub(super) struct Solids {
     pub(super) standing: BTreeMap<u64, SolidBody>,
     /// Per-player blade orientation (`false`: across grain, `true`: along grain / cleave).
     pub(super) blade_turned: BTreeMap<String, bool>,
-    /// Promotions staged by `ensure_solid` but not yet committed by a cut:
-    /// the built solid and the frame alignment (`+X` rod -> `+Z` stem) to
-    /// apply at commit. Nothing in the world changes while an entry sits
-    /// here, however many strikes fail to bite (C6).
+    /// Staged promotions (C6): (solid, frame alignment) applied at commit.
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
+    /// Per-cut messages to tell (rule e): (entity, revision, encoded cut).
+    pub(super) cut_notes: Vec<(EntityId, u32, Vec<u8>)>,
 }
 
-/// Builds a physics [`Body`] for `solid` at world pose `(pos, turn)` with compound hulls capped
-/// strictly to [`creeer_sim::solid::MAX_PHYSICS_HULLS`].
-pub(super) fn body_for_solid(solid: &SolidBody, pos: DVec3, turn: DQuat) -> Option<Body> {
-    let (mass, centroid, inertia) = solid.mass_properties();
-    if mass <= 1e-4 || !mass.is_finite() {
-        return None;
+mod build;
+pub(super) use build::{body_for_solid, encode_cut, encode_solid};
+
+impl Solids {
+    /// Drops far solids' recipe-cells caches (rule d; rebuilds on touch).
+    pub(super) fn drop_far_caches(&mut self, near: &std::collections::HashSet<EntityId>) {
+        for (id, solid) in &mut self.bodies {
+            if !near.contains(id) {
+                solid.drop_cache();
+            }
+        }
     }
-    let hulls = solid.physics_hulls(centroid);
-    let mut iter = hulls.into_iter();
-    let first = iter.next()?;
-    let mut body = Body::rigid_with(Shape::Hull(Arc::new(first)), mass, inertia, pos, DT);
-    for hull in iter {
-        body.shapes.push((0, Shape::Hull(Arc::new(hull))));
-    }
-    body.structure.orientation[0] = turn;
-    body.friction = 0.6;
-    body.restitution = 0.1;
-    body.solver.reset_history(&body.structure);
-    Some(body)
 }
 
-/// Encodes `solid.spec()` into compact deterministic bytes for network replication.
-pub(super) fn encode_solid(solid: &SolidBody) -> Vec<u8> {
-    let mut w = Writer::new();
-    w.put(&solid.spec());
-    w.finish()
+impl ServerWorld {
+    /// Drops far solids' derived caches (see `Solids::drop_far_caches`).
+    pub fn drop_far_solid_caches(&mut self, near: &std::collections::HashSet<EntityId>) {
+        self.solids.drop_far_caches(near);
+    }
 }
 
 impl ServerWorld {
@@ -83,15 +69,16 @@ impl ServerWorld {
             .unwrap_or(false)
     }
 
-    /// Encoded `SolidSpec` and material colour for body `id`, if it is an edited solid.
-    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, Option<[u8; 3]>)> {
+    /// Encoded `SolidSpec`, its revision and material colour for body `id`,
+    /// if it is an edited solid.
+    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
             .items
             .densities
             .as_ref()
             .and_then(|d| d.colour(&solid.material));
-        Some((encode_solid(solid), colour))
+        Some((encode_solid(solid), solid.revision, colour))
     }
 
     /// Whether felled part `id` still carries branches (its crown mass is not in the stem
@@ -134,10 +121,7 @@ impl ServerWorld {
         false
     }
 
-    /// The `align` rotation taking a staged solid's frame onto its body's
-    /// current frame at commit (`IDENTITY` except `+X` rod -> `+Z` stem).
-    /// Removes the source registry entries (tree part, loose item) that
-    /// promotion supersedes; called only from `commit_solid`.
+    /// Removes registry entries promotion supersedes (commit only).
     fn finish_promotion(&mut self, id: EntityId) {
         self.trees.parts.remove(&id);
         self.trees.bucks.remove(&id);
@@ -145,14 +129,9 @@ impl ServerWorld {
         self.items.bodies.remove(&id);
     }
 
-    /// Lazily builds the [`SolidBody`] for entity `id` (felled limbed log or
-    /// loose solid item) **without touching the world**: no pose rotation,
-    /// no registry moves, no replication. The promotion is staged in
-    /// `solids.pending` and only `commit_solid` (called after a cut
-    /// actually changed the geometry) applies it — an uncommitted strike
-    /// (raycast miss, blunt tool, dust cut) leaves the body exactly as it
-    /// was (C6). Returns `(solid, align)`: the caller transforms
-    /// world -> solid-local with the body's orientation times `align`.
+    /// Builds the [`SolidBody`] for `id` (felled log/loose piece) without
+    /// touching the world (C6 staging, see ` pending`): returns
+    /// `(solid, align)`; the caller transforms with orientation × `align`.
     pub(super) fn ensure_solid(&mut self, id: EntityId) -> Option<(SolidBody, DQuat)> {
         if let Some(existing) = self.solids.bodies.get(&id) {
             return Some((existing.clone(), DQuat::IDENTITY));
@@ -196,6 +175,7 @@ impl ServerWorld {
                     // A felled log's bark is still on it: stripping bark is a peel cut on
                     // the solid, not a percentage carried beside the part.
                     bark: true,
+                    r#gen: STEM_GEN,
                 },
                 species.wood.clone(),
                 tree.density,
@@ -260,6 +240,7 @@ impl ServerWorld {
                         ],
                         sides: STEM_SIDES,
                         bark: is_wood,
+                        r#gen: STEM_GEN,
                     },
                     is_wood.then_some(DVec3::Z),
                     // Form::Rod runs along +X; CurvedStem runs along +Z.
@@ -290,13 +271,24 @@ impl ServerWorld {
         Some((solid, align_rot))
     }
 
-    /// Commits a mutated `SolidBody` back to the physics world: updates in place if still one
-    /// connected piece, or splits into independent rigid bodies if severed (`>= 2` components).
-    /// Returns the number of resulting bodies.
-    pub(super) fn commit_solid(&mut self, id: EntityId, solid: SolidBody) -> usize {
+    /// The per-cut messages queued since the last send round (rule e).
+    pub fn take_cut_notes(&mut self) -> Vec<(EntityId, u32, Vec<u8>)> {
+        std::mem::take(&mut self.solids.cut_notes)
+    }
+
+    /// Commits a mutated `SolidBody`: in place if one piece, split if severed.
+    /// `cut` (already applied) is told as one message when the entity was
+    /// already a solid (rule e); promotions/severs re-tell whole shapes.
+    pub(super) fn commit_solid(
+        &mut self,
+        id: EntityId,
+        solid: SolidBody,
+        cut: Option<SolidCut>,
+    ) -> usize {
         let Some(idx) = self.index(id) else {
             return 0;
         };
+        let was_solid = self.solids.bodies.contains_key(&id);
         // Committing is the one moment a staged promotion becomes real:
         // apply its frame alignment about the body origin (position and
         // world spin are untouched by a right-multiplied rotation) and
@@ -320,13 +312,24 @@ impl ServerWorld {
             let mut single = parts.pop().unwrap();
             let shift = single.recenter();
             let new_pos = pos + turn * shift;
-            if let Some(mut body) = body_for_solid(&single, new_pos, turn) {
+            if let Some(mut body) =
+                body_for_solid(&single, new_pos, turn, self.items.densities.as_ref())
+            {
                 body.structure.velocity[0] = vel + spin.cross(new_pos - pos);
                 body.structure.angular_velocity[0] = spin;
                 body.solver.reset_history(&body.structure);
                 self.world.bodies[idx] = body;
-                self.solids.bodies.insert(id, single);
-                self.changed.push(id);
+                match cut {
+                    Some(c) if was_solid => {
+                        let revision = single.revision;
+                        self.solids.bodies.insert(id, single);
+                        self.solids.cut_notes.push((id, revision, encode_cut(&c)));
+                    }
+                    _ => {
+                        self.solids.bodies.insert(id, single);
+                        self.changed.push(id);
+                    }
+                }
                 self.world.wake_near(new_pos, 1.2);
                 return 1;
             }
@@ -349,7 +352,9 @@ impl ServerWorld {
         for mut frag in parts {
             let shift = frag.recenter();
             let frag_pos = pos + turn * shift;
-            let Some(mut body) = body_for_solid(&frag, frag_pos, turn) else {
+            let Some(mut body) =
+                body_for_solid(&frag, frag_pos, turn, self.items.densities.as_ref())
+            else {
                 continue;
             };
             body.structure.velocity[0] = vel + spin.cross(frag_pos - pos);

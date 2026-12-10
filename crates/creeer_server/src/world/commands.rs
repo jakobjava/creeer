@@ -36,6 +36,7 @@ impl ServerWorld {
                 | Command::Unfasten(_)
                 | Command::SetPost(_)
                 | Command::Mech(_)
+                | Command::WantSolid(_)
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -81,6 +82,11 @@ impl ServerWorld {
                 self.pick(by.ok_or("only a player")?, *loose, *pocket)?
             }
             Command::Strip => self.strip(by.ok_or("only a player")?)?,
+            Command::WantSolid(id) => {
+                // Rule-e resync: tell this solid whole again (the send
+                // round forgets and re-spawns it for everyone).
+                self.changed.push(*id);
+            }
             Command::TurnBlade(turned) => {
                 let player = (by.and_then(|id| self.index(id)))
                     .and_then(|i| self.players[i].clone())
@@ -167,7 +173,8 @@ impl ServerWorld {
                     DT,
                 );
                 body.structure.orientation[0] = upright(*at);
-                body.friction = 0.7;
+                // A debug timber crate (its mass is the command's, its surface the pack's).
+                self.tag_surface(&mut body, "spruce_c24");
                 self.add(body, None);
             }
             Command::Box(at) => {
@@ -177,21 +184,20 @@ impl ServerWorld {
                 let half = DVec3::splat(0.2);
                 let mut body = Body::rigid(Shape::Box { half }, 15.0, *at, DT);
                 body.structure.orientation[0] = upright(*at);
-                body.friction = 0.6;
+                self.tag_surface(&mut body, "spruce_c24");
                 self.add(body, None);
             }
             Command::Ball(at) => {
                 within(*at)?;
                 self.clear_of_trunks(*at, 0.4)?;
                 let mut body = Body::rigid(Shape::Sphere { radius: 0.4 }, 300.0, *at, DT);
-                body.friction = 0.7;
-                body.restitution = 0.3;
+                self.tag_surface(&mut body, "granite");
                 self.add(body, None);
             }
             Command::Frame(at) => {
                 within(*at)?;
                 self.clear_of_trunks(*at, 1.5)?;
-                self.add(frame(*at), None);
+                self.add(frame(*at, self.items.densities.as_ref()), None);
             }
             Command::Powerhouse(at) => {
                 within(*at)?;

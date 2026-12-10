@@ -156,7 +156,7 @@ impl ServerWorld {
 
     /// Adds `item` as a body at `at` (lifted clear of what is there if `lift`).
     pub(crate) fn add_item(&mut self, item: Item, at: DVec3, lift: bool) -> EntityId {
-        let body = body_of(&item, at);
+        let body = body_of(&item, at, self.items.densities.as_ref());
         let id = if lift {
             self.add(body, None)
         } else {

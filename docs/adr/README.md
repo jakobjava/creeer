@@ -81,3 +81,7 @@ Status is the ADR's own header, shortened. "Partly superseded" means one decisio
 | [0051](0051-xtask-law-checks.md) | LAWS.md enforced by `cargo xtask` | Accepted | Banned activity words, dependency direction and a line-count report in `fast`/`ci`; the law-2 made-up-material test (3 live, 2 ignored debts). |
 | [0052](0052-solid-engine-audit-fixes.md) | Solid-engine audit fixes | Accepted | Dust-aware subtraction, local peel, staged promotion, area-exact stems, oriented bounded kerf patches, numerical severance tolerances; amends 0046. |
 | [0053](0053-no-hidden-knowledge-hud.md) | No hidden knowledge on the client (LAWS.md law 8) | Accepted | The predicted chalk cut-line, coming-action labels and percentage throughs are deleted client-side; only honest sight remains. |
+| [0054](0054-strike-timing.md) | A blow lands when the swing lands: one timing law from the tool's inertia, shared by client and server |
+| [0055](0055-shared-carry-prediction.md) | The client steps the held load with the server's own carry law; legs brace against the push |
+| [0056](0056-matter-law.md) | One material law per material id: every number the solvers read is pack data (W3-1) | Accepted |
+| [0057](0057-shape-is-the-truth.md) | The object's current shape is the truth; a cut is only a message (W3-0) | Accepted |

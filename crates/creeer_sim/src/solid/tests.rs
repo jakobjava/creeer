@@ -46,6 +46,7 @@ fn wedge_cut_conserves_volume_and_drives_bending_failure_toward_notch() {
         ],
         sides: 12,
         bark: true,
+        r#gen: STEM_GEN,
     };
     let mut stem = SolidBody::from_base(base, "spruce", 450.0, Some(DVec3::Z));
     let v0 = stem.volume();
@@ -96,7 +97,7 @@ fn wedge_cut_conserves_volume_and_drives_bending_failure_toward_notch() {
 }
 
 #[test]
-fn plane_cut_splits_beam_into_two_connected_components_with_exact_replay() {
+fn plane_cut_splits_beam_into_two_owned_fragments_with_exact_roundtrip() {
     let mut beam = SolidBody::from_base(
         SolidBase::Box {
             half: DVec3::new(0.10, 0.10, 1.0),
@@ -125,7 +126,7 @@ fn plane_cut_splits_beam_into_two_connected_components_with_exact_replay() {
     let v_sum: f64 = comps.iter().map(SolidBody::volume).sum();
     assert!((v0 - (v_sum + res.removed_volume)).abs() < 1e-10);
 
-    // Recenter each piece and verify SolidSpec codec round-trip replays bit-identically.
+    // Recenter each piece and verify the SolidSpec round-trips its cells bit-identically.
     for comp in &mut comps {
         comp.recenter();
         let spec = comp.spec();
@@ -136,7 +137,14 @@ fn plane_cut_splits_beam_into_two_connected_components_with_exact_replay() {
         let decoded: codec::SolidSpec = r.get().expect("decode spec");
         let replayed = SolidBody::from_spec(decoded);
         assert!((replayed.volume() - comp.volume()).abs() < 1e-12);
-        assert_eq!(replayed.cells.len(), comp.cells.len());
+        assert_eq!(replayed.cells().len(), comp.cells().len());
+        // The stored truth (vertices, faces, tags) round-trips exactly;
+        // volume/centroid/bounds are derived and rebuilt by `from_mesh`.
+        for (a, b) in replayed.cells().iter().zip(comp.cells().iter()) {
+            assert_eq!(a.vertices, b.vertices, "round-trip vertices differ");
+            assert_eq!(a.faces, b.faces, "round-trip faces differ");
+            assert!((a.volume - b.volume).abs() < 1e-12);
+        }
     }
 }
 
@@ -156,6 +164,7 @@ fn peel_bark_locally_converts_bark_to_cut_wood_and_conserves_volume() {
             ],
             sides: 10,
             bark: true,
+            r#gen: STEM_GEN,
         },
         "spruce",
         450.0,
@@ -204,9 +213,9 @@ fn bore_prism_punches_hole_and_physics_hulls_obey_strict_budget() {
     }
     assert!((v0 - (block.volume() + removed)).abs() < 1e-10);
     assert!(
-        block.cells.len() > MAX_PHYSICS_HULLS,
+        block.cells().len() > MAX_PHYSICS_HULLS,
         "expected > {MAX_PHYSICS_HULLS} visual cells, got {}",
-        block.cells.len()
+        block.cells().len()
     );
     let (_, centroid, _) = block.mass_properties();
     let hulls = block.physics_hulls(centroid);
@@ -267,12 +276,15 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
             ],
             sides: 10,
             bark: true,
+            r#gen: STEM_GEN,
         },
         "spruce",
         450.0,
         Some(DVec3::Z),
     );
-    let wood = WorkMaterial::wood(4.0e6);
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law("spruce_green").expect("spruce law");
     let hit_side = log
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("side hit");
@@ -284,19 +296,22 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         }),
         hardness: 6.0e9,
         energy: 95.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
     // 1. Edge perpendicular to grain (+Y vs +Z) -> Notch!
-    let p_notch = plan_cut(&log, wood, hit_side, DVec3::NEG_X, DVec3::Y, axe).expect("notch");
+    let p_notch = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, axe).expect("notch");
     assert_eq!(p_notch.kind, WorkKind::Notch);
 
     // 2. Edge aligned with grain (+Z vs +Z) -> Cleave (stone-age plank splitting)!
-    let p_cleave = plan_cut(&log, wood, hit_side, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
+    let p_cleave = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
     assert_eq!(p_cleave.kind, WorkKind::Cleave);
 
     // 3. Grazing aim along bark surface -> Peel!
     let p_peel = plan_cut(
         &log,
-        wood,
+        &wood,
         hit_side,
         DVec3::new(-0.2, 0.0, 0.98).normalize(),
         DVec3::Y,
@@ -313,8 +328,11 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         profile: bow_saw.contact_profile(),
         hardness: bow_saw.hardness,
         energy: 60.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
-    let p_saw = plan_cut(&log, wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
+    let p_saw = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
     assert_eq!(p_saw.kind, WorkKind::Saw);
     // And bow_saw converts to a real Item whose head has a Toothed ContactProfile!
     let saw_item = bow_saw.to_item();
@@ -333,7 +351,7 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         2600.0,
         None,
     );
-    let chert_mat = WorkMaterial::stone(7.0e9, 200e6);
+    let chert_mat = densities.law("chert").expect("chert law");
     let rock_hit = rock
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("rock hit");
@@ -341,11 +359,12 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         profile: ContactProfile::Blunt { tip_radius: 0.015 },
         hardness: 3.5e7,
         energy: 40.0,
+        friction: densities.friction("chert", "chert").expect("chert pair"),
     };
     assert!(
         plan_cut(
             &rock,
-            chert_mat,
+            &chert_mat,
             rock_hit,
             DVec3::NEG_X,
             DVec3::Y,

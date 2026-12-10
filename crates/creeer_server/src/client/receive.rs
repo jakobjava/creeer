@@ -2,10 +2,12 @@
 //! view, the snapshots, and its own character's state only the server knows.
 
 use super::{Connection, Status, Welcome};
+use creeer_math::codec::{Reader, Writer};
 use creeer_math::glam::DVec3;
-use creeer_net::entity::EntityId;
+use creeer_net::entity::{EntityId, Kind};
 use creeer_net::interp::Pose;
-use creeer_net::message::ServerMessage;
+use creeer_net::message::{Command, ServerMessage};
+use creeer_sim::solid::{SolidBody, SolidCut};
 use std::collections::BTreeMap;
 
 /// A swing's blow as the server told it (landed or missed, on what, where): the contact
@@ -42,8 +44,28 @@ impl Connection {
                 self.despawn_now(id);
                 self.broken.remove(&id);
                 self.aim_shapes.forget(id);
+                // Seed the solid cache whole (rule e): later changes to
+                // this solid arrive as `SolidCut` messages on top of it.
+                match &kind {
+                    Kind::Solid(sol) => match decode_solid(&sol.spec) {
+                        Some(body) => {
+                            self.solids.insert(id, body);
+                        }
+                        None => {
+                            self.solids.remove(&id);
+                        }
+                    },
+                    _ => {
+                        self.solids.remove(&id);
+                    }
+                }
                 self.kinds.insert(id, kind);
             }
+            ServerMessage::SolidCut {
+                entity,
+                revision,
+                cut,
+            } => self.solid_cut(entity, revision, &cut),
             ServerMessage::Round(tick) => self.round(tick),
             // What the world drawn in the past shows changes when its round is drawn (`held.rs`).
             m @ (ServerMessage::Despawn(_)
@@ -131,6 +153,58 @@ impl Connection {
         }
     }
 
+    /// Applies one solid change message (rule e): the same
+    /// `SolidBody::apply_message` the server ran, then the same
+    /// deterministic recentre its commit ran — so this client's cells are
+    /// bit-identical to the server's, and `kinds` (what drawing/aim decode)
+    /// is kept in step. A revision that does not follow (or an unreadable
+    /// cut) drops the cache and asks for the whole shape instead.
+    pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut_bytes: &[u8]) {
+        if !self.kinds.contains_key(&id) && !self.solids.contains_key(&id) {
+            return;
+        }
+        let mut body = match self
+            .solids
+            .get(&id)
+            .cloned()
+            .or_else(|| match self.kinds.get(&id) {
+                Some(Kind::Solid(sol)) => decode_solid(&sol.spec),
+                _ => None,
+            }) {
+            Some(b) => b,
+            None => {
+                self.command(Command::WantSolid(id));
+                return;
+            }
+        };
+        let cut: SolidCut = match Reader::new(cut_bytes).get() {
+            Ok(c) => c,
+            Err(_) => {
+                self.solids.remove(&id);
+                self.command(Command::WantSolid(id));
+                return;
+            }
+        };
+        match body.apply_message(revision.wrapping_sub(1), cut) {
+            Ok(_) => {
+                body.recenter();
+                let mut w = Writer::new();
+                w.put(&body.spec());
+                let bytes = w.finish();
+                let rev = body.revision;
+                if let Some(Kind::Solid(sol)) = self.kinds.get_mut(&id) {
+                    sol.spec = bytes;
+                    sol.revision = rev;
+                }
+                self.solids.insert(id, body);
+            }
+            Err(_) => {
+                self.solids.remove(&id);
+                self.command(Command::WantSolid(id));
+            }
+        }
+    }
+
     pub(super) fn snapshot(&mut self, bytes: &[u8]) {
         let mut drawn = None;
         self.ingest_snapshot(bytes, &mut drawn);
@@ -161,4 +235,10 @@ impl Connection {
             p.reconcile(snapshot, (w.avatar, &self.kinds), at);
         }
     }
+}
+
+/// A solid's whole-shape bytes as a body (the spawn/resync path).
+fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
+    let spec: creeer_sim::solid::codec::SolidSpec = Reader::new(bytes).get().ok()?;
+    Some(SolidBody::from_spec(spec))
 }
