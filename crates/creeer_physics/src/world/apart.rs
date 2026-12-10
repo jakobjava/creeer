@@ -6,9 +6,15 @@
 use super::{Body, World};
 use crate::structure::NodeId;
 
-/// One body that came apart: its index before, and each piece's body index with the elements
-/// it kept (their indices in the body before), the first piece in the body's own place.
-pub type Apart = (usize, Vec<(usize, Vec<usize>)>);
+/// One body that came apart: its index before, each piece's body index with the elements
+/// it kept (their indices in the body before), the first piece in the body's own place, and
+/// where every kept node went (its node before, its piece's body, its node there): whoever
+/// holds a node of the body as it was (the hands, in the server) must follow it to its piece.
+pub type Apart = (
+    usize,
+    Vec<(usize, Vec<usize>)>,
+    Vec<(NodeId, usize, NodeId)>,
+);
 
 impl World {
     /// Splits every structure that has come apart into one body per piece (`Structure::pieces`),
@@ -59,7 +65,7 @@ impl World {
                 kept_pieces.push((at, kept));
             }
             self.forget_nodes_of(i, &moved);
-            out.push((i, kept_pieces));
+            out.push((i, kept_pieces, moved));
         }
         out
     }
@@ -84,6 +90,26 @@ impl World {
                 }
             }
         }
+        // Grips and struts on a node follow it to its piece, as joints do; on a node dropped
+        // with its piece they go (their point has ceased to be part of any body).
+        let follow = |(b, n): (usize, NodeId)| {
+            if b != i { Some((b, n)) } else { to(n) }
+        };
+        self.grips.retain_mut(|g| match follow(g.a) {
+            Some(a) => {
+                g.a = a;
+                true
+            }
+            None => false,
+        });
+        self.struts.retain_mut(|s| {
+            let Some(a) = follow(s.a) else { return false };
+            s.a = a;
+            match s.b {
+                Some(b) => follow(b).map(|b| s.b = Some(b)).is_some(),
+                None => true,
+            }
+        });
         let touches = |side: Option<(usize, NodeId)>| side.is_some_and(|(b, _)| b == i);
         self.anchors.retain(|a| a.a.0 != i && !touches(a.b));
         self.left
