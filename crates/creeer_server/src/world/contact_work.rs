@@ -100,16 +100,16 @@ impl ServerWorld {
         self.items.densities.as_ref().and_then(|d| d.law(material))
     }
 
-    /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D wedge
-    /// or kerf into the curved lower stem (`SolidBody`) at the exact hit point and checks the
-    /// plastic stress block along the grain (ADR-0047).
+    /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D
+    /// wedge or kerf into the curved lower stem (`SolidBody`) at the exact hit point, checks
+    /// the plastic stress block (ADR-0047), and returns the hit with the member struck.
     pub(super) fn contact_standing_tree(
         &mut self,
         by: EntityId,
         tree: u64,
         z: f64,
         (swing, tool): (&Swing, Option<u8>),
-    ) -> Option<DVec3> {
+    ) -> Option<(DVec3, creeer_net::message::StruckMember)> {
         let (standing, grown) = self.standing(tree)?;
         let forest = Arc::clone(self.trees.forest.as_ref()?);
         let species = &forest.species[usize::from(standing.species)];
@@ -142,20 +142,26 @@ impl ServerWorld {
         });
         let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
         let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
+        // The member struck, told with the blow so it sounds on its wood (stem about the blow, 0.8 m each way).
+        let member = creeer_net::message::StruckMember {
+            material: species.wood.clone(),
+            a: standing.base + leaned_turn * DVec3::new(0.0, 0.0, (z - 0.8).max(0.0)),
+            b: standing.base + leaned_turn * DVec3::new(0.0, 0.0, z + 0.8),
+            radius: r_z,
+        };
         let Some(law) = law else {
             self.note(by, format!("no material data for {}", species.wood));
-            return Some(standing.base + leaned_turn * hit.point);
+            return Some((standing.base + leaned_turn * hit.point, member));
         };
         let plan = match plan_cut(solid, &law, hit, aim_local, edge_local, work_tool) {
             Ok(p) => p,
             Err(why) => {
                 self.note(by, why.into());
-                return Some(standing.base + leaned_turn * hit.point);
+                return Some((standing.base + leaned_turn * hit.point, member));
             }
         };
         let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
-        // Depths played along this azimuth, measured on the solid itself
-        // (centreline ray) before releasing the borrow for the calls below.
+        // Depths played along this azimuth, measured on the solid before the calls below.
         let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
         let res = solid.apply(plan.cut);
         let depth_after = solid
@@ -179,13 +185,8 @@ impl ServerWorld {
             self.wear_head(by, tool, wear);
         }
 
-        // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
-        // the solid actually played: store the legacy notch volume of the
-        // depth gained on this azimuth (measured above, before/after). Replay
-        // (`depth_of` in `standing_stem_solid`) inverts exactly that
-        // volume, so a saved-and-loaded notch replays at the played depth
-        // — accumulating the blow's raw removed volume instead would
-        // replay ~33 mm for a ~240 mm played notch (ADR-0048).
+        // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with the solid played:
+        // the volume of the depth gained here; replay inverts it exactly (ADR-0048).
         let azimuth = creeer_math::det::atan2(from_dir.y, from_dir.x);
         let cut_entry = self
             .trees
@@ -204,12 +205,11 @@ impl ServerWorld {
         if plan.kind == WorkKind::Peel && res.removed_volume > 0.0 {
             self.lay_bark_strip(&species.wood, res.removed_volume * grown.density, hit_world);
             self.note(by, format!("peeled bark from {}", species.name));
-            return Some(hit_world);
+            return Some((hit_world, member));
         }
 
-        // Check the plastic stress block of what is left (ADR-0047): the load is the tree's
-        // own weight through its lean, bow and crown (stem-local, the frame this section is
-        // sliced in), moved by the world's wind turned into that same frame.
+        // The plastic stress block of what is left (ADR-0047): the tree's own weight
+        // through its lean, bow and crown, with the wind turned into the stem frame.
         let wind_world = self
             .surroundings
             .sky
@@ -238,7 +238,7 @@ impl ServerWorld {
                 self.note(by, "it goes over".into());
             }
         }
-        Some(hit_world)
+        Some((hit_world, member))
     }
 
     /// Unified strike handler on any dynamic body (`SolidBody`, felled log, loose wooden piece,

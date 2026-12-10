@@ -127,7 +127,17 @@ impl ServerWorld {
             parts: Vec::new(),
             mass: item.mass(),
             grip: None,
+            swing: None,
         };
+        // As swung, so clients time a made tool's drawn swing and blow sound by this
+        // item's own swing (the server's), never the catalogue axe's.
+        look.swing = item.swinging().map(|s| creeer_net::message::SwingParams {
+            mass: s.mass,
+            gyration: s.gyration,
+            carry: s.carry,
+            strike: s.strike,
+            head: item.head().map_or(s.mass, |p| p.mass()),
+        });
         if let Item::Made(a) = item {
             let (_, centroid) = super::item_bodies::made_hull(a);
             let d = self.items.densities.as_ref();
