@@ -20,6 +20,9 @@ pub enum Mode {
     Swimming,
 }
 
+/// Each foot's ankle: its place, its sole's normal and the way it points (world).
+pub type Ankles = [(DVec3, DVec3, DVec3); 2];
+
 /// A pose: the pelvis in the frame of the feet (`base`), the joints' turns, and each ankle with
 /// the normal its sole is turned to and the way the foot points, in the world (the feet belong
 /// to the ground: carried in the body's frame, a foot smoothed across a change would move with
@@ -28,17 +31,12 @@ pub enum Mode {
 pub struct Pose {
     pub root: Frame64,
     pub turns: [DQuat; 14],
-    pub ankles: [(DVec3, DVec3, DVec3); 2],
+    pub ankles: Ankles,
 }
 
 impl Pose {
     /// `world` (the pelvis and ankles in the world) in the frame `base`.
-    pub fn local(
-        base: &Frame64,
-        root: Frame64,
-        turns: [DQuat; 14],
-        ankles: [(DVec3, DVec3, DVec3); 2],
-    ) -> Self {
+    pub fn local(base: &Frame64, root: Frame64, turns: [DQuat; 14], ankles: Ankles) -> Self {
         let back = base.rotation.inverse();
         Self {
             root: Frame64::new(back * (root.position - base.position), back * root.rotation),
@@ -204,7 +202,7 @@ pub fn free(
     time: f64,
     up: DVec3,
     forward: DVec3,
-) -> [(DVec3, DVec3, DVec3); 2] {
+) -> Ankles {
     let joints = bones::joints();
     std::array::from_fn(|side| {
         #[allow(clippy::cast_precision_loss)] // 0 or 1

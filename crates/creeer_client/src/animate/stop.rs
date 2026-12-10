@@ -78,6 +78,23 @@ pub(super) fn strayed(
             .any(|(f, (g, _))| !f.down || (f.plant - *g).length() > STRAY || across(f))
 }
 
+/// Stopping: notes each foot that has been in the air since the stop began (`up`).
+pub(super) fn track(up: &mut [bool; 2], feet: &[Foot; 2]) {
+    for (up, f) in up.iter_mut().zip(feet) {
+        *up |= !f.down;
+    }
+}
+
+/// Whether a stop is over: both feet down, and a foot in the air since it began has landed (the
+/// step in hand finished) with neither left far off (else the other closes up in the same stop,
+/// as people take a little more than a step: standing a frame between, it flickered), or both
+/// already stand in place.
+pub(super) fn over(feet: &[Foot; 2], rest: &[(DVec3, DVec3); 2], up: [bool; 2]) -> bool {
+    let landed = (0..2).any(|s| feet[s].down && up[s]);
+    let near = (feet.iter().zip(rest)).all(|(f, (g, _))| (f.plant - *g).length() <= STRAY);
+    feet.iter().all(|f| f.down) && ((landed && near) || settled(feet, rest))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::facing::signed_angle;
@@ -104,21 +121,4 @@ mod tests {
         assert!(!strayed(&feet, &rest, 1.0, DVec3::new(s, 0.0, c), up));
         assert!((signed_angle(up, DVec3::Z, DVec3::Z, 0.0)).abs() < 1e-12);
     }
-}
-
-/// Stopping: notes each foot that has been in the air since the stop began (`up`).
-pub(super) fn track(up: &mut [bool; 2], feet: &[Foot; 2]) {
-    for (up, f) in up.iter_mut().zip(feet) {
-        *up |= !f.down;
-    }
-}
-
-/// Whether a stop is over: both feet down, and a foot in the air since it began has landed (the
-/// step in hand finished) with neither left far off (else the other closes up in the same stop,
-/// as people take a little more than a step: standing a frame between, it flickered), or both
-/// already stand in place.
-pub(super) fn over(feet: &[Foot; 2], rest: &[(DVec3, DVec3); 2], up: [bool; 2]) -> bool {
-    let landed = (0..2).any(|s| feet[s].down && up[s]);
-    let near = (feet.iter().zip(rest)).all(|(f, (g, _))| (f.plant - *g).length() <= STRAY);
-    feet.iter().all(|f| f.down) && ((landed && near) || settled(feet, rest))
 }

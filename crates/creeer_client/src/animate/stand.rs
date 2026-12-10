@@ -7,7 +7,7 @@
 use super::facing::{self, STILL};
 use super::feet::{self, Foot, Ground, Through};
 use super::pose::free;
-use super::pose::{Mode, Pose};
+use super::pose::{Ankles, Mode, Pose};
 use super::{State, gait, hips, skeleton, stop, upper};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
@@ -126,7 +126,7 @@ impl State {
         along: DVec3,
         dt: f64,
         ground: &dyn Ground,
-    ) -> (Mode, Frame64, [DQuat; 14], [(DVec3, DVec3, DVec3); 2]) {
+    ) -> (Mode, Frame64, [DQuat; 14], Ankles) {
         let mut root = base;
         let mut turns = [DQuat::IDENTITY; 14];
         let joints = bones::joints();
@@ -280,8 +280,7 @@ impl State {
             // Stepping in place (settling, turning round: `stop.rs`), small quick steps,
             // eased in so the stride's rate never jumps (a hand's swing with it).
             let hasty = aim == DVec3::ZERO && !moving && !self.stopping;
-            self.haste +=
-                ((hasty.then_some(2.0)).unwrap_or(1.0) - self.haste) * (8.0 * dt).min(1.0);
+            self.haste += ((if hasty { 2.0 } else { 1.0 }) - self.haste) * (8.0 * dt).min(1.0);
             let hurry = (hurry * self.haste).min(HURRY);
             self.phase = (self.phase + dt * hurry * gait.cadence / 2.0).fract();
             upper::moving(&mut turns, &gait, speed, self.carriage, self.phase, lean);
@@ -338,7 +337,7 @@ impl State {
         }
         // Each foot rolled over its stride: ankle, sole's normal, way it points (planted: as
         // landed; swinging: from as lifted to the way faced).
-        let ankles: [(DVec3, DVec3, DVec3); 2] = std::array::from_fn(|side| {
+        let ankles: Ankles = std::array::from_fn(|side| {
             if pace > 0.0 && self.stepping {
                 let (from, to) = if feet[side].down {
                     (feet[side].facing, feet[side].facing)
