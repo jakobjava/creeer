@@ -87,7 +87,7 @@ impl MechPlacer {
                         MechSpec::Gear { radius, .. }
                         | MechSpec::Pulley { radius }
                         | MechSpec::Winch { radius, .. }
-                        | MechSpec::Saw { radius } => radius,
+                        | MechSpec::Saw { radius, .. } => radius,
                         MechSpec::Crank { arm_radius } => arm_radius,
                         MechSpec::Blades { length, .. } => length,
                         MechSpec::Cam { .. } => 0.18,

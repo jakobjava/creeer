@@ -77,6 +77,18 @@ impl ServerWorld {
                 super::digging::Pit::new(at, volume),
             );
         }
+        {
+            let (parts, belts, next_id, next_belt, revision) = (
+                save.mech.parts,
+                save.mech.belts,
+                save.mech.next_id,
+                save.mech.next_belt,
+                save.mech.revision,
+            );
+            this.mech
+                .world
+                .restore(parts, belts, next_id, next_belt, revision);
+        }
         this.next_machine = save.machines.iter().map(|m| m.id + 1).max().unwrap_or(1);
         this.machines = (save.machines.iter())
             .map(|m| super::machines::Placed::restored(m, Powerhouse::new()))
@@ -145,6 +157,16 @@ impl ServerWorld {
                 .map(|p| (p.centre, p.owed()))
                 .filter(|p| p.1 > 0.0)
                 .collect(),
+            mech: {
+                let (parts, belts, next_id, next_belt, revision) = self.mech.world.snapshot();
+                creeer_sim::save::SavedMech {
+                    parts,
+                    belts,
+                    next_id,
+                    next_belt,
+                    revision,
+                }
+            },
         }
     }
 }

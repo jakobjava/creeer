@@ -1,6 +1,12 @@
 //! Saves: a world on a planet as a file, and the files of earlier versions read as they are
 //! now (migration).
 //!
+//! **Version 16** (G3.1): as version 15, with an optional section `MECH`: the mounted
+//! mechanical primitives (`crate::mech_world`; `save/mech.rs`). Without it, every machine
+//! vanished on load.
+//!
+//! **Version 15**: as version 14 (no format change recorded here).
+//!
 //! **Version 14** (G2.3): as version 13, with an optional section `BILT`: what each built
 //! structure is made of (`save/built.rs`).
 //!
@@ -69,6 +75,7 @@ mod ages;
 mod built;
 mod items;
 mod machines;
+mod mech;
 mod park;
 mod people;
 mod pits;
@@ -76,12 +83,13 @@ pub use built::SavedBuilt;
 mod trees;
 pub use items::SavedItems;
 pub use machines::SavedMachine;
+pub use mech::SavedMech;
 use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
 /// The version this game writes.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -122,6 +130,8 @@ pub struct Save {
     pub pits: Vec<(creeer_math::glam::DVec3, f64)>,
     /// What each built structure is made of (version 13, G2.3).
     pub built: Vec<SavedBuilt>,
+    /// The mounted mechanical primitives (version 16, G3.1).
+    pub mech: SavedMech,
 }
 
 /// A body parked far from every player, with what the world keeps of it.
@@ -185,7 +195,8 @@ impl Save {
             + u64::from(!self.items.is_empty())
             + u64::from(!self.trees.is_empty())
             + u64::from(!self.pits.is_empty())
-            + u64::from(!self.built.is_empty());
+            + u64::from(!self.built.is_empty())
+            + u64::from(!self.mech.is_empty());
         w.varint(sections);
         let mut meta = Writer::new();
         meta.put(&self.planet);
@@ -233,6 +244,9 @@ impl Save {
         if !self.built.is_empty() {
             section(&mut w, b"BILT", &built::built_bytes(&self.built));
         }
+        if !self.mech.is_empty() {
+            section(&mut w, b"MECH", &mech::mech_bytes(&self.mech));
+        }
         w.finish()
     }
 
@@ -267,6 +281,7 @@ fn from_v1(bytes: &[u8]) -> Result<Save, SaveError> {
         trees: SavedTrees::default(),
         pits: Vec::new(),
         built: Vec::new(),
+        mech: SavedMech::default(),
     })
 }
 
@@ -281,6 +296,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let (mut surr, mut park, mut mach, mut peop) = (None, None, None, None);
     let (mut ages, mut item, mut tree, mut pit) = (None, None, None, None);
     let mut bilt = None;
+    let mut mech_sec = None;
     for _ in 0..r.count(5)? {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("four bytes");
         let body = r.bytes_with_length()?;
@@ -298,6 +314,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
             b"TREE" => tree = Some(body),
             b"PITS" => pit = Some(body),
             b"BILT" => bilt = Some(body),
+            b"MECH" => mech_sec = Some(body),
             _ => {} // a later version's: not needed here
         }
     }
@@ -357,6 +374,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
+    let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {
@@ -380,6 +398,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         trees,
         pits,
         built,
+        mech,
     })
 }
 
@@ -391,5 +410,8 @@ mod decoded;
 mod joint_tests;
 #[cfg(test)]
 mod machine_tests;
+#[cfg(test)]
+#[path = "save/mech_tests.rs"]
+mod mech_fixture_tests;
 #[cfg(test)]
 mod tests;

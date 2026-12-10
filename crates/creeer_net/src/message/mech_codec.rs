@@ -51,9 +51,9 @@ impl Encode for MechSpec {
                 w.u8(6);
                 put_f64s(w, &[lift, hammer_mass, arm_len]);
             }
-            Self::Saw { radius } => {
+            Self::Saw { radius, kerf } => {
                 w.u8(7);
-                w.f64(radius);
+                put_f64s(w, &[radius, kerf]);
             }
         }
     }
@@ -93,6 +93,7 @@ impl Decode for MechSpec {
             },
             7 => Self::Saw {
                 radius: r.finite()?,
+                kerf: r.finite()?,
             },
             _ => return Err(r.error("unknown mech spec")),
         })
