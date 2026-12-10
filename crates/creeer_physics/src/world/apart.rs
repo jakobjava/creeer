@@ -200,37 +200,46 @@ fn cut_pairs(s: &Structure, pieces: &[Vec<NodeId>]) -> Vec<(NodeId, NodeId, Node
             piece_of[node] = k;
         }
     }
+    // Coincident faces are neighbours once the nodes are sorted by where they stand, so
+    // the search costs O(n log n) however large the structure: an all-pairs scan cost
+    // O(n²) in exactly the tick a collapse comes apart into many pieces.
+    let mut order: Vec<NodeId> = (0..s.node_count()).collect();
+    order.sort_by(|&x, &y| {
+        let (pa, pb) = (s.position[x], s.position[y]);
+        pa.x.total_cmp(&pb.x)
+            .then(pa.y.total_cmp(&pb.y))
+            .then(pa.z.total_cmp(&pb.z))
+    });
     let mut out = Vec::new();
-    for x in 0..s.node_count() {
-        for y in (x + 1)..s.node_count() {
-            if piece_of[x] == piece_of[y] || s.position[x] != s.position[y] {
+    for w in order.windows(2) {
+        let (x, y) = (w[0], w[1]);
+        if piece_of[x] == piece_of[y] || s.position[x] != s.position[y] {
+            continue;
+        }
+        for (m, n) in [(x, y), (y, x)] {
+            let (Some(first), Some(second)) = (
+                s.elements
+                    .iter()
+                    .find(|e| !e.broken && !e.is_joint() && e.b == m),
+                s.elements
+                    .iter()
+                    .find(|e| !e.broken && !e.is_joint() && e.a == n),
+            ) else {
+                continue;
+            };
+            let (a, b) = (first.a, second.b);
+            if a == b || piece_of[a] != piece_of[m] || piece_of[n] != piece_of[b] {
                 continue;
             }
-            for (m, n) in [(x, y), (y, x)] {
-                let (Some(first), Some(second)) = (
-                    s.elements
-                        .iter()
-                        .find(|e| !e.broken && !e.is_joint() && e.b == m),
-                    s.elements
-                        .iter()
-                        .find(|e| !e.broken && !e.is_joint() && e.a == n),
-                ) else {
-                    continue;
-                };
-                let (a, b) = (first.a, second.b);
-                if a == b || piece_of[a] != piece_of[m] || piece_of[n] != piece_of[b] {
-                    continue;
-                }
-                let (d1, d2) = (s.position[m] - s.position[a], s.position[b] - s.position[n]);
-                if d1.length_squared() == 0.0
-                    || d2.length_squared() == 0.0
-                    || d1.normalize().dot(d2.normalize()) < 0.5
-                {
-                    continue;
-                }
-                out.push((a, m, n, b));
-                break;
+            let (d1, d2) = (s.position[m] - s.position[a], s.position[b] - s.position[n]);
+            if d1.length_squared() == 0.0
+                || d2.length_squared() == 0.0
+                || d1.normalize().dot(d2.normalize()) < 0.5
+            {
+                continue;
             }
+            out.push((a, m, n, b));
+            break;
         }
     }
     out
@@ -263,27 +272,35 @@ fn recut(
     }
     let axis = axis / len;
     // The hull at `node` reaching from `a` towards `b`: its own half of the member, whose
-    // middle stands a quarter of the way along from its end.
-    let half_at = |node: NodeId, lo: f64, hi: f64| {
-        shapes.iter().find_map(|(nd, shape)| {
-            let Shape::Hull(hull) = shape else {
-                return None;
-            };
-            if *nd != node {
-                return None;
-            }
-            let middle = hull
-                .vertices()
-                .iter()
-                .map(|v| s.position[node] + s.orientation[node] * *v)
-                .sum::<DVec3>()
-                / hull.vertices().len() as f64;
-            let along = (middle - s.position[a]).dot(axis) / len;
-            (lo..hi).contains(&along).then(|| hull.clone())
-        })
+    // middle stands a quarter of the way along from its end (three quarters from `a` at
+    // `b`). At a framed junction another member's hull at the same node can fall in the
+    // same along-range, so the hull nearest its expected station is the cut one's.
+    let half_at = |node: NodeId, lo: f64, hi: f64, target: f64| {
+        shapes
+            .iter()
+            .filter_map(|(nd, shape)| {
+                let Shape::Hull(hull) = shape else {
+                    return None;
+                };
+                if *nd != node {
+                    return None;
+                }
+                let middle = hull
+                    .vertices()
+                    .iter()
+                    .map(|v| s.position[node] + s.orientation[node] * *v)
+                    .sum::<DVec3>()
+                    / hull.vertices().len() as f64;
+                let along = (middle - s.position[a]).dot(axis) / len;
+                (lo..hi)
+                    .contains(&along)
+                    .then(|| (hull.clone(), (along - target).abs()))
+            })
+            .min_by(|x, y| x.1.total_cmp(&y.1))
+            .map(|(hull, _)| hull)
     };
-    let a_hull = half_at(a, 0.05, 0.6)?;
-    let b_hull = half_at(b, 0.4, 0.98)?;
+    let a_hull = half_at(a, 0.05, 0.6, 0.25)?;
+    let b_hull = half_at(b, 0.4, 0.98, 0.75)?;
     // The cut plane in each end node's frame: through the cut face, across the member.
     let plane = |node: NodeId| {
         let q = s.orientation[node].conjugate();

@@ -210,16 +210,16 @@ impl ImplicitSolver {
                     (moved[i].1 * self.previous_q[i]).normalize()
                 } else {
                     // Its ends' mean previous turn (theirs moved with the settle, as above),
-                    // turned onto the new joint by its own turn from that mean now: the kink
-                    // `split_member` made and the settle turn it got, so its last-step spin
-                    // is its ends' mean spin, as its previous position below carries its
-                    // offset from the chord.
+                    // carried to the new joint by inverting its ends' mean turn over the
+                    // step onto its own turn now (`prev = mean_turn⁻¹ · q_m`): its
+                    // last-step spin is then exactly its ends' mean spin, kink and settle
+                    // turn included, as its previous position below carries its offset
+                    // from the chord.
                     let (a, b) = parent(i);
                     let mean_was = (moved[a].1 * self.previous_q[a])
                         .slerp(moved[b].1 * self.previous_q[b], 0.5);
                     let mean_now = s.orientation[a].slerp(s.orientation[b], 0.5);
-                    let kink = s.orientation[i] * mean_now.conjugate();
-                    (kink * mean_was).normalize()
+                    (mean_was * mean_now.conjugate() * s.orientation[i]).normalize()
                 }
             })
             .collect();

@@ -332,3 +332,64 @@ fn a_cut_piece_collides_only_with_its_own_wood() {
     );
     assert!((lo_a - 0.0).abs() < 1e-6 && (hi_b - 2.0).abs() < 1e-6);
 }
+
+/// The same cut in a frame, in the beam element ending at its nailed joint: the cut
+/// member's own hulls are the ones clipped at its end nodes (where the next beam element
+/// and the joint also stand), and both pieces meet at the cut face.
+#[test]
+fn a_frame_member_cut_before_its_joint_clips_its_own_hull() {
+    use creeer_physics::world::shape::Shape;
+    use creeer_physics::world::{Body, World};
+    let (parts, fastenings) = tee([Motion::default(); 2]);
+    let built = assemble(&parts, &fastenings).expect("builds");
+    let mut w = World::new(1.0 / 60.0);
+    let mut body = Body::structure(built.structure, 1.0 / 60.0);
+    body.shapes = built.shapes;
+    w.add(body);
+    // The beam element ending at the joint (x from −0.75 m to the joint at 0, z = 0: the
+    // beam's stations are its joint and every metre from its ends).
+    let e = {
+        let s = &w.bodies[0].structure;
+        (0..s.element_count())
+            .find(|&e| {
+                s.member(e).is_some_and(|(a, b, _)| {
+                    (s.position[a].x + 0.75).abs() < 1e-12
+                        && s.position[b].x.abs() < 1e-12
+                        && s.position[a].z.abs() < 1e-12
+                })
+            })
+            .expect("the beam element before the joint")
+    };
+    w.bodies[0].structure.cut_at(e, 0.25);
+    let apart = w.fall_apart();
+    assert_eq!(apart.len(), 1, "cut through: {apart:?}");
+    assert_eq!(w.bodies.len(), 2, "the cut-off end and the frame");
+    let reach_x = |b: &Body| {
+        let s = &b.structure;
+        let mut xs = Vec::new();
+        for (node, shape) in &b.shapes {
+            if let Shape::Hull(hull) = shape {
+                xs.extend(
+                    hull.vertices()
+                        .iter()
+                        .map(|v| (s.position[*node] + s.orientation[*node] * *v).x),
+                );
+            }
+        }
+        (
+            xs.iter().fold(f64::INFINITY, |a, &x| a.min(x)),
+            xs.iter().fold(f64::NEG_INFINITY, |a, &x| a.max(x)),
+        )
+    };
+    let (_, hi_a) = reach_x(&w.bodies[0]);
+    let (lo_b, _) = reach_x(&w.bodies[1]);
+    // The cut face stands at −0.75 + 0.25·0.75 = −0.5625 m.
+    assert!(
+        (hi_a + 0.5625).abs() < 1e-6,
+        "the cut-off end reaches its cut face at −0.5625 m, not {hi_a} m"
+    );
+    assert!(
+        (lo_b + 0.5625).abs() < 1e-6,
+        "the frame begins at the cut face at −0.5625 m, not {lo_b} m"
+    );
+}
