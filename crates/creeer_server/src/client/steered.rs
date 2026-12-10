@@ -8,7 +8,8 @@
 //!
 //! Since W3-13 the law stepped here is the server's own (`creeer_sim::carry::directly`:
 //! tether, support blocking, weight share, torque-limited turn), fed with the prediction
-//! world's touches at the load (`Predicted::touching_at`) and the replicated shape's own
+//! world's touches at the load (`World::touching_at` on the prediction world) and the
+//! replicated shape's own
 //! inertia tensor for its turn — so a load aimed into a post or the ground is drawn stopped
 //! the frame it is aimed there, and the server's pose, when it arrives, agrees with the drawn
 //! one instead of snapping back. What the prediction world does not have (structures, other
@@ -128,6 +129,39 @@ fn stepped(
     }
 }
 
+/// Touches within this gap count as contact (m): at rest a gap of millimetres is contact.
+const TOUCH_MARGIN: f64 = 0.005;
+
+/// Shapes at one pose, as `World::touching_at` probes.
+fn probes_of<'a>(
+    shapes: &'a [creeer_physics::world::shape::Shape],
+    at: DVec3,
+    turn: DQuat,
+) -> Vec<(
+    creeer_physics::world::shape::Pose,
+    &'a creeer_physics::world::shape::Shape,
+)> {
+    let pose = creeer_physics::world::narrow::pose(at, turn);
+    shapes.iter().map(|s| (pose, s)).collect()
+}
+
+/// Touches as the shared carry law's supports: a touch carries no measured force (the
+/// client knows contact, not its size), so it is fed as a force past the law's threshold
+/// — the law blocks only movement aimed into the touch, which is exactly the pressing
+/// the server's measured force would block. Fixed where the other side is ground or
+/// fixed geometry.
+fn supports_of(touches: Vec<creeer_physics::world::Touch>) -> Vec<carry::SupportHit> {
+    touches
+        .into_iter()
+        .map(|t| carry::SupportHit {
+            normal: t.normal,
+            force: 1.0,
+            fixed: t.other.is_none(),
+            gap: t.gap,
+        })
+        .collect()
+}
+
 /// A shape at `(at, turn)` pushed out of the prediction world's overlaps (m): out of the
 /// deepest overlap, then re-asked (a face's corners report the same overlap several
 /// times; the deepest one is the penetration), at most four times.
@@ -138,7 +172,7 @@ pub(super) fn push_out(
     turn: DQuat,
 ) -> DVec3 {
     for _ in 0..4 {
-        let touches = p.touching_at(shapes, at, turn);
+        let touches = p.touching(&probes_of(shapes, at, turn), TOUCH_MARGIN);
         let Some(deep) = touches
             .iter()
             .filter(|t| t.gap < -1e-9)
@@ -189,7 +223,10 @@ impl Connection {
         let (Some(p), Some((centre, _, _))) = (&self.predicted, p_avatar(self)) else {
             return Vec::new();
         };
-        p.touching_at(&self.steered.probe.shapes, centre + offset, turn)
+        supports_of(p.touching(
+            &probes_of(&self.steered.probe.shapes, centre + offset, turn),
+            TOUCH_MARGIN,
+        ))
     }
 
     /// An input made: the law stepped on towards its hold (none, or held steady: not moved).
@@ -284,7 +321,10 @@ impl Connection {
         while let Some((seq, hold)) = s.pending.pop_front() {
             let last = s.follows.back().map_or(start, |f| f.1);
             let supports = match self.predicted.as_ref() {
-                Some(p) => p.touching_at(&probe.shapes, avatar.0 + last.offset, last.turn),
+                Some(p) => supports_of(p.touching(
+                    &probes_of(&probe.shapes, avatar.0 + last.offset, last.turn),
+                    TOUCH_MARGIN,
+                )),
                 None => Vec::new(),
             };
             let next = stepped(

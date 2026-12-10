@@ -301,65 +301,18 @@ impl Predicted {
         Some((at, s.velocity[0], character::plumb(&self.world, at)))
     }
 
-    /// What a shape at `(position, turn)` touches in the prediction world now: the ground,
-    /// the fixed shapes (trunks) and the bodies predicted with the avatar, as a steered
-    /// carry's supports (`creeer_sim::carry::SupportHit`: normal towards the shape, fixed
-    /// where the other side is ground or fixed). Touches within [`TOUCH_MARGIN`] count: at
-    /// rest a gap of millimetres is contact. The avatar itself is skipped (the hands pass
-    /// the load by the body, as on the server). A touch carries no measured force — the
-    /// client knows contact, not its size — so it is fed as a force past the carry law's
-    /// threshold: the law blocks only movement aimed into the touch, which is exactly the
-    /// pressing the server's force would have measured.
-    pub fn touching_at(
+    /// What shapes at poses touch in the prediction world now (`World::touching_at` —
+    /// the one touch search; the avatar, body 0, skipped: the hands pass a carried
+    /// load by the body, as on the server).
+    pub fn touching(
         &self,
-        shapes: &[creeer_physics::world::shape::Shape],
-        position: DVec3,
-        turn: DQuat,
-    ) -> Vec<creeer_sim::carry::SupportHit> {
-        use creeer_physics::world::ground;
-        use creeer_physics::world::narrow::{pose, shapes as narrow_shapes, with_static};
-        const TOUCH_MARGIN: f64 = 0.005;
-        let at = pose(position, turn);
-        let mut out = Vec::new();
-        for shape in shapes {
-            let keep = |c: &creeer_physics::world::shape::RawContact,
-                        fixed: bool,
-                        out: &mut Vec<_>| {
-                let gap = (c.point_a - c.point_b).dot(c.normal) - c.radius_a - c.radius_b - c.inset;
-                if gap < TOUCH_MARGIN {
-                    out.push(creeer_sim::carry::SupportHit {
-                        normal: c.normal,
-                        force: 1.0,
-                        fixed,
-                        gap,
-                    });
-                }
-            };
-            if let Some(g) = &self.world.ground {
-                for c in ground::contacts(g.as_ref(), at, shape, TOUCH_MARGIN) {
-                    keep(&c, true, &mut out);
-                }
-            }
-            for f in &self.world.statics {
-                for c in with_static((at, shape), f, TOUCH_MARGIN) {
-                    keep(&c, true, &mut out);
-                }
-            }
-            for other in self.world.bodies.iter().skip(1) {
-                let o = &other.structure;
-                for (on, os) in &other.shapes {
-                    let reach = shape.bounding_radius() + os.bounding_radius() + TOUCH_MARGIN;
-                    if (o.position[*on] - position).length() > reach {
-                        continue;
-                    }
-                    let there = pose(o.position[*on], o.orientation[*on]);
-                    for c in narrow_shapes((at, shape), (there, os), TOUCH_MARGIN) {
-                        keep(&c, false, &mut out);
-                    }
-                }
-            }
-        }
-        out
+        probes: &[(
+            creeer_physics::world::shape::Pose,
+            &creeer_physics::world::shape::Shape,
+        )],
+        margin: f64,
+    ) -> Vec<creeer_physics::world::Touch> {
+        self.world.touching_at(probes, margin, Some(0))
     }
 
     /// Its orientation, if it has come.
