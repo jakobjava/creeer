@@ -33,11 +33,7 @@ const SECTORS: [(WheelChoice, &str, &str); 8] = [
         "White Paper",
         "2D Sketch & Radial Pen",
     ),
-    (
-        WheelChoice::TurnBlade,
-        "Turn Blade",
-        "Across / Along Grain (Y)",
-    ),
+    (WheelChoice::TurnBlade, "Turn Blade", "Turn the blade (Y)"),
     (
         WheelChoice::Mechanical,
         "Mechanical",

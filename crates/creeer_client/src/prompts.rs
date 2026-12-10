@@ -1,8 +1,9 @@
 //! What the player can do right now, with what the hands hold and what the crosshair is on
 //! (G2.11 A3, ADR-0038): the prompts beside the crosshair, each an action of the controls' table
 //! (`bindings.rs`) with a verb, its key named from the table when drawn. Only what a person on
-//! site would know: what a thing is, that it is too far, that it is too heavy (and its weight,
-//! once felt). No other numbers (plan.md, principle 13).
+//! site would know: what a thing is, that it is too far, that it is too heavy to lift. No label
+//! names the coming action and no number weighs what the eye has not lifted (LAWS.md law 8,
+//! ADR-0048, plan.md principle 13).
 //!
 //! TO ADD A PROMPT: a line in [`prompts`] under the case it applies to, with its action and verb.
 
@@ -76,10 +77,6 @@ pub struct Seen {
     pub fly_tool: Option<String>,
     /// The most a person lifts (kg), and what they can raise one end of, here.
     pub lifts: (f64, f64),
-    /// Planned physical cut under the crosshair (`solid::work::plan_cut`), if any.
-    pub planned_cut: Option<&'static str>,
-    /// Whether blade orientation is turned 90° along the grain (`Y`).
-    pub blade_turned: bool,
 }
 
 /// A prompt: an action and what it does now.
@@ -198,31 +195,23 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     let armed = seen.tool || (seen.hands.is_some() && !seen.hands_part);
     let empty = seen.hands.is_none();
     let mut add = |action, verb: &str| out.aimed.push(prompt(action, verb));
-    // A click: strike/cut with what is in hand, or dig.
+    // A click: strike with what is in hand, or dig. What the strike does is the wood's
+    // answer, seen as it happens; no prompt names it beforehand (law 8, ADR-0048).
     match a.what {
         What::Thing | What::Tree if armed && !a.in_hands => {
-            let verb = seen.planned_cut.unwrap_or("Strike");
-            add(Action::Use, verb);
-            if seen.planned_cut.is_some() {
-                add(
-                    Action::TurnBlade,
-                    if seen.blade_turned {
-                        "Turn blade across grain"
-                    } else {
-                        "Turn blade along grain (cleave)"
-                    },
-                );
-            }
+            add(Action::Use, "Strike");
         }
         What::Ground if armed => add(Action::Use, "Dig"),
         What::Ground if empty => add(Action::Use, "Dig with your hands"),
         _ => {}
     }
     if a.what == What::Thing && empty {
+        // Heavy or not is felt in the reaching; its kilograms are not known by sight
+        // (law 8, ADR-0048), so no number is shown here.
         match a.mass {
-            Some(m) if m > seen.lifts.1 => out.state.push(format!("too heavy ({m:.0} kg)")),
+            Some(m) if m > seen.lifts.1 => out.state.push("too heavy".to_owned()),
             Some(m) if m > seen.lifts.0 => {
-                out.state.push(format!("heavy ({m:.0} kg)"));
+                out.state.push("heavy".to_owned());
                 add(Action::Take, "Lift one end");
             }
             _ => add(Action::Take, "Take"),

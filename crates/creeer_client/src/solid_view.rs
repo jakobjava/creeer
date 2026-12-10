@@ -4,10 +4,9 @@
 //! paint its species dictates) change. A solid's bark faces are drawn as the uncut trunk is —
 //! its species' palette bark token through the procedural tree-bark shader, smooth normals,
 //! the tree's own tone — and its cut faces as a log's ends (`solid_meshes.rs`), so striking a
-//! tree once changes only the notch, never the bark's colour or pattern. Crisp chalk
-//! cut-line preview lives in [`crate::solid_preview`].
-
-pub use crate::solid_preview::work_label;
+//! tree once changes only the notch, never the bark's colour or pattern. No cut-line is
+//! previewed (LAWS.md law 8, ADR-0048): the crosshair shows where the edge lands, and the
+//! notch the player cut is the only mark.
 
 use crate::planet_view::PlanetView;
 use crate::solid_meshes::{
@@ -18,13 +17,10 @@ use creeer_math::Frame64;
 use creeer_math::codec::Reader;
 use creeer_math::glam::{DQuat, Vec3};
 use creeer_net::entity::{EntityId, Kind};
-use creeer_render::{
-    Camera, DebugLines, Instance, Material, MeshArena, MeshData, MeshId, SURROUNDINGS, Scene,
-};
+use creeer_render::{Instance, Material, MeshArena, MeshData, MeshId, SURROUNDINGS, Scene};
 use creeer_server::client::Connection;
 use creeer_sim::solid::SolidBody;
 use creeer_sim::solid::codec::SolidSpec;
-use creeer_sim::solid::work::WorkKind;
 use creeer_sim::trees::Species;
 use creeer_sim::trees::spine;
 use std::collections::BTreeMap;
@@ -34,7 +30,6 @@ use std::sync::OnceLock;
 struct CachedSolid {
     hash: u64,
     paint: SolidPaint,
-    solid: SolidBody,
     bark: Option<MeshId>,
     cut: Option<MeshId>,
     natural: Option<MeshId>,
@@ -48,51 +43,19 @@ pub struct SolidView {
     entities: BTreeMap<EntityId, CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
     /// Player wrist orientation (`false`: across grain, `true`: along grain / cleave).
+    /// The player turns what is held (LAWS.md law 6); the server reads it as the edge's
+    /// direction at the contact. It is never shown as a predicted cut (law 8, ADR-0048).
     pub blade_turned: bool,
-    /// Last frame's planned work action under the crosshair (for HUD prompt).
-    pub planned: Option<WorkKind>,
 }
 
 impl SolidView {
-    pub(crate) fn entity_solid(&self, id: EntityId) -> Option<&SolidBody> {
-        self.entities.get(&id).map(|c| &c.solid)
-    }
-
-    pub(crate) fn standing_solid(&self, id: u64) -> Option<&SolidBody> {
-        self.standing.get(&id).map(|c| &c.solid)
-    }
-
-    /// Draws all editable solids, carved standing-tree notches, and live chalk cut-line preview.
-    pub fn draw_planet(
-        planet: &mut PlanetView,
-        camera: &Camera,
-        arena: &mut MeshArena,
-        scene: &mut Scene,
-        lines: &mut DebugLines,
-    ) {
-        let target = planet
-            .walking
-            .then(|| crate::planet_aim::target(planet, camera))
-            .flatten();
+    /// Draws all editable solids and carved standing-tree notches: what is, never what a
+    /// strike will do (LAWS.md law 8, ADR-0048).
+    pub fn draw_planet(planet: &mut PlanetView, arena: &mut MeshArena, scene: &mut Scene) {
         let c = &planet.session.connection;
         planet.solids.emit_entities(c, arena, scene);
         if let Some(trees) = &planet.trees {
             planet.solids.emit_standing_notches(trees, c, arena, scene);
-        }
-        if planet.walking {
-            static TOOLS: std::sync::OnceLock<Vec<creeer_sim::tools::Tool>> =
-                std::sync::OnceLock::new();
-            let tools = TOOLS.get_or_init(|| {
-                creeer_sim::tools::Tool::all(&crate::content::data()).unwrap_or_default()
-            });
-            planet.solids.draw_cut_preview(
-                camera,
-                &planet.session.connection,
-                planet.trees.as_ref(),
-                target.as_ref(),
-                (tools, planet.wielding),
-                lines,
-            );
         }
     }
 
@@ -196,7 +159,6 @@ fn build_cached(
     CachedSolid {
         hash,
         paint,
-        solid,
         bark: add(arena, bark_data),
         cut: add(arena, cut_data),
         natural: add(arena, natural_data),
