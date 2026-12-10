@@ -72,7 +72,10 @@ pub const SCENES: [Scene; 11] = [
         name: "lumberjack",
         what: "4 players in the forest with steel axes: each fells a notched tree and bucks its trunk",
         players: &["ada", "ben", "cai", "dee"],
-        ticks: (1800, 300),
+        // 2400 ticks (40 s), not 1800: with calibrated per-blow penetration
+        // (ADR-0048) the back cuts take their real blows, and the scene
+        // still needs its bucking blows on the fallen trunks afterwards.
+        ticks: (2400, 300),
         build: super::lumberjack::lumber_world,
         script: super::lumberjack::lumberjack,
         turned: false,
