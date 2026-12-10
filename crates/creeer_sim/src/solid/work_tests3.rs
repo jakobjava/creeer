@@ -40,6 +40,7 @@ fn log30() -> SolidBody {
             ],
             sides: 12,
             bark: true,
+            r#gen: crate::solid::STEM_GEN,
         },
         "spruce_green",
         800.0,
