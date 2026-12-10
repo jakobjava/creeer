@@ -90,10 +90,10 @@ impl Server {
         }
     }
 
-    /// Tells the sessions that see the striker of the blows that fell since (landed or
-    /// missed): the server's contact result, so a blow is heard on what it actually struck
-    /// and a miss is heard as a miss, not on whatever the crosshair has drifted to.
-    pub(super) fn tell_blows(&mut self) {
+    /// Tells the sessions that see them of the swings started since, as of network ticks,
+    /// and of the blows that fell (landed or missed): the server's contact result, so a
+    /// blow is heard on what it actually struck and a miss as a miss.
+    pub(super) fn tell_swings_and_blows(&mut self) {
         for report in self.world.take_reports() {
             let message = ServerMessage::Blow {
                 who: report.by,
@@ -105,10 +105,6 @@ impl Server {
                 session.queue(&message);
             }
         }
-    }
-
-    /// Tells the sessions that see them of the swings started since, as of network ticks.
-    pub(super) fn tell_swings(&mut self) {
         for (id, started) in self.world.take_swings_started() {
             // (Begun a few ticks ahead, or a tick or two back.)
             let ahead = i64::try_from(started).unwrap_or(i64::MAX)

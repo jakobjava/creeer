@@ -1,11 +1,24 @@
 //! What the server tells a client as it plays: its welcome, what comes into and leaves its
 //! view, the snapshots, and its own character's state only the server knows.
 
-use super::{BlowReport, Connection, Status, Welcome};
+use super::{Connection, Status, Welcome};
 use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
 use creeer_net::message::ServerMessage;
 use std::collections::BTreeMap;
+
+/// A swing's blow as the server told it (landed or missed, on what, where): the contact
+/// result a client's own prediction is corrected by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlowReport {
+    pub who: EntityId,
+    /// What it landed on (none: the ground, or a miss).
+    pub on: Option<EntityId>,
+    /// Where it landed, or where it swung at (world, m).
+    pub at: DVec3,
+    /// Whether it landed on nothing.
+    pub missed: bool,
+}
 
 impl Connection {
     pub(super) fn handle(&mut self, message: ServerMessage) {

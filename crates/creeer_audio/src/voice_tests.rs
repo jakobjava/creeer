@@ -301,12 +301,20 @@ fn a_missed_blows_whoosh_is_air_noise_that_grows_with_speed_and_stops() {
         assert!(spec.peak > 0.0, "peak {}", spec.peak);
         match spec.excite {
             Excite::Rub { force, corner } => {
-                assert!(force > 0.0 && (30.0..=8_000.0).contains(&corner), "{force} {corner}");
+                assert!(
+                    force > 0.0 && (30.0..=8_000.0).contains(&corner),
+                    "{force} {corner}"
+                );
             }
             other => panic!("a whoosh is air noise, not {other:?}"),
         }
     }
-    assert!(fast.peak > slow.peak, "drag grows with speed: {} against {}", fast.peak, slow.peak);
+    assert!(
+        fast.peak > slow.peak,
+        "drag grows with speed: {} against {}",
+        fast.peak,
+        slow.peak
+    );
     let sound = alone(fast.clone(), RATE, 0.25);
     let loudest = sound.iter().fold(0.0f32, |m, s| m.max(s.abs()));
     assert!(loudest > 0.0, "the whoosh sounds");

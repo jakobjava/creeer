@@ -58,7 +58,8 @@ fn blow_ticks(w: &ServerWorld) -> u64 {
 }
 
 #[test]
-fn an_axe_blow_falls_when_its_raise_and_downswing_are_done_and_moves_the_crate_as_a_collision_does() {
+fn an_axe_blow_falls_when_its_raise_and_downswing_are_done_and_moves_the_crate_as_a_collision_does()
+{
     let (mut w, ada, id) = axe_and_crate();
     let target = on_crate(&w, ada, id);
     w.apply(
@@ -73,7 +74,10 @@ fn an_axe_blow_falls_when_its_raise_and_downswing_are_done_and_moves_the_crate_a
     // Nothing until the blow: the axe's own to_blow ticks (its raise + downswing), not a
     // fixed second.
     let due = blow_ticks(&w);
-    assert!(due < ticks(strike::CYCLE) / 2, "the axe blows well inside a second: {due}");
+    assert!(
+        due < ticks(strike::CYCLE) / 2,
+        "the axe blows well inside a second: {due}"
+    );
     wait(&mut w, ada, due - 1);
     assert!(w.take_blows().is_empty());
     let i = w.index(id).unwrap();
@@ -283,7 +287,10 @@ fn no_note_totals_work_or_weighs_an_outcome() {
         include_str!("felling.rs"),
         include_str!("unbuilding.rs"),
     ] {
-        assert!(!src.contains("% through"), "a % through note remains:\n{src:.200}");
+        assert!(
+            !src.contains("% through"),
+            "a % through note remains:\n{src:.200}"
+        );
         assert!(!src.contains("g strip"), "a weighed strip remains");
     }
     let (mut w, ada, t, tree, east) = super::trees_tests::feller();

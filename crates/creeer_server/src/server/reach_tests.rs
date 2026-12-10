@@ -219,7 +219,10 @@ fn the_striker_is_told_her_landed_blow_and_her_miss() {
         }
     }
     let told = told.expect("her landed blow told to her");
-    assert!(!told.missed && told.on == Some(id), "landed on the crate: {told:?}");
+    assert!(
+        !told.missed && told.on == Some(id),
+        "landed on the crate: {told:?}"
+    );
     // Missed: the crate carried off while the axe is raised.
     let (mut game, centre, up, east) = joined();
     let ground = game.server.world.ground_under(centre + east * 1.3);
@@ -260,7 +263,10 @@ fn the_striker_is_told_her_landed_blow_and_her_miss() {
         }
     }
     let told = told.expect("her miss told to her");
-    assert!(told.missed && told.on.is_none(), "missed through air: {told:?}");
+    assert!(
+        told.missed && told.on.is_none(),
+        "missed through air: {told:?}"
+    );
 }
 
 /// Carrying a 20 kg box and walking off with it over the slow and lossy link: the box, held,

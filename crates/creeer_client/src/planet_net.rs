@@ -245,14 +245,12 @@ impl PlanetSession {
                     } else {
                         Some(Body::Standing(p, q))
                     };
-                    // A made tool in one hand (G1.10), drawn there, not as its body.
+                    // A made tool in hand (G1.10), drawn there, not as its body.
                     let made = (carries.and_then(|t| c.items.get(&t.load)))
                         .and_then(|l| Some((l.parts.clone(), l.grip?)));
                     if let Some(body) = body {
                         let look = look.clone();
-                        // Its drawn swing aims at the target locked when it began (the
-                        // player's own: its aim was captured then): the elevation of that
-                        // point from its shoulders, above level.
+                        // Its drawn swing aims at its locked target's elevation.
                         let swing_pitch = c.swing_aims.get(id).map(|a| {
                             let up = q * DVec3::Y;
                             let to = a.point - creeer_sim::reach::shoulders(p, up);
@@ -265,8 +263,7 @@ impl PlanetSession {
                             wields: *wields,
                             swing: c.swinging(*id),
                             swing_pitch,
-                            // What the hands hold, reached for where they hold it (G2.10).
-                            holding: (carries.filter(|_| made.is_none()))
+                            holding: (carries.filter(|_| made.is_none())) // G2.10
                                 .and_then(|h| crate::held_load::load(&h, &c.kinds, &poses)),
                             made,
                         });

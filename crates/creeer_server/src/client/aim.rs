@@ -270,11 +270,7 @@ impl Connection {
     /// from the cycle (restarting a few ticks early, for a blow the server still refused);
     /// adding it keeps the drawn swing the server's (a few ticks' gap at the cycle's end,
     /// while the arm is already back at rest).
-    fn command_swing(
-        &mut self,
-        command: creeer_net::message::Command,
-        aimed: Option<Aimed>,
-    ) {
+    fn command_swing(&mut self, command: creeer_net::message::Command, aimed: Option<Aimed>) {
         self.command(command);
         let own = self.predicted.as_ref().and_then(|p| p.tick());
         if let (Some(w), Some(tick)) = (&self.welcome, own) {

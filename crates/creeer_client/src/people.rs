@@ -49,8 +49,7 @@ pub struct DrawnPerson {
     pub wields: Option<u8>,
     /// How long ago it began the swing it is in (G1.4e; s), if any.
     pub swing: Option<f64>,
-    /// Its swing's aim above level (rad: the locked target's elevation from its shoulders),
-    /// if known (the player's own swing: its aim was locked at its start).
+    /// Its swing's aim above level (rad), if known (the player's own locked aim).
     pub swing_pitch: Option<f64>,
     /// What its hands hold (G1.4f), as drawn and where they hold it (G2.10), if anything but a
     /// made tool (`made`).
@@ -214,16 +213,12 @@ impl People {
                 .swing(p.key, swing, p.swing_pitch.unwrap_or(0.0));
             self.animator.holding(p.key, p.holding.as_ref());
             let seen_from = self.first_person == Some(p.key);
-            // One's own body faces where the eyes look, in third person too (2026-12-10): the
-            // head and trunk lead, the pelvis follows stepping round, so strafing and
-            // backpedalling keep facing the view instead of flipping to the way travelled.
-            // (Before, empty hands in third person faced the velocity alone.)
+            // One's own body faces where the eyes look, in third person too (2026-12-10): the head
+            // and trunk lead, the pelvis follows stepping round, so strafing keeps facing the view.
             let face_aim = seen_from || self.own == Some(p.key);
             (self.animator).looking(p.key, self.looking.filter(|_| face_aim));
             let bones = self.animator.bones(p.key, &p.body, dt, ground);
-            // Seen from within (first person): omit head, neck and headgear so looking down
-            // never shows a stretched neck tunnel or clipping goggles, and shift the eyes forward
-            // as the view pitches down so the open collar rim stays behind the frustum.
+            // Seen from within: omit head/neck/headgear, shift eyes forward looking down.
             let headless = seen_from && matches!(p.body, Body::Standing(..));
             if headless
                 && let Body::Standing(_, body_rot) = p.body

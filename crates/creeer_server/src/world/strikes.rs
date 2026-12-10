@@ -161,9 +161,7 @@ impl ServerWorld {
                     .and_then(|c| self.items.bodies.get(&c))
                     .and_then(creeer_sim::items::Item::swinging);
                 match (held, aim) {
-                    (Some(h), _) => {
-                        Some(strike::swing_of(h.mass, h.gyration, h.carry, h.strike))
-                    }
+                    (Some(h), _) => Some(strike::swing_of(h.mass, h.gyration, h.carry, h.strike)),
                     (None, Aim::Ground(_)) => Some(creeer_sim::dig::hands()),
                     (None, _) => None,
                 }
@@ -198,23 +196,17 @@ impl ServerWorld {
         });
     }
 
-    /// Where swing `s`'s aim stands now (m): the ground point, the body point as it has
-    /// moved with its body, the tree's stem point, or the striker's centre if its body is
-    /// gone. Where a missed blow swung at.
+    /// Where swing `s`'s aim stands now (m; its body point as it has moved with its body).
     pub(super) fn aim_point(&self, s: &Swinging) -> DVec3 {
         match s.aim {
             Aim::Ground(at) => at,
-            Aim::Body(id, node, local) => self
-                .index(id)
-                .map_or(DVec3::ZERO, |i| {
-                    let b = &self.world.bodies[i].structure;
-                    b.position[node] + b.orientation[node] * local
-                }),
-            Aim::Tree(tree, z) => self
-                .standing(tree)
-                .map_or(DVec3::ZERO, |(standing, _)| {
-                    standing.base + standing.turn * DVec3::new(0.0, 0.0, z)
-                }),
+            Aim::Body(id, node, local) => self.index(id).map_or(DVec3::ZERO, |i| {
+                let b = &self.world.bodies[i].structure;
+                b.position[node] + b.orientation[node] * local
+            }),
+            Aim::Tree(tree, z) => self.standing(tree).map_or(DVec3::ZERO, |(standing, _)| {
+                standing.base + standing.turn * DVec3::new(0.0, 0.0, z)
+            }),
             Aim::Lying(_) => self
                 .index(s.by)
                 .map_or(DVec3::ZERO, |i| self.world.bodies[i].structure.position[0]),

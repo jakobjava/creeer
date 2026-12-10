@@ -23,7 +23,8 @@ impl Sounds {
     fn whoosh(&mut self, h: &Heard<'_>, tool: u8, point: DVec3) {
         let seed = self.next_seed();
         let Some(lib) = &self.lib else { return };
-        let Some(spec) = crate::sounds_things::tool_whoosh(lib, &self.extra, tool, point, seed, seed)
+        let Some(spec) =
+            crate::sounds_things::tool_whoosh(lib, &self.extra, tool, point, seed, seed)
         else {
             return;
         };
@@ -77,7 +78,8 @@ impl Sounds {
     /// stored to sound at the crossing if it beat the prediction here.
     fn reports(&mut self, h: &Heard<'_>, avatar: EntityId) {
         let c = h.connection;
-        let fresh: Vec<BlowReport> = c.blow_reports[self.blow_seen.min(c.blow_reports.len())..].to_vec();
+        let fresh: Vec<BlowReport> =
+            c.blow_reports[self.blow_seen.min(c.blow_reports.len())..].to_vec();
         self.blow_seen = c.blow_reports.len();
         for r in fresh {
             if r.who == avatar {
