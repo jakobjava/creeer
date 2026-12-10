@@ -32,13 +32,13 @@ pub(super) struct TgsContact {
     pub restitution: f64,
     bounced: bool,
     /// Closing speed saved when a speculative contact hits during a substep, for exact bounce on touch.
-    pending_bounce: f64,
+    pub(super) pending_bounce: f64,
     pub jn: f64,
     pub jt1: f64,
     pub jt2: f64,
     pub j_twist: f64,
     pub jn_total: f64,
-    vel_bias: f64,
+    pub(super) vel_bias: f64,
     arm_a: DVec3,
     arm_b: DVec3,
     kn: f64,
@@ -312,6 +312,29 @@ impl TgsContact {
         }
     }
 
+    /// Clamps the friction impulse to the cap of the current normal impulse, applying
+    /// the difference: the final normal pass may have lowered `jn` under friction
+    /// solved against the old one, which would leave it over its Coulomb cap.
+    pub fn clamp_friction(&mut self, tb: &mut [TgsBody]) {
+        if self.friction <= 0.0 {
+            return;
+        }
+        let max_f = self.friction * self.jn;
+        let len2 = self.jt1 * self.jt1 + self.jt2 * self.jt2;
+        if len2 <= max_f * max_f || len2 == 0.0 {
+            return;
+        }
+        let scale = max_f / len2.sqrt();
+        let (old1, old2) = (self.jt1, self.jt2);
+        self.jt1 *= scale;
+        self.jt2 *= scale;
+        let imp = self.t1 * (self.jt1 - old1) + self.t2 * (self.jt2 - old2);
+        tb[self.a].apply_impulse(imp, self.arm_a);
+        if let Some(b) = self.b {
+            tb[b].apply_impulse(-imp, self.arm_b);
+        }
+    }
+
     pub fn solve_pos(&self, tb: &mut [TgsBody]) {
         let (arm_a, arm_b, gap) = self.geometry(tb);
         if gap >= -POS_SLOP {
@@ -331,58 +354,5 @@ impl TgsContact {
         if let Some(b) = self.b {
             tb[b].apply_pos_impulse(-imp, arm_b);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::world::{Body, shape::Shape};
-
-    /// A ball 1.5 mm above the plane, carrying a pending bounce from a predicted hit,
-    /// with the contact at `vy`: separating, the pending bounce must not fire (it would
-    /// launch the ball from a surface it never reached); still closing, it must.
-    fn contact_at(vy: f64) -> (TgsContact, Vec<TgsBody>) {
-        let mut body = Body::rigid(
-            Shape::Sphere { radius: 0.3 },
-            2.0,
-            DVec3::new(0.0, 0.3015, 0.0),
-            1.0 / 60.0,
-        );
-        body.structure.velocity[0] = DVec3::new(0.0, vy, 0.0);
-        let tb = vec![TgsBody::from_body(&body)];
-        let mut c = TgsContact::new(
-            0,
-            None,
-            DVec3::ZERO,
-            DVec3::ZERO,
-            DVec3::Y,
-            0.3,
-            (0.3, 0.0),
-            None,
-            (0.0, 0.8),
-            Report::Single(0),
-        );
-        c.pending_bounce = 3.0;
-        (c, tb)
-    }
-
-    #[test]
-    fn pending_bounce_clears_when_no_longer_closing() {
-        let (mut c, tb) = contact_at(0.5);
-        c.prepare_substep(&tb, 1.0 / 240.0, false);
-        assert!(
-            c.vel_bias <= 0.0,
-            "separating body given bounce bias {}",
-            c.vel_bias
-        );
-        assert_eq!(c.pending_bounce, 0.0, "the pending bounce was not cleared");
-        let (mut c, tb) = contact_at(-0.5);
-        c.prepare_substep(&tb, 1.0 / 240.0, false);
-        assert!(
-            (c.vel_bias - 0.8 * 3.0).abs() < 1e-12,
-            "still-closing body lost its bounce: {}",
-            c.vel_bias
-        );
     }
 }

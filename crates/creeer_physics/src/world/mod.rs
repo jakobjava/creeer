@@ -56,6 +56,8 @@ mod pile_tests;
 mod planet_tests;
 mod query;
 pub mod ray;
+#[cfg(test)]
+mod regression_tests;
 mod sat;
 mod save;
 pub mod shape;
