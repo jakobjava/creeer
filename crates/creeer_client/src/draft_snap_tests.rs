@@ -204,6 +204,57 @@ fn a_sill_does_not_capture_a_stringer_slot() {
     assert_eq!(drafting.engaged, None);
 }
 
+#[test]
+fn snap_hold_overhang_target_is_idempotent() {
+    let (mut drafting, slot, connection) = staked();
+    let eye = slot.centre + DVec3::new(0.0, 0.4, 1.6);
+    let ray_dir = (slot.centre - eye).normalize();
+    // A 3.6 m part in the 3.0 m slot, brought from the start end: flush at the
+    // start, its centre half the 0.6 m overhang on from the slot's centre.
+    let near_start = slot.start + slot.axis() * 0.3;
+    let half = DVec3::new(1.8, slot.half.y, slot.half.z);
+    let (first, _, id) = drafting
+        .snap_hold(
+            near_start,
+            slot.turn,
+            DVec3::X,
+            DVec3::ZERO,
+            3.6,
+            half,
+            &connection,
+            eye,
+            eye,
+            ray_dir,
+        )
+        .expect("captured");
+    assert_eq!(id, (0, 0));
+    assert!(
+        (first - (slot.centre + slot.axis() * 0.3)).length() < 1e-9,
+        "flush at the start end the part was brought from"
+    );
+    // Feeding the guided centre back as the aim must return the same centre: the
+    // flush end chosen at capture is remembered, not rederived each frame (the
+    // guided centre sits nearer the far end, so rederiving flipped it by 0.6 m).
+    let (second, _, _) = drafting
+        .snap_hold(
+            first,
+            slot.turn,
+            DVec3::X,
+            DVec3::ZERO,
+            3.6,
+            half,
+            &connection,
+            eye,
+            eye,
+            ray_dir,
+        )
+        .expect("still engaged");
+    assert!(
+        (second - first).length() < 1e-9,
+        "the guided centre is a fixed point: {second:?} vs {first:?}"
+    );
+}
+
 fn test_matter() -> creeer_net::entity::Matter {
     creeer_net::entity::Matter {
         mass: 14.0,

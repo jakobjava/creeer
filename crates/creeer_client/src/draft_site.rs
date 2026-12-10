@@ -44,6 +44,11 @@ pub struct Drafting {
     /// steered/turned away past the release, so converging into the slot never drops the
     /// guide (`draft_snap::snap_hold`).
     pub engaged: Option<(usize, usize)>,
+    /// Which end the engaged part was brought from for its overhang flush (+1 = flush at
+    /// the slot start, -1 = at its end, 0 = no overhang chosen): remembered at capture, as
+    /// a jig seat does not change its mind mid-travel — rederiving it from the guided
+    /// centre each frame flipped the target by the full overhang (`draft_snap`).
+    pub engaged_flush_sign: f64,
 }
 
 impl Drafting {
@@ -85,6 +90,7 @@ impl Drafting {
         self.staking = false;
         self.stake_preview = None;
         self.engaged = None;
+        self.engaged_flush_sign = 0.0;
         self.highlighted = None;
     }
 

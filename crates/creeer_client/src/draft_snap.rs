@@ -33,6 +33,7 @@ impl Drafting {
     /// player steered it away past the release radius).
     pub fn clear_engaged(&mut self) {
         self.engaged = None;
+        self.engaged_flush_sign = 0.0;
     }
 
     /// Guides a physically held part's target pose `(centre, turn)` (its frame origin and
@@ -76,18 +77,19 @@ impl Drafting {
             2
         };
         let free = |s: &WorldSlot| !slot_filled_in(s, &connection.kinds, &poses, own);
-        let guided = |s: &WorldSlot| {
+        let guided = |s: &WorldSlot, flush_sign: f64| {
             let aligned = aligned_turn(s.turn, local_long, turn);
             // The slot's centre is the part's centre: its frame origin sits back from it
             // by the part's own centre offset (a hull's origin need not be its middle).
-            let origin = snap_centre(s, part_centre, part_len) - aligned * part_centre_local;
+            let origin =
+                snap_centre_fixed(s, part_len, flush_sign) - aligned * part_centre_local;
             (origin, aligned, (s.sheet, s.member))
         };
         // Engaged: hold until steered/turned away, or another body fills the slot.
         if let Some(id) = self.engaged {
             let slot = slots.iter().find(|s| (s.sheet, s.member) == id);
             let Some(slot) = slot else {
-                self.engaged = None;
+                self.clear_engaged();
                 return None;
             };
             let d = point_to_seg3(part_centre, slot.start, slot.end);
@@ -101,9 +103,11 @@ impl Drafting {
                 && free(slot)
                 && section_matches(part_half, long_idx, slot)
             {
-                return Some(guided(slot));
+                // The flush end chosen at capture decides the overhang shift for the
+                // whole engagement (a jig seat does not change its mind mid-travel).
+                return Some(guided(slot, self.engaged_flush_sign));
             }
-            self.engaged = None;
+            self.clear_engaged();
             if !near && align >= RELEASE_ALIGN && free(slot) {
                 // Steered away this frame: stay released (the ray may recapture on a
                 // later frame if the player aims back at the slot from afar).
@@ -145,7 +149,9 @@ impl Drafting {
         }
         let (_, slot) = best?;
         self.engaged = Some((slot.sheet, slot.member));
-        Some(guided(&slot))
+        let sign = flush_sign(&slot, part_centre, part_len);
+        self.engaged_flush_sign = sign;
+        Some(guided(&slot, sign))
     }
 }
 
@@ -166,14 +172,26 @@ fn section_matches(part_half: DVec3, long_idx: usize, slot: &WorldSlot) -> bool 
 /// half any overhang toward the end the part is brought from (flush at that end, the
 /// overhang past the far end to saw to the mark); a short part centres in the slot.
 fn snap_centre(slot: &WorldSlot, ref_pt: DVec3, part_len: f64) -> DVec3 {
+    snap_centre_fixed(slot, part_len, flush_sign(slot, ref_pt, part_len))
+}
+
+/// Which end `ref_pt` is nearer, as the flush sign for an overhanging part (+1 flush at
+/// the start, -1 at the end; 0 when there is no overhang worth shifting for, m).
+fn flush_sign(slot: &WorldSlot, ref_pt: DVec3, part_len: f64) -> f64 {
+    if part_len - slot.length <= 0.04 {
+        return 0.0;
+    }
+    let near_start =
+        (ref_pt - slot.start).length_squared() <= (ref_pt - slot.end).length_squared();
+    if near_start { 1.0 } else { -1.0 }
+}
+
+/// The guided centre for a part of `part_len` in `slot` with a previously chosen flush
+/// `sign` (see [`flush_sign`]): the engagement's fixed point, so feeding the guided
+/// centre back never reverses the shift.
+fn snap_centre_fixed(slot: &WorldSlot, part_len: f64, sign: f64) -> DVec3 {
     let diff = part_len - slot.length;
-    let shift = if diff > 0.04 {
-        let near_start =
-            (ref_pt - slot.start).length_squared() <= (ref_pt - slot.end).length_squared();
-        if near_start { 0.5 * diff } else { -0.5 * diff }
-    } else {
-        0.0
-    };
+    let shift = if diff > 0.04 { sign * 0.5 * diff } else { 0.0 };
     slot.centre + slot.axis() * shift
 }
 
