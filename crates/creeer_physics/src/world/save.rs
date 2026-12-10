@@ -82,7 +82,7 @@ impl Encode for StaticShape {
 
 impl Decode for StaticShape {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        Ok(match r.u8()? {
+        let shape = match r.u8()? {
             0 => Self::Plane {
                 normal: r.get()?,
                 offset: r.finite()?,
@@ -93,7 +93,24 @@ impl Decode for StaticShape {
                 half: r.get()?,
             },
             _ => return Err(r.error("unknown fixed shape")),
-        })
+        };
+        // As dynamic `Shape` decode: geometry a step could not use (a flat box a hull
+        // would be measured against as a volume-less cuboid, a normal-less plane
+        // everything falls through) is refused, never stepped.
+        match &shape {
+            Self::Plane { normal, .. } if (normal.length() - 1.0).abs() > 1e-6 => {
+                Err(r.error("a plane without a unit normal"))
+            }
+            Self::Box {
+                rotation, half, ..
+            } if half.min_element() <= 0.0
+                || half.abs().max_element() > 1e18
+                || (rotation.length() - 1.0).abs() > 1e-6 =>
+            {
+                Err(r.error("a fixed box without volume"))
+            }
+            _ => Ok(shape),
+        }
     }
 }
 
