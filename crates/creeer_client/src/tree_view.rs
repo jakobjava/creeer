@@ -205,13 +205,7 @@ impl TreeView {
                 species: p.species,
                 key: u64::from(id.0) << 20,
             };
-            felled_stem(
-                out,
-                tree,
-                (p.from, p.to),
-                &at,
-                f64::from(p.debarked) / 100.0,
-            );
+            felled_stem(out, tree, (p.from, p.to), &at, 0.0);
             branches(out, tree, &part, &at, species, false, true);
         }
     }

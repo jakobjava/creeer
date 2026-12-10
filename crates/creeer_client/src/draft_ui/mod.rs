@@ -7,7 +7,7 @@ mod carve_draw;
 mod draw;
 pub mod tools;
 
-use creeer_building::carve::CarvePattern;
+use creeer_building::carve_pattern::CarvePattern;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
 use creeer_ui::egui;
 use std::path::{Path, PathBuf};

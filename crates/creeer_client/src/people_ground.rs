@@ -12,7 +12,7 @@
 use crate::animate::feet::Ground;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
-use creeer_physics::world::ray::ground_ray;
+use creeer_physics::world::ray::{capsule_ray, ground_ray};
 use creeer_physics::world::shape::Shape;
 use creeer_server::client::Connection;
 use creeer_terrain::Terrain;
@@ -87,37 +87,6 @@ impl Walkable {
         }?;
         (hit.0 >= min_t && hit.0 <= max_t).then_some(hit)
     }
-}
-
-/// Ray hit `(t, normal)` against a capsule of `radius` round `(a, b)`.
-fn capsule_ray(
-    origin: DVec3,
-    dir: DVec3,
-    (a, b): (DVec3, DVec3),
-    radius: f64,
-) -> Option<(f64, DVec3)> {
-    let axis = b - a;
-    let l2 = axis.length_squared();
-    let da = dir.dot(axis);
-    let w = origin - a;
-    let denom = l2 - da * da;
-    let s = if denom.abs() < 1e-12 * l2.max(1e-30) {
-        (w.dot(axis) / l2.max(1e-30)).clamp(0.0, 1.0)
-    } else {
-        ((w.dot(axis) - da * dir.dot(w)) / denom).clamp(0.0, 1.0)
-    };
-    let on_axis = a + axis * s;
-    let t_closest = (on_axis - origin).dot(dir);
-    let gap2 = (origin + dir * t_closest - on_axis).length_squared();
-    let r2 = radius * radius;
-    if gap2 > r2 || t_closest < 0.0 {
-        return None;
-    }
-    let t = (t_closest - (r2 - gap2).sqrt()).max(0.0);
-    let hit = origin + dir * t;
-    let sh = ((hit - a).dot(axis) / l2.max(1e-30)).clamp(0.0, 1.0);
-    let normal = (hit - (a + axis * sh)).normalize_or_zero();
-    Some((t, normal))
 }
 
 /// A planet's ground and walkable structures/bodies for the character animation.
