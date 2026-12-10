@@ -28,19 +28,14 @@ pub(super) struct TgsContact {
     pub radius_b: f64,
     /// Hertz `(radius, k)` for Lubkin drilling friction on spinning spheres, if active.
     drill_hertz: Option<(f64, f64)>,
-    /// Hertz `(k, R)` for the rolling-resistance lever (below), if a point contact.
+    /// Rolling resistance: Hertz `(k, R)` or a patch lever preset (m), this substep's
+    /// lever `a²/R` (Tabor; negligible on hard ground), the warm-seeded normal impulse
+    /// its torque is capped by, and the accumulated impulses/inertias about `t1`/`t2`.
     roll_hertz: Option<(f64, f64)>,
-    /// Rolling-resistance lever (m) preset for a patch contact, from its pressed area.
     roll_patch: f64,
-    /// This substep's rolling-resistance lever (m): `a²/R` of the Hertz patch (Tabor's
-    /// elastic rolling resistance, negligible on hard ground) or the patch lever above.
     roll_e: f64,
-    /// Warm-seeded normal impulse at build (last tick's): the resting scale the rolling
-    /// torque is capped by, so an impact's spike cannot resist a pitch or fall.
     pub(super) jn_seed: f64,
-    /// Accumulated rolling-friction impulses about `t1`/`t2` (kg·m²/s).
     j_roll: [f64; 2],
-    /// Effective inversed rolling inertias about `t1`/`t2` (like `k_twist` for the normal).
     k_roll: [f64; 2],
     pub friction: f64,
     pub restitution: f64,
@@ -164,14 +159,9 @@ impl TgsContact {
                 0.0
             };
         }
-        // Rolling resistance (MuJoCo's condim-6 rolling dimensions; Chrono): a torque about
-        // each tangent axis opposing the relative spin there, capped at the lever times the
-        // normal impulse. Without it a pole leaning on a round trunk rolls without slipping
-        // downhill around it and walks off (rolling is slip-free: friction alone cannot stop
-        // it). The lever is the elastic patch lever a²/R (Tabor): a Hertz patch of radius
-        // a = (F·R^1.5/k)^{1/3} at this substep's warm normal force F — micrometres on hard
-        // ground (a steel ball's roll is untouched), millimetres on a soil patch (Bekker's
-        // compaction lever, 1.5–4.2 mm, preset per patch from its pressed area).
+        // Rolling resistance lever (MuJoCo condim rolling; Chrono): the elastic patch lever
+        // a²/R (Tabor), a = (F·R^1.5/k)^{1/3} at the warm force — micrometres on hard ground
+        // (a ball's roll untouched), millimetres on soil patches (Bekker, preset per patch).
         self.roll_e = match self.roll_hertz {
             Some((k, r)) if k > 0.0 && r > 0.0 => {
                 let f = (self.jn / h).max(0.0);
@@ -355,17 +345,14 @@ impl TgsContact {
             }
         }
 
-        // Rolling resistance: torque about each tangent axis opposing the relative spin
-        // there, capped at the lever (above) times the resting-scale normal impulse
-        // (twice the warm seed: an impact's spike cannot resist a pitch or fall with it).
-        // Only while rolling near-stick (slip small): sliding and settling already
-        // dissipate by friction.
+        // Rolling resistance: torque about each tangent axis, capped at the lever times
+        // the resting-scale normal impulse (twice the warm seed), only while rolling
+        // near-stick (slip < 2 cm/s): sliding already dissipates by friction.
         let slip = {
             let vt = vrel - self.normal * self.normal.dot(vrel);
             vt.length()
         };
         let wrel = tb[self.a].ang - self.b.map_or(DVec3::ZERO, |b| tb[b].ang);
-        let _ = wrel;
         if self.roll_e > 0.0 && self.jn > 0.0 && slip < 0.02 {
             let cap = self.roll_e * self.jn.min(2.0 * self.jn_seed + 1e-9);
             for (j, u) in [self.t1, self.t2].into_iter().enumerate() {
