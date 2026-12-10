@@ -90,6 +90,7 @@ pub fn holding_sheet(
             body: crate::animate::Body::Standing(centre(), DQuat::IDENTITY),
             wields: None,
             swing: None,
+            swing_pitch: None,
             holding: Some(start.clone()),
             made: None,
         };

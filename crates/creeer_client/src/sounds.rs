@@ -77,6 +77,19 @@ pub struct Sounds {
     pub(crate) note: Option<Instant>,
     pub(crate) blows: Vec<Blow>,
     pub(crate) swung: Option<f64>,
+    /// The aim locked when the player's swing began (its point, its body, and that body's
+    /// pose then): the blow is heard there, not on the crosshair at blow time.
+    pub(crate) locked: Option<(DVec3, Option<EntityId>, Option<DVec3>)>,
+    /// Whether this swing's blow has been sounded as landed (true) or missed (false);
+    /// none until it sounds.
+    pub(crate) sounded: Option<bool>,
+    /// The server's result for this swing, arrived before its sound: used at the crossing.
+    pub(crate) pending: Option<creeer_server::client::BlowReport>,
+    /// Blow reports consumed so far (`Connection::blow_reports`).
+    pub(crate) blow_seen: usize,
+    /// Whooshes playing, to stop at their clock (key, when): a miss sounds for the
+    /// downswing's length, then stops.
+    pub(crate) stops: Vec<(u64, f64)>,
     down: HashMap<u32, [bool; 2]>,
     wind: Option<f64>,
     pub(crate) clock: f64,

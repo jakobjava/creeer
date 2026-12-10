@@ -126,6 +126,9 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         hands_part,
         hands_pocketable: held.and_then(kind_look).is_none_or(|l| l.volume <= POCKET),
         tool: view.wielding.is_some(),
+        swinging: c.welcome
+            .as_ref()
+            .is_some_and(|w| c.swinging(w.avatar).is_some()),
         // In words ("a 75 mm nail", not "nail 75"); empty, the hand's own choice.
         fastener: view.fastening.name().map(fastener_words),
         fly_tool: (!view.walking).then(|| tool_name(view)),

@@ -49,6 +49,9 @@ pub struct DrawnPerson {
     pub wields: Option<u8>,
     /// How long ago it began the swing it is in (G1.4e; s), if any.
     pub swing: Option<f64>,
+    /// Its swing's aim above level (rad: the locked target's elevation from its shoulders),
+    /// if known (the player's own swing: its aim was locked at its start).
+    pub swing_pitch: Option<f64>,
     /// What its hands hold (G1.4f), as drawn and where they hold it (G2.10), if anything but a
     /// made tool (`made`).
     pub holding: Option<crate::animate::grasp::Load>,
@@ -207,7 +210,8 @@ impl People {
             // A made tool swung as the catalogue's axe is timed (its own swing is the server's).
             let swung = p.wields.or(p.made.as_ref().map(|_| AXE));
             let swing = (swung.zip(p.swing)).and_then(|(t, s)| self.held.swing_progress(t, s));
-            self.animator.swing(p.key, swing);
+            self.animator
+                .swing(p.key, swing, p.swing_pitch.unwrap_or(0.0));
             self.animator.holding(p.key, p.holding.as_ref());
             let seen_from = self.first_person == Some(p.key);
             // One's own body faces where the eyes look, in third person too (2026-12-10): the

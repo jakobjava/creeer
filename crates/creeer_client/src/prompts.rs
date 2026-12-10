@@ -63,6 +63,9 @@ pub struct Seen {
     pub hands_pocketable: bool,
     /// A tool in hand (1 to 4).
     pub tool: bool,
+    /// A swing of the player's own is in progress (its arm raised or falling, seen): no
+    /// strike is offered until it is through, as the server refuses a second inside it.
+    pub swinging: bool,
     /// What the crosshair is on, near enough to be named.
     pub aimed: Option<Aimed>,
     /// The fastener chosen.
@@ -173,11 +176,11 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     // A click: strike with what is in hand, or dig. What the strike does is the wood's
     // answer, seen as it happens; no prompt names it beforehand (law 8, ADR-0053).
     match a.what {
-        What::Thing | What::Tree if armed && !a.in_hands => {
+        What::Thing | What::Tree if armed && !a.in_hands && !seen.swinging => {
             add(Action::Use, "Strike");
         }
-        What::Ground if armed => add(Action::Use, "Dig"),
-        What::Ground if empty => add(Action::Use, "Dig with your hands"),
+        What::Ground if armed && !seen.swinging => add(Action::Use, "Dig"),
+        What::Ground if empty && !seen.swinging => add(Action::Use, "Dig with your hands"),
         _ => {}
     }
     if a.what == What::Thing && empty {

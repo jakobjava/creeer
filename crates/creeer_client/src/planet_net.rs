@@ -250,12 +250,21 @@ impl PlanetSession {
                         .and_then(|l| Some((l.parts.clone(), l.grip?)));
                     if let Some(body) = body {
                         let look = look.clone();
+                        // Its drawn swing aims at the target locked when it began (the
+                        // player's own: its aim was captured then): the elevation of that
+                        // point from its shoulders, above level.
+                        let swing_pitch = c.swing_aims.get(id).map(|a| {
+                            let up = q * DVec3::Y;
+                            let to = a.point - creeer_sim::reach::shoulders(p, up);
+                            creeer_math::det::atan2(to.dot(up), to.reject_from(up).length())
+                        });
                         out.people.push(DrawnPerson {
                             key: id.0,
                             look,
                             body,
                             wields: *wields,
                             swing: c.swinging(*id),
+                            swing_pitch,
                             // What the hands hold, reached for where they hold it (G2.10).
                             holding: (carries.filter(|_| made.is_none()))
                                 .and_then(|h| crate::held_load::load(&h, &c.kinds, &poses)),
