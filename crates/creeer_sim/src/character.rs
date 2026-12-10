@@ -178,15 +178,13 @@ pub struct Footing {
     pub ground: Option<DVec3>,
 }
 
-/// Steers character `index` for the next step: towards `walk` (m/s along the ground; `up`
-/// the local vertical), jumping if asked and standing (swimming up, in water). `water` is
-/// how deep its centre is under the sea's surface (m; none: no sea). Its reactions on the
-/// bodies it stands on go into `reactions` (take them off after the step: [`release`]).
+/// Steers character `index` for the next step: towards `walk` along the ground (`up` local vertical), jumping if standing (swimming up in water). `water`: centre depth under the sea (m; none: no sea); `pressed`: environmental load along the ground this step (N, for a settled stance's grip, `stance`). Reactions on bodies it stands on go into `reactions` (off after: [`release`]).
 pub fn steer(
     world: &mut World,
     index: usize,
     intent: Intent,
     (up, water): (DVec3, Option<f64>),
+    pressed: f64,
     reactions: &mut Vec<Reaction>,
 ) -> Footing {
     let (walk, jump) = (intent.walk, intent.jump);
@@ -270,8 +268,9 @@ pub fn steer(
         let (wanted, going) = (legs::most(along(walk), MOST_SPEED), along(v - ground_v));
         let stop = usize::from(intent.stopping && wanted == DVec3::ZERO);
         let still = wanted == DVec3::ZERO && !intent.stopping && !jump;
-        let stance_c =
-            stance::stance_c((world, index, up, still, v, ground_v, going, legs, mass, q));
+        let stance_c = stance::stance_c((
+            world, index, up, still, v, ground_v, going, legs, mass, q, pressed,
+        ));
         let c = stance_c.unwrap_or(MASS / [RESPONSE.0, RESPONSE.1][stop]);
         let stride = legs::most((wanted - going) * c, STRIDE_MOST);
         // The foot's force within the friction cone of the ground under it.
@@ -292,7 +291,6 @@ pub fn steer(
             ground: Some(n),
         };
         force = footing.legs - up * legs;
-        // A stance is carried by the strut's walk, no load left; else as before.
         let leg = (leg.expect("standing"), &hit);
         force = match (stance_c.is_some(), slides, hit.body.is_some()) {
             (true, _, _) => feet::walks(world, leg, (up, DVec3::ZERO), (c, legs, mu)),

@@ -219,7 +219,14 @@ fn it_stops_from_a_walk_or_a_run_within_a_second() {
             ..Intent::default()
         };
         for k in 0..120 {
-            steer(&mut world, c, stopping, (DVec3::Y, None), &mut reactions);
+            steer(
+                &mut world,
+                c,
+                stopping,
+                (DVec3::Y, None),
+                0.0,
+                &mut reactions,
+            );
             world.step();
             release(&mut world, &mut reactions);
             let v = world.bodies[c].structure.velocity[0];

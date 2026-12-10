@@ -174,7 +174,8 @@ impl Predicted {
         if let Some(a) = around.as_mut() {
             a.push(world);
         }
-        character::steer(world, 0, act, (up, water), &mut reactions);
+        let pressed = around.as_ref().map_or(0.0, |a| a.pressed_along(0, up));
+        character::steer(world, 0, act, (up, water), pressed, &mut reactions);
         let work = |w: &World| -> u64 { w.bodies.iter().map(|b| b.solver.iterations_total).sum() };
         let before = work(world);
         world.step();
