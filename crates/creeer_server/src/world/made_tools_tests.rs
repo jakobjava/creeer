@@ -80,6 +80,20 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
     let mut made = Some(made_axe());
     let along = tree.crown_base + 1.0;
+    // Branches still on the felled part(s): the made axe's progress, counted physically.
+    let branches_left = |w: &ServerWorld| {
+        w.trees
+            .parts
+            .values()
+            .map(|p| {
+                (tree.nodes.iter().enumerate())
+                    .filter(|(_, n)| n.z >= p.from && n.z < p.to)
+                    .map(|(k, n)| n.branches.len().saturating_sub(p.off(k)))
+                    .sum::<usize>()
+            })
+            .sum::<usize>()
+    };
+    let before = branches_left(&w);
     // (Through, measured: 221 blows, the binding holding all the while; 20 here for CI.)
     for _ in 0..20 {
         let Some((&id, part)) =
@@ -134,7 +148,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         !notes.iter().any(|(_, n)| n.contains("% through")),
         "a percentage note remains: {notes:?}"
     );
-    let progressed = w.trees.bucks.values().any(|c| c.removed() > 0.0)
+    let progressed = branches_left(&w) < before
         || !w
             .trees
             .parts
