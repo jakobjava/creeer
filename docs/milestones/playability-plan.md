@@ -1,6 +1,6 @@
 # G2.11 plan: playability
 
-Status: **in progress** (planned 2026-11-13). Branch `g2`. G2 does not close before this does.
+Status: planned 2026-11-13; **merged into `main`** as part of "G2: building system, playability & G2P" (`6543bd4`, 2026-12-06). Follow-ups awaiting the user's play are in `status.md`.
 
 ## Why
 

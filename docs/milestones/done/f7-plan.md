@@ -1,6 +1,7 @@
 # F7 plan: scale and hardening
 
-Status: **done** (2026-10-18): branch `f7`, squash-merged into main as "F7". Evidence: `docs/physics/f7-validation.md`.
+Status: **done** (2026-10-18): branch `f7`, squash-merged into main as "F7". Evidence: `docs/validation/f7-validation.md`.
+**Landed:** `main` "F7: scale and hardening" (`cf52443`, 2026-10-18).
 
 F7 is the last milestone of Phase A. It makes the foundation hold at the scale of a real game: a planet with players far apart, factories that keep working when nobody is near them, content that comes from data packs anyone can write, and numbers that hold on Windows, Linux and macOS. It ends with the **foundation gate** (plan.md §7): every validation suite green and every budget met on all three operating systems before Phase B starts.
 
