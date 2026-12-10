@@ -16,15 +16,11 @@
 //!   or forward (Harper et al. 2022, a review of horizontal deceleration).
 
 use super::gait::Gait;
-use super::skeleton::{ELBOW, SHOULDER};
+use super::skeleton::{BACK, ELBOW, NECK, SHOULDER};
 use creeer_math::det;
 use creeer_math::glam::DQuat;
 use creeer_sim::character::bones;
 use std::f64::consts::TAU;
-
-/// The joints `back` and `neck` (`bones::joints()`).
-const BACK: usize = 0;
-const NECK: usize = 1;
 
 /// An arm's swing walking at a speed (degrees): the shoulder's furthest back and forward, and
 /// the elbow's least and most bent.

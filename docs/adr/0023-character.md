@@ -1,7 +1,7 @@
 # ADR-0023: The character
 
 - **Status:** Accepted (2026-10-18), growing with G1.2's slices
-- **Context:** G1.2 (`docs/g1-plan.md`). Players were F5's test ball, pushed at its centre with a grip limit and no reaction on what it stood on. G1 needs a person: a body that walks, lands, slips, swims, flies a jetpack, falls over and gets hurt, from the physics alone (plan.md, Phase B, principle 1).
+- **Context:** G1.2 (`docs/milestones/done/g1-plan.md`). Players were F5's test ball, pushed at its centre with a grip limit and no reaction on what it stood on. G1 needs a person: a body that walks, lands, slips, swims, flies a jetpack, falls over and gets hurt, from the physics alone (plan.md, Phase B, principle 1).
 - **Builds on:** ADR-0005 (contacts), ADR-0008 (prediction), ADR-0022 (joints)
 - **Evidence:** `creeer_sim::character` and its tests, `creeer_physics::world::ray`, the play scene *crowd* (`creeer_tools play`)
 
@@ -39,7 +39,7 @@
   - A step's burn is its push over the exhaust's speed (Isp·g₀).
   - The body steps with half of it spent (the mean mass: Tsiolkovsky to second order) and ends the step without it.
   - Its momentum's share leaves with the gas.
-  - `character::refill` fills the tank: on creative servers only (re-planned 2026-10-22: no landing pod; in survival nothing refills it, `docs/g1-plan.md` G1.6b).
+  - `character::refill` fills the tank: on creative servers only (re-planned 2026-10-22: no landing pod; in survival nothing refills it, `docs/milestones/done/g1-plan.md` G1.6b).
 - **Attitude jets** damp the body's spin while it thrusts (at most 30 N·m from a pair at 0.3 m, paid in gas): EVA in free fall holds still.
 - **The input.** `AvatarInput.thrust`: a fraction of the most push, in the world's frame, delta-coded as the walk is. In the client it is held Ctrl while walking: up, leaning the way WASD goes.
 - **The tank's level.** The server tells each player their character's gas with every snapshot round (`ServerMessage::Own`), for the HUD (G1.9) and for the prediction, which sets its body's mass from it at each correction.
@@ -281,3 +281,87 @@ In *crowd* (full length), player 5 jumped (2.69 m/s up, the jump's own 2.8), met
 
 ### Not settled (G2P P1, `plan.md`)
 *crowd*'s player 5 still rises after tipping over the crate: 0.82 m, at up to 2.35 m/s and 596 J, against 1.1 m, 3.93 m/s and 1,024 J without the limit; it still falls (tick 1760). The legs are one vertical ray, and leant 40° over the crate they push straight up. At 2.35 m/s their line still allows 1.2 kN, above the body's weight. An option to measure there: the legs' most scaled by how upright the body is, nothing at the knocked-down lean of 45°.
+
+## Amended 2026-12-10: facing and turning, as the player meets them
+
+The user, playing: "the movement system feels very wrong (the body turns weirdly)". The
+simulated body does not turn about the vertical (above, deliberately), so facing is drawn:
+`creeer_client::animate`. Measured per frame (yaw of pelvis, trunk, head and each foot, and a
+planted sole's corners while they touch), before:
+
+| What the player did | Measured before |
+|---|---|
+| Flick the view 180° standing still | The body **never turned** (final error 180°): the heading was a vector normalised-lerped to the way wanted, and exactly opposite vectors lerp through zero — shrunk, never crossing. Near 180° it crawled, then whipped through the crossing |
+| Turn the view 90° slowly standing | Pelvis, trunk, head and both feet at *identical* yaw every frame; the planted soles spun in place with the body (a corner moving 17 mm in one frame, 60 fps) and only stepped round past ~70° of twist, when their spots had moved 15 cm |
+| Strafe / walk backwards (seen by others, and one's own body in third person with empty hands) | The whole body turned to the *velocity* at up to 7.6° a frame (458°/s), flipping round for a strafe or a reversal; walking backwards it faced forwards only by the opposite-vector standstill above |
+| Mouse jitter ±3° | The whole body, planted feet included, followed it |
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Huxham, Goldie and Patterson, "The components of the turning task in multiple steps" (*Gait & Posture* 28, 2008) | A 180° turn in place takes people 3–5 steps, each footfall carrying the pelvis a few tens of degrees with the head and trunk already turned into it | The pelvis waits at a foot's hip twist for that foot to step round (below); a standing about-face settles in ~2.4 s over 6 small steps, in their range |
+| Gaze-shift studies (Tomlinson & Bahill 1982 and successors) | Large head turns peak at several hundred degrees a second, small ones gently: the head's rate scales with the shift | The head twist is a critically damped spring: a flick leads at up to ~6 rad/s, a glance barely moves it. Small mouse jitter (±3°) now moves the head 0.9° and the pelvis not at all |
+| Unreal Engine's turn-in-place and aim offset; Red Dead Redemption 2's turn-in-place | The aim leads, the torso twists within a limit, and only past it does the root turn, stepping the feet round; the offset unwinds as the root arrives | Taken as the shape (head, then trunk, then pelvis), with Creëer's own joint limits for the shares and stepping feet from the gait, not an authored turn animation |
+| American Academy of Orthopaedic Surgeons, *Joint Motion* (1965); the ragdoll's joint table (`LINKS`) | Hip rotation about 35–45° a side in life; the ragdoll's hip ball allows ±0.6 rad twist, the back ±0.5, the neck ±1.0 | The shares are the ragdoll's own (`bones::joint_twist`): drawn within limits the simulated body has (Law 4), no new constants for angles. The pivot step triggers at ¾ of the hip's twist |
+| Exanima, Boneworks, Rainbow Six Siege's lean (physics-driven bodies) | Bodies turn because feet step and friction holds them; nobody spins a planted sole | Facing stays drawn (the simulated box does not turn, above), but a planted foot now keeps the yaw it landed with and only turns in the air, and the pelvis cannot twist across it past its hip's limit |
+
+### Decision (`creeer_client::animate::facing`, the feet, `people.rs`)
+
+- **Attention, in order:** where the eyes look (one's own body in first *and* third person:
+  strafing and backpedalling keep facing the view), else the way travelled, else what is held
+  (past the old 30° deadband, within which the arms reach aside). Other players' bodies still
+  take the way travelled: their view is not replicated (Limits, below).
+- **Signed angles about the body's up**, shortest arc, so the long way round across ±180°
+  cannot happen; exactly opposite, the turn goes the way the pelvis was already turning.
+- **Head, then trunk, then pelvis:** the error past the deadband is taken first by the neck
+  (spring 12/s) and back (8/s) twists within the ragdoll's limits, critically damped. Standing,
+  the pelvis leaves a *comfortable* half of the twists to them (a side glance stays a glance)
+  and turns only past that, at most 1.2 rad/s; walking, it aligns with the way taken at most
+  3.0 rad/s, scaled between by speed. The rate is reached smoothly (a lagged, proportional ask,
+  critically damped) and the pelvis never steps past its remaining error.
+- **The pelvis waits for the feet:** turned no further across a planted foot than ¾ of the
+  hip's twist; the foot then steps round (the strayed test gains the yaw across it, a tenth
+  inside the clamp so it steps before the pelvis is held), hurried gracefully (×2 in-place
+  steps, eased in: an un-eased doubling spiked a hand bone at 26 rad/s at 144 fps).
+- **A planted foot keeps its yaw:** `Foot::facing`, latched at landing, used for its roll and
+  its pointing while it stands; in the air it turns from as it lifted to the way faced. Before,
+  both were the body's heading, so a sole spun under a turning body.
+
+### Measured after (`animate/turning_tests.rs`, 60 fps, flat ground)
+
+| Scenario | Head | Pelvis | Planted sole |
+|---|---|---|---|
+| Standing 180° flick, held | round (within 0.25 rad) 2.35 s after the flick, twist peaking at the neck+back limit (1.50 rad), never past | settles 43° short (the comfortable half left to the twists); steps at most the 1.2 rad/s cap (0.020 rad/frame measured) | contact corners at most 1.0 mm/frame; 6 pivot steps |
+| Standing 90° over 3 s | follows the view | 43° short at the end | at most 1.0 mm/frame; feet step round (2 steps) instead of twisting ~70° in place |
+| Walk, stop, walk back (no view told) | twists to the 1.50 rad limit mid-turn | at most the 3.0 rad/s cap (0.050 rad/frame); faced the new way by the end | at most 1.3 mm/frame |
+| Strafe sideways past a fixed view | square to the view throughout | range 0.00 rad (never follows the travel) | at most 1.3 mm/frame |
+| View jitter ±3° at 3 Hz | 0.9° | 0.00 rad range | still (0.000 m/frame) |
+| Walking, view turns 90° | follows the view | at most the walking cap | at most 1.2 mm/frame |
+
+Before, the same harness measured planted-corner motion of 17 mm/frame (slow turn), 36 mm
+(walk reversal, instantaneous start), a pelvis jump of 7.6°/frame on strafing, and no turn at
+all on the exact 180°. Straight walking is unchanged (the slope suite: soles within 1 cm of
+the ground, a planted sole slides under 1 mm). First person: the eyes still follow the drawn
+head (`planet_camera::Eyes`); with the head now leading the pelvis, the eye leads too — to be
+felt in play (the report lists what to try).
+
+### Measured and rejected
+
+| Tried | Measured | Why not |
+|---|---|---|
+| The pelvis turns only what is past the *full* twist capacity (86°) | A sustained 90° side-look left the trunk at its anatomical limit forever (pelvis error 86°), and a strafe left the torso twisted 86° to the travel | Standing keeps only a comfortable half of the twists; walking, none |
+| The pivot clamp without the strayed precedence fixed | Deadlock: the clamp held the spot displacement under the settle threshold, so the pace stayed 0 and the pelvis waited at 26° forever (final error 154° measured) | `settled` yields to `strayed` (a foot across the way faced steps round) |
+| The in-place hurry applied at once (×2 phase rate) | At 144 fps a hand bone spiked at 26.3 rad/s over its neighbours at the settle transition (gate 13) | The hurry is eased in over ~0.15 s and not applied while stopping |
+| Keeping the planted foot's pointing = the heading | The slow-turn slide above (17 mm/frame) | Latched at landing (Decision) |
+
+### Limits
+
+- **Other players' facing is still inferred from their travel** (and from what they hold):
+  their view direction is nowhere in the protocol (`AvatarInput` carries no look; snapshots
+  carry the simulated body's rotation, which never yaws). A player strafing or backpedalling
+  is seen to turn to it, in step pulses, rather than keeping facing their view as they see
+  themselves. Sending the look (a quantised yaw in `AvatarInput`, stored server-side and
+  replicated with the snapshot) is recorded in `docs/future-improvements.md`.
+- The pelvis's turn while walking a tight corner is bounded by the stepping feet (¾ hip twist
+  a step); the head and trunk lead into the corner meanwhile, as people do.

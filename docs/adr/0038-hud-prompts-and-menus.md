@@ -1,7 +1,7 @@
 # ADR-0038: The HUD, prompts and menus
 
 - **Status:** accepted (G2.11, stream A3, 2026-11-13).
-- **Context:** the user, after playing G2: the building system was "so unusable that I can't even tell you what to change"; the game "plays horrible" (`docs/playability-plan.md`). Much of it is that the game does not tell the player what they can do, which key does it, or why something was refused. Keys had piled up over the milestones with nothing on screen explaining them.
+- **Context:** the user, after playing G2: the building system was "so unusable that I can't even tell you what to change"; the game "plays horrible" (`docs/milestones/playability-plan.md`). Much of it is that the game does not tell the player what they can do, which key does it, or why something was refused. Keys had piled up over the milestones with nothing on screen explaining them.
 - **Builds on:** ADR-0026 (the look; `docs/art-style.md` §10, the UI's palette), ADR-0027 (reach, aiming), ADR-0028 (items and the inventory), ADR-0036 (holding by hand), plan.md principle 13 (precision is technology: the screen shows what a person on site would know).
 - **Evidence:** `crates/creeer_client/src/{bindings,bindings_keys,prompts,hud,hud_seen,hud_shot,settings}.rs` and their tests; `crates/creeer_client/src/app/input.rs`; frames `creeer_client --planet <view> <file.png> --hud` (`hud_shot.rs`).
 

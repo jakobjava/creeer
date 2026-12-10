@@ -1,6 +1,6 @@
 # ADR-0045: Composable mechanical power primitives
 
-- **Status:** In progress (G3.1, 2026-12-07; `docs/g3-plan.md`)
+- **Status:** In progress (G3.1, 2026-12-07; `docs/milestones/g3-plan.md`)
 - **Context:** With G2 timber structures and G3.0 pen-and-paper 2D drafting in place, players need mechanical power to hoist heavy loads (granite blocks, timber beams), run hammers/saws, and harvest wind or water energy. Rather than adding prebuilt magic machine blocks (Windmill, Water Wheel, Crane, Sawmill), G3.1 provides a small set of KSP-like physical primitives that bolt onto any G2 structure and run on `creeer_mech::Drivetrain`.
 - **Builds on:** F6.4 (`creeer_mech::Drivetrain`), F6.6 (`creeer_sim::surroundings` wind & sea), ADR-0033 (fastened structures), ADR-0038 (HUD, prompts, bindings), ADR-0044 (2D drafting & staking).
 - **Evidence:** `crates/creeer_sim/src/mech_world/` (`mod.rs`, `types.rs`, `solver.rs`, `work.rs`, `tests.rs`); `crates/creeer_net/src/message/mech.rs`; `crates/creeer_server/src/world/mech.rs`; `crates/creeer_client/src/mech_view.rs`, `mech_ui.rs`, `mech_aim.rs`.

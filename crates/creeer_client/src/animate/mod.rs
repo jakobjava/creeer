@@ -10,6 +10,7 @@
 //! there. Nothing is sent: it is drawn from what the client already has.
 
 mod arms;
+mod facing;
 pub mod feet;
 pub mod gait;
 pub mod grasp;
@@ -57,6 +58,13 @@ struct State {
     /// How fast it rises in flight (m/s), as a body falling freely from its leap.
     flight: f64,
     heading: DVec3,
+    /// The pelvis's yaw rate about the body's up (rad/s, signed), and the trunk's and head's
+    /// twists from square (rad, each with its rate): how facing turns (`facing.rs`).
+    pelvis_rate: f64,
+    twist: [f64; 4],
+    /// How much faster than its gait in-place steps hurry (1 to 2, smoothed): turning round
+    /// steps small and quick, as people pivot, without the stride's rate jumping (`stand.rs`).
+    haste: f64,
     /// Its acceleration along the way it faces (m/s²), as the trunk leans into it.
     ahead: f64,
     /// Through the stride: 0 the right foot lands, 0.5 the left.
@@ -233,6 +241,9 @@ impl State {
             leapt: false,
             flight: 0.0,
             heading: orientation * DVec3::Z,
+            pelvis_rate: 0.0,
+            twist: [0.0; 4],
+            haste: 1.0,
             ahead: 0.0,
             phase: 0.0,
             feet: None,
@@ -269,3 +280,7 @@ mod tests;
 #[cfg(test)]
 #[path = "probe_tests.rs"]
 mod probe_tests;
+
+#[cfg(test)]
+#[path = "turning_tests.rs"]
+mod turning_tests;

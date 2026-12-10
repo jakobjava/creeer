@@ -1,7 +1,7 @@
 # ADR-0014: Fluids, air and water
 
 - **Status:** Accepted (2026-10-17)
-- **Context:** F6.6 (`docs/f6-plan.md`). Pipe networks of liquids and gases that carry what flows in them; planets' atmospheres; air on panels, wings and bluff bodies; oceans, buoyancy and flooding. Budgets on the minimum-spec CPU, per 60 Hz tick: 5,000 pipe segments 1 ms, 1,000 aero panels 0.2 ms, 200 floating bodies 0.2 ms.
+- **Context:** F6.6 (`docs/milestones/done/f6-plan.md`). Pipe networks of liquids and gases that carry what flows in them; planets' atmospheres; air on panels, wings and bluff bodies; oceans, buoyancy and flooding. Budgets on the minimum-spec CPU, per 60 Hz tick: 5,000 pipe segments 1 ms, 1,000 aero panels 0.2 ms, 200 floating bodies 0.2 ms.
 
 ## Decision
 

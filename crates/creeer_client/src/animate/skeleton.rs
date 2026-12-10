@@ -14,6 +14,8 @@ pub const THIGH: [usize; 2] = [6, 12];
 pub const SHANK: [usize; 2] = [7, 13];
 pub const FOOT: [usize; 2] = [8, 14];
 /// The joints, by index in `bones::joints()`.
+pub const BACK: usize = 0;
+pub const NECK: usize = 1;
 pub const SHOULDER: [usize; 2] = [2, 8];
 pub const ELBOW: [usize; 2] = [3, 9];
 pub const HIP: [usize; 2] = [5, 11];
@@ -211,8 +213,10 @@ pub fn limb(
 /// A leg placed by inverse kinematics: its hip joint at `hip` (world), the knee bent about its
 /// hinge until the ankle can reach `ankle`, the leg then turned at the hip to reach it with
 /// the knee's hinge across the way the person faces (`forward`, with `up`), and the foot flat
-/// on ground of normal `ground`. The leg at rest gives the model at rest exactly. Returns the
-/// thigh's, shank's and foot's bones, and how far the ankle fell short.
+/// on ground of normal `ground` pointing `foot_forward` (the way this foot points, which while
+/// planted is its own, not the body's: a sole grips the ground). The leg at rest gives the
+/// model at rest exactly. Returns the thigh's, shank's and foot's bones, and how far the ankle
+/// fell short.
 pub fn leg(
     side: usize,
     hip: DVec3,
@@ -220,6 +224,7 @@ pub fn leg(
     forward: DVec3,
     up: DVec3,
     ground: DVec3,
+    foot_forward: DVec3,
 ) -> ([Frame64; 3], f64) {
     let joints = bones::joints();
     let rest = [
@@ -231,9 +236,9 @@ pub fn leg(
     let bend = knee_for(side, (ankle - hip).length());
     let side_axis = up.cross(forward).try_normalize().unwrap_or(DVec3::X);
     let ([thigh, shank], reached) = limb(rest, bend, (hip, ankle), side_axis, -up);
-    // The foot: its up the ground's normal, its forward the person's along the ground.
+    // The foot: its up the ground's normal, its forward this foot's along the ground.
     let n = ground.try_normalize().unwrap_or(up);
-    let ahead = across(forward, n, forward);
+    let ahead = across(foot_forward, n, foot_forward);
     let foot_turn = frame_turn(DVec3::Y, DVec3::Z, n, ahead);
     let foot = Frame64::new(reached - foot_turn * a, foot_turn);
     ([thigh, shank, foot], (ankle - reached).length())

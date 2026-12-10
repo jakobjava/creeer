@@ -1,6 +1,7 @@
 # G1 plan: player & interaction
 
 Status: **done** (2026-10-23; planned 2026-10-18). Branch `g1`, squash-merged into main as "G1"; the demo played by the user.
+**Landed:** `main` "G1: player & interaction" (`aba29df`, 2026-10-23).
 
 G1 is the first gameplay milestone. The loop it makes playable: **start with nothing but the clothes you wear, gather stones and wood, make your first tools, fell a tree, dig ore, carry both home, with friends.** It turns F5's test ball into a person with a body, gives that person hands and tools, makes the planet's rock and trees something to take apart, and gives the game its look.
 

@@ -1,13 +1,13 @@
 # ADR-0033: Fastened joints
 
 - **Status:** In progress (G2.1 built 2026-10-23; G2.2 adds the laws from the fasteners' data)
-- **Context:** G2 (`docs/g2-plan.md`). Buildings are built by hand: parts are fastened where they touch, with nails, pegs and lashings, and later bolts and welds. A building stands or falls by its members and its joints. Each joint's stiffness, slip, strength and failure must come from what fastens it.
+- **Context:** G2 (`docs/milestones/done/g2-plan.md`). Buildings are built by hand: parts are fastened where they touch, with nails, pegs and lashings, and later bolts and welds. A building stands or falls by its members and its joints. Each joint's stiffness, slip, strength and failure must come from what fastens it.
 - **Builds on:** ADR-0004 (the implicit structure step as an energy minimisation), ADR-0005 (members' plasticity and fracture)
 - **Evidence:** `creeer_physics::structure::fastened` (law → equivalent member), `element.rs` (a joint's measures), `plastic.rs` (withdrawal), tests `structure/fastened_tests.rs` and `element_tests.rs` (gradients of a joint against finite differences)
 
 ## Prior work
 
-The survey is in `docs/g2-plan.md` ("Prior work"); what decided this ADR:
+The survey is in `docs/milestones/done/g2-plan.md` ("Prior work"); what decided this ADR:
 
 | Source | What it does | For Creëer |
 |---|---|---|
@@ -317,7 +317,7 @@ Found building the bridge site's deck (ADR-0039): a player's J could not nail tw
 
 **With it, at the bridge site** (`client::bridge_bench`, the builder holding the post beside the built footbridge; ADR-0043's gate, ceilings 52 and 52 lossless, 53 and 49 over the slow link): her client's most Newton iterations in a tick and its 99th percentile, 514 and 132 → 47 and 47 lossless, 48 and 44 over the slow link (what the gate was set from before the wood was fixed): the deck's nails no longer let go under the held post.
 
-**Validation** (`structure/withdrawal_tests.rs`; `docs/physics/g2p-validation.md`), a 4 × 100 mm nail through 50 mm of C24 into 50 mm more (withdrawal 705.6 N, last slip 20 mm):
+**Validation** (`structure/withdrawal_tests.rs`; `docs/validation/g2p-validation.md`), a 4 × 100 mm nail through 50 mm of C24 into 50 mm more (withdrawal 705.6 N, last slip 20 mm):
 
 | Test | Before | After |
 |---|---|---|

@@ -7,7 +7,7 @@ use creeer_electric::{
 };
 use creeer_math::sparse::Complex;
 
-/// Budgets on the minimum-spec CPU (docs/f6-plan.md): a 10,000-node DC/transient network
+/// Budgets on the minimum-spec CPU (docs/milestones/done/f6-plan.md): a 10,000-node DC/transient network
 /// and a 2,000-bus AC grid, each 1 ms a tick.
 const DC_BUDGET_MS: f64 = 1.0;
 const AC_BUDGET_MS: f64 = 1.0;

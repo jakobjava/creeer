@@ -1,4 +1,4 @@
-//! The steel play scenes of G2.8 (`docs/g2-plan.md`): structures at the reference load.
+//! The steel play scenes of G2.8 (`docs/milestones/done/g2-plan.md`): structures at the reference load.
 //!
 //! - *tower*: a 20-storey steel frame of about 20,000 beams (17 × 20 × 17 bays of 3 m, round
 //!   tubes, welded), standing on its columns, at rest.

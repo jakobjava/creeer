@@ -1,7 +1,7 @@
 # ADR-0024: Piles and ragdolls (P1)
 
 - **Status:** Second pass done (2026-10-23, the user's "targeted pass"); its time gates not met, what remains measured and recorded (*Second pass*, at the end)
-- **Context:** P1 of the performance track (plan.md, `docs/g1-plan.md` G1.8), brought forward after G1.2d: knocked-down players took the play scene *crowd* to 11.9 ms p99 and 58 ms worst (gates 2 and 5 ms). This ADR records what was measured on the way, kept or not, as the work goes.
+- **Context:** P1 of the performance track (plan.md, `docs/milestones/done/g1-plan.md` G1.8), brought forward after G1.2d: knocked-down players took the play scene *crowd* to 11.9 ms p99 and 58 ms worst (gates 2 and 5 ms). This ADR records what was measured on the way, kept or not, as the work goes.
 - **Builds on:** ADR-0005 (contacts, the energy guard, friction's lagged normal forces), ADR-0017 (fast ticks without loss), ADR-0022 (joints), ADR-0023 (the character)
 - **Evidence:** `creeer_tools play` with `PLAY_TRACE` (now with the physics' phases when built with `--features creeer_physics/profile`); a replay of single dumped steps (below)
 
@@ -70,7 +70,7 @@ The bench's whole runs, case by case: four cases come to rest within 2–3 s and
 - **Where:** along the crate's load path. Leaving one pair's contacts out of a step at a time, the crate on a forearm (1, 8), the forearm on a shank (8, 15) and that shank on the ground (15, ground) each break the cycle; the others (7, 13), (8, 14), (10, ground) do not. Over 300 steps the forearm and the other shank (8, 14) change their contacts every step (face patch found, then none), (8, 15) in 181 and (7, 13) in 110.
 - **Not the feature choice alone:** Gregorius's bias for coherent contacts (Valve, 2015: prefer faces over edges and one face over the other; Box2D's tolerance likewise), 0.5 and 2 mm here against A's and B's faces and the edges, leaves the surplus as it was, from the same states. What the step freezes besides (each patch's clipped domain, its incident face, its corners) is measured at the step's start; at its end the contacts found anew describe the same pose differently.
 
-This is the review's W2 and W8 (`docs/physics/review-2026-10-18.md`): contacts whose description follows the iterate within the step, and persists across steps, so that the step's minimum is a rest of the contacts as found there. On the bench's seven cases, had the three rested as the other four did, it would have taken about 2.3 s instead of 5.5.
+This is the review's W2 and W8 (`docs/validation/review-2026-10-18.md`): contacts whose description follows the iterate within the step, and persists across steps, so that the step's minimum is a rest of the contacts as found there. On the bench's seven cases, had the three rested as the other four did, it would have taken about 2.3 s instead of 5.5.
 
 **Corrected on a family of 24 (`ragdoll_rest_bench`, the same day).** The seven cases were too few: every change moved the restlessness from one case to another. Over 24 drops 17 rest within 10 s (23.6 s in all), and the restless ones have more than one cause:
 
@@ -179,7 +179,7 @@ About 8 % in all (5,276 → about 4,900 ms). Realism is untouched: nothing was l
 
 **Rejected or set aside**, each with its numbers in the tables above and its patch beside this ADR: the joint tree (6.5 % slower alone: friction refreshes with the joints), crossed edges kept from step to step (no gain on 24 cases), friction in the ragdoll's joints (rest, but 14 % at most; its torques want biomechanics), the joints' outer product by index (slower), the joint system's buffers reused (`rigid-system-buffers.patch`: bit-identical, 6 % slower: 5,143–5,258 ms against 4,856–4,965).
 
-**Back to G1.8** (`docs/g1-plan.md`), each from the facts measured here: friction within Newton's iterations together with the joint tree (the refreshes wait on both: 35–43 % of a ragdoll's iterations), contacts whose description follows the iterate and persists (the see-saw, the found-anew surplus), the ragdoll's passive joint resistance from biomechanics, the rock pile's targets, large groups across cores.
+**Back to G1.8** (`docs/milestones/done/g1-plan.md`), each from the facts measured here: friction within Newton's iterations together with the joint tree (the refreshes wait on both: 35–43 % of a ragdoll's iterations), contacts whose description follows the iterate and persists (the see-saw, the found-anew surplus), the ragdoll's passive joint resistance from biomechanics, the rock pile's targets, large groups across cores.
 
 **The *crowd* work gate** (4,730 iterations against 490): re-set to the measured value a tenth above, 5,200, by the user's decision (2026-10-18; `play/tests.rs`); G1.8 brings it back down. Its time gates (p99 ≤ 2 ms, worst ≤ 5 ms in `cargo xtask perf`) stay, unmet, for G1.8.
 
@@ -291,7 +291,7 @@ The gates (*crowd* and the rock pile: worst ≤ 5 ms, p99 ≤ 2 ms) are not met.
 
 ## After G1 (2026-10-23): what the new play scenes measured
 
-G1.10 added *lumberjack*, *quarry* and *toolmaking* (`docs/g1-plan.md`). Measured at full length on the development machine (p50 / p99 / worst):
+G1.10 added *lumberjack*, *quarry* and *toolmaking* (`docs/milestones/done/g1-plan.md`). Measured at full length on the development machine (p50 / p99 / worst):
 
 | Scene | Times (ms) | Where the time goes |
 |---|---|---|
@@ -304,7 +304,7 @@ Tried for the trunks: rings every 1 m instead of 3 m (to make their faces shorte
 
 ## G2.0: rest (2026-10-23)
 
-G2.0's task: felled trunks lying on the terrain never come to rest (`docs/g2-plan.md`). The prior work was surveyed before any change (the plan's G2.0 entry): persistent manifolds with feature identity (Box2D, Bullet, Jolt, PhysX), contacts born with no energy, guards that do not zero velocities, clean terrain manifolds, friction regularisation, island sleep.
+G2.0's task: felled trunks lying on the terrain never come to rest (`docs/milestones/done/g2-plan.md`). The prior work was surveyed before any change (the plan's G2.0 entry): persistent manifolds with feature identity (Box2D, Bullet, Jolt, PhysX), contacts born with no energy, guards that do not zero velocities, clean terrain manifolds, friction regularisation, island sleep.
 
 ### How it was measured
 

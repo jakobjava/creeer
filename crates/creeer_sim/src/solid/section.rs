@@ -1,9 +1,9 @@
 //! Topology & structural cross-section analysis for [`SolidBody`]:
 //! - `connected_components`: shared-face polygon-overlap adjacency splits severed pieces cleanly
 //!   into independent bodies.
-//! - `slice_section`: exact planar cross-section area, centroid, and second moments for
-//!   Eurocode-5 bending/compression fracture (`σ = N/A + M/W >= f_bending`) so trees and beams
-//!   snap naturally under load without special-cased felling scripts.
+//! - `slice_section`: exact planar cross-section area, centroid, second moments and outline
+//!   polygons, judged by the plastic stress block (`plastic.rs`, ADR-0047) so trees and beams
+//!   go over under load without special-cased felling scripts.
 
 use super::SolidBody;
 use super::clip::ConvexCell;
@@ -36,41 +36,39 @@ pub struct CrossSection {
     pub i_uv: f64,
     /// Extreme vertices of the cross-section in `(u, v)` coordinates (m).
     pub vertices: Vec<DVec2>,
+    /// The cross-section as one outline polygon per sliced cell, in `(u, v)` coordinates (m):
+    /// what the plastic stress block (`plastic.rs`) integrates over.
+    pub polygons: Vec<Vec<DVec2>>,
 }
 
 impl CrossSection {
-    /// Structural utilisation (`>= 1.0` fractures) under an axial compressive load `weight` (N)
-    /// whose resultant acts at `load_at` in the section's `(u, v)` coordinates, with bending
-    /// strength `f_bend` (Pa) and compressive strength `f_comp` (Pa).
+    /// Structural utilisation (`>= 1.0` the section lets go) under an axial compressive load
+    /// `weight` (N) whose resultant acts at `load_at` in the section's `(u, v)` coordinates,
+    /// with tensile (bending) strength `f_bend` (Pa) and compressive strength `f_comp` (Pa)
+    /// along the grain: the plastic stress block of `plastic.rs`.
     pub fn utilisation(&self, weight: f64, load_at: DVec2, f_bend: f64, f_comp: f64) -> f64 {
-        if self.area <= 1e-9 || self.vertices.is_empty() {
-            return f64::INFINITY;
-        }
-        let sigma_c = weight / self.area;
-        let ecc = load_at - self.centroid;
-        // Moment vector in (u, v) plane: M_u = weight * ecc.y, M_v = -weight * ecc.x.
-        // Bending stress at r = (du, dv) from centroid: σ_m(r) = (M_u * dv - M_v * du) / I
-        // Solved cleanly via the 2×2 second-moment matrix [I_vv  I_uv; I_uv  I_uu] * k = weight * ecc.
-        let det_i = self.i_vv * self.i_uu - self.i_uv * self.i_uv;
-        if det_i <= 1e-18 {
-            return f64::INFINITY;
-        }
-        let ku = (self.i_uu * ecc.x - self.i_uv * ecc.y) * weight / det_i;
-        let kv = (self.i_vv * ecc.y - self.i_uv * ecc.x) * weight / det_i;
-        let max_bend = self
-            .vertices
-            .iter()
-            .map(|&p| {
-                let r = p - self.centroid;
-                (ku * r.x + kv * r.y).abs()
-            })
-            .fold(0.0f64, f64::max);
-        sigma_c / f_comp.max(1.0) + max_bend / f_bend.max(1.0)
+        super::plastic::utilisation(
+            &super::plastic::PlasticSection {
+                polygons: &self.polygons,
+                centroid: self.centroid,
+                jxx: self.i_vv,
+                jyy: self.i_uu,
+                jxy: self.i_uv,
+            },
+            weight,
+            load_at,
+            f_bend,
+            f_comp,
+        )
     }
 
     /// Pivot point (in `(u, v)`) and unit fall direction (in `(u, v)`) when the section goes over
-    /// under a load eccentric at `load_at`: folds along the asymmetric-bending curvature vector
-    /// `I⁻¹ · ecc` (perpendicular to the thin holding hinge, Timoshenko).
+    /// under a load eccentric at `load_at`: the way the stress rises (`I⁻¹ · ecc`, Timoshenko).
+    /// The pivot is the hinge's back edge (the section's extreme against `way`), where the
+    /// holding fibres tear last: ahead of it the felled hull's base ramps up at the notch's
+    /// opening — the face cut's void — so no part of the trunk's bottom rests on the stump to
+    /// balance it upright, and the trunk turns over the hinge line toward `way` (measured in
+    /// `play::lumberjack`: a mid-section pivot let trunks stand balanced on the stump).
     pub fn hinge(&self, load_at: DVec2) -> (DVec2, DVec2) {
         let ecc = load_at - self.centroid;
         let curv = DVec2::new(
@@ -84,10 +82,17 @@ impl CrossSection {
         } else {
             DVec2::X
         };
-        // Pivot at the remaining hinge's centroid (neutral axis): by positive-definiteness of I⁻¹,
-        // `(load_at - centroid) · way > 0` whenever the load is eccentric, so gravity always
-        // exerts a positive overturning torque into the notch.
-        (self.centroid, way)
+        let back = self
+            .vertices
+            .iter()
+            .map(|&p| (p - self.centroid).dot(way))
+            .fold(f64::INFINITY, f64::min);
+        let point = if back.is_finite() {
+            self.centroid + way * back
+        } else {
+            self.centroid
+        };
+        (point, way)
     }
 }
 
@@ -184,6 +189,7 @@ impl SolidBody {
         let (mut area, mut mu, mut mv) = (0.0, 0.0, 0.0);
         let (mut i_uu0, mut i_vv0, mut i_uv0) = (0.0, 0.0, 0.0);
         let mut vertices = Vec::new();
+        let mut polygons = Vec::new();
 
         for cell in &self.cells {
             let poly = slice_cell_2d(cell, plane_p, n, u, v, d);
@@ -191,6 +197,7 @@ impl SolidBody {
                 continue;
             }
             vertices.extend_from_slice(&poly);
+            polygons.push(poly.clone());
             let m = poly.len();
             for k in 0..m {
                 let (a, b) = (poly[k], poly[(k + 1) % m]);
@@ -218,6 +225,7 @@ impl SolidBody {
             i_vv: (i_vv0 - area * centroid.x * centroid.x).max(0.0),
             i_uv: i_uv0 - area * centroid.x * centroid.y,
             vertices,
+            polygons,
         })
     }
 }

@@ -1,4 +1,4 @@
-//! The survival start (G1.6b, `docs/g1-plan.md` principle 9): a player has the clothes they wear
+//! The survival start (G1.6b, `docs/milestones/done/g1-plan.md` principle 9): a player has the clothes they wear
 //! and nothing else. No jetpack (its tank, and so its gas, is not on the body) and no tools: what
 //! they hold, they made. Dead, they start again at the spawn with nothing, and what they carried
 //! lies where they fell; nothing is refilled. A creative server hands out the jetpack and the

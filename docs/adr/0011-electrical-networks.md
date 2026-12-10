@@ -1,7 +1,7 @@
 # ADR-0011: Electrical networks
 
 - **Status:** Accepted (2026-10-17)
-- **Context:** F6.3 (`docs/f6-plan.md`). Circuits from a lamp on a battery to a factory's wiring and a town's grid: resistors and wires that heat, capacitors and inductors, sources, switches, fuses and breakers, diodes and LEDs, batteries, solar modules, DC machines; transformers and induction motors on AC grids. Joule heat goes to the thermal network (ADR-0010), torque to shafts (F6.4). Budgets on the minimum-spec CPU: a 10,000-node DC/transient network and a 2,000-bus AC grid, each 1 ms a tick.
+- **Context:** F6.3 (`docs/milestones/done/f6-plan.md`). Circuits from a lamp on a battery to a factory's wiring and a town's grid: resistors and wires that heat, capacitors and inductors, sources, switches, fuses and breakers, diodes and LEDs, batteries, solar modules, DC machines; transformers and induction motors on AC grids. Joule heat goes to the thermal network (ADR-0010), torque to shafts (F6.4). Budgets on the minimum-spec CPU: a 10,000-node DC/transient network and a 2,000-bus AC grid, each 1 ms a tick.
 
 ## Decision
 

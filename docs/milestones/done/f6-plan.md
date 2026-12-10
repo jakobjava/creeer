@@ -1,6 +1,7 @@
 # F6 plan: simulation domains
 
-Status: **done** (2026-10-17), with Lua 5.4 instead of Luau: F6.1 to F6.8 (ADR-0009 to ADR-0016; validation report `docs/physics/f6-validation.md`).
+Status: **done** (2026-10-17), with Lua 5.4 instead of Luau: F6.1 to F6.8 (ADR-0009 to ADR-0016; validation report `docs/validation/f6-validation.md`).
+**Landed:** `main` "F6: simulation domains" (`f80a629`, 2026-10-17).
 
 F6 builds the engines behind everything a player will make: what things are made of and how they react (materials & chemistry), heat, electricity, shafts and gears, fluids and air, and logic. Each one must be **realistic** (validated against analytic or reference results, conserving what nature conserves) and **fast** (each has a budget inside the 10 ms tick of plan.md §5). Each gets a sandbox scene, like F2–F5.
 
@@ -284,7 +285,7 @@ The order follows dependencies: materials first (everything needs their properti
   
   (One ADR a sub-phase, as they were written; the plan first grouped them differently.)
   
-  Validation reports go in `docs/physics/`.
+  Validation reports go in `docs/validation/`.
 
 ## Budgets at a glance (min-spec, per 60 Hz tick)
 

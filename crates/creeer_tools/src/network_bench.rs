@@ -6,7 +6,7 @@ use crate::spikes::{Better, MIN_SPEC_CORE_FACTOR, Report, p, time_ticks};
 use creeer_core::TimingStats;
 use creeer_math::sparse::{Assembly, Cholesky, Lu};
 
-/// Budget for a 10,000-node circuit step on the minimum-spec CPU (docs/f6-plan.md).
+/// Budget for a 10,000-node circuit step on the minimum-spec CPU (docs/milestones/done/f6-plan.md).
 const CIRCUIT_BUDGET_MS: f64 = 1.0;
 /// Budget for a 20,000-node thermal step (at 20 Hz: three ticks' share of 0.5 ms).
 const THERMAL_BUDGET_MS: f64 = 1.5;

@@ -1,7 +1,7 @@
 # ADR-0040: The ground, its cover, and the light on it (G2.11 A1)
 
 - **Status:** Accepted (2026-11-14). Amended 2026-11-15 (G2.11 L2): decision 7, a dug wall's bands; what a frame costs at the bridge site, and caps left out of the coarse cascades (Cost).
-- **Context:** the user's verdict after playing G2, "looks horrible" (`docs/playability-plan.md`). Frames of 2026-11-13 showed the ground one flat brown, shaded in visible triangles, with nothing on it; shadow edges stair-stepped; things not seated on the ground. `docs/art-style.md` pillars 1, 3, 4, 5, 7 and 9 were not met.
+- **Context:** the user's verdict after playing G2, "looks horrible" (`docs/milestones/playability-plan.md`). Frames of 2026-11-13 showed the ground one flat brown, shaded in visible triangles, with nothing on it; shadow edges stair-stepped; things not seated on the ground. `docs/art-style.md` pillars 1, 3, 4, 5, 7 and 9 were not met.
 - **Builds on:** ADR-0003 (render architecture, shadows, atmosphere), ADR-0006 (terrain, its levels of detail), ADR-0026 (the look, ambient occlusion), ADR-0031 (trees' ranges), ADR-0029 (loose things).
 - **Evidence:** `crates/creeer_render/src/shaders/{ground,terrain,lighting,ao_denoise,ao_sample}.wgsl`, `crates/creeer_render/src/{terrain,shadow_filter}.rs`, `crates/creeer_client/src/{ground_look,terrain_mesh}.rs`, `crates/creeer_art/src/ground.rs`, `data/flora/{ground_layers,decoratives}.ron`, `crates/creeer_terrain/src/{bands,bands_tests}.rs`. Frames: `creeer_client --planet <view> <png>` (the bridge site: `--planet bridge <png> --look side|high|rim`); cost: `--planet <view> <png> --frames 120` (GPU time per pass).
 
