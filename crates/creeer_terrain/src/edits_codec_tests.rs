@@ -84,3 +84,136 @@ fn a_brush_too_wide_to_index_still_applies_in_order() {
         Some(6)
     );
 }
+
+/// `affecting` answers from the spatial index (or a short scan for huge boxes): either
+/// way it is exactly the edits a scan of the whole log with the same predicate returns,
+/// in log order — wide brushes, sub-cell brushes and far boxes included.
+#[test]
+fn affecting_matches_a_scan_of_the_whole_log() {
+    use crate::edits::round;
+    // A small deterministic scatter of edits around the origin.
+    let mut state = 0x1234_5678u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % 2000) as f64 - 1000.0
+    };
+    let mut edits = Edits::default();
+    for k in 0..300 {
+        let c = DVec3::new(next(), next(), next());
+        let radius = [0.05, 0.4, 1.0, 3.0, 12.0][k % 5];
+        let brush = if k % 3 == 0 {
+            Brush::Capsule {
+                a: c,
+                b: c + DVec3::new(next() * 0.05, next() * 0.05, 0.0),
+                radius,
+            }
+        } else {
+            Brush::Sphere { center: c, radius }
+        };
+        edits.push(if k % 4 == 0 {
+            Edit::Fill(brush, u16::try_from(k % 7).expect("small"))
+        } else {
+            Edit::Dig(brush)
+        });
+    }
+    // One brush too wide to index (the always-scanned list).
+    edits.push(Edit::Fill(
+        Brush::Sphere {
+            center: DVec3::ZERO,
+            radius: 300.0,
+        },
+        3,
+    ));
+    let scan = |lo: DVec3, hi: DVec3, cell: f64| -> Vec<Edit> {
+        let reach = round(cell);
+        edits
+            .log()
+            .iter()
+            .filter(|e| {
+                let (blo, bhi) = e.brush().bounds();
+                e.brush().radius() >= 0.5 * cell
+                    && (blo - reach).cmple(hi).all()
+                    && (bhi + reach).cmpge(lo).all()
+            })
+            .copied()
+            .collect()
+    };
+    for (lo, hi, cell) in [
+        (DVec3::splat(-10.0), DVec3::splat(10.0), 0.125),
+        (DVec3::splat(-10.0), DVec3::splat(10.0), 4.0),
+        (DVec3::splat(-10.0), DVec3::splat(10.0), 0.0),
+        (
+            DVec3::new(-900.0, 800.0, -950.0),
+            DVec3::new(-850.0, 850.0, -900.0),
+            1.0,
+        ),
+        (DVec3::splat(-5000.0), DVec3::splat(5000.0), 32.0),
+        (DVec3::splat(1.0e6), DVec3::splat(1.0e6 + 10.0), 0.125),
+    ] {
+        assert_eq!(
+            edits.affecting(lo, hi, cell),
+            scan(lo, hi, cell),
+            "box {lo:?}..{hi:?} cell {cell}"
+        );
+    }
+}
+
+/// Meshing a chunk must not cost more because of edits a continent away: the edit log
+/// grows append-only for the life of a world, and chunk builds used to scan all of it,
+/// about seven times over. Ignored (timing): run in release with --nocapture.
+#[test]
+#[ignore = "slow: measurement: run in release with --nocapture"]
+fn mesh_chunk_cost_does_not_grow_with_far_edits() {
+    use crate::chunk::ChunkKey;
+    use crate::{Planet, Terrain};
+    use std::time::Instant;
+    let terrain =
+        Terrain::new(Planet::load(&creeer_data::Data::base(), "planets/home.ron").expect("loads"));
+    let up = DVec3::new(0.2, 0.9, -0.4).normalize();
+    let surface = up * (terrain.planet().datum.radius(up) + terrain.surface_height(up));
+    let key = ChunkKey::containing(surface, 3);
+    let (east, _) = crate::geology::deposits::tangent_frame(up);
+    let warm = |t: &Terrain| {
+        let _ = t.mesh_chunk(key);
+    };
+    let timed = |t: &Terrain| {
+        warm(t);
+        let start = Instant::now();
+        for _ in 0..20 {
+            let _ = t.mesh_chunk(key);
+        }
+        start.elapsed().as_secs_f64() * 1e3 / 20.0
+    };
+    let empty = timed(&terrain);
+    // The edits a chunk build fetches (about seven times over per chunk): timed apart
+    // from meshing itself, which would hide the scan.
+    let timed_edits = |t: &Terrain| {
+        let start = Instant::now();
+        for _ in 0..200 {
+            let _ = t.chunk_edits(key);
+        }
+        start.elapsed().as_secs_f64() * 1e3 / 200.0
+    };
+    let empty_edits = timed_edits(&terrain);
+    // 50,000 edits 100 km away: a mature world's worth of digging elsewhere.
+    for k in 0..50_000 {
+        let c = surface
+            + east * 100_000.0
+            + east * f64::from(k % 100)
+            + up * f64::from(k / 100 % 100) * 0.3;
+        terrain.edit(Edit::Dig(Brush::Sphere {
+            center: c,
+            radius: 0.2,
+        }));
+    }
+    let far = timed(&terrain);
+    let far_edits = timed_edits(&terrain);
+    println!("mesh_chunk: {empty:.3} ms empty log, {far:.3} ms with 50,000 far edits");
+    println!("chunk_edits: {empty_edits:.4} ms empty, {far_edits:.4} ms with far edits");
+    assert!(
+        far_edits < empty_edits * 4.0 + 0.05,
+        "far edits tax every chunk build: {empty_edits:.4} ms vs {far_edits:.4} ms"
+    );
+}

@@ -284,9 +284,8 @@ impl Edits {
         self.replacements
     }
 
-    /// The edits among the first `told`, replaced in their place after replacement
-    /// sequence `seq`, in log order (each once, however often it was replaced since).
-    /// One stamp per edit is retained, so this is bounded by the log.
+    /// The edits among the first `told`, replaced in their place after sequence `seq`, in
+    /// log order (each once, however often replaced since; one stamp per edit retained).
     pub fn replaced_since(&self, seq: u64, told: usize) -> Vec<usize> {
         self.replaced_at
             .iter()
@@ -297,12 +296,43 @@ impl Edits {
             .collect()
     }
 
+    /// Ids (in log order) of edits that may overlap `lo..hi` widened by `reach` (m), from
+    /// the spatial index's cells over that box plus the wide list — or every id when the
+    /// box spans more cells than the log has edits (a scan is cheaper then). Complete: an
+    /// overlapping edit is indexed at its nearest brush point's cell, in the widened box.
+    pub(crate) fn candidates(&self, lo: DVec3, hi: DVec3, reach: f64) -> Vec<u32> {
+        let (qlo, qhi) = (lo - reach - INDEX_MARGIN, hi + reach + INDEX_MARGIN);
+        let (clo, chi) = (index_cell(qlo), index_cell(qhi));
+        let span = |a: i32, b: i32| (i64::from(b) - i64::from(a) + 1) as f64;
+        let cells = span(clo.x, chi.x) * span(clo.y, chi.y) * span(clo.z, chi.z);
+        if !cells.is_finite() || cells > (self.log.len() as f64).max(256.0) {
+            return (0..self.log.len())
+                .map(|i| u32::try_from(i).expect("fewer than 4 billion edits"))
+                .collect();
+        }
+        let mut ids: Vec<u32> = self.wide.clone();
+        ids.extend(
+            (clo.z..=chi.z)
+                .flat_map(|z| {
+                    (clo.y..=chi.y)
+                        .flat_map(move |y| (clo.x..=chi.x).map(move |x| IVec3::new(x, y, z)))
+                })
+                .filter_map(|c| self.index.get(&c))
+                .flatten()
+                .copied(),
+        );
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
     /// The edits whose brush, widened by its round, overlaps the box `lo..hi` and that a grid
-    /// of `cell` metres can resolve (radius at least half a cell), in order.
+    /// of `cell` metres can resolve (radius at least half a cell), in order, from the index.
     pub fn affecting(&self, lo: DVec3, hi: DVec3, cell: f64) -> Vec<Edit> {
         let reach = round(cell);
-        self.log
-            .iter()
+        self.candidates(lo, hi, reach)
+            .into_iter()
+            .map(|i| &self.log[i as usize])
             .filter(|e| {
                 let (blo, bhi) = e.brush().bounds();
                 e.brush().radius() >= 0.5 * cell
@@ -313,8 +343,19 @@ impl Edits {
             .collect()
     }
 
-    /// The edits whose brush may contain `p`, in log order: the cell's indexed edits
-    /// merged with the wide list (both in id order, so the merge is too).
+    /// Whether any fill after edit `k` overlaps `lo..hi` (a hole's `last_near`).
+    pub fn any_fill_after(&self, k: usize, lo: DVec3, hi: DVec3) -> bool {
+        self.candidates(lo, hi, 0.0).into_iter().any(|i| {
+            let e = &self.log[i as usize];
+            let (blo, bhi) = e.brush().bounds();
+            (i as usize) > k
+                && matches!(e, Edit::Fill(..))
+                && blo.cmple(hi).all()
+                && bhi.cmpge(lo).all()
+        })
+    }
+
+    /// The edits whose brush may contain `p`, in log order (cell edits merged with wide).
     pub fn near(&self, p: DVec3) -> impl Iterator<Item = &Edit> {
         let log: &[Edit] = &self.log;
         let in_cell: &[u32] = self.index.get(&index_cell(p)).map_or(&[], Vec::as_slice);
@@ -345,9 +386,8 @@ impl Edits {
         self.near(p).fold(generated, |d, e| e.apply(p, d, round))
     }
 
-    /// The rock of the last fill among `edits` whose brush contains `p` (within `tolerance`
-    /// metres of its surface), unless a later dig took that place; `None` means the
-    /// generator's rock.
+    /// The rock of the last fill among `edits` whose brush contains `p` (within `tolerance`),
+    /// unless a later dig took that place; `None` means the generator's rock.
     pub fn material(edits: &[Edit], p: DVec3, tolerance: f64) -> Option<u16> {
         edits.iter().rev().find_map(|e| {
             (e.brush().distance(p) <= tolerance).then_some(match e {

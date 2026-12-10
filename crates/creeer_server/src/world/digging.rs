@@ -13,12 +13,12 @@ use creeer_sim::dig;
 use creeer_sim::items::{Bulk, Item, Piece};
 use creeer_sim::strike::Swing;
 use creeer_terrain::geology::rocks::Strength;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// A ledger's cell (m): blows within it dig the same spot (unless they fall in a hole).
 const SPOT: f64 = 0.5;
 /// A blow within this of a spot's hole digs that hole (m): its floor and walls.
-const IN_HOLE: f64 = 0.1;
+pub(super) const IN_HOLE: f64 = 0.1;
 /// A hand-dug hole's radius (m): a spade's width, a post's hole (25–30 cm across).
 pub(super) const HOLE: f64 = 0.15;
 /// How deep a hole is dug from above by hand before it must widen (m): an arm and a tool's
@@ -41,6 +41,9 @@ const GROUND: f64 = 288.15;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Digging {
     pub(super) pits: BTreeMap<[i32; 3], Pit>,
+    /// Pit keys by the spot cells their hole brush reaches (`holes::brush_cells`):
+    /// a blow's spot lookup touches its own cell's pits, not every pit.
+    pub(super) brush_cells: HashMap<[i32; 3], Vec<[i32; 3]>>,
     /// What was cut from the terrain since the server started (m³).
     pub(super) cut: f64,
 }
@@ -214,16 +217,33 @@ impl ServerWorld {
         self.cut_pit(key);
     }
 
-    /// The spot a blow at `at` digs: the hole it falls in, or its cell's.
+    /// The spot a blow at `at` digs: the hole it falls in, or its cell's. The first pit
+    /// (in ledger order) whose brush is within [`IN_HOLE`] of `at`, among the pits
+    /// registered in `at`'s cell — the same pit a scan of every pit would choose.
     fn spot_of(&self, at: DVec3) -> [i32; 3] {
         let edits = self.terrain.edits();
-        (self.digging.pits.iter())
-            .find(|(_, p)| {
-                p.brush.is_some_and(|(k, _)| {
-                    (edits.log().get(k)).is_some_and(|e| e.brush().distance(at) < IN_HOLE)
-                })
+        let cell = spot(at);
+        self.digging
+            .brush_cells
+            .get(&cell)
+            .into_iter()
+            .flatten()
+            .filter_map(|key| {
+                self.digging
+                    .pits
+                    .get(key)
+                    .and_then(|p| p.brush)
+                    .map(|(k, _)| (*key, k))
             })
-            .map_or_else(|| spot(at), |(key, _)| *key)
+            .filter(|&(_, k)| {
+                edits
+                    .log()
+                    .get(k)
+                    .is_some_and(|e| e.brush().distance(at) < IN_HOLE)
+            })
+            .map(|(key, _)| key)
+            .min()
+            .unwrap_or(cell)
     }
 
     /// `bulk` added to heap `heap` if it still lies, or laid as a new heap beside `at` toward
