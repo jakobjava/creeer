@@ -148,7 +148,7 @@ fn the_own_load_answers_the_hold_within_a_frame_and_comes_to_the_servers() {
 }
 
 #[test]
-fn a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take() {
+fn a_load_pushed_into_the_ground_is_drawn_stopped_at_the_surface_the_frame_it_is_aimed_there() {
     let (mut game, ada, id, hold, up, _) = holding();
     // Set down on the ground before her (the hands bring it there), then pushed 15 cm into it.
     let box_at = |game: &Game| {
@@ -197,37 +197,30 @@ fn a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take() 
     }
     let round_trip = f64::from(round_trip.expect("the push came round")) * TICK;
     let server = (box_at(&game) - game.server.world.ground_under(box_at(&game))).dot(up) - 0.2;
-    let (inside, settles) = (f64::from(inside) * TICK, settling(deepest));
+    let inside = f64::from(inside) * TICK;
     println!(
-        "pushed 150 mm into the ground: drawn {:.0} mm in it at most, over 1 cm for {:.0} ms (the \
-         round trip {:.0} ms, their glide {:.0} ms); the server's box {:.1} mm above it; her \
-         avatar drawn {:.0} mm off the server's",
+        "pushed 150 mm into the ground: drawn {:.1} mm in it at most, over 1 cm for {:.0} ms (the \
+         round trip {:.0} ms); the server's box {:.1} mm above it; her avatar drawn {:.0} mm \
+         off the server's",
         deepest * 1e3,
         inside * 1e3,
         round_trip * 1e3,
-        settles * 1e3,
         server * 1e3,
         avatar * 1e3
     );
-    // Drawn where steered at first (the push is only told a round trip on, and the drawn
-    // load cannot know the ground before the server's does), then in the ground for the
-    // round trip and as long as the server's hands would take to bring it so far — and,
-    // with the display tether (`free_step`), at the surface once the shown law has
-    // penetrated past the plan's lead: below a centimetre from then on, however long
-    // the push is held.
-    // Drawn where steered at first: in the first round trip the client cannot know the
-    // ground (the server has not applied the push), so the transient penetration is
-    // most of the push itself (measured 142 mm of 150 mm on 2026-12-10); from then on
-    // the display tether engages as the shown law penetrates and the drawn load rests
-    // at the surface (below).
+    // Since W3-13 the client steps the server's own steered law against its prediction
+    // world's touches — the terrain is in that world, as on the server — so the box is
+    // drawn stopped at the surface the frame the push is aimed, and stays there: never
+    // drawn inside the ground, however long the push is held, and no snap-back when the
+    // server's word arrives (the correction stays under a centimetre throughout). This
+    // replaces the old expectation (drawn where steered, up to 142 mm in for a round
+    // trip, then held at the surface by the display tether): the same physical fact —
+    // the load rests on the ground, drawn there — now holds from the first frame.
     assert!(
-        deepest > 0.1 && deepest <= 0.15,
-        "drawn where steered: {deepest} m in"
+        deepest < 0.01,
+        "drawn stopped at the surface: {deepest} m in"
     );
-    assert!(
-        inside <= round_trip + settles + 2.0 * TICK,
-        "in the ground {inside} s"
-    );
+    assert!(inside <= 2.0 * TICK, "in the ground {inside} s");
     assert!(
         below(&game) < 0.01,
         "resting at the surface: {} m",
@@ -239,8 +232,90 @@ fn a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take() 
     );
 }
 
-/// How long the server's hands take to bring a load `distance` (m) away there (s): straight,
-/// at their steered speed (`carry::STEERED_FASTEST`).
-fn settling(distance: f64) -> f64 {
-    distance / creeer_sim::carry::STEERED_FASTEST
+#[test]
+fn a_load_pushed_against_a_post_is_drawn_stopped_the_frame_it_is_aimed_there() {
+    // The user's complaint behind W3-13, as a test: a carried box aimed into a standing
+    // post must be drawn stopped against it the same frame — not drawn through it for a
+    // round trip and then snapped back to where the server stopped it.
+    let (mut game, _ada, id, hold, _up, east) = holding();
+    let box_pos = |game: &Game| {
+        let w = &game.server.world;
+        w.world.bodies[w.index(id).expect("there")]
+            .structure
+            .position[0]
+    };
+    let extent = |half: DVec3| {
+        creeer_physics::world::shape::Shape::Box { half }.extent(DQuat::IDENTITY, east)
+    };
+    let by = box_pos(&game);
+    // A fixed post 5 cm east of the box's face, centred on the box: a static shape in
+    // the server's world, and the same shape among the client's prediction statics
+    // (as the real client sets the trunks it meets). Fixed geometry the box cannot
+    // shove aside and the prediction cannot lose between snapshots.
+    let post_half = DVec3::new(0.25, 1.0, 0.25);
+    let post_at = by + east * (extent(DVec3::splat(0.2)) + extent(post_half) + 0.05);
+    let post_shape = creeer_physics::world::shape::StaticShape::Box {
+        center: post_at,
+        rotation: DQuat::IDENTITY,
+        half: post_half,
+    };
+    game.server.world.world.statics.push(post_shape);
+    game.clients[0].0.set_statics(vec![post_shape]);
+    // How far past touching the post the drawn box is (m along east; the aim below asks
+    // for 6 cm past it).
+    let contact_east = (post_at - east * extent(post_half)).dot(east) - extent(DVec3::splat(0.2));
+    let into_post = |game: &Game, id: EntityId| {
+        let pose = game.clients[0].0.poses()[&id];
+        let box_extent = creeer_physics::world::shape::Shape::Box {
+            half: DVec3::splat(0.2),
+        }
+        .extent(pose.orientation, east);
+        pose.position.dot(east) - (contact_east + extent(DVec3::splat(0.2)) - box_extent)
+    };
+    let settled = into_post(&game, id);
+    assert!(settled < 0.01, "settled clear of the post: {settled}");
+    let aim_past = -settled + 0.06;
+    game.clients[0].0.set_hold(Some(Hold {
+        offset: hold.offset + east * aim_past,
+        ..hold
+    }));
+    game.run(1, super::still);
+    let first = into_post(&game, id);
+    let (mut deepest, mut jump) = (first, 0.0_f64);
+    let mut last = game.clients[0].0.poses()[&id].position;
+    for _ in 0..120 {
+        game.run(1, super::still);
+        deepest = deepest.max(into_post(&game, id));
+        let now = game.clients[0].0.poses()[&id].position;
+        jump = jump.max((now - last).length());
+        last = now;
+    }
+    let pen = into_post(&game, id);
+    let (by_len, by_turn) = game.clients[0].0.steered_by();
+    println!(
+        "aimed 60 mm past touching the post: drawn {:.1} mm into it in the first frame, {:.1} mm at \
+         most; a frame moved {:.1} mm at most; at rest {:.1} mm into it, correction \
+         {:.2} mm, {:.4} rad",
+        first * 1e3,
+        deepest * 1e3,
+        jump * 1e3,
+        pen * 1e3,
+        by_len * 1e3,
+        by_turn
+    );
+    // Stopped the same frame, never drawn materially into the post afterwards, and no
+    // snap-back when the server's word arrives: the drawn pose moves by at most a law
+    // step a frame on the way (its lead over the server during transit is the prediction
+    // doing its job; a snap would be a jump, measured here), and comes to the server's
+    // exactly at rest.
+    assert!(
+        first < 0.01,
+        "drawn into the post in the first frame: {first} m"
+    );
+    assert!(deepest < 0.02, "drawn into the post at most {deepest} m");
+    assert!(jump < 0.045, "a snap of {jump} m in one frame");
+    assert!(
+        pen < 0.01 && by_len.length() < 0.005 && by_turn < 1e-3,
+        "{pen} {by_len} {by_turn}"
+    );
 }
