@@ -12,7 +12,7 @@
 //! would not read its fixture fails here: such a change is a new version, with a migration.
 
 use super::*;
-use crate::avatar;
+use super::test_avatar as avatar;
 use creeer_math::glam::DVec3;
 use creeer_physics::structure::Section;
 use creeer_physics::structure::section::STEEL_S235;
