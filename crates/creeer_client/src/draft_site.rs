@@ -49,6 +49,9 @@ pub struct Drafting {
     /// a jig seat does not change its mind mid-travel — rederiving it from the guided
     /// centre each frame flipped the target by the full overhang (`draft_snap`).
     pub engaged_flush_sign: f64,
+    /// The pad revision the engagement was captured at: a Folio edit that renumbers
+    /// members renames this slot, so the engagement is released when it no longer matches.
+    pub engaged_revision: u64,
 }
 
 impl Drafting {
@@ -167,6 +170,11 @@ impl Drafting {
     /// Updates staking preview and measuring tape each frame.
     pub fn update(&mut self, camera: &Camera, connection: &Connection) {
         self.highlighted = None;
+        // A Folio edit since capture renumbers the raw member indices the engagement
+        // holds: release it rather than guiding into the neighbouring member.
+        if self.engaged.is_some() && self.engaged_revision != self.pad.revision() {
+            self.clear_engaged();
+        }
         if self.pad.request_stake {
             self.pad.request_stake = false;
             self.staking = true;

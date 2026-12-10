@@ -255,6 +255,85 @@ fn snap_hold_overhang_target_is_idempotent() {
     );
 }
 
+#[test]
+fn editing_the_folio_releases_the_engagement() {
+    use creeer_building::draft::{PlannedMember, Sheet, SheetPlane};
+    let (end, _server) = creeer_net::link::memory();
+    let connection = Connection::memory(end, "test", 0);
+    let mut drafting = Drafting::default();
+    // Seven parallel 3 m members 0.5 m apart on one Side sheet.
+    let mut sheet = Sheet::new("Side", SheetPlane::Side, 0.0);
+    for i in 0..7 {
+        #[allow(clippy::cast_precision_loss)]
+        let v = i as f64 * 0.5;
+        sheet.members.push(PlannedMember {
+            start: [-1.5, v],
+            end: [1.5, v],
+            width: 0.15,
+            thickness: 0.075,
+            part_name: None,
+            on_edge: true,
+        });
+    }
+    drafting.pad.folio = Folio {
+        name: "Stack".into(),
+        sheets: vec![sheet],
+    };
+    drafting.staked = Some(crate::draft_site::StakedFolio {
+        origin: Frame64::IDENTITY,
+        active_sheet: Some(0),
+        snapping: true,
+    });
+    let slots = drafting.pad.folio.world_slots(Frame64::IDENTITY, Some(0));
+    let target = slots[5].clone();
+    let eye = target.centre + DVec3::new(0.0, 0.4, 1.6);
+    let ray_dir = (target.centre - eye).normalize();
+    let got = drafting
+        .snap_hold(
+            target.centre,
+            target.turn,
+            DVec3::X,
+            DVec3::ZERO,
+            target.length,
+            target.half,
+            &connection,
+            eye,
+            eye,
+            ray_dir,
+        )
+        .expect("captured member 5");
+    assert_eq!(got.2, (0, 5));
+    assert_eq!(drafting.engaged, Some((0, 5)));
+    // Erase member 0 through the pad: every later member shifts down one index, so
+    // the raw (0, 5) id would now denote the former member 6.
+    drafting.pad.selected = Some(crate::draft_ui::Selection::Member(0));
+    drafting.pad.delete_selected();
+    let camera = creeer_render::Camera::new(eye);
+    drafting.update(&camera, &connection);
+    assert_eq!(
+        drafting.engaged, None,
+        "an edit that renumbers members releases the engagement"
+    );
+    // A fresh capture beside the former member 5 guides to that member (now index
+    // 4), never to the neighbouring member the stale id pointed at.
+    let (centre, _, id) = drafting
+        .snap_hold(
+            target.centre,
+            target.turn,
+            DVec3::X,
+            DVec3::ZERO,
+            target.length,
+            target.half,
+            &connection,
+            eye,
+            eye,
+            ray_dir,
+        )
+        .expect("recaptured by proximity/aim");
+    assert_eq!(id, (0, 4));
+    assert!((centre - target.centre).length() < 1e-9);
+}
+
 fn test_matter() -> creeer_net::entity::Matter {
     creeer_net::entity::Matter {
         mass: 14.0,

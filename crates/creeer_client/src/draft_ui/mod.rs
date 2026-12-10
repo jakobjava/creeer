@@ -51,6 +51,10 @@ pub struct DraftPad {
     pub(super) slip: Option<Slip>,
     pub(super) undo: Vec<Folio>,
     pub(super) redo: Vec<Folio>,
+    /// Bumped by every Folio mutation (edit, undo/redo, load): engaged slot ids are raw
+    /// sheet/member indices, so a changed revision means they may denote a neighbour now
+    /// and the engagement must be released (`draft_snap`); the pad's caches key on it too.
+    pub(super) revision: u64,
     pub(super) status: Option<String>,
     pub(super) saved_names: Vec<String>,
     /// Active 2D radial-symmetry part pattern drawn on the white paper (`DraftTool::Carve`).
@@ -79,6 +83,7 @@ impl Default for DraftPad {
             slip: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            revision: 0,
             status: None,
             saved_names: Vec::new(),
             carve_pattern: CarvePattern::gear_guide(12),
@@ -91,19 +96,34 @@ impl Default for DraftPad {
 }
 
 impl DraftPad {
-    /// Records the current Folio on the undo stack before mutating it.
-    pub(super) fn push_undo(&mut self) {
-        self.undo.push(self.folio.clone());
+    /// The Folio's mutation counter (see the `revision` field): anything keyed by raw
+    /// sheet/member indices compares against this before trusting them.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Records `before` on the undo stack (clearing redo) and bumps the revision: the one
+    /// path every Folio mutation takes, so caches and engagements never outlive an edit.
+    pub(super) fn record_undo(&mut self, before: Folio) {
+        self.undo.push(before);
         if self.undo.len() > 64 {
             self.undo.remove(0);
         }
         self.redo.clear();
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Records the current Folio on the undo stack before mutating it.
+    pub(super) fn push_undo(&mut self) {
+        let before = self.folio.clone();
+        self.record_undo(before);
     }
 
     pub(super) fn do_undo(&mut self) {
         if let Some(prev) = self.undo.pop() {
             self.redo.push(self.folio.clone());
             self.folio = prev;
+            self.revision = self.revision.wrapping_add(1);
             self.clamp_sheet();
             self.selected = None;
             self.drag_start = None;
@@ -114,6 +134,7 @@ impl DraftPad {
         if let Some(next) = self.redo.pop() {
             self.undo.push(self.folio.clone());
             self.folio = next;
+            self.revision = self.revision.wrapping_add(1);
             self.clamp_sheet();
             self.selected = None;
             self.drag_start = None;

@@ -60,6 +60,11 @@ impl Drafting {
         ray_origin: DVec3,
         ray_dir: DVec3,
     ) -> Option<(DVec3, DQuat, (usize, usize))> {
+        // The Folio may have been edited (renumbering members) since capture: the raw
+        // indices below would silently denote the neighbouring member.
+        if self.engaged.is_some() && self.engaged_revision != self.pad.revision() {
+            self.clear_engaged();
+        }
         let staked = self.staked.as_ref().filter(|s| s.snapping)?;
         let sheet = staked
             .active_sheet
@@ -149,6 +154,7 @@ impl Drafting {
         }
         let (_, slot) = best?;
         self.engaged = Some((slot.sheet, slot.member));
+        self.engaged_revision = self.pad.revision();
         let sign = flush_sign(&slot, part_centre, part_len);
         self.engaged_flush_sign = sign;
         Some(guided(&slot, sign))
