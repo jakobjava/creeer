@@ -1,7 +1,5 @@
-//! Compound-convex solid matter engine (ADR-0046).
-//!
-//! The object's current shape is the truth (ARCHITECTURE.md §1.1, ADR-00XX): untouched
-//! is [`Shape::Recipe`]; the first change materialises [`Shape::Cells`].
+//! Compound-convex solid matter engine (ADR-0046). The object's current shape
+//! is the truth (ARCHITECTURE.md §1.1, ADR-00XX): untouched is [`Shape::Recipe`].
 
 pub mod clip;
 pub mod codec;
@@ -12,6 +10,8 @@ mod regression_tests;
 #[cfg(test)]
 mod regression_tests_b;
 pub mod section;
+#[cfg(test)]
+mod shape_truth_tests;
 pub mod shapes;
 pub(crate) mod subtract;
 #[cfg(test)]
