@@ -25,7 +25,7 @@ fn env(name: &str, default: u32) -> u32 {
 
 /// The scene played to tick `AT`, its held bodies (the players) taken out, written to `STATE`.
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn pile_write() {
     let s = scene("log_bridge").expect("the scene");
     let terrain = terrain();
@@ -42,7 +42,7 @@ fn pile_write() {
 
 /// The written state stepped `TICKS` ticks.
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn pile_step() {
     let bytes = std::fs::read(state_file()).expect("the state (pile_write)");
     let mut world = World::from_bytes(&bytes).expect("a world");

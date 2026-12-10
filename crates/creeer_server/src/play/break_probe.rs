@@ -40,7 +40,7 @@ fn body_numbers(s: &creeer_physics::structure::Structure) -> (f64, f64, f64, f64
 }
 
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn break_probe() {
     let s = scene("log_bridge").expect("the scene");
     let terrain = terrain();

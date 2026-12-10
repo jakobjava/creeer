@@ -49,7 +49,7 @@ pub(super) fn reads_as_before(name: &str) -> Save {
 }
 
 #[test]
-#[ignore = "writes the fixtures' references (on a change of the format)"]
+#[ignore = "slow: writes the fixtures' references (on a change of the format); tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_decoded_references() {
     for (name, bytes) in FIXTURES {
         let save = Save::from_bytes(bytes).expect("it reads");

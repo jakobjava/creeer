@@ -97,7 +97,7 @@ mod tests {
     /// gentle land, its chunks on the finest four levels meshed, shaded, and their edges found
     /// alone (`cargo test --release -p creeer_client --lib bands_cost -- --ignored --nocapture`).
     #[test]
-    #[ignore = "a measurement"]
+    #[ignore = "slow: a measurement"]
     fn bands_cost() {
         use creeer_terrain::edits::{Brush, Edit};
         use creeer_terrain::{Planet, elevation::fibonacci_sphere};

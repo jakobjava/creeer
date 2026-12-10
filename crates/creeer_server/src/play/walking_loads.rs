@@ -46,7 +46,7 @@ pub(super) fn over_the_deck() -> (Course, Vec<Ticked>) {
 }
 
 #[test]
-#[ignore = "measures the legs' push on a nailed deck over the real client: by hand"]
+#[ignore = "slow: measures the legs' push on a nailed deck over the real client: by hand"]
 fn measure_the_legs_push_on_a_deck() {
     let (c, ticks) = over_the_deck();
     let spawn = c.play.server.world.spawn();
@@ -101,7 +101,7 @@ fn measure_the_legs_push_on_a_deck() {
 /// The play scene `SCENE` (environment) at CI's length: its most work in a tick and a client's
 /// most, with their ticks (what `play/tests.rs` gates), and the ticks over a client's `OVER`.
 #[test]
-#[ignore = "measures one play scene's work: by hand"]
+#[ignore = "slow: measures one play scene's work: by hand"]
 fn measure_a_scenes_work() {
     let name = std::env::var("SCENE").unwrap_or_else(|_| "builders".into());
     let s = super::scenes::scene(&name).expect("a scene");
@@ -130,7 +130,7 @@ fn measure_a_scenes_work() {
 /// on its middle 4 s, walking off: each part's Newton iterations of the deck a tick (most, mean)
 /// and the ticks it slept.
 #[test]
-#[ignore = "measures what a person costs a deck: by hand"]
+#[ignore = "slow: measures what a person costs a deck: by hand"]
 fn measure_what_a_person_costs_a_deck() {
     let mut c = course(&[DECK], &["ada"], Conditions::default());
     let spawn = c.play.server.world.spawn();
@@ -264,7 +264,7 @@ fn measure_bridge(carrying: bool) {
 }
 
 #[test]
-#[ignore = "measures walking over bridges over the real client: by hand"]
+#[ignore = "slow: measures walking over bridges over the real client: by hand"]
 fn measure_bridges() {
     measure_bridge(false);
     measure_bridge(true);
@@ -278,7 +278,7 @@ fn measure_bridges() {
 /// With `TRACE=<from>` each tick from then: the most pull, and each person's place (m over the
 /// gully from the near bank's stand, and along it), vertical speed and whether down; `TO` ends it.
 #[test]
-#[ignore = "measures the footbridge's nails under people: by hand, in release"]
+#[ignore = "slow: measures the footbridge's nails under people: by hand, in release"]
 fn measure_the_footbridges_nails() {
     use super::bridge_demo::{OVER, bridge};
     use crate::world::site::BridgeSite;

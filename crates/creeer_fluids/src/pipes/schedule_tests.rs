@@ -179,7 +179,7 @@ fn the_rate_is_the_structures_alone() {
 }
 
 #[test]
-#[ignore = "calibration: prints measured step times against the structure's counts"]
+#[ignore = "slow: calibration: prints measured step times against the structure's counts"]
 fn calibrate() {
     for (name, mut net) in [("house", house()), ("town", town())] {
         let mut tracer = net.tracer(&[0.0, 288.0]);

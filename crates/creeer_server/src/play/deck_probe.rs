@@ -19,7 +19,7 @@ fn env(name: &str, default: u32) -> u32 {
 }
 
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn deck_probe() {
     let s = scene("bridge_demo").expect("the scene");
     let terrain = terrain();

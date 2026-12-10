@@ -154,7 +154,7 @@ fn cache_reuses_tiles_and_evicts_old_ones() {
 }
 
 #[test]
-#[ignore = "measurement: run in release with --nocapture"]
+#[ignore = "slow: measurement: run in release with --nocapture"]
 fn print_tile_costs() {
     use std::time::Instant;
     let cache = cache();

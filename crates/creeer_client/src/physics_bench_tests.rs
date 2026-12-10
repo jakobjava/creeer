@@ -9,7 +9,7 @@ use super::{PhysicsScene, run};
 const TICKS: usize = 240;
 
 #[test]
-#[ignore = "measures the ceilings"]
+#[ignore = "slow: measures the ceilings"]
 fn measure_the_work_ceilings() {
     for (scene, name) in PhysicsScene::ALL {
         let most = run(scene, TICKS).work.into_iter().max().unwrap_or(0);

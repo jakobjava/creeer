@@ -18,7 +18,7 @@ fn spin(ns: u64, seed: f64) -> f64 {
 }
 
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn a_parallel_region_in_a_newton_iterations_rhythm() {
     let pieces = 112; // a ragdoll group's contacts
     for (work_us, gap_us) in [(20u64, 10u64), (10, 10), (5, 5)] {

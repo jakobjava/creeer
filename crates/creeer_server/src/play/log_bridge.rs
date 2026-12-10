@@ -159,7 +159,7 @@ mod tests {
     /// breaks or comes apart (a piece a body of its own: more entities than the two players,
     /// the bridge and the crates' first two).
     #[test]
-    #[ignore = "the scene at full length (35 s in release): run by hand"]
+    #[ignore = "slow: the scene at full length (35 s in release): run by hand"]
     fn the_log_bridge_is_built_and_fails_under_its_crates() {
         let s = scene("log_bridge").expect("the scene");
         let terrain = terrain();
