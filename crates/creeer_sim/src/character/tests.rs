@@ -30,6 +30,7 @@ fn run(world: &mut World, index: usize, n: usize, act: impl Fn(usize) -> (DVec3,
             index,
             Intent::walk(walk, jump),
             (DVec3::Y, None),
+            0.0,
             &mut reactions,
         );
         world.step();
@@ -144,6 +145,7 @@ fn it_jumps_as_high_as_its_legs_push() {
             c,
             Intent::walk(DVec3::ZERO, k == 0),
             (DVec3::Y, None),
+            0.0,
             &mut reactions,
         );
         world.step();
@@ -170,6 +172,7 @@ fn a_step_down_lands_on_the_legs_and_a_fall_on_the_body() {
                 c,
                 Intent::default(),
                 (DVec3::Y, None),
+                0.0,
                 &mut reactions,
             );
             world.step();
@@ -272,6 +275,7 @@ fn legs_pressed_deep_push_no_faster_than_legs_extend() {
             c,
             Intent::default(),
             (DVec3::Y, None),
+            0.0,
             &mut reactions,
         );
         world.step();
