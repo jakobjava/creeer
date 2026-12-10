@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
-use creeer_math::glam::{DVec2, DVec3};
+use creeer_math::glam::DVec3;
 
 fn stem(radius: f64, half_len: f64, sides: u8) -> SolidBody {
     SolidBody::from_base(

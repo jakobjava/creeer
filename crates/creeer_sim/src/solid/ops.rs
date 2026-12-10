@@ -208,7 +208,7 @@ impl SolidBody {
                         || f.ring
                             .iter()
                             .any(|&v| cell.vertices[v].distance_squared(point) <= r2);
-                    near.then(|| (f.normal, f.offset))
+                    near.then_some((f.normal, f.offset))
                 })
                 .collect();
             if targets.is_empty() {
