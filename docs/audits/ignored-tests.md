@@ -11,19 +11,20 @@ Date: 2026-12-10. Base commit: `54b279a` (branch `agent/ignored-tests`).
 ### Running the kept tests by hand
 - One test: `cargo test -p <crate> --release -- --ignored --exact <full::path> --nocapture` (full paths in the table).
 - Bench pairs (fail without the env var, pass with it — both halves measured 2026-12-10):
-  `PHYSICS_STATES=target/agent-tmp/physics_states.bin` for `physics_states::states_written` then `physics_states::states_stepped` (`creeer_client`); `RAGDOLL_STATES=target/agent-tmp/ragdoll_states.bin` for `character::ragdoll_bench::ragdoll_states_written` then `ragdoll_states_stepped` (`creeer_sim`).
+  `PHYSICS_STATES=<absolute path to the repo root>/target/agent-tmp/physics_states.bin` for `physics_states::states_written` then `physics_states::states_stepped` (`creeer_client`); `RAGDOLL_STATES=<absolute path to the repo root>/target/agent-tmp/ragdoll_states.bin` for `character::ragdoll_bench::ragdoll_states_written` then `ragdoll_states_stepped` (`creeer_sim`). Absolute paths are required: a test binary runs with its crate directory as the working directory, so a relative path fails `NotFound`.
 - Pile/rest-stick pairs write a state file next to the crate (`pile.bin`, `lumberjack-after.bin` by default, `STATE=` overrides) — point `STATE=` somewhere scratchy or delete the file after.
 - Fixture writers (`write_v*_fixture`, `write_decoded_references`) **overwrite committed fixture bytes**: run only on an intended format change, then review the diff. Measured 2026-12-10: v5, v6, v7, v8, v9, v10, v11 and the v9 decoded reference all differ from the committed bytes (committed copies were restored with `git checkout` after this audit; the fixture-reading tests still pass against the committed bytes — see `cargo xtask fast`).
-- Long ensembles: `play::tests::measure_the_work_ceilings` (`creeer_server`, all scenes x 8 headings) and `play::bridge_demo::tests::the_bridge_is_loaded_and_broken` (full-length bridge scene) did not finish within 420 s on this loaded machine (first run); a rerun of `measure_the_work_ceilings` was still running after ~11 min and was stopped. Both loops are bounded by construction (fixed scene ticks x fixed heading count; the bridge scene is a fixed 4200 ticks), so they are (b) by design, not hangs. Their pass/fail beyond the timeout was not established in this audit.
+- Long ensembles: `play::bridge_demo::tests::the_bridge_is_loaded_and_broken` is broken, not slow — run to completion (178 s, reviewer-verified in `REVIEW.md`) it breaks at tick 1018, before the test weights at tick 2820, so it is kept with a `broken:` reason below. `play::tests::measure_the_work_ceilings` (`creeer_server`, all scenes x 8 headings) did not finish within 420 s on this loaded machine (first run; a rerun was still running after ~11 min and was stopped); it is a bounded loop (fixed scene ticks x fixed heading count), so (b) by design, not a hang (reviewer-verified pass in 663 s).
 ## Summary
 - (a) passes now, un-ignored: **2** — `a_pole_leaning_20_degrees_on_a_narrow_holes_rim_is_still`, `holding_a_post_through_its_backfilling_its_holder_stays_put`.
-- (c) fails, kept with `broken:`: **3** — `logs_and_a_sill_are_stepped_over_not_climbed`, `lumberjack_s_trunks_sleep_within_5_s_of_the_last_blow`, `walked_up_its_foot_in_a_hole_a_pole_comes_up_to_stand`.
-- (b) slow / bench / probe / by-hand tool, kept with `slow:`: **80**.
+- (c) fails, kept with `broken:`: **4** — `logs_and_a_sill_are_stepped_over_not_climbed`, `lumberjack_s_trunks_sleep_within_5_s_of_the_last_blow`, `walked_up_its_foot_in_a_hole_a_pole_comes_up_to_stand`, `the_bridge_is_loaded_and_broken`.
+- (b) slow / bench / probe / by-hand tool, kept with `slow:`: **79**.
 - The two bare `#[ignore]`s at the base commit were both timing benches (`creeer_logic::tests::tmp_timing`, `::tmp_timing2`, added in `f80a629` "F6: simulation domains"); they now carry `slow:` reasons and stay ignored.
-## The broken three (measured causes)
+## The broken four (measured causes)
 - `logs_and_a_sill_are_stepped_over_not_climbed` (`crates/creeer_server/src/play/stepping_gates.rs`): eye within 2 cm and slowest 1.37 m/s pass, but the 30 cm log rises the body at 0.23 m/s against the 0.15 m/s gate — still climbed, not stepped over (ADR-0042 decision 2; `docs/future-improvements.md` "One leg").
 - `lumberjack_s_trunks_sleep_within_5_s_of_the_last_blow` (`crates/creeer_server/src/play/rest_tests.rs:112`): trunk 7 (231 kg) still awake 15.0 s after the last blow at 1.4 mm/s, 0.2 mrad/s; gate is all parts asleep within 5 s. (Also a full-length scene, ~23 s.)
 - `walked_up_its_foot_in_a_hole_a_pole_comes_up_to_stand` (`crates/creeer_server/src/world/raising_tests.rs`): superseded by first-person placing (G2.10) and failing when run — the pole came up to 54° only against its 30° gate. Its replacement is `build_flow_tests::a_heavy_pole_stood_up_and_set_in_its_hole`.
+- `the_bridge_is_loaded_and_broken` (`crates/creeer_server/src/play/bridge_demo_tests.rs:82`): run to completion (178 s, reviewer-verified) the bridge breaks at tick 1018, before the test weights at tick 2820, against its gate that it breaks only under the weights (`bridge_demo_tests.rs:128`).
 ## Notes for the lead
 - `docs/future-improvements.md` still describes the 20° rim pole rolling ("Friction anchors loaded beyond sticking") and the post holder sliding back 0.3 m ("Sliding back while holding through work"); both behaviours now pass their gates (rows below), so those entries want re-checking rather than repeating here.
 - The env-pair benches fail with a bare `#[ignore]` run (`<VAR>=<file>: NotPresent`); their `slow:` reasons now name the variable, and the pair order above is the working recipe.
@@ -55,7 +56,7 @@ Date: 2026-12-10. Base commit: `54b279a` (branch `agent/ignored-tests`).
 | 22 | `world::hessian_probe_tests::probe_hessian_pile` | `crates/creeer_physics/src/world/hessian_probe_tests.rs:115` | PASS (wall 1.5 s, test 0.69 s) | (b) slow/by-hand → kept, slow: |
 | 23 | `client::bridge_bench::tests::measure_the_bridge_site` | `crates/creeer_server/src/client/bridge_bench_tests.rs:139` | PASS (wall 23.5 s, test 21.28 s) | (b) slow/by-hand → kept, slow: |
 | 24 | `play::break_probe::break_probe` | `crates/creeer_server/src/play/break_probe.rs:43` | PASS (wall 9.1 s, test 5.60 s) | (b) slow/by-hand → kept, slow: |
-| 25 | `play::bridge_demo::tests::the_bridge_is_loaded_and_broken` | `crates/creeer_server/src/play/bridge_demo_tests.rs:82` | TIMEOUT (wall 420.1 s) | (b) slow/by-hand → kept, slow: |
+| 25 | `play::bridge_demo::tests::the_bridge_is_loaded_and_broken` | `crates/creeer_server/src/play/bridge_demo_tests.rs:82` | FAIL (178 s, reviewer-verified: broke at tick 1018, before the weights at 2820) | (c) fails → kept, broken: |
 | 26 | `play::bridge_demo::tests::what_the_bridge_costs` | `crates/creeer_server/src/play/bridge_demo_tests.rs:137` | PASS (wall 41.9 s, test 35.81 s) | (b) slow/by-hand → kept, slow: |
 | 27 | `play::client_probe::client_work` | `crates/creeer_server/src/play/client_probe.rs:16` | PASS (wall 4.4 s, test 2.99 s) | (b) slow/by-hand → kept, slow: |
 | 28 | `play::client_probe::knapping_one_player` | `crates/creeer_server/src/play/client_probe.rs:76` | PASS (wall 1.5 s, test 0.54 s) | (b) slow/by-hand → kept, slow: |
@@ -84,19 +85,19 @@ Date: 2026-12-10. Base commit: `54b279a` (branch `agent/ignored-tests`).
 | 51 | `play::walking_loads::measure_a_scenes_work` | `crates/creeer_server/src/play/walking_loads.rs:104` | PASS (wall 4.6 s, test 3.76 s) | (b) slow/by-hand → kept, slow: |
 | 52 | `play::walking_loads::measure_what_a_person_costs_a_deck` | `crates/creeer_server/src/play/walking_loads.rs:133` | PASS (wall 1.4 s, test 0.65 s) | (b) slow/by-hand → kept, slow: |
 | 53 | `play::walking_loads::measure_bridges` | `crates/creeer_server/src/play/walking_loads.rs:267` | PASS (wall 2.9 s, test 2.24 s) | (b) slow/by-hand → kept, slow: |
-| 54 | `play::walking_loads::measure_the_footbridges_nails` | `crates/creeer_server/src/play/walking_loads.rs:281` | PASS (wall 7.0 s, test 0.00 s) | (b) slow/by-hand → kept, slow: |
+| 54 | `play::walking_loads::measure_the_footbridges_nails` | `crates/creeer_server/src/play/walking_loads.rs:281` | PASS (wall 7.0 s, test 7.00 s) | (b) slow/by-hand → kept, slow: |
 | 55 | `play::walking_tests::measure_moving_on_level_ground` | `crates/creeer_server/src/play/walking_tests.rs:180` | PASS (wall 1.5 s) | (b) slow/by-hand → kept, slow: |
 | 56 | `play::walking_tests::measure_slopes` | `crates/creeer_server/src/play/walking_tests.rs:304` | PASS (wall 3.4 s, test 2.52 s) | (b) slow/by-hand → kept, slow: |
 | 57 | `play::walking_tests::measure_stepping` | `crates/creeer_server/src/play/walking_tests.rs:336` | PASS (wall 2.6 s) | (b) slow/by-hand → kept, slow: |
 | 58 | `predicted::probe_tests::a_lone_avatar` | `crates/creeer_server/src/predicted/probe_tests.rs:25` | PASS (wall 0.9 s, test 0.23 s) | (b) slow/by-hand → kept, slow: |
 | 59 | `predicted::probe_tests::client_frames` | `crates/creeer_server/src/predicted/probe_tests.rs:77` | PASS (wall 11.1 s, test 9.55 s) | (b) slow/by-hand → kept, slow: |
-| 60 | `predicted::tests::measure_walking_into_crates` | `crates/creeer_server/src/predicted/tests.rs:162` | PASS (wall 83.6 s, test 0.00 s) | (b) slow/by-hand → kept, slow: |
+| 60 | `predicted::tests::measure_walking_into_crates` | `crates/creeer_server/src/predicted/tests.rs:162` | PASS (wall 83.6 s, test 5.82 s) | (b) slow/by-hand → kept, slow: |
 | 61 | `server::tests::carry_walk::holding_a_post_through_its_backfilling_its_holder_stays_put` | `crates/creeer_server/src/server/carry_walk_tests.rs:50` | PASS (wall 8.2 s, test 6.57 s) | (a) pass → un-ignored |
 | 62 | `server::tests::carry_walk::measure_walking_and_stopping_with_a_heavy_pole` | `crates/creeer_server/src/server/carry_walk_tests.rs:77` | PASS (wall 2.1 s, test 1.20 s) | (b) slow/by-hand → kept, slow: |
 | 63 | `world::digging::tests::probe_blow_times` | `crates/creeer_server/src/world/digging_tests.rs:308` | PASS (wall 9.6 s) | (b) slow/by-hand → kept, slow: |
 | 64 | `world::placing_tests::probe_unnailed_stacked_planks_walk` | `crates/creeer_server/src/world/placing_tests.rs:237` | PASS (wall 2.0 s, test 1.11 s) | (b) slow/by-hand → kept, slow: |
 | 65 | `world::raising_tests::walked_up_its_foot_in_a_hole_a_pole_comes_up_to_stand` | `crates/creeer_server/src/world/raising_tests.rs:199` | FAIL (wall 5.9 s) | (c) fails → kept, broken: |
-| 66 | `world::raising_tests::probe_a_pole_leaning_in_a_hole` | `crates/creeer_server/src/world/raising_tests.rs:309` | PASS (wall 6.4 s, test 5.51 s) | (b) slow/by-hand → kept, slow: |
+| 66 | `world::raising_tests::probe_a_pole_leaning_in_a_hole` | `crates/creeer_server/src/world/raising_tests.rs:311` | PASS (wall 6.4 s, test 5.51 s) | (b) slow/by-hand → kept, slow: |
 | 67 | `world::rim_tests::a_pole_leaning_20_degrees_on_a_narrow_holes_rim_is_still` | `crates/creeer_server/src/world/rim_tests.rs:118` | PASS (wall 3.4 s, test 2.38 s) | (a) pass → un-ignored |
 | 68 | `abstraction_tests::abstract_the_full_size_powerhouse_makes_what_it_makes_in_full` | `crates/creeer_sim/src/abstraction_tests.rs:106` | PASS (wall 63.3 s, test 60.69 s) | (b) slow/by-hand → kept, slow: |
 | 69 | `abstraction_tests::errors_along_the_way` | `crates/creeer_sim/src/abstraction_tests.rs:216` | PASS (wall 8.6 s, test 7.46 s) | (b) slow/by-hand → kept, slow: |
@@ -117,4 +118,4 @@ Date: 2026-12-10. Base commit: `54b279a` (branch `agent/ignored-tests`).
 | 84 | `tests::print_elevation_distribution` | `crates/creeer_terrain/src/tests.rs:47` | PASS (wall 0.6 s, test 0.04 s) | (b) slow/by-hand → kept, slow: |
 | 85 | `tiles_tests::print_tile_costs` | `crates/creeer_terrain/src/tiles_tests.rs:157` | PASS (wall 0.7 s, test 0.04 s) | (b) slow/by-hand → kept, slow: |
 
-Outcome key: PASS/FAIL is the exit of the single-test run (env pairs show their with-env rerun; without the env var they fail — see above). TIMEOUT rows are the two bounded long ensembles in `creeer_server`.
+Outcome key: PASS/FAIL is the exit of the single-test run (env pairs show their with-env rerun; without the env var they fail — see above). The TIMEOUT row is the bounded long ensemble `play::tests::measure_the_work_ceilings` (`creeer_server`, reviewer-verified pass in 663 s); the bridge row is the reviewer's completed 178 s run.

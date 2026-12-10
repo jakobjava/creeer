@@ -79,7 +79,7 @@ fn the_bridge_settles_unbroken() {
 /// The whole scene: it breaks under the test weights, not before, and what broke first is told
 /// in words. With `BRIDGE_SAVES=<dir>` its moments are saved there for the frames.
 #[test]
-#[ignore = "slow: the scene at full length: run by hand, in release"]
+#[ignore = "broken: the bridge breaks at tick 1018, before the test weights at tick 2820 (it must break only under the weights)"]
 fn the_bridge_is_loaded_and_broken() {
     let saves = std::env::var("BRIDGE_SAVES").ok();
     let write = |name: &str, save: &creeer_sim::save::Save| {
