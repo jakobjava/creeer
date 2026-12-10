@@ -144,11 +144,6 @@ impl Holding {
         self.intent.set(Some(Intent::Drop { at: Instant::now() }));
     }
 
-    /// The pending intent, if any (read by the drawing patch below).
-    pub(crate) fn intent(&self) -> Option<Intent> {
-        self.intent.get()
-    }
-
     /// The pending intent if it is still live: cleared (and gone) once the server's word
     /// matches it, a refusal since it came arrived (the server's word then stands), or
     /// two seconds passed unconfirmed in any case.
@@ -331,18 +326,18 @@ mod tests {
         assert!(!holding.predicted_carrying(true, None));
         // The server's let-go confirms the drop and clears the intent.
         assert!(!holding.predicted_carrying(false, None));
-        assert!(holding.intent().is_none());
+        assert!(holding.intent.get().is_none());
         // A refusal since the grab clears it: the server's word (not carrying) stands.
         holding.predict_grab(Some(EntityId(4)), None);
-        let Intent::Grab { at, .. } = holding.intent().expect("grab") else {
+        let Intent::Grab { at, .. } = holding.intent.get().expect("grab") else {
             panic!("a grab");
         };
         assert!(!holding.predicted_carrying(false, Some(at)));
-        assert!(holding.intent().is_none());
+        assert!(holding.intent.get().is_none());
         // Confirmed by the server carrying: cleared, carrying true on the server's word.
         holding.predict_grab(Some(EntityId(4)), None);
         assert!(holding.predicted_carrying(true, None));
-        assert!(holding.intent().is_none());
+        assert!(holding.intent.get().is_none());
     }
 
     #[test]
@@ -351,7 +346,7 @@ mod tests {
         // refused grab left the arms reaching indefinitely until the next click.)
         let holding = crate::holding::Holding::default();
         holding.predict_grab(Some(EntityId(4)), None);
-        let Intent::Grab { at, .. } = holding.intent().expect("grab") else {
+        let Intent::Grab { at, .. } = holding.intent.get().expect("grab") else {
             panic!("a grab");
         };
         // Still live unrefused and unconfirmed.
@@ -359,9 +354,9 @@ mod tests {
         // A refusal since the grab: intent cleared at once (the reach stops), and a
         // refusal from before the grab does not clear a later one.
         assert!(holding.live_intent(false, Some(at)).is_none());
-        assert!(holding.intent().is_none());
+        assert!(holding.intent.get().is_none());
         holding.predict_grab(Some(EntityId(5)), None);
-        let Intent::Grab { at: later, .. } = holding.intent().expect("grab") else {
+        let Intent::Grab { at: later, .. } = holding.intent.get().expect("grab") else {
             panic!("a grab");
         };
         assert!(holding.live_intent(false, Some(at)).is_some());
@@ -373,7 +368,7 @@ mod tests {
             at: Instant::now() - Duration::from_secs(3),
         }));
         assert!(holding.live_intent(false, None).is_none());
-        assert!(holding.intent().is_none());
+        assert!(holding.intent.get().is_none());
         let _ = later;
     }
 }
