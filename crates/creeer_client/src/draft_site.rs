@@ -73,6 +73,7 @@ impl Drafting {
         self.pad.open = !self.pad.open;
         if self.pad.open {
             self.staking = false;
+            self.stake_preview = None;
         }
     }
 
@@ -139,10 +140,25 @@ impl Drafting {
         true
     }
 
+    /// The stake preview for the camera's aim right now: re-aimed at click time (as the
+    /// measuring tape does), never last frame's cached preview — in fly mode `update`
+    /// may not have run, and a scroll in the same frame batch must count.
+    fn fresh_stake_preview(
+        &self,
+        camera: &Camera,
+        connection: &Connection,
+    ) -> Option<Frame64> {
+        connection
+            .aim(camera.position, camera.forward(), STAKE_REACH)
+            .map(|hit| {
+                horizon_frame(hit.point, camera.forward(), self.stake_yaw, self.stake_lift)
+            })
+    }
+
     /// Left click in world: confirms stake or measuring point if active.
     pub fn click(&mut self, camera: &Camera, connection: &Connection) -> bool {
         if self.staking {
-            if let Some(origin) = self.stake_preview {
+            if let Some(origin) = self.fresh_stake_preview(camera, connection) {
                 let sheet = self.staked.as_ref().and_then(|s| s.active_sheet);
                 self.staked = Some(StakedFolio {
                     origin,
@@ -184,11 +200,7 @@ impl Drafting {
             self.clear_stake();
         }
         if self.staking {
-            self.stake_preview = connection
-                .aim(camera.position, camera.forward(), STAKE_REACH)
-                .map(|hit| {
-                    horizon_frame(hit.point, camera.forward(), self.stake_yaw, self.stake_lift)
-                });
+            self.stake_preview = self.fresh_stake_preview(camera, connection);
         }
         self.measure.update(camera, connection);
     }
@@ -349,3 +361,7 @@ fn draw_slot_wireframe(lines: &mut DebugLines, slot: &WorldSlot, color: [f32; 4]
         lines.line(c[a], c[b], color);
     }
 }
+
+#[cfg(test)]
+#[path = "draft_site_tests.rs"]
+mod tests;
