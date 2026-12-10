@@ -263,7 +263,19 @@ pub fn steer(
         let n = hit.normal;
         let along = |u: DVec3| u - up * u.dot(up);
         let (wanted, going) = (legs::most(along(walk), MOST_SPEED), along(v - ground_v));
-        let stop = usize::from(intent.stopping && wanted == DVec3::ZERO);
+        // Standing still on fixed ground (feet planted, nothing asked, settled on its legs):
+        // held at the stiff stopping response, not the gait response. Planted feet grip — a
+        // stance is not a walk towards zero velocity, which creeps under any steady push (an
+        // 18 N wind on this body creeps 4 cm/s against the 0.25 s damper; at the stopping
+        // stiffness it creeps 9 mm/s and the friction cone, not a gait, carries it). Still
+        // arriving on its legs (a fall's touchdown, rising fast over the ground, or still
+        // travelling sideways as it recovers) keeps the gait response: the damper there is
+        // the landing, not the stance. On a body underfoot the walk stays as it was: the
+        // strut's damper (`feet::walks`) holds the foot there.
+        let settled = (v - ground_v).dot(up).abs() < 0.3 && going.length() < 0.1;
+        let stop = usize::from(
+            wanted == DVec3::ZERO && (intent.stopping || (settled && hit.body.is_none())),
+        );
         let c = MASS / [RESPONSE.0, RESPONSE.1][stop];
         let stride = legs::most((wanted - going) * c, STRIDE_MOST);
         // The foot's force within the friction cone of the ground under it.

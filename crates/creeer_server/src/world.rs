@@ -243,8 +243,11 @@ impl ServerWorld {
         self.ids.push(id);
         if player.is_some() {
             self.people.insert(id, people::Person::default());
-            // Avatars are predicted without Surroundings; spare them from ambient wind drift.
-            self.surroundings.spare(idx);
+            // Avatars are in the air and sea as every body is (ADR-0023): the client's
+            // prediction steps the same surroundings for its avatar (Predicted::step pushes
+            // them), so sparing the server's avatar would part the two and leave a player
+            // with no buoyancy afloat. Wind is weather a stance answers, not a reason to
+            // exempt the body.
         }
         self.players.push(player);
         id
