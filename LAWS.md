@@ -148,9 +148,12 @@ never postponed for later.
   falls after 20–60 blows of a steel axe, towards the notch". No test calls an activity function.
   A test is never weakened to make it pass, and a changed expected value needs a reason from first
   principles.
+- **Adapt before inventing:** before designing anything, find how proven games, engines and
+  papers already solve it, and adapt the best of those into our engine, rewritten to fit our laws
+  and code. Invent from scratch only where nothing fits, and say why in the ADR. If code is ported
+  closely, its licence must allow it (MIT, Apache, BSD, zlib, CC0), and the source is credited.
 - **Simple and small:** at most 400 lines per file; zero `unsafe`; the simulation crates know
-  nothing of the client or server; research the prior work before designing; record decisions in
-  ADRs.
+  nothing of the client or server; record decisions in ADRs.
 
 *Checked by:* `cargo xtask fast` / `ci` (file length, banned words, crate dependency direction,
 line-count report), and a reviewer checklist made from these laws.
@@ -173,3 +176,4 @@ line-count report), and a reviewer checklist made from these laws.
 | Date | Law | Change | Reason |
 |---|---|---|---|
 | 2026-12-10 | 8 | Snapping and guides are allowed when they come from aids the player put in the world (drawings, staked outlines, jigs); only magic HUD knowledge is forbidden. This replaces the absolute ban on snapping in plan.md Phase B principle 13. | The user: pixel-nudging parts is boring; pen-and-paper outlines are in the world, which is more real than a HUD percentage. |
+| 2026-12-10 | 12 | "Research the prior work" became "Adapt before inventing": find how proven games, engines and papers solve it, and adapt that into our engine; invent from scratch only when nothing fits. | The user: much of what the game needs already exists elsewhere; adapt it rather than build it all from scratch. |
