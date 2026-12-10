@@ -1,6 +1,6 @@
 //! Binary codec for `Bond`/`BondEnd` and `SolidSpec` (split from
 //! `codec.rs` for the 400-line limit). `SolidSpec` carries stored external
-//! bonds trailing since save v19; readers below v19 (`Reader::versioned`
+//! bonds trailing since save v20; readers below v20 (`Reader::versioned`
 //! from the SOLI section) decode with `external` empty — the one migration
 //! site. Standalone spec bytes (network, protocol 43+) always carry it.
 
@@ -127,9 +127,9 @@ impl Decode for SolidSpec {
             _ => return Err(r.error("bad grain flag")),
         };
         let revision = r.u32()?;
-        // Save v19+: trailing external bonds. Older SOLI bytes (versioned
-        // readers below 19) stored none — empty then, never misread.
-        let external = if r.version() >= 19 {
+        // Save v20+: trailing external bonds. Older SOLI bytes (versioned
+        // readers below 20) stored none — empty then, never misread.
+        let external = if r.version() >= 20 {
             (0..r.count(16)?)
                 .map(|_| r.get())
                 .collect::<Result<Vec<_>, DecodeError>>()?

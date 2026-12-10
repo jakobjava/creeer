@@ -4,6 +4,7 @@
 use super::*;
 use crate::items::kit::Densities;
 use creeer_materials::MatterLaw;
+use creeer_math::codec::{Reader, Writer};
 use creeer_math::glam::DVec3;
 
 /// Spruce's shipped law from pack data alone.
@@ -94,4 +95,53 @@ fn bond_derivation_scales_over_a_48_cell_stem() {
     }
     let per_call = start.elapsed() / 200;
     println!("48-cell bonds+components+tick sweep: {per_call:?} per call");
+}
+
+#[test]
+fn legacy_spec_bytes_decode_without_external_bonds() {
+    // Real pre-v20 SOLI spec bytes (review minor 4): the encoder's fields
+    // in order, no trailing external bonds. Read at v18/v19 they decode
+    // with `external` empty; read at v20 they are truncated and must
+    // error — proving the version gate is what distinguishes them.
+    let body = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(0.1, 0.2, 0.3),
+            surface: FaceSurface::CutWood,
+        },
+        "spruce_green",
+        800.0,
+        Some(DVec3::Z),
+    );
+    let spec = body.spec();
+    let mut w = Writer::new();
+    w.put(&spec.shape);
+    w.bytes_with_length(spec.material.as_bytes());
+    w.f64(spec.density);
+    match spec.grain {
+        Some(g) => {
+            w.u8(1);
+            w.put(&g);
+        }
+        None => w.u8(0),
+    }
+    w.u32(spec.revision);
+    let bytes = w.finish();
+    for version in [18, 19] {
+        let mut r = Reader::versioned(&bytes, version);
+        let decoded: codec::SolidSpec = r.get().expect("legacy spec decodes");
+        assert!(
+            decoded.external.is_empty(),
+            "v{version} has no external bonds"
+        );
+        assert_eq!(decoded.shape, spec.shape);
+        assert_eq!(decoded.material, spec.material);
+        assert_eq!(decoded.density, spec.density);
+        assert_eq!(decoded.grain, spec.grain);
+        assert_eq!(decoded.revision, spec.revision);
+    }
+    let mut r = Reader::versioned(&bytes, 20);
+    assert!(
+        r.get::<codec::SolidSpec>().is_err(),
+        "v20 must refuse pre-v20 bytes (missing external count)"
+    );
 }

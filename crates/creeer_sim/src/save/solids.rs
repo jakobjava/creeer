@@ -1,4 +1,4 @@
-//! The `SOLI` section (version 18, ADR-0057; v19 adds each spec's trailing
+//! The `SOLI` section (version 18, ADR-0057; v20 adds each spec's trailing
 //! external bonds, ADR-00XX): each solid's *current* shape — its
 //! `SolidSpec` (recipe if untouched, else tagged cells) — for dynamic solid
 //! bodies (by entity id) and for carved standing stems (by tree id). Poses
@@ -50,7 +50,7 @@ pub(super) fn solids_bytes(s: &SavedSolids) -> Vec<u8> {
 }
 
 /// The solids from the section's bytes, at save `version` (specs before
-/// v19 carry no external bonds; `SolidSpec` decode reads them as empty).
+/// v20 carry no external bonds; `SolidSpec` decode reads them as empty).
 pub(super) fn solids_from(bytes: &[u8], version: u32) -> Result<SavedSolids, SaveError> {
     let mut r = Reader::versioned(bytes, version);
     let bodies = (0..r.count(8)?)

@@ -337,7 +337,7 @@ impl Decode for Shape {
 
 /// Network/save payload for a [`SolidBody`]: its *current* shape (recipe
 /// if untouched, else tagged cells), material, density, grain, revision,
-/// and stored external bonds (`external`, trailing since save v19).
+/// and stored external bonds (`external`, trailing since save v20).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SolidSpec {
     pub shape: Shape,

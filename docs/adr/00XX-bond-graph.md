@@ -81,8 +81,8 @@
    local id wrappers; the server maps its `EntityId`/physics `NodeId` at the
    boundary) with codec; `SolidSpec` gains a trailing `external: Vec<Bond>`,
    written by `spec()` and restored by `from_spec()`. Internal bonds are
-   never encoded — derived from cells + law on both sides. Save v19 carries
-   the field (migration in the one SOLI site: pre-19 specs decode with
+   never encoded — derived from cells + law on both sides. Save v20 carries
+   the field (migration in the one SOLI site: pre-20 specs decode with
    `external` empty), protocol 43 carries tag 6.
 
 ## Measured and rejected
@@ -100,7 +100,7 @@
 - `cargo xtask fast`: file length, banned words, dependency direction, fmt
   and clippy pass. Release tests: `creeer_sim` 250 passed (241 at the
   step-0 baseline after fixing three pre-existing test-compile breaks,
-  +7 bond-graph tests, +1 48-cell timing test, +1 v19 fixture test);
+  +7 bond-graph tests, +1 48-cell timing test, +1 v20 fixture test);
   `creeer_server` 178 passed, 12 failed — the identical 12 that fail on
   the base commit (build-by-hand cluster, tree joints, parked stack;
   LAWS known breaches, proven by running both). The base tip also failed
