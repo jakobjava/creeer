@@ -42,13 +42,7 @@ pub(super) fn body_of(
                 .map(|(m, _)| m.as_str()),
         };
         if let Some(material) = material {
-            let (mu, restitution) = d.spawn_surface(material);
-            if let Some(mu) = mu {
-                body.friction = mu;
-            }
-            if let Some(restitution) = restitution {
-                body.restitution = restitution;
-            }
+            d.tag(&mut body, material);
         }
     }
     body.solver.reset_history(&body.structure);

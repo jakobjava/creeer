@@ -32,13 +32,7 @@ pub(crate) fn frame(at: DVec3, densities: Option<&creeer_sim::items::kit::Densit
         *q = turn;
     }
     if let Some(d) = densities {
-        let (mu, restitution) = d.spawn_surface("steel_s235");
-        if let Some(mu) = mu {
-            body.friction = mu;
-        }
-        if let Some(restitution) = restitution {
-            body.restitution = restitution;
-        }
+        d.tag(&mut body, "steel_s235");
     }
     body.solver.refactor(&body.structure);
     body.solver.reset_history(&body.structure);

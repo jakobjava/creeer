@@ -10,7 +10,7 @@
 //! - **Surface:** thermal emissivity and solar absorptivity.
 
 use crate::curve::{Curve, CurveDef};
-use crate::law::{LawDef, LawFields, MatterLaw, ROOM};
+use crate::law::{LawDef, MatterLaw, ROOM};
 use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
 
@@ -108,8 +108,9 @@ pub struct Material {
     pub decomposes: Option<f64>,
     /// Where its values come from.
     pub sources: String,
-    /// Its damage/cutting/contact law fields (the row's `law` block).
-    pub law: LawFields,
+    /// Its one material law (ARCHITECTURE §1.2): the row's `law` block with its
+    /// density and room-temperature curves folded in.
+    pub law: MatterLaw,
 }
 
 /// A material's strength properties at one temperature, as the structure solver takes them.
@@ -138,42 +139,6 @@ pub struct Structural {
 }
 
 impl Material {
-    /// Its one material law (ARCHITECTURE §1.2): the row's `law` fields with the
-    /// density and the room-temperature moduli and ductile set of its curves.
-    /// An isotropic kind (anything but wood) takes `e_perp = e_par`.
-    pub fn law(&self) -> MatterLaw {
-        let e_par = self.youngs_modulus.at(ROOM);
-        MatterLaw {
-            density: self.density,
-            e_par: Some(e_par),
-            e_perp: Some(self.law.e_perp.unwrap_or(e_par)),
-            g_par: Some(self.shear_modulus.at(ROOM)),
-            f_t_par: self.law.f_t_par,
-            f_t_perp: self.law.f_t_perp,
-            f_c_par: self.law.f_c_par,
-            f_c_perp: self.law.f_c_perp,
-            f_m_par: self.law.f_m_par,
-            f_v: self.law.f_v,
-            hankinson_n: self.law.hankinson_n,
-            g_split: self.law.g_split,
-            g_cross: self.law.g_cross,
-            g_shear: self.law.g_shear,
-            r_par: self.law.r_par,
-            r_perp: self.law.r_perp,
-            tau_par: self.law.tau_par,
-            tau_perp: self.law.tau_perp,
-            hardness: self.law.hardness,
-            u_saw: self.law.u_saw,
-            u_bore: self.law.u_bore,
-            saw_rip_factor: self.law.saw_rip_factor,
-            restitution: self.law.restitution,
-            yield_strength: self.yield_strength.at(ROOM),
-            ultimate: self.ultimate_strength.at(ROOM),
-            elongation: self.elongation,
-            grain_size: None,
-        }
-    }
-
     /// Its strength properties at temperature `t` (K).
     pub fn structural(&self, t: f64) -> Structural {
         Structural {
@@ -263,12 +228,26 @@ impl MaterialDef {
                 Err(format!("{what} must be in [0, 1]"))
             }
         };
+        let density = quantity(&self.density, Dimension::DENSITY)?;
+        let youngs_modulus = self.youngs_modulus.parse(Dimension::PRESSURE)?;
+        let shear_modulus = self.shear_modulus.parse(Dimension::PRESSURE)?;
+        let yield_strength = self.yield_strength.parse(Dimension::PRESSURE)?;
+        let ultimate_strength = self.ultimate_strength.parse(Dimension::PRESSURE)?;
+        let law = self.law.build(
+            density,
+            youngs_modulus.at(ROOM),
+            shear_modulus.at(ROOM),
+            yield_strength.at(ROOM),
+            ultimate_strength.at(ROOM),
+            self.elongation,
+            self.kind == Kind::Wood,
+        )?;
         let m = Material {
-            density: quantity(&self.density, Dimension::DENSITY)?,
-            youngs_modulus: self.youngs_modulus.parse(Dimension::PRESSURE)?,
-            shear_modulus: self.shear_modulus.parse(Dimension::PRESSURE)?,
-            yield_strength: self.yield_strength.parse(Dimension::PRESSURE)?,
-            ultimate_strength: self.ultimate_strength.parse(Dimension::PRESSURE)?,
+            density,
+            youngs_modulus,
+            shear_modulus,
+            yield_strength,
+            ultimate_strength,
             compressive_strength: self
                 .compressive_strength
                 .map(|s| quantity(&s, Dimension::PRESSURE))
@@ -317,7 +296,7 @@ impl MaterialDef {
             name: self.name,
             kind: self.kind,
             sources: self.sources,
-            law: self.law.build()?,
+            law,
         };
         check(&m)?;
         Ok(m)
@@ -358,7 +337,7 @@ fn check(m: &Material) -> Result<(), String> {
         return Err("melting: solidus above liquidus, or negative latent heat".into());
     }
     m.law
-        .check(m.youngs_modulus.at(ROOM), m.kind == Kind::Wood)
+        .check()
         .map_err(|e| format!("material {}: {e}", m.id))?;
     Ok(())
 }

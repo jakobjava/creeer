@@ -15,7 +15,7 @@ impl Densities {
     /// energy and grain overlaid where the rock table also knows it.
     pub fn law(&self, material: &str) -> Option<MatterLaw> {
         if let Some(m) = self.materials.get(material) {
-            let mut law = m.law();
+            let mut law = m.law;
             if let Some(b) = self.breaks(material) {
                 law.g_split = b.fracture_energy;
                 law.g_cross = b.fracture_energy;
@@ -85,9 +85,21 @@ impl Densities {
         self.friction("soil", "soil")
     }
 
+    /// Tags a freshly built `body` of `material` with its self pair friction and
+    /// law restitution (either left at the kernel's 0 where the packs state
+    /// neither). The one tagging path for every spawn site.
+    pub fn tag(&self, body: &mut creeer_physics::world::Body, material: &str) {
+        let (mu, restitution) = self.spawn_surface(material);
+        if let Some(mu) = mu {
+            body.friction = mu;
+        }
+        if let Some(restitution) = restitution {
+            body.restitution = restitution;
+        }
+    }
+
     /// What a freshly built body of `material` carries: its self friction and its
-    /// law's restitution, either `None` where the packs state neither (the caller
-    /// then leaves the physics kernel's untagged fallback in place).
+    /// law's restitution, either `None` where the packs state neither.
     pub fn spawn_surface(&self, material: &str) -> (Option<f64>, Option<f64>) {
         (
             self.friction.self_mu(material),

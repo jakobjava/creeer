@@ -127,7 +127,7 @@ impl Densities {
             return Some(crate::dig::mean_hardness(self.rocks.hardnesses(rock)));
         }
         if let Some(m) = self.materials.get(material) {
-            return Some(m.law().hardness);
+            return Some(m.law.hardness);
         }
         Some(3.0 * self.strength(material)?)
     }

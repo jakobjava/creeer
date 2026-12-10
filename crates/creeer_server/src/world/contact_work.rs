@@ -81,24 +81,16 @@ impl ServerWorld {
     /// law restitution (the kernel's untagged fallback stays where data is absent).
     pub(super) fn tag_surface(&self, body: &mut Body, material: &str) {
         if let Some(d) = &self.items.densities {
-            let (mu, restitution) = d.spawn_surface(material);
-            if let Some(mu) = mu {
-                body.friction = mu;
-            }
-            if let Some(restitution) = restitution {
-                body.restitution = restitution;
-            }
+            d.tag(body, material);
         }
     }
 
-    /// The workpiece law of `material` from pack data (every workable solid's
-    /// material carries one; the validator holds the packs to it).
-    fn workpiece_law(&self, material: &str) -> creeer_materials::MatterLaw {
-        self.items
-            .densities
-            .as_ref()
-            .and_then(|d| d.law(material))
-            .expect("a workable solid's material carries a law")
+    /// The workpiece law of `material` from pack data, or `None` where the packs
+    /// carry none (a loose ground, or no densities loaded): the strike is then
+    /// refused with a note, never panicked on (a shipped pack's missing law is
+    /// a validator error at load, not a runtime surprise).
+    fn workpiece_law(&self, material: &str) -> Option<creeer_materials::MatterLaw> {
+        self.items.densities.as_ref().and_then(|d| d.law(material))
     }
 
     /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D wedge
@@ -143,6 +135,13 @@ impl ServerWorld {
         });
         let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
         let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
+        let Some(law) = law else {
+            self.note(
+                by,
+                format!("no material data for {}", species.wood),
+            );
+            return Some(standing.base + leaned_turn * hit.point);
+        };
         let plan = match plan_cut(solid, &law, hit, aim_local, edge_local, work_tool) {
             Ok(p) => p,
             Err(why) => {
@@ -293,7 +292,10 @@ impl ServerWorld {
             .normalize_or(hit.normal.any_orthonormal_vector());
         let edge_local = if turned { grain } else { perp_grain };
 
-        let law = self.workpiece_law(&solid.material);
+        let Some(law) = self.workpiece_law(&solid.material) else {
+            self.note(by, format!("no material data for {}", solid.material));
+            return Some(0.0);
+        };
         let work_tool = self.work_tool_of(by, tool, energy, &solid.material);
         let plan = match plan_cut(&solid, &law, hit, aim_local, edge_local, work_tool) {
             Ok(p) => p,

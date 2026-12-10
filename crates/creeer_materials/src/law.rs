@@ -99,59 +99,6 @@ impl MatterLaw {
         Self::hankinson(self.f_t_par, self.f_t_perp, self.hankinson_n[0], theta)
     }
 
-    /// The cohesive process-zone length (m) for splitting: `E·G_c/t²` across the
-    /// grain. At a bond scale far below this the response is mesh-size dependent,
-    /// so the validator requires it in a sane band (research §3.2).
-    pub fn process_zone(&self) -> Option<f64> {
-        let e = self.e_perp.or(self.e_par)?;
-        let t = self.f_t_perp;
-        (t > 0.0).then_some(e * self.g_split / (t * t))
-    }
-}
-
-/// One pack row's law fields, parsed to SI; carried on the `Material`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LawFields {
-    /// Across-grain Young's modulus (Pa), if the row states one.
-    pub e_perp: Option<f64>,
-    /// Tensile strength along the grain (Pa).
-    pub f_t_par: f64,
-    /// Tensile strength across the grain (Pa).
-    pub f_t_perp: f64,
-    /// Compressive strength along the grain (Pa).
-    pub f_c_par: f64,
-    /// Compressive strength across the grain (Pa).
-    pub f_c_perp: f64,
-    /// Bending strength along the grain (Pa).
-    pub f_m_par: f64,
-    /// Shear strength parallel to the grain (Pa).
-    pub f_v: f64,
-    /// Hankinson exponents `[tension, compression, bending, shear]`.
-    pub hankinson_n: [f64; 4],
-    /// Mode-I fracture energy splitting along the grain (J/m²).
-    pub g_split: f64,
-    /// Fracture energy across the grain (J/m²).
-    pub g_cross: f64,
-    /// Fracture energy in shear (J/m²).
-    pub g_shear: f64,
-    /// Atkins separation work along the grain (J/m²).
-    pub r_par: f64,
-    /// Atkins separation work across the grain (J/m²).
-    pub r_perp: f64,
-    /// Shear-plane flow stress along the grain (Pa).
-    pub tau_par: f64,
-    /// Shear-plane flow stress across the grain (Pa).
-    pub tau_perp: f64,
-    /// Indentation hardness (Pa).
-    pub hardness: f64,
-    /// Gross hand-sawing specific energy across the grain (J/m³).
-    pub u_saw: f64,
-    /// Boring specific energy (J/m³).
-    pub u_bore: f64,
-    /// Border share between ripping and cross sawing (0..1].
-    pub saw_rip_factor: f64,
-    /// Coefficient of restitution at low speed (0..1).
-    pub restitution: f64,
 }
 
 #[derive(Deserialize)]
@@ -184,14 +131,33 @@ const FRACTURE: Dimension = Dimension::ENERGY.div(Dimension::AREA);
 const SPECIFIC_ENERGY_VOL: Dimension = Dimension::ENERGY.div(Dimension::VOLUME);
 
 impl LawDef {
-    pub(crate) fn build(self) -> Result<LawFields, String> {
+    /// The row's law, completed with its density and room-temperature curves.
+    /// A wood must state `e_perp`; any other kind takes it equal to `e_par`
+    /// (isotropic) where the row states none.
+    pub(crate) fn build(
+        self,
+        density: f64,
+        e_par: f64,
+        g_par: f64,
+        yield_strength: f64,
+        ultimate: f64,
+        elongation: f64,
+        wood: bool,
+    ) -> Result<MatterLaw, String> {
         let pressure =
             |s: &str| parse_as(s, Dimension::PRESSURE).map_err(|e| format!("{s:?}: {e}"));
         let fracture = |s: &str| parse_as(s, FRACTURE).map_err(|e| format!("{s:?}: {e}"));
         let specific =
             |s: &str| parse_as(s, SPECIFIC_ENERGY_VOL).map_err(|e| format!("{s:?}: {e}"));
-        Ok(LawFields {
-            e_perp: self.e_perp.map(|s| pressure(&s)).transpose()?,
+        let e_perp = self.e_perp.map(|s| pressure(&s)).transpose()?;
+        if wood && e_perp.is_none() {
+            return Err("law: a wood must state its across-grain modulus e_perp".into());
+        }
+        Ok(MatterLaw {
+            density,
+            e_par: Some(e_par),
+            e_perp: Some(e_perp.unwrap_or(e_par)),
+            g_par: Some(g_par),
             f_t_par: pressure(&self.f_t_par)?,
             f_t_perp: pressure(&self.f_t_perp)?,
             f_c_par: pressure(&self.f_c_par)?,
@@ -216,14 +182,19 @@ impl LawDef {
             u_bore: specific(&self.u_bore)?,
             saw_rip_factor: self.saw_rip_factor,
             restitution: self.restitution,
+            yield_strength,
+            ultimate,
+            elongation,
+            grain_size: None,
         })
     }
 }
 
-impl LawFields {
-    /// Ranges and ordering every law must satisfy (the validator's law half).
-    /// `e_par` is the row's Young's modulus at 20 °C; a wood must state `e_perp`.
-    pub(crate) fn check(&self, e_par: f64, wood: bool) -> Result<(), String> {
+impl MatterLaw {
+    /// Ranges and ordering every engineering law must satisfy (the validator's
+    /// law half; a wood's stated `e_perp` is required at build, above).
+    pub(crate) fn check(&self) -> Result<(), String> {
+        let e_par = self.e_par.unwrap_or(0.0);
         let positive = [
             ("e_par", e_par),
             ("f_t_par", self.f_t_par),
@@ -245,9 +216,6 @@ impl LawFields {
         ];
         if let Some((what, _)) = positive.iter().find(|(_, v)| !(*v > 0.0 && v.is_finite())) {
             return Err(format!("law: {what} must be positive"));
-        }
-        if wood && self.e_perp.is_none() {
-            return Err("law: a wood must state its across-grain modulus e_perp".into());
         }
         if let Some(e_perp) = self.e_perp
             && !(e_perp > 0.0 && e_perp <= e_par * (1.0 + 1e-9))

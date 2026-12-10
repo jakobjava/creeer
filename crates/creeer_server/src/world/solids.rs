@@ -58,13 +58,7 @@ pub(super) fn body_for_solid(
     }
     body.structure.orientation[0] = turn;
     if let Some(d) = densities {
-        let (mu, restitution) = d.spawn_surface(&solid.material);
-        if let Some(mu) = mu {
-            body.friction = mu;
-        }
-        if let Some(restitution) = restitution {
-            body.restitution = restitution;
-        }
+        d.tag(&mut body, &solid.material);
     }
     body.solver.reset_history(&body.structure);
     Some(body)
