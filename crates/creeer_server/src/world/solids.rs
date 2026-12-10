@@ -9,11 +9,16 @@ use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::shape::Shape;
 use creeer_sim::items::{Form, Item};
-use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, SolidCut, StemRing};
+use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, StemRing};
 use std::collections::BTreeMap;
 
+mod saw;
+
 /// Number of polygon sides used when promoting a round log or standing trunk to `CurvedStem`.
-pub(super) const STEM_SIDES: u8 = 10;
+/// Frustum rings are area-exact at any side count (H8, `cell_frustum`), so
+/// this only buys silhouette: at 20 sides the ring vertices sit 0.8% of
+/// the radius outside the true bark and the flats sag 0.4% inside it.
+pub(super) const STEM_SIDES: u8 = 20;
 
 /// Server-owned runtime state for editable compound-convex solids.
 #[derive(Debug, Default)]
@@ -24,6 +29,11 @@ pub(super) struct Solids {
     pub(super) standing: BTreeMap<u64, SolidBody>,
     /// Per-player blade orientation (`false`: across grain, `true`: along grain / cleave).
     pub(super) blade_turned: BTreeMap<String, bool>,
+    /// Promotions staged by `ensure_solid` but not yet committed by a cut:
+    /// the built solid and the frame alignment (`+X` rod -> `+Z` stem) to
+    /// apply at commit. Nothing in the world changes while an entry sits
+    /// here, however many strikes fail to bite (C6).
+    pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
 }
 
 /// Builds a physics [`Body`] for `solid` at world pose `(pos, turn)` with compound hulls capped
@@ -109,12 +119,36 @@ impl ServerWorld {
         false
     }
 
-    /// Lazily promotes entity `id` (felled limbed log or loose solid item) into a [`SolidBody`]
-    /// in `self.solids.bodies`, preserving its exact world pose and motion. Returns `(solid, turn)`
-    /// where `turn` is the body's current orientation (adjusted if a `+X` rod was aligned to `+Z`).
-    pub(super) fn ensure_solid(&mut self, id: EntityId) -> Option<SolidBody> {
+    /// The `align` rotation taking a staged solid's frame onto its body's
+    /// current frame at commit (`IDENTITY` except `+X` rod -> `+Z` stem).
+    /// Removes the source registry entries (tree part, loose item) that
+    /// promotion supersedes; called only from `commit_solid`.
+    fn finish_promotion(&mut self, id: EntityId) {
+        self.trees.parts.remove(&id);
+        self.trees.debarked.remove(&id);
+        self.trees.bucks.remove(&id);
+        self.trees.limbing.remove(&id);
+        self.items.bodies.remove(&id);
+    }
+
+    /// Lazily builds the [`SolidBody`] for entity `id` (felled limbed log or
+    /// loose solid item) **without touching the world**: no pose rotation,
+    /// no registry moves, no replication. The promotion is staged in
+    /// `solids.pending` and only `commit_solid` (called after a cut
+    /// actually changed the geometry) applies it — an uncommitted strike
+    /// (raycast miss, blunt tool, dust cut) leaves the body exactly as it
+    /// was (C6). Returns `(solid, align)`: the caller transforms
+    /// world -> solid-local with the body's orientation times `align`.
+    pub(super) fn ensure_solid(&mut self, id: EntityId) -> Option<(SolidBody, DQuat)> {
         if let Some(existing) = self.solids.bodies.get(&id) {
-            return Some(existing.clone());
+            return Some((existing.clone(), DQuat::IDENTITY));
+        }
+        if let Some((staged, align)) = self.solids.pending.get(&id) {
+            if self.index(id).is_some() {
+                return Some((staged.clone(), *align));
+            }
+            self.solids.pending.remove(&id);
+            return None;
         }
         let idx = self.index(id)?;
         if self.world.bodies[idx].structure.is_anchored() {
@@ -128,8 +162,11 @@ impl ServerWorld {
             let (_, centre, _) = tree.part_mass(&part);
             let bark = self.trees.debarked.get(&id).copied().unwrap_or(0) < 100;
             let len = (part.to - part.from).max(0.05);
+            // Rings at most ~0.6 m apart: the frustum's linear taper then
+            // tracks the analytic pi r(z)^2 integral to well under 1% of
+            // the part mass, instead of 2 m chords on a long log (H8).
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let segs = ((len / 0.85).ceil().clamp(1.0, 5.0)) as usize;
+            let segs = ((len / 0.6).ceil().clamp(1.0, 16.0)) as usize;
             let mut rings = Vec::with_capacity(segs + 1);
             for k in 0..=segs {
                 #[allow(clippy::cast_precision_loss)]
@@ -149,14 +186,10 @@ impl ServerWorld {
                 tree.density,
                 Some(DVec3::Z),
             );
-            // Convert entity from TreePart to SolidBody in place.
-            self.trees.parts.remove(&id);
-            self.trees.debarked.remove(&id);
-            self.trees.bucks.remove(&id);
-            self.trees.limbing.remove(&id);
-            self.solids.bodies.insert(id, solid.clone());
-            self.changed.push(id);
-            return Some(solid);
+            self.solids
+                .pending
+                .insert(id, (solid.clone(), DQuat::IDENTITY));
+            return Some((solid, DQuat::IDENTITY));
         }
         // Case 2: Loose `Item::Piece` (wooden block/rod or rock lump).
         let Item::Piece(piece, inside) = self.items.bodies.get(&id)? else {
@@ -210,7 +243,7 @@ impl ServerWorld {
                                 radius: radius.max(0.01),
                             },
                         ],
-                        sides: 8,
+                        sides: STEM_SIDES,
                         bark: is_wood,
                     },
                     is_wood.then_some(DVec3::Z),
@@ -236,15 +269,10 @@ impl ServerWorld {
             ),
         };
         let solid = SolidBody::from_base(base, piece.material.clone(), piece.density, grain);
-        if align_rot != DQuat::IDENTITY {
-            let b = &mut self.world.bodies[idx];
-            b.structure.orientation[0] = (b.structure.orientation[0] * align_rot).normalize();
-            b.solver.reset_history(&b.structure);
-        }
-        self.items.bodies.remove(&id);
-        self.solids.bodies.insert(id, solid.clone());
-        self.changed.push(id);
-        Some(solid)
+        // Stage only (C6): the rod keeps its item registry entry, pose and
+        // physics hull until a committed cut rotates it into stem frame.
+        self.solids.pending.insert(id, (solid.clone(), align_rot));
+        Some((solid, align_rot))
     }
 
     /// Commits a mutated `SolidBody` back to the physics world: updates in place if still one
@@ -254,8 +282,18 @@ impl ServerWorld {
         let Some(idx) = self.index(id) else {
             return 0;
         };
+        // Committing is the one moment a staged promotion becomes real:
+        // apply its frame alignment about the body origin (position and
+        // world spin are untouched by a right-multiplied rotation) and
+        // drop the superseded registry entries (C6).
+        let align = self
+            .solids
+            .pending
+            .remove(&id)
+            .map_or(DQuat::IDENTITY, |(_, align)| align);
+        self.finish_promotion(id);
         let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], s.orientation[0]);
+        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
         let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
 
         let mut parts = solid.connected_components();
@@ -308,73 +346,5 @@ impl ServerWorld {
         }
         self.world.wake_near(pos, 2.0);
         spawned
-    }
-
-    /// Powered circular sawblade (`MechKind::Saw`) cutting: applies a real planar `SolidCut::Plane`
-    /// in the sawblade's exact world plane, splitting off whatever plank/slab thickness is fed past
-    /// the blade with conserved sawdust.
-    pub(super) fn advance_saw_cuts(&mut self, hits: &[creeer_sim::mech_world::SawHit]) {
-        for hit in hits {
-            let id = EntityId(hit.entity);
-            let Some(saw_part) = self.mech.world.part(hit.saw_id) else {
-                continue;
-            };
-            let (blade_pos, blade_axis) = (
-                saw_part.world_pos,
-                saw_part.world_axis.normalize_or(DVec3::X),
-            );
-            let depth = {
-                let entry = self.mech.saw_cuts.entry(id).or_default();
-                *entry += hit.cut_depth;
-                *entry
-            };
-            if depth < 0.04 {
-                continue;
-            }
-            let Some(mut solid) = self.ensure_solid(id) else {
-                continue;
-            };
-            let Some(idx) = self.index(id) else {
-                continue;
-            };
-            let s = &self.world.bodies[idx].structure;
-            let (pos, turn) = (s.position[0], s.orientation[0]);
-            let inv = turn.conjugate();
-            let plane_pt = inv * (blade_pos - pos);
-            let plane_n = (inv * blade_axis).normalize_or(DVec3::X);
-            let span = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
-            let through = depth >= span * 0.45;
-            let res = solid.apply(SolidCut::Plane {
-                point: plane_pt,
-                normal: plane_n,
-                kerf: 0.003,
-                extent: if through {
-                    None
-                } else {
-                    Some((plane_pt, depth.min(span)))
-                },
-                surface: FaceSurface::CutWood,
-            });
-            if !res.changed {
-                continue;
-            }
-            let dust_mass = res.removed_volume * solid.density;
-            let mat = solid.material.clone();
-            let density = solid.density;
-            if dust_mass > 1e-4 {
-                self.lay_wood_chips(&mat, density, dust_mass, blade_pos);
-            }
-            let count = self.commit_solid(id, solid);
-            if count >= 2 {
-                self.mech.saw_cuts.remove(&id);
-                for av in self.avatars() {
-                    if let Some(i) = self.index(av)
-                        && (self.world.bodies[i].structure.position[0] - blade_pos).length() < 8.0
-                    {
-                        self.note(av, format!("sawblade: cut into {count} pieces"));
-                    }
-                }
-            }
-        }
     }
 }
