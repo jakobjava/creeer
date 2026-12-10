@@ -121,7 +121,15 @@ impl ServerWorld {
         }
         self.building.cuts.remove(&(id, e));
         let body = &mut self.world.bodies[i];
-        body.structure.cut_at(e, t);
+        let (m, n) = body.structure.cut_at(e, t);
+        // The cut member's hulls clipped at the cut, though the structure may hold together
+        // by other members (`Body::recut_shapes`; where it comes apart, `fall_apart` is owed
+        // nothing: these are already its pieces' hulls).
+        let (a, b) = (
+            body.structure.elements[e].a,
+            body.structure.elements[body.structure.element_count() - 1].b,
+        );
+        body.recut_shapes(a, m, n, b);
         // (Two nodes more: its solver made anew.)
         body.solver = creeer_physics::structure::ImplicitSolver::new(
             &body.structure,

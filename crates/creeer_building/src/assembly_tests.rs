@@ -275,3 +275,60 @@ fn a_structure_whose_joint_is_pulled_falls_apart_into_bodies() {
             .all(|b| b.structure.position.iter().all(|p| p.is_finite()))
     );
 }
+
+/// A beam sawn through a quarter along its first element (0.25 m of the 2 m part):
+/// each piece collides only with its own wood (its hull ends at the cut face, the other
+/// piece's begins there), not to the element's old midpoint.
+#[test]
+fn a_cut_piece_collides_only_with_its_own_wood() {
+    use creeer_physics::world::shape::Shape;
+    use creeer_physics::world::{Body, World};
+    let part = Part {
+        start: DVec3::ZERO,
+        end: DVec3::X * 2.0,
+        up: DVec3::Y,
+        profile: Profile::Board {
+            width: 0.15,
+            depth: 0.075,
+        },
+        material: spruce(),
+        motion: Motion::default(),
+    };
+    let built = assemble(std::slice::from_ref(&part), &[]).expect("builds");
+    let mut w = World::new(1.0 / 60.0);
+    let mut body = Body::structure(built.structure, 1.0 / 60.0);
+    body.shapes = built.shapes;
+    w.add(body);
+    w.bodies[0].structure.cut_at(0, 0.25);
+    let apart = w.fall_apart();
+    assert_eq!(apart.len(), 1, "cut through: {apart:?}");
+    assert_eq!(w.bodies.len(), 2, "two pieces");
+    // The wood each piece's hulls reach along x (their nodes stand unturned, as built).
+    let reach = |b: &Body| {
+        let s = &b.structure;
+        let mut xs = Vec::new();
+        for (node, shape) in &b.shapes {
+            if let Shape::Hull(hull) = shape {
+                xs.extend(
+                    hull.vertices()
+                        .iter()
+                        .map(|v| (s.position[*node] + s.orientation[*node] * *v).x),
+                );
+            }
+        }
+        let lo = xs.iter().fold(f64::INFINITY, |a, &x| a.min(x));
+        let hi = xs.iter().fold(f64::NEG_INFINITY, |a, &x| a.max(x));
+        (lo, hi)
+    };
+    let (lo_a, hi_a) = reach(&w.bodies[0]);
+    let (lo_b, hi_b) = reach(&w.bodies[1]);
+    assert!(
+        (hi_a - 0.25).abs() < 1e-6,
+        "the first piece reaches to its cut face at 0.25 m, not {hi_a} m"
+    );
+    assert!(
+        (lo_b - 0.25).abs() < 1e-6,
+        "the second piece begins at the cut face at 0.25 m, not {lo_b} m"
+    );
+    assert!((lo_a - 0.0).abs() < 1e-6 && (hi_b - 2.0).abs() < 1e-6);
+}
