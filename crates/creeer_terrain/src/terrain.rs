@@ -82,6 +82,13 @@ impl Terrain {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// The edits version: bumped by every edit, replacement and wholesale replacement.
+    /// A build stamped with an older version was built across an edit (the terrain
+    /// streamer's stale check).
+    pub fn edits_version(&self) -> u64 {
+        self.edits_version.load(Ordering::Acquire)
+    }
+
     /// Applies an edit.
     pub fn edit(&self, edit: Edit) {
         let mut edits = self
