@@ -297,15 +297,28 @@ pub fn underfoot<'l>(
     nearest(lib, extra, h.connection, at - up * 0.1, None)
 }
 
-/// The player's tool's blow on what the crosshair is on.
-pub fn tool_blow(
+/// Tool `index` of the packs' table, and its swing, as the sounds need them.
+impl Extra {
+    pub fn tool(&self, index: u8) -> Option<&creeer_sim::tools::Tool> {
+        self.tools.get(usize::from(index))
+    }
+
+    pub fn swing(&self, index: u8) -> Option<creeer_sim::strike::Swing> {
+        self.tool(index).map(creeer_sim::strike::swing)
+    }
+}
+
+/// Tool `index`'s blow on `(point, body)`: its head's material and speed against what it
+/// struck there, whose modes ring.
+pub fn tool_blow_for(
     lib: &Library,
     extra: &Extra,
     h: &Heard<'_>,
+    index: u8,
     (point, body): (DVec3, Option<EntityId>),
     seed: u64,
 ) -> Option<VoiceSpec> {
-    let tool = extra.tools.get(usize::from(h.wielding?))?;
+    let tool = extra.tool(index)?;
     let swing = creeer_sim::strike::swing(tool);
     // The head as a steel block of its mass, struck along the line from the eyes.
     let side = creeer_math::det::cbrt(tool.head / lib.tools().acoustic.density);
@@ -326,6 +339,28 @@ pub fn tool_blow(
         None => Other::Ground(ground(lib, h.terrain, point - along * 0.05)),
     };
     Some(strike(&head, &other, point, along * swing.speed, seed))
+}
+
+/// Tool `index`'s head sweeping past `point` at its swing's speed: the whoosh of a blow
+/// that lands on nothing (its head's size as in [`tool_blow_for`]).
+pub fn tool_whoosh(
+    lib: &Library,
+    extra: &Extra,
+    index: u8,
+    point: DVec3,
+    key: u64,
+    seed: u64,
+) -> Option<VoiceSpec> {
+    let tool = extra.tool(index)?;
+    let swing = creeer_sim::strike::swing(tool);
+    let size = creeer_math::det::cbrt(tool.head / lib.tools().acoustic.density);
+    Some(creeer_audio::happenings::whoosh(
+        point,
+        swing.speed,
+        size.max(0.01),
+        key,
+        seed,
+    ))
 }
 
 /// Blow `k` driving `fastener` into `part` (or, unknown, a log of the structures' wood).

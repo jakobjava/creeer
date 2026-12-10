@@ -148,6 +148,127 @@ fn a_strike_over_a_slow_link_is_seen_by_the_others_and_its_blow_falls() {
     println!("struck {ticks} ticks after she asked; begun at {told}, her own tick {mine}");
 }
 
+/// A click inside a swing's cycle (which the server refuses, "still swinging") must not
+/// restart her drawn swing: it is drawn from the first click, aimed at the first click's
+/// locked target, until its cycle ends. (The jank-audit branch's restart fix, done here
+/// with the buffer added to the cycle, not subtracted: its drawn swing then restarted a
+/// few ticks early for a blow the server still refused.)
+#[test]
+fn a_click_inside_a_swing_does_not_restart_her_drawn_swing() {
+    let (mut game, centre, up, east) = joined();
+    let ground = game.server.world.ground_under(centre + east * 1.3);
+    (game.server.world)
+        .apply(&Command::Crate(ground + up * 0.55), None)
+        .unwrap();
+    let id = *game.server.world.ids().last().unwrap();
+    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.run(60, still);
+    let client = &mut game.clients[0].0;
+    let drawn = client.poses()[&id].position;
+    let aimed = (client.aim(drawn + up * 3.0, -up, 5.0)).expect("the crate in her view");
+    client.strike(aimed);
+    let ada = client.welcome.as_ref().unwrap().avatar;
+    let first = client.swings[&ada];
+    let first_aim = client.swing_aims[&ada];
+    assert_eq!(first_aim.point, aimed.point, "her aim locked at the click");
+    game.run(8, still);
+    let client = &mut game.clients[0].0;
+    let drawn = client.poses()[&id].position;
+    let aimed = (client.aim(drawn + up * 3.0, -up, 5.0)).expect("the crate again");
+    client.strike(aimed);
+    assert_eq!(
+        client.swings[&ada], first,
+        "her drawn swing still began at the first click"
+    );
+    assert_eq!(
+        client.swing_aims[&ada].point, first_aim.point,
+        "and still aims where the first click aimed"
+    );
+}
+
+/// The striker is told her blows as they fall: the landed one on the crate she struck, and
+/// a blow whose crate was carried off during the raise as a miss — so what she hears and
+/// sees is the server's contact, not the crosshair a second later.
+#[test]
+fn the_striker_is_told_her_landed_blow_and_her_miss() {
+    // Landed.
+    let (mut game, centre, up, east) = joined();
+    let ground = game.server.world.ground_under(centre + east * 1.3);
+    (game.server.world)
+        .apply(&Command::Crate(ground + up * 0.55), None)
+        .unwrap();
+    let id = *game.server.world.ids().last().unwrap();
+    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.run(60, still);
+    let client = &mut game.clients[0].0;
+    let drawn = client.poses()[&id].position;
+    let aimed = (client.aim(drawn + up * 3.0, -up, 5.0)).expect("the crate in her view");
+    client.strike(aimed);
+    let ada = client.welcome.as_ref().unwrap().avatar;
+    let mut told = None;
+    for _ in 0..300 {
+        game.run(1, still);
+        told = game.clients[0]
+            .0
+            .blow_reports
+            .iter()
+            .copied()
+            .find(|r| r.who == ada);
+        if told.is_some() {
+            break;
+        }
+    }
+    let told = told.expect("her landed blow told to her");
+    assert!(
+        !told.missed && told.on == Some(id),
+        "landed on the crate: {told:?}"
+    );
+    // Missed: the crate carried off while the axe is raised.
+    let (mut game, centre, up, east) = joined();
+    let ground = game.server.world.ground_under(centre + east * 1.3);
+    (game.server.world)
+        .apply(&Command::Crate(ground + up * 0.55), None)
+        .unwrap();
+    let id = *game.server.world.ids().last().unwrap();
+    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.run(60, still);
+    let client = &mut game.clients[0].0;
+    let drawn = client.poses()[&id].position;
+    let aimed = (client.aim(drawn + up * 3.0, -up, 5.0)).expect("the crate in her view");
+    client.strike(aimed);
+    let ada = client.welcome.as_ref().unwrap().avatar;
+    // Once the server has begun her swing (Bob, beside her link, is told of it), carry the
+    // crate off during the raise: begun in reach, its blow lands on air.
+    for _ in 0..300 {
+        game.run(1, still);
+        if game.clients[1].0.swings.contains_key(&ada) {
+            break;
+        }
+    }
+    let w = &mut game.server.world;
+    let i = w.index(id).unwrap();
+    let at = w.world.bodies[i].structure.position[0] + east * 5.0;
+    w.world.bodies[i].structure.position[0] = w.ground_under(at) + up * 0.55;
+    let mut told = None;
+    for _ in 0..300 {
+        game.run(1, still);
+        told = game.clients[0]
+            .0
+            .blow_reports
+            .iter()
+            .copied()
+            .find(|r| r.who == ada);
+        if told.is_some() {
+            break;
+        }
+    }
+    let told = told.expect("her miss told to her");
+    assert!(
+        told.missed && told.on.is_none(),
+        "missed through air: {told:?}"
+    );
+}
+
 /// Carrying a 20 kg box and walking off with it over the slow and lossy link: the box, held,
 /// is told to the client as a joint's side (not predicted on its own), and the client's own
 /// prediction of its avatar, which knows nothing of the load, is still rarely corrected (the

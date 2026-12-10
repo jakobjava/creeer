@@ -66,7 +66,6 @@ impl Encode for Kind {
                 w.bytes_with_length(&t.cut);
                 w.put(&t.centre);
                 w.put(&t.hull);
-                w.u8(t.debarked);
             }
             Self::Solid(s) => {
                 w.u8(7);
@@ -142,7 +141,6 @@ impl Decode for Kind {
                 cut: r.bytes_with_length()?.to_vec(),
                 centre: r.get()?,
                 hull: r.get()?,
-                debarked: r.u8()?.min(100),
             }),
             7 => Self::Solid(SolidEntity {
                 spec: r.bytes_with_length()?.to_vec(),

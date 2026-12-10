@@ -90,8 +90,21 @@ impl Server {
         }
     }
 
-    /// Tells the sessions that see them of the swings started since, as of network ticks.
-    pub(super) fn tell_swings(&mut self) {
+    /// Tells the sessions that see them of the swings started since, as of network ticks,
+    /// and of the blows that fell (landed or missed): the server's contact result, so a
+    /// blow is heard on what it actually struck and a miss as a miss.
+    pub(super) fn tell_swings_and_blows(&mut self) {
+        for report in self.world.take_reports() {
+            let message = ServerMessage::Blow {
+                who: report.by,
+                on: report.on,
+                at: report.at,
+                missed: report.missed,
+            };
+            for session in self.sessions.values_mut().filter(|s| s.has(report.by)) {
+                session.queue(&message);
+            }
+        }
         for (id, started) in self.world.take_swings_started() {
             // (Begun a few ticks ahead, or a tick or two back.)
             let ahead = i64::try_from(started).unwrap_or(i64::MAX)

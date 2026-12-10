@@ -68,6 +68,10 @@ pub struct Connection {
     pub ages: BTreeMap<EntityId, creeer_net::message::Age>,
     /// When each character last began a swing (G1.4e: the network tick).
     pub swings: BTreeMap<EntityId, u32>,
+    /// The player's own last swing's locked aim (point and body as aimed when it began).
+    pub swing_aims: BTreeMap<EntityId, Aimed>,
+    /// The server's blow reports since joining, in order (sounds consume by index).
+    pub blow_reports: Vec<BlowReport>,
     /// The members of structures that are broken.
     pub broken: BTreeMap<EntityId, BTreeSet<u32>>,
     /// The world's machines as the server last told them (F7.4).
@@ -151,6 +155,8 @@ impl Connection {
             broken: BTreeMap::new(),
             ages: BTreeMap::new(),
             swings: BTreeMap::new(),
+            swing_aims: BTreeMap::new(),
+            blow_reports: Vec::new(),
             machines: Vec::new(),
             mech: creeer_net::message::MechNetState::default(),
             mech_at: None,
@@ -379,6 +385,7 @@ impl Connection {
 mod aim;
 pub use aim::Aimed;
 pub use place::{HOLD_ORIGIN_DROP, MIN_HOLD_DIST};
+pub use receive::BlowReport;
 mod apply;
 pub mod bridge_bench;
 mod draw;

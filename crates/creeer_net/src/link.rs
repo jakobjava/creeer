@@ -181,30 +181,6 @@ impl MemoryEnd {
     pub fn is_closed(&self) -> bool {
         self.closed.get()
     }
-
-    /// Sends what `client` has to send and hands it what came; false if the other end is
-    /// gone.
-    pub fn exchange_client(&self, client: &mut RenetClient) -> bool {
-        for packet in self.receive() {
-            client.process_packet(&packet);
-        }
-        self.send(client.get_packets_to_send())
-    }
-
-    /// The same for the server's connection `id`; false if the other end is gone.
-    ///
-    /// # Errors
-    /// If the server has no connection for `id`.
-    pub fn exchange_server(
-        &self,
-        server: &mut RenetServer,
-        id: ClientId,
-    ) -> Result<bool, ClientNotFound> {
-        for packet in self.receive() {
-            server.process_packet_from(&packet, id)?;
-        }
-        Ok(self.send(server.get_packets_to_send(id)?))
-    }
 }
 
 /// A simulated link between two in-process connections: the server's end of one, the

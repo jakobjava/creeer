@@ -1,13 +1,11 @@
-//! F5's test avatar, kept for the save fixtures that hold one (players are characters since
-//! G1.2: `character.rs`): a ball the player rolls about, the test avatar of F5's
-//! prediction (plan.md). It is a body of the physics world like any other: the player only
-//! pushes it, with a force at its centre, and the world does the rest (it rolls, it is
-//! stopped by walls and pushed by crates, friction and slopes act on it as on a crate).
+//! F5's test avatar, test-only (`#[cfg(test)]` in `save.rs`): kept because the save fixtures
+//! hold one and the save tests stage their scene with it (players are characters since G1.2:
+//! `character.rs`). A ball the player only pushes, with a force at its centre: it rolls,
+//! is stopped by walls and pushed by crates, friction and slopes act on it as on a crate.
 //!
 //! The push follows a velocity asked for along the ground: it closes the difference in
 //! [`RESPONSE`], at most [`GRIP`] while standing on something (less in the air,
-//! [`AIR_GRIP`]). A jump is a push off the ground, leaving it at [`JUMP_SPEED`]. The server
-//! steers every avatar with it, and a client its own predicted one, from the same inputs.
+//! [`AIR_GRIP`]). A jump is a push off the ground, leaving it at [`JUMP_SPEED`].
 
 use creeer_math::glam::DVec3;
 use creeer_physics::world::shape::Shape;
@@ -121,4 +119,5 @@ pub fn steer(world: &mut World, index: usize, (walk, jump): (DVec3, bool), up: D
 }
 
 #[cfg(test)]
+#[path = "test_avatar_tests.rs"]
 mod tests;
