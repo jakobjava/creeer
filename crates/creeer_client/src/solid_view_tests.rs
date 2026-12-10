@@ -308,5 +308,8 @@ fn render_is_identical_after_a_store_load_round_trip() {
         assert_eq!(before.vertices, after.vertices, "render vertices differ");
         assert_eq!(before.indices, after.indices, "render indices differ");
     }
-    assert!(!bark1.vertices.is_empty() && !cut1.vertices.is_empty(), "bark and cut both draw");
+    assert!(
+        !bark1.vertices.is_empty() && !cut1.vertices.is_empty(),
+        "bark and cut both draw"
+    );
 }

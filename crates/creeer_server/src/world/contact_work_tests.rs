@@ -347,10 +347,14 @@ fn an_edited_solid_round_trips_and_stays_cuttable_after_load() {
         450.0,
         Some(DVec3::X),
     );
-    assert!(solid.apply(wedge(DVec3::new(0.15, 0.0, 0.0), DVec3::NEG_X)).changed);
+    assert!(
+        solid
+            .apply(wedge(DVec3::new(0.15, 0.0, 0.0), DVec3::NEG_X))
+            .changed
+    );
     let body =
         super::solids::body_for_solid(&solid, feet + up * 0.5, creeer_math::glam::DQuat::IDENTITY)
-        .expect("solid body");
+            .expect("solid body");
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid.clone());
     let played = solid.cells();
@@ -370,13 +374,24 @@ fn an_edited_solid_round_trips_and_stays_cuttable_after_load() {
         assert_eq!(a.vertices, b.vertices, "loaded cells differ from played");
         assert_eq!(a.faces, b.faces, "loaded faces differ from played");
     }
-    assert!(back.solid_drawn(id).is_some(), "loaded solid must replicate");
+    assert!(
+        back.solid_drawn(id).is_some(),
+        "loaded solid must replicate"
+    );
     // Cuttable again: a fresh cut commits and removes matter.
     let mut again = loaded.clone();
     let vol_before = again.volume();
-    assert!(again.apply(wedge(DVec3::new(-0.15, 0.0, 0.0), DVec3::X)).changed);
+    assert!(
+        again
+            .apply(wedge(DVec3::new(-0.15, 0.0, 0.0), DVec3::X))
+            .changed
+    );
     assert!(again.volume() < vol_before - 1e-9, "loaded solid must cut");
-    assert_eq!(back.commit_solid(id, again), 1, "commit must rebuild one body");
+    assert_eq!(
+        back.commit_solid(id, again),
+        1,
+        "commit must rebuild one body"
+    );
     let after = back.solids.bodies.get(&id).expect("still a solid");
     assert!(after.volume() < vol_before - 1e-9);
 }
