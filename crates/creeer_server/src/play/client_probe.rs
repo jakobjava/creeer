@@ -13,7 +13,7 @@ use std::time::Duration;
 /// physics' phases in the clients' predictions and in the server's tick, and each client's time
 /// setting back and replaying, the bodies it predicts and the inputs it replays.
 #[test]
-#[ignore = "prints each slow tick of the clients' own work"]
+#[ignore = "slow: prints each slow tick of the clients' own work"]
 fn client_work() {
     let name = std::env::var("SCENE").unwrap_or_else(|_| "toolmaking".into());
     let s = scene(&name).unwrap();
@@ -73,7 +73,7 @@ fn client_work() {
 /// not, their Newton iterations so far), and the client's prediction (its time setting back and
 /// replaying, the bodies in it).
 #[test]
-#[ignore = "prints the struck core's body and the client's prediction, tick by tick"]
+#[ignore = "slow: prints the struck core's body and the client's prediction, tick by tick"]
 fn knapping_one_player() {
     let s = scene("toolmaking").unwrap();
     let mut play = Play::new((s.build)(terrain()), s.name, &["ada"], &terrain());

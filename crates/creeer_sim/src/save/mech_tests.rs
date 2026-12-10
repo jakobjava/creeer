@@ -170,7 +170,7 @@ fn write_v17_fixture() {
     std::fs::write(path, mech_scene().to_bytes()).unwrap();
 }
 
-/// Version 17 (ADR-00XX): as 16, written after the `SolidCut::Plane`
+/// Version 17 (ADR-0052): as 16, written after the `SolidCut::Plane`
 /// extent encoding change. The v16 fixture above still reads (its
 /// reference is re-saved in today's format); this one pins a save as
 /// v17 writes it.

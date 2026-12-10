@@ -107,7 +107,7 @@ impl ServerWorld {
         if self.people.get(&by).is_some_and(people::Person::fallen) {
             return Err("down".into());
         }
-        if self.carrying.contains_key(&by) || self.placing.contains_key(&by) {
+        if self.carrying.contains_key(&by) {
             return Err("hands full".into());
         }
         let id = self.ids[load];
@@ -192,9 +192,8 @@ impl ServerWorld {
         Ok(())
     }
 
-    /// Lets go of the load, if any (also drops any part parked in placement carry).
+    /// Lets go of the load, if any.
     pub(super) fn let_go(&mut self, by: EntityId) {
-        self.drop_placing(by);
         if let Some(c) = self.carrying.remove(&by) {
             if let (Some(a), Some(b)) = (self.index(by), self.index(c.load)) {
                 self.world.let_collide(a, b);

@@ -305,7 +305,7 @@ fn a_made_tool_is_held_in_one_hand_at_the_side() {
 }
 
 #[test]
-#[ignore = "probe: each blow's time"]
+#[ignore = "slow: probe: each blow's time"]
 fn probe_blow_times() {
     let (mut w, ada, at) = ada(true);
     let swing = creeer_sim::strike::swing(&w.tools[0]);

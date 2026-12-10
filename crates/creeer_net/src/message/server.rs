@@ -65,8 +65,23 @@ pub enum ServerMessage {
     /// rate or wear changes.
     Age(EntityId, Age),
     /// A character began a swing of the tool in its hand at network tick `at` (G1.4e): its
-    /// blow falls `creeer_sim::strike::TO_BLOW` later.
+    /// blow falls when that swing's raise and downswing are done (`creeer_sim`'s one swing
+    /// law, from the tool in hand), not a fixed wait.
     Swing(EntityId, u32),
+    /// A swing's blow fell: who struck, what it landed on (none: the ground, or nothing),
+    /// where, and whether it missed (`missed`: it swung at air — gone out of reach, its
+    /// body gone). The server's contact result, for the striker's sound and sight of the
+    /// miss (predicted locally, corrected by this).
+    Blow {
+        /// Who struck.
+        who: EntityId,
+        /// What the blow landed on (none: the ground, or a miss).
+        on: Option<EntityId>,
+        /// Where it landed, or where it swung at (world).
+        at: DVec3,
+        /// Whether it landed on nothing.
+        missed: bool,
+    },
     /// What the player carries (G1.6a, `creeer_sim::items`): their pockets, and the container
     /// they last looked into while it is in reach. Sent when it changes.
     Inventory(Inventory),
@@ -221,6 +236,18 @@ impl Encode for ServerMessage {
                 w.put(id);
                 w.u32(*at);
             }
+            Self::Blow {
+                who,
+                on,
+                at,
+                missed,
+            } => {
+                w.u8(21);
+                w.put(who);
+                w.put(on);
+                w.put(at);
+                w.u8(u8::from(*missed));
+            }
             Self::Inventory(inventory) => {
                 w.u8(12);
                 w.put(inventory);
@@ -317,6 +344,12 @@ impl Decode for ServerMessage {
                 },
             ),
             11 => Self::Swing(r.get()?, r.u32()?),
+            21 => Self::Blow {
+                who: r.get()?,
+                on: r.get()?,
+                at: r.get()?,
+                missed: r.u8()? == 1,
+            },
             12 => Self::Inventory(r.get()?),
             13 => Self::Taken(
                 (0..r.count(8)?)

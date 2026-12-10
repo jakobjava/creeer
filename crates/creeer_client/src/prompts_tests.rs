@@ -51,21 +51,81 @@ fn out_of_reach_it_is_named_too_far_and_nothing_is_offered() {
 }
 
 #[test]
-fn a_thing_too_heavy_is_not_offered_to_be_taken_and_its_weight_is_told() {
+fn a_thing_too_heavy_is_not_offered_to_be_taken_and_is_named_without_its_kilograms() {
+    // Law 8 (ADR-0053): heavy is felt in the reaching; how many kilograms are not known
+    // by sight, so the state names no number.
     let heavy = Seen {
         aimed: Some(pole(true, 200.0)),
         ..walking()
     };
     let p = prompts(&heavy);
-    assert_eq!(p.state, ["too heavy (200 kg)"]);
+    assert_eq!(p.state, ["too heavy"]);
     assert!(!actions(&p.aimed).contains(&Action::Take));
     let one_end = Seen {
         aimed: Some(pole(true, 70.0)),
         ..walking()
     };
     let p = prompts(&one_end);
-    assert_eq!(p.state, ["heavy (70 kg)"]);
+    assert_eq!(p.state, ["heavy"]);
     assert_eq!(p.aimed[0].verb, "Lift one end");
+}
+
+#[test]
+fn an_armed_aim_is_a_strike_and_no_prompt_names_the_coming_cut() {
+    // Law 8 (ADR-0053): there is no predicted cut to name ("Notch wood", "Cleave along
+    // grain", ...) and no blade-turn prompt hangs on such a prediction. The strike is
+    // named; what it does is the wood's answer, seen as it happens.
+    for what in [What::Thing, What::Tree] {
+        let seen = Seen {
+            tool: true,
+            aimed: Some(Aimed {
+                what,
+                in_reach: true,
+                ..Aimed::default()
+            }),
+            ..walking()
+        };
+        let p = prompts(&seen);
+        assert_eq!(p.aimed[0].verb, "Strike", "{what:?}");
+        assert!(!actions(&p.aimed).contains(&Action::TurnBlade), "{what:?}");
+        for prompt in p.aimed.iter().chain(p.hands.iter()) {
+            let verb = prompt.verb.to_lowercase();
+            for word in ["notch", "cleave", "kerf", "peel", "chip", "bore", "grain"] {
+                assert!(!verb.contains(word), "{what:?}: {:?}", prompt.verb);
+            }
+        }
+    }
+}
+
+#[test]
+fn while_swinging_no_strike_is_offered_the_arm_shows_it() {
+    // The prompt never promises a blow the server will refuse as still swinging: while the
+    // player's own swing is in progress (seen in their raised arm) no Strike/Dig is offered.
+    let seen = Seen {
+        tool: true,
+        swinging: true,
+        aimed: Some(Aimed {
+            what: What::Thing,
+            in_reach: true,
+            ..Aimed::default()
+        }),
+        ..walking()
+    };
+    let p = prompts(&seen);
+    assert!(
+        !actions(&p.aimed).contains(&Action::Use),
+        "no strike while swinging: {:?}",
+        p.aimed
+    );
+    let ground = Seen {
+        swinging: true,
+        aimed: Some(Aimed {
+            in_reach: true,
+            ..Aimed::default()
+        }),
+        ..walking()
+    };
+    assert!(!actions(&prompts(&ground).aimed).contains(&Action::Use));
 }
 
 #[test]

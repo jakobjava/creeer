@@ -67,7 +67,7 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     // (the calibrated reach for this axe on a 1.5 m log, centred on the
     // hit), so riving is successive player swings walking along the log:
     // each station's crack overlaps the last until the split runs end to
-    // end (bounded patches, never an infinite plane; ADR-00XX). Stations
+    // end (bounded patches, never an infinite plane; ADR-0052). Stations
     // run centre, ends, then mid-spans; a swing aimed inside an earlier
     // crack's groove meets only void and whiffs harmlessly.
     w.apply(&Command::TurnBlade(true), Some(ada)).unwrap();
@@ -95,11 +95,13 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
                 let s = &w.world.bodies[w.index(target_id).unwrap()].structure;
                 (s.position[0], s.orientation[0])
             };
-            // Stand beside this station on the east side (the chock keeps
-            // the log's pose frozen, so this is the same body-relative
-            // geometry every swing) and aim from that side in body
-            // coordinates, so every swing arrives with the same crack plane.
-            let g = w.ground_under(p + east * 0.7 + orient * DVec3::new(0.0, 0.0, station));
+            // Stand beside this station at a fixed body-relative offset
+            // (the chock keeps the log's pose frozen): every swing then
+            // arrives with the same body-frame geometry — the same crack
+            // plane — instead of fanning with the terrain height under
+            // each station. `put` teleports the avatar to the feet point;
+            // no ground snap, so the offset is exact.
+            let g = p + orient * DVec3::new(0.7, 0.0, station);
             put(&mut w, ada, g);
             wait(&mut w, ada, 10);
             let (p, orient) = {

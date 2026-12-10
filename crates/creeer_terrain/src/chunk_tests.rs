@@ -139,7 +139,7 @@ fn chunks_on_the_real_planet() {
 }
 
 #[test]
-#[ignore = "measurement: run in release with --nocapture"]
+#[ignore = "slow: measurement: run in release with --nocapture"]
 fn print_chunk_costs() {
     use std::time::Instant;
     let terrain = home();

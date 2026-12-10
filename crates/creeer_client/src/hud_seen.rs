@@ -117,32 +117,23 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
     let hands_part = held
         .and_then(kind_look)
         .is_some_and(|l| l.length >= PART && l.length >= SLENDER * l.thickness);
-    let placing = c.inventory.placing.is_some();
     let mut seen = Seen {
         walking: view.walking,
-        hands: c
-            .inventory
-            .hands
-            .as_ref()
-            .or_else(|| c.inventory.placing.as_ref().map(|p| &p.item))
-            .map(|h| h.word.clone()),
+        hands: c.inventory.hands.as_ref().map(|h| h.word.clone()),
         holding: view.holding.holding(),
-        placing,
-        spanning: placing && view.builder.span_a.is_some(),
-        placing_note: placing
-            .then(|| view.builder.preview.as_ref().and_then(|p| p.note.clone()))
-            .flatten(),
         braced: view.holding.braced(),
         pinned: view.holding.pinned(),
         hands_part,
         hands_pocketable: held.and_then(kind_look).is_none_or(|l| l.volume <= POCKET),
         tool: view.wielding.is_some(),
+        swinging: c
+            .welcome
+            .as_ref()
+            .is_some_and(|w| c.swinging(w.avatar).is_some()),
         // In words ("a 75 mm nail", not "nail 75"); empty, the hand's own choice.
         fastener: view.fastening.name().map(fastener_words),
         fly_tool: (!view.walking).then(|| tool_name(view)),
         lifts: (lifts, 2.0 * lifts),
-        planned_cut: view.solids.planned.map(crate::solid_view::work_label),
-        blade_turned: view.solids.blade_turned,
         aimed: None,
     };
     let Some(t) = target else {
@@ -203,7 +194,9 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         if let Some(Kind::Solid(sol)) = kind {
             aimed.part = true;
             aimed.mass = Some(sol.matter.mass);
-            name = format!("worked timber ({:.1} kg)", sol.matter.mass);
+            // Its mass is not known by sight (law 8, ADR-0053): it is felt when lifted,
+            // and then the hands' panel names what is held.
+            name = "worked timber".to_owned();
         }
         // Whether it is fastened to anything the client is not told: U is offered on any part.
         aimed.built = aimed.part;
@@ -218,15 +211,6 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
 /// What the hands hold, named as the crosshair names it (a pole, not a "stick" 1.6 m long).
 pub(crate) fn held_name(view: &PlanetView) -> Option<String> {
     let c = &view.session.connection;
-    if let Some(p) = &c.inventory.placing {
-        let kit = crate::kit_ui::by_shape(extents(&p.shape), p.item.mass);
-        let word = kit.map_or(p.item.word.as_str(), |k| k.name.as_str());
-        return Some(format!(
-            "{} ({:.0} kg)",
-            named(word, look(&p.shape), (false, kit.is_some()), 0.0),
-            p.item.mass
-        ));
-    }
     let word = &c.inventory.hands.as_ref()?.word;
     match c.own_load().and_then(|id| c.kinds.get(&id)) {
         Some(Kind::Body(shape, matter)) => {

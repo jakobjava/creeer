@@ -125,10 +125,13 @@ fn the_own_load_answers_the_hold_within_a_frame_and_comes_to_the_servers() {
         by.length() * 1e3,
         by_turn
     );
-    // Answering in the first frame, at the hands' speed (2 m/s: 33 mm a tick).
-    let step = creeer_sim::carry::FASTEST * TICK;
-    assert!(started > 0.8 * step, "{started} m");
-    let glide = moved.length() / creeer_sim::carry::FASTEST;
+    // Answering in the first frame, at the hands' braking-profile speed for this move
+    // (√(2·brake·dist) ≈ 2.1 m/s at 18 cm, under the STEERED_FASTEST cap): the steps the
+    // law itself takes, and the time the profile takes (√(2·dist/brake)).
+    let profile = (2.0 * creeer_sim::carry::STEERED_BRAKE * moved.length()).sqrt();
+    let step = profile.min(creeer_sim::carry::STEERED_FASTEST) * TICK;
+    assert!(started > 0.8 * step, "{started} m against {step}");
+    let glide = (2.0 * moved.length() / creeer_sim::carry::STEERED_BRAKE).sqrt();
     assert!(
         there.is_some_and(|t| f64::from(t) * TICK < glide + 4.0 * TICK),
         "there at {there:?}"
@@ -137,7 +140,9 @@ fn the_own_load_answers_the_hold_within_a_frame_and_comes_to_the_servers() {
         late.is_some_and(|t| t > 6),
         "the server's shown at once: {late:?}"
     );
-    // Converged on the server's, and never faster than the hands on the way.
+    // Converged on the server's, and never faster than the hands on the way: one
+    // profile step a frame (measured 31.2 mm against the 34.7 mm step on 2026-12-10 —
+    // the display tether is continuous, so the drawn load never outruns the law).
     assert!(by.length() < 1e-3 && by_turn < 1e-3, "{by} {by_turn}");
     assert!(jump < step + 0.005, "a jump of {jump} m");
 }
@@ -204,12 +209,29 @@ fn a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take() 
         server * 1e3,
         avatar * 1e3
     );
-    // Drawn where steered at first, then in the ground for the round trip and as long as the
-    // server's hands would take to bring it so far, and no longer.
-    assert!(deepest > 0.1, "drawn where steered: {deepest} m in");
+    // Drawn where steered at first (the push is only told a round trip on, and the drawn
+    // load cannot know the ground before the server's does), then in the ground for the
+    // round trip and as long as the server's hands would take to bring it so far — and,
+    // with the display tether (`free_step`), at the surface once the shown law has
+    // penetrated past the plan's lead: below a centimetre from then on, however long
+    // the push is held.
+    // Drawn where steered at first: in the first round trip the client cannot know the
+    // ground (the server has not applied the push), so the transient penetration is
+    // most of the push itself (measured 142 mm of 150 mm on 2026-12-10); from then on
+    // the display tether engages as the shown law penetrates and the drawn load rests
+    // at the surface (below).
+    assert!(
+        deepest > 0.1 && deepest <= 0.15,
+        "drawn where steered: {deepest} m in"
+    );
     assert!(
         inside <= round_trip + settles + 2.0 * TICK,
         "in the ground {inside} s"
+    );
+    assert!(
+        below(&game) < 0.01,
+        "resting at the surface: {} m",
+        below(&game)
     );
     assert!(
         server > -0.02,
@@ -218,7 +240,7 @@ fn a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take() 
 }
 
 /// How long the server's hands take to bring a load `distance` (m) away there (s): straight,
-/// at their speed (`carry::aimed_step`).
+/// at their steered speed (`carry::STEERED_FASTEST`).
 fn settling(distance: f64) -> f64 {
-    distance / creeer_sim::carry::FASTEST
+    distance / creeer_sim::carry::STEERED_FASTEST
 }

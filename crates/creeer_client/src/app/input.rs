@@ -33,42 +33,17 @@ impl Running {
         if action == Action::Run
             && let Some(planet) = &mut self.planet
         {
-            planet.builder.shift = pressed;
-        }
-        if action == Action::Fine
-            && let Some(planet) = &mut self.planet
-        {
-            planet.builder.fine = pressed;
+            planet.shift = pressed;
         }
         if e.context == Context::Holding {
-            if let Some(planet) = &mut self.planet
-                && planet.builder.active()
-            {
-                match action {
-                    Action::StandOrLay if pressed => {
-                        planet.builder.toggle_stand();
-                        return true;
-                    }
-                    Action::Roll if pressed => {
-                        planet.builder.toggle_edge();
-                        return true;
-                    }
-                    Action::StandOrLay | Action::Roll | Action::Fine => return true,
-                    _ => {}
-                }
-            }
             return self.holding().is_some_and(|h| h.key(action, pressed));
         }
         if action == Action::Look {
-            // In first-person with mouse captured, Right Click cancels staking/tape or pins Span A.
+            // In first-person with mouse captured, Right Click cancels staking/tape.
             if self.captured {
                 if pressed
                     && let Some(planet) = &mut self.planet
-                    && (planet.mech.cancel()
-                        || planet.draft.cancel()
-                        || planet
-                            .builder
-                            .toggle_span_pin(&self.camera, &planet.session.connection))
+                    && (planet.mech.cancel() || planet.draft.cancel())
                 {
                     return true;
                 }
@@ -153,9 +128,7 @@ impl Running {
     /// flying speed.
     pub(super) fn wheel(&mut self, notches: f64) {
         if let Some(p) = &mut self.planet
-            && (p.mech.wheel(notches)
-                || p.draft.wheel(notches, p.builder.fine, p.builder.shift)
-                || p.builder.wheel(notches))
+            && (p.mech.wheel(notches) || p.draft.wheel(notches, p.holding.fine, p.shift))
         {
             return;
         }

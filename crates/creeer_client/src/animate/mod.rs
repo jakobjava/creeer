@@ -86,8 +86,9 @@ struct State {
     /// How far the hips were lowered last (m), and how fast they are going down (m/s).
     drop: f64,
     lowering: f64,
-    /// A tool's swing, through it (`Animator::swing`).
+    /// A tool's swing, through it (`Animator::swing`), and its aim's pitch above level (rad).
     swing: Option<f64>,
+    swing_pitch: f64,
     /// What the hands hold (G2.10, `holding.rs`), and whether they still do (let go, the arms
     /// come back from it); how far the arms reach for it (0 to 1); each hand's hold on it, in
     /// its frame; the fingers' holds drawn (right, left); the stoop's lean (rad) and the hips'
@@ -160,25 +161,43 @@ impl Animator {
     }
 
     /// Character `key`'s tool swing, `progress` through it (−1 its pose, 0 raised, 1 struck, 2
-    /// its pose again; none: no swing; `upper::swing`), timed to the server's strikes (G1.4e).
-    /// The right arm follows it.
-    pub fn swing(&mut self, key: u32, progress: Option<f64>) {
+    /// its pose again; none: no swing; `upper::swing`), timed to the server's strikes (G1.4e)
+    /// and aimed `pitch` rad above level at its locked target. The right arm follows it.
+    pub fn swing(&mut self, key: u32, progress: Option<f64>, pitch: f64) {
         if let Some(state) = self.states.get_mut(&key) {
             state.swing = progress;
+            state.swing_pitch = pitch;
         }
     }
 
     /// What character `key`'s hands hold this frame (G2.10), if anything: its arms reach where
     /// they hold it, and it stoops to it held low. A load not the one held before is taken anew
-    /// (the hands placed on it at once, the arms reaching out to it).
-    pub fn holding(&mut self, key: u32, load: Option<grasp::Load>) {
+    /// (the hands placed on it at once, the arms reaching out to it). Taken by reference and
+    /// cloned only when it changes: the snapshot builds a load every frame, and copying it
+    /// (its hull points) every frame allocated in the frame path (review minor 8).
+    pub fn holding(&mut self, key: u32, load: Option<&grasp::Load>) {
         if let Some(state) = self.states.get_mut(&key) {
             state.holding = load.is_some();
             if let Some(load) = load {
-                if state.held.is_some_and(|h| h.id != load.id) {
-                    state.grasps = [None; 2];
+                let unchanged = state.held.as_ref().is_some_and(|h| {
+                    h.id == load.id
+                        && h.frame == load.frame
+                        && h.grip == load.grip
+                        && h.one_hand == load.one_hand
+                        && h.centre == load.centre
+                        && h.half == load.half
+                        && h.ball == load.ball
+                        // A reshaped hull (a new cut) with the same box: its surface
+                        // points are new corners (a new shared Arc), so the grasp
+                        // targets must refresh too (review minor 4).
+                        && std::sync::Arc::ptr_eq(&h.points, &load.points)
+                });
+                if !unchanged {
+                    if state.held.as_ref().is_some_and(|h| h.id != load.id) {
+                        state.grasps = [None; 2];
+                    }
+                    state.held = Some(load.clone());
                 }
-                state.held = Some(load);
             }
         }
     }
@@ -258,6 +277,7 @@ impl State {
             drop: 0.0,
             lowering: 0.0,
             swing: None,
+            swing_pitch: 0.0,
             held: None,
             holding: false,
             looking: None,

@@ -97,7 +97,7 @@ impl State {
             (self.looking, 0.0)
         } else if speed > STILL {
             (Some(along), 0.0)
-        } else if let Some(load) = self.held.filter(|_| self.holding) {
+        } else if let Some(load) = self.held.as_ref().filter(|_| self.holding) {
             (Some(load.held() - centre), LOAD_DEADBAND)
         } else {
             (None, 0.0)

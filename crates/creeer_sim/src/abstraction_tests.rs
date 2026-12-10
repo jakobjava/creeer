@@ -103,7 +103,7 @@ fn abstract_the_powerhouse_makes_what_it_makes_in_full() {
 /// The full-size tank over four and a half hours (dry after 3.7 h): within 1 %, the probes
 /// about 15 % of the full ticks (its masses warm for hours: a probe every few minutes).
 #[test]
-#[ignore = "four and a half hours of the powerhouse in full (30 s in release)"]
+#[ignore = "slow: four and a half hours of the powerhouse in full (30 s in release)"]
 fn abstract_the_full_size_powerhouse_makes_what_it_makes_in_full() {
     let cost = compare(Powerhouse::new, 4.5 * 3600.0, 600.0, 0.01);
     assert!(cost < 0.2, "probes cost {cost}");
@@ -213,7 +213,7 @@ fn an_abstract_machine_saved_and_restored_goes_on() {
 
 /// The abstract machine against the full one every 150 s (a diagnostic: `--ignored`).
 #[test]
-#[ignore = "diagnostic: prints the errors along the way"]
+#[ignore = "slow: diagnostic: prints the errors along the way"]
 fn errors_along_the_way() {
     let mut full = house();
     let mut a = Abstract::new(house());
@@ -239,7 +239,7 @@ fn errors_along_the_way() {
 }
 
 #[test]
-#[ignore = "diagnostic: when a powerhouse from rest is first steady"]
+#[ignore = "slow: diagnostic: when a powerhouse from rest is first steady"]
 fn when_is_it_steady() {
     let mut a = Abstract::new(Powerhouse::new());
     for k in 0..ticks(1200.0) {

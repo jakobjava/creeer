@@ -57,7 +57,7 @@ const EYE: f64 = 1.682;
 /// one (the eye 0.4–0.7 cm up, 1.40 m/s), but moved the prediction's gate against crates over a
 /// slow link (ADR-0042, Measured and rejected).
 #[test]
-#[ignore = "fails: logs and sills are climbed, not stepped over (ADR-0042, open)"]
+#[ignore = "broken: the 30 cm log is climbed, rising the body at 0.23 m/s (gate 0.15 m/s) though the eye stays within 2 cm; ADR-0042 decision 2 open (one ray under the hips)"]
 fn logs_and_a_sill_are_stepped_over_not_climbed() {
     let things = [
         Thing::Log {

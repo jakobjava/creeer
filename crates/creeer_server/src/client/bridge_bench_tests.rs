@@ -136,7 +136,7 @@ fn a_builder_at_the_bridge_keeps_her_client_within_its_work() {
 }
 
 #[test]
-#[ignore = "prints what the bridge site costs a client, tick by tick"]
+#[ignore = "slow: prints what the bridge site costs a client, tick by tick"]
 #[allow(clippy::cast_precision_loss)]
 fn measure_the_bridge_site() {
     for (name, link) in [("lossless", None), ("slow", Some(slow()))] {

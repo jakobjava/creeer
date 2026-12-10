@@ -1,7 +1,7 @@
 //! Site staking, Litematica-style 3D chalk guides, and sheet cycling (G3.0, ADR-0044).
 
 use crate::bindings::{Action, Bindings};
-use crate::draft_snap::slot_filled;
+use crate::draft_snap::slot_filled_in;
 use crate::draft_ui::DraftPad;
 use crate::measure::MeasureTape;
 use creeer_building::draft::WorldSlot;
@@ -40,6 +40,10 @@ pub struct Drafting {
     pub measure: MeasureTape,
     /// Slot `(sheet, member)` currently targeted for snapping this frame.
     pub highlighted: Option<(usize, usize)>,
+    /// Slot `(sheet, member)` the held part is engaged with (the jig engaged): held until
+    /// steered/turned away past the release, so converging into the slot never drops the
+    /// guide (`draft_snap::snap_hold`).
+    pub engaged: Option<(usize, usize)>,
 }
 
 impl Drafting {
@@ -80,6 +84,8 @@ impl Drafting {
         self.staked = None;
         self.staking = false;
         self.stake_preview = None;
+        self.engaged = None;
+        self.highlighted = None;
     }
 
     /// Cycles the visible sheet filter (`,` / `.`): `All` → Sheet 0 → Sheet 1 → … → `All`.
@@ -194,11 +200,12 @@ impl Drafting {
             }
         } else if let Some(staked) = &self.staked {
             draw_origin_axes(lines, staked.origin);
+            let poses = connection.poses();
             for slot in self.visible_slots() {
                 let id = (slot.sheet, slot.member);
-                let color = if self.highlighted == Some(id) {
+                let color = if self.highlighted == Some(id) || self.engaged == Some(id) {
                     [0.98, 0.88, 0.42, 1.0]
-                } else if slot_filled(&slot, connection) {
+                } else if slot_filled_in(&slot, &connection.kinds, &poses, None) {
                     [0.42, 0.78, 0.48, 0.45]
                 } else {
                     [0.93, 0.92, 0.88, 0.78]

@@ -192,7 +192,7 @@ mod tests {
 #[cfg(test)]
 mod probe {
     #[test]
-    #[ignore = "prints the slow ticks and their phases"]
+    #[ignore = "slow: prints the slow ticks and their phases"]
     fn slow_ticks() {
         let s = crate::play::scenes::scene("toolmaking").unwrap();
         crate::play::scenes::run_with(s, s.ticks.0, |t, c| {

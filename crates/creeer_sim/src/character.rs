@@ -1,5 +1,5 @@
 //! A player's character (G1.2, ADR-0023): a person in a work suit, as a physics body like
-//! any other. It replaces F5's test ball (`avatar.rs`).
+//! any other. It replaces F5's test ball (now the save tests' `test_avatar.rs`).
 //!
 //! - **The body** is one rigid body: torso and head as a box from the knees up, with the mass and inertia of a person in a suit.
 //! - **The legs** are a spring and damper from the hip to the ground found below it (a ray),

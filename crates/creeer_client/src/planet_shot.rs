@@ -229,6 +229,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // (The arms given the time they take to reach what the hands hold, as `build_play_shot`.)
     people.draw(&drawn, 1.0, &ground, &mut Scene::default());
     people.draw(&drawn, 0.0, &ground, &mut scene);
+    // The staked outline (and tape), as the game draws it over the scene.
+    let mut lines = DebugLines::default();
+    view.draft.draw_world(&mut lines, &view.session.connection);
     // In first person the eyes where the drawn head's are, as the game puts them (A4).
     let mut camera = camera;
     if people.first_person.is_some() {
@@ -242,7 +245,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         terrain: &view.draw,
         terrain_frames: &[],
         lighting: &lighting,
-        lines: &DebugLines::default(),
+        lines: &lines,
         sky: Some(&sky),
         heatmap: None,
         overlay: overlay.as_mut().map(crate::hud_shot::Overlay::frame),

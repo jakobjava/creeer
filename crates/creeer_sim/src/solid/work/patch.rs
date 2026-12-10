@@ -1,5 +1,5 @@
 //! Oriented kerf/crack patch rectangles for `super::plan_cut` (audit M1,
-//! ADR-00XX): a bounded patch sized by the plan's own reach and split
+//! ADR-0052): a bounded patch sized by the plan's own reach and split
 //! width along the blade axes, never an infinite plane and never a
 //! square rotated arbitrarily in the cut plane.
 

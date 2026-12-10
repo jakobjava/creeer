@@ -19,7 +19,7 @@ fn best(runs: usize, mut f: impl FnMut()) -> f64 {
 }
 
 #[test]
-#[ignore = "times a client's frame work beside felled trees"]
+#[ignore = "slow: times a client's frame work beside felled trees"]
 fn frame_work_beside_felled_trees() {
     let s = scene("lumberjack").unwrap();
     let mut play =

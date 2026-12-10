@@ -44,7 +44,7 @@ fn quantiles(mut values: Vec<f64>) -> Vec<(f64, f64)> {
 }
 
 #[test]
-#[ignore = "exploration: prints the elevation distribution"]
+#[ignore = "slow: exploration: prints the elevation distribution"]
 fn print_elevation_distribution() {
     let p = home();
     let heights: Vec<f64> = fibonacci_sphere(20_000)

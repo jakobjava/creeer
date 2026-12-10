@@ -115,7 +115,8 @@ impl ServerWorld {
         *cut += volume;
         let share = (*cut / through).min(1.0);
         if share < 1.0 {
-            self.note(by, format!("a cut {:.0} % through", 100.0 * share));
+            // Not through yet: no note totals the cut (LAWS 8: no percentages — the
+            // notch deepening in the member is what is seen).
             return Some(volume);
         }
         self.building.cuts.remove(&(id, e));

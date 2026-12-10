@@ -35,8 +35,6 @@ impl ServerWorld {
                 | Command::Fasten { .. }
                 | Command::Unfasten(_)
                 | Command::SetPost(_)
-                | Command::TakeToPlace(_)
-                | Command::Place { .. }
                 | Command::Mech(_)
         );
         if sandbox && by.is_some() && !self.creative {
@@ -65,12 +63,6 @@ impl ServerWorld {
                 self.strike(by.ok_or("only a player strikes")?, target, *started)?;
             }
             Command::Grab(target) => self.grab(by.ok_or("only a player grabs")?, target)?,
-            Command::TakeToPlace(target) => {
-                self.take_to_place(by.ok_or("only a player takes")?, target)?;
-            }
-            Command::Place { at, turn } => {
-                self.place_part(by.ok_or("only a player places")?, *at, *turn)?;
-            }
             Command::Mech(cmd) => self.apply_mech(cmd, by)?,
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),
             Command::Throw(direction) => {

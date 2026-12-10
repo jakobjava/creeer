@@ -184,7 +184,7 @@ const CLIENT_WORK: [(&str, u64); 11] = [
 const HEADINGS: u32 = 8;
 
 #[test]
-#[ignore = "measures the work ceilings"]
+#[ignore = "slow: measures the work ceilings"]
 fn measure_the_work_ceilings() {
     for s in &SCENES {
         for k in 0..HEADINGS {

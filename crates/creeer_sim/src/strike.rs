@@ -10,8 +10,13 @@
 //! collision of the tool's effective mass at its striking point (Cross: 1/Mₑ = 1/M + b²/I_cm)
 //! with the struck body's at the point struck. A swing takes the 2 s of the most efficient rhythm
 //! measured for an axe or a hammer, 25–35 strokes a minute (Hannover-Münden's forestry
-//! physiology, FAO); its downswing as long as the spin takes to build through 120° evenly.
+//! physiology, FAO): that rhythm is the whole cycle, freeing the tool and setting it again
+//! included, not the wait for the first blow. The downswing is as long as the spin takes to
+//! build through 120° evenly; the raise before it is as long as the hands take to bring the
+//! tool overhead against its weight ([`raise_time`]), so a light tool's blow falls sooner
+//! than a heavy one's and neither waits out the cycle.
 
+use crate::carry;
 use crate::tools::Tool;
 use creeer_math::det;
 
@@ -23,11 +28,32 @@ const ROD_SPIN: f64 = 23.9 / 0.65;
 const LAW: f64 = 0.27;
 /// Through how much the tool turns striking (rad): from overhead to before the body.
 const DOWNSWING: f64 = 120.0 * std::f64::consts::PI / 180.0;
-/// One swing, raised, struck and the tool freed and set again (s): 30 strokes a minute.
+/// One swing, raised, struck and the tool freed and set again (s): 30 strokes a minute, the
+/// sustainable rhythm measured for an axe or a hammer (FAO forestry physiology). Repeated
+/// swings are gated by it; the first blow of a swing is not: it falls when this swing's own
+/// raise and downswing are done ([`Swing::to_blow`]), and the rest of the cycle is freeing
+/// the tool and setting it again.
 pub const CYCLE: f64 = 2.0;
-/// From the swing's start to its blow (s): half the cycle (not measured: the rest frees the
-/// tool and sets it again).
-pub const TO_BLOW: f64 = 0.5 * CYCLE;
+/// Standard gravity (m/s²), for the raise against the tool's weight.
+const G: f64 = 9.806_65;
+/// The least lever the raise turns about (m): a hand gripping at a tool's balance still turns
+/// about the wrist a hand's breadth behind the grip, so a tool balanced in the fist does not
+/// raise in no time.
+const MIN_LEVER: f64 = 0.1;
+
+/// How long the hands take to raise a tool of `mass` (kg), its centre `carry` m out from the
+/// grip, overhead through the downswing's arc and stop there (s): the hands accelerate it and
+/// the arms tangentially at what their spare strength leaves over its weight
+/// ([`carry::plan_spare`]: half of what raising the most a man lifts, less the tool's weight,
+/// shared with the arms' own mass — already net of gravity, so no second gravity term), then
+/// brake as hard to rest at the top. Accelerating and braking evenly through `DOWNSWING`
+/// from rest to rest, the peak turn is half the way through and the rise takes
+/// `2·√(θ/α)` with α that acceleration over the lever to its centre.
+pub fn raise_time(mass: f64, carry: f64) -> f64 {
+    let accel = carry::plan_spare(mass, G, false);
+    let alpha = accel / carry.max(MIN_LEVER);
+    2.0 * (DOWNSWING / alpha).sqrt()
+}
 
 /// A tool's swing at full effort.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,6 +68,14 @@ pub struct Swing {
     /// How long it is raised for, and then struck (s).
     pub raise: f64,
     pub strike: f64,
+}
+
+impl Swing {
+    /// From the swing's start to its blow (s): its own raise and downswing (never half a
+    /// cycle by fiat: a bow saw's blow falls sooner than a pickaxe's, by their masses).
+    pub fn to_blow(&self) -> f64 {
+        self.raise + self.strike
+    }
 }
 
 /// `tool` swung at full effort.
@@ -64,7 +98,7 @@ pub fn swing_of(mass: f64, gyration: f64, carry: f64, reach: f64) -> Swing {
         speed: spin * reach,
         energy: 0.5 * inertia * spin * spin,
         mass: 1.0 / (1.0 / mass + lever * lever / centre),
-        raise: (TO_BLOW - strike).max(0.0),
+        raise: raise_time(mass, carry),
         strike,
     }
 }

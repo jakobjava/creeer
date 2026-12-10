@@ -119,7 +119,7 @@ impl Running {
             let speed = if self.fly.running() { RUN } else { WALK };
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
             let thrust = planet.thrust(walk, self.fly.thrusting());
-            // Direct spatial hold, builder, 2D drafting (G3.0), and mechanical cranking (G3.1).
+            // Direct spatial hold, 2D drafting (G3.0), and mechanical cranking (G3.1).
             planet
                 .draft
                 .update(&self.camera, &planet.session.connection);
@@ -132,11 +132,6 @@ impl Running {
             planet.holding.update_with_draft(
                 &self.camera,
                 &mut planet.session.connection,
-                Some(&mut planet.draft),
-            );
-            planet.builder.update_with_draft(
-                &self.camera,
-                &planet.session.connection,
                 Some(&mut planet.draft),
             );
             planet
@@ -176,16 +171,8 @@ impl Running {
         );
         let c = &planet.session.connection;
         stress.draw(&mut self.scene, &self.meshes, c, &seen);
-        if planet.builder.active() {
-            planet.builder.draw(
-                &mut self.scene,
-                &mut self.lines,
-                self.meshes.cube,
-                self.meshes.cylinder,
-                self.meshes.sphere,
-            );
-        } else if planet.walking {
-            crate::builder_draw::draw_crossings(&mut self.lines, &self.camera, c);
+        if planet.walking {
+            crate::crossings::draw_crossings(&mut self.lines, &self.camera, c);
         }
         planet.draft.draw_world(&mut self.lines, c);
         crate::mech_view::draw(
@@ -200,10 +187,8 @@ impl Running {
         planet.mech.draw_preview(&mut self.lines, &self.camera, c);
         crate::solid_view::SolidView::draw_planet(
             planet,
-            &self.camera,
             &mut self.renderer.meshes,
             &mut self.scene,
-            &mut self.lines,
         );
         // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {
