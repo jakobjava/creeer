@@ -1,4 +1,4 @@
-//! Version 17's fixture: a joint drawn and given a second fastener there, whose batches
+//! Version 18's fixture: a joint drawn and given a second fastener there, whose batches
 //! of fasteners a save must keep (each batch undrawn from when it was driven).
 
 use super::Save;
@@ -12,7 +12,7 @@ use creeer_physics::world::Body;
 
 const DT: f64 = 1.0 / 60.0;
 
-/// The scene with a joint drawn 15 mm and given a second fastener there (version 17: a
+/// The scene with a joint drawn 15 mm and given a second fastener there (version 18: a
 /// joint's batches of fasteners in `WRLD`).
 fn jointed_scene() -> Save {
     let one = JointLaw {
@@ -79,21 +79,21 @@ fn jointed_scene() -> Save {
 }
 
 #[test]
-#[ignore = "slow: writes the version 17 fixture; tool run by hand only on a format change — overwrites the committed fixture bytes"]
-fn write_v17_fixture() {
+#[ignore = "slow: writes the version 18 fixture; tool run by hand only on a format change — overwrites the committed fixture bytes"]
+fn write_v18_fixture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/save/fixtures/v17_g3_world.bin"
+        "/src/save/fixtures/v18_g3_world.bin"
     );
     std::fs::write(path, jointed_scene().to_bytes()).unwrap();
 }
 
-/// Version 17 keeps a joint's batches: re-saving the fixture's joint (two fasteners, the
+/// Version 18 keeps a joint's batches: re-saving the fixture's joint (two fasteners, the
 /// second driven into the drawn joint) reproduces its bytes, which a defaulted batch would
 /// not.
 #[test]
-fn the_version_17_fixture_reads_as_it_was_saved() {
-    let save = Save::from_bytes(include_bytes!("fixtures/v17_g3_world.bin")).unwrap();
+fn the_version_18_fixture_reads_as_it_was_saved() {
+    let save = Save::from_bytes(include_bytes!("fixtures/v18_g3_world.bin")).unwrap();
     let withdrawal = save
         .world
         .bodies

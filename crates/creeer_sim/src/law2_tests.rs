@@ -6,8 +6,8 @@
 use crate::items::kit::Densities;
 use crate::items::{ContactProfile, Edge};
 use crate::solid::{
-    FaceSurface, SolidBase, SolidBody, SolidCut, StemRing, WorkKind, WorkMaterial, WorkTool,
-    plan_cut,
+    FaceSurface, PlaneExtent, SolidBase, SolidBody, SolidCut, StemRing, WorkKind, WorkMaterial,
+    WorkTool, plan_cut,
 };
 use crate::tools::Tool;
 use creeer_data::Data;
@@ -145,8 +145,13 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
         let SolidCut::Wedge { depth, .. } = plan.cut else {
             panic!("a wedge plan");
         };
+        // Bound from the calibrated wedge integral (ADR-0048/tool-work,
+        // no minimum depth): at this wood's 6.8 MPa across a 95 J blow
+        // gives sqrt(0.28*95 / (6.8e6*3.2 * 0.09 * (tan 12.5deg + 0.3)))
+        // ≈ 5 mm; spruce (1.8 MPa) must come out deeper, checked below.
+        // (The pre-calibration 0.01 floor this bound replaced is gone.)
         assert!(
-            depth.is_finite() && (0.01..0.06).contains(&depth),
+            depth.is_finite() && (0.003..0.01).contains(&depth),
             "{depth}"
         );
         (plan, depth)
@@ -182,16 +187,18 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
     assert!(removed.is_finite() && removed > 0.0, "{removed}");
     assert!(cut_log.volume() < log.volume());
 
-    // Section checks on the invented strengths: intact area is the decagon's, the
-    // stronger invented wood utilises less than spruce under the same load, and the
-    // notched section is smaller (still finite).
+    // Section checks on the invented strengths: intact area is the round
+    // stem's pi r^2 (frustum rings are area-exact since the audit H8 fix,
+    // not the inscribed decagon's 0.935 pi r^2), the stronger invented wood
+    // utilises less than spruce under the same load, and the notched
+    // section is smaller (still finite).
     let section = |body: &SolidBody| {
         body.slice_section(DVec3::ZERO, DVec3::Z)
             .expect("a section at z=0")
     };
     let intact = section(&log);
-    let decagon = 5.0 * 0.12 * 0.12 * creeer_math::det::sin(36.0_f64.to_radians());
-    approx(intact.area, decagon, decagon * 0.02);
+    let round = std::f64::consts::PI * 0.12 * 0.12;
+    approx(intact.area, round, round * 0.02);
     let load_at = intact.centroid + DVec2::new(0.04, 0.0);
     let load = 20_000.0;
     // Both woods' section strengths come from their pack entries (bending = ultimate at
@@ -260,13 +267,21 @@ fn invented_stone_chips_under_a_hard_striker_only() {
     let plan = plan_cut(&lump, mat, hit, DVec3::NEG_X, DVec3::Y, striker(12e9)).expect("chip");
     assert_eq!(plan.kind, WorkKind::Chip);
     let SolidCut::Plane {
-        extent: Some((_, span)),
+        extent: Some(PlaneExtent {
+            half_along: span, ..
+        }),
         ..
     } = plan.cut
     else {
         panic!("a bounded chip plane");
     };
-    assert!(span.is_finite() && (0.02..=0.14).contains(&span), "{span}");
+    // Span from the chip law at this stone's own 175 MPa: 1.4 * 0.6 *
+    // cbrt(40 J / 175 MPa) ≈ 5.1 mm (no minimum span since the tool-work
+    // calibration; the pre-calibration 0.025 m floor is gone).
+    assert!(
+        span.is_finite() && (0.004..=0.007).contains(&span),
+        "{span}"
+    );
     let mut lump = lump;
     let removed = lump.apply(plan.cut).removed_volume;
     assert!(removed.is_finite() && removed > 0.0, "{removed}");
@@ -332,7 +347,9 @@ fn invented_stone_fracture_energy_reaches_the_chip_plan() {
         };
         let plan = plan_cut(&lump, mat, hit, DVec3::NEG_X, DVec3::Y, tool).expect("chip");
         let SolidCut::Plane {
-            extent: Some((_, span)),
+            extent: Some(PlaneExtent {
+                half_along: span, ..
+            }),
             ..
         } = plan.cut
         else {

@@ -14,8 +14,13 @@ pub mod clip;
 pub mod codec;
 pub mod ops;
 pub(crate) mod plastic;
+#[cfg(test)]
+mod regression_tests;
+#[cfg(test)]
+mod regression_tests_b;
 pub mod section;
 pub mod shapes;
+pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
 pub mod work;
@@ -59,6 +64,19 @@ pub enum SolidBase {
     Lump { half: DVec3, surface: FaceSurface },
 }
 
+/// Oriented rectangular patch of a [`SolidCut::Plane`] kerf: centre and
+/// two unit in-plane axes with their half-extents (m). The axes are
+/// perpendicular to the cut normal and to each other; `across` is
+/// carried for clarity but the clip rebuilds it as `normal x along`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaneExtent {
+    pub center: DVec3,
+    pub along: DVec3,
+    pub half_along: f64,
+    pub across: DVec3,
+    pub half_across: f64,
+}
+
 /// One deterministic geometric edit recorded on a [`SolidBody`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum SolidCut {
@@ -73,12 +91,14 @@ pub enum SolidCut {
         surface: FaceSurface,
     },
     /// Planar kerf slab of thickness `kerf` centered on `(point, normal)`. If `extent` is `Some`,
-    /// bounded to a box of half-radius around `extent.0` (partial kerf / hew); else infinite.
+    /// bounded to the oriented rectangle of `half_along` by `half_across` around `extent.center`
+    /// (partial kerf / hew, axes in the cut plane); `None` is an infinite plane (direct
+    /// full cuts only — tool plans always bound their patch, M1).
     Plane {
         point: DVec3,
         normal: DVec3,
         kerf: f64,
-        extent: Option<(DVec3, f64)>,
+        extent: Option<PlaneExtent>,
         surface: FaceSurface,
     },
     /// Local bark peeling within `radius` of `point`, shaving `depth` m off `Bark` faces.

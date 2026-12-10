@@ -11,11 +11,18 @@ use creeer_math::det;
 use creeer_math::glam::{DVec2, DVec3};
 use std::collections::VecDeque;
 
-/// Maximum plane-to-plane gap treated as touching between adjacent cells (m): smaller than any
-/// physical saw or cleave kerf (`>= 1 mm`), larger than floating-point seam error (`~1e-12 m`).
-const TOUCH_EPS: f64 = 2e-4;
-/// Minimum shared-face overlap area to count as structurally connected (m²): `1 mm²`.
-const MIN_LINK_AREA: f64 = 1e-6;
+/// Maximum plane-to-plane gap treated as touching between adjacent cells (m).
+/// This is a numerical seam tolerance, not a physical kerf scale: cells
+/// from one split share their plane to floating-point accuracy
+/// (`~1e-12 m` at metre scale), so 1 um sits orders above seam noise and
+/// below the smallest kerf the slab builder emits (2 um, `ops.rs`) —
+/// a 0.15 mm razor kerf severs instead of floating as one body (M3).
+const TOUCH_EPS: f64 = 1e-6;
+/// Minimum shared-face overlap area to count as structurally connected
+/// (m²): 0.01 mm² (a 0.1 mm square). A visible 0.8 mm² wood strand holds
+/// newtons at green-wood tension and must link its cells (M3); the
+/// threshold stays far above shared-face projection noise (~1e-12 m²).
+const MIN_LINK_AREA: f64 = 1e-8;
 
 /// Exact 2D planar cross-section of a [`SolidBody`] on a cutting plane `(origin, normal)`.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,11 +78,16 @@ impl CrossSection {
     /// `play::lumberjack`: a mid-section pivot let trunks stand balanced on the stump).
     pub fn hinge(&self, load_at: DVec2) -> (DVec2, DVec2) {
         let ecc = load_at - self.centroid;
+        // `curv` is det(J) * J^-1 * ecc (the adjugate form), so its
+        // direction is the stress gradient at any section size. Judge it
+        // against its own scale `tr(J) * |ecc|` (same m^5 units), not an
+        // absolute threshold that misfires on millimetre sections (M8).
         let curv = DVec2::new(
             self.i_uu * ecc.x - self.i_uv * ecc.y,
             self.i_vv * ecc.y - self.i_uv * ecc.x,
         );
-        let way = if curv.length_squared() > 1e-24 {
+        let scale = (self.i_uu + self.i_vv) * ecc.length();
+        let way = if scale > 0.0 && curv.length() > scale * 1e-9 {
             curv.normalize()
         } else if ecc.length_squared() > 1e-12 {
             ecc.normalize()

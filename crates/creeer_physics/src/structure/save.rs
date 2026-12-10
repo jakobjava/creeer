@@ -143,7 +143,7 @@ impl Encode for Element {
             w.f64(f.lateral);
             w.f64(f.interaction);
             w.put(&f.to_b);
-            // (Version 17 on: its batches of fasteners.)
+            // (Version 18 on: its batches of fasteners.)
             for (withdrawal, at) in f.batches {
                 w.f64(withdrawal);
                 w.f64(at);
@@ -194,9 +194,9 @@ impl Element {
             let lateral = r.finite()?;
             let interaction = r.finite()?;
             let to_b = r.get()?;
-            // Before version 17 a joint's fasteners were one batch, drawn from the start.
+            // Before version 18 a joint's fasteners were one batch, drawn from the start.
             let mut batches = [(withdrawal, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
-            if r.version() >= 17 {
+            if r.version() >= 18 {
                 for batch in &mut batches {
                     batch.0 = r.finite()?;
                     batch.1 = r.finite()?;
