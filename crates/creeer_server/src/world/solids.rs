@@ -9,7 +9,7 @@ use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::shape::Shape;
 use creeer_sim::items::{Form, Item};
-use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, StemRing};
+use creeer_sim::solid::{FaceSurface, STEM_GEN, SolidBase, SolidBody, StemRing};
 use std::collections::BTreeMap;
 
 /// Number of polygon sides used when promoting a round log or standing trunk to `CurvedStem`.
@@ -196,6 +196,7 @@ impl ServerWorld {
                     rings,
                     sides: STEM_SIDES,
                     bark,
+                    r#gen: STEM_GEN,
                 },
                 species.wood.clone(),
                 tree.density,
@@ -260,6 +261,7 @@ impl ServerWorld {
                         ],
                         sides: STEM_SIDES,
                         bark: is_wood,
+                        r#gen: STEM_GEN,
                     },
                     is_wood.then_some(DVec3::Z),
                     // Form::Rod runs along +X; CurvedStem runs along +Z.

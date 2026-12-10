@@ -219,7 +219,7 @@ pub(crate) fn solid_to_meshes(
     let facing = |n: DVec3| (turn * n).as_vec3();
     let (mut cut, mut natural) = (MeshData::default(), MeshData::default());
     let mut bark_faces: Vec<BarkFace> = Vec::new();
-    for cell in &solid.cells {
+    for cell in &solid.cells() {
         for face in &cell.faces {
             if face.ring.len() < 3 {
                 continue;

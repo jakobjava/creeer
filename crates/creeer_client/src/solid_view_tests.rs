@@ -24,6 +24,7 @@ fn stem(material: &str) -> SolidBody {
             rings,
             sides: 10,
             bark: true,
+            r#gen: creeer_sim::solid::STEM_GEN,
         },
         material,
         450.0,

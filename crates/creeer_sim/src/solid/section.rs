@@ -109,20 +109,17 @@ impl CrossSection {
 }
 
 impl SolidBody {
-    /// Raw face-connected cell groups without mutating cut logs.
+    /// Raw face-connected cell groups of this solid's current cells.
     pub(super) fn connected_components_raw(&self) -> Vec<Vec<ConvexCell>> {
-        let n = self.cells.len();
+        let cells = self.cells();
+        let n = cells.len();
         if n <= 1 {
-            return if n == 1 {
-                vec![self.cells.clone()]
-            } else {
-                Vec::new()
-            };
+            return if n == 1 { vec![cells] } else { Vec::new() };
         }
         let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
         for i in 0..n {
             for j in (i + 1)..n {
-                if cells_connected(&self.cells[i], &self.cells[j]) {
+                if cells_connected(&cells[i], &cells[j]) {
                     adj[i].push(j);
                     adj[j].push(i);
                 }
@@ -139,7 +136,7 @@ impl SolidBody {
             visited[start] = true;
             queue.push_back(start);
             while let Some(u) = queue.pop_front() {
-                group.push(self.cells[u].clone());
+                group.push(cells[u].clone());
                 for &v in &adj[u] {
                     if !visited[v] {
                         visited[v] = true;
@@ -152,9 +149,10 @@ impl SolidBody {
         out
     }
 
-    /// Partitions `self.cells` into face-connected components. Returns `Vec<SolidBody>` of length
-    /// 1 if the solid is still one piece, or `>= 2` independent solids if a cut severed it.
-    /// Each split fragment records `SolidCut::KeepComponent` so `SolidSpec` replay is exact.
+    /// Partitions this solid's cells into face-connected components.
+    /// Returns one solid if still one piece, or `>= 2` independent solids
+    /// if a cut severed it. Each fragment *is* its cells (rule b): a new
+    /// object with the parent's material, never a filter over the parent.
     pub fn connected_components(&self) -> Vec<SolidBody> {
         let groups = self.connected_components_raw();
         if groups.len() <= 1 {
@@ -167,21 +165,7 @@ impl SolidBody {
         groups
             .into_iter()
             .map(|group| {
-                let anchor = group
-                    .iter()
-                    .max_by(|a, b| a.volume.total_cmp(&b.volume))
-                    .map_or(DVec3::ZERO, |c| c.centroid);
-                let mut cuts = self.cuts.clone();
-                cuts.push(super::SolidCut::KeepComponent { point: anchor });
-                SolidBody {
-                    base: self.base.clone(),
-                    cuts,
-                    cells: group,
-                    material: self.material.clone(),
-                    density: self.density,
-                    grain: self.grain,
-                    revision: self.revision.wrapping_add(1),
-                }
+                SolidBody::from_cells(group, self.material.clone(), self.density, self.grain)
             })
             .collect()
     }
@@ -203,7 +187,7 @@ impl SolidBody {
         let mut vertices = Vec::new();
         let mut polygons = Vec::new();
 
-        for cell in &self.cells {
+        for cell in &self.cells() {
             let poly = slice_cell_2d(cell, plane_p, n, u, v, d);
             if poly.len() < 3 {
                 continue;

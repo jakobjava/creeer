@@ -163,6 +163,7 @@ pub(super) fn standing_stem_solid(
             rings,
             sides: STEM_SIDES,
             bark: true,
+            r#gen: creeer_sim::solid::STEM_GEN,
         },
         wood.to_string(),
         grown.density,
