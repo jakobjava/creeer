@@ -2,7 +2,7 @@
 
 **Status:** accepted (2026-10-22, G1.6c done).
 
-**Context:** G1's survival start (`docs/g1-plan.md`, principle 9). A player with nothing but clothes needs stones and wood lying about to make their first tools (G1.6d). A planet holds billions of them. They must cost nothing until touched (principle 5) and be the same for every player.
+**Context:** G1's survival start (`docs/milestones/done/g1-plan.md`, principle 9). A player with nothing but clothes needs stones and wood lying about to make their first tools (G1.6d). A planet holds billions of them. They must cost nothing until touched (principle 5) and be the same for every player.
 
 **Builds on:** ADR-0006 (terrain, the cube-sphere, geology), ADR-0019 (cost follows the players), ADR-0028 (items).
 

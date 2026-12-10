@@ -70,6 +70,15 @@ pub(crate) fn hash_signed(seed: u64) -> f64 {
     u * 2.0 - 1.0
 }
 
+/// A standing tree's per-instance bark tone (`0..=1`, from its seed): the one formula both
+/// the uncut procedural tree (`tree_view::emit_standing_tree`) and its promoted lower stem
+/// (`solid_view`) draw it by, so striking the tree changes nothing about its bark's tone,
+/// pattern seed or warmth shift.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn standing_tone(seed: u64) -> f32 {
+    (0.5 + 0.5 * hash_signed(seed ^ 0x55)).clamp(0.0, 1.0) as f32
+}
+
 /// Subtle organic trunk bow `(dx, dy)` driven by `species.form.trunk_curve`.
 pub(crate) fn stem_bow(key: u64, z: f64, height: f64, curve: f64) -> DVec3 {
     if height < 2.0 || z <= 0.1 || curve <= 0.0 {

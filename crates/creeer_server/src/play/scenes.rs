@@ -1,4 +1,4 @@
-//! The play scenes (`docs/g1-plan.md`, G1.0 and G1.10): what players will do, scripted. Each
+//! The play scenes (`docs/milestones/done/g1-plan.md`, G1.0 and G1.10): what players will do, scripted. Each
 //! has its world, its players and a script that decides every player's act from the tick
 //! and what the server has (so a scene is the same on every run).
 //!

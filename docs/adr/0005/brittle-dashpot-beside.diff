@@ -21,7 +21,7 @@ index 5fe12cf..fb5036a 100644
  //! on at it until it breaks, where a real bar would lose strength at its narrowest point.
 +//!
 +//! **Brittle members** (a material with no elongation at break: wood, stone, concrete, glass,
-+//! ice; G2.11, `docs/physics/g2p-validation.md`) break where their stress reaches their
++//! ice; G2.11, `docs/validation/g2p-validation.md`) break where their stress reaches their
 +//! strength, as tables give it:
 +//! - in bending at σ·W, the elastic section modulus (bh²/6 for a rectangle), not the plastic
 +//!   one: a modulus of rupture is the stress at failure as if the beam were elastic to the end

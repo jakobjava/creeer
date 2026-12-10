@@ -1,5 +1,5 @@
 //! The user's first ten minutes at the bridge site, played as a player plays them (G2.11 Q, the
-//! play-through; `docs/playability-plan.md`): `creeer_client --build-play site <dir>`.
+//! play-through; `docs/milestones/playability-plan.md`): `creeer_client --build-play site <dir>`.
 //!
 //! The game started as `--bridge` starts it; the player looks about, opens the kit and the
 //! inventory, takes the three stringers from their row and lays them across the gully, takes deck

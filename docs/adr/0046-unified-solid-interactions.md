@@ -1,6 +1,6 @@
 # ADR-0046: Unified Compound-Convex Solids & Fundamental Tool-Matter Interactions
 
-- **Status:** Accepted (G3.1 architectural unification, 2026-12-08; `plan.md` Phase B Principle 14).
+- **Status:** Accepted (G3.1 architectural unification, 2026-12-08; `plan.md` Phase B Principle 14). Amended in ADR-0047 (2026-12-10): the Eurocode-5 elastic section check below is replaced by the plastic stress block with lean-carrying loads.
 - **Context:** Playtesting G3.1 revealed three compounding issues: (1) forest GPU rendering dropped to 35.2 ms p50 (~28 FPS) on an RTX 4070 SUPER due to analytical 16-loop per-pixel leaf SDF evaluation across 4 shadow cascades + depth prepass + main pass and `discard` disabling Early-Z on opaque tree trunks; (2) crooked standing trees jumped straight as a needle on the first axe hit because untouched trees rendered from `creeer_render::tree_skeleton` while hit trees swapped to legacy straight-cylinder `standing_cut_stem`; (3) a workspace audit found 6 separate tool models, 9 parallel world-object silos, 11 divergent matter-cutting/breaking pipelines, 6 joining systems, 2 competing carry engines, and 6 raycasters. The user directed that systems must be fundamental physical interactions from which gameplay emerges naturally as a side effect.
 - **Builds on:** ADR-0005 (convex hulls & contacts), ADR-0006 (terrain Surface Nets SDF), ADR-0027/0028/0030 (items, assemblies, reach, making), ADR-0031 (trees), ADR-0033 (fastened joints), ADR-0043 (client frame budgets), ADR-0045 (composable mechanical power).
 - **Evidence:** `--play-bench fell` (before: 35.23 ms GPU render p50, 2.3 ms CPU), `crates/creeer_sim/src/solid/`, `crates/creeer_sim/src/trees/skeleton.rs`, `crates/creeer_render/src/renderer/foliage_atlas.rs`.
@@ -48,3 +48,24 @@
 ## Limits
 
 - Freeform organic sculpting with dozens of tiny curved gouges (e.g., hollowing a smooth canoe interior) is capped by a cell-count/sliver-volume budget to prevent convex cell fragmentation; organic volume sculpting remains terrain SDF's domain.
+
+## Addendum: a struck tree's lower trunk keeps its bark (2026-12-10, bark-look)
+
+**Context.** Striking a standing tree once promoted its lower stem to a `SolidBody`, drawn by `solid_view` as plain flat-shaded meshes: a constant bark colour double-converted through the renderer's sRGB instance colour, no pattern, no micro-bump, flat facet normals. The uncut trunk beside it drew the species' palette bark token through the procedural tree-bark shader. The lower trunk visibly changed colour on the first strike.
+
+**Prior work.**
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| This engine's tree-bark path (`tree_mesh.rs`, `foliage.wgsl`, `surface.wgsl`) | Continuous fluted trunk in the species' bark token, 3D solid-texture furrows in stem coordinates, per-pixel micro-bump, baked height occlusion | **Taken as the one bark look.** Solid bark faces now name the same token (and marks token), carry smooth area-weighted normals (creases past ~65° stay flat), the trunk limb's tone `0.5`, its height occlusion/collar law, and are instanced with the tree's own `Material::tree` tone/variation — so the pattern, evaluated in the same stem coordinates, is continuous across the seam. |
+| This engine's log parts (`parts.rs`, `parts.wgsl`) | A log's side is bark as a round-grain part; its ends are `wood_cut` round grain (rings about the pith) | **Taken for cut faces and promoted logs.** `CutWood` faces are `wood_cut` round-grain parts (end grain across the grain, fibres along a split). A felled log promoted to a solid keeps its rod's key-derived tone/seed and species token, so bucking it does not repaint it. |
+| Area-weighted welded vertex normals (standard smooth shading) | Shared vertices average their faces' normals weighted by area; sharp edges split | **Taken for bark only.** Cut faces stay flat — a notch's edge must stay sharp against the bark. |
+
+**Measured and rejected.**
+
+- **Plain dielectric bark with a corrected colour**: rejected — even with the double sRGB conversion fixed it has no furrows, no micro-bump and flat facets, so the seam would remain (the reported bug's other half). Verified in the `--planet tree`/`felled` shots during the fix: the notched birch's lower stem, drawn in its token, is indistinguishable in colour and marks from the uncut birches around it.
+- **Drawing the upper stem in the tree-bark shader too**: deferred, not rejected — the upper stem is a log rod whose instance carries no stem-origin offset, so its bark phase is centre-relative; giving part instances a stem offset (or clipping the whole-tree mesh at the cut) is listed in `docs/future-improvements.md` (Rendering). The colour and furrow scale already match across the seam; only the noise phase jumps.
+
+**Validation.** `crates/creeer_client/src/solid_view_tests.rs`: every species' solid bark names its palette token/marks in the tree-bark grain, its material equals the uncut tree's `Material::tree(standing_tone, 1.0, variation)`, bark normals are welded averages (radial where flat facets would sit 18° off), the canonical grain-up frame composes to the mesh turn exactly, colours are converted once. `--play-bench fell` still fells its tree; meshes still rebuild only when the spec hash changes.
+
+**Limits.** The solid stem's silhouette has no root flare or fluting (server geometry from `Tree::radius`); the shot harness (`--planet`) does not draw solids yet, so no golden holds the seam — both listed in `docs/future-improvements.md`.

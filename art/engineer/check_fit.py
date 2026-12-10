@@ -1,4 +1,4 @@
-"""The engineer's fit (G1.3f validation, `docs/g1-plan.md`): on the exported model's close-up
+"""The engineer's fit (G1.3f validation, `docs/milestones/done/g1-plan.md`): on the exported model's close-up
 level, posed by its skin at rest and at each of the ragdoll's joint limits, for the base body
 alone, the full outfit and each wearable alone:
 
@@ -28,7 +28,7 @@ alone, the full outfit and each wearable alone:
 - **within its segments** (at rest): each point lies within the box (the ragdoll's) of a segment
   it is weighted to by a fifth or more, grown by 3 cm for the body and 5 cm for the outfit; the
   shares outside are printed by the point's main segment, as the blockout's were
-  (`docs/g1-plan.md`). By its main segment's box alone, a point by a joint (the jacket's hem,
+  (`docs/milestones/done/g1-plan.md`). By its main segment's box alone, a point by a joint (the jacket's hem,
   on the thigh's bone but beside the pelvis) read as outside.
 
 At a coarser level each piece is allowed its own error against the close-up level (the 99th

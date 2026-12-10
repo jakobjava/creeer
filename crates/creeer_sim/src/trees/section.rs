@@ -3,12 +3,14 @@
 //! it.
 //!
 //! The load is the weight above the cut, its line of action meeting the cut's plane at its centre
-//! of mass (moved by the wind's moment, if any): an eccentric compression N at point P. Over the
-//! section the stress is linear, σ(q) = N·(1/A + eᵀ·J⁻¹·(q − C)), with C the section's centroid,
-//! e = P − C and J = ∫(q − C)(q − C)ᵀ dA (equilibrium of force and moment). It fails by
-//! EN 1995-1-1's rule for bending with compression along the grain (eq. 6.19):
-//! (σ_c/f_c)² + σ_m/f_m ≥ 1, with the green wood's strengths. Past a notch through the stem's
-//! middle the weight bears beside what is left, and the tree goes over towards the notch.
+//! of mass (moved by the wind's moment, if any): an eccentric compression N at point P. Whether
+//! what is left carries it is the plastic stress block along the grain
+//! (`crate::solid::plastic`, `docs/adr/0047-felling-plasticity.md`): compression crushes at the
+//! compressive strength while the far fibres hold in tension, the neutral axis settles where
+//! the two plateaus balance N, and the section lets go when its resisting moment there is
+//! spent. A notch past the middle shifts the centroid away from the load, the moment grows as
+//! the section thins, and the tree goes over towards the notch — or away from it, if the lean
+//! bears that way.
 
 use creeer_math::det;
 use creeer_math::glam::DVec2;
@@ -93,14 +95,23 @@ impl Section {
     }
 
     /// Its use under compression `axial` (N) along the stem, its line through `at`, with the
-    /// wood's bending and compressive strengths (Pa): ≥ 1 fails (EN 1995-1-1 eq. 6.19).
+    /// wood's bending (tensile) and compressive strengths along the grain (Pa): ≥ 1 the
+    /// plastic stress block is spent and it goes over.
     pub fn utilisation(&self, axial: f64, at: DVec2, bending: f64, compression: f64) -> f64 {
-        let g = self.slope(at);
-        let most = (self.corners.iter())
-            .map(|q| g.dot(*q - self.centre))
-            .fold(0.0, f64::max);
-        let (sc, sm) = (axial / self.area, axial * most);
-        (sc / compression) * (sc / compression) + sm / bending
+        let [xx, yy, xy] = self.second;
+        crate::solid::plastic::utilisation(
+            &crate::solid::plastic::PlasticSection {
+                polygons: std::slice::from_ref(&self.corners),
+                centroid: self.centre,
+                jxx: xx,
+                jyy: yy,
+                jxy: xy,
+            },
+            axial,
+            at,
+            bending,
+            compression,
+        )
     }
 
     /// Where it pivots when it goes under a load through `at`: the middle of its edge bearing

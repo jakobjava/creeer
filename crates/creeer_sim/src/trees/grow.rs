@@ -14,9 +14,10 @@
 //!   Shinozaki et al. 1964).
 
 use super::species::Species;
+use super::spine;
 use crate::scatter::Rng;
 use creeer_math::det;
-use creeer_math::glam::{DMat3, DVec3};
+use creeer_math::glam::{DMat3, DVec2, DVec3};
 
 /// The golden angle (rad): alternate branches turn by it from node to node.
 const GOLDEN: f64 = 2.399_963_229_728_653;
@@ -72,6 +73,13 @@ pub struct Tree {
     pub taper: f64,
     pub density: f64,
     pub nodes: Vec<Node>,
+    /// How its lean tips the line of gravity at a section (m per m up the stem, stem-local
+    /// `(x, y)`; `spine::gravity_tilt`): the share of a cut load's eccentricity that is the
+    /// trunk's own lean, on top of the crown's asymmetry.
+    pub tilt: DVec2,
+    /// Its centreline's bow at mid-height (m, stem-local `(x, y)`; `spine::bow_max`): the
+    /// wood above a cut is bowed this far aside of the section's centre.
+    pub bow: DVec2,
 }
 
 impl Tree {
@@ -87,6 +95,8 @@ impl Tree {
             taper: species.taper,
             density: species.density,
             nodes: Vec::new(),
+            tilt: spine::gravity_tilt(seed, species.form.trunk_curve),
+            bow: spine::bow_max(seed, species.form.trunk_curve, height),
         };
         let b = &species.branching;
         let widest = species.crown.radius.0 + species.crown.radius.1 * dbh;
@@ -152,7 +162,8 @@ impl Tree {
         tree
     }
 
-    /// Only its stem: no branches (what a trunk's boxes need, `felled.rs`).
+    /// Only its stem: no branches (what a trunk's boxes need, `felled.rs`). With no seed it
+    /// stands straight (`tilt` and `bow` zero): a reference trunk, not a grown tree.
     pub fn stem_only(species: &Species, dbh: f64) -> Self {
         let height = species.height_at(dbh);
         Self {
@@ -162,6 +173,8 @@ impl Tree {
             taper: species.taper,
             density: species.density,
             nodes: Vec::new(),
+            tilt: DVec2::ZERO,
+            bow: DVec2::ZERO,
         }
     }
 

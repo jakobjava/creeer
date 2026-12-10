@@ -1,7 +1,7 @@
 # ADR-0015: Logic and Lua microcontrollers
 
 - **Status:** Accepted (2026-10-17)
-- **Context:** F6.7 (`docs/f6-plan.md`). Machines need controls: signals on wires, gates and blocks, sensors that read any domain, actuators that set them, and programmable microcontrollers. Everything must run the same on every machine and in every run (servers and clients, saves). Budget on the minimum-spec CPU: 10,000 gates and 100 scripts at 1,000 instructions each in 0.5 ms a tick.
+- **Context:** F6.7 (`docs/milestones/done/f6-plan.md`). Machines need controls: signals on wires, gates and blocks, sensors that read any domain, actuators that set them, and programmable microcontrollers. Everything must run the same on every machine and in every run (servers and clients, saves). Budget on the minimum-spec CPU: 10,000 gates and 100 scripts at 1,000 instructions each in 0.5 ms a tick.
 
 ## Decision
 

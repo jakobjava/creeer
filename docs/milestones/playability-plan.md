@@ -1,6 +1,6 @@
 # G2.11 plan: playability
 
-Status: **in progress** (planned 2026-11-13). Branch `g2`. G2 does not close before this does.
+Status: planned 2026-11-13; **merged into `main`** as part of "G2: building system, playability & G2P" (`6543bd4`, 2026-12-06). Follow-ups awaiting the user's play are in `status.md`.
 
 ## Why
 
@@ -62,7 +62,7 @@ Each stream is one agent in its own git worktree. Streams A1–A7 do not depend 
 | A3 | **HUD, prompts, menus** | The player cannot tell what they can do, what a key does or why something was refused | `creeer_client/src/{planet_ui,inventory_ui,control_panel}.rs`, `creeer_ui` |
 | A4 | **Moving and looking** | Walking, jumping, the cameras, standing on what was built, sliding while holding | The character on the server (`world/people.rs` and what moves it), `creeer_client/src/{planet_camera,fly_camera}.rs`, `animate/` gait |
 | A5 | **Frame time** | Stutter while building: the client's prediction 44–85 ms a frame | `creeer_server/src/{client,predicted}`; `creeer_client/src/{play_bench,planet_net}.rs` |
-| A6 | **Tick time** | The game freezes 2 s when a plank breaks; loose poles never rest | `creeer_physics`; `docs/g2p-plan.md` (written at its start, as plan.md asks) |
+| A6 | **Tick time** | The game freezes 2 s when a plank breaks; loose poles never rest | `creeer_physics`; `docs/milestones/done/g2p-plan.md` (written at its start, as plan.md asks) |
 | A7 | **Sound** | Silence | `creeer_audio`; its hooks in the client |
 | B | **Building by hand** | Taking, carrying, placing, turning and fastening a part without fighting the game; the player's own arms and hands in first person | `creeer_server/src/world/{hands,carry,building*,tacking,grip_told}.rs`, `creeer_server/src/client/{place,hold,steered,aim}.rs`, `creeer_client/src/{holding,held,held_load,fastening}.rs`, `animate/` arms and hands, `creeer_building`, the protocol and save versions |
 | C | **The bridge site** | Nowhere to build a bridge, nothing to load it with, no way to see why it broke | A start straight at a prepared gap with parts and loads; `data/kit.ron`; the stress overlay and what shows a failure; a `bridge_demo` play scene |
@@ -78,7 +78,7 @@ The project's rules hold as written (plan.md §1, §6, Phase B's principles; `do
 5. **Files:** at most 400 lines per `.rs` and `.wgsl` file. Data first: what a modder would change lives in `data/`.
 6. **Deferrals and failures are written down:** a limit left goes in `docs/future-improvements.md` (your area's section only); an idea measured and rejected goes in the ADR's Measured-and-rejected table.
 7. **If an approach fails twice, stop,** write down what was measured, choose the simpler way and say so in the report.
-8. **Stay in your stream.** Other streams' files (table above) are changed only where a few lines cannot be avoided; list those lines in your report. Do not edit `plan.md`, `docs/g2-plan.md` or this file. Only stream B changes the network protocol or the save format.
+8. **Stay in your stream.** Other streams' files (table above) are changed only where a few lines cannot be avoided; list those lines in your report. Do not edit `plan.md`, `docs/milestones/done/g2-plan.md` or this file. Only stream B changes the network protocol or the save format.
 9. **Commits:** small, on your worktree's branch, each with the tests of the crates it touches passing; `cargo xtask ci` green before your last commit. Messages start `G2.11 <stream>:`. Do not push, merge or rebase: the coordinator merges.
 10. **Disk and machine:** the user's disk is watched. Prefix every cargo command with `CARGO_INCREMENTAL=0`, build release only when you need frames or timings, start no further agents.
 11. **Report** when done (and only then): what changed in the player's words, the frames to look at, numbers before and after, what is not done and why, your commits, and any file where a merge may conflict.
@@ -90,7 +90,7 @@ Kept by the coordinator as streams are merged.
 | Stream | State |
 |---|---|
 | A7 Sound | Merged 2026-11-14 (ADR-0037). 16 reference sounds rendered for the user's ear |
-| A6 Tick time | First pass merged 2026-11-14: the "breaking tick" was a felled player's ragdoll laid inside a crate (ADR-0005 amended). Going on: two defects in how wood breaks, the pile that does not converge, loose poles (`docs/g2p-plan.md`) |
+| A6 Tick time | First pass merged 2026-11-14: the "breaking tick" was a felled player's ragdoll laid inside a crate (ADR-0005 amended). Going on: two defects in how wood breaks, the pile that does not converge, loose poles (`docs/milestones/done/g2p-plan.md`) |
 | A3 HUD | Merged 2026-11-14 (ADR-0038). Its volume setting drives the sound |
 | B Building by hand | First pass merged 2026-11-14 (ADR-0036 amended): a part taken stays as it lay and is carried low; a pole laid across a gap; one nail a key press, timed by its blows; the own body drawn in first person. Open: parts caught on others, one nail only between parts already joined, the nail driven through the part aimed at, no hammer drawn, no plank on edge |
 | C The bridge site | Merged 2026-11-14 (ADR-0039): `--bridge`, the kit's footbridge timber and loads, the stress overlay (O), what failed first, the `bridge_demo` scene |

@@ -33,7 +33,7 @@
 //! on at it until it breaks, where a real bar would lose strength at its narrowest point.
 //!
 //! **Brittle members** (a material with no elongation at break: wood, stone, concrete, glass,
-//! ice; G2.11, `docs/physics/g2p-validation.md`) break in bending at σ·W, the elastic section
+//! ice; G2.11, `docs/validation/g2p-validation.md`) break in bending at σ·W, the elastic section
 //! modulus (bh²/6 for a rectangle), not the plastic one: a modulus of rupture is the stress at
 //! failure as if the beam were elastic to the end (*Wood Handbook* ch. 5, ASTM D143), and on Z
 //! a plank carried 1.5 times its breaking moment. Their dashpot stays in series: what it adds

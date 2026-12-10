@@ -1,7 +1,7 @@
 //! A nail pulled out (`fastened.rs`, ADR-0033 amended in G2.11): it yields within the step at
 //! its withdrawal capacity, draws out along its load–slip curve and lets go at a slip, not at a
 //! force; what drawing it takes is booked as plastic work; and a board pulled at its end by a
-//! blow is not torn off nail by nail. The cases and their numbers: `docs/physics/g2p-validation.md`.
+//! blow is not torn off nail by nail. The cases and their numbers: `docs/validation/g2p-validation.md`.
 
 use super::fastened::SLIDING;
 use super::section::STEEL_S235;

@@ -1,7 +1,7 @@
 # ADR-0020: Abstract mode: rate equations measured from the machines themselves
 
 - **Status:** Accepted (2026-10-18)
-- **Context:** F7.3 and F7.4 (`docs/f7-plan.md`). plan.md §1.6: "unloaded factories run as rate equations with buffers, so factories keep producing while you're away". The F6 machines (the powerhouse: water through a turbine, a generator, electrolysis cells, a reactor, heat to the air, a Lua controller) cost 0.023 ms a tick in full; a world of factories nobody is near cannot pay that for each of them. What abstract mode must keep: what a machine makes while nobody watches is what it would have made watched (a stated tolerance, tested against the full simulation), and what nature conserves is conserved through every handover.
+- **Context:** F7.3 and F7.4 (`docs/milestones/done/f7-plan.md`). plan.md §1.6: "unloaded factories run as rate equations with buffers, so factories keep producing while you're away". The F6 machines (the powerhouse: water through a turbine, a generator, electrolysis cells, a reactor, heat to the air, a Lua controller) cost 0.023 ms a tick in full; a world of factories nobody is near cannot pay that for each of them. What abstract mode must keep: what a machine makes while nobody watches is what it would have made watched (a stated tolerance, tested against the full simulation), and what nature conserves is conserved through every handover.
 
 ## Decision
 

@@ -2,7 +2,7 @@
 
 **Status:** accepted (2026-10-23, G1.5 done).
 
-**Context:** G1's re-plan (`docs/g1-plan.md`, G1.5; principles 3, 9–11). A player who has made a tool digs with it; what they dig is what the geology holds there, mass conserved. There is no table per tool kind: a stone point and a steel pick follow one law from what they are made of. The terrain's finest grid is 1 m, its rounds 2 m, while hand tools break out cubic centimetres to litres a blow. The user chose (2026-10-23) to hand out what is dug at once and cut the terrain when a spot has dug the smallest pit the grid draws, rather than refine the terrain near players (`docs/future-improvements.md`).
+**Context:** G1's re-plan (`docs/milestones/done/g1-plan.md`, G1.5; principles 3, 9–11). A player who has made a tool digs with it; what they dig is what the geology holds there, mass conserved. There is no table per tool kind: a stone point and a steel pick follow one law from what they are made of. The terrain's finest grid is 1 m, its rounds 2 m, while hand tools break out cubic centimetres to litres a blow. The user chose (2026-10-23) to hand out what is dug at once and cut the terrain when a spot has dug the smallest pit the grid draws, rather than refine the terrain near players (`docs/future-improvements.md`).
 
 **Builds on:** ADR-0006 (terrain, edits, geology and deposits), ADR-0027 (strikes: a swing's energy), ADR-0028 (items: bulk), ADR-0030 (edges, bindings), ADR-0031 (a blow's energy into what does not give).
 

@@ -1,7 +1,7 @@
 # ADR-0013: Materials and chemistry
 
 - **Status:** Accepted (2026-10-17)
-- **Context:** F6.5 (`docs/f6-plan.md`). Combustion, smelting, calcining, synthesis and electrolysis need species with real thermodynamics, mixtures, equilibrium with condensed phases appearing and disappearing, kinetics that never overshoot it, reactors with full mass and energy balances, and couplings to heat and electricity. Budget on the minimum-spec CPU: 500 reactors' equilibria at 10 Hz in 0.5 ms a tick.
+- **Context:** F6.5 (`docs/milestones/done/f6-plan.md`). Combustion, smelting, calcining, synthesis and electrolysis need species with real thermodynamics, mixtures, equilibrium with condensed phases appearing and disappearing, kinetics that never overshoot it, reactors with full mass and energy balances, and couplings to heat and electricity. Budget on the minimum-spec CPU: 500 reactors' equilibria at 10 Hz in 0.5 ms a tick.
 
 ## Decision
 

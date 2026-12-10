@@ -1,7 +1,7 @@
 //! F6.8 reference load (plan.md §5): one 60 Hz tick of everything at once, against the 10 ms
 //! tick on the minimum-spec CPU. 20,000 active beams (four 5,000-beam bridges, a lorry
 //! crossing each, their islands in parallel); 8 players walking about a yard of crates; and
-//! 1,000 machines across all domains, each domain at its own reference load (docs/f6-plan.md):
+//! 1,000 machines across all domains, each domain at its own reference load (docs/milestones/done/f6-plan.md):
 //! a factory hall's 20,000 thermal nodes at 20 Hz, a 10,000-node DC circuit and a 2,000-bus AC
 //! grid, 1,000 cars' drivetrains, 500 furnaces' equilibria at 10 Hz, a town's 5,000-pipe mains
 //! at their own rate (their step beside the ticks), 1,000 aero panels on 100 tumbling bodies,
@@ -19,7 +19,7 @@ use rayon::prelude::*;
 use std::time::{Duration, Instant};
 
 /// The tick on the minimum-spec CPU (plan.md §5), and the F6 domains' share of it
-/// (docs/f6-plan.md, "All domains").
+/// (docs/milestones/done/f6-plan.md, "All domains").
 const TARGET_MS: f64 = 10.0;
 const DOMAINS_MS: f64 = 5.0;
 /// Ticks measured each way, after a second's warm-up.
@@ -196,7 +196,7 @@ pub fn run(report: &mut Report) {
         p(&alone, 50.0),
         p(&alone, 99.0)
     );
-    // The F6 domains alone, side by side: their share of the tick (docs/f6-plan.md: ≈ 5 ms).
+    // The F6 domains alone, side by side: their share of the tick (docs/milestones/done/f6-plan.md: ≈ 5 ms).
     let domains = side_by_side(&mut parts[2..], &mut tick);
     let (p50, p99) = (p(&domains, 50.0), p(&domains, 99.0));
     println!("  the F6 domains side by side: {p50:.3} / {p99:.3}");
