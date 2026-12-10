@@ -34,6 +34,7 @@ cargo run -p creeer_client --release -- --connect 127.0.0.1:27015 --name ada   #
 
 Start with `status.md` for where things stand today, then `plan.md` for why.
 
+- [`LAWS.md`](LAWS.md) — the twelve laws every system must follow (accepted 2026-12-10); read before designing or building.
 - [`status.md`](status.md) — current truth: branches, current milestone, known failures, next steps.
 - [`plan.md`](plan.md) — stable vision, architecture and gameplay principles (incl. Principle 14), tech stack, workspace, system designs, budgets, and the compact roadmap.
 - [`docs/milestones/g3-plan.md`](docs/milestones/g3-plan.md) — current milestone: pen-and-paper drafting, mechanical power, physical metal (G3.0 done, G3.1 in progress).
