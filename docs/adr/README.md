@@ -75,3 +75,4 @@ Status is the ADR's own header, shortened. "Partly superseded" means one decisio
 | [0045](0045-composable-mechanical-power.md) | Composable mechanical power primitives | In progress | Bearings/shafts/gears/winches as primitives on structures (G3.1). |
 | [0046](0046-unified-solid-interactions.md) | Unified Compound-Convex Solids & Fundamental Tool-Matter Interactions | Accepted | One solid/cut/join system; gameplay emerges (Principle 14). |
 | [0047](0047-felling-plasticity.md) | Felling by plastic stress block and lean-carrying loads | Accepted | A cut section holds by plastic hinge mechanics; lean, bow and wind load it; amends 0046/0031. |
+| [0048](0048-xtask-law-checks.md) | LAWS.md enforced by `cargo xtask` | Accepted | Banned activity words, dependency direction and a line-count report in `fast`/`ci`; the law-2 made-up-material test (3 live, 2 ignored debts). |
