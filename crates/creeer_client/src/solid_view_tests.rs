@@ -183,7 +183,8 @@ fn bark_normals_are_smooth_and_welded() {
     // off radial; the averaged normal is radial to < 1°. The ring radius
     // is the area-exact 10-gon radius (ADR-00XX audit fixes H8): vertices
     // sit at r·√(π/((n/2)·sin(2π/n))), not r.
-    let scale = (std::f64::consts::PI / (5.0 * (std::f64::consts::TAU / 10.0).sin())).sqrt();
+    let scale =
+        (std::f64::consts::PI / (5.0 * creeer_math::det::sin(std::f64::consts::TAU / 10.0))).sqrt();
     let vertex = bark
         .vertices
         .iter()
