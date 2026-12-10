@@ -64,6 +64,10 @@ pub struct Connection {
     pub welcome: Option<Welcome>,
     /// What each entity in view is.
     pub kinds: BTreeMap<EntityId, Kind>,
+    /// Each editable solid in view, as this client holds it: seeded whole
+    /// on spawn, then advanced by `SolidCut` messages (rule e). Its spec
+    /// bytes in `kinds` are kept in step, so drawing/aim decode one truth.
+    pub solids: BTreeMap<EntityId, creeer_sim::solid::SolidBody>,
     /// Each entity's age, as the server last told it (G1.3c).
     pub ages: BTreeMap<EntityId, creeer_net::message::Age>,
     /// When each character last began a swing (G1.4e: the network tick).
@@ -152,6 +156,7 @@ impl Connection {
             status: Status::Connecting,
             welcome: None,
             kinds: BTreeMap::new(),
+            solids: BTreeMap::new(),
             broken: BTreeMap::new(),
             ages: BTreeMap::new(),
             swings: BTreeMap::new(),

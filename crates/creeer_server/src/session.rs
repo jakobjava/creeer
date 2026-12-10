@@ -294,6 +294,18 @@ impl Session {
         }
     }
 
+    /// Queues one solid change message (rule e), if the client has the
+    /// solid: (entity, revision after the cut, encoded `SolidCut`).
+    pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut: Vec<u8>) {
+        if self.has(id) {
+            self.queue(&ServerMessage::SolidCut {
+                entity: id,
+                revision,
+                cut,
+            });
+        }
+    }
+
     /// Queues an entity's changed age (G1.3c), if the client has it.
     pub fn age(&mut self, id: EntityId, age: Age) {
         if self.has(id) {

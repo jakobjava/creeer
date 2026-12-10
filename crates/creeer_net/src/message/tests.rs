@@ -26,6 +26,16 @@ fn back<T: Encode + Decode + PartialEq + std::fmt::Debug>(m: &T) {
 }
 
 #[test]
+fn solid_cut_messages_read_back() {
+    use crate::entity::EntityId;
+    back(&ServerMessage::SolidCut {
+        entity: EntityId(2),
+        revision: 2,
+        cut: vec![0u8; 98],
+    });
+}
+
+#[test]
 fn client_messages_read_back() {
     let input = |seq| AvatarInput {
         seq,

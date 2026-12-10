@@ -83,6 +83,10 @@ pub enum Command {
     /// Rotates the player's blade orientation 90° (false: across grain / cross-cut; true: along
     /// grain / cleave or rip, ADR-0046).
     TurnBlade(bool),
+    /// Asks for entity `EntityId`'s whole current shape again (ADR-00XX
+    /// shape-truth, rule e): the client's solid revision did not follow a
+    /// `SolidCut` message, so it cannot apply the next one.
+    WantSolid(EntityId),
 }
 
 /// What a player aims at, as they saw it (G1.4d): a point on a body (none: the ground), in the
@@ -251,6 +255,10 @@ impl Encode for Command {
                 w.u8(31);
                 w.u8(u8::from(*turned));
             }
+            Self::WantSolid(id) => {
+                w.u8(32);
+                w.put(id);
+            }
         }
     }
 }
@@ -318,6 +326,7 @@ impl Decode for Command {
             27 => Self::SetPost(r.get()?),
             30 => Self::Mech(r.get()?),
             31 => Self::TurnBlade(r.u8()? != 0),
+            32 => Self::WantSolid(r.get()?),
             _ => return Err(r.error("unknown command")),
         })
     }

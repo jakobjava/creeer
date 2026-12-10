@@ -262,6 +262,7 @@ impl ServerWorld {
                 return Some(0.0);
             }
         };
+        let cut_msg = plan.cut.clone();
         let res = solid.apply(plan.cut);
         if !res.changed {
             return Some(0.0);
@@ -284,7 +285,7 @@ impl ServerWorld {
             self.lay_wood_chips(&material_name, density, removed_mass, hit_world);
         }
 
-        let count = self.commit_solid(id, solid);
+        let count = self.commit_solid(id, solid, Some(cut_msg));
         let msg = match (plan.kind, count) {
             (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
             (WorkKind::Cleave, _) => "split deepening along grain".into(),

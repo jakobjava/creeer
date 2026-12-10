@@ -345,6 +345,7 @@ impl Server {
         self.tell_inventories();
         let changed = self.world.take_changed();
         let aged = self.world.take_aged();
+        let cut_notes = self.world.take_cut_notes();
         // Derived recipe-cells caches (rule d) dropped for far solids.
         let near: std::collections::HashSet<creeer_net::entity::EntityId> =
             self.sessions.values().flat_map(|s| s.held_ids()).collect();
@@ -366,6 +367,10 @@ impl Server {
             // A structure's change before its pieces (G2.11 Q: else drawn whole beside them).
             for (id, change) in &changes {
                 session.plastic(*id, change);
+            }
+            // One solid change per message (rule e), in commit order.
+            for (id, revision, cut) in &cut_notes {
+                session.solid_cut(*id, *revision, cut.clone());
             }
             session.update_view(world, &grid, &mut self.shapes, self.net_tick);
             for (id, _) in &aged {

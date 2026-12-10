@@ -9,7 +9,9 @@ use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::shape::Shape;
 use creeer_sim::items::{Form, Item};
-use creeer_sim::solid::{FaceSurface, STEM_GEN, STEM_SIDES, SolidBase, SolidBody, StemRing};
+use creeer_sim::solid::{
+    FaceSurface, STEM_GEN, STEM_SIDES, SolidBase, SolidBody, SolidCut, StemRing,
+};
 use std::collections::BTreeMap;
 
 /// Server-owned runtime state for editable compound-convex solids.
@@ -26,6 +28,10 @@ pub(super) struct Solids {
     /// apply at commit. Nothing in the world changes while an entry sits
     /// here, however many strikes fail to bite (C6).
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
+    /// Solid changes to tell as per-cut messages (rule e): (entity,
+    /// revision after the cut, encoded `SolidCut`), in commit order.
+    /// Drained by the send round; empty for whole-shape re-tells.
+    pub(super) cut_notes: Vec<(EntityId, u32, Vec<u8>)>,
 }
 
 impl Solids {
@@ -73,6 +79,13 @@ pub(super) fn body_for_solid(solid: &SolidBody, pos: DVec3, turn: DQuat) -> Opti
 pub(super) fn encode_solid(solid: &SolidBody) -> Vec<u8> {
     let mut w = Writer::new();
     w.put(&solid.spec());
+    w.finish()
+}
+
+/// Encodes one `SolidCut` change message (rule e).
+pub(super) fn encode_cut(cut: &SolidCut) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.put(cut);
     w.finish()
 }
 
@@ -307,13 +320,28 @@ impl ServerWorld {
         Some((solid, align_rot))
     }
 
+    /// The per-cut messages queued since the last send round (rule e).
+    pub fn take_cut_notes(&mut self) -> Vec<(EntityId, u32, Vec<u8>)> {
+        std::mem::take(&mut self.solids.cut_notes)
+    }
+
     /// Commits a mutated `SolidBody` back to the physics world: updates in place if still one
     /// connected piece, or splits into independent rigid bodies if severed (`>= 2` components).
+    /// `cut` is the change that produced `solid` (already applied by the
+    /// caller): when the entity was already a solid, clients are told it
+    /// as one `SolidCut` message (rule e) instead of the whole shape; a
+    /// first promotion or a sever still re-tells whole shapes.
     /// Returns the number of resulting bodies.
-    pub(super) fn commit_solid(&mut self, id: EntityId, solid: SolidBody) -> usize {
+    pub(super) fn commit_solid(
+        &mut self,
+        id: EntityId,
+        solid: SolidBody,
+        cut: Option<SolidCut>,
+    ) -> usize {
         let Some(idx) = self.index(id) else {
             return 0;
         };
+        let was_solid = self.solids.bodies.contains_key(&id);
         // Committing is the one moment a staged promotion becomes real:
         // apply its frame alignment about the body origin (position and
         // world spin are untouched by a right-multiplied rotation) and
@@ -342,8 +370,17 @@ impl ServerWorld {
                 body.structure.angular_velocity[0] = spin;
                 body.solver.reset_history(&body.structure);
                 self.world.bodies[idx] = body;
-                self.solids.bodies.insert(id, single);
-                self.changed.push(id);
+                match cut {
+                    Some(c) if was_solid => {
+                        let revision = single.revision;
+                        self.solids.bodies.insert(id, single);
+                        self.solids.cut_notes.push((id, revision, encode_cut(&c)));
+                    }
+                    _ => {
+                        self.solids.bodies.insert(id, single);
+                        self.changed.push(id);
+                    }
+                }
                 self.world.wake_near(new_pos, 1.2);
                 return 1;
             }

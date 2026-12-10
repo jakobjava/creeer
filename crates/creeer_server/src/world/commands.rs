@@ -36,6 +36,7 @@ impl ServerWorld {
                 | Command::Unfasten(_)
                 | Command::SetPost(_)
                 | Command::Mech(_)
+                | Command::WantSolid(_)
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -81,6 +82,11 @@ impl ServerWorld {
                 self.pick(by.ok_or("only a player")?, *loose, *pocket)?
             }
             Command::Strip => self.strip(by.ok_or("only a player")?)?,
+            Command::WantSolid(id) => {
+                // Rule-e resync: tell this solid whole again (the send
+                // round forgets and re-spawns it for everyone).
+                self.changed.push(*id);
+            }
             Command::TurnBlade(turned) => {
                 let player = (by.and_then(|id| self.index(id)))
                     .and_then(|i| self.players[i].clone())
