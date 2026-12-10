@@ -510,3 +510,42 @@ that criterion despite their severity):
    falling through penetrated hulls; catastrophic when triggered, but requires a
    corrupt/hand-edited save (or, for #2's bark sub-case, a custom pack with a branch lighter
    than a quarter of bast density).
+
+## Fixes (agent/fix-physics-core, 2026-12-10)
+
+- #1 FIXED c55ff34 — Hull decode requires a sound hull (unit outward normals, distinct
+  coplanar CCW rings, sound face rectangles, edges matching the rings, radius/spread/volume
+  agreeing with the corners); StaticShape decode requires a unit plane normal, a unit
+  rotation and a positive bounded box half.
+- #2 FIXED c8c6915 — Piece decode requires density > 0, a valid form and wall ≥ 0; Bulk
+  decode requires mass > 0 and bulk_density > 0; Made decode requires a part; `strip()`
+  returns None (branch unchanged) when the peeled area would exceed the rod's section.
+- #3 FIXED d215409 — TGS carries node-0 AddedMass: `(m·I+M)⁻¹` in place of dry inverse mass
+  throughout, momentum shared with the water once per outer step, dry bodies bit-identical.
+- #4 FIXED 7fcce75 — Removing bodies (`retain_bodies`/`take_bodies`/`remove_body`) wakes
+  sleepers within the removed bodies' bounding balls, so what rested on them falls.
+- #5 FIXED 24c5a17 — LOD parking retains islands touching any joint (struts/grips are
+  per-step inputs their owners re-add, so they do not block parking).
+- #6 SKIPPED — Verification verdict UNREACHABLE (no game path builds a multi-node
+  zero-element body); latent API issue only, not fixed.
+- #7 FIXED fec6878 — A pending bounce fires only while still closing (`vn < 0`) and is
+  cleared whenever `vn ≥ 0` at `prepare_substep`.
+- #8 FIXED ff902e5 — `closest_points` uses a relative parallel test (sin²θ > 1e-12) and
+  handles zero-length segments as points (no NaN).
+- #9 FIXED 826483b — One ray contract: origin inside any shape (sphere/box/hull/capsule/
+  plane/static box/ground) hits at distance 0 with the nearest surface's unit outward
+  normal, falling back to against-the-ray at a centre.
+- #10 SKIPPED — Verification verdict UNREACHABLE (the bubble caller has no joints);
+  latent API issue only, not fixed.
+- #11 SKIPPED — Verification verdict UNREACHABLE (every production world runs at 1/60);
+  not fixed.
+- #12 SKIPPED — Verification verdict UNREACHABLE (the energy path is guarded in the same
+  solver, `born_tests.rs` covers the rigid case); not fixed.
+- #13 FIXED 2160531 — Warm-start forces are shared by bucket occupancy when seeded and
+  summed per bucket on write-back (one entry per key, sorted).
+- #14 SKIPPED — Verification verdict UNREACHABLE (production ranges stay within
+  (−2.4, 2.5); substeps cannot jump the branch); not fixed.
+- #15 FIXED b99284f — After the final normal pass friction is clamped to the new cap and
+  the joints re-solved once; after pose/position sweeps joint point velocities are
+  projected (block solve + per-joint projection, as the pure-joint RATTLE path does).
+- Planet hash pin updated in 327a0f5 for the corrected TGS physics (same hash every run).
