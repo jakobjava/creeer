@@ -173,6 +173,86 @@ fn items_and_stores_round_trip_bit_for_bit() {
     assert_eq!(back, pocket);
 }
 
+fn read_back(item: &Item) -> Result<Item, creeer_math::codec::DecodeError> {
+    let mut w = Writer::new();
+    w.put(item);
+    let bytes = w.finish();
+    let mut r = Reader::new(&bytes);
+    let out: Item = r.get()?;
+    r.end()?;
+    Ok(out)
+}
+
+/// A piece with no radius has no volume and no hull: refused when read, as a form
+/// with a missing dimension must never reach a body builder's expectations.
+#[test]
+fn a_rod_with_no_radius_is_refused_when_read() {
+    let rod = Item::Piece(
+        Piece::solid(
+            "spruce_c24",
+            420.0,
+            Form::Rod {
+                radius: 0.0,
+                length: 1.0,
+            },
+        ),
+        Vec::new(),
+    );
+    assert!(read_back(&rod).is_err(), "a rod of no radius decoded");
+    let flat = Item::Piece(
+        Piece::solid(
+            "granite",
+            2650.0,
+            Form::Lump {
+                size: DVec3::new(0.2, 0.2, 0.0),
+            },
+        ),
+        Vec::new(),
+    );
+    assert!(read_back(&flat).is_err(), "a flat lump decoded");
+    let sound = Item::Piece(
+        Piece::solid(
+            "spruce_c24",
+            420.0,
+            Form::Rod {
+                radius: 0.01,
+                length: 1.0,
+            },
+        ),
+        Vec::new(),
+    );
+    assert_eq!(read_back(&sound).unwrap(), sound);
+}
+
+/// A bulk with no mass or no density has no heap to lay: refused when read.
+#[test]
+fn a_bulk_without_mass_or_density_is_refused_when_read() {
+    let mut no_mass = sand(1.0, 288.15);
+    no_mass.mass = 0.0;
+    assert!(
+        read_back(&Item::Bulk(no_mass)).is_err(),
+        "a massless bulk decoded"
+    );
+    let mut no_density = sand(1.0, 288.15);
+    no_density.bulk_density = 0.0;
+    assert!(
+        read_back(&Item::Bulk(no_density)).is_err(),
+        "a bulk of no density decoded"
+    );
+    assert!(read_back(&Item::Bulk(sand(1.0, 288.15))).is_ok());
+}
+
+/// A made thing of no parts has no hull: refused when read.
+#[test]
+fn a_made_thing_with_no_parts_is_refused_when_read() {
+    let empty = Item::Made(Box::new(Assembly {
+        parts: Vec::new(),
+        bindings: Vec::new(),
+        hold: 0.0,
+    }));
+    assert!(read_back(&empty).is_err(), "a made thing of nothing decoded");
+}
+
 fn data() -> Data {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
     Data::open(&root, &[]).unwrap()

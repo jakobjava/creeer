@@ -94,6 +94,29 @@ fn bark_peels_as_the_branchs_loss() {
     assert!(super::strip(&mut thin.clone(), ("spruce_bast", 600.0)).is_none());
 }
 
+/// Bark heavier than the branch under it: the strip's mass is more than the rod's
+/// whole section at 6 mm (600 kg/m³ bast on 120 kg/m³ balsa), so nothing peels and
+/// the radius is left finite and unchanged, never NaN.
+#[test]
+fn bark_does_not_peel_a_light_branch_to_nothing() {
+    let mut branch = Piece::solid(
+        "balsa",
+        120.0,
+        Form::Rod {
+            radius: 0.006,
+            length: 0.6,
+        },
+    );
+    assert!(strip(&mut branch, ("spruce_bast", 600.0)).is_none());
+    assert_eq!(
+        branch.form,
+        Form::Rod {
+            radius: 0.006,
+            length: 0.6
+        }
+    );
+}
+
 /// The catalogue's axe (`data/tools.ron`): Gränsfors Bruk's American felling axe.
 fn catalogue_axe() -> Tool {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
