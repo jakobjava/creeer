@@ -341,6 +341,25 @@ fn a_replaced_brush_is_read_in_its_place() {
     }
 }
 
+/// A fill naming a rock the planet does not have (a poisoned save, a hostile server's
+/// mirror) reads as the generator's rock there, never as the bogus id: every caller
+/// indexes the table with what `rock_at` returns.
+#[test]
+fn a_fill_naming_an_unknown_rock_reads_as_the_generators() {
+    let terrain = home();
+    let undug = terrain.sibling();
+    let (p, _) = underground(&terrain, 30.0);
+    let generator = undug.rock_at(p).expect("rock");
+    terrain.edit(Edit::Fill(
+        Brush::Sphere {
+            center: p,
+            radius: 3.0,
+        },
+        u16::MAX,
+    ));
+    assert_eq!(terrain.rock_at(p), Some(generator));
+}
+
 /// A hole's steep wall is the rock its column holds at that depth, as the ground beside it
 /// undug is: its soil does not slide off because a wall was dug in it (judged by the wall's
 /// slope, a hole in soil dug and drew its walls as the rock beneath, G2.9).

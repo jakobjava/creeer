@@ -90,7 +90,9 @@ impl ServerWorld {
             return;
         };
         let rocks = &self.terrain.planet().geology.rocks;
-        let r = &rocks.rocks[usize::from(rock)];
+        let Some(r) = rocks.rocks.get(usize::from(rock)) else {
+            return;
+        };
         let g = (self.world.planet.as_ref()).map_or(9.81, |p| p.acceleration(at).length());
         let excavation = dig::excavation_energy(r.strength, r.density, g);
         let solid = matches!(r.strength, Strength::Solid { .. });
@@ -167,7 +169,9 @@ impl ServerWorld {
             return;
         }
         let geology = &self.terrain.planet().geology;
-        let r = &geology.rocks.rocks[usize::from(rock)];
+        let Some(r) = geology.rocks.rocks.get(usize::from(rock)) else {
+            return;
+        };
         // A blow's volume is centimetres across, a deposit's grade varies over metres: its
         // centre's grade is its own.
         let grade = (geology

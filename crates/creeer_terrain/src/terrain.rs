@@ -208,7 +208,12 @@ impl Terrain {
             return None;
         }
         let near: Vec<Edit> = self.edits().near(p).copied().collect();
-        Some(Edits::material(&near, p, 0.0).unwrap_or_else(|| {
+        // A fill naming a rock this planet does not have (a poisoned save, a hostile
+        // server's mirror) reads as the generator's rock: callers index the rock table
+        // with this id, and must never be handed a bogus one.
+        let fill = Edits::material(&near, p, 0.0)
+            .filter(|rock| usize::from(*rock) < self.planet.geology.rocks.rocks.len());
+        Some(fill.unwrap_or_else(|| {
             // The same soil rule as the meshes: none on steep natural slopes.
             let slope = natural_slope(&self.planet.datum, &mut self.heights.sampler(1.0), p);
             let cover = Geology::cover_on_slope(slope);
