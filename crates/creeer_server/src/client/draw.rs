@@ -27,6 +27,16 @@ impl Connection {
 
     /// Every entity's pose to draw it at now (the player's own avatar where it is predicted).
     pub fn poses(&self) -> BTreeMap<EntityId, Pose> {
+        self.shown_poses(true)
+    }
+
+    /// The same, with the player's own load where the server has it (no steered lead):
+    /// what the drawn load is measured from (`steered_by`).
+    pub(super) fn server_poses(&self) -> BTreeMap<EntityId, Pose> {
+        self.shown_poses(false)
+    }
+
+    fn shown_poses(&self, steered: bool) -> BTreeMap<EntityId, Pose> {
         let mut poses = sample(&self.receiver, self.drawn_at, 1.0 / f64::from(TICK_RATE));
         poses.retain(|id, _| self.kinds.contains_key(id));
         if self.fallen {
@@ -49,7 +59,9 @@ impl Connection {
             let drawn = poses.insert(w.avatar, pose);
             self.in_own_hands(&mut poses, drawn, pose);
             // Moved on by what the player steered it that the server has not yet shown.
-            self.steered_drawn(&mut poses);
+            if steered {
+                self.steered_drawn(&mut poses);
+            }
         }
         poses
     }
