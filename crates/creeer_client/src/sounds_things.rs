@@ -304,8 +304,7 @@ impl Extra {
     }
 }
 
-/// What a swing's blow struck: its captured swing, its head piece's mass (kg), where
-/// (m, world), the body there or the member there when on no body.
+/// What a swing's blow struck: its captured swing, head mass (kg), where, body or member.
 pub struct BlowHit<'a> {
     pub swing: &'a creeer_sim::strike::Swing,
     pub head: f64,
@@ -314,9 +313,7 @@ pub struct BlowHit<'a> {
     pub member: Option<&'a creeer_net::message::StruckMember>,
 }
 
-/// A swing's blow on its `hit`: its head's material and speed against what it struck
-/// there, whose modes ring. The swing is the captured one — a made tool's own, never
-/// the catalogue's.
+/// A swing's blow on its `hit`: its head against what it struck, whose modes ring.
 pub fn blow_for(
     lib: &Library,
     extra: &Extra,
@@ -357,8 +354,7 @@ pub fn blow_for(
     Some(strike(&head_body, &other, point, along * swing.speed, seed))
 }
 
-/// A swing's head sweeping past `point` at its speed: the whoosh of a blow that lands on
-/// nothing (its head's size as in [`blow_for`]).
+/// A swing's head sweeping past `point`: the whoosh of a blow that lands on nothing.
 pub fn whoosh_for(
     lib: &Library,
     swing: &creeer_sim::strike::Swing,
