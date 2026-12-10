@@ -72,3 +72,27 @@ Where every solve converges nothing changes, bit for bit: every physics test, ev
 | the board's end pulled up by 1 kN for 50 ms | nails let go, tick by tick | all five, one a tick from the first (ticks 0, 1, 2, 3 and 28): torn off | three (ticks 2, 3, 3); the two farthest hold | none in the first tick; at most three |
 
 The work a step books for a fastener is what it holds at the step's start times the way it drew in the step: in an impact's 0.5 ms substeps exact to a millimetre's draw. Under Newmark's trapezoid a fastener (or a member) that starts to yield inside a step books more than the motion it stops (a 10 kg block at 0.5 m/s on the nail: 2.29 J booked of 1.25 J: the step's own error where a force starts within it), so the audit is taken where the pull is slow.
+
+Restored verbatim from the pre-cleanup `status.md` (dropped in the cleanup rewrite; reviewer blocker), so the measured play-scene numbers survive here:
+
+## Completed: G2P pragmatic physics pass on `g2`
+
+1. **Deterministic `f64` TGS + split-impulse rigid-body solver** (`crates/creeer_physics/src/world/tgs/`):
+   - Substepped TGS (`4` substeps, `24` vel iters, `6` split-impulse pos iters) with coupled 2×2 tangent Coulomb friction, two-stage restitution, Lubkin drilling friction, exact world angular-momentum preservation (`implicit_gyro`), coupled `3k×3k` Cholesky multi-joint solver + 2nd-order symplectic RATTLE for pure-jointed chains, Hill-capped leg struts, and exact 3-arm vector Huber hand grips.
+   - Save format v15 (`tgs_warm` deterministic persistence; v14 and older saves load cleanly).
+   - Corner-preserving `<= 8`-point curved-ground manifolds + `MOST_TRIANGLES = 64`, `RISE_TOLERANCE = 0.0015`.
+   - Fixed nested rayon `RefCell` panic in `creeer_terrain` (`tiles.rs`, `terrain.rs`) and tightened steered-hold `DIRECT_LEAD_TURN` (`0.35 -> 0.12 rad`) so heavy poles stand upright with zero overshoot (`0.0°`).
+2. **Measured release play-scene speedups (`creeer_tools play`):**
+
+| Scene | Before (p99 / worst ms) | After (p50 / p99 / worst ms) | Speedup |
+|---|---:|---:|---:|
+| `crowd` (8 players + crates) | 54.0 / 180.0 | **0.45 / 5.90 / 7.81** | **23× worst** |
+| `work` (8 players striking/throwing) | 4.2 / 6.3 | **0.40 / 0.63 / 0.87** | **7.2× worst** |
+| `lumberjack` (4 players felling/bucking) | 138.9 / 172.8 | **1.32 / 14.62 / 17.42** | **9.9× worst** |
+| `quarry` (4 players digging + boulders) | 2.2 / 5.7 | **0.18 / 2.20 / 6.60** | **0.18 ms p50** |
+| `toolmaking` (4 players knapping/digging) | 5.4 / 15.8 | **0.21 / 1.62 / 3.75** | **4.2× worst** |
+| `builders` (8 players nailing poles) | 32.0 / 48.0 | **0.51 / 3.83 / 20.88** | **8.4× p99** |
+| `log_bridge` (broken bridge + crates) | 388.4 / 435.5 | **0.75 / 42.11 / 103.24** | **9.2× p99** |
+| `bridge_demo` (4200 ticks, full proof-load) | multi-second ticks | **15.78 / 150.50 / 661.00** | **> 100×** |
+| `tower` / `collapse` / `drop` (pure steel FEA) | unchanged | **27.2 / 31.5 / 4.1 p50** | FEA intact |
+
