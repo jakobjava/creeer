@@ -296,6 +296,8 @@ impl ServerWorld {
                 thrust: input.thrust,
                 load: self.items.load(id),
                 stopping: input.stopping,
+                // Brace for the hands' pull, anticipated so a sustained push holds its aim.
+                brace: self.carrying.get(&id).map_or(DVec3::ZERO, |c| c.pull),
             };
             character::steer(&mut self.world, i, act, (up, water), &mut self.reactions);
         }

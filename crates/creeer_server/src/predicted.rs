@@ -155,6 +155,9 @@ impl Predicted {
             thrust: input.thrust,
             load,
             stopping: input.stopping,
+            // No grip is simulated in the prediction (the load is not in this world),
+            // so there is no hands' reaction to brace against here.
+            brace: DVec3::ZERO,
         };
         let up = character::plumb(world, at);
         character::steer(world, 0, act, (up, water), &mut reactions);
@@ -286,6 +289,30 @@ impl Predicted {
     /// The avatar's velocity as predicted (m/s).
     pub fn velocity(&self) -> DVec3 {
         (self.world.bodies.first()).map_or(DVec3::ZERO, |b| b.structure.velocity[0])
+    }
+
+    /// The avatar as predicted in the world itself, not as drawn: its centre and velocity
+    /// (m, m/s) and the plumb up there, for stepping shared laws (the steered carry, W3-13)
+    /// in the frame they run in on the server. (`pose` interpolates for drawing; this is
+    /// the tick's own state.)
+    pub fn avatar_state(&self) -> Option<(DVec3, DVec3, DVec3)> {
+        let s = &self.world.bodies.first()?.structure;
+        let at = s.position[0];
+        Some((at, s.velocity[0], character::plumb(&self.world, at)))
+    }
+
+    /// What shapes at poses touch in the prediction world now (`World::touching_at` —
+    /// the one touch search; the avatar, body 0, skipped: the hands pass a carried
+    /// load by the body, as on the server).
+    pub fn touching(
+        &self,
+        probes: &[(
+            creeer_physics::world::shape::Pose,
+            &creeer_physics::world::shape::Shape,
+        )],
+        margin: f64,
+    ) -> Vec<creeer_physics::world::Touch> {
+        self.world.touching_at(probes, margin, Some(0))
     }
 
     /// Its orientation, if it has come.
