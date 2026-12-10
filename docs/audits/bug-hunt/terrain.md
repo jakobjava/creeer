@@ -312,6 +312,7 @@ FIXED 565cec4 — #8 replacement history is one stamp per edit (sequence + per-e
 `replaced_at`), not a queue per blow; sessions resend by sequence cursor.
 FIXED c7f6d8b — #9 `affecting`, dug fields, `last_near` and `spot_of` answer from spatial
 indexes (candidates/box cells, pit brush cells), not whole-log scans.
-FIXED 6228566 — #10 `on_ground` iterates Newton steps to `|density| < 1e-4` (bounded 30).
+FIXED 6228566, refined abc8afb — #10 `on_ground` iterates on past the usual three Newton
+steps only when still off the surface (converged placements stay bit-identical).
 FIXED 7a037f3 — #11 `min_height` subtracts every fractal layer's amplitude, land-only
 included, like `max_height`.
