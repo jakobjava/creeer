@@ -147,8 +147,10 @@ impl Structure {
 impl ImplicitSolver {
     /// Splits the members of `s` that the last step found compressed enough (see the
     /// module docs) and rebuilds the solver for them, keeping its history; returns the new
-    /// joints with the member each lies in (its radius for collisions).
-    pub fn split_compressed(&mut self, s: &mut Structure) -> Vec<(NodeId, f64)> {
+    /// joints with the member each lies in and its radius for collisions: the member is the
+    /// element it was split from (its first half keeps its place, its second is appended),
+    /// so whoever keeps a record per element can give the appended half its parent's.
+    pub fn split_compressed(&mut self, s: &mut Structure) -> Vec<(NodeId, usize, f64)> {
         if !s.splits || self.wanted.is_empty() {
             return Vec::new();
         }
@@ -163,7 +165,7 @@ impl ImplicitSolver {
             let (a, b) = (s.elements[e].a, s.elements[e].b);
             let extent = s.elements[e].section.extent;
             let m = self.split_settled(s, e, &mut moved);
-            new.push((m, extent[0].max(extent[1])));
+            new.push((m, e, extent[0].max(extent[1])));
             parents.push((a, b));
         }
         let mut solver = ImplicitSolver::new(
@@ -207,8 +209,17 @@ impl ImplicitSolver {
                 if i < old {
                     (moved[i].1 * self.previous_q[i]).normalize()
                 } else {
+                    // Its ends' mean previous turn (theirs moved with the settle, as above),
+                    // carried to the new joint by inverting its ends' mean turn over the
+                    // step onto its own turn now (`prev = mean_turn⁻¹ · q_m`): its
+                    // last-step spin is then exactly its ends' mean spin, kink and settle
+                    // turn included, as its previous position below carries its offset
+                    // from the chord.
                     let (a, b) = parent(i);
-                    self.previous_q[a].slerp(self.previous_q[b], 0.5)
+                    let mean_was = (moved[a].1 * self.previous_q[a])
+                        .slerp(moved[b].1 * self.previous_q[b], 0.5);
+                    let mean_now = s.orientation[a].slerp(s.orientation[b], 0.5);
+                    (mean_was * mean_now.conjugate() * s.orientation[i]).normalize()
                 }
             })
             .collect();
@@ -216,7 +227,7 @@ impl ImplicitSolver {
             *x += shift;
         }
         // The new joint's previous position carries its offset from its chord too.
-        for (k, &(m, _)) in new.iter().enumerate() {
+        for (k, &(m, _, _)) in new.iter().enumerate() {
             let (a, b) = parents[k];
             let offset = s.position[m] - (s.position[a] + s.position[b]) * 0.5;
             solver.previous_x[m] = (solver.previous_x[a] + solver.previous_x[b]) * 0.5 + offset;

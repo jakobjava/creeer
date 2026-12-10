@@ -62,17 +62,36 @@ impl Structure {
 
     /// Joint `e` holding by `law` from now on, where it is (more fasteners driven at it): its
     /// ends, its frames and how far it has slipped kept, its stiffness and capacities the new
-    /// law's. The body's solver must be refactored (`ImplicitSolver::refactor`).
+    /// law's. The fasteners the new law adds over what it held are a fresh batch, undrawn
+    /// where the joint now stands (`Fastened::batches`): a second nail at a drawn crossing
+    /// holds its full withdrawal, beside the old nails' sliding share. The body's solver
+    /// must be refactored (`ImplicitSolver::refactor`).
     ///
     /// # Panics
     /// If `e` is not a joint, or the law is not physical (`JointLaw::equivalent`).
     pub fn refasten(&mut self, e: usize, law: &JointLaw) {
         let el = &mut self.elements[e];
-        let to_b = el.fastened.expect("a joint").to_b;
+        let old = el.fastened.expect("a joint");
         let (section, material, kept) = law.equivalent(el.rest_length);
         el.stiffness = Stiffness::new(&section, &material, el.rest_length);
         el.section = section;
         el.material = material;
-        el.fastened = Some(super::fastened::Fastened { to_b, ..kept });
+        let mut batches = old.batches;
+        if law.withdrawal < old.withdrawal && old.withdrawal > 0.0 {
+            // Fewer fasteners than it held (not driven by hand): the batches shrink together.
+            let share = law.withdrawal / old.withdrawal;
+            batches = batches.map(|(w, at)| (w * share, at));
+        } else if law.withdrawal > old.withdrawal {
+            let added = law.withdrawal - old.withdrawal;
+            match batches.iter_mut().find(|slot| slot.0 <= 0.0) {
+                Some(slot) => *slot = (added, el.plastic[0]),
+                None => batches[0].0 += added,
+            }
+        }
+        el.fastened = Some(super::fastened::Fastened {
+            to_b: old.to_b,
+            batches,
+            ..kept
+        });
     }
 }

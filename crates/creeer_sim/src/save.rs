@@ -1,12 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an
-//! edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
+//! **Version 19**: as 18, plus a joint's batches of fasteners in `WRLD` (each batch's withdrawal and the joint's draw when it was driven: driven into a drawn joint it is undrawn, and a save must resume it so; before, one batch drawn from the start).
+//! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the
 //! `SolidCut::Plane` extent encoding change — oriented rectangles replace
 //! scalar-radius squares, the codec still decodes the old flag, ADR-0052).
-//! **Version 16** (G3.1): as 15, plus optional `MECH`: the mounted mechanical primitives
-//! (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
+//! **Version 16** (G3.1): as 15, plus optional `MECH` (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
 //! **Version 15**: as 14 (no format change). **14** (G2.3): + `BILT` built structures.
 //! **13** (G2.0): as 12, friction anchors keep their ground bump's inset (`WRLD`, ADR-0024).
 //! **12** (G1.5): + `PITS` dug-not-cut spots. **11** (G1.7): + `TREE` (`crate::trees`).
@@ -56,7 +55,7 @@ pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
 /// The version this game writes.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -397,3 +396,5 @@ mod mech_fixture_tests;
 mod test_avatar;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod v19_tests;

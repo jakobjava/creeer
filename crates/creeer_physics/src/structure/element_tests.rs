@@ -45,6 +45,7 @@ fn joint() -> Element {
         lateral: 1.0,
         interaction: 1.0,
         to_b: DQuat::IDENTITY,
+        batches: [(1.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)],
     });
     el
 }
