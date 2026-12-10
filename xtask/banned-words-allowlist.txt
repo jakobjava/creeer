@@ -79,6 +79,7 @@ crates/creeer_server/src/world/reach_tests.rs:fell
 crates/creeer_server/src/world/solids.rs:bucks
 crates/creeer_server/src/world/solids.rs:debarked
 crates/creeer_server/src/world/solids.rs:limbing
+crates/creeer_server/src/world/spawn.rs:chop
 crates/creeer_server/src/world/spawn.rs:felled
 crates/creeer_server/src/world/tree_joints.rs:felled
 crates/creeer_server/src/world/tree_joints_tests.rs:fell
