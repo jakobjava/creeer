@@ -46,6 +46,7 @@ fn the_guide_captures_by_ray_and_holds_until_steered_away() {
         DVec3::X,
         DVec3::ZERO,
         slot.length,
+        slot.half,
         &connection,
         eye,
         eye,
@@ -66,6 +67,7 @@ fn the_guide_captures_by_ray_and_holds_until_steered_away() {
                 DVec3::X,
                 DVec3::ZERO,
                 slot.length,
+                slot.half,
                 &connection,
                 eye,
                 eye,
@@ -84,6 +86,7 @@ fn the_guide_captures_by_ray_and_holds_until_steered_away() {
                 DVec3::X,
                 DVec3::ZERO,
                 slot.length,
+                slot.half,
                 &connection,
                 eye,
                 eye,
@@ -109,6 +112,7 @@ fn the_guide_ignores_a_misaligned_part_and_an_unreachable_slot() {
                 DVec3::X,
                 DVec3::ZERO,
                 slot.length,
+                slot.half,
                 &connection,
                 eye,
                 eye,
@@ -128,6 +132,7 @@ fn the_guide_ignores_a_misaligned_part_and_an_unreachable_slot() {
                 DVec3::X,
                 DVec3::ZERO,
                 slot.length,
+                slot.half,
                 &connection,
                 far_eye,
                 far_eye,
@@ -174,6 +179,29 @@ fn a_slot_is_not_filled_by_the_held_part_itself() {
         !slot_filled_in(&slot, &kinds, &poses, Some(id)),
         "not filled by the held part itself"
     );
+}
+
+#[test]
+fn a_sill_does_not_capture_a_stringer_slot() {
+    let (mut drafting, slot, connection) = staked();
+    let eye = slot.centre + DVec3::new(0.0, 0.4, 1.6);
+    let ray_dir = (slot.centre - eye).normalize();
+    // A 300x300 mm sill aimed dead-on at the 150x75 mm stringer slot: the jig seat
+    // is far too small for it, so it must not engage however well aimed and aligned.
+    let got = drafting.snap_hold(
+        slot.centre,
+        slot.turn,
+        DVec3::X,
+        DVec3::ZERO,
+        slot.length,
+        DVec3::new(1.5, 0.15, 0.15),
+        &connection,
+        eye,
+        eye,
+        ray_dir,
+    );
+    assert!(got.is_none(), "sill section cannot seat in the stringer slot");
+    assert_eq!(drafting.engaged, None);
 }
 
 fn test_matter() -> creeer_net::entity::Matter {

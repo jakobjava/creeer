@@ -115,14 +115,16 @@ pub(crate) fn bounds(id: Option<EntityId>, kind: &Kind) -> Option<Bounds> {
 }
 
 /// A thing's guide shape for the staked-outline jig (`draft_snap::snap_hold`): its box
-/// centre in its own frame, its long axis (unit, in its frame) and its length along it
-/// (m), from the box about its shape (a body's or a solid's).
-pub fn guide_shape(kind: &Kind) -> Option<(DVec3, DVec3, f64)> {
+/// centre in its own frame, its full half extents (m), its long axis (unit, in its frame)
+/// and its length along it (m), from the box about its shape (a body's or a solid's). The
+/// cross-section halves ride along: a jig seat for one section must refuse a part whose
+/// section cannot seat in it, however well aligned its length is.
+pub fn guide_shape(kind: &Kind) -> Option<(DVec3, DVec3, DVec3, f64)> {
     let (centre, half, _, _) = bounds(None, kind)?;
     let axis = [0, 1, 2]
         .into_iter()
         .max_by(|&a, &b| half.to_array()[a].total_cmp(&half.to_array()[b]))?;
-    Some((centre, DVec3::AXES[axis], 2.0 * half.to_array()[axis]))
+    Some((centre, half, DVec3::AXES[axis], 2.0 * half.to_array()[axis]))
 }
 
 impl Holding {

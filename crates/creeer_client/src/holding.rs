@@ -356,7 +356,7 @@ impl Holding {
             }
         } else if let (Some(h), Some(draft), Some(avatar), Some(load)) =
             (&mut hold, draft, connection.avatar(), connection.own_load())
-            && let Some((part_centre, local_long, part_len)) = connection
+            && let Some((part_centre, part_half, local_long, part_len)) = connection
                 .kinds
                 .get(&load)
                 .and_then(crate::held_load::guide_shape)
@@ -368,6 +368,7 @@ impl Holding {
                 local_long,
                 part_centre,
                 part_len,
+                part_half,
                 connection,
                 eye,
                 camera.position,

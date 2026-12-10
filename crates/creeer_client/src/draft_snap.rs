@@ -23,6 +23,10 @@ const RELEASE_RADIUS: f64 = 0.70;
 const CAPTURE_ALIGN: f64 = 0.82;
 /// Alignment below which an engaged guide lets go (cosine, 60°).
 const RELEASE_ALIGN: f64 = 0.5;
+/// How far a part's section half-extents may differ from the slot's for the jig seat to
+/// accept it (m, per half-extent): a seat cut for one section refuses a part whose section
+/// cannot fit it, rolled either way round (a 300 mm sill in a 150x75 mm stringer seat).
+const SECTION_TOLERANCE: f64 = 0.02;
 
 impl Drafting {
     /// Lets go of the engaged slot (the part changed, was braced/fine-placed, or the
@@ -49,6 +53,7 @@ impl Drafting {
         local_long: DVec3,
         part_centre_local: DVec3,
         part_len: f64,
+        part_half: DVec3,
         connection: &Connection,
         eye: DVec3,
         ray_origin: DVec3,
@@ -63,6 +68,13 @@ impl Drafting {
         let own = connection.own_load();
         let part_centre = centre + turn * part_centre_local;
         let world_long = (turn * local_long).normalize();
+        let long_idx = if local_long.x.abs() > 0.5 {
+            0
+        } else if local_long.y.abs() > 0.5 {
+            1
+        } else {
+            2
+        };
         let free = |s: &WorldSlot| !slot_filled_in(s, &connection.kinds, &poses, own);
         let guided = |s: &WorldSlot| {
             let aligned = aligned_turn(s.turn, local_long, turn);
@@ -84,7 +96,11 @@ impl Drafting {
             // on the slot (captured from afar by the ray, it travels in under the aim).
             let (_, _, d_ray) = ray_to_segment(ray_origin, ray_dir, slot.start, slot.end);
             let near = d <= RELEASE_RADIUS || d_ray <= SNAP_RADIUS;
-            if near && align >= RELEASE_ALIGN && free(slot) {
+            if near
+                && align >= RELEASE_ALIGN
+                && free(slot)
+                && section_matches(part_half, long_idx, slot)
+            {
                 return Some(guided(slot));
             }
             self.engaged = None;
@@ -105,6 +121,9 @@ impl Drafting {
                 continue;
             }
             if world_long.dot(s.axis()).abs() < CAPTURE_ALIGN {
+                continue;
+            }
+            if !section_matches(part_half, long_idx, &s) {
                 continue;
             }
             let d_centre = point_to_seg3(part_centre, s.start, s.end);
@@ -128,6 +147,19 @@ impl Drafting {
         self.engaged = Some((slot.sheet, slot.member));
         Some(guided(&slot))
     }
+}
+
+/// Whether the part's cross-section (its two half-extents across its long axis) matches the
+/// slot's section, in either roll: a jig seat accepts the section it was cut for, within a
+/// few centimetres of sawn-timber tolerance, and refuses anything bulkier or slimmer.
+fn section_matches(part_half: DVec3, long_idx: usize, slot: &WorldSlot) -> bool {
+    let p = part_half.to_array();
+    let mut part = [p[(long_idx + 1) % 3], p[(long_idx + 2) % 3]];
+    part.sort_by(|a, b| a.total_cmp(b));
+    let mut seat = [slot.half.y, slot.half.z];
+    seat.sort_by(|a, b| a.total_cmp(b));
+    (part[0] - seat[0]).abs() <= SECTION_TOLERANCE
+        && (part[1] - seat[1]).abs() <= SECTION_TOLERANCE
 }
 
 /// The centre the part is guided to in `slot`: the slot's centre, shifted along it by
