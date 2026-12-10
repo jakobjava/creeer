@@ -11,8 +11,8 @@
 //! rigid bodies' contacts by Newton's method proper and kept the energy they held. A change to how a version is written that
 //! would not read its fixture fails here: such a change is a new version, with a migration.
 
-use super::*;
 use super::test_avatar as avatar;
+use super::*;
 use creeer_math::glam::DVec3;
 use creeer_physics::structure::Section;
 use creeer_physics::structure::section::STEEL_S235;

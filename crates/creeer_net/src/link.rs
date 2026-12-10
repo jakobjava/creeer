@@ -181,7 +181,6 @@ impl MemoryEnd {
     pub fn is_closed(&self) -> bool {
         self.closed.get()
     }
-
 }
 
 /// A simulated link between two in-process connections: the server's end of one, the
