@@ -219,7 +219,7 @@ pub fn plan_cut(
     let ContactProfile::Wedge(wedge) = tool.profile else {
         return Err("it only bruised the bark: nothing sharp");
     };
-    if !(tool.energy > 0.0) {
+    if tool.energy.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err("too weak to bite into the wood");
     }
     // Dullness raises severing resistance as √edge-radius (calibration.rs).

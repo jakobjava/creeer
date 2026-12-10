@@ -251,9 +251,9 @@ fn a_dull_edge_removes_far_less_and_glances_sooner() {
     // At 30° to the normal a honed edge still bites (μ_eff ≈0.68 > tan30°),
     // a 1 mm edge glances (μ_eff ≈0.37 < tan30°).
     let at30 = DVec3::new(
-        -30.0_f64.to_radians().cos(),
+        -creeer_math::det::cos(30.0_f64.to_radians()),
         0.0,
-        30.0_f64.to_radians().sin(),
+        creeer_math::det::sin(30.0_f64.to_radians()),
     );
     assert!(
         plan_cut(&log, mat, hit, at30, DVec3::Y, steel(STEEL_E)).is_ok(),
@@ -273,18 +273,18 @@ fn a_shallow_blow_glances_off_instead_of_notching() {
     // 50° from the normal on fresh bark: beyond the honed across-grain
     // glance threshold (≈34°), and short of the bark-peel band (cos < 0.42).
     let at50 = DVec3::new(
-        -50.0_f64.to_radians().cos(),
+        -creeer_math::det::cos(50.0_f64.to_radians()),
         0.0,
-        50.0_f64.to_radians().sin(),
+        creeer_math::det::sin(50.0_f64.to_radians()),
     );
     let err = plan_cut(&log, mat, hit, at50, DVec3::Y, steel(STEEL_E))
         .expect_err("a 50° blow must glance off");
     assert!(err.contains("glanced"), "{err}");
     // At 20° it bites, and shallower than square by about cos²20°.
     let at20 = DVec3::new(
-        -20.0_f64.to_radians().cos(),
+        -creeer_math::det::cos(20.0_f64.to_radians()),
         0.0,
-        20.0_f64.to_radians().sin(),
+        creeer_math::det::sin(20.0_f64.to_radians()),
     );
     let angled = notch_depth(&plan_cut(&log, mat, hit, at20, DVec3::Y, steel(STEEL_E)).unwrap());
     let square =
