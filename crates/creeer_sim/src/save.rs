@@ -1,16 +1,12 @@
 //! Saves: a world on a planet as a file, and the files of earlier versions read as they are
 //! now (migration).
 //!
-//! **Version 18**: as 17, plus a joint's batches of fasteners in `WRLD` (each batch's
-//! withdrawal and the joint's draw when it was driven: a fastener driven into a drawn-out
-//! joint is undrawn, and a save must resume it so; before, one batch drawn from the start).
-//! **Version 17** (G3.1): as 16 (no section change; the bump marks the
-//! `SolidCut::Plane` extent encoding change — oriented rectangles replace
-//! scalar-radius squares, the codec still decodes the old flag, ADR-0052).
+//! **Version 18**: as 17, plus a joint's batches of fasteners in `WRLD` (each batch's withdrawal and the joint's draw when it was driven: driven into a drawn joint it is undrawn, and a save must resume it so; before, one batch drawn from the start).
+//! **Version 17** (G3.1): as 16 (no section change; the bump marks the `SolidCut::Plane` extent
+//! encoding change — oriented rectangles replace scalar-radius squares, ADR-0052).
 //! **Version 16** (G3.1): as 15, plus optional `MECH`: the mounted mechanical primitives
 //! (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
-//! **Version 15**: as 14 (no format change recorded here). **Version 14** (G2.3): as 13,
-//! plus optional `BILT`: what each built structure is made of (`save/built.rs`).
+//! **Version 15**: as 14 (no format change recorded here). **Version 14** (G2.3): as 13, plus optional `BILT`: what each built structure is made of (`save/built.rs`).
 //! **Version 13** (G2.0): as 12, friction anchors keeping their ground bump's inset (`WRLD`;
 //! ADR-0024). **Version 12** (G1.5): as 11, plus optional `PITS`: dug, not yet cut
 //! (`save/pits.rs`). **Version 11** (G1.7): as 10, plus optional `TREE`: cuts, felled trees
