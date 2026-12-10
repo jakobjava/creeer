@@ -264,11 +264,16 @@ fn a_point_on_a_bowed_hulls_face_is_on_the_hull() {
     for k in 0..=6 {
         #[allow(clippy::cast_precision_loss)]
         let z = (k as f64) * 2.5;
-        let centre = DVec3::new(0.5 * (z / 15.0 * std::f64::consts::PI).sin(), 0.0, z - 7.5);
+        let centre = DVec3::new(
+            0.5 * creeer_math::det::sin(z / 15.0 * std::f64::consts::PI),
+            0.0,
+            z - 7.5,
+        );
         for c in 0..12 {
             #[allow(clippy::cast_precision_loss)]
             let a = std::f64::consts::TAU * (c as f64 / 12.0);
-            pts.push(centre + DVec3::new(0.12 * a.cos(), 0.12 * a.sin(), 0.0));
+            let (s, cs) = creeer_math::det::sin_cos(a);
+            pts.push(centre + DVec3::new(0.12 * cs, 0.12 * s, 0.0));
         }
     }
     pts.push(DVec3::new(0.0, 0.0, -7.5));
