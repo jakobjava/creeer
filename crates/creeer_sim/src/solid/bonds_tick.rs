@@ -41,7 +41,7 @@ impl SolidBody {
         axis: DVec3,
     ) -> Vec<Severance> {
         let axis = axis.normalize_or_zero();
-        if axis == DVec3::ZERO || !(weight_n > 0.0) || !weight_n.is_finite() {
+        if axis == DVec3::ZERO || !weight_n.is_finite() || weight_n <= 0.0 {
             return Vec::new();
         }
         let cells = self.cells();

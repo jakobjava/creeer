@@ -1,6 +1,5 @@
-//! The authoritative world: the physics world on a planet's terrain, every body in it an
-//! entity with an id. The server checks what it is asked (plan.md §1): sandbox commands
-//! act only within [`REACH`] of the asker's avatar, and nothing is placed non-finite.
+//! The authoritative world: bodies on a planet's terrain, each an entity clients know.
+//! The server checks requests (plan.md §1): sandbox acts within [`REACH`], nothing non-finite.
 
 use crate::things::{frame, upright};
 use creeer_core::profile;

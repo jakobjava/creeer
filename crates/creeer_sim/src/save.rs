@@ -1,14 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 19** (G3.1): as 18, plus each `SOLI` spec's trailing external bonds
-//! (empty in saves written before; ADR-00XX).
+//! **Version 19** (G3.1): as 18, plus each `SOLI` spec's trailing external bonds (ADR-00XX).
 //! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an
 //! edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
-//! **Version 17** (G3.1): as 16 (no section change; the bump marks the
-//! `SolidCut::Plane` extent encoding change — oriented rectangles replace
-//! scalar-radius squares, the codec still decodes the old flag, ADR-0052).
-//! **Version 16** (G3.1): as 15, plus optional `MECH`: the mounted mechanical primitives
-//! (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
+//! **Version 17** (G3.1): as 16 (no section change; bump marks the `SolidCut::Plane`
+//! extent encoding change, ADR-0052).
+//! **Version 16** (G3.1): as 15, plus optional `MECH` (`crate::mech_world`).
 //! **Version 15**: as 14 (no format change). **14** (G2.3): + `BILT` built structures.
 //! **13** (G2.0): as 12, friction anchors keep their ground bump's inset (`WRLD`, ADR-0024).
 //! **12** (G1.5): + `PITS` dug-not-cut spots. **11** (G1.7): + `TREE` (`crate::trees`).
@@ -29,8 +26,7 @@
 //!   if it is one (the player's name: they get it back when they come again).
 //! - `SURR` (F6.6, optional): water moving with each floating shape; without it, still.
 //!
-//! A section with a tag this version does not know is skipped (a later version may add
-//! one that an older game can do without); one it needs and does not find is an error.
+//! Unknown sections are skipped; a needed-but-missing section is an error.
 //!
 //! **Version 1** (F3): edit log alone (`CREEDITS`): a world on the reference planet.
 

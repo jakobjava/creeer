@@ -227,7 +227,7 @@ fn bond_strengths(
         Some(g) => {
             let cos = normal.dot(g).abs().clamp(0.0, 1.0);
             let t_peak = law.tensile_at(det::acos(cos)) * scatter;
-            let cos2 = (normal.dot(g)).powi(2);
+            let cos2 = cos * cos;
             (t_peak, law.g_split * (1.0 - cos2) + law.g_cross * cos2)
         }
         None => (law.f_t_par * scatter, law.g_cross),
