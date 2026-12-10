@@ -142,14 +142,7 @@ impl Universe {
                 .collect(),
         };
         let terrains = Arc::new(Mutex::new(Terrains::new(data.clone(), home_file)));
-        let ground_surface = crate::items::kit::Densities::from_data(&data)
-            .map(|d| {
-                (
-                    d.ground_friction().unwrap_or(0.0),
-                    d.ground_restitution().unwrap_or(0.0),
-                )
-            })
-            .unwrap_or((0.0, 0.0));
+        let densities = crate::items::kit::Densities::from_data(&data).ok();
         let home = BodyRef::Major(system.home);
         let ground = ground(&terrains, &bodies, home);
         let radius = bodies.body(home).radius;
@@ -157,7 +150,7 @@ impl Universe {
             name: system.name,
             parents: system.parents,
             home: system.home,
-            bubble: Bubble::on_surface(home, dt, ground, 0.0, ground_surface),
+            bubble: Bubble::on_surface(home, dt, ground, 0.0, densities.as_ref()),
             bodies,
             vessels: Vec::new(),
             // On the ground of home, at its north pole.

@@ -114,13 +114,18 @@ impl Corrections {
 impl Predicted {
     /// A prediction on `terrain`, in `around` (the avatar comes with the first snapshot that
     /// has it).
-    pub fn new(terrain: Arc<Terrain>, around: Option<Surroundings>, ground: (f64, f64)) -> Self {
+    pub fn new(
+        terrain: Arc<Terrain>,
+        around: Option<Surroundings>,
+        data: &creeer_data::Data,
+    ) -> Self {
         let mut world = World::new(DT);
         world.planet = Some(planet_gravity(terrain.planet()));
-        // The authoritative world's ground values (pair friction, rebound),
-        // passed by the caller from pack data (0 only where none loaded).
-        world.static_friction = ground.0;
-        world.static_restitution = ground.1;
+        // The authoritative world's ground values, from pack data (none loaded:
+        // frictionless, still reconciled to the server's word each snapshot).
+        if let Ok(d) = creeer_sim::items::kit::Densities::from_data(data) {
+            d.apply_ground(&mut world);
+        }
         world.ground = Some(Arc::new(TerrainGround(terrain)));
         Self {
             world,

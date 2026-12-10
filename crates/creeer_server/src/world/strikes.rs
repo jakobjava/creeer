@@ -361,21 +361,8 @@ impl ServerWorld {
                 self.binding_bears(s.by, force);
             }
             None => {
-                // Only the tool's hardness is spent here (the breakage law); the
-                // workpiece id is the struck body's material where it has one.
-                let workpiece = self
-                    .solids
-                    .bodies
-                    .get(&id)
-                    .map(|s| s.material.clone())
-                    .or_else(|| {
-                        self.items
-                            .bodies
-                            .get(&id)
-                            .and_then(|i| i.head())
-                            .map(|h| h.material.clone())
-                    })
-                    .unwrap_or_default();
+                // Only the tool's hardness is spent here (the breakage law).
+                let workpiece = self.workpiece_material(id);
                 let hardness = self.work_tool_of(s.by, s.tool, energy, &workpiece).hardness;
                 self.broken_by(s.by, id, energy, j, hardness);
             }

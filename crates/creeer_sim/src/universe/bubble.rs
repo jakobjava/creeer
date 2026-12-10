@@ -68,13 +68,14 @@ impl Bubble {
         dt: f64,
         ground: Option<Arc<dyn Ground>>,
         t: f64,
-        ground_surface: (f64, f64),
+        densities: Option<&crate::items::kit::Densities>,
     ) -> Self {
         let mut world = World::new(dt);
-        // The fixed surface's pair-table values, passed by the caller from pack
-        // data (0 only where no densities loaded).
-        world.static_friction = ground_surface.0;
-        world.static_restitution = ground_surface.1;
+        // The fixed surface's pair-table values, from pack data (none loaded:
+        // frictionless fixed geometry).
+        if let Some(d) = densities {
+            d.apply_ground(&mut world);
+        }
         world.ground = ground;
         Self {
             world,

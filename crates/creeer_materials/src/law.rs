@@ -126,6 +126,18 @@ pub(crate) struct LawDef {
     restitution: f64,
 }
 
+/// A row's curve-derived values its law is completed with (density, the
+/// room-temperature moduli and ductile set, and whether it is a wood).
+pub(crate) struct LawBase {
+    pub density: f64,
+    pub e_par: f64,
+    pub g_par: f64,
+    pub yield_strength: f64,
+    pub ultimate: f64,
+    pub elongation: f64,
+    pub wood: bool,
+}
+
 const FRACTURE: Dimension = Dimension::ENERGY.div(Dimension::AREA);
 const SPECIFIC_ENERGY_VOL: Dimension = Dimension::ENERGY.div(Dimension::VOLUME);
 
@@ -133,16 +145,16 @@ impl LawDef {
     /// The row's law, completed with its density and room-temperature curves.
     /// A wood must state `e_perp`; any other kind takes it equal to `e_par`
     /// (isotropic) where the row states none.
-    pub(crate) fn build(
-        self,
-        density: f64,
-        e_par: f64,
-        g_par: f64,
-        yield_strength: f64,
-        ultimate: f64,
-        elongation: f64,
-        wood: bool,
-    ) -> Result<MatterLaw, String> {
+    pub(crate) fn build(self, base: LawBase) -> Result<MatterLaw, String> {
+        let LawBase {
+            density,
+            e_par,
+            g_par,
+            yield_strength,
+            ultimate,
+            elongation,
+            wood,
+        } = base;
         let pressure =
             |s: &str| parse_as(s, Dimension::PRESSURE).map_err(|e| format!("{s:?}: {e}"));
         let fracture = |s: &str| parse_as(s, FRACTURE).map_err(|e| format!("{s:?}: {e}"));
@@ -280,7 +292,8 @@ struct RockLawDef {
     bore_factor: f64,
     restitution: f64,
     ground_restitution: f64,
-    sources: String,
+    #[serde(rename = "sources")]
+    _sources: String,
 }
 
 impl RockLaw {

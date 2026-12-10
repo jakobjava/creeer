@@ -130,16 +130,7 @@ impl ServerWorld {
             .expect("the planet's air is of known gases");
         let tools = creeer_sim::tools::Tool::all(&data).unwrap_or_default();
         let items = items::Items::from_data(&data, &terrain);
-        world.static_friction = items
-            .densities
-            .as_ref()
-            .and_then(creeer_sim::items::kit::Densities::ground_friction)
-            .unwrap_or(world.static_friction);
-        world.static_restitution = items
-            .densities
-            .as_ref()
-            .and_then(creeer_sim::items::kit::Densities::ground_restitution)
-            .unwrap_or(world.static_restitution);
+        persist::tag_ground(&mut world, items.densities.as_ref());
         let trees = trees::Trees::from_data(&data, &terrain, spawn);
         let building = building::Building::from_data(&data);
         Self {

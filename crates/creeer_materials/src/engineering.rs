@@ -10,7 +10,7 @@
 //! - **Surface:** thermal emissivity and solar absorptivity.
 
 use crate::curve::{Curve, CurveDef};
-use crate::law::{LawDef, MatterLaw, ROOM};
+use crate::law::{LawBase, LawDef, MatterLaw, ROOM};
 use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
 
@@ -233,15 +233,15 @@ impl MaterialDef {
         let shear_modulus = self.shear_modulus.parse(Dimension::PRESSURE)?;
         let yield_strength = self.yield_strength.parse(Dimension::PRESSURE)?;
         let ultimate_strength = self.ultimate_strength.parse(Dimension::PRESSURE)?;
-        let law = self.law.build(
+        let law = self.law.build(LawBase {
             density,
-            youngs_modulus.at(ROOM),
-            shear_modulus.at(ROOM),
-            yield_strength.at(ROOM),
-            ultimate_strength.at(ROOM),
-            self.elongation,
-            self.kind == Kind::Wood,
-        )?;
+            e_par: youngs_modulus.at(ROOM),
+            g_par: shear_modulus.at(ROOM),
+            yield_strength: yield_strength.at(ROOM),
+            ultimate: ultimate_strength.at(ROOM),
+            elongation: self.elongation,
+            wood: self.kind == Kind::Wood,
+        })?;
         let m = Material {
             density,
             youngs_modulus,

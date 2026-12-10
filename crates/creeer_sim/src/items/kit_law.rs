@@ -84,6 +84,22 @@ impl Densities {
         self.rock_law.map(|r| r.ground_restitution)
     }
 
+    /// Tags a world's fixed geometry with this pack's ground surface values.
+    pub fn apply_ground(&self, world: &mut creeer_physics::world::World) {
+        let (friction, restitution) = self.ground_surface();
+        world.static_friction = friction;
+        world.static_restitution = restitution;
+    }
+
+    /// A world's fixed-geometry surface from pack data: (pair friction, rebound),
+    /// 0 for either where the packs state none.
+    pub fn ground_surface(&self) -> (f64, f64) {
+        (
+            self.ground_friction().unwrap_or(0.0),
+            self.ground_restitution().unwrap_or(0.0),
+        )
+    }
+
     /// Tags a freshly built `body` of `material` with its self pair friction and
     /// law restitution (either left at the kernel's 0 where the packs state
     /// neither). The one tagging path for every spawn site.
