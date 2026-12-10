@@ -83,6 +83,8 @@ pub struct WorkPlan {
 
 mod calibration;
 use calibration::*;
+mod patch;
+use patch::*;
 
 #[cfg(test)]
 #[path = "work_tests.rs"]
@@ -146,7 +148,7 @@ pub fn plan_cut(
                 axis: into,
                 radius,
                 depth,
-                sides: 8,
+                sides: 16,
                 surface: if mat.is_wood {
                     FaceSurface::CutWood
                 } else {
@@ -176,7 +178,7 @@ pub fn plan_cut(
                 point: p,
                 normal: plane_n,
                 kerf: 0.001,
-                extent: Some((p, span)),
+                extent: Some(chip_extent(p, edge, plane_n, span)),
                 surface: FaceSurface::Natural,
             },
             line: (hit.point - edge * span, hit.point + edge * span),
@@ -199,20 +201,16 @@ pub fn plan_cut(
         let kerf_area = (tool.energy / u_saw.max(1.0)) / kerf.max(1e-6);
         // Characteristic side (m) of this stroke's kerf patch; no minimum.
         let reach = kerf_area.sqrt().clamp(0.0, length.min(bounds + 0.05));
-        let full_through = reach >= bounds * 0.45;
-        let extent = if full_through {
-            None
-        } else {
-            Some((hit.point + into * (reach * 0.5), reach))
-        };
         let half_line = (length * 0.45).min(bounds * 0.55).max(0.08);
+        // Bounded patch by construction (M1): see `patch::saw_extent`.
+        let extent = saw_extent(hit.point, into, edge, reach, half_line);
         return Ok(WorkPlan {
             kind: WorkKind::Saw,
             cut: SolidCut::Plane {
                 point: hit.point,
                 normal,
                 kerf,
-                extent,
+                extent: Some(extent),
                 surface: FaceSurface::CutWood,
             },
             line: (hit.point - edge * half_line, hit.point + edge * half_line),
@@ -310,12 +308,16 @@ pub fn plan_cut(
         });
         // No minimum reach: crack length tends to 0 with the energy.
         let reach = (cleave_area / split_width.max(0.02)).clamp(0.0, grain_span + 0.15);
-        let splits_whole = reach >= grain_span * 0.9;
-        let extent = if splits_whole {
-            None
-        } else {
-            Some((hit.point + into * (reach * 0.5), reach))
-        };
+        // Bounded oriented patch by construction (M1): see `patch::cleave_extent`.
+        let extent = cleave_extent(
+            hit.point,
+            into,
+            edge,
+            grain,
+            cleave_normal,
+            reach,
+            split_width,
+        );
         let line_dir = (grain - hit.normal * grain.dot(hit.normal))
             .normalize_or_zero()
             .max_or_any(edge);
@@ -326,7 +328,7 @@ pub fn plan_cut(
                 point: hit.point,
                 normal: cleave_normal,
                 kerf: 0.0012,
-                extent,
+                extent: Some(extent),
                 surface: FaceSurface::CutWood,
             },
             line: (
