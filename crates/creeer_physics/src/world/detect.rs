@@ -144,9 +144,25 @@ impl World {
                 return local;
             }
             for fixed in &self.statics {
-                if let StaticShape::Box { center, half, .. } = fixed
-                    && (*center - a.pose.position).length() > a.reach + half.length()
-                {
+                let culled = match fixed {
+                    StaticShape::Box { center, half, .. } => {
+                        (*center - a.pose.position).length() > a.reach + half.length()
+                    }
+                    StaticShape::Hull { center, hull, .. } => {
+                        (*center - a.pose.position).length() > a.reach + hull.bounding_radius()
+                    }
+                    StaticShape::Cylinder {
+                        center,
+                        radius,
+                        length,
+                        ..
+                    } => {
+                        (*center - a.pose.position).length()
+                            > a.reach + (radius * radius + 0.25 * length * length).sqrt()
+                    }
+                    StaticShape::Plane { .. } => false,
+                };
+                if culled {
                     continue;
                 }
                 for raw in narrow::with_static((a.pose, &a.shape), fixed, a.margin) {

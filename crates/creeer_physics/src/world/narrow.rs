@@ -72,14 +72,14 @@ pub fn shapes(a: (Pose, &Shape), b: (Pose, &Shape), margin: f64) -> Vec<RawConta
 
 /// Contacts of shape `a` with fixed geometry.
 pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawContact> {
-    match (*b, a.1) {
+    match (b, a.1) {
         (StaticShape::Plane { normal, offset }, Shape::Sphere { radius }) => {
             let c = a.0.position;
             keep(
                 RawContact {
                     point_a: c,
-                    point_b: c - normal * (normal.dot(c) - offset),
-                    normal,
+                    point_b: c - *normal * (normal.dot(c) - *offset),
+                    normal: *normal,
                     radius_a: *radius,
                     radius_b: 0.0,
                     features: [Feature::Round(*radius), Feature::Face],
@@ -92,10 +92,10 @@ pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawCo
             )
         }
         (StaticShape::Plane { normal, offset }, Shape::Box { half }) => {
-            box_plane(a.0, *half, normal, offset, margin)
+            box_plane(a.0, *half, *normal, *offset, margin)
         }
         (StaticShape::Plane { normal, offset }, Shape::Hull(hull)) => {
-            hull_plane(a.0, hull, normal, offset, margin)
+            hull_plane(a.0, hull, *normal, *offset, margin)
         }
         (
             StaticShape::Box {
@@ -104,8 +104,124 @@ pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawCo
                 half,
             },
             _,
-        ) => shapes(a, (pose(center, rotation), &Shape::Box { half }), margin),
+        ) => shapes(
+            a,
+            (pose(*center, *rotation), &Shape::Box { half: *half }),
+            margin,
+        ),
+        (
+            StaticShape::Hull {
+                center,
+                rotation,
+                hull,
+            },
+            _,
+        ) => shapes(
+            a,
+            (pose(*center, *rotation), &Shape::Hull(hull.clone())),
+            margin,
+        ),
+        (
+            StaticShape::Cylinder {
+                center,
+                rotation,
+                radius,
+                length,
+            },
+            _,
+        ) => cylinder_static(a, *center, *rotation, *radius, *length, margin),
     }
+}
+
+/// Contacts of shape `a` with a fixed cylinder (axis `rotation`'s Z): the closest pair of
+/// points between them, by alternating projection onto the two convex shapes (von Neumann:
+/// each projection is exact — the cylinder's by clamping axial and radial coordinates, the
+/// shape's by its own closest point — and the pair converges to the closest points). One
+/// point: where the shapes meet at a point or cross at an angle, which is how a pole leans
+/// on a trunk.
+fn cylinder_static(
+    a: (Pose, &Shape),
+    center: DVec3,
+    rotation: DQuat,
+    radius: f64,
+    length: f64,
+    margin: f64,
+) -> Vec<RawContact> {
+    let axis = rotation * DVec3::Z;
+    let half = 0.5 * length;
+    let on_cylinder = |p: DVec3| -> DVec3 {
+        let rel = p - center;
+        let axial = rel.dot(axis).clamp(-half, half);
+        let radial = rel - axis * rel.dot(axis);
+        let len = radial.length();
+        let clamped = if len > radius && len > 1e-12 {
+            radial * (radius / len)
+        } else {
+            radial
+        };
+        center + axis * axial + clamped
+    };
+    let on_shape = |p: DVec3| -> (DVec3, Feature) {
+        match a.1 {
+            Shape::Sphere { radius } => {
+                let d = p - a.0.position;
+                let dir = if d.length_squared() > 1e-24 {
+                    d.normalize()
+                } else {
+                    a.0.rotation * DVec3::X
+                };
+                (a.0.position + dir * *radius, Feature::Round(*radius))
+            }
+            Shape::Box { half } => {
+                let (point, _, feature) = closest_on_box(p, a.0, *half);
+                (point, feature)
+            }
+            Shape::Hull(hull) => {
+                let (point, _, feature) = super::hull_narrow::closest_on_hull(p, a.0, hull);
+                (point, feature)
+            }
+        }
+    };
+    let mut pb = on_cylinder(a.0.position);
+    let (mut pa, mut feature) = on_shape(pb);
+    for _ in 0..64 {
+        let next_b = on_cylinder(pa);
+        let (next_a, next_feature) = on_shape(next_b);
+        let moved = (next_a - pa).length_squared() + (next_b - pb).length_squared();
+        (pa, pb, feature) = (next_a, next_b, next_feature);
+        if moved < 1e-20 {
+            break;
+        }
+    }
+    // The normal is the cylinder's radial at the contact point (on its side): at a touching
+    // pair the points coincide and their difference is convergence noise, tilted any way —
+    // a pole's whole-side contact read 35° off its true normal that way. On a cap rim the
+    // pair direction stands.
+    let diff = pa - pb;
+    let axial = (pb - center).dot(axis);
+    let radial = (pb - center).reject_from(axis);
+    let normal = if radial.length_squared() > 1e-24 && axial.abs() < half - 1e-9 {
+        radial.normalize()
+    } else if diff.length_squared() > 1e-24 {
+        diff.normalize()
+    } else {
+        radial.normalize_or(rotation * DVec3::X)
+    };
+    keep(
+        RawContact {
+            point_a: pa,
+            point_b: pb,
+            normal,
+            radius_a: 0.0,
+            radius_b: 0.0,
+            features: [feature, Feature::Round(radius)],
+            patch: None,
+            bend: None,
+            follows: Follows::Neither,
+            inset: 0.0,
+        },
+        margin,
+    )
 }
 
 /// A box (A) against the solid below the plane n·x = offset: every face turned towards the

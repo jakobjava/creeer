@@ -57,6 +57,55 @@ fn hit_box(o: DVec3, d: DVec3, centre: DVec3, turn: DQuat, half: DVec3) -> Optio
 }
 
 /// A ray against a convex hull (its faces' planes, in its frame at `centre`, `turn`).
+/// A ray against a capped cylinder of `radius` (m) and `length` (m) along its turn's Z at
+/// `centre`: side quadratic in the turn's frame, caps as planes, the nearer entry within
+/// the length; direction `d` is unit.
+fn hit_cylinder(
+    o: DVec3,
+    d: DVec3,
+    centre: DVec3,
+    turn: DQuat,
+    radius: f64,
+    length: f64,
+) -> Option<(f64, DVec3)> {
+    let inv = turn.conjugate();
+    let (lo, ld) = (inv * (o - centre), inv * d);
+    let half = 0.5 * length;
+    let mut best: Option<(f64, DVec3)> = None;
+    let offer = |best: &mut Option<(f64, DVec3)>, t: f64, n: DVec3| {
+        if t >= 0.0 && best.as_ref().is_none_or(|(bt, _)| t < *bt) {
+            *best = Some((t, turn * n));
+        }
+    };
+    // Side: (lo + t ld) in the XY disc.
+    let (a2, b2) = (
+        ld.truncate().length_squared(),
+        2.0 * ld.truncate().dot(lo.truncate()),
+    );
+    let disc = b2 * b2 - 4.0 * a2 * (lo.truncate().length_squared() - radius * radius);
+    if a2 > 1e-24 && disc >= 0.0 {
+        let t = (-b2 - disc.sqrt()) / (2.0 * a2);
+        let z = lo.z + ld.z * t;
+        if t >= 0.0 && z.abs() <= half {
+            let radial = (lo.truncate() + ld.truncate() * t).normalize_or_zero();
+            offer(&mut best, t, DVec3::new(radial.x, radial.y, 0.0));
+        }
+    }
+    // Caps.
+    if ld.z.abs() > 1e-24 {
+        for side in [-1.0, 1.0] {
+            let t = (side * half - lo.z) / ld.z;
+            if t >= 0.0 {
+                let p = lo + ld * t;
+                if p.truncate().length() <= radius {
+                    offer(&mut best, t, DVec3::new(0.0, 0.0, side));
+                }
+            }
+        }
+    }
+    best
+}
+
 fn hit_hull(
     o: DVec3,
     d: DVec3,
@@ -226,6 +275,27 @@ impl World {
                     half,
                 } => {
                     if let Some((t, n)) = hit_box(origin, d, *center, *rotation, *half) {
+                        offer(&mut best, t, n, None);
+                    }
+                }
+                StaticShape::Hull {
+                    center,
+                    rotation,
+                    hull,
+                } => {
+                    if let Some((t, n)) = hit_hull(origin, d, *center, *rotation, hull) {
+                        offer(&mut best, t, n, None);
+                    }
+                }
+                StaticShape::Cylinder {
+                    center,
+                    rotation,
+                    radius,
+                    length,
+                } => {
+                    if let Some((t, n)) =
+                        hit_cylinder(origin, d, *center, *rotation, *radius, *length)
+                    {
                         offer(&mut best, t, n, None);
                     }
                 }

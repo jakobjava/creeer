@@ -261,18 +261,23 @@ impl ServerWorld {
     }
 }
 
-/// The trunks of `trees` as boxes: whole where they stand, to their cut where `felled`.
+/// The trunks of `trees` as round segments on their leaned, bowed spines — the trunk the
+/// render draws (`spine::world_spine`), within the tolerance stated at
+/// `Tree::trunk_collision`: whole where they stand, to their cut where `felled`.
 pub fn trunk_shapes<'a>(
     forest: &Forest,
     trees: impl Iterator<Item = &'a Standing>,
     felled: &BTreeMap<u64, f64>,
 ) -> Vec<StaticShape> {
+    use creeer_sim::trees::spine;
     let mut out = Vec::new();
     for t in trees {
         let species = &forest.species[usize::from(t.species)];
         let stem = Tree::stem_only(species, t.dbh);
         let up_to = felled.get(&t.id).copied().unwrap_or(stem.height);
-        out.extend(stem.trunk_boxes(t.base, t.turn, up_to));
+        let leaned = spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+        let bow = spine::bow_max(t.seed, species.form.trunk_curve, stem.height);
+        out.extend(stem.trunk_collision(t.base, leaned, bow, up_to));
     }
     out
 }

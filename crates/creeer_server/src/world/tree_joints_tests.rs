@@ -9,9 +9,10 @@ use super::*;
 use creeer_building::fasteners;
 use creeer_building::law::Placement;
 use creeer_math::glam::DQuat;
+use creeer_math::glam::DVec3;
 use creeer_net::message::Target;
-use creeer_physics::world::shape::StaticShape;
 use creeer_sim::items::{Form, Item, Piece};
+use creeer_sim::trees::spine;
 use creeer_sim::trees::{Cut, Standing, Tree};
 
 /// A green spruce pole, 50 mm round, `length` m long.
@@ -38,35 +39,27 @@ fn leant(creative: bool) -> (ServerWorld, EntityId, Standing, EntityId, DVec3) {
     let (t, _) = a_tree(&w);
     let species = &w.forest().expect("trees").species[usize::from(t.species)];
     let stem = Tree::stem_only(species, t.dbh);
-    let StaticShape::Box { half, .. } = stem.trunk_boxes(t.base, t.turn, stem.height)[0] else {
-        panic!("a trunk is boxes");
+    // The trunk as drawn and now collided with: round, on its leaned, bowed spine. The pole
+    // is laid from 1 m out from its face to a top 1.6 m up its spine, on the bare arc twist:
+    // against the round trunk and a round (32-sided) pole it stays leaned there as a round
+    // pole does, where the square trunk box rolled it off its corner.
+    let leaned = spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+    let bow = spine::bow_max(t.seed, species.form.trunk_curve, stem.height);
+    let spine_at = |z: f64| {
+        let s = creeer_math::det::sin(std::f64::consts::PI * z / stem.height);
+        t.base + leaned * DVec3::new(bow.x * s, bow.y * s, z)
     };
-    let (out, side, up) = (t.turn * DVec3::X, t.turn * DVec3::Y, t.turn * DVec3::Z);
-    let feet = w.ground_under(t.base + out * (half.x + 0.9) + side * 0.7);
+    let (out, side, up) = (leaned * DVec3::X, leaned * DVec3::Y, leaned * DVec3::Z);
+    let feet = w.ground_under(spine_at(0.0) + out * (stem.radius(0.0) + 0.9) + side * 0.7);
     put(&mut w, ada, feet);
-    let top = t.base + out * (half.x + 0.03) + up * 1.6;
-    let ground = w.ground_under(t.base + out * (half.x + 1.0));
+    let top = spine_at(1.6) + out * (stem.radius(1.6) + 0.02);
+    let ground = w.ground_under(spine_at(0.0) + out * (stem.radius(1.6) + 1.0));
     let foot = ground + ground.normalize() * 0.03;
     let along = top - foot;
     let id = w.add_item(pole(along.length()), foot + along * 0.5, false);
     let i = w.index(id).expect("there");
     let body = &mut w.world.bodies[i];
-    // The pole rimmed about its axis so a flat facet of its 16-sided prism lies on the trunk's
-    // face: the stable rest pose a player settles a pole into by hand. On a vertex edge instead
-    // (the bare rotation arc's twist) it rolls about its own axis under the trunk's push — the
-    // friction-anchor creep of `docs/future-improvements.md` ("Friction anchors loaded beyond
-    // sticking") — walks sideways off the trunk box's face (half-width ~12 cm) and falls, which
-    // is an artifact of the prism standing on a point, not the lean this fixture means to test.
-    // A facet normal turns by 2π/16 about the axis; the nearest one to the trunk's way is laid
-    // along it (the trunk's way across the pole, `out` rejected from the pole's axis).
-    let axis = along.normalize();
-    let q0 = DQuat::from_rotation_arc(DVec3::X, axis);
-    let toward_trunk = (-out).reject_from(axis).normalize();
-    let local = q0.conjugate() * toward_trunk;
-    let alpha = creeer_math::det::atan2(local.z, local.y);
-    let step = std::f64::consts::TAU / 16.0;
-    let facet = ((alpha - step / 2.0) / step).round() * step + step / 2.0;
-    body.structure.orientation[0] = (q0 * DQuat::from_rotation_x(alpha - facet)).normalize();
+    body.structure.orientation[0] = DQuat::from_rotation_arc(DVec3::X, along.normalize());
     body.solver.reset_history(&body.structure);
     w.lay_trunks_now();
     wait(&mut w, ada, 120);

@@ -1,8 +1,8 @@
 //! A felled tree's parts (`docs/adr/0031-trees.md`, decision 6): a span of its stem with the
 //! branches still on it, as a rigid body: its mass, its centre and inertia (its crown's mass
 //! where it hangs), and its stem's hull. Branches are cut off a node thinnest first, so a part
-//! only counts how many are gone at each node. And a standing tree's trunk as the boxes a
-//! character walks into.
+//! only counts how many are gone at each node. And a standing tree's trunk as the round
+//! segments a character walks into.
 
 use super::grow::{Node, Tree, combine};
 use creeer_math::det;
@@ -15,11 +15,18 @@ const RING: usize = 12;
 const RINGS_EVERY: f64 = 3.0;
 /// The thinnest a hull's ring is drawn to (m): a stem's top is a point.
 const TIP: f64 = 0.01;
-/// A standing trunk's boxes: each this tall (m), up to where the stem is this thin (m).
-pub const BOX: f64 = 3.0;
-const THINNEST_BOX: f64 = 0.03;
-/// A square of a disc's area: its half side over the disc's radius (√π / 2).
-const SQUARE: f64 = 0.886_226_925_452_758;
+/// A standing trunk's collision segments: round cylinders on the leaned spine (below), not
+/// boxes: the drawn trunk is round (its mesh twelve-sided at best LOD, law 4), and a square
+/// box of its area stands 11% of a radius proud at its faces and 25% at its corners — a pole
+/// leaned on it slid on corners the player never saw, and rolled on the facets of a prism
+/// trunk. Each segment is sized so its radius tapers by at most 4 mm along it (deviation
+/// from the ideal tapered stem `radius(z)` at most 2 mm, at its mid radius) and its bow
+/// chords sag at most ~1.4 mm (bow curvature ≤ 0.011 /m² over ≤1 m): within 4 mm everywhere
+/// (stated tolerance, law 4), typically ~2 mm.
+const SEGMENT_MAX: f64 = 1.0;
+const SEGMENT_MIN: f64 = 0.2;
+const TAPER_STEP: f64 = 0.004;
+const THINNEST_SEGMENT: f64 = 0.03;
 
 /// A part of a felled tree: the tree (to grow again), the span of its stem (m from its base), and
 /// how many branches are cut off each node (thinnest first; none listed: none).
@@ -107,25 +114,49 @@ impl Tree {
         points
     }
 
-    /// The boxes a standing trunk is to what walks into it, up to height `up_to` (m), the tree's
-    /// base at `base` and its frame turned by `turn` (+z up the stem).
-    pub fn trunk_boxes(&self, base: DVec3, turn: DQuat, up_to: f64) -> Vec<StaticShape> {
+    /// The round segments a standing trunk is to what walks into it, up to height `up_to`
+    /// (m): cylinders on the leaned, bowed spine the render draws (`spine::world_spine`:
+    /// in the leaned frame (+z up the leaned stem, `leaned`) the centreline sits at
+    /// `bow·sin(πz/H)` aside of the axis at height `z`, the frame contract in
+    /// `tests_hinge.rs`), each sized by the tolerance above. The tree's base at `base`, its
+    /// leaned frame `leaned`, its centreline bow `bow` (m at mid-height, stem-local:
+    /// `spine::bow_max`).
+    pub fn trunk_collision(
+        &self,
+        base: DVec3,
+        leaned: DQuat,
+        bow: DVec2,
+        up_to: f64,
+    ) -> Vec<StaticShape> {
         let mut out = Vec::new();
-        let mut z = 0.0;
         let top = up_to.min(self.height);
+        let spine_at = |z: f64| {
+            let s = det::sin(std::f64::consts::PI * z / self.height.max(1e-9));
+            base + leaned * DVec3::new(bow.x * s, bow.y * s, z)
+        };
+        let mut z = 0.0;
         while z < top {
-            let h = BOX.min(top - z);
-            let r = self.radius(z);
-            if r < THINNEST_BOX {
+            let r_mid = self.radius(z);
+            if r_mid < THINNEST_SEGMENT {
                 break;
             }
-            out.push(StaticShape::Box {
-                center: base + turn * DVec3::new(0.0, 0.0, z + 0.5 * h),
-                rotation: turn,
-                // A square of the disc's area.
-                half: DVec3::new(r * SQUARE, r * SQUARE, 0.5 * h),
+            // |dr/dz| = r·taper/(H−z): the length over which the radius tapers by TAPER_STEP.
+            let slope = r_mid * self.taper / (self.height - z).max(0.05);
+            let step = (TAPER_STEP / slope.max(1e-12)).clamp(SEGMENT_MIN, SEGMENT_MAX);
+            let next = (z + step).min(top);
+            let (a, b) = (spine_at(z), spine_at(next));
+            let axis = b - a;
+            let length = axis.length();
+            if length <= 1e-12 {
+                break;
+            }
+            out.push(StaticShape::Cylinder {
+                center: 0.5 * (a + b),
+                rotation: DQuat::from_rotation_arc(DVec3::Z, axis / length),
+                radius: self.radius(0.5 * (z + next)).max(TIP),
+                length,
             });
-            z += h;
+            z = next;
         }
         out
     }

@@ -28,6 +28,17 @@ pub(super) struct TgsContact {
     pub radius_b: f64,
     /// Hertz `(radius, k)` for Lubkin drilling friction on spinning spheres, if active.
     drill_hertz: Option<(f64, f64)>,
+    /// Hertz `(k, R)` for the rolling-resistance lever (below), if a point contact.
+    roll_hertz: Option<(f64, f64)>,
+    /// Rolling-resistance lever (m) preset for a patch contact, from its pressed area.
+    roll_patch: f64,
+    /// This substep's rolling-resistance lever (m): `a²/R` of the Hertz patch (Tabor's
+    /// elastic rolling resistance, negligible on hard ground) or the patch lever above.
+    roll_e: f64,
+    /// Accumulated rolling-friction impulses about `t1`/`t2` (kg·m²/s).
+    j_roll: [f64; 2],
+    /// Effective inversed rolling inertias about `t1`/`t2` (like `k_twist` for the normal).
+    k_roll: [f64; 2],
     pub friction: f64,
     pub restitution: f64,
     bounced: bool,
@@ -59,6 +70,8 @@ impl TgsContact {
         offset: f64,
         (radius_a, radius_b): (f64, f64),
         drill_hertz: Option<(f64, f64)>,
+        roll_hertz: Option<(f64, f64)>,
+        roll_patch: f64,
         (friction, restitution): (f64, f64),
         report: Report,
     ) -> Self {
@@ -75,6 +88,11 @@ impl TgsContact {
             radius_a,
             radius_b,
             drill_hertz,
+            roll_hertz,
+            roll_patch,
+            roll_e: 0.0,
+            j_roll: [0.0, 0.0],
+            k_roll: [0.0, 0.0],
             friction,
             restitution,
             bounced: false,
@@ -142,6 +160,31 @@ impl TgsContact {
                 0.0
             };
         }
+        // Rolling resistance (MuJoCo's condim-6 rolling dimensions; Chrono): a torque about
+        // each tangent axis opposing the relative spin there, capped at the lever times the
+        // normal impulse. Without it a pole leaning on a round trunk rolls without slipping
+        // downhill around it and walks off (rolling is slip-free: friction alone cannot stop
+        // it). The lever is the elastic patch lever a²/R (Tabor): a Hertz patch of radius
+        // a = (F·R^1.5/k)^{1/3} at this substep's warm normal force F — micrometres on hard
+        // ground (a steel ball's roll is untouched), millimetres on a soil patch (Bekker's
+        // compaction lever, 1.5–4.2 mm, preset per patch from its pressed area).
+        self.roll_e = match self.roll_hertz {
+            Some((k, r)) if k > 0.0 && r > 0.0 => {
+                let f = (self.jn / h).max(0.0);
+                let a = cbrt(f * r * r.sqrt() / k).min(0.002);
+                (a * a / r).min(0.004)
+            }
+            _ => self.roll_patch,
+        };
+        self.k_roll = [self.t1, self.t2].map(|u| {
+            let ka = u.dot(tb[self.a].inv_inertia_world * u);
+            let kb = self.b.map_or(0.0, |b| u.dot(tb[b].inv_inertia_world * u));
+            if ka + kb > 1e-18 {
+                1.0 / (ka + kb)
+            } else {
+                0.0
+            }
+        });
 
         // Exact two-stage impact restitution from CLEAN pre-warm-start velocities.
         let va = tb[self.a].point_vel(arm_a);
@@ -182,6 +225,7 @@ impl TgsContact {
             self.jt1 = 0.0;
             self.jt2 = 0.0;
             self.j_twist = 0.0;
+            self.j_roll = [0.0, 0.0];
         }
     }
 
@@ -302,6 +346,30 @@ impl TgsContact {
                 tb[self.a].apply_ang_impulse(ang);
                 if let Some(b) = self.b {
                     tb[b].apply_ang_impulse(-ang);
+                }
+            }
+        }
+
+        // Rolling resistance: torque about each tangent axis opposing the relative spin
+        // there, capped at the lever (above) times the normal impulse.
+        if self.roll_e > 0.0 && self.jn > 0.0 {
+            let wrel = tb[self.a].ang - self.b.map_or(DVec3::ZERO, |b| tb[b].ang);
+            let cap = self.roll_e * self.jn;
+            for (j, u) in [self.t1, self.t2].into_iter().enumerate() {
+                let k = self.k_roll[j];
+                if k <= 0.0 {
+                    continue;
+                }
+                let old = self.j_roll[j];
+                let next = (old - k * wrel.dot(u)).clamp(-cap, cap);
+                self.j_roll[j] = next;
+                let d = next - old;
+                if d != 0.0 {
+                    let ang = u * d;
+                    tb[self.a].apply_ang_impulse(ang);
+                    if let Some(b) = self.b {
+                        tb[b].apply_ang_impulse(-ang);
+                    }
                 }
             }
         }

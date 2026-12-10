@@ -46,7 +46,7 @@ impl Shape {
 }
 
 /// Fixed geometry of the world.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum StaticShape {
     /// The half-space below the plane n·x = offset (solid where n·x < offset).
     Plane {
@@ -63,6 +63,29 @@ pub enum StaticShape {
         rotation: DQuat,
         /// Half the edge lengths (m).
         half: DVec3,
+    },
+    /// A fixed convex hull about its centre (a standing trunk's round segment: the shape
+    /// seen is round, so the shape collided with is its hull, not a square box about it).
+    Hull {
+        /// Centre (m).
+        center: DVec3,
+        /// Orientation.
+        rotation: DQuat,
+        /// The hull, centred on its centroid.
+        hull: Arc<Hull>,
+    },
+    /// A fixed round cylinder about its centre (a standing trunk: its axis is the
+    /// orientation's Z, its length along it — the smooth shape the render draws, so a pole
+    /// leaned on it meets no facet to roll on).
+    Cylinder {
+        /// Centre (m).
+        center: DVec3,
+        /// Orientation: Z along the cylinder's axis.
+        rotation: DQuat,
+        /// Radius (m).
+        radius: f64,
+        /// Length along the axis (m).
+        length: f64,
     },
 }
 
