@@ -23,5 +23,5 @@ pub use curve::Curve;
 pub use engineering::{Kind, Material, Melting, RateLaw, Structural};
 pub use formula::{Formula, FormulaError};
 pub use friction::FrictionTable;
-pub use law::MatterLaw;
+pub use law::{MatterLaw, RockLaw};
 pub use table::MaterialTable;

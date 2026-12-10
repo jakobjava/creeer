@@ -8,8 +8,8 @@ const C: f64 = 273.15;
 #[test]
 fn the_shipped_materials_load() {
     let table = MaterialTable::reference();
-    // 14 since oak_green joined the shipped rows (it replaces oak's birch substitution).
-    assert_eq!(table.all().len(), 14);
+    // 15: oak_green (oak's own row) and hand (bare-hand striking surface as data).
+    assert_eq!(table.all().len(), 15);
     for id in [
         "steel_s235",
         "aluminium_6061_t6",

@@ -252,3 +252,73 @@ impl MatterLaw {
 
 /// Room temperature (K) for the ductile set and moduli a law reports.
 pub(crate) const ROOM: f64 = 20.0 + 273.15;
+
+/// How a terrain rock with no engineering row gets its law from its measured
+/// compressive strength (`data/rocklaw.ron`): pack ratios with sources, read by
+/// the sim's rock-law synthesis. Absent file: no synthesised law (refused).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RockLaw {
+    /// Tensile strength = UCS / this.
+    pub tensile_divisor: f64,
+    /// Bending strength = UCS / this.
+    pub bending_divisor: f64,
+    /// Shear strength = UCS / this.
+    pub shear_divisor: f64,
+    /// Boring specific energy = UCS x this (J/m³ per Pa).
+    pub bore_factor: f64,
+    /// Low-speed restitution of rock on ground (0..1).
+    pub restitution: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RockLawDef {
+    tensile_divisor: f64,
+    bending_divisor: f64,
+    shear_divisor: f64,
+    bore_factor: f64,
+    restitution: f64,
+    sources: String,
+}
+
+impl RockLaw {
+    /// The merged rock-law ratios of every pack (`rocklaw.ron`, later packs win),
+    /// or `None` where no pack states one.
+    ///
+    /// # Errors
+    /// If a file does not parse or a ratio is outside its sane range.
+    pub fn from_data(data: &creeer_data::Data) -> Result<Option<Self>, String> {
+        use creeer_data::merge::Step;
+        let mut found: Option<Self> = None;
+        for step in &data.table("rocklaw", "rocklaw.ron").steps {
+            if let Step::File { pack, path, text } = step {
+                let origin = format!("{pack}: {path}");
+                let def: RockLawDef =
+                    ron::from_str(text).map_err(|e| format!("{origin}: {e}"))?;
+                let law = Self {
+                    tensile_divisor: def.tensile_divisor,
+                    bending_divisor: def.bending_divisor,
+                    shear_divisor: def.shear_divisor,
+                    bore_factor: def.bore_factor,
+                    restitution: def.restitution,
+                };
+                let ratios = [
+                    ("tensile_divisor", law.tensile_divisor),
+                    ("bending_divisor", law.bending_divisor),
+                    ("shear_divisor", law.shear_divisor),
+                    ("bore_factor", law.bore_factor),
+                ];
+                if let Some((what, _)) =
+                    ratios.iter().find(|(_, v)| !(*v > 0.0 && v.is_finite()))
+                {
+                    return Err(format!("{origin}: rocklaw {what} must be positive"));
+                }
+                if !(0.0..=1.0).contains(&law.restitution) {
+                    return Err(format!("{origin}: rocklaw restitution outside [0, 1]"));
+                }
+                found = Some(law);
+            }
+        }
+        Ok(found)
+    }
+}

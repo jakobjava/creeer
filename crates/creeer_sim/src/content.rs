@@ -12,7 +12,7 @@
 //! - the palette and its approved exceptions (G1.3a, `docs/art-style.md`) and every model in
 //!   the manifests (G1.3b): they must load, and what breaks the style is a warning.
 
-mod friction;
+mod materials;
 
 use crate::surroundings::Surroundings;
 use creeer_art::model::{Entry, Model};
@@ -110,7 +110,7 @@ pub fn validate(data: &Data) -> Report {
             report.counts.push(("minerals", t.minerals.len()));
             report.counts.push(("rocks", t.rocks.len()));
             // Friction pairs (LAWS law 2): ids known, a self pair per material.
-            let (pairs, errors) = friction::check(data, &t);
+            let (pairs, errors) = materials::check(data, &t);
             report.counts.push(("friction pairs", pairs));
             report.errors.extend(errors);
             art(data, &t, &mut report);

@@ -626,4 +626,43 @@
         ),
         sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. robur; Janka: tool-work calibration research S2",
     ),
+    (
+        // A striking hand (skin and flesh over bone): exists so a bare hand's
+        // hardness and friction are pack data, not code constants. Kind Concrete
+        // only because no tissue kind exists (it is never an item material; the
+        // kind drives no behaviour here). Values are flagged estimates between
+        // soft tissue (E ~0.1 MPa, density ~1050) and cortical bone (E ~15 GPa):
+        // hardness 10 MPa is the former bare-hand fallback, preserved.
+        id: "hand",
+        name: "Hand (skin and bone, striking surface)",
+        kind: Concrete,
+        density: "1050 kg/m^3",
+        youngs_modulus: "0.2 GPa",
+        // Near-incompressible, as soft tissue is: nu = E/2G - 1 ~ 0.43.
+        shear_modulus: "0.07 GPa",
+        yield_strength: "5 MPa",
+        ultimate_strength: "5 MPa",
+        compressive_strength: Some("10 MPa"),
+        elongation: 0.2,
+        hardening_start: 0.0,
+        uniform_elongation: 0.1,
+        damping: 2.0e-3,
+        conductivity: "0.45 W/(m·K)",
+        specific_heat: "3500 J/(kg·K)",
+        expansion: "7e-5 K^-1",
+        resistivity: "5 Ω·m",
+        emissivity: 0.97,
+        absorptivity: 0.65,
+        decomposes: Some("60 °C"),
+        law: (
+            e_perp: Some("0.05 GPa"),
+            f_t_par: "5 MPa", f_t_perp: "2 MPa", f_c_par: "10 MPa", f_c_perp: "5 MPa",
+            f_m_par: "5 MPa", f_v: "2 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "200 J/m^2", g_cross: "500 J/m^2", g_shear: "200 J/m^2",
+            r_par: "200 J/m^2", r_perp: "500 J/m^2", tau_par: "2 MPa", tau_perp: "2 MPa",
+            hardness: "10 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
+        sources: "Estimates: tissue properties (skin/flesh over bone composites), flagged; hardness preserves the former bare-hand value as data",
+    ),
 ]

@@ -61,7 +61,7 @@ impl ServerWorld {
                 .densities
                 .as_ref()
                 .and_then(|d| d.hardness(&head.material))
-                .unwrap_or(3.5e7);
+                .unwrap_or(0.0);
             return WorkTool {
                 profile: head.contact(),
                 hardness,
@@ -69,11 +69,18 @@ impl ServerWorld {
                 friction: self.tool_friction(&head.material, workpiece),
             };
         }
+        // A bare hand: its hardness and edge friction are the `hand` material's
+        // data (0 where no densities loaded: it then chips nothing).
         WorkTool {
             profile: ContactProfile::Blunt { tip_radius: 0.03 },
-            hardness: 1.0e7,
+            hardness: self
+                .items
+                .densities
+                .as_ref()
+                .and_then(|d| d.hardness("hand"))
+                .unwrap_or(0.0),
             energy,
-            friction: self.tool_friction(workpiece, workpiece),
+            friction: self.tool_friction("hand", workpiece),
         }
     }
 

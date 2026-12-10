@@ -17,6 +17,8 @@
     (a: "ice", b: "ice", mu: 0.05),
     (a: "granite", b: "granite", mu: 0.7),
     (a: "spruce_bast", b: "spruce_bast", mu: 0.5),
+    // Skin on skin/wood order (a bare hand's edge friction; estimate).
+    (a: "hand", b: "hand", mu: 0.5),
     // Woods against themselves: wood on wood runs 0.3-0.5 dry (less green/wet).
     // 0.5 is the top of the band, for rough barked or rough-sawn surfaces (the
     // common case: logs, sticks, crates); dressed bast on wood is the lashing
