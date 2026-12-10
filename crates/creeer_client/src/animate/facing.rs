@@ -44,6 +44,8 @@ const RATE_GAIN: f64 = 6.0;
 /// hundreds of degrees a second on a large shift, Guitton and Volle 1987), the trunk's slower.
 const BACK_SPRING: f64 = 8.0;
 const HEAD_SPRING: f64 = 12.0;
+/// Below this speed a person stands (m/s): the way travelled no longer takes the attention.
+pub(super) const STILL: f64 = 0.15;
 /// Standing holding something, the pelvis follows the way held only beyond this (rad, 30°):
 /// within it the arms reach aside to the load, as before (was `holding.rs`'s FACING).
 pub(super) const LOAD_DEADBAND: f64 = 0.52;
@@ -54,15 +56,18 @@ pub(super) const LOAD_DEADBAND: f64 = 0.52;
 pub(super) fn signed_angle(up: DVec3, from: DVec3, to: DVec3, tie: f64) -> f64 {
     let (s, c) = (from.cross(to).dot(up), from.dot(to));
     if s.abs() < 1e-12 && c < 0.0 {
-        return if tie < 0.0 { -std::f64::consts::PI } else { std::f64::consts::PI };
+        return if tie < 0.0 {
+            -std::f64::consts::PI
+        } else {
+            std::f64::consts::PI
+        };
     }
     det::atan2(s, c)
 }
 
 /// A joint's twist limit one way (rad): the ragdoll's, symmetric as given.
 fn twist_most(joint: usize) -> f64 {
-    bones::joint_twist(joint)
-        .map_or(0.0, |(lo, hi)| lo.abs().max(hi))
+    bones::joint_twist(joint).map_or(0.0, |(lo, hi)| lo.abs().max(hi))
 }
 
 /// One critically damped spring stepped exactly over `dt` (`hips.rs`'s pattern): `(value,
@@ -75,6 +80,30 @@ fn spring(state: &mut [f64; 4], slot: usize, want: f64, omega: f64, dt: f64) {
 }
 
 impl State {
+    /// What takes the attention: where the eyes look (one's own body, first or third person:
+    /// strafing and backpedalling keep facing the view), else the way travelled `along` at
+    /// `speed`, else what is held (past [`LOAD_DEADBAND`]) from `centre`.
+    pub(super) fn attention(
+        &self,
+        up: DVec3,
+        speed: f64,
+        along: DVec3,
+        centre: DVec3,
+    ) -> (Option<DVec3>, f64) {
+        if self
+            .looking
+            .is_some_and(|w| w.reject_from(up).length_squared() > 1e-12)
+        {
+            (self.looking, 0.0)
+        } else if speed > STILL {
+            (Some(along), 0.0)
+        } else if let Some(load) = self.held.filter(|_| self.holding) {
+            (Some(load.held() - centre), LOAD_DEADBAND)
+        } else {
+            (None, 0.0)
+        }
+    }
+
     /// Face `want` (a way on the horizon, if anything takes the attention: where the eyes look,
     /// else the way travelled, else what is held) at ground speed `speed` (m/s), `dt` after the
     /// last frame: the head leads within its twist, the trunk within the back's, and the pelvis
@@ -98,9 +127,7 @@ impl State {
             .unwrap_or_else(|| self.heading);
         let (back_most, neck_most) = (twist_most(BACK), twist_most(NECK));
         let (mut back_want, mut neck_want) = (0.0, 0.0);
-        if let Some(want) = want
-            .and_then(|w| w.reject_from(up).try_normalize())
-        {
+        if let Some(want) = want.and_then(|w| w.reject_from(up).try_normalize()) {
             let err = signed_angle(up, self.heading, want, self.pelvis_rate);
             // Past the deadband, the head takes its share first, then the trunk, then the pelvis
             // turns what is left of the way.
@@ -111,8 +138,7 @@ impl State {
             // standing (gone by a shuffle's pace), all of it walking.
             let comfort = 0.5 * (back_most + neck_most) * (1.0 - (speed / WALKING).clamp(0.0, 1.0));
             let excess = err - err.clamp(-comfort, comfort);
-            let most = TURN_STAND
-                + (TURN_WALK - TURN_STAND) * (speed / 1.4).clamp(0.0, 1.0);
+            let most = TURN_STAND + (TURN_WALK - TURN_STAND) * (speed / 1.4).clamp(0.0, 1.0);
             let asked = (excess * RATE_GAIN).clamp(-most, most);
             let lag = 1.0 - det::exp(-RATE_FOLLOW * dt);
             self.pelvis_rate += (asked - self.pelvis_rate) * lag;
@@ -138,7 +164,6 @@ impl State {
         spring(&mut self.twist, 0, back_want, BACK_SPRING, dt);
         spring(&mut self.twist, 2, neck_want, HEAD_SPRING, dt);
     }
-
 }
 
 /// The trunk and head turned by their twists `twist` (rad, about the model's up, in their

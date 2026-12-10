@@ -4,17 +4,15 @@
 //! stop within about a step: Ridge et al. 2013); no steps in place after it unless a foot
 //! stands well off where it would, or the body has turned across it (`stop.rs`).
 
+use super::facing::{self, STILL};
 use super::feet::{self, Foot, Ground, Through};
 use super::pose::free;
 use super::pose::{Mode, Pose};
-use super::facing;
 use super::{State, gait, hips, skeleton, stop, upper};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::{JUMP_SPEED, bones};
 
-/// Below this speed a person stands (m/s).
-const STILL: f64 = 0.15;
 /// The speed stepping into place goes at (m/s).
 const SHUFFLE: f64 = 0.6;
 /// How much faster than its gait a stride may hurry.
@@ -83,20 +81,8 @@ impl State {
         self.centre = centre;
         let along = self.velocity - up * self.velocity.dot(up);
         let speed = along.length();
-        // What takes the attention: where the eyes look (one's own body, first or third
-        // person: strafing and backpedalling keep facing the view), else the way travelled,
-        // else what is held (past a deadband: within it the arms reach aside). `facing.rs`
-        // turns head, trunk and pelvis to it within their twists and rates.
-        let seen = self.looking.is_some_and(|w| w.reject_from(up).length_squared() > 1e-12);
-        let (want, deadband) = if seen {
-            (self.looking, 0.0)
-        } else if speed > STILL {
-            (Some(along), 0.0)
-        } else if let Some(load) = self.held.filter(|_| self.holding) {
-            (Some(load.held() - centre), facing::LOAD_DEADBAND)
-        } else {
-            (None, 0.0)
-        };
+        // What takes the attention (`facing.rs`), and the head/trunk/pelvis turned to it.
+        let (want, deadband) = self.attention(up, speed, along, centre);
         self.face(up, want, speed, deadband, dt);
         let forward =
             (self.heading - up * self.heading.dot(up)).normalize_or(orientation * DVec3::Z);
@@ -161,7 +147,10 @@ impl State {
         if ground.depth(self.centre) > SWIMS {
             self.feet = None;
             upper::treading(&mut turns, self.time);
-            { let tw = self.twist; facing::turned(tw, &mut turns); }
+            {
+                let tw = self.twist;
+                facing::turned(tw, &mut turns);
+            }
             let ankles = free(
                 root,
                 |side, t| {
@@ -198,7 +187,10 @@ impl State {
             self.flight -= 2.0 * FREE_FALL * dt;
             self.feet = None;
             upper::airborne(&mut turns);
-            { let tw = self.twist; facing::turned(tw, &mut turns); }
+            {
+                let tw = self.twist;
+                facing::turned(tw, &mut turns);
+            }
             // Legs drawn up at the top of a flight, down at leaving and meeting again.
             let rise = (self.flight / JUMP_SPEED).clamp(-1.0, 1.0);
             let tuck = (1.0 - rise * rise) * (1.0 - rise * rise);
@@ -265,7 +257,7 @@ impl State {
                 for f in feet.iter_mut() {
                     f.duty = gait.duty;
                 }
-                    feet[first].from_rest = true;
+                feet[first].from_rest = true;
             }
             // A planted foot left further behind than a steady stride (setting off, speeding
             // up) hurries the stride, as people take quick steps then.
@@ -288,7 +280,8 @@ impl State {
             // Stepping in place (settling, turning round: `stop.rs`), small quick steps,
             // eased in so the stride's rate never jumps (a hand's swing with it).
             let hasty = aim == DVec3::ZERO && !moving && !self.stopping;
-            self.haste += ((hasty.then_some(2.0)).unwrap_or(1.0) - self.haste) * (8.0 * dt).min(1.0);
+            self.haste +=
+                ((hasty.then_some(2.0)).unwrap_or(1.0) - self.haste) * (8.0 * dt).min(1.0);
             let hurry = (hurry * self.haste).min(HURRY);
             self.phase = (self.phase + dt * hurry * gait.cadence / 2.0).fract();
             upper::moving(&mut turns, &gait, speed, self.carriage, self.phase, lean);
@@ -298,7 +291,10 @@ impl State {
         if let Some(progress) = self.swing {
             upper::swing(&mut turns, progress);
         }
-        { let tw = self.twist; facing::turned(tw, &mut turns); }
+        {
+            let tw = self.twist;
+            facing::turned(tw, &mut turns);
+        }
         let stride = 2.0 / gait.cadence;
         let mut targets = [(DVec3::ZERO, up); 2];
         let mut throughs = [Through::Stance(0.5); 2];

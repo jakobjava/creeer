@@ -39,7 +39,9 @@ fn soles(side: usize) -> [DVec3; 4] {
 
 /// Signed yaw about the flat ground's up (rad).
 fn yaw(b: &Frame64) -> f64 {
-    let f = (b.rotation * DVec3::Z).reject_from(DVec3::Y).normalize_or_zero();
+    let f = (b.rotation * DVec3::Z)
+        .reject_from(DVec3::Y)
+        .normalize_or_zero();
     det::atan2(f.x, f.z)
 }
 
@@ -82,8 +84,11 @@ fn turned<C: FnMut(f64) -> DVec3, L: FnMut(f64) -> Option<DVec3>>(
     let wrap = wrapped;
     let mut animator = Animator::default();
     let mut out = Turned::default();
-    let (mut prev, mut prev_corners, mut was_down) =
-        (Vec::<f64>::new(), [Vec::<DVec3>::new(), Vec::<DVec3>::new()], [true; 2]);
+    let (mut prev, mut prev_corners, mut was_down) = (
+        Vec::<f64>::new(),
+        [Vec::<DVec3>::new(), Vec::<DVec3>::new()],
+        [true; 2],
+    );
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for k in 0..frames {
         #[allow(clippy::cast_precision_loss)]
@@ -119,9 +124,13 @@ fn turned<C: FnMut(f64) -> DVec3, L: FnMut(f64) -> Option<DVec3>>(
                     .map(|p| bones[skeleton::FOOT[side]].transform_point(*p))
                     .collect();
                 if feet[side].down && !prev_corners[side].is_empty() {
-                    out.foot_step = out
-                        .foot_step
-                        .max(wrap(yaw(&bones[skeleton::FOOT[side]]) - prev_foot_yaw(&prev_corners[side], side)).abs());
+                    out.foot_step = out.foot_step.max(
+                        wrap(
+                            yaw(&bones[skeleton::FOOT[side]])
+                                - prev_foot_yaw(&prev_corners[side], side),
+                        )
+                        .abs(),
+                    );
                     for (a, b) in corners.iter().zip(&prev_corners[side]) {
                         if a.y.abs() < 0.0015 && b.y.abs() < 0.0015 {
                             out.slide = out.slide.max((*a - *b).length());
@@ -149,7 +158,11 @@ fn dir(deg: f64) -> DVec3 {
 
 /// Position from setting off at 4 m/s² (the walk force on this mass) to a cruise.
 fn ramp(t: f64, v: f64) -> f64 {
-    if t < v / 4.0 { 2.0 * t * t } else { v * v / 8.0 + v * (t - v / 4.0) }
+    if t < v / 4.0 {
+        2.0 * t * t
+    } else {
+        v * v / 8.0 + v * (t - v / 4.0)
+    }
 }
 
 #[test]
@@ -159,7 +172,12 @@ fn a_standing_about_face_turns_the_body_behind_the_head_without_sliding() {
     // A 180° flick of the view at t=1, held. Before: the body never turned at all (the lerp
     // stuck on exactly opposite vectors); turning near it, it whipped, and the planted soles
     // spun with the heading.
-    let out = turned(420, 1.0, |_| c0, |t| Some(dir(if t < 1.0 { 0.0 } else { 180.0 })));
+    let out = turned(
+        420,
+        1.0,
+        |_| c0,
+        |t| Some(dir(if t < 1.0 { 0.0 } else { 180.0 })),
+    );
     println!("flick 180: {out:?}");
     // The head is round within a comfortable time, the pelvis within its comfort of the way
     // (43°, half the twists, left to the head and trunk: standing, a person half-turned).
@@ -185,7 +203,13 @@ fn a_slow_standing_turn_steps_the_feet_round_instead_of_twisting_them() {
         420,
         1.0,
         |_| c0,
-        |t| Some(dir(if t < 1.0 { 0.0 } else { (90.0 * (t - 1.0) / 3.0).min(90.0) })),
+        |t| {
+            Some(dir(if t < 1.0 {
+                0.0
+            } else {
+                (90.0 * (t - 1.0) / 3.0).min(90.0)
+            }))
+        },
     );
     println!("slow 90: {out:?}");
     assert!(out.head_err.abs() < 0.25, "{out:?}");
@@ -200,7 +224,12 @@ fn a_strafe_past_a_fixed_view_keeps_facing_the_view() {
     let height = creeer_sim::character::heights().0;
     // Travelling sideways (+X) while looking +Z: the pelvis stays square to the view (the
     // gait steps sideways), instead of flipping sideways to the way travelled.
-    let out = turned(360, 0.5, |t| DVec3::new(ramp(t, 1.4), height, 0.0), |_| Some(DVec3::Z));
+    let out = turned(
+        360,
+        0.5,
+        |t| DVec3::new(ramp(t, 1.4), height, 0.0),
+        |_| Some(DVec3::Z),
+    );
     println!("strafe by fixed view: {out:?}");
     assert!(out.pelvis_range < 0.35, "{out:?}");
     assert!(out.pelvis_err.abs() < 0.35, "{out:?}");
@@ -261,7 +290,15 @@ fn turning_the_view_walking_turns_the_body_behind_it_without_slide() {
         480,
         1.5,
         |t| DVec3::new(0.0, height, ramp(t, 1.4)),
-        |t| Some(dir(if t < 1.5 { 0.0 } else if t < 2.5 { 90.0 * (t - 1.5) } else { 90.0 })),
+        |t| {
+            Some(dir(if t < 1.5 {
+                0.0
+            } else if t < 2.5 {
+                90.0 * (t - 1.5)
+            } else {
+                90.0
+            }))
+        },
     );
     println!("walking view turn: {out:?}");
     assert!(out.head_err.abs() < 0.25, "{out:?}");

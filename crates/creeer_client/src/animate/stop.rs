@@ -71,9 +71,8 @@ pub(super) fn strayed(
 ) -> bool {
     // A tenth inside the clamp ([`within_pivot`] holds the pelvis at `pivot_most`): the foot
     // steps round before the pelvis is held, not only once it is.
-    let across = |f: &Foot| {
-        f.down && signed_angle(up, f.facing, forward, 0.0).abs() > 0.9 * pivot_most()
-    };
+    let across =
+        |f: &Foot| f.down && signed_angle(up, f.facing, forward, 0.0).abs() > 0.9 * pivot_most();
     speed < AT_REST
         && (feet.iter().zip(rest))
             .any(|(f, (g, _))| !f.down || (f.plant - *g).length() > STRAY || across(f))
@@ -84,17 +83,13 @@ mod tests {
     use super::super::facing::signed_angle;
     use super::*;
     use creeer_math::det;
-    
+
     #[test]
     fn a_planted_foot_steps_round_before_the_hip_twists_out() {
         let up = DVec3::Y;
         let foot = |deg: f64| {
             let (s, c) = det::sin_cos(deg.to_radians());
-            Foot::planted(
-                DVec3::new(0.1, 0.0, 0.0),
-                up,
-                DVec3::new(s, 0.0, c),
-            )
+            Foot::planted(DVec3::new(0.1, 0.0, 0.0), up, DVec3::new(s, 0.0, c))
         };
         let rest = [(DVec3::new(0.1, 0.0, 0.0), up); 2];
         let feet = [foot(0.0), foot(0.0)];
