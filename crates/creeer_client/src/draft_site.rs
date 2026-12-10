@@ -34,8 +34,14 @@ pub struct Drafting {
     pub pad: DraftPad,
     pub staked: Option<StakedFolio>,
     pub staking: bool,
+    /// Scroll offset (rad) from the captured anchor direction, and lift (m): reset for
+    /// every stake, so yesterday's dialled yaw/lift never leak into the next session.
     stake_yaw: f64,
     stake_lift: f64,
+    /// The absolute folio +X direction captured when staking starts (from the first
+    /// aim's horizon-projected forward): the wheel turns from here, so panning the view
+    /// afterwards does not rotate the preview by the pan.
+    stake_anchor: Option<DVec3>,
     stake_preview: Option<Frame64>,
     pub measure: MeasureTape,
     /// Slot `(sheet, member)` currently targeted for snapping this frame.
@@ -55,6 +61,13 @@ pub struct Drafting {
 }
 
 impl Drafting {
+    /// Resets the staking controls (yaw offset, lift, captured anchor) for a fresh stake.
+    fn reset_stake_controls(&mut self) {
+        self.stake_yaw = 0.0;
+        self.stake_lift = 0.0;
+        self.stake_anchor = None;
+    }
+
     /// Handles G3.0 drafting/staking/measuring actions (`bindings.rs`). Returns whether handled.
     pub fn act(&mut self, action: Action) -> bool {
         match action {
@@ -74,6 +87,7 @@ impl Drafting {
         if self.pad.open {
             self.staking = false;
             self.stake_preview = None;
+            self.reset_stake_controls();
         }
     }
 
@@ -82,9 +96,11 @@ impl Drafting {
         if self.staking {
             self.staking = false;
             self.stake_preview = None;
+            self.reset_stake_controls();
         } else {
             self.staking = true;
             self.pad.open = false;
+            self.reset_stake_controls();
         }
     }
 
@@ -93,6 +109,7 @@ impl Drafting {
         self.staked = None;
         self.staking = false;
         self.stake_preview = None;
+        self.reset_stake_controls();
         self.engaged = None;
         self.engaged_flush_sign = 0.0;
         self.highlighted = None;
@@ -144,15 +161,23 @@ impl Drafting {
     /// measuring tape does), never last frame's cached preview — in fly mode `update`
     /// may not have run, and a scroll in the same frame batch must count.
     fn fresh_stake_preview(
-        &self,
+        &mut self,
         camera: &Camera,
         connection: &Connection,
     ) -> Option<Frame64> {
-        connection
-            .aim(camera.position, camera.forward(), STAKE_REACH)
-            .map(|hit| {
-                horizon_frame(hit.point, camera.forward(), self.stake_yaw, self.stake_lift)
-            })
+        let hit = connection.aim(camera.position, camera.forward(), STAKE_REACH)?;
+        // Capture the absolute folio direction once, from this first aim: later pans
+        // move the aim point but must not rotate the dialled-in orientation.
+        if self.stake_anchor.is_none() {
+            self.stake_anchor = Some(stake_anchor_at(hit.point, camera.forward()));
+        }
+        let anchor = self.stake_anchor.unwrap_or(DVec3::X);
+        Some(horizon_frame_at(
+            hit.point,
+            anchor,
+            self.stake_yaw,
+            self.stake_lift,
+        ))
     }
 
     /// Left click in world: confirms stake or measuring point if active.
@@ -167,6 +192,7 @@ impl Drafting {
                 });
                 self.staking = false;
                 self.stake_preview = None;
+                self.reset_stake_controls();
             }
             return true;
         }
@@ -178,6 +204,7 @@ impl Drafting {
         if self.staking {
             self.staking = false;
             self.stake_preview = None;
+            self.reset_stake_controls();
             return true;
         }
         self.measure.cancel()
@@ -194,6 +221,7 @@ impl Drafting {
         if self.pad.request_stake {
             self.pad.request_stake = false;
             self.staking = true;
+            self.reset_stake_controls();
         }
         if self.pad.request_clear_stake {
             self.pad.request_clear_stake = false;
@@ -310,10 +338,22 @@ impl Drafting {
     }
 }
 
-/// Builds a planet-horizon `Frame64` at `point + up * lift` oriented along `camera_forward` + `yaw`.
-fn horizon_frame(point: DVec3, forward: DVec3, yaw: f64, lift: f64) -> Frame64 {
+/// The absolute folio +X direction at `point` for a view `forward`: the forward
+/// projected onto the planet horizon there (captured once when staking starts, so
+/// later pans do not rotate the preview; near-vertical aims fall back to an arbitrary
+/// horizon direction, captured once and therefore stable).
+fn stake_anchor_at(point: DVec3, forward: DVec3) -> DVec3 {
     let up = point.normalize_or(DVec3::Y);
-    let base_x = (forward - up * forward.dot(up))
+    (forward - up * forward.dot(up))
+        .try_normalize()
+        .unwrap_or_else(|| up.any_orthonormal_vector())
+}
+
+/// Builds a planet-horizon `Frame64` at `point + up * lift` whose +X is the captured
+/// `anchor` direction turned by the wheel `yaw` offset about the local up.
+fn horizon_frame_at(point: DVec3, anchor: DVec3, yaw: f64, lift: f64) -> Frame64 {
+    let up = point.normalize_or(DVec3::Y);
+    let base_x = (anchor - up * anchor.dot(up))
         .try_normalize()
         .unwrap_or_else(|| up.any_orthonormal_vector());
     let x = (DQuat::from_axis_angle(up, yaw) * base_x).normalize();

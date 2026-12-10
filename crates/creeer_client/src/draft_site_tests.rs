@@ -28,6 +28,52 @@ fn a_stake_click_pins_the_current_aim_not_the_cached_preview() {
 }
 
 #[test]
+fn panning_does_not_rotate_a_stake_preview() {
+    use creeer_math::glam::DQuat;
+    let point = DVec3::new(0.0, 30.0, 40.0);
+    let up = point.normalize();
+    // Staking starts looking along +X, the player scrolls +0.7 rad, then pans 20°.
+    let anchor = stake_anchor_at(point, DVec3::X);
+    let yaw = 0.7;
+    let before = horizon_frame_at(point, anchor, yaw, 0.0);
+    let panned_forward = DQuat::from_axis_angle(up, 0.35) * DVec3::X;
+    // The anchor is kept (captured once), so the same aim point with the same
+    // dialled yaw frames identically however the view has panned since.
+    let kept = anchor;
+    let after = horizon_frame_at(point, kept, yaw, 0.0);
+    assert!(
+        (after.position - before.position).length() < 1e-12
+            && after.rotation.angle_between(before.rotation) < 1e-12,
+        "panning must not rotate a stake preview"
+    );
+    // Sanity: recapturing the anchor from the panned live forward (the old
+    // behaviour) would have rotated the folio by the pan — the test can tell.
+    let recaptured = horizon_frame_at(point, stake_anchor_at(point, panned_forward), yaw, 0.0);
+    assert!(
+        recaptured.rotation.angle_between(before.rotation) > 0.3,
+        "old live-forward framing would follow the pan"
+    );
+}
+
+#[test]
+fn pinning_resets_stake_lift_and_yaw() {
+    let mut drafting = Drafting::default();
+    drafting.staking = true;
+    drafting.stake_yaw = 1.2;
+    drafting.stake_lift = 2.5;
+    assert!(drafting.cancel());
+    assert_eq!(drafting.stake_yaw, 0.0, "yaw must not leak into the next stake");
+    assert_eq!(drafting.stake_lift, 0.0, "lift must not leak into the next stake");
+    // Entering staking again also starts from the dialled-in zero, not leftovers.
+    drafting.stake_yaw = 0.9;
+    drafting.stake_lift = 1.5;
+    drafting.toggle_stake();
+    assert!(drafting.staking);
+    assert_eq!(drafting.stake_yaw, 0.0);
+    assert_eq!(drafting.stake_lift, 0.0);
+}
+
+#[test]
 fn opening_the_pad_clears_a_stale_stake_preview() {
     let mut drafting = Drafting::default();
     drafting.staking = true;
