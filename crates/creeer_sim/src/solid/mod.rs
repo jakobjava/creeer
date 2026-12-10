@@ -1,21 +1,22 @@
-//! Compound-convex solid matter engine (`docs/adr/0046-unified-solid-interactions.md`, Option B).
-//!
-//! Any workable solid (standing tree trunk section, felled log, beam, plank, stone, workpiece)
-//! is a union of pairwise-disjoint [`ConvexCell`]s constructed from a compact [`SolidBase`] plus
-//! a deterministic replay log of [`SolidCut`]s.
-//!
-//! - Exact `f64` half-space clipping (`clip.rs`) preserves flat faces, sharp kerfs, and mass.
-//! - Cutting operations (`ops.rs`) subtract convex wedges, planar kerfs, bore prisms, or peel bark.
-//! - Topology & structural section (`section.rs`) split severed pieces into independent bodies and
-//!   compute exact Eurocode-5 bending/compression cross-sections (`σ = M/W`).
-//! - Physics collision exports strictly obey [`MAX_PHYSICS_HULLS`] so contact solving stays fast.
+//! Compound-convex solid matter engine (ADR-0046). The object's current shape
+//! is the truth (ARCHITECTURE.md §1.1, ADR-0057): untouched is [`Shape::Recipe`].
 
 pub mod clip;
 pub mod codec;
+pub(crate) mod hulls;
 pub mod ops;
 pub(crate) mod plastic;
+#[cfg(test)]
+mod regression_tests;
+#[cfg(test)]
+mod regression_tests_b;
+#[cfg(test)]
+mod regression_tests_c;
 pub mod section;
+#[cfg(test)]
+mod shape_truth_tests;
 pub mod shapes;
+pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
 pub mod work;
@@ -23,18 +24,19 @@ pub mod work;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;
 pub use section::CrossSection;
-pub use work::{WorkKind, WorkMaterial, WorkPlan, WorkTool, plan_cut};
+pub use work::{WorkKind, WorkPlan, WorkTool, plan_cut};
 
 use creeer_math::glam::{DMat3, DVec3};
-use creeer_physics::world::hull::Hull;
 
-/// Hard physics collision-hull budget per solid body. Visual faces stay exact; excess cells are
-/// merged pairwise by minimal volume bloat when building physics hulls.
+/// Hard physics collision-hull budget per solid; excess cells merge by minimal bloat.
 pub const MAX_PHYSICS_HULLS: usize = 8;
-
-/// Soft visual cell cap: if repeated overlapping edits exceed this, coplanar adjacent convex
-/// pairs are coalesced without altering the outer shape.
+/// Soft visual cell cap: past it, coplanar adjacent convex pairs coalesce.
 pub const MAX_VISUAL_CELLS: usize = 48;
+/// Generator version on every `CurvedStem` recipe; bumping needs a new save fixture (§3).
+pub const STEM_GEN: u32 = 1;
+/// Polygon sides of a promoted round stem (the one value, sim-owned):
+/// rings are area-exact at any count (H8), so this buys silhouette only.
+pub const STEM_SIDES: u8 = 20;
 
 /// One ring along a curved/tapered stem base (`SolidBase::CurvedStem`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,12 +56,27 @@ pub enum SolidBase {
         rings: Vec<StemRing>,
         sides: u8,
         bark: bool,
+        /// Tree-generator version that grew `rings` ([`STEM_GEN`]; raw
+        /// identifier as `gen` is reserved in edition 2024).
+        r#gen: u32,
     },
     /// Faceted 14-face rock/stone lump inscribed in `half`.
     Lump { half: DVec3, surface: FaceSurface },
 }
 
-/// One deterministic geometric edit recorded on a [`SolidBody`].
+/// Oriented rectangular patch of a [`SolidCut::Plane`] kerf: centre and two
+/// unit in-plane axes with half-extents (m); the clip rebuilds `across`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaneExtent {
+    pub center: DVec3,
+    pub along: DVec3,
+    pub half_along: f64,
+    pub across: DVec3,
+    pub half_across: f64,
+}
+
+/// One deterministic geometric change to a [`SolidBody`], carried as a
+/// message and applied by [`SolidBody::apply`] identically everywhere.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SolidCut {
     /// V-shaped wedge carved into the solid from `point` along `into` (axe / adze / chisel).
@@ -73,12 +90,14 @@ pub enum SolidCut {
         surface: FaceSurface,
     },
     /// Planar kerf slab of thickness `kerf` centered on `(point, normal)`. If `extent` is `Some`,
-    /// bounded to a box of half-radius around `extent.0` (partial kerf / hew); else infinite.
+    /// bounded to the oriented rectangle of `half_along` by `half_across` around `extent.center`
+    /// (partial kerf / hew, axes in the cut plane); `None` is an infinite plane (direct
+    /// full cuts only — tool plans always bound their patch, M1).
     Plane {
         point: DVec3,
         normal: DVec3,
         kerf: f64,
-        extent: Option<(DVec3, f64)>,
+        extent: Option<PlaneExtent>,
         surface: FaceSurface,
     },
     /// Local bark peeling within `radius` of `point`, shaving `depth` m off `Bark` faces.
@@ -96,10 +115,16 @@ pub enum SolidCut {
         sides: u8,
         surface: FaceSurface,
     },
-    /// Keeps only the face-connected component containing the cell nearest to `point`.
-    KeepComponent { point: DVec3 },
-    /// Translates all cells by `delta` (e.g. re-centering a split fragment on its centroid).
-    Translate { delta: DVec3 },
+}
+
+/// A cut message arrived whose revision does not follow the receiver's:
+/// the receiver must take the whole current shape instead (rule e).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RevisionGap {
+    /// The revision the message expected to follow.
+    pub expected: u32,
+    /// The receiver's current revision.
+    pub found: u32,
 }
 
 /// Exact raycast hit on a [`SolidBody`].
@@ -112,60 +137,120 @@ pub struct SolidHit {
     pub cell: usize,
 }
 
-/// A compound-convex physical solid in body-local coordinates.
+/// The physical thing as it is now (ARCHITECTURE.md §1.1): an untouched
+/// thing is its recipe (cells built on demand); the first change turns it
+/// into its current cells, each face tagged with its surface.
 #[derive(Clone, Debug, PartialEq)]
+pub enum Shape {
+    Recipe(SolidBase),
+    Cells(std::sync::Arc<[ConvexCell]>),
+}
+
+/// A compound-convex physical solid in body-local coordinates.
+#[derive(Clone, Debug)]
 pub struct SolidBody {
-    pub base: SolidBase,
-    pub cuts: Vec<SolidCut>,
-    pub cells: Vec<ConvexCell>,
+    pub shape: Shape,
     pub material: String,
     pub density: f64,
     /// Unit fiber/grain direction in body-local frame (`None` for isotropic rock/metal).
     pub grain: Option<DVec3>,
-    /// Incremented on every geometric mutation to trigger client mesh rebuilds.
+    /// Incremented on every changing cut, so a receiver can tell whether a
+    /// [`SolidCut`] message follows what it holds (see `apply_message`).
     pub revision: u32,
+    /// Droppable derived cache (rule d): a recipe's cells, keyed by the
+    /// revision they were built at. Never truth — rebuilt on demand,
+    /// excluded from equality, dropped on materialise or `drop_cache`.
+    cache: std::cell::RefCell<Option<(u32, std::sync::Arc<[ConvexCell]>)>>,
+}
+
+impl PartialEq for SolidBody {
+    fn eq(&self, other: &Self) -> bool {
+        self.shape == other.shape
+            && self.material == other.material
+            && self.density == other.density
+            && self.grain == other.grain
+            && self.revision == other.revision
+    }
 }
 
 impl SolidBody {
     /// Builds a fresh solid from `base`, material name, `density` (kg/m³), and optional `grain`.
+    /// The solid is born as its recipe; its cells are derived on demand.
     pub fn from_base(
         base: SolidBase,
         material: impl Into<String>,
         density: f64,
         grain: Option<DVec3>,
     ) -> Self {
-        let cells = build_base_cells(&base);
         Self {
-            base,
-            cuts: Vec::new(),
-            cells,
+            shape: Shape::Recipe(base),
             material: material.into(),
             density,
-            grain: grain
-                .map(DVec3::normalize_or_zero)
-                .filter(|g| *g != DVec3::ZERO),
+            grain: norm_grain(grain),
             revision: 1,
+            cache: std::cell::RefCell::new(None),
         }
     }
 
-    /// Reconstructs a solid deterministically by replaying `cuts` onto `base`.
-    pub fn replay(
-        base: SolidBase,
-        cuts: Vec<SolidCut>,
+    /// Builds a solid that already *is* its cells: a severed fragment (rule
+    /// b) or a decoded shape.
+    pub fn from_cells(
+        cells: Vec<ConvexCell>,
         material: impl Into<String>,
         density: f64,
         grain: Option<DVec3>,
     ) -> Self {
-        let mut solid = Self::from_base(base, material, density, grain);
-        for cut in cuts {
-            solid.apply(cut);
+        Self {
+            shape: Shape::Cells(cells.into()),
+            material: material.into(),
+            density,
+            grain: norm_grain(grain),
+            revision: 1,
+            cache: std::cell::RefCell::new(None),
         }
-        solid
+    }
+
+    /// This solid's cells now (shared, cheap to hand out): stored cells, or
+    /// a recipe's cells from the droppable per-revision cache (rule d),
+    /// built once and dropped when far (`drop_cache`).
+    pub fn cells(&self) -> std::sync::Arc<[ConvexCell]> {
+        match &self.shape {
+            Shape::Cells(cells) => cells.clone(),
+            Shape::Recipe(base) => {
+                if let Some((rev, cached)) = &*self.cache.borrow()
+                    && *rev == self.revision
+                {
+                    return cached.clone();
+                }
+                let built: std::sync::Arc<[ConvexCell]> = build_base_cells(base).into();
+                *self.cache.borrow_mut() = Some((self.revision, built.clone()));
+                built
+            }
+        }
+    }
+
+    /// Drops the derived recipe-cells cache (rule d: droppable when far).
+    pub fn drop_cache(&mut self) {
+        *self.cache.borrow_mut() = None;
+    }
+
+    /// Turns a recipe into its cells in place (the first change does this).
+    fn materialize(&mut self) {
+        if let Shape::Recipe(base) = &self.shape {
+            let cells = build_base_cells(base);
+            self.shape = Shape::Cells(cells.into());
+            *self.cache.borrow_mut() = None;
+        }
+    }
+
+    /// Whether this solid is still its untouched recipe.
+    pub fn is_recipe(&self) -> bool {
+        matches!(self.shape, Shape::Recipe(_))
     }
 
     /// Total volume across all cells (m³).
     pub fn volume(&self) -> f64 {
-        self.cells.iter().map(|c| c.volume).sum()
+        self.cells().iter().map(|c| c.volume).sum()
     }
 
     /// Total mass (kg).
@@ -175,25 +260,22 @@ impl SolidBody {
 
     /// Overall bounding box `(min, max)` in body-local coordinates.
     pub fn bounds(&self) -> Option<(DVec3, DVec3)> {
-        let first = self.cells.first()?.bounds;
-        Some(self.cells.iter().skip(1).fold(first, |(lo, hi), c| {
+        let cells = self.cells();
+        let first = cells.first()?.bounds;
+        Some(cells.iter().skip(1).fold(first, |(lo, hi), c| {
             (lo.min(c.bounds.0), hi.max(c.bounds.1))
         }))
     }
 
     /// Exact `(mass, centroid, inertia_about_centroid)` in body-local coordinates.
     pub fn mass_properties(&self) -> (f64, DVec3, DMat3) {
-        let vol = self.volume();
+        let cells = self.cells();
+        let vol: f64 = cells.iter().map(|c| c.volume).sum();
         if vol <= 0.0 {
             return (0.0, DVec3::ZERO, DMat3::ZERO);
         }
-        let centroid = self
-            .cells
-            .iter()
-            .map(|c| c.centroid * c.volume)
-            .sum::<DVec3>()
-            / vol;
-        let inertia = self.cells.iter().fold(DMat3::ZERO, |acc, c| {
+        let centroid = cells.iter().map(|c| c.centroid * c.volume).sum::<DVec3>() / vol;
+        let inertia = cells.iter().fold(DMat3::ZERO, |acc, c| {
             acc + c.inertia_about(self.density, centroid)
         });
         (vol * self.density, centroid, inertia)
@@ -202,7 +284,7 @@ impl SolidBody {
     /// Exact fraction of exterior surface area that is still `FaceSurface::Bark` (`0..=1`).
     pub fn bark_fraction(&self) -> f64 {
         let (mut bark, mut total) = (0.0, 0.0);
-        for c in &self.cells {
+        for c in self.cells().iter() {
             for (i, f) in c.faces.iter().enumerate() {
                 let a = c.face_area(i);
                 total += a;
@@ -218,7 +300,7 @@ impl SolidBody {
     pub fn raycast(&self, origin: DVec3, dir: DVec3, max_t: f64) -> Option<SolidHit> {
         let mut best: Option<SolidHit> = None;
         let mut limit = max_t;
-        for (idx, cell) in self.cells.iter().enumerate() {
+        for (idx, cell) in self.cells().iter().enumerate() {
             if let Some((t, normal, surface)) = cell.raycast(origin, dir, limit) {
                 limit = t;
                 best = Some(SolidHit {
@@ -233,64 +315,43 @@ impl SolidBody {
         best
     }
 
-    /// Builds physics collision hulls relative to `about`, strictly obeying [`MAX_PHYSICS_HULLS`].
-    pub fn physics_hulls(&self, about: DVec3) -> Vec<Hull> {
-        if self.cells.is_empty() {
-            return Vec::new();
-        }
-        if self.cells.len() <= MAX_PHYSICS_HULLS {
-            return self
-                .cells
-                .iter()
-                .filter_map(|c| {
-                    let (hull, centroid) = Hull::new(&c.vertices).ok()?;
-                    Some(hull.about(about - centroid))
-                })
-                .collect();
-        }
-        // Greedy pairwise convex merge minimizing volume bloat until within budget.
-        let mut groups: Vec<(Vec<DVec3>, f64)> = self
-            .cells
-            .iter()
-            .map(|c| (c.vertices.clone(), c.volume))
-            .collect();
-        while groups.len() > MAX_PHYSICS_HULLS {
-            let mut best_pair = (0usize, 1usize);
-            let mut best_bloat = f64::INFINITY;
-            for i in 0..groups.len() {
-                for j in (i + 1)..groups.len() {
-                    let combined_vol = merged_box_volume(&groups[i].0, &groups[j].0);
-                    let bloat = combined_vol - (groups[i].1 + groups[j].1);
-                    if bloat < best_bloat {
-                        best_bloat = bloat;
-                        best_pair = (i, j);
-                    }
-                }
+    /// Shifts every cell by `delta` (m); part of a commit, not a message:
+    /// it does not bump `revision`. The caller owns the pose compensation.
+    pub fn translate_cells(&mut self, delta: DVec3) {
+        self.materialize();
+        let Shape::Cells(rc) = &self.shape else {
+            return;
+        };
+        let mut work: Vec<ConvexCell> = rc.to_vec();
+        for c in &mut work {
+            for v in &mut c.vertices {
+                *v += delta;
             }
-            let (a, b) = best_pair;
-            let (mut verts_b, vol_b) = groups.remove(b);
-            groups[a].0.append(&mut verts_b);
-            groups[a].1 += vol_b;
+            for f in &mut c.faces {
+                f.offset += f.normal.dot(delta);
+            }
+            c.centroid += delta;
+            c.bounds = (c.bounds.0 + delta, c.bounds.1 + delta);
         }
-        groups
-            .into_iter()
-            .filter_map(|(pts, _)| {
-                let (hull, centroid) = Hull::new(&pts).ok()?;
-                Some(hull.about(about - centroid))
-            })
-            .collect()
+        self.shape = Shape::Cells(work.into());
     }
 
-    /// Shifts all cell coordinates by `-centroid` and records `SolidCut::Translate` so replay
-    /// stays bit-identical.
+    /// Shifts all cells by `-centroid`, returning it (m) for the caller's
+    /// pose compensation. Deterministic from the cells alone.
     pub fn recenter(&mut self) -> DVec3 {
         let (_, centroid, _) = self.mass_properties();
         if centroid.length_squared() < 1e-16 {
             return DVec3::ZERO;
         }
-        self.apply(SolidCut::Translate { delta: -centroid });
+        self.translate_cells(-centroid);
         centroid
     }
+}
+
+fn norm_grain(grain: Option<DVec3>) -> Option<DVec3> {
+    grain
+        .map(DVec3::normalize_or_zero)
+        .filter(|g| *g != DVec3::ZERO)
 }
 
 fn build_base_cells(base: &SolidBase) -> Vec<ConvexCell> {
@@ -298,7 +359,9 @@ fn build_base_cells(base: &SolidBase) -> Vec<ConvexCell> {
         SolidBase::Box { half, surface } => shapes::cell_box(DVec3::ZERO, *half, *surface)
             .into_iter()
             .collect(),
-        SolidBase::CurvedStem { rings, sides, bark } => rings
+        SolidBase::CurvedStem {
+            rings, sides, bark, ..
+        } => rings
             .windows(2)
             .filter_map(|w| {
                 shapes::cell_frustum(
@@ -315,14 +378,4 @@ fn build_base_cells(base: &SolidBase) -> Vec<ConvexCell> {
             shapes::cell_lump(*half, *surface).into_iter().collect()
         }
     }
-}
-
-fn merged_box_volume(a: &[DVec3], b: &[DVec3]) -> f64 {
-    let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
-    for &p in a.iter().chain(b.iter()) {
-        lo = lo.min(p);
-        hi = hi.max(p);
-    }
-    let s = (hi - lo).max(DVec3::ZERO);
-    s.x * s.y * s.z
 }

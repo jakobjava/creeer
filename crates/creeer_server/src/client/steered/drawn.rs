@@ -1,0 +1,83 @@
+//! The player's own load as drawn: the server's pose moved on by the shared law's travel
+//! the server has not yet shown, clamped out of the prediction world itself.
+
+use super::super::Connection;
+use super::{p_avatar, stepped};
+use creeer_math::glam::DVec3;
+use creeer_net::entity::EntityId;
+use creeer_net::interp::Pose;
+use std::collections::BTreeMap;
+
+impl Connection {
+    /// The player's own load in `poses` moved on by how far the hands' law takes it that the
+    /// server has not yet shown (`Steered`).
+    pub(crate) fn steered_drawn(&self, poses: &mut BTreeMap<EntityId, Pose>) {
+        let s = &self.steered;
+        let Some(load) = s.load else { return };
+        if s.follows.is_empty() {
+            return;
+        }
+        let Some(pose) = poses.get_mut(&load) else {
+            return;
+        };
+        let (mut newest, shown) = (s.newest(), s.at(self.applied_at(self.drawn_at)));
+        // Advance smoothly between 60 Hz ticks toward the current frame's live hold so turning the
+        // mouse at high refresh rates feels immediate with zero 60 Hz stutter.
+        let sub_dt = self.predicted.as_ref().map_or(0.0, |p| p.since_tick());
+        if sub_dt > 1e-6 {
+            let avatar = p_avatar(self).unwrap_or((DVec3::ZERO, DVec3::ZERO, DVec3::Y));
+            let supports = self.lead_supports(newest.offset, newest.turn);
+            newest = stepped(
+                newest,
+                s.live_hold,
+                s.grip,
+                &s.probe,
+                &supports,
+                avatar,
+                s.one_hand,
+                sub_dt,
+            );
+        }
+        // The server's pose moved on by the law's travel it has not yet shown. Where the
+        // law was blocked in the prediction world that travel already stops at the
+        // surface; where it was blocked by what the prediction world lacks (structures,
+        // other players) the drawn load rides in until the server's pose arrives — the
+        // one remaining display-only transient (docs/future-improvements.md).
+        pose.position += newest.offset - shown.offset;
+        pose.orientation = (newest.turn * shown.turn.conjugate() * pose.orientation).normalize();
+        // The proxy itself never penetrates the prediction world: the step above adds the
+        // law's travel to the server's pose, and where the law was blocked that travel
+        // still carries the drawn load past the surface by the grip spring's lag (the
+        // server's body stops, its plan — and the shown law — led it). Clamp the drawn
+        // pose out of any overlap the world reports, deepest first.
+        if let Some(p) = &self.predicted {
+            pose.position = super::push_out(p, &s.probe.shapes, pose.position, pose.orientation);
+        }
+    }
+
+    /// How far the player's own load is drawn from where the server has it (m, the world's
+    /// frame; rad), as it is drawn now (for tests and diagnostics): the drawn pose less the
+    /// server's pose at the same moment.
+    pub fn steered_by(&self) -> (DVec3, f64) {
+        let Some(load) = self.steered.load else {
+            return (DVec3::ZERO, 0.0);
+        };
+        let (Some(drawn), Some(server)) = (
+            self.poses().get(&load).copied(),
+            self.server_poses().get(&load).copied(),
+        ) else {
+            return (DVec3::ZERO, 0.0);
+        };
+        (
+            drawn.position - server.position,
+            drawn.orientation.angle_between(server.orientation),
+        )
+    }
+
+    /// The newest input made with the load in hand, and the input the server had applied at the
+    /// moment drawn (fractional): their difference is the round trip as the player sees it.
+    pub fn steered_inputs(&self) -> (u32, f64) {
+        let newest = self.steered.follows.back().map_or(0, |s| s.0);
+        (newest, self.applied_at(self.drawn_at))
+    }
+}

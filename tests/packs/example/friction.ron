@@ -1,0 +1,5 @@
+// The example mod's friction pairs: its chromitite rock against itself (dry
+// rock on rock, as the base pack's solid rocks). Base pairs merge underneath.
+[
+    (a: "chromitite", b: "chromitite", mu: 0.7),
+]

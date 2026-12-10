@@ -1,8 +1,10 @@
 //! The hands' plan of where they bring what they hold (ADR-0036; split from `hands.rs`):
-//! - **Steered by the player (`directly`):** contact-compliant god-object controller using the
-//!   solver's own `World::supports(b)` (zero extra collision queries!). Smoothly transfers weight
-//!   onto supporting surfaces when lowered, stops inward spring wind-up and bounce, cushions
-//!   rotations against ground contacts, and turns with a unified torque-limited stopping curve.
+//! - **Steered by the player (`directly`):** the one shared steered-carry step
+//!   (`creeer_sim::carry::directly`, W3-13) — god-object tether, support blocking from the
+//!   solver's own `World::supports(b)` (zero extra collision queries), smoothed weight
+//!   transfer onto supports, torque-limited turn — adapted here only between the server's
+//!   `Carry`/`Plan` and the shared plain-data step. The client steps the same function
+//!   against its prediction world, so what is drawn is what the server's hands do.
 //! - **Unsteered (`planned`):** critically damped within spare strength (G1 carry & play scenes).
 
 use super::super::carry::{Carry, Plan};
@@ -14,15 +16,6 @@ use creeer_sim::carry;
 /// How far the unsteered plan leads what is held at most (m), and its turn (rad).
 const LEAD: f64 = 0.25;
 const LEAD_TURN: f64 = 0.5;
-// The steered god-object tether (`carry::STEERED_LEAD*`, in `creeer_sim` so the client draws
-// by the same constants): prevents spring wind-up against obstacles so releasing (`G`) never
-// pops or launches a resting part; the plan speed caps are its grip-equilibrium speeds
-// (`carry::STEERED_FASTEST`, `STEERED_TURN`), so the tether, not a flat cap, binds first.
-/// Gentle lateral press into fixed vertical surfaces (tree trunk, hole wall) so parts stay flush
-/// without shoving the player backwards (m).
-const SIDE_SEAT: f64 = 0.002;
-/// How far below a seated support the player aims before full weight transfers to the support (m).
-const WEIGHT_RAMP: f64 = 0.06;
 
 /// Result of one contact-compliant steered step: smoothed weight-transfer share (0 = in air,
 /// 1 = resting weight on supports) and true world-space target velocity for the grip damper.
@@ -36,7 +29,8 @@ impl ServerWorld {
     /// Carrier `c`'s steered plan one step towards `(target_world, target_turn)`, given where the
     /// held point actually is (`held_world`, `held_turn`), the avatar's `(centre, v, up)`, active
     /// `supports` from the last physics step (zero extra collision cost), whether the hold is
-    /// `still` (braced/fastening), and the hands' `(torque, inertia)`.
+    /// `still` (braced/fastening), and the hands' `(torque, inertia)`. The stepping itself is
+    /// the shared `creeer_sim::carry::directly` the client predicts with.
     pub(super) fn directly(
         c: &mut Carry,
         (centre, v, up): (DVec3, DVec3, DVec3),
@@ -46,124 +40,41 @@ impl ServerWorld {
         still: bool,
         (torque, inertia): (f64, f64),
     ) -> SteeredStep {
-        let prev_world = centre - v * DT + c.plan.at;
-        let (lead_cap, lead_turn_cap, fastest, brake, max_turn) = if c.one_hand {
-            (
-                carry::STEERED_LEAD_LIGHT,
-                carry::STEERED_LEAD_TURN_LIGHT,
-                carry::LIGHT_FASTEST,
-                carry::LIGHT_BRAKE,
-                carry::LIGHT_TURN,
-            )
-        } else {
-            (
-                carry::STEERED_LEAD,
-                carry::STEERED_LEAD_TURN,
-                carry::STEERED_FASTEST,
-                carry::STEERED_BRAKE,
-                carry::STEERED_TURN,
-            )
-        };
-        // 1. Tether current plan position to the actual physical grip (god-object rule).
-        let mut cur_world = centre + c.plan.at;
-        let lag = cur_world - held_world;
-        if lag.length() > lead_cap {
-            cur_world = held_world + lag * (lead_cap / lag.length());
-        }
-        // 2. Advance towards target with smooth human ease-out (prevents slamming boards into
-        //    nailed stringers at 2 m/s), yielding against downward supports and fixed walls.
-        let mut next_world =
-            carry::steered_move_step_with(cur_world, target_world, DT, fastest, brake);
-        let mut want_rest: f64 = 0.0;
-        let mut blocked_normals: Vec<DVec3> = Vec::new();
-        let lifting_up = (target_world - held_world).dot(up) > 0.015;
-        if !still {
-            for s in supports.iter().filter(|s| s.force > 0.5) {
-                let n = s.normal.normalize_or_zero();
-                if n == DVec3::ZERO {
-                    continue;
-                }
-                let supporting_up = n.dot(up) > 0.5;
-                let fixed_side = s.other.is_none() && n.dot(up).abs() <= 0.5;
-                // Never hinder lifting upward against movable parts on top, and never stick to
-                // loose movable parts brushed sideways.
-                if !supporting_up && !fixed_side {
-                    continue;
-                }
-                let aim_into = (held_world - target_world).dot(n);
-                if supporting_up && aim_into > -0.005 {
-                    let press = ((aim_into + 0.005) / WEIGHT_RAMP).clamp(0.0, 1.0);
-                    want_rest = want_rest.max(press);
-                }
-                if aim_into > 0.0 {
-                    let seat = if supporting_up { 0.0 } else { SIDE_SEAT };
-                    let pen = (held_world - next_world).dot(n);
-                    if pen > seat {
-                        next_world += n * (pen - seat);
-                        blocked_normals.push(n);
-                    }
-                }
-            }
-        }
-        // Smooth weight transfer: drops immediately when lifting up, ramps smoothly when setting
-        // down, and holds briefly across 1-tick contact micro-flickers so there is zero chatter.
-        if still || lifting_up {
-            c.rest_share = 0.0;
-        } else if want_rest > c.rest_share {
-            c.rest_share += (want_rest - c.rest_share) * 0.35;
-        } else {
-            c.rest_share = (c.rest_share * 0.80).max(want_rest);
-            if c.rest_share < 0.01 {
-                c.rest_share = 0.0;
-            }
-        }
-        // While resting downward on a support, keep gentle downward speed even during 1-tick
-        // support micro-gaps so the part never slams back down at 2 m/s.
-        if c.rest_share > 0.1 && !lifting_up {
-            let down = (held_world - next_world).dot(up);
-            if down > 0.0 {
-                let cap = (0.005 * (1.0 - c.rest_share)).max(0.0);
-                if down > cap {
-                    next_world += up * (down - cap);
-                    blocked_normals.push(up);
-                }
-            }
-        }
-        let post_lag = next_world - held_world;
-        if post_lag.length() > lead_cap {
-            next_world = held_world + post_lag * (lead_cap / post_lag.length());
-        }
-        let mut world_velocity = if still {
-            DVec3::ZERO
-        } else {
-            ((next_world - prev_world) / DT).clamp_length_max(v.length() + fastest)
-        };
-        for n in &blocked_normals {
-            let into = world_velocity.dot(*n);
-            if into < 0.0 {
-                world_velocity -= *n * into;
-            }
-        }
-        // 3. Unified torque-limited rotation for every orientation (lying, standing, rolled).
-        let alpha = (0.75 * torque / inertia.max(1e-6)).max(4.0);
-        let (mut planned_turn, mut spin) =
-            carry::steered_turn_step_with(c.plan.turn, target_turn, alpha, max_turn, DT);
-        let lead = creeer_physics::so3::log(planned_turn * held_turn.conjugate());
-        if lead.length() > lead_turn_cap {
-            let way = lead / lead.length();
-            planned_turn = (creeer_physics::so3::exp(way * lead_turn_cap) * held_turn).normalize();
-            spin -= way * spin.dot(way).max(0.0);
-        }
+        let supports: Vec<carry::SupportHit> = supports
+            .iter()
+            .map(|s| carry::SupportHit {
+                normal: s.normal,
+                force: s.force,
+                fixed: s.other.is_none(),
+                gap: 0.0,
+            })
+            .collect();
+        let out = carry::directly(
+            carry::SteeredPlan {
+                at: c.plan.at,
+                turn: c.plan.turn,
+                rest_share: c.rest_share,
+            },
+            (centre, v, up),
+            (target_world, target_turn),
+            (held_world, held_turn),
+            &supports,
+            still,
+            carry::steered_alpha(torque, inertia),
+            c.one_hand,
+            DT,
+        );
         c.plan = Plan {
-            at: next_world - centre,
-            velocity: world_velocity - v,
-            turn: planned_turn,
-            spin,
+            at: out.plan.at,
+            velocity: out.world_velocity - v,
+            turn: out.plan.turn,
+            spin: out.spin,
             there: true,
         };
+        c.rest_share = out.plan.rest_share;
         SteeredStep {
             rest_share: c.rest_share,
-            world_velocity,
+            world_velocity: out.world_velocity,
         }
     }
 

@@ -4,7 +4,7 @@
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Item};
-use creeer_sim::solid::{FaceSurface, SolidCut};
+use creeer_sim::solid::{FaceSurface, PlaneExtent, SolidCut};
 
 impl ServerWorld {
     /// Powered circular sawblade (`MechKind::Saw`) cutting. The blade is a disc of its own
@@ -38,13 +38,15 @@ impl ServerWorld {
                 continue;
             }
             // Take ownership of an existing solid instead of cloning it per hit; a first
-            // promotion returns the clone `ensure_solid` itself keeps.
+            // promotion returns the clone `ensure_solid` itself keeps staged. The staged
+            // frame alignment (`align`, audit C6/ADR-0052) joins the body orientation
+            // for every world<->local transform below and is consumed by `commit_solid`.
             let owned = self.solids.bodies.remove(&id);
             let was_owned = owned.is_some();
-            let mut solid = match owned {
-                Some(s) => s,
+            let (mut solid, align) = match owned {
+                Some(s) => (s, DQuat::IDENTITY),
                 None => match self.ensure_solid(id) {
-                    Some(s) => s,
+                    Some(pair) => pair,
                     None => continue,
                 },
             };
@@ -55,7 +57,7 @@ impl ServerWorld {
                 continue;
             };
             let s = &self.world.bodies[idx].structure;
-            let (pos, turn) = (s.position[0], s.orientation[0]);
+            let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
             let inv = turn.conjugate();
             let plane_pt = inv * (blade_pos - pos);
             let plane_n = (inv * blade_axis).normalize_or(DVec3::X);
@@ -70,13 +72,24 @@ impl ServerWorld {
                     continue;
                 }
             }
-            let res = solid.apply(SolidCut::Plane {
+            // The disc's box as an oriented patch (audit M1/ADR-0052): half-width the
+            // blade radius on both in-plane axes, the square patch that bounded the
+            // disc before oriented extents existed.
+            let along = plane_n.any_orthonormal_vector();
+            let saw_cut = SolidCut::Plane {
                 point: plane_pt,
                 normal: plane_n,
                 kerf,
-                extent: Some((plane_pt, blade_r)),
+                extent: Some(PlaneExtent {
+                    center: plane_pt,
+                    along,
+                    half_along: blade_r,
+                    across: plane_n.cross(along),
+                    half_across: blade_r,
+                }),
                 surface: FaceSurface::CutWood,
-            });
+            };
+            let res = solid.apply(saw_cut.clone());
             if !res.changed {
                 if was_owned {
                     self.solids.bodies.insert(id, solid);
@@ -89,7 +102,7 @@ impl ServerWorld {
             if dust_mass > 1e-4 {
                 self.lay_sawdust(&mat, density, dust_mass, blade_pos);
             }
-            let count = self.commit_solid(id, solid);
+            let count = self.commit_solid(id, solid, Some(saw_cut));
             if count >= 2 {
                 for av in self.avatars() {
                     if let Some(i) = self.index(av)

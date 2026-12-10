@@ -59,7 +59,9 @@
     (name: "gold placer gravel", color: "#b49a52", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), ore: true, graded: ["gold"], minerals: [
         ("quartz", 0.70), ("orthoclase", 0.18), ("plagioclase", 0.08), ("magnetite", 0.02),
         ("ilmenite", 0.0199998), ("gold", 0.0000002)]),
-    (name: "laterite bauxite", color: "#b8552d", porosity: 0.25, strength: Some("15 MPa"), ore: true, graded: ["gibbsite", "boehmite"], minerals: [
+    // Grain and fracture energy (estimates: a weak pisolitic rock at 15 MPa UCS,
+    // G_c in weak sandstone/shale's band; it was the one solid rock without them).
+    (name: "laterite bauxite", color: "#b8552d", porosity: 0.25, strength: Some("15 MPa"), grain: Some("1 mm"), fracture_energy: Some("15 J/m^2"), ore: true, graded: ["gibbsite", "boehmite"], minerals: [
         ("gibbsite", 0.62), ("boehmite", 0.12), ("goethite", 0.12), ("hematite", 0.07), ("kaolinite", 0.07)]),
     (name: "rock salt", color: "#ece4ee", porosity: 0.01, strength: Some("25 MPa"), grain: Some("5 mm"), fracture_energy: Some("4 J/m^2"), ore: true, graded: ["sylvite"], minerals: [
         ("halite", 0.90), ("anhydrite", 0.05), ("sylvite", 0.03), ("gypsum", 0.02)]),
