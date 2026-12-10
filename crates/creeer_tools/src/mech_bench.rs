@@ -7,7 +7,7 @@ use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element, HOUSING, Node, belt_capacity};
 use rayon::prelude::*;
 
-/// Budget on the minimum-spec CPU (docs/f6-plan.md): 1,000 drivetrains of ten elements.
+/// Budget on the minimum-spec CPU (docs/milestones/done/f6-plan.md): 1,000 drivetrains of ten elements.
 const BUDGET_MS: f64 = 0.3;
 
 /// A car's powertrain, its wheels on the road (their loads), the `k`-th of a fleet.

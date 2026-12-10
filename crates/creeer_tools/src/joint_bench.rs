@@ -9,7 +9,7 @@ use creeer_physics::world::joint::{Joint, Kind};
 use creeer_physics::world::shape::{Shape, StaticShape};
 use creeer_physics::world::{Body, World};
 
-/// Budget of a ragdoll's step in the air on the development machine (`docs/g1-plan.md`,
+/// Budget of a ragdoll's step in the air on the development machine (`docs/milestones/done/g1-plan.md`,
 /// G1.1; on the ground the contacts' solve of its group is P1's). The plan's 0.1 ms was
 /// below what its fifteen bodies cost free (0.39 ms p50, fifteen groups' overheads): it
 /// measured 0.15, its joints' terms and projection 0.09 of it (2026-10-18, ADR-0022).
@@ -236,7 +236,7 @@ pub fn run(report: &mut Report) {
         p50 <= BUDGET_MS,
         format!("a ragdoll's step in the air p50 {p50:.3} ms <= {BUDGET_MS} ms"),
     );
-    // On the ground the contacts' solve of the group is most of it (P1, `docs/g1-plan.md`):
+    // On the ground the contacts' solve of the group is most of it (P1, `docs/milestones/done/g1-plan.md`):
     // the joints' share is the same bodies' cost with them less without.
     let (joined, apart) = (best(ragdoll, 180), best(unjoined, 180));
     println!(

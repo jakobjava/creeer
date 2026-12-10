@@ -1,4 +1,4 @@
-//! The animation against its measures (G1.3g, `docs/g1-plan.md`): standing still it is the
+//! The animation against its measures (G1.3g, `docs/milestones/done/g1-plan.md`): standing still it is the
 //! model at rest; walking up and down slopes to the friction angle its soles lie on the ground
 //! within 1 cm and a planted foot does not slide; its steps come at the measured cadence.
 

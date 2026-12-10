@@ -154,7 +154,7 @@ pub fn abstract_powerhouse() -> Abstract<Powerhouse> {
     one
 }
 
-/// A large factory: the reference load's machines across every domain (docs/f6-plan.md)
+/// A large factory: the reference load's machines across every domain (docs/milestones/done/f6-plan.md)
 /// and a hundred powerhouses, half of them active, half abstract.
 pub fn factory() -> Scene {
     let mut parts = crate::reference_bench::machines();

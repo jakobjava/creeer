@@ -138,7 +138,7 @@ pub struct Thing {
 
 impl Thing {
     /// A word for it and its size (never its rock: telling flint from granite is the player's
-    /// to learn, `docs/g1-plan.md` principle 9).
+    /// to learn, `docs/milestones/done/g1-plan.md` principle 9).
     pub fn name(&self) -> String {
         format!("{}, {:.0} cm", self.word, self.half.max_element() * 200.0)
     }

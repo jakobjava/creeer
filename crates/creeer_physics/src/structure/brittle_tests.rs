@@ -1,5 +1,5 @@
 //! Brittle members break where their stress reaches their strength (G2.11; `plastic.rs`'s
-//! module docs; `docs/physics/g2p-validation.md`): ASTM D143's static bending test of a small
+//! module docs; `docs/validation/g2p-validation.md`): ASTM D143's static bending test of a small
 //! clear specimen, on green spruce as the materials table gives it.
 //!
 //! ASTM D143: a 50 × 50 mm bar on a 710 mm span, loaded at its middle until it breaks; its
