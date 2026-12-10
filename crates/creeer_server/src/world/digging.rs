@@ -299,3 +299,7 @@ fn worn(piece: &mut Piece, lost: f64) {
 #[cfg(test)]
 #[path = "digging_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "digging_again_tests.rs"]
+mod again_tests;

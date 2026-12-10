@@ -24,8 +24,7 @@ use std::{collections::HashMap, sync::Arc};
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
 /// How far from a player's avatar a command may act (m).
 pub const REACH: f64 = 500.0;
-/// The largest brush radius an edit may have (m): the terrain edit log's own limit, so
-/// decoding and this check refuse exactly the same brushes.
+/// Largest brush radius (m) an edit may have: the edit log's own limit (terrain crate).
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;

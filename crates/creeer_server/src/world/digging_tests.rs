@@ -18,7 +18,7 @@ fn wait(w: &mut ServerWorld, ada: EntityId, n: u32) {
 }
 
 /// Ada standing, holding the pickaxe (or nothing), and a point on the ground 1.2 m east of her.
-fn ada(pick: bool) -> (ServerWorld, EntityId, DVec3) {
+pub(super) fn ada(pick: bool) -> (ServerWorld, EntityId, DVec3) {
     let mut w = world();
     let ada = w.avatar_of("ada");
     wait(&mut w, ada, 60);
@@ -55,7 +55,7 @@ fn strike(w: &mut ServerWorld, ada: EntityId, at: DVec3) {
 }
 
 /// Every heap's mass (kg).
-fn heaps(w: &ServerWorld) -> f64 {
+pub(super) fn heaps(w: &ServerWorld) -> f64 {
     (w.items.laid.values())
         .filter(|(i, ..)| matches!(i, Item::Bulk(_)))
         .map(|(i, ..)| i.mass())
@@ -93,28 +93,6 @@ fn a_picks_blow_lays_a_heap_of_the_ground_it_broke() {
     strike(&mut w, ada, at);
     assert_eq!(w.items.laid.len(), 1);
     assert!(heaps(&w) > 1.9 * mass);
-}
-
-/// Two blows landing on the same aim point (a swing begun before the first dent was cut,
-/// as when two players strike the same spot): the second finds the ground under the aim
-/// point and digs it, instead of arriving in the dent's air and doing nothing.
-#[test]
-fn digging_the_same_point_twice_digs_twice() {
-    let (mut w, ada, at) = ada(true);
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
-    w.dig(ada, at, (&swing, Some(0)));
-    let pit = w.digging.pits.get(&spot(at)).expect("a ledger");
-    let (first_volume, first_heap) = (pit.volume, heaps(&w));
-    assert!(first_volume > 0.0 && first_heap > 0.0, "the first blow dug");
-    w.dig(ada, at, (&swing, Some(0)));
-    let pit = w.digging.pits.get(&spot(at)).expect("the same ledger");
-    assert!(
-        pit.volume > first_volume,
-        "the second blow dug nothing: {} m³ after {} m³",
-        pit.volume,
-        first_volume
-    );
-    assert!(heaps(&w) > first_heap, "no heap grew on the second blow");
 }
 
 /// A hole dug as wide as it grows leaves what its last blow owed (beyond the widest

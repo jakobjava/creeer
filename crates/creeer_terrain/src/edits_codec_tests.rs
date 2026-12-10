@@ -217,3 +217,33 @@ fn mesh_chunk_cost_does_not_grow_with_far_edits() {
         "far edits tax every chunk build: {empty_edits:.4} ms vs {far_edits:.4} ms"
     );
 }
+
+/// Replacing one edit any number of times retains replacement history bounded by the log
+/// (one stamp per edit), not by the number of replacements: a long digging session must
+/// not grow memory (or every snapshot clone) per blow landed.
+#[test]
+fn replacing_one_edit_many_times_keeps_its_history_bounded() {
+    let mut edits = Edits::default();
+    edits.push(Edit::Dig(Brush::Sphere {
+        center: DVec3::new(1.0, 2.0, 3.0),
+        radius: 1.0,
+    }));
+    for _ in 0..100_000 {
+        edits.replace(
+            0,
+            Edit::Dig(Brush::Sphere {
+                center: DVec3::new(1.0, 2.0, 3.0),
+                radius: 2.0,
+            }),
+        );
+    }
+    // One stamp per edit: a hundred thousand replacements of the one edit report it
+    // once, and nothing since the current sequence.
+    assert_eq!(edits.replaced_since(0, edits.len()), [0]);
+    assert_eq!(edits.replacement_seq(), 100_000);
+    assert!(
+        edits
+            .replaced_since(edits.replacement_seq(), edits.len())
+            .is_empty()
+    );
+}
