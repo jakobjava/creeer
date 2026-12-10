@@ -179,12 +179,17 @@ fn bark_normals_are_smooth_and_welded() {
             }
         }
     }
-    // At the base ring's angle-0 vertex (canonical (r, 0, 0) for solid (r, 0, 0)): its two
-    // facet normals sit ±18° off radial; the averaged normal is radial to < 1°.
+    // At the base ring's angle-0 vertex: its two facet normals sit ±18°
+    // off radial; the averaged normal is radial to < 1°. The ring radius
+    // is the area-exact 10-gon radius (ADR-00XX audit fixes H8): vertices
+    // sit at r·√(π/((n/2)·sin(2π/n))), not r.
+    let scale = (std::f64::consts::PI / (5.0 * (std::f64::consts::TAU / 10.0).sin())).sqrt();
     let vertex = bark
         .vertices
         .iter()
-        .find(|v| (Vec3::from(v.position) - Vec3::new(0.16, 0.0, 0.0)).length() < 1e-4)
+        .find(|v| {
+            (Vec3::from(v.position) - Vec3::new(0.16 * scale as f32, 0.0, 0.0)).length() < 1e-4
+        })
         .expect("the angle-0 base vertex");
     let n = Vec3::from(vertex.normal);
     assert!(
