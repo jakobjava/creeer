@@ -104,7 +104,21 @@ impl ServerWorld {
             let floor = done.centre - done.centre.normalize() * (REACH + WIDEST);
             let mut next = Pit::new(floor, done.owed().max(0.0));
             next.heap = done.heap;
-            self.digging.pits.entry(spot(floor)).or_insert(next);
+            // A pit already in the floor spot takes the owed volume (the heap from the
+            // cut already holds that mass: dropping it would double-count it, in the
+            // ground and in the heap both), and the heap if it has none of its own.
+            match self.digging.pits.entry(spot(floor)) {
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    e.insert(next);
+                }
+                std::collections::btree_map::Entry::Occupied(mut e) => {
+                    let occupant = e.get_mut();
+                    occupant.volume += next.volume;
+                    if occupant.heap.is_none() {
+                        occupant.heap = next.heap;
+                    }
+                }
+            }
         }
         let (lo, hi) = edit.brush().bounds();
         self.world
