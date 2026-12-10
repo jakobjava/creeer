@@ -1,9 +1,7 @@
-//! Saves: a world on a planet as a file, and the files of earlier versions read as they are
-//! now (migration).
+//! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 18** (G3.1): as 17, plus optional `SOLI`: each solid's current
-//! shape (recipe if untouched, else tagged cells), so an edited log comes
-//! back cuttable (ADR-00XX shape-truth); `PEOP` gains `hurt`/`blade_turned`.
+//! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an
+//! edited log comes back cuttable; ADR-00XX shape-truth); `PEOP` gains `hurt`/`blade_turned`.
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the
 //! `SolidCut::Plane` extent encoding change — oriented rectangles replace
 //! scalar-radius squares, the codec still decodes the old flag, ADR-0052).
