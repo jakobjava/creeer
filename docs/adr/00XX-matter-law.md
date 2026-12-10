@@ -91,22 +91,26 @@
 ## Validation
 
 - `cargo xtask fast`: file length, banned words, dependency direction, fmt and
-  clippy pass. Release tests: `creeer_sim` 231 passed (incl. both formerly
+  clippy pass. Release tests: `creeer_sim` 232 passed (incl. both formerly
   ignored law-2 tests now passing: invented hardness 90 MPa reaches the auger
-  gate; invented fracture energies 38 vs 80 J/m² plan smaller chips),
-  `creeer_materials` 14, `creeer_physics` 235. `creeer_server` 171 passed,
-  12 failed — the 12 are a strict subset of the base commit's 16 known
-  failures (proven by running the base: build-by-hand cluster, tree joints,
-  parked-stack bit-for-bit; LAWS known breaches). Four base failures now pass
-  (rim pole, crossing, stringer roll, play scenes).
+  gate; invented fracture energies 38 vs 80 J/m² plan smaller chips; a lawless
+  solid's strike refuses without panicking), `creeer_materials` 14,
+  `creeer_physics` 235, `creeer_building` green. `creeer_server` 175 passed,
+  12 failed — the 12 are a strict subset of the pre-merge base's 16 known
+  failures (build-by-hand cluster, tree joints, parked-stack bit-for-bit; LAWS
+  known breaches, proven by running both bases). Merged onto current `g3`
+  (dead-delete + strike-timing) for the review round; the one failure g3
+  exhibits that this branch does not is the stringer roll.
 - ADR-0048 pins hold: steel axe 241 J → spruce 15.3 mm, oak 9.9–11.5 mm bands,
   30 cm spruce in 10–40 played blows, bow-saw reach/strokes in band, chip depth
   equals the pre-0048 law where crushing governs (chert σ from data, 300 MPa).
-- Benches: `fell` 6 s notch 63% before and after (one after-run hitch at 55%
-  traced to a 343 ms frame spike; rerun identical). `knap`: 1 flake in 6 s
-  before, 0 in the 6 s window after but 5 by 16 s with the identical flake
-  ("3 × 2 × 1 cm, 30°, sharp") — stone surface values shifted the first
-  strike's dynamics inside the scripted window; knapping itself unchanged.
+- Benches: `fell` — on the pre-merge base the 6 s window reached "notch: 63%
+  through"; on current `g3` the same window ends before the first landed blow
+  (strike-timing cadence), and on this branch a tree is felled by 16 s
+  ("it goes over"). `knap`: 1 flake in 6 s on both bases; this branch 0 in the
+  6 s window but 5 by 16 s with the identical flake ("3 × 2 × 1 cm, 30°,
+  sharp") — stone surface values shifted the first strike's dynamics inside the
+  scripted window; knapping itself unchanged.
 - `cargo xtask loc --since d139e42`: production lines per crate in the report.
 
 ## Cost
