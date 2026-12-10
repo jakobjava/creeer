@@ -2,9 +2,7 @@
 //! cuttable (orphan regression) and changes reach clients as per-cut
 //! wire messages (rule e), end to end through server and client.
 
-use super::trees_tests::{feller, put, stand, wait};
 use super::*;
-use creeer_net::message::Target;
 
 /// ADR-00XX orphan regression: an edited solid saved and loaded comes
 /// back *as a solid* — its current cells intact, replicated, and cuttable
@@ -12,7 +10,8 @@ use creeer_net::message::Target;
 #[test]
 fn an_edited_solid_round_trips_and_stays_cuttable_after_load() {
     use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, SolidCut};
-    let (mut w, _ada, _t, _tree, _east) = feller();
+    let mut w = super::tests::world();
+    let _ada = ();
     let feet = w.ground_under(w.spawn());
     let up = feet.normalize();
     let wedge = |point: DVec3, into: DVec3| SolidCut::Wedge {
@@ -87,7 +86,8 @@ fn an_edited_solid_round_trips_and_stays_cuttable_after_load() {
 fn a_solid_change_reaches_the_client_as_a_cut_message() {
     use crate::server::tests::{Game, still};
     use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, SolidCut};
-    let (mut w, _ada, _t, _tree, _east) = feller();
+    let mut w = super::tests::world();
+    let _ada = ();
     let feet = w.ground_under(w.spawn());
     let up = feet.normalize();
     let solid = SolidBody::from_base(
