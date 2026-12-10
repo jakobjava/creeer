@@ -522,10 +522,14 @@ radius than capture.
 
 **Measured and rejected.** *Scoring capture by raw distance across metrics* (centre
 distance vs ray distance in one pool): a handrail the ray crossed (0.256 m) outranked the
-stringer the part was beside (0.356 m) and the guide seated the part in the wrong slot —
-centre capture now outranks ray capture outright. *Release on centre distance alone*:
-a part captured by the ray from 2 m would release the next frame (0.9 m > release) before
-travelling in; release now requires the ray off the slot too.
+stringer the part was beside (0.356 m) and the guide seated the part in the wrong slot.
+*Centre capture ranked ahead of ray capture*: the same handrail, beside the carried part
+(0.426 m), outranked the stringer aimed at dead-on (ray distance 0.000 m) — measured in
+the end-to-end test (`engaged (0,3)`, never guided in). Final rule: the aimed slot ranks
+first (the player's aim is the intent), centre capture is the fallback when aiming
+elsewhere. *Release on centre distance alone*: a part captured by the ray from 2 m would
+release the next frame (0.9 m > release) before travelling in; release now requires the
+ray off the slot too.
 
 **Validation.** Unit: capture/hysteresis/release, misaligned (90°) and unreachable
 (> placing reach) slots do not engage, own load never fills its slot. End-to-end
