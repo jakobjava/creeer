@@ -272,7 +272,9 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         450.0,
         Some(DVec3::Z),
     );
-    let wood = WorkMaterial::wood(4.0e6);
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law("spruce_green").expect("spruce law");
     let hit_side = log
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("side hit");
@@ -284,19 +286,22 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         }),
         hardness: 6.0e9,
         energy: 95.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
     // 1. Edge perpendicular to grain (+Y vs +Z) -> Notch!
-    let p_notch = plan_cut(&log, wood, hit_side, DVec3::NEG_X, DVec3::Y, axe).expect("notch");
+    let p_notch = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, axe).expect("notch");
     assert_eq!(p_notch.kind, WorkKind::Notch);
 
     // 2. Edge aligned with grain (+Z vs +Z) -> Cleave (stone-age plank splitting)!
-    let p_cleave = plan_cut(&log, wood, hit_side, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
+    let p_cleave = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
     assert_eq!(p_cleave.kind, WorkKind::Cleave);
 
     // 3. Grazing aim along bark surface -> Peel!
     let p_peel = plan_cut(
         &log,
-        wood,
+        &wood,
         hit_side,
         DVec3::new(-0.2, 0.0, 0.98).normalize(),
         DVec3::Y,
@@ -313,8 +318,11 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         profile: bow_saw.contact_profile(),
         hardness: bow_saw.hardness,
         energy: 60.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
-    let p_saw = plan_cut(&log, wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
+    let p_saw = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
     assert_eq!(p_saw.kind, WorkKind::Saw);
     // And bow_saw converts to a real Item whose head has a Toothed ContactProfile!
     let saw_item = bow_saw.to_item();
@@ -333,7 +341,7 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         2600.0,
         None,
     );
-    let chert_mat = WorkMaterial::stone(7.0e9, 200e6);
+    let chert_mat = densities.law("chert").expect("chert law");
     let rock_hit = rock
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("rock hit");
@@ -341,11 +349,12 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         profile: ContactProfile::Blunt { tip_radius: 0.015 },
         hardness: 3.5e7,
         energy: 40.0,
+        friction: densities.friction("chert", "chert").expect("chert pair"),
     };
     assert!(
         plan_cut(
             &rock,
-            chert_mat,
+            &chert_mat,
             rock_hit,
             DVec3::NEG_X,
             DVec3::Y,

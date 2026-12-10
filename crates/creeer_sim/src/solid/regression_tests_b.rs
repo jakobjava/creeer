@@ -78,7 +78,9 @@ fn m1_bore_never_cuts_wider_than_the_bit() {
 #[test]
 fn m1_cleave_run_is_bounded_by_the_energy_budget() {
     let mut log = stem(0.12, 0.6, 10);
-    let wood = WorkMaterial::wood(4.0e6);
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law("spruce_green").expect("spruce law");
     let hit = hit_at(DVec3::new(0.12, 0.0, 0.0), DVec3::X);
     // The ring radius is the bark radius at this hit; the fabricated hit
     // sits on it (vertices lie slightly outside after H8's area scaling,
@@ -92,8 +94,11 @@ fn m1_cleave_run_is_bounded_by_the_energy_budget() {
         }),
         hardness: 6.0e9,
         energy: 95.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
-    let plan = plan_cut(&log, wood, hit, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
+    let plan = plan_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
     assert_eq!(plan.kind, WorkKind::Cleave);
     let res = log.apply(plan.cut);
     assert!(res.changed);
@@ -117,7 +122,9 @@ fn m1_cleave_run_is_bounded_by_the_energy_budget() {
 #[test]
 fn m1_saw_kerf_is_bounded_by_the_blade_patch() {
     let mut log = stem(0.12, 0.6, 10);
-    let wood = WorkMaterial::wood(4.0e6);
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law("spruce_green").expect("spruce law");
     let hit = hit_at(DVec3::new(0.12, 0.0, 0.0), DVec3::X);
     let saw = WorkTool {
         profile: ContactProfile::Toothed {
@@ -128,8 +135,11 @@ fn m1_saw_kerf_is_bounded_by_the_blade_patch() {
         },
         hardness: 6.0e9,
         energy: 2000.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
-    let plan = plan_cut(&log, wood, hit, DVec3::NEG_X, DVec3::Z, saw).expect("saw");
+    let plan = plan_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Z, saw).expect("saw");
     assert_eq!(plan.kind, WorkKind::Saw);
     let res = log.apply(plan.cut);
     assert!(res.changed);

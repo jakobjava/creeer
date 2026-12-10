@@ -45,7 +45,9 @@ fn hit_at(point: DVec3, normal: DVec3) -> SolidHit {
 /// both panicked in the server strike path.
 #[test]
 fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
-    let wood = WorkMaterial::wood(4.0e6);
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law("spruce_green").expect("spruce law");
     let axe = WorkTool {
         profile: ContactProfile::Wedge(Edge {
             angle: 25.0_f64.to_radians(),
@@ -54,11 +56,14 @@ fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
         }),
         hardness: 6.0e9,
         energy: 95.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
     let kindling = stem(0.01, 0.04, 10);
     let plan = plan_cut(
         &kindling,
-        wood,
+        &wood,
         hit_at(DVec3::new(0.01, 0.0, 0.0), DVec3::X),
         DVec3::NEG_X,
         DVec3::Z,
@@ -77,10 +82,13 @@ fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
         },
         hardness: 6.0e9,
         energy: 60.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     };
     let plan = plan_cut(
         &splinter,
-        wood,
+        &wood,
         hit_at(DVec3::new(0.002, 0.0, 0.0), DVec3::X),
         DVec3::NEG_X,
         DVec3::Y,
