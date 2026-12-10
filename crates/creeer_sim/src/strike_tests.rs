@@ -134,6 +134,75 @@ fn a_light_tool_blows_sooner_than_a_heavy_one_and_the_saws_stroke_is_fastest() {
 }
 
 #[test]
+fn a_very_heavy_swing_blows_after_the_cycle_at_its_own_time() {
+    // A 60 kg rod 1.4 m long held by its end: the hands' spare acceleration is floored at
+    // 0.5 m/s² (carry::plan_spare), so the raise alone takes seconds: its blow falls after
+    // the 2 s cycle that gates ordinary swings. Client and server must agree on when:
+    // the span is the cycle or the blow plus a downswing to free the tool, whichever is
+    // longer, and the blow is drawn/heard at the blow, inside that span.
+    let heavy = swing_of(60.0, 1.4 / 3.0_f64.sqrt(), 0.7, 1.4);
+    assert!(heavy.to_blow() > CYCLE, "blow at {} s", heavy.to_blow());
+    let span = heavy.span();
+    assert!(span > heavy.to_blow(), "span {span} covers the blow");
+    assert_eq!(heavy.progress(heavy.to_blow()), Some(1.0));
+    assert_eq!(heavy.progress(-0.1), None);
+    assert_eq!(heavy.progress(span), None);
+    let mid_raise = heavy.progress(0.5 * heavy.raise).unwrap();
+    assert!((-1.0..0.0).contains(&mid_raise), "raising: {mid_raise}");
+    let mid_strike = heavy.progress(heavy.raise + 0.5 * heavy.strike).unwrap();
+    assert!((mid_strike - 0.25).abs() < 1e-12, "spin builds evenly: {mid_strike}");
+    let freeing = heavy.progress(heavy.to_blow() + 0.5 * (span - heavy.to_blow())).unwrap();
+    assert!((1.0..2.0).contains(&freeing), "freeing: {freeing}");
+    // An ordinary tool's span is the cycle, unchanged.
+    let axe = swing(&rod(1.0, 0.65));
+    assert_eq!(axe.span(), CYCLE);
+    assert_eq!(axe.progress(axe.to_blow()), Some(1.0));
+}
+
+#[test]
+fn a_point_carried_with_a_turning_body_keeps_its_place_on_it() {
+    use creeer_math::Frame64;
+    use creeer_math::glam::{DQuat, DVec3};
+    // A point 1 m out on a body that turns 90° about z and moves 2 m along x: carried
+    // translation-only it would sit at (3, 0, 0); on the body it is at (2, 1, 0).
+    let was = Frame64::new(DVec3::new(1.0, 0.0, 0.0), DQuat::IDENTITY);
+    let now = Frame64::new(
+        DVec3::new(3.0, 0.0, 0.0),
+        DQuat::from_rotation_z(std::f64::consts::FRAC_PI_2),
+    );
+    let point = DVec3::new(2.0, 0.0, 0.0);
+    let carried = carried_to(point, was, now);
+    assert!(
+        (carried - DVec3::new(3.0, 1.0, 0.0)).length() < 1e-9,
+        "carried to {carried}"
+    );
+    // Unmoved body: the point stands.
+    assert_eq!(carried_to(point, was, was), point);
+}
+
+#[test]
+fn a_wrong_prediction_is_replaced_and_never_sounded_twice() {
+    // Predicted landed, server agrees: nothing more.
+    assert_eq!(correction(Some(true), false), BlowCorrection::Agrees);
+    // Predicted miss, server agrees: nothing more.
+    assert_eq!(correction(Some(false), true), BlowCorrection::Agrees);
+    // Predicted miss (a whoosh is sounding), server landed: stop the whoosh, sound the blow.
+    assert_eq!(
+        correction(Some(false), false),
+        BlowCorrection::ReplaceWhoosh
+    );
+    // Predicted landed (its thud has sounded and cannot be recalled), server missed:
+    // no second sound is added.
+    assert_eq!(
+        correction(Some(true), true),
+        BlowCorrection::AlreadySounded
+    );
+    // Nothing sounded yet: the report sounds alone (the pending path).
+    assert_eq!(correction(None, false), BlowCorrection::SoundAlone);
+    assert_eq!(correction(None, true), BlowCorrection::SoundAlone);
+}
+
+#[test]
 fn a_blow_conserves_momentum_and_bounces_by_its_restitution() {
     // Equal effective masses, no bounce: half the speed's momentum each.
     let j = impulse(10.0, 2.0, 2.0, 0.0);
