@@ -285,7 +285,7 @@ The order follows dependencies: materials first (everything needs their properti
   
   (One ADR a sub-phase, as they were written; the plan first grouped them differently.)
   
-  Validation reports go in `docs/physics/`.
+  Validation reports go in `docs/validation/`.
 
 ## Budgets at a glance (min-spec, per 60 Hz tick)
 

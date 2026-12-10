@@ -151,7 +151,7 @@ The user found holding "absolutely horrible" (things floated, were not held in t
 
 ### G2.11 Playability (after the user's review, 2026-11-13)
 
-The user found the game buggy, bad-looking, bad to play and not fun, and asked for almost everything the player interacts with to be massively improved, the bridge first, with The Enjenir as an orientation for building. Its plan, streams and rules: `docs/playability-plan.md`.
+The user found the game buggy, bad-looking, bad to play and not fun, and asked for almost everything the player interacts with to be massively improved, the bridge first, with The Enjenir as an orientation for building. Its plan, streams and rules: `docs/milestones/playability-plan.md`.
 
 ## Order
 

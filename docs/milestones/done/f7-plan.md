@@ -101,7 +101,7 @@ Each scenario's hash is checked against its golden value on every OS in CI (dete
 - Every validation suite green on Windows, Linux and macOS (CI).
 - Every budget met: on the development machine (`cargo xtask perf`, Windows), and on Linux on the same machine where it can be measured (a container), macOS from CI's report.
 - Every stress scenario's hash identical on the three OSes.
-- A validation report `docs/physics/f7-validation.md`; plan.md's F7 row; `docs/future-improvements.md` current.
+- A validation report `docs/validation/f7-validation.md`; plan.md's F7 row; `docs/future-improvements.md` current.
 - Demo and review with the user, then squash-merge `f7` into main as "F7".
 
 ## Budgets at a glance

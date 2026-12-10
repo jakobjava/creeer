@@ -1,6 +1,6 @@
 # G2P validation report (tick time, G2.11 A6)
 
-What changed in the physics for G2P's work brought forward into G2.11 (`docs/g2p-plan.md`), and what proves it. Every other physics test passes at its present tolerance (`cargo test -p creeer_physics`, 235 tests with this report's own, the solver's golden hashes among them).
+What changed in the physics for G2P's work brought forward into G2.11 (`docs/milestones/done/g2p-plan.md`), and what proves it. Every other physics test passes at its present tolerance (`cargo test -p creeer_physics`, 235 tests with this report's own, the solver's golden hashes among them).
 
 ## A body put into the world inside another (ADR-0005, amended in G2.11)
 
@@ -16,7 +16,7 @@ What changed in the physics for G2P's work brought forward into G2.11 (`docs/g2p
 
 The tenth allowed above m·g·d is the limit recorded in ADR-0005: what a new body's contacts still hold after its first step (21 % of a 13.4 cm overlap after one 60 Hz step) is the motion's, here 0.47 J, 5 % of the lift.
 
-**In the play scene** (`creeer_server/src/play/break_probe.rs`): across *log_bridge*'s breaking tick the world's energy rose from 4,299 J to 388,487 J before the change; after it, it only falls (the audit: `docs/g2p-plan.md`).
+**In the play scene** (`creeer_server/src/play/break_probe.rs`): across *log_bridge*'s breaking tick the world's energy rose from 4,299 J to 388,487 J before the change; after it, it only falls (the audit: `docs/milestones/done/g2p-plan.md`).
 
 ## What a solve that ran out of iterations leaves (ADR-0005, amended in G2.11)
 

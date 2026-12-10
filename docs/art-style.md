@@ -2,7 +2,7 @@
 
 **Factorio's vibe, in 3D.** This file is the authority on how Creëer looks. Every asset, shader, effect and UI element is made to it. It changes only with the user's approval, recorded in the changelog at the end. plan.md's pillar: *"Factorio-like. Stylised, readable, softly textured, strong colours per material. Real, smooth shapes: never blocky, voxel-like or low-poly. Grounded and industrial, never futuristic. Stylised in its surfaces and palette, not photographic."*
 
-Status: written 2026-10-18, before G1. Its palette and checks are implemented in G1.3 (`docs/g1-plan.md`, ADR-0026); until then the rules apply to whatever is made. Models are made in Blender (`docs/blender-mcp.md`).
+Status: written 2026-10-18, before G1. Its palette and checks are implemented in G1.3 (`docs/milestones/done/g1-plan.md`, ADR-0026); until then the rules apply to whatever is made. Models are made in Blender (`docs/blender-mcp.md`).
 
 **In short, what Creëer is not:**
 - **Not blocky or voxel-like.** No Minecraft geometry: no cubes as the world's unit, no stair-stepped ground, no blocky people. Surfaces are smooth and shapes are real (§1, pillar 9).
@@ -238,7 +238,7 @@ The server keeps each object's age (its exposure so far, the rate it ages at now
   - **Later wearables** come with what the player can make: for example the jetpack (two small nitrogen bottles on a harness frame, on the back), a respirator for dust and gases, insulated or fire-resistant suits, armour, and a pressure suit for vacuum (EVA, G8), in the style of real ones. Each has real properties (mass, insulation, protection, pockets) in the simulation, from G1.6 (items) and G9 (needs) on.
   - **The face** is the base mesh's, a real face at a level of detail soft enough to read at play distance, with no fine detail that would look uncanny up close.
   - **Proportions.** Those of a real man of normal weight (§2), neither broad nor muscular, in workwear that sits close: the coverall about 1.4 cm off the skin, the jacket 2.2 cm. Cloth hangs rather than following the body in: from the chest, the shoulders and the seat; the sleeves and trouser legs nearly straight from their widest point; across between the legs (the user: "perfectly morphed around the body"). Gloves and boots are chunky. They read as a person in workwear from 50 m and as a silhouette at 64 px.
-  - **The bones** are the ragdoll's fifteen segments, one bone per segment, so the drawn body is the simulated one (`docs/g1-plan.md`; ADR-0026). The body and every wearable are skinned on them, smooth across the joints, never a set of separate blocks.
+  - **The bones** are the ragdoll's fifteen segments, one bone per segment, so the drawn body is the simulated one (`docs/milestones/done/g1-plan.md`; ADR-0026). The body and every wearable are skinned on them, smooth across the joints, never a set of separate blocks.
   - **Things held** are separate models attached to a bone: from G1.4, the tool in hand.
 - **Tools.** Wooden handles (`timber`, darkened with use), forged steel heads (`steel` with wear), simple and sturdy. Their outlines differ: pick, axe, shovel and saw are unmistakable. These four are the creative kit. Tools that players make (G1.6d) are drawn procedurally from their pieces: the head in its rock's or metal's colour, the haft in `timber`, and the binding.
 - **Trees.** Masses of foliage in clumps, not individual leaves; dark undersides from AO; bark with vertical detail. Stumps and cut ends in `wood_cut`. Species are told apart by shape first (spruce cone, pine umbrella, birch's white trunk, oak's broad crown), colour second.
@@ -269,7 +269,7 @@ In Factorio's spirit, not a copy of it.
 
 - **Raised and bevelled** buttons and panels with a 1 px light and dark edge; no rounded pill shapes, no glassy blur.
 - **Dense tooltips with real numbers:** mass, volume, composition, temperature, strength, in SI units with the unit dimmed. Numbers in tabular figures.
-- **One font family**, a clear sans with tabular figures (chosen and bundled in G11; until then the HUD uses egui's own, `docs/g1-plan.md` G1.9).
+- **One font family**, a clear sans with tabular figures (chosen and bundled in G11; until then the HUD uses egui's own, `docs/milestones/done/g1-plan.md` G1.9).
 - **The HUD** stays in the corners and edges; the centre of the screen belongs to the world.
 
 ## 11. Keeping the style from drifting

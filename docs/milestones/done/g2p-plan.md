@@ -1,7 +1,7 @@
 # G2P plan: tick time (the A6 stream of G2.11)
 
 Status: **done/merged** (written 2026-11-13, at the start of the stream, as plan.md's G2P asks).
-**Landed:** `main` "G2: building system, playability & G2P" (`6543bd4`, 2026-12-06), including the revised G2P TGS pass (plan.md G2P, revised 2026-12-01). The dated notes below record the state at writing. G2.11's pass (2026-11-14) found and fixed the breaking tick's cause, energy from nothing; its gates are not met, and what remains is measured below ("What comes next"). 2026-11-15: how wood breaks applied, and a nail pulled now yields and draws out (Part 1b). 2026-11-30: the baseline after `2b566c3` measured, and P1's rest taken apart (Part 3); its next steps wait on the user. Branch `g2`. This plan covers the parts of G2P that G2.11 brought forward (`docs/playability-plan.md`, stream A6): P3's *log_bridge* breaking tick and P1's loose poles at rest. The rest of G2P (P2's second pass, P1's ragdolls and piles, *builders*' and *drop*'s worst ticks) keeps plan.md's order and is planned when it starts.
+**Landed:** `main` "G2: building system, playability & G2P" (`6543bd4`, 2026-12-06), including the revised G2P TGS pass (plan.md G2P, revised 2026-12-01). The dated notes below record the state at writing. G2.11's pass (2026-11-14) found and fixed the breaking tick's cause, energy from nothing; its gates are not met, and what remains is measured below ("What comes next"). 2026-11-15: how wood breaks applied, and a nail pulled now yields and draws out (Part 1b). 2026-11-30: the baseline after `2b566c3` measured, and P1's rest taken apart (Part 3); its next steps wait on the user. Branch `g2`. This plan covers the parts of G2P that G2.11 brought forward (`docs/milestones/playability-plan.md`, stream A6): P3's *log_bridge* breaking tick and P1's loose poles at rest. The rest of G2P (P2's second pass, P1's ragdolls and piles, *builders*' and *drop*'s worst ticks) keeps plan.md's order and is planned when it starts.
 
 ## Why
 
@@ -133,7 +133,7 @@ The bridge-site stream measured people on *bridge_demo*'s deck at 228,742 Newton
 
 Merged with the wood fix, one gate failed: the bridge site's builder holding a 4 kg post at the built footbridge (`client::bridge_bench`) knocked 16 or more deck nails out in one server tick, pulled with 583–1,616 N against 706 N, and her client predicted the pieces (514 Newton iterations a tick against a ceiling of 52). A nail's withdrawal was checked after the step and let go at once: a strike carried many nails past their capacity in one step before any gave, each taking only its elastic energy. Until the wood was fixed, the joints' damping (120 % of critical) had carried most of each fast pull.
 
-Now a fastener pulled yields within the step at what it holds and draws out along a falling curve, lets go at a slip, and its work is plastic work (ADR-0033, G2.11 amendment; validated in `docs/physics/g2p-validation.md`). The builder's client: 47 and 47 Newton iterations (worst, p99) lossless, 48 and 44 over the slow link, within the gate (52, 52; 53, 49).
+Now a fastener pulled yields within the step at what it holds and draws out along a falling curve, lets go at a slip, and its work is plastic work (ADR-0033, G2.11 amendment; validated in `docs/validation/g2p-validation.md`). The builder's client: 47 and 47 Newton iterations (worst, p99) lossless, 48 and 44 over the slow link, within the gate (52, 52; 53, 49).
 
 ## Part 2: G2P performance pass (2026-11-30)
 
