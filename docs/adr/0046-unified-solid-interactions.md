@@ -155,3 +155,30 @@ felled foliage is per-branch leaf-card clusters from the standing builder, not s
 whole-crown variant mesh (a bucked crowned part keeps its branches' clusters; whole-mesh
 slicing needs the W3-9 born-solid crown); aim above a crown split still approximates the
 leaders with the spine line (W3-12 owns one aim).
+
+**End grain (render-only, from the stored pith axis).** A stem solid carries its pith axis
+(`SolidBody::pith`: body-local centreline points, index-aligned with the base rings, grown
+centreline plus lean eccentricity at build, shifted by every translate and cloned by every
+fragment — ARCH §1.1(f)). Cut faces mesh as `Grain::EndGrain`: each vertex carries the pith
+point at its height along the grain (interpolated on that axis), and the shader draws growth
+rings about it at the species' ring width (`Growth::ring_width` in `flora/trees.ron`:
+spruce 1.8 mm, pine 2.2 mm, birch 2.8 mm, oak 1.6 mm — a 30 cm spruce is ~80 rings), light
+earlywood with a thin dark latewood band, darker heartwood inside the radius at
+`outer − Growth::sapwood`, paler sapwood to the bark ring of `Growth::bark` thickness.
+Split faces (normal across the grain) show long grain: the same ring cylinders sliced
+lengthways, zoned the same way by radius. Both sides of a sever read the same stored axis,
+so their rings meet. The axis is presentation data: it rides the spec codec as a trailing
+field (pre-pith payloads derive it from the rings), and no mass/collision/cutting law reads
+it. `agent/w3-shape-truth` adds Split/Knapped face tags in parallel; until it merges, cut
+wood is `FaceSurface::CutWood` and the pith axis above is the stem-local frame those tags
+will share (one-line merge note recorded here as requested).
+
+**Validation.** Sim: skeleton centreline/bow contract, Leonardo in the archetype frame,
+promoted-stem section centroid/area exact on the centreline, stored-pith matching across a
+sever + codec roundtrip (`trees::tests`). Client: promoted surface vs the rendered mesh's
+actual LOD0 vertices within that mesh's peak-to-valley fluting + sag (`solid_end_grain`
+tests), felled clusters are the standing builder at one anchor (render test), LOD bands =
+standing cross-fade midpoints. Benches (`--play-bench fell --seconds 6`, same machine):
+g3 base frame p50 21–24 ms, HEAD 23 ms (second runs; first HEAD run cold-started at 42 ms);
+aim p50 0.33 → 0.65 ms (segment aim, allocation-free); server tick p50 unchanged 0.11 ms.
+Planet surface shots before/after in the run's `target/agent-tmp/`.
