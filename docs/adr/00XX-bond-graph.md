@@ -95,6 +95,34 @@
 | A law-free fallback strength (`t_peak` default) for density-less worlds | LAWS 2: a missing property is a data gap, not a code constant | Topology-only derivation (`*_with_law(None)`); the tick refuses. |
 | Keeping `MIN_LINK_AREA` as the bond-existence test | M3 strand test: 0.8 mm² at spruce tension holds newtons and must link | Area > 0 is the derivation; strength, not area, decides survival under load. |
 
+## Validation
+
+- `cargo xtask fast`: file length, banned words, dependency direction, fmt
+  and clippy pass. Release tests: `creeer_sim` 249 passed (241 at the
+  step-0 baseline after fixing three pre-existing test-compile breaks,
+  +6 bond-graph tests, +1 48-cell timing test, +1 v19 fixture test);
+  `creeer_server` 178 passed, 12 failed — the identical 12 that fail on
+  the base commit (build-by-hand cluster, tree joints, parked stack;
+  LAWS known breaches, proven by running both). The base tip also failed
+  the file-length step (`solids.rs` 413 lines) and did not compile its
+  tests (3 sim + 2 server errors from the W3-0/W3-1 merges); both are
+  fixed here mechanically and recorded in the agent report.
+- Sever-by-load: the notched spruce stem (depth 0.26 m wedge at the bonded
+  interface) severs under 5.93 kN at 0.252 m eccentricity with no blow;
+  the centred twin and the twice-strength-law twin do not sever, bracketing
+  section utilisation in (1, 2). Server commit splits the entity, drops
+  the holder, and conserves mass to <1e-9 kg.
+- Cost: a 48-cell stem's bonds + components + full tick sweep measures
+  0.45 ms per call (200 repetitions, release). `--play-bench fell` server
+  tick p50 0.12 ms before and after (worst-tick varies 1–11 ms run to run
+  on this machine; no regression signal); `knap` still takes its flake.
+- Lines: ARCHITECTURE estimated +200 for this row; the branch is +529 net
+  production lines in the owned sim/server files (new `bonds.rs` 327,
+  `bonds_tick.rs` 173, `spec_codec.rs` 148 incl. the 36-line `SolidSpec`
+  codec moved out of `codec.rs`, server helper 51; deleted binary path
+  −160 in `section.rs`). The overage is the §1.3 type + codec + tick the
+  row asked for, recorded here for the lead to accept.
+
 ## Limits
 
 - `damage` is 0 or 1 and `slip` is 0 in W3-2; cohesive softening between
