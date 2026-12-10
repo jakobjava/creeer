@@ -1,7 +1,7 @@
 # ADR-0010: Thermal networks
 
 - **Status:** Accepted (2026-10-17)
-- **Context:** F6.2 (`docs/f6-plan.md`). Parts heat and cool: by conduction through each other and their joints, by convection to air and water, by radiation to each other, the sky, deep space and fires; they melt; heat comes from other domains (Joule heating, friction, reactions, plastic work). Heat must change what structures do (a heated member lengthens and weakens). Budget: 20,000 nodes at 20 Hz within 0.5 ms per 60 Hz tick on the minimum-spec CPU (1.5 ms per 20 Hz step, projected as measured / 0.5).
+- **Context:** F6.2 (`docs/milestones/done/f6-plan.md`). Parts heat and cool: by conduction through each other and their joints, by convection to air and water, by radiation to each other, the sky, deep space and fires; they melt; heat comes from other domains (Joule heating, friction, reactions, plastic work). Heat must change what structures do (a heated member lengthens and weakens). Budget: 20,000 nodes at 20 Hz within 0.5 ms per 60 Hz tick on the minimum-spec CPU (1.5 ms per 20 Hz step, projected as measured / 0.5).
 
 ## Decision
 

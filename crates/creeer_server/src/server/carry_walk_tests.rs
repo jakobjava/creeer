@@ -43,11 +43,11 @@ fn walk_and_stop(b: &mut Builder, speed: f64) -> (f64, f64) {
 
 /// A post stood up in its hole, set (P) while held, and held through its 8 s of backfilling, as
 /// the player sets one (`build_flow_tests.rs`): its holder should stay where she stood, within
-/// 2 cm. She slides back about 0.3 m: the walk's damper alone holds a standing body, and gives
-/// way to the steady pull of the hands. Soles holding her where she stands mended it, and moved
-/// B's building tests and the prediction's gates (ADR-0042, Measured and rejected).
+/// 2 cm. She used to slide back about 0.3 m: the walk's damper alone held a standing body, and
+/// gave way to the steady pull of the hands (ADR-0042, decision 3). Measured 2026-12-10 she
+/// stays within the 2 cm gate, so it runs in the default suite
+/// (`docs/audits/ignored-tests.md`); ADR-0042's rejected soles fix stays rejected.
 #[test]
-#[ignore = "fails: a holder slides back 0.3 m holding through work (ADR-0042, open)"]
 fn holding_a_post_through_its_backfilling_its_holder_stays_put() {
     let mut b = Builder::new();
     let mouth = b.ground(1.3, 0.0);
@@ -74,7 +74,7 @@ fn holding_a_post_through_its_backfilling_its_holder_stays_put() {
 }
 
 #[test]
-#[ignore = "measures walking and stopping with a 27 kg pole: by hand"]
+#[ignore = "slow: measures walking and stopping with a 27 kg pole: by hand"]
 fn measure_walking_and_stopping_with_a_heavy_pole() {
     for speed in [1.4, 3.0] {
         let mut empty = Builder::new();

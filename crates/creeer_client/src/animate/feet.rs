@@ -27,9 +27,14 @@ pub struct Foot {
     /// Where it stands (on the ground, under its ankle) and the ground's normal there.
     pub plant: DVec3,
     pub normal: DVec3,
-    /// Where it lifted from, for its swing.
+    /// The way the foot points where it stands (its forward, on the ground): a planted foot
+    /// keeps this until it lifts, however the body turns over it, as a sole grips the ground
+    /// and does not spin in place (2026-12-10; before, it turned with the body's heading).
+    pub facing: DVec3,
+    /// Where it lifted from, for its swing, and the way it pointed there.
     pub lifted: DVec3,
     pub lifted_normal: DVec3,
+    pub lifted_facing: DVec3,
     /// On the ground now.
     pub down: bool,
     /// Lifted flat, from standing (the first step setting off): it leaves the ground without
@@ -57,13 +62,15 @@ pub enum Through {
 }
 
 impl Foot {
-    /// A foot standing at `at` on ground of normal `n`, walking.
-    pub fn planted(at: DVec3, n: DVec3) -> Self {
+    /// A foot standing at `at` on ground of normal `n`, pointing `facing`, walking.
+    pub fn planted(at: DVec3, n: DVec3, facing: DVec3) -> Self {
         Self {
             plant: at,
             normal: n,
+            facing,
             lifted: at,
             lifted_normal: n,
+            lifted_facing: facing,
             down: true,
             from_rest: false,
             duty: super::gait::WALK_DUTY,
@@ -75,13 +82,15 @@ impl Foot {
     }
 
     /// The foot at its point of the stride `along` (0 where it lands) aiming to land at
-    /// `landing` (on ground of normal `n`): its sole's point under the ankle, the normal it is
-    /// turned to, and where it is through its step.
+    /// `landing` (on ground of normal `n`), the person facing `forward`: its sole's point under
+    /// the ankle, the normal it is turned to, and where it is through its step. Landing, it
+    /// points the way faced then, and keeps that way while it stands.
     pub fn step(
         &mut self,
         along: f64,
         gait: &Gait,
         landing: (DVec3, DVec3),
+        forward: DVec3,
         up: DVec3,
     ) -> ((DVec3, DVec3), Through) {
         if self.down && along < self.duty {
@@ -91,14 +100,16 @@ impl Foot {
             );
         }
         if self.down {
-            (self.lifted, self.lifted_normal) = (self.plant, self.normal);
+            (self.lifted, self.lifted_normal, self.lifted_facing) =
+                (self.plant, self.normal, self.facing);
             self.down = false;
             self.lift_at = along;
             self.lift = LIFT.0 + (LIFT.1 - LIFT.0) * gait.running;
             (self.aimed, self.swung) = (landing, 0.0);
         } else if along < self.lift_at {
-            // The stride come round: down where it was aimed.
+            // The stride come round: down where it was aimed, pointing the way faced now.
             (self.plant, self.normal) = self.aimed;
+            self.facing = forward;
             self.down = true;
             self.from_rest = false;
             self.duty = gait.duty;
@@ -139,28 +150,32 @@ const TOE_OFF: f64 = 0.8;
 pub const HEEL_EDGE: f64 = -0.111;
 pub const TOE_EDGE: f64 = 0.143;
 
-/// The ankle and the sole's normal for a foot whose point under the ankle is `point`, on ground
-/// of normal `n`, the person facing `forward`, `through` its step: rolling on its
-/// heel as it lands, flat, then rising onto its toe until it leaves the ground, and in the air
-/// turning from toe-down to toe-up (lifted `from_rest`, from flat).
+/// The ankle, the sole's normal and the way ahead for a foot whose point under the ankle is
+/// `point`, on ground of normal `n`, `through` its step: rolling on its heel as it lands, flat,
+/// then rising onto its toe until it leaves the ground, and in the air turning from toe-down to
+/// toe-up (lifted `from_rest`, from flat). On the ground it points `from` (the way it landed:
+/// a planted sole does not turn under the body); in the air it turns from `from` (as it lifted)
+/// to `to` (the way faced) through the swing, as a foot is placed stepping round.
 pub fn rolled(
     side: usize,
     point: DVec3,
     n: DVec3,
-    forward: DVec3,
+    from: DVec3,
+    to: DVec3,
     through: Through,
     from_rest: bool,
-) -> (DVec3, DVec3) {
+) -> (DVec3, DVec3, DVec3) {
     use creeer_math::glam::DQuat;
     let a = creeer_sim::character::bones::joints()[super::skeleton::ANKLE[side]].2;
     let under = DVec3::new(a.x, 0.0, a.z);
-    let ahead = (forward - n * forward.dot(n)).normalize_or(forward);
-    let side_axis = n.cross(ahead);
-    // The foot flat: x along its side, y the ground's normal, z ahead.
-    let flat = |v: DVec3| side_axis * v.x + n * v.y + ahead * v.z;
-    // Pitched by `pitch` about its sole's edge at `edge` along it: toe up turns ahead towards
-    // the normal, about the foot's −x.
-    let pitched = |pitch: f64, edge: f64| {
+    let on = |forward: DVec3| (forward - n * forward.dot(n)).normalize_or(forward);
+    let (ahead_from, ahead_to) = (on(from), on(to));
+    // The foot pitched for a given way ahead (`ahead`): flat, x along its side, y the ground's
+    // normal, z ahead; pitched by `pitch` about its sole's edge at `edge` along it: toe up
+    // turns ahead towards the normal, about the foot's −x.
+    let pitched = |ahead: DVec3, pitch: f64, edge: f64| {
+        let side_axis = n.cross(ahead);
+        let flat = |v: DVec3| side_axis * v.x + n * v.y + ahead * v.z;
         let pivot = DVec3::new(a.x, 0.0, edge);
         let turn = DQuat::from_axis_angle(-side_axis, pitch);
         (
@@ -171,29 +186,32 @@ pub fn rolled(
     let u = match through {
         Through::Stance(u) => u,
         Through::Swing(s) => {
-            // In the air: from as it left the ground (on its toe) to as it will meet it (on its
-            // heel).
+            // In the air: from as it left the ground (on its toe, pointing as it lifted) to as
+            // it will meet it (on its heel, pointing the way faced), turning through the swing.
             let eased = s * s * (3.0 - 2.0 * s);
+            let ahead = ahead_from.lerp(ahead_to, eased).normalize_or(ahead_from);
             let (left, left_n) = if from_rest {
-                pitched(0.0, 0.0)
+                pitched(ahead, 0.0, 0.0)
             } else {
-                pitched(-TOE_OFF, TOE_EDGE)
+                pitched(ahead, -TOE_OFF, TOE_EDGE)
             };
-            let (meets, meets_n) = pitched(HEEL_STRIKE, HEEL_EDGE);
+            let (meets, meets_n) = pitched(ahead, HEEL_STRIKE, HEEL_EDGE);
             return (
                 left.lerp(meets, eased),
                 left_n.lerp(meets_n, eased).normalize_or(n),
+                ahead,
             );
         }
     };
-    if u < 0.12 {
-        pitched(HEEL_STRIKE * (1.0 - u / 0.12), HEEL_EDGE)
+    let (ankle, normal) = if u < 0.12 {
+        pitched(ahead_from, HEEL_STRIKE * (1.0 - u / 0.12), HEEL_EDGE)
     } else if u < 0.5 {
-        pitched(0.0, 0.0)
+        pitched(ahead_from, 0.0, 0.0)
     } else {
         let x = (u - 0.5) / 0.5;
-        pitched(-TOE_OFF * x * x, TOE_EDGE)
-    }
+        pitched(ahead_from, -TOE_OFF * x * x, TOE_EDGE)
+    };
+    (ankle, normal, ahead_from)
 }
 
 /// Where a foot standing at `spot` lands, `ahead` of it on the ground: shortened, on ground

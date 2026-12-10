@@ -18,7 +18,7 @@ index 0000000..44882c9
 +++ b/crates/creeer_physics/src/structure/brittle_tests.rs
 @@ -0,0 +1,101 @@
 +//! Brittle members break where their stress reaches their strength (G2.11; `plastic.rs`'s
-+//! module docs; `docs/physics/g2p-validation.md`): ASTM D143's static bending test of a small
++//! module docs; `docs/validation/g2p-validation.md`): ASTM D143's static bending test of a small
 +//! clear specimen, on green spruce as the materials table gives it.
 +//!
 +//! ASTM D143: a 50 × 50 mm bar on a 710 mm span, loaded at its middle until it breaks; its
@@ -141,7 +141,7 @@ index 5fe12cf..f3a3beb 100644
  //! on at it until it breaks, where a real bar would lose strength at its narrowest point.
 +//!
 +//! **Brittle members** (a material with no elongation at break: wood, stone, concrete, glass,
-+//! ice; G2.11, `docs/physics/g2p-validation.md`) break in bending at σ·W, the elastic section
++//! ice; G2.11, `docs/validation/g2p-validation.md`) break in bending at σ·W, the elastic section
 +//! modulus (bh²/6 for a rectangle), not the plastic one: a modulus of rupture is the stress at
 +//! failure as if the beam were elastic to the end (*Wood Handbook* ch. 5, ASTM D143), and on Z
 +//! a plank carried 1.5 times its breaking moment. Their dashpot stays in series: what it adds

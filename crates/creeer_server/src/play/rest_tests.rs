@@ -48,7 +48,7 @@ fn a_felled_trunk_alone_on_the_terrain_comes_to_rest() {
 /// The gate (G2.0): *lumberjack* played, then left alone, every felled part asleep within 5 s
 /// of the last blow. Measured by hand: 40 s of play. Not met yet (ADR-0024, "G2.0: rest").
 #[test]
-#[ignore = "measured by hand: the whole scene"]
+#[ignore = "broken: trunk 7 (231 kg) is still awake 15.0 s after the last blow, creeping 1.4 mm/s (gate: every part asleep within 5 s)"]
 fn lumberjack_s_trunks_sleep_within_5_s_of_the_last_blow() {
     let s = scene("lumberjack").expect("the scene");
     let terrain = terrain();

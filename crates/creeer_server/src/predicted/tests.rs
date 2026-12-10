@@ -1,7 +1,7 @@
 //! (G1.2e, ADR-0025.) The player's own avatar predicted as it walks into things: crates in
 //! its path, with the bodies near it predicted too. What the server knows and the client does
 //! not shows as a correction; the gate is corrections over 1 cm ≤ 1 % of them on a lossless
-//! link (`docs/g1-plan.md`).
+//! link (`docs/milestones/done/g1-plan.md`).
 
 use crate::server::tests::Game;
 use crate::world::tests::world;
@@ -159,7 +159,7 @@ fn a_body_resting_on_a_structure_is_not_predicted() {
 }
 
 #[test]
-#[ignore = "measures the corrections walking into crates and the client's cost"]
+#[ignore = "slow: measures the corrections walking into crates and the client's cost"]
 fn measure_walking_into_crates() {
     for (name, link) in [("lossless", None), ("slow, lossy", Some(slow()))] {
         for placement in 0..PLACEMENTS {

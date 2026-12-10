@@ -1,11 +1,12 @@
 //! The player's own load drawn where the server's hands will bring it (G2.10, ADR-0036). The
 //! server draws it at its pose a round trip after the player aimed it; so the client steps the
-//! hands' law for aimed things (`carry::aimed_step`: straight to the hold, as fast as hands
-//! move and turn) on each input it sends, as the server will when the input arrives, and draws
-//! the load moved on by how far that law took it from the input the server had applied at the
-//! moment drawn (each snapshot says which: `Snapshot::last_input`) to the newest. Where the
-//! server follows the law, the drawn load glides as the server's will, a round trip early, and
-//! comes to the server's without a jump.
+//! hands' steered law (straight to the hold at the grip-equilibrium speeds, `creeer_sim::carry`)
+//! on each input it sends, as the server will when the input arrives, and draws the load moved
+//! on by how far that law took it from the input the server had applied at the moment drawn
+//! (each snapshot says which: `Snapshot::last_input`) to the newest, tethered at the display
+//! (`free_step` below) where the server's load is blocked. Where the server follows the law
+//! in free space, the drawn load glides as the server's will, a round trip early, and comes
+//! to the server's without a jump.
 //!
 //! (Drawn at the newest hold at once, the load jumped there and the server's came on behind at
 //! the hands' speed, drawn up to 2.5 m apart as the view swept from the ground to the sky; and a
@@ -68,7 +69,11 @@ fn stepped(
             let (fastest, brake, max_turn) = if one_hand {
                 (carry::LIGHT_FASTEST, carry::LIGHT_BRAKE, carry::LIGHT_TURN)
             } else {
-                (carry::FASTEST, carry::STEERED_BRAKE, carry::STEERED_TURN)
+                (
+                    carry::STEERED_FASTEST,
+                    carry::STEERED_BRAKE,
+                    carry::STEERED_TURN,
+                )
             };
             let at = from.offset + from.turn * grip;
             let to = h.offset + h.turn * grip;
@@ -257,25 +262,98 @@ impl Connection {
         if sub_dt > 1e-6 {
             newest = stepped(newest, s.live_hold, s.grip, s.alpha, s.one_hand, sub_dt);
         }
-        pose.position += newest.offset - shown.offset;
-        pose.orientation = (newest.turn * shown.turn.conjugate() * pose.orientation).normalize();
+        // God-object tether at the display (Zilles & Salisbury 1995; audit F3): the law
+        // stepped above knows nothing of surfaces (the server's plan is blocked by supports
+        // and tethered to the point held, `hands_plan::directly`), so drawn by it alone a
+        // load pressed onto posts or ground slides into them for a round trip, then snaps
+        // back. The shown law's lead over the server's load (`err`) past the tether
+        // (`carry::STEERED_LEAD*`: the server's plan never leads the point held by more)
+        // measures that penetration; `free_step` keeps the step newest−shown except the
+        // part that only deepens it. In free space the lead is within the tether and the
+        // drawn load is exactly as before; blocked, it rests where the server has it.
+        let grip = s.grip;
+        let held_grip = pose.position + pose.orientation * grip;
+        let delta = (newest.offset + newest.turn * grip) - (shown.offset + shown.turn * grip);
+        let delta_turn = creeer_physics::so3::log(newest.turn * shown.turn.conjugate());
+        let old_orientation = pose.orientation;
+        let (lead, lead_turn) = if s.one_hand {
+            (carry::STEERED_LEAD_LIGHT, carry::STEERED_LEAD_TURN_LIGHT)
+        } else {
+            (carry::STEERED_LEAD, carry::STEERED_LEAD_TURN)
+        };
+        // The shown law leads the server's load by the grip spring's own lag as well as
+        // by any block: at the plan's speed the lag is rate/ω (at the cap speed, exactly
+        // the tether). The threshold is the tether plus that lag at the step's rate over
+        // the round trip, so free motion at speed is never mistaken for a block; at rest
+        // (pressed in, stepping nowhere) it falls back to the tether alone.
+        let newest_seq = s.follows.back().map_or(0.0, |(q, _)| f64::from(*q));
+        let trip = ((newest_seq - self.applied_at(self.drawn_at)) * DT).max(DT);
+        let w = 2.0
+            * std::f64::consts::PI
+            * if s.one_hand {
+                carry::GRIP_HZ_LIGHT
+            } else {
+                carry::GRIP_HZ
+            };
+        let lag = delta.length() / (w * trip);
+        let lag_turn = delta_turn.length() / (w * trip);
+        let tethered = self.avatar_at(self.drawn_at).map(|av| {
+            let err = (shown.offset + shown.turn * grip) - (held_grip - av.position);
+            let err_turn = creeer_physics::so3::log(shown.turn * old_orientation.conjugate());
+            let orientation =
+                (creeer_physics::so3::exp(free_step(err_turn, delta_turn, lead_turn + lag_turn))
+                    * old_orientation)
+                    .normalize();
+            let grip_at = held_grip + free_step(err, delta, lead + lag);
+            Pose {
+                position: grip_at - orientation * grip,
+                orientation,
+            }
+        });
+        match tethered {
+            Some(drawn) => *pose = drawn,
+            None => {
+                pose.position += newest.offset - shown.offset;
+                pose.orientation =
+                    (newest.turn * shown.turn.conjugate() * pose.orientation).normalize();
+            }
+        }
+    }
+
+    /// The avatar as the snapshot at or before fractional tick `tick` had it, so the shown
+    /// law and the server's load are compared in the frame they were both stated in.
+    fn avatar_at(&self, tick: f64) -> Option<Pose> {
+        let avatar = self.welcome.as_ref()?.avatar;
+        let mut at = None;
+        for s in self.receiver().snapshots() {
+            if f64::from(s.tick) > tick {
+                break;
+            }
+            at = s.states.get(&avatar).map(|st| Pose {
+                position: st.position(),
+                orientation: st.orientation(),
+            });
+        }
+        at
     }
 
     /// How far the player's own load is drawn from where the server has it (m, the world's
-    /// frame; rad), as it is drawn now (for tests and diagnostics).
+    /// frame; rad), as it is drawn now (for tests and diagnostics): the drawn pose less the
+    /// server's pose at the same moment, tether included.
     pub fn steered_by(&self) -> (DVec3, f64) {
-        let mut poses = BTreeMap::new();
         let Some(load) = self.steered.load else {
             return (DVec3::ZERO, 0.0);
         };
-        let at = Pose {
-            position: DVec3::ZERO,
-            orientation: DQuat::IDENTITY,
+        let (Some(drawn), Some(server)) = (
+            self.poses().get(&load).copied(),
+            self.server_poses().get(&load).copied(),
+        ) else {
+            return (DVec3::ZERO, 0.0);
         };
-        poses.insert(load, at);
-        self.steered_drawn(&mut poses);
-        let p = poses[&load];
-        (p.position, p.orientation.angle_between(DQuat::IDENTITY))
+        (
+            drawn.position - server.position,
+            drawn.orientation.angle_between(server.orientation),
+        )
     }
 
     /// The newest input made with the load in hand, and the input the server had applied at the
@@ -285,3 +363,29 @@ impl Connection {
         (newest, self.applied_at(self.drawn_at))
     }
 }
+
+/// The step from the shown law to the newest, minus the part that only deepens a block
+/// already shown: the drawn load then rests where the server has it while pressed into
+/// it, and moves exactly with the step in free space. The evidence of a block is the
+/// shown law's lead over the server's load past the threshold `lead` (m or rad, tether
+/// plus spring lag): in free flight that lead is only the spring's lag and the step is
+/// legitimate travel-to-come (kept whole, however far past the tether the newest law
+/// has already run — cap it there and the load waits on the server a round trip, the
+/// lag this prediction exists to remove). As the shown penetration grows past the
+/// threshold the step's deepening part is removed in proportion (engagement over one
+/// tether's worth of penetration, so there is no snap as it engages or lifts).
+/// Continuous everywhere: each excess is a hockey-stick of its vector (no direction to
+/// flip as a lead crosses zero), and at rest in a block the step is nothing to remove.
+fn free_step(err: DVec3, step: DVec3, lead: f64) -> DVec3 {
+    let excess = |v: DVec3| v - v.clamp_length_max(lead);
+    let engage = if lead > 1e-12 {
+        (excess(err).length() / lead).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    step - (excess(err + step) - excess(err)) * engage
+}
+
+#[cfg(test)]
+#[path = "steered_tests.rs"]
+mod tests;

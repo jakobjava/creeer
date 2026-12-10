@@ -561,7 +561,7 @@ The 20° rim case was traced in the physics alone, in a field dug as the terrain
 
 ## Amended in G2.11 (2026-11-13): a body put into the world inside another
 
-*log_bridge* froze for 2.6 s at the tick its plank broke (G2P, P3; `docs/g2p-plan.md`). Taken apart tick by tick (`creeer_server/src/play/break_probe.rs`, run by hand), and through the energy guard's books in every substep (a temporary trace, not kept), it was not the plank's fracture. The first crate fell on a builder's head; knocked down, he became a ragdoll whose segments are laid out from his standing pose, the ground alone cleared (`creeer_sim::character::ragdoll::fall`). Its head (7.25 kg) was laid out 13.4 cm inside the 200 kg crate.
+*log_bridge* froze for 2.6 s at the tick its plank broke (G2P, P3; `docs/milestones/done/g2p-plan.md`). Taken apart tick by tick (`creeer_server/src/play/break_probe.rs`, run by hand), and through the energy guard's books in every substep (a temporary trace, not kept), it was not the plank's fracture. The first crate fell on a builder's head; knocked down, he became a ragdoll whose segments are laid out from his standing pose, the ground alone cleared (`creeer_sim::character::ragdoll::fall`). Its head (7.25 kg) was laid out 13.4 cm inside the 200 kg crate.
 
 ### The cause: new bodies outside the guard's books
 - The contact crate–head held **221.8 MJ** at the next step's start. The step was an impact on a structure (0.5 ms substeps). The energy guard takes what contacts found anew hold beyond what the last step left (F6, `structure/group.rs`), but it knows the last step's books only for bodies that step moved (`left_by_group`: none for new bodies), and an impact's step drops them (`set_left(None)`). It counted the 222 MJ as energy the step had.
@@ -591,7 +591,7 @@ The 20° rim case was traced in the physics alone, in a field dug as the terrain
 | Every body added born, a client's prediction too | *builders*' clients 1,176 → 1,348 Newton iterations in a tick (gate 1,294), *log_bridge*'s 382 → 587 (gate 420): every correction re-adds the nearby bodies | `World::add_copy` |
 | *log_bridge*'s sills left as laid (level by their middle) | The scene's nailing at tick 360: 145 iterations (gate 142), the sills settled otherwise | Laid along the ground |
 | *log_bridge*'s sills laid level, raised clear of the ground under their ends | They fell up to some centimetres at the first tick: 182 iterations at tick 1 (gate 142) | Laid along the ground |
-| **Point impacts judged as faces are** (G2.3's rule: impact substeps only where the impact brings a hundredth of the least energy that yields a member at the struck node; `docs/adr/0005/points-by-yield-energy.diff`). Every point impact on a structure puts its whole group in 34 substeps: after the fix, the fallen man and the crate on the plank's pieces were, nearly every tick | Every physics test passed. *log_bridge*, ticks 936–1009 (whole runs, chaotic): 2.34 million Newton iterations against 3.06 million, the most in a tick 113,072 against 173,505, ticks over 20,000 iterations 53 against 43. Five ticks running took 22,004 each: a group of about 22 bodies at the 500-iteration limit in two of its three turn substeps, with or without it | Not the lever measured on whole runs; set aside, to be measured on the same states (ADR-0024's method) together with the pile's non-convergence (`docs/g2p-plan.md`) |
+| **Point impacts judged as faces are** (G2.3's rule: impact substeps only where the impact brings a hundredth of the least energy that yields a member at the struck node; `docs/adr/0005/points-by-yield-energy.diff`). Every point impact on a structure puts its whole group in 34 substeps: after the fix, the fallen man and the crate on the plank's pieces were, nearly every tick | Every physics test passed. *log_bridge*, ticks 936–1009 (whole runs, chaotic): 2.34 million Newton iterations against 3.06 million, the most in a tick 113,072 against 173,505, ticks over 20,000 iterations 53 against 43. Five ticks running took 22,004 each: a group of about 22 bodies at the 500-iteration limit in two of its three turn substeps, with or without it | Not the lever measured on whole runs; set aside, to be measured on the same states (ADR-0024's method) together with the pile's non-convergence (`docs/milestones/done/g2p-plan.md`) |
 
 ### Validation added (`world/born_tests.rs`)
 The bound: the bodies' energy never above what they had plus what lifting the pushed-out body by its overlap takes (m·g·depth, a tenth allowed for the limit below); no body faster than falling through the overlap would make it beyond its start.
@@ -606,7 +606,7 @@ The bound: the bodies' energy never above what they had plus what lifting the pu
 
 ## Amended in G2.11 (2026-11-14): how wood breaks (fixed and validated; applied once the two below were done)
 
-The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how brittle members break. Both are fixed and validated in `docs/adr/0005/brittle-elastic-and-wood-damping.diff`, **applied** with the amendment "a member made where it lies starts in its sag" (below), which took the work ceiling's rise away, after the guard's hole was closed (below). First held back: with it, *log_bridge*'s work at CI's length would rise over its ceiling, and its full length showed a blow-up of the pile it leaves (below). The user's question, "do beams still break realistically?", has this answer: they did not fully before either.
+The breaking tick's investigation (`docs/milestones/done/g2p-plan.md`) found two defects in how brittle members break. Both are fixed and validated in `docs/adr/0005/brittle-elastic-and-wood-damping.diff`, **applied** with the amendment "a member made where it lies starts in its sag" (below), which took the work ceiling's rise away, after the guard's hole was closed (below). First held back: with it, *log_bridge*'s work at CI's length would rise over its ceiling, and its full length showed a blow-up of the pile it leaves (below). The user's question, "do beams still break realistically?", has this answer: they did not fully before either.
 
 ### The defects
 1. **A plank held 1.5 times its strength under a slow load.** A brittle member's bending capacity was σ·Z, the plastic section modulus (bh²/4). A modulus of rupture (MOR), the strength the tables give, is the stress at failure computed as if the beam stayed elastic: the breaking moment is MOR·bh²/6 (*Wood Handbook* ch. 5; ASTM D143; EN 1995-1-1 checks bending as M/W). A round member held 1.7 times.
@@ -627,7 +627,7 @@ The breaking tick's investigation (`docs/g2p-plan.md`) found two defects in how 
 | Wegst (2006), *Am. J. Bot.* 93; Ono & Norimoto (1983) | Wood's loss factor along the grain 0.006–0.012, nearly independent of frequency | The damping's value |
 | Chopra, *Dynamics of Structures*; Hall (2006), *EESD* 35 | Stiffness-proportional (Rayleigh) damping: ζ grows with ω; damping forces taken for stress at failure are spurious | Why c must be chosen at the members' frequencies, and its limit |
 
-### Validation (`structure/brittle_tests.rs`; `docs/physics/g2p-validation.md`)
+### Validation (`structure/brittle_tests.rs`; `docs/validation/g2p-validation.md`)
 | Case (green spruce from the materials table, MOR 41 MPa) | Before | After | Tolerance |
 |---|---|---|---|
 | ASTM D143 static bending, loaded to failure in about 10 s | MOR 61.6 MPa (1.50 times) | 41.07 MPa (+0.2 %) | 1 % |
@@ -661,7 +661,7 @@ The blow-up the wood patch showed (above: *log_bridge*'s pile in the gap, 233 GJ
 ### Prior work
 | Source | What it does | For Creëer |
 |---|---|---|
-| Abaqus/Standard, automatic incrementation ("Automatic incrementation control", *Getting Started with Abaqus*) | An increment whose iterations do not converge is abandoned and tried again at a quarter of its size, up to five times | Cutting the step: not taken. The pile is already in 0.5 ms impact substeps at the 500-iteration net; a retry adds at least as much again in the ticks already slowest (100,000–150,000 iterations here), and a cut step that still does not converge leaves the same question. The pile's convergence is its own work (`docs/g2p-plan.md`) |
+| Abaqus/Standard, automatic incrementation ("Automatic incrementation control", *Getting Started with Abaqus*) | An increment whose iterations do not converge is abandoned and tried again at a quarter of its size, up to five times | Cutting the step: not taken. The pile is already in 0.5 ms impact substeps at the 500-iteration net; a retry adds at least as much again in the ticks already slowest (100,000–150,000 iterations here), and a cut step that still does not converge leaves the same question. The pile's convergence is its own work (`docs/milestones/done/g2p-plan.md`) |
 | LS-DYNA implicit (`*CONTROL_IMPLICIT_AUTO`) | The same: the step reduced and retried after a failed solve | The same |
 | Rejecting the step (its start kept) | — | A falling pile would stand still for a substep, every time: no |
 | Li et al., "Incremental Potential Contact" (*SIGGRAPH* 2020) | Newton with a line search on the incremental potential, filtered by continuous collision detection: every iterate is free of overlap, so a solve stopped early leaves none | Creëer's minimiser already searches its line on the incremental potential (each iterate lowers it); its penalty contacts allow overlap, and its energy shows in the next detection, not in that merit. A merit line search does not reach it |
@@ -712,11 +712,11 @@ A rigid item made a member (to be nailed, set as a post, joined to a tree: `make
 | *builders* (1,134) | 1,031 | 1,031 | 1,031 | 1,031 |
 | *bridge_demo* (680) | 618 | — | 626 | 623 |
 
-Every client within its ceiling (*log_bridge* 393 → 366 of 420, *builders* 1,176 of 1,294). Their hashes change, as intended (the members built start bent, and wood breaks and damps as validated); every other scene and every stress scene holds bit for bit. At full length *log_bridge* (1,800 ticks, its collapse and the pile after) takes most 396,288 Newton iterations in a tick (tick 1796), p99 3.3 s, worst 7.4 s on a busy machine, against 388,254, 1.5 s and 4.4 s with the guard's hole closed alone: the pile's convergence is what remains (`docs/g2p-plan.md`).
+Every client within its ceiling (*log_bridge* 393 → 366 of 420, *builders* 1,176 of 1,294). Their hashes change, as intended (the members built start bent, and wood breaks and damps as validated); every other scene and every stress scene holds bit for bit. At full length *log_bridge* (1,800 ticks, its collapse and the pile after) takes most 396,288 Newton iterations in a tick (tick 1796), p99 3.3 s, worst 7.4 s on a busy machine, against 388,254, 1.5 s and 4.4 s with the guard's hole closed alone: the pile's convergence is what remains (`docs/milestones/done/g2p-plan.md`).
 
 ## Measured in G2P P1 (2026-11-30): friction anchors, the ground's surface and faces over curved ground
 
-Nothing here is applied yet: the measurements below are where G2P's P1 stands, and its next steps wait on decisions for the user (`docs/g2p-plan.md`, Part 3). Probes run by hand on `g2` at `2b566c3`, not kept: the lone felled trunk of `play/rest_tests.rs` (82 kg, 14.4 m long, 14 cm across, a 12-sided tapered hull) stepped alone tick by tick: its energy (kinetic and m·g·h), its roll about its axis, each contact's friction offset at the step's end, and the energy guard's books in every substep.
+Nothing here is applied yet: the measurements below are where G2P's P1 stands, and its next steps wait on decisions for the user (`docs/milestones/done/g2p-plan.md`, Part 3). Probes run by hand on `g2` at `2b566c3`, not kept: the lone felled trunk of `play/rest_tests.rs` (82 kg, 14.4 m long, 14 cm across, a 12-sided tapered hull) stepped alone tick by tick: its energy (kinetic and m·g·h), its roll about its axis, each contact's friction offset at the step's end, and the energy guard's books in every substep.
 
 ### Found: today's anchors hold the trunk still by the guard, not by friction
 - **At `HEAD` the trunk's friction offsets reach 15–19 mm** (the stick distance is 0.1 mm): friction loaded to its sliding limit, as G2.10 found for the 20° pole. It falls asleep because the energy guard falls back on **every step** once it lies still (153 → 239 fallbacks over 186 ticks) and stops it dead each time: it rests on the guard.
@@ -753,7 +753,7 @@ The time of *lumberjack*'s slow ticks is in the contacts' laws, not in iteration
 
 So a slender face stays measured as finely as today until the ground under a face is known better than by one fitted curvature (the terrain's own cells, or the feet measured before deciding where to split).
 
-### Open (G2P P1, `docs/g2p-plan.md`)
+### Open (G2P P1, `docs/milestones/done/g2p-plan.md`)
 - Today's anchors are wrong in kind (19 mm offsets); the carried spring is the method the literature gives. With it, bodies that today are held still by the guard rock on crests of concrete ground until they settle, and the chaotic scenes come out slower or faster by the trajectory they take.
 - Whether the ground's contacts should be soil where the terrain is soil (its material, from the terrain's data) is a question of realism for every scene: the user's.
 - The guard trips on what contacts found anew hold at rest (above).

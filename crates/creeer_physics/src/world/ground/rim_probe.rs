@@ -49,7 +49,7 @@ fn pole_hull() -> Arc<Hull> {
 }
 
 #[test]
-#[ignore = "probe"]
+#[ignore = "slow: probe"]
 fn trace_a_pole_on_the_rim() {
     let lean: f64 = std::env::var("LEAN")
         .ok()

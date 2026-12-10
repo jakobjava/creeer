@@ -1,4 +1,4 @@
-//! Play scenes (G1.0, `docs/g1-plan.md`): a server world and scripted players, played over
+//! Play scenes (G1.0, `docs/milestones/done/g1-plan.md`): a server world and scripted players, played over
 //! the real path (clients connected in process through counting links, their inputs and
 //! commands sent as messages), headless. Each tick's time is the server's tick alone; its
 //! work is the Newton iterations the world's bodies took; every client's bytes are counted

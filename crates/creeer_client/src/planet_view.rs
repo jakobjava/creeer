@@ -68,9 +68,10 @@ pub struct PlanetView {
     /// The trees about (G1.7), and the decoratives on the ground (G2.11).
     pub trees: Option<crate::tree_view::TreeView>,
     pub cover: Option<crate::ground_cover::GroundCover>,
-    /// Steering holds (G2.10), builder, 2D drafting (G3.0), solids (ADR-0046), and mech (G3.1).
+    /// Steering holds (G2.10), 2D drafting (G3.0), solids (ADR-0046), and mech (G3.1).
     pub holding: crate::holding::Holding,
-    pub builder: crate::builder::Builder,
+    /// Shift held (the run key, reused as the staking wheel's fine/lift modifier).
+    pub shift: bool,
     pub draft: crate::draft_site::Drafting,
     pub mech: crate::mech_ui::MechPlacer,
     pub solids: crate::solid_view::SolidView,
@@ -148,7 +149,7 @@ impl PlanetView {
             wielding: None,
             inventory: false,
             holding: crate::holding::Holding::default(),
-            builder: crate::builder::Builder::default(),
+            shift: false,
             draft: crate::draft_site::Drafting::default(),
             mech: crate::mech_ui::MechPlacer::default(),
             solids: crate::solid_view::SolidView::default(),
@@ -187,6 +188,8 @@ impl PlanetView {
         if let Some(trees) = &self.trees {
             trees.draw(&mut out, &self.session.connection);
         }
+        // The reach for a just-grabbed thing, before the server tells the hands.
+        crate::held_load::predict_own(self, &mut out);
         out
     }
 
@@ -320,14 +323,6 @@ impl PlanetView {
     /// G2.11 Q), with a tool or anything in the hands strikes what the crosshair is on within
     /// reach (G1.4e, G1.6d); with bare hands, digs the ground within reach (G1.5).
     pub fn use_tool(&mut self, camera: &Camera) {
-        if self.walking && self.builder.active() {
-            if let Some(p) = self.builder.preview.as_ref().filter(|p| p.valid) {
-                let (at, turn) = (p.centre, p.turn);
-                self.builder.clear();
-                self.send(Command::Place { at, turn });
-            }
-            return;
-        }
         let armed = self.wielding.is_some() || self.carrying();
         let target = (self
             .walking

@@ -51,13 +51,13 @@ fn struck(scene: PhysicsScene, from: usize, to: usize, runs: usize) {
 }
 
 #[test]
-#[ignore = "timing"]
+#[ignore = "slow: timing"]
 fn struck_bridge() {
     struck(PhysicsScene::Bridge, 18, 40, 7);
 }
 
 #[test]
-#[ignore = "timing"]
+#[ignore = "slow: timing"]
 fn struck_crash() {
     struck(PhysicsScene::Crash, 0, 60, 7);
 }

@@ -4504,6 +4504,8 @@ version = "0.0.1"
 dependencies = [
  "creeer_art",
  "creeer_data",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

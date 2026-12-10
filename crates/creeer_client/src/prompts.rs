@@ -1,8 +1,9 @@
 //! What the player can do right now, with what the hands hold and what the crosshair is on
 //! (G2.11 A3, ADR-0038): the prompts beside the crosshair, each an action of the controls' table
 //! (`bindings.rs`) with a verb, its key named from the table when drawn. Only what a person on
-//! site would know: what a thing is, that it is too far, that it is too heavy (and its weight,
-//! once felt). No other numbers (plan.md, principle 13).
+//! site would know: what a thing is, that it is too far, that it is too heavy to lift. No label
+//! names the coming action and no number weighs what the eye has not lifted (LAWS.md law 8,
+//! ADR-0053, plan.md principle 13).
 //!
 //! TO ADD A PROMPT: a line in [`prompts`] under the case it applies to, with its action and verb.
 
@@ -53,12 +54,6 @@ pub struct Seen {
     /// Whether what the hands hold is steered by the mouse (the holding keys apply), and
     /// whether it is a part to build with (too big for a pocket).
     pub holding: bool,
-    /// Kinematic placement mode (`Builder`): crisp preview on surfaces or 2-click span.
-    pub placing: bool,
-    /// True while Point A is pinned for 2-click spanning.
-    pub spanning: bool,
-    /// Optional status note from the builder preview (e.g. span distance or too far).
-    pub placing_note: Option<String>,
     /// Whether it is braced still in world space (`H` or after `J`).
     pub braced: bool,
     /// Whether it is kept still where it is (a nail was driven into it while held: G lets go).
@@ -68,6 +63,9 @@ pub struct Seen {
     pub hands_pocketable: bool,
     /// A tool in hand (1 to 4).
     pub tool: bool,
+    /// A swing of the player's own is in progress (its arm raised or falling, seen): no
+    /// strike is offered until it is through, as the server refuses a second inside it.
+    pub swinging: bool,
     /// What the crosshair is on, near enough to be named.
     pub aimed: Option<Aimed>,
     /// The fastener chosen.
@@ -76,10 +74,6 @@ pub struct Seen {
     pub fly_tool: Option<String>,
     /// The most a person lifts (kg), and what they can raise one end of, here.
     pub lifts: (f64, f64),
-    /// Planned physical cut under the crosshair (`solid::work::plan_cut`), if any.
-    pub planned_cut: Option<&'static str>,
-    /// Whether blade orientation is turned 90° along the grain (`Y`).
-    pub blade_turned: bool,
 }
 
 /// A prompt: an action and what it does now.
@@ -117,27 +111,8 @@ pub fn prompts(seen: &Seen) -> Prompts {
         out.hands.push(prompt(Action::WalkOrFly, "Walk"));
         return out;
     }
-    if seen.placing {
-        if let Some(note) = &seen.placing_note {
-            out.state.push(note.clone());
-        }
-        let mut add = |action, verb| out.hands.push(prompt(action, verb));
-        if seen.spanning {
-            add(Action::Use, "Place span (Point B)");
-            add(Action::Look, "Cancel pin");
-            add(Action::Roll, "Flat / on edge");
-            add(Action::Slide, "Slide overhang (Shift + Wheel)");
-            add(Action::Take, "Drop");
-        } else {
-            add(Action::Use, "Place here");
-            add(Action::Look, "Span A to B (pin Point A)");
-            add(Action::Slide, "Turn 15 deg (Ctrl: fine, Shift: slide)");
-            add(Action::StandOrLay, "Stand up / lay flat");
-            add(Action::Roll, "Flat / on edge");
-            add(Action::Take, "Drop");
-        }
-        return out;
-    }
+    // (The kinematic placement prompts are gone with the placement carry: what the
+    // hands hold is steered, and laid down by letting go — below.)
     if seen
         .aimed
         .is_some_and(|a| !a.in_reach && a.what != What::Ground)
@@ -198,31 +173,23 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     let armed = seen.tool || (seen.hands.is_some() && !seen.hands_part);
     let empty = seen.hands.is_none();
     let mut add = |action, verb: &str| out.aimed.push(prompt(action, verb));
-    // A click: strike/cut with what is in hand, or dig.
+    // A click: strike with what is in hand, or dig. What the strike does is the wood's
+    // answer, seen as it happens; no prompt names it beforehand (law 8, ADR-0053).
     match a.what {
-        What::Thing | What::Tree if armed && !a.in_hands => {
-            let verb = seen.planned_cut.unwrap_or("Strike");
-            add(Action::Use, verb);
-            if seen.planned_cut.is_some() {
-                add(
-                    Action::TurnBlade,
-                    if seen.blade_turned {
-                        "Turn blade across grain"
-                    } else {
-                        "Turn blade along grain (cleave)"
-                    },
-                );
-            }
+        What::Thing | What::Tree if armed && !a.in_hands && !seen.swinging => {
+            add(Action::Use, "Strike");
         }
-        What::Ground if armed => add(Action::Use, "Dig"),
-        What::Ground if empty => add(Action::Use, "Dig with your hands"),
+        What::Ground if armed && !seen.swinging => add(Action::Use, "Dig"),
+        What::Ground if empty && !seen.swinging => add(Action::Use, "Dig with your hands"),
         _ => {}
     }
     if a.what == What::Thing && empty {
+        // Heavy or not is felt in the reaching; its kilograms are not known by sight
+        // (law 8, ADR-0053), so no number is shown here.
         match a.mass {
-            Some(m) if m > seen.lifts.1 => out.state.push(format!("too heavy ({m:.0} kg)")),
+            Some(m) if m > seen.lifts.1 => out.state.push("too heavy".to_owned()),
             Some(m) if m > seen.lifts.0 => {
-                out.state.push(format!("heavy ({m:.0} kg)"));
+                out.state.push("heavy".to_owned());
                 add(Action::Take, "Lift one end");
             }
             _ => add(Action::Take, "Take"),

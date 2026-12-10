@@ -1,10 +1,8 @@
 //! The authoritative world: the physics world on a planet's terrain, every body in it an
-//! entity with an id that clients know it by, and what players may ask of it.
-//!
-//! The server checks what it is asked (plan.md §1, server-authoritative): the sandbox's
-//! commands are a creative server's alone and act only within [`REACH`] of the asking player's
-//! avatar (what a player reaches for otherwise, `reach.rs`), an edit's brush is no larger than a
-//! tool makes one, and nothing is placed at a point that is not finite.
+//! entity with an id that clients know it by, and what players may ask of it. The server
+//! checks what it is asked (plan.md §1): sandbox commands are a creative server's alone and
+//! act only within [`REACH`] of the asking player's avatar (`reach.rs`), a brush is no larger
+//! than a tool makes one, and nothing is placed at a point that is not finite.
 
 use crate::things::{frame, upright};
 use creeer_core::profile;
@@ -91,9 +89,9 @@ pub struct ServerWorld {
     swings: Vec<strikes::Swinging>,
     started: Vec<(EntityId, u64)>,
     blows: Vec<strikes::Blow>,
+    misses: Vec<strikes::Miss>,
+    reports: Vec<strikes::Report>,
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
-    /// Loose building parts parked in kinematic placement carry (by avatar).
-    placing: std::collections::BTreeMap<EntityId, placing::HeldPart>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
     /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5), built (G2.3) and
@@ -161,8 +159,9 @@ impl ServerWorld {
             swings: Vec::new(),
             started: Vec::new(),
             blows: Vec::new(),
+            misses: Vec::new(),
+            reports: Vec::new(),
             carrying: std::collections::BTreeMap::new(),
-            placing: std::collections::BTreeMap::new(),
             items,
             trees,
             solids: solids::Solids::default(),
@@ -366,14 +365,14 @@ pub mod looks;
 mod machine_tests;
 pub mod machines;
 mod mech;
+mod mech_saw;
+#[cfg(test)]
+mod mech_saw_tests;
 mod mech_showcase;
 #[cfg(test)]
 mod mech_tests;
 pub mod people;
 mod persist;
-pub mod placing;
-#[cfg(test)]
-mod placing_tests;
 pub mod reach;
 mod regions;
 pub mod strikes;

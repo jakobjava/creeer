@@ -176,7 +176,7 @@ pub const TABLE: &[Entry] = &[
     row(A::PutIn, "put_in", "Put into a container, or look into it", HANDS, Planet, &[Key(K::KeyF)]),
     row(A::Throw, "throw", "Throw what the hands hold", HANDS, Planet, &[Key(K::KeyT)]),
     row(A::Strip, "strip", "Strip bark from branch in hands", HANDS, Planet, &[Key(K::KeyX)]),
-    row(A::TurnBlade, "turn_blade", "Turn blade 90° (across / along grain)", TOOLS, Planet, &[Key(K::KeyY)]),
+    row(A::TurnBlade, "turn_blade", "Turn blade 90°", TOOLS, Planet, &[Key(K::KeyY)]),
     row(A::Bind, "bind", "Bind the stone aimed at onto the stick held", HANDS, Planet, &[Key(K::KeyB)]),
     row(A::Tool1, "tool_1", "Tool 1 in hand (creative; again: away)", TOOLS, Planet, &[Key(K::Digit1)]),
     row(A::Tool2, "tool_2", "Tool 2 in hand", TOOLS, Planet, &[Key(K::Digit2)]),

@@ -35,6 +35,19 @@ pub const HANDS_APART: f64 = 0.4;
 /// How wide two hands comfortably spread along a long part (m: a 3 m beam held ~1.1 m apart
 /// turns crisply instead of lagging behind at shoulder width).
 pub const WIDE_HANDS: f64 = 1.1;
+/// A thing reaching this far from its middle (m: 1.5 m overall) or weighing at least
+/// [`TWO_HAND_MASS`] (kg) is steered with both hands; lighter sticks and stones stay in one
+/// hand. The one rule for one hand or two, shared by the server's hands and the client's
+/// predicted grip (each side measuring its own faithful bounding radius of the shape).
+pub const LONG: f64 = 0.75;
+pub const TWO_HAND_MASS: f64 = 3.0;
+
+/// Whether a load of bounding `radius` (m, about its middle) and `mass` (kg) takes both
+/// hands when steered (`creeer_server`'s `hands.rs`; predicted client-side before the
+/// server's word arrives).
+pub fn two_hands(radius: f64, mass: f64) -> bool {
+    radius >= LONG || mass >= TWO_HAND_MASS
+}
 /// Below this share of its largest moment a load's least is about its own long axis: a pole,
 /// held and drawn along that axis (G2.10).
 pub const SLENDER: f64 = 0.1;
@@ -51,9 +64,31 @@ pub fn two_hand_torque(length: f64) -> f64 {
     0.5 * STRENGTH * 0.5 * hands_span(length)
 }
 
-/// How fast steered hands turn a heavy held part (rad/s: ~163°/s, staying below the physics
-/// solver's 3.0 rad/s turn-substep threshold so turning heavy beams stays 1× cost).
-pub const STEERED_TURN: f64 = 2.85;
+/// The grip's frequency (Hz): as stiff as a hand moving what it means to, critically damped
+/// (`creeer_server`'s `hands.rs` grip; 14 Hz for light one-handed loads, whose wrist turns are
+/// crisper). The plan's speed caps below are derived from it, not chosen: a plan point led by
+/// the most the hands' tether allows (`STEERED_LEAD`) at this frequency is followed at
+/// ω·lead, so a cap at ω·lead never binds before the grip's own force/torque caps do — the
+/// caps are the physics (strength, wrist torque), the plan speeds are equilibrium speeds.
+pub const GRIP_HZ: f64 = 8.0;
+pub const GRIP_HZ_LIGHT: f64 = 14.0;
+/// How far the steered plan may lead the point held (m, rad): the god-object tether
+/// (`creeer_server`'s `hands_plan::directly`), preventing spring wind-up against obstacles.
+pub const STEERED_LEAD: f64 = 0.08;
+pub const STEERED_LEAD_TURN: f64 = 0.12;
+pub const STEERED_LEAD_LIGHT: f64 = 0.20;
+pub const STEERED_LEAD_TURN_LIGHT: f64 = 0.35;
+
+/// How fast steered hands move a heavy held part (m/s): the grip-equilibrium speed
+/// ω·lead ≈ 4.0 m/s. (Was a flat 2.0 m/s: a beam flicked across the view lagged metres
+/// behind for a second, though the grip spring at its 8 cm tether could follow at twice
+/// that; audit F12.) Braking (below) still brings it to rest on the aim.
+pub const STEERED_FASTEST: f64 = 2.0 * std::f64::consts::PI * GRIP_HZ * STEERED_LEAD;
+/// How fast steered hands turn a heavy held part (rad/s): the grip-equilibrium turn
+/// ω·lead_turn ≈ 6.0 rad/s. (Was 2.85 rad/s, set only to stay under the solver's
+/// 0.05 rad-per-substep turn check: that check substeps instead (`world::turn`), bounded,
+/// while the hands' torque cap still binds most loads' angular acceleration.)
+pub const STEERED_TURN: f64 = 2.0 * std::f64::consts::PI * GRIP_HZ * STEERED_LEAD_TURN;
 /// Braking deceleration for heavy steered hand translation (m/s²).
 pub const STEERED_BRAKE: f64 = 12.0;
 /// Crisp wrist/arm speed, turn rate, and braking for light one-handed items (sticks, stones) so

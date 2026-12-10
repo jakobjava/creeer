@@ -33,7 +33,7 @@ fn the_leg_at_rest_is_the_model_at_rest() {
     let joints = bones::joints();
     for side in 0..2 {
         let (hip, ankle) = (joints[HIP[side]].2, joints[ANKLE[side]].2);
-        let (leg, short) = leg(side, hip, ankle, DVec3::Z, DVec3::Y, DVec3::Y);
+        let (leg, short) = leg(side, hip, ankle, DVec3::Z, DVec3::Y, DVec3::Y, DVec3::Z);
         assert!(short < 1e-9, "{short}");
         for bone in leg {
             assert!(close(&bone, &Frame64::IDENTITY), "{bone:?}");
@@ -51,7 +51,7 @@ fn a_leg_reaches_what_it_can_and_bends_its_knee_forward() {
         ankle + DVec3::new(0.2, 0.1, -0.3),
         hip + DVec3::new(0.05, -0.5, 0.3),
     ] {
-        let (leg, short) = leg(0, hip, target, forward, DVec3::Y, DVec3::Y);
+        let (leg, short) = leg(0, hip, target, forward, DVec3::Y, DVec3::Y, forward);
         assert!(short < 1e-6, "{short} m short of {target}");
         // The hip stays put, the shank meets the thigh at the knee, the foot the shank.
         assert!((leg[0].transform_point(hip) - hip).length() < 1e-9);
@@ -65,7 +65,7 @@ fn a_leg_reaches_what_it_can_and_bends_its_knee_forward() {
     }
     // Out of reach: as straight as it goes, pointing at it.
     let far = hip + DVec3::new(0.0, -2.0, 0.0);
-    let (_, short) = leg(0, hip, far, DVec3::Z, DVec3::Y, DVec3::Y);
+    let (_, short) = leg(0, hip, far, DVec3::Z, DVec3::Y, DVec3::Y, DVec3::Z);
     assert!(
         (short - (2.0 - longest_leg() / 0.9999)).abs() < 1e-3,
         "{short}"

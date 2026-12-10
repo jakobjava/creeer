@@ -6,7 +6,7 @@
 
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::tree_draw::{
-    Placing, TreeInstance, branches, felled_stem, hash_signed, standing_cut_stem,
+    Placing, TreeInstance, branches, felled_stem, standing_cut_stem, standing_tone,
 };
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::Kind;
@@ -205,13 +205,7 @@ impl TreeView {
                 species: p.species,
                 key: u64::from(id.0) << 20,
             };
-            felled_stem(
-                out,
-                tree,
-                (p.from, p.to),
-                &at,
-                f64::from(p.debarked) / 100.0,
-            );
+            felled_stem(out, tree, (p.from, p.to), &at, 0.0);
             branches(out, tree, &part, &at, species, false, true);
         }
     }
@@ -286,16 +280,10 @@ impl TreeView {
         Some((*t, &self.forest))
     }
 
-    /// A word for standing tree `t` (its girth, and how far it is cut), never its species.
-    pub fn name(&self, c: &creeer_server::Connection, t: &Standing) -> String {
-        let mut name = format!("tree, {:.0} cm thick", t.dbh * 100.0);
-        if let Some(cut) = c.trees.get(&t.id) {
-            let species = &self.forest.species[usize::from(t.species)];
-            let r = Tree::stem_only(species, t.dbh).radius(cut.z);
-            let deepest = cut.notches.iter().map(|n| n.1).fold(0.0, f64::max);
-            name += &format!(" · notch {:.0} % through", 50.0 * deepest / r.max(1e-6));
-        }
-        name
+    /// A word for standing tree `t` (its girth), never its species and never how far it is
+    /// cut: the notch is there to be seen, not totalled (LAWS.md law 8, ADR-0053).
+    pub fn name(&self, t: &Standing) -> String {
+        format!("tree, {:.0} cm thick", t.dbh * 100.0)
     }
 
     /// The trunks within `radius` of `p` as boxes, the felled ones' stumps.
@@ -324,7 +312,7 @@ fn emit_standing_tree(
 ) {
     let variant = creeer_sim::trees::spine::variant_of(species, t.dbh, t.seed);
     let turn = creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve);
-    let tone = (0.5 + 0.5 * hash_signed(t.seed ^ 0x55)).clamp(0.0, 1.0) as f32;
+    let tone = standing_tone(t.seed);
     let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
     let dbh = t.dbh as f32;
     let height = species.height_at(t.dbh) as f32;

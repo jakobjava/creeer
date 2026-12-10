@@ -123,7 +123,7 @@ The user, 2026-11-13, after the first-person placing: "troubleshooting the same 
 
 **Prior work** (surveyed 2026-11-13; the user has not played most of these: what they teach is told plainly):
 - *Sons of the Forest* (Endnight, 2023), the best-known carried free-form log building: the log is on the shoulder; a placement outline shows where it will go and snaps to logs already placed; Q and R turn it, the right mouse button switches lying and standing. Taken: two states (lying, standing) on one key. Not taken: the outline and the snapping (principle 13: the part in the hands is the real part).
-- *Kerbal Space Program*'s editor: W/S, A/D, Q/E turn a part 90° about its three axes, Shift for 5° steps; *Space Engineers* alike with six keys; *The Enjenir*: Shift, Alt and Ctrl with a drag turn about three axes, which players call fiddly (`docs/playability-plan.md`). Taken: as few keys as do it — R for the quarter turn that matters (lying ↔ standing), Q and the mouse for the rest.
+- *Kerbal Space Program*'s editor: W/S, A/D, Q/E turn a part 90° about its three axes, Shift for 5° steps; *Space Engineers* alike with six keys; *The Enjenir*: Shift, Alt and Ctrl with a drag turn about three axes, which players call fiddly (`docs/milestones/playability-plan.md`). Taken: as few keys as do it — R for the quarter turn that matters (lying ↔ standing), Q and the mouse for the rest.
 - *Half-Life 2* and *Garry's Mod* (above): a held thing hovers before the eyes. Not taken for carrying: a long part there hides the world (defect 3); carried before the chest instead, as the HSE's guidance carries a load (decision 3 of 2026-10-29 rejected only its pairing with Alt-placing).
 - *Held objects against the world*: games drive a held body to a kinematic target by a capped velocity or spring (HL2's physcannon; Unity and PhysX joint drives with force caps; ADR-0036 above): kept. What was wrong was the target (defects 1–2), not the drive.
 - *First-person arms*: most games draw separate arms ("viewmodel") from their own camera; full-body ones ("true first person": *Arma 3*, *Escape from Tarkov*) draw the body and hide the head; the held object drives the arms by IK (the s&box wiki's held-object rig; Unity's Two Bone IK). Here the arms already reach the grip by two-bone IK (decision 5): the own body is to be drawn with its head hidden (not built: Limits).
@@ -158,7 +158,7 @@ What still stood between the player and the bridge site's footbridge (ADR-0039: 
 
 **Prior work** (for 1–3; the nail's law and the carpenter's practice are ADR-0033's G2.11 section): framers and deck builders nail down through the board into the joist, two nails a crossing, holding the board with the free hand until the first nail is in, then letting go (decking guides; BTCV *Footpaths*). The Enjenir's nails are joints the moment they are placed. Half-Life 2 and Garry's Mod let go of what is welded or frozen; here the hands hold on, as a person's do.
 
-**Prior work** (for 4, a third axis): *Kerbal Space Program*'s editor turns a part a quarter about its three axes with W/S, A/D and Q/E (roll on its own pair, Shift for 5° steps); *Space Engineers* six keys alike; *Garry's Mod*'s physgun turns about the view's two axes with E and the mouse (a roll needs two turns), Shift snapping to 45°; *Sons of the Forest* has R and Q and the right button for lying or standing (its logs are round: no roll); *Valheim* and *Satisfactory* turn about the vertical only; *The Enjenir* a modifier key per axis with a drag, which its players call fiddly (`docs/playability-plan.md`). Taken: KSP's roll as one key, a quarter turn a press about the part's own length, from how it is held (a sawn part lies two ways, flat or on edge: two presses come back). Not taken: snapping to the world's level (none: it rolls from how it is held), more keys.
+**Prior work** (for 4, a third axis): *Kerbal Space Program*'s editor turns a part a quarter about its three axes with W/S, A/D and Q/E (roll on its own pair, Shift for 5° steps); *Space Engineers* six keys alike; *Garry's Mod*'s physgun turns about the view's two axes with E and the mouse (a roll needs two turns), Shift snapping to 45°; *Sons of the Forest* has R and Q and the right button for lying or standing (its logs are round: no roll); *Valheim* and *Satisfactory* turn about the vertical only; *The Enjenir* a modifier key per axis with a drag, which its players call fiddly (`docs/milestones/playability-plan.md`). Taken: KSP's roll as one key, a quarter turn a press about the part's own length, from how it is held (a sawn part lies two ways, flat or on edge: two presses come back). Not taken: snapping to the world's level (none: it rolls from how it is held), more keys.
 
 **Prior work** (for 5 and 6): manual-handling guidance (HSE, *Manual handling at work*) has a load lifted clear first, then carried; robot and game controllers alike plan a heavy load's motion within what their actuator can stop (bang-bang profiles, Half-Life 2's physcannon capping speeds by mass). The first pass's travel lift (lifted while far from the aim) is in the table below.
 
@@ -340,3 +340,204 @@ The user's feedback after returning to `g2`: "currently things are floating, mov
 - `build_flow::two_posts_set_in_their_holes_and_a_beam_nailed_across_their_tops` & `a_heavy_pole_stood_up_and_set_in_its_hole`: posts held at `0.0°` from upright, beam nailed squarely onto both post tops into one frame.
 - `steered::a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take`: avatar push-back reduced from `21 mm` to **`1 mm`**.
 - `--build-play deck` rendered frames verified: first-person hands cleanly on both sides of stringers/boards, all 3 stringers parallel on edge across gully, deck board dead-center on stringers under crosshair with `[H] Unbrace` / `[J] Fasten (a nail at hand)` prompts and `nail_100` driving cleanly.
+
+## Amended 2026-12-10 (LAWS): predicted pickup, one carry, the drawn load tethered
+
+The user's play: "when the player picks something up it just looks completely shit" — the most
+visible defect left. The G3 interaction audit (`docs/audits/g3-interaction-audit.md`, branch
+`agent/jank-audit`) had already ranked the causes: F3 (the drawn load replayed a law with no
+supports), F6 (pickup a round trip away), F12 (heavy carry speed-capped below the hands).
+Played and looked at first (`--planet post|rail|reach|carry`, `--style-board --holding`):
+third-person grasp poses (box sides, pole across, stick in one hand, stoop to a ground box)
+were sound; the live path was not — a plank or log picked up went to a kinematic placement
+preview (translucent, surface-snapped, spawned on placing, no hands on it at all), the arms
+reached only when the server's snapshot landed, and lowering a part onto posts drew it through
+them for a round trip, then snapped it back.
+
+**Prior work.**
+- *Half-Life 2 physgun / Source manipulator:* the held object is simulated everywhere, so
+  contact is visible at once; the grip spring at its cap is the same family as ours. Taken on
+  the server (already); the miss was the client's drawn copy ignoring contacts (F3).
+- *Half-Life: Alyx* (no arms drawn; Valve found no arm drawing matching every player's real
+  arms) and *Boneworks/Bonelab* (physical hands, force-limited, famously wobbly): not taken —
+  our engineer is a drawn body in third person and first, and the grip here is stiff (8 Hz)
+  by decision 1, not VR-soft.
+- *Blade & Sorcery, Exanima:* two hands when leverage demands it, one for light things,
+  grip pose from the object's shape. Taken already as the server's rule (radius/mass in
+  `hands.rs`); the drawn hands now follow the same rule on a predicted pickup.
+- *Gang Beasts, Totally Accurate Battle Simulator:* ragdoll hands that grab what they touch.
+  Not taken: grip here is a solved, capped spring (deterministic, LAWS 9), not ragdoll flail.
+- *Mirror's Edge* (true first-person body): the own body drawn headless is taken already;
+  its lesson kept is that the held thing and the arms must sit in the view as a body carries
+  them, never clipped by the camera (decision 6 below).
+- *Sons of the Forest / Valheim* (a log carried on the shoulder): considered for long logs and
+  rejected — a shoulder log leaves the hands and the placing reach, and hides the part's far
+  end; the two-handed chest carry (`carry::held`, decision 3 of 2026-10-29) keeps hands, aim
+  and part in one system. Shoulder carry by mass remains a possible pose of the same grip,
+  not a second carry.
+- *God-object / virtual coupling* (Zilles & Salisbury 1995, already cited): the client keeps
+  the hand's intent (the law's follow) and the object (the server's pose) apart and displays
+  the proxy. Decision 4 applies it at the display, with the server's own tether as the bound.
+- *Optimistic state with reconciliation* (Source prediction; Gambetta 2014, already cited):
+  inventory/hands state predicted at the click and corrected on the server's word is ordinary
+  client prediction, the same pattern `Predicted` uses for the avatar body. Decision 2.
+
+**Decisions.**
+1. **One pickup path.** `planet_aim::grab_or_drop` takes every body into the hands' grip
+   (`Command::Grab`); the size/mass diversion into kinematic placement carry is deleted, and
+   with it the ghost preview, surface snap and spawn-on-place for planks, poles, crates and
+   blocks. Grip follows shape and mass only (one/two hands, balance point, plan caps), per
+   LAWS 1, 4, 7. The server's placing command and the client's builder preview remain in the
+   tree, unreachable from pickup, for their tests; deleting them outright is recorded in
+   `docs/future-improvements.md` (protocol change, lead's call in a multi-agent merge).
+2. **Predicted pickup (F6).** A grab/drop records an intent (`Holding::intent`); `carrying()`
+   is predicted from it (a second Take inside the round trip is the drop it means; a swing
+   click right after picking up is armed), reconciled when the server's word matches, a
+   refusal since the click clears it (the thing stays on the ground, seen at once), or after
+   two seconds. The player's own drawn hands reach for the thing from the click, at its
+   balance point (where the steered grip holds it) at the surface (decision 5), and slide to
+   the server's told grip in the load's frame when it arrives — no pop. Drop arms retract on
+   the server's word (the hands are on the load until it lets go; the 0.35 s reach blend
+   covers the round trip). Wield appearance prediction is unchanged (local `wielding`
+   already drives prompts).
+3. **Speed caps derived, not chosen (F12).** The steered plan's caps are the grip-equilibrium
+   speeds ω·lead: `STEERED_FASTEST` 2.0 → 4.02 m/s and `STEERED_TURN` 2.85 → 6.03 rad/s,
+   with `GRIP_HZ` (8/14 Hz) and the tethers `STEERED_LEAD*` moved to `creeer_sim::carry` so
+   server plan and client drawing step one law. The caps that bind remain physical: hands'
+   strength, wrist/two-hand torque, the tether, and the braking profile (12 m/s²). The
+   solver's turn check (`world::turn`, 0.05 rad per substep) substeps, bounded, when a fast
+   turn in contact needs it; it no longer sets the hands' speed.
+4. **The drawn load tethered at the display (F3).** `steered_drawn` keeps the step
+   newest−shown except the part deepening a block already shown: the shown law's lead over
+   the server's load past tether-plus-spring-lag (rate/ω at the step's rate) measures the
+   penetration, and the step's deepening part is removed in proportion to it over one
+   tether's worth (`free_step`, continuous everywhere — no snap as it engages or lifts).
+   In free space the step is kept whole, however far the newest law has run (that is
+   legitimate travel-to-come; capping it there brought back the round-trip lag — measured
+   below). While pressed into a block the drawn load rests where the server has it. The
+   transient penetration during the first round trip of a push is bounded by the push
+   itself: the client cannot know a surface before the server applies the push that meets
+   it, and no display law can invent it.
+5. **Hands on the real surface.** `Load` carries hull points and sphere radius: a hand on a
+   ball lies on the sphere (was: the box corner, a corner's distance off, up to
+   (√2−1)·r), on a rock at its nearest corner, and a pole's palm/fingers close on the
+   section radius where held (ring radii interpolated along a tapered stick, bounded by the
+   box face), not the thickest end's.
+6. **Camera clearance along the aim.** `direct_hold`'s least distance is the part's support
+   back along the aim itself plus the eye clearance (was: along the level heading, which let
+   a beam pitched down-forward reach within centimetres of the eyes).
+
+**Measured and rejected.**
+
+| Tried | Measured | Why not |
+|---|---|---|
+| Drawn lead capped at the tether (never draw more than `STEERED_LEAD` ahead of the server's load) | A free 180 mm move reached its aim in 600 ms instead of 150 ms (slow-link test trace: drawn stuck at the lead while the server's load was still a round trip behind) | The newest law's lead in free flight is travel-to-come, not penetration; capping it reinstates the round-trip lag prediction exists to remove (F6/F12) |
+| `free_step` v1: remove the step's excess growth past the tether unconditionally | Same 600 ms free-flight stall | Excess at the newest measures penetration only once the shown law has penetrated; before that it is the step itself |
+| Flat caps raised by feel (e.g. 3 m/s, 4 rad/s) | — | No derivation; the equilibrium speeds (decision 3) are the highest the grip can follow before its own force/torque caps bind, and the lowest that never bind first |
+| Running the server's `directly` in the client prediction world for the drawn load (audit P3 in full) | The prediction world has neither structures nor bodies resting on them (`predicted/nearby.rs` excludes both), so `supports` is unavailable exactly at posts and beams | Decision 4 gets the visible behaviour (rest at the surface, no snap back) from the server's own reported motion, with no second physics world; the full form is recorded in `docs/future-improvements.md` |
+| Shoulder carry for long logs (Sons of the Forest) | — | A part on the shoulder is out of the hands' reach and the placing aim; chest carry keeps one grip system for every size |
+| Kinematic placement preview for big parts (deleted, decision 1) | No hands on the part at all; flush-surface snapping; the real part spawned (zero velocity) on placing | What-you-see was not what was simulated (LAWS 4): a ghost that snaps is the defect the user reported, for exactly the parts players carry most |
+
+**Validation (2026-12-10, branch `agent/pickup-look`).**
+- `steered::the_own_load_answers_the_hold_within_a_frame_and_comes_to_the_servers` (slow link):
+  drawn moving 34.7 mm in the first frame (the braking-profile step for the move), there in
+  150 ms, at most 31.2 mm in any frame, correction 0.00 mm at 2.5 s.
+- `steered::a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take`:
+  pushed 150 mm in, drawn at most 142 mm in (the push, during the round trip), over 1 cm for
+  450 ms against a 400 ms round trip + 35 ms glide, and under 1 cm at the surface thereafter
+  however long the push is held (asserted).
+- `client::steered::free_step` unit test: free steps whole at any distance, a block keeps the
+  load at the server's surface, lifting out engages smoothly.
+- `held_load::a_pickup_is_predicted_until_the_server_confirms_or_refuses_it`;
+  `grasp::a_hand_on_a_ball_lies_on_its_surface_not_its_box_corner`,
+  `a_hand_on_a_rock_lies_on_a_corner_of_the_rock`, `a_tapered_stick_is_held_thin_at_its_thin_end`;
+  `place::a_beam_pointed_down_forward_clears_the_eyes_along_the_aim`.
+- `--play-bench fell` (6 s): tree felled, frame `all` p50-scale 7.44 ms, worst frame 17.23 ms;
+  `--play-bench knap`: flake struck off, 7.57 ms, worst 21.80 ms — no perf change from the
+  raised turn cap in these scenes.
+- Screenshots (`target/agent-tmp/`, before on the base commit): third-person holding sheet
+  unchanged (box sides, pole across, stick in one hand touching, stoop to a ground box);
+  first-person `post`/`rail` settled carries as before, with the post now the real gripped
+  part; new `reach` (hands closing on a ground stick at the click) and `carry` (stick at the
+  chest) moments.
+- The 16 pre-existing `creeer_server` failures listed in the G3 audit are unchanged
+  (162 passed, same 16 failed, 45 ignored) — no new failures; `creeer_client` 164 passed.
+
+**Limits of this amendment.** The drawn load's transient penetration in the first round trip
+of a push (bounded by the push, decision 4); the client's turn-rate estimate of the server's
+torque limit (shape-based, as before — the tether bounds its error); a predicted loose
+pickup's grip at the thing's centre until the server's body and grip arrive (the slide in
+the load's frame covers the difference); ground pickups beyond a stoop's reach show the hand
+short of the thing by the arm's span (measured ~0.1 m at a 0.55 m pickup — the body's stoop
+depth against `reach::ARM`'s 0.75 m assumption is the movement work's, recorded in
+`docs/future-improvements.md`); first-person torso in the near plane looking down (the drawn
+shoulders fill the frame's edge — camera/eyes work, same record).
+
+## Amended 2026-12-10 (review fix): the staked outline is a jig; placing deleted
+
+Review of the amendment above (`REVIEW-1.md`, verdict FIX FIRST): routing every pickup
+through the grip had orphaned the blueprint builder-snap (its only sender was the deleted
+diversion), and the remaining held-path snap was narrow and self-disengaging. The user
+decided (option A): **one carry for everything** — a part is always held in the hands, and
+bringing it near a staked outline/drawing slot, the drawing guides it in like a jig and it
+settles flush (LAWS 8: snapping to an aid the player put in the world is allowed).
+
+**Prior work (jig/template/socket snapping in building games).** *Valheim*: pieces snap to
+existing pieces' snap points within a radius, angles quantised to the target's frame.
+*Space Engineers*: connectors magnetically capture within a field and lock aligned.
+*Litematica* (Minecraft schematic): a hologram guides placement by eye; the block is placed
+by hand, no physical capture. *Factorio* blueprint ghosts: no held physics at all (the
+builder path's ancestor — rejected here by the one-carry decision). *LEGO builders*: stud
+alignment is a full-pose constraint once seated. Common shape: a capture volume, an
+alignment tolerance, hysteresis on release, and a full-pose target from the guide's frame;
+the motion into the seat is the carrier's own (here: the hands' plan at its caps, so
+capture/release are motions, never pops). Adapted: capture by part proximity *or* by the
+view ray (aiming at the slot from across the site is how a player naturally brings a part
+to it), slot pose from the folio's frame (position and section roll), release past a wider
+radius than capture.
+
+**Decisions.**
+1. **The jig is `snap_hold` v2** (`draft_snap.rs`): capture within 0.45 m (part centre to
+   segment) or 0.35 m (view ray to segment, slot within placing reach of the eyes) at
+   ≤35° misalignment; engaged until steered past 0.70 m (and the ray off the slot) or
+   turned past 60°; ray capture (the aimed slot) ranks ahead of centre capture (the
+   measured table below). Guided pose = slot centre
+   (overhang shifted flush to the near end) with the nearest slot-frame seat (four rolls ×
+   both directions). The player's own load never counts as filling its slot
+   (`slot_filled_in` excludes it — the self-disengage). `Ctrl` fine and `H`/`J` brace
+   override and disengage. Letting go seated settles flush (plan velocity ~0; gravity and
+   supports finish by millimetres).
+2. **The placing path is deleted** (LAWS 12, same branch as the diversion's removal was
+   deferred from): `Command::TakeToPlace`/`Place` and `PlacingView`/`Inventory.placing`
+   (protocol 38, bumped to 39 at the g3 merge — both parents had used 38 for different
+   wire changes), server `placing.rs` + tests, client builder preview/span and
+   `builder_struct`; `builder_draw` keeps only the crossing markers (`crossings.rs`).
+   Shape geometry the guide needs (`guide_shape`) lives with the other shape bounds in
+   `held_load.rs`. `carried_mass` (pockets only now) moved to `items.rs`.
+3. **Review minors.** Steered test budgets restored to the original bounds (measured with
+   the final tether: 31.2 mm/frame against a 34.7 mm step; 142 mm transient under a
+   150 mm push — the loosened bounds dated from intermediate tether versions). One-vs-two
+   hands is `carry::two_hands` shared (client radius about the shape's centre, as the
+   physics measures hulls). No per-frame hull copies: points are `Arc`-shared and cached
+   per entity/shape (`held_load::shared_points`), the animator takes the load by
+   reference and clones only on change, pole ring radii are scanned once per reach.
+
+**Measured and rejected.** *Scoring capture by raw distance across metrics* (centre
+distance vs ray distance in one pool): a handrail the ray crossed (0.256 m) outranked the
+stringer the part was beside (0.356 m) and the guide seated the part in the wrong slot.
+*Centre capture ranked ahead of ray capture*: the same handrail, beside the carried part
+(0.426 m), outranked the stringer aimed at dead-on (ray distance 0.000 m) — measured in
+the end-to-end test (`engaged (0,3)`, never guided in). Final rule: the aimed slot ranks
+first (the player's aim is the intent), centre capture is the fallback when aiming
+elsewhere. *Release on centre distance alone*: a part captured by the ray from 2 m would
+release the next frame (0.9 m > release) before travelling in; release now requires the
+ray off the slot too.
+
+**Validation.** Unit: capture/hysteresis/release, misaligned (90°) and unreachable
+(> placing reach) slots do not engage, own load never fills its slot. End-to-end
+(`holding_tests::a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush`):
+starter folio staked on site, kit stringer taken through `grab_or_drop`, turned to the
+slot, guided in (engagement asserted), let go seated and settled flush (<8 cm of the
+slot centre, axis >0.97, still). Shots `--planet jig` (first person) and `--planet jigback`
+(third person, stringer seated in the chalk wireframe). `cargo xtask fast` green except
+the 16 pre-existing server failures being fixed elsewhere (same list, no additions).

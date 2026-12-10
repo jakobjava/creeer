@@ -165,7 +165,6 @@ pub(crate) mod plastic;
 pub(crate) mod profile;
 mod server;
 mod trees;
-pub use inventory::PlacingView;
 pub use plastic::MemberBox;
 pub use profile::ProfileReport;
 pub use server::{Age, Inventory, ItemView, MachineView, Plastic, ServerMessage, StoreView};

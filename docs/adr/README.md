@@ -21,3 +21,62 @@ One file per decision, numbered in order (`NNNN-short-name.md`). A decision that
 P1 (ADR-0024) spent weeks on methods the literature had already settled. The ragdolls' slowness had a known answer, reduced coordinates with maximal-coordinate constraints only where loops close (RedMax, 2019). ADR-0022 had rejected reduced coordinates for closed loops without looking. The method P1 planned, a group split across cores, was shown by published results not to pay for groups of tens of bodies. An hour's search would have found both.
 
 ADRs written before 2026-10-18 have no Prior work section. When one of them is amended, or its subject comes up again, its survey is done then and added.
+
+## Index (all ADRs)
+
+Status is the ADR's own header, shortened. "Partly superseded" means one decision in it was settled later (see the note at the top of that ADR); the rest stands.
+
+| ADR | Title | Status | Summary |
+|---|---|---|---|
+| [0001](0001-engine-and-language.md) | Custom engine in Rust | Accepted | Rust custom engine; F0 spikes confirm the choice. |
+| [0002](0002-physics-solver.md) | Physics solver: XPBD for dynamics, exact FEM for structures | Accepted, partly superseded by ADR-0004 | XPBD dynamics + exact FEM at rest; moving stiff structures settled by ADR-0004. |
+| [0003](0003-render-architecture.md) | Render architecture | Accepted | wgpu renderer: planetary scale, instancing, Vulkan/DX12/Metal portability. |
+| [0004](0004-structural-dynamics-solver.md) | Structural dynamics: implicit BDF2 with a prefactorised sparse direct solve | Accepted | Implicit BDF2 structures with deterministic sparse direct solve. |
+| [0005](0005-contacts-impacts-plasticity.md) | Contacts, rigid bodies, impacts and plasticity | Accepted (amended through G2.11) | Energy-guarded implicit contacts, impacts, plasticity, fracture and hulls. |
+| [0006](0006-planets-and-terrain.md) | Planets and terrain | Accepted | Cube-sphere voxel planets, geology, diggable terrain, saves as deltas. |
+| [0007](0007-orbital-mechanics.md) | Orbital mechanics and the solar system | Accepted | Full n-body bodies with pushes; IAS15 rails for ships and small bodies. |
+| [0008](0008-networking-and-persistence.md) | Networking and persistence | Accepted | Authoritative client/server, prediction, versioned saves, bandwidth budgets. |
+| [0009](0009-network-kit.md) | The network kit shared by the simulation domains | Accepted | One sparse network solver kit and ledgers shared by every F6 domain. |
+| [0010](0010-thermal-networks.md) | Thermal networks | Accepted | Lumped conduction, convection and radiation with melting. |
+| [0011](0011-electrical-networks.md) | Electrical networks | Accepted | Modified nodal analysis: DC, transient and AC phasor circuits. |
+| [0012](0012-mechanical-drivetrains.md) | Mechanical drivetrains | Accepted | Rotational shaft/gear/belt network with reaction torques on bodies. |
+| [0013](0013-chemistry.md) | Materials and chemistry | Accepted | Species thermodynamics, Gibbs equilibrium, kinetics, balanced reactors. |
+| [0014](0014-fluids-air-and-water.md) | Fluids, air and water | Accepted | Pipe networks, atmospheres, aero panels, buoyancy and flooding. |
+| [0015](0015-logic-and-lua.md) | Logic and Lua microcontrollers | Accepted | Signal wires, gates, sensors and sandboxed Lua 5.4 controllers. |
+| [0016](0016-integration-and-multi-rate-coupling.md) | Integration and multi-rate coupling | Accepted | Fast/slow domain coupling that keeps mass and energy ledgers closed. |
+| [0017](0017-fast-ticks-solver-redesign.md) | Fast ticks without loss: impacts, Newton and friction redesigned | Accepted (closed 2026-10-18) | Measured speedups kept; 2–3 ms target deferred by the user. |
+| [0018](0018-data-packs.md) | Data packs, the validator and hot-reload | Accepted | Packs merge by name; `creeer_tools validate`; content hash on join. |
+| [0019](0019-simulation-lod-for-bodies.md) | Simulation LOD for bodies: active, parked, on rails | Accepted | Parked islands beyond ~3 km return bit for bit. |
+| [0020](0020-abstract-mode.md) | Abstract mode: rate equations measured from the machines themselves | Accepted | Away factories run measured rates, probed against full simulation. |
+| [0021](0021-profiling-pass.md) | The profiling pass: a profiler of our own, and what it found | Accepted | Own profiler and the pass it found; reference tick analysis. |
+| [0022](0022-joints.md) | Joints | Accepted | Articulated joints: reduced coordinates, maximal for loops and grabs. |
+| [0023](0023-character.md) | The character | Accepted (growing with G1.2) | Physics person: walk, climb, swim, jetpack, ragdoll, injury. |
+| [0024](0024-piles.md) | Piles and ragdolls (P1) | Second pass done; gates not met | Pile/ragdoll performance; remainder measured (see ADR). |
+| [0025](0025-predicting-nearby-bodies.md) | Predicting nearby bodies (G1.2e) | Accepted | Client predicts bodies near the avatar; corrections gated. |
+| [0026](0026-the-look.md) | The look: models, materials, ambient occlusion and the engineer (G1.3) | Accepted | Blender models, palette surfaces, AO, skinned engineer. |
+| [0027](0027-tools-reach-carrying.md) | Tools, reach and carrying, and the body's motion (G1.4) | Accepted, partly superseded by ADR-0036 | Tools, 2.5 m reach, body motion; carrying replaced by ADR-0036. |
+| [0028](0028-items-and-inventory.md) | Items and inventory | Accepted | One generic item kind (bulk/discrete); inventory by mass and volume. |
+| [0029](0029-loose-ground.md) | What lies loose on the ground | Accepted | Sticks/stones lie free until touched, identical for every player. |
+| [0030](0030-making-by-hand.md) | Making by hand, and the one generic tool | Accepted | Knapped tools from one head/haft/joint system by material. |
+| [0031](0031-trees.md) | Trees, one generic tree | Accepted | Procedural trees from species attributes; free until touched. |
+| [0032](0032-digging.md) | Digging, one law for every tool | Accepted | Dug yield from geology at that point; mass conserved. |
+| [0033](0033-fastened-joints.md) | Fastened joints | In progress | Joint laws from fasteners (lashings, pegs, nails; Eurocode 5). |
+| [0034](0034-members-colliding.md) | Members of one structure colliding with each other | Accepted | A collapse must not fold through itself. |
+| [0035](0035-structure-solve-and-struck-structures.md) | P2 and P3: the structure solve and struck structures | In progress; targets not met | SIMD kernels built; P2/P3 targets measured short, needs recorded. |
+| [0036](0036-holding-by-hand.md) | Holding by hand: a firm grip, steered by the player | Amended; awaiting play at `--bridge` | Firm spatial hold; replaces ADR-0027 carrying. |
+| [0037](0037-sound-from-the-simulation.md) | Sound from the simulation | Built; awaiting the user's ears | Sound synthesised from materials, velocities and breaks. |
+| [0038](0038-hud-prompts-and-menus.md) | The HUD, prompts and menus | Accepted | Prompts, menus and rebindable keys: what, how, and why refused. |
+| [0039](0039-the-bridge-site.md) | The bridge site: a place to build a bridge, load it and see why it broke | In progress | Prepared gully site, kit, failure readout and stress overlay. |
+| [0040](0040-ground-sky-and-light.md) | The ground, its cover, and the light on it (G2.11 A1) | Accepted (amended) | Layered ground, cover, softer shadows and contact shadows. |
+| [0041](0041-things-as-drawn.md) | Things as drawn: parts, logs, stones and trees (G2.11, stream A2) | Accepted (amended) | Drawn shape is the simulated shape, smooth at every distance. |
+| [0042](0042-moving-and-looking.md) | Moving and looking, as the player meets them | Built; awaiting the user's play | Client-measured movement/looking fixes; two limits left open. |
+| [0043](0043-a-clients-frame.md) | A client's frame: what its prediction costs, and what it need not do | Accepted | Client frame budget and prediction cuts (G2.11 A5). |
+| [0044](0044-pen-and-paper-drafting.md) | Pen & paper 2D drafting and site build guides | In progress; awaiting playtest | White-paper Folios staked in 3D; blueprint snapping (G3.0). |
+| [0045](0045-composable-mechanical-power.md) | Composable mechanical power primitives | In progress | Bearings/shafts/gears/winches as primitives on structures (G3.1). |
+| [0046](0046-unified-solid-interactions.md) | Unified Compound-Convex Solids & Fundamental Tool-Matter Interactions | Accepted | One solid/cut/join system; gameplay emerges (Principle 14). |
+| [0047](0047-felling-plasticity.md) | Felling by plastic stress block and lean-carrying loads | Accepted | A cut section holds by plastic hinge mechanics; lean, bow and wind load it; amends 0046/0031. |
+| [0048](0048-tool-work-calibration.md) | Tool-work calibration — removed material from measured cutting physics | Accepted | Tool blows sized from energy, edge and material data; fitted constants labelled. |
+| [0049](0049-mech-persistence-and-powered-saw.md) | Machines survive a save; the powered saw cuts by feeding | Accepted | Save v16 keeps `MechWorld`; the saw refuses crowned trunks, cuts only by feeding through its own disc and kerf, dust in one heap; amends 0045. |
+| [0050](0050-adaptive-snapshot-interpolation.md) | An adaptive jitter buffer, a time-dilated playback clock, and blended run-on | Accepted | Snapshot interpolation fits its delay to measured jitter; catch-up by rate, not bursts; run-on blends back without a pop. |
+| [0051](0051-xtask-law-checks.md) | LAWS.md enforced by `cargo xtask` | Accepted | Banned activity words, dependency direction and a line-count report in `fast`/`ci`; the law-2 made-up-material test (3 live, 2 ignored debts). |
+| [0053](0053-no-hidden-knowledge-hud.md) | No hidden knowledge on the client (LAWS.md law 8) | Accepted | The predicted chalk cut-line, coming-action labels and percentage throughs are deleted client-side; only honest sight remains. |

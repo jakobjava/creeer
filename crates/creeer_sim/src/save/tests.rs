@@ -11,8 +11,8 @@
 //! rigid bodies' contacts by Newton's method proper and kept the energy they held. A change to how a version is written that
 //! would not read its fixture fails here: such a change is a new version, with a migration.
 
+use super::test_avatar as avatar;
 use super::*;
-use crate::avatar;
 use creeer_math::glam::DVec3;
 use creeer_physics::structure::Section;
 use creeer_physics::structure::section::STEEL_S235;
@@ -88,6 +88,7 @@ pub(super) fn scene() -> Save {
         trees: crate::save::SavedTrees::default(),
         pits: Vec::new(),
         built: Vec::new(),
+        mech: crate::save::SavedMech::default(),
     }
 }
 
@@ -112,7 +113,7 @@ pub(super) fn parked_scene() -> Save {
 }
 
 #[test]
-#[ignore = "writes the version 6 fixture"]
+#[ignore = "slow: writes the version 6 fixture; tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_v6_fixture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -139,7 +140,7 @@ fn the_version_6_fixture_keeps_parked_islands() {
 }
 
 #[test]
-#[ignore = "writes the version 5 fixture"]
+#[ignore = "slow: writes the version 5 fixture; tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_v5_fixture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

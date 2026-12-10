@@ -1,7 +1,7 @@
 //! What changes the world a client draws, held until it draws the tick it changed at
 //! (2026-10-28, the user: "when you take the branches off a tree the tree flashes").
 //!
-//! A client draws the world [`super::DELAY`] ticks in the past, between snapshots
+//! A client draws the world at least `creeer_net::interp::MIN_DELAY` ticks in the past, between snapshots
 //! (`creeer_net::interp`): a body is drawn from the first snapshot that has it to the last.
 //! What comes reliably came at once: a felled part limbed was despawned as soon as the message
 //! came, while its successor, spawned in the same tick, was drawn only once the past drawn

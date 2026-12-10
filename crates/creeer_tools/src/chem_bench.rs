@@ -8,7 +8,7 @@ use creeer_chem::{Fixed, System, equilibrate};
 use creeer_materials::species::SpeciesTable;
 use rayon::prelude::*;
 
-/// Budget on the minimum-spec CPU (docs/f6-plan.md): 500 reactors' equilibria at 10 Hz,
+/// Budget on the minimum-spec CPU (docs/milestones/done/f6-plan.md): 500 reactors' equilibria at 10 Hz,
 /// ms per 60 Hz tick (a sixth of them each tick).
 const BUDGET_MS: f64 = 0.5;
 const NAMES: [&str; 10] = [

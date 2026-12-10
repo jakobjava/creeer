@@ -1,7 +1,7 @@
 # ADR-0019: Simulation LOD for bodies: active, parked, on rails
 
 - **Status:** Accepted (2026-10-18)
-- **Context:** F7.2 (`docs/f7-plan.md`). Until F7 the server's planet world simulated every body it ever held, wherever it was: a server whose players left crates all over a planet paid for all of them every tick (asleep, 0.17 µs each in the broad phase, and every awake one in full). plan.md §1.6 asks for full physics within about 2.5 km of players and nothing far away. The universe's bubble (ADR-0007) already packs vessels on rails and lands them beyond 3 km of its one focus; the server's world has many players.
+- **Context:** F7.2 (`docs/milestones/done/f7-plan.md`). Until F7 the server's planet world simulated every body it ever held, wherever it was: a server whose players left crates all over a planet paid for all of them every tick (asleep, 0.17 µs each in the broad phase, and every awake one in full). plan.md §1.6 asks for full physics within about 2.5 km of players and nothing far away. The universe's bubble (ADR-0007) already packs vessels on rails and lands them beyond 3 km of its one focus; the server's world has many players.
 
 ## Decision
 

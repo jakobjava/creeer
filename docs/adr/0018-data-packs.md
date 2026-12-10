@@ -1,7 +1,7 @@
 # ADR-0018: Data packs, the validator and hot-reload
 
 - **Status:** Accepted (2026-10-18)
-- **Context:** F7.1 (`docs/f7-plan.md`). Until F6 every loader read its own file by its own path: materials and species were compiled in (`include_str!`), planets, geologies and systems were read from paths built from where the source tree was at compile time (`creeer_terrain::data_path`). That made mods impossible and a shipped binary unable to find its data on any other machine. plan.md asks for data packs that override or extend `data/`, a validator, and hot-reload.
+- **Context:** F7.1 (`docs/milestones/done/f7-plan.md`). Until F6 every loader read its own file by its own path: materials and species were compiled in (`include_str!`), planets, geologies and systems were read from paths built from where the source tree was at compile time (`creeer_terrain::data_path`). That made mods impossible and a shipped binary unable to find its data on any other machine. plan.md asks for data packs that override or extend `data/`, a validator, and hot-reload.
 
 ## Decision
 

@@ -18,7 +18,7 @@ fn state_file() -> String {
 
 /// The scene played to its end, its held bodies (the players) taken out, written to `STATE`.
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn rest_stick_write() {
     let s = scene("lumberjack").expect("the scene");
     let terrain = terrain();
@@ -36,7 +36,7 @@ fn rest_stick_write() {
 /// The written state stepped 20 s: each second the awake bodies, the worst tick, and when all
 /// slept.
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn rest_stick_step() {
     let bytes = std::fs::read(state_file()).expect("the state (rest_stick_write)");
     let mut world = World::from_bytes(&bytes).expect("a world");
@@ -188,7 +188,7 @@ fn rest_stick_step() {
 /// The scene played and left alone with its players (held): body `WATCH` (default 6) tick by
 /// tick from `FROM` ticks after the script (default 300), with its group's contacts.
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn rest_stick_scene() {
     let s = scene("lumberjack").expect("the scene");
     let terrain = terrain();

@@ -1,0 +1,14 @@
+// The invented stone as a terrain rock (the geology table): its own mineral fractions,
+// porosity, strength, grain and fracture energy. Bulk density follows from the fractions
+// and porosity (RockTable): (1 - 0.04) * (0.50*2650 + 0.30*2560 + 0.20*3000) = 2585 kg/m3;
+// its hardness is the volume-weighted mean of its minerals' (0.50*11.5 + 0.30*7.5 +
+// 0.20*1.0 GPa = 8.2 GPa). The law-2 test checks both against these hand sums.
+[
+    (name: "invented stone", color: "#7a6a58", porosity: 0.04, strength: Some("175 MPa"), grain: Some("1.5 mm"), fracture_energy: Some("38 J/m^2"), minerals: [
+        ("quartz", 0.50), ("orthoclase", 0.30), ("biotite", 0.20)]),
+    // The same stone with a tougher crack surface (80 against 38 J/m^2) and everything
+    // else identical, so the ignored law-2 test can judge whether plan_cut ever spends
+    // fracture energy: the tougher stone must plan the smaller chip.
+    (name: "invented stone, tougher", color: "#7a6a58", porosity: 0.04, strength: Some("175 MPa"), grain: Some("1.5 mm"), fracture_energy: Some("80 J/m^2"), minerals: [
+        ("quartz", 0.50), ("orthoclase", 0.30), ("biotite", 0.20)]),
+]

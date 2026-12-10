@@ -1,7 +1,7 @@
 # ADR-0021: The profiling pass: a profiler of our own, and what it found
 
 - **Status:** Accepted (2026-10-18)
-- **Context:** F7.6 (`docs/f7-plan.md`). plan.md's F7 asks for a profiling pass; plan.md §5's reference tick (20,000 active beams, 8 players and 1,000 machines of every domain) projected to 10.3–10.5 ms on the minimum-spec CPU at the end of F6, against 10 ms; F7.5's stress scenarios showed worst and first ticks to explain. The rule (plan.md §1.11; the user, 2026-10-18): performance and realism together, never one for the other, and worst ticks gated.
+- **Context:** F7.6 (`docs/milestones/done/f7-plan.md`). plan.md's F7 asks for a profiling pass; plan.md §5's reference tick (20,000 active beams, 8 players and 1,000 machines of every domain) projected to 10.3–10.5 ms on the minimum-spec CPU at the end of F6, against 10 ms; F7.5's stress scenarios showed worst and first ticks to explain. The rule (plan.md §1.11; the user, 2026-10-18): performance and realism together, never one for the other, and worst ticks gated.
 
 ## Decision
 

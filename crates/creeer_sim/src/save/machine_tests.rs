@@ -59,7 +59,7 @@ fn machine_scene() -> Save {
 }
 
 #[test]
-#[ignore = "writes the version 7 fixture"]
+#[ignore = "slow: writes the version 7 fixture; tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_v7_fixture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

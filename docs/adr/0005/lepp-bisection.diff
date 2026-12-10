@@ -15,7 +15,7 @@ index 0000000..96031b9
 +//! other side of it, after that one's own longest-edge path is split first: every edge two
 +//! triangles share stays whole in both, so the depth interpolated across the face is
 +//! continuous (a vertex in the middle of a neighbour's edge, a T-junction, made the face's
-+//! energy jump as it moved; `docs/g2p-plan.md`). Splitting only across the longest edge cuts
++//! energy jump as it moved; `docs/milestones/done/g2p-plan.md`). Splitting only across the longest edge cuts
 +//! a slender face along its length alone: a pole's 2.9 m × 2 cm face over ground curving at
 +//! 0.01 m⁻¹ took 160 triangles and 101 points to project when every split halved all three
 +//! edges (its 2 cm ones too), and 1,024 (the cap, short of the tolerance) at 14 m⁻¹ (G2P).

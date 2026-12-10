@@ -1,4 +1,4 @@
-//! The animation against its measures (G1.3g, `docs/g1-plan.md`): standing still it is the
+//! The animation against its measures (G1.3g, `docs/milestones/done/g1-plan.md`): standing still it is the
 //! model at rest; walking up and down slopes to the friction angle its soles lie on the ground
 //! within 1 cm and a planted foot does not slide; its steps come at the measured cadence.
 
@@ -275,7 +275,7 @@ fn a_swing_raises_and_strikes_with_the_right_arm() {
     let dt = 1.0 / 60.0;
     animator.bones(4, &body, dt, &flat);
     let hand = |animator: &mut Animator, progress| {
-        animator.swing(4, progress);
+        animator.swing(4, progress, 0.0);
         let b = animator.bones(4, &body, dt, &flat);
         b[5].transform_point(bones::centres()[5])
     };
@@ -307,4 +307,31 @@ fn a_swing_raises_and_strikes_with_the_right_arm() {
     for step in steps {
         assert!(step < 1.55 * mean, "a jump of {step} m, the mean {mean} m");
     }
+}
+
+#[test]
+fn a_swing_aimed_high_strikes_higher_and_aimed_low_lower() {
+    // The drawn swing aims at its locked target: pitched up at a high target its struck hand
+    // ends higher, pitched down at a low one lower, the level swing between.
+    let flat = Plane {
+        normal: DVec3::Y,
+        sea: -100.0,
+    };
+    let centre = DVec3::new(0.0, creeer_sim::character::heights().0, 0.0);
+    let body = Body::Standing(centre, DQuat::IDENTITY);
+    let mut animator = Animator::default();
+    let dt = 1.0 / 60.0;
+    animator.bones(4, &body, dt, &flat);
+    let struck_at = |animator: &mut Animator, pitch: f64| {
+        animator.swing(4, Some(1.0), pitch);
+        let b = animator.bones(4, &body, dt, &flat);
+        b[5].transform_point(bones::centres()[5])
+    };
+    let level = struck_at(&mut animator, 0.0);
+    let high = struck_at(&mut animator, 0.6);
+    let low = struck_at(&mut animator, -0.6);
+    assert!(high.y > level.y + 0.1, "aimed high {high} against {level}");
+    assert!(low.y < level.y - 0.1, "aimed low {low} against {level}");
+    // And it still strikes down in front, never backwards.
+    assert!(high.z > centre.z && low.z > centre.z, "{high} {low}");
 }

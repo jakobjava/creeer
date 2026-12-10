@@ -1,5 +1,5 @@
-//! 2D radial-symmetry part pattern drawn on white paper (`N`) for the close-up wood carving jig
-//! (G3.1 Stage 2, ADR-0045).
+//! 2D radial-symmetry part pattern drawn on white paper (`N`) as a draft guide for gear, cam
+//! and wheel parts (G3.1 Stage 2, ADR-0045).
 
 use creeer_math::det;
 use serde::{Deserialize, Serialize};
@@ -185,5 +185,21 @@ impl CarvePattern {
             .iter()
             .map(|p| det::hypot(p[0], p[1]))
             .fold(self.pitch_radius, f64::max)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn radial_symmetry_replicates_sector_points_around_circle() {
+        let mut pat = CarvePattern::gear_guide(12);
+        assert_eq!(pat.symmetry, 12);
+        assert_eq!(pat.full_contour().len(), 48);
+        // Drawing a point in ANY sector wraps cleanly into the canonical sector and mirrors 12x.
+        pat.add_radial_point([-0.14, 0.02]);
+        let full = pat.full_contour();
+        assert_eq!(full.len(), pat.sector_points.len() * 12);
     }
 }

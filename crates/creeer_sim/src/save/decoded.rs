@@ -12,7 +12,7 @@
 use super::Save;
 
 /// Every old fixture whose reading is pinned: its name and its bytes.
-const FIXTURES: [(&str, &[u8]); 7] = [
+const FIXTURES: [(&str, &[u8]); 8] = [
     ("v5_f6_world", include_bytes!("fixtures/v5_f6_world.bin")),
     ("v6_f7_world", include_bytes!("fixtures/v6_f7_world.bin")),
     ("v7_f7_world", include_bytes!("fixtures/v7_f7_world.bin")),
@@ -20,6 +20,7 @@ const FIXTURES: [(&str, &[u8]); 7] = [
     ("v9_g1_world", include_bytes!("fixtures/v9_g1_world.bin")),
     ("v10_g1_world", include_bytes!("fixtures/v10_g1_world.bin")),
     ("v11_g1_world", include_bytes!("fixtures/v11_g1_world.bin")),
+    ("v16_g3_world", include_bytes!("fixtures/v16_g3_world.bin")),
 ];
 
 fn reference(name: &str) -> String {
@@ -48,7 +49,7 @@ pub(super) fn reads_as_before(name: &str) -> Save {
 }
 
 #[test]
-#[ignore = "writes the fixtures' references (on a change of the format)"]
+#[ignore = "slow: writes the fixtures' references (on a change of the format); tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_decoded_references() {
     for (name, bytes) in FIXTURES {
         let save = Save::from_bytes(bytes).expect("it reads");

@@ -52,26 +52,26 @@ fn report(scene: PhysicsScene, ticks: usize, slow: f64) {
 }
 
 #[test]
-#[ignore = "profile"]
+#[ignore = "slow: profile"]
 fn profile_bridge() {
     report(PhysicsScene::Bridge, 900, 3.0);
 }
 
 #[test]
-#[ignore = "profile"]
+#[ignore = "slow: profile"]
 fn profile_rocks() {
     report(PhysicsScene::Rocks, 900, 12.0);
 }
 
 #[test]
-#[ignore = "profile"]
+#[ignore = "slow: profile"]
 fn profile_stacks() {
     report(PhysicsScene::Stacks, 900, 3.0);
 }
 
 /// The whole run's counts (`--features creeer_physics/profile`).
 #[test]
-#[ignore = "profile"]
+#[ignore = "slow: profile"]
 fn profile_rocks_counts() {
     let mut sb = PhysicsSandbox::new(PhysicsScene::Rocks, 1.0 / 60.0);
     let _ = profile::take();
@@ -93,7 +93,7 @@ fn profile_rocks_counts() {
 
 /// How often a world substeps for its turn while its largest group turns slowly enough.
 #[test]
-#[ignore = "profile"]
+#[ignore = "slow: profile"]
 fn profile_rock_turns() {
     use creeer_physics::world::shape::Shape;
     let mut sb = PhysicsSandbox::new(PhysicsScene::Rocks, 1.0 / 60.0);
@@ -150,7 +150,7 @@ fn profile_rock_turns() {
 }
 
 #[test]
-#[ignore = "profile"]
+#[ignore = "slow: profile"]
 fn profile_crash() {
     report(PhysicsScene::Crash, 300, 3.0);
 }

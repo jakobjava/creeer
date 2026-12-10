@@ -1,37 +1,40 @@
 //! Client-side compound-convex solid mesh cache (`docs/adr/0046-unified-solid-interactions.md`).
 //!
-//! Rebuilds flat-shaded `bark` and `inner` (`CutWood`/`Natural`) GPU meshes only when an entity's
-//! or standing tree's `SolidSpec` bytes change. Crisp chalk cut-line preview lives in
-//! [`crate::solid_preview`].
-
-pub use crate::solid_preview::work_label;
+//! Rebuilds GPU meshes only when an entity's or standing tree's `SolidSpec` bytes (or the
+//! paint its species dictates) change. A solid's bark faces are drawn as the uncut trunk is —
+//! its species' palette bark token through the procedural tree-bark shader, smooth normals,
+//! the tree's own tone — and its cut faces as a log's ends (`solid_meshes.rs`), so striking a
+//! tree once changes only the notch, never the bark's colour or pattern. No cut-line is
+//! previewed (LAWS.md law 8, ADR-0053): the crosshair shows where the edge lands, and the
+//! notch the player cut is the only mark.
 
 use crate::planet_view::PlanetView;
+use crate::solid_meshes::{
+    CUT_TOKEN, HeightMode, SolidPaint, plain_paints, solid_to_meshes, trunk_height_mode,
+};
 use crate::tree_view::TreeView;
 use creeer_math::Frame64;
 use creeer_math::codec::Reader;
-use creeer_math::glam::Vec3;
+use creeer_math::glam::{DQuat, Vec3};
 use creeer_net::entity::{EntityId, Kind};
-use creeer_render::{
-    Camera, DebugLines, Instance, Material, MeshArena, MeshData, MeshId, MeshVertex, Scene,
-};
+use creeer_render::{Instance, Material, MeshArena, MeshData, MeshId, SURROUNDINGS, Scene};
 use creeer_server::client::Connection;
+use creeer_sim::solid::SolidBody;
 use creeer_sim::solid::codec::SolidSpec;
-use creeer_sim::solid::work::WorkKind;
-use creeer_sim::solid::{FaceSurface, SolidBody};
+use creeer_sim::trees::Species;
 use creeer_sim::trees::spine;
 use std::collections::BTreeMap;
-
-/// Warm sapwood and bark fallback colors (linear RGB).
-const SAPWOOD: [f32; 3] = [0.46, 0.34, 0.21];
-const BARK: [f32; 3] = [0.14, 0.10, 0.07];
+use std::sync::OnceLock;
 
 #[derive(Clone, Debug)]
 struct CachedSolid {
     hash: u64,
-    solid: SolidBody,
+    paint: SolidPaint,
     bark: Option<MeshId>,
-    inner: Option<MeshId>,
+    cut: Option<MeshId>,
+    natural: Option<MeshId>,
+    /// Canonical (grain-up) frame back to the solid's: composed into every instance frame.
+    to_mesh: DQuat,
 }
 
 /// Client-side GPU mesh cache and blade-orientation state for editable solids.
@@ -40,51 +43,19 @@ pub struct SolidView {
     entities: BTreeMap<EntityId, CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
     /// Player wrist orientation (`false`: across grain, `true`: along grain / cleave).
+    /// The player turns what is held (LAWS.md law 6); the server reads it as the edge's
+    /// direction at the contact. It is never shown as a predicted cut (law 8, ADR-0053).
     pub blade_turned: bool,
-    /// Last frame's planned work action under the crosshair (for HUD prompt).
-    pub planned: Option<WorkKind>,
 }
 
 impl SolidView {
-    pub(crate) fn entity_solid(&self, id: EntityId) -> Option<&SolidBody> {
-        self.entities.get(&id).map(|c| &c.solid)
-    }
-
-    pub(crate) fn standing_solid(&self, id: u64) -> Option<&SolidBody> {
-        self.standing.get(&id).map(|c| &c.solid)
-    }
-
-    /// Draws all editable solids, carved standing-tree notches, and live chalk cut-line preview.
-    pub fn draw_planet(
-        planet: &mut PlanetView,
-        camera: &Camera,
-        arena: &mut MeshArena,
-        scene: &mut Scene,
-        lines: &mut DebugLines,
-    ) {
-        let target = planet
-            .walking
-            .then(|| crate::planet_aim::target(planet, camera))
-            .flatten();
+    /// Draws all editable solids and carved standing-tree notches: what is, never what a
+    /// strike will do (LAWS.md law 8, ADR-0053).
+    pub fn draw_planet(planet: &mut PlanetView, arena: &mut MeshArena, scene: &mut Scene) {
         let c = &planet.session.connection;
         planet.solids.emit_entities(c, arena, scene);
         if let Some(trees) = &planet.trees {
             planet.solids.emit_standing_notches(trees, c, arena, scene);
-        }
-        if planet.walking {
-            static TOOLS: std::sync::OnceLock<Vec<creeer_sim::tools::Tool>> =
-                std::sync::OnceLock::new();
-            let tools = TOOLS.get_or_init(|| {
-                creeer_sim::tools::Tool::all(&crate::content::data()).unwrap_or_default()
-            });
-            planet.solids.draw_cut_preview(
-                camera,
-                &planet.session.connection,
-                planet.trees.as_ref(),
-                target.as_ref(),
-                (tools, planet.wielding),
-                lines,
-            );
         }
     }
 
@@ -101,46 +72,19 @@ impl SolidView {
             };
             live.push(id);
             let h = fnv64(&sol.spec);
-            if self.entities.get(&id).is_none_or(|c| c.hash != h)
-                && let Some(cached) = build_cached(&sol.spec, h, arena)
-            {
+            // Rebuild only on a spec change: a solid's paint (its species, tokens) never
+            // changes under the same spec bytes, and the palette loads once.
+            let stale = self.entities.get(&id).is_none_or(|c| c.hash != h);
+            if stale && let Some(solid) = decode_solid(&sol.spec) {
+                let paint = entity_paint(id, &solid, sol.matter.colour);
+                let cached = build_cached(solid, paint, h, arena);
                 self.entities.insert(id, cached);
             }
             let Some(cached) = self.entities.get(&id) else {
                 continue;
             };
-            let is_wood = cached.solid.grain.is_some();
-            let inner_color = sol.matter.colour.map(srgb_to_linear).unwrap_or(if is_wood {
-                SAPWOOD
-            } else {
-                [0.35, 0.35, 0.36]
-            });
-            let frame = Frame64::new(pose.position, pose.orientation);
-            if let Some(mesh) = cached.bark {
-                scene.add(
-                    mesh,
-                    Instance {
-                        frame,
-                        scale: Vec3::ONE,
-                        material: Material::dielectric(BARK, 0.92),
-                        heat: None,
-                    },
-                );
-            }
-            if let Some(mesh) = cached.inner {
-                scene.add(
-                    mesh,
-                    Instance {
-                        frame,
-                        scale: Vec3::ONE,
-                        material: Material::dielectric(
-                            inner_color,
-                            if is_wood { 0.78 } else { 0.86 },
-                        ),
-                        heat: None,
-                    },
-                );
-            }
+            let frame = Frame64::new(pose.position, pose.orientation * cached.to_mesh);
+            emit_paint(cached, frame, scene);
         }
         self.entities.retain(|id, _| live.contains(id));
     }
@@ -163,88 +107,191 @@ impl SolidView {
             };
             live.push(tree_id);
             let h = fnv64(&cut.solid);
-            if self.standing.get(&tree_id).is_none_or(|c| c.hash != h)
-                && let Some(cached) = build_cached(&cut.solid, h, arena)
-            {
+            let species = &trees.forest().species[usize::from(standing.species)];
+            let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
+            if stale && let Some(solid) = decode_solid(&cut.solid) {
+                let paint = standing_paint(species, &standing, &solid);
+                let cached = build_cached(solid, paint, h, arena);
                 self.standing.insert(tree_id, cached);
             }
             let Some(cached) = self.standing.get(&tree_id) else {
                 continue;
             };
-            let species = &trees.forest().species[usize::from(standing.species)];
             let turn =
                 spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
-            let frame = Frame64::new(standing.base, turn);
-            let bark_col = srgb_to_linear(species.bark);
-            if let Some(mesh) = cached.bark {
-                scene.add(
-                    mesh,
-                    Instance {
-                        frame,
-                        scale: Vec3::ONE,
-                        material: Material::dielectric(bark_col, 0.92),
-                        heat: None,
-                    },
-                );
-            }
-            if let Some(mesh) = cached.inner {
-                scene.add(
-                    mesh,
-                    Instance {
-                        frame,
-                        scale: Vec3::ONE,
-                        material: Material::dielectric(SAPWOOD, 0.76),
-                        heat: None,
-                    },
-                );
-            }
+            let frame = Frame64::new(standing.base, turn * cached.to_mesh);
+            emit_paint(cached, frame, scene);
         }
         self.standing.retain(|id, _| live.contains(id));
     }
 }
 
-fn build_cached(bytes: &[u8], hash: u64, arena: &mut MeshArena) -> Option<CachedSolid> {
-    let spec: SolidSpec = Reader::new(bytes).get().ok()?;
-    let solid = SolidBody::from_spec(spec);
-    let (bark_data, inner_data) = solid_to_meshes(&solid);
-    Some(CachedSolid {
-        hash,
-        solid,
-        bark: bark_data.map(|m| arena.add(&m)),
-        inner: inner_data.map(|m| arena.add(&m)),
-    })
-}
-
-fn solid_to_meshes(solid: &SolidBody) -> (Option<MeshData>, Option<MeshData>) {
-    let (mut bark, mut inner) = (MeshData::default(), MeshData::default());
-    for cell in &solid.cells {
-        for face in &cell.faces {
-            if face.ring.len() < 3 {
-                continue;
-            }
-            let target = match face.surface {
-                FaceSurface::Bark => &mut bark,
-                FaceSurface::CutWood | FaceSurface::Natural => &mut inner,
-            };
-            let Ok(base) = u32::try_from(target.vertices.len()) else {
-                continue;
-            };
-            let n = face.normal.as_vec3().to_array();
-            for &vi in &face.ring {
-                target
-                    .vertices
-                    .push(MeshVertex::plain(cell.vertices[vi].as_vec3().to_array(), n));
-            }
-            let m = u32::try_from(face.ring.len()).unwrap_or(0);
-            for k in 1..m.saturating_sub(1) {
-                target
-                    .indices
-                    .extend_from_slice(&[base, base + k, base + k + 1]);
-            }
+/// Adds one instance of each of a cached solid's meshes, in its paint's materials.
+fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene) {
+    let (paint, bark, cut, natural) = (&cached.paint, cached.bark, cached.cut, cached.natural);
+    for (mesh, material, heat) in [
+        (bark, paint.bark_material, paint.bark_heat),
+        (cut, paint.cut_material, paint.cut_heat),
+        (natural, paint.natural_material, paint.natural_heat),
+    ] {
+        if let Some(mesh) = mesh {
+            scene.add(
+                mesh,
+                Instance {
+                    frame,
+                    scale: Vec3::ONE,
+                    material,
+                    heat,
+                },
+            );
         }
     }
-    let opt = |m: MeshData| (!m.indices.is_empty()).then_some(m);
-    (opt(bark), opt(inner))
+}
+
+fn build_cached(
+    solid: SolidBody,
+    paint: SolidPaint,
+    hash: u64,
+    arena: &mut MeshArena,
+) -> CachedSolid {
+    let (bark_data, cut_data, natural_data, to_mesh) = solid_to_meshes(&solid, &paint);
+    let add = |arena: &mut MeshArena, m: MeshData| (!m.indices.is_empty()).then(|| arena.add(&m));
+    CachedSolid {
+        hash,
+        paint,
+        bark: add(arena, bark_data),
+        cut: add(arena, cut_data),
+        natural: add(arena, natural_data),
+        to_mesh,
+    }
+}
+
+fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
+    let spec: SolidSpec = Reader::new(bytes).get().ok()?;
+    Some(SolidBody::from_spec(spec))
+}
+
+/// A standing tree's paint: its species' bark (and marks) tokens, its own bark tone and
+/// colour variation (the very values its uncut mesh is instanced with), the trunk's vertex
+/// tone (`0.5`) and occlusion/height law — so the promoted lower stem is the uncut trunk,
+/// cut by the notch. Cut faces take the log-end token at a fresh tone of the tree's own.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+pub(crate) fn standing_paint(
+    species: &Species,
+    standing: &creeer_sim::trees::Standing,
+    solid: &SolidBody,
+) -> SolidPaint {
+    let wood = solid.grain.is_some();
+    let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+    let bark_material = Material::tree(
+        crate::tree_draw::standing_tone(standing.seed),
+        1.0,
+        variation,
+    );
+    let (tone, seed) = crate::part_view::tone_seed(standing.id.wrapping_mul(64));
+    let cut_material = Material::part(tone, seed, 1.0);
+    SolidPaint {
+        bark_token: token_of_bark(species, wood),
+        marks_token: species.tokens.marks.as_deref().and_then(token_index),
+        bark_tone: 0.5,
+        height: trunk_height_mode(species, standing.dbh, standing.seed),
+        cut_token: wood.then(|| token_index(CUT_TOKEN)).flatten(),
+        bark_material,
+        bark_heat: Some(SURROUNDINGS),
+        cut_material,
+        cut_heat: Some(SURROUNDINGS),
+        natural_material: cut_material,
+        natural_heat: Some(SURROUNDINGS),
+    }
+}
+
+/// A replicated solid entity's paint. A felled log promoted to a solid keeps its species'
+/// bark token and its log rod's tone and pattern seed (the key `tree_view` draws it by,
+/// `entity << 20`, bark span salt 32 in `tree_draw::felled_stem`), so bucking or limbing it
+/// does not repaint it; a nameless wooden piece keeps the plain bark colour and gains the
+/// log-end cut token; anything else is plain in its matter colour, carried in sRGB once.
+pub(crate) fn entity_paint(
+    id: EntityId,
+    solid: &SolidBody,
+    matter_colour: Option<[u8; 3]>,
+) -> SolidPaint {
+    let wood = solid.grain.is_some();
+    let species = wood
+        .then(|| species_for_material(&solid.material))
+        .flatten();
+    if let Some(species) = species {
+        let rod_key = (u64::from(id.0) << 20).wrapping_mul(64).wrapping_add(32);
+        let (tone, seed) = crate::part_view::tone_seed(rod_key);
+        #[allow(clippy::cast_possible_truncation)]
+        let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+        let (_, plain_inner) = plain_paints(matter_colour, true);
+        return SolidPaint {
+            bark_token: token_of_bark(species, true),
+            marks_token: species.tokens.marks.as_deref().and_then(token_index),
+            bark_tone: tone,
+            height: HeightMode::Flat,
+            cut_token: token_index(CUT_TOKEN),
+            bark_material: Material::tree(seed, 1.0, variation),
+            bark_heat: Some(SURROUNDINGS),
+            cut_material: Material::part(tone, seed, 1.0),
+            cut_heat: Some(SURROUNDINGS),
+            natural_material: plain_inner,
+            natural_heat: Some(SURROUNDINGS),
+        };
+    }
+    let (bark_material, inner) = plain_paints(matter_colour, wood);
+    let (tone, seed) = crate::part_view::tone_seed(u64::from(id.0));
+    SolidPaint {
+        bark_token: None,
+        marks_token: None,
+        bark_tone: 0.5,
+        height: HeightMode::Flat,
+        cut_token: wood.then(|| token_index(CUT_TOKEN)).flatten(),
+        bark_material,
+        bark_heat: None,
+        cut_material: if wood {
+            Material::part(tone, seed, 1.0)
+        } else {
+            inner
+        },
+        cut_heat: None,
+        natural_material: inner,
+        natural_heat: None,
+    }
+}
+
+/// A species' bark token, if the palette has it: the same index the uncut tree's mesh
+/// names (`part_meshes::register`, from `species.tokens.bark`).
+fn token_of_bark(species: &Species, wood: bool) -> Option<u16> {
+    wood.then(|| token_index(&species.tokens.bark)).flatten()
+}
+
+/// The palette's tokens by name (loaded once; the renderer holds the same palette).
+fn token_index(name: &str) -> Option<u16> {
+    static TOKENS: OnceLock<BTreeMap<String, u16>> = OnceLock::new();
+    let tokens = TOKENS.get_or_init(|| {
+        crate::models::palette().map_or_else(BTreeMap::new, |palette| {
+            palette
+                .tokens
+                .iter()
+                .enumerate()
+                .filter_map(|(k, t)| u16::try_from(k).ok().map(|k| (t.name.clone(), k)))
+                .collect()
+        })
+    });
+    tokens.get(name).copied()
+}
+
+/// The species whose living wood a solid's material names (a promoted felled log's material
+/// is its tree's `species.wood`, `world::solids::ensure_solid`), if any.
+fn species_for_material(material: &str) -> Option<&'static Species> {
+    static SPECIES: OnceLock<Vec<Species>> = OnceLock::new();
+    let species = SPECIES.get_or_init(|| {
+        creeer_sim::trees::species::load(&crate::content::data()).unwrap_or_default()
+    });
+    species
+        .iter()
+        .find(|s| s.wood == material || s.name == material)
 }
 
 fn fnv64(bytes: &[u8]) -> u64 {
@@ -253,13 +300,6 @@ fn fnv64(bytes: &[u8]) -> u64 {
     })
 }
 
-fn srgb_to_linear(rgb: [u8; 3]) -> [f32; 3] {
-    rgb.map(|c| {
-        let s = f32::from(c) / 255.0;
-        if s <= 0.04045 {
-            s / 12.92
-        } else {
-            ((s + 0.055) / 1.055).powf(2.4)
-        }
-    })
-}
+#[cfg(test)]
+#[path = "solid_view_tests.rs"]
+mod tests;

@@ -1,7 +1,7 @@
 //! *lumberjack* (G1.10): four players in the forest, 45 m from the spawn's clearing, each with
 //! the steel axe at a tree of 12–20 cm. The trees stand notched half through on their far side,
 //! as a feller leaves them before the back cut (a notch takes minutes of blows, more than a
-//! scene's 30 s): each player cuts in from the near side until its tree goes over, then bucks
+//! scene's 40 s): each player cuts in from the near side until its tree goes over, then bucks
 //! its trunk where it lies. Trees fall, hinge, roll and come apart while the others work.
 
 use super::Play;
@@ -219,7 +219,7 @@ mod probe {
     use crate::play::scenes::{scene, terrain};
 
     #[test]
-    #[ignore = "prints whether the felled parts come to rest"]
+    #[ignore = "slow: prints whether the felled parts come to rest"]
     fn felled_parts_rest() {
         let s = scene("lumberjack").unwrap();
         let mut play = crate::play::Play::new((s.build)(terrain()), s.name, s.players, &terrain());

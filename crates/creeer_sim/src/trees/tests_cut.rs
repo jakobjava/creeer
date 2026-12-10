@@ -49,12 +49,39 @@ fn what_a_notch_leaves_is_the_disc_less_its_segment() {
     assert!((s.centre.x - centre).abs() < 2e-3 * r && s.centre.y.abs() < 1e-12);
     let j = PI * (r * r * r * r) / 4.0 - second - area * centre * centre;
     assert!((s.second[0] - j).abs() < 4e-3 * j, "{} {j}", s.second[0]);
-    // A weight N through the stem's axis: the closed form of EN 1995's rule.
+    // A weight N through the stem's axis: the plastic stress block's closed form on this
+    // geometry (ADR-0047, replacing EN 1995's elastic interaction). The neutral axis is the
+    // line x = s; compression (`-f_c`) fills what is left of the disc from `s` to the notch
+    // chord `a = r - d`, tension (`+f_m`) the rest, and `s` settles where the plateaus carry
+    // N. Segment areas and first moments are the disc's closed forms (the 96-gon section
+    // against the circle costs the 1 % tolerance).
     let (n, fm, fc) = (5000.0, 41e6, 18.8e6);
-    let c = (r - d) - centre;
-    let closed = (n / area / fc) * (n / area / fc) + n * (-centre) * c / j / fm;
+    let a = r - d;
+    let seg_area = |x: f64| r * r * creeer_math::det::acos(x / r) - x * (r * r - x * x).sqrt();
+    let first = |x: f64| {
+        let q = r * r - x * x;
+        -(2.0 / 3.0) * (q * q * q).sqrt()
+    };
+    let (mut lo, mut hi) = (-r, a);
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        let at = PI * r * r - seg_area(mid);
+        let ac = seg_area(mid) - seg_area(a);
+        if fc * ac - fm * at > n {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let s0 = 0.5 * (lo + hi);
+    let (at, ac) = (PI * r * r - seg_area(s0), seg_area(s0) - seg_area(a));
+    let (qt, qc) = (
+        first(s0) - centre * at,
+        (first(a) - first(s0)) - centre * ac,
+    );
+    let closed = n * (-centre) / (fc * qc - fm * qt);
     let used = s.utilisation(n, creeer_math::glam::DVec2::ZERO, fm, fc);
-    assert!((used - closed).abs() < 5e-3 * closed, "{used} {closed}");
+    assert!((used - closed).abs() < 1e-2 * closed, "{used} {closed}");
 }
 
 #[test]

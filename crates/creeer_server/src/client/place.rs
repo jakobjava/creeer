@@ -123,7 +123,6 @@ impl Connection {
         // pushed away when looking down at its foot, while a long beam pointed along the view
         // still keeps its near end clear of the eyes.
         let one_hand = self.own_carried().is_some_and(|c| c.one_hand);
-        let level_fwd = forward.reject_from(up).normalize_or(forward);
         let down = (-forward.dot(up)).clamp(0.0, 1.0);
         // When carrying one-handed and looking up at trees/sky, damp upward pitch so the stick
         // stays comfortably down by your right side instead of rising into your face.
@@ -133,10 +132,10 @@ impl Connection {
         } else {
             forward
         };
-        let near = support(&corners, turn, -level_fwd) * aim_dir.dot(level_fwd).max(0.0);
         // One-handed sticks ride off to the right of the hip/ribs, so they need less axial push.
         let eye_clear = if one_hand { 0.16 } else { CLEAR_OF_EYES };
-        let min_dist = (near + eye_clear).clamp(MIN_HOLD_DIST, reach::PLACING - 0.05);
+        let min_dist = clear_distance(&corners, turn, aim_dir, eye_clear)
+            .clamp(MIN_HOLD_DIST, reach::PLACING - 0.05);
         let d = distance.clamp(min_dist, reach::PLACING);
         // One-handed items ride naturally at right elbow/rib height (~1.18 m, 25 cm right)
         // instead of in your face, blending smoothly to centre when looking straight down to place.
@@ -280,10 +279,43 @@ fn long_axis(corners: &[DVec3]) -> DVec3 {
         .0
 }
 
+/// The least hold distance (m along `aim`) keeping the held part's near surface
+/// `eye_clear` m clear of the hold origin: the part's reach back along the aim itself
+/// (its support toward the holder), plus the clearance. Measured along the aim, not the
+/// level heading: a beam pointed down-forward at 45° reaches 1.5 m back along the aim
+/// but only ~1.1 m along the level, so the level measure let its near tip come within
+/// centimetres of the eyes (audit: clipping the camera).
+fn clear_distance(corners: &[DVec3], turn: DQuat, aim: DVec3, eye_clear: f64) -> f64 {
+    support(corners, turn, -aim) + eye_clear
+}
+
 /// How far the shape's `corners`, turned `turn`, reach along `way` from its centre (m).
 fn support(corners: &[DVec3], turn: DQuat, way: DVec3) -> f64 {
     corners
         .iter()
         .map(|c| (turn * *c).dot(way))
         .fold(0.0, f64::max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clear_distance;
+    use creeer_math::glam::{DQuat, DVec3};
+
+    #[test]
+    fn a_beam_pointed_down_forward_clears_the_eyes_along_the_aim() {
+        // A 3 m beam (half 1.5 m along x) turned to lie along an aim pitched 45° down:
+        // its near end reaches the full half-length back along the aim. (Along the level
+        // heading it reaches only ~1.1 m, which let the tip approach the eyes.)
+        let corners: Vec<DVec3> = (0..8)
+            .map(|k| {
+                let s = |b: usize| if k & b == 0 { -1.5 } else { 1.5 };
+                DVec3::new(s(1), s(2) * 0.04, s(4) * 0.04)
+            })
+            .collect();
+        let aim = DVec3::new(0.0, -1.0, 1.0).normalize_or(DVec3::Z);
+        let turn = DQuat::from_rotation_arc(DVec3::X, aim);
+        let d = clear_distance(&corners, turn, aim, 0.26);
+        assert!((d - (1.5 + 0.26)).abs() < 0.02, "clear distance {d}");
+    }
 }

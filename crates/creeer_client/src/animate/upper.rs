@@ -16,15 +16,11 @@
 //!   or forward (Harper et al. 2022, a review of horizontal deceleration).
 
 use super::gait::Gait;
-use super::skeleton::{ELBOW, SHOULDER};
+use super::skeleton::{BACK, ELBOW, NECK, SHOULDER};
 use creeer_math::det;
 use creeer_math::glam::DQuat;
 use creeer_sim::character::bones;
 use std::f64::consts::TAU;
-
-/// The joints `back` and `neck` (`bones::joints()`).
-const BACK: usize = 0;
-const NECK: usize = 1;
 
 /// An arm's swing walking at a speed (degrees): the shoulder's furthest back and forward, and
 /// the elbow's least and most bent.
@@ -185,15 +181,19 @@ pub fn airborne(turns: &mut [DQuat; 14]) {
     }
 }
 
-/// The right arm swinging a tool, `progress` through it (G1.4e): from its pose as it is raised
-/// overhead (−1 to 0), struck down in front (0 to 1: the shoulder from 150° forward to 30°, the
-/// elbow straightening), and back to its pose (1 to 2).
-pub fn swing(turns: &mut [DQuat; 14], progress: f64) {
+/// The right arm swinging a tool, `progress` through it (G1.4e), aimed `pitch` rad above
+/// level at its target (the locked aim's elevation from the shoulders, 0 for none): from its
+/// pose as it is raised overhead (−1 to 0), struck down in front (0 to 1: the shoulder from
+/// 150° forward to 30°, the elbow straightening), and back to its pose (1 to 2). The pitch
+/// turns the whole arc: aimed high the struck pose ends higher, aimed low lower (the elbow
+/// half as much, its forearm following the upper arm's way only in part).
+pub fn swing(turns: &mut [DQuat; 14], progress: f64, pitch: f64) {
+    let pitch = pitch.clamp(-0.8, 0.8);
     let at = |x: f64| {
         let x = x.clamp(0.0, 1.0);
         [
-            DQuat::from_rotation_x(-(2.6 - 2.1 * x)),
-            DQuat::from_rotation_x(-(1.2 - 1.0 * x)),
+            DQuat::from_rotation_x(-(2.6 - 2.1 * x + pitch)),
+            DQuat::from_rotation_x(-(1.2 - 1.0 * x + 0.5 * pitch)),
         ]
     };
     let (target, share) = match progress {

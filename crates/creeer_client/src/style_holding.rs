@@ -29,6 +29,8 @@ fn loads() -> [Load; 4] {
         half,
         grip,
         one_hand,
+        points: std::sync::Arc::default(),
+        ball: None,
     };
     let forward = DQuat::from_rotation_y(-std::f64::consts::FRAC_PI_2);
     [
@@ -81,24 +83,25 @@ pub fn holding_sheet(
     // seen mid-stride (G2.10, the user: "when moving forward the arm goes through the body").
     let frames = (0..4).map(|k| (k, 0.0)).chain([(0, 1.4), (2, 1.4)]);
     for (n, (k, speed)) in frames.enumerate() {
-        let start = loads()[k];
+        let start = loads()[k].clone();
         let mut person = DrawnPerson {
             key: 100 + u32::try_from(n).unwrap_or(0),
             look: look(&bones::STARTING_OUTFIT),
             body: crate::animate::Body::Standing(centre(), DQuat::IDENTITY),
             wields: None,
             swing: None,
-            holding: Some(start),
+            swing_pitch: None,
+            holding: Some(start.clone()),
             made: None,
         };
         let mut scene = board.clone();
         scene.characters.clear();
-        let (mut load, mut walked) = (start, DVec3::ZERO);
+        let (mut load, mut walked) = (start.clone(), DVec3::ZERO);
         for f in 0..=75 {
             walked = DVec3::Z * (speed * f64::from(f) / 60.0);
             load.frame = Frame64::new(start.frame.position + walked, start.frame.rotation);
             person.body = crate::animate::Body::Standing(centre() + walked, DQuat::IDENTITY);
-            person.holding = Some(load);
+            person.holding = Some(load.clone());
             let mut warm = Scene::default();
             let into = if f == 75 { &mut scene } else { &mut warm };
             people.draw(std::slice::from_ref(&person), 1.0 / 60.0, &Flat, into);

@@ -14,14 +14,10 @@ use creeer_sim::carry;
 /// How far the unsteered plan leads what is held at most (m), and its turn (rad).
 const LEAD: f64 = 0.25;
 const LEAD_TURN: f64 = 0.5;
-/// Tight god-object tether while steered (m, rad): prevents spring wind-up against obstacles so
-/// releasing (`G`) never pops or launches a resting part, and keeps 8 Hz grip equilibrium speed
-/// (`(w/2) * lead ≈ 3 rad/s`) matched to `carry::STEERED_TURN` so heavy poles never overshoot.
-const DIRECT_LEAD: f64 = 0.08;
-const DIRECT_LEAD_TURN: f64 = 0.12;
-/// Wider tether for light one-handed items so crisp wrist turns are never throttled by lag.
-const DIRECT_LEAD_LIGHT: f64 = 0.20;
-const DIRECT_LEAD_TURN_LIGHT: f64 = 0.35;
+// The steered god-object tether (`carry::STEERED_LEAD*`, in `creeer_sim` so the client draws
+// by the same constants): prevents spring wind-up against obstacles so releasing (`G`) never
+// pops or launches a resting part; the plan speed caps are its grip-equilibrium speeds
+// (`carry::STEERED_FASTEST`, `STEERED_TURN`), so the tether, not a flat cap, binds first.
 /// Gentle lateral press into fixed vertical surfaces (tree trunk, hole wall) so parts stay flush
 /// without shoving the player backwards (m).
 const SIDE_SEAT: f64 = 0.002;
@@ -53,17 +49,17 @@ impl ServerWorld {
         let prev_world = centre - v * DT + c.plan.at;
         let (lead_cap, lead_turn_cap, fastest, brake, max_turn) = if c.one_hand {
             (
-                DIRECT_LEAD_LIGHT,
-                DIRECT_LEAD_TURN_LIGHT,
+                carry::STEERED_LEAD_LIGHT,
+                carry::STEERED_LEAD_TURN_LIGHT,
                 carry::LIGHT_FASTEST,
                 carry::LIGHT_BRAKE,
                 carry::LIGHT_TURN,
             )
         } else {
             (
-                DIRECT_LEAD,
-                DIRECT_LEAD_TURN,
-                carry::FASTEST,
+                carry::STEERED_LEAD,
+                carry::STEERED_LEAD_TURN,
+                carry::STEERED_FASTEST,
                 carry::STEERED_BRAKE,
                 carry::STEERED_TURN,
             )

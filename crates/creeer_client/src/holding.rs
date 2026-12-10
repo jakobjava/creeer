@@ -30,11 +30,29 @@ const PER_PIXEL: f64 = 0.006;
 /// Fine-mode multiplier (Ctrl held).
 const FINE: f64 = 0.2;
 
+/// A grab or drop the player just asked for, not yet confirmed by the server: the hands
+/// state is predicted from it (the reach begins at the click, audit F6) and reconciled
+/// against what the server tells (`Holding::predicted_carrying`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Intent {
+    /// Taking a body (its entity), or a loose thing (its loose id), at this instant.
+    Grab {
+        body: Option<EntityId>,
+        loose: Option<u64>,
+        at: Instant,
+    },
+    /// Letting go, at this instant.
+    Drop { at: Instant },
+}
+
 /// The player's direct spatial control of what their hands hold.
 #[derive(Debug)]
 pub struct Holding {
     /// The entity currently held (from the server).
     load: Option<EntityId>,
+    /// A grab/drop asked for but unconfirmed (`Intent`); in a `Cell` so the predicted
+    /// state can be read and reconciled from `&self` (carrying, drawing).
+    pub(crate) intent: std::cell::Cell<Option<Intent>>,
     /// True once `initial_hold()` has succeeded for `load` (freshly spawned loose items may arrive
     /// in `kinds` a frame before their pose enters `poses()`).
     initialized: bool,
@@ -69,6 +87,7 @@ impl Default for Holding {
     fn default() -> Self {
         Self {
             load: None,
+            intent: std::cell::Cell::new(None),
             initialized: false,
             orientation: DQuat::IDENTITY,
             last_heading: None,
@@ -197,12 +216,13 @@ impl Holding {
         self.update_with_draft(camera, connection, None);
     }
 
-    /// Like [`Self::update`], softly snapping to any nearby staked blueprint slot in `draft`.
+    /// Like [`Self::update`], guiding the held part into any staked blueprint slot the
+    /// aim or the part reaches in `draft` (the outline as a jig; fine/braced override).
     pub fn update_with_draft(
         &mut self,
         camera: &Camera,
         connection: &mut Connection,
-        draft: Option<&mut crate::draft_site::Drafting>,
+        mut draft: Option<&mut crate::draft_site::Drafting>,
     ) {
         let view = camera.rotation();
         let load = connection.own_load();
@@ -211,6 +231,11 @@ impl Holding {
 
         if load != self.load {
             self.load = load;
+            self.intent.set(None);
+            // A new part (or none): any jig engagement was for the old one.
+            if let Some(draft) = &mut draft {
+                draft.clear_engaged();
+            }
             self.initialized = false;
             self.max_distance = reach::PLACING;
             self.manual_brace = false;
@@ -320,20 +345,33 @@ impl Holding {
         }
         self.clear_pending();
         let mut hold = connection.direct_hold(view, self.orientation, self.distance, braced);
-        if !braced
-            && !self.fine
-            && let (Some(h), Some(draft), Some(avatar), Some(load)) =
-                (&mut hold, draft, connection.avatar(), connection.own_load())
-            && let Some(creeer_net::entity::Kind::Body(shape, _)) = connection.kinds.get(&load)
+        // The staked outline as a jig (LAWS 8: an aid the player put in the world): while
+        // carrying unbraced and not fine-placing, a slot the aim or the part reaches
+        // guides the hold's target into it (position and orientation), smoothly, until
+        // steered away; letting go there settles the part flush. Fine (`Ctrl`) and
+        // braced (`H`/`J`) always override the jig.
+        if braced || self.fine {
+            if let Some(draft) = &mut draft {
+                draft.clear_engaged();
+            }
+        } else if let (Some(h), Some(draft), Some(avatar), Some(load)) =
+            (&mut hold, draft, connection.avatar(), connection.own_load())
+            && let Some((part_centre, local_long, part_len)) = connection
+                .kinds
+                .get(&load)
+                .and_then(crate::held_load::guide_shape)
         {
-            let corners = crate::builder_draw::shape_corners(shape);
-            let (local_long, part_len) = crate::builder_draw::long_axis_and_len(&corners);
+            let eye = reach::eye(avatar.position, up);
             if let Some((sc, st, id)) = draft.snap_hold(
                 avatar.position + h.offset,
                 h.turn,
                 local_long,
+                part_centre,
                 part_len,
                 connection,
+                eye,
+                camera.position,
+                camera.forward(),
             ) {
                 (h.offset, h.turn, draft.highlighted) = (sc - avatar.position, st, Some(id));
             }
@@ -346,6 +384,12 @@ impl Holding {
         self.pending_pitch = 0.0;
         self.pending_roll = 0.0;
         self.pending_stand_or_lay = false;
+    }
+
+    /// Queues a yaw of the held part about planet up for the next update (rad, signed;
+    /// for scripted play that turns a part to its slot as Q + mouse would).
+    pub(crate) fn queue_yaw(&mut self, angle: f64) {
+        self.pending_yaw = -angle;
     }
 }
 

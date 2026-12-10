@@ -255,6 +255,38 @@ pub fn wind(lib: &Library, height: f64, key: u64) -> (f64, VoiceSpec) {
     (speed, spec)
 }
 
+/// A tool head of `size` m (its presented width) sweeping air at `speed` m/s past `at`: the
+/// whoosh of a blow that lands on nothing. Its drag is the air's force on it,
+/// ½·ρ·C_d·A·v² (ρ air at sea level, C_d a bluff head's ≈1, A its presented area ≈ size²),
+/// whose fluctuation is the noise's level (a [`Rub`](Excite::Rub)-like continuous voice the
+/// caller stops when the swing is through; the shedding that makes the noise runs at about
+/// Strouhal 0.2·v/size, its corner). `key` names it to stop.
+#[allow(clippy::cast_possible_truncation)] // forces and corners as f32
+pub fn whoosh(at: DVec3, speed: f64, size: f64, key: u64, seed: u64) -> VoiceSpec {
+    let drag = 0.5 * 1.225 * size * size * speed * speed;
+    let corner = (0.2 * speed / size.max(1e-3)).clamp(30.0, 8_000.0);
+    let (gain, corner_click) = click(size);
+    let click = Click {
+        gain: gain as f32,
+        contact: 1e-3,
+        corner: corner_click as f32,
+        baffled: false,
+    };
+    let mut spec = voice(
+        at,
+        Modes::default(),
+        click,
+        Excite::Rub {
+            force: drag as f32,
+            corner: corner as f32,
+        },
+        seed,
+    );
+    spec.key = key;
+    spec.peak = (click.reach() * drag as f32).max(1e-3);
+    spec
+}
+
 /// The material a body the client is told only its Young's modulus and density of is made of.
 pub fn matter_of(lib: &Library, youngs: f64, density: f64) -> &Matter {
     lib.nearest(youngs, density)

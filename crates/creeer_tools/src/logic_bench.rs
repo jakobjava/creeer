@@ -5,7 +5,7 @@
 use crate::spikes::{Better, MIN_SPEC_CORE_FACTOR, Report, p, time_ticks};
 use creeer_logic::{BlockId, Compare, Kind, Limits, Network, Pid, Script, Signal};
 
-/// Budget on the minimum-spec CPU (docs/f6-plan.md).
+/// Budget on the minimum-spec CPU (docs/milestones/done/f6-plan.md).
 const BUDGET_MS: f64 = 0.5;
 
 /// A controller's script: a filter and a small optimisation, about 1,000 instructions a tick.

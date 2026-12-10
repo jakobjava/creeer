@@ -93,7 +93,7 @@ fn case(crate_at: Option<DVec3>, states: &mut Vec<Vec<u8>>) -> (f64, f64, Option
 }
 
 #[test]
-#[ignore = "a bench, run by hand"]
+#[ignore = "slow: a bench, run by hand"]
 fn ragdoll_bench() {
     let (mut total, mut worst, mut asleep) = (0.0, 0.0f64, 0);
     for at in CASES {
@@ -112,7 +112,7 @@ fn ragdoll_bench() {
 /// of places about the head, ten seconds each. The time in all, how many rest (all their
 /// bodies asleep) by the end, and the median tick they rest from.
 #[test]
-#[ignore = "a bench, run by hand"]
+#[ignore = "slow: a bench, run by hand"]
 fn ragdoll_rest_bench() {
     let (mut total, mut worst) = (0.0, 0.0f64);
     let mut rested = Vec::new();
@@ -137,7 +137,7 @@ fn ragdoll_rest_bench() {
 /// The cases' states after the fall, each tick of each, written to `RAGDOLL_STATES` (a file):
 /// the same states for every build, stepped by [`ragdoll_states_stepped`].
 #[test]
-#[ignore = "a bench, run by hand"]
+#[ignore = "slow: bench pair run by hand in release with RAGDOLL_STATES=<file> set (this writes the file ragdoll_states_stepped reads)"]
 fn ragdoll_states_written() {
     let path = std::env::var("RAGDOLL_STATES").expect("RAGDOLL_STATES=<file>");
     let mut all: Vec<Vec<u8>> = Vec::new();
@@ -158,7 +158,7 @@ fn ragdoll_states_written() {
 /// iterations (each step's most of any body) in all, and the slowest eight (ms, state,
 /// iterations). `ONLY=<state>` steps that one alone (with the `profile` feature, its phases).
 #[test]
-#[ignore = "a bench, run by hand"]
+#[ignore = "slow: bench pair run by hand in release with RAGDOLL_STATES=<file> set (reads the file ragdoll_states_written wrote; times each state)"]
 fn ragdoll_states_stepped() {
     let path = std::env::var("RAGDOLL_STATES").expect("RAGDOLL_STATES=<file>");
     let bytes = std::fs::read(path).unwrap();
