@@ -8,8 +8,15 @@
 //!   `art/` with headless Blender ([`art`], `docs/blender-mcp.md`).
 //! - `cargo xtask style-board [--save]`: the style board against its golden images
 //!   ([`style_board`], G1.3h).
+//! - The LAWS.md checks ([`banned`], [`deps`], [`loc`]): law 7's banned activity words as
+//!   identifiers (allowlist debt in `xtask/banned-words-allowlist.txt`), law 12's crate
+//!   dependency direction, and a per-crate line-count report against a git ref. The first
+//!   two also run inside `fast` and `ci`.
 
 mod art;
+mod banned;
+mod deps;
+mod loc;
 mod style_board;
 
 use std::collections::BTreeMap;
@@ -26,7 +33,10 @@ tasks:
   perf [--save-baseline]    spike budgets + regression check against perf/baseline.txt
   art [--check] [--blend] [name...]
                             build models from art/*.py with Blender 5.2 into data/models/
-  style-board [--save]      render the style board and check it against its golden images";
+  style-board [--save]      render the style board and check it against its golden images
+  banned-words [--list]     LAWS.md law 7: activity words banned as identifiers (--list prints all)
+  deps                      LAWS.md law 12: simulation crates must not depend on client/server crates
+  loc [--since <ref>]       lines of .rs/.wgsl per crate, and the change since a git ref";
 
 /// Allowed slowdown before `perf` reports a regression.
 const REGRESSION_TOLERANCE: f64 = 0.10;
@@ -47,6 +57,9 @@ fn main() -> ExitCode {
         ["perf", "--save-baseline"] => perf(true),
         ["art", rest @ ..] => art::art(rest),
         ["style-board", rest @ ..] => style_board::style_board(rest),
+        ["banned-words", rest @ ..] => banned::task(rest),
+        ["deps", rest @ ..] => deps::task(rest),
+        ["loc", rest @ ..] => loc::task(rest),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::FAILURE
@@ -54,10 +67,29 @@ fn main() -> ExitCode {
     }
 }
 
+/// LAWS.md law 7 (banned activity words) and law 12 (dependency direction), in `fast`/`ci`.
+fn law_checks() -> bool {
+    println!("==> banned words: LAWS.md law 7 (activity words as identifiers)");
+    if !banned::check() {
+        eprintln!("step `banned words` failed");
+        return false;
+    }
+    println!("==> dependency direction: LAWS.md law 12");
+    if !deps::check() {
+        eprintln!("step `dependency direction` failed");
+        return false;
+    }
+    true
+}
+
 fn fast() -> ExitCode {
     println!("==> file length: at most {MAX_FILE_LINES} lines per source file");
     if !file_lengths_ok() {
         eprintln!("xtask fast: step `file length` failed");
+        return ExitCode::FAILURE;
+    }
+    if !law_checks() {
+        eprintln!("xtask fast: step `LAWS.md checks` failed");
         return ExitCode::FAILURE;
     }
     let steps: &[(&str, &[&str])] = &[
@@ -93,6 +125,10 @@ fn ci() -> ExitCode {
     println!("==> file length: at most {MAX_FILE_LINES} lines per source file");
     if !file_lengths_ok() {
         eprintln!("xtask ci: step `file length` failed");
+        return ExitCode::FAILURE;
+    }
+    if !law_checks() {
+        eprintln!("xtask ci: step `LAWS.md checks` failed");
         return ExitCode::FAILURE;
     }
     let steps: &[(&str, &[&str])] = &[
