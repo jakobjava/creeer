@@ -61,10 +61,11 @@ impl ServerWorld {
                             self.let_go(by);
                             continue;
                         };
-                        let c = self.carrying.get_mut(&by).expect("a carrier");
-                        c.load = id;
-                        c.node = node;
-                        drop(c);
+                        {
+                            let c = self.carrying.get_mut(&by).expect("a carrier");
+                            c.load = id;
+                            c.node = node;
+                        }
                         // What clients were told names the load in its node 0's frame:
                         // retaken for the piece, as when the grip was first taken (else
                         // `tell_grips`' due-check, which never compares the load, leaves
