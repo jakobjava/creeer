@@ -1,6 +1,9 @@
 //! Strikes (G1.4e, ADR-0027 decision 5): a player strikes what they reach (`reach.rs`) with the
-//! tool in hand. The swing starts when they ask and its blow falls `strike::TO_BLOW` later, on
-//! the point as it has moved with its body, if still within reach; a swing at a time, one a
+//! tool in hand. The swing starts when they ask and its blow falls when this swing's own raise
+//! and downswing are done (`strike::Swing::to_blow`, from the tool in hand when it began —
+//! the same law the client draws and hears by: one function in `creeer_sim`), on the point as
+//! it has moved with its body, if still within reach; a swing that lands on nothing is a
+//! [`Miss`] told to the striker, never a silent nothing. A swing at a time, one a
 //! `strike::CYCLE`. The blow is a collision of the tool's effective mass at its striking point,
 //! moving at its swing's speed, with the body's effective mass there (`creeer_sim::strike`): an
 //! impulse along the head's path, in the plane through the shoulders, the point and up. On the
@@ -29,6 +32,15 @@ pub(super) struct Swinging {
     /// The catalogue's tool (creative), or none: what the hands hold (G1.6d).
     tool: Option<u8>,
     started: u64,
+    /// The swing as it began (its raise, downswing and spin), timed by [`strike::swing_of`]
+    /// from what was in hand then: the hand that lets go mid-swing still misses on this
+    /// swing's clock, it does not retime it.
+    swing: strike::Swing,
+    /// The tick its blow falls (`started` + its `to_blow`, inside its cycle).
+    due: u64,
+    /// Whether its blow has fallen (landed or missed): a due tick passed while its cycle
+    /// runs must not fall twice.
+    done: bool,
     aim: Aim,
 }
 
@@ -42,6 +54,28 @@ pub struct Blow {
     pub at: DVec3,
     pub impulse: DVec3,
     pub energy: f64,
+}
+
+/// A swing whose blow fell on nothing (its point gone out of reach, its body gone, the
+/// striker down): by whom, with which tool, and where it swung at (the aim as it stands when
+/// the blow falls), for the striker to hear and see the miss.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Miss {
+    pub by: EntityId,
+    pub tool: Option<u8>,
+    pub at: DVec3,
+}
+
+/// A blow's result as told to clients (`ServerMessage::Blow`): who struck, what it landed on
+/// (none: the ground, or a miss), where, and whether it missed. Kept apart from
+/// [`Blow`]/[`Miss`] (this tick's, for the play scenes) so telling every client who sees the
+/// striker does not take those.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Report {
+    pub by: EntityId,
+    pub on: Option<EntityId>,
+    pub at: DVec3,
+    pub missed: bool,
 }
 
 /// Ticks in `seconds`, rounded.
@@ -110,6 +144,31 @@ impl ServerWorld {
         Ok((tool, started))
     }
 
+    /// What avatar `by` swings with `tool` in hand aimed at `aim`, timed now: the catalogue's
+    /// tool, or what the hands hold (G1.6d), bare hands on the ground. None only where
+    /// `ready_to_swing` already refused (timed with bare hands so its blow still falls, as a
+    /// miss, on schedule).
+    pub(super) fn swing_for(
+        &self,
+        by: EntityId,
+        tool: Option<u8>,
+        aim: Aim,
+    ) -> Option<strike::Swing> {
+        match tool {
+            Some(t) => self.tools.get(usize::from(t)).map(strike::swing),
+            None => {
+                let held = (self.carried(by))
+                    .and_then(|c| self.items.bodies.get(&c))
+                    .and_then(creeer_sim::items::Item::swinging);
+                match (held, aim) {
+                    (Some(h), _) => Some(strike::swing_of(h.mass, h.gyration, h.carry, h.strike)),
+                    (None, Aim::Ground(_)) => Some(creeer_sim::dig::hands()),
+                    (None, _) => None,
+                }
+            }
+        }
+    }
+
     /// Avatar `by`'s swing begins, `ready` as `ready_to_swing` found it, aimed at `aim`.
     pub(super) fn begin_swing(
         &mut self,
@@ -117,13 +176,41 @@ impl ServerWorld {
         (tool, started): (Option<u8>, u64),
         aim: Aim,
     ) {
+        let swing = self
+            .swing_for(by, tool, aim)
+            .unwrap_or_else(creeer_sim::dig::hands);
+        // Its blow falls at its own raise + downswing, at least a tick on (a blow cannot
+        // fall the tick it began, before any step) and inside its cycle (a swing retained
+        // only until then must fall while it is kept).
+        let cycle = ticks(strike::CYCLE).max(1);
+        let due = started + ticks(swing.to_blow()).clamp(1, cycle - 1);
         self.started.push((by, started));
         self.swings.push(Swinging {
             by,
             tool,
             started,
+            swing,
+            due,
+            done: false,
             aim,
         });
+    }
+
+    /// Where swing `s`'s aim stands now (m; its body point as it has moved with its body).
+    pub(super) fn aim_point(&self, s: &Swinging) -> DVec3 {
+        match s.aim {
+            Aim::Ground(at) => at,
+            Aim::Body(id, node, local) => self.index(id).map_or(DVec3::ZERO, |i| {
+                let b = &self.world.bodies[i].structure;
+                b.position[node] + b.orientation[node] * local
+            }),
+            Aim::Tree(tree, z) => self.standing(tree).map_or(DVec3::ZERO, |(standing, _)| {
+                standing.base + standing.turn * DVec3::new(0.0, 0.0, z)
+            }),
+            Aim::Lying(_) => self
+                .index(s.by)
+                .map_or(DVec3::ZERO, |i| self.world.bodies[i].structure.position[0]),
+        }
     }
 
     /// Whether a swing on its way is aimed at body `id` (it must stay a body for the blow).
@@ -136,18 +223,44 @@ impl ServerWorld {
         std::mem::take(&mut self.started)
     }
 
-    /// The blows that fall this tick (after the step).
+    /// The blows that fall this tick (after the step): each swing's blow at its own due tick,
+    /// landed or missed — a miss is recorded (`Miss`), never dropped silently.
     pub(super) fn blows_fall(&mut self) {
         // (Last tick's, if no one took them, are gone.)
         self.blows.clear();
-        let due = ticks(strike::TO_BLOW);
-        let falling: Vec<Swinging> = (self.swings.iter())
-            .filter(|s| s.started + due == self.tick)
-            .copied()
-            .collect();
+        self.misses.clear();
+        let mut falling: Vec<Swinging> = Vec::new();
+        for s in &mut self.swings {
+            if s.due <= self.tick && !s.done {
+                s.done = true;
+                falling.push(*s);
+            }
+        }
         for s in falling {
-            if let Some(blow) = self.blow(&s) {
-                self.blows.push(blow);
+            match self.blow(&s) {
+                Some(blow) => {
+                    self.reports.push(Report {
+                        by: blow.by,
+                        on: blow.on,
+                        at: blow.at,
+                        missed: false,
+                    });
+                    self.blows.push(blow);
+                }
+                None => {
+                    let at = self.aim_point(&s);
+                    self.reports.push(Report {
+                        by: s.by,
+                        on: None,
+                        at,
+                        missed: true,
+                    });
+                    self.misses.push(Miss {
+                        by: s.by,
+                        tool: s.tool,
+                        at,
+                    });
+                }
             }
         }
         let cycle = ticks(strike::CYCLE);
@@ -160,19 +273,23 @@ impl ServerWorld {
         if self.people.get(&s.by).is_some_and(people::Person::fallen) {
             return None;
         }
-        let swing = match s.tool {
-            Some(t) => strike::swing(self.tools.get(usize::from(t))?),
+        // The swing timed when it began; what it swings with is still judged now: a tool
+        // put down mid-raise (nothing swinging in hand, not bare hands on the ground) or a
+        // catalogue tool gone from the table lands on nothing.
+        let swing = s.swing;
+        match s.tool {
+            Some(t) => {
+                self.tools.get(usize::from(t))?;
+            }
             None => {
                 let held = (self.carried(s.by))
                     .and_then(|c| self.items.bodies.get(&c))
                     .and_then(creeer_sim::items::Item::swinging);
-                match (held, s.aim) {
-                    (Some(h), _) => strike::swing_of(h.mass, h.gyration, h.carry, h.strike),
-                    (None, Aim::Ground(_)) => creeer_sim::dig::hands(),
-                    (None, _) => return None,
+                if held.is_none() && !matches!(s.aim, Aim::Ground(_)) {
+                    return None;
                 }
             }
-        };
+        }
         if let Aim::Tree(tree, z) = s.aim {
             let at = self.contact_standing_tree(s.by, tree, z, (&swing, s.tool))?;
             return Some(Blow {
@@ -261,5 +378,16 @@ impl ServerWorld {
     /// The blows that fell this tick (G1.5 digs with them).
     pub fn take_blows(&mut self) -> Vec<Blow> {
         std::mem::take(&mut self.blows)
+    }
+
+    /// The swings that fell and missed this tick (where they swung at).
+    pub fn take_misses(&mut self) -> Vec<Miss> {
+        std::mem::take(&mut self.misses)
+    }
+
+    /// The blow results since last asked, to tell who sees the striker (accumulated like
+    /// swings started, independent of this tick's [`Self::take_blows`]).
+    pub fn take_reports(&mut self) -> Vec<Report> {
+        std::mem::take(&mut self.reports)
     }
 }

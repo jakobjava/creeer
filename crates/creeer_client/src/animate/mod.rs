@@ -86,8 +86,9 @@ struct State {
     /// How far the hips were lowered last (m), and how fast they are going down (m/s).
     drop: f64,
     lowering: f64,
-    /// A tool's swing, through it (`Animator::swing`).
+    /// A tool's swing, through it (`Animator::swing`), and its aim's pitch above level (rad).
     swing: Option<f64>,
+    swing_pitch: f64,
     /// What the hands hold (G2.10, `holding.rs`), and whether they still do (let go, the arms
     /// come back from it); how far the arms reach for it (0 to 1); each hand's hold on it, in
     /// its frame; the fingers' holds drawn (right, left); the stoop's lean (rad) and the hips'
@@ -160,11 +161,12 @@ impl Animator {
     }
 
     /// Character `key`'s tool swing, `progress` through it (−1 its pose, 0 raised, 1 struck, 2
-    /// its pose again; none: no swing; `upper::swing`), timed to the server's strikes (G1.4e).
-    /// The right arm follows it.
-    pub fn swing(&mut self, key: u32, progress: Option<f64>) {
+    /// its pose again; none: no swing; `upper::swing`), timed to the server's strikes (G1.4e)
+    /// and aimed `pitch` rad above level at its locked target. The right arm follows it.
+    pub fn swing(&mut self, key: u32, progress: Option<f64>, pitch: f64) {
         if let Some(state) = self.states.get_mut(&key) {
             state.swing = progress;
+            state.swing_pitch = pitch;
         }
     }
 
@@ -275,6 +277,7 @@ impl State {
             drop: 0.0,
             lowering: 0.0,
             swing: None,
+            swing_pitch: 0.0,
             held: None,
             holding: false,
             looking: None,

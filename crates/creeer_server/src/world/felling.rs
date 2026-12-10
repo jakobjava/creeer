@@ -195,7 +195,8 @@ impl ServerWorld {
             let left = creeer_sim::trees::section::Section::cut(r, &cut.notches(r))
                 .map_or(0.0, |s| s.area);
             if left > 0.02 * whole {
-                self.note(by, format!("{:.0} % through", 100.0 * (1.0 - left / whole)));
+                // Not through yet: no note totals the cut (LAWS 8: no percentages —
+                // the kerf deepening is what is seen).
                 return Some(volume);
             }
             let kerf_mass = cut.removed() * tree.density;
@@ -285,7 +286,6 @@ impl ServerWorld {
 
     fn replace_tree_part(&mut self, id: EntityId, part: &Part, tree: &Tree, pieces: Vec<Part>) {
         let (_, centre, _) = tree.part_mass(part);
-        let debark = self.trees.debarked.remove(&id).unwrap_or(0);
         let Some(old) = self.remove_entity(id) else {
             return;
         };
@@ -302,9 +302,6 @@ impl ServerWorld {
                 body.solver.reset_history(&body.structure);
                 let new = self.add_unlifted(body);
                 self.trees.parts.insert(new, piece);
-                if debark > 0 {
-                    self.trees.debarked.insert(new, debark);
-                }
             }
         }
     }

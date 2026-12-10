@@ -9,14 +9,8 @@ use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::shape::Shape;
 use creeer_sim::items::{Form, Item};
-use creeer_sim::solid::{FaceSurface, STEM_GEN, SolidBase, SolidBody, StemRing};
+use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, StemRing, STEM_GEN, STEM_SIDES};
 use std::collections::BTreeMap;
-
-/// Number of polygon sides used when promoting a round log or standing trunk to `CurvedStem`.
-/// Frustum rings are area-exact at any side count (H8, `cell_frustum`), so
-/// this only buys silhouette: at 20 sides the ring vertices sit 0.8% of
-/// the radius outside the true bark and the flats sag 0.4% inside it.
-pub(super) const STEM_SIDES: u8 = 20;
 
 /// Server-owned runtime state for editable compound-convex solids.
 #[derive(Debug, Default)]
@@ -85,7 +79,10 @@ impl ServerWorld {
 
     /// Encoded `SolidSpec`, its revision and material colour for body `id`,
     /// if it is an edited solid.
-    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
+    pub(super) fn solid_drawn(
+        &self,
+        id: EntityId,
+    ) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
             .items
@@ -141,7 +138,6 @@ impl ServerWorld {
     /// promotion supersedes; called only from `commit_solid`.
     fn finish_promotion(&mut self, id: EntityId) {
         self.trees.parts.remove(&id);
-        self.trees.debarked.remove(&id);
         self.trees.bucks.remove(&id);
         self.trees.limbing.remove(&id);
         self.items.bodies.remove(&id);
@@ -176,7 +172,6 @@ impl ServerWorld {
             let tree = forest.grow_part(&part)?;
             let species = &forest.species[usize::from(part.species)];
             let (_, centre, _) = tree.part_mass(&part);
-            let bark = self.trees.debarked.get(&id).copied().unwrap_or(0) < 100;
             let len = (part.to - part.from).max(0.05);
             // Rings at most ~0.6 m apart: the frustum's linear taper then
             // tracks the analytic pi r(z)^2 integral to well under 1% of
@@ -196,7 +191,9 @@ impl ServerWorld {
                 SolidBase::CurvedStem {
                     rings,
                     sides: STEM_SIDES,
-                    bark,
+                    // A felled log's bark is still on it: stripping bark is a peel cut on
+                    // the solid, not a percentage carried beside the part.
+                    bark: true,
                     r#gen: STEM_GEN,
                 },
                 species.wood.clone(),

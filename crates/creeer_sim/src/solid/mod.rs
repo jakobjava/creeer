@@ -32,6 +32,9 @@ pub const MAX_PHYSICS_HULLS: usize = 8;
 pub const MAX_VISUAL_CELLS: usize = 48;
 /// Generator version on every `CurvedStem` recipe; bumping needs a new save fixture (§3).
 pub const STEM_GEN: u32 = 1;
+/// Polygon sides of a promoted round stem (the one value, sim-owned):
+/// rings are area-exact at any count (H8), so this buys silhouette only.
+pub const STEM_SIDES: u8 = 20;
 
 /// One ring along a curved/tapered stem base (`SolidBase::CurvedStem`).
 #[derive(Clone, Copy, Debug, PartialEq)]
