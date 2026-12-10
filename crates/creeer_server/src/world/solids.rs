@@ -28,6 +28,26 @@ pub(super) struct Solids {
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
 }
 
+impl Solids {
+    /// Drops the derived recipe-cells cache of every solid no client has
+    /// in view (rule d: the cache is droppable when far; it rebuilds on
+    /// the next touch). `near` is the union of entities clients hold.
+    pub(super) fn drop_far_caches(&mut self, near: &std::collections::HashSet<EntityId>) {
+        for (id, solid) in &mut self.bodies {
+            if !near.contains(id) {
+                solid.drop_cache();
+            }
+        }
+    }
+}
+
+impl ServerWorld {
+    /// Drops far solids' derived caches (see `Solids::drop_far_caches`).
+    pub fn drop_far_solid_caches(&mut self, near: &std::collections::HashSet<EntityId>) {
+        self.solids.drop_far_caches(near);
+    }
+}
+
 /// Builds a physics [`Body`] for `solid` at world pose `(pos, turn)` with compound hulls capped
 /// strictly to [`creeer_sim::solid::MAX_PHYSICS_HULLS`].
 pub(super) fn body_for_solid(solid: &SolidBody, pos: DVec3, turn: DQuat) -> Option<Body> {

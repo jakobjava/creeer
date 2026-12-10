@@ -372,7 +372,7 @@ fn an_edited_solid_round_trips_and_stays_cuttable_after_load() {
         .get(&id)
         .expect("the solid must survive save/load (no orphan hull)");
     assert_eq!(loaded.cells().len(), played.len());
-    for (a, b) in loaded.cells().iter().zip(&played) {
+    for (a, b) in loaded.cells().iter().zip(played.iter()) {
         assert_eq!(a.vertices, b.vertices, "loaded cells differ from played");
         assert_eq!(a.faces, b.faces, "loaded faces differ from played");
     }

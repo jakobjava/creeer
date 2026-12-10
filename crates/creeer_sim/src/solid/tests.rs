@@ -140,7 +140,7 @@ fn plane_cut_splits_beam_into_two_owned_fragments_with_exact_roundtrip() {
         assert_eq!(replayed.cells().len(), comp.cells().len());
         // The stored truth (vertices, faces, tags) round-trips exactly;
         // volume/centroid/bounds are derived and rebuilt by `from_mesh`.
-        for (a, b) in replayed.cells().iter().zip(comp.cells()) {
+        for (a, b) in replayed.cells().iter().zip(comp.cells().iter()) {
             assert_eq!(a.vertices, b.vertices, "round-trip vertices differ");
             assert_eq!(a.faces, b.faces, "round-trip faces differ");
             assert!((a.volume - b.volume).abs() < 1e-12);

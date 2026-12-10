@@ -114,7 +114,11 @@ impl SolidBody {
         let cells = self.cells();
         let n = cells.len();
         if n <= 1 {
-            return if n == 1 { vec![cells] } else { Vec::new() };
+            return if n == 1 {
+                vec![cells.to_vec()]
+            } else {
+                Vec::new()
+            };
         }
         let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
         for i in 0..n {
@@ -187,7 +191,7 @@ impl SolidBody {
         let mut vertices = Vec::new();
         let mut polygons = Vec::new();
 
-        for cell in &self.cells() {
+        for cell in self.cells().iter() {
             let poly = slice_cell_2d(cell, plane_p, n, u, v, d);
             if poly.len() < 3 {
                 continue;

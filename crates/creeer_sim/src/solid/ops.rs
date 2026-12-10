@@ -32,9 +32,13 @@ impl SolidBody {
     pub fn apply(&mut self, cut: SolidCut) -> CutResult {
         let before = self.volume();
         self.materialize();
-        let Shape::Cells(cells) = &mut self.shape else {
+        let Shape::Cells(rc) = &self.shape else {
             return CutResult::default();
         };
+        // Work on an owned copy (the stored slice is a shared `Arc` behind
+        // `cells()` cache/clones); assign back once, below.
+        let mut work: Vec<ConvexCell> = rc.to_vec();
+        let cells = &mut work;
         let (changed, bark_removed) = match &cut {
             SolidCut::Wedge {
                 point,
@@ -91,8 +95,9 @@ impl SolidBody {
             super::shapes::coalesce_cells(cells);
         }
         settle_slivers(cells);
-        self.revision = self.revision.wrapping_add(1);
         let after: f64 = cells.iter().map(|c| c.volume).sum();
+        self.shape = Shape::Cells(work.into());
+        self.revision = self.revision.wrapping_add(1);
         CutResult {
             removed_volume: (before - after).max(0.0),
             bark_removed,

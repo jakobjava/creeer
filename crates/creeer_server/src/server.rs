@@ -345,6 +345,10 @@ impl Server {
         self.tell_inventories();
         let changed = self.world.take_changed();
         let aged = self.world.take_aged();
+        // Derived recipe-cells caches (rule d) dropped for far solids.
+        let near: std::collections::HashSet<creeer_net::entity::EntityId> =
+            self.sessions.values().flat_map(|s| s.held_ids()).collect();
+        self.world.drop_far_solid_caches(&near);
         let world = &self.world;
         let at = world
             .ids()

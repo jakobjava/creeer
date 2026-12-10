@@ -3,6 +3,7 @@
 
 pub mod clip;
 pub mod codec;
+pub(crate) mod hulls;
 pub mod ops;
 pub(crate) mod plastic;
 #[cfg(test)]
@@ -24,7 +25,6 @@ pub use section::CrossSection;
 pub use work::{WorkKind, WorkMaterial, WorkPlan, WorkTool, plan_cut};
 
 use creeer_math::glam::{DMat3, DVec3};
-use creeer_physics::world::hull::Hull;
 
 /// Hard physics collision-hull budget per solid; excess cells merge by minimal bloat.
 pub const MAX_PHYSICS_HULLS: usize = 8;
@@ -141,11 +141,11 @@ pub struct SolidHit {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     Recipe(SolidBase),
-    Cells(Vec<ConvexCell>),
+    Cells(std::sync::Arc<[ConvexCell]>),
 }
 
 /// A compound-convex physical solid in body-local coordinates.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct SolidBody {
     pub shape: Shape,
     pub material: String,
@@ -155,6 +155,20 @@ pub struct SolidBody {
     /// Incremented on every changing cut, so a receiver can tell whether a
     /// [`SolidCut`] message follows what it holds (see `apply_message`).
     pub revision: u32,
+    /// Droppable derived cache (rule d): a recipe's cells, keyed by the
+    /// revision they were built at. Never truth — rebuilt on demand,
+    /// excluded from equality, dropped on materialise or `drop_cache`.
+    cache: std::cell::RefCell<Option<(u32, std::sync::Arc<[ConvexCell]>)>>,
+}
+
+impl PartialEq for SolidBody {
+    fn eq(&self, other: &Self) -> bool {
+        self.shape == other.shape
+            && self.material == other.material
+            && self.density == other.density
+            && self.grain == other.grain
+            && self.revision == other.revision
+    }
 }
 
 impl SolidBody {
@@ -172,11 +186,12 @@ impl SolidBody {
             density,
             grain: norm_grain(grain),
             revision: 1,
+            cache: std::cell::RefCell::new(None),
         }
     }
 
     /// Builds a solid that already *is* its cells: a severed fragment (rule
-    /// b), a migrated legacy solid, or a decoded shape.
+    /// b) or a decoded shape.
     pub fn from_cells(
         cells: Vec<ConvexCell>,
         material: impl Into<String>,
@@ -184,28 +199,45 @@ impl SolidBody {
         grain: Option<DVec3>,
     ) -> Self {
         Self {
-            shape: Shape::Cells(cells),
+            shape: Shape::Cells(cells.into()),
             material: material.into(),
             density,
             grain: norm_grain(grain),
             revision: 1,
+            cache: std::cell::RefCell::new(None),
         }
     }
 
-    /// This solid's cells now: its stored cells, or its recipe's cells built
-    /// on demand (rule d — the same truth, derived).
-    pub fn cells(&self) -> Vec<ConvexCell> {
+    /// This solid's cells now (shared, cheap to hand out): stored cells, or
+    /// a recipe's cells from the droppable per-revision cache (rule d),
+    /// built once and dropped when far (`drop_cache`).
+    pub fn cells(&self) -> std::sync::Arc<[ConvexCell]> {
         match &self.shape {
-            Shape::Recipe(base) => build_base_cells(base),
             Shape::Cells(cells) => cells.clone(),
+            Shape::Recipe(base) => {
+                if let Some((rev, cached)) = &*self.cache.borrow()
+                    && *rev == self.revision
+                {
+                    return cached.clone();
+                }
+                let built: std::sync::Arc<[ConvexCell]> = build_base_cells(base).into();
+                *self.cache.borrow_mut() = Some((self.revision, built.clone()));
+                built
+            }
         }
+    }
+
+    /// Drops the derived recipe-cells cache (rule d: droppable when far).
+    pub fn drop_cache(&mut self) {
+        *self.cache.borrow_mut() = None;
     }
 
     /// Turns a recipe into its cells in place (the first change does this).
     fn materialize(&mut self) {
         if let Shape::Recipe(base) = &self.shape {
             let cells = build_base_cells(base);
-            self.shape = Shape::Cells(cells);
+            self.shape = Shape::Cells(cells.into());
+            *self.cache.borrow_mut() = None;
         }
     }
 
@@ -250,7 +282,7 @@ impl SolidBody {
     /// Exact fraction of exterior surface area that is still `FaceSurface::Bark` (`0..=1`).
     pub fn bark_fraction(&self) -> f64 {
         let (mut bark, mut total) = (0.0, 0.0);
-        for c in &self.cells() {
+        for c in self.cells().iter() {
             for (i, f) in c.faces.iter().enumerate() {
                 let a = c.face_area(i);
                 total += a;
@@ -281,61 +313,15 @@ impl SolidBody {
         best
     }
 
-    /// Builds physics collision hulls relative to `about`, strictly obeying [`MAX_PHYSICS_HULLS`].
-    pub fn physics_hulls(&self, about: DVec3) -> Vec<Hull> {
-        let cells = self.cells();
-        if cells.is_empty() {
-            return Vec::new();
-        }
-        if cells.len() <= MAX_PHYSICS_HULLS {
-            return cells
-                .iter()
-                .filter_map(|c| {
-                    let (hull, centroid) = Hull::new(&c.vertices).ok()?;
-                    Some(hull.about(about - centroid))
-                })
-                .collect();
-        }
-        // Greedy pairwise convex merge minimizing volume bloat until within budget.
-        let mut groups: Vec<(Vec<DVec3>, f64)> = cells
-            .iter()
-            .map(|c| (c.vertices.clone(), c.volume))
-            .collect();
-        while groups.len() > MAX_PHYSICS_HULLS {
-            let mut best_pair = (0usize, 1usize);
-            let mut best_bloat = f64::INFINITY;
-            for i in 0..groups.len() {
-                for j in (i + 1)..groups.len() {
-                    let combined_vol = merged_box_volume(&groups[i].0, &groups[j].0);
-                    let bloat = combined_vol - (groups[i].1 + groups[j].1);
-                    if bloat < best_bloat {
-                        best_bloat = bloat;
-                        best_pair = (i, j);
-                    }
-                }
-            }
-            let (a, b) = best_pair;
-            let (mut verts_b, vol_b) = groups.remove(b);
-            groups[a].0.append(&mut verts_b);
-            groups[a].1 += vol_b;
-        }
-        groups
-            .into_iter()
-            .filter_map(|(pts, _)| {
-                let (hull, centroid) = Hull::new(&pts).ok()?;
-                Some(hull.about(about - centroid))
-            })
-            .collect()
-    }
-
     /// Shifts every cell by `delta` (m); part of a commit, not a message:
     /// it does not bump `revision`. The caller owns the pose compensation.
     pub fn translate_cells(&mut self, delta: DVec3) {
         self.materialize();
-        let Shape::Cells(cells) = &mut self.shape else {
+        let Shape::Cells(rc) = &self.shape else {
             return;
         };
-        for c in cells {
+        let mut work: Vec<ConvexCell> = rc.to_vec();
+        for c in &mut work {
             for v in &mut c.vertices {
                 *v += delta;
             }
@@ -345,6 +331,7 @@ impl SolidBody {
             c.centroid += delta;
             c.bounds = (c.bounds.0 + delta, c.bounds.1 + delta);
         }
+        self.shape = Shape::Cells(work.into());
     }
 
     /// Shifts all cells by `-centroid`, returning it (m) for the caller's
@@ -389,14 +376,4 @@ fn build_base_cells(base: &SolidBase) -> Vec<ConvexCell> {
             shapes::cell_lump(*half, *surface).into_iter().collect()
         }
     }
-}
-
-fn merged_box_volume(a: &[DVec3], b: &[DVec3]) -> f64 {
-    let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
-    for &p in a.iter().chain(b.iter()) {
-        lo = lo.min(p);
-        hi = hi.max(p);
-    }
-    let s = (hi - lo).max(DVec3::ZERO);
-    s.x * s.y * s.z
 }

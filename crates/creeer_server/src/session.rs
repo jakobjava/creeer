@@ -149,6 +149,15 @@ impl Session {
         self.spawned.contains(&id) || self.pending.contains(&id)
     }
 
+    /// Every entity the client has (or is about to have): for dropping
+    /// derived caches of solids no client holds (rule d).
+    pub fn held_ids(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.spawned
+            .iter()
+            .copied()
+            .chain(self.pending.iter().copied())
+    }
+
     /// Where the client looks from: its avatar, or where avatars appear.
     fn centre(&self, world: &ServerWorld) -> DVec3 {
         self.avatar

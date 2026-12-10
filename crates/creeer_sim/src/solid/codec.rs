@@ -1,7 +1,6 @@
 //! Deterministic binary codec (`creeer_math::codec`) for [`SolidBase`], [`SolidCut`],
 //! [`Shape`] and [`FaceSurface`]: network replication and save/load of the
-//! solid's *current* shape (ADR-00XX shape-truth). Legacy log bytes are
-//! migrated in `save/solids.rs` only.
+//! solid's *current* shape (ADR-00XX shape-truth).
 
 use super::{
     ConvexCell, ConvexFace, FaceSurface, PlaneExtent, Shape, SolidBase, SolidBody, SolidCut,
@@ -15,6 +14,8 @@ impl Encode for FaceSurface {
             Self::Bark => 0,
             Self::CutWood => 1,
             Self::Natural => 2,
+            Self::Split => 3,
+            Self::Flaked => 4,
         });
     }
 }
@@ -25,6 +26,8 @@ impl Decode for FaceSurface {
             0 => Ok(Self::Bark),
             1 => Ok(Self::CutWood),
             2 => Ok(Self::Natural),
+            3 => Ok(Self::Split),
+            4 => Ok(Self::Flaked),
             _ => Err(r.error("unknown face surface")),
         }
     }
@@ -172,7 +175,7 @@ impl Encode for SolidCut {
                 w.u8(*sides);
                 w.put(surface);
             } // Tags 4/5 were `KeepComponent`/`Translate`, deleted with the
-              // replay log (ADR-00XX); legacy bytes migrate in save/solids.rs.
+              // replay log (ADR-00XX); no writer emits them again.
         }
     }
 }
@@ -248,7 +251,7 @@ impl Decode for SolidCut {
                 sides: r.u8()?,
                 surface: r.get()?,
             }),
-            4 | 5 => Err(r.error("legacy cut kind: migrate in save/solids.rs")),
+            4 | 5 => Err(r.error("deleted cut kind (KeepComponent/Translate)")),
             _ => Err(r.error("unknown solid cut")),
         }
     }
@@ -301,7 +304,7 @@ impl Encode for Shape {
             Self::Cells(cells) => {
                 w.u8(1);
                 w.varint(cells.len() as u64);
-                for c in cells {
+                for c in cells.iter() {
                     w.put(c);
                 }
             }
@@ -317,7 +320,7 @@ impl Decode for Shape {
                 let cells = (0..r.count(64)?)
                     .map(|_| r.get())
                     .collect::<Result<Vec<_>, DecodeError>>()?;
-                Ok(Self::Cells(cells))
+                Ok(Self::Cells(cells.into()))
             }
             _ => Err(r.error("unknown shape")),
         }
@@ -355,6 +358,7 @@ impl SolidBody {
             density: spec.density,
             grain: spec.grain,
             revision: spec.revision,
+            cache: std::cell::RefCell::new(None),
         }
     }
 }
