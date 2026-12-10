@@ -250,8 +250,8 @@ impl PlanetSession {
                         .and_then(|l| Some((l.parts.clone(), l.grip?)));
                     if let Some(body) = body {
                         let look = look.clone();
+                        // Its drawn swing aims at its locked target's elevation.
                         let swing_pitch = c.swing_aims.get(id).map(|a| {
-                            // at its locked target's elevation
                             let up = q * DVec3::Y;
                             let to = a.point - creeer_sim::reach::shoulders(p, up);
                             creeer_math::det::atan2(to.dot(up), to.reject_from(up).length())
@@ -330,8 +330,7 @@ impl PlanetSession {
     }
 }
 
-/// The bones of the fallen person whose avatar `id` is at `pelvis`: each segment's from its
-/// entity (`Kind::Segment`), none until every one is in view.
+/// The bones of the fallen person at `pelvis`: each segment's from its entity, none until all in view.
 fn fallen_bones(id: EntityId, pelvis: (DVec3, DQuat), c: &Connection) -> Option<Vec<Frame64>> {
     let poses = c.poses();
     let mut at = vec![None; bones::SEGMENT_NAMES.len()];
