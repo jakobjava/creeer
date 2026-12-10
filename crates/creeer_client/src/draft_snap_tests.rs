@@ -334,6 +334,95 @@ fn editing_the_folio_releases_the_engagement() {
     assert!((centre - target.centre).length() < 1e-9);
 }
 
+#[test]
+fn a_long_slot_captures_at_its_near_end() {
+    use creeer_building::draft::{PlannedMember, Sheet, SheetPlane};
+    let (end, _server) = creeer_net::link::memory();
+    let connection = Connection::memory(end, "test", 0);
+    let mut drafting = Drafting::default();
+    let mut sheet = Sheet::new("Side", SheetPlane::Side, 0.0);
+    sheet.members.push(PlannedMember {
+        start: [-3.0, 0.075],
+        end: [3.0, 0.075],
+        width: 0.15,
+        thickness: 0.075,
+        part_name: None,
+        on_edge: true,
+    });
+    drafting.pad.folio = Folio {
+        name: "Long".into(),
+        sheets: vec![sheet],
+    };
+    drafting.staked = Some(crate::draft_site::StakedFolio {
+        origin: Frame64::IDENTITY,
+        active_sheet: Some(0),
+        snapping: true,
+    });
+    let slot = drafting.pad.folio.world_slots(Frame64::IDENTITY, Some(0))[0].clone();
+    // Eyes beside the near end of the 6 m slot (slot centre ~2.9 m away, past
+    // placing reach), part beside the near segment, view aimed away: capture is
+    // by the part at the near segment, which the hands can reach.
+    let eye = DVec3::new(-2.6, 0.475, 1.2);
+    let near = slot.start + slot.axis() * 0.6;
+    let got = drafting.snap_hold(
+        near,
+        slot.turn,
+        DVec3::X,
+        DVec3::ZERO,
+        slot.length,
+        slot.half,
+        &connection,
+        eye,
+        eye,
+        DVec3::NEG_Z,
+    );
+    let (centre, _, id) = got.expect("captured at the near end of a long slot");
+    assert_eq!(id, (0, 0));
+    assert!((centre - slot.centre).length() < 1e-9);
+}
+
+#[test]
+fn walking_away_releases_the_guide() {
+    let (mut drafting, slot, connection) = staked();
+    let eye = slot.centre + DVec3::new(0.0, 0.4, 1.6);
+    let ray_dir = (slot.centre - eye).normalize();
+    assert!(
+        drafting
+            .snap_hold(
+                slot.centre,
+                slot.turn,
+                DVec3::X,
+                DVec3::ZERO,
+                slot.length,
+                slot.half,
+                &connection,
+                eye,
+                eye,
+                ray_dir
+            )
+            .is_some(),
+        "engaged near"
+    );
+    // Walk/step 4 m away: still aiming back along the ray at the slot, part aim
+    // still on it — but the slot is beyond placing reach, so the guide lets go
+    // instead of twisting the part toward an unreachable orientation.
+    let far_eye = slot.centre + DVec3::new(0.0, 0.0, 4.0);
+    let got = drafting.snap_hold(
+        slot.centre,
+        slot.turn,
+        DVec3::X,
+        DVec3::ZERO,
+        slot.length,
+        slot.half,
+        &connection,
+        far_eye,
+        far_eye,
+        (slot.centre - far_eye).normalize(),
+    );
+    assert!(got.is_none(), "released once the slot is out of reach");
+    assert_eq!(drafting.engaged, None);
+}
+
 fn test_matter() -> creeer_net::entity::Matter {
     creeer_net::entity::Matter {
         mass: 14.0,

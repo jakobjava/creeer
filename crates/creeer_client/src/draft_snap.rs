@@ -23,6 +23,10 @@ const RELEASE_RADIUS: f64 = 0.70;
 const CAPTURE_ALIGN: f64 = 0.82;
 /// Alignment below which an engaged guide lets go (cosine, 60°).
 const RELEASE_ALIGN: f64 = 0.5;
+/// Extra placing reach (m) an engaged slot may drift to before the guide lets go past
+/// reach: the release side of the capture/release hysteresis, so stepping about at the
+/// reach boundary does not flicker the engagement.
+const REACH_MARGIN: f64 = 0.35;
 /// How far a part's section half-extents may differ from the slot's for the jig seat to
 /// accept it (m, per half-extent): a seat cut for one section refuses a part whose section
 /// cannot fit it, rolled either way round (a 300 mm sill in a 150x75 mm stringer seat).
@@ -103,9 +107,15 @@ impl Drafting {
             // on the slot (captured from afar by the ray, it travels in under the aim).
             let (_, _, d_ray) = ray_to_segment(ray_origin, ray_dir, slot.start, slot.end);
             let near = d <= RELEASE_RADIUS || d_ray <= SNAP_RADIUS;
+            // One reach law for capture and engagement, keyed to the slot segment (a
+            // long slot's far centre is out of reach from its near end, where the hands
+            // work): past placing reach + margin the guide lets go, however well aimed.
+            let in_reach = point_to_seg3(eye, slot.start, slot.end)
+                <= creeer_sim::reach::PLACING + REACH_MARGIN;
             if near
                 && align >= RELEASE_ALIGN
                 && free(slot)
+                && in_reach
                 && section_matches(part_half, long_idx, slot)
             {
                 // The flush end chosen at capture decides the overhang shift for the
@@ -126,7 +136,10 @@ impl Drafting {
         // the part; ranking centre first let it outrank the slot aimed at dead-on.)
         let mut best: Option<((u8, f64), WorldSlot)> = None;
         for s in slots {
-            if (s.centre - eye).length() > creeer_sim::reach::PLACING || !free(&s) {
+            // Reach is judged to the segment, not its centre: at the near end of a long
+            // slot the centre can be metres past placing reach while the part beside the
+            // near segment is well within the hands' reach.
+            if point_to_seg3(eye, s.start, s.end) > creeer_sim::reach::PLACING || !free(&s) {
                 continue;
             }
             if world_long.dot(s.axis()).abs() < CAPTURE_ALIGN {
