@@ -254,3 +254,33 @@ fn a_shape_reaches_as_far_as_its_farthest_point() {
     );
     close(Shape::Sphere { radius: 0.5 }.extent(turn, d), 0.5, "a ball");
 }
+
+#[test]
+fn a_point_on_a_bowed_hulls_face_is_on_the_hull() {
+    // A tube bent along an arc (a felled trunk's hull): a raycast hit on a face near a
+    // ring joint lies on the hull (distance ~0), even though a neighbouring face's
+    // infinite plane reports it outside by centimetres (the bow's sagitta).
+    let mut pts = Vec::new();
+    for k in 0..=6 {
+        #[allow(clippy::cast_precision_loss)]
+        let z = (k as f64) * 2.5;
+        let centre = DVec3::new(0.5 * (z / 15.0 * std::f64::consts::PI).sin(), 0.0, z - 7.5);
+        for c in 0..12 {
+            #[allow(clippy::cast_precision_loss)]
+            let a = std::f64::consts::TAU * (c as f64 / 12.0);
+            pts.push(centre + DVec3::new(0.12 * a.cos(), 0.12 * a.sin(), 0.0));
+        }
+    }
+    pts.push(DVec3::new(0.0, 0.0, -7.5));
+    pts.push(DVec3::new(0.0, 0.0, 7.5));
+    let (hull, _) = Hull::new(&pts).expect("tube hull");
+    let shape = Shape::Hull(Arc::new(hull));
+    let c = DVec3::ZERO;
+    let turn = DQuat::IDENTITY;
+    // From above the bow's mid-span, down onto the tube.
+    let origin = DVec3::new(0.2, 2.0, 0.0); // hull frame is centroid-centred
+    let (t, _) = shape.ray(c, turn, origin, DVec3::NEG_Y).expect("hits");
+    let hit = origin + DVec3::NEG_Y * t;
+    let d = shape.distance(c, turn, hit);
+    assert!(d.abs() < 1e-6, "raycast hit lies on the hull: dist {d}");
+}
