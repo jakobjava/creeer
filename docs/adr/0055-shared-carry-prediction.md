@@ -1,4 +1,4 @@
-# ADR-00XX (addendum to ADR-0036): One steered-carry law, stepped on the client against the prediction world
+# ADR-0055 (addendum to ADR-0036): One steered-carry law, stepped on the client against the prediction world
 
 - **Status:** Implemented 2026-12-10 (W3-13, ARCHITECTURE.md §5 row `hand-feel`; number assigned by the lead at merge).
 - **Context:** The server's steered hands follow one contact-compliant plan (`hands_plan::directly`:
