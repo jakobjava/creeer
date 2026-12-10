@@ -5,7 +5,8 @@
 //! - Zero mode menus; action (notch, cleave, saw, peel, bore, chip) emerges from tool profile,
 //!   blade alignment, surface type, and material grain.
 //! - Standing trees lazily promote their lower curved trunk (using `trees::spine::mesh_turn` —
-//!   zero straightening pop!) and fall naturally when `CrossSection::utilisation >= 1.0`.
+//!   zero straightening pop!) and fall naturally when the plastic stress block of what is left
+//!   is spent (`CrossSection::utilisation >= 1.0`, ADR-0047).
 //! - Consistent Archard tool wear and attenuated binding force across every strike.
 
 use super::solids::STEM_SIDES;
@@ -58,8 +59,8 @@ impl ServerWorld {
     }
 
     /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D wedge
-    /// or kerf into the curved lower stem (`SolidBody`) at the exact hit point and checks
-    /// Eurocode-5 bending/compression failure (`σ = N/A + M/W >= f_bending`).
+    /// or kerf into the curved lower stem (`SolidBody`) at the exact hit point and checks the
+    /// plastic stress block along the grain (ADR-0047).
     pub(super) fn contact_standing_tree(
         &mut self,
         by: EntityId,
@@ -142,8 +143,15 @@ impl ServerWorld {
             return Some(hit_world);
         }
 
-        // Check real structural cross-section failure (`σ = N/A + M/W >= f_bending`)!
-        let (weight, load_at) = grown.load_at(species, z, DVec3::ZERO);
+        // Check the plastic stress block of what is left (ADR-0047): the load is the tree's
+        // own weight through its lean, bow and crown (stem-local, the frame this section is
+        // sliced in), moved by the world's wind turned into that same frame.
+        let wind_world = self
+            .surroundings
+            .sky
+            .as_ref()
+            .map_or(DVec3::ZERO, |s| s.wind);
+        let (weight, load_at) = grown.load_at(species, z, leaned_turn.conjugate() * wind_world);
         let whole_area = std::f64::consts::PI * r_z * r_z;
         match sec {
             Some(s)
