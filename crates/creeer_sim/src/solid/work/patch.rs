@@ -32,18 +32,18 @@ pub(super) fn cleave_extent(
     hit_point: DVec3,
     into: DVec3,
     edge: DVec3,
-    across_edge: DVec3,
     grain: DVec3,
     cleave_normal: DVec3,
     reach: f64,
     split_width: f64,
 ) -> PlaneExtent {
+    // `into` is always in the cut plane, so it is the last-resort axis.
     let along = (grain - cleave_normal * grain.dot(cleave_normal))
         .normalize_or_zero()
         .max_or_any(
             (edge - cleave_normal * edge.dot(cleave_normal))
                 .normalize_or_zero()
-                .max_or_any(across_edge),
+                .max_or_any(into),
         );
     PlaneExtent {
         center: hit_point + into * (split_width * 0.5),

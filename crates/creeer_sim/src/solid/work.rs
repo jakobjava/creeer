@@ -313,7 +313,6 @@ pub fn plan_cut(
             hit.point,
             into,
             edge,
-            across_edge,
             grain,
             cleave_normal,
             reach,
