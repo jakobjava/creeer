@@ -79,6 +79,12 @@ impl Densities {
         self.friction.friction(a, b)
     }
 
+    /// The ground's self friction (soil on soil): what a world's fixed geometry
+    /// carries, combined geometrically with each body's own surface value.
+    pub fn ground_friction(&self) -> Option<f64> {
+        self.friction("soil", "soil")
+    }
+
     /// What a freshly built body of `material` carries: its self friction and its
     /// law's restitution, either `None` where the packs state neither (the caller
     /// then leaves the physics kernel's untagged fallback in place).

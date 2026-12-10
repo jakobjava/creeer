@@ -28,12 +28,7 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let horiz_turn =
         creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, east.cross(up).normalize());
     let hull = tree.part_hull(&piece);
-    let wood_id = w
-        .trees
-        .forest
-        .as_ref()
-        .expect("forest")
-        .species[usize::from(piece.species)]
+    let wood_id = w.trees.forest.as_ref().expect("forest").species[usize::from(piece.species)]
         .wood
         .clone();
     let body = super::felling::part_body(

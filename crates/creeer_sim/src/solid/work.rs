@@ -5,9 +5,9 @@
 
 use super::{FaceSurface, SolidBody, SolidCut, SolidHit};
 use crate::items::ContactProfile;
+use creeer_materials::MatterLaw;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
-use creeer_materials::MatterLaw;
 
 /// Striking tool parameters in body-local space.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +61,9 @@ mod tests;
 #[cfg(test)]
 #[path = "work_tests2.rs"]
 mod tests2;
+#[cfg(test)]
+#[path = "work_tests3.rs"]
+mod tests3;
 
 /// Bark thickness shaved in a local peel pass (m).
 pub const BARK_PEEL_DEPTH: f64 = 0.004;

@@ -83,8 +83,11 @@ impl MatterLaw {
     /// parallel strength `par`, perpendicular strength `perp` and Hankinson
     /// exponent `n` (Wood Handbook §5): `P·Q / (P·sinⁿθ + Q·cosⁿθ)`.
     pub fn hankinson(par: f64, perp: f64, n: f64, theta: f64) -> f64 {
-        let (s, c) = (theta.sin().abs(), theta.cos().abs());
-        let denom = par * s.powf(n) + perp * c.powf(n);
+        let (s, c) = (
+            creeer_math::det::sin(theta).abs(),
+            creeer_math::det::cos(theta).abs(),
+        );
+        let denom = par * creeer_math::det::pow(s, n) + perp * creeer_math::det::pow(c, n);
         if denom <= 0.0 {
             return 0.0;
         }
@@ -182,11 +185,11 @@ const SPECIFIC_ENERGY_VOL: Dimension = Dimension::ENERGY.div(Dimension::VOLUME);
 
 impl LawDef {
     pub(crate) fn build(self) -> Result<LawFields, String> {
-        let pressure = |s: &str| parse_as(s, Dimension::PRESSURE).map_err(|e| format!("{s:?}: {e}"));
+        let pressure =
+            |s: &str| parse_as(s, Dimension::PRESSURE).map_err(|e| format!("{s:?}: {e}"));
         let fracture = |s: &str| parse_as(s, FRACTURE).map_err(|e| format!("{s:?}: {e}"));
-        let specific = |s: &str| {
-            parse_as(s, SPECIFIC_ENERGY_VOL).map_err(|e| format!("{s:?}: {e}"))
-        };
+        let specific =
+            |s: &str| parse_as(s, SPECIFIC_ENERGY_VOL).map_err(|e| format!("{s:?}: {e}"));
         Ok(LawFields {
             e_perp: self.e_perp.map(|s| pressure(&s)).transpose()?,
             f_t_par: pressure(&self.f_t_par)?,
@@ -240,10 +243,7 @@ impl LawFields {
             ("u_saw", self.u_saw),
             ("u_bore", self.u_bore),
         ];
-        if let Some((what, _)) = positive
-            .iter()
-            .find(|(_, v)| !(*v > 0.0 && v.is_finite()))
-        {
+        if let Some((what, _)) = positive.iter().find(|(_, v)| !(*v > 0.0 && v.is_finite())) {
             return Err(format!("law: {what} must be positive"));
         }
         if wood && self.e_perp.is_none() {

@@ -41,6 +41,8 @@ pub mod items;
 mod joule_tests;
 #[cfg(test)]
 mod law2_tests;
+#[cfg(test)]
+mod law2_tests2;
 pub mod lod;
 #[cfg(test)]
 mod lod_tests;

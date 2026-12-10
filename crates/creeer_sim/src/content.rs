@@ -12,6 +12,8 @@
 //! - the palette and its approved exceptions (G1.3a, `docs/art-style.md`) and every model in
 //!   the manifests (G1.3b): they must load, and what breaks the style is a warning.
 
+mod friction;
+
 use crate::surroundings::Surroundings;
 use creeer_art::model::{Entry, Model};
 use creeer_art::wearable::{self, Wearable};
@@ -107,40 +109,10 @@ pub fn validate(data: &Data) -> Report {
         Ok(t) => {
             report.counts.push(("minerals", t.minerals.len()));
             report.counts.push(("rocks", t.rocks.len()));
-            // Friction pairs (LAWS law 2): every id the packs name must be a
-            // known material, and every material must carry a self pair (the
-            // geometric-mean fallback reads it). Law ranges and process zones
-            // are checked with the materials themselves, in `MaterialTable`.
-            match creeer_materials::FrictionTable::from_data(data) {
-                Ok(f) => {
-                    report.counts.push(("friction pairs", f.pairs().count()));
-                    if let Ok(mats) = MaterialTable::from_data(data) {
-                        for (a, b, _) in f.pairs() {
-                            for id in [a, b] {
-                                if mats.get(id).is_none() && t.rock(id).is_none() {
-                                    report
-                                        .errors
-                                        .push(format!("friction: unknown material {id:?}"));
-                                }
-                            }
-                        }
-                        let ids: Vec<&str> = mats
-                            .all()
-                            .iter()
-                            .map(|m| m.id.as_str())
-                            .chain(t.rocks.iter().map(|r| r.name.as_str()))
-                            .collect();
-                        for id in ids {
-                            if f.self_mu(id).is_none() {
-                                report
-                                    .errors
-                                    .push(format!("friction: {id:?} has no self pair"));
-                            }
-                        }
-                    }
-                }
-                Err(e) => report.errors.push(e),
-            }
+            // Friction pairs (LAWS law 2): ids known, a self pair per material.
+            let (pairs, errors) = friction::check(data, &t);
+            report.counts.push(("friction pairs", pairs));
+            report.errors.extend(errors);
             art(data, &t, &mut report);
         }
         Err(e) => {

@@ -366,12 +366,9 @@ impl ServerWorld {
         for mut frag in parts {
             let shift = frag.recenter();
             let frag_pos = pos + turn * shift;
-            let Some(mut body) = body_for_solid(
-                &frag,
-                frag_pos,
-                turn,
-                self.items.densities.as_ref(),
-            ) else {
+            let Some(mut body) =
+                body_for_solid(&frag, frag_pos, turn, self.items.densities.as_ref())
+            else {
                 continue;
             };
             body.structure.velocity[0] = vel + spin.cross(frag_pos - pos);

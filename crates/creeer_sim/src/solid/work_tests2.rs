@@ -53,7 +53,9 @@ fn wedge_tool(edge: Edge, energy: f64) -> WorkTool {
         profile: ContactProfile::Wedge(edge),
         hardness: 6.0e9,
         energy,
-        friction: base().friction("steel_s235", "spruce_green").expect("steel pair"),
+        friction: base()
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     }
 }
 
@@ -114,7 +116,9 @@ fn chip_depth_matches_the_pre_0048_behaviour() {
         "crushing must govern here: {old_behaviour} vs flake limit {}",
         0.2 * flake
     );
-    println!("chip: recovered {recovered:.4} m, crush law {old_behaviour:.4} m, flake {flake:.3} m");
+    println!(
+        "chip: recovered {recovered:.4} m, crush law {old_behaviour:.4} m, flake {flake:.3} m"
+    );
     assert!((recovered - old_behaviour).abs() < 1e-9, "{recovered}");
     assert!(recovered < 0.03, "the inverted factor would give ≈0.047 m");
     // The span follows the fracture-area flake, clamped to the 0.14 m patch cap.
@@ -238,7 +242,9 @@ fn zero_energy_removes_no_matter_in_any_profile() {
             profile,
             hardness: 6.0e9,
             energy: 0.0,
-            friction: base().friction("steel_s235", "spruce_green").expect("steel pair"),
+            friction: base()
+                .friction("steel_s235", "spruce_green")
+                .expect("steel pair"),
         };
         assert!(
             plan_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Y, zero).is_err(),

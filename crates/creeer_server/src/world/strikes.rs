@@ -259,9 +259,7 @@ impl ServerWorld {
                             .map(|h| h.material.clone())
                     })
                     .unwrap_or_default();
-                let hardness = self
-                    .work_tool_of(s.by, s.tool, energy, &workpiece)
-                    .hardness;
+                let hardness = self.work_tool_of(s.by, s.tool, energy, &workpiece).hardness;
                 self.broken_by(s.by, id, energy, j, hardness);
             }
         }
