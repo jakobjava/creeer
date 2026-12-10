@@ -55,19 +55,28 @@ pub(crate) fn utilisation(
         jyy,
         jxy,
     } = *section;
-    let area: f64 = polygons.iter().map(|p| polygon_area(p).abs()).sum();
-    if area <= 1e-12 || !area.is_finite() || !weight.is_finite() || polygons.is_empty() {
+    if !weight.is_finite() {
         return f64::INFINITY;
     }
     if weight <= 0.0 {
+        // No load, no utilisation — at any section size (M8).
         return 0.0;
+    }
+    let area: f64 = polygons.iter().map(|p| polygon_area(p).abs()).sum();
+    if area <= 1e-12 || !area.is_finite() || polygons.is_empty() {
+        return f64::INFINITY;
     }
     let (ft, fc) = (tension.max(1.0), compression.max(1.0));
     let ecc = load_at - centroid;
     // Direction from the centroid toward the compression edge: the elastic stress gradient
     // `J⁻¹·ecc` (the neutral axis lies across it). A centred load has no moment to resist.
+    // The determinant test is scale-free — `det / tr(J)^2` is dimensionless
+    // (<= 1/4, near 0 only for a degenerate line section) — so a
+    // millimetre twig section keeps its bending moment instead of
+    // falling back to axial-only stress at an absolute 1e-18 m^8 gate (M8).
     let det = jxx * jyy - jxy * jxy;
-    let grad = if det > 1e-18 && ecc.length_squared() > 1e-24 {
+    let trace = jxx + jyy;
+    let grad = if trace > 0.0 && det > trace * trace * 1e-12 && ecc.length_squared() > 1e-24 {
         DVec2::new(jyy * ecc.x - jxy * ecc.y, jxx * ecc.y - jxy * ecc.x) / det
     } else {
         DVec2::ZERO

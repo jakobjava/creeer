@@ -203,10 +203,12 @@ fn powered_saw_cuts_only_by_feeding_and_keeps_its_dust_in_one_heap() {
         body.structure.position[0] = centre;
         body.solver.reset_history(&body.structure.clone());
     }
-    // Promote first, so the mass ledger below is the solid's own.
+    // Promote first, so the mass ledger below is the solid's own. (Staged
+    // promotion returns `(solid, align)`; the ledger reads the solid.)
     let promoted = w
         .ensure_solid(id)
         .expect("the rod promotes")
+        .0
         .mass_properties()
         .0;
     // Blade at the rod's station, its plane across the rod (axis along the rod).

@@ -6,6 +6,7 @@ use crate::mech_world::{MechKind, MechPart, MountHost};
 use creeer_math::glam::DVec3;
 
 const V16: &[u8] = include_bytes!("fixtures/v16_g3_world.bin");
+const V17: &[u8] = include_bytes!("fixtures/v17_g3_world.bin");
 
 fn part(id: u32, kind: MechKind) -> MechPart {
     MechPart {
@@ -156,5 +157,28 @@ fn the_version_16_fixture_keeps_its_mech_parts() {
     // Damaged in its mech section: refused.
     for cut in [V16.len() - 1, V16.len() - 60] {
         assert!(Save::from_bytes(&V16[..cut]).is_err(), "cut at {cut}");
+    }
+}
+
+#[test]
+#[ignore = "writes the version 17 fixture"]
+fn write_v17_fixture() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/save/fixtures/v17_g3_world.bin"
+    );
+    std::fs::write(path, mech_scene().to_bytes()).unwrap();
+}
+
+/// Version 17 (ADR-0052): as 16, written after the `SolidCut::Plane`
+/// extent encoding change. The v16 fixture above still reads (its
+/// reference is re-saved in today's format); this one pins a save as
+/// v17 writes it.
+#[test]
+fn the_version_17_fixture_keeps_its_mech_parts() {
+    let save = super::decoded::reads_as_before("v17_g3_world");
+    assert_eq!(save.mech, mech_scene().mech);
+    for cut in [V17.len() - 1, V17.len() - 60] {
+        assert!(Save::from_bytes(&V17[..cut]).is_err(), "cut at {cut}");
     }
 }

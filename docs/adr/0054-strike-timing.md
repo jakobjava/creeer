@@ -1,4 +1,4 @@
-# ADR-00XX: Strike timing — a blow lands when the swing lands
+# ADR-0054: Strike timing — a blow lands when the swing lands
 
 - **Status:** Accepted (2026-12-10; amends ADR-0027 decision 5's timing and completes
   ADR-0053's server list). Number to be assigned by the lead at merge.
