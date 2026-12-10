@@ -7,20 +7,20 @@
 //! - **Branches** leave from nodes along the live crown, `spacing` apart: a whorl of several, or
 //!   one (alternate, a golden angle on from the last). Their bases share what the stem loses in
 //!   section across the node (Leonardo's rule: the area of a stem below a fork is the sum of the
-//!   areas above it; Eloy 2011), and their reach follows the crown's outline.
+//!   areas above it; Eloy 2011), and their reach follows the crown's outline. The nodes, limbs
+//!   and centreline now come from the archetype skeleton (`skeleton.rs`), scaled to this tree;
+//!   this file keeps the stem's analytic mass integrals and the biomass sharing.
 //! - **Mass**: the branches' and foliage's fresh biomass from the diameter (the species' biomass
 //!   functions), shared among the branches: wood by each branch's section times its length,
 //!   foliage by its section (the pipe model: foliage in proportion to the sapwood that feeds it,
 //!   Shinozaki et al. 1964).
 
+use super::skeleton::{self, Skeleton, StemRingData};
 use super::species::Species;
 use super::spine;
-use crate::scatter::Rng;
 use creeer_math::det;
 use creeer_math::glam::{DMat3, DVec2, DVec3};
 
-/// The golden angle (rad): alternate branches turn by it from node to node.
-const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Slices a stem span is integrated over.
 const SLICES: usize = 48;
 
@@ -77,74 +77,83 @@ pub struct Tree {
     /// `(x, y)`; `spine::gravity_tilt`): the share of a cut load's eccentricity that is the
     /// trunk's own lean, on top of the crown's asymmetry.
     pub tilt: DVec2,
-    /// Its centreline's bow at mid-height (m, stem-local `(x, y)`; `spine::bow_max`): the
-    /// wood above a cut is bowed this far aside of the section's centre.
+    /// Its centreline's bow at mid-height (m, stem-local `(x, y)`, `centreline_at(height/2)`):
+    /// the wood above a cut is bowed this far aside of the section's centre.
     pub bow: DVec2,
+    /// The archetype skeleton this tree is scaled from (`None` for a reference `stem_only`):
+    /// its curved branch limbs are what the crown draws, at the fall and standing alike.
+    pub skeleton: Option<Skeleton>,
+    /// Its stem's centreline rings scaled to this tree (mean fluted radius): the profile the
+    /// promoted stem solid, the trunk boxes, the hull and the aim all read.
+    pub stem_rings: Vec<StemRingData>,
+    /// Centreline samples base to top, scaled (the stem's line above a crown split).
+    pub spine_points: Vec<DVec3>,
 }
 
 impl Tree {
-    /// A tree of `species` and diameter `dbh` (m), its branches from `seed`.
+    /// A tree of `species` and diameter `dbh` (m): its shape is its variant archetype's
+    /// skeleton (`skeleton::variant`) scaled by the renderer's instance scale, so the mesh it
+    /// stands as, the branches it falls with and the stem solid it promotes from are one shape.
+    /// Its own `seed` still sets its lean (`tilt`, per-tree) and which archetype it wears.
     pub fn grow(species: &Species, seed: u64, dbh: f64) -> Self {
-        let mut rng = Rng::new(seed);
         let height = species.height_at(dbh);
         let crown_base = height * (1.0 - species.crown.ratio);
+        let (variant, _band_dbh) = skeleton::shape_of(species, seed, dbh);
+        let skel = skeleton::variant(species, variant);
+        let (r_scale, h_scale) = skeleton::instance_scale(species, &skel, dbh);
+        let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
+        let stem_rings: Vec<StemRingData> = skel.limbs.first().map_or_else(Vec::new, |trunk| {
+            trunk
+                .nodes
+                .iter()
+                .map(|n| StemRingData {
+                    centre: scale_pt(n.pos),
+                    radius: n.mean_radius * r_scale,
+                    flare: n.flare,
+                    ao: n.ao,
+                })
+                .collect()
+        });
+        let spine_points: Vec<DVec3> = skel.spine.iter().map(|&p| scale_pt(p)).collect();
+        // Primary branches: the skeleton's bough records, grouped by node, scaled; each
+        // branch's azimuth/angle/length from its scaled base→tip (its mass centre stays the
+        // straight-branch approximation of `branch`).
+        let mut nodes: Vec<Node> = Vec::new();
+        for rec in &skel.branches {
+            let base = scale_pt(rec.base);
+            let tip = scale_pt(rec.tip);
+            let dir = tip - base;
+            let length = dir.length().max(1e-6);
+            let branch = Branch {
+                azimuth: det::atan2(dir.y, dir.x),
+                angle: det::acos((dir.z / length).clamp(-1.0, 1.0)),
+                length,
+                radius: rec.radius * r_scale,
+                wood: 0.0,
+                foliage: 0.0,
+            };
+            match nodes.last_mut() {
+                Some(node) if (node.z - base.z).abs() < 1e-12 => node.branches.push(branch),
+                _ => nodes.push(Node {
+                    z: base.z,
+                    branches: vec![branch],
+                }),
+            }
+        }
         let mut tree = Self {
             dbh,
             height,
             crown_base,
             taper: species.taper,
             density: species.density,
-            nodes: Vec::new(),
+            nodes,
             tilt: spine::gravity_tilt(seed, species.form.trunk_curve),
-            bow: spine::bow_max(seed, species.form.trunk_curve, height),
+            bow: DVec2::ZERO,
+            skeleton: Some(skel),
+            stem_rings,
+            spine_points,
         };
-        let b = &species.branching;
-        let widest = species.crown.radius.0 + species.crown.radius.1 * dbh;
-        let mut turn = rng.unit() * std::f64::consts::TAU;
-        let mut z = crown_base + b.spacing * (0.25 + 0.5 * rng.unit());
-        while z < height - 0.5 * b.spacing {
-            let spread = b.per_node.1 - b.per_node.0;
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few
-            let n = b.per_node.0 + ((rng.unit() * f64::from(spread + 1)) as u8).min(spread);
-            // What the stem loses in section across the node (Leonardo's rule).
-            let (below, above) = (z - 0.5 * b.spacing, (z + 0.5 * b.spacing).min(height));
-            let shared = std::f64::consts::PI * {
-                let (rb, ra) = (tree.radius(below), tree.radius(above));
-                rb * rb - ra * ra
-            }
-            .max(0.0);
-            let weights: Vec<f64> = (0..n).map(|_| 0.7 + 0.6 * rng.unit()).collect();
-            let sum: f64 = weights.iter().sum();
-            let u = (height - z) / (height - crown_base);
-            let reach = widest * species.crown.outline.reach(u);
-            let mut branches = Vec::new();
-            for (k, w) in weights.iter().enumerate() {
-                let azimuth = if n == 1 {
-                    turn
-                } else {
-                    turn + std::f64::consts::TAU
-                        * (f64::from(u8::try_from(k).unwrap_or(0)) + 0.3 * (rng.unit() - 0.5))
-                        / f64::from(n)
-                };
-                let angle = (b.angle.0 + rng.unit() * (b.angle.1 - b.angle.0)).to_radians();
-                let length = (reach * (0.85 + 0.3 * rng.unit()) / det::sin(angle)).max(0.1);
-                branches.push(Branch {
-                    azimuth,
-                    angle,
-                    length,
-                    radius: (shared * w / sum / std::f64::consts::PI).sqrt(),
-                    wood: 0.0,
-                    foliage: 0.0,
-                });
-            }
-            turn += if n == 1 {
-                GOLDEN
-            } else {
-                rng.unit() * std::f64::consts::TAU
-            };
-            tree.nodes.push(Node { z, branches });
-            z += b.spacing * (0.8 + 0.4 * rng.unit());
-        }
+        tree.bow = tree.centreline_at(height * 0.5).truncate();
         // The crown's fresh biomass, shared out.
         let d = dbh * 100.0;
         let wood = species.branch_mass.of(d, height) * species.fresh;
@@ -166,6 +175,41 @@ impl Tree {
     /// stands straight (`tilt` and `bow` zero): a reference trunk, not a grown tree.
     pub fn stem_only(species: &Species, dbh: f64) -> Self {
         let height = species.height_at(dbh);
+        // A straight reference stem on the skeleton's ring heights, with the species' flare
+        // (no lobes: the plain flare factor). `lean`/`bow` zero, as before.
+        let band = skeleton::band_of(species, dbh);
+        #[allow(clippy::cast_precision_loss)]
+        let maturity = (band as f64 * 0.5).clamp(0.0, 1.0);
+        let flare_h = (species.form.flare_height * (0.75 + 0.45 * maturity)).clamp(0.55, 2.6);
+        let mut ys = vec![-0.45, -0.12, 0.04, 0.22 * flare_h, 0.52 * flare_h, flare_h];
+        for k in 1..=9usize {
+            #[allow(clippy::cast_precision_loss)]
+            let y = flare_h + (height - flare_h).max(0.4) * (k as f64 / 9.0);
+            if y > *ys.last().unwrap_or(&0.0) + 0.05 && y < height {
+                ys.push(y);
+            }
+        }
+        ys.push(height);
+        let stem_rings = ys
+            .iter()
+            .map(|&z| {
+                let r_base = skeleton::radius_at(species, dbh, height, z.max(0.0)).max(0.012);
+                let flare = skeleton::flare_at(species, flare_h, z);
+                StemRingData {
+                    centre: DVec3::new(0.0, 0.0, z),
+                    radius: r_base * (1.0 + flare),
+                    flare,
+                    ao: 1.0,
+                }
+            })
+            .collect();
+        let spine_points = (0..=16usize)
+            .map(|k| {
+                #[allow(clippy::cast_precision_loss)]
+                let z = height * (k as f64 / 16.0);
+                DVec3::new(0.0, 0.0, z)
+            })
+            .collect();
         Self {
             dbh,
             height,
@@ -175,6 +219,9 @@ impl Tree {
             nodes: Vec::new(),
             tilt: DVec2::ZERO,
             bow: DVec2::ZERO,
+            skeleton: None,
+            stem_rings,
+            spine_points,
         }
     }
 
@@ -264,7 +311,6 @@ impl Tree {
         self.nodes.iter().map(|n| n.branches.len()).sum()
     }
 }
-
 /// x·yᵀ.
 pub(crate) fn outer(x: DVec3, y: DVec3) -> DMat3 {
     DMat3::from_cols(x * y.x, x * y.y, x * y.z)

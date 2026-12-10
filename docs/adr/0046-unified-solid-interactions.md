@@ -97,3 +97,61 @@ row deletes it. `Tool::to_item` — W3-4 needs it as the catalogue-spawn recipe.
 known `creeer_server` failures (LAWS.md breaches, listed in the W3-3 report); after these
 deletions the same 16 fail and everything else passes — no test was weakened or removed except
 the `CarveWorkpiece` test of the deleted sim itself.
+
+## Addendum: one tree generator — a tree is one tree (2026-12-10, one-tree-look)
+
+**Context.** ARCHITECTURE.md §3 (approved target), §1.1 (shape is truth), started early at the
+user's playtest: a bowed, tapered, fluted trunk turned into a straight uniform cylinder at the
+first strike (the lower stem was promoted to a `SolidBody` from straight rings), and a felled
+crown switched to plastic-looking low-detail foliage. Three generators made three trees: the
+sim's `trees::grow`/`spine` (straight stem, its own bow hash), the renderer's
+`tree_skeleton`/`TreeSpec` archetypes (its own bow/gnarl/flare RNG, seeded per variant, never
+per tree), and the client's `tree_draw`/`tree_canopy` (a third bow hash, straight rods, clump
+foliage). The promoted stem (`world/spawn.rs::standing_stem_solid`, 5 straight rings) differed
+from the drawn trunk by the whole bow (2–30 cm) and the root flare.
+
+**Decision.** `creeer_sim::trees::skeleton::grow(species, seed, dbh)` (f64, deterministic) is
+the single shape generator: stem centreline (bow, gnarl), radius profile (taper, root flare,
+flute lobes as data), surface roots, leaders, stubs, boughs with ring chains, forks, foliage
+anchors and mass branch records. A tree's shape is its *variant archetype's* skeleton
+(`skeleton::variant`, band × archetype from the tree's seed via the existing
+`spine::variant_of`), scaled by the renderer's own instance scale
+(`(dbh/ref_dbh).clamp(0.65, 1.55)`, `(height/ref_height).clamp(0.70, 1.45)`) — the six
+instanced archetypes per species stay (forest tick/frame budget), but sim, mesh, aim, trunk
+boxes, felled hulls and promoted solids all read the same rings. Per-tree identity is lean
+(frame), tone and scale. `Tree` gains `stem_rings` (centreline + mean fluted radius),
+`spine_points`, `skeleton`; `radius(z)` stays the analytic taper for the mass integrals.
+Branch radii are Leonardo's rule in the skeleton (the renderer's visual radii summed to ~3×
+the section the stem loses; the crown's biomass totals are unchanged, allocated by section).
+The promoted/felled stem solid is built from `Tree::stem_solid_rings` (skeleton centreline,
+mean fluted radius), so the first strike changes only the notch. Rendering consumes the
+skeleton as plain data (`tree_mesh::SkeletonData`, converted f64→f32 with the tree→mesh frame
+turn (x,z,−y) in the client); the renderer's and client's bow/gnarl/branch formulas are
+deleted. Felled crowns draw the standing leaf-card builder's clusters at the distance LOD
+(same builder, grain and tokens; per-branch clusters, not the whole-crown mesh — see Limits).
+Cut faces draw real end grain (render-only, from stem-local coordinates; separate section
+below in the same addendum).
+
+**Prior work.**
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| This engine's renderer skeleton (`tree_skeleton.rs`, `tree_boughs.rs`) | Bow/gnarl/flare/lobe/leader/bough/fork generation with tuned ranges, swept into tube meshes with 3 LODs | **Taken, moved.** Formulas and ranges ported unchanged to `sim::trees::skeleton{,_grow,_crown}` in f64 tree frame; the renderer keeps only tube sweeping and foliage cards over the resulting data. |
+| This engine's sim `grow.rs`/`spine.rs` | Analytic taper mass integrals (exact, spans add up), biomass allocation, lean frame (`gravity_tilt`/`mesh_turn`), variant choice | **Kept.** Mass law, tilt and `variant_of` unchanged; the separate bow hashes (`bow_max`, `world_spine`, client `stem_bow`) deleted — bow is the centreline's. |
+| Leonardo/Eloy area preservation (already in sim grow) | Branch sections sum to the stem section lost at the node | **Taken for branch radii** in the skeleton, replacing the renderer's visual `stem_r·U(0.28,0.44)/√n` radii (measured 2.9× the lost section at a node). |
+| Treehouse / SpeedTree-style archetype instancing (industry) | A few archetype meshes instanced per species, scaled per instance | **Taken as the frame budget.** Per-tree unique meshes for a forest of thousands are not paid; sameness is achieved by making the archetype the sim shape, not by mesh-per-tree. |
+
+**Measured and rejected.**
+
+| Experiment | Result |
+|---|---|
+| Per-tree skeleton meshes for near trees (exact per-seed shape everywhere) | Rejected: builds a tube+foliage mesh per tree entering the near set (seconds of hitch on regather, unbounded cache) to fix a ≤30 cm bow that archetype-as-truth fixes exactly. Recorded in `docs/future-improvements.md`. |
+| Keeping the renderer's visual branch radii, Leonardo only for mass | Rejected: two radii for one branch is a second shape (standing tube vs felled rod would differ ~1.7×). One radius (Leonardo) everywhere; branch biomass totals unchanged by construction. |
+| Promoted stem from analytic straight rings with a bow offset only at mid-height | Rejected: still a different shape from the drawn trunk between rings (gnarl, flare). Rings are the skeleton's, sampled at its nodes. |
+
+**Limits.** (see `docs/future-improvements.md` Rendering): the solid is round where the drawn
+collar is fluted (deviation = flute amplitude, decaying above the flare; tolerance tested);
+felled foliage is per-branch leaf-card clusters from the standing builder, not slices of the
+whole-crown variant mesh (a bucked crowned part keeps its branches' clusters; whole-mesh
+slicing needs the W3-9 born-solid crown); aim above a crown split still approximates the
+leaders with the spine line (W3-12 owns one aim).

@@ -2,8 +2,10 @@
 //! (`flora/*.ron`) into trees, so a new tree is a data entry, not code.
 //!
 //! - `species.rs`: the attributes, resolved and checked.
-//! - `grow.rs`: a tree from its species, its diameter and a seed: the stem's taper, the branches
-//!   on their nodes, the crown's biomass shared among them.
+//! - `skeleton.rs` (+ `skeleton_crown.rs`): the one shape generator (ARCH §3): a tree's
+//!   centreline, radius profile and branch skeleton, shared by mesh, aim, hull and solid.
+//! - `grow.rs`: a tree from its species, its diameter and a seed: its archetype's skeleton
+//!   scaled, the stem's taper integrals, the branches on their nodes, the crown's biomass.
 //! - `place.rs`: where trees stand, cell by cell, as the loose things lie: from the planet's seed,
 //!   the same on every machine, and nothing simulated: scenery until struck.
 //! - `section.rs`, `chop.rs`: a cut into a stem, the wood each blow takes out of it, and whether
@@ -20,8 +22,12 @@ pub mod form;
 pub mod grow;
 mod place;
 pub mod section;
+pub mod skeleton;
+pub(crate) mod skeleton_crown;
+pub(crate) mod skeleton_grow;
 pub mod species;
 pub mod spine;
+pub(crate) mod stem_profile;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -133,10 +139,11 @@ impl Tree {
         (weight, centre.truncate() + lean + shift)
     }
 
-    /// The average of the centreline bow's shape `sin(π·z/H)` over the mass above height `z`
-    /// (0 at the base and the top, 1 at mid-height): the bow of the wood a section carries,
-    /// over the mid-height bow `bow` itself. Stem slices weighted by their section, branches
-    /// by their mass at their centres.
+    /// The average of the centreline bow's shape over the mass above height `z`, over the
+    /// mid-height bow `bow` itself: the bow of the wood a section carries. The skeleton's
+    /// bow shape is `sin(π·z/H)` plus a `0.28·u²` term and the gnarl wiggle; the `sin` shape
+    /// is this average's approximation (the wiggle averages near zero over the wood above).
+    /// Stem slices weighted by their section, branches by their mass at their centres.
     fn bow_factor(&self, z: f64) -> f64 {
         if self.height <= 0.0 || self.bow == DVec2::ZERO {
             return 0.0;

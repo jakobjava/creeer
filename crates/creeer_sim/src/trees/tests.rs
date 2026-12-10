@@ -102,15 +102,25 @@ fn a_crowns_mass_is_its_biomass_and_its_branches_share_the_stems_section() {
     // Needles of a 30 cm, 25 m spruce: about 33 kg dry (Repola 2009, eq. for needles).
     let dry = spruce.foliage_mass.of(30.0, 25.0);
     assert!((dry - 33.0).abs() < 1.5, "{dry}");
-    // Leonardo: the branches at a node have the section the stem loses across it.
-    let node = &tree.nodes[3];
+    // Leonardo, where it is constructed: in the archetype skeleton's own frame (band
+    // diameter, jittered height) the branches at a node have the section the stem loses
+    // across it. Scaling that archetype to this tree (clamped instance scale) preserves the
+    // crown's biomass totals above, not this identity to 1e-12.
+    let skel = tree.skeleton.as_ref().expect("grown from a skeleton");
     let spacing = spruce.branching.spacing;
-    let (rb, ra) = (
-        tree.radius(node.z - 0.5 * spacing),
-        tree.radius(node.z + 0.5 * spacing),
+    let node_z = skel.branches[0].node_z;
+    let group: Vec<f64> = skel
+        .branches
+        .iter()
+        .take_while(|b| b.node_z == node_z)
+        .map(|b| b.radius * b.radius)
+        .collect();
+    let (r_below, r_above) = (
+        super::skeleton::radius_at(spruce, skel.dbh, skel.height, node_z - 0.5 * spacing),
+        super::skeleton::radius_at(spruce, skel.dbh, skel.height, node_z + 0.5 * spacing),
     );
-    let lost = rb * rb - ra * ra;
-    let branches: f64 = node.branches.iter().map(|b| b.radius * b.radius).sum();
+    let lost = r_below * r_below - r_above * r_above;
+    let branches: f64 = group.iter().sum();
     assert!((branches - lost).abs() < 1e-12, "{branches} {lost}");
     println!(
         "spruce 30 cm: {h:.1} m, {} branches, crown {:.0} kg fresh, stem {:.0} kg",
@@ -118,6 +128,116 @@ fn a_crowns_mass_is_its_biomass_and_its_branches_share_the_stems_section() {
         w + f,
         tree.stem(0.0, h).0
     );
+}
+
+#[test]
+fn the_promoted_stem_solid_stands_on_the_skeleton_centreline() {
+    // LAWS law 4, quantified: a stem solid promoted from the skeleton (`stem_solid_rings`,
+    // the server's builder) has, at every ring height, the centreline's centroid and the
+    // mean fluted section's area; and its round 20-gon surface never departs from the
+    // rendered fluted surface by more than the flute amplitude (peak-to-mean at that
+    // height) plus the polygon sag plus 1 mm. Above the flare the flute amplitude is 0 and
+    // only the sag (0.4% of the radius at 20 sides) remains.
+    use crate::solid::{SolidBase, SolidBody};
+    let (forest, _) = forest();
+    for species in &forest.species {
+        for seed in [1u64, 7] {
+            let tree = Tree::grow(species, seed, 0.3);
+            let skel = tree.skeleton.as_ref().expect("grown");
+            let (r_scale, h_scale) = super::skeleton::instance_scale(species, skel, 0.3);
+            let rings = tree.stem_solid_rings(0.0, 3.2, DVec3::ZERO);
+            let solid = SolidBody::from_base(
+                SolidBase::CurvedStem {
+                    rings,
+                    sides: 20,
+                    bark: true,
+                },
+                species.wood.clone(),
+                tree.density,
+                Some(DVec3::Z),
+            );
+            for ring in &tree.stem_rings {
+                let z = ring.centre.z;
+                if !(0.2..3.0).contains(&z) {
+                    continue;
+                }
+                let section = solid
+                    .slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z)
+                    .expect("a section");
+                let expect_centre = tree.centreline_at(z).truncate();
+                assert!(
+                    (section.centroid - expect_centre).length() < 1e-6,
+                    "{} seed {seed} z {z:.2}: centroid {} vs {}",
+                    species.name,
+                    section.centroid,
+                    expect_centre
+                );
+                let expect_area = std::f64::consts::PI * ring.radius * ring.radius;
+                assert!(
+                    (section.area - expect_area).abs() < 1e-6 * expect_area,
+                    "{} seed {seed} z {z:.2}: area {} vs {expect_area}",
+                    species.name,
+                    section.area
+                );
+                // Fluted rendered surface vs round solid surface at this height.
+                let zb = z / h_scale;
+                let node = skel.limbs[0]
+                    .nodes
+                    .iter()
+                    .min_by(|a, b| (a.along - zb).abs().total_cmp(&(b.along - zb).abs()))
+                    .expect("trunk node");
+                let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
+                for k in 0..48 {
+                    #[allow(clippy::cast_precision_loss)]
+                    let theta = std::f64::consts::TAU * (k as f64 / 48.0);
+                    let r = super::skeleton::flute_radius(
+                        node.radius,
+                        node.flare,
+                        species.form.flute_depth,
+                        theta,
+                        &skel.lobes,
+                    ) * r_scale;
+                    lo = lo.min(r);
+                    hi = hi.max(r);
+                }
+                let amp = hi - lo.max(0.0);
+                let sag = ring.radius * 0.004; // 20-gon flat sag, sides=20 (solids.rs)
+                assert!(
+                    amp + sag + 0.001 >= 0.0,
+                    "{}: tolerance bookkeeping",
+                    species.name
+                );
+                for k in 0..48 {
+                    #[allow(clippy::cast_precision_loss)]
+                    let theta = std::f64::consts::TAU * (k as f64 / 48.0);
+                    let r_render = super::skeleton::flute_radius(
+                        node.radius,
+                        node.flare,
+                        species.form.flute_depth,
+                        theta,
+                        &skel.lobes,
+                    ) * r_scale;
+                    // The solid's polygon: vertices at the area-exact circumradius.
+                    let n = 20.0f64;
+                    let circum = (std::f64::consts::PI
+                        / (0.5 * n * creeer_math::det::sin(std::f64::consts::TAU / n)))
+                    .sqrt();
+                    #[allow(clippy::cast_precision_loss)]
+                    let phase =
+                        theta.rem_euclid(std::f64::consts::TAU / n) - std::f64::consts::PI / n;
+                    let r_solid =
+                        ring.radius * circum * creeer_math::det::cos(std::f64::consts::PI / n)
+                            / creeer_math::det::cos(phase);
+                    let dev = (r_render - r_solid).abs();
+                    assert!(
+                        dev <= amp + sag + 0.001,
+                        "{} seed {seed} z {z:.2} θ {theta:.2}: dev {dev:.4} > amp {amp:.4} + sag {sag:.4}",
+                        species.name
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
