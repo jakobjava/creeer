@@ -35,6 +35,19 @@ pub const HANDS_APART: f64 = 0.4;
 /// How wide two hands comfortably spread along a long part (m: a 3 m beam held ~1.1 m apart
 /// turns crisply instead of lagging behind at shoulder width).
 pub const WIDE_HANDS: f64 = 1.1;
+/// A thing reaching this far from its middle (m: 1.5 m overall) or weighing at least
+/// [`TWO_HAND_MASS`] (kg) is steered with both hands; lighter sticks and stones stay in one
+/// hand. The one rule for one hand or two, shared by the server's hands and the client's
+/// predicted grip (each side measuring its own faithful bounding radius of the shape).
+pub const LONG: f64 = 0.75;
+pub const TWO_HAND_MASS: f64 = 3.0;
+
+/// Whether a load of bounding `radius` (m, about its middle) and `mass` (kg) takes both
+/// hands when steered (`creeer_server`'s `hands.rs`; predicted client-side before the
+/// server's word arrives).
+pub fn two_hands(radius: f64, mass: f64) -> bool {
+    radius >= LONG || mass >= TWO_HAND_MASS
+}
 /// Below this share of its largest moment a load's least is about its own long axis: a pole,
 /// held and drawn along that axis (G2.10).
 pub const SLENDER: f64 = 0.1;

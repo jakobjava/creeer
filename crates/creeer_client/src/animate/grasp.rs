@@ -47,8 +47,9 @@ pub struct Load {
     /// Its shape's corners in its frame, for a hull (a rock, a tapered stick): the hands
     /// go to these real surface points, not to the corners of the box about them (which
     /// float off a rounded or irregular shape). Empty for a box (its box is its shape),
-    /// a solid and a structure (their box stands in).
-    pub points: Vec<DVec3>,
+    /// a solid and a structure (their box stands in). Shared (`Arc`): built once per
+    /// shape and cloned by pointer into each frame's load, never copied per frame.
+    pub points: std::sync::Arc<[DVec3]>,
     /// Its radius (m) if it is a sphere: the surface is analytic, at that radius from
     /// `centre` (the box about a ball puts a hand a corner's distance off it).
     pub ball: Option<f64>,
@@ -89,16 +90,11 @@ impl Load {
         (moments[k] < SLENDER * largest).then(|| (k, h[k], h[(k + 1) % 3].max(h[(k + 2) % 3])))
     }
 
-    /// The section radius (m) at `t` along axis `k` from the middle: a sphere's radius, a
-    /// hull's ring radii interpolated between its ends (a tapered stick's thin end held
-    /// thin), never more than the box's `fallback` (a square section's corner stands
-    /// farther than its face, and the palm lies on the face).
-    fn radius_at(&self, k: usize, fallback: f64, t: f64) -> f64 {
-        if let Some(r) = self.ball {
-            return r;
-        }
+    /// The hull's end rings along axis `k` (`(a_lo, r_lo, a_hi, r_hi)`, m about the
+    /// middle): scanned once per reach, not once per hand.
+    fn rings(&self, k: usize) -> Option<(f64, f64, f64, f64)> {
         if self.points.is_empty() {
-            return fallback;
+            return None;
         }
         let axis = DVec3::AXES[k];
         let ring = |want_lo: bool| {
@@ -107,7 +103,7 @@ impl Load {
             } else {
                 (f64::NEG_INFINITY, 0.0)
             };
-            for p in &self.points {
+            for p in self.points.iter() {
                 let lp = *p - self.centre;
                 let a = lp.dot(axis);
                 let r = (lp - axis * a).length();
@@ -124,6 +120,26 @@ impl Load {
         };
         let (a_lo, r_lo) = ring(true);
         let (a_hi, r_hi) = ring(false);
+        Some((a_lo, r_lo, a_hi, r_hi))
+    }
+
+    /// The section radius (m) at `t` along axis `k` from the middle: a sphere's radius, a
+    /// hull's ring radii interpolated between its ends (a tapered stick's thin end held
+    /// thin), never more than the box's `fallback` (a square section's corner stands
+    /// farther than its face, and the palm lies on the face).
+    fn radius_at(
+        &self,
+        _k: usize,
+        fallback: f64,
+        t: f64,
+        rings: Option<(f64, f64, f64, f64)>,
+    ) -> f64 {
+        if let Some(r) = self.ball {
+            return r;
+        }
+        let Some((a_lo, r_lo, a_hi, r_hi)) = rings else {
+            return fallback;
+        };
         let at = if a_hi - a_lo < 1e-12 {
             r_lo.max(r_hi)
         } else {
@@ -204,13 +220,14 @@ impl Load {
             [a] => [Some(*a), None],
             _ => [None, None],
         };
+        let rings = self.rings(k);
         std::array::from_fn(|s| {
             let on_axis = order[s]?;
             // This hand's place along the pole (from its middle), and the pole's section
             // radius there: a tapered stick is thin where it is held by the end, and the
             // palm and fingers must close on that, not on the thick end's radius.
             let t = (self.frame.inverse().transform_point(on_axis) - self.centre).dot(local);
-            let local_radius = self.radius_at(k, radius, t);
+            let local_radius = self.radius_at(k, radius, t, rings);
             let wrap = local_radius.min(WRAP_MOST);
             // (To the millimetre: the fingers' closing is worked out once a radius.)
             let wrap = (wrap * 1e3).round() * 1e-3;

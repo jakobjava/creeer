@@ -208,7 +208,7 @@ impl People {
             let swung = p.wields.or(p.made.as_ref().map(|_| AXE));
             let swing = (swung.zip(p.swing)).and_then(|(t, s)| self.held.swing_progress(t, s));
             self.animator.swing(p.key, swing);
-            self.animator.holding(p.key, p.holding.clone());
+            self.animator.holding(p.key, p.holding.as_ref());
             let seen_from = self.first_person == Some(p.key);
             // One's own body faces where the eyes look, in third person too (2026-12-10): the
             // head and trunk lead, the pelvis follows stepping round, so strafing and

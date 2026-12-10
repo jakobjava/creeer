@@ -11,7 +11,7 @@ fn at(centre: DVec3, half: DVec3, points: Vec<DVec3>, ball: Option<f64>) -> Load
         half,
         grip: DVec3::ZERO,
         one_hand: true,
-        points,
+        points: points.into(),
         ball,
     }
 }
@@ -82,12 +82,13 @@ fn a_tapered_stick_is_held_thin_at_its_thin_end() {
     let mut points = ring(-0.5, 0.01);
     points.extend(ring(0.5, 0.03));
     let load = at(DVec3::ZERO, DVec3::new(0.5, 0.03, 0.03), points, None);
-    assert!((load.radius_at(0, 0.03, -0.5) - 0.01).abs() < 1e-12);
-    assert!((load.radius_at(0, 0.03, 0.0) - 0.02).abs() < 1e-12);
-    assert!((load.radius_at(0, 0.03, 0.5) - 0.03).abs() < 1e-12);
+    let rings = load.rings(0);
+    assert!((load.radius_at(0, 0.03, -0.5, rings) - 0.01).abs() < 1e-12);
+    assert!((load.radius_at(0, 0.03, 0.0, rings) - 0.02).abs() < 1e-12);
+    assert!((load.radius_at(0, 0.03, 0.5, rings) - 0.03).abs() < 1e-12);
     // A ball's radius, and no points (a box): the fallback.
     let ball = at(DVec3::ZERO, DVec3::splat(0.09), Vec::new(), Some(0.09));
-    assert!((ball.radius_at(0, 0.09, 0.0) - 0.09).abs() < 1e-12);
+    assert!((ball.radius_at(0, 0.09, 0.0, ball.rings(0)) - 0.09).abs() < 1e-12);
     let plain = at(DVec3::ZERO, DVec3::splat(0.09), Vec::new(), None);
-    assert!((plain.radius_at(0, 0.05, 0.0) - 0.05).abs() < 1e-12);
+    assert!((plain.radius_at(0, 0.05, 0.0, plain.rings(0)) - 0.05).abs() < 1e-12);
 }

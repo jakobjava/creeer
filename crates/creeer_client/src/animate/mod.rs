@@ -170,15 +170,28 @@ impl Animator {
 
     /// What character `key`'s hands hold this frame (G2.10), if anything: its arms reach where
     /// they hold it, and it stoops to it held low. A load not the one held before is taken anew
-    /// (the hands placed on it at once, the arms reaching out to it).
-    pub fn holding(&mut self, key: u32, load: Option<grasp::Load>) {
+    /// (the hands placed on it at once, the arms reaching out to it). Taken by reference and
+    /// cloned only when it changes: the snapshot builds a load every frame, and copying it
+    /// (its hull points) every frame allocated in the frame path (review minor 8).
+    pub fn holding(&mut self, key: u32, load: Option<&grasp::Load>) {
         if let Some(state) = self.states.get_mut(&key) {
             state.holding = load.is_some();
             if let Some(load) = load {
-                if state.held.as_ref().is_some_and(|h| h.id != load.id) {
-                    state.grasps = [None; 2];
+                let unchanged = state.held.as_ref().is_some_and(|h| {
+                    h.id == load.id
+                        && h.frame == load.frame
+                        && h.grip == load.grip
+                        && h.one_hand == load.one_hand
+                        && h.centre == load.centre
+                        && h.half == load.half
+                        && h.ball == load.ball
+                });
+                if !unchanged {
+                    if state.held.as_ref().is_some_and(|h| h.id != load.id) {
+                        state.grasps = [None; 2];
+                    }
+                    state.held = Some(load.clone());
                 }
-                state.held = Some(load);
             }
         }
     }

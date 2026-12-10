@@ -22,11 +22,8 @@ use creeer_sim::{carry, reach};
 mod plan;
 
 /// The grip's frequency (Hz): `carry::GRIP_HZ` (8 Hz heavy, 14 Hz light one-handed), shared
-/// with the steered plan's derived speed caps in `creeer_sim::carry`.
-/// A thing reaching this far from its middle (m: 1.5 m overall) or weighing at least
-/// [`TWO_HAND_MASS`] (kg) is steered with both hands; lighter sticks and stones stay in one hand.
-const LONG: f64 = 0.75;
-const TWO_HAND_MASS: f64 = 3.0;
+/// with the steered plan's derived speed caps in `creeer_sim::carry`. One hand or two is
+/// `carry::two_hands` (shared with the client's predicted grip).
 /// How far beyond the arms' reach of the shoulders the point held may be (m: the body moved
 /// away from it, or it was pulled away) for how many ticks (half a second) before it drops.
 const OUT_OF_REACH: f64 = 0.35;
@@ -100,7 +97,7 @@ impl ServerWorld {
         let radius = (self.world.bodies[b].shapes.iter())
             .map(|(_, s)| s.bounding_radius())
             .fold(0.0, f64::max);
-        let two_hands = radius >= LONG || mass >= TWO_HAND_MASS;
+        let two_hands = carry::two_hands(radius, mass);
         if c.input.is_some() && !c.tool && two_hands {
             c.one_hand = false;
         }

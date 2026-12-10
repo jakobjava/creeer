@@ -51,7 +51,7 @@ fn load(half: DVec3, grip: DVec3, at: DVec3, turn: DQuat, one_hand: bool) -> Loa
         half,
         grip,
         one_hand,
-        points: Vec::new(),
+        points: std::sync::Arc::default(),
         ball: None,
     }
 }
@@ -65,7 +65,7 @@ fn hold(load: Load, frames: usize) -> (Animator, Vec<Frame64>, [Option<f64>; 2])
     animator.bones(KEY, &body, DT, &Flat);
     let mut bones = Vec::new();
     for _ in 0..frames {
-        animator.holding(KEY, Some(load.clone()));
+        animator.holding(KEY, Some(&load));
         bones = animator.bones(KEY, &body, DT, &Flat);
     }
     let state = &animator.states[&KEY];
@@ -270,7 +270,7 @@ fn the_arms_reach_out_and_come_back_without_a_jump() {
     let mut fastest = 0.0_f64;
     // Held for a second, then let go.
     for frame in 0..120 {
-        animator.holding(KEY, (frame < 60).then_some(held.clone()));
+        animator.holding(KEY, (frame < 60).then_some(&held));
         let at = hand(animator.bones(KEY, &body, DT, &Flat));
         fastest = fastest.max((at - last).length() / DT);
         last = at;
@@ -302,7 +302,7 @@ fn a_character_holding_a_box_animates_within_its_budget() {
                 DQuat::IDENTITY,
                 false,
             );
-            animator.holding(KEY, holding.then_some(box_));
+            animator.holding(KEY, holding.then_some(&box_));
             std::hint::black_box(animator.bones(
                 KEY,
                 &Body::Standing(at, DQuat::IDENTITY),

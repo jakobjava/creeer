@@ -54,7 +54,7 @@ impl State {
         forward: DVec3,
         dt: f64,
     ) -> (f64, f64) {
-        let (lean, drop) = match self.held.clone().filter(|_| self.holding) {
+        let (lean, drop) = match self.held.as_ref().filter(|_| self.holding) {
             Some(load) => self.stoop_needed(&load, up, forward),
             None => (0.0, 0.0),
         };
@@ -159,7 +159,7 @@ impl State {
     ) -> Vec<Frame64> {
         let step = if self.holding { dt } else { -dt } / REACHING;
         self.reaching = (self.reaching + step).clamp(0.0, 1.0);
-        let Some(load) = self.held.clone().filter(|_| self.reaching > 0.0) else {
+        let Some(load) = self.held.as_ref().filter(|_| self.reaching > 0.0) else {
             (self.held, self.grasps, self.holds) = (None, [None; 2], [Hold::Relaxed; 2]);
             return bones;
         };

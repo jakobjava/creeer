@@ -140,10 +140,11 @@ fn the_own_load_answers_the_hold_within_a_frame_and_comes_to_the_servers() {
         late.is_some_and(|t| t > 6),
         "the server's shown at once: {late:?}"
     );
-    // Converged on the server's. Per frame the drawn load moves at most the server's
-    // own step plus the correction's step (both at the hands' speed for this move).
+    // Converged on the server's, and never faster than the hands on the way: one
+    // profile step a frame (measured 31.2 mm against the 34.7 mm step on 2026-12-10 —
+    // the display tether is continuous, so the drawn load never outruns the law).
     assert!(by.length() < 1e-3 && by_turn < 1e-3, "{by} {by_turn}");
-    assert!(jump < 2.0 * step + 0.005, "a jump of {jump} m");
+    assert!(jump < step + 0.005, "a jump of {jump} m");
 }
 
 #[test]
@@ -216,10 +217,11 @@ fn a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take() 
     // the push is held.
     // Drawn where steered at first: in the first round trip the client cannot know the
     // ground (the server has not applied the push), so the transient penetration is
-    // bounded by the push itself (15 cm); from then on the display tether engages as
-    // the shown law penetrates and the drawn load rests at the surface (below).
+    // most of the push itself (measured 142 mm of 150 mm on 2026-12-10); from then on
+    // the display tether engages as the shown law penetrates and the drawn load rests
+    // at the surface (below).
     assert!(
-        deepest > 0.03 && deepest <= 0.15,
+        deepest > 0.1 && deepest <= 0.15,
         "drawn where steered: {deepest} m in"
     );
     assert!(

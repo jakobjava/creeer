@@ -21,7 +21,7 @@ pub fn load(
     poses: &BTreeMap<EntityId, Pose>,
 ) -> Option<Load> {
     let pose = poses.get(&carried.load)?;
-    let (centre, half, points, ball) = bounds(kinds.get(&carried.load)?)?;
+    let (centre, half, points, ball) = bounds(Some(carried.load), kinds.get(&carried.load)?)?;
     Some(Load {
         id: carried.load.0,
         frame: Frame64::new(pose.position, pose.orientation),
@@ -34,10 +34,44 @@ pub fn load(
     })
 }
 
+/// A hull's corners shared, built once per entity/shape: the snapshot path runs every
+/// frame, and copying a hull's corners into each frame's load allocated per frame
+/// (review minor 8). Keyed by entity and a fingerprint of the corners (FNV over their
+/// bits, deterministic): a changed hull (a new cut) fingerprints differently and rebuilds.
+fn shared_points(id: EntityId, corners: &[DVec3]) -> std::sync::Arc<[DVec3]> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<BTreeMap<EntityId, (u64, std::sync::Arc<[DVec3]>)>>> =
+        OnceLock::new();
+    let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
+    for p in corners {
+        for v in [p.x, p.y, p.z] {
+            fp = (fp ^ v.to_bits()).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    fp ^= corners.len() as u64;
+    let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((seen, arc)) = cache.get(&id)
+        && *seen == fp
+    {
+        return arc.clone();
+    }
+    if cache.len() > 512 {
+        cache.clear();
+    }
+    let arc: std::sync::Arc<[DVec3]> = corners.into();
+    cache.insert(id, (fp, arc.clone()));
+    arc
+}
+
 /// The box about a thing's shape in its own frame, its centre and half extents (m), with
 /// its hull corners (empty where the box is the shape) and its radius if it is a sphere:
 /// the hands go to the real surface (`grasp.rs`), not the box's corners.
-fn bounds(kind: &Kind) -> Option<(DVec3, DVec3, Vec<DVec3>, Option<f64>)> {
+fn bounds(
+    id: Option<EntityId>,
+    kind: &Kind,
+) -> Option<(DVec3, DVec3, std::sync::Arc<[DVec3]>, Option<f64>)> {
+    let empty = std::sync::Arc::default();
     let about = |points: &mut dyn Iterator<Item = DVec3>, pad: f64| {
         let (lo, hi) = points.fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| {
             (lo.min(p), hi.max(p))
@@ -45,32 +79,47 @@ fn bounds(kind: &Kind) -> Option<(DVec3, DVec3, Vec<DVec3>, Option<f64>)> {
         (lo.cmple(hi).all()).then(|| (0.5 * (lo + hi), 0.5 * (hi - lo) + DVec3::splat(pad)))
     };
     match kind {
-        Kind::Body(Shape::Box(half), _) => Some((DVec3::ZERO, *half, Vec::new(), None)),
-        Kind::Body(Shape::Sphere(radius), _) => Some((
-            DVec3::ZERO,
-            DVec3::splat(*radius),
-            Vec::new(),
-            Some(*radius),
-        )),
+        Kind::Body(Shape::Box(half), _) => Some((DVec3::ZERO, *half, empty, None)),
+        Kind::Body(Shape::Sphere(radius), _) => {
+            Some((DVec3::ZERO, DVec3::splat(*radius), empty, Some(*radius)))
+        }
         Kind::Body(Shape::Hull(corners), _) => {
-            about(&mut corners.iter().copied(), 0.0).map(|(c, h)| (c, h, corners.clone(), None))
+            about(&mut corners.iter().copied(), 0.0).map(|(c, h)| {
+                let points =
+                    id.map_or_else(std::sync::Arc::default, |id| shared_points(id, corners));
+                (c, h, points, None)
+            })
         }
-        Kind::Tree(part) => {
-            about(&mut part.hull.iter().copied(), 0.0).map(|(c, h)| (c, h, part.hull.clone(), None))
-        }
+        Kind::Tree(part) => about(&mut part.hull.iter().copied(), 0.0).map(|(c, h)| {
+            let points =
+                id.map_or_else(std::sync::Arc::default, |id| shared_points(id, &part.hull));
+            (c, h, points, None)
+        }),
         Kind::Solid(sol) => {
             let spec: creeer_sim::solid::codec::SolidSpec =
                 creeer_math::codec::Reader::new(&sol.spec).get().ok()?;
             let body = creeer_sim::solid::SolidBody::from_spec(spec);
             let (lo, hi) = body.bounds()?;
-            Some((0.5 * (lo + hi), 0.5 * (hi - lo), Vec::new(), None))
+            Some((0.5 * (lo + hi), 0.5 * (hi - lo), empty, None))
         }
         Kind::Structure(frame) => {
             let radius = frame.radii.iter().copied().fold(frame.radius, f64::max);
-            about(&mut frame.nodes.iter().copied(), radius).map(|(c, h)| (c, h, Vec::new(), None))
+            about(&mut frame.nodes.iter().copied(), radius)
+                .map(|(c, h)| (c, h, empty.clone(), None))
         }
         Kind::Character { .. } | Kind::Segment { .. } => None,
     }
+}
+
+/// A thing's guide shape for the staked-outline jig (`draft_snap::snap_hold`): its box
+/// centre in its own frame, its long axis (unit, in its frame) and its length along it
+/// (m), from the box about its shape (a body's or a solid's).
+pub fn guide_shape(kind: &Kind) -> Option<(DVec3, DVec3, f64)> {
+    let (centre, half, _, _) = bounds(None, kind)?;
+    let axis = [0, 1, 2]
+        .into_iter()
+        .max_by(|&a, &b| half.to_array()[a].total_cmp(&half.to_array()[b]))?;
+    Some((centre, DVec3::AXES[axis], 2.0 * half.to_array()[axis]))
 }
 
 impl Holding {
@@ -124,21 +173,39 @@ impl Holding {
     }
 }
 
-/// One hand or two for a thing predicted taken, as the server decides it once steered
-/// (`hands.rs`: long (radius ≥ 0.75 m) or heavy (≥ 3 kg) takes both hands).
+/// One hand or two for a thing predicted taken: the shared rule
+/// (`creeer_sim::carry::two_hands`, the server's own in `hands.rs`), with this side's
+/// faithful bounding radius about the shape's centre (a hull measured about its box
+/// centre, as the physics measures its hulls about their centroid — not about the
+/// frame origin, which disagreed on offset hulls for a round trip).
 fn predicted_one_hand(kind: Option<&Kind>) -> bool {
-    match kind {
+    let (radius, mass) = match kind {
         Some(Kind::Body(shape, matter)) => {
             let radius = match shape {
                 Shape::Box(half) => half.length(),
                 Shape::Sphere(r) => *r,
-                Shape::Hull(pts) => pts.iter().map(|p| p.length()).fold(0.0, f64::max),
+                Shape::Hull(pts) => {
+                    let (lo, hi) = pts.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| {
+                        (lo.min(*p), hi.max(*p))
+                    });
+                    let centre = 0.5 * (lo + hi);
+                    pts.iter()
+                        .map(|p| (*p - centre).length())
+                        .fold(0.0, f64::max)
+                }
             };
-            radius < 0.75 && matter.mass < 3.0
+            (radius, matter.mass)
         }
-        Some(Kind::Solid(sol)) => sol.matter.mass < 3.0,
-        _ => false,
-    }
+        Some(Kind::Solid(sol)) => {
+            // Its box about its centre: the bounding sphere of its bounds.
+            match bounds(None, kind.expect("a solid")) {
+                Some((_, half, _, _)) => (half.length(), sol.matter.mass),
+                None => return false,
+            }
+        }
+        _ => return false,
+    };
+    !creeer_sim::carry::two_hands(radius, mass)
 }
 
 /// The loose thing `id` as a load its predicted hands reach for, where it lies.
@@ -159,8 +226,8 @@ fn loose_load(view: &PlanetView, id: u64) -> Option<Load> {
         centre: DVec3::ZERO,
         half: thing.half,
         grip: DVec3::ZERO,
-        one_hand: thing.half.length() < 0.75 && thing.mass < 3.0,
-        points: Vec::new(),
+        one_hand: !creeer_sim::carry::two_hands(thing.half.length(), thing.mass),
+        points: std::sync::Arc::default(),
         ball: None,
     })
 }
