@@ -110,7 +110,8 @@ impl ServerWorld {
     pub fn new(data: Arc<Data>, terrain: Arc<Terrain>, planet: &str) -> Self {
         let mut world = World::new(DT);
         world.planet = Some(planet_gravity(terrain.planet()));
-        world.static_friction = 0.7;
+        // The fixed geometry's friction is the ground's pair-table value, set
+        // in `with` once the densities load.
         Self::with(data, terrain, world, planet.to_owned(), 0)
     }
 
@@ -128,6 +129,13 @@ impl ServerWorld {
             .expect("the planet's air is of known gases");
         let tools = creeer_sim::tools::Tool::all(&data).unwrap_or_default();
         let items = items::Items::from_data(&data, &terrain);
+        // Ground friction: the pack pair value for soil on soil (the kernel
+        // combines it geometrically with each body's own surface value).
+        if let Some(d) = &items.densities
+            && let Some(mu) = d.friction("soil", "soil")
+        {
+            world.static_friction = mu;
+        }
         let trees = trees::Trees::from_data(&data, &terrain, spawn);
         let building = building::Building::from_data(&data);
         Self {

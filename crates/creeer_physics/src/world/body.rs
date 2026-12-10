@@ -7,6 +7,13 @@ use super::surface::Surface;
 use crate::structure::{ImplicitSolver, NodeId, Scheme, Structure, StructureBuilder};
 use creeer_math::glam::{DMat3, DVec3};
 
+/// Surface friction of a body nobody tagged with a material (dimensionless):
+/// the solver fallback for untagged test and bench bodies. Every game body is
+/// tagged at build from the pack pair table; this is not a material value.
+pub const UNTAGGED_FRICTION: f64 = 0.5;
+/// Restitution companion of [`UNTAGGED_FRICTION`] (0: no bounce, 1: elastic).
+pub const UNTAGGED_RESTITUTION: f64 = 0.2;
+
 /// A body of the world: a structure (a rigid body: one node, no members) with shapes on its nodes.
 #[derive(Clone, Debug)]
 pub struct Body {
@@ -88,8 +95,8 @@ impl Body {
             solver: ImplicitSolver::new(&structure, Scheme::Newmark, dt, 1),
             structure,
             shapes,
-            friction: 0.5,
-            restitution: 0.2,
+            friction: UNTAGGED_FRICTION,
+            restitution: UNTAGGED_RESTITUTION,
             surface: Surface::STEEL,
             sleep: sleep::Sleep::default(),
             crushing: false,

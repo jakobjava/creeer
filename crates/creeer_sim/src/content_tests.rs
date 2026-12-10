@@ -30,7 +30,8 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     assert!(report.warnings.iter().any(|w| w.contains("ALN(L)")));
     let count = |kind| report.counts.iter().find(|(k, _)| *k == kind).map(|c| c.1);
     assert_eq!(count("species"), Some(1798));
-    assert_eq!(count("materials"), Some(13));
+    // 14 since oak_green joined the shipped rows (oak no longer borrows birch data).
+    assert_eq!(count("materials"), Some(14));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));

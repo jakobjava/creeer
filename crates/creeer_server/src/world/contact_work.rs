@@ -13,7 +13,7 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Form, Item, Piece};
 use creeer_sim::reach;
-use creeer_sim::solid::work::{WorkKind, WorkMaterial, WorkTool, plan_cut};
+use creeer_sim::solid::work::{WorkKind, WorkTool, plan_cut};
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
@@ -22,9 +22,27 @@ use creeer_sim::trees::spine;
 pub(super) const HARDNESS_RATIO: f64 = 0.25;
 
 impl ServerWorld {
-    /// Extracts the active striking tool's [`WorkTool`] (contact profile, hardness, energy) for
-    /// avatar `by`. Works identically for creative catalogue tools and hand-made survival tools.
-    pub(super) fn work_tool_of(&self, by: EntityId, tool: Option<u8>, energy: f64) -> WorkTool {
+    /// Pair friction of a head of material `head` on workpiece `workpiece` from
+    /// the pack table; 0 (a frictionless edge) only where no pack data loaded.
+    fn tool_friction(&self, head: &str, workpiece: &str) -> f64 {
+        self.items
+            .densities
+            .as_ref()
+            .and_then(|d| d.friction(head, workpiece))
+            .unwrap_or(0.0)
+    }
+
+    /// Extracts the active striking tool's [`WorkTool`] (contact profile, hardness,
+    /// energy, pair friction on `workpiece`) for avatar `by`. Works identically
+    /// for creative catalogue tools and hand-made survival tools. Catalogue heads
+    /// are steel (`Tool::to_item` assumes the same; tools-as-items is W3-4's row).
+    pub(super) fn work_tool_of(
+        &self,
+        by: EntityId,
+        tool: Option<u8>,
+        energy: f64,
+        workpiece: &str,
+    ) -> WorkTool {
         if let Some(t) = tool
             && let Some(cat) = self.tools.get(usize::from(t))
         {
@@ -32,6 +50,7 @@ impl ServerWorld {
                 profile: cat.contact_profile(),
                 hardness: cat.hardness,
                 energy,
+                friction: self.tool_friction("steel_s235", workpiece),
             };
         }
         if let Some(held) = self.carried(by).and_then(|c| self.items.bodies.get(&c))
@@ -47,13 +66,39 @@ impl ServerWorld {
                 profile: head.contact(),
                 hardness,
                 energy,
+                friction: self.tool_friction(&head.material, workpiece),
             };
         }
         WorkTool {
             profile: ContactProfile::Blunt { tip_radius: 0.03 },
             hardness: 1.0e7,
             energy,
+            friction: self.tool_friction(workpiece, workpiece),
         }
+    }
+
+    /// Tags a freshly built `body` of `material` with its pack self friction and
+    /// law restitution (the kernel's untagged fallback stays where data is absent).
+    pub(super) fn tag_surface(&self, body: &mut Body, material: &str) {
+        if let Some(d) = &self.items.densities {
+            let (mu, restitution) = d.spawn_surface(material);
+            if let Some(mu) = mu {
+                body.friction = mu;
+            }
+            if let Some(restitution) = restitution {
+                body.restitution = restitution;
+            }
+        }
+    }
+
+    /// The workpiece law of `material` from pack data (every workable solid's
+    /// material carries one; the validator holds the packs to it).
+    fn workpiece_law(&self, material: &str) -> creeer_materials::MatterLaw {
+        self.items
+            .densities
+            .as_ref()
+            .and_then(|d| d.law(material))
+            .expect("a workable solid's material carries a law")
     }
 
     /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D wedge
@@ -80,7 +125,7 @@ impl ServerWorld {
             return None;
         }
         let energy = swing.energy;
-        let work_tool = self.work_tool_of(by, tool, energy);
+        let work_tool = self.work_tool_of(by, tool, energy, &species.wood);
         let inv = leaned_turn.conjugate();
         let striker_local = inv * (centre - standing.base);
         let from_dir = DVec3::new(striker_local.x, striker_local.y, 0.0).normalize_or(DVec3::X);
@@ -90,14 +135,15 @@ impl ServerWorld {
         let horiz = DVec3::Z.cross(from_dir).normalize_or(DVec3::Y);
         let edge_local = if turned { DVec3::Z } else { horiz };
 
+        // Resolved before the standing entry borrows `self` mutably below.
+        let law = self.workpiece_law(&species.wood);
         let existing = self.trees.cuts.get(&tree).cloned();
         let solid = self.solids.standing.entry(tree).or_insert_with(|| {
             super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
         });
         let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
         let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
-        let mat = WorkMaterial::wood(species.across);
-        let plan = match plan_cut(solid, mat, hit, aim_local, edge_local, work_tool) {
+        let plan = match plan_cut(solid, &law, hit, aim_local, edge_local, work_tool) {
             Ok(p) => p,
             Err(why) => {
                 self.note(by, why.into());
@@ -230,7 +276,6 @@ impl ServerWorld {
             return None;
         }
 
-        let work_tool = self.work_tool_of(by, tool, energy);
         // Staged promotion (C6): transform with the effective orientation
         // (`body * align`); nothing persists unless a changed cut commits.
         let (mut solid, align) = self.ensure_solid(id)?;
@@ -253,14 +298,9 @@ impl ServerWorld {
             .normalize_or(hit.normal.any_orthonormal_vector());
         let edge_local = if turned { grain } else { perp_grain };
 
-        let across = self
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.across(&solid.material))
-            .unwrap_or(4.0e6);
-        let mat = WorkMaterial::wood(across);
-        let plan = match plan_cut(&solid, mat, hit, aim_local, edge_local, work_tool) {
+        let law = self.workpiece_law(&solid.material);
+        let work_tool = self.work_tool_of(by, tool, energy, &solid.material);
+        let plan = match plan_cut(&solid, &law, hit, aim_local, edge_local, work_tool) {
             Ok(p) => p,
             Err(why) => {
                 self.note(by, why.into());

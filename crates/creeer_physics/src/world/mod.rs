@@ -4,6 +4,13 @@
 //! bodies meet the face in front of them before they could pass it), join bodies that touch
 //! into groups, and step every group as one implicit minimisation, the groups in parallel.
 
+/// Friction of fixed geometry nobody tagged (dimensionless): the solver
+/// fallback for untagged worlds (see `body::UNTAGGED_FRICTION`).
+pub use body::{UNTAGGED_FRICTION, UNTAGGED_RESTITUTION};
+pub const UNTAGGED_STATIC_FRICTION: f64 = 0.6;
+/// Restitution companion of [`UNTAGGED_STATIC_FRICTION`].
+pub const UNTAGGED_STATIC_RESTITUTION: f64 = 0.5;
+
 mod anchor;
 mod apart;
 mod body;
@@ -100,7 +107,9 @@ pub struct World {
     pub ground: Option<Arc<dyn Ground>>,
     /// Planet gravity for every body added from now on (replacing their uniform gravity).
     pub planet: Option<PlanetGravity>,
-    /// Friction coefficient of the fixed geometry.
+    /// Friction coefficient of the fixed geometry. The game sets it from the
+    /// pack pair table's ground self value at world build; the kernel default
+    /// below is only for untagged worlds (tests, benches).
     pub static_friction: f64,
     /// Restitution of the fixed geometry.
     pub static_restitution: f64,
@@ -140,8 +149,8 @@ impl World {
             statics: Vec::new(),
             ground: None,
             planet: None,
-            static_friction: 0.6,
-            static_restitution: 0.5,
+            static_friction: UNTAGGED_STATIC_FRICTION,
+            static_restitution: UNTAGGED_STATIC_RESTITUTION,
             static_surface: Surface::CONCRETE,
             contacts: Vec::new(),
             groups: Vec::new(),

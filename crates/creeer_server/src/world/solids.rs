@@ -8,6 +8,7 @@ use super::*;
 use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::shape::Shape;
+use creeer_sim::items::kit::Densities;
 use creeer_sim::items::{Form, Item};
 use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, StemRing};
 use std::collections::BTreeMap;
@@ -35,8 +36,15 @@ pub(super) struct Solids {
 }
 
 /// Builds a physics [`Body`] for `solid` at world pose `(pos, turn)` with compound hulls capped
-/// strictly to [`creeer_sim::solid::MAX_PHYSICS_HULLS`].
-pub(super) fn body_for_solid(solid: &SolidBody, pos: DVec3, turn: DQuat) -> Option<Body> {
+/// strictly to [`creeer_sim::solid::MAX_PHYSICS_HULLS`]. Its surface friction and
+/// restitution are its material's self pair and law values from pack data
+/// (`densities`), falling back to the kernel's untagged values only without data.
+pub(super) fn body_for_solid(
+    solid: &SolidBody,
+    pos: DVec3,
+    turn: DQuat,
+    densities: Option<&Densities>,
+) -> Option<Body> {
     let (mass, centroid, inertia) = solid.mass_properties();
     if mass <= 1e-4 || !mass.is_finite() {
         return None;
@@ -49,8 +57,15 @@ pub(super) fn body_for_solid(solid: &SolidBody, pos: DVec3, turn: DQuat) -> Opti
         body.shapes.push((0, Shape::Hull(Arc::new(hull))));
     }
     body.structure.orientation[0] = turn;
-    body.friction = 0.6;
-    body.restitution = 0.1;
+    if let Some(d) = densities {
+        let (mu, restitution) = d.spawn_surface(&solid.material);
+        if let Some(mu) = mu {
+            body.friction = mu;
+        }
+        if let Some(restitution) = restitution {
+            body.restitution = restitution;
+        }
+    }
     body.solver.reset_history(&body.structure);
     Some(body)
 }
@@ -320,7 +335,9 @@ impl ServerWorld {
             let mut single = parts.pop().unwrap();
             let shift = single.recenter();
             let new_pos = pos + turn * shift;
-            if let Some(mut body) = body_for_solid(&single, new_pos, turn) {
+            if let Some(mut body) =
+                body_for_solid(&single, new_pos, turn, self.items.densities.as_ref())
+            {
                 body.structure.velocity[0] = vel + spin.cross(new_pos - pos);
                 body.structure.angular_velocity[0] = spin;
                 body.solver.reset_history(&body.structure);
@@ -349,7 +366,12 @@ impl ServerWorld {
         for mut frag in parts {
             let shift = frag.recenter();
             let frag_pos = pos + turn * shift;
-            let Some(mut body) = body_for_solid(&frag, frag_pos, turn) else {
+            let Some(mut body) = body_for_solid(
+                &frag,
+                frag_pos,
+                turn,
+                self.items.densities.as_ref(),
+            ) else {
                 continue;
             };
             body.structure.velocity[0] = vel + spin.cross(frag_pos - pos);

@@ -17,13 +17,15 @@
     (a: "ice", b: "ice", mu: 0.05),
     (a: "granite", b: "granite", mu: 0.7),
     (a: "spruce_bast", b: "spruce_bast", mu: 0.5),
-    // Woods against themselves: green/dry wood on wood 0.3-0.5; 0.4 is the lashing
-    // clamp value of fasteners.ron (green bast on green wood), kept for all species.
-    (a: "spruce_c24", b: "spruce_c24", mu: 0.4),
-    (a: "spruce_green", b: "spruce_green", mu: 0.4),
-    (a: "pine_green", b: "pine_green", mu: 0.4),
-    (a: "birch_green", b: "birch_green", mu: 0.4),
-    (a: "oak_green", b: "oak_green", mu: 0.4),
+    // Woods against themselves: wood on wood runs 0.3-0.5 dry (less green/wet).
+    // 0.5 is the top of the band, for rough barked or rough-sawn surfaces (the
+    // common case: logs, sticks, crates); dressed bast on wood is the lashing
+    // clamp's own 0.4 in fasteners.ron, a different consumer.
+    (a: "spruce_c24", b: "spruce_c24", mu: 0.5),
+    (a: "spruce_green", b: "spruce_green", mu: 0.5),
+    (a: "pine_green", b: "pine_green", mu: 0.5),
+    (a: "birch_green", b: "birch_green", mu: 0.5),
+    (a: "oak_green", b: "oak_green", mu: 0.5),
     // A polished steel edge on wood: smooth steel on wood slides at 0.1-0.3
     // (Koubek & Dedičová 2014); 0.30 is ADR-0048's calibrated wedge value, kept so
     // the calibrated penetration results stand. Rough steel runs ~0.7 (not modelled).
@@ -32,6 +34,10 @@
     (a: "steel_s235", b: "birch_green", mu: 0.3),
     (a: "steel_s235", b: "oak_green", mu: 0.3),
     (a: "steel_s235", b: "spruce_c24", mu: 0.3),
+    // A ground knapped-stone edge on wood: a smooth stone face slides near the
+    // polished-steel band (the geometric mean of the rough self values, ~0.51,
+    // would charge a dressed edge for a rubble surface).
+    (a: "chert", b: "spruce_green", mu: 0.35),
     // Solid rocks against themselves: dry rock on rock runs 0.6-0.9 (0.7 typical for
     // fresh granite-like surfaces); smoother/glassy and cleaved rocks lower.
     (a: "andesite", b: "andesite", mu: 0.7),

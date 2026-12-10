@@ -95,7 +95,17 @@ impl ServerWorld {
         let wood = cut.removed() * grown.density;
         let stump = standing.base + standing.turn * DVec3::new(0.0, 0.0, cut.z);
         self.lay_chips(&part, wood, stump);
-        let Some(body) = part_body(grown, &part, &hull, (standing.base, standing.turn)) else {
+        let wood_id = self.trees.forest.as_ref().map_or_else(String::new, |f| {
+            f.species[usize::from(standing.species)].wood.clone()
+        });
+        let Some(body) = part_body(
+            grown,
+            &part,
+            &hull,
+            (standing.base, standing.turn),
+            &wood_id,
+            self.items.densities.as_ref(),
+        ) else {
             return;
         };
         let id = self.add_unlifted(body);
@@ -295,7 +305,17 @@ impl ServerWorld {
         let origin = opos - oturn * centre;
         for piece in pieces {
             let hull = tree.part_hull(&piece);
-            if let Some(mut body) = part_body(tree, &piece, &hull, (origin, oturn)) {
+            let wood_id = self.trees.forest.as_ref().map_or_else(String::new, |f| {
+                f.species[usize::from(piece.species)].wood.clone()
+            });
+            if let Some(mut body) = part_body(
+                tree,
+                &piece,
+                &hull,
+                (origin, oturn),
+                &wood_id,
+                self.items.densities.as_ref(),
+            ) {
                 let bat = body.structure.position[0];
                 body.structure.velocity[0] = ovel + ospin.cross(bat - opos);
                 body.structure.angular_velocity[0] = ospin;
@@ -343,12 +363,15 @@ fn crown_kerf(tree: &Tree, part: &Part, z: f64, mass: f64) -> (f64, f64) {
 }
 
 /// `part` of `tree` as a rigid body: `hull` its stem's (tree frame), its node at its centre of
-/// mass, the tree's frame at `origin` turned by `turn`.
+/// mass, the tree's frame at `origin` turned by `turn`. Its surface friction and
+/// restitution are `material`'s self pair and law values from pack data.
 pub(super) fn part_body(
     tree: &Tree,
     part: &Part,
     hull: &[DVec3],
     (origin, turn): (DVec3, DQuat),
+    material: &str,
+    densities: Option<&creeer_sim::items::kit::Densities>,
 ) -> Option<Body> {
     let (mass, centre, inertia) = tree.part_mass(part);
     let (shape, centroid) = Hull::new(hull).ok()?;
@@ -361,8 +384,15 @@ pub(super) fn part_body(
         DT,
     );
     body.structure.orientation[0] = turn;
-    body.friction = 0.6;
-    body.restitution = 0.1;
+    if let Some(d) = densities {
+        let (mu, restitution) = d.spawn_surface(material);
+        if let Some(mu) = mu {
+            body.friction = mu;
+        }
+        if let Some(restitution) = restitution {
+            body.restitution = restitution;
+        }
+    }
     body.solver.reset_history(&body.structure);
     Some(body)
 }

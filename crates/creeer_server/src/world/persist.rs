@@ -19,10 +19,10 @@ impl ServerWorld {
         terrain.set_edits(save.edits);
         let mut world = save.world;
         if world.planet.is_none() {
-            // A version 1 save: no world was saved with it.
+            // A version 1 save: no world was saved with it. `with` tags the
+            // ground friction from pack data, as for a new world.
             world = World::new(DT);
             world.planet = Some(planet_gravity(terrain.planet()));
-            world.static_friction = 0.7;
         }
         let mut this = Self::with(data, terrain, world, save.planet, save.tick);
         this.next_id = save.next_id;
