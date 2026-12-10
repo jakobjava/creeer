@@ -18,6 +18,14 @@
 use creeer_math::glam::{DVec3, IVec3};
 use std::collections::HashMap;
 
+pub use crate::edits_codec::{EditsError, FORMAT_VERSION};
+
+/// The largest brush radius (m) an edit log may name: what a tool makes (the server's
+/// command check uses this same constant, so a decoded log and a command agree).
+pub const MAX_BRUSH_RADIUS: f64 = 10.0;
+/// The longest capsule axis (m) an edit log may name (see [`MAX_BRUSH_RADIUS`]).
+pub const MAX_TUNNEL_LENGTH: f64 = 60.0;
+
 /// The shape of an edit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Brush {
@@ -164,14 +172,36 @@ const INDEX_CELL: f64 = 16.0;
 /// wall), not by the generator, and contact queries there must see the edit; penetrations
 /// deeper than 2 m do not occur.
 const INDEX_MARGIN: f64 = ROUND_CELLS * FINEST_CELL + 2.0;
+/// An edit listed in more index cells than this is kept on the always-scanned `wide` list
+/// instead of enumerating its cells, so indexing a brush can never take time (or memory)
+/// growing without bound in the brush's span. A tool's largest brush (10 m radius, 60 m
+/// tunnel) spans a few hundred cells; this is far above that.
+const MAX_INDEX_CELLS: f64 = 4096.0;
 
 /// The ordered log of edits, with a spatial index for point queries.
 #[derive(Clone, Debug, Default)]
 pub struct Edits {
     log: Vec<Edit>,
     index: HashMap<IVec3, Vec<u32>>,
-    /// The edits replaced in their place, in turn (G2.9: a dig spot's brush grown).
-    replaced: Vec<usize>,
+    /// Ids of edits spanning too many index cells to enumerate, in log order: every point
+    /// query scans them (there are never more than a handful, and usually none).
+    wide: Vec<u32>,
+    /// When each edit was last replaced in its place (`replacements` sequence; 0: never),
+    /// parallel to the log. Sized by the log, not by the number of replacements ever
+    /// made, so a long digging session retains one stamp per edit however many blows
+    /// landed (a queue of replacements grew a clone per blow, without bound).
+    replaced_at: Vec<u64>,
+    /// Replacements made so far: the sequence the stamps count in.
+    replacements: u64,
+}
+
+/// Whether `edit` is listed in the spatial index (its cell count is bounded), rather than
+/// on the always-scanned wide list.
+fn indexed(edit: &Edit) -> bool {
+    let (lo, hi) = edit.brush().bounds();
+    let span = (hi + INDEX_MARGIN - (lo - INDEX_MARGIN)) / INDEX_CELL + 1.0;
+    let cells = span.x * span.y * span.z;
+    cells.is_finite() && cells <= MAX_INDEX_CELLS
 }
 
 fn index_cell(p: DVec3) -> IVec3 {
@@ -208,9 +238,14 @@ impl Edits {
     /// Appends an edit.
     pub fn push(&mut self, edit: Edit) {
         let id = u32::try_from(self.log.len()).expect("fewer than 4 billion edits");
-        for cell in index_cells(&edit) {
-            self.index.entry(cell).or_default().push(id);
+        if indexed(&edit) {
+            for cell in index_cells(&edit) {
+                self.index.entry(cell).or_default().push(id);
+            }
+        } else {
+            self.wide.push(id);
         }
+        self.replaced_at.push(0);
         self.log.push(edit);
     }
 
@@ -218,34 +253,86 @@ impl Edits {
     /// G2.9; one brush a blow would put hundreds at a spot, each read at every point near it).
     pub fn replace(&mut self, k: usize, edit: Edit) {
         let id = u32::try_from(k).expect("fewer than 4 billion edits");
-        for cell in index_cells(&self.log[k]) {
-            if let Some(list) = self.index.get_mut(&cell)
-                && let Ok(i) = list.binary_search(&id)
-            {
-                list.remove(i);
+        if indexed(&self.log[k]) {
+            for cell in index_cells(&self.log[k]) {
+                if let Some(list) = self.index.get_mut(&cell)
+                    && let Ok(i) = list.binary_search(&id)
+                {
+                    list.remove(i);
+                }
             }
+        } else if let Ok(i) = self.wide.binary_search(&id) {
+            self.wide.remove(i);
         }
-        for cell in index_cells(&edit) {
-            let list = self.index.entry(cell).or_default();
-            if let Err(i) = list.binary_search(&id) {
-                list.insert(i, id);
+        if indexed(&edit) {
+            for cell in index_cells(&edit) {
+                let list = self.index.entry(cell).or_default();
+                if let Err(i) = list.binary_search(&id) {
+                    list.insert(i, id);
+                }
             }
+        } else if let Err(i) = self.wide.binary_search(&id) {
+            self.wide.insert(i, id);
         }
         self.log[k] = edit;
-        self.replaced.push(k);
+        self.replacements += 1;
+        self.replaced_at[k] = self.replacements;
     }
 
-    /// The edits replaced in their place so far, in turn.
-    pub fn replaced(&self) -> &[usize] {
-        &self.replaced
+    /// Replacements made so far (the sequence [`Self::replaced_since`] takes).
+    pub fn replacement_seq(&self) -> u64 {
+        self.replacements
+    }
+
+    /// The edits among the first `told`, replaced in their place after sequence `seq`, in
+    /// log order (each once, however often replaced since; one stamp per edit retained).
+    pub fn replaced_since(&self, seq: u64, told: usize) -> Vec<usize> {
+        self.replaced_at
+            .iter()
+            .take(told)
+            .enumerate()
+            .filter(|&(_, &at)| at > seq)
+            .map(|(k, _)| k)
+            .collect()
+    }
+
+    /// Ids (in log order) of edits that may overlap `lo..hi` widened by `reach` (m), from
+    /// the spatial index's cells over that box plus the wide list — or every id when the
+    /// box spans more cells than the log has edits (a scan is cheaper then). Complete: an
+    /// overlapping edit is indexed at its nearest brush point's cell, in the widened box.
+    pub(crate) fn candidates(&self, lo: DVec3, hi: DVec3, reach: f64) -> Vec<u32> {
+        let (qlo, qhi) = (lo - reach - INDEX_MARGIN, hi + reach + INDEX_MARGIN);
+        let (clo, chi) = (index_cell(qlo), index_cell(qhi));
+        let span = |a: i32, b: i32| (i64::from(b) - i64::from(a) + 1) as f64;
+        let cells = span(clo.x, chi.x) * span(clo.y, chi.y) * span(clo.z, chi.z);
+        if !cells.is_finite() || cells > (self.log.len() as f64).max(256.0) {
+            return (0..self.log.len())
+                .map(|i| u32::try_from(i).expect("fewer than 4 billion edits"))
+                .collect();
+        }
+        let mut ids: Vec<u32> = self.wide.clone();
+        ids.extend(
+            (clo.z..=chi.z)
+                .flat_map(|z| {
+                    (clo.y..=chi.y)
+                        .flat_map(move |y| (clo.x..=chi.x).map(move |x| IVec3::new(x, y, z)))
+                })
+                .filter_map(|c| self.index.get(&c))
+                .flatten()
+                .copied(),
+        );
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     /// The edits whose brush, widened by its round, overlaps the box `lo..hi` and that a grid
-    /// of `cell` metres can resolve (radius at least half a cell), in order.
+    /// of `cell` metres can resolve (radius at least half a cell), in order, from the index.
     pub fn affecting(&self, lo: DVec3, hi: DVec3, cell: f64) -> Vec<Edit> {
         let reach = round(cell);
-        self.log
-            .iter()
+        self.candidates(lo, hi, reach)
+            .into_iter()
+            .map(|i| &self.log[i as usize])
             .filter(|e| {
                 let (blo, bhi) = e.brush().bounds();
                 e.brush().radius() >= 0.5 * cell
@@ -256,13 +343,41 @@ impl Edits {
             .collect()
     }
 
-    /// The edits whose brush may contain `p`, in order.
+    /// Whether any fill after edit `k` overlaps `lo..hi` (a hole's `last_near`).
+    pub fn any_fill_after(&self, k: usize, lo: DVec3, hi: DVec3) -> bool {
+        self.candidates(lo, hi, 0.0).into_iter().any(|i| {
+            let e = &self.log[i as usize];
+            let (blo, bhi) = e.brush().bounds();
+            (i as usize) > k
+                && matches!(e, Edit::Fill(..))
+                && blo.cmple(hi).all()
+                && bhi.cmpge(lo).all()
+        })
+    }
+
+    /// The edits whose brush may contain `p`, in log order (cell edits merged with wide).
     pub fn near(&self, p: DVec3) -> impl Iterator<Item = &Edit> {
-        self.index
-            .get(&index_cell(p))
-            .into_iter()
-            .flatten()
-            .map(|&i| &self.log[i as usize])
+        let log: &[Edit] = &self.log;
+        let in_cell: &[u32] = self.index.get(&index_cell(p)).map_or(&[], Vec::as_slice);
+        let mut cell = in_cell
+            .iter()
+            .copied()
+            .map(move |i| (i, &log[i as usize]))
+            .peekable();
+        let mut wide = self
+            .wide
+            .iter()
+            .copied()
+            .map(move |i| (i, &log[i as usize]))
+            .peekable();
+        std::iter::from_fn(move || {
+            let next = match (cell.peek(), wide.peek()) {
+                (Some(&(i, _)), Some(&(j, _))) if j < i => wide.next(),
+                (Some(_), _) => cell.next(),
+                _ => wide.next(),
+            };
+            next.map(|(_, e)| e)
+        })
     }
 
     /// Applies every edit at `p` to a generated density, with the finest grid's rounds.
@@ -271,9 +386,8 @@ impl Edits {
         self.near(p).fold(generated, |d, e| e.apply(p, d, round))
     }
 
-    /// The rock of the last fill among `edits` whose brush contains `p` (within `tolerance`
-    /// metres of its surface), unless a later dig took that place; `None` means the
-    /// generator's rock.
+    /// The rock of the last fill among `edits` whose brush contains `p` (within `tolerance`),
+    /// unless a later dig took that place; `None` means the generator's rock.
     pub fn material(edits: &[Edit], p: DVec3, tolerance: f64) -> Option<u16> {
         edits.iter().rev().find_map(|e| {
             (e.brush().distance(p) <= tolerance).then_some(match e {
@@ -281,109 +395,5 @@ impl Edits {
                 Edit::Dig(_) => None,
             })
         })?
-    }
-}
-
-/// File signature of a saved edit log.
-const MAGIC: &[u8; 8] = b"CREEDITS";
-/// Format version of [`Edits::to_bytes`].
-pub const FORMAT_VERSION: u32 = 1;
-
-/// Why a saved edit log could not be read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EditsError(pub String);
-
-impl std::fmt::Display for EditsError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for EditsError {}
-
-impl Edits {
-    /// The log as bytes: signature, version, count, then each edit (little-endian; floats
-    /// bit-exact, so a loaded world is identical to the saved one).
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(20 + self.log.len() * 59);
-        out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
-        out.extend_from_slice(&(self.log.len() as u64).to_le_bytes());
-        for edit in &self.log {
-            let (fill, rock) = match edit {
-                Edit::Dig(_) => (0u8, 0u16),
-                Edit::Fill(_, rock) => (2, *rock),
-            };
-            let floats: Vec<f64> = match *edit.brush() {
-                Brush::Sphere { center, radius } => {
-                    out.push(fill);
-                    vec![center.x, center.y, center.z, radius]
-                }
-                Brush::Capsule { a, b, radius } => {
-                    out.push(fill + 1);
-                    vec![a.x, a.y, a.z, b.x, b.y, b.z, radius]
-                }
-            };
-            out.extend_from_slice(&rock.to_le_bytes());
-            for f in floats {
-                out.extend_from_slice(&f.to_le_bytes());
-            }
-        }
-        out
-    }
-
-    /// Reads a log written by [`Self::to_bytes`].
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, EditsError> {
-        let err = |what: &str| EditsError(format!("edit log: {what}"));
-        let mut at = 0usize;
-        let mut take = |n: usize| -> Result<&[u8], EditsError> {
-            let slice = bytes.get(at..at + n).ok_or_else(|| err("truncated"))?;
-            at += n;
-            Ok(slice)
-        };
-        if take(8)? != MAGIC {
-            return Err(err("not an edit log"));
-        }
-        let version = u32::from_le_bytes(take(4)?.try_into().expect("4 bytes"));
-        if version != FORMAT_VERSION {
-            return Err(err(&format!("unsupported version {version}")));
-        }
-        let count = u64::from_le_bytes(take(8)?.try_into().expect("8 bytes"));
-        let mut edits = Self::default();
-        for _ in 0..count {
-            let tag = take(1)?[0];
-            let rock = u16::from_le_bytes(take(2)?.try_into().expect("2 bytes"));
-            let mut float = || -> Result<f64, EditsError> {
-                let f = f64::from_le_bytes(take(8)?.try_into().expect("8 bytes"));
-                if f.is_finite() {
-                    Ok(f)
-                } else {
-                    Err(err("non-finite number"))
-                }
-            };
-            let brush = match tag & 1 {
-                0 => Brush::Sphere {
-                    center: DVec3::new(float()?, float()?, float()?),
-                    radius: float()?,
-                },
-                _ => Brush::Capsule {
-                    a: DVec3::new(float()?, float()?, float()?),
-                    b: DVec3::new(float()?, float()?, float()?),
-                    radius: float()?,
-                },
-            };
-            if brush.radius() <= 0.0 {
-                return Err(err("brush radius must be positive"));
-            }
-            edits.push(match tag {
-                0 | 1 => Edit::Dig(brush),
-                2 | 3 => Edit::Fill(brush, rock),
-                _ => return Err(err(&format!("unknown edit kind {tag}"))),
-            });
-        }
-        if at != bytes.len() {
-            return Err(err("trailing bytes"));
-        }
-        Ok(edits)
     }
 }

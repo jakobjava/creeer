@@ -16,6 +16,8 @@ pub(crate) mod plastic;
 mod regression_tests;
 #[cfg(test)]
 mod regression_tests_b;
+#[cfg(test)]
+mod regression_tests_c;
 pub mod section;
 #[cfg(test)]
 mod shape_truth_tests;

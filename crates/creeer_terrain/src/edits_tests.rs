@@ -201,10 +201,13 @@ fn edit_logs_round_trip_bit_exactly() {
         center: DVec3::new(1.0 / 3.0, -2.5e5, 7.0),
         radius: 1.25,
     }));
+    // Both ends far from the origin (the bit-exactness this test is after), but the axis
+    // itself a tool-sized 30 m tunnel: a 5e5 m axis is exactly the absurd brush
+    // `a_saved_edit_log_with_an_absurd_brush_is_refused` now refuses at decode.
     edits.push(Edit::Fill(
         Brush::Capsule {
-            a: DVec3::new(0.1, 0.2, 0.3),
-            b: DVec3::new(-4.0, 5.0e5, 6.0),
+            a: DVec3::new(0.1, 5.0e5, 0.3),
+            b: DVec3::new(-4.0, 5.0e5 + 30.0, 6.0),
             radius: 2.0,
         },
         7,
@@ -331,11 +334,35 @@ fn a_replaced_brush_is_read_in_its_place() {
     built.push(deep);
     built.push(fill);
     assert_eq!(grown.log(), built.log());
-    assert_eq!(grown.replaced(), [0]);
+    assert_eq!(grown.replaced_since(0, grown.len()), [0]);
+    assert!(
+        grown
+            .replaced_since(grown.replacement_seq(), grown.len())
+            .is_empty()
+    );
     for k in 0..200 {
         let q = p - up * (0.15 * f64::from(k)) + up.any_orthonormal_vector() * 0.1;
         assert_eq!(grown.density(q, -1.0), built.density(q, -1.0), "at {k}");
     }
+}
+
+/// A fill naming a rock the planet does not have (a poisoned save, a hostile server's
+/// mirror) reads as the generator's rock there, never as the bogus id: every caller
+/// indexes the table with what `rock_at` returns.
+#[test]
+fn a_fill_naming_an_unknown_rock_reads_as_the_generators() {
+    let terrain = home();
+    let undug = terrain.sibling();
+    let (p, _) = underground(&terrain, 30.0);
+    let generator = undug.rock_at(p).expect("rock");
+    terrain.edit(Edit::Fill(
+        Brush::Sphere {
+            center: p,
+            radius: 3.0,
+        },
+        u16::MAX,
+    ));
+    assert_eq!(terrain.rock_at(p), Some(generator));
 }
 
 /// A hole's steep wall is the rock its column holds at that depth, as the ground beside it

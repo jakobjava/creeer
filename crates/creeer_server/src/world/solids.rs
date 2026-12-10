@@ -2,10 +2,7 @@
 //! promotion, hull budgeting, bond-component splitting, `SolidSpec` bytes.
 
 use super::*;
-use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_physics::world::shape::Shape;
-use creeer_sim::items::kit::Densities;
 use creeer_sim::items::{Form, Item};
 use creeer_sim::solid::{
     FaceSurface, STEM_GEN, STEM_SIDES, SolidBase, SolidBody, SolidCut, StemRing,
@@ -27,6 +24,9 @@ pub(super) struct Solids {
     pub(super) cut_notes: Vec<(EntityId, u32, Vec<u8>)>,
 }
 
+mod build;
+pub(super) use build::{body_for_solid, encode_cut, encode_solid};
+
 impl Solids {
     /// Drops far solids' recipe-cells caches (rule d; rebuilds on touch).
     pub(super) fn drop_far_caches(&mut self, near: &std::collections::HashSet<EntityId>) {
@@ -43,47 +43,6 @@ impl ServerWorld {
     pub fn drop_far_solid_caches(&mut self, near: &std::collections::HashSet<EntityId>) {
         self.solids.drop_far_caches(near);
     }
-}
-
-/// Physics [`Body`] for `solid` at `(pos, turn)`, hulls capped at
-/// [`creeer_sim::solid::MAX_PHYSICS_HULLS`]; surface values from pack data.
-pub(super) fn body_for_solid(
-    solid: &SolidBody,
-    pos: DVec3,
-    turn: DQuat,
-    densities: Option<&Densities>,
-) -> Option<Body> {
-    let (mass, centroid, inertia) = solid.mass_properties();
-    if mass <= 1e-4 || !mass.is_finite() {
-        return None;
-    }
-    let hulls = solid.physics_hulls(centroid);
-    let mut iter = hulls.into_iter();
-    let first = iter.next()?;
-    let mut body = Body::rigid_with(Shape::Hull(Arc::new(first)), mass, inertia, pos, DT);
-    for hull in iter {
-        body.shapes.push((0, Shape::Hull(Arc::new(hull))));
-    }
-    body.structure.orientation[0] = turn;
-    if let Some(d) = densities {
-        d.tag(&mut body, &solid.material);
-    }
-    body.solver.reset_history(&body.structure);
-    Some(body)
-}
-
-/// Encodes `solid.spec()` into compact deterministic bytes for network replication.
-pub(super) fn encode_solid(solid: &SolidBody) -> Vec<u8> {
-    let mut w = Writer::new();
-    w.put(&solid.spec());
-    w.finish()
-}
-
-// One `SolidCut` change message (rule e), encoded.
-pub(super) fn encode_cut(cut: &SolidCut) -> Vec<u8> {
-    let mut w = Writer::new();
-    w.put(cut);
-    w.finish()
 }
 
 impl ServerWorld {

@@ -5,7 +5,7 @@ use super::*;
 use crate::items::{ContactProfile, Edge};
 use creeer_math::glam::{DVec2, DVec3};
 
-fn stem(radius: f64, half_len: f64, sides: u8) -> SolidBody {
+pub(super) fn stem(radius: f64, half_len: f64, sides: u8) -> SolidBody {
     SolidBody::from_base(
         SolidBase::CurvedStem {
             rings: vec![
@@ -268,71 +268,6 @@ fn m8_small_section_utilisation_counts_bending() {
     assert!(
         u > 1.8 * axial_only,
         "rim-loaded twig: utilisation {u} vs axial-only {axial_only} (bending lost?)"
-    );
-}
-
-/// Blocker 1 (review 2): an end-grain cleave drives `into` parallel to
-/// the grain, so offsetting the patch centre by `split_width/2` along
-/// `into` slides it along the grain axis by more than its own half-reach
-/// — the patch detaches from the strike point, cuts an enclosed slot
-/// away from the hit, and repeat blows at the hit remove nothing. The
-/// patch must stay centred on the hit along the grain.
-#[test]
-fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
-    let mut log = stem(0.30, 0.6, 12);
-    let intact = log
-        .slice_section(DVec3::new(0.0, 0.0, 0.49), DVec3::Z)
-        .expect("intact section");
-    // End-grain strike: hit on the end face near z = 0.5, driven along -Z.
-    let hit = SolidHit {
-        distance: 0.0,
-        point: DVec3::new(0.0, 0.0, 0.5),
-        normal: DVec3::Z,
-        surface: FaceSurface::CutWood,
-        cell: 0,
-    };
-    let densities =
-        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
-    let wood = densities.law("spruce_green").expect("spruce law");
-    let axe = WorkTool {
-        profile: ContactProfile::Wedge(Edge {
-            angle: 25.0_f64.to_radians(),
-            length: 0.09,
-            radius: 1e-5,
-        }),
-        hardness: 6.0e9,
-        energy: 95.0,
-        friction: densities
-            .friction("steel_s235", "spruce_green")
-            .expect("steel pair"),
-    };
-    let plan = plan_cut(&log, &wood, hit, DVec3::NEG_Z, DVec3::X, axe).expect("end-grain cleave");
-    assert_eq!(plan.kind, WorkKind::Cleave);
-    let SolidCut::Plane {
-        extent: Some(ext), ..
-    } = &plan.cut
-    else {
-        panic!("a bounded cleave patch");
-    };
-    // Centre stays at the hit along the grain axis (reach ~0.28 m here,
-    // split width ~0.6 m: the old centre sat ~0.3 m away along -Z).
-    let along_off = (ext.center - hit.point).dot(ext.along);
-    assert!(
-        along_off.abs() < 1e-9,
-        "patch centre slid {along_off} m along the grain from the hit"
-    );
-    let res = log.apply(plan.cut);
-    assert!(res.changed && res.removed_volume > 0.0);
-    // And the section just below the hit is actually cut (kerf across the
-    // 0.6 m section: ~0.0012 * 0.6 m2 of area gone at z = 0.49).
-    let cut_sec = log
-        .slice_section(DVec3::new(0.0, 0.0, 0.49), DVec3::Z)
-        .expect("cut section");
-    assert!(
-        cut_sec.area < intact.area - 0.0003,
-        "section at the hit unchanged: {} vs intact {}",
-        cut_sec.area,
-        intact.area
     );
 }
 

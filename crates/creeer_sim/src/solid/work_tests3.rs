@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::items::Edge;
-use crate::solid::{STEM_GEN, SolidBase, SolidHit, StemRing};
+use crate::solid::{SolidBase, SolidHit, StemRing};
 use creeer_math::glam::DVec3;
 
 use crate::items::kit::Densities;
@@ -40,7 +40,7 @@ fn log30() -> SolidBody {
             ],
             sides: 12,
             bark: true,
-            r#gen: STEM_GEN,
+            r#gen: crate::solid::STEM_GEN,
         },
         "spruce_green",
         800.0,
