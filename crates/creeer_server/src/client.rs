@@ -240,7 +240,15 @@ impl Connection {
             .and_then(|species| {
                 creeer_sim::surroundings::Surroundings::of(terrain.planet(), &species).ok()
             });
-        self.predicted = Some(Predicted::new(Arc::clone(&terrain), around));
+        let ground = creeer_sim::items::kit::Densities::from_data(data)
+            .map(|d| {
+                (
+                    d.ground_friction().unwrap_or(0.0),
+                    d.ground_restitution().unwrap_or(0.0),
+                )
+            })
+            .unwrap_or((0.0, 0.0));
+        self.predicted = Some(Predicted::new(Arc::clone(&terrain), around, ground));
         self.terrain = Some(terrain);
     }
 

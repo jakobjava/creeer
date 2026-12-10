@@ -98,7 +98,6 @@ impl MatterLaw {
     pub fn tensile_at(&self, theta: f64) -> f64 {
         Self::hankinson(self.f_t_par, self.f_t_perp, self.hankinson_n[0], theta)
     }
-
 }
 
 #[derive(Deserialize)]
@@ -268,6 +267,8 @@ pub struct RockLaw {
     pub bore_factor: f64,
     /// Low-speed restitution of rock on ground (0..1).
     pub restitution: f64,
+    /// Soil's rebound against fixed ground (0..1).
+    pub ground_restitution: f64,
 }
 
 #[derive(Deserialize)]
@@ -278,6 +279,7 @@ struct RockLawDef {
     shear_divisor: f64,
     bore_factor: f64,
     restitution: f64,
+    ground_restitution: f64,
     sources: String,
 }
 
@@ -293,14 +295,14 @@ impl RockLaw {
         for step in &data.table("rocklaw", "rocklaw.ron").steps {
             if let Step::File { pack, path, text } = step {
                 let origin = format!("{pack}: {path}");
-                let def: RockLawDef =
-                    ron::from_str(text).map_err(|e| format!("{origin}: {e}"))?;
+                let def: RockLawDef = ron::from_str(text).map_err(|e| format!("{origin}: {e}"))?;
                 let law = Self {
                     tensile_divisor: def.tensile_divisor,
                     bending_divisor: def.bending_divisor,
                     shear_divisor: def.shear_divisor,
                     bore_factor: def.bore_factor,
                     restitution: def.restitution,
+                    ground_restitution: def.ground_restitution,
                 };
                 let ratios = [
                     ("tensile_divisor", law.tensile_divisor),
@@ -308,13 +310,16 @@ impl RockLaw {
                     ("shear_divisor", law.shear_divisor),
                     ("bore_factor", law.bore_factor),
                 ];
-                if let Some((what, _)) =
-                    ratios.iter().find(|(_, v)| !(*v > 0.0 && v.is_finite()))
-                {
+                if let Some((what, _)) = ratios.iter().find(|(_, v)| !(*v > 0.0 && v.is_finite())) {
                     return Err(format!("{origin}: rocklaw {what} must be positive"));
                 }
                 if !(0.0..=1.0).contains(&law.restitution) {
                     return Err(format!("{origin}: rocklaw restitution outside [0, 1]"));
+                }
+                if !(0.0..=1.0).contains(&law.ground_restitution) {
+                    return Err(format!(
+                        "{origin}: rocklaw ground restitution outside [0, 1]"
+                    ));
                 }
                 found = Some(law);
             }

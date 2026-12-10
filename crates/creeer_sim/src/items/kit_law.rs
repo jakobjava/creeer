@@ -79,6 +79,11 @@ impl Densities {
         self.friction("soil", "soil")
     }
 
+    /// Soil's rebound for a body's contact with fixed ground (pack rocklaw).
+    pub fn ground_restitution(&self) -> Option<f64> {
+        self.rock_law.map(|r| r.ground_restitution)
+    }
+
     /// Tags a freshly built `body` of `material` with its self pair friction and
     /// law restitution (either left at the kernel's 0 where the packs state
     /// neither). The one tagging path for every spawn site.

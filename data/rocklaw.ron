@@ -16,5 +16,9 @@
     bore_factor: 8.3,
     // Low-speed rebound of rock on ground (measured band ~0.2-0.4; 0.3 mid).
     restitution: 0.3,
+    // Soil's own rebound for a body's contact with fixed ground (bulk soil
+    // barely rebounds at low speed, ~0-0.2; 0.1 mid-band estimate, flagged).
+    // The old kernel default here was 0.5, unphysical for soil.
+    ground_restitution: 0.1,
     sources: "Goodman, Rock Mechanics (UCS/tensile 8-20); ADR-0048 (bore factor); ratios are flagged estimates where noted",
 )

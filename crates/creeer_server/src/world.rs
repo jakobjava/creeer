@@ -135,6 +135,11 @@ impl ServerWorld {
             .as_ref()
             .and_then(creeer_sim::items::kit::Densities::ground_friction)
             .unwrap_or(world.static_friction);
+        world.static_restitution = items
+            .densities
+            .as_ref()
+            .and_then(creeer_sim::items::kit::Densities::ground_restitution)
+            .unwrap_or(world.static_restitution);
         let trees = trees::Trees::from_data(&data, &terrain, spawn);
         let building = building::Building::from_data(&data);
         Self {

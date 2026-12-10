@@ -114,10 +114,13 @@ impl Corrections {
 impl Predicted {
     /// A prediction on `terrain`, in `around` (the avatar comes with the first snapshot that
     /// has it).
-    pub fn new(terrain: Arc<Terrain>, around: Option<Surroundings>) -> Self {
+    pub fn new(terrain: Arc<Terrain>, around: Option<Surroundings>, ground: (f64, f64)) -> Self {
         let mut world = World::new(DT);
         world.planet = Some(planet_gravity(terrain.planet()));
-        world.static_friction = 0.7;
+        // The authoritative world's ground values (pair friction, rebound),
+        // passed by the caller from pack data (0 only where none loaded).
+        world.static_friction = ground.0;
+        world.static_restitution = ground.1;
         world.ground = Some(Arc::new(TerrainGround(terrain)));
         Self {
             world,
