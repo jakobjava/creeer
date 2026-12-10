@@ -1,4 +1,4 @@
-//! F0 spike measurements (plan.md §7, F0 exit criteria).
+//! F0 spike measurements (exit criteria: docs/milestones/future-roadmap.md, linked from plan.md §7).
 //!
 //! Prints a human-readable report and writes the key metrics as `name value` lines (for
 //! `cargo xtask perf` to compare against a stored baseline). Exits with failure if a budget
