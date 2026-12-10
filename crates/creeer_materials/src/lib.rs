@@ -8,6 +8,8 @@ pub mod curve;
 pub mod elements;
 pub mod engineering;
 pub mod formula;
+pub mod friction;
+pub mod law;
 #[cfg(test)]
 mod material_tests;
 pub mod species;
@@ -20,4 +22,6 @@ mod tests;
 pub use curve::Curve;
 pub use engineering::{Kind, Material, Melting, RateLaw, Structural};
 pub use formula::{Formula, FormulaError};
+pub use friction::FrictionTable;
+pub use law::{LawFields, MatterLaw};
 pub use table::MaterialTable;
