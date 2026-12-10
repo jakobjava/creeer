@@ -108,7 +108,15 @@ impl ServerWorld {
             }
         };
         let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
+        // Depths played along this azimuth, measured on the solid itself
+        // (centreline ray) before releasing the borrow for the calls below.
+        let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
         let res = solid.apply(plan.cut);
+        let depth_after = solid
+            .raycast(ray_origin, aim_local, 2.0)
+            .map_or(2.0 * r_z, |h| {
+                (r_z - h.point.dot(from_dir)).clamp(0.0, 2.0 * r_z)
+            });
         let sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
         let hit_world = standing.base + leaned_turn * hit.point;
 
@@ -125,14 +133,24 @@ impl ServerWorld {
             self.wear_head(by, tool, wear);
         }
 
-        // Keep legacy Cut summary updated for v11 save fixtures & HUD.
+        // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
+        // the solid actually played: store the legacy notch volume of the
+        // depth gained on this azimuth (measured above, before/after). Replay
+        // (`depth_of` in `standing_stem_solid`) inverts exactly that
+        // volume, so a saved-and-loaded notch replays at the played depth
+        // — accumulating the blow's raw removed volume instead would
+        // replay ~33 mm for a ~240 mm played notch (ADR-0048).
         let azimuth = creeer_math::det::atan2(from_dir.y, from_dir.x);
         let cut_entry = self
             .trees
             .cuts
             .entry(tree)
             .or_insert_with(|| creeer_sim::trees::Cut::at(z));
-        cut_entry.chop(azimuth, res.removed_volume);
+        let vol_delta = creeer_sim::trees::chop::notch_volume(r_z, depth_after)
+            - creeer_sim::trees::chop::notch_volume(r_z, depth_before);
+        if vol_delta > 0.0 {
+            cut_entry.chop(azimuth, vol_delta);
+        }
         let cut_snap = cut_entry.clone();
         self.trees.log.push(tree);
 
