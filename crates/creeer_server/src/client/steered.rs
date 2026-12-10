@@ -131,13 +131,13 @@ fn stepped(
 const TOUCH_MARGIN: f64 = 0.005;
 
 /// Shapes at one pose, as `World::touching_at` probes.
-fn probes_of<'a>(
-    shapes: &'a [creeer_physics::world::shape::Shape],
+fn probes_of(
+    shapes: &[creeer_physics::world::shape::Shape],
     at: DVec3,
     turn: DQuat,
 ) -> Vec<(
     creeer_physics::world::shape::Pose,
-    &'a creeer_physics::world::shape::Shape,
+    &creeer_physics::world::shape::Shape,
 )> {
     let pose = creeer_physics::world::narrow::pose(at, turn);
     shapes.iter().map(|s| (pose, s)).collect()
