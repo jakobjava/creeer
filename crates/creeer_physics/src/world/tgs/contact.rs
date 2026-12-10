@@ -35,6 +35,9 @@ pub(super) struct TgsContact {
     /// This substep's rolling-resistance lever (m): `a²/R` of the Hertz patch (Tabor's
     /// elastic rolling resistance, negligible on hard ground) or the patch lever above.
     roll_e: f64,
+    /// Warm-seeded normal impulse at build (last tick's): the resting scale the rolling
+    /// torque is capped by, so an impact's spike cannot resist a pitch or fall.
+    pub(super) jn_seed: f64,
     /// Accumulated rolling-friction impulses about `t1`/`t2` (kg·m²/s).
     j_roll: [f64; 2],
     /// Effective inversed rolling inertias about `t1`/`t2` (like `k_twist` for the normal).
@@ -91,6 +94,7 @@ impl TgsContact {
             roll_hertz,
             roll_patch,
             roll_e: 0.0,
+            jn_seed: 0.0,
             j_roll: [0.0, 0.0],
             k_roll: [0.0, 0.0],
             friction,
@@ -226,6 +230,7 @@ impl TgsContact {
             self.jt2 = 0.0;
             self.j_twist = 0.0;
             self.j_roll = [0.0, 0.0];
+            self.jn_seed = 0.0;
         }
     }
 
@@ -351,10 +356,18 @@ impl TgsContact {
         }
 
         // Rolling resistance: torque about each tangent axis opposing the relative spin
-        // there, capped at the lever (above) times the normal impulse.
-        if self.roll_e > 0.0 && self.jn > 0.0 {
-            let wrel = tb[self.a].ang - self.b.map_or(DVec3::ZERO, |b| tb[b].ang);
-            let cap = self.roll_e * self.jn;
+        // there, capped at the lever (above) times the resting-scale normal impulse
+        // (twice the warm seed: an impact's spike cannot resist a pitch or fall with it).
+        // Only while rolling near-stick (slip small): sliding and settling already
+        // dissipate by friction.
+        let slip = {
+            let vt = vrel - self.normal * self.normal.dot(vrel);
+            vt.length()
+        };
+        let wrel = tb[self.a].ang - self.b.map_or(DVec3::ZERO, |b| tb[b].ang);
+        let _ = wrel;
+        if self.roll_e > 0.0 && self.jn > 0.0 && slip < 0.02 {
+            let cap = self.roll_e * self.jn.min(2.0 * self.jn_seed + 1e-9);
             for (j, u) in [self.t1, self.t2].into_iter().enumerate() {
                 let k = self.k_roll[j];
                 if k <= 0.0 {

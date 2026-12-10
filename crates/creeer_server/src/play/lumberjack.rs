@@ -84,9 +84,16 @@ pub fn lumberjack(tick: u32, play: &Play) -> Vec<Act> {
             if !w.felled(t.id) {
                 return felling(play, k, t, me, mine);
             }
-            // Its trunk where it lies (the parts in order: the k-th, or any left).
-            let part = parts.get(k).or(parts.last());
-            part.map_or_else(Act::default, |&id| bucking(play, k, id, me, mine))
+            // The felled part nearest it (its own tree's trunk or another's, whichever it
+            // stands by: the k-th part by creation is across the clearing as often as not,
+            // behind standing trunks it cannot walk through).
+            let part = parts
+                .iter()
+                .filter_map(|&id| at(play, id).map(|p| (apart(me, p), id)))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, id)| id)
+                .or_else(|| parts.last().copied());
+            part.map_or_else(Act::default, |id| bucking(play, k, id, me, mine))
         })
         .collect()
 }
@@ -115,9 +122,15 @@ fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, m
     let mut act = Act::walk(towards(me, there, 1.2));
     if mine && apart(me, there) < 1.6 {
         let client = play.client(k);
-        let up = there.normalize();
+        // Aimed from above the part as drawn (its interpolated pose lags the server's by
+        // the snapshot buffer; aiming from the server's place missed the drawn trunk
+        // outright while it settled, work.rs's way).
+        let Some(drawn) = client.poses().get(&id).map(|p| p.position) else {
+            return act;
+        };
+        let up = drawn.normalize();
         if let Some(a) = client
-            .aim(there + up * 3.0, -up, 5.0)
+            .aim(drawn + up * 3.0, -up, 5.0)
             .filter(|a| a.body == Some(id))
         {
             act.commands.push(client.strike_command(a));

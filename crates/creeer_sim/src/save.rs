@@ -1,9 +1,8 @@
 //! Saves: a world on a planet as a file, and the files of earlier versions read as they are
 //! now (migration).
 //!
-//! **Version 18** (failing-tests): as 17, plus hull and cylinder statics in `WRLD` (a
-//! standing trunk's round segments; older worlds' plane/box statics and material-point
-//! friction anchors read as they are, the anchors as zero stick offsets).
+//! **Version 18** (failing-tests): as 17, plus hull/cylinder statics in `WRLD` (a trunk's
+//! round segments; older statics and material-point anchors read as they are).
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the
 //! `SolidCut::Plane` extent encoding change — oriented rectangles replace
 //! scalar-radius squares, the codec still decodes the old flag, ADR-0052).

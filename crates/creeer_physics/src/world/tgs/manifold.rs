@@ -138,6 +138,18 @@ pub(super) fn build(
                         [1.0, 0.5],
                         [0.5, 1.0],
                     ];
+                    // Rolling resistance lever only on a long patch (a pole's generator
+                    // line on the ground): a face patch already resists tipping by its
+                    // pressure shifting within it, and a lever there held plates tilted
+                    // and froze flakes mid-rock (strut/making tests, 2026-12-10).
+                    let long_edge = (la_corners[1] - la_corners[0]).length();
+                    let short_edge = (la_corners[3] - la_corners[0]).length();
+                    let aspect = long_edge.max(short_edge) / long_edge.min(short_edge).max(1e-12);
+                    let roll_patch = if aspect > 20.0 {
+                        (p.area / std::f64::consts::PI).sqrt().min(0.004)
+                    } else {
+                        0.0
+                    };
                     for uv in GRID {
                         let Some((foot, n)) = sampled_at(sampled, uv) else {
                             continue;
@@ -158,7 +170,7 @@ pub(super) fn build(
                             (0.0, 0.0),
                             None,
                             None,
-                            (p.area / std::f64::consts::PI).sqrt().min(0.004),
+                            roll_patch,
                             (base.friction, base.restitution),
                             Report::PatchCorner(first),
                         ));
@@ -173,6 +185,18 @@ pub(super) fn build(
                             pts = (0..8).map(|k| pts[(k as f64 * step) as usize]).collect();
                         }
                     }
+                    // Rolling resistance on a long patch only (a pole's generator line on the
+                    // ground, aspect ≫ 1): a face patch already resists tipping by its own
+                    // pressure shifting within it, and a lever there held a plate tilted
+                    // under its load (strut tests, 2026-12-10).
+                    let long_edge = (la_corners[1] - la_corners[0]).length();
+                    let short_edge = (la_corners[3] - la_corners[0]).length();
+                    let aspect = long_edge.max(short_edge) / long_edge.min(short_edge).max(1e-12);
+                    let roll_patch = if aspect > 20.0 {
+                        (p.area / std::f64::consts::PI).sqrt().min(0.004)
+                    } else {
+                        0.0
+                    };
                     for w in pts {
                         let la = bilinear(&la_corners, w);
                         let lb = bilinear(&lb_corners, w);
@@ -186,7 +210,7 @@ pub(super) fn build(
                             (base.radius_a, base.radius_b),
                             None,
                             None,
-                            0.0,
+                            roll_patch,
                             (base.friction, base.restitution),
                             Report::PatchCorner(first),
                         ));
@@ -206,6 +230,9 @@ pub(super) fn build(
                 c.jt2 = ft_world.dot(c.t2) * h;
             }
         }
+    }
+    for c in &mut out {
+        c.jn_seed = c.jn;
     }
     out
 }
