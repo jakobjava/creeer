@@ -37,14 +37,13 @@ fn an_edited_solid_round_trips_and_stays_cuttable_after_load() {
             .apply(wedge(DVec3::new(0.15, 0.0, 0.0), DVec3::NEG_X))
             .changed
     );
-    let body =
-        super::solids::body_for_solid(
-            &solid,
-            feet + up * 0.5,
-            creeer_math::glam::DQuat::IDENTITY,
-            w.items.densities.as_ref(),
-        )
-            .expect("solid body");
+    let body = super::solids::body_for_solid(
+        &solid,
+        feet + up * 0.5,
+        creeer_math::glam::DQuat::IDENTITY,
+        w.items.densities.as_ref(),
+    )
+    .expect("solid body");
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid.clone());
     let played = solid.cells();
@@ -104,14 +103,13 @@ fn a_solid_change_reaches_the_client_as_a_cut_message() {
         450.0,
         Some(DVec3::X),
     );
-    let body =
-        super::solids::body_for_solid(
-            &solid,
-            feet + up * 0.5,
-            creeer_math::glam::DQuat::IDENTITY,
-            w.items.densities.as_ref(),
-        )
-            .expect("solid body");
+    let body = super::solids::body_for_solid(
+        &solid,
+        feet + up * 0.5,
+        creeer_math::glam::DQuat::IDENTITY,
+        w.items.densities.as_ref(),
+    )
+    .expect("solid body");
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid.clone());
     let mut game = Game::new(w);

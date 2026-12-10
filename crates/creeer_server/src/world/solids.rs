@@ -1,8 +1,5 @@
-//! Server-owned editable compound-convex solids (`creeer_sim::solid`, ADR-0046).
-//!
-//! Manages lazy promotion of felled logs and loose pieces into [`SolidBody`], strict physics
-//! collision-hull budgeting (`<= MAX_PHYSICS_HULLS`), connected-component fragment splitting,
-//! and network serialization of `SolidSpec`.
+//! Server-owned editable compound-convex solids (`creeer_sim::solid`, ADR-0046):
+//! promotion, hull budgeting, bond-component splitting, `SolidSpec` bytes.
 
 use super::*;
 use creeer_math::codec::Writer;
@@ -48,10 +45,8 @@ impl ServerWorld {
     }
 }
 
-/// Builds a physics [`Body`] for `solid` at world pose `(pos, turn)` with compound hulls capped
-/// strictly to [`creeer_sim::solid::MAX_PHYSICS_HULLS`]. Its surface friction and
-/// restitution are its material's self pair and law values from pack data
-/// (`densities`), falling back to the kernel's untagged values only without data.
+/// Physics [`Body`] for `solid` at `(pos, turn)`, hulls capped at
+/// [`creeer_sim::solid::MAX_PHYSICS_HULLS`]; surface values from pack data.
 pub(super) fn body_for_solid(
     solid: &SolidBody,
     pos: DVec3,
@@ -84,7 +79,7 @@ pub(super) fn encode_solid(solid: &SolidBody) -> Vec<u8> {
     w.finish()
 }
 
-/// Encodes one `SolidCut` change message (rule e).
+// One `SolidCut` change message (rule e), encoded.
 pub(super) fn encode_cut(cut: &SolidCut) -> Vec<u8> {
     let mut w = Writer::new();
     w.put(cut);
@@ -112,8 +107,7 @@ impl ServerWorld {
             .unwrap_or(false)
     }
 
-    /// Encoded `SolidSpec`, its revision and material colour for body `id`,
-    /// if it is an edited solid.
+    /// Encoded `SolidSpec`, revision and colour for body `id`, if a solid.
     pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
@@ -124,9 +118,7 @@ impl ServerWorld {
         Some((encode_solid(solid), solid.revision, colour))
     }
 
-    /// Whether felled part `id` still carries branches (its crown mass is not in the stem
-    /// `ensure_solid` would promote). The hand path guards this (`try_limb_or_buck_crowned`);
-    /// the powered saw must guard it too, or promoting the part deletes the crown.
+    /// Whether felled part `id` still carries branches (promotion would delete the crown).
     pub(super) fn has_kept_branches(&self, id: EntityId) -> bool {
         let Some(part) = self.trees.parts.get(&id) else {
             return false;
@@ -139,10 +131,7 @@ impl ServerWorld {
             .is_some_and(|tree| !tree.kept(part).is_empty())
     }
 
-    /// Whether entity `id` is a loose wooden solid, felled log, or wooden item that a spinning
-    /// circular sawblade (`MechKind::Saw`) can physically slice. A felled part still carrying
-    /// branches is not sawable: limbing or bucking it (the hand path) comes first, exactly as
-    /// for hand work.
+    /// Whether `id` is sawable (a branch-carrying part is not; hand work first).
     pub(super) fn is_sawable_timber(&self, id: EntityId) -> bool {
         if let Some(solid) = self.solids.bodies.get(&id) {
             return solid.grain.is_some();
@@ -172,9 +161,7 @@ impl ServerWorld {
         self.items.bodies.remove(&id);
     }
 
-    /// Builds the [`SolidBody`] for `id` (felled log/loose piece) without
-    /// touching the world (C6 staging, see ` pending`): returns
-    /// `(solid, align)`; the caller transforms with orientation × `align`.
+    /// Builds `id`'s [`SolidBody`] untouched-world (C6): `(solid, align)`.
     pub(super) fn ensure_solid(&mut self, id: EntityId) -> Option<(SolidBody, DQuat)> {
         if let Some(existing) = self.solids.bodies.get(&id) {
             return Some((existing.clone(), DQuat::IDENTITY));
@@ -197,9 +184,7 @@ impl ServerWorld {
             let species = &forest.species[usize::from(part.species)];
             let (_, centre, _) = tree.part_mass(&part);
             let len = (part.to - part.from).max(0.05);
-            // Rings at most ~0.6 m apart: the frustum's linear taper then
-            // tracks the analytic pi r(z)^2 integral to well under 1% of
-            // the part mass, instead of 2 m chords on a long log (H8).
+            // Rings ≤0.6 m apart: taper tracks pi r(z)^2 to <1% mass (H8).
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let segs = ((len / 0.6).ceil().clamp(1.0, 16.0)) as usize;
             let mut rings = Vec::with_capacity(segs + 1);
@@ -215,8 +200,7 @@ impl ServerWorld {
                 SolidBase::CurvedStem {
                     rings,
                     sides: STEM_SIDES,
-                    // A felled log's bark is still on it: stripping bark is a peel cut on
-                    // the solid, not a percentage carried beside the part.
+                    // Bark stays on: stripping is a peel cut, not a carried percentage.
                     bark: true,
                     r#gen: STEM_GEN,
                 },
@@ -308,8 +292,7 @@ impl ServerWorld {
             ),
         };
         let solid = SolidBody::from_base(base, piece.material.clone(), piece.density, grain);
-        // Stage only (C6): the rod keeps its item registry entry, pose and
-        // physics hull until a committed cut rotates it into stem frame.
+        // Stage only (C6): item entry/pose/hull stay until a committed cut.
         self.solids.pending.insert(id, (solid.clone(), align_rot));
         Some((solid, align_rot))
     }
@@ -319,9 +302,7 @@ impl ServerWorld {
         std::mem::take(&mut self.solids.cut_notes)
     }
 
-    /// Commits a mutated `SolidBody`: in place if one piece, split if severed.
-    /// `cut` (already applied) is told as one message when the entity was
-    /// already a solid (rule e); promotions/severs re-tell whole shapes.
+    /// Commits a mutated `SolidBody` in place or severed; applied `cut` told as one message (rule e).
     pub(super) fn commit_solid(
         &mut self,
         id: EntityId,
@@ -332,10 +313,8 @@ impl ServerWorld {
             return 0;
         };
         let was_solid = self.solids.bodies.contains_key(&id);
-        // Committing is the one moment a staged promotion becomes real:
-        // apply its frame alignment about the body origin (position and
-        // world spin are untouched by a right-multiplied rotation) and
-        // drop the superseded registry entries (C6).
+        // Commit makes a staged promotion real: apply its alignment about
+        // the body origin, drop superseded registry entries (C6).
         let align = self
             .solids
             .pending
@@ -346,7 +325,14 @@ impl ServerWorld {
         let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
         let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
 
-        let mut parts = solid.connected_components();
+        // Components read bonds (ADR-00XX); without pack data the same
+        // derivation runs topology-only (no invented strengths, LAWS 2).
+        let law = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.law(&solid.material));
+        let mut parts = solid.components_with_law(law.as_ref());
         if parts.is_empty() {
             self.remove_entity(id);
             return 0;
