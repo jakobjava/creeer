@@ -201,10 +201,13 @@ fn edit_logs_round_trip_bit_exactly() {
         center: DVec3::new(1.0 / 3.0, -2.5e5, 7.0),
         radius: 1.25,
     }));
+    // Both ends far from the origin (the bit-exactness this test is after), but the axis
+    // itself a tool-sized 30 m tunnel: a 5e5 m axis is exactly the absurd brush
+    // `a_saved_edit_log_with_an_absurd_brush_is_refused` now refuses at decode.
     edits.push(Edit::Fill(
         Brush::Capsule {
-            a: DVec3::new(0.1, 0.2, 0.3),
-            b: DVec3::new(-4.0, 5.0e5, 6.0),
+            a: DVec3::new(0.1, 5.0e5, 0.3),
+            b: DVec3::new(-4.0, 5.0e5 + 30.0, 6.0),
             radius: 2.0,
         },
         7,
