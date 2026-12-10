@@ -67,7 +67,13 @@ pub struct Densities {
     materials: MaterialTable,
     rocks: RockTable,
     palette: creeer_art::palette::Palette,
+    friction: creeer_materials::FrictionTable,
 }
+
+// The material-law facade (`law`, pair friction, spawn surfaces) over the same
+// tables, in its own file to keep this one under the line limit.
+#[path = "kit_law.rs"]
+mod law_impl;
 
 impl Densities {
     /// From the packs `data`.
@@ -79,6 +85,7 @@ impl Densities {
             materials: MaterialTable::from_data(data)?,
             rocks: RockTable::from_data(data).map_err(|e| e.to_string())?,
             palette: creeer_art::palette::Palette::from_data(data)?,
+            friction: creeer_materials::FrictionTable::from_data(data)?,
         })
     }
 
@@ -112,12 +119,15 @@ impl Densities {
         Some(self.materials.get(material)?.ultimate_strength.at(20.0))
     }
 
-    /// The hardness of `material` (Pa, G1.5): a rock's minerals' by their volume fractions, or
-    /// an engineering material's three times its tensile strength (Tabor 1951: the indentation
-    /// pressure of a metal is about three times its flow stress).
+    /// The hardness of `material` (Pa, G1.5): a rock's minerals' by their volume fractions;
+    /// an engineering material's from its law (Vickers/Janka-derived, pack data). The
+    /// Tabor `3 x tensile` rule remains only for a row stating no law hardness.
     pub fn hardness(&self, material: &str) -> Option<f64> {
         if let Some(rock) = self.rocks.rock(material) {
             return Some(crate::dig::mean_hardness(self.rocks.hardnesses(rock)));
+        }
+        if let Some(m) = self.materials.get(material) {
+            return Some(m.law().hardness);
         }
         Some(3.0 * self.strength(material)?)
     }
