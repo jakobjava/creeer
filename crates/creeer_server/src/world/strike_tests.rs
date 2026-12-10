@@ -271,3 +271,44 @@ fn a_swing_begins_at_the_players_own_tick_but_never_before_now() {
     let most = u64::try_from(creeer_net::predict::MOST_BUFFER).unwrap();
     assert_eq!(w.take_swings_started(), vec![(ada, w.tick + most)]);
 }
+
+/// No server note totals work as a percentage or weighs an outcome in exact numbers
+/// (LAWS 8, ADR-0053's server list): the "% through" strings are gone from the work
+/// sources themselves (grep), and notching a standing tree tells its striker no
+/// percentage and no grams — the notch deepening is the feedback.
+#[test]
+fn no_note_totals_work_or_weighs_an_outcome() {
+    for src in [
+        include_str!("contact_work.rs"),
+        include_str!("felling.rs"),
+        include_str!("unbuilding.rs"),
+    ] {
+        assert!(!src.contains("% through"), "a % through note remains:\n{src:.200}");
+        assert!(!src.contains("g strip"), "a weighed strip remains");
+    }
+    let (mut w, ada, t, tree, east) = super::trees_tests::feller();
+    super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
+    let mut notes = Vec::new();
+    for _ in 0..3 {
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::StrikeTree {
+                tree: t.id,
+                height: 0.7,
+                started: now,
+            },
+            Some(ada),
+        )
+        .unwrap();
+        let cycle = ticks(strike::CYCLE);
+        wait(&mut w, ada, cycle);
+        notes.extend(w.take_notes().into_iter().map(|(_, n)| n));
+    }
+    assert!(w.trees.cuts.contains_key(&t.id), "the blows bit: {notes:?}");
+    for note in &notes {
+        assert!(!note.contains("% through"), "noted a percentage: {note}");
+        assert!(!note.contains("g strip"), "weighed an outcome: {note}");
+    }
+    println!("notch notes: {notes:?}");
+}

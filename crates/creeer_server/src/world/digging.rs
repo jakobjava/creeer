@@ -191,12 +191,13 @@ impl ServerWorld {
         let pit = (self.digging.pits.entry(key)).or_insert_with(|| Pit::new(at, 0.0));
         pit.volume += volume;
         let heap = pit.heap;
-        let mass = bulk.mass;
         let heap = self.heap_on(heap, bulk, (at, by));
         if let Some(pit) = self.digging.pits.get_mut(&key) {
             pit.heap = Some(heap);
         }
-        self.note(by, format!("dug {:.2} kg ({:.2} l)", mass, volume * 1e3));
+        // No kilograms or litres: the heap lying there (and its weight in the hands) is
+        // what a person sees and feels (LAWS 8).
+        self.note(by, "dug out".into());
         self.cut_pit(key);
     }
 

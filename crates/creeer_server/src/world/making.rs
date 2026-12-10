@@ -99,7 +99,7 @@ impl ServerWorld {
         let mut core = piece.clone();
         let Some(broken) = making::knap(&mut core, &breaks, energy) else {
             if let Some(by) = by {
-                self.note(by, format!("it only bruised (a blow of {energy:.0} J)"));
+                self.note(by, "it only bruised it".into());
             }
             return;
         };
