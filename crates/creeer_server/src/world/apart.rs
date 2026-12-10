@@ -71,4 +71,40 @@ impl ServerWorld {
             }
         }
     }
+
+    /// Elements a physics step appended take their first half's wood: a member split by
+    /// buckling appends its second half as the last element (`split_member`), past the end
+    /// of `woods` as the step found it. Its first half is the element ending at its first
+    /// node, of its parent's wood, so the appended half keeps it (and stays sawn and
+    /// fastenable, as the parent was).
+    pub(super) fn sync_woods(&mut self) {
+        let ids: Vec<EntityId> = self.building.built.keys().copied().collect();
+        for id in ids {
+            let Some(i) = self.index(id) else {
+                continue;
+            };
+            let members: Vec<Option<(usize, usize)>> =
+                (0..self.world.bodies[i].structure.element_count())
+                    .map(|e| {
+                        self.world.bodies[i]
+                            .structure
+                            .member(e)
+                            .map(|(a, b, _)| (a, b))
+                    })
+                    .collect();
+            let Some(record) = self.building.built.get_mut(&id) else {
+                continue;
+            };
+            while record.woods.len() < members.len() {
+                let e = record.woods.len();
+                let wood = members[e].and_then(|(a, _)| {
+                    members
+                        .iter()
+                        .position(|m| m.is_some_and(|(_, b)| b == a))
+                        .and_then(|parent| record.woods.get(parent).cloned().flatten())
+                });
+                record.woods.push(wood);
+            }
+        }
+    }
 }

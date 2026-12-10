@@ -396,3 +396,5 @@ mod mech_fixture_tests;
 mod test_avatar;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod v17_tests;
