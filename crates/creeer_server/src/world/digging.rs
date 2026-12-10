@@ -83,6 +83,15 @@ impl ServerWorld {
     /// Avatar `by`'s blow of `swing` (none: bare hands) on the ground at `at`, with the
     /// catalogue's tool `tool` or what the hands hold.
     pub(super) fn dig(&mut self, by: EntityId, at: DVec3, (swing, tool): (&Swing, Option<u8>)) {
+        // A blow whose aim point was captured before another blow cut the dent there
+        // arrives in mid-air above the dent (at its centre the gradient is zero, so the
+        // 2 cm probe below would stay in the air and dig nothing): find the ground under
+        // the aim point first, as the swinging tool meets it on its way down.
+        let at = if self.terrain.density(at) > 0.0 {
+            self.ground_under(at)
+        } else {
+            at
+        };
         let (_, gradient) = self.terrain.density_gradient(at);
         let up = gradient.try_normalize().unwrap_or_else(|| at.normalize());
         let inside = at - up * 0.02;
