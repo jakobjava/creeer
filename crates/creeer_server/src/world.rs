@@ -244,10 +244,8 @@ impl ServerWorld {
         if player.is_some() {
             self.people.insert(id, people::Person::default());
             // Avatars are in the air and sea as every body is (ADR-0023): the client's
-            // prediction steps the same surroundings for its avatar (Predicted::step pushes
-            // them), so sparing the server's avatar would part the two and leave a player
-            // with no buoyancy afloat. Wind is weather a stance answers, not a reason to
-            // exempt the body.
+            // prediction steps the same surroundings (`Predicted::step` pushes them), so
+            // sparing the server's avatar would part the two and leave a player unbuoyed.
         }
         self.players.push(player);
         id
