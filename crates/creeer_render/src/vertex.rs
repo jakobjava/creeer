@@ -293,7 +293,11 @@ mod tests {
         assert_eq!((end.detail >> 8) & 0xff, Grain::EndGrain as u32);
         assert_eq!(end.detail & 0xff, 4, "sapwood 4 cm");
         assert_eq!((end.detail >> 24) & 0xff, 11, "heartwood radius 11 cm");
-        assert_eq!((end.detail >> 16) & 0xff, 165, "ring frequency (555 − 60) / 3");
+        assert_eq!(
+            (end.detail >> 16) & 0xff,
+            165,
+            "ring frequency (555 − 60) / 3"
+        );
         assert_eq!(
             (end.material >> 16) & 0xff,
             1,
