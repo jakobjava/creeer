@@ -213,6 +213,16 @@ pub fn joints() -> [(usize, usize, DVec3); 14] {
     LINKS.map(|(child, parent, at, _, _)| (child, parent, at))
 }
 
+/// Joint `joint`'s twist limits (rad, lo to hi) as the ragdoll allows it: none for a hinge
+/// (its range is a bend, not a twist). The drawn body turns its trunk and head, and steps its
+/// feet round, within these (the client reads them; Law 4: what is drawn is what is simulated).
+pub fn joint_twist(joint: usize) -> Option<(f64, f64)> {
+    match LINKS.get(joint)?.4 {
+        Kind::Ball { twist, .. } => twist,
+        Kind::Hinge { .. } => None,
+    }
+}
+
 /// Each segment's centre standing (the model at rest).
 pub fn centres() -> [DVec3; 15] {
     SEGMENTS.map(|(centre, _, _)| centre)

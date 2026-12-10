@@ -210,8 +210,11 @@ impl People {
             self.animator.swing(p.key, swing);
             self.animator.holding(p.key, p.holding);
             let seen_from = self.first_person == Some(p.key);
-            let face_aim = seen_from
-                || (self.own == Some(p.key) && (p.holding.is_some() || p.wields.is_some()));
+            // One's own body faces where the eyes look, in third person too (2026-12-10): the
+            // head and trunk lead, the pelvis follows stepping round, so strafing and
+            // backpedalling keep facing the view instead of flipping to the way travelled.
+            // (Before, empty hands in third person faced the velocity alone.)
+            let face_aim = seen_from || self.own == Some(p.key);
             (self.animator).looking(p.key, self.looking.filter(|_| face_aim));
             let bones = self.animator.bones(p.key, &p.body, dt, ground);
             // Seen from within (first person): omit head, neck and headgear so looking down

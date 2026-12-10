@@ -263,6 +263,7 @@ fn standing_up_blends_from_the_ragdoll() {
     assert!((stood[0].position - rest[0].position).length() < 1e-6);
 }
 
+
 #[test]
 fn a_swing_raises_and_strikes_with_the_right_arm() {
     let flat = Plane {

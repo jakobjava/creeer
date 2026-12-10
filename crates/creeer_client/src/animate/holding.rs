@@ -26,10 +26,6 @@ const CLEAR: f64 = 0.03;
 /// the hand stays glued to the stick during quick turns while still smoothing grip changes.
 const SLIDE: f64 = 4.0;
 const SLIDE_TURN: f64 = 24.0;
-/// Standing, the body turns to face what it holds when it is more than this off its front (rad,
-/// 30°: within it the arms reach aside to it), as fast as it turns walking (rad/s).
-const FACING: f64 = 0.52;
-const TURN: f64 = 8.0;
 /// How fast the body stoops and straightens (1/s): critically damped, in about a third of a
 /// second.
 const STOOPING: f64 = 12.0;
@@ -46,23 +42,6 @@ const SQUAT_SPARE: f64 = 0.03;
 const EASY: f64 = 0.9;
 
 impl State {
-    /// Standing still holding something (`centre`, upright along `up`): turns towards it, at
-    /// most [`TURN`] a second, until it is within [`FACING`] of the front.
-    pub(super) fn face_held(&mut self, up: DVec3, dt: f64) {
-        // (Or where its eyes look, seen through them: G2.11.)
-        let to_load = (self.held.filter(|_| self.holding)).map(|l| l.held() - self.centre);
-        let Some(want) = (self.looking.or(to_load)).and_then(|w| w.reject_from(up).try_normalize())
-        else {
-            return;
-        };
-        let angle = self.heading.angle_between(want);
-        if angle > FACING {
-            let sign = up.dot(self.heading.cross(want)).signum();
-            let step = (angle - FACING).min(TURN * dt) * sign;
-            self.heading = (DQuat::from_axis_angle(up, step) * self.heading).normalize();
-        }
-    }
-
     /// The stoop to what is held low this frame (`turns` given their bend at the waist and the
     /// head's look down): the lean at the hips (rad) and how far the hips are lowered (m).
     pub(super) fn stoop(
