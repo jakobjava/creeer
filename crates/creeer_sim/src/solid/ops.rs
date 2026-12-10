@@ -97,6 +97,10 @@ impl SolidBody {
                 if delta.length_squared() < 1e-24 {
                     return CutResult::default();
                 }
+                // The pith axis rides the same translate: it stays on the stem it grew with.
+                for p in &mut self.pith {
+                    *p += *delta;
+                }
                 for c in &mut self.cells {
                     for v in &mut c.vertices {
                         *v += *delta;

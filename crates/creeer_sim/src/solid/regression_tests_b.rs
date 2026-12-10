@@ -205,6 +205,7 @@ fn m3_sub_mm2_strand_still_links_its_cells() {
         material: "spruce".to_owned(),
         density: 450.0,
         grain: Some(DVec3::Z),
+        pith: Vec::new(),
         revision: 1,
     };
     assert_eq!(

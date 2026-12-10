@@ -42,13 +42,7 @@ impl Tree {
     /// `-origin`: the promoted stem solid's rings, on the drawn centreline at the drawn radii.
     /// Rings at the ends and at every centreline ring between them, strictly rising in `z`.
     pub fn stem_solid_rings(&self, from: f64, to: f64, origin: DVec3) -> Vec<StemRing> {
-        let mut zs: Vec<f64> = vec![from];
-        for r in &self.stem_rings {
-            if r.centre.z > from && r.centre.z < to {
-                zs.push(r.centre.z);
-            }
-        }
-        zs.push(to);
+        let zs = self.stem_zs(from, to);
         let mut rings = Vec::with_capacity(zs.len());
         for z in zs {
             if rings
@@ -63,6 +57,41 @@ impl Tree {
             });
         }
         rings
+    }
+
+    /// The heights `stem_solid_rings` samples between `from` and `to`: the ends and every
+    /// centreline ring height inside them.
+    fn stem_zs(&self, from: f64, to: f64) -> Vec<f64> {
+        let mut zs: Vec<f64> = vec![from];
+        for r in &self.stem_rings {
+            if r.centre.z > from && r.centre.z < to {
+                zs.push(r.centre.z);
+            }
+        }
+        zs.push(to);
+        zs
+    }
+
+    /// The pith axis points for a stem solid built from `from`..`to` (tree frame), shifted by
+    /// `-origin` and index-aligned with `stem_solid_rings(from, to, origin)`: the centreline
+    /// plus the lean's eccentricity — compression wood grows wider on the leaning side, so
+    /// the pith drifts down-lean as the stem rises (`tilt` × height × 0.3, capped at a third
+    /// of the radius). Stored on the solid at build and carried by every fragment, so both
+    /// sides of a cut centre their rings on this same axis.
+    pub fn stem_pith_points(&self, from: f64, to: f64, origin: DVec3) -> Vec<DVec3> {
+        let lean = DVec3::new(self.tilt.x, self.tilt.y, 0.0);
+        self.stem_zs(from, to)
+            .into_iter()
+            .map(|z| {
+                let mut ecc = lean * (z * 0.3);
+                let cap = 0.35 * self.surface_radius(z);
+                let len = ecc.length();
+                if len > cap && len > 0.0 {
+                    ecc *= cap / len;
+                }
+                self.centreline_at(z) + ecc - origin
+            })
+            .collect()
     }
 }
 

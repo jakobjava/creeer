@@ -142,6 +142,15 @@ pub struct SolidBody {
     pub density: f64,
     /// Unit fiber/grain direction in body-local frame (`None` for isotropic rock/metal).
     pub grain: Option<DVec3>,
+    /// The stem's pith axis in body-local coordinates (m): one point per `CurvedStem` ring,
+    /// index-aligned with the base rings, carried with the body through every translate and
+    /// sever (fragments keep their parent's points, shifted by their own recenter — the
+    /// world pith of a cut face is the same on both sides of the cut). Empty for non-stem
+    /// bases. Presentation data only: no mass, collision or cutting law reads it; the
+    /// renderer centres end-grain rings on it. (A `FaceSurface::CutWood` face's stem-local
+    /// frame, ARCHITECTURE.md §1.1 rule f; `agent/w3-shape-truth` adds Split/Knapped face
+    /// tags in parallel — this field is the pith they will share.)
+    pub pith: Vec<DVec3>,
     /// Incremented on every geometric mutation to trigger client mesh rebuilds.
     pub revision: u32,
 }
@@ -155,6 +164,12 @@ impl SolidBody {
         grain: Option<DVec3>,
     ) -> Self {
         let cells = build_base_cells(&base);
+        // A stem's pith starts on its ring centres; the builder that grew the stem may
+        // overwrite it with the grown pith points (lean eccentricity included).
+        let pith = match &base {
+            SolidBase::CurvedStem { rings, .. } => rings.iter().map(|r| r.center).collect(),
+            _ => Vec::new(),
+        };
         Self {
             base,
             cuts: Vec::new(),
@@ -164,6 +179,7 @@ impl SolidBody {
             grain: grain
                 .map(DVec3::normalize_or_zero)
                 .filter(|g| *g != DVec3::ZERO),
+            pith,
             revision: 1,
         }
     }

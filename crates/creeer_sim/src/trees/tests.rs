@@ -241,6 +241,112 @@ fn the_promoted_stem_solid_stands_on_the_skeleton_centreline() {
 }
 
 #[test]
+fn both_sides_of_a_cut_on_the_same_pith_axis() {
+    // The stored pith axis is carried by every fragment (shifted only by its own recenter
+    // translate, with its cells), so the sever plane's pith point is the same stem point
+    // seen from either fragment — rings centred on it match across the cut. It also
+    // survives the spec codec exactly, and a pre-pith payload derives it from the rings.
+    use crate::solid::{FaceSurface, SolidBase, SolidBody, SolidCut};
+    use creeer_math::codec::{Reader, Writer};
+    let (forest, _) = forest();
+    let spruce = &forest.species[0];
+    let tree = Tree::grow(spruce, 5, 0.3);
+    let rings = tree.stem_solid_rings(0.0, 6.0, DVec3::ZERO);
+    let mut solid = SolidBody::from_base(
+        SolidBase::CurvedStem {
+            rings: rings.clone(),
+            sides: 20,
+            bark: true,
+        },
+        spruce.wood.clone(),
+        tree.density,
+        Some(DVec3::Z),
+    );
+    solid.pith = tree.stem_pith_points(0.0, 6.0, DVec3::ZERO);
+    assert_eq!(solid.pith.len(), rings.len());
+    // Codec: the axis round-trips bit-exact.
+    let mut w = Writer::new();
+    w.put(&solid.spec());
+    let bytes = w.finish();
+    let decoded: crate::solid::codec::SolidSpec = Reader::new(&bytes).get().expect("spec");
+    assert_eq!(SolidBody::from_spec(decoded).pith, solid.pith);
+    // Pre-pith payload (empty axis, trailing varint chopped): axis derived from rings.
+    let mut old_solid = solid.clone();
+    old_solid.pith.clear();
+    let mut w = Writer::new();
+    w.put(&old_solid.spec());
+    let mut short = w.finish();
+    short.pop();
+    let old: crate::solid::codec::SolidSpec = Reader::new(&short).get().expect("old spec");
+    assert!(old.pith.is_empty());
+    let derived = SolidBody::from_spec(old).pith;
+    assert_eq!(derived.len(), rings.len());
+    for (d, r) in derived.iter().zip(&rings) {
+        assert!(
+            (d - r.center).length() < 1e-12,
+            "derived pith on ring centres"
+        );
+    }
+    // Sever at z = 3 and recenter each fragment as commit does.
+    let sever_z = 3.0;
+    solid.apply(SolidCut::Plane {
+        point: DVec3::new(0.0, 0.0, sever_z),
+        normal: DVec3::Z,
+        kerf: 0.003,
+        extent: None,
+        surface: FaceSurface::CutWood,
+    });
+    let mut frags = solid.connected_components();
+    assert_eq!(frags.len(), 2, "the plane severs the stem");
+    let pith_at = |pts: &[DVec3], z: f64| -> DVec3 {
+        for w in pts.windows(2) {
+            if z >= w[0].z && z <= w[1].z {
+                let t = (z - w[0].z) / (w[1].z - w[0].z).max(1e-12);
+                return w[0].lerp(w[1], t);
+            }
+        }
+        if z < pts[0].z {
+            pts[0]
+        } else {
+            pts[pts.len() - 1]
+        }
+    };
+    let mut world_piths = Vec::new();
+    for frag in &mut frags {
+        frag.recenter();
+        let mut total = DVec3::ZERO;
+        for cut in &frag.cuts {
+            if let SolidCut::Translate { delta } = cut {
+                total += *delta;
+            }
+        }
+        // The sever plane in this fragment's frame, its pith point there, back in the
+        // original stem frame (undo every translate the fragment carries).
+        let body_point = pith_at(&frag.pith, sever_z + total.z);
+        let original = body_point - total;
+        assert!(
+            (original.z - sever_z).abs() < 1e-9,
+            "pith at the sever height: {original}"
+        );
+        world_piths.push(original);
+    }
+    assert!(
+        (world_piths[0] - world_piths[1]).length() < 1e-9,
+        "both sides centre on the same pith: {} vs {}",
+        world_piths[0],
+        world_piths[1]
+    );
+    // And it is the grown tree's pith there (centreline + lean eccentricity), off-axis.
+    let grown = tree.stem_pith_points(0.0, 6.0, DVec3::ZERO);
+    let expect = pith_at(&grown, sever_z);
+    assert!(
+        (world_piths[0] - expect).length() < 1e-9,
+        "the sever rings about the grown pith: {} vs {expect}",
+        world_piths[0]
+    );
+}
+
+#[test]
 fn the_same_seed_grows_the_same_tree() {
     let (forest, _) = forest();
     for species in &forest.species {

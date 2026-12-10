@@ -151,6 +151,7 @@ pub(super) fn standing_stem_solid(
     // promoted stem is the drawn trunk, cut by the notch — the first strike changes nothing
     // visible but the notch (LAWS law 4, deviation tested in creeer_sim::trees::tests).
     let rings = grown.stem_solid_rings(0.0, cut_top, DVec3::ZERO);
+    let pith = grown.stem_pith_points(0.0, cut_top, DVec3::ZERO);
     let mut solid = SolidBody::from_base(
         SolidBase::CurvedStem {
             rings,
@@ -161,6 +162,9 @@ pub(super) fn standing_stem_solid(
         grown.density,
         Some(DVec3::Z),
     );
+    // The grown pith axis (centreline + lean eccentricity), index-aligned with the rings:
+    // carried by the solid and every fragment, so cut faces ring about the same axis.
+    solid.pith = pith;
     if let Some(cut) = existing {
         let r = grown.radius(cut.z);
         for notch in cut.notches(r) {

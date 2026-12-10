@@ -178,7 +178,8 @@ impl ServerWorld {
             // the promoted log is the stem as drawn, not a straightened chord of it. Ring
             // spacing follows the skeleton's own nodes (≤ ~1 m on the trunk limb).
             let rings = tree.stem_solid_rings(part.from, part.to.max(part.from + 0.05), centre);
-            let solid = SolidBody::from_base(
+            let pith = tree.stem_pith_points(part.from, part.to.max(part.from + 0.05), centre);
+            let mut solid = SolidBody::from_base(
                 SolidBase::CurvedStem {
                     rings,
                     sides: STEM_SIDES,
@@ -190,6 +191,7 @@ impl ServerWorld {
                 tree.density,
                 Some(DVec3::Z),
             );
+            solid.pith = pith;
             self.solids
                 .pending
                 .insert(id, (solid.clone(), DQuat::IDENTITY));

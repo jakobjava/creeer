@@ -254,6 +254,10 @@ pub struct SolidSpec {
     pub material: String,
     pub density: f64,
     pub grain: Option<creeer_math::glam::DVec3>,
+    /// The stem's pith axis (body-local points; empty for non-stems). Trailing field:
+    /// pre-pith payloads decode to empty and `from_spec` derives the axis from the base
+    /// rings and the replayed translates instead.
+    pub pith: Vec<creeer_math::glam::DVec3>,
 }
 
 impl SolidBody {
@@ -265,18 +269,26 @@ impl SolidBody {
             material: self.material.clone(),
             density: self.density,
             grain: self.grain,
+            pith: self.pith.clone(),
         }
     }
 
     /// Reconstructs a solid from its compact specification.
     pub fn from_spec(spec: SolidSpec) -> Self {
-        Self::replay(
+        let pith = spec.pith.clone();
+        let mut solid = Self::replay(
             spec.base,
             spec.cuts,
             spec.material,
             spec.density,
             spec.grain,
-        )
+        );
+        // A stored axis wins (it carries the grown eccentricity replay cannot rebuild);
+        // a pre-pith payload keeps the replay-derived ring centres.
+        if !pith.is_empty() {
+            solid.pith = pith;
+        }
+        solid
     }
 }
 
@@ -293,6 +305,7 @@ impl Encode for SolidSpec {
             }
             None => w.u8(0),
         }
+        w.put(&self.pith);
     }
 }
 
@@ -308,12 +321,19 @@ impl Decode for SolidSpec {
             1 => Some(r.get()?),
             _ => return Err(r.error("bad grain flag")),
         };
+        // Trailing pith axis: absent (0 bytes left) in pre-pith payloads.
+        let pith = if r.remaining() > 0 {
+            r.get()?
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             base,
             cuts,
             material,
             density,
             grain,
+            pith,
         })
     }
 }

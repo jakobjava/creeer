@@ -180,6 +180,9 @@ impl SolidBody {
                     material: self.material.clone(),
                     density: self.density,
                     grain: self.grain,
+                    // Fragments keep the parent's pith axis (both sides of the sever show
+                    // the same rings); their own recenter translates it with the cells.
+                    pith: self.pith.clone(),
                     revision: self.revision.wrapping_add(1),
                 }
             })

@@ -104,8 +104,8 @@ fn bark_names_the_species_token_and_cut_faces_are_log_ends() {
             );
             assert_eq!(
                 (v.detail >> 8) & 0xff,
-                Grain::Round as u32,
-                "{}: round grain (end-grain rings)",
+                Grain::EndGrain as u32,
+                "{}: end grain about the stored pith axis",
                 sp.name
             );
         }
