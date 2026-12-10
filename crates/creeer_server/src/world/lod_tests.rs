@@ -153,6 +153,54 @@ fn parked_islands_are_saved_and_loaded() {
     assert_eq!(bytes_of(&loaded, &ids), bytes_of(&w, &ids));
 }
 
+/// A jointed island far away is not parked: parking would drop its bonds (a hinged
+/// trunk would come back hingeless), so jointed islands stay simulated until unjointed.
+#[test]
+fn a_hinged_trunk_far_away_is_not_parked() {
+    use creeer_physics::world::joint::{Joint, Kind};
+    let (mut w, ada, ids) = stack(2);
+    let centre = position(&w, ada);
+    // Settle the far stack asleep, then hinge its crates together and let them sleep again.
+    let asleep = |w: &ServerWorld| {
+        ids.iter()
+            .all(|&id| w.world.bodies[w.index(id).unwrap()].sleep.asleep)
+    };
+    let mut ticks = 0;
+    while !asleep(&w) {
+        run(&mut w, 10, None);
+        ticks += 10;
+        assert!(ticks < 3000, "the far stack never slept");
+    }
+    let (i0, i1) = (w.index(ids[0]).unwrap(), w.index(ids[1]).unwrap());
+    let (p0, p1) = (
+        w.world.bodies[i0].structure.position[0],
+        w.world.bodies[i1].structure.position[0],
+    );
+    let up = p0.normalize();
+    let axis = (p1 - p0).normalize();
+    let reference = up - axis * up.dot(axis);
+    let joint = Joint::new(
+        &w.world,
+        ((i0, 0), Some((i1, 0))),
+        ((p0 + p1) * 0.5, axis, reference),
+        Kind::Ball {
+            cone: None,
+            twist: None,
+        },
+    );
+    w.world.join(joint);
+    let mut ticks = 0;
+    while !asleep(&w) {
+        run(&mut w, 10, None);
+        ticks += 10;
+        assert!(ticks < 3000, "the hinged stack never slept again");
+    }
+    // Far from Ada, over several LOD passes: never parked, its joint kept.
+    run(&mut w, 60, Some(centre));
+    assert_eq!(w.parked().0, 0, "a jointed island was parked");
+    assert_eq!(w.world.joints().len(), 1, "the hinge was dropped");
+}
+
 #[test]
 fn an_offline_players_avatar_is_parked_and_back_when_they_return() {
     let mut w = world();
