@@ -124,7 +124,7 @@ impl State {
         // The heading across the body's up (it may have been left along a changed up).
         self.heading = (self.heading - up * self.heading.dot(up))
             .try_normalize()
-            .unwrap_or_else(|| self.heading);
+            .unwrap_or(self.heading);
         let (back_most, neck_most) = (twist_most(BACK), twist_most(NECK));
         let (mut back_want, mut neck_want) = (0.0, 0.0);
         if let Some(want) = want.and_then(|w| w.reject_from(up).try_normalize()) {
