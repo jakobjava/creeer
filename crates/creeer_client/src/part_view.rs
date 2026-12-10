@@ -187,7 +187,8 @@ pub fn piece(half: DVec3, wooden: bool) -> Form {
 }
 
 /// A key's tone and seed (0–1 each): no two parts alike (`art-style.md` §6, layer 1).
-fn tone_seed(key: u64) -> (f32, f32) {
+/// `pub(crate)` for `solid_view`: a promoted log keeps its rod's tone and seed.
+pub(crate) fn tone_seed(key: u64) -> (f32, f32) {
     let h = key
         .wrapping_add(0x9e37_79b9_7f4a_7c15)
         .wrapping_mul(0xbf58_476d_1ce4_e5b9);

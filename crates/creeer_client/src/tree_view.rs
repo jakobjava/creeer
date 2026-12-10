@@ -6,7 +6,7 @@
 
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::tree_draw::{
-    Placing, TreeInstance, branches, felled_stem, hash_signed, standing_cut_stem,
+    Placing, TreeInstance, branches, felled_stem, standing_cut_stem, standing_tone,
 };
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::Kind;
@@ -324,7 +324,7 @@ fn emit_standing_tree(
 ) {
     let variant = creeer_sim::trees::spine::variant_of(species, t.dbh, t.seed);
     let turn = creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve);
-    let tone = (0.5 + 0.5 * hash_signed(t.seed ^ 0x55)).clamp(0.0, 1.0) as f32;
+    let tone = standing_tone(t.seed);
     let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
     let dbh = t.dbh as f32;
     let height = species.height_at(t.dbh) as f32;
