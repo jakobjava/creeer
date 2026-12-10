@@ -135,9 +135,12 @@
         growth: (ring_width: 0.0028, sapwood: 0.12, bark: 0.006),
         bark: "bark_birch", leaves: "leaves_birch", marks: Some("bark_birch_marks"),
     ),
+    // Oak's wood is oak_green (its own row since the material-law branch; it pointed
+    // at birch_green before). Its branch/foliage biomass equations are still birch's
+    // (Repola 2008) pending an oak fit: see docs/future-improvements.md.
     (
         name: "oak",
-        wood: "birch_green",
+        wood: "oak_green",
         grows: (latitude: (20.0, 62.0), elevation: (5.0, 1300.0), slope: 32.0, grounds: ["soil"]),
         per_m2: 0.011, dbh: (0.24, 0.90), sizes: 1.15,
         height: (2.0, 0.19, 2.0),

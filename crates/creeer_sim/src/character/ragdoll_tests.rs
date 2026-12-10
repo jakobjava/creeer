@@ -81,6 +81,8 @@ fn falling_keeps_momentum_and_angular_momentum() {
 #[test]
 fn a_fallen_ragdoll_comes_to_rest_with_its_joints_held() {
     let mut world = World::new(DT);
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.statics.push(StaticShape::Plane {
         normal: DVec3::Y,
         offset: 0.0,

@@ -11,7 +11,7 @@ use creeer_sim::trees::{Part, Species, Tree};
 /// A point on a skeleton branch at fraction `frac` of its node-along length (scaled tree
 /// frame), with the branch tangent there: where forks leave and foliage hangs, on the
 /// curved branch as drawn — not on its straight base→tip chord.
-fn limb_at(
+fn branch_at(
     branch: &creeer_sim::trees::skeleton::BranchData,
     scale_pt: impl Fn(DVec3) -> DVec3,
     frac: f64,
@@ -107,8 +107,9 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
         if with_forks && species.form.fork_spread > 0.05 && branch.radius >= 0.022 && l > 0.8 {
             // Forks leave the curved branch where the standing skeleton forks them (its
             // tangent there), not off the straight chord.
-            let (fork_base, tangent) =
-                tube.map_or((base + d * (0.48 * l), d), |tb| limb_at(tb, scale_pt, 0.48));
+            let (fork_base, tangent) = tube.map_or((base + d * (0.48 * l), d), |tb| {
+                branch_at(tb, scale_pt, 0.48)
+            });
             let side = tangent.cross(DVec3::Z).try_normalize().unwrap_or(DVec3::X);
             let spread = species.form.fork_spread;
             for (fi, sgn) in [-1.0_f64, 1.0].into_iter().enumerate() {
@@ -135,7 +136,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             }
         }
         let turn = up_the_stem(at.turn) * DQuat::from_rotation_y(branch.azimuth);
-        let hang = tube.map_or(base + d * (0.68 * l), |tb| limb_at(tb, scale_pt, 0.68).0);
+        let hang = tube.map_or(base + d * (0.68 * l), |tb| branch_at(tb, scale_pt, 0.68).0);
         let centre = (at.place)(hang);
         out.foliage.push(Foliage {
             centre,

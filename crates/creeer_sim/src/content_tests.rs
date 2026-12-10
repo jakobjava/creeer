@@ -30,7 +30,8 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     assert!(report.warnings.iter().any(|w| w.contains("ALN(L)")));
     let count = |kind| report.counts.iter().find(|(k, _)| *k == kind).map(|c| c.1);
     assert_eq!(count("species"), Some(1798));
-    assert_eq!(count("materials"), Some(13));
+    // 15: oak_green (oak's own row) and hand (bare-hand surface as data).
+    assert_eq!(count("materials"), Some(15));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
@@ -64,13 +65,14 @@ fn the_example_mod_replaces_adds_and_validates() {
     assert!(report.ok(), "{:#?}", report.errors);
     assert_ne!(data.hash(), Data::base().hash());
     let materials = MaterialTable::from_data(&data).unwrap();
-    assert_eq!(materials.all().len(), 15);
+    // 15 base rows + the example's basalt (its granite and oak replace in place).
+    assert_eq!(materials.all().len(), 16);
     // Replaced in place (same position), new ones after.
     let granite = materials.get("granite").unwrap();
     assert!((granite.youngs_modulus.at(20.0) - 60e9).abs() < 1.0);
     assert_eq!(materials.all()[8].id, "granite");
     assert_eq!(materials.all()[13].id, "oak_green");
-    assert_eq!(materials.all()[14].id, "basalt");
+    assert_eq!(materials.all()[15].id, "basalt");
     // A new rock goes after the base's, so the base's rocks keep their terrain ids.
     let base_rocks = RockTable::from_data(&Data::base()).unwrap();
     let rocks = RockTable::from_data(&data).unwrap();
@@ -120,9 +122,19 @@ fn the_validator_catches_each_kind_of_broken_data() {
     let material = std::fs::read_to_string(repository("tests/packs/example/materials/rocks.ron"))
         .unwrap()
         .replace("\"2900 kg/m^3\"", "\"2900 kg\"");
-    one_error(
-        &broken("units", &[("materials/rocks.ron", &material)]),
-        &["units: materials/rocks.ron"],
+    // Two errors: the load failure itself, plus the friction checks reported
+    // unchecked rather than silently skipped (review minor 9).
+    let errors = broken("units", &[("materials/rocks.ron", &material)]);
+    assert_eq!(errors.len(), 2, "{errors:#?}");
+    assert!(
+        errors[0].contains("units: materials/rocks.ron"),
+        "{:?}",
+        errors[0]
+    );
+    assert!(
+        errors[1].contains("friction pairs unchecked"),
+        "{:?}",
+        errors[1]
     );
     // A rock of a mineral no pack has.
     let rock = r##"[(name: "fakeite", color: "#000000", porosity: 0.0, minerals: [("unobtainium", 1.0)])]"##;

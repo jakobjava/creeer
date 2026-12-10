@@ -108,6 +108,16 @@ pub enum ServerMessage {
     Round(u32),
     /// Composable mechanical power primitives and belts in the world (G3.1, ADR-0045).
     Mech(super::MechNetState),
+    /// One change to an editable solid (ADR-0057, rule e): the
+    /// `SolidCut` bytes (as `creeer_sim::solid::codec` writes them) that
+    /// took entity `entity` from revision `revision - 1` to `revision`.
+    /// A client whose revision does not follow asks for the whole shape
+    /// (`Command::WantSolid`) instead of applying it.
+    SolidCut {
+        entity: EntityId,
+        revision: u32,
+        cut: Vec<u8>,
+    },
 }
 
 /// An entity's age as a client draws it: its exposure (years of weathering) as of network
@@ -288,6 +298,16 @@ impl Encode for ServerMessage {
                 w.u8(20);
                 w.put(mech);
             }
+            Self::SolidCut {
+                entity,
+                revision,
+                cut,
+            } => {
+                w.u8(22);
+                w.put(entity);
+                w.u32(*revision);
+                w.bytes_with_length(cut);
+            }
         }
     }
 }
@@ -363,6 +383,11 @@ impl Decode for ServerMessage {
             18 => Self::Trees(r.get()?),
             19 => Self::Round(r.u32()?),
             20 => Self::Mech(r.get()?),
+            22 => Self::SolidCut {
+                entity: r.get()?,
+                revision: r.u32()?,
+                cut: r.bytes_with_length()?.to_vec(),
+            },
             _ => return Err(r.error("unknown server message")),
         })
     }

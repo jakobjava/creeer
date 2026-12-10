@@ -1,5 +1,5 @@
 //! Oriented kerf/crack patch rectangles for `super::plan_cut` (audit M1,
-//! ADR-00XX): a bounded patch sized by the plan's own reach and split
+//! ADR-0052): a bounded patch sized by the plan's own reach and split
 //! width along the blade axes, never an infinite plane and never a
 //! square rotated arbitrarily in the cut plane.
 
@@ -28,6 +28,15 @@ pub(super) fn saw_extent(
 /// Cleave crack patch: `reach` along the grain centred on the wedge and
 /// `split_width` deep along `into` from it, so the patch area equals the
 /// budgeted fracture area (`reach * split_width`) by construction.
+///
+/// The depth offset is applied only across the grain: for an end-grain
+/// strike `into` is parallel to the grain, and offsetting the centre by
+/// `split_width/2` along `into` would slide the patch along its own
+/// grain axis by more than its half-reach — detaching it from the hit
+/// (review 2 blocker: section at the hit unchanged, repeat blows
+/// no-ops). Decomposed into the patch axes, the centre keeps the hit's
+/// grain coordinate exactly and extends `split_width` from the hit
+/// toward `into`'s across-grain side.
 pub(super) fn cleave_extent(
     hit_point: DVec3,
     into: DVec3,
@@ -45,11 +54,12 @@ pub(super) fn cleave_extent(
                 .normalize_or_zero()
                 .max_or_any(into),
         );
+    let across = cleave_normal.cross(along);
     PlaneExtent {
-        center: hit_point + into * (split_width * 0.5),
+        center: hit_point + across * (into.dot(across) * split_width * 0.5),
         along,
         half_along: reach * 0.5,
-        across: cleave_normal.cross(along),
+        across,
         half_across: split_width * 0.5,
     }
 }

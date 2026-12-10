@@ -9,8 +9,7 @@ use inputs::SAME_WALK;
 fn back<T: Encode + Decode + PartialEq + std::fmt::Debug>(m: &T) {
     let bytes = to_bytes(m);
     assert_eq!(&from_bytes::<T>(&bytes).unwrap(), m);
-    // Cut short or with a byte too many: refused (but a snapshot, tag 6, is the rest of its
-    // packet whatever its length: the snapshot's own decoder checks it).
+    // Cut short/with a byte too many: refused (snapshot tag 6 excepted).
     if bytes.first() == Some(&6) {
         return;
     }
@@ -222,12 +221,17 @@ fn server_messages_read_back() {
         at: DVec3::new(-1.0, 0.5, 3.0),
         missed: true,
     });
+    back(&ServerMessage::SolidCut {
+        entity: EntityId(2),
+        revision: 2,
+        cut: vec![0u8; 98],
+    });
     back(&ServerMessage::Refusal("fits no pocket".into()));
     // Six hours of 60 Hz ticks later, a year more.
     assert!((age.exposure_at(1200.0 + 6.0 * 3600.0 * 60.0, 60) - 2.5).abs() < 1e-9);
     assert!(
         (age.exposure_at(0.0, 60) - 1.5).abs() < 1e-12,
-        "never before it was told"
+        "never before told"
     );
     back(&ServerMessage::Edits {
         first: 17,

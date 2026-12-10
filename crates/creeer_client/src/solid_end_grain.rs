@@ -7,7 +7,7 @@
 //! fragment centroids).
 
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_sim::solid::{SolidBase, SolidBody};
+use creeer_sim::solid::{Shape, SolidBase, SolidBody};
 
 /// A stem solid's pith polyline in canonical coordinates, with its ring radii.
 pub(crate) struct EndGrainFrame {
@@ -18,18 +18,50 @@ pub(crate) struct EndGrainFrame {
 }
 
 impl EndGrainFrame {
-    /// The frame for `solid` under canonical turn `turn`, if it is a stem carrying a pith
-    /// axis aligned with its base rings.
+    /// The frame for `solid` under canonical turn `turn`, if it carries a pith axis.
+    /// Radii come from the recipe rings when the solid is still its recipe; for an edited
+    /// (cells) stem they are derived from the cell vertices near each pith point (the
+    /// frustum rings' vertices, within a few millimetres of the true surface radius).
     pub(crate) fn new(solid: &SolidBody, turn: DQuat) -> Option<Self> {
-        let SolidBase::CurvedStem { rings, .. } = &solid.base else {
+        if solid.pith.is_empty() {
             return None;
+        }
+        let radii: Vec<f64> = match &solid.shape {
+            Shape::Recipe(SolidBase::CurvedStem { rings, .. })
+                if rings.len() == solid.pith.len() =>
+            {
+                rings.iter().map(|r| r.radius).collect()
+            }
+            _ => {
+                let grain = solid.grain?;
+                let cells = solid.cells();
+                solid
+                    .pith
+                    .iter()
+                    .map(|&p| {
+                        let along = p.dot(grain);
+                        let mut best = 0.0f64;
+                        for cell in cells.iter() {
+                            for &v in &cell.vertices {
+                                if (v.dot(grain) - along).abs() > 0.3 {
+                                    continue;
+                                }
+                                let off = v - p;
+                                let perp = off - grain * off.dot(grain);
+                                best = best.max(perp.length());
+                            }
+                        }
+                        if best > 0.0 { best } else { 0.008 }
+                    })
+                    .collect()
+            }
         };
-        if solid.pith.is_empty() || solid.pith.len() != rings.len() {
+        if radii.len() != solid.pith.len() {
             return None;
         }
         Some(Self {
             pts: solid.pith.iter().map(|&p| turn * p).collect(),
-            radii: rings.iter().map(|r| r.radius).collect(),
+            radii,
         })
     }
 

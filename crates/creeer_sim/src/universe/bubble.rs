@@ -63,9 +63,19 @@ pub struct Bubble {
 
 impl Bubble {
     /// An empty bubble on the surface of `body`, stepped by `dt`.
-    pub fn on_surface(body: BodyRef, dt: f64, ground: Option<Arc<dyn Ground>>, t: f64) -> Self {
+    pub fn on_surface(
+        body: BodyRef,
+        dt: f64,
+        ground: Option<Arc<dyn Ground>>,
+        t: f64,
+        densities: Option<&crate::items::kit::Densities>,
+    ) -> Self {
         let mut world = World::new(dt);
-        world.static_friction = 0.7;
+        // The fixed surface's pair-table values, from pack data (none loaded:
+        // frictionless fixed geometry).
+        if let Some(d) = densities {
+            d.apply_ground(&mut world);
+        }
         world.ground = ground;
         Self {
             world,

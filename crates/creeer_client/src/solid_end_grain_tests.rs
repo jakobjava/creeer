@@ -59,6 +59,7 @@ fn both_sides_of_a_cut_ring_about_the_same_pith() {
             rings: rings.clone(),
             sides: 20,
             bark: true,
+            r#gen: creeer_sim::solid::STEM_GEN,
         },
         sp.wood.clone(),
         tree.density,
@@ -78,14 +79,9 @@ fn both_sides_of_a_cut_ring_about_the_same_pith() {
     let turn = grain_to_up(DVec3::Z);
     let mut originals = Vec::new();
     for frag in &mut frags {
-        frag.recenter();
+        // Recenter shifts cells and pith by -centroid; undo it to return to the stem frame.
+        let total = -frag.recenter();
         let frame = EndGrainFrame::new(frag, turn).expect("a stem frame");
-        let mut total = DVec3::ZERO;
-        for cut in &frag.cuts {
-            if let SolidCut::Translate { delta } = cut {
-                total += *delta;
-            }
-        }
         // Canonical along = body z (grain +Z → canonical +Y, heights preserved).
         let (centre, outer_r) = frame.at(sever_z + total.z);
         let body_point = turn.conjugate() * centre;
@@ -167,6 +163,7 @@ fn promoted_surface_matches_the_rendered_mesh_vertices() {
                 rings,
                 sides: 20,
                 bark: true,
+                r#gen: creeer_sim::solid::STEM_GEN,
             },
             sp.wood.clone(),
             sp.density,

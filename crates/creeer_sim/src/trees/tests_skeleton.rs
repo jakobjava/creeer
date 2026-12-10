@@ -26,6 +26,7 @@ fn the_promoted_stem_solid_stands_on_the_skeleton_centreline() {
                     rings,
                     sides: 20,
                     bark: true,
+                    r#gen: crate::solid::STEM_GEN,
                 },
                 species.wood.clone(),
                 tree.density,
@@ -132,6 +133,7 @@ fn both_sides_of_a_cut_on_the_same_pith_axis() {
             rings: rings.clone(),
             sides: 20,
             bark: true,
+            r#gen: crate::solid::STEM_GEN,
         },
         spruce.wood.clone(),
         tree.density,
@@ -145,15 +147,9 @@ fn both_sides_of_a_cut_on_the_same_pith_axis() {
     let bytes = w.finish();
     let decoded: crate::solid::codec::SolidSpec = Reader::new(&bytes).get().expect("spec");
     assert_eq!(SolidBody::from_spec(decoded).pith, solid.pith);
-    // Pre-pith payload (empty axis, trailing varint chopped): axis derived from rings.
-    let mut old_solid = solid.clone();
-    old_solid.pith.clear();
-    let mut w = Writer::new();
-    w.put(&old_solid.spec());
-    let mut short = w.finish();
-    short.pop();
-    let old: crate::solid::codec::SolidSpec = Reader::new(&short).get().expect("old spec");
-    assert!(old.pith.is_empty());
+    // Pre-pith payload (empty axis, as a v18 save decodes): axis derived from rings.
+    let mut old = solid.spec();
+    old.pith.clear();
     let derived = SolidBody::from_spec(old).pith;
     assert_eq!(derived.len(), rings.len());
     for (d, r) in derived.iter().zip(&rings) {
@@ -188,15 +184,11 @@ fn both_sides_of_a_cut_on_the_same_pith_axis() {
     };
     let mut world_piths = Vec::new();
     for frag in &mut frags {
-        frag.recenter();
-        let mut total = DVec3::ZERO;
-        for cut in &frag.cuts {
-            if let SolidCut::Translate { delta } = cut {
-                total += *delta;
-            }
-        }
+        // Recenter shifts cells and pith by -centroid (the commit's pose compensation).
+        let centroid = frag.recenter();
+        let total = -centroid;
         // The sever plane in this fragment's frame, its pith point there, back in the
-        // original stem frame (undo every translate the fragment carries).
+        // original stem frame (undo the recenter shift).
         let body_point = pith_at(&frag.pith, sever_z + total.z);
         let original = body_point - total;
         assert!(

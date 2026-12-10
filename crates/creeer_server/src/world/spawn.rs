@@ -1,9 +1,8 @@
 //! Where avatars first appear: flat land at a temperate latitude (G1.3i).
 
-use super::solids::STEM_SIDES;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
-use creeer_sim::solid::{SolidBase, SolidBody};
+use creeer_sim::solid::{STEM_GEN, STEM_SIDES, SolidBase, SolidBody};
 use creeer_terrain::Terrain;
 
 /// A point on the ground of `terrain`: on land between 300 and 1500 m, at a temperate latitude
@@ -139,7 +138,9 @@ impl super::ServerWorld {
 }
 
 /// Builds the lower curved-stem [`SolidBody`] for a standing tree, replaying any pre-existing
-/// notches from `existing` (e.g. `notch_tree` or save restore) so the 3D geometry matches.
+/// notches from `existing` (e.g. `notch_tree`) so the 3D geometry matches: the grown
+/// skeleton's rings and pith axis (see the body). Save restore of carved stems comes from
+/// their saved specs; only pre-v18 migration replays the legacy summary (`save/solids.rs`).
 pub(super) fn standing_stem_solid(
     grown: &creeer_sim::trees::Tree,
     wood: &str,
@@ -150,6 +151,8 @@ pub(super) fn standing_stem_solid(
     // The skeleton's own centreline and mean surface radii (bow, gnarl, root flare): the
     // promoted stem is the drawn trunk, cut by the notch — the first strike changes nothing
     // visible but the notch (LAWS law 4, deviation tested in creeer_sim::trees::tests).
+    // (The save migration in `save/solids.rs` keeps its own pinned legacy replay for
+    // pre-v18 saves; runtime stems are the grown skeleton's, pith axis included.)
     let rings = grown.stem_solid_rings(0.0, cut_top, DVec3::ZERO);
     let pith = grown.stem_pith_points(0.0, cut_top, DVec3::ZERO);
     let mut solid = SolidBody::from_base(
@@ -157,13 +160,12 @@ pub(super) fn standing_stem_solid(
             rings,
             sides: STEM_SIDES,
             bark: true,
+            r#gen: STEM_GEN,
         },
         wood.to_string(),
         grown.density,
         Some(DVec3::Z),
     );
-    // The grown pith axis (centreline + lean eccentricity), index-aligned with the rings:
-    // carried by the solid and every fragment, so cut faces ring about the same axis.
     solid.pith = pith;
     if let Some(cut) = existing {
         let r = grown.radius(cut.z);

@@ -149,6 +149,15 @@ impl Session {
         self.spawned.contains(&id) || self.pending.contains(&id)
     }
 
+    /// Every entity the client has (or is about to have): for dropping
+    /// derived caches of solids no client holds (rule d).
+    pub fn held_ids(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.spawned
+            .iter()
+            .copied()
+            .chain(self.pending.iter().copied())
+    }
+
     /// Where the client looks from: its avatar, or where avatars appear.
     fn centre(&self, world: &ServerWorld) -> DVec3 {
         self.avatar
@@ -282,6 +291,18 @@ impl Session {
     pub fn plastic(&mut self, id: EntityId, change: &Plastic) {
         if self.has(id) {
             self.queue(&ServerMessage::Plastic(id, change.clone()));
+        }
+    }
+
+    /// Queues one solid change message (rule e), if the client has the
+    /// solid: (entity, revision after the cut, encoded `SolidCut`).
+    pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut: Vec<u8>) {
+        if self.has(id) {
+            self.queue(&ServerMessage::SolidCut {
+                entity: id,
+                revision,
+                cut,
+            });
         }
     }
 

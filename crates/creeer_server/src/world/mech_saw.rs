@@ -39,7 +39,7 @@ impl ServerWorld {
             }
             // Take ownership of an existing solid instead of cloning it per hit; a first
             // promotion returns the clone `ensure_solid` itself keeps staged. The staged
-            // frame alignment (`align`, audit C6/ADR-00XX) joins the body orientation
+            // frame alignment (`align`, audit C6/ADR-0052) joins the body orientation
             // for every world<->local transform below and is consumed by `commit_solid`.
             let owned = self.solids.bodies.remove(&id);
             let was_owned = owned.is_some();
@@ -72,11 +72,11 @@ impl ServerWorld {
                     continue;
                 }
             }
-            // The disc's box as an oriented patch (audit M1/ADR-00XX): half-width the
+            // The disc's box as an oriented patch (audit M1/ADR-0052): half-width the
             // blade radius on both in-plane axes, the square patch that bounded the
             // disc before oriented extents existed.
             let along = plane_n.any_orthonormal_vector();
-            let res = solid.apply(SolidCut::Plane {
+            let saw_cut = SolidCut::Plane {
                 point: plane_pt,
                 normal: plane_n,
                 kerf,
@@ -88,7 +88,8 @@ impl ServerWorld {
                     half_across: blade_r,
                 }),
                 surface: FaceSurface::CutWood,
-            });
+            };
+            let res = solid.apply(saw_cut.clone());
             if !res.changed {
                 if was_owned {
                     self.solids.bodies.insert(id, solid);
@@ -101,7 +102,7 @@ impl ServerWorld {
             if dust_mass > 1e-4 {
                 self.lay_sawdust(&mat, density, dust_mass, blade_pos);
             }
-            let count = self.commit_solid(id, solid);
+            let count = self.commit_solid(id, solid, Some(saw_cut));
             if count >= 2 {
                 for av in self.avatars() {
                     if let Some(i) = self.index(av)
