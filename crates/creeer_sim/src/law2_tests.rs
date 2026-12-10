@@ -68,6 +68,11 @@ fn invented_materials_load_from_data_only() {
     let breaks = rock.breaks.expect("grain and fracture energy");
     approx(breaks.grain, 1.5e-3, 1e-12);
     approx(breaks.fracture_energy, 38.0, 1e-9);
+    // Its tougher twin differs only in fracture energy (the ignored test's second stone).
+    let tougher = &rocks.rocks[usize::from(rocks.rock("invented stone, tougher").unwrap())];
+    approx(tougher.density, rock.density, 1e-9);
+    assert_eq!(tougher.strength, rock.strength);
+    approx(tougher.breaks.expect("breaks").fracture_energy, 80.0, 1e-9);
     let densities = Densities::from_data(&data).unwrap();
     approx(densities.hardness("invented stone").unwrap(), 8.2e9, 1e6);
     assert_eq!(densities.across("invented_wood"), Some(6.8e6));
@@ -89,9 +94,9 @@ fn invented_materials_load_from_data_only() {
     );
 }
 
-/// A straight invented-wood stem segment (0.24 m across, grain along Z), as a grown
-/// species' stem would be handed to the solid engine.
-fn invented_stem() -> SolidBody {
+/// A straight invented-wood stem segment (0.24 m across, grain along Z, at the pack's
+/// wood density), as a grown species' stem would be handed to the solid engine.
+fn invented_stem(density: f64) -> SolidBody {
     SolidBody::from_base(
         SolidBase::CurvedStem {
             rings: vec![
@@ -108,7 +113,7 @@ fn invented_stem() -> SolidBody {
             bark: true,
         },
         "invented_wood",
-        950.0,
+        density,
         Some(DVec3::Z),
     )
 }
@@ -117,9 +122,11 @@ fn invented_stem() -> SolidBody {
 fn invented_wood_drives_every_cut_shape_and_the_section_check() {
     let data = law2_data();
     let densities = Densities::from_data(&data).unwrap();
+    let materials = MaterialTable::from_data(&data).unwrap();
+    let wood = materials.get("invented_wood").unwrap();
     let across = densities.across("invented_wood").unwrap();
     let mat = WorkMaterial::wood(across);
-    let log = invented_stem();
+    let log = invented_stem(wood.density);
     let hit = log
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("side hit");
@@ -187,8 +194,20 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
     approx(intact.area, decagon, decagon * 0.02);
     let load_at = intact.centroid + DVec2::new(0.04, 0.0);
     let load = 20_000.0;
-    let invented_use = intact.utilisation(load, load_at, 68e6, 34e6);
-    let spruce_use = intact.utilisation(load, load_at, 41e6, 18.8e6);
+    // Both woods' section strengths come from their pack entries (bending = ultimate at
+    // 20 °C, compression alongside), as the species loader resolves them.
+    let spruce = materials.get("spruce_green").unwrap();
+    let strengths = |m: &creeer_materials::engineering::Material| {
+        (
+            m.ultimate_strength.at(20.0),
+            m.compressive_strength
+                .unwrap_or_else(|| m.ultimate_strength.at(20.0)),
+        )
+    };
+    let (bend_i, comp_i) = strengths(wood);
+    let (bend_s, comp_s) = strengths(spruce);
+    let invented_use = intact.utilisation(load, load_at, bend_i, comp_i);
+    let spruce_use = intact.utilisation(load, load_at, bend_s, comp_s);
     assert!(invented_use.is_finite() && spruce_use.is_finite());
     assert!(
         invented_use < spruce_use,
@@ -201,7 +220,11 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
         notched.area,
         intact.area
     );
-    assert!(notched.utilisation(load, load_at, 68e6, 34e6).is_finite());
+    assert!(
+        notched
+            .utilisation(load, load_at, bend_i, comp_i)
+            .is_finite()
+    );
 }
 
 #[test]
@@ -257,50 +280,57 @@ fn invented_stone_chips_under_a_hard_striker_only() {
 #[ignore = "law 2 debt: WorkMaterial::wood hardcodes hardness 3.5e7 Pa and cleave = 8% of across (solid/work.rs); wood data has no hardness or cleavage field, so an invented wood's own hardness cannot reach plan_cut"]
 fn invented_wood_hardness_from_its_data_reaches_plan_cut() {
     let data = law2_data();
+    let densities = Densities::from_data(&data).unwrap();
     let wood = MaterialTable::from_data(&data)
         .unwrap()
         .get("invented_wood")
         .unwrap()
         .clone();
     let mat = WorkMaterial::wood(wood.across.unwrap());
-    // When the data carries the wood's hardness (invented here as 90 MPa, a dense
-    // hardwood's), this must be that value arriving from the pack, not the constant.
-    assert_eq!(mat.hardness, 9.0e7);
+    // The wood's hardness as the packs already derive it for tools (Densities: three
+    // times the tensile strength, Tabor 1951 — 204 MPa for the invented wood). When
+    // WorkMaterial::wood takes the material's hardness from its data, this pack-derived
+    // value is what must arrive, not the 35 MPa constant. (If the constructor gains a
+    // hardness parameter, pass this same value.)
+    assert_eq!(mat.hardness, densities.hardness("invented_wood").unwrap());
 }
 
 #[test]
 #[ignore = "law 2 debt: plan_cut's stone branch spends only compressive strength (solid/work.rs); a rock's fracture_energy (Breaks) never reaches it, so invented stones differing only in fracture energy would plan identical chips"]
 fn invented_stone_fracture_energy_reaches_the_chip_plan() {
     let data = law2_data();
-    let rocks = RockTable::from_data(&data).unwrap();
-    let rock = &rocks.rocks[usize::from(rocks.rock("invented stone").unwrap())];
-    let breaks = rock.breaks.expect("fracture energy");
-    assert_eq!(breaks.fracture_energy, 38.0);
-    // Two stones identical but for fracture energy must not plan the same chip once
-    // plan_cut takes the fracture energy; today both spans below are the strength-only
-    // plan, so this asserts the difference the debt hides.
     let densities = Densities::from_data(&data).unwrap();
-    let hardness = densities.hardness("invented stone").unwrap();
-    let strength = 175e6;
-    let lump = SolidBody::from_base(
-        SolidBase::Lump {
-            half: DVec3::splat(0.10),
-            surface: FaceSurface::Natural,
-        },
-        "invented stone",
-        rock.density,
-        None,
-    );
-    let hit = lump
-        .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
-        .expect("lump hit");
-    let tool = WorkTool {
-        profile: ContactProfile::Blunt { tip_radius: 0.015 },
-        hardness: 12e9,
-        energy: 40.0,
-    };
-    let span = |m: WorkMaterial| {
-        let plan = plan_cut(&lump, m, hit, DVec3::NEG_X, DVec3::Y, tool).expect("chip");
+    let rocks = RockTable::from_data(&data).unwrap();
+    // The chip span one pack rock plans under a striker half again as hard as the rock.
+    // When WorkMaterial::stone gains the fracture energy, this helper passes
+    // `breaks.fracture_energy` (38 against 80 J/m2 in the pack); the assertions below
+    // then judge the plumbing unchanged: a costlier crack surface (more J per m2 of new
+    // crack, as in making's knap law) must plan the smaller chip for the same blow.
+    let chip_span = |rock_name: &str| {
+        let rock = &rocks.rocks[usize::from(rocks.rock(rock_name).unwrap())];
+        let Strength::Solid { compressive } = rock.strength else {
+            panic!("solid rock");
+        };
+        let hardness = densities.hardness(rock_name).unwrap();
+        let mat = WorkMaterial::stone(hardness, compressive);
+        let lump = SolidBody::from_base(
+            SolidBase::Lump {
+                half: DVec3::splat(0.10),
+                surface: FaceSurface::Natural,
+            },
+            rock_name,
+            rock.density,
+            None,
+        );
+        let hit = lump
+            .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
+            .expect("lump hit");
+        let tool = WorkTool {
+            profile: ContactProfile::Blunt { tip_radius: 0.015 },
+            hardness: hardness * 1.5,
+            energy: 40.0,
+        };
+        let plan = plan_cut(&lump, mat, hit, DVec3::NEG_X, DVec3::Y, tool).expect("chip");
         let SolidCut::Plane {
             extent: Some((_, span)),
             ..
@@ -310,7 +340,10 @@ fn invented_stone_fracture_energy_reaches_the_chip_plan() {
         };
         span
     };
-    let invented = span(WorkMaterial::stone(hardness, strength));
-    let tougher = span(WorkMaterial::stone(hardness, strength));
-    assert_ne!(invented, tougher, "fracture energy must change the chip");
+    let plain = chip_span("invented stone");
+    let tougher = chip_span("invented stone, tougher");
+    assert!(
+        tougher < plain,
+        "fracture energy must shrink the chip: tougher {tougher} vs plain {plain}"
+    );
 }

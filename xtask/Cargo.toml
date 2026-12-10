@@ -10,6 +10,9 @@ publish = false
 # `art --check` compares models as geometry (G1.3b).
 creeer_art.workspace = true
 creeer_data.workspace = true
+# `deps` reads `cargo metadata`'s resolved package graph (LAWS.md law 12).
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -4,18 +4,18 @@
 //! The simulation crates — creeer_sim, creeer_physics (the solver crate), creeer_building,
 //! creeer_terrain, creeer_materials and creeer_math — must not depend on the client, the
 //! server, or their presentation and transport crates (creeer_client, creeer_render,
-//! creeer_ui, creeer_audio, creeer_net, creeer_server), in any dependency table of their
-//! `Cargo.toml` (normal, dev, build, or target-specific). Reading the manifests directly
-//! keeps this independent of cargo's own resolution.
+//! creeer_ui, creeer_audio, creeer_net, creeer_server).
 //!
-//! The parser is deliberately small: sections are tracked, dependency names (including a
-//! renamed `package = "..."`) collected, comments outside strings stripped. It does not
-//! evaluate `cfg` expressions — a target-specific dependency on a forbidden crate still
-//! counts, which is the safe direction for a law check.
+//! The graph comes from `cargo metadata --format-version 1 --no-deps`: cargo's own
+//! resolution, so every dependency is seen under its real package name with its kind
+//! (normal/dev/build) and target, however the manifest spelled it — renamed tables
+//! (`alias = { package = "creeer_net" }`), dotted dep tables, and target-prefixed tables
+//! (`[target.'cfg(windows)'.dependencies.creeer_ui]`) all resolve before we look. A
+//! hand-rolled manifest-text parser missed the last two shapes (REVIEW.md blockers 1–2);
+//! the resolved graph cannot miss a spelling, because cargo itself parsed it.
 
-use std::collections::BTreeSet;
-use std::path::Path;
-use std::process::ExitCode;
+use serde::Deserialize;
+use std::process::{Command, ExitCode};
 
 /// The simulation crates (creeer_physics is the unified solver crate).
 const SIM_CRATES: [&str; 6] = [
@@ -37,6 +37,32 @@ const FORBIDDEN: [&str; 6] = [
     "creeer_net",
 ];
 
+/// The parts of `cargo metadata` output the check reads. `name` on a dependency is always
+/// the real package name (a rename is carried separately in `rename`), and `target` holds
+/// the cfg expression for target-specific dependencies.
+#[derive(Debug, Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Package {
+    name: String,
+    #[serde(default)]
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Dependency {
+    name: String,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    rename: Option<String>,
+    #[serde(default)]
+    target: Option<String>,
+}
+
 /// `cargo xtask deps`: the check itself.
 pub fn task(args: &[&str]) -> ExitCode {
     match args {
@@ -51,17 +77,17 @@ pub fn task(args: &[&str]) -> ExitCode {
 
 /// True if no simulation crate depends on a forbidden crate.
 pub fn check() -> bool {
-    let mut tables = Vec::new();
-    let mut problems = Vec::new();
-    for krate in SIM_CRATES {
-        let path = Path::new("crates").join(krate).join("Cargo.toml");
-        match std::fs::read_to_string(&path) {
-            Ok(text) => tables.push((krate.to_owned(), text)),
-            Err(e) => problems.push(format!("{}: cannot read: {e}", path.display())),
+    match metadata() {
+        Ok(meta) => report(&violations(&meta.packages)),
+        Err(e) => {
+            eprintln!("dependency direction: {e}");
+            false
         }
     }
-    problems.extend(violations(&tables));
-    for p in &problems {
+}
+
+fn report(problems: &[String]) -> bool {
+    for p in problems {
         eprintln!("dependency direction: {p}");
     }
     if problems.is_empty() {
@@ -80,252 +106,171 @@ pub fn check() -> bool {
     }
 }
 
-/// One line per forbidden dependency found in the given manifests.
-fn violations(tables: &[(String, String)]) -> Vec<String> {
+/// Runs the same cargo binary that invoked us, so the pinned toolchain resolves the graph.
+fn metadata() -> Result<Metadata, String> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let out = Command::new(&cargo)
+        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .output()
+        .map_err(|e| format!("running `{cargo} metadata`: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "`cargo metadata` failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("parsing `cargo metadata` output: {e}"))
+}
+
+/// One line per forbidden edge from a simulation crate, with its kind and target.
+fn violations(packages: &[Package]) -> Vec<String> {
     let mut out = Vec::new();
-    for (krate, text) in tables {
-        for dep in dependencies(text) {
-            if FORBIDDEN.contains(&dep.as_str()) {
-                out.push(format!("{krate} depends on {dep}"));
+    for package in packages {
+        if !SIM_CRATES.contains(&package.name.as_str()) {
+            continue;
+        }
+        for dep in &package.dependencies {
+            if !FORBIDDEN.contains(&dep.name.as_str()) {
+                continue;
             }
+            let kind = dep.kind.as_deref().unwrap_or("normal");
+            let target = dep
+                .target
+                .as_deref()
+                .map_or_else(String::new, |t| format!(", target {t}"));
+            let alias = dep
+                .rename
+                .as_deref()
+                .map_or_else(String::new, |r| format!(" (as {r})"));
+            out.push(format!(
+                "{} depends on {}{} ({kind}{target})",
+                package.name, dep.name, alias
+            ));
         }
     }
     out
-}
-
-/// The dependency names in one `Cargo.toml` text, renamed packages resolved.
-fn dependencies(text: &str) -> BTreeSet<String> {
-    let mut deps = BTreeSet::new();
-    let mut in_deps = false;
-    // A dependency whose table spans lines (`dep = {\n workspace = true }` split over
-    // lines) is collected when its braces balance.
-    let mut pending = String::new();
-    for raw in text.lines() {
-        let line = strip_comment(raw).trim().to_owned();
-        if pending.is_empty() && line.starts_with('[') && line.ends_with(']') {
-            let header = line.trim_matches(|c| c == '[' || c == ']');
-            in_deps = is_dep_section(header);
-            // `[dependencies.creeer_net]`: the dep is in the header itself, and its body
-            // lines (`path = ...`) are its fields, not further dependencies.
-            if let Some(name) = header_dep(header) {
-                deps.insert(name);
-                in_deps = false;
-            }
-            continue;
-        }
-        if !in_deps {
-            continue;
-        }
-        pending.push_str(&line);
-        pending.push(' ');
-        if brace_depth(&pending) <= 0 {
-            if let Some(name) = dep_name(&pending) {
-                deps.insert(name);
-            }
-            pending.clear();
-        }
-    }
-    deps
-}
-
-const DEP_KINDS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
-
-/// Is the section header a dependency table (`[dependencies]`, `[target.'cfg(..)'.dev-dependencies]`, ...)?
-fn is_dep_section(header: &str) -> bool {
-    let segs = segments(header);
-    segs.last()
-        .is_some_and(|last| DEP_KINDS.contains(&last.as_str()))
-        || segs
-            .first()
-            .is_some_and(|first| DEP_KINDS.contains(&first.as_str()))
-}
-
-/// The dependency named by a dotted header (`[dependencies.creeer_net]`), if any.
-fn header_dep(header: &str) -> Option<String> {
-    let segs = segments(header);
-    if segs.len() >= 2 && DEP_KINDS.contains(&segs[0].as_str()) {
-        Some(segs[1].to_owned())
-    } else {
-        None
-    }
-}
-
-/// Dotted-header segments, quotes stripped (`target.'cfg(unix)'.dependencies` → 3 segments;
-/// the cfg segment keeps its parentheses, which no rule below mistakes for a dep kind).
-fn segments(header: &str) -> Vec<String> {
-    header
-        .split('.')
-        .map(|s| s.trim().trim_matches(|c| c == '"' || c == '\'').to_owned())
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
-/// The crate name of one dependency entry (`name = ...`, honouring `package = "real"`).
-fn dep_name(entry: &str) -> Option<String> {
-    let (key, value) = entry.split_once('=')?;
-    // `creeer_math.workspace = true` names the dependency in the key's first segment.
-    let key = key
-        .trim()
-        .split('.')
-        .next()?
-        .trim()
-        .trim_matches(|c| c == '"' || c == '\'');
-    if key.is_empty() {
-        return None;
-    }
-    // A renamed dependency: `alias = { package = "creeer_net", ... }`.
-    let mut rest = value;
-    while let Some((_, after)) = rest.split_once("package") {
-        let after = after.trim_start();
-        if let Some(v) = after.strip_prefix('=') {
-            let v = v.trim_start();
-            if let Some(name) = quoted(v) {
-                return Some(name);
-            }
-        }
-        rest = after;
-    }
-    Some(key.to_owned())
-}
-
-/// The string at the start of `s` (`"..."` or `'...'`), without quotes.
-fn quoted(s: &str) -> Option<String> {
-    let q = s.chars().next()?;
-    if q != '"' && q != '\'' {
-        return None;
-    }
-    let end = s[1..].find(q)?;
-    Some(s[1..1 + end].to_owned())
-}
-
-/// Net `{` minus `}` outside strings; multiline tables complete at zero.
-fn brace_depth(s: &str) -> i32 {
-    let mut depth = 0;
-    let mut quote: Option<char> = None;
-    let mut prev = '\0';
-    for c in s.chars() {
-        match quote {
-            Some(q) => {
-                if c == q && prev != '\\' {
-                    quote = None;
-                }
-            }
-            None => match c {
-                '"' | '\'' => quote = Some(c),
-                '{' => depth += 1,
-                '}' => depth -= 1,
-                _ => {}
-            },
-        }
-        prev = c;
-    }
-    depth
-}
-
-/// The line up to a `#` comment outside any string.
-fn strip_comment(line: &str) -> &str {
-    let mut quote: Option<char> = None;
-    for (i, c) in line.char_indices() {
-        match quote {
-            Some(q) => {
-                if c == q {
-                    quote = None;
-                }
-            }
-            None => match c {
-                '"' | '\'' => quote = Some(c),
-                '#' => return &line[..i],
-                _ => {}
-            },
-        }
-    }
-    line
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn parses_every_dependency_table_kind() {
-        let text = r#"
-[package]
-name = "demo"
-
-[dependencies]
-creeer_math.workspace = true
-creeer_sim = { path = "../creeer_sim" }
-serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
-proptest.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-creeer_net = { workspace = true }
-
-[build-dependencies]
-"creeer_physics" = { workspace = true }
-
-[dependencies.creeer_server]
-path = "../creeer_server"
-
-[features]
-default = []
-"#;
-        let deps = dependencies(text);
-        for want in [
-            "creeer_math",
-            "creeer_sim",
-            "serde",
-            "creeer_net",
-            "creeer_physics",
-            "creeer_server",
-        ] {
-            assert!(deps.contains(want), "missing {want}: {deps:?}");
+    fn dep(name: &str) -> Dependency {
+        Dependency {
+            name: name.to_owned(),
+            kind: None,
+            rename: None,
+            target: None,
         }
-        assert_eq!(deps.len(), 7, "{deps:?}"); // the six above plus proptest
+    }
+
+    fn pkg(name: &str, dependencies: Vec<Dependency>) -> Package {
+        Package {
+            name: name.to_owned(),
+            dependencies,
+        }
     }
 
     #[test]
-    fn renamed_packages_resolve_to_the_real_crate() {
-        let text =
-            "[dependencies]\nnet_alias = { package = \"creeer_net\", path = \"../creeer_net\" }\n";
-        assert!(dependencies(text).contains("creeer_net"));
+    fn target_prefixed_dependencies_are_flagged() {
+        // `[target.'cfg(windows)'.dependencies.creeer_ui]` in a manifest reaches the graph
+        // as this entry: real name, kind normal, target set (REVIEW.md blocker 1).
+        let ui = Dependency {
+            kind: None,
+            rename: None,
+            target: Some("cfg(windows)".to_owned()),
+            ..dep("creeer_ui")
+        };
+        let packages = vec![pkg("creeer_terrain", vec![ui])];
+        assert_eq!(
+            violations(&packages),
+            ["creeer_terrain depends on creeer_ui (normal, target cfg(windows))"]
+        );
     }
 
     #[test]
-    fn multiline_tables_and_comments_do_not_leak() {
-        let text = "# creeer_client = { workspace = true }\n[dependencies]\ncreeer_math = {\n    workspace = true, # trailing\n}\n";
-        let deps = dependencies(text);
-        assert_eq!(deps, BTreeSet::from(["creeer_math".to_owned()]));
+    fn renamed_dependencies_are_flagged_by_their_real_name() {
+        // `[dependencies.net_alias]` with `package = "creeer_net"` (REVIEW.md blocker 2):
+        // cargo reports the real name plus the alias it was declared under.
+        let net = Dependency {
+            rename: Some("net_alias".to_owned()),
+            ..dep("creeer_net")
+        };
+        let packages = vec![pkg("creeer_math", vec![net])];
+        assert_eq!(
+            violations(&packages),
+            ["creeer_math depends on creeer_net (as net_alias) (normal)"]
+        );
     }
 
     #[test]
-    fn violations_name_the_forbidden_edges() {
-        let tables = vec![
-            (
-                "creeer_sim".to_owned(),
-                "[dependencies]\ncreeer_math.workspace = true\ncreeer_client.workspace = true\n"
-                    .to_owned(),
+    fn dev_and_build_kinds_count_and_other_crates_are_free() {
+        let mut dev = dep("creeer_client");
+        dev.kind = Some("dev".to_owned());
+        let mut build = dep("creeer_server");
+        build.kind = Some("build".to_owned());
+        let packages = vec![
+            pkg("creeer_physics", vec![dev, build, dep("creeer_math")]),
+            // The client may depend on the server and the presentation crates: not our law.
+            pkg(
+                "creeer_client",
+                vec![dep("creeer_server"), dep("creeer_render")],
             ),
-            ("creeer_math".to_owned(), "[dependencies]\n".to_owned()),
-            (
-                "creeer_physics".to_owned(),
-                "[dev-dependencies]\ncreeer_net.workspace = true\n".to_owned(),
-            ),
+            pkg("creeer_math", vec![dep("libm")]),
         ];
         assert_eq!(
-            violations(&tables),
+            violations(&packages),
             [
-                "creeer_sim depends on creeer_client",
-                "creeer_physics depends on creeer_net"
+                "creeer_physics depends on creeer_client (dev)",
+                "creeer_physics depends on creeer_server (build)",
             ]
         );
-        // A clean set has none.
-        let clean = vec![(
-            "creeer_math".to_owned(),
-            "[dependencies]\nlibm.workspace = true\n".to_owned(),
-        )];
-        assert!(violations(&clean).is_empty());
+    }
+
+    #[test]
+    fn parses_real_cargo_metadata_output() {
+        // A trimmed but shape-faithful `cargo metadata --format-version 1 --no-deps`
+        // document: a renamed target-specific dev dependency, and a clean crate.
+        let json = r#"{
+            "packages": [
+                {
+                    "name": "creeer_sim",
+                    "version": "0.0.1",
+                    "id": "path+file:///repo/crates/creeer_sim#0.0.1",
+                    "dependencies": [
+                        {"name": "creeer_math", "source": null, "req": "*", "kind": null,
+                         "rename": null, "optional": false, "uses_default_features": true,
+                         "features": [], "target": null, "registry": null},
+                        {"name": "creeer_net", "source": null, "req": "*", "kind": "dev",
+                         "rename": "net_alias", "optional": false, "uses_default_features": true,
+                         "features": [], "target": "cfg(windows)", "registry": null}
+                    ]
+                },
+                {
+                    "name": "creeer_math",
+                    "version": "0.0.1",
+                    "id": "path+file:///repo/crates/creeer_math#0.0.1",
+                    "dependencies": []
+                }
+            ],
+            "workspace_members": [],
+            "resolve": null,
+            "target_directory": "/repo/target",
+            "workspace_root": "/repo"
+        }"#;
+        let meta: Metadata = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            violations(&meta.packages),
+            ["creeer_sim depends on creeer_net (as net_alias) (dev, target cfg(windows))"]
+        );
+    }
+
+    #[test]
+    fn a_clean_graph_has_no_violations() {
+        let packages = vec![
+            pkg("creeer_sim", vec![dep("creeer_physics"), dep("rayon")]),
+            pkg("creeer_terrain", vec![dep("creeer_materials")]),
+        ];
+        assert!(violations(&packages).is_empty());
     }
 }

@@ -152,7 +152,8 @@ fn crate_of(path: &Path) -> Option<String> {
 }
 
 /// Sums `git diff --numstat` output (added, deleted, path per line) into per-crate deltas.
-/// Binary rows (`-`) and paths outside the crates contribute nothing.
+/// Binary rows (`-`), paths outside the crates, and non-source files under them contribute
+/// nothing: only `.rs`/`.wgsl` lines count, exactly as on the working-tree side.
 fn parse_numstat(text: &str) -> Counts {
     let mut delta = Counts::new();
     for line in text.lines() {
@@ -165,7 +166,9 @@ fn parse_numstat(text: &str) -> Counts {
             continue; // binary file: `- - path`
         };
         let path = rename_target(path.trim());
-        if let Some(k) = crate_of(Path::new(&path)) {
+        if is_source(&path)
+            && let Some(k) = crate_of(Path::new(&path))
+        {
             *delta.entry(k).or_insert(0) += added - deleted;
         }
     }
@@ -257,12 +260,13 @@ mod tests {
     }
 
     #[test]
-    fn numstat_sums_per_crate_and_skips_binaries() {
+    fn numstat_sums_per_crate_and_skips_binaries_and_non_sources() {
         let text = "\
 10\t3\tcrates/creeer_sim/src/lib.rs\n\
 -\t-\tcrates/creeer_sim/assets/model.glb\n\
 4\t9\tcrates/creeer_physics/src/lib.rs\n\
 2\t0\txtask/src/main.rs\n\
+3\t0\tcrates/creeer_art/src/notes.txt\n\
 7\t7\tdata/materials/engineering.ron\n";
         let delta = parse_numstat(text);
         assert_eq!(delta.get("creeer_sim"), Some(&7));

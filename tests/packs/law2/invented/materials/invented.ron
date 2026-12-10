@@ -16,7 +16,9 @@
         ultimate_strength: "68 MPa",
         compressive_strength: Some("34 MPa"),
         // Across the grain: well above spruce's 1.8 MPa and the example oak's 4.6 MPa, so
-        // cuts in it must come out shallower for the same blow.
+        // cuts in it must come out shallower for the same blow. Its hardness by the packs'
+        // rule for tools (Densities: three times the tensile strength, Tabor 1951) is
+        // 204 MPa; the ignored law-2 hardness test watches for that value in plan_cut.
         across: Some("6.8 MPa"),
         seasoned: Some("660 kg/m^3"),
         elongation: 0.0,
