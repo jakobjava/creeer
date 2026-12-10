@@ -57,8 +57,12 @@ pub(crate) struct Steered {
     /// Whether carried in one hand (uses crisp wrist speeds matching the server's shared step (`carry::directly`)).
     one_hand: bool,
     /// The load's replicated shapes and turn limit, for the prediction world's touches and the
-    /// shared turn curve (rebuilt each input from what the server last told).
+    /// shared turn curve. Cached against `probe_kind` + `probe_one_hand`: rebuilding per
+    /// input would re-decode a solid's spec and re-merge its hulls every tick; a kind
+    /// (a solid's spec bytes carry its revision) only changes when the shape does.
     probe: Probe,
+    probe_kind: Option<creeer_net::entity::Kind>,
+    probe_one_hand: bool,
     /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
     pub(super) live_hold: Option<Hold>,
 }
@@ -246,7 +250,12 @@ impl Connection {
         self.steered.grip = carried.map_or(DVec3::ZERO, |c| c.grip);
         self.steered.one_hand = carried.is_some_and(|c| c.one_hand);
         let one_hand = self.steered.one_hand;
-        self.steered.probe = probe_for(load.and_then(|id| self.kinds.get(&id)), one_hand);
+        let kind = load.and_then(|id| self.kinds.get(&id));
+        if self.steered.probe_one_hand != one_hand || self.steered.probe_kind.as_ref() != kind {
+            self.steered.probe = probe_for(kind, one_hand);
+            self.steered.probe_kind = kind.cloned();
+            self.steered.probe_one_hand = one_hand;
+        }
         if input.hold.is_none() {
             // Held by the hands themselves (not aimed): the server's, drawn as it is; aimed
             // again, the law starts afresh where the server has it.
