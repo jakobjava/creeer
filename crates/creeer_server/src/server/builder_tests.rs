@@ -120,12 +120,44 @@ impl Builder {
     }
 
     /// Ada takes `id` in her hands, aiming at it as drawn, and syncs `(orient, dist)` exactly.
+    ///
+    /// Aimed from her eyes at its drawn centre first, as a player aims, then at its nearer
+    /// end (a pole slid under another exposes an end, not its middle); only if both miss it,
+    /// from above its centre, as before. The from-above ray alone now lands on a pole lying
+    /// across this one where they cross, the settled pair having shifted under each other
+    /// (two_poles, 2026-12-10).
     pub(super) fn take(&mut self, id: EntityId) {
+        let drawn = self.game.clients[0].0.poses()[&id].position;
+        let eye = self.eye();
+        let east = self.east;
         let client = &mut self.game.clients[0].0;
-        let drawn = client.poses()[&id].position;
-        let aimed = client
-            .aim(drawn + self.up * 3.0, -self.up, 5.0)
-            .expect("it");
+        // Aimed from her eyes: its nearer end first (a pole slid under another exposes an
+        // end, not its middle), then its centre; only if both miss it, from above its centre.
+        let along = client.poses()[&id].orientation * DVec3::X;
+        let reach = match client.kinds.get(&id) {
+            Some(creeer_net::entity::Kind::Body(creeer_net::entity::Shape::Hull(c), _)) => {
+                c.iter().map(|p| p.x.abs()).fold(0.0, f64::max)
+            }
+            Some(creeer_net::entity::Kind::Body(creeer_net::entity::Shape::Box(h), _)) => h.x,
+            _ => 0.0,
+        };
+        let near_end =
+            if (drawn + along * reach - eye).length() < (drawn - along * reach - eye).length() {
+                drawn + along * reach
+            } else {
+                drawn - along * reach
+            };
+        let from_eye = [drawn, near_end].into_iter().find_map(|at| {
+            client
+                .aim(eye, (at - eye).normalize_or(east), 5.0)
+                .filter(|a| a.body == Some(id))
+        });
+        let aimed = match from_eye {
+            Some(a) => a,
+            _ => client
+                .aim(drawn + self.up * 3.0, -self.up, 5.0)
+                .expect("it"),
+        };
         client.command(Command::Grab(Target {
             body: aimed.body,
             at: aimed.point,
