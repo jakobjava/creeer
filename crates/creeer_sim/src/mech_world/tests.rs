@@ -156,6 +156,41 @@ fn belt_slip_threshold_does_not_depend_on_click_order() {
     }
 }
 
+/// A friction belt can only run between parallel pulleys (within ~10°, as for gears and
+/// coaxial shafts): perpendicular shafts have no belt that ties their speeds (mech #9).
+#[test]
+fn belt_between_perpendicular_pulleys_is_refused() {
+    let mut mw = MechWorld::new();
+    let east = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::X, 0.04, 0.6);
+    let north = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(1.5, 0.0, 0.0),
+        DVec3::Y,
+        0.04,
+        0.6,
+    );
+    let pe = mw.attach_to_axle(east, MechKind::Pulley { radius: 0.2 }, 0.0).unwrap();
+    let pn = mw.attach_to_axle(north, MechKind::Pulley { radius: 0.2 }, 0.0).unwrap();
+    assert_eq!(
+        mw.link_belt(pe, pn, 300.0, 0.45),
+        None,
+        "perpendicular pulleys cannot be belted"
+    );
+    // A parallel pair still links.
+    let east2 = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(0.0, 1.5, 0.0),
+        DVec3::X,
+        0.04,
+        0.6,
+    );
+    let pe2 = mw.attach_to_axle(east2, MechKind::Pulley { radius: 0.2 }, 0.0).unwrap();
+    assert!(
+        mw.link_belt(pe, pe2, 300.0, 0.45).is_some(),
+        "parallel pulleys still link"
+    );
+}
+
 #[test]
 fn wind_blades_spin_up_self_limit_and_push_host_structure() {
     let mut mw = MechWorld::new();

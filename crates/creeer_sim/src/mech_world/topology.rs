@@ -206,6 +206,11 @@ fn collect_edges(
         if aa == ab {
             continue;
         }
+        // No belt loop exists between non-parallel pulleys (hosts may have turned since
+        // the link was made); skip it rather than invent a ratio about crossed axes.
+        if pa.world_axis.dot(pb.world_axis).abs() < PARALLEL_DOT {
+            continue;
+        }
         let sign = if pa.world_axis.dot(pb.world_axis) >= 0.0 {
             1.0
         } else {

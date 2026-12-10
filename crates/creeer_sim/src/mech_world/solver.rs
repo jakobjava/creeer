@@ -164,6 +164,11 @@ impl MechWorld {
         {
             return None;
         }
+        // A belt runs in one plane: the pulley axes must be parallel (within ~10°, the
+        // same test gears and coaxial couplings use), or there is no belt loop at all.
+        if pa.world_axis.dot(pb.world_axis).abs() < 0.985 {
+            return None;
+        }
         if self
             .belts
             .values()
