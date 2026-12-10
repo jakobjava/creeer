@@ -9,11 +9,11 @@
 //! Since W3-13 the law stepped here is the server's own (`creeer_sim::carry::directly`:
 //! tether, support blocking, weight share, torque-limited turn), fed with the prediction
 //! world's touches at the load (`World::touching_at` on the prediction world) and the
-//! replicated shape's own
-//! inertia tensor for its turn — so a load aimed into a post or the ground is drawn stopped
-//! the frame it is aimed there, and the server's pose, when it arrives, agrees with the drawn
-//! one instead of snapping back. What the prediction world does not have (structures, other
-//! players) is still caught at the display by the tether below (`free_step`).
+//! replicated shape's own inertia tensor for its turn — so a load aimed into a post or
+//! the ground is drawn stopped the frame it is aimed there, and the server's pose, when
+//! it arrives, agrees with the drawn one instead of snapping back. What the prediction
+//! world does not have (structures, other players) has no shape there to stop at (see
+//! `docs/future-improvements.md`).
 //!
 //! (Drawn at the newest hold at once, the load jumped there and the server's came on behind at
 //! the hands' speed, drawn up to 2.5 m apart as the view swept from the ground to the sky; and a

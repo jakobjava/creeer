@@ -51,7 +51,7 @@
 4. **The drawn proxy is clamped out of the prediction world.** The client has no physics
    body for the load, so sideways against a movable thing the shared law (correctly, as on
    the server) does not block — there the physics body and tether do the stopping. The
-   client equivalent: after the law step, and again on the drawn pose, push the proxy out
+   client equivalent: on the drawn pose, push the proxy out
    of the deepest reported overlap (≤4 re-asks). This also removes the grip-lag overshoot
    the delta drawing (`server pose + law travel`) would otherwise carry past a surface.
    The clamp is at the drawn pose only (not in the input step): the law's own blocking
@@ -95,12 +95,17 @@ Play tests over the slow, lossy link (100 ms each way, 30 ms jitter, 5 % loss), 
 
 ## Cost
 
-`cargo xtask loc --since 483a213`: 212,301 → 212,902 lines (+601, of which ~200 are the
-new tests; production ≈ +400). The audit's −100 estimate assumed the client could call the
+`cargo xtask loc`: vs the pre-branch base 483a213, 212,301 → 213,361 (+1,060 incl. g3's own
+wave-3 merges since); vs the g3 tip this branch merged, +531 lines of which ~180 are the
+new tests (production ≈ +350). The audit's −100 estimate assumed the client could call the
 prediction world's existing `supports`; it cannot (the load is never in that world), so the
-touch query (`touching_at`), the shape probe and the proxy clamp are new production code
-the estimate did not price, against ~220 lines deleted from the server/client copies of the
-law. No new per-tick physics stepping: while holding something, each input makes one
+touch query (now the shared `World::touching_at`), the shape probe and the proxy clamp are
+new production code the estimate did not price, against the server/client law copies and
+the display tether deleted. Below-base was tried first (one touch path, probe cached per
+kind, clamps and tether deleted in the review round: −250 lines) and is still not met:
+the shared law itself (~200 production lines) moved from server to sim, and the prediction
+query is the price of drawing stops instead of snap-backs. Stated plainly rather than met
+by deleting the row's tests or the structure transient guard's replacement. No new per-tick physics stepping: while holding something, each input makes one
 bounded narrow-phase touch query (ground + statics + ≤12 predicted bodies, shapes already
 replicated and cached per kind — no spec decode per tick), the drawn frame makes one more
 for the proxy clamp (re-asked only while actually overlapping, ≤3 extra), and the sub-tick
@@ -110,8 +115,9 @@ live-hold step one more if drawing between ticks.
 
 - **Structures and other players are not in the prediction world** (`predicted/nearby.rs`
   excludes structures and bodies resting on them). A load pressed onto a built deck or
-  another player's body is still caught only by the display tether (`free_step`), i.e. it
-  can ride inside for the first round trip as before. Putting structures in the prediction
+  another player's body has no prediction-world shape at all, so the drawn load can ride
+  inside it for the first round trip as it did before this row (the display tether that
+  used to catch that case was deleted in the review round as a second drawn path). Putting structures in the prediction
   world is its own work (see `docs/future-improvements.md`, "The drawn load predicted with
   the server's own law").
 - **Tree parts carry no replicated mass**, so their turn limit stays the flat fallback
