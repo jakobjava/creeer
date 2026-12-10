@@ -172,13 +172,19 @@ pub(crate) fn cell_of_id(id: u64) -> Cell {
 }
 
 /// The ground along direction `d`: from the heights, then onto the terrain's density
-/// (edits included), Newton steps along the ray until on the surface. A fixed few steps
-/// are not enough down a dug shaft (its density is the constant brush radius down the
-/// axis, so each step advances only that far and three stopped mid-shaft, floating);
-/// iterate to convergence instead, bounded like `ground_under`'s walk.
+/// (edits included), Newton steps along the ray until on the surface. The usual three
+/// steps are kept exactly (converged placements feed deterministic generation — forest
+/// and scatter positions are bit-identical on every machine, LAWS 10 — and three already
+/// land on unedited ground, the density there being linear along the ray); only when
+/// still off the surface after them — down a dug shaft, whose density is the constant
+/// brush radius so each step advances only that far and three stopped floating
+/// mid-shaft — iterate on to convergence, bounded like `ground_under`'s walk.
 pub(crate) fn on_ground(terrain: &Terrain, d: DVec3) -> DVec3 {
     let mut p = d * (terrain.planet().radius + terrain.surface_height(d));
-    for _ in 0..30 {
+    for _ in 0..3 {
+        p -= d * terrain.density(p);
+    }
+    for _ in 3..30 {
         let density = terrain.density(p);
         if density.abs() < 1e-4 {
             break;
