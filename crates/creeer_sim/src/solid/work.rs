@@ -279,64 +279,62 @@ pub fn plan_cut(
 
     // Cleave along the grain if aligned — after peel/glance above, so a
     // near-tangential cleave-orientation blow glances or peels instead.
-    if let Some(grain) = solid.grain {
-        if cleave_orientation {
-            // Cleave plane contains the grain axis and `into`.
-            let cleave_normal = grain
-                .cross(into)
-                .normalize_or_zero()
-                .max_or_any(across_edge);
-            let bounds_span = solid.bounds().map_or(0.5, |(lo, hi)| (hi - lo).length());
-            // Mode-I fracture energy along the grain (J/m²) from the
-            // workpiece's own `across` (calibration.rs). Once initiated
-            // by a wedge, a straight-grain split runs on (riving): the
-            // crack area this blow's fracture share can create is
-            // A = FRACTURE_SHARE·E/G_Ic, and its reach along the grain is
-            // A divided by the split's width across the solid (m).
-            let g_ic = CRACK_ENERGY_PER_ACROSS * mat.across;
-            let cleave_area = energy_useful * FRACTURE_SHARE / g_ic;
-            // The crack's other dimension is along `into` (perpendicular to
-            // the grain): its width across the solid (m).
-            let width_dir = (into - grain * into.dot(grain))
-                .normalize_or_zero()
-                .max_or_any(cleave_normal);
-            let (grain_span, split_width) = solid.bounds().map_or((0.5, 0.22), |(lo, hi)| {
-                let ext = hi - lo;
-                (
-                    ext.x * grain.x.abs() + ext.y * grain.y.abs() + ext.z * grain.z.abs(),
-                    ext.x * width_dir.x.abs()
-                        + ext.y * width_dir.y.abs()
-                        + ext.z * width_dir.z.abs(),
-                )
-            });
-            // No minimum reach: crack length tends to 0 with the energy.
-            let reach = (cleave_area / split_width.max(0.02)).clamp(0.0, grain_span + 0.15);
-            let splits_whole = reach >= grain_span * 0.9;
-            let extent = if splits_whole {
-                None
-            } else {
-                Some((hit.point + into * (reach * 0.5), reach))
-            };
-            let line_dir = (grain - hit.normal * grain.dot(hit.normal))
-                .normalize_or_zero()
-                .max_or_any(edge);
-            let half_line = (bounds_span * 0.45).clamp(0.10, 0.65);
-            return Ok(WorkPlan {
-                kind: WorkKind::Cleave,
-                cut: SolidCut::Plane {
-                    point: hit.point,
-                    normal: cleave_normal,
-                    kerf: 0.0012,
-                    extent,
-                    surface: FaceSurface::CutWood,
-                },
-                line: (
-                    hit.point - line_dir * half_line,
-                    hit.point + line_dir * half_line,
-                ),
-                guide: Some((hit.point, hit.point + into * 0.12)),
-            });
-        }
+    if let Some(grain) = solid.grain
+        && cleave_orientation
+    {
+        // Cleave plane contains the grain axis and `into`.
+        let cleave_normal = grain
+            .cross(into)
+            .normalize_or_zero()
+            .max_or_any(across_edge);
+        let bounds_span = solid.bounds().map_or(0.5, |(lo, hi)| (hi - lo).length());
+        // Mode-I fracture energy along the grain (J/m²) from the
+        // workpiece's own `across` (calibration.rs). Once initiated
+        // by a wedge, a straight-grain split runs on (riving): the
+        // crack area this blow's fracture share can create is
+        // A = FRACTURE_SHARE·E/G_Ic, and its reach along the grain is
+        // A divided by the split's width across the solid (m).
+        let g_ic = CRACK_ENERGY_PER_ACROSS * mat.across;
+        let cleave_area = energy_useful * FRACTURE_SHARE / g_ic;
+        // The crack's other dimension is along `into` (perpendicular to
+        // the grain): its width across the solid (m).
+        let width_dir = (into - grain * into.dot(grain))
+            .normalize_or_zero()
+            .max_or_any(cleave_normal);
+        let (grain_span, split_width) = solid.bounds().map_or((0.5, 0.22), |(lo, hi)| {
+            let ext = hi - lo;
+            (
+                ext.x * grain.x.abs() + ext.y * grain.y.abs() + ext.z * grain.z.abs(),
+                ext.x * width_dir.x.abs() + ext.y * width_dir.y.abs() + ext.z * width_dir.z.abs(),
+            )
+        });
+        // No minimum reach: crack length tends to 0 with the energy.
+        let reach = (cleave_area / split_width.max(0.02)).clamp(0.0, grain_span + 0.15);
+        let splits_whole = reach >= grain_span * 0.9;
+        let extent = if splits_whole {
+            None
+        } else {
+            Some((hit.point + into * (reach * 0.5), reach))
+        };
+        let line_dir = (grain - hit.normal * grain.dot(hit.normal))
+            .normalize_or_zero()
+            .max_or_any(edge);
+        let half_line = (bounds_span * 0.45).clamp(0.10, 0.65);
+        return Ok(WorkPlan {
+            kind: WorkKind::Cleave,
+            cut: SolidCut::Plane {
+                point: hit.point,
+                normal: cleave_normal,
+                kerf: 0.0012,
+                extent,
+                surface: FaceSurface::CutWood,
+            },
+            line: (
+                hit.point - line_dir * half_line,
+                hit.point + line_dir * half_line,
+            ),
+            guide: Some((hit.point, hit.point + into * 0.12)),
+        });
     }
 
     // Default wedge across wood grain: crisp 45° V-shaped axe notch (ADR-0031) right at `hit.point`!
