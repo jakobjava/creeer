@@ -8,7 +8,7 @@ use creeer_math::glam::DVec3;
 
 impl Tree {
     /// The centreline point at height `z` (m, tree frame): interpolated on the stem rings,
-    /// and above the trunk limb (a crown split) on the spine samples.
+    /// and above the trunk branch (a crown split) on the spine samples.
     pub fn centreline_at(&self, z: f64) -> DVec3 {
         let last_ring_z = self
             .stem_rings
@@ -25,7 +25,7 @@ impl Tree {
     }
 
     /// The stem's surface radius at height `z` (m): the mean fluted radius of `stem_rings`
-    /// (the round surface a solid carries), tapering analytically above the trunk limb.
+    /// (the round surface a solid carries), tapering analytically above the trunk branch.
     pub fn surface_radius(&self, z: f64) -> f64 {
         let last_ring_z = self
             .stem_rings

@@ -1,10 +1,12 @@
 //! The crown of the one skeleton (`skeleton.rs`, ARCHITECTURE.md §3): primary curved boughs
-//! along the live crown and forked secondary limbs, ported from the renderer's old
+//! along the live crown and forked secondary branches, ported from the renderer's old
 //! `tree_boughs` in `f64` tree frame (its formulas unchanged). Each bough also records the
 //! straight branch the mass law carries (`BranchRecord`: node height, base, tip, base radius).
 
 use super::Species;
-use super::skeleton::{AnchorData, BranchRecord, LimbData, TubeNodeData, radius_at, range, signed};
+use super::skeleton::{
+    AnchorData, BranchData, BranchRecord, TubeNodeData, radius_at, range, signed,
+};
 use crate::scatter::Rng;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
@@ -13,7 +15,7 @@ use std::f64::consts::{PI, TAU};
 /// Adds primary boughs, their forks, anchors and mass records to the skeleton.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_crown(
-    limbs: &mut Vec<LimbData>,
+    branches: &mut Vec<BranchData>,
     anchors: &mut Vec<AnchorData>,
     records: &mut Vec<BranchRecord>,
     species: &Species,
@@ -95,7 +97,7 @@ pub(crate) fn add_crown(
                 tip: bpts[4],
                 radius: b_r0,
             });
-            limbs.push(LimbData {
+            branches.push(BranchData {
                 nodes: bnodes,
                 order: 2,
                 tone: range(rng, 0.44, 0.58),
@@ -116,7 +118,7 @@ pub(crate) fn add_crown(
                 seed: rng.unit(),
             });
             add_forks(
-                limbs,
+                branches,
                 anchors,
                 species,
                 &bpts,
@@ -160,7 +162,7 @@ fn bough_base(
 
 #[allow(clippy::too_many_arguments)]
 fn add_forks(
-    limbs: &mut Vec<LimbData>,
+    branches: &mut Vec<BranchData>,
     anchors: &mut Vec<AnchorData>,
     species: &Species,
     bpts: &[DVec3],
@@ -188,7 +190,7 @@ fn add_forks(
         let f_r0 = (b_r0 * 0.52).max(0.008);
         let f_mid = f_base + f_dir * (f_len * 0.52) - DVec3::Z * (form.branch_droop * 0.16 * f_len);
         let f_tip = f_base + f_dir * f_len + DVec3::Z * (form.tip_lift * 0.20 * f_len);
-        limbs.push(LimbData {
+        branches.push(BranchData {
             nodes: vec![
                 TubeNodeData {
                     pos: f_base,

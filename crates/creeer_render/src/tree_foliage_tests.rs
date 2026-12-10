@@ -17,7 +17,7 @@ fn sample_spec(profile: CrownProfile, leaf_grain: Grain) -> TreeSpec {
 /// A hand-built skeleton (the sim's generator owns real ones): a buried tapered trunk
 /// with lobes and a crown of anchors, enough for the LOD/grain assertions below.
 fn sample_skeleton(seed: u64) -> SkeletonData {
-    use crate::tree_mesh::{AnchorData, LimbData, LobeData, NodeData};
+    use crate::tree_mesh::{AnchorData, BranchData, LobeData, NodeData};
     let mut rng = Rng::new(seed);
     let nodes: Vec<NodeData> = (0..15)
         .map(|k| {
@@ -58,7 +58,7 @@ fn sample_skeleton(seed: u64) -> SkeletonData {
                 width: 0.4,
             })
             .collect(),
-        limbs: vec![LimbData {
+        branches: vec![BranchData {
             nodes,
             order: 0,
             tone: 0.5,
@@ -151,7 +151,7 @@ fn felled_clusters_are_the_standing_builder_at_one_anchor() {
             crown_center: Vec3::ZERO,
             crown_radius: 1.0,
             lobes: Vec::new(),
-            limbs: Vec::new(),
+            branches: Vec::new(),
             anchors: vec![AnchorData {
                 pos: Vec3::ZERO,
                 dir: Vec3::Y,

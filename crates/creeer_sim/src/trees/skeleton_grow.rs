@@ -3,7 +3,7 @@
 
 use super::Species;
 use super::skeleton::{
-    AnchorData, LimbData, LobeData, Skeleton, TubeNodeData, band_dbh, band_of, flare_at,
+    AnchorData, BranchData, LobeData, Skeleton, TubeNodeData, band_dbh, band_of, flare_at,
     mean_flute_radius, radius_at, range, signed, variant_seed,
 };
 use crate::scatter::Rng;
@@ -57,11 +57,11 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
         DVec3::new(0.0, 0.0, z) + bow_dir * bow + bow_perp * wiggle
     };
 
-    let mut limbs = Vec::new();
+    let mut branches = Vec::new();
     let mut anchors = Vec::new();
     let base_r = radius_at(species, dbh, height, 0.0).max(0.04);
     add_trunk(
-        &mut limbs,
+        &mut branches,
         species,
         dbh,
         (height, crown_base, flare_h, trunk_top_z),
@@ -69,14 +69,14 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
         &spine_at,
     );
     add_surface_roots(
-        &mut limbs,
+        &mut branches,
         species,
         &lobes,
         (dbh, base_r, flare_h, maturity),
         &mut rng,
     );
     let leaders = add_leaders(
-        &mut limbs,
+        &mut branches,
         &mut anchors,
         species,
         (dbh, height, widest, trunk_top_u, trunk_top_z),
@@ -84,17 +84,17 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
         &mut rng,
     );
     add_dead_stubs(
-        &mut limbs,
+        &mut branches,
         species,
         (dbh, height, crown_base, maturity, band),
         &spine_at,
         &mut rng,
     );
-    let mut branches = Vec::new();
+    let mut records = Vec::new();
     super::skeleton_crown::add_crown(
-        &mut limbs,
-        &mut anchors,
         &mut branches,
+        &mut anchors,
+        &mut records,
         species,
         &leaders,
         (dbh, height, crown_base, widest, trunk_top_z),
@@ -110,9 +110,9 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
         crown_center: spine_at(crown_base + 0.52 * (height - crown_base)),
         crown_radius: widest,
         lobes,
-        limbs,
-        anchors,
         branches,
+        anchors,
+        records,
         spine: (0..=16usize)
             .map(|k| {
                 #[allow(clippy::cast_precision_loss)]
@@ -135,7 +135,7 @@ pub fn variant(species: &Species, variant: u8) -> Skeleton {
 
 #[allow(clippy::too_many_arguments)]
 fn add_trunk(
-    limbs: &mut Vec<LimbData>,
+    branches: &mut Vec<BranchData>,
     species: &Species,
     dbh: f64,
     (height, crown_base, flare_h, trunk_top_z): (f64, f64, f64, f64),
@@ -172,7 +172,7 @@ fn add_trunk(
             }
         })
         .collect();
-    limbs.push(LimbData {
+    branches.push(BranchData {
         nodes,
         order: 0,
         tone: 0.5,
@@ -180,7 +180,7 @@ fn add_trunk(
 }
 
 fn add_surface_roots(
-    limbs: &mut Vec<LimbData>,
+    branches: &mut Vec<BranchData>,
     species: &Species,
     lobes: &[LobeData],
     (dbh, base_r, flare_h, maturity): (f64, f64, f64, f64),
@@ -215,7 +215,7 @@ fn add_surface_roots(
                 }
             })
             .collect();
-        limbs.push(LimbData {
+        branches.push(BranchData {
             nodes,
             order: 1,
             tone: range(rng, 0.40, 0.55),
@@ -225,7 +225,7 @@ fn add_surface_roots(
 
 #[allow(clippy::too_many_arguments)]
 fn add_leaders(
-    limbs: &mut Vec<LimbData>,
+    branches: &mut Vec<BranchData>,
     anchors: &mut Vec<AnchorData>,
     species: &Species,
     (dbh, height, widest, trunk_top_u, trunk_top_z): (f64, f64, f64, f64, f64),
@@ -294,7 +294,7 @@ fn add_leaders(
             });
         }
         leaders.push((pts, az));
-        limbs.push(LimbData {
+        branches.push(BranchData {
             nodes,
             order: 0,
             tone: range(rng, 0.45, 0.56),
@@ -304,7 +304,7 @@ fn add_leaders(
 }
 
 fn add_dead_stubs(
-    limbs: &mut Vec<LimbData>,
+    branches: &mut Vec<BranchData>,
     species: &Species,
     (dbh, height, crown_base, maturity, band): (f64, f64, f64, f64, usize),
     spine_at: &impl Fn(f64) -> DVec3,
@@ -321,7 +321,7 @@ fn add_dead_stubs(
         let base = spine_at(y);
         let len = range(rng, 0.35, 0.85) * (0.7 + 0.5 * maturity);
         let r0 = (radius_at(species, dbh, height, y) * 0.16).clamp(0.012, 0.038);
-        limbs.push(LimbData {
+        branches.push(BranchData {
             nodes: vec![
                 TubeNodeData {
                     pos: base,

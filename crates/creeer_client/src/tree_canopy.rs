@@ -14,7 +14,7 @@ fn tiered(species: &Species) -> bool {
 
 /// Draws primary branches, optional forked sub-branches, and foliage on notched/felled trees.
 /// Branch bases sit on the skeleton centreline and, when the tree carries its skeleton, each
-/// branch is drawn as its skeleton limb's own curved segments (the standing tube, segment by
+/// branch is drawn as its skeleton branch's own curved segments (the standing tube, segment by
 /// segment) — branch bases keep their standing positions at the fall.
 pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
@@ -27,11 +27,11 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
 ) {
     let kept = tree.kept(part);
     let tiers = tiered(species);
-    // The skeleton's bough limbs (order 2), in branch-record order, scaled as the tree is.
-    let limb2: Vec<&creeer_sim::trees::skeleton::LimbData> = tree
+    // The skeleton's bough branches (order 2), in branch-record order, scaled as the tree is.
+    let branch2: Vec<&creeer_sim::trees::skeleton::BranchData> = tree
         .skeleton
         .as_ref()
-        .map(|skel| skel.limbs.iter().filter(|l| l.order == 2).collect())
+        .map(|skel| skel.branches.iter().filter(|l| l.order == 2).collect())
         .unwrap_or_default();
     let (r_scale, h_scale) = tree.skeleton.as_ref().map_or((1.0, 1.0), |skel| {
         creeer_sim::trees::skeleton::instance_scale(species, skel, tree.dbh)
@@ -52,8 +52,8 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
         let key = at.key * 4096 + 64 + j as u64;
         let tip = base + d * branch.length;
         let flat = starts[k] + b;
-        if let Some(limb) = limb2.get(flat) {
-            for w in limb.nodes.windows(2) {
+        if let Some(branch) = branch2.get(flat) {
+            for w in branch.nodes.windows(2) {
                 rod(
                     &mut out.things,
                     at,

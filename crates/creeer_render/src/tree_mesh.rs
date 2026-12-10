@@ -1,6 +1,6 @@
 //! Procedural whole-tree meshes from the one skeleton (ARCHITECTURE.md §3, ADR-0046
 //! addendum 2026-12-10): the sim's `trees::skeleton` is the shape truth; this module only
-//! sweeps its limbs into tube meshes (fluted trunks burying into the ground, curved boughs)
+//! sweeps its branches into tube meshes (fluted trunks burying into the ground, curved boughs)
 //! and emits 3 silhouette-matched LODs of wood per archetype. Foliage cards ride the same
 //! skeleton in `tree_foliage`. Mesh frame: +Y up the stem, origin at the tree's base (the
 //! client converts the sim's tree frame (+z up) into it).
@@ -55,9 +55,9 @@ pub struct LobeData {
     pub width: f32,
 }
 
-/// One curved tubular limb of the skeleton.
+/// One curved tubular branch of the skeleton.
 #[derive(Clone, Debug)]
-pub struct LimbData {
+pub struct BranchData {
     pub nodes: Vec<NodeData>,
     /// Hierarchy depth: `0` = trunk/leader, `1` = surface root, `2` = primary bough, `3` = fork/stub.
     pub order: u8,
@@ -82,7 +82,7 @@ pub struct SkeletonData {
     pub crown_center: Vec3,
     pub crown_radius: f32,
     pub lobes: Vec<LobeData>,
-    pub limbs: Vec<LimbData>,
+    pub branches: Vec<BranchData>,
     pub anchors: Vec<AnchorData>,
 }
 
@@ -157,11 +157,11 @@ fn build_wood_lod(spec: &TreeSpec, skel: &SkeletonData, lod: usize) -> MeshData 
         1 => 2,
         _ => 0,
     };
-    for limb in &skel.limbs {
-        if limb.order > max_order {
+    for branch in &skel.branches {
+        if branch.order > max_order {
             continue;
         }
-        let radial = match (lod, limb.order) {
+        let radial = match (lod, branch.order) {
             (0, 0) => 12,
             (0, 1 | 2) => 6,
             (0, _) => 4,
@@ -169,12 +169,12 @@ fn build_wood_lod(spec: &TreeSpec, skel: &SkeletonData, lod: usize) -> MeshData 
             (1, _) => 4,
             (_, _) => 5,
         };
-        let lobes = if limb.order == 0 {
+        let lobes = if branch.order == 0 {
             skel.lobes.as_slice()
         } else {
             &[]
         };
-        sweep_tube(&mut mesh, spec, &limb.nodes, lobes, radial, limb.tone);
+        sweep_tube(&mut mesh, spec, &branch.nodes, lobes, radial, branch.tone);
     }
     mesh
 }

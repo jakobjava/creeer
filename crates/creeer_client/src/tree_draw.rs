@@ -177,7 +177,7 @@ pub(crate) fn variant_skeleton(
     s: &Species,
     variant: u8,
 ) -> (u64, creeer_render::tree_mesh::SkeletonData) {
-    use creeer_render::tree_mesh::{AnchorData, LimbData, LobeData, NodeData, SkeletonData};
+    use creeer_render::tree_mesh::{AnchorData, BranchData, LobeData, NodeData, SkeletonData};
     use creeer_sim::trees::skeleton;
     let skel = skeleton::variant(s, variant);
     let pt = |p: DVec3| Vec3::new(p.x as f32, p.z as f32, -(p.y as f32));
@@ -197,10 +197,10 @@ pub(crate) fn variant_skeleton(
                 width: f(l.width),
             })
             .collect(),
-        limbs: skel
-            .limbs
+        branches: skel
+            .branches
             .iter()
-            .map(|l| LimbData {
+            .map(|l| BranchData {
                 nodes: l
                     .nodes
                     .iter()

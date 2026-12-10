@@ -24,6 +24,11 @@
 // - branches: nodes along the crown `spacing` m apart, `per_node` branches at each (a whorl; 1:
 //   alternate, a golden angle on), at `angle` (°) from the stem's up. Their bases share what the
 //   stem loses in section across the node (Leonardo's rule).
+// - growth: (ring_width, sapwood, bark) in m — the mean width of one year's growth ring
+//   (slow-grown spruce ~1.8 mm, oak ~1.6 mm, birch ~2.8 mm), the sapwood band's thickness
+//   (spruce/birch carry almost no coloured heartwood, so their sapwood is most of the stem;
+//   oak's is a thin pale band over dark heartwood), and the bark's thickness. Drawn as end
+//   grain on cut faces (ADR-0046 addendum, one-tree-look).
 // - branch_mass, foliage_mass: dry biomass (kg) of the living branches and of the foliage, in
 //   Repola's form: ln y = b0 + b1·x/(x + k1) + b2·h/(h + k2), x = 2 + 1.25·d (`stump`) or d (cm),
 //   h (m). fresh: fresh mass over dry.
@@ -65,6 +70,7 @@
         branch_mass: (b0: -4.214, b1: 14.508, k1: 13.0, b2: -3.277, k2: 5.0, stump: true),
         foliage_mass: (b0: -2.994, b1: 12.251, k1: 10.0, b2: -3.415, k2: 1.0, stump: true),
         fresh: 2.0,
+        growth: (ring_width: 0.0018, sapwood: 0.09, bark: 0.008),
         bark: "bark_spruce", leaves: "leaves_spruce",
     ),
     (
@@ -95,6 +101,7 @@
         branch_mass: (b0: -6.162, b1: 15.075, k1: 12.0, b2: -2.618, k2: 12.0, stump: true),
         foliage_mass: (b0: -6.303, b1: 14.472, k1: 6.0, b2: -3.976, k2: 1.0, stump: true),
         fresh: 2.0,
+        growth: (ring_width: 0.0022, sapwood: 0.025, bark: 0.018),
         bark: "bark_oak", leaves: "leaves_pine",
     ),
     (
@@ -125,6 +132,7 @@
         branch_mass: (b0: -4.152, b1: 15.874, k1: 16.0, b2: -4.407, k2: 10.0, stump: false),
         foliage_mass: (b0: -29.566, b1: 33.372, k1: 2.0, stump: true),
         fresh: 1.9,
+        growth: (ring_width: 0.0028, sapwood: 0.12, bark: 0.006),
         bark: "bark_birch", leaves: "leaves_birch", marks: Some("bark_birch_marks"),
     ),
     (
@@ -155,6 +163,7 @@
         branch_mass: (b0: -4.152, b1: 15.874, k1: 16.0, b2: -4.407, k2: 10.0, stump: false),
         foliage_mass: (b0: -29.566, b1: 33.372, k1: 2.0, stump: true),
         fresh: 1.85,
+        growth: (ring_width: 0.0016, sapwood: 0.015, bark: 0.02),
         bark: "bark_oak", leaves: "leaves_oak",
     ),
 ]

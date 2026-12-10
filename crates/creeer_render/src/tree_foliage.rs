@@ -22,7 +22,7 @@ pub fn build_clusters(spec: &TreeSpec, seed: u64) -> [MeshData; TREE_LODS] {
         crown_center: Vec3::ZERO,
         crown_radius: 1.0,
         lobes: Vec::new(),
-        limbs: Vec::new(),
+        branches: Vec::new(),
         anchors: vec![AnchorData {
             pos: Vec3::ZERO,
             dir: Vec3::Y,

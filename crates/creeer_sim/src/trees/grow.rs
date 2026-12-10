@@ -7,7 +7,7 @@
 //! - **Branches** leave from nodes along the live crown, `spacing` apart: a whorl of several, or
 //!   one (alternate, a golden angle on from the last). Their bases share what the stem loses in
 //!   section across the node (Leonardo's rule: the area of a stem below a fork is the sum of the
-//!   areas above it; Eloy 2011), and their reach follows the crown's outline. The nodes, limbs
+//!   areas above it; Eloy 2011), and their reach follows the crown's outline. The nodes, branches
 //!   and centreline now come from the archetype skeleton (`skeleton.rs`), scaled to this tree;
 //!   this file keeps the stem's analytic mass integrals and the biomass sharing.
 //! - **Mass**: the branches' and foliage's fresh biomass from the diameter (the species' biomass
@@ -81,7 +81,7 @@ pub struct Tree {
     /// the wood above a cut is bowed this far aside of the section's centre.
     pub bow: DVec2,
     /// The archetype skeleton this tree is scaled from (`None` for a reference `stem_only`):
-    /// its curved branch limbs are what the crown draws, at the fall and standing alike.
+    /// its curved branch branches are what the crown draws, at the fall and standing alike.
     pub skeleton: Option<Skeleton>,
     /// Its stem's centreline rings scaled to this tree (mean fluted radius): the profile the
     /// promoted stem solid, the trunk boxes, the hull and the aim all read.
@@ -102,7 +102,7 @@ impl Tree {
         let skel = skeleton::variant(species, variant);
         let (r_scale, h_scale) = skeleton::instance_scale(species, &skel, dbh);
         let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
-        let stem_rings: Vec<StemRingData> = skel.limbs.first().map_or_else(Vec::new, |trunk| {
+        let stem_rings: Vec<StemRingData> = skel.branches.first().map_or_else(Vec::new, |trunk| {
             trunk
                 .nodes
                 .iter()
@@ -119,7 +119,7 @@ impl Tree {
         // branch's azimuth/angle/length from its scaled base→tip (its mass centre stays the
         // straight-branch approximation of `branch`).
         let mut nodes: Vec<Node> = Vec::new();
-        for rec in &skel.branches {
+        for rec in &skel.records {
             let base = scale_pt(rec.base);
             let tip = scale_pt(rec.tip);
             let dir = tip - base;

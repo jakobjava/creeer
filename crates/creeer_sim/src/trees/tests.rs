@@ -108,11 +108,11 @@ fn a_crowns_mass_is_its_biomass_and_its_branches_share_the_stems_section() {
     // crown's biomass totals above, not this identity to 1e-12.
     let skel = tree.skeleton.as_ref().expect("grown from a skeleton");
     let spacing = spruce.branching.spacing;
-    let node_z = skel.branches[0].node_z;
+    let node_z = skel.records[0].node_z;
     let group: Vec<f64> = skel
-        .branches
+        .records
         .iter()
-        .take_while(|b| b.node_z == node_z)
+        .take_while(|b| (b.node_z - node_z).abs() < 1e-12)
         .map(|b| b.radius * b.radius)
         .collect();
     let (r_below, r_above) = (
@@ -181,7 +181,7 @@ fn the_promoted_stem_solid_stands_on_the_skeleton_centreline() {
                 );
                 // Fluted rendered surface vs round solid surface at this height.
                 let zb = z / h_scale;
-                let node = skel.limbs[0]
+                let node = skel.branches[0]
                     .nodes
                     .iter()
                     .min_by(|a, b| (a.along - zb).abs().total_cmp(&(b.along - zb).abs()))

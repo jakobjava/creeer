@@ -19,7 +19,7 @@ use creeer_math::det;
 use creeer_math::glam::DVec3;
 use std::f64::consts::{PI, TAU};
 
-/// One node along a limb (trunk, root, leader, bough, fork or stub).
+/// One node along a branch (trunk, root, leader, bough, fork or stub).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TubeNodeData {
     /// Centreline point (tree frame, m).
@@ -32,7 +32,7 @@ pub struct TubeNodeData {
     pub mean_radius: f64,
     /// Baked occlusion (0..=1).
     pub ao: f64,
-    /// Distance along the limb (m).
+    /// Distance along the branch (m).
     pub along: f64,
 }
 
@@ -45,9 +45,9 @@ pub struct LobeData {
     pub width: f64,
 }
 
-/// One curved tubular limb of the skeleton.
+/// One curved tubular branch of the skeleton.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LimbData {
+pub struct BranchData {
     pub nodes: Vec<TubeNodeData>,
     /// Hierarchy depth: 0 trunk/leader, 1 surface root, 2 primary bough, 3 fork/stub.
     pub order: u8,
@@ -64,7 +64,7 @@ pub struct AnchorData {
 }
 
 /// A primary branch as the mass law needs it: node height, base and tip (tree frame, m) and its
-/// radius at the base (m, before the collar swell). Its curved nodes ride in `limbs` (order 2),
+/// radius at the base (m, before the collar swell). Its curved nodes ride in `branches` (order 2),
 /// in the same order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BranchRecord {
@@ -96,12 +96,12 @@ pub struct Skeleton {
     pub crown_radius: f64,
     pub lobes: Vec<LobeData>,
     /// Trunk first, then surface roots, leaders, stubs, boughs and forks.
-    pub limbs: Vec<LimbData>,
+    pub branches: Vec<BranchData>,
     pub anchors: Vec<AnchorData>,
     /// Primary branches (mass records) in node order.
-    pub branches: Vec<BranchRecord>,
+    pub records: Vec<BranchRecord>,
     /// Centreline samples of the un-split spine, base to top (17 points, `z` from 0 to `height`):
-    /// the stem's line above a crown split, where the trunk limb has ended.
+    /// the stem's line above a crown split, where the trunk branch has ended.
     pub spine: Vec<DVec3>,
 }
 
