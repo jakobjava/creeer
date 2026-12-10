@@ -1,6 +1,9 @@
 //! Saves: a world on a planet as a file, and the files of earlier versions read as they are
 //! now (migration).
 //!
+//! **Version 18** (G3.1): as 17, plus optional `SOLI`: each solid's current
+//! shape (recipe if untouched, else tagged cells), so an edited log comes
+//! back cuttable (ADR-00XX shape-truth); `PEOP` gains `hurt`/`blade_turned`.
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the
 //! `SolidCut::Plane` extent encoding change — oriented rectangles replace
 //! scalar-radius squares, the codec still decodes the old flag, ADR-00XX).
@@ -59,6 +62,8 @@ mod park;
 mod people;
 mod pits;
 pub use built::SavedBuilt;
+pub mod solids;
+pub use solids::SavedSolids;
 mod trees;
 pub use items::SavedItems;
 pub use machines::SavedMachine;
@@ -68,7 +73,7 @@ pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
 /// The version this game writes.
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -111,6 +116,8 @@ pub struct Save {
     pub built: Vec<SavedBuilt>,
     /// The mounted mechanical primitives (version 16, G3.1).
     pub mech: SavedMech,
+    /// Each solid's current shape (version 18, G3.1).
+    pub solids: SavedSolids,
 }
 
 /// A body parked far from every player, with what the world keeps of it.
@@ -175,7 +182,8 @@ impl Save {
             + u64::from(!self.trees.is_empty())
             + u64::from(!self.pits.is_empty())
             + u64::from(!self.built.is_empty())
-            + u64::from(!self.mech.is_empty());
+            + u64::from(!self.mech.is_empty())
+            + u64::from(!self.solids.is_empty());
         w.varint(sections);
         let mut meta = Writer::new();
         meta.put(&self.planet);
@@ -226,6 +234,9 @@ impl Save {
         if !self.mech.is_empty() {
             section(&mut w, b"MECH", &mech::mech_bytes(&self.mech));
         }
+        if !self.solids.is_empty() {
+            section(&mut w, b"SOLI", &solids::solids_bytes(&self.solids));
+        }
         w.finish()
     }
 
@@ -261,6 +272,7 @@ fn from_v1(bytes: &[u8]) -> Result<Save, SaveError> {
         pits: Vec::new(),
         built: Vec::new(),
         mech: SavedMech::default(),
+        solids: SavedSolids::default(),
     })
 }
 
@@ -276,6 +288,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let (mut ages, mut item, mut tree, mut pit) = (None, None, None, None);
     let mut bilt = None;
     let mut mech_sec = None;
+    let mut soli = None;
     for _ in 0..r.count(5)? {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("four bytes");
         let body = r.bytes_with_length()?;
@@ -294,6 +307,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
             b"PITS" => pit = Some(body),
             b"BILT" => bilt = Some(body),
             b"MECH" => mech_sec = Some(body),
+            b"SOLI" => soli = Some(body),
             _ => {} // a later version's: not needed here
         }
     }
@@ -342,7 +356,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         None => Vec::new(),
     };
     let people = match peop {
-        Some(bytes) => people::people_from(bytes)?,
+        Some(bytes) => people::people_from(bytes, version)?,
         None => Vec::new(),
     };
     let ages = match ages {
@@ -354,6 +368,9 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
     let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
+    // No `SOLI` in a pre-18 save: its solids held no shapes to migrate (the
+    // orphan-hull loss, documented in save/solids.rs); the section is empty.
+    let solids = soli.map_or_else(|| Ok(SavedSolids::default()), solids::solids_from)?;
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {
@@ -378,6 +395,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         pits,
         built,
         mech,
+        solids,
     })
 }
 

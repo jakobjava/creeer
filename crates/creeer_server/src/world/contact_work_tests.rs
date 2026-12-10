@@ -319,3 +319,64 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
         "replayed {replayed} vs played {played}"
     );
 }
+
+/// ADR-00XX orphan regression: an edited solid saved and loaded comes
+/// back *as a solid* — its current cells intact, replicated, and cuttable
+/// through `commit_solid` — never an anonymous hull that forgot its shape.
+#[test]
+fn an_edited_solid_round_trips_and_stays_cuttable_after_load() {
+    use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, SolidCut};
+    let (mut w, _ada, _t, _tree, _east) = feller();
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    let wedge = |point: DVec3, into: DVec3| SolidCut::Wedge {
+        point,
+        into,
+        edge: DVec3::Y,
+        depth: 0.03,
+        half_angle: 0.4,
+        half_width: 0.08,
+        surface: FaceSurface::CutWood,
+    };
+    let mut solid = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(0.15, 0.10, 0.10),
+            surface: FaceSurface::CutWood,
+        },
+        "spruce_green",
+        450.0,
+        Some(DVec3::X),
+    );
+    assert!(solid.apply(wedge(DVec3::new(0.15, 0.0, 0.0), DVec3::NEG_X)).changed);
+    let body =
+        super::solids::body_for_solid(&solid, feet + up * 0.5, creeer_math::glam::DQuat::IDENTITY)
+        .expect("solid body");
+    let id = w.add_body(body, None);
+    w.solids.bodies.insert(id, solid.clone());
+    let played = solid.cells();
+    let save = w.to_save();
+    let mut back = ServerWorld::from_save(
+        creeer_data::Data::base(),
+        creeer_sim::save::Save::from_bytes(&save.to_bytes()).expect("save reads"),
+        super::tests::terrain(),
+    );
+    let loaded = back
+        .solids
+        .bodies
+        .get(&id)
+        .expect("the solid must survive save/load (no orphan hull)");
+    assert_eq!(loaded.cells().len(), played.len());
+    for (a, b) in loaded.cells().iter().zip(&played) {
+        assert_eq!(a.vertices, b.vertices, "loaded cells differ from played");
+        assert_eq!(a.faces, b.faces, "loaded faces differ from played");
+    }
+    assert!(back.solid_drawn(id).is_some(), "loaded solid must replicate");
+    // Cuttable again: a fresh cut commits and removes matter.
+    let mut again = loaded.clone();
+    let vol_before = again.volume();
+    assert!(again.apply(wedge(DVec3::new(-0.15, 0.0, 0.0), DVec3::X)).changed);
+    assert!(again.volume() < vol_before - 1e-9, "loaded solid must cut");
+    assert_eq!(back.commit_solid(id, again), 1, "commit must rebuild one body");
+    let after = back.solids.bodies.get(&id).expect("still a solid");
+    assert!(after.volume() < vol_before - 1e-9);
+}

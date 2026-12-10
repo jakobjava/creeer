@@ -68,6 +68,20 @@ impl ServerWorld {
             this.items.laid_log.push(id);
         }
         this.restore_trees(save.trees);
+        // Each solid's current shape (SOLI, version 18+): the body a solid
+        // entity carries in `WRLD` comes back cuttable, cells and all.
+        this.solids.bodies = save
+            .solids
+            .bodies
+            .into_iter()
+            .map(|(id, spec)| (EntityId(id), creeer_sim::solid::SolidBody::from_spec(spec)))
+            .collect();
+        this.solids.standing = save
+            .solids
+            .standing
+            .into_iter()
+            .map(|(id, spec)| (id, creeer_sim::solid::SolidBody::from_spec(spec)))
+            .collect();
         for (id, items, woods) in save.built {
             (this.building.built).insert(EntityId(id), super::building::Built { items, woods });
         }
@@ -166,6 +180,14 @@ impl ServerWorld {
                     next_belt,
                     revision,
                 }
+            },
+            solids: creeer_sim::save::SavedSolids {
+                bodies: (self.solids.bodies.iter())
+                    .map(|(id, s)| (id.0, s.spec()))
+                    .collect(),
+                standing: (self.solids.standing.iter())
+                    .map(|(id, s)| (*id, s.spec()))
+                    .collect(),
             },
         }
     }

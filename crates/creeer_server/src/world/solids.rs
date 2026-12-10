@@ -83,15 +83,16 @@ impl ServerWorld {
             .unwrap_or(false)
     }
 
-    /// Encoded `SolidSpec` and material colour for body `id`, if it is an edited solid.
-    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, Option<[u8; 3]>)> {
+    /// Encoded `SolidSpec`, its revision and material colour for body `id`,
+    /// if it is an edited solid.
+    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
             .items
             .densities
             .as_ref()
             .and_then(|d| d.colour(&solid.material));
-        Some((encode_solid(solid), colour))
+        Some((encode_solid(solid), solid.revision, colour))
     }
 
     /// Whether felled part `id` still carries branches (its crown mass is not in the stem

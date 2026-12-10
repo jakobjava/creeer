@@ -17,6 +17,11 @@ pub struct SavedPerson {
     /// Ticks it has lain still, and been dead.
     pub still: u32,
     pub dead_for: u32,
+    /// What each of the body's parts has taken (shares of a whole health;
+    /// version 18+: before, a loaded person's loss was its torso's).
+    pub hurt: [f64; 4],
+    /// Its blade turned along the grain (version 18+; before, reset).
+    pub blade_turned: bool,
 }
 
 /// The people as the section holds them.
@@ -29,22 +34,38 @@ pub(super) fn people_bytes(people: &[SavedPerson]) -> Vec<u8> {
         w.put(&p.parts);
         w.u32(p.still);
         w.u32(p.dead_for);
+        for h in &p.hurt {
+            w.f64(*h);
+        }
+        w.put(&p.blade_turned);
     }
     w.finish()
 }
 
-/// The people from the section.
-pub(super) fn people_from(bytes: &[u8]) -> Result<Vec<SavedPerson>, SaveError> {
+/// The people from the section. `version` ≥ 18 carries `hurt` and
+/// `blade_turned`; older all-zero hurt reads as the torso loss the old
+/// restore formed, so a pre-18 save loads exactly as it did.
+pub(super) fn people_from(bytes: &[u8], version: u32) -> Result<Vec<SavedPerson>, SaveError> {
     let mut r = Reader::new(bytes);
     let people = (0..r.count(17)?)
         .map(|_| {
-            Ok(SavedPerson {
-                id: r.u32()?,
-                health: r.finite()?,
+            let id = r.u32()?;
+            let health = r.finite()?;
+            let mut p = SavedPerson {
+                id,
+                health,
                 parts: r.get()?,
                 still: r.u32()?,
                 dead_for: r.u32()?,
-            })
+                ..SavedPerson::default()
+            };
+            if version >= 18 {
+                p.hurt = [r.finite()?, r.finite()?, r.finite()?, r.finite()?];
+                p.blade_turned = r.get()?;
+            } else {
+                p.hurt = [0.0, 1.0 - health.clamp(0.0, 1.0), 0.0, 0.0];
+            }
+            Ok(p)
         })
         .collect::<Result<Vec<_>, DecodeError>>()?;
     r.end()?;
