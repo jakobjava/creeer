@@ -311,8 +311,7 @@ fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
     .expect("end-grain cleave");
     assert_eq!(plan.kind, WorkKind::Cleave);
     let SolidCut::Plane {
-        extent: Some(ext),
-        ..
+        extent: Some(ext), ..
     } = &plan.cut
     else {
         panic!("a bounded cleave patch");
