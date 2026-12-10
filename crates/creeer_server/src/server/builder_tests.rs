@@ -119,14 +119,6 @@ impl Builder {
         reach::eye(me, self.up)
     }
 
-    /// Ada's upper-chest hold origin, as her client computes it.
-    pub(super) fn hold_origin(&self) -> DVec3 {
-        self.game.clients[0]
-            .0
-            .hold_origin()
-            .map_or_else(|| self.eye(), |(o, _)| o)
-    }
-
     /// Ada takes `id` in her hands, aiming at it as drawn, and syncs `(orient, dist)` exactly.
     pub(super) fn take(&mut self, id: EntityId) {
         let client = &mut self.game.clients[0].0;
@@ -187,14 +179,31 @@ impl Builder {
     }
 
     /// Steers what is held directly so its centre sits at `world_centre`, walking `walk`.
+    ///
+    /// The view and distance are solved from the client's real hold-ray origin for that view
+    /// (`hold_ray_origin`: the chest origin looking level, blending to the eyes looking down,
+    /// 6d1f3e6), iterated to a fixpoint — not from the fixed chest `hold_origin`. A player
+    /// aims the part where they look, from the eye when pitching down; aiming from the chest
+    /// origin instead overshoots the centre by the blend (`aim_share × HOLD_ORIGIN_DROP`, up
+    /// to 0.40 m since 1071518 lowered the level carry), which left held boards hovering
+    /// above their stringers and post feet short of their holes by just that much.
     pub(super) fn hold_centre(&mut self, world_centre: DVec3, walk: DVec3, ticks: u32) {
         for _ in 0..ticks {
-            let origin = self.hold_origin();
+            let eye = self.eye();
+            let mut dir = (world_centre - eye).normalize_or(self.east);
+            let mut origin = eye;
+            for _ in 0..3 {
+                origin = self.game.clients[0]
+                    .0
+                    .hold_ray_origin(dir)
+                    .map_or(eye, |(o, _)| o);
+                dir = (world_centre - origin).normalize_or(self.east);
+            }
             let off = world_centre - origin;
             let dist = off
                 .length()
                 .clamp(crate::client::MIN_HOLD_DIST, reach::PLACING);
-            let view = looking(off.normalize_or(self.east), self.up);
+            let view = looking(dir, self.up);
             self.dist = dist;
             let client = &mut self.game.clients[0].0;
             let hold = client.direct_hold(view, self.orient, self.dist, self.pinned);
