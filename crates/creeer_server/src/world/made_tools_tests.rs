@@ -80,6 +80,20 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
     let mut made = Some(made_axe());
     let along = tree.crown_base + 1.0;
+    // Branches still on the felled part(s): the made axe's progress, counted physically.
+    let branches_left = |w: &ServerWorld| {
+        w.trees
+            .parts
+            .values()
+            .map(|p| {
+                (tree.nodes.iter().enumerate())
+                    .filter(|(_, n)| n.z >= p.from && n.z < p.to)
+                    .map(|(k, n)| n.branches.len().saturating_sub(p.off(k)))
+                    .sum::<usize>()
+            })
+            .sum::<usize>()
+    };
+    let before = branches_left(&w);
     // (Through, measured: 221 blows, the binding holding all the while; 20 here for CI.)
     for _ in 0..20 {
         let Some((&id, part)) =
@@ -128,10 +142,20 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         );
     }
     let notes = w.take_notes();
+    // No note totals the cut (ADR-0053 deleted the "% through" strings): the cut itself
+    // is the evidence — wood taken out of the stem at `along`, or the stem severed there.
     assert!(
-        notes.iter().any(|(_, n)| n.contains("% through")),
-        "it cut nothing: {notes:?}"
+        !notes.iter().any(|(_, n)| n.contains("% through")),
+        "a percentage note remains: {notes:?}"
     );
+    let progressed = branches_left(&w) < before
+        || !w
+            .trees
+            .parts
+            .values()
+            .any(|p| p.from <= along && along < p.to)
+        || notes.iter().any(|(_, n)| n.contains("cut through"));
+    assert!(progressed, "it cut nothing: {notes:?}");
 }
 
 /// The whole of it as a player does it (the user's play, G2.8): a chert core knapped with a
@@ -232,8 +256,13 @@ fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
             w.carried(ada).is_some(),
             "the made axe came apart: {notes:?}"
         );
-        // Its flake cuts (its haft's blunt end struck, bruising the bark, G2.8).
-        let cut = notes.iter().any(|(_, n)| n.contains("notch"));
-        assert!(cut, "it cut nothing: {notes:?}");
+        // Its flake cuts (its haft's blunt end struck, bruising the bark, G2.8): the cut
+        // itself, not a note totalling it (ADR-0053), holds wood taken out of the stem.
+        let cut = w.trees.cuts.get(&t.id).is_some_and(|c| c.removed() > 0.0);
+        assert!(
+            cut,
+            "it cut nothing: cuts {:?}, notes {notes:?}",
+            w.trees.cuts.get(&t.id)
+        );
     }
 }

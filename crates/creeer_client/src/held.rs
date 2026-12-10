@@ -59,16 +59,19 @@ impl Held {
     /// angle as the square of the time: its spin builds evenly), freeing the tool after the blow
     /// (1 to 2); none past its cycle.
     pub fn swing_progress(&self, index: u8, seconds: f64) -> Option<f64> {
-        use creeer_sim::strike::{CYCLE, TO_BLOW, swing};
+        use creeer_sim::strike::{CYCLE, swing};
         let s = swing(self.tool(index)?);
+        // The blow at this tool's own raise + downswing (the server's law, `creeer_sim`):
+        // freeing the tool after it fills the rest of the cycle.
+        let blow = s.to_blow();
         Some(match seconds {
             t if !(0.0..CYCLE).contains(&t) => return None,
             t if t < s.raise => t / s.raise - 1.0,
-            t if t < TO_BLOW => {
+            t if t < blow => {
                 let x = (t - s.raise) / s.strike;
                 x * x
             }
-            t => 1.0 + (t - TO_BLOW) / (CYCLE - TO_BLOW),
+            t => 1.0 + (t - blow) / (CYCLE - blow),
         })
     }
 }

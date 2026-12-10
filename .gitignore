@@ -8,3 +8,8 @@ planet_edits.bin
 
 # Python bytecode from the Blender scripts in art/
 __pycache__/
+
+# Agent working notes (never committed)
+AGENT_REPORT.md
+REVIEW.md
+REVIEW-*.md

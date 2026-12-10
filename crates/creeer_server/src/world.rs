@@ -89,6 +89,8 @@ pub struct ServerWorld {
     swings: Vec<strikes::Swinging>,
     started: Vec<(EntityId, u64)>,
     blows: Vec<strikes::Blow>,
+    misses: Vec<strikes::Miss>,
+    reports: Vec<strikes::Report>,
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
@@ -162,6 +164,8 @@ impl ServerWorld {
             swings: Vec::new(),
             started: Vec::new(),
             blows: Vec::new(),
+            misses: Vec::new(),
+            reports: Vec::new(),
             carrying: std::collections::BTreeMap::new(),
             items,
             trees,

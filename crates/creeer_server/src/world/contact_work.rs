@@ -213,17 +213,12 @@ impl ServerWorld {
             .as_ref()
             .map_or(DVec3::ZERO, |s| s.wind);
         let (weight, load_at) = grown.load_at(species, z, leaned_turn.conjugate() * wind_world);
-        let whole_area = std::f64::consts::PI * r_z * r_z;
         match sec {
             Some(s)
                 if s.utilisation(weight, load_at, species.bending, species.compression) < 1.0 =>
             {
-                let pct = ((1.0 - s.area / whole_area.max(1e-6)) * 100.0).clamp(1.0, 99.0);
-                let verb = match plan.kind {
-                    WorkKind::Saw => "saw kerf",
-                    _ => "notch",
-                };
-                self.note(by, format!("{verb}: {pct:.0} % through"));
+                // Still standing: no note totals the cut (LAWS 8: no percentages — the
+                // notch deepening and the chips on the ground are what is seen).
             }
             held => {
                 let to_standing = standing.turn.conjugate() * leaned_turn;
@@ -335,7 +330,7 @@ impl ServerWorld {
             (WorkKind::Cleave, _) => "split deepening along grain".into(),
             (WorkKind::Saw, n) if n >= 2 => format!("sawn through into {n} pieces"),
             (WorkKind::Saw, _) => "saw kerf deepened".into(),
-            (WorkKind::Peel, _) => format!("peeled bark ({:.0} g strip)", removed_mass * 1000.0),
+            (WorkKind::Peel, _) => "peeled bark".into(),
             (WorkKind::Notch, n) if n >= 2 => format!("cut through into {n} pieces"),
             (WorkKind::Notch, _) => "notch carved".into(),
             (WorkKind::Bore, _) => "hole bored".into(),

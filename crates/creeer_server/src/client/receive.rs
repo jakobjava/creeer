@@ -2,10 +2,24 @@
 //! view, the snapshots, and its own character's state only the server knows.
 
 use super::{Connection, Status, Welcome};
+use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
 use creeer_net::message::ServerMessage;
 use std::collections::BTreeMap;
+
+/// A swing's blow as the server told it (landed or missed, on what, where): the contact
+/// result a client's own prediction is corrected by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlowReport {
+    pub who: EntityId,
+    /// What it landed on (none: the ground, or a miss).
+    pub on: Option<EntityId>,
+    /// Where it landed, or where it swung at (world, m).
+    pub at: DVec3,
+    /// Whether it landed on nothing.
+    pub missed: bool,
+}
 
 impl Connection {
     pub(super) fn handle(&mut self, message: ServerMessage) {
@@ -45,6 +59,19 @@ impl Connection {
                     self.swings.insert(id, at);
                 }
             }
+            ServerMessage::Blow {
+                who,
+                on,
+                at,
+                missed,
+            } => {
+                self.blow_reports.push(BlowReport {
+                    who,
+                    on,
+                    at,
+                    missed,
+                });
+            }
             ServerMessage::Edits {
                 first,
                 log,
@@ -63,7 +90,29 @@ impl Connection {
             ServerMessage::Item(id, look) => {
                 self.items.insert(id, look);
             }
-            ServerMessage::Refusal(why) => self.refused = Some((why, std::time::Instant::now())),
+            ServerMessage::Refusal(why) => {
+                // A refused strike stops short through the body: the drawn swing the
+                // server refused (out of reach as it judged it, nothing in hand, not on
+                // the body as seen) is taken down at once, its locked aim with it — the
+                // arm comes back from a raise that will never land, instead of swinging
+                // through at air. A "still swinging" refusal is for an extra click inside
+                // a swing already drawn: that swing stands.
+                let own = self.welcome.as_ref().map(|w| w.avatar);
+                let strike_refusal = why.contains("reach")
+                    || why.contains("on the body")
+                    || why.contains("in hand to strike")
+                    || why.contains("no tree stands")
+                    || why.contains("not on its stem")
+                    || why == "down";
+                if strike_refusal
+                    && let Some(avatar) = own
+                    && self.swinging(avatar).is_some()
+                {
+                    self.swings.remove(&avatar);
+                    self.swing_aims.remove(&avatar);
+                }
+                self.refused = Some((why, std::time::Instant::now()));
+            }
             ServerMessage::Own {
                 gas,
                 health,

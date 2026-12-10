@@ -155,7 +155,6 @@ impl ServerWorld {
     /// promotion supersedes; called only from `commit_solid`.
     fn finish_promotion(&mut self, id: EntityId) {
         self.trees.parts.remove(&id);
-        self.trees.debarked.remove(&id);
         self.trees.bucks.remove(&id);
         self.trees.limbing.remove(&id);
         self.items.bodies.remove(&id);
@@ -190,7 +189,6 @@ impl ServerWorld {
             let tree = forest.grow_part(&part)?;
             let species = &forest.species[usize::from(part.species)];
             let (_, centre, _) = tree.part_mass(&part);
-            let bark = self.trees.debarked.get(&id).copied().unwrap_or(0) < 100;
             let len = (part.to - part.from).max(0.05);
             // Rings at most ~0.6 m apart: the frustum's linear taper then
             // tracks the analytic pi r(z)^2 integral to well under 1% of
@@ -210,7 +208,9 @@ impl ServerWorld {
                 SolidBase::CurvedStem {
                     rings,
                     sides: STEM_SIDES,
-                    bark,
+                    // A felled log's bark is still on it: stripping bark is a peel cut on
+                    // the solid, not a percentage carried beside the part.
+                    bark: true,
                 },
                 species.wood.clone(),
                 tree.density,

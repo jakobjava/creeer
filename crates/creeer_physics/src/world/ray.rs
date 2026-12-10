@@ -99,6 +99,40 @@ fn hit_ball(o: DVec3, d: DVec3, centre: DVec3, radius: f64) -> Option<(f64, DVec
     Some((t, (m + d * t).normalize_or_zero()))
 }
 
+/// A ray against a capsule of `radius` (m) round the segment `(a, b)`: where the ray from
+/// `origin` along unit `dir` first meets it, as distance (m) and surface normal, or `None`.
+/// The one capsule ray: structure members are drawn and aimed at as capsules round their
+/// nodes, and feet find the ground on them, so both ask here.
+pub fn capsule_ray(
+    origin: DVec3,
+    dir: DVec3,
+    (a, b): (DVec3, DVec3),
+    radius: f64,
+) -> Option<(f64, DVec3)> {
+    let axis = b - a;
+    let l2 = axis.length_squared();
+    let da = dir.dot(axis);
+    let w = origin - a;
+    let denom = l2 - da * da;
+    let s = if denom.abs() < 1e-12 * l2.max(1e-30) {
+        (w.dot(axis) / l2.max(1e-30)).clamp(0.0, 1.0)
+    } else {
+        ((w.dot(axis) - da * dir.dot(w)) / denom).clamp(0.0, 1.0)
+    };
+    let on_axis = a + axis * s;
+    let t_closest = (on_axis - origin).dot(dir);
+    let gap2 = (origin + dir * t_closest - on_axis).length_squared();
+    let r2 = radius * radius;
+    if gap2 > r2 || t_closest < 0.0 {
+        return None;
+    }
+    let t = (t_closest - (r2 - gap2).sqrt()).max(0.0);
+    let hit = origin + dir * t;
+    let sh = ((hit - a).dot(axis) / l2.max(1e-30)).clamp(0.0, 1.0);
+    let normal = (hit - (a + axis * sh)).normalize_or_zero();
+    Some((t, normal))
+}
+
 impl Shape {
     /// Where the ray from `origin` along unit `direction` enters this shape at `centre`,
     /// turned by `turn`: how far along it, and the surface's outward normal there.

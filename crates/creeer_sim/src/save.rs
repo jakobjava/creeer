@@ -393,4 +393,6 @@ mod machine_tests;
 #[path = "save/mech_tests.rs"]
 mod mech_fixture_tests;
 #[cfg(test)]
+mod test_avatar;
+#[cfg(test)]
 mod tests;

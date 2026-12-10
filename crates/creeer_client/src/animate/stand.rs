@@ -288,7 +288,7 @@ impl State {
             upper::standing(&mut turns, lean);
         }
         if let Some(progress) = self.swing {
-            upper::swing(&mut turns, progress);
+            upper::swing(&mut turns, progress, self.swing_pitch);
         }
         {
             let tw = self.twist;

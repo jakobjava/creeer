@@ -4,7 +4,7 @@
 use super::draw::{GRAPHITE, INK, PAPER_BG, PAPER_EDGE, RED_PENCIL};
 use super::tools::{DraftTool, PRESETS};
 use super::{DraftPad, Slip};
-use creeer_building::carve::CarvePattern;
+use creeer_building::carve_pattern::CarvePattern;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
 use creeer_ui::egui::{self, Color32, RichText, Stroke, Vec2};
 

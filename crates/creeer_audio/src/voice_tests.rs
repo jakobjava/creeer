@@ -288,3 +288,47 @@ fn a_continuous_sound_fades_once_stopped_and_ends() {
     }
     assert!(ended.is_some_and(|k| k < 48_000), "{ended:?}");
 }
+
+#[test]
+fn a_missed_blows_whoosh_is_air_noise_that_grows_with_speed_and_stops() {
+    // A head sweeping air: drag noise at the shedding corner, louder the faster (drag grows
+    // as speed squared), sounding while it plays and ending once stopped (the caller stops
+    // it when the downswing is through).
+    let slow = crate::happenings::whoosh(DVec3::ZERO, 5.0, 0.1, 42, 7);
+    let fast = crate::happenings::whoosh(DVec3::ZERO, 20.0, 0.1, 42, 7);
+    for spec in [&slow, &fast] {
+        assert_eq!(spec.key, 42);
+        assert!(spec.peak > 0.0, "peak {}", spec.peak);
+        match spec.excite {
+            Excite::Rub { force, corner } => {
+                assert!(
+                    force > 0.0 && (30.0..=8_000.0).contains(&corner),
+                    "{force} {corner}"
+                );
+            }
+            other => panic!("a whoosh is air noise, not {other:?}"),
+        }
+    }
+    assert!(
+        fast.peak > slow.peak,
+        "drag grows with speed: {} against {}",
+        fast.peak,
+        slow.peak
+    );
+    let sound = alone(fast, RATE, 0.25);
+    let loudest = sound.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(loudest > 0.0, "the whoosh sounds");
+    let mut voice = Voice::new(fast, RATE, 0);
+    for _ in 0..12_000 {
+        voice.sample();
+    }
+    assert!(!voice.done(), "sounds until stopped");
+    voice.stopping = true;
+    for _ in 0..48_000 {
+        voice.sample();
+        if voice.done() {
+            return;
+        }
+    }
+    panic!("a stopped whoosh ends");
+}
