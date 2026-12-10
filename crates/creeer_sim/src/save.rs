@@ -1,6 +1,9 @@
 //! Saves: a world on a planet as a file, and the files of earlier versions read as they are
 //! now (migration).
 //!
+//! **Version 17**: as 16, plus a joint's batches of fasteners in `WRLD` (each batch's
+//! withdrawal and the joint's draw when it was driven: a fastener driven into a drawn-out
+//! joint is undrawn, and a save must resume it so; before, one batch drawn from the start).
 //! **Version 16** (G3.1): as 15, plus optional `MECH`: the mounted mechanical primitives
 //! (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
 //! **Version 15**: as 14 (no format change recorded here). **Version 14** (G2.3): as 13,
@@ -65,7 +68,7 @@ pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
 /// The version this game writes.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
