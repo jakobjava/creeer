@@ -248,20 +248,20 @@ fn a_dull_edge_removes_far_less_and_glances_sooner() {
     let depth_ratio = dull / sharp;
     println!("dull 1 mm vs honed: depth ratio {depth_ratio:.2}");
     assert!((0.35..=0.55).contains(&depth_ratio), "{depth_ratio}");
-    // At 30° to the normal a honed edge still bites (μ_eff ≈0.68 > tan30°),
-    // a 1 mm edge glances (μ_eff ≈0.37 < tan30°).
-    let at30 = DVec3::new(
-        -creeer_math::det::cos(30.0_f64.to_radians()),
+    // At 45° to the normal a honed edge still bites (threshold ≈65°), but
+    // a 1 mm edge glances (its threshold falls to ≈32° as m_r rises).
+    let at45 = DVec3::new(
+        -creeer_math::det::cos(45.0_f64.to_radians()),
         0.0,
-        creeer_math::det::sin(30.0_f64.to_radians()),
+        creeer_math::det::sin(45.0_f64.to_radians()),
     );
     assert!(
-        plan_cut(&log, mat, hit, at30, DVec3::Y, steel(STEEL_E)).is_ok(),
-        "honed edge bites at 30°"
+        plan_cut(&log, mat, hit, at45, DVec3::Y, steel(STEEL_E)).is_ok(),
+        "honed edge bites at 45°"
     );
     assert!(
-        plan_cut(&log, mat, hit, at30, DVec3::Y, dull_tool).is_err(),
-        "dull edge glances at 30°"
+        plan_cut(&log, mat, hit, at45, DVec3::Y, dull_tool).is_err(),
+        "dull edge glances at 45°"
     );
 }
 
@@ -270,15 +270,28 @@ fn a_shallow_blow_glances_off_instead_of_notching() {
     let log = log30();
     let hit = side_hit(&log);
     let mat = WorkMaterial::wood(SPRUCE);
-    // 50° from the normal on fresh bark: beyond the honed across-grain
-    // glance threshold (≈34°), and short of the bark-peel band (cos < 0.42).
-    let at50 = DVec3::new(
-        -creeer_math::det::cos(50.0_f64.to_radians()),
-        0.0,
-        creeer_math::det::sin(50.0_f64.to_radians()),
+    // 70° from the normal on a fresh natural surface: beyond the honed
+    // across-grain glance threshold (≈65°, near-tangential). (On bark the
+    // same blow peels instead — see work_tests2.)
+    let slab = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(0.15, 0.15, 0.6),
+            surface: crate::solid::FaceSurface::Natural,
+        },
+        "spruce_green",
+        800.0,
+        Some(DVec3::Z),
     );
-    let err = plan_cut(&log, mat, hit, at50, DVec3::Y, steel(STEEL_E))
-        .expect_err("a 50° blow must glance off");
+    let slab_hit = slab
+        .raycast(DVec3::new(0.6, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .expect("slab hit");
+    let at70 = DVec3::new(
+        -creeer_math::det::cos(70.0_f64.to_radians()),
+        0.0,
+        creeer_math::det::sin(70.0_f64.to_radians()),
+    );
+    let err = plan_cut(&slab, mat, slab_hit, at70, DVec3::Y, steel(STEEL_E))
+        .expect_err("a 70° blow must glance off");
     assert!(err.contains("glanced"), "{err}");
     // At 20° it bites, and shallower than square by about cos²20°.
     let at20 = DVec3::new(
