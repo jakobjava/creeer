@@ -167,7 +167,7 @@ impl Animator {
         if let Some(state) = self.states.get_mut(&key) {
             state.holding = load.is_some();
             if let Some(load) = load {
-                if state.held.is_some_and(|h| h.id != load.id) {
+                if state.held.as_ref().is_some_and(|h| h.id != load.id) {
                     state.grasps = [None; 2];
                 }
                 state.held = Some(load);

@@ -51,6 +51,8 @@ fn load(half: DVec3, grip: DVec3, at: DVec3, turn: DQuat, one_hand: bool) -> Loa
         half,
         grip,
         one_hand,
+        points: Vec::new(),
+        ball: None,
     }
 }
 
@@ -63,7 +65,7 @@ fn hold(load: Load, frames: usize) -> (Animator, Vec<Frame64>, [Option<f64>; 2])
     animator.bones(KEY, &body, DT, &Flat);
     let mut bones = Vec::new();
     for _ in 0..frames {
-        animator.holding(KEY, Some(load));
+        animator.holding(KEY, Some(load.clone()));
         bones = animator.bones(KEY, &body, DT, &Flat);
     }
     let state = &animator.states[&KEY];
@@ -88,7 +90,7 @@ fn one_hand_holds_a_stick_where_it_is_held() {
     let (half, grip) = (DVec3::new(0.6, 0.015, 0.015), DVec3::new(-0.45, 0.015, 0.0));
     let turn = DQuat::from_rotation_y(-std::f64::consts::FRAC_PI_2);
     let stick = load(half, grip, before(0.15), turn, true);
-    let (animator, bones, off) = hold(stick, 60);
+    let (animator, bones, off) = hold(stick.clone(), 60);
     let right = off[0].expect("the right hand holds");
     assert!(off[1].is_none(), "one hand");
     assert_eq!(animator.holds(KEY), [Hold::Grip(0.015), Hold::Relaxed]);
@@ -119,7 +121,7 @@ fn two_hands_hold_a_box_under_its_sides_and_a_pole_along_it() {
         DQuat::IDENTITY,
         false,
     );
-    let (animator, bones, off) = hold(held, 60);
+    let (animator, bones, off) = hold(held.clone(), 60);
     let [r, l] = off.map(|o| o.expect("both hands"));
     assert_eq!(animator.holds(KEY), [Hold::Edge; 2]);
     // On its two sides across the body, at its bottom.
@@ -268,7 +270,7 @@ fn the_arms_reach_out_and_come_back_without_a_jump() {
     let mut fastest = 0.0_f64;
     // Held for a second, then let go.
     for frame in 0..120 {
-        animator.holding(KEY, (frame < 60).then_some(held));
+        animator.holding(KEY, (frame < 60).then_some(held.clone()));
         let at = hand(animator.bones(KEY, &body, DT, &Flat));
         fastest = fastest.max((at - last).length() / DT);
         last = at;

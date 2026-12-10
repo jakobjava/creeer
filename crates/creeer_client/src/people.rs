@@ -208,7 +208,7 @@ impl People {
             let swung = p.wields.or(p.made.as_ref().map(|_| AXE));
             let swing = (swung.zip(p.swing)).and_then(|(t, s)| self.held.swing_progress(t, s));
             self.animator.swing(p.key, swing);
-            self.animator.holding(p.key, p.holding);
+            self.animator.holding(p.key, p.holding.clone());
             let seen_from = self.first_person == Some(p.key);
             let face_aim = seen_from
                 || (self.own == Some(p.key) && (p.holding.is_some() || p.wields.is_some()));

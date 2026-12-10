@@ -50,7 +50,7 @@ impl State {
     /// most [`TURN`] a second, until it is within [`FACING`] of the front.
     pub(super) fn face_held(&mut self, up: DVec3, dt: f64) {
         // (Or where its eyes look, seen through them: G2.11.)
-        let to_load = (self.held.filter(|_| self.holding)).map(|l| l.held() - self.centre);
+        let to_load = (self.held.clone().filter(|_| self.holding)).map(|l| l.held() - self.centre);
         let Some(want) = (self.looking.or(to_load)).and_then(|w| w.reject_from(up).try_normalize())
         else {
             return;
@@ -72,7 +72,7 @@ impl State {
         forward: DVec3,
         dt: f64,
     ) -> (f64, f64) {
-        let (lean, drop) = match self.held.filter(|_| self.holding) {
+        let (lean, drop) = match self.held.clone().filter(|_| self.holding) {
             Some(load) => self.stoop_needed(&load, up, forward),
             None => (0.0, 0.0),
         };
@@ -177,7 +177,7 @@ impl State {
     ) -> Vec<Frame64> {
         let step = if self.holding { dt } else { -dt } / REACHING;
         self.reaching = (self.reaching + step).clamp(0.0, 1.0);
-        let Some(load) = self.held.filter(|_| self.reaching > 0.0) else {
+        let Some(load) = self.held.clone().filter(|_| self.reaching > 0.0) else {
             (self.held, self.grasps, self.holds) = (None, [None; 2], [Hold::Relaxed; 2]);
             return bones;
         };
