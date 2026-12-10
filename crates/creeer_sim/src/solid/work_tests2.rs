@@ -174,7 +174,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
     )
     .expect("tiny cleave");
     // The crack patch runs `reach` along the grain centred on the hit, so
-    // its half-extent along the grain is reach/2 (ADR-00XX patch).
+    // its half-extent along the grain is reach/2 (ADR-0052 patch).
     let SolidCut::Plane {
         extent: Some(PlaneExtent { half_along, .. }),
         ..

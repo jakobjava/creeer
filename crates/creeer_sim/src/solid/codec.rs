@@ -131,7 +131,7 @@ impl Encode for SolidCut {
                 w.f64(*kerf);
                 match extent {
                     Some(e) => {
-                        // Flag 2: the oriented rectangle (ADR-00XX). Flag 1 was the
+                        // Flag 2: the oriented rectangle (ADR-0052). Flag 1 was the
                         // pre-00XX scalar square (centre + radius); the decoder
                         // below still reads it (migration), the encoder never
                         // writes it again.

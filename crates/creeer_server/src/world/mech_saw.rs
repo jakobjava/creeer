@@ -39,7 +39,7 @@ impl ServerWorld {
             }
             // Take ownership of an existing solid instead of cloning it per hit; a first
             // promotion returns the clone `ensure_solid` itself keeps staged. The staged
-            // frame alignment (`align`, audit C6/ADR-00XX) joins the body orientation
+            // frame alignment (`align`, audit C6/ADR-0052) joins the body orientation
             // for every world<->local transform below and is consumed by `commit_solid`.
             let owned = self.solids.bodies.remove(&id);
             let was_owned = owned.is_some();
@@ -72,7 +72,7 @@ impl ServerWorld {
                     continue;
                 }
             }
-            // The disc's box as an oriented patch (audit M1/ADR-00XX): half-width the
+            // The disc's box as an oriented patch (audit M1/ADR-0052): half-width the
             // blade radius on both in-plane axes, the square patch that bounded the
             // disc before oriented extents existed.
             let along = plane_n.any_orthonormal_vector();
