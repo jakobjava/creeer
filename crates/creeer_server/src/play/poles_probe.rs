@@ -14,7 +14,7 @@ use creeer_sim::items::{Form, Item, Piece};
 use creeer_terrain::geology::deposits::tangent_frame;
 
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn poles_settling() {
     let s = scene("builders").expect("the scene");
     let terrain = terrain();
@@ -132,7 +132,7 @@ fn poles_settling() {
 /// One pole laid on the terrain 4 m from the spawn, no one about: the world stepped alone,
 /// where its steps' work goes (with `--features creeer_physics/profile`).
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn a_pole_settling() {
     let mut w = world(terrain());
     let spawn = w.spawn();
@@ -182,7 +182,7 @@ fn a_pole_settling() {
 /// *builders*' heavy ticks: on each over `HEAVY` Newton iterations (800), the last step's
 /// groups of more than one body, by entity and mass. `TICKS` (600).
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn builders_heavy_ticks() {
     let name = std::env::var("SCENE").unwrap_or_else(|_| "builders".into());
     let s = scene(&name).expect("the scene");
@@ -302,7 +302,7 @@ fn builders_heavy_ticks() {
 /// *builders* itself: its server's and its clients' ticks while the players walk to their
 /// poles (the third spawns on the first pair), and the first 100 ticks' worst. `TICKS` (300).
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn builders_first_ticks() {
     let name = std::env::var("SCENE").unwrap_or_else(|_| "builders".into());
     let s = scene(&name).expect("the scene");

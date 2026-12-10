@@ -21,7 +21,7 @@ fn scene() -> (PhysicsScene, usize) {
 
 /// Every tick's state of the scene's run, written to `PHYSICS_STATES`.
 #[test]
-#[ignore = "a bench, run by hand"]
+#[ignore = "slow: bench pair run by hand in release with PHYSICS_STATES=<file> set (this writes the file states_stepped reads)"]
 fn states_written() {
     let path = std::env::var("PHYSICS_STATES").expect("PHYSICS_STATES=<file>");
     let (scene, ticks) = scene();
@@ -42,7 +42,7 @@ fn states_written() {
 /// Newton iterations (each step's most of any body) in all, and the slowest eight (ms, state,
 /// iterations).
 #[test]
-#[ignore = "a bench, run by hand"]
+#[ignore = "slow: bench pair run by hand in release with PHYSICS_STATES=<file> set (reads the file states_written wrote; times each state)"]
 fn states_stepped() {
     let path = std::env::var("PHYSICS_STATES").expect("PHYSICS_STATES=<file>");
     let bytes = std::fs::read(path).unwrap();
@@ -115,7 +115,7 @@ fn states_stepped() {
 /// 240 ticks, for eight runs whose bodies start a nanometre apart (`SCENE`; rocks if unset): a
 /// pile is chaotic, and one run's most work says little of a change (G1.8).
 #[test]
-#[ignore = "a bench, run by hand"]
+#[ignore = "slow: a bench, run by hand"]
 fn work_ensemble() {
     let (scene, _) = scene();
     let mut most = Vec::new();

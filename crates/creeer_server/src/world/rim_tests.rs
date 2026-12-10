@@ -107,15 +107,12 @@ fn a_pole_leaning_on_a_narrow_holes_rim_rests() {
     }
 }
 
-/// Leaning 20°, at rest over its whole last second too. Not yet (G2P P1, ADR-0005 G2.10's
-/// "friction anchors loaded beyond sticking"): it rolls about its own axis every other step at
-/// about 0.9 rad/s, stopped dead by the energy guard between, and creeps 15 cm down the hole in
-/// 15 s; its last tick reads 0.087 m/s (against 0.05), its last second 0.087 m/s, 0.88 rad/s and
-/// 13 mm. Its friction anchors, a face's corner 10 cm from the wall it presses on, come out
-/// 2–4 mm across a normal turned 1–2°; `docs/adr/0005/anchors-kept-and-clamped.diff` brings it
-/// to rest, and is where G2P P1 starts.
+/// Leaning 20°, at rest over its whole last second too. It used to roll about its own axis
+/// every other step at about 0.9 rad/s and creep 15 cm down the hole in 15 s (G2P P1,
+/// ADR-0005 G2.10's "friction anchors loaded beyond sticking"). Measured 2026-12-10: over
+/// its last second at most 0.0000 m/s and 0.0000 rad/s, its foot 0.00000 m on, against the
+/// 0.05 m/s gate, so it runs in the default suite (`docs/audits/ignored-tests.md`).
 #[test]
-#[ignore = "G2P P1: rolls about its axis at 0.9 rad/s every other step, 0.087 m/s at the end"]
 fn a_pole_leaning_20_degrees_on_a_narrow_holes_rim_is_still() {
     rests_on_the_rim(20.0, true);
 }

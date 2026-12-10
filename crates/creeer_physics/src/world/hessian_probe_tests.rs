@@ -24,7 +24,7 @@ fn run(name: &str, mut world: World, ticks: usize) {
 }
 
 #[test]
-#[ignore = "probe"]
+#[ignore = "slow: probe"]
 fn probe_hessian_scenes() {
     let cube = Shape::Box {
         half: DVec3::splat(0.5),
@@ -112,7 +112,7 @@ fn probe_hessian_scenes() {
 }
 
 #[test]
-#[ignore = "probe"]
+#[ignore = "slow: probe"]
 fn probe_hessian_pile() {
     let friction: f64 = std::env::var("PILE_FRICTION")
         .ok()

@@ -22,7 +22,7 @@ fn percentile(mut v: Vec<f64>, q: f64) -> f64 {
 /// One player alone on bare ground, lossless: standing, walking, turning, stopping. How often
 /// its own prediction disagrees with the server's (nothing but the avatar to predict).
 #[test]
-#[ignore = "prints how often a lone avatar is mispredicted"]
+#[ignore = "slow: prints how often a lone avatar is mispredicted"]
 fn a_lone_avatar() {
     use crate::server::tests::{Game, still};
     let mut game = Game::new(crate::world::tests::world());
@@ -74,7 +74,7 @@ fn a_lone_avatar() {
 type Row = (u32, usize, u64, u64, u32, u32, usize, usize);
 
 #[test]
-#[ignore = "prints where a client's prediction spends its frames"]
+#[ignore = "slow: prints where a client's prediction spends its frames"]
 #[allow(clippy::cast_precision_loss)]
 fn client_frames() {
     let name = std::env::var("SCENE").unwrap_or_else(|_| "builders".into());

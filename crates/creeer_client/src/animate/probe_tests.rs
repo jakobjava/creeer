@@ -287,7 +287,7 @@ fn the_motion_has_no_glitches_stops_within_a_step_and_leans_running() {
 }
 
 #[test]
-#[ignore = "measures the motion's glitches over the real server and client"]
+#[ignore = "slow: measures the motion's glitches over the real server and client"]
 fn measure_the_motion() {
     let frames = played(TICKS, FPS);
     for (k, r) in rates(&frames).iter().enumerate() {

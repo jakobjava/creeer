@@ -44,7 +44,7 @@ fn aged_scene() -> Save {
 }
 
 #[test]
-#[ignore = "writes the version 9 fixture"]
+#[ignore = "slow: writes the version 9 fixture; tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_v9_fixture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

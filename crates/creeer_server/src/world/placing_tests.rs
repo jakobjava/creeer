@@ -234,7 +234,7 @@ fn bridge_deck_built_with_kinematic_place_and_fastened_solid() {
 }
 
 #[test]
-#[ignore = "profiler for stepping on un-nailed stacked planks"]
+#[ignore = "slow: profiler for stepping on un-nailed stacked planks"]
 fn probe_unnailed_stacked_planks_walk() {
     let mut w = world();
     w.creative = true;

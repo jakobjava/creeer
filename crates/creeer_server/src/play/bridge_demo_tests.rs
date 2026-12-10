@@ -79,7 +79,7 @@ fn the_bridge_settles_unbroken() {
 /// The whole scene: it breaks under the test weights, not before, and what broke first is told
 /// in words. With `BRIDGE_SAVES=<dir>` its moments are saved there for the frames.
 #[test]
-#[ignore = "the scene at full length: run by hand, in release"]
+#[ignore = "slow: the scene at full length: run by hand, in release"]
 fn the_bridge_is_loaded_and_broken() {
     let saves = std::env::var("BRIDGE_SAVES").ok();
     let write = |name: &str, save: &creeer_sim::save::Save| {
@@ -134,7 +134,7 @@ fn the_bridge_is_loaded_and_broken() {
 /// The bridge's cost by itself and with people on it (ADR-0039's measurements): each second's
 /// most and summed Newton iterations, its own, and whether it sleeps.
 #[test]
-#[ignore = "a measurement: run by hand, in release"]
+#[ignore = "slow: a measurement: run by hand, in release"]
 fn what_the_bridge_costs() {
     let s = scene("bridge_demo").expect("the scene");
     let terrain = terrain();

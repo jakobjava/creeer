@@ -9,7 +9,7 @@ use super::scenes::{scene, terrain};
 use creeer_math::glam::DVec3;
 
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn rest_probe() {
     let s = scene("lumberjack").expect("the scene");
     let terrain = terrain();
@@ -56,7 +56,7 @@ fn rest_probe() {
 /// Tick by tick, after the scene: each awake trunk's spin, its group, its Newton work and the
 /// guard's fallbacks.
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn rest_probe_ticks() {
     let s = scene("lumberjack").expect("the scene");
     let terrain = terrain();
@@ -103,7 +103,7 @@ fn rest_probe_ticks() {
 
 /// The awake trunks' joints, and their node's path tick by tick.
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn rest_probe_paths() {
     let s = scene("lumberjack").expect("the scene");
     let terrain = terrain();
@@ -150,7 +150,7 @@ fn rest_probe_paths() {
 
 /// Each awake trunk alone on the ground (the others taken away): does it rest by itself?
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn rest_probe_alone() {
     let s = scene("lumberjack").expect("the scene");
     let terrain = terrain();
@@ -196,7 +196,7 @@ fn rest_probe_alone() {
 /// Trunk `TRUNK` (env, default 5) alone, tick by tick: its kinetic energy, contacts and the
 /// guard's fallbacks.
 #[test]
-#[ignore = "a measurement, run by hand"]
+#[ignore = "slow: a measurement, run by hand"]
 fn rest_probe_trace() {
     let s = scene("lumberjack").expect("the scene");
     let terrain = terrain();

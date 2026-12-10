@@ -112,7 +112,7 @@ pub(super) fn parked_scene() -> Save {
 }
 
 #[test]
-#[ignore = "writes the version 6 fixture"]
+#[ignore = "slow: writes the version 6 fixture; tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_v6_fixture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -139,7 +139,7 @@ fn the_version_6_fixture_keeps_parked_islands() {
 }
 
 #[test]
-#[ignore = "writes the version 5 fixture"]
+#[ignore = "slow: writes the version 5 fixture; tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_v5_fixture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

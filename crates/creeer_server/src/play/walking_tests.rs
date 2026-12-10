@@ -177,7 +177,7 @@ fn measure_level(name: &str, link: Conditions) {
 }
 
 #[test]
-#[ignore = "measures moving and looking over the real client: by hand"]
+#[ignore = "slow: measures moving and looking over the real client: by hand"]
 fn measure_moving_on_level_ground() {
     measure_level("lossless", Conditions::default());
     measure_level("slow", slow());
@@ -301,7 +301,7 @@ fn measure_slope(east: f64) {
 }
 
 #[test]
-#[ignore = "measures standing and walking on slopes over the real client: by hand"]
+#[ignore = "slow: measures standing and walking on slopes over the real client: by hand"]
 fn measure_slopes() {
     for east in [2.0, 3.4, 5.0] {
         measure_slope(east);
@@ -333,7 +333,7 @@ pub(super) fn trace_fall(c: &Course, ticks: &[Ticked]) {
 }
 
 #[test]
-#[ignore = "measures stepping over things over the real client: by hand"]
+#[ignore = "slow: measures stepping over things over the real client: by hand"]
 fn measure_stepping() {
     let logs = [
         Thing::Log {

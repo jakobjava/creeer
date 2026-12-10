@@ -159,7 +159,7 @@ fn a_body_resting_on_a_structure_is_not_predicted() {
 }
 
 #[test]
-#[ignore = "measures the corrections walking into crates and the client's cost"]
+#[ignore = "slow: measures the corrections walking into crates and the client's cost"]
 fn measure_walking_into_crates() {
     for (name, link) in [("lossless", None), ("slow, lossy", Some(slow()))] {
         for placement in 0..PLACEMENTS {

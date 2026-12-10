@@ -220,7 +220,7 @@ fn a_saved_network_goes_on_as_it_would_have() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "slow: timing bench run by hand in release (prints gate-chain and Lua script step times)"]
 fn tmp_timing() {
     let script = "memory.acc = memory.acc or 0\nfunction tick(dt)\n  local x, best, acc = input[1], 0, memory.acc\n  for i = 1, 100 do\n    acc = acc * 0.99 + x * i\n    if acc > best then best = acc end\n  end\n  memory.acc = acc * 1e-3\n  output[1] = best\n  output[2] = best > 50 and x > 0\nend";
     // Gates alone.
@@ -270,7 +270,7 @@ fn tmp_timing() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "slow: timing bench run by hand in release (prints Not/And/Constant chain step times)"]
 fn tmp_timing2() {
     for kind in [Kind::Not, Kind::And, Kind::Constant(Signal::Bool(true))] {
         let mut net = Network::new();

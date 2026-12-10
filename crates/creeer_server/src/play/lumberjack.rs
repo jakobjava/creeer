@@ -219,7 +219,7 @@ mod probe {
     use crate::play::scenes::{scene, terrain};
 
     #[test]
-    #[ignore = "prints whether the felled parts come to rest"]
+    #[ignore = "slow: prints whether the felled parts come to rest"]
     fn felled_parts_rest() {
         let s = scene("lumberjack").unwrap();
         let mut play = crate::play::Play::new((s.build)(terrain()), s.name, s.players, &terrain());
