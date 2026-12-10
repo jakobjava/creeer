@@ -250,8 +250,7 @@ impl PlanetSession {
                         .and_then(|l| Some((l.parts.clone(), l.grip?)));
                     if let Some(body) = body {
                         let look = look.clone();
-                        // Its drawn swing aims at its locked target's elevation.
-                        let swing_pitch = c.swing_aims.get(id).map(|a| {
+                        let swing_pitch = c.swing_aims.get(id).map(|a| { // at its locked target's elevation
                             let up = q * DVec3::Y;
                             let to = a.point - creeer_sim::reach::shoulders(p, up);
                             creeer_math::det::atan2(to.dot(up), to.reject_from(up).length())
@@ -262,6 +261,7 @@ impl PlanetSession {
                             body,
                             wields: *wields,
                             swing: c.swinging(*id),
+                            captured: c.captured_swing(*id),
                             swing_pitch,
                             holding: (carries.filter(|_| made.is_none())) // G2.10
                                 .and_then(|h| crate::held_load::load(&h, &c.kinds, &poses)),

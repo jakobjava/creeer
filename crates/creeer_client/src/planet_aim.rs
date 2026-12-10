@@ -5,6 +5,7 @@
 //! within 2.5 m of his hands (`creeer_sim::reach`), as the server will judge it.
 
 use crate::planet_view::PlanetView;
+use creeer_math::glam::DVec3;
 use creeer_net::entity::{Kind, Shape};
 use creeer_render::Camera;
 use creeer_server::client::Aimed;
@@ -115,6 +116,34 @@ pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
             .and_then(|id| connection.items.get(&id))
             .map(|i| i.mass),
     })
+}
+
+/// The member `point` (m, world) is on, loose or standing: what a blow there sounds on
+/// (its matter, the part about the point, its radius). Loose and tree both resolved; the
+/// nearer segment to the point wins.
+pub fn struck_member(
+    view: &PlanetView,
+    point: DVec3,
+) -> Option<creeer_net::message::StruckMember> {
+    let c = &view.session.connection;
+    let loose = view.loose.as_ref().and_then(|l| {
+        l.member_at(
+            point,
+            &c.taken,
+            &c.laid,
+            &view.terrain.planet().geology.rocks,
+        )
+    });
+    let tree = view.trees.as_ref().and_then(|t| t.member_at(point));
+    let gap = |m: &creeer_net::message::StruckMember| {
+        let ab = m.b - m.a;
+        let t = ((point - m.a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+        (m.a + ab * t - point).length() - m.radius
+    };
+    match (loose, tree) {
+        (Some(l), Some(t)) => Some(if gap(&l) <= gap(&t) { l } else { t }),
+        (l, t) => l.or(t),
+    }
 }
 
 /// A word for what was aimed at: an item by what the server says it is (G1.6), else by its kind.

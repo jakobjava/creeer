@@ -1,121 +1,179 @@
-//! Blows heard (ADR-0037): the player's own tool's, when its swing reaches the aim locked
-//! when the swing began — its raise and downswing are that tool's own ([`Swing::to_blow`]),
-//! the same law the server times by — corrected by the server's blow reports; a miss heard
-//! as the head sweeping air; and a fastener's driver's over a fastening told of.
+//! Blows heard (ADR-0037): the player's own tool's, when its captured swing reaches the
+//! aim locked when the swing began — its raise and downswing are that swing's own
+//! ([`Swing::to_blow`], the same law the server times by) — corrected by the server's
+//! blow reports (a wrong prediction replaced, never double-sounded); a miss heard as the
+//! head sweeping air; and a fastener's driver's over a fastening told of.
 //!
 //! [`Swing::to_blow`]: creeer_sim::strike::Swing::to_blow
 
 use crate::sounds::{Blow, Heard, Sounds};
+use creeer_math::Frame64;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::{EntityId, Kind};
-use creeer_server::client::BlowReport;
+use creeer_net::message::StruckMember;
+use creeer_server::client::{BlowReport, CapturedSwing};
+
+/// A swing's timing and head: its captured swing and head piece's mass (kg).
+type Timed = (creeer_sim::strike::Swing, f64);
 
 impl Sounds {
-    /// The tool index this swing is timed and sounded with: what is wielded, else the axe
-    /// a made tool is drawn swinging as (its own swing is the server's, `people.rs`).
+    /// The tool index this swing is timed and sounded with when nothing was captured:
+    /// what is wielded, else the axe a made tool is drawn swinging as.
     fn own_tool(&self, h: &Heard<'_>) -> Option<u8> {
         h.wielding
             .filter(|i| self.extra.tool(*i).is_some())
             .or_else(|| self.extra.tool(2).map(|_| 2))
     }
 
-    /// Tool `tool`'s whoosh at `point`, playing for its downswing then stopped.
-    fn whoosh(&mut self, h: &Heard<'_>, tool: u8, point: DVec3) {
-        let seed = self.next_seed();
-        let Some(lib) = &self.lib else { return };
-        let Some(spec) =
-            crate::sounds_things::tool_whoosh(lib, &self.extra, tool, point, seed, seed)
-        else {
-            return;
+    /// `who`'s swing as captured when it began (on the connection, kept through the
+    /// swing), else for the player's own the wielded tool's, else another's wielded
+    /// catalogue tool's.
+    fn swing_of(&self, h: &Heard<'_>, who: EntityId) -> Option<Timed> {
+        let own = h
+            .connection
+            .welcome
+            .as_ref()
+            .is_some_and(|w| w.avatar == who);
+        let captured = if own {
+            self.own_swing.or_else(|| h.connection.captured_swing(who))
+        } else {
+            h.connection.captured_swing(who)
         };
-        let span = self
-            .extra
-            .swing(tool)
-            .map_or(0.2, |s| s.strike)
-            .clamp(0.08, 0.5);
-        self.stops.push((seed, self.clock + span));
-        self.play(spec, h.ears.0);
+        if let Some(CapturedSwing { swing, head, .. }) = captured {
+            return Some((swing, head));
+        }
+        let tool = if own {
+            self.own_tool(h)
+        } else {
+            match h.connection.kinds.get(&who) {
+                Some(Kind::Character { wields, .. }) => *wields,
+                _ => None,
+            }
+        };
+        let tool = tool.and_then(|i| self.extra.tool(i))?;
+        Some((creeer_sim::strike::swing(tool), tool.head))
     }
 
-    /// Tool `tool`'s blow sound on `(point, body)`.
-    fn blow_sound(&mut self, h: &Heard<'_>, tool: u8, point: DVec3, body: Option<EntityId>) {
+    /// A swing's whoosh at `point`, playing for its downswing then stopped; its key.
+    fn whoosh(&mut self, h: &Heard<'_>, swing: &creeer_sim::strike::Swing, head: f64, point: DVec3) -> Option<u64> {
+        let seed = self.next_seed();
+        let lib = self.lib.as_ref()?;
+        let spec = crate::sounds_things::whoosh_for(lib, swing, head, point, seed, seed)?;
+        let span = swing.strike.clamp(0.08, 0.5);
+        self.stops.push((seed, self.clock + span));
+        self.play(spec, h.ears.0);
+        Some(seed)
+    }
+
+    /// A swing's blow sound on `(point, body)` or `member`.
+    fn blow_sound(
+        &mut self,
+        h: &Heard<'_>,
+        swing: &creeer_sim::strike::Swing,
+        head: f64,
+        point: DVec3,
+        body: Option<EntityId>,
+        member: Option<&StruckMember>,
+    ) {
         let seed = self.next_seed();
         let Some(lib) = &self.lib else { return };
         if let Some(spec) =
-            crate::sounds_things::tool_blow_for(lib, &self.extra, h, tool, (point, body), seed)
+            crate::sounds_things::blow_for(lib, &self.extra, h, swing, head, point, body, member, seed)
         {
             self.play(spec, h.ears.0);
         }
     }
 
     /// The blow predicted for the player's swing: landed on the aim locked at its start,
-    /// that aim carried with its body to now (gone, or out of reach of the predicted
-    /// avatar, and it is a miss through air where the aim was).
-    fn predicted(&self, h: &Heard<'_>) -> Option<(bool, DVec3, Option<EntityId>)> {
+    /// that aim carried with its body's frame (turn included) to now — gone, or out of
+    /// reach of the predicted avatar, and it is a miss through air where the aim was.
+    fn predicted(&self, h: &Heard<'_>) -> Option<(bool, DVec3, Option<EntityId>, Option<StruckMember>)> {
         let c = h.connection;
-        let (point, body, at_capture) = match self.locked {
-            Some(locked) => locked,
+        let (point, body, was, member) = match &self.locked {
+            Some(locked) => locked.clone(),
             None => {
                 let (point, body) = (h.aimed)()?;
-                (point, body, None)
+                let member = self.member_at(h, point, body);
+                (point, body, None, member)
             }
         };
         let avatar = c.avatar()?;
-        let (point, present) = match (body, at_capture) {
+        let (point, present) = match (body, was) {
             (Some(id), Some(was)) => match c.poses().get(&id) {
-                Some(pose) => (point + (pose.position - was), true),
+                Some(pose) => (
+                    creeer_sim::strike::carried_to(
+                        point,
+                        was,
+                        Frame64::new(pose.position, pose.orientation),
+                    ),
+                    true,
+                ),
                 None => (point, false),
             },
             _ => (point, true),
         };
         let up = avatar.orientation * DVec3::Y;
         let landed = present && creeer_sim::reach::within(avatar.position, up, point);
-        Some((landed, point, body))
+        Some((landed, point, body, member))
+    }
+
+    /// The member at `point` if the blow there is on no body and no ground: a standing
+    /// stem or a loose thing (its point above the ground's surface).
+    fn member_at(&self, h: &Heard<'_>, point: DVec3, body: Option<EntityId>) -> Option<StruckMember> {
+        (body.is_none() && h.terrain.density(point).abs() > 0.015).then(|| (h.member)(point)).flatten()
     }
 
     /// The server's blow reports since last frame: another player's sounded on what it
     /// struck (or whooshed); the player's own held to correct its prediction (above), or
-    /// stored to sound at the crossing if it beat the prediction here.
+    /// stored to sound at the crossing if it beat the prediction here. A wrong prediction
+    /// is replaced (its whoosh stopped): one swing is heard once.
     fn reports(&mut self, h: &Heard<'_>, avatar: EntityId) {
         let c = h.connection;
+        let dropped = c.reports_dropped();
+        if dropped > self.dropped_seen {
+            self.blow_seen = self
+                .blow_seen
+                .saturating_sub((dropped - self.dropped_seen) as usize);
+            self.dropped_seen = dropped;
+        }
         let fresh: Vec<BlowReport> =
             c.blow_reports[self.blow_seen.min(c.blow_reports.len())..].to_vec();
         self.blow_seen = c.blow_reports.len();
         for r in fresh {
             if r.who == avatar {
-                match self.sounded {
-                    Some(true) if r.missed => {
-                        if let Some(tool) = self.own_tool(h) {
-                            self.whoosh(h, tool, r.at);
+                match creeer_sim::strike::correction(self.sounded, r.missed) {
+                    creeer_sim::strike::BlowCorrection::Agrees
+                    | creeer_sim::strike::BlowCorrection::AlreadySounded => {}
+                    creeer_sim::strike::BlowCorrection::SoundAlone => self.pending = Some(r),
+                    creeer_sim::strike::BlowCorrection::ReplaceWhoosh => {
+                        if let Some(key) = self.whoosh_key.take() {
+                            if let Some(out) = &mut self.out {
+                                out.stop(key);
+                            }
+                            self.stops.retain(|(k, _)| *k != key);
                         }
-                    }
-                    Some(false) if !r.missed => {
-                        if let Some(tool) = self.own_tool(h) {
-                            self.blow_sound(h, tool, r.at, r.on);
+                        if let Some((swing, head)) = self.swing_of(h, avatar) {
+                            self.blow_sound(h, &swing, head, r.at, r.on, r.member.as_ref());
                         }
+                        self.sounded = Some(true);
                     }
-                    _ => self.pending = Some(r),
                 }
             } else {
-                let tool = match c.kinds.get(&r.who) {
-                    Some(Kind::Character { wields, .. }) => *wields,
-                    _ => None,
-                };
-                let Some(tool) = tool.filter(|i| self.extra.tool(*i).is_some()) else {
+                let Some((swing, head)) = self.swing_of(h, r.who) else {
                     continue;
                 };
                 if r.missed {
-                    self.whoosh(h, tool, r.at);
+                    self.whoosh(h, &swing, head, r.at);
                 } else {
-                    self.blow_sound(h, tool, r.at, r.on);
+                    self.blow_sound(h, &swing, head, r.at, r.on, r.member.as_ref());
                 }
             }
         }
     }
 
-    /// The player's own blow, at its tool's own blow time, on the aim locked when the swing
-    /// began (its body there as it stands now), the server's report correcting it: landed,
-    /// its thunk on that material; missed, the head's whoosh through air.
+    /// The player's own blow, at its captured swing's own blow time, on the aim locked
+    /// when the swing began (its body there as it stands now), the server's report
+    /// correcting it: landed, its thunk on that material; missed, the head's whoosh.
     pub(crate) fn swings(&mut self, h: &Heard<'_>) {
         // Whooshes whose downswing is through stop.
         let due: Vec<u64> = (self.stops.iter())
@@ -136,41 +194,49 @@ impl Sounds {
         let now = c.swinging(avatar);
         let was = std::mem::replace(&mut self.swung, now);
         if was.is_none() && now.is_some() {
-            // Locked at the swing's start (audit F7): what was aimed then, and where its
-            // body stood then — never the crosshair at blow time.
+            // Captured at the swing's start (audit F7): what was aimed then, where its
+            // body stood then — never the crosshair at blow time — and its swing then.
             let aimed = c.swing_aims.get(&avatar).copied();
             self.locked = aimed.map(|a| {
-                let was = a.body.and_then(|id| c.poses().get(&id).map(|p| p.position));
-                (a.point, a.body, was)
+                let poses = c.poses();
+                let pose = a
+                    .body
+                    .and_then(|id| poses.get(&id))
+                    .map(|p| Frame64::new(p.position, p.orientation));
+                let member = self.member_at(h, a.point, a.body);
+                (a.point, a.body, pose, member)
             });
+            self.own_swing = c.captured_swing(avatar);
             self.sounded = None;
             self.pending = None;
+            self.whoosh_key = None;
         }
-        let Some(tool) = self.own_tool(h) else { return };
-        let Some(swing) = self.extra.swing(tool) else {
+        let Some((swing, head)) = self.swing_of(h, avatar) else {
+            if now.is_none() {
+                self.own_swing = None;
+            }
             return;
         };
         let blow = swing.to_blow();
-        if !(was.is_some_and(|w| w < blow) && now.is_some_and(|n| n >= blow)) {
-            return;
-        }
-        if let Some(r) = self.pending.take() {
-            self.sounded = Some(!r.missed);
-            if r.missed {
-                self.whoosh(h, tool, r.at);
-            } else {
-                self.blow_sound(h, tool, r.at, r.on);
+        if was.is_some_and(|w| w < blow) && now.is_some_and(|n| n >= blow) {
+            if let Some(r) = self.pending.take() {
+                self.sounded = Some(!r.missed);
+                if r.missed {
+                    self.whoosh_key = self.whoosh(h, &swing, head, r.at);
+                } else {
+                    self.blow_sound(h, &swing, head, r.at, r.on, r.member.as_ref());
+                }
+            } else if let Some((landed, point, body, member)) = self.predicted(h) {
+                self.sounded = Some(landed);
+                if landed {
+                    self.blow_sound(h, &swing, head, point, body, member.as_ref());
+                } else {
+                    self.whoosh_key = self.whoosh(h, &swing, head, point);
+                }
             }
-            return;
         }
-        let Some((landed, point, body)) = self.predicted(h) else {
-            return;
-        };
-        self.sounded = Some(landed);
-        if landed {
-            self.blow_sound(h, tool, point, body);
-        } else {
-            self.whoosh(h, tool, point);
+        if now.is_none() {
+            self.own_swing = None;
         }
     }
 
