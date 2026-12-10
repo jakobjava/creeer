@@ -334,7 +334,12 @@ fn a_replaced_brush_is_read_in_its_place() {
     built.push(deep);
     built.push(fill);
     assert_eq!(grown.log(), built.log());
-    assert_eq!(grown.replaced(), [0]);
+    assert_eq!(grown.replaced_since(0, grown.len()), [0]);
+    assert!(
+        grown
+            .replaced_since(grown.replacement_seq(), grown.len())
+            .is_empty()
+    );
     for k in 0..200 {
         let q = p - up * (0.15 * f64::from(k)) + up.any_orthonormal_vector() * 0.1;
         assert_eq!(grown.density(q, -1.0), built.density(q, -1.0), "at {k}");
@@ -358,6 +363,36 @@ fn a_fill_naming_an_unknown_rock_reads_as_the_generators() {
         u16::MAX,
     ));
     assert_eq!(terrain.rock_at(p), Some(generator));
+}
+
+/// Replacing one edit any number of times retains replacement history bounded by the log
+/// (one stamp per edit), not by the number of replacements: a long digging session must
+/// not grow memory (or every snapshot clone) per blow landed.
+#[test]
+fn replacing_one_edit_many_times_keeps_its_history_bounded() {
+    let mut edits = Edits::default();
+    edits.push(Edit::Dig(Brush::Sphere {
+        center: DVec3::new(1.0, 2.0, 3.0),
+        radius: 1.0,
+    }));
+    for _ in 0..100_000 {
+        edits.replace(
+            0,
+            Edit::Dig(Brush::Sphere {
+                center: DVec3::new(1.0, 2.0, 3.0),
+                radius: 2.0,
+            }),
+        );
+    }
+    // One stamp per edit: a hundred thousand replacements of the one edit report it
+    // once, and nothing since the current sequence.
+    assert_eq!(edits.replaced_since(0, edits.len()), [0]);
+    assert_eq!(edits.replacement_seq(), 100_000);
+    assert!(
+        edits
+            .replaced_since(edits.replacement_seq(), edits.len())
+            .is_empty()
+    );
 }
 
 /// A hole's steep wall is the rock its column holds at that depth, as the ground beside it

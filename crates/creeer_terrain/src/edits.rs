@@ -186,8 +186,13 @@ pub struct Edits {
     /// Ids of edits spanning too many index cells to enumerate, in log order: every point
     /// query scans them (there are never more than a handful, and usually none).
     wide: Vec<u32>,
-    /// The edits replaced in their place, in turn (G2.9: a dig spot's brush grown).
-    replaced: Vec<usize>,
+    /// When each edit was last replaced in its place (`replacements` sequence; 0: never),
+    /// parallel to the log. Sized by the log, not by the number of replacements ever
+    /// made, so a long digging session retains one stamp per edit however many blows
+    /// landed (a queue of replacements grew a clone per blow, without bound).
+    replaced_at: Vec<u64>,
+    /// Replacements made so far: the sequence the stamps count in.
+    replacements: u64,
 }
 
 /// Whether `edit` is listed in the spatial index (its cell count is bounded), rather than
@@ -240,6 +245,7 @@ impl Edits {
         } else {
             self.wide.push(id);
         }
+        self.replaced_at.push(0);
         self.log.push(edit);
     }
 
@@ -269,12 +275,26 @@ impl Edits {
             self.wide.insert(i, id);
         }
         self.log[k] = edit;
-        self.replaced.push(k);
+        self.replacements += 1;
+        self.replaced_at[k] = self.replacements;
     }
 
-    /// The edits replaced in their place so far, in turn.
-    pub fn replaced(&self) -> &[usize] {
-        &self.replaced
+    /// Replacements made so far (the sequence [`Self::replaced_since`] takes).
+    pub fn replacement_seq(&self) -> u64 {
+        self.replacements
+    }
+
+    /// The edits among the first `told`, replaced in their place after replacement
+    /// sequence `seq`, in log order (each once, however often it was replaced since).
+    /// One stamp per edit is retained, so this is bounded by the log.
+    pub fn replaced_since(&self, seq: u64, told: usize) -> Vec<usize> {
+        self.replaced_at
+            .iter()
+            .take(told)
+            .enumerate()
+            .filter(|&(_, &at)| at > seq)
+            .map(|(k, _)| k)
+            .collect()
     }
 
     /// The edits whose brush, widened by its round, overlaps the box `lo..hi` and that a grid
