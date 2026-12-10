@@ -285,7 +285,6 @@ impl ServerWorld {
 
     fn replace_tree_part(&mut self, id: EntityId, part: &Part, tree: &Tree, pieces: Vec<Part>) {
         let (_, centre, _) = tree.part_mass(part);
-        let debark = self.trees.debarked.remove(&id).unwrap_or(0);
         let Some(old) = self.remove_entity(id) else {
             return;
         };
@@ -302,9 +301,6 @@ impl ServerWorld {
                 body.solver.reset_history(&body.structure);
                 let new = self.add_unlifted(body);
                 self.trees.parts.insert(new, piece);
-                if debark > 0 {
-                    self.trees.debarked.insert(new, debark);
-                }
             }
         }
     }

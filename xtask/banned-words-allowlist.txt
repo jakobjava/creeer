@@ -49,8 +49,6 @@ crates/creeer_server/src/world/contact_work_tests.rs:felling
 crates/creeer_server/src/world/felling.rs:bucks
 crates/creeer_server/src/world/felling.rs:chop
 crates/creeer_server/src/world/felling.rs:chopped
-crates/creeer_server/src/world/felling.rs:debark
-crates/creeer_server/src/world/felling.rs:debarked
 crates/creeer_server/src/world/felling.rs:fell
 crates/creeer_server/src/world/felling.rs:felled
 crates/creeer_server/src/world/felling.rs:limbed
@@ -68,7 +66,6 @@ crates/creeer_server/src/world/making_tests.rs:a_hammerstones_blow_knaps_a_chert
 crates/creeer_server/src/world/mech_showcase.rs:lay_lumber_demo
 crates/creeer_server/src/world/reach_tests.rs:fell
 crates/creeer_server/src/world/solids.rs:bucks
-crates/creeer_server/src/world/solids.rs:debarked
 crates/creeer_server/src/world/solids.rs:limbing
 crates/creeer_server/src/world/spawn.rs:chop
 crates/creeer_server/src/world/spawn.rs:felled
@@ -77,7 +74,6 @@ crates/creeer_server/src/world/tree_joints_tests.rs:fell
 crates/creeer_server/src/world/tree_joints_tests.rs:felling_the_tree_lets_the_pole_go_and_it_falls
 crates/creeer_server/src/world/trees.rs:bucks
 crates/creeer_server/src/world/trees.rs:chop
-crates/creeer_server/src/world/trees.rs:debarked
 crates/creeer_server/src/world/trees.rs:felled
 crates/creeer_server/src/world/trees.rs:limbing
 crates/creeer_server/src/world/trees_tests.rs:a_felled_trunk_is_bucked_and_limbed_its_mass_kept
