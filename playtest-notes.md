@@ -10,3 +10,5 @@ Newest first.
 - The trunk becomes straight and changes thickness from the first hits (root flare/bow lost):
   agent/one-tree-look.
 - A felled tree's leaves switch to plastic-looking low-detail leaves: agent/one-tree-look.
+- A stump/cut face shows no growth rings: cut faces need real end grain (rings around the pith,
+  long grain on split faces), queued for agent/one-tree-look after its current task.
