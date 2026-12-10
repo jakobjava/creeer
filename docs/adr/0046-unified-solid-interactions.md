@@ -69,3 +69,31 @@
 **Validation.** `crates/creeer_client/src/solid_view_tests.rs`: every species' solid bark names its palette token/marks in the tree-bark grain, its material equals the uncut tree's `Material::tree(standing_tone, 1.0, variation)`, bark normals are welded averages (radial where flat facets would sit 18° off), the canonical grain-up frame composes to the mesh turn exactly, colours are converted once. `--play-bench fell` still fells its tree; meshes still rebuild only when the spec hash changes.
 
 **Limits.** The solid stem's silhouette has no root flare or fluting (server geometry from `Tree::radius`); the shot harness (`--planet`) does not draw solids yet, so no golden holds the seam — both listed in `docs/future-improvements.md`.
+
+## Addendum: wave-3 dead-code deletion (2026-12-10, W3-3)
+
+**Context.** ARCHITECTURE.md §5 row W3-3 (audit merge 0a): delete code verified unreachable
+from the game at base `483a213`, keeping `Tool::to_item` (W3-4) and all tree-drawing files
+(one-tree-look). Each item was verified by grepping every caller in `crates/` and by building
+the client and server before deleting.
+
+**Deleted.**
+
+| Item | Proof it was dead |
+|---|---|
+| `CarveWorkpiece` sim (`creeer_building/src/carve.rs`, 271 lines) + its test (64) | Only caller was its own test; no server/client caller. The live `CarvePattern` draft guide stays; its radial-symmetry test moved into `carve_pattern.rs`. |
+| `Trees.debarked` map, `TreePart.debarked` net byte (protocol 39 → 40) | No code ever inserted a nonzero value: the only insert propagated a removed value guarded `> 0`, seeded from nothing. Logs always drew bark-on; promoted solids always `bark: true`. |
+| `creeer_sim::avatar` as a production module | Zero production callers; only `save/tests.rs` staged its scene with the F5 ball. Moved verbatim to `save::test_avatar` (`#[cfg(test)]` only); save fixtures unchanged. |
+| `Frame64::inverse_transform_point` / `inverse_transform_vector` | Zero callers outside their own proptest (`inverse()` itself is live in client grasp/holding). |
+| Duplicate `capsule_ray` (client `people_ground`, server `aim_rays`) | Two near-identical copies; both alive. One copy now lives in `creeer_physics::world::ray` returning `(distance, normal)`; aim takes the distance (W3-12 removes the remaining aim paths). |
+| `MemoryEnd::exchange_client` / `exchange_server` (`creeer_net/src/link.rs`) | Zero callers in the workspace. |
+
+**Left for their owners (verified dead or stale, not touched here).** `standing_cut_stem`'s
+notch branch (`tree_draw.rs`; sole caller passes `cut=None`) — one-tree-look/W3-11 owns that
+file; recorded in `docs/future-improvements.md` (Rendering). `sim::carry::aimed_step` — W3-13's
+row deletes it. `Tool::to_item` — W3-4 needs it as the catalogue-spawn recipe.
+
+**Validation.** `cargo xtask fast` on the base fails only at its release-test step with the 16
+known `creeer_server` failures (LAWS.md breaches, listed in the W3-3 report); after these
+deletions the same 16 fail and everything else passes — no test was weakened or removed except
+the `CarveWorkpiece` test of the deleted sim itself.
