@@ -1,6 +1,9 @@
 //! Site staking, Litematica-style 3D chalk guides, and sheet cycling (G3.0, ADR-0044).
 
+mod draw;
+
 use crate::bindings::{Action, Bindings};
+use draw::{draw_origin_axes, draw_slot_wireframe};
 use crate::draft_snap::slot_filled_in;
 use crate::draft_ui::DraftPad;
 use crate::measure::MeasureTape;
@@ -360,46 +363,6 @@ fn horizon_frame_at(point: DVec3, anchor: DVec3, yaw: f64, lift: f64) -> Frame64
     let z = x.cross(up).normalize();
     let rot = DQuat::from_mat3(&DMat3::from_cols(x, up, z)).normalize();
     Frame64::new(point + up * lift, rot)
-}
-
-fn draw_origin_axes(lines: &mut DebugLines, origin: Frame64) {
-    let p = origin.position;
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::X * 0.35,
-        [0.85, 0.32, 0.28, 0.9],
-    );
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::Y * 0.35,
-        [0.32, 0.78, 0.38, 0.9],
-    );
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::Z * 0.35,
-        [0.30, 0.55, 0.90, 0.9],
-    );
-}
-
-fn draw_slot_wireframe(lines: &mut DebugLines, slot: &WorldSlot, color: [f32; 4]) {
-    let c = slot.corners();
-    const EDGES: [(usize, usize); 12] = [
-        (0, 1),
-        (1, 2),
-        (2, 3),
-        (3, 0),
-        (4, 5),
-        (5, 6),
-        (6, 7),
-        (7, 4),
-        (0, 4),
-        (1, 5),
-        (2, 6),
-        (3, 7),
-    ];
-    for (a, b) in EDGES {
-        lines.line(c[a], c[b], color);
-    }
 }
 
 #[cfg(test)]

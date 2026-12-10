@@ -383,3 +383,7 @@ fn ray_to_segment(origin: DVec3, dir: DVec3, a: DVec3, b: DVec3) -> (f64, DVec3,
 #[cfg(test)]
 #[path = "draft_snap_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "draft_snap_tests2.rs"]
+mod tests2;
