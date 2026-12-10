@@ -1,7 +1,7 @@
 # ADR-0012: Mechanical drivetrains
 
 - **Status:** Accepted (2026-10-17)
-- **Context:** F6.4 (`docs/f6-plan.md`). Rotating machinery from a flywheel on a bearing to a car's powertrain: compliant shafts, gear meshes, belts and chains, clutches and brakes, bearings, planetary sets and differentials. Electric machines (ADR-0011) drive them and are driven by them; their housings sit on the structures and bodies of the physics world (ADR-0004/0005), which must feel every reaction. Budget on the minimum-spec CPU: 1,000 drivetrains of ten elements each, 0.3 ms a tick.
+- **Context:** F6.4 (`docs/milestones/done/f6-plan.md`). Rotating machinery from a flywheel on a bearing to a car's powertrain: compliant shafts, gear meshes, belts and chains, clutches and brakes, bearings, planetary sets and differentials. Electric machines (ADR-0011) drive them and are driven by them; their housings sit on the structures and bodies of the physics world (ADR-0004/0005), which must feel every reaction. Budget on the minimum-spec CPU: 1,000 drivetrains of ten elements each, 0.3 ms a tick.
 
 ## Decision
 

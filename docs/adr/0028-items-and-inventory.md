@@ -2,7 +2,7 @@
 
 **Status:** accepted (2026-10-22, G1.6a done).
 
-**Context:** G1's re-plan (`docs/g1-plan.md`, principles 9–11). A survival player starts in their clothes alone and carries what they find and make. They need a place to keep things, and the world needs to know what a thing is, without a list of item types: a stone, a stick and a crate are one generic kind of thing, as later tools and beams will be.
+**Context:** G1's re-plan (`docs/milestones/done/g1-plan.md`, principles 9–11). A survival player starts in their clothes alone and carries what they find and make. They need a place to keep things, and the world needs to know what a thing is, without a list of item types: a stone, a stick and a crate are one generic kind of thing, as later tools and beams will be.
 
 **Builds on:** ADR-0005 (bodies and shapes), ADR-0008 (server authority, saves, replication), ADR-0018 (data packs), ADR-0027 (reach and carrying: the hands).
 

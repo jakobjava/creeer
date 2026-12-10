@@ -1,7 +1,7 @@
 # ADR-0025: Predicting nearby bodies (G1.2e)
 
 **Status:** accepted (2026-10-21).
-**Context:** `docs/g1-plan.md`, G1.2e: the client predicts its own avatar alone (ADR-0008), so walking into a crate is learnt from the server a round trip late and shows as a correction. The gate: corrections over 1 cm ≤ 1 % of corrections.
+**Context:** `docs/milestones/done/g1-plan.md`, G1.2e: the client predicts its own avatar alone (ADR-0008), so walking into a crate is learnt from the server a round trip late and shows as a correction. The gate: corrections over 1 cm ≤ 1 % of corrections.
 **Builds on:** ADR-0008 (networking: snapshots, prediction, reconciliation), ADR-0023 (the character).
 **Evidence:** `creeer_server/src/predicted.rs` and `predicted/nearby.rs`, their tests `predicted/tests.rs` (walking into crates, lossless and over a slow, lossy link), `creeer_net::snapshot` (`stale`).
 

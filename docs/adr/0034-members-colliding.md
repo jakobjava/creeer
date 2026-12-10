@@ -1,7 +1,7 @@
 # ADR-0034: Members of one structure colliding with each other
 
 - **Status:** Accepted (2026-10-24), G2.5's first half (lateral–torsional buckling is the other).
-- **Context:** `docs/g2-plan.md` G2.5: "members colliding with each other: a collapse must not fold through itself". A built structure is one body (ADR-0004, ADR-0033); its members carry half-prism hulls on their nodes (`creeer_building::assembly`). Shapes of one body never met each other, so a folding frame passed through itself.
+- **Context:** `docs/milestones/done/g2-plan.md` G2.5: "members colliding with each other: a collapse must not fold through itself". A built structure is one body (ADR-0004, ADR-0033); its members carry half-prism hulls on their nodes (`creeer_building::assembly`). Shapes of one body never met each other, so a folding frame passed through itself.
 - **Builds on:** ADR-0005 (contact laws: Hertz points and face patches), ADR-0024 (G2.0's hull contacts), ADR-0033 (fastened joints).
 - **Evidence:** `creeer_building/src/self_contact_tests.rs`; `world/detect.rs` (`World::meet_within`).
 

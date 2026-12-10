@@ -1,7 +1,7 @@
 # ADR-0009: The network kit shared by the simulation domains
 
 - **Status:** Accepted (2026-10-17)
-- **Context:** F6 (simulation domains, `docs/f6-plan.md`). Heat, current, torque, chemistry and flow are all solved as networks: nodes with a state, edges that carry something between them, a sparse system each step. Built separately, each domain would repeat the solvers, the bookkeeping and the bugs. F6.1 builds what they share, with the realism rules of the plan: every joule, coulomb and kilogram accounted for, deterministic across platforms, within the per-tick budgets on the minimum-spec CPU.
+- **Context:** F6 (simulation domains, `docs/milestones/done/f6-plan.md`). Heat, current, torque, chemistry and flow are all solved as networks: nodes with a state, edges that carry something between them, a sparse system each step. Built separately, each domain would repeat the solvers, the bookkeeping and the bugs. F6.1 builds what they share, with the realism rules of the plan: every joule, coulomb and kilogram accounted for, deterministic across platforms, within the per-tick budgets on the minimum-spec CPU.
 
 ## Decision
 

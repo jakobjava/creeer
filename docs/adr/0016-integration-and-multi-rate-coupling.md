@@ -1,7 +1,7 @@
 # ADR-0016: Integration and multi-rate coupling
 
 - **Status:** Accepted (2026-10-17)
-- **Context:** F6.8 (`docs/f6-plan.md`). The F6 domains were each built and validated on their own (ADR-0009 to ADR-0015). F6.8 joins them in one machine, through every domain, and measures the reference load of plan.md §5. Two questions it had to answer:
+- **Context:** F6.8 (`docs/milestones/done/f6-plan.md`). The F6 domains were each built and validated on their own (ADR-0009 to ADR-0015). F6.8 joins them in one machine, through every domain, and measures the reference load of plan.md §5. Two questions it had to answer:
   - how a fast coupling (a shaft, every tick) meets a network that steps more slowly (a large pipe network at 20 or 10 Hz, ADR-0014) without breaking either's energy books;
   - how a slow network's step stays off one tick's critical path.
 
