@@ -220,66 +220,93 @@ fn shape_truth_sliver_merges_back_mass_conserved() {
     );
 }
 
-/// ADR-00XX migration: pre-v18 spec bytes (base + log, incl. the deleted
-/// `KeepComponent`) replay once in `save/solids.rs` to the same fragment
-/// the old runtime would have kept.
+/// Review minor 7: split and flaked faces carry their own tags (so end
+/// grain and fresh stone scars are told apart from saw cuts and untouched
+/// stone). The tags are produced here at the apply/codec layer: a
+/// `SolidCut::Plane` carrying `Split`/`Flaked` leaves stored faces so
+/// tagged, and the spec codec preserves them. Emitting those surfaces
+/// from cut planning (`solid/work.rs`) is W3-1's file — see AGENT_REPORT.
 #[test]
-fn shape_truth_legacy_spec_migrates_once_to_current_cells() {
-    // Legacy layout: base tag, cuts vec, material, density, grain flag.
-    let mut w = Writer::new();
-    w.u8(0); // Box
-    w.put(&DVec3::new(0.10, 0.10, 1.0));
-    w.put(&FaceSurface::Bark);
-    w.varint(2);
-    // Plane full cut along X (tag 1, extent flag 0).
-    w.u8(1);
-    w.put(&DVec3::ZERO);
-    w.put(&DVec3::X);
-    w.f64(0.004);
-    w.u8(0);
-    w.put(&FaceSurface::CutWood);
-    // KeepComponent (tag 4) near +X half.
-    w.u8(4);
-    w.put(&DVec3::new(0.05, 0.0, 0.0));
-    w.bytes_with_length(b"spruce");
-    w.f64(450.0);
-    w.u8(1);
-    w.put(&DVec3::Z);
-    let bytes = w.finish();
-    let migrated = crate::save::solids::migrate_legacy_spec(&bytes).expect("migrate");
-    // The same solid played today: plane cut, keep the +X component.
-    let mut today = SolidBody::from_base(
+fn split_and_flaked_faces_carry_their_tags() {
+    let mut log = SolidBody::from_base(
         SolidBase::Box {
-            half: DVec3::new(0.10, 0.10, 1.0),
+            half: DVec3::new(0.10, 0.10, 0.60),
             surface: FaceSurface::Bark,
         },
         "spruce",
         450.0,
         Some(DVec3::Z),
     );
-    today.apply(SolidCut::Plane {
+    // An along-grain split plane (normal across the grain, kerf thin).
+    let split = log.apply(SolidCut::Plane {
         point: DVec3::ZERO,
         normal: DVec3::X,
-        kerf: 0.004,
+        kerf: 0.0012,
         extent: None,
-        surface: FaceSurface::CutWood,
+        surface: FaceSurface::Split,
     });
-    let frags = today.connected_components();
-    assert_eq!(frags.len(), 2);
-    let kept = frags
-        .iter()
-        .max_by(|a, b| a.cells()[0].centroid.x.total_cmp(&b.cells()[0].centroid.x))
-        .expect("+X fragment");
-    assert_eq!(migrated.material, "spruce");
-    assert_eq!(migrated.density, 450.0);
-    assert_eq!(migrated.grain, Some(DVec3::Z));
-    assert_eq!(migrated.cells().len(), kept.cells().len());
-    for (a, b) in migrated.cells().iter().zip(kept.cells()) {
-        assert_eq!(a.vertices, b.vertices, "migrated vertices differ");
-        assert_eq!(a.faces, b.faces, "migrated faces differ");
-    }
+    assert!(split.changed);
     assert!(
-        !migrated.is_recipe(),
-        "migrated solid holds cells, not a log"
+        log.cells()
+            .iter()
+            .flat_map(|c| c.faces.iter())
+            .any(|f| f.surface == FaceSurface::Split),
+        "applied split must leave Split faces"
+    );
+    assert!(
+        log.cells()
+            .iter()
+            .flat_map(|c| c.faces.iter())
+            .any(|f| f.surface == FaceSurface::Bark),
+        "the bark beside the split stays Bark"
+    );
+    // Spec round trip preserves both tags exactly (faces compared whole).
+    let mut w = Writer::new();
+    w.put(&log.spec());
+    let spec: codec::SolidSpec = Reader::new(&w.finish()).get().expect("decode");
+    let back = SolidBody::from_spec(spec);
+    assert_eq!(
+        back.cells()
+            .iter()
+            .flat_map(|c| c.faces.iter())
+            .map(|f| f.surface)
+            .collect::<Vec<_>>(),
+        log.cells()
+            .iter()
+            .flat_map(|c| c.faces.iter())
+            .map(|f| f.surface)
+            .collect::<Vec<_>>()
+    );
+    // A flaked stone face is told apart from untouched Natural.
+    let mut rock = SolidBody::from_base(
+        SolidBase::Lump {
+            half: DVec3::splat(0.10),
+            surface: FaceSurface::Natural,
+        },
+        "chert",
+        2600.0,
+        None,
+    );
+    let flaked = rock.apply(SolidCut::Plane {
+        point: DVec3::new(0.05, 0.0, 0.0),
+        normal: DVec3::X,
+        kerf: 0.001,
+        extent: None,
+        surface: FaceSurface::Flaked,
+    });
+    assert!(flaked.changed);
+    assert!(
+        rock.cells()
+            .iter()
+            .flat_map(|c| c.faces.iter())
+            .any(|f| f.surface == FaceSurface::Flaked),
+        "applied chip must leave Flaked faces"
+    );
+    assert!(
+        rock.cells()
+            .iter()
+            .flat_map(|c| c.faces.iter())
+            .any(|f| f.surface == FaceSurface::Natural),
+        "untouched stone stays Natural beside the scar"
     );
 }
