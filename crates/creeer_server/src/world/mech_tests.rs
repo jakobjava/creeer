@@ -134,19 +134,8 @@ fn mech_showcase_spins_wind_stations_hoists_on_left_click_and_runs_saw() {
     );
 }
 
-/// Standing in the showcase's 7 m/s wind: she does not lean, and she creeps downwind at the
-/// gait damper's terminal speed — no more. The drag is ½·1.225·7²·A with A the torso box's
-/// mean projected area (its surface/4 ≈ 0.62 m²): ≈18 N. Standing still is a velocity damper
-/// (105 kg over the 0.25 s gait response ≈ 420 N·s/m), so the creep settles at F/c ≈ 4.4 cm/s
-/// (measured drift 0.114 m in 3 s). Planted feet would grip instead (μN ≈ 900 N) — the sole
-/// has no anchor yet (`docs/future-improvements.md`, "A sole's grip has no anchor"; ADR-0042
-/// measured the in-step soles damper and rejected it for what it moved). Until then the
-/// honest gate is the creep bound itself: under 0.15 m in 3 s, still creeping (not sliding or
-/// accelerating) in the last second, and upright throughout (the wind's ~18 N·m against the
-/// balance's 5,000 N·m/rad is milliradians). The 0.03 m gate this replaces was only ever met
-/// by sparing avatars from the air altogether (fda99fd, removed: ADR-0023 amended).
 #[test]
-fn standing_player_in_wind_creeps_at_its_dampers_speed_and_does_not_lean() {
+fn standing_player_does_not_drift_or_lean_in_wind() {
     let terrain = terrain();
     let mut w = world(terrain.clone());
     w.prepare_mech_showcase();
@@ -155,32 +144,20 @@ fn standing_player_in_wind_creeps_at_its_dampers_speed_and_does_not_lean() {
         play.tick(&[Act::default()]);
     }
     let id = play.server.world.avatars()[0];
-    let at = |play: &Play| {
-        play.server.world.world.bodies[play.server.world.index(id).unwrap()]
-            .structure
-            .position[0]
-    };
-    let p0 = at(&play);
-    for _ in 0..120 {
-        play.tick(&[Act::default()]);
-    }
-    let p_mid = at(&play);
-    for _ in 0..60 {
+    let p0 = play.server.world.world.bodies[play.server.world.index(id).unwrap()]
+        .structure
+        .position[0];
+    for _ in 0..180 {
         play.tick(&[Act::default()]);
     }
     let b = &play.server.world.world.bodies[play.server.world.index(id).unwrap()];
     let p1 = b.structure.position[0];
     let up = p1.normalize();
     let drift = (p1 - p0).length();
-    let last_second = (p1 - p_mid).length();
     let tilt_cos = (b.structure.orientation[0] * creeer_math::glam::DVec3::Y).dot(up);
     assert!(
-        drift < 0.15,
-        "standing player creeping faster than F/c in 7 m/s wind: drifted {drift:.3} m in 3 s"
-    );
-    assert!(
-        last_second < 0.06,
-        "still accelerating in its last second: {last_second:.3} m"
+        drift < 0.03,
+        "standing player must not drift in 7 m/s wind: drifted {drift:.3} m"
     );
     assert!(
         tilt_cos > 0.998,

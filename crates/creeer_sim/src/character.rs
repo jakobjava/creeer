@@ -264,7 +264,34 @@ pub fn steer(
         let along = |u: DVec3| u - up * u.dot(up);
         let (wanted, going) = (legs::most(along(walk), MOST_SPEED), along(v - ground_v));
         let stop = usize::from(intent.stopping && wanted == DVec3::ZERO);
-        let c = MASS / [RESPONSE.0, RESPONSE.1][stop];
+        // Standing still (nothing asked, not stopping, not jumping, and settled upright on
+        // its legs: rising slowly over the ground, travelling slowly across it, legs bearing
+        // about the body's weight, body upright): the soles grip statically —
+        // [`feet::walks`] at one step's damping (mass/dt, the deadbeat of a velocity constraint:
+        // Box2D/MuJoCo stick friction zeroes the slip speed within the cone `feet::walks`
+        // caps it by), solved in the step on fixed ground as on a body. A gait damper towards
+        // zero velocity instead creeps under any steady push (an 18 N wind at 4 cm/s against
+        // the 0.25 s response; ADR-0042 measured a stiff in-step damper and rejected it for
+        // the gates it moved — this is that damper only in a settled stance, at the cone's
+        // full μN, never the 100 N it was capped by there). Still arriving on its legs (a
+        // fall's touchdown or recovery crosses those bounds) keeps the gait response, as do
+        // walking and stopping exactly as before.
+        let settled = (v - ground_v).dot(up).abs() < 0.3
+            && going.length() < 0.1
+            && (legs / (mass * 9.806_65) - 1.0).abs() < 0.15
+            && (q * DVec3::Y).dot(up) > 0.99;
+        // And only under a steady push already on the body this step (the air's and sea's load
+        // `surroundings.push` put on it before it is steered: a wind's ~18 N here, against
+        // <0.01 N of still-air drag at a settled sway's speeds): static friction is what
+        // answers an applied force, and with nothing pressing the gait response stands bit
+        // for bit as it always did. Prediction pushes its surroundings first too (below).
+        let pressed = along(world.bodies[index].structure.load[0]).length() > 0.1;
+        let stance = wanted == DVec3::ZERO && !intent.stopping && !jump && settled && pressed;
+        let c = if stance {
+            mass / world.dt()
+        } else {
+            MASS / [RESPONSE.0, RESPONSE.1][stop]
+        };
         let stride = legs::most((wanted - going) * c, STRIDE_MOST);
         // The foot's force within the friction cone of the ground under it.
         let mu = BOOTS.min(
@@ -285,13 +312,19 @@ pub fn steer(
             ground: Some(n),
         };
         force = footing.legs - up * legs;
-        // On a body the legs' strut carries the foot's force (`feet.rs`): sliding, along its
-        // friction cone's edge; else the walk too, as a damper along the ground.
+        // A stance is carried by the legs' strut's walk (above), on fixed ground as on a body:
+        // no load is left for the step. Else on a body the strut carries the foot's force
+        // (`feet.rs`): sliding, along its friction cone's edge; else the walk too, as a damper
+        // along the ground. On fixed ground walking/stopping, the walk is the load above.
         let leg = (leg.expect("standing"), &hit);
-        force = if slides {
+        force = if stance {
+            feet::walks(world, leg, (up, DVec3::ZERO), (c, legs, mu))
+        } else if slides {
             feet::slides(world, leg, (x, v), footing.legs)
-        } else {
+        } else if hit.body.is_some() {
             feet::walks(world, leg, (up, going + stride / c), (c, legs, mu))
+        } else {
+            None
         }
         .unwrap_or(force);
         // Upright, within the body's strength; and the feet hold its spin about the vertical.
