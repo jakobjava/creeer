@@ -57,6 +57,7 @@ fn item_messages_read_back_as_written() {
             parts: Vec::new(),
             mass: 0.05,
             grip: None,
+            swing: None,
         },
     ));
     back(&ServerMessage::Item(
@@ -66,6 +67,13 @@ fn item_messages_read_back_as_written() {
             parts: Vec::new(),
             mass: 0.4,
             grip: Some(DVec3::new(0.1, -0.02, 0.0)),
+            swing: Some(crate::message::SwingParams {
+                mass: 0.44,
+                gyration: 0.31,
+                carry: 0.22,
+                strike: 0.55,
+                head: 0.18,
+            }),
         },
     ));
 }

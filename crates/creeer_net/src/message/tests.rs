@@ -214,19 +214,46 @@ fn server_messages_read_back() {
         on: Some(EntityId(9)),
         at: DVec3::new(1.0, 2.0, 3.0),
         missed: false,
+        member: None,
     });
     back(&ServerMessage::Blow {
         who: EntityId(7),
         on: None,
         at: DVec3::new(-1.0, 0.5, 3.0),
         missed: true,
+        member: None,
+    });
+    // A blow on a standing tree: no entity, but the member it struck (its wood, the stem
+    // about the blow, its radius), so the blow sounds on wood, not the ground.
+    back(&ServerMessage::Blow {
+        who: EntityId(7),
+        on: None,
+        at: DVec3::new(4.0, 5.0, 6.0),
+        missed: false,
+        member: Some(crate::message::StruckMember {
+            material: "spruce".into(),
+            a: DVec3::new(4.0, 5.0, 5.2),
+            b: DVec3::new(4.0, 5.0, 6.8),
+            radius: 0.11,
+        }),
     });
     back(&ServerMessage::SolidCut {
         entity: EntityId(2),
         revision: 2,
         cut: vec![0u8; 98],
     });
-    back(&ServerMessage::Refusal("fits no pocket".into()));
+    back(&ServerMessage::Refusal(
+        "fits no pocket".into(),
+        crate::message::RefusalKind::Other,
+    ));
+    // A refused strike's kind travels with its reason: the client stops its drawn swing
+    // short on the kind, never on the reason's English.
+    for kind in [
+        crate::message::RefusalKind::StrikeStopped,
+        crate::message::RefusalKind::StillSwinging,
+    ] {
+        back(&ServerMessage::Refusal("taken".into(), kind));
+    }
     // Six hours of 60 Hz ticks later, a year more.
     assert!((age.exposure_at(1200.0 + 6.0 * 3600.0 * 60.0, 60) - 2.5).abs() < 1e-9);
     assert!(
