@@ -200,7 +200,10 @@ fn probe(ui: &mut egui::Ui, view: &PlanetView, camera: &Camera) {
         ui.label(format!("probe ({distance:.0} m): air"));
         return;
     };
-    let r = &geology.rocks.rocks[usize::from(rock)];
+    let Some(r) = geology.rocks.rocks.get(usize::from(rock)) else {
+        ui.label(format!("probe ({distance:.0} m): an unknown rock"));
+        return;
+    };
     let sample = geology.sample_at(below, terrain.surface_height(below));
     let province = &geology.provinces[sample.province].name;
     ui.label(format!(
