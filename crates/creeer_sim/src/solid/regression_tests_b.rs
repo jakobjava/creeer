@@ -1,6 +1,5 @@
-//! Audit regression tests, part 2: M1 (bore/full-through extents), M3
-//! (severance tolerances) and M8 (small sections and raycasts), split
-//! from `regression_tests.rs` for the 400-line limit (ADR-0052).
+//! Audit regression tests, part 2: M1 extents, M3 severance tolerances, M8
+//! small sections; split from `regression_tests.rs` (ADR-0052).
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
@@ -110,16 +109,14 @@ fn m1_cleave_run_is_bounded_by_the_energy_budget() {
         res.removed_volume
     );
     assert_eq!(
-        log.connected_components().len(),
+        log.components(&wood).len(),
         1,
         "a 0.68 m crack in a 1.2 m log must not sever it"
     );
 }
 
-/// M1 (saw): an axial rip with the blade along the log. The blade is
-/// 0.607 m long; even at huge energy it cannot kerf the whole 1.2 m
-/// length at once. The old code switched to an infinite plane at
-/// `reach >= 0.45 * diagonal` and severed the log lengthwise.
+/// M1 (saw): an axial rip with a 0.607 m blade cannot kerf a whole 1.2 m
+/// log at once (the old infinite-plane switch severed it lengthwise).
 #[test]
 fn m1_saw_kerf_is_bounded_by_the_blade_patch() {
     let mut log = stem(0.12, 0.6, 10);
@@ -153,15 +150,14 @@ fn m1_saw_kerf_is_bounded_by_the_blade_patch() {
         res.removed_volume
     );
     assert_eq!(
-        log.connected_components().len(),
+        log.components(&wood).len(),
         1,
         "a 0.61 m blade cannot rip a 1.2 m log in one stroke"
     );
 }
 
-/// M3 (kerf): a 0.15 mm kerf geometrically severs a beam. The old
-/// tolerances (0.2 mm touch gap, kerf floored at 0.2 mm) kept the two
-/// halves one rigid floating body.
+/// M3 (kerf): a 0.15 mm kerf severs a beam (old 0.2 mm tolerances kept
+/// the halves one rigid floating body).
 #[test]
 fn m3_thin_kerf_severs_the_beam() {
     let mut beam = SolidBody::from_base(
@@ -181,16 +177,18 @@ fn m3_thin_kerf_severs_the_beam() {
         surface: FaceSurface::CutWood,
     });
     assert!(res.changed);
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let law = densities.law("spruce_green").expect("spruce law");
     assert_eq!(
-        beam.connected_components().len(),
+        beam.components(&law).len(),
         2,
         "a severed beam must fall as two pieces"
     );
 }
 
-/// M3 (strand): a 0.8 mm^2 wooden strand across a joint is real material
-/// (0.8 mm2 at green-wood tension is newtons of hold). It must count as
-/// connected, not be discarded by a 1 mm^2 link threshold.
+/// M3 (strand): 0.8 mm² at green-wood tension holds newtons; it must link
+/// its cells as a bond, not fall under a link-area threshold.
 #[test]
 fn m3_sub_mm2_strand_still_links_its_cells() {
     let a = super::shapes::cell_box(
@@ -207,8 +205,11 @@ fn m3_sub_mm2_strand_still_links_its_cells() {
     )
     .expect("cell b");
     let body = SolidBody::from_cells(vec![a, b], "spruce", 450.0, Some(DVec3::Z));
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let law = densities.law("spruce_green").expect("spruce law");
     assert_eq!(
-        body.connected_components().len(),
+        body.components(&law).len(),
         1,
         "the strand must hold the cells together"
     );
@@ -275,8 +276,7 @@ fn m8_small_section_utilisation_counts_bending() {
 /// `into` slides it along the grain axis by more than its own half-reach
 /// — the patch detaches from the strike point, cuts an enclosed slot
 /// away from the hit, and repeat blows at the hit remove nothing. The
-/// patch must stay centred on the hit along the grain (its depth
-/// offset applies only across the grain).
+/// patch must stay centred on the hit along the grain.
 #[test]
 fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
     let mut log = stem(0.30, 0.6, 12);
@@ -306,15 +306,7 @@ fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
-    let plan = plan_cut(
-        &log,
-        &wood,
-        hit,
-        DVec3::NEG_Z,
-        DVec3::X,
-        axe,
-    )
-    .expect("end-grain cleave");
+    let plan = plan_cut(&log, &wood, hit, DVec3::NEG_Z, DVec3::X, axe).expect("end-grain cleave");
     assert_eq!(plan.kind, WorkKind::Cleave);
     let SolidCut::Plane {
         extent: Some(ext), ..

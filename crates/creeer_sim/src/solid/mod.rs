@@ -1,6 +1,10 @@
 //! Compound-convex solid matter engine (ADR-0046). The object's current shape
 //! is the truth (ARCHITECTURE.md §1.1, ADR-0057): untouched is [`Shape::Recipe`].
 
+pub mod bonds;
+#[cfg(test)]
+mod bonds_tests;
+mod bonds_tick;
 pub mod clip;
 pub mod codec;
 pub(crate) mod hulls;
@@ -14,11 +18,14 @@ pub mod section;
 #[cfg(test)]
 mod shape_truth_tests;
 pub mod shapes;
+mod spec_codec;
 pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
 pub mod work;
 
+pub use bonds::{BodyId, Bond, BondEnd, NodeId};
+pub use bonds_tick::Severance;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;
 pub use section::CrossSection;
@@ -113,6 +120,10 @@ pub enum SolidCut {
         sides: u8,
         surface: FaceSurface,
     },
+    /// Severs the bond between cells `a` and `b` (sorted pair, either order
+    /// accepted): no material moves; the pair derives `damage = 1` until
+    /// the next geometric cut or until the caller commits the split.
+    Sever { a: u16, b: u16 },
 }
 
 /// A cut message arrived whose revision does not follow the receiver's:
@@ -135,9 +146,8 @@ pub struct SolidHit {
     pub cell: usize,
 }
 
-/// The physical thing as it is now (ARCHITECTURE.md §1.1): an untouched
-/// thing is its recipe (cells built on demand); the first change turns it
-/// into its current cells, each face tagged with its surface.
+/// The physical thing as it is now (§1.1): untouched is its recipe (cells on
+/// demand); the first change turns it into current cells, faces tagged.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     Recipe(SolidBase),
@@ -155,9 +165,12 @@ pub struct SolidBody {
     /// Incremented on every changing cut, so a receiver can tell whether a
     /// [`SolidCut`] message follows what it holds (see `apply_message`).
     pub revision: u32,
-    /// Droppable derived cache (rule d): a recipe's cells, keyed by the
-    /// revision they were built at. Never truth — rebuilt on demand,
-    /// excluded from equality, dropped on materialise or `drop_cache`.
+    /// Stored external bonds (§1.3), carried in the spec/save; empty until W3-7/9/14.
+    pub external: Vec<Bond>,
+    /// Transient severed pairs (`SolidCut::Sever`): excluded from spec, cleared by cuts.
+    pub(super) severed: std::collections::BTreeSet<(u16, u16)>,
+    /// Droppable derived cache (rule d): a recipe's cells, keyed by revision.
+    /// Never truth — rebuilt on demand, excluded from equality.
     cache: std::cell::RefCell<Option<(u32, std::sync::Arc<[ConvexCell]>)>>,
 }
 
@@ -168,6 +181,7 @@ impl PartialEq for SolidBody {
             && self.density == other.density
             && self.grain == other.grain
             && self.revision == other.revision
+            && self.external == other.external
     }
 }
 
@@ -186,6 +200,8 @@ impl SolidBody {
             density,
             grain: norm_grain(grain),
             revision: 1,
+            external: Vec::new(),
+            severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }
     }
@@ -204,6 +220,8 @@ impl SolidBody {
             density,
             grain: norm_grain(grain),
             revision: 1,
+            external: Vec::new(),
+            severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }
     }

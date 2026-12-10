@@ -1,4 +1,5 @@
-//! Binary codec for `SolidBase`/`SolidCut`/`Shape`/`FaceSurface` (ADR-0057).
+//! Binary codec for `SolidBase`/`SolidCut`/`Shape`/`FaceSurface` (ADR-0057);
+//! `Bond`/`SolidSpec` codec lives in `spec_codec.rs` (400-line limit).
 
 use super::{
     ConvexCell, ConvexFace, FaceSurface, PlaneExtent, Shape, SolidBase, SolidBody, SolidCut,
@@ -172,6 +173,11 @@ impl Encode for SolidCut {
                 w.f64(*depth);
                 w.u8(*sides);
                 w.put(surface);
+            }
+            Self::Sever { a, b } => {
+                w.u8(6);
+                w.u16(*a);
+                w.u16(*b);
             } // Tags 4/5 were `KeepComponent`/`Translate`, deleted with the
               // replay log (ADR-0057); no writer emits them again.
         }
@@ -248,6 +254,10 @@ impl Decode for SolidCut {
                 depth: r.finite()?,
                 sides: r.u8()?,
                 surface: r.get()?,
+            }),
+            6 => Ok(Self::Sever {
+                a: r.u16()?,
+                b: r.u16()?,
             }),
             4 | 5 => Err(r.error("deleted cut kind (KeepComponent/Translate)")),
             _ => Err(r.error("unknown solid cut")),
@@ -326,7 +336,8 @@ impl Decode for Shape {
 }
 
 /// Network/save payload for a [`SolidBody`]: its *current* shape (recipe
-/// if untouched, else tagged cells), material, density, grain, revision.
+/// if untouched, else tagged cells), material, density, grain, revision,
+/// and stored external bonds (`external`, trailing since save v19).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SolidSpec {
     pub shape: Shape,
@@ -334,6 +345,7 @@ pub struct SolidSpec {
     pub density: f64,
     pub grain: Option<creeer_math::glam::DVec3>,
     pub revision: u32,
+    pub external: Vec<super::Bond>,
 }
 
 impl SolidBody {
@@ -345,6 +357,7 @@ impl SolidBody {
             density: self.density,
             grain: self.grain,
             revision: self.revision,
+            external: self.external.clone(),
         }
     }
 
@@ -356,44 +369,9 @@ impl SolidBody {
             density: spec.density,
             grain: spec.grain,
             revision: spec.revision,
+            external: spec.external,
+            severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }
-    }
-}
-
-impl Encode for SolidSpec {
-    fn encode(&self, w: &mut Writer) {
-        w.put(&self.shape);
-        w.bytes_with_length(self.material.as_bytes());
-        w.f64(self.density);
-        match self.grain {
-            Some(g) => {
-                w.u8(1);
-                w.put(&g);
-            }
-            None => w.u8(0),
-        }
-        w.u32(self.revision);
-    }
-}
-
-impl Decode for SolidSpec {
-    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        let shape = r.get()?;
-        let bytes = r.bytes_with_length()?;
-        let material = String::from_utf8(bytes.to_vec()).map_err(|_| r.error("bad utf8"))?;
-        let density = r.finite()?;
-        let grain = match r.u8()? {
-            0 => None,
-            1 => Some(r.get()?),
-            _ => return Err(r.error("bad grain flag")),
-        };
-        Ok(Self {
-            shape,
-            material,
-            density,
-            grain,
-            revision: r.u32()?,
-        })
     }
 }

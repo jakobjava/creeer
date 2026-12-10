@@ -1,8 +1,9 @@
-//! The `SOLI` section (version 18, ADR-0057): each solid's
-//! *current* shape — its `SolidSpec` (recipe if untouched, else tagged
-//! cells) — for dynamic solid bodies (by entity id) and for carved standing
-//! stems (by tree id). Poses stay in `WRLD`; a solid whose entity is in the
-//! world comes back cuttable exactly as saved (the orphan-hull regression).
+//! The `SOLI` section (version 18, ADR-0057; v19 adds each spec's trailing
+//! external bonds, ADR-00XX): each solid's *current* shape — its
+//! `SolidSpec` (recipe if untouched, else tagged cells) — for dynamic solid
+//! bodies (by entity id) and for carved standing stems (by tree id). Poses
+//! stay in `WRLD`; a solid whose entity is in the world comes back cuttable
+//! exactly as saved (the orphan-hull regression).
 //!
 //! Pre-v18 saves stored no solid shapes, so there is nothing to migrate
 //! here: their orphan `WRLD` bodies stay as saved (geometry is never
@@ -48,9 +49,10 @@ pub(super) fn solids_bytes(s: &SavedSolids) -> Vec<u8> {
     w.finish()
 }
 
-/// The solids from the section's bytes.
-pub(super) fn solids_from(bytes: &[u8]) -> Result<SavedSolids, SaveError> {
-    let mut r = Reader::new(bytes);
+/// The solids from the section's bytes, at save `version` (specs before
+/// v19 carry no external bonds; `SolidSpec` decode reads them as empty).
+pub(super) fn solids_from(bytes: &[u8], version: u32) -> Result<SavedSolids, SaveError> {
+    let mut r = Reader::versioned(bytes, version);
     let bodies = (0..r.count(8)?)
         .map(|_| Ok((r.u32()?, r.get()?)))
         .collect::<Result<_, DecodeError>>()?;

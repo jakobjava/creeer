@@ -7,6 +7,7 @@ use creeer_math::glam::DVec3;
 
 const V16: &[u8] = include_bytes!("fixtures/v16_g3_world.bin");
 const V17: &[u8] = include_bytes!("fixtures/v17_g3_world.bin");
+const V18: &[u8] = include_bytes!("fixtures/v18_g3_world.bin");
 
 fn part(id: u32, kind: MechKind) -> MechPart {
     MechPart {
@@ -168,6 +169,40 @@ fn write_v17_fixture() {
         "/src/save/fixtures/v17_g3_world.bin"
     );
     std::fs::write(path, mech_scene().to_bytes()).unwrap();
+}
+
+#[test]
+#[ignore = "writes the version 19 fixture (the v18 scene re-saved at v19)"]
+fn write_v19_fixture() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/save/fixtures/v19_g3_world.bin"
+    );
+    let save = Save::from_bytes(V18).expect("v18 reads");
+    std::fs::write(path, save.to_bytes()).unwrap();
+}
+
+/// Version 19 (ADR-00XX): as 18, each `SOLI` spec gaining trailing external
+/// bonds. The v18 fixture above still reads (external empty, its reference
+/// re-saved in today's format); this one pins a save as v19 writes it —
+/// the same scene, solids included.
+#[test]
+fn the_version_19_fixture_keeps_its_solids() {
+    let save = super::decoded::reads_as_before("v19_g3_world");
+    let v18 = Save::from_bytes(V18).expect("v18 reads");
+    assert_eq!(save.solids, v18.solids);
+    assert!(
+        save.solids
+            .bodies
+            .iter()
+            .all(|(_, s)| s.external.is_empty())
+            && save
+                .solids
+                .standing
+                .iter()
+                .all(|(_, s)| s.external.is_empty()),
+        "the v18 scene stored no external bonds"
+    );
 }
 
 /// Version 17 (ADR-0052): as 16, written after the `SolidCut::Plane`

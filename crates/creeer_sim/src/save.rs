@@ -1,5 +1,7 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 19** (G3.1): as 18, plus each `SOLI` spec's trailing external bonds
+//! (empty in saves written before; ADR-00XX).
 //! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an
 //! edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the
@@ -56,7 +58,7 @@ pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
 /// The version this game writes.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -353,7 +355,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
     // No `SOLI` in a pre-18 save: its solids held no shapes to migrate (the
     // orphan-hull loss, documented in save/solids.rs); the section is empty.
-    let solids = soli.map_or_else(|| Ok(SavedSolids::default()), solids::solids_from)?;
+    let solids = soli.map_or_else(
+        || Ok(SavedSolids::default()),
+        |body| solids::solids_from(body, version),
+    )?;
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {

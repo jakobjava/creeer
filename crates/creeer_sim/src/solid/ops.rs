@@ -1,5 +1,4 @@
-//! Geometric cutting operations on [`SolidBody`]: convex-volume subtraction (`Wedge`, `Plane`,
-//! `Bore`), local bark peeling (`Peel`), and coplanar cell coalescing.
+//! Geometric cutting on [`SolidBody`]: convex subtraction, bark peeling, coalescing.
 
 use super::clip::{ConvexCell, FaceSurface};
 use super::subtract::{Plane, subtract_k};
@@ -18,11 +17,9 @@ pub struct CutResult {
     pub changed: bool,
 }
 
-/// Sliver threshold (m³): after a change, cells under 2 cm³ (about a
-/// 12.6 mm cube) merge into a convex face-neighbour or leave as dust
-/// (rule g). Below `MIN_CELL_VOL` clipping already culls dust; this bound
-/// is the visible-shard limit. Per-material pack data replaces it with
-/// `MatterLaw` (W3-1). A one-cell solid is exempt: a chip is an object.
+/// Sliver threshold (m³): after a change, cells under 2 cm³ merge into a
+/// convex face-neighbour or leave as dust (rule g; `MIN_CELL_VOL` culls
+/// below this). Per-material pack data replaces it later. One-cell exempt.
 pub const SLIVER_VOL: f64 = 2e-6;
 
 impl SolidBody {
@@ -30,6 +27,17 @@ impl SolidBody {
     /// exact volume accounting. A recipe materialises on the first change.
     /// Nothing is recorded: the cells after the cut are the truth.
     pub fn apply(&mut self, cut: SolidCut) -> CutResult {
+        // A sever moves no matter: mark the pair, bump revision like any
+        // change (rule e chain stays consecutive), report no removal.
+        if let SolidCut::Sever { a, b } = cut {
+            self.note_severed(a, b);
+            self.revision = self.revision.wrapping_add(1);
+            return CutResult {
+                removed_volume: 0.0,
+                bark_removed: 0.0,
+                changed: true,
+            };
+        }
         let before = self.volume();
         self.materialize();
         let Shape::Cells(rc) = &self.shape else {
@@ -73,6 +81,7 @@ impl SolidBody {
                 radius,
                 depth,
             } => apply_peel(cells, *point, *radius, *depth),
+            SolidCut::Sever { .. } => (false, 0.0), // handled above, pre-clip
             SolidCut::Bore {
                 point,
                 axis,
@@ -95,6 +104,8 @@ impl SolidBody {
             super::shapes::coalesce_cells(cells);
         }
         settle_slivers(cells);
+        // Clipping renumbers cells: severed pairs no longer name faces.
+        self.severed.clear();
         let after: f64 = cells.iter().map(|c| c.volume).sum();
         self.shape = Shape::Cells(work.into());
         self.revision = self.revision.wrapping_add(1);
@@ -124,8 +135,7 @@ impl SolidBody {
     }
 }
 
-/// Subtracts the convex volume `K = ⋂ { x | n · x <= d }` from every intersecting cell.
-/// Returns `(any_changed, bark_area_removed)`.
+/// Subtracts convex `K = ⋂ {x | n·x <= d}` from intersecting cells: `(changed, bark removed)`.
 fn subtract_convex(
     cells: &mut Vec<ConvexCell>,
     planes: &[(DVec3, f64)],
@@ -159,12 +169,10 @@ fn subtract_convex(
     (changed, bark_removed)
 }
 
-/// Shaves `depth` m off the `Bark` faces a peel stroke touches: the
-/// front-facing bark faces within `radius` of `point`, and only the
-/// material inside the `point ± radius` box (C4). The shave plane is
-/// therefore never infinite across a cell, a face on the far side of
-/// a thin plate is not a target, and a split that removes only dust
-/// keeps the remaining core. Returns `(any_changed, bark_area_removed)`.
+/// Shaves `depth` m off front-facing `Bark` faces within `radius` of
+/// `point`, only inside the `point ± radius` box (C4): never infinite
+/// across a cell, never the far side of a thin plate. Returns
+/// `(any_changed, bark_area_removed)`.
 fn apply_peel(cells: &mut Vec<ConvexCell>, point: DVec3, radius: f64, depth: f64) -> (bool, f64) {
     if !(radius > 0.0 && depth > 0.0) {
         return (false, 0.0);
@@ -188,9 +196,8 @@ fn apply_peel(cells: &mut Vec<ConvexCell>, point: DVec3, radius: f64, depth: f64
             next.push(cell);
             continue;
         }
-        // Front-facing bark faces near the point: a face whose outward
-        // normal points away from the centre cannot be the surface the
-        // tool grazes (the far side of a thin plate, C4).
+        // Front-facing bark faces only: a face pointing away from the
+        // centre is the far side of a thin plate, not the grazed surface.
         let targets: Vec<(DVec3, f64)> = cell
             .faces
             .iter()
@@ -311,11 +318,9 @@ fn wedge_planes(
     Some((planes, point - pad, point + pad))
 }
 
-/// Builds the 2 (or 6, if bounded) half-space planes for a planar kerf cut.
-/// A bounded patch is the caller's oriented rectangle (M1): `along` is
-/// re-orthogonalised against the normal and `across` rebuilt as
-/// `normal x along`, so the footprint reaches exactly the planned
-/// extents along the blade axes instead of an arbitrarily rotated square.
+/// The 2 (or 6, if bounded) planes of a planar kerf. A bounded patch is the
+/// caller's oriented rectangle (M1): axes rebuilt from the normal, so the
+/// footprint reaches exactly the planned extents along the blade axes.
 fn plane_slab(
     point: DVec3,
     normal: DVec3,
@@ -326,8 +331,7 @@ fn plane_slab(
     if n == DVec3::ZERO || !kerf.is_finite() {
         return None;
     }
-    // Kerf floor 2 um total: above the severance touch tolerance (1 um,
-    // section.rs) and the split epsilon, below any real blade (M3).
+    // Kerf floor 2 um: above the bond seam tolerance (1 um), below any blade (M3).
     let h = (kerf * 0.5).max(1e-6);
     let d0 = n.dot(point);
     let mut planes = vec![(n, d0 + h), (-n, -d0 + h)];
@@ -361,12 +365,9 @@ fn plane_slab(
     Some((planes, aabb))
 }
 
-/// Builds `(sides + 2)` half-space planes and AABB for an N-sided cylindrical bore prism.
-/// The prism is **inscribed** in the bit circle: flats sit at the apothem
-/// `radius cos(pi/n)` and corners exactly on `radius`, so no corner cuts
-/// past the bit the energy budget paid for (M1). The removed section is
-/// the inscribed polygon, `(n/2) r^2 sin(2 pi/n)` — 90% of `pi r^2` at
-/// 8 sides, 97.5% at 16 — never more.
+/// Builds `(sides + 2)` half-space planes and AABB for an N-sided bore prism.
+/// **Inscribed** in the bit circle (flats at the apothem, corners on the
+/// radius), so no corner cuts past what the energy budget paid for (M1).
 fn bore_planes(
     point: DVec3,
     axis: DVec3,
