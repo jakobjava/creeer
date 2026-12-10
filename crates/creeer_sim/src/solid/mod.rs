@@ -4,6 +4,8 @@
 pub mod bonds;
 #[cfg(test)]
 mod bonds_tests;
+#[cfg(test)]
+mod bonds_tests2;
 mod bonds_tick;
 pub mod clip;
 pub mod codec;
