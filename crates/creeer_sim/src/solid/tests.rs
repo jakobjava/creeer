@@ -529,7 +529,10 @@ fn shape_truth_load_time_independent_of_cut_count() {
         per_cell(t500, n500) < per_cell(t1, n1) * 10.0 + 1e-5,
         "per-cell decode grew: 1-cut {t1}s/{n1}, 500-cut {t500}s/{n500}"
     );
-    assert!(t500 < 0.01, "500-cut decode must stay millisecond-scale: {t500}s");
+    assert!(
+        t500 < 0.01,
+        "500-cut decode must stay millisecond-scale: {t500}s"
+    );
 }
 
 /// ADR-00XX (rule g): a sub-sliver cell left beside its parent merges
@@ -565,7 +568,9 @@ fn shape_truth_sliver_merges_back_mass_conserved() {
     });
     assert!(res.changed);
     assert!(
-        body.cells().iter().all(|c| c.volume >= super::ops::SLIVER_VOL),
+        body.cells()
+            .iter()
+            .all(|c| c.volume >= super::ops::SLIVER_VOL),
         "no sliver may survive a change"
     );
     assert!(
@@ -622,12 +627,7 @@ fn shape_truth_legacy_spec_migrates_once_to_current_cells() {
     assert_eq!(frags.len(), 2);
     let kept = frags
         .iter()
-        .max_by(|a, b| {
-            a.cells()[0]
-                .centroid
-                .x
-                .total_cmp(&b.cells()[0].centroid.x)
-        })
+        .max_by(|a, b| a.cells()[0].centroid.x.total_cmp(&b.cells()[0].centroid.x))
         .expect("+X fragment");
     assert_eq!(migrated.material, "spruce");
     assert_eq!(migrated.density, 450.0);
@@ -637,5 +637,8 @@ fn shape_truth_legacy_spec_migrates_once_to_current_cells() {
         assert_eq!(a.vertices, b.vertices, "migrated vertices differ");
         assert_eq!(a.faces, b.faces, "migrated faces differ");
     }
-    assert!(!migrated.is_recipe(), "migrated solid holds cells, not a log");
+    assert!(
+        !migrated.is_recipe(),
+        "migrated solid holds cells, not a log"
+    );
 }

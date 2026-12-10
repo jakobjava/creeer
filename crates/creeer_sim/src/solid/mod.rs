@@ -1,8 +1,7 @@
 //! Compound-convex solid matter engine (ADR-0046).
 //!
-//! The object's current shape is the truth (ARCHITECTURE.md §1.1, ADR-00XX):
-//! untouched is [`Shape::Recipe`]; the first change materialises [`Shape::Cells`].
-//! A [`SolidCut`] is only a change message, applied identically server/client.
+//! The object's current shape is the truth (ARCHITECTURE.md §1.1, ADR-00XX): untouched
+//! is [`Shape::Recipe`]; the first change materialises [`Shape::Cells`].
 
 pub mod clip;
 pub mod codec;

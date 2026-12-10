@@ -30,7 +30,7 @@
 | Experiment | Measured / reason | Verdict |
 |---|---|---|
 | Keep replay, but snapshot cells in the spec alongside the log "for speed" | Two truths that can disagree; spec bytes grow with both | **Rejected.** One truth: cells (or recipe). |
-| Load time of a 500-cut log vs a 1-cut log through the new codec | Filled in from `shape_truth_tests` after measurement (see Validation) | The test asserts the 500-cut load is within a small constant factor of the 1-cut load — cells decode in O(cells), not O(cuts) |
+| Load time of a 500-cut log vs a 1-cut log through the new codec | Measured (`shape_truth_load_time_independent_of_cut_count`, best of 20 decodes): 1-cut spec (4 cells) 4 µs; 500-cut spec (840 cells) 1.08 ms — about 1.3 µs per cell either way. The old replay paid a clip per cut on every load/aim/send; the new decode pays per stored cell only | **Taken.** The test asserts per-cell decode parity and a millisecond bound, not byte equality of two different solids |
 | Sliver threshold by minimum cell dimension instead of volume | A long thin splinter and a compact chip of equal volume need opposite fates; dimension tests misjudge the splinter's mass | **Rejected for now.** Volume threshold + convex-merge attempt; recorded as a limit |
 | Per-cut wire messages emitted by the server in this branch | The existing re-tell already sends the whole shape on change; emitting both would double-apply unless the re-tell is suppressed per entity kind, and sever/recenter move the pose in the same commit | **Deferred.** `apply_message` + revision in `SolidEntity` land now (proven bit-identical in tests); per-cut emission replaces the re-tell with the bond work (W3-2) — see `docs/future-improvements.md` |
 

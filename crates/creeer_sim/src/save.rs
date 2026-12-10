@@ -9,25 +9,14 @@
 //! scalar-radius squares, the codec still decodes the old flag, ADR-00XX).
 //! **Version 16** (G3.1): as 15, plus optional `MECH`: the mounted mechanical primitives
 //! (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
-//! **Version 15**: as 14 (no format change recorded here). **Version 14** (G2.3): as 13,
-//! plus optional `BILT`: what each built structure is made of (`save/built.rs`).
-//! **Version 13** (G2.0): as 12, friction anchors keeping their ground bump's inset (`WRLD`;
-//! ADR-0024). **Version 12** (G1.5): as 11, plus optional `PITS`: dug, not yet cut
-//! (`save/pits.rs`). **Version 11** (G1.7): as 10, plus optional `TREE`: cuts, felled trees
-//! and their parts as bodies (`crate::trees`; `save/trees.rs`).
-//! **Version 10** (G1.6a): as 9, plus optional `ITEM`: item bodies and pockets
-//! (`crate::items`; `save/items.rs`). **Version 9** (G1.3c): as 8, plus optional `AGES`:
-//! each entity's age (`crate::ageing`; `save/ages.rs`). **Version 8** (G1): as 7, the
-//! physics world keeping its joints (`WRLD`; ADR-0022), plus optional `PEOP`: characters as
-//! people, health and a fallen one's ragdoll (G1.2d; ADR-0023).
-//! **Version 7** (F7): as 6, plus optional `MACH`: machines as their abstract selves
-//! (`save/machines.rs`). **Version 6** (F7): as 5, plus optional `PARK`: bodies parked far
-//! from every player (`crate::lod`), as a physics world of their bodies in island order,
-//! then per island its body count, and per body its id, avatar and floating water.
-//! **Version 5** (F6): as 4, the world keeping each contact's held elastic energy
-//! (`creeer_physics::world::left`). **Version 4** (F6): as 3, a structure's solver keeping
-//! the last step's loads and torques. **Version 3** (F6): as 2, a member keeping its
-//! thermal elongation (after its plastic strain).
+//! **Version 15**: as 14 (no format change). **14** (G2.3): + `BILT` built structures.
+//! **13** (G2.0): as 12, friction anchors keep their ground bump's inset (`WRLD`, ADR-0024).
+//! **12** (G1.5): + `PITS` dug-not-cut spots. **11** (G1.7): + `TREE` (`crate::trees`).
+//! **10** (G1.6a): + `ITEM`. **9** (G1.3c): + `AGES`. **8** (G1): `WRLD` keeps joints
+//! (ADR-0022), + `PEOP` people (G1.2d, ADR-0023). **7** (F7): + `MACH` abstract machines.
+//! **6** (F7): + `PARK` parked bodies (`crate::lod`, island order, per body id/avatar/water).
+//! **5** (F6): `WRLD` keeps contacts' held elastic energy. **4**: structure solver's last
+//! loads/torques. **3**: a member's thermal elongation after its plastic strain.
 //!
 //! **Version 2** (F5): the signature `CREEERSV`, the version (u32, little-endian), then
 //! sections, each a four-letter tag and its bytes with their length:
@@ -35,19 +24,15 @@
 //! - `META`: the planet's file in the data packs (`planets/home.ron`), the tick, and
 //!   the next entity id to hand out;
 //! - `EDIT`: the terrain's edits, as `creeer_terrain::edits` writes a log;
-//! - `WRLD`: the physics world (`creeer_physics::world::save`: every body, its history, the
-//!   friction anchors; the ground is the terrain's);
+//! - `WRLD`: the physics world (`creeer_physics::world::save`);
 //! - `ENTS`: for each body of the world in its order, its entity id, and whose avatar it is
 //!   if it is one (the player's name: they get it back when they come again).
-//! - `SURR` (F6.6, optional): the water moving with each floating shape, in the order the
-//!   planet's surroundings meet them (`creeer_sim::surroundings`), so a floating body goes
-//!   on as it would have; without it the water is taken as still.
+//! - `SURR` (F6.6, optional): water moving with each floating shape; without it, still.
 //!
 //! A section with a tag this version does not know is skipped (a later version may add
 //! one that an older game can do without); one it needs and does not find is an error.
 //!
-//! **Version 1** (F3): the planet sandbox's edit log alone (`CREEDITS`): read as a world on
-//! the reference planet with those edits and nothing standing on it.
+//! **Version 1** (F3): edit log alone (`CREEDITS`): a world on the reference planet.
 
 use creeer_math::codec::{DecodeError, Reader, Writer};
 use creeer_physics::world::{Body, World};
