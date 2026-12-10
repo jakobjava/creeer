@@ -145,3 +145,131 @@ fn legacy_spec_bytes_decode_without_external_bonds() {
         "v20 must refuse pre-v20 bytes (missing external count)"
     );
 }
+
+/// A box cell by centre/half-extents for the tick geometry tests.
+fn bx(center: DVec3, half: DVec3) -> ConvexCell {
+    shapes::cell_box(center, half, FaceSurface::CutWood).expect("box cell")
+}
+
+#[test]
+fn tick_severs_bonds_bridging_through_a_centred_cell() {
+    // Blocker 3 (crosses): two thin webs (cells centred exactly on the
+    // z=-0.5 station plane, their side bond's plane) carry full-width
+    // cells above. The webs' section is weak, the full section above is
+    // not. Crossing must count bonds from below/above into the centred
+    // webs (endpoint on the plane), or the failing station severs nothing.
+    let law = spruce_law();
+    let e = bx(DVec3::new(0.0, 0.0, -0.5), DVec3::new(0.01, 0.15, 0.5));
+    let g = bx(DVec3::new(0.02, 0.0, -0.5), DVec3::new(0.01, 0.15, 0.5));
+    let c = bx(DVec3::new(-0.15, 0.0, 0.5), DVec3::new(0.15, 0.15, 0.5));
+    let d = bx(DVec3::new(0.15, 0.0, 0.5), DVec3::new(0.15, 0.15, 0.5));
+    let mut body = SolidBody::from_cells(vec![e, g, c, d], "spruce_green", 800.0, Some(DVec3::Z));
+    // Mechanism pin: the webs' section (z=-0.5) fails under this load while
+    // the full section above (z=0) carries it — measured utils 5.7 and 0.02.
+    let weak = body
+        .slice_section(DVec3::new(0.0, 0.0, -0.5), DVec3::Z)
+        .expect("webs section");
+    assert!(
+        weak.utilisation(
+            60_000.0,
+            creeer_math::glam::DVec2::new(0.25, 0.0),
+            law.f_m_par,
+            law.f_c_par
+        ) >= 1.0,
+        "webs section must fail"
+    );
+    let strong = body
+        .slice_section(DVec3::ZERO, DVec3::Z)
+        .expect("full section");
+    assert!(
+        strong.utilisation(
+            60_000.0,
+            creeer_math::glam::DVec2::new(0.25, 0.0),
+            law.f_m_par,
+            law.f_c_par
+        ) < 1.0,
+        "full section must carry"
+    );
+    let sevs = body.structural_severances(&law, 60_000.0, DVec3::new(0.25, 0.0, 0.0), DVec3::Z);
+    assert!(!sevs.is_empty(), "centred webs must sever at their station");
+    for sev in &sevs {
+        assert!(
+            body.apply(SolidCut::Sever {
+                a: sev.bond.0,
+                b: sev.bond.1
+            })
+            .changed
+        );
+    }
+    assert_eq!(
+        body.components(&law).len(),
+        2,
+        "webs severed from the full cells"
+    );
+}
+
+#[test]
+fn tick_returns_only_severances_that_split() {
+    // Blocker 3 (final check): a weak interface (z=-0.5, thin middle webs)
+    // severs its direct bonds, but a bypass chain on the right (cells
+    // centred on that station plane) still bridges bottom to top.
+    // The tick must not return severances that leave the graph in one
+    // piece — applied severance marks would then diverge client/server
+    // (spec() drops them). Post-fix every returned set splits.
+    let law = spruce_law();
+    let a = bx(DVec3::new(-0.15, 0.0, -0.75), DVec3::new(0.15, 0.15, 0.25));
+    let b = bx(DVec3::new(0.175, 0.0, -0.75), DVec3::new(0.175, 0.15, 0.25));
+    let h1 = bx(DVec3::new(0.4, 0.0, -0.5), DVec3::new(0.05, 0.15, 0.5));
+    let e = bx(DVec3::new(0.0, 0.0, -0.25), DVec3::new(0.05, 0.15, 0.25));
+    let u = bx(DVec3::new(0.0, 0.0, 0.25), DVec3::new(0.35, 0.15, 0.25));
+    let h2 = bx(DVec3::new(0.4, 0.0, 0.5), DVec3::new(0.05, 0.15, 0.5));
+    let c = bx(DVec3::new(-0.15, 0.0, 0.75), DVec3::new(0.15, 0.15, 0.25));
+    let d = bx(DVec3::new(0.175, 0.0, 0.75), DVec3::new(0.175, 0.15, 0.25));
+    let mut body = SolidBody::from_cells(
+        vec![a, b, h1, e, u, h2, c, d],
+        "spruce_green",
+        800.0,
+        Some(DVec3::Z),
+    );
+    // Mechanism pin: only the z=-0.5 interface section fails (measured
+    // utilisation 1.42 there, 0.52 at z=0, 0.55 at z=-0.75/+0.5).
+    let weak = body
+        .slice_section(DVec3::new(0.0, 0.0, -0.5), DVec3::Z)
+        .expect("weak interface section");
+    assert!(
+        weak.utilisation(
+            1_600_000.0,
+            creeer_math::glam::DVec2::new(0.35, 0.0),
+            law.f_m_par,
+            law.f_c_par,
+        ) >= 1.0,
+        "weak interface must fail"
+    );
+    let strong = body
+        .slice_section(DVec3::ZERO, DVec3::Z)
+        .expect("full section above");
+    assert!(
+        strong.utilisation(
+            1_600_000.0,
+            creeer_math::glam::DVec2::new(0.35, 0.0),
+            law.f_m_par,
+            law.f_c_par,
+        ) < 1.0,
+        "section above must carry"
+    );
+    let sevs = body.structural_severances(&law, 1_600_000.0, DVec3::new(0.35, 0.0, 0.0), DVec3::Z);
+    assert!(!sevs.is_empty(), "the weak interface must sever something");
+    for sev in &sevs {
+        assert!(
+            body.apply(SolidCut::Sever {
+                a: sev.bond.0,
+                b: sev.bond.1
+            })
+            .changed
+        );
+    }
+    assert!(
+        body.components(&law).len() >= 2,
+        "returned severances must actually split the graph"
+    );
+}
