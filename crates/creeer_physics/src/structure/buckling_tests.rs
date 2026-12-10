@@ -256,7 +256,9 @@ fn split_once(crooked: bool) -> ([DVec3; 2], [f64; 2], [f64; 2], f64) {
     let relumped = s.elements[0].mass() / 16.0 * (s.velocity[a] - s.velocity[c]).length_squared();
     let before = (momentum(&s), s.node_energy().0, s.elastic_energy());
     solver.wanted = vec![0];
-    assert_eq!(solver.split_compressed(&mut s).len(), 1);
+    let split = solver.split_compressed(&mut s);
+    assert_eq!(split.len(), 1, "split once");
+    assert_eq!(split[0].1, 0, "the member it was split from");
     let after = (momentum(&s), s.node_energy().0, s.elastic_energy());
     (
         [before.0, after.0],

@@ -91,16 +91,16 @@ impl ServerWorld {
         let record = self.building.built.get(&id)?;
         let i = self.index(id)?;
         let s = &self.world.bodies[i].structure;
-        let (e, t, thick) = (0..s.element_count())
+        let (e, t, thick, a0, b0) = (0..s.element_count())
             .filter_map(|e| s.member(e).map(|(a, b, thick)| (e, a, b, thick)))
             .map(|(e, a, b, thick)| {
                 let (pa, pb) = (s.position[a], s.position[b]);
                 let d = pb - pa;
                 let t = ((at - pa).dot(d) / d.length_squared()).clamp(0.05, 0.95);
-                (e, t, thick, (pa + d * t - at).length())
+                (e, t, thick, (pa + d * t - at).length(), a, b)
             })
             .min_by(|x, y| x.3.total_cmp(&y.3))
-            .map(|(e, t, thick, _)| (e, t, thick))?;
+            .map(|(e, t, thick, _, a, b)| (e, t, thick, a, b))?;
         let wood = record.woods.get(e).cloned().flatten()?;
         let across = (self.building.materials.as_ref())
             .and_then(|m| m.get(&wood))
@@ -125,11 +125,7 @@ impl ServerWorld {
         // The cut member's hulls clipped at the cut, though the structure may hold together
         // by other members (`Body::recut_shapes`; where it comes apart, `fall_apart` is owed
         // nothing: these are already its pieces' hulls).
-        let (a, b) = (
-            body.structure.elements[e].a,
-            body.structure.elements[body.structure.element_count() - 1].b,
-        );
-        body.recut_shapes(a, m, n, b);
+        body.recut_shapes(a0, m, n, b0);
         // (Two nodes more: its solver made anew.)
         body.solver = creeer_physics::structure::ImplicitSolver::new(
             &body.structure,

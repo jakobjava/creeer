@@ -147,8 +147,10 @@ impl Structure {
 impl ImplicitSolver {
     /// Splits the members of `s` that the last step found compressed enough (see the
     /// module docs) and rebuilds the solver for them, keeping its history; returns the new
-    /// joints with the member each lies in (its radius for collisions).
-    pub fn split_compressed(&mut self, s: &mut Structure) -> Vec<(NodeId, f64)> {
+    /// joints with the member each lies in and its radius for collisions: the member is the
+    /// element it was split from (its first half keeps its place, its second is appended),
+    /// so whoever keeps a record per element can give the appended half its parent's.
+    pub fn split_compressed(&mut self, s: &mut Structure) -> Vec<(NodeId, usize, f64)> {
         if !s.splits || self.wanted.is_empty() {
             return Vec::new();
         }
@@ -163,7 +165,7 @@ impl ImplicitSolver {
             let (a, b) = (s.elements[e].a, s.elements[e].b);
             let extent = s.elements[e].section.extent;
             let m = self.split_settled(s, e, &mut moved);
-            new.push((m, extent[0].max(extent[1])));
+            new.push((m, e, extent[0].max(extent[1])));
             parents.push((a, b));
         }
         let mut solver = ImplicitSolver::new(
@@ -216,7 +218,7 @@ impl ImplicitSolver {
             *x += shift;
         }
         // The new joint's previous position carries its offset from its chord too.
-        for (k, &(m, _)) in new.iter().enumerate() {
+        for (k, &(m, _, _)) in new.iter().enumerate() {
             let (a, b) = parents[k];
             let offset = s.position[m] - (s.position[a] + s.position[b]) * 0.5;
             solver.previous_x[m] = (solver.previous_x[a] + solver.previous_x[b]) * 0.5 + offset;
