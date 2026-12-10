@@ -93,8 +93,14 @@ pub(crate) fn camera(view: &mut PlanetView, name: &str) -> Result<Camera, String
         // `reach`/`carry`: a stick taken from the ground before the player.
         ("stick", true)
     };
-    // The part to take, a metre north, lying.
-    let at = ground(me + north * 1.0) + up * 0.15;
+    // The part to take, a metre north lying (the pickup moments closer, within a
+    // stoop's reach of the hands), lying.
+    let out = if matches!(name, "reach" | "carry") {
+        0.55
+    } else {
+        1.0
+    };
+    let at = ground(me + north * out) + up * 0.15;
     view.send(Command::Kit {
         item: kit_item(item)?,
         at,
@@ -109,6 +115,9 @@ pub(crate) fn camera(view: &mut PlanetView, name: &str) -> Result<Camera, String
         .min_by(|a, b| (*a - at).length().total_cmp(&(*b - at).length()))
         .ok_or("the part is not there")?;
     let taken = (c.aim(lies + up * 2.0, -up, 3.0)).ok_or("the part is not there")?;
+    // Taken with the click's prediction (as `grab_or_drop` records it): the reach
+    // begins at once, before the server's word arrives.
+    view.holding.predict_grab(taken.body, None);
     view.send(Command::Grab(Target {
         body: taken.body,
         at: taken.point,
@@ -123,7 +132,8 @@ pub(crate) fn camera(view: &mut PlanetView, name: &str) -> Result<Camera, String
     let target = if name == "reach" {
         lies
     } else if name == "carry" {
-        eye + north * 3.0
+        // The chest carry point: a comfortable bent-elbow distance ahead-below the eyes.
+        eye + north * 0.55 - up * 0.45
     } else if lying {
         aimed_at + up * 0.15
     } else {
