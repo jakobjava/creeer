@@ -34,14 +34,20 @@ pub fn load(
     })
 }
 
+/// Shared hull corners (see `shared_points`).
+type Points = std::sync::Arc<[DVec3]>;
+/// `shared_points`' cache: entity → (corners fingerprint, corners).
+type PointsCache = BTreeMap<EntityId, (u64, Points)>;
+/// A shape's bounds: centre, half extents (m), shared corners, sphere radius if a ball.
+type Bounds = (DVec3, DVec3, Points, Option<f64>);
+
 /// A hull's corners shared, built once per entity/shape: the snapshot path runs every
 /// frame, and copying a hull's corners into each frame's load allocated per frame
 /// (review minor 8). Keyed by entity and a fingerprint of the corners (FNV over their
 /// bits, deterministic): a changed hull (a new cut) fingerprints differently and rebuilds.
-fn shared_points(id: EntityId, corners: &[DVec3]) -> std::sync::Arc<[DVec3]> {
+fn shared_points(id: EntityId, corners: &[DVec3]) -> Points {
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<BTreeMap<EntityId, (u64, std::sync::Arc<[DVec3]>)>>> =
-        OnceLock::new();
+    static CACHE: OnceLock<Mutex<PointsCache>> = OnceLock::new();
     let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
     for p in corners {
         for v in [p.x, p.y, p.z] {
@@ -59,7 +65,7 @@ fn shared_points(id: EntityId, corners: &[DVec3]) -> std::sync::Arc<[DVec3]> {
     if cache.len() > 512 {
         cache.clear();
     }
-    let arc: std::sync::Arc<[DVec3]> = corners.into();
+    let arc: Points = corners.into();
     cache.insert(id, (fp, arc.clone()));
     arc
 }
@@ -67,10 +73,7 @@ fn shared_points(id: EntityId, corners: &[DVec3]) -> std::sync::Arc<[DVec3]> {
 /// The box about a thing's shape in its own frame, its centre and half extents (m), with
 /// its hull corners (empty where the box is the shape) and its radius if it is a sphere:
 /// the hands go to the real surface (`grasp.rs`), not the box's corners.
-fn bounds(
-    id: Option<EntityId>,
-    kind: &Kind,
-) -> Option<(DVec3, DVec3, std::sync::Arc<[DVec3]>, Option<f64>)> {
+fn bounds(id: Option<EntityId>, kind: &Kind) -> Option<Bounds> {
     let empty = std::sync::Arc::default();
     let about = |points: &mut dyn Iterator<Item = DVec3>, pad: f64| {
         let (lo, hi) = points.fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| {

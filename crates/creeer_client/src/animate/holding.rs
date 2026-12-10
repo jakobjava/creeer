@@ -55,7 +55,7 @@ impl State {
         dt: f64,
     ) -> (f64, f64) {
         let (lean, drop) = match self.held.as_ref().filter(|_| self.holding) {
-            Some(load) => self.stoop_needed(&load, up, forward),
+            Some(load) => self.stoop_needed(load, up, forward),
             None => (0.0, 0.0),
         };
         // Each followed critically damped, stepped exactly (as `hips.rs`).
