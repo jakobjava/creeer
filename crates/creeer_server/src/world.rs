@@ -305,42 +305,70 @@ impl ServerWorld {
     }
 }
 
+mod ageing;
+#[cfg(test)]
+mod ageing_tests;
 mod apart;
 mod building;
 mod building_parts;
 #[cfg(test)]
 mod building_tests;
 mod carry;
+mod commands;
 mod contact_work;
 #[cfg(test)]
 mod contact_work_tests;
 mod courses;
 mod digging;
 mod felling;
+mod grip_told;
+#[cfg(test)]
+mod grip_told_tests;
+mod hands;
 mod holes;
 mod item_bodies;
 mod items;
 #[cfg(test)]
 mod items_tests;
 mod laid;
+#[cfg(test)]
+mod lod_tests;
+pub mod looks;
 mod loose;
 #[cfg(test)]
 mod loose_tests;
+#[cfg(test)]
+mod machine_tests;
+pub mod machines;
 #[cfg(test)]
 mod made_tools_tests;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
+mod mech;
+mod mech_saw;
+#[cfg(test)]
+mod mech_saw_tests;
+mod mech_showcase;
+#[cfg(test)]
+mod mech_tests;
 mod nailing;
+pub mod people;
+mod persist;
 mod posts;
 #[cfg(test)]
 mod raising_tests;
+pub mod reach;
+mod regions;
 #[cfg(test)]
 mod rim_tests;
 pub mod site;
+#[cfg(test)]
+mod solid_wire_tests;
 mod solids;
 mod spawn;
 mod step;
+pub mod strikes;
 mod survival;
 #[cfg(test)]
 mod survival_tests;
@@ -353,39 +381,10 @@ mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
 mod trees_tests;
-mod unbuilding;
-use spawn::ground_under;
-pub use spawn::spawn_point;
-mod grip_told;
-#[cfg(test)]
-mod grip_told_tests;
-mod hands;
-#[cfg(test)]
-mod lod_tests;
-pub mod looks;
-#[cfg(test)]
-mod machine_tests;
-pub mod machines;
-mod mech;
-mod mech_saw;
-#[cfg(test)]
-mod mech_saw_tests;
-mod mech_showcase;
-#[cfg(test)]
-mod mech_tests;
-pub mod people;
-mod persist;
-pub mod reach;
-mod regions;
-pub mod strikes;
 mod twist;
-pub use regions::Tag;
-mod ageing;
-#[cfg(test)]
-mod ageing_tests;
-pub use ageing::Ages;
-mod commands;
-use commands::kept;
+mod unbuilding;
+pub use {ageing::Ages, regions::Tag, spawn::spawn_point};
+use {commands::kept, spawn::ground_under};
 #[cfg(test)]
 mod carry_tests;
 mod history;

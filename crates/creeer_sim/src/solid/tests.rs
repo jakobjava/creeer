@@ -46,6 +46,7 @@ fn wedge_cut_conserves_volume_and_drives_bending_failure_toward_notch() {
         ],
         sides: 12,
         bark: true,
+        r#gen: STEM_GEN,
     };
     let mut stem = SolidBody::from_base(base, "spruce", 450.0, Some(DVec3::Z));
     let v0 = stem.volume();
@@ -96,7 +97,7 @@ fn wedge_cut_conserves_volume_and_drives_bending_failure_toward_notch() {
 }
 
 #[test]
-fn plane_cut_splits_beam_into_two_connected_components_with_exact_replay() {
+fn plane_cut_splits_beam_into_two_owned_fragments_with_exact_roundtrip() {
     let mut beam = SolidBody::from_base(
         SolidBase::Box {
             half: DVec3::new(0.10, 0.10, 1.0),
@@ -125,7 +126,7 @@ fn plane_cut_splits_beam_into_two_connected_components_with_exact_replay() {
     let v_sum: f64 = comps.iter().map(SolidBody::volume).sum();
     assert!((v0 - (v_sum + res.removed_volume)).abs() < 1e-10);
 
-    // Recenter each piece and verify SolidSpec codec round-trip replays bit-identically.
+    // Recenter each piece and verify the SolidSpec round-trips its cells bit-identically.
     for comp in &mut comps {
         comp.recenter();
         let spec = comp.spec();
@@ -136,7 +137,14 @@ fn plane_cut_splits_beam_into_two_connected_components_with_exact_replay() {
         let decoded: codec::SolidSpec = r.get().expect("decode spec");
         let replayed = SolidBody::from_spec(decoded);
         assert!((replayed.volume() - comp.volume()).abs() < 1e-12);
-        assert_eq!(replayed.cells.len(), comp.cells.len());
+        assert_eq!(replayed.cells().len(), comp.cells().len());
+        // The stored truth (vertices, faces, tags) round-trips exactly;
+        // volume/centroid/bounds are derived and rebuilt by `from_mesh`.
+        for (a, b) in replayed.cells().iter().zip(comp.cells().iter()) {
+            assert_eq!(a.vertices, b.vertices, "round-trip vertices differ");
+            assert_eq!(a.faces, b.faces, "round-trip faces differ");
+            assert!((a.volume - b.volume).abs() < 1e-12);
+        }
     }
 }
 
@@ -156,6 +164,7 @@ fn peel_bark_locally_converts_bark_to_cut_wood_and_conserves_volume() {
             ],
             sides: 10,
             bark: true,
+            r#gen: STEM_GEN,
         },
         "spruce",
         450.0,
@@ -204,9 +213,9 @@ fn bore_prism_punches_hole_and_physics_hulls_obey_strict_budget() {
     }
     assert!((v0 - (block.volume() + removed)).abs() < 1e-10);
     assert!(
-        block.cells.len() > MAX_PHYSICS_HULLS,
+        block.cells().len() > MAX_PHYSICS_HULLS,
         "expected > {MAX_PHYSICS_HULLS} visual cells, got {}",
-        block.cells.len()
+        block.cells().len()
     );
     let (_, centroid, _) = block.mass_properties();
     let hulls = block.physics_hulls(centroid);
@@ -267,6 +276,7 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
             ],
             sides: 10,
             bark: true,
+            r#gen: STEM_GEN,
         },
         "spruce",
         450.0,

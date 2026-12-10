@@ -88,6 +88,7 @@ impl Connection {
         match message {
             ServerMessage::Despawn(id) => {
                 self.aim_shapes.forget(id);
+                self.solids.remove(&id);
                 self.kinds.remove(&id);
                 self.broken.remove(&id);
                 self.ages.remove(&id);

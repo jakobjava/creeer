@@ -123,6 +123,7 @@ fn invented_stem(density: f64) -> SolidBody {
             ],
             sides: 10,
             bark: true,
+            r#gen: crate::solid::STEM_GEN,
         },
         "invented_wood",
         density,

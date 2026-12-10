@@ -70,6 +70,7 @@ impl Encode for Kind {
             Self::Solid(s) => {
                 w.u8(7);
                 w.bytes_with_length(&s.spec);
+                w.u32(s.revision);
                 encode_matter(w, &s.matter);
             }
         }
@@ -144,6 +145,7 @@ impl Decode for Kind {
             }),
             7 => Self::Solid(SolidEntity {
                 spec: r.bytes_with_length()?.to_vec(),
+                revision: r.u32()?,
                 matter: matter(r)?,
             }),
             _ => return Err(r.error("unknown kind of entity")),

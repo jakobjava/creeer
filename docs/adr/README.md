@@ -84,3 +84,4 @@ Status is the ADR's own header, shortened. "Partly superseded" means one decisio
 | [0054](0054-strike-timing.md) | A blow lands when the swing lands: one timing law from the tool's inertia, shared by client and server |
 | [0055](0055-shared-carry-prediction.md) | The client steps the held load with the server's own carry law; legs brace against the push |
 | [0056](0056-matter-law.md) | One material law per material id: every number the solvers read is pack data (W3-1) | Accepted |
+| [0057](0057-shape-is-the-truth.md) | The object's current shape is the truth; a cut is only a message (W3-0) | Accepted |

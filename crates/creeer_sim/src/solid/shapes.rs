@@ -161,7 +161,7 @@ pub(super) fn coalesce_cells(cells: &mut Vec<ConvexCell>) {
     }
 }
 
-fn try_merge_convex(a: &ConvexCell, b: &ConvexCell) -> Option<ConvexCell> {
+pub(super) fn try_merge_convex(a: &ConvexCell, b: &ConvexCell) -> Option<ConvexCell> {
     if !a.overlaps_box(b.bounds.0, b.bounds.1, 1e-3) {
         return None;
     }

@@ -21,6 +21,7 @@ fn stem(radius: f64, half_len: f64, sides: u8) -> SolidBody {
             ],
             sides,
             bark: true,
+            r#gen: STEM_GEN,
         },
         "spruce",
         450.0,
@@ -205,18 +206,7 @@ fn m3_sub_mm2_strand_still_links_its_cells() {
         FaceSurface::CutWood,
     )
     .expect("cell b");
-    let body = SolidBody {
-        base: SolidBase::Box {
-            half: DVec3::new(0.1, 0.1, 1.0),
-            surface: FaceSurface::CutWood,
-        },
-        cuts: Vec::new(),
-        cells: vec![a, b],
-        material: "spruce".to_owned(),
-        density: 450.0,
-        grain: Some(DVec3::Z),
-        revision: 1,
-    };
+    let body = SolidBody::from_cells(vec![a, b], "spruce", 450.0, Some(DVec3::Z));
     assert_eq!(
         body.connected_components().len(),
         1,

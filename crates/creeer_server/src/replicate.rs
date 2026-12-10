@@ -52,9 +52,14 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
             }
         }
         Drawn::Tree(part) => return Kind::Tree(part.clone()),
-        Drawn::Solid { spec, colour } => {
+        Drawn::Solid {
+            spec,
+            revision,
+            colour,
+        } => {
             return Kind::Solid(creeer_net::entity::SolidEntity {
                 spec: spec.clone(),
+                revision: *revision,
                 matter: matter(body, joined, *colour),
             });
         }
