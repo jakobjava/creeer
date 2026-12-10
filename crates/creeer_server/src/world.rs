@@ -335,6 +335,8 @@ mod raising_tests;
 #[cfg(test)]
 mod rim_tests;
 pub mod site;
+#[cfg(test)]
+mod solid_wire_tests;
 mod solids;
 mod spawn;
 mod step;

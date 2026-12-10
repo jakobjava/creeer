@@ -1,10 +1,6 @@
-//! The server: the world, the sessions of the clients connected to it, and their connections
-//! (renet's, carried in process for a singleplayer game and over UDP for a dedicated server).
-//!
-//! A tick: what came from every client is taken in (a player joining, commands, inputs);
-//! every avatar is steered by its player's input for the tick; the world steps; and every
-//! [`SEND_EVERY`] ticks each client is sent what its view and budget call for
-//! (`session.rs`).
+//! The server: the world, the sessions of connected clients, their connections.
+//! A tick takes in what clients sent, steers avatars, steps the world, and
+//! every [`SEND_EVERY`] ticks sends each client what its view/budget call for.
 
 use crate::replicate::Shapes;
 use crate::session::Session;
@@ -25,19 +21,14 @@ use std::time::Duration;
 pub const LONGEST_NAME: usize = 32;
 /// Ticks between the machines' list sent to every client (F7.4).
 pub const MACHINES_EVERY: u32 = 60;
-/// Ticks a refused client is given to hear why before it is disconnected.
-const CLOSE_AFTER: u64 = 30;
+const CLOSE_AFTER: u64 = 30; // ticks a refused client hears why before disconnect
 
 /// What happened that the host may want to show (joins, leaves, refusals).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// A player joined.
     Joined(String),
-    /// A player left.
     Left(String),
-    /// A client was refused, and why.
     Refused(ClientId, String),
-    /// A command was refused, and why.
     CommandRefused(String, String),
 }
 
@@ -346,10 +337,9 @@ impl Server {
         let changed = self.world.take_changed();
         let aged = self.world.take_aged();
         let cut_notes = self.world.take_cut_notes();
-        // Derived recipe-cells caches (rule d) dropped for far solids.
         let near: std::collections::HashSet<creeer_net::entity::EntityId> =
             self.sessions.values().flat_map(|s| s.held_ids()).collect();
-        self.world.drop_far_solid_caches(&near);
+        self.world.drop_far_solid_caches(&near); // rule d: far caches drop
         let world = &self.world;
         let at = world
             .ids()
@@ -368,8 +358,8 @@ impl Server {
             for (id, change) in &changes {
                 session.plastic(*id, change);
             }
-            // One solid change per message (rule e), in commit order.
             for (id, revision, cut) in &cut_notes {
+                // rule e, commit order
                 session.solid_cut(*id, *revision, cut.clone());
             }
             session.update_view(world, &grid, &mut self.shapes, self.net_tick);

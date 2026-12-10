@@ -60,13 +60,10 @@ pub struct Connection {
     content: u64,
     said_hello: bool,
     status: Status,
-    /// What the server said when the client joined.
     pub welcome: Option<Welcome>,
     /// What each entity in view is.
     pub kinds: BTreeMap<EntityId, Kind>,
-    /// Each editable solid in view, as this client holds it: seeded whole
-    /// on spawn, then advanced by `SolidCut` messages (rule e). Its spec
-    /// bytes in `kinds` are kept in step, so drawing/aim decode one truth.
+    /// Editable solids held here (seeded whole, advanced by `SolidCut`).
     pub solids: BTreeMap<EntityId, creeer_sim::solid::SolidBody>,
     /// Each entity's age, as the server last told it (G1.3c).
     pub ages: BTreeMap<EntityId, creeer_net::message::Age>,

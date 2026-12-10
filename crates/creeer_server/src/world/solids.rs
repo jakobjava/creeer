@@ -23,21 +23,14 @@ pub(super) struct Solids {
     pub(super) standing: BTreeMap<u64, SolidBody>,
     /// Per-player blade orientation (`false`: across grain, `true`: along grain / cleave).
     pub(super) blade_turned: BTreeMap<String, bool>,
-    /// Promotions staged by `ensure_solid` but not yet committed by a cut:
-    /// the built solid and the frame alignment (`+X` rod -> `+Z` stem) to
-    /// apply at commit. Nothing in the world changes while an entry sits
-    /// here, however many strikes fail to bite (C6).
+    /// Staged promotions (C6): (solid, frame alignment) applied at commit.
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
-    /// Solid changes to tell as per-cut messages (rule e): (entity,
-    /// revision after the cut, encoded `SolidCut`), in commit order.
-    /// Drained by the send round; empty for whole-shape re-tells.
+    /// Per-cut messages to tell (rule e): (entity, revision, encoded cut).
     pub(super) cut_notes: Vec<(EntityId, u32, Vec<u8>)>,
 }
 
 impl Solids {
-    /// Drops the derived recipe-cells cache of every solid no client has
-    /// in view (rule d: the cache is droppable when far; it rebuilds on
-    /// the next touch). `near` is the union of entities clients hold.
+    /// Drops far solids' recipe-cells caches (rule d; rebuilds on touch).
     pub(super) fn drop_far_caches(&mut self, near: &std::collections::HashSet<EntityId>) {
         for (id, solid) in &mut self.bodies {
             if !near.contains(id) {
@@ -162,10 +155,7 @@ impl ServerWorld {
         false
     }
 
-    /// The `align` rotation taking a staged solid's frame onto its body's
-    /// current frame at commit (`IDENTITY` except `+X` rod -> `+Z` stem).
-    /// Removes the source registry entries (tree part, loose item) that
-    /// promotion supersedes; called only from `commit_solid`.
+    /// Removes registry entries promotion supersedes (commit only).
     fn finish_promotion(&mut self, id: EntityId) {
         self.trees.parts.remove(&id);
         self.trees.bucks.remove(&id);
@@ -173,14 +163,9 @@ impl ServerWorld {
         self.items.bodies.remove(&id);
     }
 
-    /// Lazily builds the [`SolidBody`] for entity `id` (felled limbed log or
-    /// loose solid item) **without touching the world**: no pose rotation,
-    /// no registry moves, no replication. The promotion is staged in
-    /// `solids.pending` and only `commit_solid` (called after a cut
-    /// actually changed the geometry) applies it — an uncommitted strike
-    /// (raycast miss, blunt tool, dust cut) leaves the body exactly as it
-    /// was (C6). Returns `(solid, align)`: the caller transforms
-    /// world -> solid-local with the body's orientation times `align`.
+    /// Builds the [`SolidBody`] for `id` (felled log/loose piece) without
+    /// touching the world (C6 staging, see ` pending`): returns
+    /// `(solid, align)`; the caller transforms with orientation × `align`.
     pub(super) fn ensure_solid(&mut self, id: EntityId) -> Option<(SolidBody, DQuat)> {
         if let Some(existing) = self.solids.bodies.get(&id) {
             return Some((existing.clone(), DQuat::IDENTITY));
@@ -325,13 +310,9 @@ impl ServerWorld {
         std::mem::take(&mut self.solids.cut_notes)
     }
 
-    /// Commits a mutated `SolidBody` back to the physics world: updates in place if still one
-    /// connected piece, or splits into independent rigid bodies if severed (`>= 2` components).
-    /// `cut` is the change that produced `solid` (already applied by the
-    /// caller): when the entity was already a solid, clients are told it
-    /// as one `SolidCut` message (rule e) instead of the whole shape; a
-    /// first promotion or a sever still re-tells whole shapes.
-    /// Returns the number of resulting bodies.
+    /// Commits a mutated `SolidBody`: in place if one piece, split if severed.
+    /// `cut` (already applied) is told as one message when the entity was
+    /// already a solid (rule e); promotions/severs re-tell whole shapes.
     pub(super) fn commit_solid(
         &mut self,
         id: EntityId,

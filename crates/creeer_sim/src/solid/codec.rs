@@ -1,6 +1,4 @@
-//! Deterministic binary codec (`creeer_math::codec`) for [`SolidBase`], [`SolidCut`],
-//! [`Shape`] and [`FaceSurface`]: network replication and save/load of the
-//! solid's *current* shape (ADR-00XX shape-truth).
+//! Binary codec for `SolidBase`/`SolidCut`/`Shape`/`FaceSurface` (ADR-00XX).
 
 use super::{
     ConvexCell, ConvexFace, FaceSurface, PlaneExtent, Shape, SolidBase, SolidBody, SolidCut,
