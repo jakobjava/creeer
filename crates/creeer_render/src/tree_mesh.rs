@@ -15,7 +15,7 @@ pub const TREE_VARIANTS: usize = 6;
 /// Number of silhouette-matched LOD levels per variant (`LOD0` near, `LOD1` mid, `LOD2` far).
 pub const TREE_LODS: usize = 3;
 
-/// A crown's outline class (mirrors the sim species' outline: which foliage layout it takes).
+/// A crown's profile class (which foliage layout it takes; mirrors the sim species' crown).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrownProfile {
     Cone,
