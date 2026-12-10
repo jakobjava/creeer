@@ -172,7 +172,9 @@ pub(super) fn standing_stem_solid(
                 continue;
             }
             let from = DVec3::new(det::cos(notch.azimuth), det::sin(notch.azimuth), 0.0);
-            let point = DVec3::new(0.0, 0.0, cut.z) + from * r;
+            // The wedge starts at the true (centreline, surface-radius) surface: replayed
+            // depth is the played gained depth, bottom for bottom.
+            let point = grown.centreline_at(cut.z) + from * grown.surface_radius(cut.z);
             let edge = DVec3::Z.cross(from).normalize_or(DVec3::Y);
             let half_angle = (0.5 * creeer_sim::trees::chop::OPENING).clamp(0.15, 0.6);
             solid.apply(creeer_sim::solid::SolidCut::Wedge {

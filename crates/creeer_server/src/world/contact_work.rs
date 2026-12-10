@@ -105,14 +105,18 @@ impl ServerWorld {
             }
         };
         let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
-        // Depths played along this azimuth, measured on the solid itself
-        // (centreline ray) before releasing the borrow for the calls below.
-        let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
+        // Depth gained along this azimuth, measured on the solid itself: the first hit's
+        // projection is the surface reference (the solid's true surface radius — flare
+        // included — sits outside the analytic `r_z`, so measuring from `r_z` would bury
+        // shallow cuts at zero). The legacy Cut volume still maps depth through `r_z`,
+        // which its replay inverts at the same radius.
+        let r_surf = grown.surface_radius(z);
+        let before_proj = hit.point.dot(from_dir);
         let res = solid.apply(plan.cut);
         let depth_after = solid
             .raycast(ray_origin, aim_local, 2.0)
-            .map_or(2.0 * r_z, |h| {
-                (r_z - h.point.dot(from_dir)).clamp(0.0, 2.0 * r_z)
+            .map_or(2.0 * r_surf, |h| {
+                (before_proj - h.point.dot(from_dir)).clamp(0.0, 2.0 * r_surf)
             });
         let sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
         let hit_world = standing.base + leaned_turn * hit.point;
@@ -143,8 +147,23 @@ impl ServerWorld {
             .cuts
             .entry(tree)
             .or_insert_with(|| creeer_sim::trees::Cut::at(z));
-        let vol_delta = creeer_sim::trees::chop::notch_volume(r_z, depth_after)
-            - creeer_sim::trees::chop::notch_volume(r_z, depth_before);
+        // Cumulative gained depth on this azimuth (the Cut summary stores its volume):
+        // the delta is the segment-volume difference, so replay inverts it at `r_z`.
+        let g_before = existing
+            .as_ref()
+            .map(|c| {
+                c.notches(r_z)
+                    .iter()
+                    .filter(|n| {
+                        creeer_sim::trees::chop::angle_between(n.azimuth, azimuth)
+                            <= std::f64::consts::FRAC_PI_4
+                    })
+                    .map(|n| n.depth)
+                    .fold(0.0, f64::max)
+            })
+            .unwrap_or(0.0);
+        let vol_delta = creeer_sim::trees::chop::notch_volume(r_z, g_before + depth_after)
+            - creeer_sim::trees::chop::notch_volume(r_z, g_before);
         if vol_delta > 0.0 {
             cut_entry.chop(azimuth, vol_delta);
         }

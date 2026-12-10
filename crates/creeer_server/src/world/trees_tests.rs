@@ -217,10 +217,12 @@ fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
             let s = &w.world.bodies[w.index(id).unwrap()].structure;
             let (axis, at) = if let Some(part) = maybe_part {
                 let (_, centre, _) = tree.part_mass(&part);
+                // Aim where the stem is: centreline point at its surface radius (the
+                // skeleton stem the hull and solid now follow), not the straight axis.
                 let ax =
-                    s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, along + 0.7) - centre);
+                    s.position[0] + s.orientation[0] * (tree.centreline_at(along + 0.7) - centre);
                 let up = ax.normalize();
-                (ax, ax + up * tree.radius(along + 0.7))
+                (ax, ax + up * tree.surface_radius(along + 0.7))
             } else {
                 // Aim at the solid's real raycast surface from above.
                 let up = s.position[0].normalize();
