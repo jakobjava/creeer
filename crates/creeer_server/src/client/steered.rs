@@ -273,8 +273,7 @@ impl Connection {
         // drawn load is exactly as before; blocked, it rests where the server has it.
         let grip = s.grip;
         let held_grip = pose.position + pose.orientation * grip;
-        let delta = (newest.offset + newest.turn * grip)
-            - (shown.offset + shown.turn * grip);
+        let delta = (newest.offset + newest.turn * grip) - (shown.offset + shown.turn * grip);
         let delta_turn = creeer_physics::so3::log(newest.turn * shown.turn.conjugate());
         let old_orientation = pose.orientation;
         let (lead, lead_turn) = if s.one_hand {
@@ -289,7 +288,8 @@ impl Connection {
         // (pressed in, stepping nowhere) it falls back to the tether alone.
         let newest_seq = s.follows.back().map_or(0.0, |(q, _)| f64::from(*q));
         let trip = ((newest_seq - self.applied_at(self.drawn_at)) * DT).max(DT);
-        let w = 2.0 * std::f64::consts::PI
+        let w = 2.0
+            * std::f64::consts::PI
             * if s.one_hand {
                 carry::GRIP_HZ_LIGHT
             } else {
@@ -300,12 +300,10 @@ impl Connection {
         let tethered = self.avatar_at(self.drawn_at).map(|av| {
             let err = (shown.offset + shown.turn * grip) - (held_grip - av.position);
             let err_turn = creeer_physics::so3::log(shown.turn * old_orientation.conjugate());
-            let orientation = (creeer_physics::so3::exp(free_step(
-                err_turn,
-                delta_turn,
-                lead_turn + lag_turn,
-            )) * old_orientation)
-                .normalize();
+            let orientation =
+                (creeer_physics::so3::exp(free_step(err_turn, delta_turn, lead_turn + lag_turn))
+                    * old_orientation)
+                    .normalize();
             let grip_at = held_grip + free_step(err, delta, lead + lag);
             Pose {
                 position: grip_at - orientation * grip,
@@ -331,13 +329,10 @@ impl Connection {
             if f64::from(s.tick) > tick {
                 break;
             }
-            at = s
-                .states
-                .get(&avatar)
-                .map(|st| Pose {
-                    position: st.position(),
-                    orientation: st.orientation(),
-                });
+            at = s.states.get(&avatar).map(|st| Pose {
+                position: st.position(),
+                orientation: st.orientation(),
+            });
         }
         at
     }

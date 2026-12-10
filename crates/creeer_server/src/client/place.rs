@@ -134,8 +134,8 @@ impl Connection {
         };
         // One-handed sticks ride off to the right of the hip/ribs, so they need less axial push.
         let eye_clear = if one_hand { 0.16 } else { CLEAR_OF_EYES };
-        let min_dist =
-            clear_distance(&corners, turn, aim_dir, eye_clear).clamp(MIN_HOLD_DIST, reach::PLACING - 0.05);
+        let min_dist = clear_distance(&corners, turn, aim_dir, eye_clear)
+            .clamp(MIN_HOLD_DIST, reach::PLACING - 0.05);
         let d = distance.clamp(min_dist, reach::PLACING);
         // One-handed items ride naturally at right elbow/rib height (~1.18 m, 25 cm right)
         // instead of in your face, blending smoothly to centre when looking straight down to place.

@@ -1,9 +1,12 @@
 //! First-person frames of building (G2.10, ADR-0036's first-person placing), for reviewing
-//! what the player sees: `creeer_client --planet <post|rail> <file.png>`.
+//! what the player sees: `creeer_client --planet <post|rail|reach|carry> <file.png>`.
 //!
 //! - `post`: a post from the creative kit taken, stood up (R) and aimed at a hole dug 1.5 m
 //!   before the player: held over it, let down to its floor;
-//! - `rail`: a rail taken and aimed at a squared sill's top 1.5 m before the player: laid on it.
+//! - `rail`: a rail taken and aimed at a squared sill's top 1.5 m before the player: laid on it;
+//! - `reach`: a stick just taken from the ground before the player, looked at where it lies
+//!   a breath after the grab (the hands closing on it there, before it lifts);
+//! - `carry`: the same stick carried at the chest, looking level ahead.
 //!
 //! As the game plays them: the hold placed each step as `holding.rs` places it (the crosshair
 //! where the camera looks), the player's own body not drawn.
@@ -16,7 +19,7 @@ use creeer_terrain::edits::{Brush, Edit};
 use std::time::{Duration, Instant};
 
 /// The views this module takes.
-pub(crate) const VIEWS: [&str; 2] = ["post", "rail"];
+pub(crate) const VIEWS: [&str; 4] = ["post", "rail", "reach", "carry"];
 
 /// How long the hands are given to bring what they hold where it is aimed (s).
 const SETTLE: f64 = 6.0;
@@ -79,13 +82,16 @@ pub(crate) fn camera(view: &mut PlanetView, name: &str) -> Result<Camera, String
             radius: 0.15,
         }));
         ("post", false)
-    } else {
+    } else if name == "rail" {
         let sill = kit_item("sill")?;
         view.send(Command::Kit {
             item: sill,
             at: aimed_at + up * 0.2,
         });
         ("rail", true)
+    } else {
+        // `reach`/`carry`: a stick taken from the ground before the player.
+        ("stick", true)
     };
     // The part to take, a metre north, lying.
     let at = ground(me + north * 1.0) + up * 0.15;
@@ -109,11 +115,24 @@ pub(crate) fn camera(view: &mut PlanetView, name: &str) -> Result<Camera, String
         seen: taken.seen,
     }));
     play(view, 0.5)?;
-    // Looking at where it goes: on the sill's top, or the hole's mouth.
-    let target = if lying {
+    // Looking at where it goes: on the sill's top, or the hole's mouth. For the pickup
+    // moments: `reach` keeps looking at the stick where it lies a breath after the
+    // grab (the hands closing on it there); `carry` looks level ahead, the stick
+    // lifted to the chest carry.
+    let eye = creeer_sim::reach::eye(me, up);
+    let target = if name == "reach" {
+        lies
+    } else if name == "carry" {
+        eye + north * 3.0
+    } else if lying {
         aimed_at + up * 0.15
     } else {
         aimed_at
+    };
+    let settle = match name {
+        "reach" => 0.12,
+        "carry" => 1.5,
+        _ => SETTLE,
     };
     hold(view, target, 0.1)?;
     if !view.holding.holding() {
@@ -124,7 +143,7 @@ pub(crate) fn camera(view: &mut PlanetView, name: &str) -> Result<Camera, String
     if !lying {
         view.holding.key(crate::bindings::Action::StandOrLay, true);
     }
-    hold(view, target, SETTLE)
+    hold(view, target, settle)
 }
 
 /// The player's own person in view `name`, if it is seen in first person (a build view, a

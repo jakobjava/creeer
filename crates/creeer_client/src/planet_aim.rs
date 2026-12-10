@@ -147,9 +147,7 @@ impl PlanetView {
         let c = &self.session.connection;
         let server = c.inventory.placing.is_some()
             || matches!(
-                c.welcome
-                    .as_ref()
-                    .and_then(|w| c.kinds.get(&w.avatar)),
+                c.welcome.as_ref().and_then(|w| c.kinds.get(&w.avatar)),
                 Some(Kind::Character {
                     carries: Some(_),
                     ..
@@ -201,5 +199,3 @@ impl PlanetView {
         self.send(Command::Grab(tgt));
     }
 }
-
-

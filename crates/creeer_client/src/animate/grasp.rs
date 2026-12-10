@@ -378,7 +378,11 @@ mod tests {
             "{}",
             reach.frame.position
         );
-        assert!(points.iter().any(|p| (*p - (reach.frame.position - centre)).length() < 1e-12));
+        assert!(
+            points
+                .iter()
+                .any(|p| (*p - (reach.frame.position - centre)).length() < 1e-12)
+        );
     }
 
     #[test]

@@ -226,7 +226,11 @@ fn a_load_pushed_into_the_ground_is_drawn_in_it_no_longer_than_the_hands_take() 
         inside <= round_trip + settles + 2.0 * TICK,
         "in the ground {inside} s"
     );
-    assert!(below(&game) < 0.01, "resting at the surface: {} m", below(&game));
+    assert!(
+        below(&game) < 0.01,
+        "resting at the surface: {} m",
+        below(&game)
+    );
     assert!(
         server > -0.02,
         "the server's box {server} m into the ground"

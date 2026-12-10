@@ -46,9 +46,12 @@ fn bounds(kind: &Kind) -> Option<(DVec3, DVec3, Vec<DVec3>, Option<f64>)> {
     };
     match kind {
         Kind::Body(Shape::Box(half), _) => Some((DVec3::ZERO, *half, Vec::new(), None)),
-        Kind::Body(Shape::Sphere(radius), _) => {
-            Some((DVec3::ZERO, DVec3::splat(*radius), Vec::new(), Some(*radius)))
-        }
+        Kind::Body(Shape::Sphere(radius), _) => Some((
+            DVec3::ZERO,
+            DVec3::splat(*radius),
+            Vec::new(),
+            Some(*radius),
+        )),
         Kind::Body(Shape::Hull(corners), _) => {
             about(&mut corners.iter().copied(), 0.0).map(|(c, h)| (c, h, corners.clone(), None))
         }
@@ -64,8 +67,7 @@ fn bounds(kind: &Kind) -> Option<(DVec3, DVec3, Vec<DVec3>, Option<f64>)> {
         }
         Kind::Structure(frame) => {
             let radius = frame.radii.iter().copied().fold(frame.radius, f64::max);
-            about(&mut frame.nodes.iter().copied(), radius)
-                .map(|(c, h)| (c, h, Vec::new(), None))
+            about(&mut frame.nodes.iter().copied(), radius).map(|(c, h)| (c, h, Vec::new(), None))
         }
         Kind::Character { .. } | Kind::Segment { .. } => None,
     }
@@ -87,9 +89,7 @@ impl Holding {
     /// arms themselves retract on the server's word: the hands are still on the load
     /// until it lets go, and the reach-out blend covers the round trip.)
     pub(crate) fn predict_drop(&self) {
-        self.intent.set(Some(Intent::Drop {
-            at: Instant::now(),
-        }));
+        self.intent.set(Some(Intent::Drop { at: Instant::now() }));
     }
 
     /// The pending intent, if any (read by the drawing patch below).
@@ -184,11 +184,7 @@ pub fn predict_own(view: &PlanetView, out: &mut PhysicsSnapshot) {
     }
     let load = match (body, loose) {
         (Some(id), _) => {
-            let carried = Carried::new(
-                id,
-                DVec3::ZERO,
-                predicted_one_hand(c.kinds.get(&id)),
-            );
+            let carried = Carried::new(id, DVec3::ZERO, predicted_one_hand(c.kinds.get(&id)));
             load(&carried, &c.kinds, &c.poses())
         }
         (_, Some(id)) => loose_load(view, id),
