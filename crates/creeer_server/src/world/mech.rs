@@ -307,8 +307,26 @@ impl ServerWorld {
                     body.structure.velocity[0] += strike.impulse / mass;
                 }
                 let j = strike.impulse.length();
-                let energy = 0.5 * j * j / 15.0;
-                self.break_item_with_hardness(None, EntityId(target), energy, 6.0e9);
+                let way = strike.impulse.normalize_or_zero();
+                if way != DVec3::ZERO {
+                    // The cam hammer as a blunt head through the same
+                    // contact path as a hand blow (W3-5; W3-6
+                    // re-parameterises the head — profile, hardness and
+                    // energy from the hammer's own data, not these
+                    // interim values).
+                    let head = super::locked_head::LockedHead {
+                        entity: None,
+                        profile: creeer_sim::items::ContactProfile::Blunt { tip_radius: 0.015 },
+                        hardness_pa: 6.0e9,
+                        material: String::new(),
+                    };
+                    self.work_body(
+                        None,
+                        EntityId(target),
+                        (strike.at, way),
+                        (strike.energy, j, &head),
+                    );
+                }
             }
         }
         self.advance_saw_cuts(&out.saw_hits);

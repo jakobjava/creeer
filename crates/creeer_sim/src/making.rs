@@ -1,4 +1,4 @@
-﻿//! Making by hand (G1.6d, ADR-0030): what a blow breaks off a stone, bark stripped from a branch,
+//! Making by hand (G1.6d, ADR-0030): what a blow breaks off a stone, bark stripped from a branch,
 //! and a head bound to a haft. No recipe: each is physics on the pieces as they are, so the same
 //! blow knaps chert to a sharp edge and crumbles granite.
 //!
@@ -15,6 +15,7 @@
 //! the haft's split end the wood's bearing across its grain besides (G2.3, `bind_split`).
 
 use crate::items::{Assembly, Bulk, Edge, Form, Item, Part, Piece};
+use crate::solid::{FaceSurface, SolidBody};
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_terrain::geology::rocks::Breaks;
@@ -31,6 +32,87 @@ pub const FLAKE_ANGLE: f64 = 30.0 * PI / 180.0;
 pub const CORE_ANGLE: f64 = 70.0 * PI / 180.0;
 /// No edge is sharper than this (m): an atomic step.
 const SHARPEST: f64 = 1e-9;
+
+/// A grainless solid's cutting edge, worked out from its shape (LAWS 7: a
+/// thing's edge is a description worked out from its shape and material,
+/// for use as a striking head or a binding head — never stored, so it
+/// survives exactly as the shape does). `grain_m` is the material's grain
+/// size (m) from its law. A worked face (`Flaked` scar) leaves the steep
+/// core edge where it came off, unless the grains are coarser than a
+/// tenth of that chip's thickness — then the face crumbled and there is
+/// no edge, as the crystallites give no margin to hold one. A thin stone
+/// (a third as thick as long) carries the keen flake margin. Anything
+/// else, and every grained (wood) solid, has no stone edge.
+pub fn edge_of(solid: &SolidBody, grain_m: f64) -> Option<Edge> {
+    if solid.grain.is_some() {
+        return None;
+    }
+    let radius = (0.5 * grain_m).max(SHARPEST);
+    let scar = solid.cells().iter().fold(0.0_f64, |best, cell| {
+        cell.faces
+            .iter()
+            .filter(|f| f.surface == FaceSurface::Flaked)
+            .fold(best, |best, f| best.max(face_area(cell, f.ring.as_slice())))
+    });
+    let (lo, hi) = solid.bounds()?;
+    let mut ext = [hi.x - lo.x, hi.y - lo.y, hi.z - lo.z];
+    ext.sort_by(|a, b| b.total_cmp(a));
+    if scar > 0.0 {
+        // The scar is the chip's underside, about L × 0.8 L, a fifth as
+        // thick as long: recover that chip's thickness from its area.
+        let chip = (scar / 0.8).sqrt();
+        if grain_m > 0.1 * 0.2 * chip {
+            return None;
+        }
+        let rim = PI * 0.5 * (ext[0] + ext[1]);
+        return Some(Edge {
+            angle: CORE_ANGLE,
+            length: (0.8 * chip).min(rim),
+            radius,
+        });
+    }
+    (ext[2] < 0.35 * ext[0]).then_some(Edge {
+        angle: FLAKE_ANGLE,
+        length: ext[0],
+        radius,
+    })
+}
+
+/// `solid` as a [`Piece`] of the same mass: its bounds lump, scaled so
+/// the lump's volume is the solid's, with [`edge_of`]'s edge. The fitted
+/// facet itself is not carried (a lump has no facet to carry) — within
+/// the stated vis/sim tolerance, the piece swings and binds as the
+/// solid it came from.
+pub fn piece_of(solid: &SolidBody, grain_m: f64) -> Piece {
+    let (lo, hi) = solid.bounds().unwrap_or((DVec3::ZERO, DVec3::splat(0.02)));
+    let size = hi - lo;
+    let lump = Form::Lump { size }.volume();
+    let scale = if lump > 0.0 {
+        det::cbrt(solid.volume() / lump)
+    } else {
+        1.0
+    };
+    let mut piece = Piece::solid(
+        &solid.material,
+        solid.density,
+        Form::Lump { size: size * scale },
+    );
+    piece.edge = edge_of(solid, grain_m);
+    piece
+}
+
+/// Area (m²) of one cell face's polygon (Newell's method, exact for the
+/// planar faces the clipper leaves).
+fn face_area(cell: &crate::solid::ConvexCell, ring: &[usize]) -> f64 {
+    let mut acc = DVec3::ZERO;
+    for w in ring.windows(2) {
+        acc += cell.vertices[w[0]].cross(cell.vertices[w[1]]);
+    }
+    if let (Some(&a), Some(&b)) = (ring.first(), ring.last()) {
+        acc += cell.vertices[a].cross(cell.vertices[b]);
+    }
+    0.5 * acc.length()
+}
 /// Inner bark's thickness on a branch (m), and the least branch radius it peels from (m).
 pub const BARK: f64 = 0.0015;
 const PEELS_FROM: f64 = 0.006;

@@ -1,8 +1,9 @@
-//! *toolmaking* (G1.10): four players making their first tool, as a survival player does. Each
-//! has a station 3 m out from the spawn where a chert core, a basalt hammerstone and a fresh
-//! spruce branch lie. Each takes up the hammerstone and knaps the core three times, puts the
-//! hammerstone down, takes up the branch, strips its bark, binds the sharpest flake on as a
-//! head, and then digs the ground before it with the axe it made, a blow every cycle.
+//! *toolmaking* (G1.10): four players making their first tool, as a survival player does. Two
+//! stations 3 m out from the spawn, each with a chert core, a basalt hammerstone and two
+//! fresh spruce branches. At each station one player holds the core fast in his hands (a
+//! loose core struck full swing skitters and rolls away) while the other knaps it three
+//! times; then each puts his load down, takes up a branch, strips its bark, binds a flake
+//! on as a head, and digs the ground before it with the axe he made, a blow every cycle.
 
 use super::Play;
 use super::record::Act;
@@ -11,7 +12,8 @@ use super::work::{apart, towards};
 use crate::ServerWorld;
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::message::Command;
+use creeer_net::entity::{EntityId, Kind};
+use creeer_net::message::{Command, Target};
 use creeer_sim::items::{Form, Item, Piece};
 use creeer_terrain::Terrain;
 use creeer_terrain::geology::deposits::tangent_frame;
@@ -21,21 +23,22 @@ use std::sync::Arc;
 const OUT: f64 = 3.0;
 const BEFORE: f64 = 0.7;
 /// When each step is asked (ticks; each player a few ticks after the one before).
-const TAKE_HAMMER: u32 = 300;
-const KNAP: [u32; 3] = [420, 550, 680];
-const PUT_DOWN: u32 = 820;
-const TAKE_BRANCH: u32 = 880;
-const STRIP: u32 = 940;
-const BIND: u32 = 1000;
-const DIG_FROM: u32 = 1080;
+const TAKE: u32 = 500;
+const KNAP: [u32; 3] = [640, 770, 900];
+const PUT_DOWN: u32 = 1040;
+const TAKE_BRANCH: u32 = 1100;
+const STRIP: u32 = 1160;
+const BIND: u32 = 1220;
+const DIG_FROM: u32 = 1300;
 const EVERY: u32 = 125;
 
-/// Station `k`'s centre on the ground, where its player stands, and the way out.
+/// Station `k`'s centre on the ground, where its players stand, and the way out. Players
+/// pair up: `k / 2` is the station (two stations for four players).
 fn station(w: &ServerWorld, k: usize) -> (DVec3, DVec3, DVec3) {
     let spawn = w.spawn();
     let (east, north) = tangent_frame(spawn.normalize());
-    #[allow(clippy::cast_precision_loss)] // four
-    let (s, c) = det::sin_cos(k as f64 * std::f64::consts::FRAC_PI_2 + 0.4);
+    #[allow(clippy::cast_precision_loss)] // two stations
+    let (s, c) = det::sin_cos((k / 2) as f64 * std::f64::consts::FRAC_PI_2 + 0.4);
     let out = east * c + north * s;
     let centre = w.ground_under(spawn + out * OUT);
     let stand = w.ground_under(spawn + out * (OUT - BEFORE));
@@ -49,30 +52,34 @@ fn lump(material: &str, density: f64, size: DVec3) -> Item {
     )
 }
 
-/// The world: at each station a core, a hammerstone and a branch, lying.
+/// The world: at each station a core, a hammerstone and two branches, lying (one branch
+/// per player of the pair).
 pub fn toolmaking_world(terrain: Arc<Terrain>) -> ServerWorld {
     let mut w = world(terrain);
-    for k in 0..4 {
-        let (centre, _, out) = station(&w, k);
+    for k in 0..2 {
+        let (centre, _, out) = station(&w, k * 2);
         let up = centre.normalize();
         let side = out.cross(up).normalize();
         let turn = DQuat::from_rotation_arc(DVec3::Z, up);
         let core = lump("chert", 2580.0, DVec3::new(0.14, 0.10, 0.06));
         let hammer = lump("basalt", 2900.0, DVec3::new(0.10, 0.08, 0.06));
-        let branch = Item::Piece(
-            Piece::solid(
-                "spruce_green",
-                800.0,
-                Form::Rod {
-                    radius: 0.015,
-                    length: 0.6,
-                },
-            ),
-            Vec::new(),
-        );
+        let branch = || {
+            Item::Piece(
+                Piece::solid(
+                    "spruce_green",
+                    800.0,
+                    Form::Rod {
+                        radius: 0.015,
+                        length: 0.6,
+                    },
+                ),
+                Vec::new(),
+            )
+        };
         w.lay(core, centre, turn);
         w.lay(hammer, centre + side * 0.35, turn);
-        w.lay(branch, centre - side * 0.4, turn);
+        w.lay(branch(), centre - side * 0.4, turn);
+        w.lay(branch(), centre - side * 0.62, turn);
     }
     w
 }
@@ -88,8 +95,46 @@ fn near(
         .filter(|l| (l.centre - at).length() < 0.8 && pick(l))
         .map(|l| (l.id, (l.centre - at).length()))
         .collect();
-    found.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    found.sort_by(|a, b| a.1.total_cmp(&b.1));
     found.first().map(|f| f.0)
+}
+
+/// The solid bodies near `centre` as (mass, id, centre), heaviest
+/// first: the core a blow left and the flakes off it.
+fn solids_near(play: &Play, k: usize, centre: DVec3) -> Vec<(f64, EntityId, DVec3)> {
+    let client = play.client(k);
+    let poses = client.poses();
+    let mut solids: Vec<(f64, EntityId, DVec3)> = (client.kinds.iter())
+        .filter_map(|(id, kind)| {
+            let Kind::Solid(sol) = kind else { return None };
+            let pose = poses.get(id)?;
+            ((pose.position - centre).length() < 2.5).then_some((
+                sol.matter.mass,
+                *id,
+                pose.position,
+            ))
+        })
+        .collect();
+    solids.sort_by(|a, b| b.0.total_cmp(&a.0));
+    solids
+}
+
+/// Aim at solid `id` at `pos` as seen (the ray as a player casts it,
+/// with the solid itself as the fallback aim).
+fn aim_solid(play: &Play, k: usize, id: EntityId, pos: DVec3) -> Option<crate::client::Aimed> {
+    let up = pos.normalize();
+    let client = play.client(k);
+    client
+        .aim(pos + up * 1.5, -up, 3.0)
+        .filter(|a| a.body == Some(id))
+        .or_else(|| {
+            Some(crate::client::Aimed {
+                body: Some(id),
+                point: pos,
+                distance: 0.0,
+                seen: client.drawn_at(),
+            })
+        })
 }
 
 /// *toolmaking*'s acts this tick.
@@ -98,6 +143,17 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
         .map(|k| {
             let w = &play.server.world;
             let (centre, stand, out) = station(w, k);
+            // Pairs share a station: the even player holds the core fast
+            // (on the flat spot beside the stand, where a standing player
+            // does not creep), the odd strikes it from behind him.
+            let holder = k % 2 == 0;
+            let up0 = centre.normalize();
+            let side0 = out.cross(up0).normalize();
+            let stand = if holder {
+                stand + side0 * 0.9
+            } else {
+                stand + side0 * 0.9 - out * 0.9
+            };
             let me = play.avatar(k);
             let mut act = Act::walk(towards(me, stand, 0.1));
             if apart(me, stand) > 0.5 {
@@ -107,20 +163,43 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
             let t = tick.saturating_sub(7 * index);
             let stone = |l: &creeer_net::message::Laid| l.word == "stone";
             let command = match t {
-                TAKE_HAMMER => {
-                    // The lighter of the two stones.
+                TAKE => {
+                    // The holder takes the heavier stone (the core, to
+                    // hold fast); the striker the lighter (the hammer).
                     let mut stones: Vec<(u64, f64)> = (play.client(k).laid.values())
                         .filter(|l| (l.centre - centre).length() < 0.8 && stone(l))
                         .map(|l| (l.id, l.mass))
                         .collect();
                     stones.sort_by(|a, b| a.1.total_cmp(&b.1));
-                    stones.first().map(|s| Command::Pick {
+                    let stone = if holder {
+                        stones.last()
+                    } else {
+                        stones.first()
+                    };
+                    stone.map(|s| Command::Pick {
                         loose: s.0,
                         pocket: false,
                     })
                 }
                 _ if KNAP.contains(&t) => {
-                    near(play, k, centre, stone).map(|id| play.client(k).strike_loose_command(id))
+                    // The striker strikes the core in the holder's hands.
+                    if holder {
+                        None
+                    } else {
+                        let client = play.client(k);
+                        let holder_id = play
+                            .client(k - 1)
+                            .welcome
+                            .as_ref()
+                            .map(|welcome| welcome.avatar);
+                        let held = holder_id.and_then(|id| w.carried(id));
+                        held.and_then(|id| {
+                            let poses = client.poses();
+                            let pos = poses.get(&id)?.position;
+                            aim_solid(play, k, id, pos)
+                        })
+                        .map(|a| client.strike_command(a))
+                    }
                 }
                 PUT_DOWN => Some(Command::Drop),
                 TAKE_BRANCH => {
@@ -130,11 +209,35 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                     })
                 }
                 STRIP => Some(Command::Strip),
-                BIND => near(play, k, centre, |l| l.word == "flake").map(Command::BindLying),
+                BIND => {
+                    // Each binds his own flake: the flakes are the solids
+                    // under half a kilo (the core is kilos); heaviest
+                    // first, the holder takes the largest, the striker
+                    // the next.
+                    let solids = solids_near(play, k, centre);
+                    let flakes: Vec<&(f64, EntityId, DVec3)> =
+                        solids.iter().filter(|(mass, ..)| *mass < 0.5).collect();
+                    let pick = if holder {
+                        flakes.first()
+                    } else {
+                        flakes.get(1)
+                    };
+                    pick.and_then(|(_, id, pos)| aim_solid(play, k, *id, *pos))
+                        .map(|a| {
+                            Command::Bind(Target {
+                                body: a.body,
+                                at: a.point,
+                                seen: a.seen,
+                            })
+                        })
+                        .or_else(|| {
+                            near(play, k, centre, |l| l.word == "flake").map(Command::BindLying)
+                        })
+                }
                 _ if t >= DIG_FROM && (t - DIG_FROM).is_multiple_of(EVERY) => {
                     let client = play.client(k);
                     let up = me.normalize();
-                    let ground = w.ground_under(me + out * 1.0);
+                    let ground = w.ground_under(me + out * 0.4);
                     client
                         .aim(ground + up, -up, 2.0)
                         .filter(|a| a.body.is_none())

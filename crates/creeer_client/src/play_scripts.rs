@@ -40,8 +40,20 @@ pub(crate) fn knap(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
         .map(|l| (l.id, l.centre, l.mass))
         .collect();
     stones.sort_by(|a, b| (a.1 - me).length().total_cmp(&(b.1 - me).length()));
-    let Some(&(_, centre, _)) = stones.first() else {
-        return (DVec3::ZERO, me);
+    // The core a blow left is a solid body now, not a laid stone: the
+    // nearest solid to me is the station's centre then.
+    let poses = c.poses();
+    let solid = (c.kinds.iter())
+        .filter_map(|(id, kind)| {
+            let Kind::Solid(_) = kind else { return None };
+            let pose = poses.get(id)?;
+            Some((*id, pose.position))
+        })
+        .min_by(|a, b| (a.1 - me).length().total_cmp(&(b.1 - me).length()));
+    let centre = match (stones.first(), solid) {
+        (Some(s), _) => s.1,
+        (None, Some((_, pos))) => pos,
+        (None, None) => return (DVec3::ZERO, me),
     };
     let near: Vec<_> = (stones.iter())
         .filter(|s| (s.1 - centre).length() < 0.8)
@@ -49,11 +61,8 @@ pub(crate) fn knap(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
         .collect();
     let up = centre.normalize();
     let stand = centre - (centre - me).reject_from(up).normalize_or_zero() * 0.7;
-    let walk = if p.t < 2.0 {
-        towards(me, stand, 0.15)
-    } else {
-        DVec3::ZERO
-    };
+    // A blow knocks a loose core about: walk back to it whenever far.
+    let walk = towards(me, stand, 0.15);
     if p.t > 2.5 && !p.holding {
         if let Some(h) = near.iter().min_by(|a, b| a.2.total_cmp(&b.2)) {
             let pick = Command::Pick {
@@ -67,6 +76,19 @@ pub(crate) fn knap(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
     } else if p.holding && p.t - p.struck > 2.2 && p.t < 14.0 {
         if let Some(core) = near.iter().max_by(|a, b| a.2.total_cmp(&b.2)) {
             view.session.connection.strike_loose(core.0, None);
+        } else if let Some((id, pos)) = solid {
+            // Strike the solid core as seen, blow after blow.
+            let up = pos.normalize();
+            let aimed = c
+                .aim(pos + up * 1.5, -up, 3.0)
+                .filter(|a| a.body == Some(id))
+                .unwrap_or(Aimed {
+                    body: Some(id),
+                    point: pos,
+                    distance: 0.0,
+                    seen: c.drawn_at(),
+                });
+            c.strike(aimed);
         }
         p.struck = p.t;
     }

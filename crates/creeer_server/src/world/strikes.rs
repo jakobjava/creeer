@@ -93,7 +93,15 @@ impl ServerWorld {
     /// material id. None: bare hands (or a bulk, which has no head).
     pub(super) fn lock_head(&self, by: EntityId) -> Option<super::locked_head::LockedHead> {
         let held = self.carried(by)?;
-        let head = self.items.bodies.get(&held)?.head()?;
+        // The held entity's head piece: its item's, or the piece a loose
+        // grainless solid (a chipped stone) is as a piece.
+        let head = match self.items.bodies.get(&held).and_then(|i| i.head()) {
+            Some(h) => h.clone(),
+            None => match self.solid_piece(held)? {
+                creeer_sim::items::Item::Piece(p, _) => p,
+                _ => return None,
+            },
+        };
         Some(super::locked_head::LockedHead {
             entity: Some(held),
             profile: head.contact(),
@@ -117,14 +125,25 @@ impl ServerWorld {
     ) -> Result<u64, String> {
         let i = self.index(by).ok_or("no such avatar")?;
         self.players[i].clone().ok_or("only a player strikes")?;
-        // What the hands hold (G1.6d): a stone, a made axe — the one striking source.
+        // What the hands hold (G1.6d): a stone, a made axe — the one striking source
+        // (a loose grainless solid held counts as the piece it is).
         let held = self.carried(by).and_then(|c| self.items.bodies.get(&c));
-        if !bare && held.and_then(creeer_sim::items::Item::swinging).is_none() {
+        let derived = self.carried(by).and_then(|c| self.solid_piece(c));
+        let can_swing = held.and_then(creeer_sim::items::Item::swinging).is_some()
+            || derived.as_ref().is_some_and(|i| i.swinging().is_some());
+        if !bare && !can_swing {
             return Err("nothing in hand to strike with".into());
         }
         // No silent hardness fallback (review minor 4): a held head whose material
         // the packs do not know refuses the swing outright.
-        if let Some(head) = held.and_then(|i| i.head())
+        let head_piece = held
+            .and_then(|i| i.head())
+            .cloned()
+            .or_else(|| match &derived {
+                Some(creeer_sim::items::Item::Piece(p, _)) => Some(p.clone()),
+                _ => None,
+            });
+        if let Some(head) = &head_piece
             && self
                 .items
                 .densities
@@ -159,7 +178,12 @@ impl ServerWorld {
     pub(super) fn swing_for(&self, by: EntityId, aim: Aim) -> Option<strike::Swing> {
         let held = (self.carried(by))
             .and_then(|c| self.items.bodies.get(&c))
-            .and_then(creeer_sim::items::Item::swinging);
+            .and_then(creeer_sim::items::Item::swinging)
+            .or_else(|| {
+                self.carried(by)
+                    .and_then(|c| self.solid_piece(c))
+                    .and_then(|i| i.swinging())
+            });
         match (held, aim) {
             (Some(h), _) => Some(strike::swing_of(h.mass, h.gyration, h.carry, h.strike)),
             (None, Aim::Ground(_)) => Some(creeer_sim::dig::hands()),
@@ -296,19 +320,15 @@ impl ServerWorld {
         let energy = 0.5 * reduced * swing.speed * swing.speed;
         let locked = s.locked.as_ref();
         let cut = locked.and_then(|l| self.contact_body(s.by, id, (at, way), (energy, j, l)));
-        match cut {
-            Some(cut) => {
-                let contact = super::making::CONTACT;
-                let force = creeer_sim::dig::peak_force(energy, cut, (j, contact));
-                if let Some(entity) = locked.and_then(|l| l.entity) {
-                    self.binding_bears(s.by, entity, force);
-                }
-            }
-            None => {
-                // Only the head's hardness is spent here (the breakage law).
-                let hardness = locked.map_or(0.0, |l| l.hardness_pa);
-                self.broken_by(s.by, locked.and_then(|l| l.entity), id, energy, j, hardness);
-            }
+        // The binding bears either way: on matter worked, the peak force
+        // of the energy spent; on anything else, the whole impulse
+        // stopped over the contact time.
+        let force = match cut {
+            Some(cut) => creeer_sim::dig::peak_force(energy, cut, (j, super::making::CONTACT)),
+            None => j / super::making::CONTACT,
+        };
+        if let Some(entity) = locked.and_then(|l| l.entity) {
+            self.binding_bears(s.by, entity, force);
         }
         Some(Blow {
             by: s.by,

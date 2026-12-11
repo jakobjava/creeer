@@ -60,9 +60,7 @@ crates/creeer_server/src/world/made_tools_tests.rs:a_made_axe_cuts_a_felled_stem
 crates/creeer_server/src/world/made_tools_tests.rs:chop
 crates/creeer_server/src/world/made_tools_tests.rs:felled
 crates/creeer_server/src/world/made_tools_tests.rs:feller
-crates/creeer_server/src/world/making.rs:knap
 crates/creeer_server/src/world/making_tests.rs:a_flake_lying_where_it_fell_binds_onto_a_stick_and_a_strip_is_no_head
-crates/creeer_server/src/world/making_tests.rs:a_hammerstones_blow_knaps_a_chert_core_and_loses_no_mass
 crates/creeer_server/src/world/mech_showcase.rs:lay_lumber_demo
 crates/creeer_server/src/world/reach_tests.rs:fell
 crates/creeer_server/src/world/solids.rs:bucks
