@@ -212,16 +212,25 @@ fn along_the_grain_it_cleaves_and_at_45_degrees_it_notches() {
 #[test]
 fn a_bow_saw_stroke_removes_a_kerf_of_the_researched_size() {
     let data = creeer_data::Data::base();
-    let tools = crate::tools::Tool::all(&data).expect("tools");
+    let tools = crate::tools::Recipe::all(&data).expect("tools");
     let bow = tools.iter().find(|t| t.name == "bow_saw").expect("bow_saw");
-    // The catalogue swing's energy (74 J) as the stroke's gross input.
-    let energy = crate::strike::swing(bow).energy;
+    // The spawned saw item's swing energy (its pieces swung by the same law;
+    // ~67 J against the catalogue row's measured 74 J, inside the bands below).
+    let bow_item = bow.item(base()).expect("saw item");
+    let bow_swinging = bow_item.swinging().expect("swings");
+    let energy = crate::strike::swing_of(
+        bow_swinging.mass,
+        bow_swinging.gyration,
+        bow_swinging.carry,
+        bow_swinging.strike,
+    )
+    .energy;
     let saw = Contact {
         aim_dir: DVec3::ZERO,
         edge_dir: DVec3::ZERO,
         impulse_n_s: 0.0,
-        profile: bow.contact_profile(),
-        hardness_pa: bow.hardness,
+        profile: bow_item.head().expect("saw head").contact(),
+        hardness_pa: base().hardness(&bow.head_material).unwrap(),
         energy_j: energy,
         friction: base()
             .friction("steel_s235", "spruce_green")

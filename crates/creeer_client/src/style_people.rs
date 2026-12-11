@@ -164,7 +164,7 @@ pub fn tools_sheet(
     // thing's parts (W3-4: no catalogue meshes any more — the parts are the tool).
     let data = crate::content::data();
     let densities = creeer_sim::items::kit::Densities::from_data(&data).unwrap_or_default();
-    for tool in creeer_sim::tools::Tool::all(&data).unwrap_or_default() {
+    for tool in creeer_sim::tools::Recipe::all(&data).unwrap_or_default() {
         let mut scene = board.clone();
         scene.characters.clear();
         let made = tool.item(&densities).ok().and_then(|item| match item {

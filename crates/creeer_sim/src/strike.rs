@@ -17,7 +17,6 @@
 //! than a heavy one's and neither waits out the cycle.
 
 use crate::carry;
-use crate::tools::Tool;
 use creeer_math::det;
 
 /// The volunteers' rod (1 kg, 0.65 m): its moment of inertia about its end (kg·m², a uniform
@@ -76,11 +75,6 @@ impl Swing {
     pub fn to_blow(&self) -> f64 {
         self.raise + self.strike
     }
-}
-
-/// `tool` swung at full effort.
-pub fn swing(tool: &Tool) -> Swing {
-    swing_of(tool.mass, tool.gyration, tool.carry, tool.strike)
 }
 
 /// Anything swung at full effort about its grip (G1.6d: a made tool, a stone in the fist): of

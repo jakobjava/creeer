@@ -43,7 +43,7 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     // wearables its pieces (no errors above), and the four tools (G1.4c), each in the tools'
     // table.
     assert_eq!(count("models"), Some(6));
-    assert_eq!(count("tools"), Some(4));
+    assert_eq!(count("tool recipes"), Some(4));
 }
 
 #[test]

@@ -9,7 +9,7 @@ use creeer_sim::items::{Assembly, Edge, Form, Item, Piece};
 
 /// A 10 cm chert flake as knapping gives it, in a 36 mm green spruce haft's split end, bound
 /// with bast (green spruce across its grain), as the game binds it.
-fn made_axe() -> Assembly {
+pub(super) fn made_axe() -> Assembly {
     let haft = Piece::solid(
         "spruce_green",
         800.0,

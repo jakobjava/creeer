@@ -79,7 +79,7 @@ pub struct ServerWorld {
     /// The hand-tool spawn recipes (G1.4c as data, W3-4: `tools.ron` rows made into
     /// real items on `Command::HandTool`). No catalogue state beyond the recipes:
     /// a tool in hand is an ordinary carried item.
-    tools: Vec<creeer_sim::tools::Tool>,
+    tools: Vec<creeer_sim::tools::Recipe>,
     /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
     /// The swings on their way, those begun since the sessions were told, this tick's blows
@@ -311,6 +311,8 @@ mod survival_tests;
 mod tacking;
 #[cfg(test)]
 mod tacking_tests;
+#[cfg(test)]
+mod tools_items_tests;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;

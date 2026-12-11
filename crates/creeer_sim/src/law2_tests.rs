@@ -9,7 +9,7 @@ use crate::solid::{
     Contact, FaceSurface, PlaneExtent, SolidBase, SolidBody, SolidCut, SolidHit, StemRing,
     WorkKind, WorkOutcome, apply_contact,
 };
-use crate::tools::Tool;
+use crate::tools::Recipe;
 use creeer_data::Data;
 use creeer_materials::MaterialTable;
 use creeer_materials::MatterLaw;
@@ -211,14 +211,19 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
     let graze = DVec3::new(-0.2, 0.0, 0.98).normalize();
     let peel = contact_cut(&log, &mat, hit, graze, DVec3::Y, wedge_tool).expect("graze");
     assert_eq!(peel.kind, WorkKind::Peel);
-    let tools = Tool::all(&data).unwrap();
+    let tools = Recipe::all(&data).unwrap();
     let bow_saw = tools.iter().find(|t| t.name == "bow_saw").unwrap();
     let sawing = Contact {
         aim_dir: DVec3::ZERO,
         edge_dir: DVec3::ZERO,
         impulse_n_s: 0.0,
-        profile: bow_saw.contact_profile(),
-        hardness_pa: bow_saw.hardness,
+        profile: bow_saw
+            .item(&densities)
+            .expect("saw item")
+            .head()
+            .expect("saw head")
+            .contact(),
+        hardness_pa: densities.hardness(&bow_saw.head_material).unwrap(),
         energy_j: 60.0,
         friction: densities.friction("steel_s235", "invented_wood").unwrap(),
     };

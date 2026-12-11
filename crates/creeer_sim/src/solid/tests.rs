@@ -351,14 +351,19 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
 
     // 4. Bow saw (Toothed) -> Saw!
     let data = creeer_data::Data::base();
-    let tools = crate::tools::Tool::all(&data).expect("tools");
+    let tools = crate::tools::Recipe::all(&data).expect("tools");
     let bow_saw = tools.iter().find(|t| t.name == "bow_saw").expect("bow_saw");
     let saw_tool = Contact {
         aim_dir: DVec3::ZERO,
         edge_dir: DVec3::ZERO,
         impulse_n_s: 0.0,
-        profile: bow_saw.contact_profile(),
-        hardness_pa: bow_saw.hardness,
+        profile: bow_saw
+            .item(&densities)
+            .expect("saw item")
+            .head()
+            .expect("saw head")
+            .contact(),
+        hardness_pa: densities.hardness(&bow_saw.head_material).unwrap(),
         energy_j: 60.0,
         friction: densities
             .friction("steel_s235", "spruce_green")

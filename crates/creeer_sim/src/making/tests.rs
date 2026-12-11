@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::strike;
-use crate::tools::Tool;
+use crate::tools::Recipe;
 
 const CHERT: Breaks = Breaks {
     grain: 1e-5,
@@ -95,10 +95,10 @@ fn bark_peels_as_the_branchs_loss() {
 }
 
 /// The catalogue's axe (`data/tools.ron`): Gränsfors Bruk's American felling axe.
-fn catalogue_axe() -> Tool {
+fn catalogue_axe() -> Recipe {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
     let data = creeer_data::Data::open(&root, &[]).unwrap();
-    (Tool::all(&data).unwrap().into_iter())
+    (Recipe::all(&data).unwrap().into_iter())
         .find(|t| t.name == "axe")
         .unwrap()
 }
@@ -142,7 +142,7 @@ fn a_steel_axe_made_of_its_parts_swings_as_the_measured_one() {
     assert!((s.strike - axe.strike).abs() < 0.02, "reach {}", s.strike);
     let (ours, theirs) = (
         strike::swing_of(s.mass, s.gyration, s.carry, s.strike),
-        strike::swing(&axe),
+        strike::swing_of(axe.mass, axe.gyration, axe.carry, axe.strike),
     );
     assert!((ours.energy - theirs.energy).abs() < 0.05 * theirs.energy);
 }
@@ -210,7 +210,14 @@ fn a_stone_in_the_fist_swings_harder_than_a_pebble_and_softer_than_an_axe() {
         ),
         Vec::new(),
     );
-    let axe = strike::swing(&catalogue_axe()).energy;
+    let axe_recipe = catalogue_axe();
+    let axe = strike::swing_of(
+        axe_recipe.mass,
+        axe_recipe.gyration,
+        axe_recipe.carry,
+        axe_recipe.strike,
+    )
+    .energy;
     let (h, p) = (swing(&hammer), swing(&pebble));
     assert!(
         p < h && h < axe,

@@ -1,6 +1,9 @@
-//! The hand tools (G1.4c, ADR-0027 decision 3): catalogue tools' masses and sizes
-//! (`data/tools.ron`), each drawn by its model (`data/models/models.ron`, class `Tool`) and
-//! held in the right hand by its grip. Their strikes (G1.4e) take their energy from these.
+//! Hand-tool spawn recipes (G1.4c, ADR-0027 decision 3; W3-4): each row of
+//! `data/tools.ron` is a real tool's measured mass, sizes and swing (`carry`,
+//! `gyration`, `strike` about the handle's end, as modelled in G1.4c), from which
+//! [`Recipe::item`] makes the same `Item::Made` a player binds by hand. The measured
+//! numbers stay as the recipe's validation datum; nothing runtime reads them —
+//! a spawned tool swings by its pieces, like any made one.
 
 use creeer_art::model::{Class, Entry};
 use creeer_data::Data;
@@ -10,28 +13,14 @@ use serde::Deserialize;
 /// Where the table is kept in a pack.
 pub const TABLE: &str = "tools.ron";
 
-/// What a tool is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-pub enum Kind {
-    /// Breaking rock (G1.5).
-    Pick,
-    /// Moving loose ground (G1.5).
-    Shovel,
-    /// Felling and splitting wood (G1.7).
-    Axe,
-    /// Cutting wood through (G1.7).
-    Saw,
-}
-
-/// A hand tool.
+/// One hand tool as a spawn recipe (W3-4).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Tool {
+pub struct Recipe {
     pub name: String,
     /// Its model's name in the models' manifest.
     pub model: String,
-    pub kind: Kind,
     /// Its haft's and its head's materials (pack ids, W3-4): the densities that size the
-    /// pieces of [`Tool::item`] come from their laws, never from constants here.
+    /// pieces of [`Recipe::item`] come from their laws, never from constants here.
     pub haft_material: String,
     pub head_material: String,
     /// Its mass and its head's (kg).
@@ -55,34 +44,13 @@ pub struct Tool {
     /// Its toothed blade, if it is a saw (`ADR-0046`): kerf (m), pitch (m), blade length (m).
     #[serde(default)]
     pub teeth: Option<(f64, f64, f64)>,
-    /// Its head's hardness (Pa) and the radius of what strikes (m), for digging (G1.5).
-    pub hardness: f64,
+    /// The radius of what strikes (m), for digging (G1.5) and its edge: a forged
+    /// pick's point 3 mm, a shovel's blade 1 mm, a ground axe edge 10 µm, a saw's
+    /// teeth 0.5 mm. Its head's hardness is its material law's, never this row's.
     pub tip: f64,
 }
 
-impl Tool {
-    /// Physical contact profile of this tool's working head (`ADR-0046`).
-    pub fn contact_profile(&self) -> crate::items::ContactProfile {
-        if let Some((kerf, pitch, length)) = self.teeth {
-            return crate::items::ContactProfile::Toothed {
-                kerf,
-                pitch,
-                length,
-                tip_radius: self.tip,
-            };
-        }
-        if let Some((angle_deg, length)) = self.edge {
-            return crate::items::ContactProfile::Wedge(crate::items::Edge {
-                angle: angle_deg.to_radians(),
-                length,
-                radius: self.tip.max(1e-5),
-            });
-        }
-        crate::items::ContactProfile::Blunt {
-            tip_radius: self.tip,
-        }
-    }
-
+impl Recipe {
     /// This recipe made as a real [`crate::items::Item`] (W3-4, `ADR-0046` addendum):
     /// a haft rod and a head block, sized from their materials' law densities so the
     /// item's mass is exactly the recipe's (LAWS 3) — haft radius solved from the haft's
@@ -208,10 +176,15 @@ impl Tool {
     }
 }
 
-/// What is wrong with the tools against the models: each must have a tool's model, a head
-/// lighter than the whole, a grip and a carry within its length, and handles a hand closes on
-/// there (1–3 cm).
-pub fn problems(tools: &[Tool], models: &[Entry]) -> Vec<String> {
+/// What is wrong with the recipes against the models and materials: each must have
+/// a tool's model, a head lighter than the whole, a grip and a carry within its
+/// length, handles a hand closes on there (1–3 cm), materials the packs know, and
+/// a build ([`Recipe::item`]) a hand can hold — where `densities` are given.
+pub fn problems(
+    tools: &[Recipe],
+    models: &[Entry],
+    densities: Option<&crate::items::kit::Densities>,
+) -> Vec<String> {
     let mut out = Vec::new();
     for t in tools {
         let at = &t.name;
@@ -244,11 +217,20 @@ pub fn problems(tools: &[Tool], models: &[Entry]) -> Vec<String> {
                 t.gyration, t.strike, t.carry, t.length
             ));
         }
-        if !(t.hardness > 0.0 && t.tip >= 0.0) {
-            out.push(format!(
-                "tool {at}: head {} Pa hard, tip {} m",
-                t.hardness, t.tip
-            ));
+        if t.tip < 0.0 {
+            out.push(format!("tool {at}: tip {} m", t.tip));
+        }
+        if let Some(d) = densities {
+            if d.of(&t.haft_material).is_none() || d.of(&t.head_material).is_none() {
+                let missing = if d.of(&t.haft_material).is_none() {
+                    &t.haft_material
+                } else {
+                    &t.head_material
+                };
+                out.push(format!("tool {at}: no material {missing}"));
+            } else if let Err(why) = t.item(d) {
+                out.push(format!("tool {at}: {why}"));
+            }
         }
         for r in [t.radius, t.carry_radius] {
             if !(0.01..=0.03).contains(&r) {
@@ -266,15 +248,15 @@ mod tests {
     #[test]
     fn the_four_tools_are_catalogue_tools_with_their_models() {
         let data = Data::base();
-        let tools = Tool::all(&data).expect("tools");
+        let tools = Recipe::all(&data).expect("tools");
         let models = Entry::all(&data).expect("models");
         assert!(
-            problems(&tools, &models).is_empty(),
+            problems(&tools, &models, None).is_empty(),
             "{:?}",
-            problems(&tools, &models)
+            problems(&tools, &models, None)
         );
-        let kinds: Vec<Kind> = tools.iter().map(|t| t.kind).collect();
-        assert_eq!(kinds, [Kind::Pick, Kind::Shovel, Kind::Axe, Kind::Saw]);
+        let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["pickaxe", "shovel", "axe", "bow_saw"]);
         // The 5 lb pick mattock's head.
         let pick = &tools[0];
         assert!((pick.head - 5.0 * 0.453_592_37).abs() < 0.01);
@@ -282,10 +264,9 @@ mod tests {
 
     #[test]
     fn a_tool_without_its_model_is_a_problem() {
-        let bad = Tool {
+        let bad = Recipe {
             name: "hammer".into(),
             model: "hammer".into(),
-            kind: Kind::Pick,
             haft_material: "birch_green".into(),
             head_material: "steel_hardened".into(),
             mass: 1.0,
@@ -299,10 +280,9 @@ mod tests {
             strike: 0.3,
             edge: None,
             teeth: None,
-            hardness: 0.0,
             tip: -1.0,
         };
-        assert_eq!(problems(&[bad], &[]).len(), 8);
+        assert_eq!(problems(&[bad], &[], None).len(), 8);
     }
 
     /// W3-4 equivalence harness (plan T2): each recipe made as an item swings as the
@@ -320,7 +300,7 @@ mod tests {
     fn recipes_build_items_with_the_catalogue_swing() {
         let data = Data::base();
         let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
-        for tool in Tool::all(&data).expect("tools") {
+        for tool in Recipe::all(&data).expect("tools") {
             let item = tool.item(&densities).expect("item");
             let s = item.swinging().expect("swings");
             println!(
@@ -367,8 +347,8 @@ mod tests {
     fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
         let data = Data::base();
         let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
-        let tools = Tool::all(&data).expect("tools");
-        let head_of = |tool: &Tool| {
+        let tools = Recipe::all(&data).expect("tools");
+        let head_of = |tool: &Recipe| {
             tool.item(&densities)
                 .expect("item")
                 .head()

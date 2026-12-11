@@ -116,7 +116,14 @@ fn a_maxed_hole_passes_its_owed_volume_to_an_occupied_floor_spot() {
     // The occupant: a pit already sitting where the maxed hole's floor pit will land.
     let floor = on - up * (REACH + WIDEST);
     w.digging.pits.insert(spot(floor), Pit::new(floor, 0.0));
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
+    let swing = {
+        let held = w
+            .carried(ada)
+            .and_then(|c| w.items.bodies.get(&c))
+            .and_then(|i| i.swinging())
+            .expect("the pick in hand");
+        creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike)
+    };
     let locked = w.lock_head(ada);
     // Dig the hole to its widest (the pit leaves the ledger at the transition).
     let mut blows = 0;
@@ -170,7 +177,14 @@ fn ten_thousand_blows_cut_pits_and_keep_the_mass() {
     ));
     let at = w.ground_under(at + up * 3.0);
     let (_, density) = ground(&w, at);
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
+    let swing = {
+        let held = w
+            .carried(ada)
+            .and_then(|c| w.items.bodies.get(&c))
+            .and_then(|i| i.swinging())
+            .expect("the pick in hand");
+        creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike)
+    };
     let locked = w.lock_head(ada);
     let (east, north) = tangent_frame(up);
     let before = Field::around(&w.terrain, at, 5.0, 0.15).volume();
@@ -283,7 +297,14 @@ fn a_stone_heads_edge_wears_and_blunts() {
 #[test]
 fn a_heap_runs_through_the_fingers_and_is_scooped_a_pocketful_at_a_time() {
     let (mut w, ada, at) = ada(true);
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
+    let swing = {
+        let held = w
+            .carried(ada)
+            .and_then(|c| w.items.bodies.get(&c))
+            .and_then(|i| i.swinging())
+            .expect("the pick in hand");
+        creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike)
+    };
     let locked = w.lock_head(ada);
     for _ in 0..40 {
         w.dig(ada, at, &swing, locked.as_ref());
@@ -371,7 +392,14 @@ fn a_made_tool_is_held_in_one_hand_at_the_side() {
 #[ignore = "slow: probe: each blow's time"]
 fn probe_blow_times() {
     let (mut w, ada, at) = ada(true);
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
+    let swing = {
+        let held = w
+            .carried(ada)
+            .and_then(|c| w.items.bodies.get(&c))
+            .and_then(|i| i.swinging())
+            .expect("the pick in hand");
+        creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike)
+    };
     let locked = w.lock_head(ada);
     let up = at.normalize();
     let (east, north) = tangent_frame(up);

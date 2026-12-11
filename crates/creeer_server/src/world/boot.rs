@@ -23,7 +23,7 @@ impl ServerWorld {
         let species = SpeciesTable::from_data(&data).expect("the packs' species load");
         let surroundings = Surroundings::of(terrain.planet(), &species)
             .expect("the planet's air is of known gases");
-        let tools = creeer_sim::tools::Tool::all(&data).unwrap_or_default();
+        let tools = creeer_sim::tools::Recipe::all(&data).unwrap_or_default();
         let items = items::Items::from_data(&data, &terrain);
         persist::tag_ground(&mut world, items.densities.as_ref());
         let trees = trees::Trees::from_data(&data, &terrain, spawn);
