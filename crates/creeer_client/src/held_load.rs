@@ -51,7 +51,8 @@ static SOLID_BOUNDS_DECODED: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 /// of the spec bytes (FNV, deterministic) and their length.
 fn solid_bounds(spec: &[u8]) -> Option<(DVec3, DVec3)> {
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<BTreeMap<(u64, usize), Option<(DVec3, DVec3)>>>> = OnceLock::new();
+    type SolidCache = BTreeMap<(u64, usize), Option<(DVec3, DVec3)>>;
+    static CACHE: OnceLock<Mutex<SolidCache>> = OnceLock::new();
     let fp = spec.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });

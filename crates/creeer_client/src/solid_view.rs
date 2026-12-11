@@ -212,10 +212,11 @@ fn put_mesh(arena: &mut MeshArena, old: Option<MeshId>, mesh: &MeshData) -> Opti
 
 /// Frees every mesh a cached solid holds (it left view, or its stem was felled).
 fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
-    for id in [cached.bark, cached.cut, cached.natural] {
-        if let Some(id) = id {
-            arena.remove(id);
-        }
+    for id in [cached.bark, cached.cut, cached.natural]
+        .into_iter()
+        .flatten()
+    {
+        arena.remove(id);
     }
 }
 
