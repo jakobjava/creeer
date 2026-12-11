@@ -103,8 +103,9 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
     let eye = reach::eye(centre, up);
     view.update_trees(eye);
     let trees = view.trees.as_ref().expect("trees about");
-    let (standing, grown) = trees.find_standing(t.id).expect("the tree she stands at");
-    let species = &trees.forest().species[usize::from(standing.species)];
+    let (standing, forest) = trees.standing(t.id).expect("the tree she stands at");
+    let grown = forest.grow(&standing);
+    let species = &forest.species[usize::from(standing.species)];
     let leaned = spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
     // Chest height on the bowed trunk, facing her: pitched a few degrees from level, so
     // the ground behind the trunk is metres past the aim length (nothing within reach
