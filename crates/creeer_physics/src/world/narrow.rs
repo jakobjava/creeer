@@ -110,18 +110,6 @@ pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawCo
             margin,
         ),
         (
-            StaticShape::Hull {
-                center,
-                rotation,
-                hull,
-            },
-            _,
-        ) => shapes(
-            a,
-            (pose(*center, *rotation), &Shape::Hull(hull.clone())),
-            margin,
-        ),
-        (
             StaticShape::Cylinder {
                 center,
                 rotation,
@@ -207,13 +195,32 @@ fn cylinder_static(
     } else {
         radial.normalize_or(rotation * DVec3::X)
     };
+    // Side contacts carry the round sides' centre points and radii, as sphere contacts do
+    // (`RawContact::gap` subtracts the radii from the centre distance): B's point is the
+    // cylinder axis at the contact's station and `radius_b` the cylinder's radius, so a
+    // body spinning on a trunk feels Lubkin drilling friction about the contact normal
+    // (with surface points and radius 0 it rolled around the trunk unchecked — the
+    // tree-joints roll-off). On the side the decomposition is exact: the surface point is
+    // the axis point grown by `radius` along the (radial) normal. Cap and rim contacts
+    // keep surface points with radius 0 (there the normal is not the radial, and the
+    // decomposition would misstate the gap). A's ball likewise carries its centre.
+    let side = radial.length_squared() > 1e-24 && axial.abs() < half - 1e-9;
+    let (point_a, radius_a, point_b, radius_b) = if side {
+        let axis_pt = center + axis * axial;
+        match a.1 {
+            Shape::Sphere { radius: sphere_r } => (a.0.position, *sphere_r, axis_pt, radius),
+            _ => (pa, 0.0, axis_pt, radius),
+        }
+    } else {
+        (pa, 0.0, pb, 0.0)
+    };
     keep(
         RawContact {
-            point_a: pa,
-            point_b: pb,
+            point_a,
+            point_b,
             normal,
-            radius_a: 0.0,
-            radius_b: 0.0,
+            radius_a,
+            radius_b,
             features: [feature, Feature::Round(radius)],
             patch: None,
             bend: None,

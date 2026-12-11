@@ -96,10 +96,10 @@ fn two_poles_across(link: Option<creeer_net::link::Conditions>) -> Vec<(f64, f64
             .command(creeer_net::message::Command::Drop);
         // Settling takes its time laid gently (the old helper overshot by up to 0.40 m and
         // dropped the poles from that height, bouncing them to sleep inside 180 ticks): the
-        // second pole rolls slowly on the bank's rim — the friction-anchor creep of
-        // `docs/future-improvements.md` — at ~0.1 m/s and ~1.5 rad/s, and sleeps at about
-        // tick 570 after the drop (measured; the slow link's sleeps within 90). Twelve
-        // seconds lets both links come to the same rest the assertion below has always asked.
+        // second pole comes to rest on the banks slowly, rolling a little on the rim as it
+        // settles under the carried-spring friction (ADR-0005), and sleeps at about tick
+        // 570 after the drop (measured; the slow link's sleeps within 90). Twelve seconds
+        // lets both links come to the same rest the assertion below has always asked.
         b.game.run(720, super::still);
         let (e0, e1) = ends(&b, pole);
         let over = |e: DVec3| (e - b.game.server.world.ground_under(e)).dot(up);

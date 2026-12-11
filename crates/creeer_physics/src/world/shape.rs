@@ -64,16 +64,6 @@ pub enum StaticShape {
         /// Half the edge lengths (m).
         half: DVec3,
     },
-    /// A fixed convex hull about its centre (a standing trunk's round segment: the shape
-    /// seen is round, so the shape collided with is its hull, not a square box about it).
-    Hull {
-        /// Centre (m).
-        center: DVec3,
-        /// Orientation.
-        rotation: DQuat,
-        /// The hull, centred on its centroid.
-        hull: Arc<Hull>,
-    },
     /// A fixed round cylinder about its centre (a standing trunk: its axis is the
     /// orientation's Z, its length along it — the smooth shape the render draws, so a pole
     /// leaned on it meets no facet to roll on).

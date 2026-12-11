@@ -23,8 +23,29 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let spawn = w.spawn();
     let feet = w.ground_under(spawn);
     let up = feet.normalize();
-    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
     put(&mut w, ada, feet);
+    // The flattest ground near the spawn for the log: on the slope east of
+    // spawn the swings roll it metres downhill (measured 25 m in one swing's
+    // settle-and-raise after the trunk-contact drilling fix changed its roll
+    // en route), so stations fan away from their intended overlap. A player
+    // riving a log chooses flat ground and wedges it there; the search is
+    // deterministic (the terrain is), over a ±2 m grid at 0.5 m spacing.
+    let mut spot = feet + east * 0.7;
+    let mut best = f64::INFINITY;
+    for i in -4..=4 {
+        for j in -4..=4 {
+            #[allow(clippy::cast_precision_loss)]
+            let c = spawn + east * (0.7 + 0.5 * i as f64) + north * (0.5 * j as f64);
+            let h = |q: DVec3| w.ground_under(q).dot(up);
+            let score = (h(c + east * 0.5) - h(c - east * 0.5)).abs()
+                + (h(c + north * 0.5) - h(c - north * 0.5)).abs();
+            if score < best {
+                best = score;
+                spot = w.ground_under(c);
+            }
+        }
+    }
     let horiz_turn =
         creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, east.cross(up).normalize());
     let hull = tree.part_hull(&piece);
@@ -35,7 +56,7 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
         &tree,
         &piece,
         &hull,
-        (feet + east * 0.7 + up * 0.25, horiz_turn),
+        (spot + up * 0.25, horiz_turn),
         &wood_id,
         w.items.densities.as_ref(),
     )
@@ -43,11 +64,10 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let log_id = w.add_body(body, None);
     w.trees.parts.insert(log_id, piece);
     wait(&mut w, ada, 30);
-    // Chock the log against a rock on the side away from ada, as a player
-    // wedges a log against a stone before riving: each swing's impulse
-    // would otherwise roll the round log metres during the raise, fanning
-    // every crack plane away from the last.
-    {
+    // Chock the log between two rocks, as a player wedges a log against stones
+    // before riving: each swing's impulse would otherwise roll the round log
+    // metres during the raise, fanning every crack plane away from the last.
+    for sign in [-1.0, 1.0] {
         let (p, orient) = {
             let s = &w.world.bodies[w.index(log_id).unwrap()].structure;
             (s.position[0], s.orientation[0])
@@ -62,7 +82,7 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
         );
         w.add_item(
             creeer_sim::items::Item::Piece(rock, Vec::new()),
-            p - side * 0.45,
+            p + side * (0.45 * sign),
             false,
         );
         wait(&mut w, ada, 60);

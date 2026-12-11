@@ -757,3 +757,23 @@ So a slender face stays measured as finely as today until the ground under a fac
 - Today's anchors are wrong in kind (19 mm offsets); the carried spring is the method the literature gives. With it, bodies that today are held still by the guard rock on crests of concrete ground until they settle, and the chaotic scenes come out slower or faster by the trajectory they take.
 - Whether the ground's contacts should be soil where the terrain is soil (its material, from the terrain's data) is a question of realism for every scene: the user's.
 - The guard trips on what contacts found anew hold at rest (above).
+
+## Amended 2026-12-11 (failing-tests): a body spinning on a cylinder feels drilling friction
+
+### Prior work
+Lubkin's drilling friction for a sphere spinning about its contact normal (Lubkin, *J. Appl. Mech.* 18, 1951) is already in the engine for sphere contacts (`tgs/contact.rs`, lever `3π/16·√R·∛(F/k)`), gated on either side carrying a radius (`Contact::rolls`). Cylinder statics (a standing trunk's round segments) carried radius 0 on both sides with surface points, so no contact with a trunk ever drilled: a pole leaned on a bowed trunk, once woken, rolled around it without slipping — slip at the trunk contact ≈0 while its spin about its own axis grew 2 → 8.6 rad/s and its top walked ~0.35 m around a 26 cm spruce in ~1 s (`tree_joints_tests`, survival lash refused at its due tick: "nothing touches it there"). Rolling resistance (MuJoCo condim rolling dimensions; Chrono) does not cover this mode: the roll is slip-free, and the Hertz lever a²/R at a wood rim contact is micrometres.
+
+### Decision (`world/narrow.rs`, `cylinder_static`)
+Side contacts of a fixed cylinder carry the round sides' centre points and radii, as sphere contacts already do (`RawContact::gap` subtracts the radii from the centre distance): B's point is the cylinder axis at the contact's station with `radius_b` the cylinder radius, A's ball likewise its centre with its radius. On the side the decomposition is exact (the surface point is the axis point grown by the radius along the radial normal, which is the contact normal there). Cap and rim contacts keep surface points with radius 0, where the normal is not the radial and the decomposition would misstate the gap. This enables the existing Lubkin drilling torque at trunk contacts (and ball-on-trunk) with no new law and no material constants: the lever still comes from the Hertz modulus and load.
+
+### Measured
+- `in_survival_a_player_lashes_a_pole_to_a_tree_aiming_at_the_trunk` (fixed +X face, branch dropped beside the pole): FAIL before (pole rolls off in ~1 s of waking; lash due finds no touch), PASS after (awake, top bit-identical over the following 10 s probe).
+- `a_pole_leant_perpendicular_to_the_bow_does_not_roll_around_the_trunk` (new: face perpendicular to the bow, spin of 8 rad/s about its axis imposed at wake — the measured peak): PASS after. (On this tree/terrain spot the pole also stands before the fix — the foot wedges there — so this test is coverage of the perpendicular face, not the regression catcher; the +X survival test above is.)
+- `felled_limbed_log_cleaves_along_grain_into_two_solid_halves` (contact-work): FAIL after the fix, PASS before — not a drilling error but a chaotic fixture: the swings roll the round log metres downhill (386 m over the sweep once its roll en route changed at trunk contacts), fanning the crack stations away. The fixture now lays the log on the flattest ground near the spawn (deterministic grid search) chocked with rocks on both sides, as a player wedges a riving log; it passes with and without this fix, in 4–9 s.
+- `cargo xtask fast` green (workspace release tests, clippy, lengths).
+
+### Measured and rejected
+| Tried | Measured | Why rejected |
+|---|---|---|
+| `radius_b` = cylinder radius with the surface point kept (the first attempt) | The pole slept leaning 0.13 m off the trunk surface: `gap()` and the solver subtract the radius from a surface point, so contacts existed a full radius early (phantom support, pose measured in the test probe) | Centre points and radii belong together (the sphere convention); radii alone understate every gap by the radius |
+| Leaning the test pole only on the face the trunk bows toward (previous session) | All tree-joint tests passed, but only on the favourable face | Narrows the fixture to hide the roll-off (REVIEW-3 blocker 1); the +X face is restored and the perpendicular face covered above |

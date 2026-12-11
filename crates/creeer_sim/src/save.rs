@@ -1,10 +1,12 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 22** (failing-tests + one-tree-look merged): as 21, plus hull/cylinder
+//! **Version 22** (failing-tests + one-tree-look merged): as 21, plus cylinder
 //! statics in `WRLD` (a trunk's round segments; older statics read as they are). The two
 //! branches each took 21 for a different addition (this one for the statics, g3 for the
 //! `SOLI` pith axis below), so the merged format is renumbered 22: a reader takes the
 //! pith axis from any version >= 21 (g3's v21 files) and cylinder statics by their tag.
+//! (A hull-static tag was briefly reserved here and removed again: no committed code
+//! ever constructed one or wrote the tag, so no save contains it and none changes.)
 //! **Version 21** (one-tree-look): as 20, plus each stem solid's pith axis in `SOLI`
 //! (older specs derive it).
 //! **Version 20** (G3.1): as 19, plus each `SOLI` spec's trailing external bonds (ADR-0059).

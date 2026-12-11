@@ -15,13 +15,13 @@ const RING: usize = 12;
 const RINGS_EVERY: f64 = 3.0;
 /// The thinnest a hull's ring is drawn to (m): a stem's top is a point.
 const TIP: f64 = 0.01;
-/// A standing trunk's collision segments: round cylinders on the leaned spine (below), not
-/// boxes: the drawn trunk is round (its mesh twelve-sided at best LOD, law 4), and a square
-/// box of its area stands 11% of a radius proud at its faces and 25% at its corners — a pole
-/// leaned on it slid on corners the player never saw, and rolled on the facets of a prism
-/// trunk. Each segment is sized so its radius tapers by at most 4 mm along it (deviation
-/// from the ideal tapered stem `radius(z)` at most 2 mm, at its mid radius) and its bow
-/// chords sag at most ~1.4 mm (bow curvature ≤ 0.011 /m² over ≤1 m): within 4 mm everywhere
+/// A standing trunk's collision segments: round cylinders on the skeleton centreline
+/// (below), not boxes: the drawn trunk is round (its mesh twelve-sided at best LOD, law 4),
+/// and a square box of its area stands 11% of a radius proud at its faces and 25% at its
+/// corners — a pole leaned on it slid on corners the player never saw, and rolled on the
+/// facets of a prism trunk. Each segment is sized so its radius tapers by at most 4 mm
+/// along it (deviation from `surface_radius(z)` on `centreline_at(z)` at most ~2 mm, at
+/// its mid radius) and its centreline chord sags at most ~1.4 mm: within 4 mm everywhere
 /// (stated tolerance, law 4), typically ~2 mm.
 const SEGMENT_MAX: f64 = 1.0;
 const SEGMENT_MIN: f64 = 0.2;

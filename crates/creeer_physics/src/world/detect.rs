@@ -148,9 +148,6 @@ impl World {
                     StaticShape::Box { center, half, .. } => {
                         (*center - a.pose.position).length() > a.reach + half.length()
                     }
-                    StaticShape::Hull { center, hull, .. } => {
-                        (*center - a.pose.position).length() > a.reach + hull.bounding_radius()
-                    }
                     StaticShape::Cylinder {
                         center,
                         radius,

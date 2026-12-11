@@ -272,15 +272,6 @@ impl World {
                         offer(&mut best, t, n, None);
                     }
                 }
-                StaticShape::Hull {
-                    center,
-                    rotation,
-                    hull,
-                } => {
-                    if let Some((t, n)) = hit_hull(origin, d, *center, *rotation, hull) {
-                        offer(&mut best, t, n, None);
-                    }
-                }
                 StaticShape::Cylinder {
                     center,
                     rotation,

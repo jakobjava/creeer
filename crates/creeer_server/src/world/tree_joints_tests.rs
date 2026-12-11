@@ -32,6 +32,17 @@ fn pole(length: f64) -> Item {
 /// A world (creative or not) with a tree, a pole leant against its trunk's face from 1 m out,
 /// its top 1.6 m up, settled, and ada beside it: the tree, the pole, and where its top touches.
 fn leant(creative: bool) -> (ServerWorld, EntityId, Standing, EntityId, DVec3) {
+    leant_on(creative, false)
+}
+
+/// As `leant`, on the face perpendicular to the trunk's bow when `perpendicular` (the face
+/// a pole rolled off in about a second once woken, REVIEW-3 blocker 1: the centreline's
+/// slope there drives it azimuthally, rolling without slipping at the trunk contact).
+/// Otherwise the fixed +X face of the tree frame (g3's original fixture face), on any bow.
+fn leant_on(
+    creative: bool,
+    perpendicular: bool,
+) -> (ServerWorld, EntityId, Standing, EntityId, DVec3) {
     let mut w = world();
     w.creative = creative;
     let ada = w.avatar_of("ada");
@@ -41,22 +52,23 @@ fn leant(creative: bool) -> (ServerWorld, EntityId, Standing, EntityId, DVec3) {
     // the old leaned/sine-bow spine that the one skeleton deleted). The pole is laid from
     // 1 m out from its face to a top 1.6 m up its centreline, on the bare arc twist:
     // against the round trunk and a round (32-sided) pole it stays leaned there as a round
-    // pole does, where the square trunk box rolled it off its corner. It leans against the
-    // face the trunk bows toward: measured on the merged skeleton, a pole leaned on the
-    // perpendicular face, once woken (the dropped branch beside it), rolls around the
-    // trunk in about a second — the centreline's slope there drives it azimuthally and
-    // rolling without slipping is slip-free, so friction cannot hold it, only the
-    // micrometre Hertz rolling lever at the rim contact. That roll-off on a bowed trunk's
-    // side is a known solver limit (docs/future-improvements.md), not what these tests
-    // exercise; against the bow face the slope lies in the pole's plane and it stands.
+    // pole does, where the square trunk box rolled it off its corner.
     let spine_at = |z: f64| t.base + t.turn * stem.centreline_at(z);
     let up = t.turn * DVec3::Z;
-    let bow_out = DVec3::new(stem.bow.x, stem.bow.y, 0.0);
-    let out = if bow_out.length() > 0.02 {
-        (t.turn * bow_out).normalize()
+    let out_local = if perpendicular {
+        // The bow's horizontal direction turned a quarter turn in the tree frame: the
+        // centreline slope there is purely azimuthal for a pole leaned on this face.
+        let bow = DVec3::new(stem.bow.x, stem.bow.y, 0.0);
+        assert!(
+            bow.length() > 0.1,
+            "a bowed enough tree for a perpendicular face: {}",
+            bow.length()
+        );
+        DVec3::new(bow.y, -bow.x, 0.0).normalize()
     } else {
-        t.turn * DVec3::X
+        DVec3::X
     };
+    let out = t.turn * out_local;
     let side = up.cross(out).normalize_or(t.turn * DVec3::Y);
     let feet = w.ground_under(spine_at(0.0) + out * (stem.surface_radius(0.0) + 0.9) + side * 0.7);
     put(&mut w, ada, feet);
@@ -315,4 +327,46 @@ fn in_survival_a_player_lashes_a_pole_to_a_tree_aiming_at_the_trunk() {
     );
     let items = &w.building.built[&id].items;
     assert_eq!(items.len(), 2, "the pole and the strip: {items:?}");
+}
+
+/// A pole leaned unsupported on the face perpendicular to the trunk's bow, disturbed
+/// with the spin measured at its peak when a dropped branch beside it woke it on the
+/// +X face in survival (8 rad/s about its own axis, slip-free at the trunk contact),
+/// stands there: it does not roll around the trunk. On the +X face that spin grew
+/// (2 → 8.6 rad/s) before the cylinder-contact drilling fix, its top walked ~0.35 m
+/// around the trunk and it fell within ~1 s (REVIEW-3 blocker 1; the +X survival test
+/// above is the regression test for that). The perpendicular face is the worst case for
+/// the bow slope: there it is purely azimuthal for a pole leaned on it.
+#[test]
+fn a_pole_leant_perpendicular_to_the_bow_does_not_roll_around_the_trunk() {
+    let (mut w, ada, t, id, top) = leant_on(true, true);
+    let pole_i = w.index(id).expect("pole");
+    let spin = {
+        let s = &w.world.bodies[pole_i].structure;
+        (top - s.position[0]).length()
+    };
+    let aim_off = spin;
+    let axis_w = {
+        let s = &w.world.bodies[pole_i].structure;
+        s.orientation[0] * DVec3::X
+    };
+    w.world.bodies[pole_i].wake();
+    w.world.bodies[pole_i].structure.angular_velocity[0] += axis_w * 8.0;
+    wait(&mut w, ada, 600);
+    let s = &w.world.bodies[w.index(id).expect("pole")].structure;
+    let top_now = s.position[0] + s.orientation[0] * DVec3::X * aim_off;
+    let height = (top_now - t.base).dot(t.turn * DVec3::Z);
+    assert!(
+        height > 1.5,
+        "it still leans on the trunk: its top {height:.2} m up"
+    );
+    let moved = (top_now - top).length();
+    assert!(
+        moved < 0.05,
+        "its top moved {moved:.3} m around the trunk in 10 s after the drop"
+    );
+    assert!(
+        w.touching_tree(id, top_now).is_ok(),
+        "still touches the trunk there"
+    );
 }

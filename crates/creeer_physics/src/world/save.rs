@@ -77,16 +77,6 @@ impl Encode for StaticShape {
                 w.put(rotation);
                 w.put(half);
             }
-            Self::Hull {
-                center,
-                rotation,
-                hull,
-            } => {
-                w.u8(2);
-                w.put(center);
-                w.put(rotation);
-                w.put(hull.as_ref());
-            }
             Self::Cylinder {
                 center,
                 rotation,
@@ -114,11 +104,6 @@ impl Decode for StaticShape {
                 center: r.get()?,
                 rotation: r.get()?,
                 half: r.get()?,
-            },
-            2 => Self::Hull {
-                center: r.get()?,
-                rotation: r.get()?,
-                hull: Arc::new(r.get()?),
             },
             3 => Self::Cylinder {
                 center: r.get()?,
