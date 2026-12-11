@@ -65,6 +65,11 @@ pub struct Forest {
     pub species: Vec<Species>,
     /// A clearing no tree stands in: its centre and radius (m).
     clearing: Option<(DVec3, f64)>,
+    /// Grown-tree cache keyed by (species, seed, dbh bits): growing an archetype
+    /// skeleton costs ~0.25 ms, and trunk collision/clearance ask for the same trees
+    /// every few ticks — cached clones (cleared wholesale past the cap) keep the
+    /// per-tick cost at a map lookup. Pure memoisation: values are deterministic.
+    grown: std::sync::Arc<std::sync::RwLock<std::collections::BTreeMap<(u16, u64, u64), Tree>>>,
 }
 
 /// A tree standing: its id, its base, its frame (+z up its stem), and what grows it again.
@@ -95,19 +100,33 @@ impl Forest {
         self
     }
 
-    /// `standing`, grown.
+    /// `species` index, `seed` and `dbh` grown (cached: see the `grown` field).
+    fn grow_keyed(&self, species: u16, seed: u64, dbh: f64) -> Tree {
+        let key = (species, seed, dbh.to_bits());
+        if let Ok(cache) = self.grown.read()
+            && let Some(tree) = cache.get(&key)
+        {
+            return tree.clone();
+        }
+        let tree = Tree::grow(&self.species[usize::from(species)], seed, dbh);
+        if let Ok(mut cache) = self.grown.write() {
+            if cache.len() >= 512 {
+                cache.clear();
+            }
+            cache.insert(key, tree.clone());
+        }
+        tree
+    }
+
+    /// `standing`, grown (cached per tree: trunk collision asks every few ticks).
     pub fn grow(&self, standing: &Standing) -> Tree {
-        Tree::grow(
-            &self.species[usize::from(standing.species)],
-            standing.seed,
-            standing.dbh,
-        )
+        self.grow_keyed(standing.species, standing.seed, standing.dbh)
     }
 
     /// The tree a part was cut from, grown again.
     pub fn grow_part(&self, part: &Part) -> Option<Tree> {
-        let species = self.species.get(usize::from(part.species))?;
-        Some(Tree::grow(species, part.seed, part.dbh))
+        self.species.get(usize::from(part.species))?;
+        Some(self.grow_keyed(part.species, part.seed, part.dbh))
     }
 }
 
