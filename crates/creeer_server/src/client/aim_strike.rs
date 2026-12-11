@@ -99,9 +99,17 @@ impl Connection {
             return;
         };
         let captured = self.capture_swing(avatar);
-        let span = captured
-            .as_ref()
-            .map_or(creeer_sim::strike::CYCLE, |c| c.swing.span());
+        // Busy is the PREVIOUS swing's span (the server gates on the swing it kept),
+        // never the new tool's: swapped axe → heavy rod, a click past the axe's span
+        // begins the rod's swing; swapped back, a click inside the rod's span is busy.
+        let span = self.captured_swings.get(&avatar).map_or_else(
+            || {
+                captured
+                    .as_ref()
+                    .map_or(creeer_sim::strike::CYCLE, |c| c.swing.span())
+            },
+            |c| c.swing.span(),
+        );
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // ticks in a span
         let span = (span * f64::from(creeer_net::channel::TICK_RATE)) as u32;
         #[allow(clippy::cast_possible_truncation)] // the buffer is a few ticks
