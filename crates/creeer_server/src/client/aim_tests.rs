@@ -87,9 +87,18 @@ fn aim_decodes_each_solid_once() {
     );
     // A new shape for the same entity (a cut): decoded once more, then cached again.
     conn.kinds.insert(near, solid_kind(0.3));
-    let hit = conn.aim(DVec3::ZERO, DVec3::X, 40.0).expect("still aimed at");
-    assert!((hit.distance - 1.7).abs() < 0.01, "new face at 1.7 m: {hit:?}");
-    assert_eq!(conn.aim_shapes_built(), 2, "the changed spec decoded once more");
+    let hit = conn
+        .aim(DVec3::ZERO, DVec3::X, 40.0)
+        .expect("still aimed at");
+    assert!(
+        (hit.distance - 1.7).abs() < 0.01,
+        "new face at 1.7 m: {hit:?}"
+    );
+    assert_eq!(
+        conn.aim_shapes_built(),
+        2,
+        "the changed spec decoded once more"
+    );
     for _ in 0..120 {
         let _ = conn.aim(DVec3::ZERO, DVec3::X, 40.0);
     }

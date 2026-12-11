@@ -116,13 +116,8 @@ pub struct Connection {
     drawn_at: f64,
     /// The shapes aimed at, built once each (`aim.rs`).
     aim_shapes: aim::AimShapes,
-    /// The drawn poses sampled this frame (`draw.rs`): one sample per variant until the
-    /// frame moves on, instead of a re-sample (and a re-stepped aimed hold) per caller.
-    poses_cache: std::sync::Mutex<draw::PosesCache>,
-    /// Bumped by every entry point that can move what is drawn; part of the sample stamp.
-    poses_gen: std::sync::atomic::AtomicU64,
-    /// Samples actually taken (tests and benches: one per variant per frame).
-    pose_samples: std::sync::atomic::AtomicU64,
+    /// The drawn poses sampled this frame (`draw.rs`): one sample per variant until the frame moves on.
+    poses_state: draw::PosesState,
     /// What changes the drawn world, held until its round is drawn; the own load as steered.
     held: held::Held,
     steered: steered::Steered,
@@ -186,9 +181,7 @@ impl Connection {
             playback: Playback::new(1.0 / f64::from(TICK_RATE)),
             drawn_at: 0.0,
             aim_shapes: aim::AimShapes::default(),
-            poses_cache: std::sync::Mutex::new(draw::PosesCache::default()),
-            poses_gen: std::sync::atomic::AtomicU64::new(0),
-            pose_samples: std::sync::atomic::AtomicU64::new(0),
+            poses_state: draw::PosesState::default(),
             held: held::Held::default(),
             steered: steered::Steered::default(),
             terrain: None,
@@ -241,7 +234,6 @@ impl Connection {
 
     /// Gives it the terrain of the planet it plays on: edits applied, avatar predicted on it.
     pub fn attach_terrain(&mut self, terrain: Arc<Terrain>, data: &creeer_data::Data) {
-        self.bump_poses();
         terrain.set_edits(self.edits.clone());
         // The planet's air and sea, as the server's world has them (its packs are this one's).
         let around = creeer_materials::species::SpeciesTable::from_data(data)

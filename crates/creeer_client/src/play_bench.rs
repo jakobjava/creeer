@@ -197,11 +197,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         if what == "aim" {
             // The solids as the app draws them (`SolidView::draw_planet`): the notched
             // stem's meshes rebuilt per blow, the felled parts' solids emitted per frame.
-            crate::solid_view::SolidView::draw_planet(
-                &mut view,
-                &mut renderer.meshes,
-                &mut scene,
-            );
+            crate::solid_view::SolidView::draw_planet(&mut view, &mut renderer.meshes, &mut scene);
         }
         mark(4, &mut lap);
         let _ = crate::planet_aim::target(&view, &camera);
