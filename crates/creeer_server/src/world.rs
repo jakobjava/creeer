@@ -283,8 +283,11 @@ mod mech_saw;
 #[cfg(test)]
 mod mech_saw_tests;
 mod mech_showcase;
+mod mech_step;
 #[cfg(test)]
 mod mech_tests;
+#[cfg(test)]
+mod mech_tests2;
 mod nailing;
 pub mod people;
 mod persist;

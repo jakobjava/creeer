@@ -3,10 +3,13 @@
 //! solved deterministically on [`creeer_mech::Drivetrain`] islands with Newton's-third-law
 //! reactions back onto the host structures and rigid bodies.
 
+mod edit;
 mod persist;
 mod solver;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_more;
 #[cfg(test)]
 mod tests_persist;
 mod topology;

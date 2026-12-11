@@ -170,6 +170,13 @@ pub(super) fn gather_work(
     let ids: Vec<_> = parts.keys().copied().collect();
     for id in ids {
         let p = parts[&id].clone();
+        // A part on an absent (parked) host is frozen with its island: it winds no rope,
+        // strikes nothing and pushes nothing while its frame is away (mech #1).
+        if let MountHost::Entity(e) = p.host
+            && host_pose(e).is_none()
+        {
+            continue;
+        }
         let axle_id = p.axle.unwrap_or(p.id);
         match p.kind {
             MechKind::Crank { arm_radius } => {
@@ -213,7 +220,16 @@ pub(super) fn gather_work(
                 }
             }
             MechKind::Winch { radius, max_rope } => {
-                let next_out = (p.rope_out - p.speed * radius * ctx.dt).clamp(0.15, max_rope);
+                // A hooked load with no probe (parked, destroyed-so-far-seen, or out of the
+                // probe set) holds the rope fast: the drum neither winds blind nor draws
+                // tension, so nothing jumps when the load comes back (mech #12).
+                let load_absent =
+                    p.hooked.is_some() && !ctx.bodies.iter().any(|b| Some(b.entity) == p.hooked);
+                let next_out = if load_absent {
+                    p.rope_out
+                } else {
+                    (p.rope_out - p.speed * radius * ctx.dt).clamp(0.15, max_rope)
+                };
                 let drum_vel = match p.host {
                     MountHost::Entity(e) => host_pose(e).map_or(DVec3::ZERO, |h| h.velocity),
                     MountHost::World => DVec3::ZERO,
@@ -245,6 +261,12 @@ pub(super) fn gather_work(
                             });
                         }
                     }
+                }
+                if load_absent {
+                    // The unseen load still holds the rope's end: lock the drum against it
+                    // (the same arrest as the rope's bitter end), tensionless meanwhile.
+                    let cap = axle_brake_cap.entry(axle_id).or_default();
+                    *cap = cap.max(super::topology::BRAKE_CAPACITY);
                 }
                 // Implicit Coulomb rope-on-drum drag when slack + bitter-end / top-stop arrest
                 // solved via the axle clutch (zero overshoot, stops dead at 0.0 rad/s).

@@ -2,11 +2,11 @@
 //! commands, ticks [`creeer_sim::mech_world::MechWorld`] alongside the physics step, feeds
 //! Newton's-third-law forces/torques into `world.bodies`, and builds replicated [`MechNetState`].
 
-use super::{DT, ServerWorld};
+use super::ServerWorld;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_net::message::{MechBeltView, MechCommand, MechNetState, MechPartView, MechSpec};
-use creeer_sim::mech_world::{BodyProbe, HostPose, MechKind, MechWorld, MountHost, StepContext};
+use creeer_sim::mech_world::{MechKind, MechWorld, MountHost};
 use std::collections::BTreeMap;
 
 /// Server-owned mechanical runtime state.
@@ -16,7 +16,7 @@ pub(super) struct MechState {
     /// Player avatar -> `(crank_part_id, dir)` while actively turning a hand crank.
     pub(super) cranks: BTreeMap<EntityId, (u32, i8)>,
     /// One-tick mechanical loads applied to `world.bodies`, cleared after `world.step()`.
-    applied: Vec<(usize, DVec3, DVec3)>,
+    pub(super) applied: Vec<(usize, DVec3, DVec3)>,
 }
 
 impl MechState {
@@ -148,6 +148,11 @@ impl ServerWorld {
                 let target_pos = match target {
                     Some(id) => {
                         let i = self.index(*id).ok_or("load is gone")?;
+                        // A rope end ties to matter, not to a person: avatars are never
+                        // probe bodies, so hooking one would hang inert forever (mech #12).
+                        if self.players[i].is_some() {
+                            return Err("a rope cannot hook a person".into());
+                        }
                         Some((id.0, self.world.bodies[i].structure.position[0]))
                     }
                     None => None,
@@ -238,159 +243,6 @@ impl ServerWorld {
     /// Ends a player's crank engagement (called when their session goes away).
     pub(crate) fn release_crank(&mut self, who: EntityId) {
         self.mech.cranks.remove(&who);
-    }
-
-    /// Steps mechanical drivetrains before `world.step()` and applies their reactions onto bodies.
-    pub(super) fn mech_before(&mut self) {
-        self.prune_cranks();
-        if self.mech.world.is_empty() {
-            return;
-        }
-        // A parked (or returning) host is absent for a while, not destroyed: its machine
-        // stays mounted and resumes when the island comes back (mech #1).
-        let hosts: Vec<u32> = self
-            .mech
-            .world
-            .parts()
-            .filter_map(|p| match p.host {
-                MountHost::Entity(e) => Some(e),
-                MountHost::World => None,
-            })
-            .collect();
-        let present: std::collections::HashMap<u32, bool> = hosts
-            .into_iter()
-            .map(|e| {
-                (
-                    e,
-                    self.index(EntityId(e)).is_some() || self.is_parked(EntityId(e)),
-                )
-            })
-            .collect();
-        self.mech
-            .world
-            .retain_hosts(|e| present.get(&e).copied().unwrap_or(false));
-        if self.mech.world.is_empty() {
-            return;
-        }
-        let active: Vec<DVec3> = (self.mech.world.parts())
-            .filter(|p| {
-                matches!(
-                    p.kind,
-                    MechKind::Cam { .. } | MechKind::Saw { .. } | MechKind::Winch { .. }
-                )
-            })
-            .map(|p| p.world_pos)
-            .collect();
-        let hooked: std::collections::HashSet<u32> =
-            self.mech.world.parts().filter_map(|p| p.hooked).collect();
-        let bodies: Vec<BodyProbe> = self
-            .world
-            .bodies
-            .iter()
-            .enumerate()
-            .filter(|&(i, b)| {
-                self.players[i].is_none()
-                    && (hooked.contains(&self.ids[i].0)
-                        || active
-                            .iter()
-                            .any(|&p| (b.structure.position[0] - p).length_squared() < 9.0))
-            })
-            .map(|(i, b)| BodyProbe {
-                entity: self.ids[i].0,
-                position: b.structure.position[0],
-                velocity: b.structure.velocity[0],
-                mass: b.structure.masses()[0],
-                radius: b
-                    .shapes
-                    .iter()
-                    .map(|(_, s)| s.bounding_radius())
-                    .fold(0.1, f64::max),
-                is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
-            })
-            .collect();
-        let sample_at = self
-            .mech
-            .world
-            .parts()
-            .next()
-            .map_or(self.spawn, |p| p.world_pos);
-        let gravity = (self.world.planet.as_ref()).map_or(DVec3::new(0.0, -9.806_65, 0.0), |g| {
-            g.acceleration(sample_at)
-        });
-        let (wind, air_density) = (self.surroundings.sky.as_ref())
-            .map_or((DVec3::ZERO, 1.225), |sky| {
-                (sky.wind, sky.air(sample_at).density)
-            });
-        let sea_radius = (self.terrain.planet().ocean)
-            .map_or(0.0, |_| self.terrain.planet().datum.radius(sample_at));
-        let cranks = self
-            .mech
-            .cranks
-            .values()
-            .map(|&(id, dir)| (id, f64::from(dir)))
-            .collect();
-        let ctx = StepContext {
-            dt: DT,
-            gravity,
-            wind,
-            air_density,
-            sea_radius,
-            cranks,
-            bodies,
-        };
-        let index = &self.index;
-        let world_bodies = &self.world.bodies;
-        let host_pose = |entity: u32| -> Option<HostPose> {
-            let i = *index.get(&EntityId(entity))?;
-            let s = &world_bodies[i].structure;
-            Some(HostPose {
-                position: s.position[0],
-                orientation: s.orientation[0],
-                velocity: s.velocity[0],
-                angular_velocity: s.angular_velocity[0],
-            })
-        };
-        let out = self.mech.world.step(&ctx, host_pose);
-        self.mech.applied.clear();
-        for r in out.reactions {
-            let Some(i) = self.index(EntityId(r.entity)) else {
-                continue;
-            };
-            let body = &mut self.world.bodies[i];
-            body.wake();
-            let arm = r.at - body.structure.position[0];
-            let torque = r.torque + arm.cross(r.force);
-            body.structure.load[0] += r.force;
-            body.structure.torque[0] += torque;
-            self.mech.applied.push((i, r.force, torque));
-        }
-        // Apply trip-hammer drop strike impulses and break brittle rock/ore on the anvil.
-        for strike in out.strikes {
-            if let Some(target) = strike.target
-                && let Some(i) = self.index(EntityId(target))
-            {
-                let body = &mut self.world.bodies[i];
-                let mass = body.structure.masses()[0];
-                if mass > 1e-3 && mass.is_finite() {
-                    body.wake();
-                    body.structure.velocity[0] += strike.impulse / mass;
-                }
-                let j = strike.impulse.length();
-                let energy = 0.5 * j * j / 15.0;
-                self.break_item_with_hardness(None, EntityId(target), energy, 6.0e9);
-            }
-        }
-        self.advance_saw_cuts(&out.saw_hits);
-    }
-
-    /// Releases one-tick mechanical loads after `world.step()`.
-    pub(super) fn mech_after(&mut self) {
-        for (i, force, torque) in self.mech.applied.drain(..) {
-            if let Some(body) = self.world.bodies.get_mut(i) {
-                body.structure.load[0] -= force;
-                body.structure.torque[0] -= torque;
-            }
-        }
     }
 
     /// Sets ambient wind velocity (m/s) in the planet's atmosphere.
