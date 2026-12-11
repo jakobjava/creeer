@@ -224,23 +224,7 @@ impl ServerWorld {
     /// born solids (`SOLI`), its node bonds (below), and its stump solid.
     pub(super) fn saved_trees(&self) -> creeer_sim::save::SavedTrees {
         let t = &self.trees;
-        let mut bonds: Vec<(u32, u32, f64, DVec3, DVec3, f64, f64)> = self
-            .solids
-            .bonds
-            .iter()
-            .map(|b| {
-                (
-                    b.stem.0,
-                    b.branch.0,
-                    b.foliage_kg,
-                    b.stem_local,
-                    b.branch_local,
-                    b.break_stress,
-                    b.base_radius,
-                )
-            })
-            .collect();
-        bonds.sort_by_key(|b| (b.0, b.1));
+        let bonds = super::trees_sever::bonds_to_saved(&self.solids.bonds);
         creeer_sim::save::SavedTrees {
             cuts: t.cuts.iter().map(|(id, c)| (*id, c.clone())).collect(),
             felled: t.felled.iter().map(|(id, z)| (*id, *z)).collect(),
@@ -266,32 +250,7 @@ impl ServerWorld {
         #[allow(clippy::cast_possible_truncation)] // as many as were laid
         let trunks = saved.trunks as usize;
         t.trunks = trunks.min(self.world.statics.len());
-        self.solids.bonds = saved
-            .bonds
-            .into_iter()
-            .map(
-                |(
-                    stem,
-                    branch,
-                    foliage_kg,
-                    stem_local,
-                    branch_local,
-                    break_stress,
-                    base_radius,
-                )| {
-                    super::solids::NodeBond {
-                        stem: EntityId(stem),
-                        branch: EntityId(branch),
-                        foliage_kg,
-                        stem_local,
-                        branch_local,
-                        break_stress,
-                        over_ticks: 0,
-                        base_radius,
-                    }
-                },
-            )
-            .collect();
+        self.solids.bonds = super::trees_sever::bonds_from_saved(saved.bonds);
         t.log = t.cuts.keys().chain(t.felled.keys()).copied().collect();
         t.pending = saved.pending.into_iter().map(Cell::from_key).collect();
         // (Legacy parts migrate in `migrate_saved_parts`, called by `persist`.)

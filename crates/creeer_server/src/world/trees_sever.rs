@@ -3,6 +3,52 @@
 
 use super::*;
 
+/// Node bonds as a save keeps them (sorted by stem, branch): entity ids and the bond's
+/// measured fields (foliage kg, anchors, break stress, base radius).
+pub(super) fn bonds_to_saved(
+    bonds: &[super::solids::NodeBond],
+) -> Vec<(u32, u32, f64, DVec3, DVec3, f64, f64)> {
+    let mut out: Vec<(u32, u32, f64, DVec3, DVec3, f64, f64)> = bonds
+        .iter()
+        .map(|b| {
+            (
+                b.stem.0,
+                b.branch.0,
+                b.foliage_kg,
+                b.stem_local,
+                b.branch_local,
+                b.break_stress,
+                b.base_radius,
+            )
+        })
+        .collect();
+    out.sort_by_key(|b| (b.0, b.1));
+    out
+}
+
+/// Node bonds restored from a save (their sustained-overload counters start at zero).
+pub(super) fn bonds_from_saved(
+    bonds: Vec<(u32, u32, f64, DVec3, DVec3, f64, f64)>,
+) -> Vec<super::solids::NodeBond> {
+    bonds
+        .into_iter()
+        .map(
+            |(stem, branch, foliage_kg, stem_local, branch_local, break_stress, base_radius)| {
+                super::solids::NodeBond {
+                    stem: EntityId(stem),
+                    branch: EntityId(branch),
+                    foliage_kg,
+                    stem_local,
+                    branch_local,
+                    break_stress,
+                    over_ticks: 0,
+                    base_radius,
+                }
+            },
+        )
+        .collect()
+}
+
 impl ServerWorld {
     /// Node bonds whose junction stress (σ = |F|/A + |M|/W at the branch base, F the
     /// joint point force and M its limit torques) has held above their break stress
