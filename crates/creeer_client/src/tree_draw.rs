@@ -4,7 +4,7 @@
 
 use crate::part_view::{Form, Made, Thing};
 use crate::physics_sandbox::PhysicsSnapshot;
-pub(crate) use crate::tree_canopy::branches;
+pub(crate) use crate::tree_canopy::{branches, stem_things};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_render::tree_mesh::{CrownProfile, TreeSpec};
@@ -93,46 +93,6 @@ pub(crate) fn hash_signed(seed: u64) -> f64 {
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn standing_tone(seed: u64) -> f32 {
     (0.5 + 0.5 * hash_signed(seed ^ 0x55)).clamp(0.0, 1.0) as f32
-}
-
-/// Draws a stem span as rod segments along the tree's skeleton centreline (`Tree::centreline_at`
-/// at its surface radius), so a felled or notched stem stands exactly where the standing mesh
-/// puts it — bow, gnarl and flare included (`r_scale` for peeled spans). Segments between the
-/// span's ends and every centreline ring height inside it.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn stem_things<F: Fn(DVec3) -> DVec3>(
-    out: &mut Vec<Thing>,
-    tree: &Tree,
-    (from, to): (f64, f64),
-    at: &Placing<F>,
-    made: Made,
-    salt: u64,
-    r_scale: f64,
-) {
-    let mut zs: Vec<f64> = vec![from];
-    for r in &tree.stem_rings {
-        if r.centre.z > from && r.centre.z < to {
-            zs.push(r.centre.z);
-        }
-    }
-    zs.push(to);
-    for w in zs.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        if b - a < 0.02 {
-            continue;
-        }
-        rod(
-            out,
-            at,
-            (tree.centreline_at(a), tree.centreline_at(b)),
-            (
-                (tree.surface_radius(a) * r_scale).max(0.004),
-                (tree.surface_radius(b) * r_scale).max(0.003),
-            ),
-            made,
-            at.key * 64 + salt,
-        );
-    }
 }
 
 /// Converts a data-driven `flora/trees.ron` `Species` into the renderer's `TreeSpec`: only

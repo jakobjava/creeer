@@ -1,6 +1,6 @@
 //! Tree branching and foliage for felled/notched trees (`tree_draw.rs`).
 
-use crate::part_view::Made;
+use crate::part_view::{Made, Thing};
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::tree_draw::{Foliage, Mass, Placing, hash_signed, lod_for_distance, rod, up_the_stem};
 use creeer_math::det;
@@ -29,6 +29,46 @@ fn branch_at(
     }
     let last = scale_pt(branch.nodes.last().expect("nodes").pos);
     (last, DVec3::Z)
+}
+
+/// Draws a stem span as rod segments along the tree's skeleton centreline (`Tree::centreline_at`
+/// at its surface radius), so a felled or notched stem stands exactly where the standing mesh
+/// puts it — bow, gnarl and flare included (`r_scale` for peeled spans). Segments between the
+/// span's ends and every centreline ring height inside it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn stem_things<F: Fn(DVec3) -> DVec3>(
+    out: &mut Vec<Thing>,
+    tree: &Tree,
+    (from, to): (f64, f64),
+    at: &Placing<F>,
+    made: Made,
+    salt: u64,
+    r_scale: f64,
+) {
+    let mut zs: Vec<f64> = vec![from];
+    for r in &tree.stem_rings {
+        if r.centre.z > from && r.centre.z < to {
+            zs.push(r.centre.z);
+        }
+    }
+    zs.push(to);
+    for w in zs.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if b - a < 0.02 {
+            continue;
+        }
+        rod(
+            out,
+            at,
+            (tree.centreline_at(a), tree.centreline_at(b)),
+            (
+                (tree.surface_radius(a) * r_scale).max(0.004),
+                (tree.surface_radius(b) * r_scale).max(0.003),
+            ),
+            made,
+            at.key * 64 + salt,
+        );
+    }
 }
 
 fn tiered(species: &Species) -> bool {

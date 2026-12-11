@@ -1,6 +1,5 @@
 //! The authoritative world: physics on a planet's terrain, every body an entity clients
-//! know by id. The server checks what it is asked (plan.md §1): sandbox commands are a
-//! creative server's alone, within [`REACH`] of the asker, finite points only.
+//! know by id. The server checks what it is asked (plan.md §1): sandbox commands are a creative server's alone, within [`REACH`] of the asker, finite points only.
 
 use crate::things::{frame, upright};
 use creeer_core::profile;
@@ -378,6 +377,8 @@ mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;
 pub mod trees;
+#[cfg(test)]
+mod trees_collision_tests;
 #[cfg(test)]
 mod trees_tests;
 mod twist;
