@@ -151,6 +151,14 @@ impl MechWorld {
         out
     }
 
+    /// Refreshes every part's world pose from its host now (poses otherwise only move
+    /// at [`MechWorld::step`]). Command-time checks that judge by pose — belt
+    /// parallelism and length, crank reach, winch distance — must call this first,
+    /// or a same-tick mount on a turned host is judged at its mount-time pose.
+    pub fn refresh_poses(&mut self, host_pose: &impl Fn(u32, u32) -> Option<HostPose>) {
+        self.update_world_poses(host_pose);
+    }
+
     fn update_world_poses(&mut self, host_pose: &impl Fn(u32, u32) -> Option<HostPose>) {
         let ids: Vec<MechId> = self.parts.keys().copied().collect();
         for id in ids {

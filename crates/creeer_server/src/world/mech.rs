@@ -151,6 +151,7 @@ impl ServerWorld {
                 if !pretension.is_finite() {
                     return Err("belt pretension not finite".into());
                 }
+                self.refresh_mech_poses();
                 self.mech
                     .world
                     .link_belt(*a, *b, *pretension, 0.45)
@@ -169,6 +170,7 @@ impl ServerWorld {
                     }
                     None => None,
                 };
+                self.refresh_mech_poses();
                 if !self.mech.world.hook_winch(*winch, target_pos) {
                     return Err("winch rope could not reach that load".into());
                 }
@@ -180,6 +182,7 @@ impl ServerWorld {
                 } else {
                     // Hands on a real crank, within reach of it — never a phantom entry
                     // for a part or player that is not there (mech #7).
+                    self.refresh_mech_poses();
                     let part = self.mech.world.part(*crank).ok_or("no such crank")?.clone();
                     let MechKind::Crank { arm_radius } = part.kind else {
                         return Err("that is not a crank".into());

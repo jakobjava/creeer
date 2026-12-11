@@ -25,6 +25,27 @@ use creeer_net::entity::EntityId;
 use creeer_sim::mech_world::{BodyProbe, HostPose, MechKind, MountHost, StepContext};
 
 impl ServerWorld {
+    /// Refreshes mech part world poses from the bodies as they are now, for
+    /// command-time checks (belt parallelism/length, crank reach, winch distance):
+    /// poses otherwise only move at the mech step, so a same-tick mount on a turned
+    /// or moved host would be judged at its mount-time pose.
+    pub(super) fn refresh_mech_poses(&mut self) {
+        let index = &self.index;
+        let world_bodies = &self.world.bodies;
+        let host_pose = |entity: u32, node: u32| -> Option<HostPose> {
+            let i = *index.get(&EntityId(entity))?;
+            let s = &world_bodies[i].structure;
+            let n = (node as usize).min(s.position.len() - 1);
+            Some(HostPose {
+                position: s.position[n],
+                orientation: s.orientation[n],
+                velocity: s.velocity[n],
+                angular_velocity: s.angular_velocity[n],
+            })
+        };
+        self.mech.world.refresh_poses(&host_pose);
+    }
+
     /// Steps mechanical drivetrains before `world.step()` and applies their reactions onto bodies.
     pub(super) fn mech_before(&mut self) {
         self.prune_cranks();

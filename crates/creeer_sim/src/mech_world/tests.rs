@@ -183,7 +183,13 @@ fn four_gear_loop_rotates() {
         .attach_to_axle(axles[0], MechKind::Crank { arm_radius: 0.30 }, 0.3)
         .unwrap();
     let mut c = ctx(1.0 / 60.0);
-    c.cranks.push((crank, 1.0));
+    // ≫4000 N·m of input (300 crank entries): a fake cycle brake would lock this
+    // consistent loop solid at any torque, so rotating here is what proves the
+    // closing mesh is a gear (mech #8; the triangle test below cannot prove it —
+    // a stuck fake brake also reads as jammed there).
+    for _ in 0..300 {
+        c.cranks.push((crank, 1.0));
+    }
     for _ in 0..360 {
         mw.step(&c, |_, _| None);
     }
@@ -199,9 +205,10 @@ fn four_gear_loop_rotates() {
 }
 
 /// Three equal gears in a triangle: every pair meshes, but the ratio product around the
-/// loop is (−1)³ ≠ 1, so the loop genuinely jams — at any input torque, with no fake
-/// brake for it to slip through (mech #8). The repeated crank entries stand in for a
-/// prime mover delivering ≫4000 N·m; the jam must still hold.
+/// loop is (−1)³ ≠ 1, so the loop genuinely jams at ω=0 (mech #8). The repeated crank
+/// entries stand in for a prime mover delivering ≫4000 N·m; the jam must still hold.
+/// (This test alone cannot tell a gear jam from the old fake brake — a stuck brake
+/// reads the same here; `four_gear_loop_rotates` above is the discriminator.)
 #[test]
 fn three_gear_loop_jams() {
     let mut mw = MechWorld::new();
