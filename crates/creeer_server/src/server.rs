@@ -260,7 +260,7 @@ impl Server {
                             Err("too many commands".into())
                         };
                         if let Err(why) = result {
-                            self.refuse(id, player, why, &command);
+                            self.refuse(id, player, why, &command, avatar);
                         }
                     }
                     Ok(ClientMessage::Profile(on)) => {

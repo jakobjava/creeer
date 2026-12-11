@@ -59,23 +59,24 @@ impl Server {
     }
 
     /// Client `id`'s player's `command` was refused, and why: told to them (G1.6), and
-    /// noted. A refused strike carries its kind — `StillSwinging` inside a swing under
-    /// way, else `StrikeStopped` — so the client stops its drawn swing on the kind.
+    /// noted. A refused strike carries its kind, judged by state not wording: inside a
+    /// swing under way it is `StillSwinging` (that swing stands), else `StrikeStopped`.
     pub(super) fn refuse(
         &mut self,
         id: creeer_net::renet::ClientId,
         player: String,
         why: String,
         command: &Command,
+        avatar: EntityId,
     ) {
         let strike = matches!(
             command,
             Command::Strike { .. } | Command::StrikeLoose { .. } | Command::StrikeTree { .. }
         );
-        let kind = match (strike, why.as_str()) {
-            (true, "still swinging") => RefusalKind::StillSwinging,
-            (true, _) => RefusalKind::StrikeStopped,
-            _ => RefusalKind::Other,
+        let kind = match strike {
+            true if self.world.swing_active(avatar) => RefusalKind::StillSwinging,
+            true => RefusalKind::StrikeStopped,
+            false => RefusalKind::Other,
         };
         if let Some(s) = self.sessions.get_mut(&id) {
             s.queue(&ServerMessage::Refusal(why.clone(), kind));

@@ -179,3 +179,103 @@ fn blow_reports_do_not_grow_without_end() {
     );
     assert!(client.reports_dropped() > 0, "the dropped prefix counted");
 }
+
+/// Refusal kinds travel from the server and the client acts on them (end to end):
+/// an in-air strike's refusal (`StrikeStopped`) takes her drawn swing down; a second
+/// click inside a swing — refused for empty hands, but inside the swing under way —
+/// is `StillSwinging` by that state and her swing stands.
+#[test]
+fn refusal_kinds_travel_from_the_server_and_the_client_acts_on_them() {
+    let mut game = Game::new(crate::world::tests::world());
+    game.join("ada", None);
+    game.join("bob", None);
+    game.run(120, still);
+    let ada = game.clients[0].0.welcome.as_ref().unwrap().avatar;
+    let centre = game.avatar(0);
+    let up = centre.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let ground = game.server.world.ground_under(centre + east * 1.3);
+    game.server
+        .world
+        .apply(&Command::Crate(ground + up * 0.55), None)
+        .unwrap();
+    let crate_id = *game.server.world.ids().last().unwrap();
+    game.run(14, still);
+    // (a) Aimed at air: refused as no ground there; her drawn swing stops short.
+    let air = crate::client::Aimed {
+        body: None,
+        point: ground + up * 1.5,
+        distance: 1.5,
+        seen: game.clients[0].0.drawn_at(),
+    };
+    game.clients[0].0.strike(air);
+    assert!(
+        game.clients[0].0.swinging(ada).is_some(),
+        "drawn at once, before the word comes back"
+    );
+    until_refused(&mut game, "not on the ground");
+    assert!(
+        game.clients[0].0.swinging(ada).is_none(),
+        "stopped short on StrikeStopped"
+    );
+    // (b) Axe at the crate; hands emptied mid-swing; a click at the crate inside the
+    // swing is refused (nothing in hand) — but the kind is StillSwinging: the swing
+    // under way stands.
+    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.run(60, still);
+    let aimed = crate_aim_at(&game, crate_id, up);
+    game.clients[0].0.strike(aimed);
+    let start = game.clients[0].0.swings[&ada];
+    assert!(
+        game.clients[0].0.swinging(ada).is_some(),
+        "the axe swing drawn"
+    );
+    // Let the server begin her swing (Bob is told of it) before the hands are emptied.
+    for _ in 0..600 {
+        game.run(1, still);
+        if game.clients[1].0.swings.contains_key(&ada) {
+            break;
+        }
+    }
+    game.server
+        .world
+        .apply(&Command::Wield { tool: None }, Some(ada))
+        .unwrap();
+    game.run(12, still);
+    let aimed = crate_aim_at(&game, crate_id, up);
+    game.clients[0].0.strike(aimed);
+    until_refused(&mut game, "nothing in hand");
+    assert_eq!(
+        game.clients[0].0.swings.get(&ada),
+        Some(&start),
+        "inside the swing under way, her drawn swing stands (StillSwinging by state, not wording)"
+    );
+}
+
+/// The crate `crate_id` as aimed at from above (its top face towards her).
+fn crate_aim_at(game: &Game, crate_id: EntityId, up: DVec3) -> crate::client::Aimed {
+    let drawn = game.clients[0].0.poses()[&crate_id].position;
+    game.clients[0]
+        .0
+        .aim(drawn + up * 3.0, -up, 5.0)
+        .expect("the crate in her view")
+}
+
+/// Runs until the client's last refusal is about `needle`.
+fn until_refused(game: &mut Game, needle: &str) {
+    for _ in 0..600 {
+        game.run(1, still);
+        if game.clients[0]
+            .0
+            .refused
+            .as_ref()
+            .is_some_and(|(why, _)| why.contains(needle))
+        {
+            return;
+        }
+    }
+    panic!(
+        "no refusal about {needle:?}: {:?}",
+        game.clients[0].0.refused
+    );
+}

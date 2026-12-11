@@ -180,6 +180,14 @@ impl ServerWorld {
         (self.swings.iter()).any(|s| matches!(s.aim, Aim::Body(a, ..) if a == id))
     }
 
+    /// Whether avatar `by` has a swing inside its span now (the state a refusal's kind
+    /// is judged by: inside it, a refused strike is `StillSwinging` whatever its reason).
+    pub fn swing_active(&self, by: EntityId) -> bool {
+        self.swings
+            .iter()
+            .any(|s| s.by == by && self.tick < s.started + ticks(s.swing.span()))
+    }
+
     /// The swings started since last asked: who, and the world's tick.
     pub fn take_swings_started(&mut self) -> Vec<(EntityId, u64)> {
         std::mem::take(&mut self.started)
