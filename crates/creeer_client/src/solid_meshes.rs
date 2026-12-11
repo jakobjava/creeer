@@ -11,150 +11,18 @@
 //! relative to the physics solid it draws.
 
 use creeer_math::glam::{DQuat, DVec3, Vec3};
-use creeer_render::{Grain, Material, MeshData, MeshVertex};
+use creeer_render::{Grain, MeshData, MeshVertex};
 use creeer_sim::solid::{FaceSurface, SolidBody};
-use creeer_sim::trees::Species;
-use creeer_sim::trees::spine;
 use std::collections::BTreeMap;
+
+#[allow(unused_imports)] // BARK_LINEAR/linear_srgb are reached through this path by tests
+pub(crate) use crate::solid_paint::{
+    BARK_LINEAR, HeightMode, SolidPaint, ao_height, linear_srgb, plain_paints, trunk_height_mode,
+};
 
 /// The token a log's cut ends and a stump are drawn in (`part_meshes.rs`'s cut, `art-style.md`
 /// §3.4): solid cut faces name it too, so a fresh saw cut looks like a log end everywhere.
 pub(crate) const CUT_TOKEN: &str = "wood_cut";
-
-/// Fallback bark and sapwood colours for solids with no species/palette token, as linear RGB
-/// (what they are in the world): instances carry sRGB, so these go through
-/// [`linear_srgb`] once — never twice (a double conversion was the old colour jump).
-pub(crate) const BARK_LINEAR: [f32; 3] = [0.14, 0.10, 0.07];
-pub(crate) const SAPWOOD_LINEAR: [f32; 3] = [0.46, 0.34, 0.21];
-/// Fallback grey for a non-wood solid with no matter colour (linear RGB).
-const STONE_LINEAR: [f32; 3] = [0.35, 0.35, 0.36];
-
-/// An sRGB colour (`[u8; 3]`) as an instance's base colour: sRGB units, converted to linear
-/// light once by the renderer (`scene.rs`), as every other `Material` colour is carried.
-pub(crate) fn srgb_u8(rgb: [u8; 3]) -> [f32; 3] {
-    rgb.map(|c| f32::from(c) / 255.0)
-}
-
-/// A linear-light colour as an instance's base colour (sRGB units for the renderer to convert
-/// back): the one conversion a linear constant needs, applied exactly once.
-pub(crate) fn linear_srgb(linear: [f32; 3]) -> [f32; 3] {
-    linear.map(creeer_render::scene::linear_to_srgb)
-}
-
-/// How a bark vertex's baked occlusion and height (its collar darkening) follow its height
-/// along the grain, in canonical metres.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum HeightMode {
-    /// Occlusion 1 (open) and height 1 (no collar): a felled log or loose piece, as it was
-    /// drawn as a part before it was promoted to a solid.
-    Flat,
-    /// A standing tree's lower trunk: the procedural trunk mesh's own laws
-    /// (`tree_skeleton::add_trunk`'s occlusion by height over the root flare, and
-    /// `tree_mesh`'s height = reference height / 2 m), evaluated at the reference-mesh height
-    /// this tree's variant is scaled from. The skeleton's ±6 % height jitter is not known
-    /// here; it moves the crown-base term by centimetres at trunk heights.
-    Trunk {
-        /// Instance height scale of the uncut tree (`height / reference height`, clamped as
-        /// `tree_draw::draw_trees` clamps it).
-        h_scale: f32,
-        /// Root-flare height in reference metres (species form, by girth band).
-        flare_h: f32,
-        /// Crown base in reference metres.
-        crown_base: f32,
-        /// Reference height (m).
-        ref_height: f32,
-    },
-}
-
-/// The [`HeightMode::Trunk`] of a standing tree: its variant's girth band
-/// (`spine::variant_of`, as `tree_mesh::build_variants` bands dbh) and the height scale its
-/// uncut mesh is drawn at (`tree_draw::draw_trees`, clamped `0.70..=1.45`).
-#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-pub(crate) fn trunk_height_mode(species: &Species, dbh: f64, seed: u64) -> HeightMode {
-    let band = usize::from(spine::variant_of(species, dbh, seed) / 2).min(2);
-    let frac = [0.16, 0.48, 0.82][band];
-    let ref_dbh = species.dbh.0 + (species.dbh.1 - species.dbh.0) * frac;
-    let ref_height = species.height_at(ref_dbh);
-    let h_scale = (species.height_at(dbh) / ref_height).clamp(0.70, 1.45) as f32;
-    // `tree_skeleton`: flare height grows with maturity (girth band 0, ½, 1).
-    let maturity = (band as f64 * 0.5).clamp(0.0, 1.0);
-    let flare_h = (species.form.flare_height * (0.75 + 0.45 * maturity)).clamp(0.55, 2.6) as f32;
-    let crown_base = (ref_height * (1.0 - species.crown.ratio).clamp(0.15, 0.72)) as f32;
-    HeightMode::Trunk {
-        h_scale,
-        flare_h,
-        crown_base,
-        ref_height: ref_height as f32,
-    }
-}
-
-/// A bark vertex `canonical_y` metres along the grain (canonical frame: grain is +Y): its
-/// baked occlusion (1 open) and its height over the base (0..=1, the tree-bark collar's
-/// input), as the uncut trunk mesh bakes them (`tree_mesh::sweep_tube`).
-pub(crate) fn ao_height(mode: HeightMode, canonical_y: f32) -> (f32, f32) {
-    match mode {
-        HeightMode::Flat => (1.0, 1.0),
-        HeightMode::Trunk {
-            h_scale,
-            flare_h,
-            crown_base,
-            ref_height,
-        } => {
-            // Reference-mesh height: the uncut mesh's vertex at this world height.
-            let y = (canonical_y / h_scale.max(1e-4)).max(0.0);
-            let occlusion = if y < 0.25 {
-                0.44
-            } else if y < flare_h {
-                let u = ((y - 0.25) / (flare_h - 0.25).max(0.1)).clamp(0.0, 1.0);
-                0.44 + 0.50 * u
-            } else {
-                0.94 - 0.16 * ((y - crown_base).max(0.0) / (ref_height - crown_base).max(1.0))
-            };
-            (occlusion.clamp(0.25, 1.0), (y / 2.0).clamp(0.0, 1.0))
-        }
-    }
-}
-
-/// How everything about one solid is painted: its bark and cut tokens, the materials its
-/// three meshes are instanced with, and their overlay heats. Built by `solid_view` from the
-/// species (standing tree or felled log) or the matter colour (anything else); compared
-/// whole against the cached paint, so a mesh rebuilds exactly when its look would change.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct SolidPaint {
-    /// Palette token of the bark faces (`None`: drawn plain, in `bark_material`).
-    pub bark_token: Option<u16>,
-    /// A second token drawn over the bark in patches (a birch's marks), if the species has one.
-    pub marks_token: Option<u16>,
-    /// Bark vertices' tone (bits of `MeshVertex::tree_bark`): the trunk limb's own tone
-    /// (`0.5`, `tree_skeleton::add_trunk`) for a standing tree, the log rod's part tone for a
-    /// promoted felled log.
-    pub bark_tone: f32,
-    /// Bark occlusion/height law along the grain.
-    pub height: HeightMode,
-    /// Token of the cut faces as round grain (`None`: drawn plain, in `cut_material`).
-    pub cut_token: Option<u16>,
-    /// Instance material and overlay heat of the bark / cut / natural meshes.
-    pub bark_material: Material,
-    pub bark_heat: Option<f32>,
-    pub cut_material: Material,
-    pub cut_heat: Option<f32>,
-    pub natural_material: Material,
-    pub natural_heat: Option<f32>,
-}
-
-/// The plain fallback paints for a solid with no species and no cut token: its matter colour
-/// (sRGB, carried once) at the roughnesses the plain path always had.
-pub(crate) fn plain_paints(colour_srgb: Option<[u8; 3]>, wood: bool) -> (Material, Material) {
-    let bark = Material::dielectric(linear_srgb(BARK_LINEAR), 0.92);
-    let inner = if wood {
-        let base = colour_srgb.map_or_else(|| linear_srgb(SAPWOOD_LINEAR), srgb_u8);
-        Material::dielectric(base, 0.78)
-    } else {
-        let base = colour_srgb.map_or_else(|| linear_srgb(STONE_LINEAR), srgb_u8);
-        Material::dielectric(base, 0.86)
-    };
-    (bark, inner)
-}
 
 /// The turn taking a solid's grain direction onto mesh +Y (its canonical frame), exact for
 /// the axis-aligned grains every solid builder makes (a stem's +Z, a box's longest side);
@@ -217,6 +85,12 @@ pub(crate) fn solid_to_meshes(
     };
     let at = |p: DVec3| (turn * p).as_vec3();
     let facing = |n: DVec3| (turn * n).as_vec3();
+    // Stem cut faces ring about the solid's stored pith axis (`solid_end_grain.rs`); a
+    // non-stem solid (or one with no cut token) keeps the round-grain part path.
+    let end_frame = paint
+        .cut_token
+        .and_then(|_| crate::solid_end_grain::EndGrainFrame::new(solid, turn));
+    let ring_lines = 1.0 / paint.ring_width_m.max(0.0005);
     let (mut cut, mut natural) = (MeshData::default(), MeshData::default());
     let mut bark_faces: Vec<BarkFace> = Vec::new();
     for cell in solid.cells().iter() {
@@ -254,12 +128,31 @@ pub(crate) fn solid_to_meshes(
                     &at,
                     &facing,
                     paint.cut_token.map(|token| {
+                        let frame = &end_frame;
                         move |p: Vec3, n: Vec3| {
-                            MeshVertex::plain(p.to_array(), n.to_array()).as_part(
-                                token,
-                                Grain::Round,
-                                None,
-                            )
+                            if let Some(frame) = frame {
+                                let (centre, outer_r) = frame.at(f64::from(p.y));
+                                let heart_r = (outer_r - f64::from(paint.sapwood_m)).max(0.0);
+                                let c3 = centre.as_vec3();
+                                #[allow(clippy::cast_possible_truncation)]
+                                let heart_f = heart_r as f32;
+                                MeshVertex::end_grain(
+                                    p.to_array(),
+                                    n.to_array(),
+                                    token,
+                                    [c3.x, c3.z],
+                                    ring_lines,
+                                    heart_f,
+                                    paint.sapwood_m,
+                                    paint.bark_m,
+                                )
+                            } else {
+                                MeshVertex::plain(p.to_array(), n.to_array()).as_part(
+                                    token,
+                                    Grain::Round,
+                                    None,
+                                )
+                            }
                         }
                     }),
                 ),

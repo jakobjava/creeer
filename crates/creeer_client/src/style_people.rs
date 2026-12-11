@@ -176,6 +176,7 @@ pub fn tools_sheet(
             look: look(&bones::STARTING_OUTFIT),
             body: Body::Standing(centre, DQuat::IDENTITY),
             swing: None,
+            captured: None,
             swing_pitch: None,
             holding: None,
             made,

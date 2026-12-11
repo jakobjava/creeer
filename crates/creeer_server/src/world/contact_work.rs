@@ -13,10 +13,7 @@ use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
-use creeer_sim::reach;
 use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
-use creeer_sim::strike::Swing;
-use creeer_sim::trees::spine;
 
 /// Minimum Vickers hardness ratio (`tool / rock`) required to chip/knap brittle stone
 /// (granite/limestone hammerstones & steel hammers knap chert; soft wood sticks cannot).
@@ -25,7 +22,7 @@ pub(super) const HARDNESS_RATIO: f64 = 0.25;
 impl ServerWorld {
     /// Pair friction of a head of material `head` on workpiece `workpiece` from
     /// the pack table; 0 (a frictionless edge) only where no pack data loaded.
-    fn tool_friction(&self, head: &str, workpiece: &str) -> f64 {
+    pub(super) fn tool_friction(&self, head: &str, workpiece: &str) -> f64 {
         self.items
             .densities
             .as_ref()
@@ -42,6 +39,7 @@ impl ServerWorld {
         &self,
         locked: &LockedHead,
         energy: f64,
+        impulse: f64,
         workpiece: &str,
         aim: DVec3,
         edge: DVec3,
@@ -53,7 +51,7 @@ impl ServerWorld {
             aim_dir: aim,
             edge_dir: edge,
             energy_j: energy,
-            impulse_n_s: 0.0,
+            impulse_n_s: impulse,
         }
     }
 
@@ -69,154 +67,8 @@ impl ServerWorld {
     /// carry none (a loose ground, or no densities loaded): the strike is then
     /// refused with a note, never panicked on (a shipped pack's missing law is
     /// a validator error at load, not a runtime surprise).
-    fn workpiece_law(&self, material: &str) -> Option<creeer_materials::MatterLaw> {
+    pub(super) fn workpiece_law(&self, material: &str) -> Option<creeer_materials::MatterLaw> {
         self.items.densities.as_ref().and_then(|d| d.law(material))
-    }
-
-    /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D wedge
-    /// or kerf into the curved lower stem (`SolidBody`) at the exact hit point and checks the
-    /// plastic stress block along the grain (ADR-0047).
-    pub(super) fn contact_standing_tree(
-        &mut self,
-        by: EntityId,
-        tree: u64,
-        z: f64,
-        (swing, locked): (&Swing, &LockedHead),
-    ) -> Option<DVec3> {
-        let (standing, grown) = self.standing(tree)?;
-        let forest = Arc::clone(self.trees.forest.as_ref()?);
-        let species = &forest.species[usize::from(standing.species)];
-        let centre = self.world.bodies[self.index(by)?].structure.position[0];
-        let leaned_turn =
-            spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
-        let axis = standing.base + leaned_turn * DVec3::new(0.0, 0.0, z);
-        let up = character::plumb(&self.world, centre);
-        let hands = reach::hands(centre, up);
-        let r_z = grown.radius(z);
-        if (axis - hands).length() - r_z > reach::REACH {
-            return None;
-        }
-        let energy = swing.energy;
-        let inv = leaned_turn.conjugate();
-        let striker_local = inv * (centre - standing.base);
-        let from_dir = DVec3::new(striker_local.x, striker_local.y, 0.0).normalize_or(DVec3::X);
-        let aim_local = -from_dir;
-        let turned = self.blade_turned(by);
-        // Edge tangent on the stem: horizontal (across grain) by default, vertical if turned.
-        let horiz = DVec3::Z.cross(from_dir).normalize_or(DVec3::Y);
-        let edge_local = if turned { DVec3::Z } else { horiz };
-
-        // Resolved before the standing entry borrows `self` mutably below.
-        let law = self.workpiece_law(&species.wood);
-        let friction = self.tool_friction(&locked.material, &species.wood);
-        let existing = self.trees.cuts.get(&tree).cloned();
-        let solid = self.solids.standing.entry(tree).or_insert_with(|| {
-            super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
-        });
-        let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
-        let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
-        let Some(law) = law else {
-            self.note(by, format!("no material data for {}", species.wood));
-            return Some(standing.base + leaned_turn * hit.point);
-        };
-        let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
-        // Depths played along this azimuth, measured on the solid itself
-        // (centreline ray) before releasing the borrow for the calls below.
-        let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
-        let contact = Contact {
-            profile: locked.profile,
-            hardness_pa: locked.hardness_pa,
-            friction,
-            aim_dir: aim_local,
-            edge_dir: edge_local,
-            energy_j: energy,
-            impulse_n_s: 0.0,
-        };
-        let outcome = match apply_contact(solid, &law, hit, &contact) {
-            Ok(o) => o,
-            Err(why) => {
-                self.note(by, why.into());
-                return Some(standing.base + leaned_turn * hit.point);
-            }
-        };
-        let depth_after = solid
-            .raycast(ray_origin, aim_local, 2.0)
-            .map_or(2.0 * r_z, |h| {
-                (r_z - h.point.dot(from_dir)).clamp(0.0, 2.0 * r_z)
-            });
-        let sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
-        let hit_world = standing.base + leaned_turn * hit.point;
-
-        // Archard wear & attenuated binding load (consistent across all work).
-        let impulse = swing.mass * swing.speed;
-        let force = creeer_sim::dig::peak_force(
-            energy,
-            outcome.removed_m3,
-            (impulse, super::making::CONTACT),
-        );
-        self.binding_bears(by, force);
-        self.wear_head(by, outcome.wear_m3);
-
-        // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
-        // the solid actually played: store the legacy notch volume of the
-        // depth gained on this azimuth (measured above, before/after). Replay
-        // (`depth_of` in `standing_stem_solid`) inverts exactly that
-        // volume, so a saved-and-loaded notch replays at the played depth
-        // — accumulating the blow's raw removed volume instead would
-        // replay ~33 mm for a ~240 mm played notch (ADR-0048).
-        let azimuth = creeer_math::det::atan2(from_dir.y, from_dir.x);
-        let cut_entry = self
-            .trees
-            .cuts
-            .entry(tree)
-            .or_insert_with(|| creeer_sim::trees::Cut::at(z));
-        let vol_delta = creeer_sim::trees::chop::notch_volume(r_z, depth_after)
-            - creeer_sim::trees::chop::notch_volume(r_z, depth_before);
-        if vol_delta > 0.0 {
-            cut_entry.chop(azimuth, vol_delta);
-        }
-        let cut_snap = cut_entry.clone();
-        self.trees.log.push(tree);
-
-        // Spawn exact mass-conserving chips or bark strip from what was removed.
-        if outcome.kind == WorkKind::Peel && outcome.removed_m3 > 0.0 {
-            self.lay_bark_strip(&species.wood, outcome.removed_m3 * grown.density, hit_world);
-            self.note(by, format!("peeled bark from {}", species.name));
-            return Some(hit_world);
-        }
-
-        // Check the plastic stress block of what is left (ADR-0047): the load is the tree's
-        // own weight through its lean, bow and crown (stem-local, the frame this section is
-        // sliced in), moved by the world's wind turned into that same frame.
-        let wind_world = self
-            .surroundings
-            .sky
-            .as_ref()
-            .map_or(DVec3::ZERO, |s| s.wind);
-        let (weight, load_at) = grown.load_at(species, z, leaned_turn.conjugate() * wind_world);
-        match sec {
-            Some(s)
-                if s.utilisation(weight, load_at, species.bending, species.compression) < 1.0 =>
-            {
-                // Still standing: no note totals the cut (LAWS 8: no percentages — the
-                // notch deepening and the chips on the ground are what is seen).
-            }
-            held => {
-                let to_standing = standing.turn.conjugate() * leaned_turn;
-                let hinge = held.or(prev_sec).map(|s| {
-                    let (p2, w2) = s.hinge(load_at);
-                    let p3 = to_standing * DVec3::new(p2.x, p2.y, 0.0);
-                    let w3 = (to_standing * DVec3::new(w2.x, w2.y, 0.0))
-                        .truncate()
-                        .normalize_or(w2);
-                    (p3.truncate(), w3)
-                });
-                self.solids.standing.remove(&tree);
-                self.fell(tree, (&standing, &grown), &cut_snap, hinge);
-                self.note(by, "it goes over".into());
-            }
-        }
-        Some(hit_world)
     }
 
     /// Unified strike handler on any dynamic body (`SolidBody`, felled log, loose wooden piece,
@@ -226,7 +78,7 @@ impl ServerWorld {
         by: EntityId,
         id: EntityId,
         (at, way): (DVec3, DVec3),
-        (energy, locked): (f64, &LockedHead),
+        (energy, impulse, locked): (f64, f64, &LockedHead),
     ) -> Option<f64> {
         // 1. Felled tree part with branches still attached: limb near branches, or buck across
         //    preserving crown biomass on the upper section (clean limbed logs become SolidBody!).
@@ -278,7 +130,8 @@ impl ServerWorld {
             self.note(by, format!("no material data for {}", solid.material));
             return Some(0.0);
         };
-        let contact = self.locked_contact(locked, energy, &solid.material, aim_local, edge_local);
+        let contact =
+            self.locked_contact(locked, energy, impulse, &solid.material, aim_local, edge_local);
         let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
             Ok(o) => o,
             Err(why) => {

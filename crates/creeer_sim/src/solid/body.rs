@@ -64,6 +64,10 @@ impl SolidBody {
     /// Shifts every cell by `delta` (m); part of a commit, not a message:
     /// it does not bump `revision`. The caller owns the pose compensation.
     pub fn translate_cells(&mut self, delta: DVec3) {
+        // The pith axis rides every translate (recenter included): it stays on its stem.
+        for p in &mut self.pith {
+            *p += delta;
+        }
         self.materialize();
         let Shape::Cells(rc) = &self.shape else {
             return;

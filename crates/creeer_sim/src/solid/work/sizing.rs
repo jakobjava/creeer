@@ -70,8 +70,9 @@ pub(super) fn plan(
                 radius,
                 depth,
                 sides: 16,
+                // A bore's wall is longitudinal wood: long grain (the Split tag).
                 surface: if solid.grain.is_some() {
-                    FaceSurface::CutWood
+                    FaceSurface::Split
                 } else {
                     FaceSurface::Natural
                 },
@@ -148,7 +149,7 @@ pub(super) fn plan(
     // Useful energy: E·cos²θ on fresh surfaces; full E inside a notch,
     // whose walls guide the wedge.
     let normal_cos = (-into.dot(hit.normal)).clamp(0.0, 1.0);
-    let fresh = hit.surface != FaceSurface::CutWood;
+    let fresh = !matches!(hit.surface, FaceSurface::CutWood | FaceSurface::Split);
     let energy_useful = if fresh {
         c.energy_j * normal_cos * normal_cos
     } else {
@@ -236,7 +237,8 @@ pub(super) fn plan(
                 normal: cleave_normal,
                 kerf: 0.0012,
                 extent: Some(extent),
-                surface: FaceSurface::CutWood,
+                // Cleaving opens the wood along the grain: a split face (long grain).
+                surface: FaceSurface::Split,
             },
         ));
     }

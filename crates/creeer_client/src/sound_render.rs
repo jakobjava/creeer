@@ -137,6 +137,7 @@ fn played(
             ears: (me.position + up * 0.7, me.orientation * DVec3::X),
             feet: &feet,
             aimed: &aim,
+            member: &|_| None,
             fastener: Some("nail_75"),
         };
         sounds.gather(&heard, dt);

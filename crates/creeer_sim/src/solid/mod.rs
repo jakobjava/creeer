@@ -171,6 +171,10 @@ pub struct SolidBody {
     pub density: f64,
     /// Unit fiber/grain direction in body-local frame (`None` for isotropic rock/metal).
     pub grain: Option<DVec3>,
+    /// The stem's pith axis (body-local points per `CurvedStem` ring): carried through
+    /// every cut/translate/sever (fragments keep it, shifted by their recenter — both
+    /// sides of a cut ring about the same axis). Encoded in the spec (§1.1 rule f).
+    pub pith: Vec<DVec3>,
     /// Incremented on every changing cut, so a receiver can tell whether a
     /// [`SolidCut`] message follows what it holds (see `apply_message`).
     pub revision: u32,
@@ -189,6 +193,7 @@ impl PartialEq for SolidBody {
             && self.material == other.material
             && self.density == other.density
             && self.grain == other.grain
+            && self.pith == other.pith
             && self.revision == other.revision
             && self.external == other.external
     }
@@ -203,11 +208,18 @@ impl SolidBody {
         density: f64,
         grain: Option<DVec3>,
     ) -> Self {
+        // A stem's pith starts on its ring centres; the builder that grew the stem may
+        // overwrite it with the grown pith points (lean eccentricity included).
+        let pith = match &base {
+            SolidBase::CurvedStem { rings, .. } => rings.iter().map(|r| r.center).collect(),
+            _ => Vec::new(),
+        };
         Self {
             shape: Shape::Recipe(base),
             material: material.into(),
             density,
             grain: norm_grain(grain),
+            pith,
             revision: 1,
             external: Vec::new(),
             severed: std::collections::BTreeSet::new(),
@@ -228,6 +240,7 @@ impl SolidBody {
             material: material.into(),
             density,
             grain: norm_grain(grain),
+            pith: Vec::new(),
             revision: 1,
             external: Vec::new(),
             severed: std::collections::BTreeSet::new(),

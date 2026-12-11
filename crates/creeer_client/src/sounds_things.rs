@@ -4,7 +4,6 @@
 //! ground by its rock; a tool's blow and a fastener's.
 
 use crate::sounds::Heard;
-pub use crate::sounds_swing::{swing_of_look, swing_progress};
 use creeer_audio::events::{Body, Other, driven, strike};
 use creeer_audio::library::Ground;
 use creeer_audio::modes::Shape as Ringing;
@@ -16,9 +15,9 @@ use creeer_server::Connection;
 use creeer_terrain::Terrain;
 use std::f64::consts::PI;
 
-/// What sounds need of the packs besides the sound data: each tree species' wood, each
-/// fastener's material and size. (A tool's swing and head come from the item told
-/// of it — its parts and their masses — never from a catalogue, W3-4.)
+/// What sounds need of the packs besides the sound data: each tree species' wood and each
+/// fastener's material and size. (A tool's swing and head come from the swing captured
+/// when it began, never from a catalogue, W3-4.)
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
     woods: Vec<String>,
@@ -293,22 +292,35 @@ pub fn underfoot<'l>(
     nearest(lib, extra, h.connection, at - up * 0.1, None)
 }
 
-/// A blow of swing `swing` with a head of size `head_size` (m) on `(point, body)`:
-/// its head's material and speed against what it struck there, whose modes ring.
-pub fn tool_blow_for(
+/// What a swing's blow struck: its captured swing, head mass (kg), where, body or member.
+pub struct BlowHit<'a> {
+    pub swing: &'a creeer_sim::strike::Swing,
+    pub head: f64,
+    pub point: DVec3,
+    pub body: Option<EntityId>,
+    pub member: Option<&'a creeer_net::message::StruckMember>,
+}
+
+/// A swing's blow on its `hit`: its head against what it struck, whose modes ring.
+pub fn blow_for(
     lib: &Library,
     extra: &Extra,
     h: &Heard<'_>,
-    swing: &creeer_sim::strike::Swing,
-    head_size: f64,
-    (point, body): (DVec3, Option<EntityId>),
+    hit: BlowHit<'_>,
     seed: u64,
 ) -> Option<VoiceSpec> {
-    // The head as a steel block of its size, struck along the line from the eyes.
-    let side = head_size;
+    let BlowHit {
+        swing,
+        head,
+        point,
+        body,
+        member,
+    } = hit;
+    // The head as a steel block of its mass, struck along the line from the eyes.
+    let side = creeer_math::det::cbrt(head / lib.tools().acoustic.density);
     let half = DVec3::new(1.5 * side, 0.5 * side, 0.4 * side);
     let along = (point - h.ears.0).normalize_or(DVec3::NEG_Y);
-    let head = Body::boxed(
+    let head_body = Body::boxed(
         lib.tools(),
         half,
         (
@@ -317,26 +329,29 @@ pub fn tool_blow_for(
         ),
         Some(swing.mass),
     );
-    let target = body.and_then(|id| sounding(lib, extra, h.connection, id, point));
+    let struck = member.and_then(|m| {
+        lib.matter(&m.material)
+            .map(|matter| Body::member(matter, (m.a, m.b), m.radius))
+    });
+    let target =
+        struck.or_else(|| body.and_then(|id| sounding(lib, extra, h.connection, id, point)));
     let other = match target {
         Some(b) => Other::Body(b),
         None => Other::Ground(ground(lib, h.terrain, point - along * 0.05)),
     };
-    Some(strike(&head, &other, point, along * swing.speed, seed))
+    Some(strike(&head_body, &other, point, along * swing.speed, seed))
 }
 
-/// A head of size `head_size` (m) sweeping past `point` at its swing's speed: the
-/// whoosh of a blow that lands on nothing (its head's size as in [`tool_blow_for`]).
-pub fn tool_whoosh(
-    _lib: &Library,
-    _extra: &Extra,
+/// A swing's head sweeping past `point`: the whoosh of a blow that lands on nothing.
+pub fn whoosh_for(
+    lib: &Library,
     swing: &creeer_sim::strike::Swing,
-    head_size: f64,
+    head: f64,
     point: DVec3,
     key: u64,
     seed: u64,
 ) -> Option<VoiceSpec> {
-    let size = head_size;
+    let size = creeer_math::det::cbrt(head / lib.tools().acoustic.density);
     Some(creeer_audio::happenings::whoosh(
         point,
         swing.speed,

@@ -193,7 +193,7 @@ fn loose_rod(w: &mut ServerWorld, ada: EntityId) -> (EntityId, DVec3, DVec3, DVe
 fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
     let (mut w, ada, _t, _tree, _east) = feller();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
-    let out = w.contact_body(ada, id, (top, way), (20.0, &super::tests::fist()));
+    let out = w.contact_body(ada, id, (top, way), (20.0, 0.0, &super::tests::fist()));
     assert_eq!(out, Some(0.0), "bare hands only bruise the stick");
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
     let axis1 = s.orientation[0] * DVec3::X;
@@ -222,7 +222,7 @@ fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
     // (The feller's spawned axe is already in hand, W3-4.)
     let analytic = std::f64::consts::PI * 0.02 * 0.02 * 1.2 * 800.0;
     let locked = w.lock_head(ada).expect("the axe in hand");
-    let out = w.contact_body(ada, id, (top, way), (95.0, &locked));
+    let out = w.contact_body(ada, id, (top, way), (95.0, 0.0, &locked));
     assert!(
         out.is_some_and(|v| v > 0.0),
         "the axe must bite the rod, got {out:?}"
@@ -275,16 +275,23 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
         wait(&mut w, ada, 120);
     }
     // Measure along the notch's own azimuth in stem-local space (the tree's
-    // yaw is arbitrary, so world east is not local +X).
+    // yaw is arbitrary, so world east is not local +X), from the uncut solid's
+    // own surface on the same ray (the stem's true surface is its centreline
+    // radius, flare included — deeper than the analytic radius `r`).
+    let uncut = super::spawn::standing_stem_solid(&tree, "spruce_green", 0.7, None);
     let measure = |solid: &creeer_sim::solid::SolidBody, azimuth: f64| -> f64 {
         let dir = DVec3::new(
             creeer_math::det::cos(azimuth),
             creeer_math::det::sin(azimuth),
             0.0,
         );
+        let origin = DVec3::new(0.0, 0.0, 0.7) + dir * (r + 0.6);
+        let ref_proj = uncut
+            .raycast(origin, -dir, 2.0)
+            .map_or(2.0 * r, |h| h.point.dot(dir));
         solid
-            .raycast(DVec3::new(0.0, 0.0, 0.7) + dir * (r + 0.6), -dir, 2.0)
-            .map_or(2.0 * r, |h| r - h.point.dot(dir))
+            .raycast(origin, -dir, 2.0)
+            .map_or(2.0 * r, |h| ref_proj - h.point.dot(dir))
     };
     let azimuth = w
         .trees
@@ -359,7 +366,7 @@ fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
         ada,
         id,
         (at + up * 0.4, -up),
-        (100.0, &super::tests::fist()),
+        (100.0, 0.0, &super::tests::fist()),
     );
     assert_eq!(removed, Some(0.0));
     let after = w.solids.bodies.get(&id).expect("solid kept").volume();

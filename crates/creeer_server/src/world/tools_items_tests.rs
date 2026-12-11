@@ -72,7 +72,7 @@ fn a_spawned_axe_and_a_made_axe_cut_a_log_the_same() {
     let locked = w.lock_head(ada).expect("the spawned axe's head");
     let steel_energy = held_swing(&w, ada).energy;
     let steel_vol = w
-        .contact_body(ada, id, (at, way), (steel_energy, &locked))
+        .contact_body(ada, id, (at, way), (steel_energy, 0.0, &locked))
         .expect("the axe bites");
     let depth = {
         let solid = &w.solids.bodies[&id];
@@ -140,7 +140,7 @@ fn a_spawned_axe_and_a_made_axe_cut_a_log_the_same() {
             ada,
             id2,
             (centre2 + up * 0.15, -up),
-            (stone_energy, &locked),
+            (stone_energy, 0.0, &locked),
         )
         .expect("the flake bites");
     let ratio = steel_vol / stone_vol;
@@ -173,7 +173,7 @@ fn a_spawned_tool_wears_and_comes_apart_like_a_made_one() {
     let before = head_of(&w);
     let edge_before = before.edge.expect("a ground edge");
     for _ in 0..200 {
-        w.contact_body(ada, id, (at, way), (energy, &locked));
+        w.contact_body(ada, id, (at, way), (energy, 0.0, &locked));
     }
     let after = head_of(&w);
     let edge_after = after.edge.expect("a ground edge");

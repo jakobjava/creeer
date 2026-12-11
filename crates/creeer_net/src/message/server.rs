@@ -1,5 +1,6 @@
 //! What the server sends a client.
 
+pub use super::blow::{RefusalKind, StruckMember};
 pub use super::inventory::{Inventory, ItemView, StoreView};
 pub use super::plastic::Plastic;
 use super::{read_text, text};
@@ -49,11 +50,10 @@ pub enum ServerMessage {
     Machines(Vec<MachineView>),
     /// The server's profile, to a client that asked for it (`ClientMessage::Profile`).
     Profile(super::ProfileReport),
-    /// The player's own character as only the server knows it (G1.2): its jetpack's gas (kg),
-    /// its health (a share of a whole one), whether it is down (its ragdoll: not predicted),
-    /// what its pockets hold (kg, G1.6a: on its body, beyond its dry mass and gas),
-    /// and what each of the body's parts has taken (head, torso, arms, legs: shares of a whole
-    /// health, G1.9), for the HUD and the prediction. Sent with every snapshot round.
+    /// The player's own character as only the server knows it (G1.2): its jetpack's gas (kg), its
+    /// health (a share of a whole one), whether it is down (its ragdoll: not predicted), what its
+    /// pockets hold (kg, G1.6a), and what each part has taken (head, torso, arms, legs: shares,
+    /// G1.9), for the HUD and prediction. Sent with every snapshot round.
     Own {
         gas: f64,
         health: f64,
@@ -75,12 +75,14 @@ pub enum ServerMessage {
     Blow {
         /// Who struck.
         who: EntityId,
-        /// What the blow landed on (none: the ground, or a miss).
+        /// What the blow landed on (none: the ground, a miss, or `member`).
         on: Option<EntityId>,
         /// Where it landed, or where it swung at (world).
         at: DVec3,
         /// Whether it landed on nothing.
         missed: bool,
+        /// The member it landed on when that is no entity (a standing tree's stem).
+        member: Option<StruckMember>,
     },
     /// What the player carries (G1.6a, `creeer_sim::items`): their pockets, and the container
     /// they last looked into while it is in reach. Sent when it changes.
@@ -89,8 +91,8 @@ pub enum ServerMessage {
     /// drawn. A client joining is told all, then each as it is taken.
     Taken(Vec<u64>),
     /// Why the player's last command was refused (G1.6: shown to them, so a refused act is not
-    /// silent).
-    Refusal(String),
+    /// silent), and its kind: a refused strike stops its drawn swing short on the kind.
+    Refusal(String, RefusalKind),
     /// Items laid at rest on the ground (G1.6: drawn and aimed at, no bodies); gone again by
     /// [`ServerMessage::Taken`].
     Laid(Vec<super::Laid>),
@@ -251,12 +253,14 @@ impl Encode for ServerMessage {
                 on,
                 at,
                 missed,
+                member,
             } => {
                 w.u8(21);
                 w.put(who);
                 w.put(on);
                 w.put(at);
                 w.u8(u8::from(*missed));
+                w.put(member);
             }
             Self::Inventory(inventory) => {
                 w.u8(12);
@@ -269,9 +273,10 @@ impl Encode for ServerMessage {
                     w.u64(*id);
                 }
             }
-            Self::Refusal(why) => {
+            Self::Refusal(why, kind) => {
                 w.u8(14);
                 text(w, why);
+                w.put(kind);
             }
             Self::Laid(laid) => {
                 w.u8(15);
@@ -369,6 +374,7 @@ impl Decode for ServerMessage {
                 on: r.get()?,
                 at: r.get()?,
                 missed: r.u8()? == 1,
+                member: r.get()?,
             },
             12 => Self::Inventory(r.get()?),
             13 => Self::Taken(
@@ -376,7 +382,7 @@ impl Decode for ServerMessage {
                     .map(|_| r.u64())
                     .collect::<Result<_, _>>()?,
             ),
-            14 => Self::Refusal(read_text(r)?),
+            14 => Self::Refusal(read_text(r)?, r.get()?),
             15 => Self::Laid(r.get()?),
             16 => Self::Note(read_text(r)?),
             17 => Self::Item(r.get()?, r.get()?),

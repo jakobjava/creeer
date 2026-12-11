@@ -18,6 +18,9 @@ pub struct Laid {
     pub parts: Vec<Part>,
     /// Its mass (kg, G1.9: told as it is lifted).
     pub mass: f64,
+    /// Its matter's name in the packs (empty for loose matter): what a blow on it
+    /// sounds on, never its word.
+    pub material: String,
 }
 
 /// A piece of a made thing as drawn: where it sits in the thing's frame (about its centre), how
@@ -66,6 +69,7 @@ impl Encode for Laid {
         text(w, &self.word);
         w.put(&self.parts);
         w.f64(self.mass);
+        text(w, &self.material);
     }
 }
 
@@ -82,6 +86,41 @@ impl Decode for Laid {
             word: read_text(r)?,
             parts: r.get()?,
             mass: r.finite()?,
+            material: read_text(r)?,
+        })
+    }
+}
+
+/// An item as swung about its grip (its mass kg, radius of gyration and striking reach m,
+/// and its head piece's mass kg): the numbers `creeer_sim::strike::swing_of` takes, so a
+/// client times a made tool's drawn swing and blow sound by the server's own swing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwingParams {
+    pub mass: f64,
+    pub gyration: f64,
+    pub carry: f64,
+    pub strike: f64,
+    pub head: f64,
+}
+
+impl Encode for SwingParams {
+    fn encode(&self, w: &mut Writer) {
+        w.f64(self.mass);
+        w.f64(self.gyration);
+        w.f64(self.carry);
+        w.f64(self.strike);
+        w.f64(self.head);
+    }
+}
+
+impl Decode for SwingParams {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            mass: r.finite()?,
+            gyration: r.finite()?,
+            carry: r.finite()?,
+            strike: r.finite()?,
+            head: r.finite()?,
         })
     }
 }
@@ -89,13 +128,14 @@ impl Decode for Laid {
 /// What an item body is (G1.6, `ServerMessage::Item`): a word for it (by its shape, never its
 /// material), the pieces it is drawn as if it is made of them (about its centre), its mass
 /// (kg), and, a made tool, where a hand holds it, about its centre (G1.10: carried in one hand
-/// at its balance; drawn there in the hand).
+/// at its balance; drawn there in the hand). `swing`: as swung, if it can be swung.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemLook {
     pub word: String,
     pub parts: Vec<Part>,
     pub mass: f64,
     pub grip: Option<DVec3>,
+    pub swing: Option<SwingParams>,
 }
 
 impl Encode for ItemLook {
@@ -105,6 +145,7 @@ impl Encode for ItemLook {
         w.f64(self.mass);
         w.put(&self.grip.is_some());
         w.put(&self.grip.unwrap_or_default());
+        w.put(&self.swing);
     }
 }
 
@@ -117,6 +158,7 @@ impl Decode for ItemLook {
             parts,
             mass,
             grip: held.then_some(grip),
+            swing: r.get()?,
         })
     }
 }

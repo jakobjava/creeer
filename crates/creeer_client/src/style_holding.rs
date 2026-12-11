@@ -89,6 +89,7 @@ pub fn holding_sheet(
             look: look(&bones::STARTING_OUTFIT),
             body: crate::animate::Body::Standing(centre(), DQuat::IDENTITY),
             swing: None,
+            captured: None,
             swing_pitch: None,
             holding: Some(start.clone()),
             made: None,

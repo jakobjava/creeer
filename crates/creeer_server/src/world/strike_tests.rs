@@ -95,8 +95,8 @@ fn an_axe_blow_falls_when_its_raise_and_downswing_are_done_and_moves_the_crate_a
     wait(&mut w, ada, 1);
     let blows: Vec<Blow> = w.take_blows();
     assert_eq!(blows.len(), 1, "one blow");
-    let blow = blows[0];
-    assert_eq!((blow.by, blow.on), (ada, Some(id)));
+    let blow = &blows[0];
+    assert_eq!((blow.by, blow.on, blow.member.is_none()), (ada, Some(id), true));
     // The impulse: the axe (17 m/s, 1.45 kg at its edge) on the 200 kg crate.
     let swing = axe_swing(&w, ada);
     let way = blow.impulse.normalize();
@@ -333,3 +333,6 @@ fn no_note_totals_work_or_weighs_an_outcome() {
     }
     println!("notch notes: {notes:?}");
 }
+
+#[path = "strike_followup_tests.rs"]
+mod followups;

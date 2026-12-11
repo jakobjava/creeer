@@ -1,5 +1,5 @@
-//! The `SOLI` section (version 18, ADR-0057; v20 adds each spec's trailing
-//! external bonds, ADR-0059): each solid's *current* shape — its
+//! The `SOLI` section (version 18, ADR-0057; v20 external bonds, ADR-0059; v21 pith
+//! axes, ADR-0046 addendum): each solid's *current* shape — its
 //! `SolidSpec` (recipe if untouched, else tagged cells) — for dynamic solid
 //! bodies (by entity id) and for carved standing stems (by tree id). Poses
 //! stay in `WRLD`; a solid whose entity is in the world comes back cuttable

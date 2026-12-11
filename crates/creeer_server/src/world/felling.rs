@@ -42,7 +42,7 @@ impl ServerWorld {
         if far > reach::REACH {
             return Err(format!("{far:.1} m away: out of reach"));
         }
-        self.begin_swing(by, ready, Aim::Tree(tree, z));
+        self.begin_swing(by, ready, Aim::Tree(tree, z), point);
         Ok(())
     }
 

@@ -260,6 +260,7 @@ impl PlanetSession {
                             look,
                             body,
                             swing: c.swinging(*id),
+                            captured: c.captured_swing(*id),
                             swing_pitch,
                             holding: (carries.filter(|_| made.is_none())) // G2.10
                                 .and_then(|h| crate::held_load::load(&h, &c.kinds, &poses)),
@@ -327,8 +328,7 @@ impl PlanetSession {
     }
 }
 
-/// The bones of the fallen person whose avatar `id` is at `pelvis`: each segment's from its
-/// entity (`Kind::Segment`), none until every one is in view.
+/// The bones of the fallen person at `pelvis`: each segment's from its entity, none until all in view.
 fn fallen_bones(id: EntityId, pelvis: (DVec3, DQuat), c: &Connection) -> Option<Vec<Frame64>> {
     let poses = c.poses();
     let mut at = vec![None; bones::SEGMENT_NAMES.len()];
