@@ -1,11 +1,15 @@
 //! A swing's locked striking head (W3-4): what a blow strikes with, fixed when
 //! the swing began. Split from `strikes.rs` for the line limit.
 
-/// The striking head as it was when a swing began (W3-4 locking, plan T5): its
-/// contact profile, its hardness (Pa) and its material id (pair friction is
-/// resolved against the workpiece at the blow). None on a swing: bare hands.
+/// The striking head as it was when a swing began (W3-4 locking, plan T5): the
+/// entity held then, its contact profile, its hardness (Pa) and its material id
+/// (pair friction is resolved against the workpiece at the blow). Wear and
+/// binding load are charged to `entity` at the blow, never to whatever else
+/// the hands hold by then (review blocker 3). None on a swing: bare hands.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LockedHead {
+    /// The held item entity locked (none only for a bare-hand lock).
+    pub entity: Option<creeer_net::entity::EntityId>,
     pub profile: creeer_sim::items::ContactProfile,
     pub hardness_pa: f64,
     pub material: String,

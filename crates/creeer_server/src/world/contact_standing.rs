@@ -1,11 +1,11 @@
 //! Standing-tree contact work, split from `contact_work.rs` (400-line limit): one strike
 //! handler promoting the lower stem and checking the plastic stress block (ADR-0047).
 
+use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::DVec3;
 use creeer_sim::reach;
 use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
-use super::locked_head::LockedHead;
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
@@ -102,8 +102,10 @@ impl ServerWorld {
             outcome.removed_m3,
             (impulse, super::making::CONTACT),
         );
-        self.binding_bears(by, force);
-        self.wear_head(by, outcome.wear_m3);
+        if let Some(entity) = locked.entity {
+            self.binding_bears(by, entity, force);
+            self.wear_head(entity, outcome.wear_m3);
+        }
 
         // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
         // the solid actually played: store the legacy notch volume of the

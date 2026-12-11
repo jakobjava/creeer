@@ -100,10 +100,7 @@ impl ServerWorld {
                         missed: true,
                         member: None,
                     });
-                    self.misses.push(Miss {
-                        by: s.by,
-                        at,
-                    });
+                    self.misses.push(Miss { by: s.by, at });
                 }
             }
         }

@@ -79,7 +79,8 @@ fn a_made_tools_swing_is_captured_at_the_click_and_kept() {
     let (mut game, expected, ada, _centre, up, east) = holding(lump);
     let densities =
         creeer_sim::items::kit::Densities::from_data(&game.server.world.data).expect("densities");
-    let recipe = creeer_sim::tools::Recipe::all(&game.server.world.data).expect("recipes")[2].clone();
+    let recipe =
+        creeer_sim::tools::Recipe::all(&game.server.world.data).expect("recipes")[2].clone();
     let axe_item = recipe.item(&densities).expect("axe item");
     let hs = axe_item.swinging().expect("swings");
     let axe = strike::swing_of(hs.mass, hs.gyration, hs.carry, hs.strike);
@@ -174,10 +175,7 @@ fn a_swap_gates_on_the_previous_swing_not_the_new_tool() {
         "blows at {}",
         heavy.to_blow()
     );
-    game.server
-        .world
-        .apply(&Command::Drop, Some(ada))
-        .unwrap();
+    game.server.world.apply(&Command::Drop, Some(ada)).unwrap();
     game.server.world.put_in_hands(ada, rod).unwrap();
     game.run(30, still);
     // Between the axe's span (+buffer) and the rod's: the rod's swing must begin.

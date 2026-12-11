@@ -136,23 +136,27 @@ impl ServerWorld {
             excavation,
         );
         let lost = dig::wear(energy, hardness, rocks.hardnesses(rock), excavation);
-        self.wear_head(by, lost);
+        if let Some(entity) = locked.and_then(|l| l.entity) {
+            self.wear_head(entity, lost);
+        }
         // The head's binding takes the blow's force over the depth it went in (soil gives: a
         // blow into it is no blow on stone).
         let impulse = 2.0 * energy / swing.speed.max(1e-9);
         let force = dig::peak_force(energy, volume, (impulse, super::making::CONTACT));
-        self.binding_bears(by, force);
+        if let Some(entity) = locked.and_then(|l| l.entity) {
+            self.binding_bears(by, entity, force);
+        }
         self.dug(by, at, rock, hit, volume);
     }
 
-    /// The head of what avatar `by` holds loses `lost` m³ of it to wear (W3-4:
-    /// a spawned catalogue tool is an item, worn like any made one).
-    pub(super) fn wear_head(&mut self, by: EntityId, lost: f64) {
+    /// The head of item `entity` loses `lost` m³ of it to wear (W3-4: a spawned
+    /// catalogue tool is an item, worn like any made one; charged to the entity
+    /// locked at the swing's start, never to whatever is carried now).
+    pub(super) fn wear_head(&mut self, entity: EntityId, lost: f64) {
         if lost <= 0.0 {
             return;
         }
-        let Some(held) = self.carried(by) else { return };
-        let Some(item) = self.items.bodies.get_mut(&held) else {
+        let Some(item) = self.items.bodies.get_mut(&entity) else {
             return;
         };
         let piece = match item {

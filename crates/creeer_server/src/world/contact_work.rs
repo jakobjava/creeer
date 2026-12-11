@@ -130,8 +130,14 @@ impl ServerWorld {
             self.note(by, format!("no material data for {}", solid.material));
             return Some(0.0);
         };
-        let contact =
-            self.locked_contact(locked, energy, impulse, &solid.material, aim_local, edge_local);
+        let contact = self.locked_contact(
+            locked,
+            energy,
+            impulse,
+            &solid.material,
+            aim_local,
+            edge_local,
+        );
         let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
             Ok(o) => o,
             Err(why) => {
@@ -148,7 +154,9 @@ impl ServerWorld {
         let removed_mass = outcome.removed_m3 * density;
 
         // Archard wear on the working head (sized in `apply_contact`).
-        self.wear_head(by, outcome.wear_m3);
+        if let Some(entity) = locked.entity {
+            self.wear_head(entity, outcome.wear_m3);
+        }
 
         // Spawn conserved wood chips / sawdust or peeled bark strip.
         let hit_world = pos + turn * hit.point;

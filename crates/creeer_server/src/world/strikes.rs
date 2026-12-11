@@ -95,6 +95,7 @@ impl ServerWorld {
         let held = self.carried(by)?;
         let head = self.items.bodies.get(&held)?.head()?;
         Some(super::locked_head::LockedHead {
+            entity: Some(held),
             profile: head.contact(),
             hardness_pa: self
                 .items
@@ -120,6 +121,18 @@ impl ServerWorld {
         let held = self.carried(by).and_then(|c| self.items.bodies.get(&c));
         if !bare && held.and_then(creeer_sim::items::Item::swinging).is_none() {
             return Err("nothing in hand to strike with".into());
+        }
+        // No silent hardness fallback (review minor 4): a held head whose material
+        // the packs do not know refuses the swing outright.
+        if let Some(head) = held.and_then(|i| i.head())
+            && self
+                .items
+                .densities
+                .as_ref()
+                .and_then(|d| d.hardness(&head.material))
+                .is_none()
+        {
+            return Err(format!("no material data for {}", head.material));
         }
         if self.people.get(&by).is_some_and(people::Person::fallen) {
             return Err("down".into());
@@ -206,17 +219,20 @@ impl ServerWorld {
             return None;
         }
         // The swing timed when it began, its head locked with it (W3-4): a tool
-        // swapped or put down mid-raise does not retime or re-head this blow. Hands
-        // empty at the blow (and the swing not bare hands on the ground) still
-        // misses, as the strike-timing law has it.
+        // swapped mid-raise does not retime or re-head this blow, and wear/binding
+        // are charged to the locked entity (review blocker 3). But empty hands at
+        // the blow land nothing (review blocker 2): a tool dropped mid-raise
+        // misses, however it was locked. Bare hands begun on the ground still dig.
         let swing = s.swing;
-        if s.locked.is_none() && self.carried(s.by).is_none() && !matches!(s.aim, Aim::Ground(_)) {
+        if self.carried(s.by).is_none() && s.locked.is_some() {
+            return None;
+        }
+        if s.locked.is_none() && !matches!(s.aim, Aim::Ground(_)) {
             return None;
         }
         if let Aim::Tree(tree, z) = s.aim {
             let locked = s.locked.as_ref()?;
-            let (at, member) =
-                self.contact_standing_tree(s.by, tree, z, (&swing, locked))?;
+            let (at, member) = self.contact_standing_tree(s.by, tree, z, (&swing, locked))?;
             return Some(Blow {
                 by: s.by,
                 on: None,
@@ -284,12 +300,14 @@ impl ServerWorld {
             Some(cut) => {
                 let contact = super::making::CONTACT;
                 let force = creeer_sim::dig::peak_force(energy, cut, (j, contact));
-                self.binding_bears(s.by, force);
+                if let Some(entity) = locked.and_then(|l| l.entity) {
+                    self.binding_bears(s.by, entity, force);
+                }
             }
             None => {
                 // Only the head's hardness is spent here (the breakage law).
                 let hardness = locked.map_or(0.0, |l| l.hardness_pa);
-                self.broken_by(s.by, id, energy, j, hardness);
+                self.broken_by(s.by, locked.and_then(|l| l.entity), id, energy, j, hardness);
             }
         }
         Some(Blow {

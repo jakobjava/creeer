@@ -202,7 +202,8 @@ fn a_spawned_tool_wears_and_comes_apart_like_a_made_one() {
         assert!((made.hold - 50_000.0).abs() < 1e-9, "hold {}", made.hold);
         (made.hold, creeer_sim::making::binding_share(made))
     };
-    w.binding_bears(ada, hold / share * 2.0);
+    let axe = w.carried(ada).expect("still held");
+    w.binding_bears(ada, axe, hold / share * 2.0);
     assert!(w.carried(ada).is_none(), "the binding gave");
     assert!(
         w.items

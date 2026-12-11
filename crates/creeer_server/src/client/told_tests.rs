@@ -237,10 +237,7 @@ fn refusal_kinds_travel_from_the_server_and_the_client_acts_on_them() {
             break;
         }
     }
-    game.server
-        .world
-        .apply(&Command::Drop, Some(ada))
-        .unwrap();
+    game.server.world.apply(&Command::Drop, Some(ada)).unwrap();
     game.run(12, still);
     let aimed = crate_aim_at(&game, crate_id, up);
     game.clients[0].0.strike(aimed);
