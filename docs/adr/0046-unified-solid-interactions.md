@@ -284,3 +284,77 @@ standing cross-fade midpoints. Benches (`--play-bench fell --seconds 6`, same ma
 g3 base frame p50 21–24 ms, HEAD 23 ms (second runs; first HEAD run cold-started at 42 ms);
 aim p50 0.33 → 0.65 ms (segment aim, allocation-free); server tick p50 unchanged 0.11 ms.
 Planet surface shots before/after in the run's `target/agent-tmp/`.
+
+## Addendum: a fall severs the played solid; the crown is born solid (2026-12-11, W3-7)
+
+**Context.** ARCHITECTURE §1.4/§5 row W3-7 and the user's 2026-12-11 playtest
+(`docs/audits/play-2026-12-11/tree-looks.md` S3, `branches.md`): at the fall the notched
+standing solid was deleted and replaced by analytic spans (clean straight cuts on stump
+and butt, a synthetic 45° ramp hull, an empty replicated solid), and a felled crown's
+branches were untouched by blows except as a stem-height volume counter that respawned
+whole branches as straight synthetic rods. Prior work: ARCHITECTURE §1.1–1.4 (one matter,
+bonds), plan `docs/plans/W3-7-crowned-solid.md`, ADR-0047 (plastic block decides the fall),
+ADR-0059 (cohesive bonds), Leonardo/Eloy node area sharing in the skeleton generator.
+
+**Decision.** `fell` severs the standing solid itself at the failing section: a 2 µm plane
+slab through the hinge line, inclined at the notch opening (`chop::OPENING`) toward the
+fall, splits its cells; the lower component stays as the stump solid (sent in
+`TreeCut.solid`, drawn with its sever face showing), the upper becomes the butt. The stem
+above the promoted top is born from the skeleton (`Tree::stem_solid`, rings ≤0.6 m on the
+drawn centreline at surface radii — measured 0.97–1.07× the analytic `stem_exact` integral
+across the shipped species, so the played solid, not the integral, is now the mass basis).
+Every kept branch is born its own solid from its drawn skeleton tube
+(`Tree::branch_solid`): rings in a branch-local frame, arc and taper ratios exact, radii
+scaled by one factor so volume·ρ equals the allocated wood (measured tube/allocation
+0.33–2.49 across species and sizes, factor 0.63–1.72 — the archetype radii and the
+allometric allocation disagree in the data; mass is the measured quantity, radius the
+visual one). Branches join the stem by server node bonds (rigid ball joints): branch
+foliage rides the bond as body mass and is laid as `Bulk` when the bond severs (split by
+wood mass when severed mid-branch); `commit_solid` remaps bonds across recentring and
+splits. Bonds sever by load when junction stress σ = |F|/A + |M|/W at the base holds above
+the law's bending strength along the branch grain (`f_m_par`) for 30 ticks. Branches of one
+bonded crown pass through each other (the joint `collide: false` rule over the crown),
+restored on severance. Chips lay per blow from removed volume; the summary-chip lay at the
+fall is deleted (`trees::Cut` remains only for save migration, W3-8). Deleted with it:
+`try_limb_or_buck_crowned`, `bucks`/`limbing` counters, `part_body`, `notched_hull`/
+`part_hull`, `Kind::Tree`/`TreePart` (protocol 46; felled stems and branches replicate and
+draw as `Kind::Solid`), and the client rod draws of stump and felled stem. Save v24 adds
+trailing node-bond records in `TREE`; legacy parts migrate to born solids at load in
+`persist` (hinge pivot approximated at the span centreline; in-progress crown counters had
+no geometry and are dropped — documented loss). The powered saw keeps its
+`ensure_solid` caller for loose pieces and its bonded-stem refusal (W3-5/W3-6 have not
+landed; W3-6 will saw bonded stems by contact energy).
+
+**Measured and rejected.**
+
+| Experiment | Measured | Verdict |
+|---|---|---|
+| Sever by rebuilding from the `Cut` summary (the old `contact_standing` removal + fallback) | Ledger +2.42 kg on a 615 kg tree: replayed wedges differ from played wedge+chip-out grooves | Rejected: sever the played solid itself (removed the pre-`fell` removal line) |
+| Bond break force = πr²·Hankinson tension at the branch angle (plan step 2) | 151 of 155 bonds tore on landing (2–4 left after rest) | Rejected: a junction is a cantilever failing in bending, not an axial glue line across the stem angle |
+| Instant bending-stress severance (σ vs `f_m_par`) | Same landing stripped ~98% of bonds on the impact spike | Rejected: fibres tear under sustained overload; severance now needs 30 ticks above stress |
+| Stump statics topped at the sever plane's centreline height | Stem held at 5° from upright by the flat cylinder poking through the inclined butt | Rejected: statics top at the plane minimum (the hinge line, `cut.z`) → falls to 90° |
+| Tip-only radius solve for branch mass (plan step 1 variant) | Required volume below the tube's fixed part for birch (tube/allocation 2.0–2.5): no non-negative tip radius reaches it | Rejected: uniform radius solve (taper ratios preserved) |
+
+**Validation.** `cargo xtask fast` green. New acceptance tests (all player-action through
+`Command::Strike`/`StrikeTree`): `a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt`
+(stump solid sent, notch CutWood faces on both sides, sever faces share vertices, ledger
+to 1e-9), `a_blow_on_a_down_branch_cuts_the_branch_where_it_lands` (sever at the aimed
+station, stub stays bonded, ledger to 1e-9), `a_branch_bond_holds_under_load_and_severs_
+above_its_strength`, `a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass`
+(bond count drops, stem parts in two, ledger to 1e-9), sim `born_branch_solids_carry_
+allocated_wood_and_drawn_taper` / `born_stem_solid_rings_...`, save v24 bond roundtrip +
+v11 fixture. `--play-bench fell --seconds 6` before/after (same machine): server worst tick
+13.59 ms → 7.63 ms (no tree goes over inside the 6 s window on either side, so this does
+not measure the crown's cost; the lumberjack scene in the suite passes). Production lines
++334 (tests +762): the plan estimated −300 assuming W3-2's bond infrastructure existed
+server-side; it did not — the registry, commit remap, load severance, save records and
+legacy migration built here are the shared path the deleted silo never needed, which is
+why the branch grows despite deleting the crowned handler, the hull fakes and the client
+rod draws.
+
+**Limits.** Felled crowns draw bare branch wood until canopy-over-solids lands (W3-11);
+order-3 forks are not born solids. The stump's fixed collision tops out flat at the sever
+plane minimum, so its drawn front edge stands above collision by the ramp rise.
+Bonded crowns sleep poorly in test worlds (0–84 of 158 bodies asleep after 900 ticks at
+rest; ticks while awake run tens of ms) — see `docs/future-improvements.md`. Crown air
+drag remains absent.
