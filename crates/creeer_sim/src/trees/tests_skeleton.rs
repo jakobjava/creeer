@@ -212,3 +212,80 @@ fn both_sides_of_a_cut_on_the_same_pith_axis() {
         world_piths[0]
     );
 }
+
+#[test]
+fn above_split_boughs_base_on_their_own_leader() {
+    // REVIEW-4 #4: `bough_base` picked a leader by |sin Δazimuth|, which ties at Δ=0 and
+    // Δ=π — leaders sit π apart ± jitter, so a band of above-split boughs based on the
+    // opposite leader (metres off, mass record base wrong). The choice must be by signed
+    // azimuth difference: the base's leader is the azimuth-nearest one.
+    let (forest, _) = forest();
+    let dist_seg = |p: DVec3, a: DVec3, b: DVec3| -> f64 {
+        let ab = b - a;
+        let t = ((p - a).dot(ab) / ab.length_squared().max(1e-30)).clamp(0.0, 1.0);
+        (p - (a + ab * t)).length()
+    };
+    let mut checked = 0usize;
+    let mut wrong = 0usize;
+    for species in &forest.species {
+        if species.form.crown_split >= 0.94 {
+            continue;
+        }
+        for seed in 0..40u64 {
+            let skel = super::skeleton::grow(species, seed * 7919 + 13, species.dbh.0 + 0.3);
+            let trunk_top = skel
+                .branches
+                .first()
+                .and_then(|t| t.nodes.last())
+                .map_or(0.0, |n| n.pos.z);
+            let leaders: Vec<&super::skeleton::BranchData> = skel
+                .branches
+                .iter()
+                .skip(1)
+                .filter(|l| l.order == 0)
+                .collect();
+            if leaders.len() < 2 {
+                continue;
+            }
+            assert_eq!(leaders.len(), skel.leader_azimuths.len());
+            for rec in &skel.records {
+                if rec.node_z <= trunk_top {
+                    continue;
+                }
+                checked += 1;
+                // The leader the base actually sits on.
+                let (_, on_az) = leaders
+                    .iter()
+                    .enumerate()
+                    .map(|(li, l)| {
+                        let d = l
+                            .nodes
+                            .windows(2)
+                            .map(|w| dist_seg(rec.base, w[0].pos, w[1].pos))
+                            .fold(f64::INFINITY, f64::min);
+                        (d, skel.leader_azimuths[li])
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .expect("leaders");
+                let branch_az =
+                    creeer_math::det::atan2(rec.tip.y - rec.base.y, rec.tip.x - rec.base.x);
+                let diff = (branch_az - on_az)
+                    .rem_euclid(2.0 * std::f64::consts::PI)
+                    .min(
+                        2.0 * std::f64::consts::PI
+                            - (branch_az - on_az).rem_euclid(2.0 * std::f64::consts::PI),
+                    );
+                // The base's leader must be the azimuth-nearest: signed difference to it
+                // at most half the widest leader gap (π + 0.38 jitter) plus spread.
+                if diff > std::f64::consts::FRAC_PI_2 + 0.25 {
+                    wrong += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 50, "above-split boughs checked: {checked}");
+    assert_eq!(
+        wrong, 0,
+        "{wrong} of {checked} above-split boughs based on the wrong leader"
+    );
+}

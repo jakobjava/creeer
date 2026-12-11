@@ -143,14 +143,17 @@ fn bough_base(
     if z <= trunk_top_z || leaders.is_empty() {
         return spine_at(z);
     }
+    // The azimuth-nearest leader by signed difference (wrapped to [-π, π]): |sin Δ|
+    // would tie at Δ=0 and Δ=π, basing half the above-split boughs on the opposite
+    // leader (leaders sit π apart ± jitter).
+    let wrap = |x: f64| -> f64 {
+        let (s, c) = det::sin_cos(x);
+        det::atan2(s, c)
+    };
     let li = leaders
         .iter()
         .enumerate()
-        .min_by(|(_, a), (_, b)| {
-            det::sin(a.1 - az)
-                .abs()
-                .total_cmp(&det::sin(b.1 - az).abs())
-        })
+        .min_by(|(_, a), (_, b)| wrap(a.1 - az).abs().total_cmp(&wrap(b.1 - az).abs()))
         .map_or(0, |(i, _)| i);
     let lt = ((z - trunk_top_z) / (height - trunk_top_z).max(0.5)).clamp(0.0, 0.88);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // lt in 0..=0.88

@@ -113,6 +113,7 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
         branches,
         anchors,
         records,
+        leader_azimuths: leaders.iter().map(|(_, az)| *az).collect(),
         spine: (0..=16usize)
             .map(|k| {
                 #[allow(clippy::cast_precision_loss)]
