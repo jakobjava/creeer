@@ -134,7 +134,10 @@ fn felling(view: &PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3, Blow)
         return (DVec3::ZERO, me, Blow::None);
     };
     let up = at.normalize();
-    match c.aim(at + up * 2.0, -up, 3.0).filter(|a| a.body == Some(id)) {
+    match c
+        .aim(at + up * 2.0, -up, 3.0)
+        .filter(|a| a.body == Some(id))
+    {
         Some(aimed) => (towards(me, at, 1.0), at, Blow::Part(aimed)),
         None => (towards(me, at, 1.0), at, Blow::None),
     }

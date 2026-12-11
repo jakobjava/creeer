@@ -149,7 +149,11 @@ impl Tree {
         let skel = self.skeleton.as_ref()?;
         let (r_scale, h_scale) = super::skeleton::instance_scale(species, skel, self.dbh);
         let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
-        let flat: usize = self.nodes[..k].iter().map(|n| n.branches.len()).sum::<usize>() + b;
+        let flat: usize = self.nodes[..k]
+            .iter()
+            .map(|n| n.branches.len())
+            .sum::<usize>()
+            + b;
         let tube = skel.branches.iter().filter(|t| t.order == 2).nth(flat);
         let (points, radii): (Vec<DVec3>, Vec<f64>) = match tube {
             Some(tube) if tube.nodes.len() >= 2 => (
@@ -168,7 +172,11 @@ impl Tree {
         };
         let base = points[0];
         let axis = (points[points.len() - 1] - base).normalize_or(DVec3::Z);
-        let reference = if axis.z.abs() < 0.9 { DVec3::Z } else { DVec3::X };
+        let reference = if axis.z.abs() < 0.9 {
+            DVec3::Z
+        } else {
+            DVec3::X
+        };
         let x = (reference - axis * reference.dot(axis)).normalize_or(DVec3::X);
         let y = axis.cross(x);
         let turn = DQuat::from_mat3(&DMat3::from_cols(x, y, axis)).normalize();
@@ -177,7 +185,10 @@ impl Tree {
         let mut radii_kept: Vec<f64> = Vec::with_capacity(points.len());
         for (p, r) in points.iter().zip(&radii) {
             let local = turn.conjugate() * (*p - base);
-            if centres.last().is_some_and(|c: &DVec3| local.z <= c.z + 1e-9) {
+            if centres
+                .last()
+                .is_some_and(|c: &DVec3| local.z <= c.z + 1e-9)
+            {
                 continue;
             }
             centres.push(local);

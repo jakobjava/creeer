@@ -214,10 +214,7 @@ pub fn nearest<'l>(
     let mut best: Option<(f64, Body<'l>)> = None;
     for (id, kind) in &c.kinds {
         if Some(*id) == except
-            || !matches!(
-                kind,
-                Kind::Structure(_) | Kind::Body(..) | Kind::Solid(_)
-            )
+            || !matches!(kind, Kind::Structure(_) | Kind::Body(..) | Kind::Solid(_))
         {
             continue;
         }

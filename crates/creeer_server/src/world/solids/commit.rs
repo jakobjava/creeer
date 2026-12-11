@@ -6,7 +6,13 @@ use super::*;
 impl ServerWorld {
     /// Lays `kg` of foliage (as loose `Bulk` of the branch's wood matter) at `at`: what a
     /// severed branch piece carries away with it, mass conserved from its node bond.
-    pub(in crate::world) fn lay_foliage(&mut self, material: &str, density: f64, kg: f64, at: DVec3) {
+    pub(in crate::world) fn lay_foliage(
+        &mut self,
+        material: &str,
+        density: f64,
+        kg: f64,
+        at: DVec3,
+    ) {
         if !(kg > 1e-12) {
             return;
         }
@@ -19,11 +25,7 @@ impl ServerWorld {
             bulk_density: 0.35 * density,
         };
         let up = character::plumb(&self.world, at);
-        self.lay(
-            Item::Bulk(bulk),
-            at,
-            DQuat::from_rotation_arc(DVec3::Z, up),
-        );
+        self.lay(Item::Bulk(bulk), at, DQuat::from_rotation_arc(DVec3::Z, up));
     }
 
     /// Re-joins `bond`'s two bodies with a rigid ball joint at the bond's stem anchor
@@ -141,8 +143,8 @@ impl ServerWorld {
                     self.trees.hinged_pivots.insert(id, (pivot, across));
                     self.trees.hinged.insert(id);
                     // The world hinge point rides the recentring: patch its local anchor.
-                    if let Some(k) = (self.world.joints().iter())
-                        .position(|j| j.a.0 == idx && j.b.is_none())
+                    if let Some(k) =
+                        (self.world.joints().iter()).position(|j| j.a.0 == idx && j.b.is_none())
                     {
                         self.world.joint_mut(k).at_a -= shift;
                     }
@@ -187,12 +189,7 @@ impl ServerWorld {
         // Fragment facts in the old local frame, before any recentring.
         let frag_info: Vec<(Vec<DVec3>, f64)> = parts
             .iter()
-            .map(|f| {
-                (
-                    f.cells().iter().map(|c| c.centroid).collect(),
-                    f.mass(),
-                )
-            })
+            .map(|f| (f.cells().iter().map(|c| c.centroid).collect(), f.mass()))
             .collect();
         let containing = |anchor: DVec3| -> usize {
             let mut best = 0usize;
@@ -245,7 +242,11 @@ impl ServerWorld {
                     let joint = Joint::new(
                         &self.world,
                         ((fidx, 0), None),
-                        (fpos + fturn * (pivot - shift), fturn * across, fturn * DVec3::Z),
+                        (
+                            fpos + fturn * (pivot - shift),
+                            fturn * across,
+                            fturn * DVec3::Z,
+                        ),
                         JointKind::Hinge { range: None },
                     );
                     self.world.join(joint);
@@ -306,11 +307,7 @@ impl ServerWorld {
                     .bodies
                     .get(&fid)
                     .map_or_else(String::new, |s| s.material.clone());
-                let density = self
-                    .solids
-                    .bodies
-                    .get(&fid)
-                    .map_or(0.0, |s| s.density);
+                let density = self.solids.bodies.get(&fid).map_or(0.0, |s| s.density);
                 bond.branch = fid;
                 bond.branch_local -= shift;
                 // The outer pieces carry their share of the foliage away (by wood
@@ -334,11 +331,8 @@ impl ServerWorld {
                     && let Some(bi) = self.index(fid)
                 {
                     let body = &mut self.world.bodies[bi];
-                    body.solver.set_mass(
-                        &mut body.structure,
-                        0,
-                        frag_info[fi].1 + bond.foliage_kg,
-                    );
+                    body.solver
+                        .set_mass(&mut body.structure, 0, frag_info[fi].1 + bond.foliage_kg);
                 }
             }
             self.rejoin_bond(&bond);

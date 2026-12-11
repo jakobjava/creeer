@@ -194,8 +194,7 @@ impl ServerWorld {
                 i += 1;
                 continue;
             }
-            let (Some(si), Some(bi)) = (self.index(bond.stem), self.index(bond.branch))
-            else {
+            let (Some(si), Some(bi)) = (self.index(bond.stem), self.index(bond.branch)) else {
                 i += 1;
                 continue;
             };
@@ -418,7 +417,15 @@ impl ServerWorld {
             .bonds
             .into_iter()
             .map(
-                |(stem, branch, foliage_kg, stem_local, branch_local, break_stress, base_radius)| {
+                |(
+                    stem,
+                    branch,
+                    foliage_kg,
+                    stem_local,
+                    branch_local,
+                    break_stress,
+                    base_radius,
+                )| {
                     super::solids::NodeBond {
                         stem: EntityId(stem),
                         branch: EntityId(branch),
@@ -426,7 +433,7 @@ impl ServerWorld {
                         stem_local,
                         branch_local,
                         break_stress,
-                over_ticks: 0,
+                        over_ticks: 0,
                         base_radius,
                     }
                 },
@@ -490,8 +497,7 @@ impl ServerWorld {
                 .felled
                 .iter()
                 .find(|(tid, z)| {
-                    (*z - part.from).abs() < 1e-9
-                        && !self.solids.stems.values().any(|v| v == *tid)
+                    (*z - part.from).abs() < 1e-9 && !self.solids.stems.values().any(|v| v == *tid)
                 })
                 .map(|(tid, z)| (*tid, *z))
             {

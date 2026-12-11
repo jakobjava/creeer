@@ -67,11 +67,7 @@ fn born_branch_solids_carry_allocated_wood_and_drawn_taper() {
                     .map(|n| DVec3::new(n.pos.x * rs, n.pos.y * rs, n.pos.z * hs))
                     .collect();
                 let arc: f64 = pts.windows(2).map(|w| (w[1] - w[0]).length()).sum();
-                let pith_arc: f64 = solid
-                    .pith
-                    .windows(2)
-                    .map(|w| (w[1] - w[0]).length())
-                    .sum();
+                let pith_arc: f64 = solid.pith.windows(2).map(|w| (w[1] - w[0]).length()).sum();
                 assert!(
                     (pith_arc - arc).abs() < 1e-6 * arc.max(1e-9),
                     "{} branch {k}/{b}: arc {pith_arc} vs drawn {arc}",
@@ -123,7 +119,10 @@ fn born_stem_solid_rings_follow_the_drawn_centreline_at_most_0_6m_apart() {
             "ring radius at {z} off the surface radius"
         );
         let h = w[1].center.z - w[0].center.z;
-        vol += PI * h * (w[0].radius * w[0].radius + w[0].radius * w[1].radius + w[1].radius * w[1].radius) / 3.0;
+        vol += PI
+            * h
+            * (w[0].radius * w[0].radius + w[0].radius * w[1].radius + w[1].radius * w[1].radius)
+            / 3.0;
     }
     let mass = solid.mass();
     assert!(

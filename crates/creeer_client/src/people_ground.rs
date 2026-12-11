@@ -190,7 +190,6 @@ impl<'a> PlanetGround<'a> {
                 Kind::Body(NetShape::Hull(_), _)
                 | Kind::Character { .. }
                 | Kind::Segment { .. }
-                
                 | Kind::Solid(_) => {}
             }
         }

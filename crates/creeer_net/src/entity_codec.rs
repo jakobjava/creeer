@@ -1,8 +1,6 @@
 //! Binary codec (`creeer_math::codec`) for [`crate::entity::Kind`].
 
-use crate::entity::{
-    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, tenths,
-};
+use crate::entity::{Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, tenths};
 use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;

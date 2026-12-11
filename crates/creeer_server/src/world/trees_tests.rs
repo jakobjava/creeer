@@ -145,11 +145,7 @@ fn a_character_walks_into_a_trunk_and_stops() {
 /// The mass ledger of a tree in this world (kg): the stump solid and every solid body's
 /// wood, the foliage still riding node bonds, and everything laid loose (chips).
 pub(super) fn tree_ledger(w: &ServerWorld, tree_id: u64) -> f64 {
-    let stump = w
-        .solids
-        .standing
-        .get(&tree_id)
-        .map_or(0.0, |s| s.mass());
+    let stump = w.solids.standing.get(&tree_id).map_or(0.0, |s| s.mass());
     let bodies: f64 = w.solids.bodies.values().map(|s| s.mass()).sum();
     let foliage: f64 = w.solids.bonds.iter().map(|b| b.foliage_kg).sum();
     let laid: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
@@ -163,7 +159,12 @@ pub(super) fn laid_mass(w: &ServerWorld) -> f64 {
 
 /// The world surface point of `id`'s solid cast from `outside` (a world point 0.5 m out
 /// from `axis_point` along `outward`) towards the solid: where a player's aim lands.
-pub(super) fn surface_point(w: &ServerWorld, id: EntityId, axis_point: DVec3, outward: DVec3) -> DVec3 {
+pub(super) fn surface_point(
+    w: &ServerWorld,
+    id: EntityId,
+    axis_point: DVec3,
+    outward: DVec3,
+) -> DVec3 {
     let i = w.index(id).expect("there");
     let s = &w.world.bodies[i].structure;
     let (pos, turn) = (s.position[0], s.orientation[0]);
@@ -238,7 +239,9 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
             .bounds()
             .map_or(tree.height, |(_, hi)| hi.z)
             .min(tree.height);
-        let wood = w.forest().unwrap().species[usize::from(t.species)].wood.clone();
+        let wood = w.forest().unwrap().species[usize::from(t.species)]
+            .wood
+            .clone();
         let extension = tree.stem_solid(top_z, tree.height, &wood).mass();
         let crown: f64 = tree
             .nodes
@@ -352,8 +355,13 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     // Accounted mass before the back cut (as in the fall test above).
     let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
         let solid = w.solids.standing.get(&t.id).expect("the played solid");
-        let top_z = solid.bounds().map_or(tree.height, |(_, hi)| hi.z).min(tree.height);
-        let wood = w.forest().unwrap().species[usize::from(t.species)].wood.clone();
+        let top_z = solid
+            .bounds()
+            .map_or(tree.height, |(_, hi)| hi.z)
+            .min(tree.height);
+        let wood = w.forest().unwrap().species[usize::from(t.species)]
+            .wood
+            .clone();
         let crown: f64 = tree
             .nodes
             .iter()
@@ -379,12 +387,20 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
         .iter()
         .find(|c| c.id == t.id && c.felled)
         .expect("the felled tree told");
-    assert!(!cut.solid.is_empty(), "the stump's solid is sent with the fall");
+    assert!(
+        !cut.solid.is_empty(),
+        "the stump's solid is sent with the fall"
+    );
 
     // Stump (standing-frame solid, unshifted) and butt (stem solid, recentered by the
     // fall's commit: recover its shift from the pith's first point, the standing
     // solid's first pith point at z = 0 on the centreline).
-    let stump = w.solids.standing.get(&t.id).expect("the stump solid").clone();
+    let stump = w
+        .solids
+        .standing
+        .get(&t.id)
+        .expect("the stump solid")
+        .clone();
     let stem_id = *w
         .solids
         .stems
@@ -494,7 +510,11 @@ fn a_blow_on_a_felled_branch_cuts_the_branch_where_it_lands() {
     let (branch_id, stem_id, aim_frac, _low) = pick;
     let arc = {
         let solid = &w.solids.bodies[&branch_id];
-        solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum::<f64>()
+        solid
+            .pith
+            .windows(2)
+            .map(|p| (p[1] - p[0]).length())
+            .sum::<f64>()
     };
     let orig_span = {
         let solid = &w.solids.bodies[&branch_id];
@@ -547,7 +567,10 @@ fn a_blow_on_a_felled_branch_cuts_the_branch_where_it_lands() {
             break;
         }
     }
-    assert!(severed, "160 blows at the branch did not part it where aimed");
+    assert!(
+        severed,
+        "160 blows at the branch did not part it where aimed"
+    );
     // The stub stays bonded (its bond now names the new stub fragment); the outer
     // piece is a new free solid.
     let stub = w
@@ -614,7 +637,10 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     wait(&mut w, ada, 900);
 
     let bond = w.solids.bonds.first().expect("a bonded branch").clone();
-    assert!(bond.break_stress.is_finite(), "spruce law gives a break stress");
+    assert!(
+        bond.break_stress.is_finite(),
+        "spruce law gives a break stress"
+    );
     let branch_idx = w.index(bond.branch).expect("the branch a body");
     let weight = w.world.bodies[branch_idx].structure.total_mass() * 9.81;
     let laid_before = laid_mass(&w);

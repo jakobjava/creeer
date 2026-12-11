@@ -142,7 +142,8 @@ impl ServerWorld {
         // through the inclined sever face and hold the butt up. (The drawn stump's
         // front edge stands above that flat top by the ramp's rise; recorded limit.)
         self.trees.felled.insert(tree, cut.z);
-        let mut stump = SolidBody::from_cells(stump_cells, wood_id.clone(), density, Some(DVec3::Z));
+        let mut stump =
+            SolidBody::from_cells(stump_cells, wood_id.clone(), density, Some(DVec3::Z));
         stump.pith = parent_pith.clone();
         self.solids.standing.insert(tree, stump);
         // The sever kerf's own wood (a 2 µm slab) lies as chips at the stump: severing
@@ -181,11 +182,7 @@ impl ServerWorld {
             let joint = Joint::new(
                 &self.world,
                 ((self.index(stem_id).expect("just added"), 0), None),
-                (
-                    at,
-                    leaned_turn * across,
-                    leaned_turn * DVec3::Z,
-                ),
+                (at, leaned_turn * across, leaned_turn * DVec3::Z),
                 JointKind::Hinge { range: None },
             );
             self.world.join(joint);

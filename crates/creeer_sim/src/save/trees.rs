@@ -113,7 +113,14 @@ pub(super) fn trees_bytes(t: &SavedTrees) -> Vec<u8> {
         w.u32(*stem);
         w.u32(*branch);
         w.f64(*foliage);
-        for v in [stem_at.x, stem_at.y, stem_at.z, branch_at.x, branch_at.y, branch_at.z] {
+        for v in [
+            stem_at.x,
+            stem_at.y,
+            stem_at.z,
+            branch_at.x,
+            branch_at.y,
+            branch_at.z,
+        ] {
             w.f64(v);
         }
         w.f64(*break_stress);
@@ -176,7 +183,15 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
                 };
                 let stem_at = at(&mut r)?;
                 let branch_at = at(&mut r)?;
-                Ok((stem, branch, foliage, stem_at, branch_at, r.finite()?, r.finite()?))
+                Ok((
+                    stem,
+                    branch,
+                    foliage,
+                    stem_at,
+                    branch_at,
+                    r.finite()?,
+                    r.finite()?,
+                ))
             })
             .collect::<Result<_, DecodeError>>()?
     } else {

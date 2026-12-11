@@ -246,8 +246,7 @@ mod tests {
                     play.server.world.tree_parts().into_iter().collect();
                 let rays: Vec<DVec3> = (c.kinds.iter())
                     .filter(|(id, k)| {
-                        stems.contains(id)
-                            && matches!(k, creeer_net::entity::Kind::Solid(_))
+                        stems.contains(id) && matches!(k, creeer_net::entity::Kind::Solid(_))
                     })
                     .filter_map(|(id, _)| Some((poses.get(id)?.position - eye).normalize()))
                     .collect();

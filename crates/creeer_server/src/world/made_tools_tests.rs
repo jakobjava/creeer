@@ -158,9 +158,14 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         "a percentage note remains: {notes:?}"
     );
     let after = progress(&w);
-    let progressed = after.0 < before.0 - 1e-9 || after.1 < before.1 || after.2 > before.2
+    let progressed = after.0 < before.0 - 1e-9
+        || after.1 < before.1
+        || after.2 > before.2
         || notes.iter().any(|(_, n)| n.contains("cut through"));
-    assert!(progressed, "it cut nothing: {before:?} -> {after:?}, {notes:?}");
+    assert!(
+        progressed,
+        "it cut nothing: {before:?} -> {after:?}, {notes:?}"
+    );
 }
 
 /// The whole of it as a player does it (the user's play, G2.8): a chert core knapped with a

@@ -18,6 +18,8 @@ use creeer_terrain::Terrain;
 
 pub mod chop;
 pub mod felled;
+#[cfg(test)]
+mod felled_tests;
 pub mod form;
 pub mod grow;
 mod place;
@@ -34,8 +36,6 @@ mod tests;
 mod tests_cut;
 #[cfg(test)]
 mod tests_hinge;
-#[cfg(test)]
-mod felled_tests;
 #[cfg(test)]
 mod tests_skeleton;
 

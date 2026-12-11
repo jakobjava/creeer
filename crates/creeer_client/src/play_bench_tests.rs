@@ -37,7 +37,6 @@ fn frame_work_beside_felled_trees() {
         let edits = (c.edits_generation, c.edits.log().len());
         let keep = best(1, || {
             view.update(&terrain, me, edits);
-            
         });
         let parts = (c.kinds.values())
             .filter(|k| matches!(k, creeer_net::entity::Kind::Solid(_)))
