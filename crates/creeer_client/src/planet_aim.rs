@@ -158,7 +158,6 @@ fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
         Some(Kind::Body(Shape::Sphere(_), _)) => "ball".into(),
         Some(Kind::Body(Shape::Hull(_), _)) => "rock".into(),
         Some(Kind::Structure(_)) => "frame".into(),
-        Some(Kind::Tree(t)) => format!("log, {:.0} m", t.to - t.from),
         Some(Kind::Solid(_)) => "worked timber".into(),
         None => "something".into(),
     }

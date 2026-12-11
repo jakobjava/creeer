@@ -6,7 +6,6 @@ use creeer_math::glam::DVec3;
 use creeer_net::entity::Kind;
 use creeer_net::message::Command;
 use creeer_server::client::Aimed;
-use creeer_sim::trees::{Part, Tree};
 
 /// What the scripted player does next.
 #[derive(Debug, Default)]
@@ -120,45 +119,23 @@ fn felling(view: &PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3, Blow)
         let cut = standing.base + standing.turn * DVec3::new(0.0, 0.0, 0.7);
         return (towards(me, stand, 0.15), cut, Blow::Tree(standing.id));
     }
-    // Limbing: the nearest node with branches still on, of the parts in view.
+    // On the fallen crown: the nearest solid in view (stem or branch — both are real
+    // geometry now), aimed by the one raycaster with no fabricated fallback.
     let poses = c.poses();
-    let mut nodes = Vec::new();
-    for (id, kind) in &c.kinds {
-        let (Kind::Tree(t), Some(pose)) = (kind, poses.get(id)) else {
-            continue;
-        };
-        let species = &forest.species[usize::from(t.species)];
-        let tree = Tree::grow(species, t.seed, t.dbh);
-        let part = Part {
-            species: t.species,
-            seed: t.seed,
-            dbh: t.dbh,
-            from: t.from,
-            to: t.to,
-            cut: t.cut.clone(),
-        };
-        for (k, n) in tree.nodes.iter().enumerate() {
-            if n.z >= part.from && n.z < part.to && part.off(k) < n.branches.len() {
-                let at = pose.position + pose.orientation * (DVec3::new(0.0, 0.0, n.z) - t.centre);
-                nodes.push((*id, at));
-            }
-        }
-    }
-    let Some(&(id, at)) = nodes
-        .iter()
-        .min_by(|a, b| (a.1 - me).length().total_cmp(&(b.1 - me).length()))
-    else {
+    let nearest = (c.kinds.iter())
+        .filter_map(|(id, kind)| {
+            let Kind::Solid(_) = kind else {
+                return None;
+            };
+            poses.get(id).map(|p| (*id, p.position))
+        })
+        .min_by(|a, b| (a.1 - me).length().total_cmp(&(b.1 - me).length()));
+    let Some((id, at)) = nearest else {
         return (DVec3::ZERO, me, Blow::None);
     };
     let up = at.normalize();
-    let aimed = c
-        .aim(at + up * 2.0, -up, 3.0)
-        .filter(|a| a.body == Some(id));
-    let aimed = aimed.unwrap_or(Aimed {
-        body: Some(id),
-        point: at,
-        distance: 0.0,
-        seen: c.drawn_at(),
-    });
-    (towards(me, at, 1.0), at, Blow::Part(aimed))
+    match c.aim(at + up * 2.0, -up, 3.0).filter(|a| a.body == Some(id)) {
+        Some(aimed) => (towards(me, at, 1.0), at, Blow::Part(aimed)),
+        None => (towards(me, at, 1.0), at, Blow::None),
+    }
 }

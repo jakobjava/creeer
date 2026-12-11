@@ -93,11 +93,6 @@ fn bounds(id: Option<EntityId>, kind: &Kind) -> Option<Bounds> {
                 (c, h, points, None)
             })
         }
-        Kind::Tree(part) => about(&mut part.hull.iter().copied(), 0.0).map(|(c, h)| {
-            let points =
-                id.map_or_else(std::sync::Arc::default, |id| shared_points(id, &part.hull));
-            (c, h, points, None)
-        }),
         Kind::Solid(sol) => {
             let spec: creeer_sim::solid::codec::SolidSpec =
                 creeer_math::codec::Reader::new(&sol.spec).get().ok()?;

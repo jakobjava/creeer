@@ -281,12 +281,13 @@ fn percentile(mut v: Vec<f64>, q: f64) -> f64 {
     v.get(i).copied().unwrap_or(0.0)
 }
 
-/// The rods of the felled trees' parts drawn this frame (their stems and branches).
+/// The solids of the felled trees drawn this frame (their stems and branches are born
+/// solids now, told as `Kind::Solid`).
 fn felled_rods(view: &PlanetView) -> usize {
     let c = &view.session.connection;
     let poses = c.poses();
     (c.kinds.iter())
-        .filter(|(id, k)| matches!(k, Kind::Tree(_)) && poses.contains_key(id))
+        .filter(|(id, k)| matches!(k, Kind::Solid(_)) && poses.contains_key(id))
         .count()
 }
 

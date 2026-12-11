@@ -6,14 +6,11 @@
 
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::tree_aim::{aim_points, segment_hit};
-use crate::tree_draw::{
-    Placing, TreeInstance, branches, felled_stem, standing_cut_stem, standing_tone,
-};
+use crate::tree_draw::{TreeInstance, standing_tone};
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::entity::Kind;
 use creeer_physics::world::shape::StaticShape;
 use creeer_sim::scatter::Cell;
-use creeer_sim::trees::{Forest, Part, Standing, Tree};
+use creeer_sim::trees::{Forest, Standing, Tree};
 use creeer_terrain::Terrain;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -41,14 +38,9 @@ pub struct TreeView {
     centre: DVec3,
     edits: (u64, usize),
     grown: BTreeMap<u64, Tree>,
-    felled: BTreeMap<(u16, u64, u64), Tree>,
     eye: DVec3,
     /// Last `(avatar_pos, felled_count)` at which static trunk collision boxes were pushed.
     trunks_at: (DVec3, usize),
-}
-
-fn felled_key(p: &creeer_net::entity::TreePart) -> (u16, u64, u64) {
-    (p.species, p.seed, p.dbh.to_bits())
 }
 
 impl TreeView {
@@ -64,28 +56,9 @@ impl TreeView {
             centre: DVec3::ZERO,
             edits: (u64::MAX, 0),
             grown: BTreeMap::new(),
-            felled: BTreeMap::new(),
             eye: DVec3::ZERO,
             trunks_at: (DVec3::splat(f64::NAN), usize::MAX),
         })
-    }
-
-    /// Keeps grown the trees of the felled parts `c` knows, and only those.
-    pub fn keep_felled(&mut self, c: &creeer_server::Connection) {
-        let parts: Vec<&creeer_net::entity::TreePart> = (c.kinds.values())
-            .filter_map(|k| match k {
-                Kind::Tree(p) => Some(p),
-                _ => None,
-            })
-            .collect();
-        let keys: std::collections::BTreeSet<_> = parts.iter().map(|p| felled_key(p)).collect();
-        self.felled.retain(|k, _| keys.contains(k));
-        for p in parts {
-            if let Some(species) = self.forest.species.get(usize::from(p.species)) {
-                (self.felled.entry(felled_key(p)))
-                    .or_insert_with(|| Tree::grow(species, p.seed, p.dbh));
-            }
-        }
     }
 
     /// Keeps the cells about the camera at `eye`, growing only very close trees for chopping.
@@ -164,53 +137,10 @@ impl TreeView {
                 continue;
             }
 
-            let stem = Tree::stem_only(species, t.dbh);
-            let tree = self.grown.get(&t.id).unwrap_or(&stem);
-            let to = felled.unwrap_or(tree.height);
-            let lean_turn =
-                creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve)
-                    * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
-            let at = Placing {
-                place: |p: DVec3| t.base + lean_turn * p,
-                turn: lean_turn,
-                species: t.species,
-                key: t.id,
-            };
-            standing_cut_stem(out, tree, to, &at);
-        }
-        let poses = c.poses();
-        for (id, kind) in &c.kinds {
-            let (Kind::Tree(p), Some(pose)) = (kind, poses.get(id).copied()) else {
-                continue;
-            };
-            let Some(species) = self.forest.species.get(usize::from(p.species)) else {
-                continue;
-            };
-            let part = Part {
-                species: p.species,
-                seed: p.seed,
-                dbh: p.dbh,
-                from: p.from,
-                to: p.to,
-                cut: p.cut.clone(),
-            };
-            let grown;
-            let tree = match self.felled.get(&felled_key(p)) {
-                Some(t) => t,
-                None => {
-                    grown = Tree::grow(species, p.seed, p.dbh);
-                    &grown
-                }
-            };
-            let (centre, turn) = (p.centre, pose.orientation);
-            let at = Placing {
-                place: |q: DVec3| pose.position + turn * (q - centre),
-                turn,
-                species: p.species,
-                key: u64::from(id.0) << 20,
-            };
-            felled_stem(out, tree, (p.from, p.to), &at, 0.0);
-            branches(out, tree, &part, &at, species, true, eye);
+            // Felled: the stump is its severed solid, drawn by `SolidView` from the
+            // `TreeCut.solid` bytes (notch faces and all); the falling stem and branches
+            // are solids of their own. No rod span is drawn here any more.
+            let _ = felled;
         }
     }
 
@@ -374,7 +304,6 @@ impl crate::planet_view::PlanetView {
             camera,
             (c.edits_generation, c.edits.log().len()),
         );
-        trees.keep_felled(c);
         if let Some(avatar) = c.avatar() {
             let felled_count = c.trees.values().filter(|t| t.felled).count();
             let moved = (avatar.position - trees.trunks_at.0).length_squared() > 4.0;

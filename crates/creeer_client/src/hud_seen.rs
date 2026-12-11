@@ -186,11 +186,6 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
                 aimed.standing = standing;
             }
         }
-        if let Some(Kind::Tree(tp)) = kind {
-            aimed.part = true;
-            let len = (tp.to - tp.from).max(0.0);
-            name = format!("felled log ({len:.1} m)");
-        }
         if let Some(Kind::Solid(sol)) = kind {
             aimed.part = true;
             aimed.mass = Some(sol.matter.mass);

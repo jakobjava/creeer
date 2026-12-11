@@ -37,10 +37,10 @@ fn frame_work_beside_felled_trees() {
         let edits = (c.edits_generation, c.edits.log().len());
         let keep = best(1, || {
             view.update(&terrain, me, edits);
-            view.keep_felled(c);
+            
         });
         let parts = (c.kinds.values())
-            .filter(|k| matches!(k, creeer_net::entity::Kind::Tree(_)))
+            .filter(|k| matches!(k, creeer_net::entity::Kind::Solid(_)))
             .count();
         let draw = best(5, || {
             let mut out = crate::physics_sandbox::PhysicsSnapshot::default();
@@ -51,7 +51,7 @@ fn frame_work_beside_felled_trees() {
         // it meets).
         let poses = c.poses();
         let rays: Vec<(DVec3, DVec3)> = (c.kinds.iter())
-            .filter(|(_, k)| matches!(k, creeer_net::entity::Kind::Tree(_)))
+            .filter(|(_, k)| matches!(k, creeer_net::entity::Kind::Solid(_)))
             .filter_map(|(id, _)| poses.get(id))
             .map(|p| (me + up * 1.6, (p.position - me - up * 1.6).normalize()))
             .chain([(me + up * 1.6, (DVec3::X - up * 0.3).normalize())])

@@ -99,7 +99,7 @@ impl SolidView {
     ) {
         let mut live = Vec::new();
         for (&tree_id, cut) in &conn.trees {
-            if cut.felled || cut.solid.is_empty() {
+            if cut.solid.is_empty() {
                 continue;
             }
             let Some((standing, _)) = trees.find_standing(tree_id) else {
@@ -110,7 +110,12 @@ impl SolidView {
             let species = &trees.forest().species[usize::from(standing.species)];
             let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
             if stale && let Some(solid) = decode_solid(&cut.solid) {
-                let paint = standing_paint(species, &standing, &solid);
+                let mut paint = standing_paint(species, &standing, &solid);
+                // A felled stump's top is its sever face (cut wood, drawn); only a
+                // standing stem's top continues into the trunk above (hidden cap).
+                if cut.felled {
+                    paint.open_top = false;
+                }
                 let cached = build_cached(solid, paint, h, arena);
                 self.standing.insert(tree_id, cached);
             }

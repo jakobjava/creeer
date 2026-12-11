@@ -287,7 +287,7 @@ impl PlanetSession {
                     }
                 }
                 // Drawn by `tree_view.rs` and `solid_view.rs`.
-                Kind::Tree(_) | Kind::Solid(_) => {}
+                Kind::Solid(_) => {}
                 Kind::Structure(frame) => {
                     let broken = c.broken.get(id);
                     // Built by hand (it has fastened joints, radius 0, or rectangular timber
