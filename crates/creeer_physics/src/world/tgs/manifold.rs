@@ -154,6 +154,7 @@ pub(super) fn build(
                     } else {
                         0.0
                     };
+                    let mut picked: Vec<(DVec3, DVec3, DVec3)> = Vec::new();
                     for uv in GRID {
                         let Some((foot, n)) = sampled_at(sampled, uv) else {
                             continue;
@@ -164,6 +165,37 @@ pub(super) fn build(
                         if n.dot(pa - foot) > 0.05 {
                             continue;
                         }
+                        picked.push((la, foot, n));
+                    }
+                    // Plus the deepest sampled vertex in each quadrant (the load point:
+                    // a pole swinging in its hole damps at its deepest rim point, which
+                    // the fixed grid can miss between corners).
+                    let mut deepest: [Option<(f64, usize)>; 4] = [None; 4];
+                    for (vi, &uv) in sampled.vertices.iter().enumerate() {
+                        let uv = [uv[0].clamp(0.0, 1.0), uv[1].clamp(0.0, 1.0)];
+                        let la = bilinear(&la_corners, st_weights(uv));
+                        let pa = ba.pos + ba.rot * la;
+                        let (foot, n) = sampled.feet[vi];
+                        let gap = n.dot(pa - foot);
+                        if gap > 0.05 {
+                            continue;
+                        }
+                        let q = usize::from(uv[0] >= 0.5) + 2 * usize::from(uv[1] >= 0.5);
+                        if deepest[q].is_none_or(|(g, _)| gap < g) {
+                            deepest[q] = Some((gap, vi));
+                        }
+                    }
+                    for entry in deepest.into_iter().flatten() {
+                        let vi = entry.1;
+                        let raw_uv = sampled.vertices[vi];
+                        let uv = [raw_uv[0].clamp(0.0, 1.0), raw_uv[1].clamp(0.0, 1.0)];
+                        let la = bilinear(&la_corners, st_weights(uv));
+                        if picked.iter().any(|(p, _, _)| (*p - la).length_squared() < 1e-12) {
+                            continue;
+                        }
+                        picked.push((la, sampled.feet[vi].0, sampled.feet[vi].1));
+                    }
+                    for (la, foot, n) in picked {
                         out.push(TgsContact::new(
                             a,
                             None,

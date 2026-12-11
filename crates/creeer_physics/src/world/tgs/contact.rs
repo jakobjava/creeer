@@ -345,7 +345,7 @@ impl TgsContact {
         // Rolling resistance: torque about each tangent axis, capped at the lever times
         // the resting-scale normal impulse (twice the warm seed), only while rolling
         // near-stick (a point contact: slip < 0.3 m/s and spin < 0.5 rad/s, a rolling
-        // pole's inception, not a turning blade's; a patch: slip < 0.02 m/s, as a log
+        // pole's inception, not a turning blade's; a patch: slip < 0.1 m/s, as a log
         // settles): sliding already dissipates by friction.
         let slip = (vrel - self.normal * self.normal.dot(vrel)).length();
         let wrel = tb[self.a].ang - self.b.map_or(DVec3::ZERO, |b| tb[b].ang);
@@ -353,7 +353,7 @@ impl TgsContact {
         let slip_ok = if self.roll_hertz.is_some() {
             slip < 0.3 && spin < 0.5
         } else {
-            slip < 0.02
+            slip < 0.1
         };
         if self.roll_e > 0.0 && self.jn > 0.0 && slip_ok {
             let cap = self.roll_e * self.jn.min(2.0 * self.jn_seed + 1e-9);
