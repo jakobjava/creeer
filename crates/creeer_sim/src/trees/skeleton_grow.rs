@@ -75,6 +75,7 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
         (dbh, base_r, flare_h, maturity),
         &mut rng,
     );
+    let anchors_before_leaders = anchors.len();
     let leaders = add_leaders(
         &mut branches,
         &mut anchors,
@@ -83,6 +84,11 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
         &spine_at,
         &mut rng,
     );
+    let leader_anchors = if leaders.is_empty() {
+        0
+    } else {
+        anchors.len() - anchors_before_leaders
+    };
     add_dead_stubs(
         &mut branches,
         species,
@@ -114,6 +120,7 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
         anchors,
         records,
         leader_azimuths: leaders.iter().map(|(_, az)| *az).collect(),
+        leader_anchors,
         spine: (0..=16usize)
             .map(|k| {
                 #[allow(clippy::cast_precision_loss)]

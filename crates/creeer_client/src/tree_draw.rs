@@ -324,8 +324,22 @@ pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(
 ) {
     let frac = debarked.clamp(0.0, 1.0);
     let split = from + (to - from) * frac;
+    // Above a crown split the stem is its leader tubes (`tree_canopy::branches` draws
+    // them); the centreline pole ends at the trunk limb's top.
+    let top_z = match &tree.skeleton {
+        Some(skel) if !skel.leader_azimuths.is_empty() => skel
+            .branches
+            .first()
+            .and_then(|trunk| trunk.nodes.last())
+            .map_or(to, |n| {
+                n.pos.z * (tree.height / skel.height.max(1.0)).clamp(0.70, 1.45)
+            })
+            .min(to),
+        _ => to,
+    };
     // On the centreline at surface radii (the skeleton stem), segments per ring height.
     let draw_span = |out: &mut PhysicsSnapshot, a: f64, b: f64, made: Made, salt: u64| {
+        let b = b.min(top_z);
         if b - a < 0.02 {
             return;
         }

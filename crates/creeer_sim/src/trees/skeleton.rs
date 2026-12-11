@@ -103,6 +103,9 @@ pub struct Skeleton {
     /// Crown-split leaders' azimuths (rad), parallel to the order-0 branches after the
     /// trunk: the azimuths `skeleton_crown::bough_base` chooses by. Empty when unsplit.
     pub leader_azimuths: Vec<f64>,
+    /// How many leading `anchors` hang on those leaders (0 when unsplit): the felled
+    /// crown draws its leaves there when the part spans above the split.
+    pub leader_anchors: usize,
     /// Centreline samples of the un-split spine, base to top (17 points, `z` from 0 to `height`):
     /// the stem's line above a crown split, where the trunk branch has ended.
     pub spine: Vec<DVec3>,

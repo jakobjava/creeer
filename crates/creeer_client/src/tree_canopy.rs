@@ -60,6 +60,73 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
         creeer_sim::trees::skeleton::instance_scale(species, skel, tree.dbh)
     });
     let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
+    // Crown-split leaders (order 0 past the trunk): the standing tree above the split is
+    // these tubes, not the spine pole — draw them (clipped to this part) with their leaves,
+    // or above-split boughs float beside a pole no standing tree has.
+    if let Some(skel) = &tree.skeleton {
+        for (li, leader) in skel
+            .branches
+            .iter()
+            .skip(1)
+            .filter(|l| l.order == 0)
+            .enumerate()
+        {
+            let key = at.key * 4096 + 16 + li as u64;
+            for w in leader.nodes.windows(2) {
+                let (a, b) = (scale_pt(w[0].pos), scale_pt(w[1].pos));
+                let (lo, hi) = (a.z.min(b.z), a.z.max(b.z));
+                if hi < part.from || lo > part.to {
+                    continue;
+                }
+                // Clip the segment to the part's span (lerp on z).
+                let clip = |p: DVec3, q: DVec3, z: f64| -> DVec3 {
+                    let span = (q.z - p.z).abs();
+                    if span < 1e-12 {
+                        p
+                    } else {
+                        p.lerp(q, ((z - p.z) / (q.z - p.z)).clamp(0.0, 1.0))
+                    }
+                };
+                let a2 = if a.z < part.from {
+                    clip(a, b, part.from)
+                } else {
+                    a
+                };
+                let b2 = if b.z > part.to {
+                    clip(a, b, part.to)
+                } else {
+                    b
+                };
+                rod(
+                    &mut out.things,
+                    at,
+                    (a2, b2),
+                    (
+                        (w[0].radius * r_scale).max(0.004),
+                        (w[1].radius * r_scale).max(0.003),
+                    ),
+                    Made::Log(at.species),
+                    key,
+                );
+            }
+        }
+        for anchor in &skel.anchors[..skel.leader_anchors] {
+            let p = scale_pt(anchor.pos);
+            if p.z < part.from || p.z > part.to {
+                continue;
+            }
+            let centre = (at.place)(p);
+            let yaw = det::atan2(anchor.dir.y, anchor.dir.x);
+            out.foliage.push(Foliage {
+                centre,
+                turn: up_the_stem(at.turn) * DQuat::from_rotation_y(yaw),
+                half: DVec3::splat(0.45 * anchor.size * r_scale).max(DVec3::splat(0.26)),
+                mass: if tiers { Mass::Tier } else { Mass::Clump },
+                species: at.species,
+                lod: lod_for_distance((centre - eye).length()),
+            });
+        }
+    }
     // Flat branch index of each node's first branch (records order).
     let mut starts: Vec<usize> = Vec::with_capacity(tree.nodes.len());
     let mut acc = 0usize;
@@ -176,5 +243,100 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             species: at.species,
             lod: lod_for_distance((centre - eye).length()),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tree_draw::Placing;
+    use creeer_math::glam::DQuat;
+    use creeer_sim::trees::{Part, Tree};
+
+    #[test]
+    fn felled_split_crown_keeps_its_leaders() {
+        // REVIEW-4 #3: above the crown split the standing tree is its leader tubes, not
+        // the spine pole the felled stem drew — felled, those order-0 leaders (and the
+        // leaves on them) must still be drawn, or boughs float beside a pole no standing
+        // tree has.
+        let species = creeer_sim::trees::species::load(&crate::content::data()).expect("species");
+        let (idx, sp) = species
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.form.crown_split < 0.94)
+            .expect("a splitting species");
+        let tree = Tree::grow(sp, 42, 0.5);
+        let skel = tree.skeleton.as_ref().expect("grown skeleton");
+        assert!(!skel.leader_azimuths.is_empty(), "split leaders present");
+        assert!(skel.leader_anchors > 0, "leader anchors present");
+        let (r_scale, h_scale) = creeer_sim::trees::skeleton::instance_scale(sp, skel, tree.dbh);
+        let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
+        let trunk_top = skel.branches[0].nodes.last().expect("trunk").pos.z * h_scale;
+        let part = Part {
+            species: idx as u16,
+            seed: 42,
+            dbh: tree.dbh,
+            from: trunk_top - 0.5,
+            to: tree.height,
+            cut: Vec::new(),
+        };
+        let mut snap = PhysicsSnapshot::default();
+        let at = Placing {
+            place: |p: DVec3| p,
+            turn: DQuat::IDENTITY,
+            species: idx as u16,
+            key: 7,
+        };
+        branches(
+            &mut snap,
+            &tree,
+            &part,
+            &at,
+            sp,
+            true,
+            DVec3::new(0.0, 0.0, 1.0),
+        );
+
+        // Leader tube segments: every leader segment inside the span is drawn (its
+        // midpoint is some rod's centre).
+        let leaders: Vec<_> = skel
+            .branches
+            .iter()
+            .skip(1)
+            .filter(|l| l.order == 0)
+            .collect();
+        assert!(!leaders.is_empty());
+        let mut drawn = 0usize;
+        let mut expected = 0usize;
+        for leader in &leaders {
+            for w in leader.nodes.windows(2) {
+                let (a, b) = (scale_pt(w[0].pos), scale_pt(w[1].pos));
+                if b.z < part.from || a.z > part.to {
+                    continue;
+                }
+                expected += 1;
+                let mid = 0.5 * (a + b);
+                if snap
+                    .things
+                    .iter()
+                    .any(|th| (th.centre - mid).length() < 0.08)
+                {
+                    drawn += 1;
+                }
+            }
+        }
+        assert_eq!(
+            drawn, expected,
+            "leader segments drawn {drawn} of {expected} above the split"
+        );
+
+        // Leaves on the leaders: a foliage cluster near an in-span leader anchor.
+        let anchor_hit = skel.anchors[..skel.leader_anchors].iter().any(|a| {
+            let p = scale_pt(a.pos);
+            p.z >= part.from
+                && p.z <= part.to
+                && snap.foliage.iter().any(|f| (f.centre - p).length() < 0.35)
+        });
+        assert!(anchor_hit, "foliage hangs on a leader above the split");
     }
 }
