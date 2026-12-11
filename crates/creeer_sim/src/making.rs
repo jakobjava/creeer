@@ -86,13 +86,19 @@ pub fn knap(piece: &mut Piece, breaks: &Breaks, energy: f64) -> Option<Broken> {
         })
     } else {
         let mut flake = Piece::solid(&piece.material, piece.density, Form::Lump { size });
-        flake.edge = Some(Edge {
-            angle: FLAKE_ANGLE,
-            length: size.x,
-            radius,
-        });
+        flake_edge(&mut flake, breaks);
         Broken::Flake(flake)
     })
+}
+
+/// Gives `flake` (a lump of a rock that `breaks`) the edge knapping leaves on a flake: its
+/// length along the flake's long side, as sharp as the rock's grain lets it be.
+pub fn flake_edge(flake: &mut Piece, breaks: &Breaks) {
+    flake.edge = Some(Edge {
+        angle: FLAKE_ANGLE,
+        length: flake.form.extents()[0],
+        radius: (0.5 * breaks.grain).max(SHARPEST),
+    });
 }
 
 fn scaled(form: Form, s: f64) -> Form {

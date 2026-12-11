@@ -147,7 +147,7 @@ pub(super) fn standing_stem_solid(
     cut_z: f64,
     existing: Option<&creeer_sim::trees::Cut>,
 ) -> SolidBody {
-    let cut_top = (cut_z + 1.3).min(grown.height).max(2.2).min(grown.height);
+    let cut_top = creeer_sim::trees::chop::struck_stem_top(cut_z, grown.height);
     // The skeleton's own centreline and mean surface radii (bow, gnarl, root flare): the
     // promoted stem is the drawn trunk, cut by the notch — the first strike changes nothing
     // visible but the notch (LAWS law 4, deviation tested in creeer_sim::trees::tests).

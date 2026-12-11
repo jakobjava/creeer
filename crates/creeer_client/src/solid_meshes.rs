@@ -93,9 +93,19 @@ pub(crate) fn solid_to_meshes(
     let ring_lines = 1.0 / paint.ring_width_m.max(0.0005);
     let (mut cut, mut natural) = (MeshData::default(), MeshData::default());
     let mut bark_faces: Vec<BarkFace> = Vec::new();
+    // A standing stem's top end (the plane its highest vertices lie in) carries on as the
+    // drawn trunk: not drawn.
+    let open_top = paint.open_top.then(|| {
+        (solid.cells().iter())
+            .flat_map(|c| c.vertices.iter().map(|v| v.z))
+            .fold(f64::NEG_INFINITY, f64::max)
+    });
+    let is_open_top = |face: &creeer_sim::solid::ConvexFace| {
+        open_top.is_some_and(|top| face.normal.z > 0.999 && (face.offset - top).abs() < 1e-6)
+    };
     for cell in solid.cells().iter() {
         for face in &cell.faces {
-            if face.ring.len() < 3 {
+            if face.ring.len() < 3 || is_open_top(face) {
                 continue;
             }
             match face.surface {

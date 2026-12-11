@@ -60,6 +60,10 @@ pub struct PlanetView {
     pub walking: bool,
     /// Seen from the avatar's eyes (G2.10: building is done in first person), or from behind.
     pub first_person: bool,
+    /// Left click held after it began a swing: it swings again as each swing ends, until
+    /// let go (the user, 2026-12-11: "hold left click and swing continuously like in
+    /// minecraft").
+    pub swing_held: bool,
     /// Whether the inventory window is shown (G1.6a), and what lies loose about (G1.6c).
     pub inventory: bool,
     pub loose: Option<crate::loose_view::LooseView>,
@@ -144,6 +148,7 @@ impl PlanetView {
             session,
             walking: false,
             first_person: true,
+            swing_held: false,
             inventory: false,
             holding: crate::holding::Holding::default(),
             shift: false,
@@ -336,8 +341,9 @@ impl PlanetView {
                     self.session.connection.strike_tree(tree, z, Some(aimed))
                 }
                 Some((.., aimed)) => self.session.connection.strike(aimed),
-                None => {}
+                None => return,
             }
+            self.swing_held = true;
             return;
         }
         let dir = camera.forward();

@@ -13,7 +13,7 @@ use creeer_sim::strike;
 fn a_blow_on_a_standing_tree_is_told_with_its_wood() {
     let mut w = world();
     let ada = w.avatar_of("ada");
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     let (t, tree) = super::trees_tests::a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);

@@ -126,6 +126,13 @@ impl Running {
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
+            // Left click held on a swing: the next blow as soon as the last one is done.
+            if planet.swing_held
+                && planet.mech.left_held
+                && planet.session.connection.ready_to_swing()
+            {
+                planet.use_tool(&self.camera);
+            }
             for cmd in planet.mech.queue.drain(..) {
                 planet.session.command(cmd);
             }

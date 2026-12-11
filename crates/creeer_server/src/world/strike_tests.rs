@@ -20,7 +20,7 @@ fn axe_and_crate() -> (ServerWorld, EntityId, EntityId) {
     let ground = w.ground_under(centre + east * 1.3);
     w.apply(&Command::Crate(ground + up * 0.55), None).unwrap();
     let id = *w.ids().last().unwrap();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     wait(&mut w, ada, 60);
     (w, ada, id)
 }
@@ -308,7 +308,7 @@ fn no_note_totals_work_or_weighs_an_outcome() {
     }
     let mut w = world();
     let ada = w.avatar_of("ada");
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     let (t, tree) = super::trees_tests::a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);

@@ -6,6 +6,7 @@ use super::tools_items_tests::{held_swing, log_and_ada, strike_once};
 
 use super::trees_tests::wait;
 
+use super::tools_items_tests::steel_axe;
 use super::*;
 
 use creeer_net::message::Target;
@@ -24,7 +25,7 @@ fn a_swapped_tool_does_not_change_a_swing_already_begun() {
     let run = |swap: bool| -> f64 {
         let (mut w, ada, id, at, _way) = log_and_ada();
 
-        w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+        steel_axe(&mut w, ada);
 
         wait(&mut w, ada, 30);
 
@@ -195,7 +196,7 @@ fn a_blunt_stick_cannot_chip_chert() {
 
     w.apply(&Command::Drop, Some(ada)).unwrap();
 
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    steel_axe(&mut w, ada);
 
     wait(&mut w, ada, 30);
 

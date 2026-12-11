@@ -32,8 +32,9 @@ impl ServerWorld {
         if !(height.is_finite() && (0.05..grown.height).contains(&height)) {
             return Err("not on its stem".into());
         }
-        // Blows go into its cut, once begun.
-        let z = self.trees.cuts.get(&tree).map_or(height, |c| c.z);
+        // A blow lands where it is aimed, as an axe in the world does: wood comes out there,
+        // not in a notch begun elsewhere (the user, 2026-12-11).
+        let z = height;
         let point = standing.base + standing.turn * DVec3::new(0.0, 0.0, z);
         let i = self.index(by).ok_or("no such avatar")?;
         let centre = self.world.bodies[i].structure.position[0];

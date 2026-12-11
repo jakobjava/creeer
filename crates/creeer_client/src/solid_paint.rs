@@ -119,6 +119,10 @@ pub(crate) struct SolidPaint {
     pub ring_width_m: f32,
     pub sapwood_m: f32,
     pub bark_m: f32,
+    /// A standing stem's lower solid: its top end is where the drawn trunk carries on, not a
+    /// cut, so it is not drawn (its corners stood a hair proud of the trunk above as a tan
+    /// ring, the user's play 2026-12-11).
+    pub open_top: bool,
     /// Instance material and overlay heat of the bark / cut / natural meshes.
     pub bark_material: Material,
     pub bark_heat: Option<f32>,

@@ -230,7 +230,7 @@ pub(crate) fn notched_tree_upper(
     cz: f64,
     eye: DVec3,
 ) {
-    let cut_top = (cz + 1.3).min(tree.height).max(2.2).min(tree.height);
+    let cut_top = creeer_sim::trees::chop::struck_stem_top(cz, tree.height);
     if cut_top >= tree.height - 0.05 {
         return;
     }

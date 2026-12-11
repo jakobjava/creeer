@@ -166,7 +166,10 @@ impl ServerWorld {
             self.lay_wood_chips(&material_name, density, removed_mass, hit_world);
         }
 
-        let count = self.commit_solid(id, solid, Some(cut_msg));
+        // A chip split off after the cut: told as the whole shape (one cut message follows one
+        // revision).
+        let told = outcome.chips.is_empty().then_some(cut_msg);
+        let count = self.commit_solid(id, solid, told);
         let msg = match (outcome.kind, count) {
             (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
             (WorkKind::Cleave, _) => "split deepening along grain".into(),

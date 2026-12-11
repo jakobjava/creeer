@@ -114,7 +114,7 @@ pub(super) fn chop(
 pub(super) fn feller() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
     let mut w = world();
     let ada = w.avatar_of("ada");
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     let (t, tree) = a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     (w, ada, t, tree, east)

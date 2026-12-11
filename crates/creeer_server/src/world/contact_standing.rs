@@ -122,8 +122,10 @@ impl ServerWorld {
             .or_insert_with(|| creeer_sim::trees::Cut::at(z));
         // Cumulative gained depth on this azimuth (the Cut summary stores its volume):
         // the delta is the segment-volume difference, so replay inverts it at `r_z`.
+        // Only a notch at this blow's height counts: a blow elsewhere on the stem begins its own.
         let g_before = existing
             .as_ref()
+            .filter(|c| (c.z - z).abs() < r_z)
             .map(|c| {
                 c.notches(r_z)
                     .iter()
@@ -140,7 +142,9 @@ impl ServerWorld {
         if vol_delta > 0.0 {
             cut_entry.chop(azimuth, vol_delta);
         }
-        let cut_snap = cut_entry.clone();
+        // It goes over where this blow left too little wood, whichever notch that is.
+        let mut cut_snap = cut_entry.clone();
+        cut_snap.z = z;
         self.trees.log.push(tree);
 
         // Spawn exact mass-conserving chips or bark strip from what was removed.

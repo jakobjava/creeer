@@ -233,7 +233,7 @@ fn an_axe_cuts_a_built_pole_through() {
     let (mut w, ada, _, above, at) = crossed(true);
     fasten(&mut w, ada, above, at, "nail_100").expect("begins");
     wait(&mut w, ada, 400);
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     let bodies = w.world.bodies.len();
     for _ in 0..60 {
         let i = w.index(above).expect("built");

@@ -140,6 +140,23 @@ impl Connection {
         creeer_net::message::Command::Strike { target, started }
     }
 
+    /// Whether this player's next swing would begin now: the previous one's span and the
+    /// send buffer past (as `command_swing` gates it), so a held button swings again as soon
+    /// as the server takes it, and never sends a swing it refuses.
+    pub fn ready_to_swing(&self) -> bool {
+        let own = self.predicted.as_ref().and_then(|p| p.tick());
+        let (Some(tick), Some(avatar)) = (own, self.welcome.as_ref().map(|w| w.avatar)) else {
+            return false;
+        };
+        let span = (self.captured_swings.get(&avatar))
+            .map_or(creeer_sim::strike::CYCLE, |c| c.swing.span());
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // ticks in a span
+        let span = (span * f64::from(creeer_net::channel::TICK_RATE)) as u32;
+        #[allow(clippy::cast_possible_truncation)] // the buffer is a few ticks
+        let buffer = creeer_net::predict::MOST_BUFFER as u32;
+        !(self.swings.get(&avatar)).is_some_and(|old| tick.saturating_sub(*old) < span + buffer)
+    }
+
     /// How long ago character `id` began the swing it is in (s), as it is drawn: the player's
     /// own avatar at its own tick, any other a little in the past; none past its span (its
     /// captured swing's, else the cycle).
