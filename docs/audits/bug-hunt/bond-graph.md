@@ -213,3 +213,34 @@ not reported as missing.
 - `apply` volume accounting is exact-delta with sliver dust inside it
   (`ops.rs:109-116`, `settle_slivers` 255-280), severing moves no volume, and
   geometric cuts clear the severed set before renumbering matters.
+
+## Verification
+
+Independently re-traced 2026-12-11 (read-only, no compiling). Verdicts use the
+strict reachable-game-state test: a defect only reachable when a future caller
+misuses an API is UNREACHABLE, however correct in isolation.
+
+| # | Verdict | Reason (file:line) |
+|---|---|---|
+| 1 | UNREACHABLE | Mechanism true — `severed` is transient/excluded from spec (`solid/mod.rs:183`, `solid/codec.rs:357-379`: `spec()` omits it, `from_spec` starts empty) and a single-component commit stores the clone retaining it (`solid/bonds.rs:156-157`, `world/solids.rs:299-320`; `recenter` never clears it, `solid/body.rs:66-98`). But the only production applier of a bare `Sever` is the dead-until-W3-9 helper (`world/solids_sever.rs:17,36-49`), fed exclusively by tick severances that are returned only when they split the graph (`solid/bonds_tick.rs:101-103,110-112`); fragments are then rebuilt via `from_cells` with an empty severed set (`solid/bonds.rs:163-164`). No other caller applies `Sever` (grep: tests only). The report itself concedes this is latent. |
+| 2 | UNREACHABLE | Mechanism true — `apply(Sever)` marks any pair, `changed: true`, revision +1, no validation (`solid/ops.rs:32-40`, `solid/bonds.rs:91-94`). Reachable only via the same tick helper, which applies tick-derived real bonds (pairs taken from `bonds()`, `world/solids_sever.rs:36-45`). A bogus pair requires a caller that does not exist; the client only ever receives cuts the server applied (`world/solids.rs:310-315`), and server cuts are geometric (`solid/work/sizing.rs` plan paths). |
+| 3 | UNREACHABLE | Mechanism verified for an unbounded plane: `plane_slab` never checks point finiteness and floors negative kerf to 2 µm (`solid/ops_planes.rs:56-63`); NaN distances make `split_cell` return the whole cell as "in" and `Empty` as "out" for every plane (`solid/clip.rs:209-216`), so `subtract_k` books the whole cell as removed (`solid/subtract.rs:43-73`). But every production `Plane` builder is bounded (`extent: Some`) with point and extent centre derived from the same finite hit/blade point (`solid/work/sizing.rs:103-139,235-243`, `world/mech_saw.rs:62-91`) — a NaN centre makes the AABB NaN and `overlaps_box` false for all cells, a no-op (`solid/clip.rs:170-178`, `solid/ops.rs:149-154`); decoders refuse non-finite vectors and kerf (`solid/codec.rs:199-202`, `creeer_math/codec/impls.rs:27-30`). Negative kerf alone only floors to a 2 µm kerf. The report's own text ("today cuts are built server-side from finite ray hits") confirms no live path. |
+| 4 | CONFIRMED (perf part); u16-wrap sub-claim UNREACHABLE | `coalesce_cells` stops at `MAX_VISUAL_CELLS` only while convex merges succeed and otherwise exits above the cap (`solid/shapes.rs:146-162`; the cap is documented soft at `solid/mod.rs:47-48`). Ordinary play reaches >48 cells: a bore through one convex cell splits it into per-plane outside slabs whose pairwise unions are nonconvex at the hole corners, so `try_merge_convex` refuses them (`solid/subtract.rs:27-74`, `solid/shapes.rs:164-210`); repeated bores/peels on a promoted solid are normal player work, and every commit re-derives bonds over all cell pairs (`world/solids.rs:294`, `solid/bonds.rs:104-136`) — work grows ~n² with no hard bound (LAWS 11). Magnitude not re-benched (no-compile run; ADR-0059's 0.45 ms at 48 cells includes the tick sweep, and far-apart pairs reject on the bbox at `solid/bonds.rs:246`). The 65536 wrap (`solid/bonds.rs:112-113`) needs >65535 non-merging cells or a crafted spec (decode bound is bytes-only, `solid/codec.rs:328` with `creeer_math/codec.rs:287-293`); no honest game path approaches it. |
+| 5 | UNREACHABLE | The drop sites are as described (`world/solids/build.rs:18-24`, `solid/hulls.rs:19-23,50-54` `filter_map`, `world/solids.rs:343-347` `continue`, `:324-325` remove) and no dust is laid for a dropped fragment. But both `None` triggers are unreachable in shipped data: the mass gate needs volume < 1e-4/420 ≈ 2.4e-7 m³ at the lightest pack density (`data/materials/engineering.ron:259`, 420 kg/m³), below the `MIN_CELL_VOL` 5e-7 m³ invariant every clipped/decoded cell satisfies (`solid/clip.rs:75-77`, `solid/codec.rs:301`); post-settle cells are ≥2e-6 m³ (`solid/ops.rs:255-259`). The hull path misreads the eps: `Hull::new`'s flat tolerance is *relative* (1e-9 × diagonal, `creeer_physics/src/world/hull.rs:64,79`), so a ≥MIN_CELL_VOL flat failure needs a ≳12.6 m plate — no clip sliver qualifies. The invented-material pack's minimum density is 950 kg/m³ (`tests/packs/law2/invented/materials/invented.ron`). |
+| 6 | KNOWN | Dead and diverged, as described: the save copy builds straight-axis rings with analytic `radius(h)` and a straight-axis notch point (`save/solids.rs:71-124`), the runtime twin uses skeleton rings/`centreline_at`/`surface_radius` (`world/spawn.rs:144-194`), and grep finds no caller of the save copy (runtime uses the spawn twin: `world/spawn.rs:80`, `world/contact_standing.rs:51`). Already recorded and planned: `docs/plans/W3-8-legacy-delete.md:33,43` maps both copies (runtime deleted, save copy becomes the pre-v18 migration). Not a live failure today; the stale "runtime callers delegate to this single implementation" comment (`save/solids.rs:66-70`) is the remaining hazard. |
+| 7 | UNREACHABLE | Mechanism true: `from_spec` copies grain verbatim (`solid/codec.rs:370-381`) vs constructors' `norm_grain` (`solid/mod.rs:221,242,300-304`), and a zero grain prices every face cross-grain (`solid/bonds.rs:231-239`). But every honest writer normalizes: solids are only built via `from_base`/`from_cells` and `spec()` copies the stored field (`solid/codec.rs:357-367`), so a zero/non-unit grain needs crafted save/network bytes or a hand-built `SolidSpec` — no reachable game state produces one. |
+
+### Confirmed, ranked by what a player notices first
+
+1. **#4 (perf part)** — a heavily worked solid (repeated boring/peeling) crosses the
+   soft 48-cell cap because coalescing only merges convex unions, and every
+   subsequent commit pays all-pairs bond derivation (`solid/bonds.rs:104-136`
+   via `world/solids.rs:294`). The player-visible symptom is growing per-blow
+   hitch on that solid (LAWS 11); the exact crossover and cost need a bench
+   (this verification ran no builds). The 65536-key wrap bundled into the same
+   finding is not reachable in play.
+
+No other finding survives re-tracing as a reachable failure. #1/#2/#3/#7 are
+real API-level defects whose only current callers are guarded, test-only, or
+decode-checked; #5's two triggers are both below invariants the clip/decode
+paths already enforce; #6 is already planned work (W3-8).
