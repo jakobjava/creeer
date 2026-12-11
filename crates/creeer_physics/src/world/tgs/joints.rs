@@ -183,7 +183,7 @@ impl TgsJoint {
             // (measured on W3-7's bonded crown: twigs at 60+ rad/s of reported spin
             // with frozen orientation, the turn-redo machinery chasing both).
             let lock_perp = cone.is_some_and(|c| c <= 0.0);
-            let lock_twist = twist.is_some_and(|(lo, hi)| lo == hi);
+            let lock_twist = twist.is_some_and(|(lo, hi)| (lo - hi).abs() <= 1e-12);
             if lock_perp || lock_twist {
                 let (u1, u2) = ax_a.any_orthonormal_pair();
                 let mut axes: [DVec3; 3] = [DVec3::ZERO; 3];
