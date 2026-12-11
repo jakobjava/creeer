@@ -49,10 +49,22 @@ impl ServerWorld {
         let solid = self.solids.standing.entry(tree).or_insert_with(|| {
             super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
         });
-        // From behind the aimed point, along the look: a point a hand's breadth inside
-        // the solid's true surface still casts from clear air outside it.
-        let ray_origin = aimed_local - way_local * 0.6;
-        let Some(hit) = solid.raycast(ray_origin, way_local, 2.0) else {
+        // The drive azimuth: the look's horizontal component in the stem frame, falling
+        // back to squarely into the aimed face when the look is near-vertical. The cast
+        // and the wedge both follow it (see the cast below).
+        let facing = (aimed_local - grown.centreline_at(z))
+            .reject_from(DVec3::Z)
+            .normalize_or(DVec3::X);
+        let drive_dir = way_local.reject_from(DVec3::Z).normalize_or(-facing);
+        // From behind the aimed point, along the look's azimuth at the aimed height: a
+        // point a hand's breadth inside the solid's true surface still casts from clear
+        // air outside it. (The look's full pitch would migrate the entry point down the
+        // ray blow by blow as the groove deepens, and the groove would dive below the
+        // aimed height instead of deepening there — measured: the section at the aimed
+        // height froze at 98% after five blows. The swing's azimuth is what finds the
+        // face; its pitch is the arm's arc, not the groove's direction.)
+        let ray_origin = aimed_local - drive_dir * 0.6;
+        let Some(hit) = solid.raycast(ray_origin, drive_dir, 2.0) else {
             // Reached, but no wood along the look: say so, never silently nothing.
             self.note(by, "no wood there: the swing missed the stem".into());
             return None;
@@ -63,7 +75,11 @@ impl ServerWorld {
         let from_dir = (hit.point - centre_pt)
             .reject_from(DVec3::Z)
             .normalize_or(-way_local.reject_from(DVec3::Z).normalize_or(DVec3::X));
-        let horiz = DVec3::Z.cross(from_dir).normalize_or(DVec3::Y);
+        // The wedge drives along the same azimuth the cast followed: the penetration
+        // the contact law sizes is the edge driving into the face, along its azimuth
+        // (a grazing azimuth still glances or peels, as `apply_contact` judges it
+        // against the hit's normal).
+        let horiz = DVec3::Z.cross(drive_dir).normalize_or(DVec3::Y);
         let edge_local = if turned { DVec3::Z } else { horiz };
         // The member struck, told with the blow so it sounds on its wood (the stem about
         // the blow on its centreline, 0.8 m each way, at the solid's surface radius).
@@ -81,7 +97,7 @@ impl ServerWorld {
             profile: locked.profile,
             hardness_pa: locked.hardness_pa,
             friction,
-            aim_dir: way_local,
+            aim_dir: drive_dir,
             edge_dir: edge_local,
             energy_j: energy,
             impulse_n_s: swing.mass * swing.speed,
@@ -106,11 +122,13 @@ impl ServerWorld {
                 return Some((standing.base + leaned_turn * hit.point, member));
             }
         };
+        // Depth gained along the struck face's azimuth, cast squarely at it from the
+        // hit (outside the groove mouth, through it to its back wall).
         let depth_after = solid
-            .raycast(ray_origin, way_local, 2.0)
+            .raycast(hit.point + from_dir * 0.6, -from_dir, 2.0)
             .map_or(2.0 * r_surf, |h| {
-                let after_proj = h.point.dot(from_dir)
-                    - grown.centreline_at(h.point.z).dot(from_dir);
+                let after_proj =
+                    (h.point - grown.centreline_at(h.point.z)).dot(from_dir);
                 (before_proj - after_proj).clamp(0.0, 2.0 * r_surf)
             });
         let sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
