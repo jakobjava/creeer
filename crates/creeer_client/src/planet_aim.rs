@@ -221,3 +221,7 @@ impl PlanetView {
         self.send(Command::Grab(tgt));
     }
 }
+
+#[cfg(test)]
+#[path = "planet_aim_tests.rs"]
+mod tests;
