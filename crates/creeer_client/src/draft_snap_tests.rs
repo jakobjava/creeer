@@ -235,6 +235,64 @@ fn a_body_in_front_of_the_slot_blocks_ray_capture() {
 }
 
 #[test]
+fn no_guide_shape_computed_when_nothing_is_staked() {
+    // Carrying a solid with nothing staked must not decode/replay its spec every
+    // frame just to learn a guide shape nobody will use: the jig asks only when
+    // a folio is staked and snapping.
+    let body = creeer_sim::solid::SolidBody::from_base(
+        creeer_sim::solid::SolidBase::Box {
+            half: DVec3::new(1.357, 0.12, 0.06),
+            surface: creeer_sim::solid::clip::FaceSurface::CutWood,
+        },
+        "oak",
+        600.0,
+        Some(DVec3::X),
+    );
+    let spec = body.spec();
+    let revision = spec.revision;
+    let mut w = creeer_math::codec::Writer::new();
+    creeer_math::codec::Encode::encode(&spec, &mut w);
+    let bytes = w.finish();
+    let kind = Kind::Solid(creeer_net::entity::SolidEntity {
+        spec: bytes.clone(),
+        revision,
+        matter: creeer_net::entity::Matter {
+            mass: 14.0,
+            friction: 0.6,
+            restitution: 0.1,
+            surface: [1e9, 0.3, 0.002],
+            predicted: false,
+            colour: None,
+        },
+    });
+    let mut drafting = Drafting::default();
+    assert!(
+        drafting.guide_shape_for(&kind).is_none(),
+        "nothing staked: no guide shape"
+    );
+    assert!(
+        !crate::held_load::solid_bounds_is_cached(&bytes),
+        "and the spec was never decoded (unique extents: no other test warms it)"
+    );
+    // Staked but snapping off: still nothing.
+    drafting.staked = Some(crate::draft_site::StakedFolio {
+        origin: Frame64::IDENTITY,
+        active_sheet: None,
+        snapping: false,
+    });
+    assert!(drafting.guide_shape_for(&kind).is_none());
+    drafting.staked.as_mut().expect("staked").snapping = true;
+    let got = drafting
+        .guide_shape_for(&kind)
+        .expect("staked and snapping");
+    assert!(
+        (got.3 - 2.714).abs() < 1e-9,
+        "length along the long axis: {got:?}"
+    );
+    assert!(crate::held_load::solid_bounds_is_cached(&bytes));
+}
+
+#[test]
 fn ray_to_segment_hits_midair_rail() {
     let (t, pt, d) = ray_to_segment(
         DVec3::new(0.0, 1.5, 2.0),

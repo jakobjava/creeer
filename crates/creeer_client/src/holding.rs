@@ -359,7 +359,7 @@ impl Holding {
             && let Some((part_centre, part_half, local_long, part_len)) = connection
                 .kinds
                 .get(&load)
-                .and_then(crate::held_load::guide_shape)
+                .and_then(|kind| draft.guide_shape_for(kind))
         {
             let eye = reach::eye(avatar.position, up);
             if let Some((sc, st, id)) = draft.snap_hold(

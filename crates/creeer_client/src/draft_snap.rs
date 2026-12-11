@@ -34,6 +34,18 @@ const REACH_MARGIN: f64 = 0.35;
 const SECTION_TOLERANCE: f64 = 0.02;
 
 impl Drafting {
+    /// The held part's guide shape for the jig, but only when a folio is staked
+    /// and snapping: with nothing staked there is no slot to guide into, and
+    /// computing the shape (for a solid, decoding its spec) every frame while
+    /// carrying anything was pure waste. `None` = no jig this frame.
+    pub fn guide_shape_for(&self, kind: &Kind) -> Option<(DVec3, DVec3, DVec3, f64)> {
+        let staked = self.staked.as_ref()?;
+        if !staked.snapping {
+            return None;
+        }
+        crate::held_load::guide_shape(kind)
+    }
+
     /// Lets go of the engaged slot (the part changed, was braced/fine-placed, or the
     /// player steered it away past the release radius).
     pub fn clear_engaged(&mut self) {
