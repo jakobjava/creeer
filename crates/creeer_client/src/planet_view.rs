@@ -60,8 +60,6 @@ pub struct PlanetView {
     pub walking: bool,
     /// Seen from the avatar's eyes (G2.10: building is done in first person), or from behind.
     pub first_person: bool,
-    /// The tool the player asked to hold (G1.4c), by its index in the tools' table.
-    pub wielding: Option<u8>,
     /// Whether the inventory window is shown (G1.6a), and what lies loose about (G1.6c).
     pub inventory: bool,
     pub loose: Option<crate::loose_view::LooseView>,
@@ -146,7 +144,6 @@ impl PlanetView {
             session,
             walking: false,
             first_person: true,
-            wielding: None,
             inventory: false,
             holding: crate::holding::Holding::default(),
             shift: false,
@@ -323,7 +320,7 @@ impl PlanetView {
     /// G2.11 Q), with a tool or anything in the hands strikes what the crosshair is on within
     /// reach (G1.4e, G1.6d); with bare hands, digs the ground within reach (G1.5).
     pub fn use_tool(&mut self, camera: &Camera) {
-        let armed = self.wielding.is_some() || self.carrying();
+        let armed = self.carrying();
         let target = (self
             .walking
             .then(|| crate::planet_aim::target(self, camera)))

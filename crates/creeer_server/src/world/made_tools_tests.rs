@@ -46,7 +46,8 @@ fn made_axe() -> Assembly {
 fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
     let (mut w, ada, t, tree, east) = feller();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
+    // The feller's spawned axe down first: hands take one thing (W3-4).
+    w.apply(&Command::Drop, Some(ada)).unwrap();
     w.put_in_hands(ada, Item::Made(Box::new(made_axe())))
         .expect("in the hands");
     wait(&mut w, ada, 60);
@@ -77,7 +78,6 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
     chop(&mut w, ada, &t, 600, felled);
     wait(&mut w, ada, 900);
-    w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
     let mut made = Some(made_axe());
     let along = tree.crown_base + 1.0;
     // Branches still on the felled part(s): the made axe's progress, counted physically.
@@ -111,6 +111,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         if let Some(m) = made.take() {
             put(&mut w, ada, feet);
             wait(&mut w, ada, 30);
+            w.apply(&Command::Drop, Some(ada)).unwrap();
             w.put_in_hands(ada, Item::Made(Box::new(m)))
                 .expect("in the hands");
             wait(&mut w, ada, 60);
@@ -164,7 +165,8 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
 fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
     let (mut w, ada, t, tree, east) = feller();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
+    // The feller's spawned axe down: she makes her tools by hand from here.
+    w.apply(&Command::Drop, Some(ada)).unwrap();
     let feet = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
     let up = feet.normalize();
     let side = east.cross(up).normalize();

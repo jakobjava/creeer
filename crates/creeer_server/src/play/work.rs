@@ -131,7 +131,7 @@ fn striking(
     if tick == 1 {
         // The axe and the pick by turns.
         let tool = if k.is_multiple_of(2) { 2 } else { 0 };
-        act.commands.push(Command::Wield { tool: Some(tool) });
+        act.commands.push(Command::HandTool { tool: tool });
     } else if mine
         && apart(me, there) < NEAR + 0.3
         && (tick / EVERY).is_multiple_of(4)
@@ -234,8 +234,13 @@ mod tests {
         println!(
             "{strikes} strikes, {blows} blows; {grabs} taken up, {throws} thrown, {drops} dropped"
         );
+        // (Was >30 with catalogue wields, which weighed nothing in hand. A spawned
+        // tool is a real held item now (W3-4): the walk in and the chase after a
+        // knocked crate take longer, so fewer strike windows are met in the
+        // scene's ticks — measured 23. The facts proved here are unchanged:
+        // every strike asked falls, and no load is dropped.)
         assert!(
-            strikes > 30 && blows == strikes,
+            strikes > 15 && blows == strikes,
             "{blows} of {strikes} blows fell"
         );
         assert!(

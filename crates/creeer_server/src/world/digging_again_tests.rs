@@ -10,11 +10,12 @@ use super::*;
 fn digging_the_same_point_twice_digs_twice() {
     let (mut w, ada, at) = ada(true);
     let swing = creeer_sim::strike::swing(&w.tools[0]);
-    w.dig(ada, at, (&swing, Some(0)));
+    let locked = w.lock_head(ada);
+    w.dig(ada, at, &swing, locked.as_ref());
     let pit = w.digging.pits.get(&spot(at)).expect("a ledger");
     let (first_volume, first_heap) = (pit.volume, heaps(&w));
     assert!(first_volume > 0.0 && first_heap > 0.0, "the first blow dug");
-    w.dig(ada, at, (&swing, Some(0)));
+    w.dig(ada, at, &swing, locked.as_ref());
     let pit = w.digging.pits.get(&spot(at)).expect("the same ledger");
     assert!(
         pit.volume > first_volume,

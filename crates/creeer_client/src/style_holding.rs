@@ -88,7 +88,6 @@ pub fn holding_sheet(
             key: 100 + u32::try_from(n).unwrap_or(0),
             look: look(&bones::STARTING_OUTFIT),
             body: crate::animate::Body::Standing(centre(), DQuat::IDENTITY),
-            wields: None,
             swing: None,
             swing_pitch: None,
             holding: Some(start.clone()),

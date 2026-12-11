@@ -13,8 +13,6 @@ use creeer_sim::items::{Bulk, Edge, Item};
 use creeer_sim::reach;
 use creeer_sim::trees::{Cut, Part, Tree, chop};
 
-/// An edge ground on a catalogue tool (m): sharp.
-const GROUND_EDGE: f64 = 1e-5;
 /// Wood chips lie loose, about a third solid; their pieces are a few centimetres.
 const CHIPS_SOLID: f64 = 0.35;
 const CHIP: f64 = 0.03;
@@ -48,20 +46,10 @@ impl ServerWorld {
         Ok(())
     }
 
-    /// What `by` strikes with: the catalogue's tool `tool`'s edge, or that of the head of what
-    /// the hands hold.
-    pub(super) fn striking_edge(&self, by: EntityId, tool: Option<u8>) -> Option<Edge> {
-        match tool {
-            Some(t) => {
-                let (angle, length) = self.tools.get(usize::from(t))?.edge?;
-                Some(Edge {
-                    angle: angle.to_radians(),
-                    length,
-                    radius: GROUND_EDGE,
-                })
-            }
-            None => self.items.bodies.get(&self.carried(by)?)?.head()?.edge,
-        }
+    /// The cutting edge of a swing's locked head (W3-4: the held entity's head
+    /// piece, locked at the swing's start), if it has one.
+    pub(super) fn held_edge(&self, locked: &super::strikes::LockedHead) -> Option<Edge> {
+        locked.edge()
     }
 
     /// Tree `tree` goes over at `cut`, on its hinge (the middle of its edge in the cut's plane,
@@ -159,7 +147,7 @@ impl ServerWorld {
         by: EntityId,
         id: EntityId,
         (at, way): (DVec3, DVec3),
-        (energy, tool): (f64, Option<u8>),
+        (energy, locked): (f64, &super::strikes::LockedHead),
     ) -> Option<f64> {
         let part = self.trees.parts.get(&id)?.clone();
         let forest = self.trees.forest.clone()?;
@@ -175,7 +163,7 @@ impl ServerWorld {
         let local = centre + turn.conjugate() * (at - position);
         let z = local.z.clamp(part.from, part.to);
         let spacing = species.branching.spacing;
-        let volume = chop::chopped(energy, self.striking_edge(by, tool), species.across);
+        let volume = chop::chopped(energy, self.held_edge(locked), species.across);
         if volume <= 0.0 {
             self.note(by, "it only bruised the bark: nothing sharp".into());
             return Some(0.0);

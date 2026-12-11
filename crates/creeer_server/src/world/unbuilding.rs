@@ -86,7 +86,7 @@ impl ServerWorld {
         by: EntityId,
         id: EntityId,
         at: DVec3,
-        (energy, tool): (f64, Option<u8>),
+        (energy, locked): (f64, &super::strikes::LockedHead),
     ) -> Option<f64> {
         let record = self.building.built.get(&id)?;
         let i = self.index(id)?;
@@ -105,7 +105,7 @@ impl ServerWorld {
         let across = (self.building.materials.as_ref())
             .and_then(|m| m.get(&wood))
             .and_then(|m| m.across)?;
-        let volume = creeer_sim::trees::chop::chopped(energy, self.striking_edge(by, tool), across);
+        let volume = creeer_sim::trees::chop::chopped(energy, self.held_edge(locked), across);
         if volume <= 0.0 {
             self.note(by, "it only bruised it: nothing sharp".into());
             return Some(0.0);

@@ -21,13 +21,15 @@ pub struct Laid {
 }
 
 /// A piece of a made thing as drawn: where it sits in the thing's frame (about its centre), how
-/// it is turned, its box's half extents, and its colour.
+/// it is turned, its box's half extents, its colour, and its mass (kg, W3-4: with the
+/// geometry told, a client derives the same swing law the server times by).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
     pub at: DVec3,
     pub turn: DQuat,
     pub half: DVec3,
     pub colour: [u8; 3],
+    pub mass: f64,
 }
 
 impl Encode for Part {
@@ -36,6 +38,7 @@ impl Encode for Part {
         w.put(&self.turn);
         w.put(&self.half);
         w.raw(&self.colour);
+        w.f64(self.mass);
     }
 }
 
@@ -48,6 +51,7 @@ impl Decode for Part {
             turn,
             half,
             colour: [c[0], c[1], c[2]],
+            mass: r.finite()?,
         })
     }
 }

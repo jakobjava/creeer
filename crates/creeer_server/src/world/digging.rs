@@ -83,9 +83,15 @@ pub(super) fn spot(p: DVec3) -> [i32; 3] {
 }
 
 impl ServerWorld {
-    /// Avatar `by`'s blow of `swing` (none: bare hands) on the ground at `at`, with the
-    /// catalogue's tool `tool` or what the hands hold.
-    pub(super) fn dig(&mut self, by: EntityId, at: DVec3, (swing, tool): (&Swing, Option<u8>)) {
+    /// Avatar `by`'s blow of `swing` on the ground at `at`, striking with the
+    /// swing's locked head (`locked`; none: bare hands, as locked at its start).
+    pub(super) fn dig(
+        &mut self,
+        by: EntityId,
+        at: DVec3,
+        swing: &Swing,
+        locked: Option<&super::strikes::LockedHead>,
+    ) {
         // A blow whose aim point was captured before another blow cut the dent there
         // arrives in mid-air above the dent (at its centre the gradient is zero, so the
         // 2 cm probe below would stay in the air and dig nothing): find the ground under
@@ -111,7 +117,7 @@ impl ServerWorld {
         let ground = dig::mean_hardness(rocks.hardnesses(rock));
         // The ground does not give: the blow's energy is its effective mass's.
         let energy = 0.5 * swing.mass * swing.speed * swing.speed;
-        let Some((hardness, tip)) = self.digging_head(by, tool) else {
+        let Some((hardness, tip)) = locked.map(|l| (l.hardness_pa, l.tip_radius())) else {
             if solid {
                 self.note(by, "too hard for bare hands".into());
                 return;
@@ -130,7 +136,7 @@ impl ServerWorld {
             excavation,
         );
         let lost = dig::wear(energy, hardness, rocks.hardnesses(rock), excavation);
-        self.wear_head(by, tool, lost);
+        self.wear_head(by, lost);
         // The head's binding takes the blow's force over the depth it went in (soil gives: a
         // blow into it is no blow on stone).
         let impulse = 2.0 * energy / swing.speed.max(1e-9);
@@ -139,21 +145,10 @@ impl ServerWorld {
         self.dug(by, at, rock, hit, volume);
     }
 
-    /// The head that digs for avatar `by`: its hardness (Pa) and its tip's radius (m); none if
-    /// the hands are bare.
-    fn digging_head(&self, by: EntityId, tool: Option<u8>) -> Option<(f64, f64)> {
-        if let Some(t) = tool {
-            let t = self.tools.get(usize::from(t))?;
-            return Some((t.hardness, t.tip));
-        }
-        let head = self.items.bodies.get(&self.carried(by)?)?.head()?;
-        let hardness = self.items.densities.as_ref()?.hardness(&head.material)?;
-        Some((hardness, tip(head)))
-    }
-
-    /// The head of what avatar `by` holds loses `lost` m³ (the catalogue's tools are not worn).
-    pub(super) fn wear_head(&mut self, by: EntityId, tool: Option<u8>, lost: f64) {
-        if tool.is_some() || lost <= 0.0 {
+    /// The head of what avatar `by` holds loses `lost` m³ of it to wear (W3-4:
+    /// a spawned catalogue tool is an item, worn like any made one).
+    pub(super) fn wear_head(&mut self, by: EntityId, lost: f64) {
+        if lost <= 0.0 {
             return;
         }
         let Some(held) = self.carried(by) else { return };
@@ -275,16 +270,6 @@ impl ServerWorld {
         let turn = DQuat::from_rotation_arc(DVec3::Z, up);
         self.lay(Item::Bulk(bulk), at + toward * HEAP, turn)
     }
-}
-
-/// The radius of what strikes on `head` (m): its edge's, its stated point's, or half
-/// its thinnest size (a face).
-fn tip(head: &Piece) -> f64 {
-    if let Some(creeer_sim::items::WorkingEnd::Point { tip }) = head.working {
-        return tip;
-    }
-    head.edge
-        .map_or_else(|| 0.5 * head.form.extents()[2], |e| e.radius)
 }
 
 /// `piece` worn by `lost` m³: its wear (the share of it lost) grows, and its edge blunts.

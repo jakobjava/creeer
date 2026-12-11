@@ -98,8 +98,6 @@ pub enum Kind {
         player: String,
         look: Look,
         fallen: bool,
-        /// The tool in its right hand (G1.4c: an index into the tools' table), if any.
-        wields: Option<u8>,
         /// What its hands hold, if anything (G1.4f), where and in how many (G2.10).
         carries: Option<Carried>,
     },

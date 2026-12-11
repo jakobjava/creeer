@@ -193,7 +193,7 @@ fn loose_rod(w: &mut ServerWorld, ada: EntityId) -> (EntityId, DVec3, DVec3, DVe
 fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
     let (mut w, ada, _t, _tree, _east) = feller();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
-    let out = w.contact_body(ada, id, (top, way), (20.0, None));
+    let out = w.contact_body(ada, id, (top, way), (20.0, &super::tests::fist()));
     assert_eq!(out, Some(0.0), "bare hands only bruise the stick");
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
     let axis1 = s.orientation[0] * DVec3::X;
@@ -219,10 +219,10 @@ fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
 fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
     let (mut w, ada, _t, _tree, _east) = feller();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
+    // (The feller's spawned axe is already in hand, W3-4.)
     let analytic = std::f64::consts::PI * 0.02 * 0.02 * 1.2 * 800.0;
-    let out = w.contact_body(ada, id, (top, way), (95.0, Some(2)));
+    let locked = w.lock_head(ada).expect("the axe in hand");
+    let out = w.contact_body(ada, id, (top, way), (95.0, &locked));
     assert!(
         out.is_some_and(|v| v > 0.0),
         "the axe must bite the rod, got {out:?}"
@@ -355,7 +355,12 @@ fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid.clone());
     let before = solid.volume();
-    let removed = w.contact_body(ada, id, (at + up * 0.4, -up), (100.0, None));
+    let removed = w.contact_body(
+        ada,
+        id,
+        (at + up * 0.4, -up),
+        (100.0, &super::tests::fist()),
+    );
     assert_eq!(removed, Some(0.0));
     let after = w.solids.bodies.get(&id).expect("solid kept").volume();
     assert!((after - before).abs() < 1e-12, "{before} -> {after}");

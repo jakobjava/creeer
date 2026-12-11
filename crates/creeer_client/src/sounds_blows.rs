@@ -10,40 +10,76 @@ use creeer_math::glam::DVec3;
 use creeer_net::entity::{EntityId, Kind};
 use creeer_server::client::BlowReport;
 
+/// A swing as it is timed and sounded: its swing numbers, its head's mass (kg)
+/// and size (m) — from the held item's told parts (W3-4), or bare hands'.
+type OwnSwing = (creeer_sim::strike::Swing, f64, f64);
+
 impl Sounds {
-    /// The tool index this swing is timed and sounded with: what is wielded, else the axe
-    /// a made tool is drawn swinging as (its own swing is the server's, `people.rs`).
-    fn own_tool(&self, h: &Heard<'_>) -> Option<u8> {
-        h.wielding
-            .filter(|i| self.extra.tool(*i).is_some())
-            .or_else(|| self.extra.tool(2).map(|_| 2))
+    /// The player's own swing: what the hands hold, derived from its told parts;
+    /// bare hands dig with the forearm's swing (a fist's size at its tip).
+    fn own_swing(&self, h: &Heard<'_>) -> Option<OwnSwing> {
+        let c = h.connection;
+        let held = c.own_load().and_then(|id| c.items.get(&id));
+        if let Some(swing) = held.and_then(crate::sounds_things::swing_of_look) {
+            return Some(swing);
+        }
+        let hands = creeer_sim::dig::hands();
+        Some((hands, hands.mass, 0.06))
     }
 
-    /// Tool `tool`'s whoosh at `point`, playing for its downswing then stopped.
-    fn whoosh(&mut self, h: &Heard<'_>, tool: u8, point: DVec3) {
+    /// Another player's swing, from what their hands hold as told; none it has
+    /// no held tool told (bare hands make no tool sound at a distance).
+    fn their_swing(c: &creeer_server::Connection, who: EntityId) -> Option<OwnSwing> {
+        let Kind::Character {
+            carries: Some(t), ..
+        } = c.kinds.get(&who)?
+        else {
+            return None;
+        };
+        c.items
+            .get(&t.load)
+            .and_then(crate::sounds_things::swing_of_look)
+    }
+
+    /// The head of `swing` sweeping past `point`: whoosh for its downswing, then stopped.
+    fn whoosh(&mut self, h: &Heard<'_>, swing: &OwnSwing, point: DVec3) {
         let seed = self.next_seed();
         let Some(lib) = &self.lib else { return };
-        let Some(spec) =
-            crate::sounds_things::tool_whoosh(lib, &self.extra, tool, point, seed, seed)
-        else {
+        let Some(spec) = crate::sounds_things::tool_whoosh(
+            lib,
+            &self.extra,
+            &swing.0,
+            swing.2,
+            point,
+            seed,
+            seed,
+        ) else {
             return;
         };
-        let span = self
-            .extra
-            .swing(tool)
-            .map_or(0.2, |s| s.strike)
-            .clamp(0.08, 0.5);
+        let span = swing.0.strike.clamp(0.08, 0.5);
         self.stops.push((seed, self.clock + span));
         self.play(spec, h.ears.0);
     }
 
-    /// Tool `tool`'s blow sound on `(point, body)`.
-    fn blow_sound(&mut self, h: &Heard<'_>, tool: u8, point: DVec3, body: Option<EntityId>) {
+    /// `swing`'s blow sound on `(point, body)`.
+    fn blow_sound(
+        &mut self,
+        h: &Heard<'_>,
+        swing: &OwnSwing,
+        point: DVec3,
+        body: Option<EntityId>,
+    ) {
         let seed = self.next_seed();
         let Some(lib) = &self.lib else { return };
-        if let Some(spec) =
-            crate::sounds_things::tool_blow_for(lib, &self.extra, h, tool, (point, body), seed)
-        {
+        if let Some(spec) = crate::sounds_things::tool_blow_for(
+            lib,
+            &self.extra,
+            h,
+            &swing.0,
+            swing.2,
+            (point, body),
+            seed,
+        ) {
             self.play(spec, h.ears.0);
         }
     }
@@ -85,29 +121,25 @@ impl Sounds {
             if r.who == avatar {
                 match self.sounded {
                     Some(true) if r.missed => {
-                        if let Some(tool) = self.own_tool(h) {
-                            self.whoosh(h, tool, r.at);
+                        if let Some(swing) = self.own_swing(h) {
+                            self.whoosh(h, &swing, r.at);
                         }
                     }
                     Some(false) if !r.missed => {
-                        if let Some(tool) = self.own_tool(h) {
-                            self.blow_sound(h, tool, r.at, r.on);
+                        if let Some(swing) = self.own_swing(h) {
+                            self.blow_sound(h, &swing, r.at, r.on);
                         }
                     }
                     _ => self.pending = Some(r),
                 }
             } else {
-                let tool = match c.kinds.get(&r.who) {
-                    Some(Kind::Character { wields, .. }) => *wields,
-                    _ => None,
-                };
-                let Some(tool) = tool.filter(|i| self.extra.tool(*i).is_some()) else {
+                let Some(swing) = Self::their_swing(c, r.who) else {
                     continue;
                 };
                 if r.missed {
-                    self.whoosh(h, tool, r.at);
+                    self.whoosh(h, &swing, r.at);
                 } else {
-                    self.blow_sound(h, tool, r.at, r.on);
+                    self.blow_sound(h, &swing, r.at, r.on);
                 }
             }
         }
@@ -146,10 +178,10 @@ impl Sounds {
             self.sounded = None;
             self.pending = None;
         }
-        let Some(tool) = self.own_tool(h) else { return };
-        let Some(swing) = self.extra.swing(tool) else {
+        let Some(own) = self.own_swing(h) else {
             return;
         };
+        let swing = &own.0;
         let blow = swing.to_blow();
         if !(was.is_some_and(|w| w < blow) && now.is_some_and(|n| n >= blow)) {
             return;
@@ -157,9 +189,9 @@ impl Sounds {
         if let Some(r) = self.pending.take() {
             self.sounded = Some(!r.missed);
             if r.missed {
-                self.whoosh(h, tool, r.at);
+                self.whoosh(h, &own, r.at);
             } else {
-                self.blow_sound(h, tool, r.at, r.on);
+                self.blow_sound(h, &own, r.at, r.on);
             }
             return;
         }
@@ -168,9 +200,9 @@ impl Sounds {
         };
         self.sounded = Some(landed);
         if landed {
-            self.blow_sound(h, tool, point, body);
+            self.blow_sound(h, &own, point, body);
         } else {
-            self.whoosh(h, tool, point);
+            self.whoosh(h, &own, point);
         }
     }
 

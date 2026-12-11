@@ -18,14 +18,12 @@ impl Encode for Kind {
                 player,
                 look,
                 fallen,
-                wields,
                 carries,
             } => {
                 w.u8(3);
                 w.put(player);
                 w.put(look);
                 w.u8(u8::from(*fallen));
-                w.u8(wields.unwrap_or(crate::message::NONE));
                 w.u8(carries.map_or(0, |c| 1 + u8::from(c.one_hand)));
                 if let Some(c) = carries {
                     w.put(&c.load);
@@ -93,7 +91,6 @@ impl Decode for Kind {
                 player: r.get()?,
                 look: r.get()?,
                 fallen: flag(r)?,
-                wields: Some(r.u8()?).filter(|&t| t != crate::message::NONE),
                 carries: match r.u8()? {
                     0 => None,
                     hands @ (1 | 2) => Some(Carried {

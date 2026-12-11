@@ -50,7 +50,6 @@ impl ServerWorld {
             ages: ageing::Ages::default(),
             looks: std::collections::BTreeMap::new(),
             tools,
-            wields: std::collections::BTreeMap::new(),
             history: history::History::default(),
             swings: Vec::new(),
             started: Vec::new(),

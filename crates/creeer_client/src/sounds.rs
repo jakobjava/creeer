@@ -28,9 +28,8 @@ pub struct Heard<'a> {
     pub feet: &'a dyn Fn(u32) -> Option<[(DVec3, bool); 2]>,
     /// What the crosshair is on (a point, and the body there), asked only when a blow falls.
     pub aimed: &'a dyn Fn() -> Option<(DVec3, Option<EntityId>)>,
-    /// The fastener chosen, and the tool in hand (its index in the tools' table).
+    /// The fastener chosen.
     pub fastener: Option<&'a str>,
-    pub wielding: Option<u8>,
 }
 
 /// What gathering cost the frame.
@@ -152,7 +151,6 @@ impl Sounds {
             feet: &feet,
             aimed: &aimed,
             fastener: view.fastening.name(),
-            wielding: view.wielding,
         };
         self.gather(&heard, dt);
     }

@@ -9,9 +9,10 @@
 //!   is spent (`CrossSection::utilisation >= 1.0`, ADR-0047).
 //! - Consistent Archard tool wear and attenuated binding force across every strike.
 
+use super::strikes::LockedHead;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_sim::items::{Bulk, ContactProfile, Form, Item, Piece};
+use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::reach;
 use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
 use creeer_sim::strike::Swing;
@@ -32,65 +33,27 @@ impl ServerWorld {
             .unwrap_or(0.0)
     }
 
-    /// Extracts the active striking tool's [`Contact`] template (contact profile,
-    /// hardness, energy, pair friction on `workpiece`; aim/edge directions are
-    /// filled in by the caller at the hit) for avatar `by`. Works identically
-    /// for creative catalogue tools and hand-made survival tools. Catalogue heads
-    /// are steel (`Tool::item` assumes the same; tools-as-items is W3-4's row).
-    pub(super) fn work_tool_of(
+    /// The [`Contact`] of a swing's locked head (W3-4) at `energy` (J) on
+    /// `workpiece`, travelling `aim` with edge `edge`: profile and hardness
+    /// locked at the swing's start, pair friction resolved here on the
+    /// workpiece it actually meets. The one striking source: the held
+    /// entity's head piece, never a catalogue row.
+    pub(super) fn locked_contact(
         &self,
-        by: EntityId,
-        tool: Option<u8>,
+        locked: &LockedHead,
         energy: f64,
         workpiece: &str,
+        aim: DVec3,
+        edge: DVec3,
     ) -> Contact {
-        if let Some(t) = tool
-            && let Some(cat) = self.tools.get(usize::from(t))
-        {
-            return Contact {
-                aim_dir: DVec3::ZERO,
-                edge_dir: DVec3::ZERO,
-                profile: cat.contact_profile(),
-                hardness_pa: cat.hardness,
-                energy_j: energy,
-                impulse_n_s: 0.0,
-                friction: self.tool_friction("steel_s235", workpiece),
-            };
-        }
-        if let Some(held) = self.carried(by).and_then(|c| self.items.bodies.get(&c))
-            && let Some(head) = held.head()
-        {
-            let hardness = self
-                .items
-                .densities
-                .as_ref()
-                .and_then(|d| d.hardness(&head.material))
-                .unwrap_or(0.0);
-            return Contact {
-                aim_dir: DVec3::ZERO,
-                edge_dir: DVec3::ZERO,
-                profile: head.contact(),
-                hardness_pa: hardness,
-                energy_j: energy,
-                impulse_n_s: 0.0,
-                friction: self.tool_friction(&head.material, workpiece),
-            };
-        }
-        // A bare hand: its hardness and edge friction are the `hand` material's
-        // data (0 where no densities loaded: it then chips nothing).
         Contact {
-            aim_dir: DVec3::ZERO,
-            edge_dir: DVec3::ZERO,
-            profile: ContactProfile::Blunt { tip_radius: 0.03 },
-            hardness_pa: self
-                .items
-                .densities
-                .as_ref()
-                .and_then(|d| d.hardness("hand"))
-                .unwrap_or(0.0),
+            profile: locked.profile,
+            hardness_pa: locked.hardness_pa,
+            friction: self.tool_friction(&locked.material, workpiece),
+            aim_dir: aim,
+            edge_dir: edge,
             energy_j: energy,
             impulse_n_s: 0.0,
-            friction: self.tool_friction("hand", workpiece),
         }
     }
 
@@ -118,7 +81,7 @@ impl ServerWorld {
         by: EntityId,
         tree: u64,
         z: f64,
-        (swing, tool): (&Swing, Option<u8>),
+        (swing, locked): (&Swing, &LockedHead),
     ) -> Option<DVec3> {
         let (standing, grown) = self.standing(tree)?;
         let forest = Arc::clone(self.trees.forest.as_ref()?);
@@ -134,7 +97,6 @@ impl ServerWorld {
             return None;
         }
         let energy = swing.energy;
-        let work_tool = self.work_tool_of(by, tool, energy, &species.wood);
         let inv = leaned_turn.conjugate();
         let striker_local = inv * (centre - standing.base);
         let from_dir = DVec3::new(striker_local.x, striker_local.y, 0.0).normalize_or(DVec3::X);
@@ -146,6 +108,7 @@ impl ServerWorld {
 
         // Resolved before the standing entry borrows `self` mutably below.
         let law = self.workpiece_law(&species.wood);
+        let friction = self.tool_friction(&locked.material, &species.wood);
         let existing = self.trees.cuts.get(&tree).cloned();
         let solid = self.solids.standing.entry(tree).or_insert_with(|| {
             super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
@@ -161,9 +124,13 @@ impl ServerWorld {
         // (centreline ray) before releasing the borrow for the calls below.
         let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
         let contact = Contact {
+            profile: locked.profile,
+            hardness_pa: locked.hardness_pa,
+            friction,
             aim_dir: aim_local,
             edge_dir: edge_local,
-            ..work_tool
+            energy_j: energy,
+            impulse_n_s: 0.0,
         };
         let outcome = match apply_contact(solid, &law, hit, &contact) {
             Ok(o) => o,
@@ -188,7 +155,7 @@ impl ServerWorld {
             (impulse, super::making::CONTACT),
         );
         self.binding_bears(by, force);
-        self.wear_head(by, tool, outcome.wear_m3);
+        self.wear_head(by, outcome.wear_m3);
 
         // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
         // the solid actually played: store the legacy notch volume of the
@@ -259,15 +226,15 @@ impl ServerWorld {
         by: EntityId,
         id: EntityId,
         (at, way): (DVec3, DVec3),
-        (energy, tool): (f64, Option<u8>),
+        (energy, locked): (f64, &LockedHead),
     ) -> Option<f64> {
         // 1. Felled tree part with branches still attached: limb near branches, or buck across
         //    preserving crown biomass on the upper section (clean limbed logs become SolidBody!).
-        if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, tool)) {
+        if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, locked)) {
             return Some(vol);
         }
         // 2. Built FEA structure member: cut member cleanly.
-        if let Some(vol) = self.cut_member(by, id, at, (energy, tool)) {
+        if let Some(vol) = self.cut_member(by, id, at, (energy, locked)) {
             return Some(vol);
         }
         // 3. Workable solid (already a SolidBody, felled limbed log, or loose wooden Item::Piece).
@@ -311,12 +278,7 @@ impl ServerWorld {
             self.note(by, format!("no material data for {}", solid.material));
             return Some(0.0);
         };
-        let work_tool = self.work_tool_of(by, tool, energy, &solid.material);
-        let contact = Contact {
-            aim_dir: aim_local,
-            edge_dir: edge_local,
-            ..work_tool
-        };
+        let contact = self.locked_contact(locked, energy, &solid.material, aim_local, edge_local);
         let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
             Ok(o) => o,
             Err(why) => {
@@ -333,7 +295,7 @@ impl ServerWorld {
         let removed_mass = outcome.removed_m3 * density;
 
         // Archard wear on the working head (sized in `apply_contact`).
-        self.wear_head(by, tool, outcome.wear_m3);
+        self.wear_head(by, outcome.wear_m3);
 
         // Spawn conserved wood chips / sawdust or peeled bark strip.
         let hit_world = pos + turn * hit.point;

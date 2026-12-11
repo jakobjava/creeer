@@ -16,12 +16,12 @@ use creeer_terrain::Terrain;
 use std::f64::consts::PI;
 
 /// What sounds need of the packs besides the sound data: each tree species' wood, each
-/// fastener's material and size, the tools.
+/// fastener's material and size. (A tool's swing and head come from the item told
+/// of it — its parts and their masses — never from a catalogue, W3-4.)
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
     woods: Vec<String>,
     fasteners: Vec<(String, String, f64, f64)>,
-    tools: Vec<creeer_sim::tools::Tool>,
 }
 
 impl Extra {
@@ -41,12 +41,7 @@ impl Extra {
                 F::Lashing { .. } => None,
             })
             .collect();
-        let tools = creeer_sim::tools::Tool::all(data).unwrap_or_default();
-        Self {
-            woods,
-            fasteners,
-            tools,
-        }
+        Self { woods, fasteners }
     }
 }
 
@@ -297,31 +292,81 @@ pub fn underfoot<'l>(
     nearest(lib, extra, h.connection, at - up * 0.1, None)
 }
 
-/// Tool `index` of the packs' table, and its swing, as the sounds need them.
-impl Extra {
-    pub fn tool(&self, index: u8) -> Option<&creeer_sim::tools::Tool> {
-        self.tools.get(usize::from(index))
+/// A held thing's swing, its head's mass (kg) and head size (m, its volume's
+/// cube root), derived from what the server told of it: its parts' places,
+/// turns, sizes and masses about their centre, and where the hand holds it
+/// (`ItemLook::grip`). The same assembly maths the server swings by, on block
+/// forms at each part's own density (mass over its box volume): exact masses
+/// and geometry as told, within the box-for-rod tolerance. None where the
+/// thing has no grip told (not a held tool) or no parts.
+pub fn swing_of_look(
+    look: &creeer_net::message::ItemLook,
+) -> Option<(creeer_sim::strike::Swing, f64, f64)> {
+    use creeer_sim::items::{Assembly, Form, Part, Piece};
+    let grip = look.grip?;
+    let mut parts = Vec::new();
+    for p in &look.parts {
+        let size = p.half * 2.0;
+        let volume = size.x * size.y * size.z;
+        if !(volume > 0.0) || p.mass <= 0.0 {
+            continue;
+        }
+        parts.push(Part {
+            piece: Piece::solid("part", p.mass / volume, Form::Block { size }),
+            at: p.at - grip,
+            turn: p.turn,
+        });
     }
-
-    pub fn swing(&self, index: u8) -> Option<creeer_sim::strike::Swing> {
-        self.tool(index).map(creeer_sim::strike::swing)
+    if parts.is_empty() {
+        return None;
     }
+    let assembly = Assembly {
+        parts,
+        bindings: Vec::new(),
+        hold: f64::INFINITY,
+    };
+    let s = assembly.swinging();
+    let head = &look.parts[s.head];
+    let size = head.half * 2.0;
+    let head_size = creeer_math::det::cbrt(size.x * size.y * size.z);
+    Some((
+        creeer_sim::strike::swing_of(s.mass, s.gyration, s.carry, s.strike),
+        head.mass,
+        head_size,
+    ))
 }
 
-/// Tool `index`'s blow on `(point, body)`: its head's material and speed against what it
-/// struck there, whose modes ring.
+/// Where in its swing a swing of `swing` is, `seconds` after it began:
+/// raising until its downswing (-1 to 0), striking (0 to 1, the head's angle
+/// as the square of the time: its spin builds evenly), freeing the tool
+/// after the blow (1 to 2); none past its cycle. The blow at the swing's own
+/// raise + downswing (the server's law, `creeer_sim`).
+pub fn swing_progress(swing: &creeer_sim::strike::Swing, seconds: f64) -> Option<f64> {
+    let blow = swing.to_blow();
+    Some(match seconds {
+        t if !(0.0..creeer_sim::strike::CYCLE).contains(&t) => return None,
+        t if t < swing.raise => t / swing.raise - 1.0,
+        t if t < blow => {
+            let x = (t - swing.raise) / swing.strike;
+            x * x
+        }
+        t => 1.0 + (t - blow) / (creeer_sim::strike::CYCLE - blow),
+    })
+}
+
+/// A blow of swing `swing` with a head of size `head_size` (m) on `(point, body)`:
+/// its head's material and speed against what it struck there, whose modes ring.
 pub fn tool_blow_for(
     lib: &Library,
     extra: &Extra,
     h: &Heard<'_>,
-    index: u8,
+    swing: &creeer_sim::strike::Swing,
+    head_size: f64,
     (point, body): (DVec3, Option<EntityId>),
     seed: u64,
 ) -> Option<VoiceSpec> {
-    let tool = extra.tool(index)?;
-    let swing = creeer_sim::strike::swing(tool);
-    // The head as a steel block of its mass, struck along the line from the eyes.
-    let side = creeer_math::det::cbrt(tool.head / lib.tools().acoustic.density);
+    // The head as a steel block of its size, struck along the line from the eyes.
+    let side = head_size;
     let half = DVec3::new(1.5 * side, 0.5 * side, 0.4 * side);
     let along = (point - h.ears.0).normalize_or(DVec3::NEG_Y);
     let head = Body::boxed(
@@ -341,19 +386,18 @@ pub fn tool_blow_for(
     Some(strike(&head, &other, point, along * swing.speed, seed))
 }
 
-/// Tool `index`'s head sweeping past `point` at its swing's speed: the whoosh of a blow
-/// that lands on nothing (its head's size as in [`tool_blow_for`]).
+/// A head of size `head_size` (m) sweeping past `point` at its swing's speed: the
+/// whoosh of a blow that lands on nothing (its head's size as in [`tool_blow_for`]).
 pub fn tool_whoosh(
-    lib: &Library,
-    extra: &Extra,
-    index: u8,
+    _lib: &Library,
+    _extra: &Extra,
+    swing: &creeer_sim::strike::Swing,
+    head_size: f64,
     point: DVec3,
     key: u64,
     seed: u64,
 ) -> Option<VoiceSpec> {
-    let tool = extra.tool(index)?;
-    let swing = creeer_sim::strike::swing(tool);
-    let size = creeer_math::det::cbrt(tool.head / lib.tools().acoustic.density);
+    let size = head_size;
     Some(creeer_audio::happenings::whoosh(
         point,
         swing.speed,
