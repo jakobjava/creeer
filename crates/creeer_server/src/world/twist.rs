@@ -9,20 +9,27 @@
 
 use super::hands::grip;
 use super::*;
-use creeer_sim::carry::SLENDER;
+use creeer_sim::carry::{SLENDER, WRIST};
 
 impl ServerWorld {
     /// After the step: each slender load's twist in the fist taken away, up to the grip's.
     pub(super) fn grip_holds_twist(&mut self) {
-        let held: Vec<(usize, usize, DVec3)> = (self.carrying.values())
-            .filter_map(|c| Some((self.index(c.load)?, c.node, c.plan.spin)))
+        let held: Vec<(usize, usize, DVec3, bool)> = (self.carrying.values())
+            .filter_map(|c| {
+                Some((
+                    self.index(c.load)?,
+                    c.node,
+                    c.plan.spin,
+                    c.one_hand || c.tool,
+                ))
+            })
             .collect();
-        for (b, node, spin) in held {
+        for (b, node, spin, one_hand) in held {
             let mass = self.mass_of(b);
-            let Some(inertia) = (self.world.bodies[b].shapes.first()).map(|(_, s)| s.inertia(mass))
-            else {
+            let Some((_, shape)) = self.world.bodies[b].shapes.first() else {
                 continue;
             };
+            let inertia = shape.inertia(mass);
             let moments = [inertia.x_axis.x, inertia.y_axis.y, inertia.z_axis.z];
             let largest = moments.iter().copied().fold(0.0, f64::max);
             let (k, least) = (moments.iter().copied().enumerate())
@@ -30,10 +37,15 @@ impl ServerWorld {
             if !(least > 0.0 && least < SLENDER * largest) {
                 continue;
             }
+            let turn = self.world.bodies[b].structure.orientation[node];
+            let length = 2.0 * shape.extent(turn, turn * DVec3::AXES[k]);
             let s = &mut self.world.bodies[b].structure;
             let axis = s.orientation[node] * DVec3::AXES[k];
             let twist = (s.angular_velocity[node] - spin).dot(axis);
-            let most = grip() * DT / least;
+            // One hand (or a tool in one): the wrist's own torque about the axis, not the
+            // two-hand span torque a second hand spread along the load would give.
+            let cap = if one_hand { WRIST } else { grip(length) };
+            let most = cap * DT / least;
             s.angular_velocity[node] -= axis * twist.clamp(-most, most);
         }
     }
