@@ -11,6 +11,9 @@ mod profiling;
 pub mod replicate;
 pub mod server;
 pub mod session;
+mod session_mech;
+#[cfg(test)]
+mod session_mech_tests;
 mod things;
 pub mod world;
 
