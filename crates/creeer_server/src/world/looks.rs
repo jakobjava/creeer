@@ -38,6 +38,7 @@ pub enum Drawn {
     /// An editable compound-convex solid (`creeer_sim::solid`, ADR-0046).
     Solid {
         spec: Vec<u8>,
+        revision: u32,
         colour: Option<[u8; 3]>,
     },
 }
@@ -115,8 +116,12 @@ impl ServerWorld {
                 };
             }
         }
-        if let Some((spec, colour)) = self.solid_drawn(id) {
-            return Drawn::Solid { spec, colour };
+        if let Some((spec, revision, colour)) = self.solid_drawn(id) {
+            return Drawn::Solid {
+                spec,
+                revision,
+                colour,
+            };
         }
         if let Some(part) = self.tree_part(index) {
             return Drawn::Tree(part);

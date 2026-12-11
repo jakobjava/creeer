@@ -1,19 +1,21 @@
-//! 100% data-driven procedural whole-tree geometry generator (G3.1):
-//! continuous fluted root-flared trunks (buried cleanly into sloped ground with zero internal
-//! rings or seams), organic crawling surface roots, curved multi-leader crown splits, and
-//! 3-level curved branching — emitting 3 silhouette-matched LODs from a single tree skeleton.
+//! Procedural whole-tree meshes from the one skeleton (ARCHITECTURE.md §3, ADR-0046
+//! addendum 2026-12-10): the sim's `trees::skeleton` is the shape truth; this module only
+//! sweeps its branches into tube meshes (fluted trunks burying into the ground, curved boughs)
+//! and emits 3 silhouette-matched LODs of wood per archetype. Foliage cards ride the same
+//! skeleton in `tree_foliage`. Mesh frame: +Y up the stem, origin at the tree's base (the
+//! client converts the sim's tree frame (+z up) into it).
 
 use crate::mesh::MeshData;
 use crate::vertex::{Grain, MeshVertex};
 use creeer_math::glam::{Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
-/// Number of distinct procedural variants generated per species (`3 girth bands × 2 archetypes`).
+/// Number of distinct archetypes generated per species (`3 girth bands × 2 archetypes`).
 pub const TREE_VARIANTS: usize = 6;
 /// Number of silhouette-matched LOD levels per variant (`LOD0` near, `LOD1` mid, `LOD2` far).
 pub const TREE_LODS: usize = 3;
 
-/// Pure data-driven crown profile (mirrors `flora/trees.ron`).
+/// A crown's profile class (which foliage layout it takes; mirrors the sim species' crown).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrownProfile {
     Cone,
@@ -21,66 +23,23 @@ pub enum CrownProfile {
     Ellipsoid,
 }
 
-impl CrownProfile {
-    pub fn reach(self, u: f32) -> f32 {
-        let u = u.clamp(0.0, 1.0);
-        match self {
-            Self::Cone => u,
-            Self::Paraboloid => u.sqrt(),
-            Self::Ellipsoid => 2.0 * (u * (1.0 - u)).sqrt(),
-        }
-    }
-}
-
-/// Pure data-driven tree specification populated directly from `flora/trees.ron`.
+/// What the renderer still needs from a species besides its skeleton: the tokens and leaf
+/// traits the meshes are drawn in. All shape numbers live in the skeleton (`creeer_sim`).
 #[derive(Clone, Copy, Debug)]
 pub struct TreeSpec {
-    pub dbh_range: (f32, f32),
-    pub height_abc: (f32, f32, f32),
-    pub taper: f32,
-    pub crown_ratio: f32,
     pub profile: CrownProfile,
-    pub crown_radius: (f32, f32),
-    pub branch_spacing: f32,
-    pub branches_per_node: (u8, u8),
-    pub branch_angle_rad: (f32, f32),
-    pub root_flare: f32,
-    pub flare_height: f32,
-    pub buttress_roots: u8,
+    /// The collar fluting depth (`0.0` smooth, `0.48` deep valleys): the sweep's lobe law.
     pub flute_depth: f32,
-    pub trunk_curve: f32,
-    pub gnarl: f32,
-    pub crown_split: f32,
-    pub fork_spread: f32,
-    pub branch_droop: f32,
-    pub tip_lift: f32,
     pub leaf_grain: Grain,
-    pub leaf_card_size: f32,
     pub leaf_density: f32,
     pub bark_token: u16,
     pub marks_token: Option<u16>,
     pub leaves_token: u16,
 }
 
-impl TreeSpec {
-    pub fn height_at(&self, dbh: f32) -> f32 {
-        let d = dbh * 100.0;
-        let (a, b, c) = self.height_abc;
-        1.3 + (d / (a + b * d)).powf(c)
-    }
-
-    pub fn radius_at(&self, dbh: f32, height: f32, y: f32) -> f32 {
-        if y >= height {
-            return 0.0;
-        }
-        let u = ((height - y.max(0.0)) / (height - 1.3).max(0.5)).max(0.0);
-        0.5 * dbh * u.powf(self.taper)
-    }
-}
-
-/// One spline control point along a trunk, root, leader, or branch.
+/// One spline control point along a trunk, root, leader, or branch (mesh frame, m).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct TubeNode {
+pub struct NodeData {
     pub pos: Vec3,
     pub radius: f32,
     pub flare: f32,
@@ -88,18 +47,18 @@ pub(crate) struct TubeNode {
     pub along: f32,
 }
 
-/// Fluted root-lobe harmonic specification for a trunk base.
+/// A fluted root-lobe harmonic for a trunk base (angle in the sweep's ring angle, rad).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RootLobe {
+pub struct LobeData {
     pub angle: f32,
     pub strength: f32,
     pub width: f32,
 }
 
-/// One curved tubular limb in the shared tree skeleton.
+/// One curved tubular branch of the skeleton.
 #[derive(Clone, Debug)]
-pub(crate) struct Limb {
-    pub nodes: Vec<TubeNode>,
+pub struct BranchData {
+    pub nodes: Vec<NodeData>,
     /// Hierarchy depth: `0` = trunk/leader, `1` = surface root, `2` = primary bough, `3` = fork/stub.
     pub order: u8,
     pub tone: f32,
@@ -107,27 +66,27 @@ pub(crate) struct Limb {
 
 /// One foliage anchor placed directly along a living branch or crown shoot.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FoliageAnchor {
+pub struct AnchorData {
     pub pos: Vec3,
     pub dir: Vec3,
     pub size: f32,
     pub seed: f32,
 }
 
-/// Shared skeleton from which all 3 LODs (wood + foliage) are built with identical silhouettes.
+/// The shared skeleton data all 3 LODs (wood + foliage) are built from, in mesh frame.
 #[derive(Clone, Debug)]
-pub(crate) struct TreeSkeleton {
+pub struct SkeletonData {
     pub ref_dbh: f32,
     pub ref_height: f32,
     pub crown_base: f32,
     pub crown_center: Vec3,
     pub crown_radius: f32,
-    pub lobes: Vec<RootLobe>,
-    pub limbs: Vec<Limb>,
-    pub anchors: Vec<FoliageAnchor>,
+    pub lobes: Vec<LobeData>,
+    pub branches: Vec<BranchData>,
+    pub anchors: Vec<AnchorData>,
 }
 
-/// One complete pre-generated procedural tree variant (3 matched LODs of wood + foliage).
+/// One complete archetype (3 matched LODs of wood + foliage).
 #[derive(Clone, Debug)]
 pub struct TreeVariantData {
     pub ref_dbh: f32,
@@ -136,7 +95,7 @@ pub struct TreeVariantData {
     pub foliage: [MeshData; TREE_LODS],
 }
 
-/// Deterministic fast PRNG for procedural tree skeleton generation.
+/// Deterministic fast PRNG for foliage-card jitter (skeleton generation is the sim's now).
 #[derive(Clone, Copy)]
 pub(crate) struct Rng(u64);
 
@@ -169,51 +128,40 @@ impl Rng {
     }
 }
 
-/// Generates all [`TREE_VARIANTS`] procedural variants (across young, mature, and veteran girth
-/// bands) with 3 silhouette-matched LODs each from purely data-driven `spec`.
-pub fn build_variants(spec: &TreeSpec, species_seed: u64) -> Vec<TreeVariantData> {
-    let (lo, hi) = spec.dbh_range;
-    let bands = [
-        lo + (hi - lo) * 0.16,
-        lo + (hi - lo) * 0.48,
-        lo + (hi - lo) * 0.82,
-    ];
-    let mut out = Vec::with_capacity(TREE_VARIANTS);
-    for v in 0..TREE_VARIANTS {
-        let band = v / 2;
-        let dbh = bands[band.min(2)];
-        let seed = species_seed
-            .wrapping_mul(0xD1B5_4A32_D192_ED03)
-            .wrapping_add((v as u64 + 1).wrapping_mul(0x94D0_49BB_1331_11EB));
-        let skel = crate::tree_skeleton::build_skeleton(spec, dbh, seed, band);
-        let wood = [
-            build_wood_lod(spec, &skel, 0),
-            build_wood_lod(spec, &skel, 1),
-            build_wood_lod(spec, &skel, 2),
-        ];
-        let foliage = crate::tree_foliage::build_foliage_lods(spec, &skel, seed);
-        out.push(TreeVariantData {
-            ref_dbh: skel.ref_dbh,
-            ref_height: skel.ref_height,
-            wood,
-            foliage,
-        });
-    }
-    out
+/// Builds all archetypes from their skeleton data: `items` is (variant seed, skeleton) per
+/// archetype (the seed only jitters foliage cards between LODs).
+pub fn build_variants(spec: &TreeSpec, items: &[(u64, SkeletonData)]) -> Vec<TreeVariantData> {
+    items
+        .iter()
+        .map(|(seed, skel)| {
+            let wood = [
+                build_wood_lod(spec, skel, 0),
+                build_wood_lod(spec, skel, 1),
+                build_wood_lod(spec, skel, 2),
+            ];
+            let foliage = crate::tree_foliage::build_foliage_lods(spec, skel, *seed);
+            TreeVariantData {
+                ref_dbh: skel.ref_dbh,
+                ref_height: skel.ref_height,
+                wood,
+                foliage,
+            }
+        })
+        .collect()
 }
 
-fn build_wood_lod(spec: &TreeSpec, skel: &TreeSkeleton, lod: usize) -> MeshData {
+fn build_wood_lod(spec: &TreeSpec, skel: &SkeletonData, lod: usize) -> MeshData {
     let mut mesh = MeshData::default();
     let max_order = match lod {
         0 => 3,
         1 => 2,
         _ => 0,
     };
-    for limb in &skel.limbs {
-        if limb.order > max_order {
+    for branch in &skel.branches {
+        if branch.order > max_order {
             continue;
         }
-        let radial = match (lod, limb.order) {
+        let radial = match (lod, branch.order) {
             (0, 0) => 12,
             (0, 1 | 2) => 6,
             (0, _) => 4,
@@ -221,17 +169,17 @@ fn build_wood_lod(spec: &TreeSpec, skel: &TreeSkeleton, lod: usize) -> MeshData 
             (1, _) => 4,
             (_, _) => 5,
         };
-        let lobes = if limb.order == 0 {
+        let lobes = if branch.order == 0 {
             skel.lobes.as_slice()
         } else {
             &[]
         };
-        sweep_tube(&mut mesh, spec, &limb.nodes, lobes, radial, limb.tone);
+        sweep_tube(&mut mesh, spec, &branch.nodes, lobes, radial, branch.tone);
     }
     mesh
 }
 
-fn flute_radius(base_r: f32, flare: f32, flute_depth: f32, theta: f32, lobes: &[RootLobe]) -> f32 {
+fn flute_radius(base_r: f32, flare: f32, flute_depth: f32, theta: f32, lobes: &[LobeData]) -> f32 {
     if flare <= 1e-4 {
         return base_r;
     }
@@ -251,8 +199,8 @@ fn flute_radius(base_r: f32, flare: f32, flute_depth: f32, theta: f32, lobes: &[
 fn sweep_tube(
     mesh: &mut MeshData,
     spec: &TreeSpec,
-    nodes: &[TubeNode],
-    lobes: &[RootLobe],
+    nodes: &[NodeData],
+    lobes: &[LobeData],
     radial: usize,
     tone: f32,
 ) {

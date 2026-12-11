@@ -12,7 +12,7 @@
 use super::Save;
 
 /// Every old fixture whose reading is pinned: its name and its bytes.
-const FIXTURES: [(&str, &[u8]); 8] = [
+const FIXTURES: [(&str, &[u8]); 13] = [
     ("v5_f6_world", include_bytes!("fixtures/v5_f6_world.bin")),
     ("v6_f7_world", include_bytes!("fixtures/v6_f7_world.bin")),
     ("v7_f7_world", include_bytes!("fixtures/v7_f7_world.bin")),
@@ -21,6 +21,11 @@ const FIXTURES: [(&str, &[u8]); 8] = [
     ("v10_g1_world", include_bytes!("fixtures/v10_g1_world.bin")),
     ("v11_g1_world", include_bytes!("fixtures/v11_g1_world.bin")),
     ("v16_g3_world", include_bytes!("fixtures/v16_g3_world.bin")),
+    ("v17_g3_world", include_bytes!("fixtures/v17_g3_world.bin")),
+    ("v18_g3_world", include_bytes!("fixtures/v18_g3_world.bin")),
+    ("v19_g3_world", include_bytes!("fixtures/v19_g3_world.bin")),
+    ("v20_g3_world", include_bytes!("fixtures/v20_g3_world.bin")),
+    ("v21_g3_world", include_bytes!("fixtures/v21_g3_world.bin")),
 ];
 
 fn reference(name: &str) -> String {

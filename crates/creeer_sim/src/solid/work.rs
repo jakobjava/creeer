@@ -5,43 +5,9 @@
 
 use super::{FaceSurface, SolidBody, SolidCut, SolidHit};
 use crate::items::ContactProfile;
+use creeer_materials::MatterLaw;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
-
-/// Material strength parameters needed to evaluate tool-on-solid contact work.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WorkMaterial {
-    /// Strength across the grain (Pa) for wood, or uniaxial compressive strength for stone.
-    pub across: f64,
-    /// Tension/cleavage strength perpendicular to grain (Pa; ~`0.1 * across` for straight-grain wood).
-    pub cleave: f64,
-    /// Vickers hardness (Pa) of the workpiece.
-    pub hardness: f64,
-    /// Whether this material is wood (fibrous, peelable bark, grain cleavage).
-    pub is_wood: bool,
-}
-
-impl WorkMaterial {
-    /// Wood material parameters from a tree species' across-grain strength `across` (Pa).
-    pub fn wood(across: f64) -> Self {
-        Self {
-            across: across.max(1e6),
-            cleave: (across * 0.08).max(3.5e5),
-            hardness: 3.5e7,
-            is_wood: true,
-        }
-    }
-
-    /// Brittle stone material parameters from its Vickers hardness (Pa) and compressive strength (Pa).
-    pub fn stone(hardness: f64, strength: f64) -> Self {
-        Self {
-            across: strength.max(20e6),
-            cleave: (strength * 0.15).max(5e6),
-            hardness: hardness.max(1e8),
-            is_wood: false,
-        }
-    }
-}
 
 /// Striking tool parameters in body-local space.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +17,9 @@ pub struct WorkTool {
     pub hardness: f64,
     /// Available kinetic / mechanical work energy for this stroke (J).
     pub energy: f64,
+    /// Coulomb friction (dimensionless) of this head's material on the workpiece's,
+    /// resolved by the caller from the pair table (`Densities::friction`).
+    pub friction: f64,
 }
 
 /// What kind of physical action emerged from the contact geometry (used for clear HUD & chalk
@@ -83,6 +52,8 @@ pub struct WorkPlan {
 
 mod calibration;
 use calibration::*;
+mod patch;
+use patch::*;
 
 #[cfg(test)]
 #[path = "work_tests.rs"]
@@ -90,6 +61,9 @@ mod tests;
 #[cfg(test)]
 #[path = "work_tests2.rs"]
 mod tests2;
+#[cfg(test)]
+#[path = "work_tests3.rs"]
+mod tests3;
 
 /// Bark thickness shaved in a local peel pass (m).
 pub const BARK_PEEL_DEPTH: f64 = 0.004;
@@ -98,10 +72,12 @@ pub const BARK_PEEL_DEPTH: f64 = 0.004;
 /// travelling along `aim_dir` with blade edge oriented along `edge_dir` (all body-local).
 ///
 /// Returns `Err(reason)` if the tool cannot physically cut/chip the material (e.g. blunt stick on
-/// wood, soft wood on flint).
+/// wood, soft wood on flint). Every material number comes from `law` (pack data,
+/// LAWS law 2); grain presence on the solid, not a material flag, tells a fibrous
+/// body from a grainless one.
 pub fn plan_cut(
     solid: &SolidBody,
-    mat: WorkMaterial,
+    law: &MatterLaw,
     hit: SolidHit,
     aim_dir: DVec3,
     edge_dir: DVec3,
@@ -131,13 +107,13 @@ pub fn plan_cut(
 
     // 1. Rotary auger: bores a hole along -hit.normal in wood or soft stone.
     if let ContactProfile::Auger { radius, .. } = tool.profile {
-        if !mat.is_wood && tool.hardness < 0.75 * mat.hardness {
+        if solid.grain.is_none() && tool.hardness < 0.75 * law.hardness {
             return Err("too hard for this bit");
         }
         let area = std::f64::consts::PI * radius * radius;
-        // Boring depth from `BORE_U_FACTOR`'s specific energy (J/m³);
-        // no minimum depth: depth tends to 0 as the energy does.
-        let depth = (tool.energy / (area * mat.across * BORE_U_FACTOR).max(1.0)).clamp(0.0, 0.25);
+        // Boring depth from the law's specific energy (J/m³); no minimum
+        // depth: depth tends to 0 as the energy does.
+        let depth = (tool.energy / (area * law.u_bore).max(1.0)).clamp(0.0, 0.25);
         let p = hit.point;
         return Ok(WorkPlan {
             kind: WorkKind::Bore,
@@ -146,9 +122,10 @@ pub fn plan_cut(
                 axis: into,
                 radius,
                 depth,
-                sides: 8,
-                surface: if mat.is_wood {
-                    FaceSurface::CutWood
+                sides: 16,
+                // A bore's wall is longitudinal wood: long grain (the Split tag).
+                surface: if solid.grain.is_some() {
+                    FaceSurface::Split
                 } else {
                     FaceSurface::Natural
                 },
@@ -158,25 +135,31 @@ pub fn plan_cut(
         });
     }
 
-    // 2. Non-wood brittle rock / stone: requires hard striker (`tool.hardness >= 0.25 * mat.hardness`:
-    // stone/antler/metal hammerstones knap chert; soft wooden sticks cannot).
-    if !mat.is_wood {
-        if tool.hardness < 0.25 * mat.hardness {
+    // 2. Grainless brittle solid (rock/stone): requires a hard striker
+    // (`tool.hardness >= 0.25 * law.hardness`: stone/antler/metal hammerstones
+    // knap chert; soft wooden sticks cannot).
+    if solid.grain.is_none() {
+        if tool.hardness < 0.25 * law.hardness {
             return Err("too soft to chip this stone");
         }
         let plane_n = (into + across_edge * 0.55).normalize();
-        // Chip penetration p = CHIP_DEPTH_FACTOR × (E/σ_c)^(1/3) — the
-        // pre-0048 behaviour restored exactly (E ≈ 4.63·σ_c·p³).
-        let depth = (CHIP_DEPTH_FACTOR * det::cbrt(tool.energy / mat.across)).clamp(0.0, 0.08);
+        // Depth: crushing penetration p = CHIP_DEPTH_FACTOR × (E/σ_c)^(1/3), the
+        // pre-0048 behaviour (E ≈ 4.63·σ_c·p³), limited to a fifth of the flake
+        // length the blow's crack area allows at the law's fracture energy — the
+        // knapping law of `making::knap` (one share into cracks, flake two faces
+        // of about L × 0.8 L), so a tougher stone plans the smaller chip.
+        let flake = (crate::making::INTO_CRACKS * tool.energy / law.g_split.max(1.0) / 1.6).sqrt();
+        let crush = CHIP_DEPTH_FACTOR * det::cbrt(tool.energy / law.f_c_par.max(1.0));
+        let depth = crush.min(0.2 * flake).clamp(0.0, 0.08);
         let p = hit.point + into * (depth * 0.4);
-        let span = (depth * 1.4).clamp(0.0, 0.14);
+        let span = (0.5 * flake).clamp(0.0, 0.14);
         return Ok(WorkPlan {
             kind: WorkKind::Chip,
             cut: SolidCut::Plane {
                 point: p,
                 normal: plane_n,
                 kerf: 0.001,
-                extent: Some((p, span)),
+                extent: Some(chip_extent(p, edge, plane_n, span)),
                 surface: FaceSurface::Natural,
             },
             line: (hit.point - edge * span, hit.point + edge * span),
@@ -189,30 +172,26 @@ pub fn plan_cut(
         // Saw plane contains `into` and `edge`; its normal is `across_edge`.
         let normal = across_edge;
         let bounds = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
-        // Kerf volume a stroke removes: V = E / u_saw, u_saw a multiple of
-        // the workpiece's own `across` from data (no reference species in
-        // code, LAWS law 2), cheaper when ripping along the grain (§5).
-        let mut u_saw = SAW_U_PER_ACROSS * mat.across;
+        // Kerf volume a stroke removes: V = E / u_saw, u_saw the workpiece law's
+        // own gross specific energy from data, cheaper when ripping along the
+        // grain by the law's rip factor.
+        let mut u_saw = law.u_saw;
         if solid.grain.is_some_and(|g| into.dot(g).abs() > 0.7) {
-            u_saw *= SAW_RIP_FACTOR;
+            u_saw *= law.saw_rip_factor;
         }
         let kerf_area = (tool.energy / u_saw.max(1.0)) / kerf.max(1e-6);
         // Characteristic side (m) of this stroke's kerf patch; no minimum.
         let reach = kerf_area.sqrt().clamp(0.0, length.min(bounds + 0.05));
-        let full_through = reach >= bounds * 0.45;
-        let extent = if full_through {
-            None
-        } else {
-            Some((hit.point + into * (reach * 0.5), reach))
-        };
         let half_line = (length * 0.45).min(bounds * 0.55).max(0.08);
+        // Bounded patch by construction (M1): see `patch::saw_extent`.
+        let extent = saw_extent(hit.point, into, edge, reach, half_line);
         return Ok(WorkPlan {
             kind: WorkKind::Saw,
             cut: SolidCut::Plane {
                 point: hit.point,
                 normal,
                 kerf,
-                extent,
+                extent: Some(extent),
                 surface: FaceSurface::CutWood,
             },
             line: (hit.point - edge * half_line, hit.point + edge * half_line),
@@ -229,7 +208,7 @@ pub fn plan_cut(
     // Useful energy: E·cos²θ on fresh surfaces; full E inside a notch,
     // whose walls guide the wedge.
     let normal_cos = (-into.dot(hit.normal)).clamp(0.0, 1.0);
-    let fresh = hit.surface != FaceSurface::CutWood;
+    let fresh = !matches!(hit.surface, FaceSurface::CutWood | FaceSurface::Split);
     let energy_useful = if fresh {
         tool.energy * normal_cos * normal_cos
     } else {
@@ -270,7 +249,7 @@ pub fn plan_cut(
         } else {
             BITE_ACROSS
         };
-        let mu_eff = WEDGE_FRICTION + bite / m_r;
+        let mu_eff = tool.friction + bite / m_r;
         let crit_cos = 1.0 / (1.0 + mu_eff * mu_eff).sqrt();
         if normal_cos < crit_cos {
             return Err("glanced off the surface: too shallow an angle to bite");
@@ -288,13 +267,12 @@ pub fn plan_cut(
             .normalize_or_zero()
             .max_or_any(across_edge);
         let bounds_span = solid.bounds().map_or(0.5, |(lo, hi)| (hi - lo).length());
-        // Mode-I fracture energy along the grain (J/m²) from the
-        // workpiece's own `across` (calibration.rs). Once initiated
-        // by a wedge, a straight-grain split runs on (riving): the
-        // crack area this blow's fracture share can create is
+        // Mode-I fracture energy along the grain (J/m²) from the workpiece's
+        // law. Once initiated by a wedge, a straight-grain split runs on
+        // (riving): the crack area this blow's fracture share can create is
         // A = FRACTURE_SHARE·E/G_Ic, and its reach along the grain is
         // A divided by the split's width across the solid (m).
-        let g_ic = CRACK_ENERGY_PER_ACROSS * mat.across;
+        let g_ic = law.g_split;
         let cleave_area = energy_useful * FRACTURE_SHARE / g_ic;
         // The crack's other dimension is along `into` (perpendicular to
         // the grain): its width across the solid (m).
@@ -310,12 +288,16 @@ pub fn plan_cut(
         });
         // No minimum reach: crack length tends to 0 with the energy.
         let reach = (cleave_area / split_width.max(0.02)).clamp(0.0, grain_span + 0.15);
-        let splits_whole = reach >= grain_span * 0.9;
-        let extent = if splits_whole {
-            None
-        } else {
-            Some((hit.point + into * (reach * 0.5), reach))
-        };
+        // Bounded oriented patch by construction (M1): see `patch::cleave_extent`.
+        let extent = cleave_extent(
+            hit.point,
+            into,
+            edge,
+            grain,
+            cleave_normal,
+            reach,
+            split_width,
+        );
         let line_dir = (grain - hit.normal * grain.dot(hit.normal))
             .normalize_or_zero()
             .max_or_any(edge);
@@ -326,8 +308,9 @@ pub fn plan_cut(
                 point: hit.point,
                 normal: cleave_normal,
                 kerf: 0.0012,
-                extent,
-                surface: FaceSurface::CutWood,
+                extent: Some(extent),
+                // Cleaving opens the wood along the grain: a split face (long grain).
+                surface: FaceSurface::Split,
             },
             line: (
                 hit.point - line_dir * half_line,
@@ -352,9 +335,9 @@ pub fn plan_cut(
     let engaged = wedge.length.min(solid_span).max(0.005);
     // Wedge-driving integral (§7): W(p) = σ̄·m_r·L_eng·(tan(θ/2)+μ)·p²
     // set equal to the transferred share of useful energy; solve for p.
-    let sigma_bar = mat.across * SEVER_PRESSURE_RATIO;
+    let sigma_bar = law.f_c_perp * SEVER_PRESSURE_RATIO;
     let tan_half = det::tan((0.5 * wedge.angle).clamp(0.02, 1.20));
-    let denom = sigma_bar * m_r * engaged * (tan_half + WEDGE_FRICTION);
+    let denom = sigma_bar * m_r * engaged * (tan_half + tool.friction);
     // No minimum depth: penetration tends to 0 with the blow's energy.
     let depth = (BLOW_TRANSFER * energy_useful / denom.max(1e-9))
         .sqrt()

@@ -1,4 +1,4 @@
-# ADR-00XX: Strike timing — a blow lands when the swing lands
+# ADR-0054: Strike timing — a blow lands when the swing lands
 
 - **Status:** Accepted (2026-12-10; amends ADR-0027 decision 5's timing and completes
   ADR-0053's server list). Number to be assigned by the lead at merge.
@@ -112,3 +112,105 @@
 - Raising is priced at two-handed spare strength (axe and pick are raised in both hands,
   though drawn from the right hand bone); a one-handed tool's raise is overstated in
   strength by that choice, bounded by the balance floor above.
+
+## Addendum: strike-timing review follow-ups (2026-12-11, agent/strike-followups)
+
+**Context.** The review of the merged strike-timing branch (MERGE verdict) listed nine
+minors, 1–9, all in the seam between the server's timing/aim and the client's drawn swing
+and blow sound. This addendum closes all nine. It supersedes the first Limit above (a made
+tool's drawn swing is no longer timed as the catalogue axe's).
+
+**Prior work.**
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Valve Source lag compensation (already taken, above) | The server judges the hit as seen and reports the contact result | **Kept, completed:** the report now also names the struck member for blows on no entity (a standing stem), and refusal reasons travel as a kind, judged where they arise |
+| This engine's continuous voices (`creeer_audio` whoosh: a drag-noise voice sounding until stopped) | A whoosh is keyed and stoppable; a struck body's ring (`Excite::Blow`) decays on its own and ignores stopping | **Taken as the replacement mechanism:** a prediction the server overturns has its whoosh stopped and the blow sounded — one swing heard once. The landed thud cannot be recalled (below) |
+| Chivalry 2 / Mordhau phase timing (above) | Windup/release/recovery per weapon | **Kept:** the recovery remainder is now explicit for tools whose blow outlasts the cycle: the span is the blow plus one downswing to free the tool, one law (`Swing::span`) shared by server gating, retention and client drawing |
+
+**Decision.**
+
+1. **Trees and loose things lock their aim like bodies.** `strike_tree`/`strike_loose`
+   take the aimed point at the click (`Connection::swing_aims`, as `strike` always did):
+   the drawn swing pitches at it and the blow sounds at the real contact. A tree blow's
+   report carries the struck member (protocol 43: `StruckMember` — its wood, the stem
+   about the blow in its leaned frame, its radius; `contact_standing_tree` returns it),
+   and the client resolves the same member locally for its predicted sound
+   (`TreeView::member_at`, `LooseView::member_at` — scatter stones by their rock, branches
+   by their wood, laid things by their word). Wood sounds like wood, never ground rock.
+2. **Refusals stop short on a kind, not wording.** `ServerMessage::Refusal(String,
+   RefusalKind)` (protocol 43): the server classifies where the command is known —
+   `StillSwinging` for a strike inside a swing under way, `StrikeStopped` for any other
+   refused strike, `Other` otherwise — and the client stops its drawn swing (tick, locked
+   aim, captured swing) on `StrikeStopped`. "Taken", "not on the ground" and "behind the
+   ground" stop short like every other refused strike.
+3. **A miss falls where the swing fell.** Each swing captures its aim point at its start
+   (`at_start`); `aim_point` falls back to it when the aimed body, tree or lying thing is
+   gone — never the origin, never the striker.
+4. **The locked point follows its body's turn.** The client locks the body's full frame
+   (not translation only) and carries the point by `strike::carried_to` — the body's own
+   frame transform, as the server judges it at the blow.
+5. **A wrong prediction is replaced, never double-sounded.** Landing on the server's side
+   of a wrong prediction: predicted miss → stop its whoosh, sound the blow; predicted
+   landed → add nothing (`strike::correction`, one decision shared and unit-tested).
+6. **A very heavy held thing blows after the cycle, together.** `Swing::span` (the cycle,
+   or blow + one downswing when the raise outlasts it) is the one span: server due tick,
+   gating and retention, and the client's drawn seconds all use it. Its blow is drawn and
+   heard at its own time, never clamped inside the cycle.
+7. **A made tool is timed by its captured swing.** `ItemLook` carries its swing numbers
+   (mass, gyration, balance, reach, head mass; protocol 43); the connection captures each
+   swing at its start (its own click, another's `Swing`) — catalogue tool or held item,
+   by the one `strike::swing_of` — and the drawn progress (`Swing::progress`, shared with
+   `Held`), blow time and blow sound all use that capture. A wield change mid-swing does
+   not retime it (the capture stands; a kind-change respawn no longer drops the drawn
+   swing either).
+8. **Bounded reports.** `blow_reports` drops its oldest half past 4096 (counted in
+   `reports_dropped`, which resynchronises the sound consumer's index); the world's
+   reports drop likewise past 8192 when nobody takes them.
+
+**Measured and rejected.**
+
+| Idea | Measured | Why rejected |
+|---|---|---|
+| Stopping a predicted landed thud when the server says miss | `Excite::Blow` voices ignore `stopping` (`voice.rs`: done when the ring decays, t > 0.05 s and quiet); a stop command fades only continuous voices | The ring cannot be recalled — it is already in the air. So the correction adds no second sound (`AlreadySounded`); only the whoosh (continuous, stoppable) is replaced. A recalled thud would need the blow voice itself to honour stopping — recorded in `docs/future-improvements.md` |
+| Extension of the cycle for heavy swings as `to_blow + CYCLE` (a full extra rhythm) | Would keep a 3.4 s raise's swing gated 5.4 s | Freeing a tool is a pull-out, not a whole new raise+strike; one downswing (`strike`) is the scale of the freeing arc. The span is a floor, not a rhythm |
+
+**Validation.** Each minor has a test that failed before it: sim
+(`span`/`progress` past the cycle, `carried_to` through a 90° turn, `correction` table);
+net round-trips (member blow, refusal kinds, swing params); server world (tree report
+carries its wood and radius, body-gone and lying-taken misses land at the locked point,
+a 58 kg rod's blow falls at its own 3.5 s and gates until its span); server client over a
+100 ms ± 30 ms, 5 %-loss link (tree/loose aims locked, a made lump's captured blow time
+to the nanosecond and kept through a mid-swing drop, a heavy swing still drawn past
+the cycle, a "taken" refusal stopping short on its kind, 9000 reports bounded);
+client (`TreeView`/`LooseView` member resolution names the matter). `--play-bench
+knap --seconds 6` lies a flake under the new timing; `fell` runs. `cargo xtask fast`:
+see AGENT_REPORT of the branch (the pre-existing `creeer_server` failures unchanged).
+
+**Limits (updated).** The predicted landed thud still cannot be recalled when the server
+misses (above). Another player's drawn swing still pitches level (its aim is not in
+`ServerMessage::Swing`); its timing and sound now use its captured swing, its blow heard
+from the report's struck body or member. The heavy span's freeing allowance (one
+downswing) is a scale, not a measured freeing time — the same caveat as the recovery
+remainder above.
+
+## Addendum round 2: review of the follow-ups (2026-12-11)
+
+**Blocker — the busy gate is the previous swing's span.** The client's first
+implementation gated a click on the span of the swing it was about to capture (the new
+tool's): swapped axe → heavy rod, a click past the axe's cycle was refused locally for a
+blow the server (gating on the swing it kept) would have begun; swapped back, a click
+inside the rod's span restarted a drawn swing the server refuses. The gate is now the
+captured swing already standing (`aim_strike.rs`), tested both ways between the spans.
+
+**StillSwinging by state, not wording.** The kind was classified by matching the reason
+text ("still swinging"); a click inside a swing under way refused for another reason
+(hands emptied mid-swing) was misclassified `StrikeStopped` and took the standing swing
+down. The server now judges the kind by its own state (`swing_active`): inside a swing
+under way, `StillSwinging` whatever the reason. Covered end to end (in-air refusal stops
+short; empty-hands click inside the swing stands — fails under string classification).
+
+**Laid things carry their material (protocol 44).** A predicted blow on a laid thing
+resolved its word ("stone"), which names no material in the sound library; `Laid` now
+carries its matter's name (server-side, the head piece's material) and the prediction
+sounds on that, the word only where no matter is told.

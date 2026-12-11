@@ -85,11 +85,14 @@ impl Tree {
         for k in 0..=n {
             #[allow(clippy::cast_precision_loss)]
             let z = part.from + (to - part.from) * k as f64 / n as f64;
-            let r = self.radius(z).max(TIP);
-            for c in 0..RING {
+            // On the skeleton centreline at its mean surface radius: the hull a felled part
+            // collides with before promotion is the stem the solid promotes from.
+            let c = self.centreline_at(z);
+            let r = self.surface_radius(z).max(TIP);
+            for cc in 0..RING {
                 #[allow(clippy::cast_precision_loss)]
-                let (s, cs) = det::sin_cos(std::f64::consts::TAU * c as f64 / RING as f64);
-                points.push(DVec3::new(r * cs, r * s, z));
+                let (s, cs) = det::sin_cos(std::f64::consts::TAU * cc as f64 / RING as f64);
+                points.push(c + DVec3::new(r * cs, r * s, 0.0));
             }
         }
         points
@@ -115,12 +118,13 @@ impl Tree {
         let top = up_to.min(self.height);
         while z < top {
             let h = BOX.min(top - z);
-            let r = self.radius(z);
+            let r = self.surface_radius(z);
             if r < THINNEST_BOX {
                 break;
             }
             out.push(StaticShape::Box {
-                center: base + turn * DVec3::new(0.0, 0.0, z + 0.5 * h),
+                // Centred on the centreline (bow included), sized by its surface radius.
+                center: base + turn * self.centreline_at(z + 0.5 * h),
                 rotation: turn,
                 // A square of the disc's area.
                 half: DVec3::new(r * SQUARE, r * SQUARE, 0.5 * h),

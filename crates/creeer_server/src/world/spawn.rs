@@ -1,9 +1,8 @@
 //! Where avatars first appear: flat land at a temperate latitude (G1.3i).
 
-use super::solids::STEM_SIDES;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
-use creeer_sim::solid::{SolidBase, SolidBody, StemRing};
+use creeer_sim::solid::{STEM_GEN, STEM_SIDES, SolidBase, SolidBody};
 use creeer_terrain::Terrain;
 
 /// A point on the ground of `terrain`: on land between 300 and 1500 m, at a temperate latitude
@@ -139,7 +138,9 @@ impl super::ServerWorld {
 }
 
 /// Builds the lower curved-stem [`SolidBody`] for a standing tree, replaying any pre-existing
-/// notches from `existing` (e.g. `notch_tree` or save restore) so the 3D geometry matches.
+/// notches from `existing` (e.g. `notch_tree`) so the 3D geometry matches: the grown
+/// skeleton's rings and pith axis (see the body). Save restore of carved stems comes from
+/// their saved specs; only pre-v18 migration replays the legacy summary (`save/solids.rs`).
 pub(super) fn standing_stem_solid(
     grown: &creeer_sim::trees::Tree,
     wood: &str,
@@ -147,27 +148,25 @@ pub(super) fn standing_stem_solid(
     existing: Option<&creeer_sim::trees::Cut>,
 ) -> SolidBody {
     let cut_top = (cut_z + 1.3).min(grown.height).max(2.2).min(grown.height);
-    let segs = 5usize;
-    let rings = (0..=segs)
-        .map(|k| {
-            #[allow(clippy::cast_precision_loss)]
-            let h = cut_top * (k as f64 / segs as f64);
-            StemRing {
-                center: DVec3::new(0.0, 0.0, h),
-                radius: grown.radius(h).max(0.02),
-            }
-        })
-        .collect();
+    // The skeleton's own centreline and mean surface radii (bow, gnarl, root flare): the
+    // promoted stem is the drawn trunk, cut by the notch — the first strike changes nothing
+    // visible but the notch (LAWS law 4, deviation tested in creeer_sim::trees::tests).
+    // (The save migration in `save/solids.rs` keeps its own pinned legacy replay for
+    // pre-v18 saves; runtime stems are the grown skeleton's, pith axis included.)
+    let rings = grown.stem_solid_rings(0.0, cut_top, DVec3::ZERO);
+    let pith = grown.stem_pith_points(0.0, cut_top, DVec3::ZERO);
     let mut solid = SolidBody::from_base(
         SolidBase::CurvedStem {
             rings,
             sides: STEM_SIDES,
             bark: true,
+            r#gen: STEM_GEN,
         },
         wood.to_string(),
         grown.density,
         Some(DVec3::Z),
     );
+    solid.pith = pith;
     if let Some(cut) = existing {
         let r = grown.radius(cut.z);
         for notch in cut.notches(r) {
@@ -175,7 +174,9 @@ pub(super) fn standing_stem_solid(
                 continue;
             }
             let from = DVec3::new(det::cos(notch.azimuth), det::sin(notch.azimuth), 0.0);
-            let point = DVec3::new(0.0, 0.0, cut.z) + from * r;
+            // The wedge starts at the true (centreline, surface-radius) surface: replayed
+            // depth is the played gained depth, bottom for bottom.
+            let point = grown.centreline_at(cut.z) + from * grown.surface_radius(cut.z);
             let edge = DVec3::Z.cross(from).normalize_or(DVec3::Y);
             let half_angle = (0.5 * creeer_sim::trees::chop::OPENING).clamp(0.15, 0.6);
             solid.apply(creeer_sim::solid::SolidCut::Wedge {

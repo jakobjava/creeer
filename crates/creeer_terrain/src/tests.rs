@@ -79,6 +79,51 @@ fn heights_stay_within_the_model_bounds() {
     }
 }
 
+/// A land-only layer still goes negative wherever the base curve is above −50 m (its
+/// weight ramps in over −50…50 m), so on a shallow-curve planet it can push real heights
+/// far below the curve's bottom. `min_height` must subtract it too, or occupancy culls
+/// those valleys as solid rock (collidable, never meshed). Home's curve bottom (−3.4 km)
+/// hides this; its land-only layer is ridged, hence ≥ 0.
+#[test]
+fn min_height_bounds_every_height_the_model_produces() {
+    use crate::elevation::{Elevation, Layer, LayerKind, Octaves};
+    let model = Elevation::new(
+        500_000.0,
+        7,
+        Octaves {
+            wavelength: 900_000.0,
+            octaves: 2,
+            gain: 0.5,
+        },
+        vec![(0.0, -100.0), (0.5, 0.0), (1.0, 100.0)],
+        vec![Layer {
+            name: "land".to_owned(),
+            kind: LayerKind::Fbm,
+            noise: Octaves {
+                wavelength: 50_000.0,
+                octaves: 2,
+                gain: 0.5,
+            },
+            amplitude: 500.0,
+            mask: None,
+            land_only: true,
+        }],
+    );
+    assert!(
+        model.min_height() <= -400.0,
+        "min_height {} does not cover the land-only layer",
+        model.min_height()
+    );
+    let lowest = fibonacci_sphere(4000)
+        .map(|d| model.height(d, 1.0))
+        .fold(f64::MAX, f64::min);
+    assert!(
+        lowest < -100.0,
+        "the layer pushes below the curve: {lowest}"
+    );
+    assert!(lowest >= model.min_height(), "{lowest} below the bound");
+}
+
 #[test]
 fn changing_resolution_moves_the_surface_far_less_than_a_sample() {
     // Band-limiting fades octaves in smoothly, so a small change of resolution must not make

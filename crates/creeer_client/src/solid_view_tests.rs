@@ -24,6 +24,7 @@ fn stem(material: &str) -> SolidBody {
             rings,
             sides: 10,
             bark: true,
+            r#gen: creeer_sim::solid::STEM_GEN,
         },
         material,
         450.0,
@@ -104,8 +105,8 @@ fn bark_names_the_species_token_and_cut_faces_are_log_ends() {
             );
             assert_eq!(
                 (v.detail >> 8) & 0xff,
-                Grain::Round as u32,
-                "{}: round grain (end-grain rings)",
+                Grain::EndGrain as u32,
+                "{}: end grain about the stored pith axis",
                 sp.name
             );
         }
@@ -151,7 +152,7 @@ fn bark_normals_are_smooth_and_welded() {
     let (bark, _, _, _) = solid_to_meshes(&solid, &paint);
     // Flat would be one vertex per ring vertex of every bark face.
     let flat: usize = solid
-        .cells
+        .cells()
         .iter()
         .flat_map(|c| c.faces.iter())
         .filter(|f| f.surface == creeer_sim::solid::FaceSurface::Bark)
@@ -178,12 +179,18 @@ fn bark_normals_are_smooth_and_welded() {
             }
         }
     }
-    // At the base ring's angle-0 vertex (canonical (r, 0, 0) for solid (r, 0, 0)): its two
-    // facet normals sit ±18° off radial; the averaged normal is radial to < 1°.
+    // At the base ring's angle-0 vertex: its two facet normals sit ±18°
+    // off radial; the averaged normal is radial to < 1°. The ring radius
+    // is the area-exact 10-gon radius (ADR-0052 H8): vertices
+    // sit at r·√(π/((n/2)·sin(2π/n))), not r.
+    let scale =
+        (std::f64::consts::PI / (5.0 * creeer_math::det::sin(std::f64::consts::TAU / 10.0))).sqrt();
     let vertex = bark
         .vertices
         .iter()
-        .find(|v| (Vec3::from(v.position) - Vec3::new(0.16, 0.0, 0.0)).length() < 1e-4)
+        .find(|v| {
+            (Vec3::from(v.position) - Vec3::new(0.16 * scale as f32, 0.0, 0.0)).length() < 1e-4
+        })
         .expect("the angle-0 base vertex");
     let n = Vec3::from(vertex.normal);
     assert!(
@@ -270,5 +277,45 @@ fn colours_are_converted_once() {
         paint.bark_material.base_color,
         crate::solid_meshes::BARK_LINEAR,
         "and therefore not carried as if it already were sRGB"
+    );
+}
+
+/// ADR-0057: the render of a solid is identical before and
+/// after a store/load round trip of its current shape — stored tagged
+/// cells draw round (bark token, round-grain cuts) exactly as played.
+#[test]
+fn render_is_identical_after_a_store_load_round_trip() {
+    use creeer_math::codec::{Reader, Writer};
+    use creeer_sim::solid::{FaceSurface, SolidCut};
+    let mut solid = stem("spruce_green");
+    let res = solid.apply(SolidCut::Wedge {
+        point: DVec3::new(0.155, 0.0, 0.7),
+        into: DVec3::NEG_X,
+        edge: DVec3::Y,
+        depth: 0.08,
+        half_angle: 0.4,
+        half_width: 0.2,
+        surface: FaceSurface::CutWood,
+    });
+    assert!(res.changed, "the played notch must bite");
+    let sp = &species()[0];
+    let paint = standing_paint(sp, &standing(0, 99), &solid);
+    let (bark1, cut1, nat1, turn1) = solid_to_meshes(&solid, &paint);
+    // Store/load: spec bytes out, solid back (the save/network path).
+    let mut w = Writer::new();
+    w.put(&solid.spec());
+    let bytes = w.finish();
+    let spec: creeer_sim::solid::codec::SolidSpec = Reader::new(&bytes).get().expect("decode");
+    let loaded = SolidBody::from_spec(spec);
+    assert_eq!(loaded.cells().len(), solid.cells().len());
+    let (bark2, cut2, nat2, turn2) = solid_to_meshes(&loaded, &paint);
+    assert_eq!(turn1, turn2);
+    for (before, after) in [(&bark1, &bark2), (&cut1, &cut2), (&nat1, &nat2)] {
+        assert_eq!(before.vertices, after.vertices, "render vertices differ");
+        assert_eq!(before.indices, after.indices, "render indices differ");
+    }
+    assert!(
+        !bark1.vertices.is_empty() && !cut1.vertices.is_empty(),
+        "bark and cut both draw"
     );
 }

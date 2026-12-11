@@ -1,8 +1,5 @@
-//! The authoritative world: the physics world on a planet's terrain, every body in it an
-//! entity with an id that clients know it by, and what players may ask of it. The server
-//! checks what it is asked (plan.md §1): sandbox commands are a creative server's alone and
-//! act only within [`REACH`] of the asking player's avatar (`reach.rs`), a brush is no larger
-//! than a tool makes one, and nothing is placed at a point that is not finite.
+//! The authoritative world: bodies on a planet's terrain, each an entity clients know.
+//! The server checks requests (plan.md §1): sandbox acts within [`REACH`], nothing non-finite.
 
 use crate::things::{frame, upright};
 use creeer_core::profile;
@@ -24,10 +21,10 @@ use std::{collections::HashMap, sync::Arc};
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
 /// How far from a player's avatar a command may act (m).
 pub const REACH: f64 = 500.0;
-/// The largest brush radius an edit may have (m).
-pub const MOST_BRUSH: f64 = 10.0;
-/// The longest tunnel an edit may bore (m).
-pub const MOST_TUNNEL: f64 = 60.0;
+/// Largest brush radius (m) an edit may have: the edit log's own limit (terrain crate).
+pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
+/// The longest tunnel an edit may bore (m) (likewise the log's limit).
+pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
 
 /// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`).
 ///
@@ -108,71 +105,6 @@ pub struct ServerWorld {
 }
 
 impl ServerWorld {
-    /// A new world on `terrain` (the planet of data file `planet`), with nothing on it.
-    pub fn new(data: Arc<Data>, terrain: Arc<Terrain>, planet: &str) -> Self {
-        let mut world = World::new(DT);
-        world.planet = Some(planet_gravity(terrain.planet()));
-        world.static_friction = 0.7;
-        Self::with(data, terrain, world, planet.to_owned(), 0)
-    }
-
-    fn with(
-        data: Arc<Data>,
-        terrain: Arc<Terrain>,
-        mut world: World,
-        planet: String,
-        tick: u64,
-    ) -> Self {
-        world.ground = Some(Arc::new(TerrainGround(Arc::clone(&terrain))));
-        let spawn = spawn_point(&terrain);
-        let species = SpeciesTable::from_data(&data).expect("the packs' species load");
-        let surroundings = Surroundings::of(terrain.planet(), &species)
-            .expect("the planet's air is of known gases");
-        let tools = creeer_sim::tools::Tool::all(&data).unwrap_or_default();
-        let items = items::Items::from_data(&data, &terrain);
-        let trees = trees::Trees::from_data(&data, &terrain, spawn);
-        let building = building::Building::from_data(&data);
-        Self {
-            data,
-            terrain,
-            world,
-            planet,
-            tick,
-            ids: Vec::new(),
-            players: Vec::new(),
-            index: HashMap::new(),
-            next_id: 1,
-            spawn,
-            surroundings,
-            parked: creeer_sim::lod::Parked::default(),
-            returning: std::collections::VecDeque::new(),
-            machines: Vec::new(),
-            next_machine: 1,
-            reactions: Vec::new(),
-            people: std::collections::BTreeMap::new(),
-            changed: Vec::new(),
-            ages: ageing::Ages::default(),
-            looks: std::collections::BTreeMap::new(),
-            tools,
-            wields: std::collections::BTreeMap::new(),
-            history: history::History::default(),
-            swings: Vec::new(),
-            started: Vec::new(),
-            blows: Vec::new(),
-            misses: Vec::new(),
-            reports: Vec::new(),
-            carrying: std::collections::BTreeMap::new(),
-            items,
-            trees,
-            solids: solids::Solids::default(),
-            digging: digging::Digging::default(),
-            building,
-            mech: mech::MechState::new(),
-            watch: site::Watch::default(),
-            creative: false,
-        }
-    }
-
     fn reindex(&mut self) {
         self.index = self
             .ids
@@ -296,48 +228,83 @@ impl ServerWorld {
                 thrust: input.thrust,
                 load: self.items.load(id),
                 stopping: input.stopping,
+                // Brace for the hands' pull, anticipated so a sustained push holds its aim.
+                brace: self.carrying.get(&id).map_or(DVec3::ZERO, |c| c.pull),
             };
             character::steer(&mut self.world, i, act, (up, water), &mut self.reactions);
         }
     }
 }
 
+mod ageing;
+#[cfg(test)]
+mod ageing_tests;
 mod apart;
+mod boot;
 mod building;
 mod building_parts;
 #[cfg(test)]
 mod building_tests;
 mod carry;
+mod commands;
+mod contact_standing;
 mod contact_work;
 #[cfg(test)]
 mod contact_work_tests;
 mod courses;
 mod digging;
 mod felling;
+mod grip_told;
+#[cfg(test)]
+mod grip_told_tests;
+mod hands;
 mod holes;
 mod item_bodies;
 mod items;
 #[cfg(test)]
 mod items_tests;
 mod laid;
+#[cfg(test)]
+mod lod_tests;
+pub mod looks;
 mod loose;
 #[cfg(test)]
 mod loose_tests;
+#[cfg(test)]
+mod machine_tests;
+pub mod machines;
 #[cfg(test)]
 mod made_tools_tests;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
+mod mech;
+mod mech_saw;
+#[cfg(test)]
+mod mech_saw_tests;
+mod mech_showcase;
+#[cfg(test)]
+mod mech_tests;
 mod nailing;
+pub mod people;
+mod persist;
 mod posts;
 #[cfg(test)]
 mod raising_tests;
+pub mod reach;
+mod regions;
 #[cfg(test)]
 mod rim_tests;
 pub mod site;
+#[cfg(test)]
+mod solid_wire_tests;
 mod solids;
+mod solids_sever;
+#[cfg(test)]
+mod solids_sever_tests;
 mod spawn;
 mod step;
+pub mod strikes;
 mod survival;
 #[cfg(test)]
 mod survival_tests;
@@ -349,40 +316,13 @@ mod tree_joints;
 mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
+mod trees_collision_tests;
+#[cfg(test)]
 mod trees_tests;
-mod unbuilding;
-use spawn::ground_under;
-pub use spawn::spawn_point;
-mod grip_told;
-#[cfg(test)]
-mod grip_told_tests;
-mod hands;
-#[cfg(test)]
-mod lod_tests;
-pub mod looks;
-#[cfg(test)]
-mod machine_tests;
-pub mod machines;
-mod mech;
-mod mech_saw;
-#[cfg(test)]
-mod mech_saw_tests;
-mod mech_showcase;
-#[cfg(test)]
-mod mech_tests;
-pub mod people;
-mod persist;
-pub mod reach;
-mod regions;
-pub mod strikes;
 mod twist;
-pub use regions::Tag;
-mod ageing;
-#[cfg(test)]
-mod ageing_tests;
-pub use ageing::Ages;
-mod commands;
-use commands::kept;
+mod unbuilding;
+pub use {ageing::Ages, regions::Tag, spawn::spawn_point};
+use {commands::kept, spawn::ground_under};
 #[cfg(test)]
 mod carry_tests;
 mod history;

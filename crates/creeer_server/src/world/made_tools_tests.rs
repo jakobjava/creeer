@@ -103,7 +103,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         };
         let s = &w.world.bodies[w.index(id).unwrap()].structure;
         let (_, centre, _) = tree.part_mass(part);
-        let axis = s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, along) - centre);
+        let axis = s.position[0] + s.orientation[0] * (tree.centreline_at(along) - centre);
         let up = axis.normalize();
         let side = s.orientation[0] * DVec3::Z;
         let feet = w.ground_under(axis + up.cross(side).normalize() * 0.9);
@@ -117,13 +117,13 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         }
         wait(&mut w, ada, 10);
         let s = &w.world.bodies[w.index(id).unwrap()].structure;
-        let axis = s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, along) - centre);
+        let axis = s.position[0] + s.orientation[0] * (tree.centreline_at(along) - centre);
         let up = axis.normalize();
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = Target {
             body: Some(id),
-            at: axis + up * tree.radius(along),
+            at: axis + up * tree.surface_radius(along),
             seen: now,
         };
         w.apply(

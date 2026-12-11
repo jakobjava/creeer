@@ -88,10 +88,13 @@ impl Connection {
         match message {
             ServerMessage::Despawn(id) => {
                 self.aim_shapes.forget(id);
+                self.solids.remove(&id);
                 self.kinds.remove(&id);
                 self.broken.remove(&id);
                 self.ages.remove(&id);
                 self.swings.remove(&id);
+                self.swing_aims.remove(&id);
+                self.captured_swings.remove(&id);
                 self.items.remove(&id);
             }
             ServerMessage::Taken(ids) => {

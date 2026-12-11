@@ -1,7 +1,10 @@
-//! Deterministic binary codec (`creeer_math::codec`) for [`SolidBase`], [`SolidCut`], and
-//! [`FaceSurface`], enabling compact network replication and save/load of edited solids.
+//! Binary codec for `SolidBase`/`SolidCut`/`Shape`/`FaceSurface` (ADR-0057);
+//! `Bond`/`SolidSpec` codec lives in `spec_codec.rs` (400-line limit).
 
-use super::{FaceSurface, SolidBase, SolidBody, SolidCut, StemRing};
+use super::{
+    ConvexCell, ConvexFace, FaceSurface, PlaneExtent, Shape, SolidBase, SolidBody, SolidCut,
+    StemRing,
+};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 
 impl Encode for FaceSurface {
@@ -10,6 +13,8 @@ impl Encode for FaceSurface {
             Self::Bark => 0,
             Self::CutWood => 1,
             Self::Natural => 2,
+            Self::Split => 3,
+            Self::Flaked => 4,
         });
     }
 }
@@ -20,6 +25,8 @@ impl Decode for FaceSurface {
             0 => Ok(Self::Bark),
             1 => Ok(Self::CutWood),
             2 => Ok(Self::Natural),
+            3 => Ok(Self::Split),
+            4 => Ok(Self::Flaked),
             _ => Err(r.error("unknown face surface")),
         }
     }
@@ -33,7 +40,12 @@ impl Encode for SolidBase {
                 w.put(half);
                 w.put(surface);
             }
-            Self::CurvedStem { rings, sides, bark } => {
+            Self::CurvedStem {
+                rings,
+                sides,
+                bark,
+                r#gen,
+            } => {
                 w.u8(1);
                 w.varint(rings.len() as u64);
                 for ring in rings {
@@ -42,6 +54,7 @@ impl Encode for SolidBase {
                 }
                 w.u8(*sides);
                 w.u8(u8::from(*bark));
+                w.u32(*r#gen);
             }
             Self::Lump { half, surface } => {
                 w.u8(2);
@@ -70,7 +83,12 @@ impl Decode for SolidBase {
                     .collect::<Result<Vec<_>, DecodeError>>()?;
                 let sides = r.u8()?;
                 let bark = r.u8()? != 0;
-                Ok(Self::CurvedStem { rings, sides, bark })
+                Ok(Self::CurvedStem {
+                    rings,
+                    sides,
+                    bark,
+                    r#gen: r.u32()?,
+                })
             }
             2 => Ok(Self::Lump {
                 half: r.get()?,
@@ -114,10 +132,17 @@ impl Encode for SolidCut {
                 w.put(normal);
                 w.f64(*kerf);
                 match extent {
-                    Some((c, r)) => {
-                        w.u8(1);
-                        w.put(c);
-                        w.f64(*r);
+                    Some(e) => {
+                        // Flag 2: the oriented rectangle (ADR-0052). Flag 1 was the
+                        // pre-0052 scalar square (centre + radius); the decoder
+                        // below still reads it (migration), the encoder never
+                        // writes it again.
+                        w.u8(2);
+                        w.put(&e.center);
+                        w.put(&e.along);
+                        w.f64(e.half_along);
+                        w.put(&e.across);
+                        w.f64(e.half_across);
                     }
                     None => w.u8(0),
                 }
@@ -149,14 +174,12 @@ impl Encode for SolidCut {
                 w.u8(*sides);
                 w.put(surface);
             }
-            Self::KeepComponent { point } => {
-                w.u8(4);
-                w.put(point);
-            }
-            Self::Translate { delta } => {
-                w.u8(5);
-                w.put(delta);
-            }
+            Self::Sever { a, b } => {
+                w.u8(6);
+                w.u16(*a);
+                w.u16(*b);
+            } // Tags 4/5 were `KeepComponent`/`Translate`, deleted with the
+              // replay log (ADR-0057); no writer emits them again.
         }
     }
 }
@@ -175,11 +198,39 @@ impl Decode for SolidCut {
             }),
             1 => {
                 let point = r.get()?;
-                let normal = r.get()?;
+                let normal: creeer_math::glam::DVec3 = r.get()?;
                 let kerf = r.finite()?;
                 let extent = match r.u8()? {
                     0 => None,
-                    1 => Some((r.get()?, r.finite()?)),
+                    // Legacy (pre-0052, save/protocol v16-era): scalar square patch
+                    // (centre, radius). It rebuilds as the oriented rectangle the
+                    // old clip used: `along` is the normal's orthonormal vector
+                    // (the old `plane_slab` square axes), both halves the radius,
+                    // so migrated bytes cut exactly what they cut before.
+                    1 => {
+                        let center = r.get()?;
+                        let radius: f64 = r.finite()?;
+                        let n = normal.normalize_or_zero();
+                        let along = if n == creeer_math::glam::DVec3::ZERO {
+                            creeer_math::glam::DVec3::X
+                        } else {
+                            n.any_orthonormal_vector()
+                        };
+                        Some(PlaneExtent {
+                            center,
+                            along,
+                            half_along: radius,
+                            across: n.cross(along),
+                            half_across: radius,
+                        })
+                    }
+                    2 => Some(PlaneExtent {
+                        center: r.get()?,
+                        along: r.get()?,
+                        half_along: r.finite()?,
+                        across: r.get()?,
+                        half_across: r.finite()?,
+                    }),
                     _ => return Err(r.error("bad extent flag")),
                 };
                 let surface = r.get()?;
@@ -204,81 +255,137 @@ impl Decode for SolidCut {
                 sides: r.u8()?,
                 surface: r.get()?,
             }),
-            4 => Ok(Self::KeepComponent { point: r.get()? }),
-            5 => Ok(Self::Translate { delta: r.get()? }),
+            6 => Ok(Self::Sever {
+                a: r.u16()?,
+                b: r.u16()?,
+            }),
+            4 | 5 => Err(r.error("deleted cut kind (KeepComponent/Translate)")),
             _ => Err(r.error("unknown solid cut")),
         }
     }
 }
 
-/// Compact network/save payload for a [`SolidBody`]: replays deterministically to exact cells.
+impl Encode for ConvexCell {
+    fn encode(&self, w: &mut Writer) {
+        w.varint(self.vertices.len() as u64);
+        for v in &self.vertices {
+            w.put(v);
+        }
+        w.varint(self.faces.len() as u64);
+        for f in &self.faces {
+            w.put(&f.normal);
+            w.f64(f.offset);
+            w.put(&f.ring);
+            w.put(&f.surface);
+        }
+    }
+}
+
+impl Decode for ConvexCell {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let vertices = (0..r.count(24)?)
+            .map(|_| r.get())
+            .collect::<Result<Vec<_>, DecodeError>>()?;
+        let faces = (0..r.count(16)?)
+            .map(|_| {
+                Ok(ConvexFace {
+                    normal: r.get()?,
+                    offset: r.finite()?,
+                    ring: r.get()?,
+                    surface: r.get()?,
+                })
+            })
+            .collect::<Result<Vec<_>, DecodeError>>()?;
+        // Volume, centroid and bounds are derived: rebuilt exactly as the
+        // clip built them, so stored cells round-trip bit-identically.
+        ConvexCell::from_mesh(vertices, faces).ok_or_else(|| r.error("degenerate cell"))
+    }
+}
+
+impl Encode for Shape {
+    fn encode(&self, w: &mut Writer) {
+        match self {
+            Self::Recipe(base) => {
+                w.u8(0);
+                w.put(base);
+            }
+            Self::Cells(cells) => {
+                w.u8(1);
+                w.varint(cells.len() as u64);
+                for c in cells.iter() {
+                    w.put(c);
+                }
+            }
+        }
+    }
+}
+
+impl Decode for Shape {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        match r.u8()? {
+            0 => Ok(Self::Recipe(r.get()?)),
+            1 => {
+                let cells = (0..r.count(64)?)
+                    .map(|_| r.get())
+                    .collect::<Result<Vec<_>, DecodeError>>()?;
+                Ok(Self::Cells(cells.into()))
+            }
+            _ => Err(r.error("unknown shape")),
+        }
+    }
+}
+
+/// Network/save payload for a [`SolidBody`]: its *current* shape (recipe
+/// if untouched, else tagged cells), material, density, grain, revision,
+/// and stored external bonds (`external`, trailing since save v20).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SolidSpec {
-    pub base: SolidBase,
-    pub cuts: Vec<SolidCut>,
+    pub shape: Shape,
     pub material: String,
     pub density: f64,
     pub grain: Option<creeer_math::glam::DVec3>,
+    pub revision: u32,
+    /// The stem's pith axis (body-local points, index-aligned with a recipe's rings;
+    /// empty for non-stems and for shapes decoded from pre-pith saves, whose axis
+    /// `from_spec` derives from the recipe rings when there is one).
+    pub pith: Vec<creeer_math::glam::DVec3>,
+    pub external: Vec<super::Bond>,
 }
 
 impl SolidBody {
-    /// Extracts the compact replayable specification of this solid.
+    /// Extracts this solid's current-shape specification.
     pub fn spec(&self) -> SolidSpec {
         SolidSpec {
-            base: self.base.clone(),
-            cuts: self.cuts.clone(),
+            shape: self.shape.clone(),
             material: self.material.clone(),
             density: self.density,
             grain: self.grain,
+            revision: self.revision,
+            external: self.external.clone(),
+            pith: self.pith.clone(),
         }
     }
 
-    /// Reconstructs a solid from its compact specification.
+    /// Reconstructs a solid from its current-shape specification.
     pub fn from_spec(spec: SolidSpec) -> Self {
-        Self::replay(
-            spec.base,
-            spec.cuts,
-            spec.material,
-            spec.density,
-            spec.grain,
-        )
-    }
-}
-
-impl Encode for SolidSpec {
-    fn encode(&self, w: &mut Writer) {
-        w.put(&self.base);
-        w.put(&self.cuts);
-        w.bytes_with_length(self.material.as_bytes());
-        w.f64(self.density);
-        match self.grain {
-            Some(g) => {
-                w.u8(1);
-                w.put(&g);
-            }
-            None => w.u8(0),
-        }
-    }
-}
-
-impl Decode for SolidSpec {
-    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        let base = r.get()?;
-        let cuts = r.get()?;
-        let bytes = r.bytes_with_length()?;
-        let material = String::from_utf8(bytes.to_vec()).map_err(|_| r.error("bad utf8"))?;
-        let density = r.finite()?;
-        let grain = match r.u8()? {
-            0 => None,
-            1 => Some(r.get()?),
-            _ => return Err(r.error("bad grain flag")),
+        let mut solid = Self {
+            shape: spec.shape,
+            material: spec.material,
+            density: spec.density,
+            grain: spec.grain,
+            revision: spec.revision,
+            external: spec.external,
+            severed: std::collections::BTreeSet::new(),
+            cache: std::cell::RefCell::new(None),
+            pith: spec.pith,
         };
-        Ok(Self {
-            base,
-            cuts,
-            material,
-            density,
-            grain,
-        })
+        // A pre-pith payload (a v18/v20 save) carries no axis: derive a recipe stem's
+        // from its rings (the grown eccentricity is lost on those saves only).
+        if solid.pith.is_empty()
+            && let Shape::Recipe(SolidBase::CurvedStem { rings, .. }) = &solid.shape
+        {
+            solid.pith = rings.iter().map(|r| r.center).collect();
+        }
+        solid
     }
 }
