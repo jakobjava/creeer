@@ -217,10 +217,20 @@ fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
             let s = &w.world.bodies[w.index(id).unwrap()].structure;
             let (axis, at) = if let Some(part) = maybe_part {
                 let (_, centre, _) = tree.part_mass(&part);
-                let ax =
-                    s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, along + 0.7) - centre);
+                // Aim at the physics hull's own surface from above the centreline point
+                // (the convex hull chords across the bow, so a computed tube point can
+                // sit centimetres off it — the client aims by this same raycast).
+                let z = along + 0.7;
+                let ax = s.position[0] + s.orientation[0] * (tree.centreline_at(z) - centre);
                 let up = ax.normalize();
-                (ax, ax + up * tree.radius(along + 0.7))
+                let origin = ax + up * 1.0;
+                let body = &w.world.bodies[w.index(id).unwrap()];
+                let at = body.shapes.first().and_then(|(_, shape)| {
+                    shape
+                        .ray(s.position[0], s.orientation[0], origin, -up)
+                        .map(|(t, _)| origin - up * t)
+                });
+                (ax, at.unwrap_or(ax))
             } else {
                 // Aim at the solid's real raycast surface from above.
                 let up = s.position[0].normalize();

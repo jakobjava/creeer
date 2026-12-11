@@ -102,15 +102,25 @@ fn a_crowns_mass_is_its_biomass_and_its_branches_share_the_stems_section() {
     // Needles of a 30 cm, 25 m spruce: about 33 kg dry (Repola 2009, eq. for needles).
     let dry = spruce.foliage_mass.of(30.0, 25.0);
     assert!((dry - 33.0).abs() < 1.5, "{dry}");
-    // Leonardo: the branches at a node have the section the stem loses across it.
-    let node = &tree.nodes[3];
+    // Leonardo, where it is constructed: in the archetype skeleton's own frame (band
+    // diameter, jittered height) the branches at a node have the section the stem loses
+    // across it. Scaling that archetype to this tree (clamped instance scale) preserves the
+    // crown's biomass totals above, not this identity to 1e-12.
+    let skel = tree.skeleton.as_ref().expect("grown from a skeleton");
     let spacing = spruce.branching.spacing;
-    let (rb, ra) = (
-        tree.radius(node.z - 0.5 * spacing),
-        tree.radius(node.z + 0.5 * spacing),
+    let node_z = skel.records[0].node_z;
+    let group: Vec<f64> = skel
+        .records
+        .iter()
+        .take_while(|b| (b.node_z - node_z).abs() < 1e-12)
+        .map(|b| b.radius * b.radius)
+        .collect();
+    let (r_below, r_above) = (
+        super::skeleton::radius_at(spruce, skel.dbh, skel.height, node_z - 0.5 * spacing),
+        super::skeleton::radius_at(spruce, skel.dbh, skel.height, node_z + 0.5 * spacing),
     );
-    let lost = rb * rb - ra * ra;
-    let branches: f64 = node.branches.iter().map(|b| b.radius * b.radius).sum();
+    let lost = r_below * r_below - r_above * r_above;
+    let branches: f64 = group.iter().sum();
     assert!((branches - lost).abs() < 1e-12, "{branches} {lost}");
     println!(
         "spruce 30 cm: {h:.1} m, {} branches, crown {:.0} kg fresh, stem {:.0} kg",

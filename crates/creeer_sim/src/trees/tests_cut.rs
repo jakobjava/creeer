@@ -162,7 +162,36 @@ fn blows_to_fell(
 fn chopped_from_one_side_it_goes_over_towards_the_notch() {
     let (forest, _) = forest();
     for species in &forest.species {
-        let tree = Tree::grow(species, 3, 0.3);
+        // A tree whose weight bears towards the notch (+x): the old generator's seed 3 bore
+        // that way by construction; the skeleton's trees bear where their lean, bow and crown
+        // put the load. The bearing is affine in the lean tilt (`load_at`: crown centre +
+        // tilt·Δz + bow), and the bow/crown part is fixed per archetype (seed parity), so
+        // solve for the tilt that bears +x and search seeds for it (tilt is two hashes).
+        let mut found = None;
+        for parity in [0u64, 1] {
+            let probe = Tree::grow(species, parity, 0.3);
+            let (_, centre) = probe.above(0.5);
+            let (_, at) = probe.load_at(species, 0.5, DVec3::ZERO);
+            let dz = centre.z - 0.5;
+            let base = at - probe.tilt * dz; // bearing with no lean
+            let need_y = -base.y / dz;
+            for seed in (parity..200_000u64).step_by(2) {
+                let tilt = super::spine::gravity_tilt(seed, species.form.trunk_curve);
+                if (tilt.y - need_y).abs() > 0.004 || base.x + tilt.x * dz < 0.15 {
+                    continue;
+                }
+                let tree = Tree::grow(species, seed, 0.3);
+                let (_, at) = tree.load_at(species, 0.5, DVec3::ZERO);
+                if at.x > 0.9 * at.length() {
+                    found = Some(tree);
+                    break;
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        let tree = found.expect("a tree bearing towards the notch");
         let (blows, depth) = blows_to_fell(&tree, species, steel_axe());
         let diameter = 2.0 * tree.radius(0.5);
         // Past the middle the weight bears beside what is left (axe-felling's front notch goes

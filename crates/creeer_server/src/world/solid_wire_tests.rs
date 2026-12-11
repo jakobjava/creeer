@@ -194,3 +194,122 @@ fn a_solid_change_reaches_the_client_as_a_cut_message() {
         assert_eq!(a.faces, b.faces, "resynced faces must match server");
     }
 }
+
+/// End to end (ADR-0046 addendum one-tree-look, REVIEW-4 #5): a stem solid's stored
+/// pith axis survives the wire — seeded whole, carried through a per-cut message plus
+/// the client's deterministic recenter, and through a gap resync — bit-identical to
+/// the server's axis (eccentricity included, so a dropped axis that fell back to ring
+/// centres would read the offset as zero and fail).
+#[test]
+fn a_stems_pith_survives_the_wire() {
+    use crate::server::tests::{Game, still};
+    use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, SolidCut, StemRing};
+    let mut w = super::tests::world();
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    // A bowed stem (centres drift +x) with pith offset a further 2 cm +x (lean
+    // eccentricity): the offset is what a derived-from-rings axis would lose.
+    let rings: Vec<StemRing> = (0..6)
+        .map(|k| {
+            #[allow(clippy::cast_precision_loss)]
+            let z = (k as f64) * 0.8 - 2.0;
+            StemRing {
+                center: DVec3::new(0.03 * z, 0.0, z),
+                radius: 0.14 - 0.01 * z.abs(),
+            }
+        })
+        .collect();
+    let mut solid = SolidBody::from_base(
+        SolidBase::CurvedStem {
+            rings: rings.clone(),
+            sides: 20,
+            bark: true,
+            r#gen: creeer_sim::solid::STEM_GEN,
+        },
+        "spruce_green",
+        450.0,
+        Some(DVec3::Z),
+    );
+    solid.pith = rings
+        .iter()
+        .map(|r| r.center + DVec3::new(0.02, 0.0, 0.0))
+        .collect();
+    let body = super::solids::body_for_solid(
+        &solid,
+        feet + up * 0.5,
+        creeer_math::glam::DQuat::IDENTITY,
+        w.items.densities.as_ref(),
+    )
+    .expect("solid body");
+    let id = w.add_body(body, None);
+    w.solids.bodies.insert(id, solid.clone());
+    let mut game = Game::new(w);
+    game.join("ada", None);
+    game.run(60, still);
+    let client_pith = |game: &Game| {
+        game.clients[0]
+            .0
+            .solids
+            .get(&id)
+            .expect("client solid cache")
+            .pith
+            .clone()
+    };
+    assert_eq!(
+        client_pith(&game),
+        solid.pith,
+        "seeded whole, pith included"
+    );
+    // One cut on the server, committed with its message (commit recentres both sides).
+    let wedge = SolidCut::Wedge {
+        point: DVec3::new(0.14, 0.0, 0.0),
+        into: DVec3::NEG_X,
+        edge: DVec3::Z,
+        depth: 0.04,
+        half_angle: 0.4,
+        half_width: 0.1,
+        surface: FaceSurface::CutWood,
+    };
+    {
+        let world = &mut game.server.world;
+        let mut s = world.solids.bodies.get(&id).expect("server solid").clone();
+        assert!(s.apply(wedge.clone()).changed);
+        assert_eq!(world.commit_solid(id, s, Some(wedge.clone())), 1);
+    }
+    game.run(60, still);
+    let server_solid = game
+        .server
+        .world
+        .solids
+        .bodies
+        .get(&id)
+        .expect("server solid");
+    assert_eq!(
+        client_pith(&game),
+        server_solid.pith,
+        "pith identical after cut message + recenter"
+    );
+    assert!(
+        (client_pith(&game)[3].x - rings[3].center.x).abs() > 0.015,
+        "the eccentricity offset survived (not re-derived ring centres)"
+    );
+    // Gap resync whole carries it too.
+    game.clients[0].0.solid_cut(
+        id,
+        server_solid.revision + 5,
+        &super::solids::encode_cut(&wedge),
+    );
+    game.run(90, still);
+    let server_solid = game
+        .server
+        .world
+        .solids
+        .bodies
+        .get(&id)
+        .expect("server solid");
+    assert_eq!(
+        client_pith(&game),
+        server_solid.pith,
+        "pith identical after resync"
+    );
+}

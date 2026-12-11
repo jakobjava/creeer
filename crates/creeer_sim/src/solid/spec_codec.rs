@@ -1,8 +1,9 @@
 //! Binary codec for `Bond`/`BondEnd` and `SolidSpec` (split from
 //! `codec.rs` for the 400-line limit). `SolidSpec` carries stored external
-//! bonds trailing since save v20; readers below v20 (`Reader::versioned`
-//! from the SOLI section) decode with `external` empty — the one migration
-//! site. Standalone spec bytes (network, protocol 43+) always carry it.
+//! bonds trailing since save v20 and the stem pith axis since v21; readers
+//! below those (`Reader::versioned` from the SOLI section) decode the missing
+//! fields empty — the one migration site. Standalone spec bytes (network,
+//! protocol 44+) always carry both.
 
 use super::bonds::{BodyId, Bond, BondEnd, NodeId};
 use super::codec::SolidSpec;
@@ -112,6 +113,7 @@ impl Encode for SolidSpec {
         for bond in &self.external {
             w.put(bond);
         }
+        w.put(&self.pith);
     }
 }
 
@@ -136,6 +138,12 @@ impl Decode for SolidSpec {
         } else {
             Vec::new()
         };
+        // Save v21+: trailing pith axis. Older SOLI bytes stored none.
+        let pith = if r.version() >= 21 {
+            r.get()?
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             shape,
             material,
@@ -143,6 +151,7 @@ impl Decode for SolidSpec {
             grain,
             revision,
             external,
+            pith,
         })
     }
 }

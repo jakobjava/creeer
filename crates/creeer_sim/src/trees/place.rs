@@ -26,6 +26,7 @@ impl Forest {
             cells: Cells::new(TREE_CELL, planet.radius, planet.seed),
             species,
             clearing: None,
+            grown: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::new())),
         }
     }
 
