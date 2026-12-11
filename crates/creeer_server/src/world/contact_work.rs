@@ -1,7 +1,7 @@
 //! Unified physical tool-on-matter contact work (`docs/adr/0046-unified-solid-interactions.md`).
 //!
 //! One authoritative pipeline handles standing trees, felled logs, loose wood, carved solids,
-//! brittle rocks, and powered circular saws via [`creeer_sim::solid::work::plan_cut`]:
+//! brittle rocks, and powered circular saws via [`creeer_sim::solid::work::apply_contact`]:
 //! - Zero mode menus; action (notch, cleave, saw, peel, bore, chip) emerges from tool profile,
 //!   blade alignment, surface type, and material grain.
 //! - Standing trees lazily promote their lower curved trunk (using `trees::spine::mesh_turn` —
@@ -13,7 +13,7 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Form, Item, Piece};
 use creeer_sim::reach;
-use creeer_sim::solid::work::{WorkKind, WorkTool, plan_cut};
+use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
@@ -32,24 +32,28 @@ impl ServerWorld {
             .unwrap_or(0.0)
     }
 
-    /// Extracts the active striking tool's [`WorkTool`] (contact profile, hardness,
-    /// energy, pair friction on `workpiece`) for avatar `by`. Works identically
+    /// Extracts the active striking tool's [`Contact`] template (contact profile,
+    /// hardness, energy, pair friction on `workpiece`; aim/edge directions are
+    /// filled in by the caller at the hit) for avatar `by`. Works identically
     /// for creative catalogue tools and hand-made survival tools. Catalogue heads
-    /// are steel (`Tool::to_item` assumes the same; tools-as-items is W3-4's row).
+    /// are steel (`Tool::item` assumes the same; tools-as-items is W3-4's row).
     pub(super) fn work_tool_of(
         &self,
         by: EntityId,
         tool: Option<u8>,
         energy: f64,
         workpiece: &str,
-    ) -> WorkTool {
+    ) -> Contact {
         if let Some(t) = tool
             && let Some(cat) = self.tools.get(usize::from(t))
         {
-            return WorkTool {
+            return Contact {
+                aim_dir: DVec3::ZERO,
+                edge_dir: DVec3::ZERO,
                 profile: cat.contact_profile(),
-                hardness: cat.hardness,
-                energy,
+                hardness_pa: cat.hardness,
+                energy_j: energy,
+                impulse_n_s: 0.0,
                 friction: self.tool_friction("steel_s235", workpiece),
             };
         }
@@ -62,24 +66,30 @@ impl ServerWorld {
                 .as_ref()
                 .and_then(|d| d.hardness(&head.material))
                 .unwrap_or(0.0);
-            return WorkTool {
+            return Contact {
+                aim_dir: DVec3::ZERO,
+                edge_dir: DVec3::ZERO,
                 profile: head.contact(),
-                hardness,
-                energy,
+                hardness_pa: hardness,
+                energy_j: energy,
+                impulse_n_s: 0.0,
                 friction: self.tool_friction(&head.material, workpiece),
             };
         }
         // A bare hand: its hardness and edge friction are the `hand` material's
         // data (0 where no densities loaded: it then chips nothing).
-        WorkTool {
+        Contact {
+            aim_dir: DVec3::ZERO,
+            edge_dir: DVec3::ZERO,
             profile: ContactProfile::Blunt { tip_radius: 0.03 },
-            hardness: self
+            hardness_pa: self
                 .items
                 .densities
                 .as_ref()
                 .and_then(|d| d.hardness("hand"))
                 .unwrap_or(0.0),
-            energy,
+            energy_j: energy,
+            impulse_n_s: 0.0,
             friction: self.tool_friction("hand", workpiece),
         }
     }
@@ -146,18 +156,22 @@ impl ServerWorld {
             self.note(by, format!("no material data for {}", species.wood));
             return Some(standing.base + leaned_turn * hit.point);
         };
-        let plan = match plan_cut(solid, &law, hit, aim_local, edge_local, work_tool) {
-            Ok(p) => p,
+        let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
+        // Depths played along this azimuth, measured on the solid itself
+        // (centreline ray) before releasing the borrow for the calls below.
+        let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
+        let contact = Contact {
+            aim_dir: aim_local,
+            edge_dir: edge_local,
+            ..work_tool
+        };
+        let outcome = match apply_contact(solid, &law, hit, &contact) {
+            Ok(o) => o,
             Err(why) => {
                 self.note(by, why.into());
                 return Some(standing.base + leaned_turn * hit.point);
             }
         };
-        let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
-        // Depths played along this azimuth, measured on the solid itself
-        // (centreline ray) before releasing the borrow for the calls below.
-        let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
-        let res = solid.apply(plan.cut);
         let depth_after = solid
             .raycast(ray_origin, aim_local, 2.0)
             .map_or(2.0 * r_z, |h| {
@@ -170,14 +184,11 @@ impl ServerWorld {
         let impulse = swing.mass * swing.speed;
         let force = creeer_sim::dig::peak_force(
             energy,
-            res.removed_volume,
+            outcome.removed_m3,
             (impulse, super::making::CONTACT),
         );
         self.binding_bears(by, force);
-        if work_tool.hardness > 0.0 && res.removed_volume > 0.0 {
-            let wear = energy * 1e-12 / (work_tool.hardness / 1e9).max(0.1);
-            self.wear_head(by, tool, wear);
-        }
+        self.wear_head(by, tool, outcome.wear_m3);
 
         // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
         // the solid actually played: store the legacy notch volume of the
@@ -201,8 +212,8 @@ impl ServerWorld {
         self.trees.log.push(tree);
 
         // Spawn exact mass-conserving chips or bark strip from what was removed.
-        if plan.kind == WorkKind::Peel && res.removed_volume > 0.0 {
-            self.lay_bark_strip(&species.wood, res.removed_volume * grown.density, hit_world);
+        if outcome.kind == WorkKind::Peel && outcome.removed_m3 > 0.0 {
+            self.lay_bark_strip(&species.wood, outcome.removed_m3 * grown.density, hit_world);
             self.note(by, format!("peeled bark from {}", species.name));
             return Some(hit_world);
         }
@@ -301,38 +312,39 @@ impl ServerWorld {
             return Some(0.0);
         };
         let work_tool = self.work_tool_of(by, tool, energy, &solid.material);
-        let plan = match plan_cut(&solid, &law, hit, aim_local, edge_local, work_tool) {
-            Ok(p) => p,
+        let contact = Contact {
+            aim_dir: aim_local,
+            edge_dir: edge_local,
+            ..work_tool
+        };
+        let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
+            Ok(o) => o,
             Err(why) => {
                 self.note(by, why.into());
                 return Some(0.0);
             }
         };
-        let cut_msg = plan.cut.clone();
-        let res = solid.apply(plan.cut);
-        if !res.changed {
+        if !outcome.changed {
             return Some(0.0);
         }
+        let cut_msg = outcome.cut.clone();
         let material_name = solid.material.clone();
         let density = solid.density;
-        let removed_mass = res.removed_volume * density;
+        let removed_mass = outcome.removed_m3 * density;
 
-        // Archard wear on the working head.
-        if work_tool.hardness > 0.0 {
-            let wear = energy * 1e-12 / (work_tool.hardness / 1e9).max(0.1);
-            self.wear_head(by, tool, wear);
-        }
+        // Archard wear on the working head (sized in `apply_contact`).
+        self.wear_head(by, tool, outcome.wear_m3);
 
         // Spawn conserved wood chips / sawdust or peeled bark strip.
         let hit_world = pos + turn * hit.point;
-        if plan.kind == WorkKind::Peel {
+        if outcome.kind == WorkKind::Peel {
             self.lay_bark_strip(&material_name, removed_mass, hit_world);
         } else if removed_mass > 1e-4 {
             self.lay_wood_chips(&material_name, density, removed_mass, hit_world);
         }
 
         let count = self.commit_solid(id, solid, Some(cut_msg));
-        let msg = match (plan.kind, count) {
+        let msg = match (outcome.kind, count) {
             (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
             (WorkKind::Cleave, _) => "split deepening along grain".into(),
             (WorkKind::Saw, n) if n >= 2 => format!("sawn through into {n} pieces"),
@@ -344,7 +356,7 @@ impl ServerWorld {
             (WorkKind::Chip, _) => "chipped".into(),
         };
         self.note(by, msg);
-        Some(res.removed_volume)
+        Some(outcome.removed_m3)
     }
 
     /// Lays `mass` kg of wood chips/sawdust of `material` at `at`.

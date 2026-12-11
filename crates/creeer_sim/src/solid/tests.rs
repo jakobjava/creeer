@@ -1,6 +1,29 @@
 use super::*;
+use creeer_materials::MatterLaw;
 use creeer_math::codec::{Reader, Writer};
 use creeer_math::glam::{DVec2, DVec3};
+
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
+}
 
 #[test]
 fn box_volume_centroid_and_inertia_match_analytics() {
@@ -291,28 +314,31 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
     let hit_side = log
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("side hit");
-    let axe = WorkTool {
+    let axe = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Wedge(Edge {
             angle: 25.0_f64.to_radians(),
             length: 0.09,
             radius: 1e-5,
         }),
-        hardness: 6.0e9,
-        energy: 95.0,
+        hardness_pa: 6.0e9,
+        energy_j: 95.0,
         friction: densities
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
     // 1. Edge perpendicular to grain (+Y vs +Z) -> Notch!
-    let p_notch = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, axe).expect("notch");
+    let p_notch = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, axe).expect("notch");
     assert_eq!(p_notch.kind, WorkKind::Notch);
 
     // 2. Edge aligned with grain (+Z vs +Z) -> Cleave (stone-age plank splitting)!
-    let p_cleave = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
+    let p_cleave = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
     assert_eq!(p_cleave.kind, WorkKind::Cleave);
 
     // 3. Grazing aim along bark surface -> Peel!
-    let p_peel = plan_cut(
+    let p_peel = contact_cut(
         &log,
         &wood,
         hit_side,
@@ -327,15 +353,18 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
     let data = creeer_data::Data::base();
     let tools = crate::tools::Tool::all(&data).expect("tools");
     let bow_saw = tools.iter().find(|t| t.name == "bow_saw").expect("bow_saw");
-    let saw_tool = WorkTool {
+    let saw_tool = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: bow_saw.contact_profile(),
-        hardness: bow_saw.hardness,
-        energy: 60.0,
+        hardness_pa: bow_saw.hardness,
+        energy_j: 60.0,
         friction: densities
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
-    let p_saw = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
+    let p_saw = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
     assert_eq!(p_saw.kind, WorkKind::Saw);
     // And bow_saw converts to a real Item whose head has a Toothed ContactProfile!
     let saw_item = bow_saw.item(&densities).expect("saw item");
@@ -358,14 +387,17 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
     let rock_hit = rock
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("rock hit");
-    let soft_stick = WorkTool {
+    let soft_stick = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Blunt { tip_radius: 0.015 },
-        hardness: 3.5e7,
-        energy: 40.0,
+        hardness_pa: 3.5e7,
+        energy_j: 40.0,
         friction: densities.friction("chert", "chert").expect("chert pair"),
     };
     assert!(
-        plan_cut(
+        contact_cut(
             &rock,
             &chert_mat,
             rock_hit,

@@ -100,7 +100,10 @@ impl Tool {
     /// # Errors
     /// If a material is unknown to `densities`, the heads' shares are not positive, or
     /// the solved haft radius is outside what a hand closes on (1–3 cm).
-    pub fn item(&self, densities: &crate::items::kit::Densities) -> Result<crate::items::Item, String> {
+    pub fn item(
+        &self,
+        densities: &crate::items::kit::Densities,
+    ) -> Result<crate::items::Item, String> {
         use crate::items::{Assembly, Edge, Form, Item, Part, Piece, WorkingEnd};
         use creeer_math::glam::{DQuat, DVec3};
         let haft_rho = densities
@@ -111,7 +114,10 @@ impl Tool {
             .ok_or_else(|| format!("{}: no material {}", self.name, self.head_material))?;
         let haft_mass = self.mass - self.head;
         if !(haft_mass > 0.0 && self.head > 0.0) {
-            return Err(format!("{}: mass {} kg, head {} kg", self.name, self.mass, self.head));
+            return Err(format!(
+                "{}: mass {} kg, head {} kg",
+                self.name, self.mass, self.head
+            ));
         }
         let haft_len = self.length.max(0.2);
         let haft_r = (haft_mass / (haft_rho * std::f64::consts::PI * haft_len)).sqrt();
@@ -319,7 +325,15 @@ mod tests {
             let s = item.swinging().expect("swings");
             println!(
                 "{}: mass {:.3} (recipe {:.3}), carry {:.3} ({:.3}), gyration {:.3} ({:.3}), strike {:.3} ({:.3})",
-                tool.name, s.mass, tool.mass, s.carry, tool.carry, s.gyration, tool.gyration, s.strike, tool.strike
+                tool.name,
+                s.mass,
+                tool.mass,
+                s.carry,
+                tool.carry,
+                s.gyration,
+                tool.gyration,
+                s.strike,
+                tool.strike
             );
             assert!((s.mass - tool.mass).abs() < 1e-9, "{}: mass", tool.name);
             // The saw's bands are its recorded actuals (above), the hafted tools' the
@@ -332,12 +346,16 @@ mod tests {
             assert!(
                 (s.carry - tool.carry).abs() <= carry_band,
                 "{}: carry {} vs {}",
-                tool.name, s.carry, tool.carry
+                tool.name,
+                s.carry,
+                tool.carry
             );
             assert!(
                 (s.gyration - tool.gyration).abs() <= gyr_band,
                 "{}: gyration {} vs {}",
-                tool.name, s.gyration, tool.gyration
+                tool.name,
+                s.gyration,
+                tool.gyration
             );
         }
     }

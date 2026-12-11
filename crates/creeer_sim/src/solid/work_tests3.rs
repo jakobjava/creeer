@@ -53,17 +53,20 @@ fn side_hit(log: &SolidBody) -> SolidHit {
         .expect("side hit")
 }
 
-fn tool(edge: Edge, energy: f64, friction: f64) -> WorkTool {
-    WorkTool {
+fn tool(edge: Edge, energy: f64, friction: f64) -> Contact {
+    Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: crate::items::ContactProfile::Wedge(edge),
-        hardness: 6.0e9,
-        energy,
+        hardness_pa: 6.0e9,
+        energy_j: energy,
         friction,
     }
 }
 
 /// The catalogue steel axe against workpiece `wood` (pair friction from data).
-fn steel(wood: &str, energy: f64) -> WorkTool {
+fn steel(wood: &str, energy: f64) -> Contact {
     tool(
         Edge {
             angle: 25.0_f64.to_radians(),
@@ -79,11 +82,33 @@ fn steel(wood: &str, energy: f64) -> WorkTool {
 /// a used ground radius (100 µm), and a made stone tool's swing energy
 /// (~150 J; `trees/tests_cut.rs` measures 124 J effective for a bound
 /// stone axe against the steel axe's 218 J).
-fn notch_depth(plan: &WorkPlan) -> f64 {
+fn notch_depth(plan: &WorkOutcome) -> f64 {
     match plan.cut {
         SolidCut::Wedge { depth, .. } => depth,
         _ => panic!("expected a wedge notch, got {:?}", plan.kind),
     }
+}
+
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
 }
 
 #[test]
@@ -111,7 +136,7 @@ fn a_shallow_blow_glances_off_instead_of_notching() {
         0.0,
         creeer_math::det::sin(70.0_f64.to_radians()),
     );
-    let err = plan_cut(
+    let err = contact_cut(
         &slab,
         &mat,
         slab_hit,
@@ -128,7 +153,7 @@ fn a_shallow_blow_glances_off_instead_of_notching() {
         creeer_math::det::sin(20.0_f64.to_radians()),
     );
     let angled = notch_depth(
-        &plan_cut(
+        &contact_cut(
             &log,
             &mat,
             hit,
@@ -139,7 +164,7 @@ fn a_shallow_blow_glances_off_instead_of_notching() {
         .unwrap(),
     );
     let square = notch_depth(
-        &plan_cut(
+        &contact_cut(
             &log,
             &mat,
             hit,
@@ -159,7 +184,7 @@ fn along_the_grain_it_cleaves_and_at_45_degrees_it_notches() {
     let hit = side_hit(&log);
     let mat = wood_law("spruce_green");
     // Edge parallel to the grain (Z): Mode-I split along the fibres.
-    let cleave = plan_cut(
+    let cleave = contact_cut(
         &log,
         &mat,
         hit,
@@ -172,7 +197,7 @@ fn along_the_grain_it_cleaves_and_at_45_degrees_it_notches() {
     assert!(matches!(cleave.cut, SolidCut::Plane { .. }));
     // Edge at 45° to the grain: still a cross-grain notch, not a split.
     let diag = DVec3::new(0.0, 1.0, 1.0).normalize();
-    let notch = plan_cut(
+    let notch = contact_cut(
         &log,
         &mat,
         hit,
@@ -191,16 +216,19 @@ fn a_bow_saw_stroke_removes_a_kerf_of_the_researched_size() {
     let bow = tools.iter().find(|t| t.name == "bow_saw").expect("bow_saw");
     // The catalogue swing's energy (74 J) as the stroke's gross input.
     let energy = crate::strike::swing(bow).energy;
-    let saw = WorkTool {
+    let saw = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: bow.contact_profile(),
-        hardness: bow.hardness,
-        energy,
+        hardness_pa: bow.hardness,
+        energy_j: energy,
         friction: base()
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
     let mut log = log30();
-    let plan = plan_cut(
+    let plan = contact_cut(
         &log,
         &wood_law("spruce_green"),
         side_hit(&log),
@@ -210,8 +238,14 @@ fn a_bow_saw_stroke_removes_a_kerf_of_the_researched_size() {
     )
     .expect("saw stroke");
     assert_eq!(plan.kind, WorkKind::Saw);
-    // Guide line runs from the hit to the stroke's reach along `into`.
-    let reach = (plan.guide.expect("guide").1 - plan.guide.unwrap().0).length();
+    // The stroke's reach along `into` is its plane patch's long half-extent
+    // doubled (the former guide line's length, now read off the cut itself).
+    let reach = match &plan.cut {
+        SolidCut::Plane {
+            extent: Some(e), ..
+        } => 2.0 * e.half_along,
+        other => panic!("expected a bounded saw plane, got {other:?}"),
+    };
     let removed = log.apply(plan.cut).removed_volume;
     println!("bow saw {energy:.0} J: reach {reach:.3} m, removed {removed:.3e} m³");
     assert!((0.015..=0.035).contains(&reach), "{reach}");

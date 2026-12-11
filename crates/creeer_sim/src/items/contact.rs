@@ -26,7 +26,7 @@ pub enum WorkingEnd {
 /// radians (`Edge::angle`), its `length` the edge's extent (m) and its
 /// `radius` the edge tip's radius (m: honed steel ≈10 µm, a used ground
 /// stone ≈100 µm, a rolled edge ≈1 mm). Work sizing lives in
-/// [`crate::solid::work::plan_cut`] (`docs/research/tool-work-calibration.md`).
+/// [`crate::solid::work::apply_contact`] (`docs/research/tool-work-calibration.md`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ContactProfile {
     /// Blunt striking face or point (hammer, cobble, pick point, fist);

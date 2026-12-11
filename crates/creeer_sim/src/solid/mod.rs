@@ -35,7 +35,7 @@ pub use bonds_tick::Severance;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;
 pub use section::CrossSection;
-pub use work::{WorkKind, WorkPlan, WorkTool, plan_cut};
+pub use work::{Contact, WorkKind, WorkOutcome, apply_contact};
 
 use creeer_math::glam::DVec3;
 

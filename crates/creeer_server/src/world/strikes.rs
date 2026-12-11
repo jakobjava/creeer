@@ -363,7 +363,9 @@ impl ServerWorld {
             None => {
                 // Only the tool's hardness is spent here (the breakage law).
                 let workpiece = self.workpiece_material(id);
-                let hardness = self.work_tool_of(s.by, s.tool, energy, &workpiece).hardness;
+                let hardness = self
+                    .work_tool_of(s.by, s.tool, energy, &workpiece)
+                    .hardness_pa;
                 self.broken_by(s.by, id, energy, j, hardness);
             }
         }

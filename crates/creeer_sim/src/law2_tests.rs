@@ -6,8 +6,8 @@
 use crate::items::kit::Densities;
 use crate::items::{ContactProfile, Edge};
 use crate::solid::{
-    FaceSurface, PlaneExtent, SolidBase, SolidBody, SolidCut, StemRing, WorkKind, WorkTool,
-    plan_cut,
+    Contact, FaceSurface, PlaneExtent, SolidBase, SolidBody, SolidCut, SolidHit, StemRing,
+    WorkKind, WorkOutcome, apply_contact,
 };
 use crate::tools::Tool;
 use creeer_data::Data;
@@ -35,6 +35,28 @@ fn approx(got: f64, want: f64, tol: f64) {
         (got - want).abs() < tol && got.is_finite(),
         "got {got}, want {want} +- {tol}"
     );
+}
+
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
 }
 
 #[test]
@@ -143,18 +165,21 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("side hit");
     // A steel axe head (steel_s235) on this wood: the pack's invented pair value.
-    let wedge_tool = WorkTool {
+    let wedge_tool = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Wedge(Edge {
             angle: 25.0_f64.to_radians(),
             length: 0.09,
             radius: 1e-5,
         }),
-        hardness: 6.0e9,
-        energy: 95.0,
+        hardness_pa: 6.0e9,
+        energy_j: 95.0,
         friction: densities.friction("steel_s235", "invented_wood").unwrap(),
     };
     let depth_of = |m: &MatterLaw| {
-        let plan = plan_cut(&log, m, hit, DVec3::NEG_X, DVec3::Y, wedge_tool).expect("wedge");
+        let plan = contact_cut(&log, m, hit, DVec3::NEG_X, DVec3::Y, wedge_tool).expect("wedge");
         assert_eq!(plan.kind, WorkKind::Notch);
         let SolidCut::Wedge { depth, .. } = plan.cut else {
             panic!("a wedge plan");
@@ -181,20 +206,23 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
     );
 
     // Edge along the grain splits along it; a grazing blow peels the bark; teeth saw a kerf.
-    let along = plan_cut(&log, &mat, hit, DVec3::NEG_X, DVec3::Z, wedge_tool).expect("along");
+    let along = contact_cut(&log, &mat, hit, DVec3::NEG_X, DVec3::Z, wedge_tool).expect("along");
     assert_eq!(along.kind, WorkKind::Cleave);
     let graze = DVec3::new(-0.2, 0.0, 0.98).normalize();
-    let peel = plan_cut(&log, &mat, hit, graze, DVec3::Y, wedge_tool).expect("graze");
+    let peel = contact_cut(&log, &mat, hit, graze, DVec3::Y, wedge_tool).expect("graze");
     assert_eq!(peel.kind, WorkKind::Peel);
     let tools = Tool::all(&data).unwrap();
     let bow_saw = tools.iter().find(|t| t.name == "bow_saw").unwrap();
-    let sawing = WorkTool {
+    let sawing = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: bow_saw.contact_profile(),
-        hardness: bow_saw.hardness,
-        energy: 60.0,
+        hardness_pa: bow_saw.hardness,
+        energy_j: 60.0,
         friction: densities.friction("steel_s235", "invented_wood").unwrap(),
     };
-    let sawed = plan_cut(&log, &mat, hit, DVec3::NEG_X, DVec3::Y, sawing).expect("saw");
+    let sawed = contact_cut(&log, &mat, hit, DVec3::NEG_X, DVec3::Y, sawing).expect("saw");
     assert_eq!(sawed.kind, WorkKind::Saw);
 
     // Applying the notch removes a sane, finite amount of the invented wood.
@@ -279,16 +307,19 @@ fn invented_stone_chips_under_a_hard_striker_only() {
     let hit = lump
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("lump hit");
-    let striker = |hardness: f64| WorkTool {
+    let striker = |hardness: f64| Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Blunt { tip_radius: 0.015 },
-        hardness,
-        energy: 40.0,
+        hardness_pa: hardness,
+        energy_j: 40.0,
         friction: densities
             .friction("invented stone", "invented stone")
             .unwrap(),
     };
     // Hard enough (above a quarter of the invented stone's 8.2 GPa): a chip plan.
-    let plan = plan_cut(&lump, &mat, hit, DVec3::NEG_X, DVec3::Y, striker(12e9)).expect("chip");
+    let plan = contact_cut(&lump, &mat, hit, DVec3::NEG_X, DVec3::Y, striker(12e9)).expect("chip");
     assert_eq!(plan.kind, WorkKind::Chip);
     let SolidCut::Plane {
         extent: Some(PlaneExtent {
@@ -308,7 +339,7 @@ fn invented_stone_chips_under_a_hard_striker_only() {
     let removed = lump.apply(plan.cut).removed_volume;
     assert!(removed.is_finite() && removed > 0.0, "{removed}");
 
-    // The gate is the invented hardness: 1.5 GPa refuses, 3 GPa (above 8.2/4) planes.
-    assert!(plan_cut(&lump, &mat, hit, DVec3::NEG_X, DVec3::Y, striker(1.5e9)).is_err());
-    assert!(plan_cut(&lump, &mat, hit, DVec3::NEG_X, DVec3::Y, striker(3e9)).is_ok());
+    // The gate is the invented hardness_pa: 1.5 GPa refuses, 3 GPa (above 8.2/4) planes.
+    assert!(contact_cut(&lump, &mat, hit, DVec3::NEG_X, DVec3::Y, striker(1.5e9)).is_err());
+    assert!(contact_cut(&lump, &mat, hit, DVec3::NEG_X, DVec3::Y, striker(3e9)).is_ok());
 }
