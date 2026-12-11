@@ -5,7 +5,8 @@ Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/
 ## Morning report (overnight 2026-12-10 → 11)
 
 **`g3` is fully green:** `cargo xtask fast` exits 0 with no failing test (`8aff694` onwards; tip pushed).
-The 16 known server failures are fixed with real physics (no test weakened). `g3` → `main` is possible.
+The 16 known server failures are fixed with real physics (no test weakened). `g3` stays off `main` until
+the G3 gameplay is built (user, 2026-12-11).
 
 Merged overnight (each reviewed, gated, pushed): W3-13 hand-feel (ADR-0055), W3-1 matter-law (ADR-0056),
 W3-0 shape-truth (ADR-0057), structure-FEA fixes (ADR-0058), terrain fixes, W3-2 bond-graph (ADR-0059),
@@ -22,10 +23,10 @@ Protocol 45, save version 23. Rust: 300 files, +20.2k / −6.1k lines since yest
 4. A pole nailed to a tree holds on any face; things settle on rims and in holes.
 
 **Decisions needed:**
-1. Merge `g3` into `main` now (green), or keep it until G3.1/wave 3 is further?
-2. W3-4 tools-items widened one test band (steel/stone notch ratio 7.5 → 8.5; measured 7.63) with a written
+1. W3-4 tools-items widened one test band (steel/stone notch ratio 7.5 → 8.5; measured 7.63) with a written
    reason: accept, or have it fixed to the researched band?
-3. Restart the PC (see below), then delete `~/.cargo/config.toml` (Claude capped builds to 4 jobs overnight).
+2. Line count as a review blocker for wave-3 branches, and a deletion plan for the landed rows (see below)?
+   (The PC restarted at 06:01; `~/.cargo/config.toml` build cap already removed.)
 
 **Machine:** the kernel leak (Windows process objects never freed) grew to ~35 GB of committed memory by
 05:30 (non-paged pool 3.2 GB), so from 05:40 no compiling agent fit; a memory guard killed build processes
