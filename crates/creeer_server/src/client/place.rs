@@ -55,6 +55,30 @@ impl Connection {
         Some((carry_origin.lerp(eye, aim_share), up))
     }
 
+    /// Whether what is held takes both hands: the shared rule (`carry::two_hands` on its
+    /// bounding radius and mass), or as the server told this grab held. A part taken at its
+    /// balance point can still be told one-handed at this instant, before its first steered
+    /// hold flips it — every caller (the across-turn here, the client's one-hand diagonal)
+    /// asks this one question, so they can never disagree.
+    pub fn hold_two_handed(&self) -> bool {
+        if !self.own_carried().is_some_and(|c| c.one_hand) {
+            return true;
+        }
+        let Some(load) = self.own_load() else {
+            return false;
+        };
+        let Some(corners) = self.corners(load) else {
+            return false;
+        };
+        let radius = corners.iter().map(|c| c.length()).fold(0.0, f64::max);
+        let mass = match self.kinds.get(&load) {
+            Some(Kind::Body(_, m)) => m.mass,
+            Some(Kind::Solid(s)) => s.matter.mass,
+            _ => 0.0,
+        };
+        carry::two_hands(radius, mass)
+    }
+
     /// Initial `(orientation, distance)` for a newly grabbed part: keeps its exact horizontal
     /// heading and roll while leveling any pitch tilt (or squaring upright if grabbed standing),
     /// and brings compact items comfortably into hand reach (instead of floating 1.4 m away at
@@ -87,24 +111,21 @@ impl Connection {
             let radius = corners.iter().map(|c| c.length()).fold(0.0, f64::max);
             #[allow(clippy::cast_precision_loss)] // corners
             let mean = corners.iter().sum::<DVec3>() / corners.len().max(1) as f64;
-            let length = 2.0
-                * corners
-                    .iter()
-                    .map(|c| (*c - mean).dot(local_long).abs())
-                    .fold(0.0, f64::max);
-            // Two hands by the shared rule (`carry::two_hands` on radius and mass), or as the
-            // server told this grab held: a long part taken at its balance point can still be
-            // told one-handed at this instant, before its first steered hold flips it.
-            let mass = match self.kinds.get(&load) {
-                Some(Kind::Body(_, m)) => m.mass,
-                Some(Kind::Solid(s)) => s.matter.mass,
-                _ => 0.0,
-            };
-            let two_hands =
-                !self.own_carried().is_some_and(|c| c.one_hand) || carry::two_hands(radius, mass);
+            // A beam, not a near-cube: its half-length along the long axis more than three
+            // times the farthest corner stands off that axis (its section, corner to
+            // corner). A near-cube keeps the heading it lay at.
+            let (half_long, cross) = corners.iter().fold((0.0f64, 0.0f64), |(half, cross), c| {
+                let off = *c - mean;
+                let along = off.dot(local_long);
+                (
+                    half.max(along.abs()),
+                    cross.max((off - local_long * along).length()),
+                )
+            });
+            let two_hands = self.hold_two_handed();
             if two_hands
                 && !upright
-                && length >= 1.0
+                && half_long > 3.0 * cross
                 && let Some(heading) = heading
             {
                 let flat = (turn * local_long).normalize();

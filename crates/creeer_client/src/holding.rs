@@ -270,13 +270,15 @@ impl Holding {
             };
             let max_dist = connection.hold_max_distance().unwrap_or(reach::PLACING);
             let one_hand = connection.own_carried().is_some_and(|c| c.one_hand);
-            // One-hand only, compact (`max_dist`): a light stick rides at a relaxed diagonal
-            // from the right hip (never across the face). A two-hand part lying end-on is
-            // turned across both hands in `Connection::initial_hold` (`place.rs`), which also
-            // starts long carries at carrying distance; it must not be re-tilted here (this
-            // grab can still be told one-handed before its first steered hold flips it).
+            // One-hand only (by the shared two-hands rule, `hold_two_handed`: a part the
+            // rule claims for two hands can still be told one-handed at this instant), and
+            // compact (`max_dist`): a light stick rides at a relaxed diagonal from the right
+            // hip (never across the face). A two-hand part lying end-on is turned across
+            // both hands in `Connection::initial_hold` (`place.rs`), which also starts long
+            // carries at carrying distance; it must not be re-tilted here.
             if !self.initialized
                 && one_hand
+                && !connection.hold_two_handed()
                 && max_dist < reach::PLACING
                 && level_forward != DVec3::ZERO
                 && let Some(axis) = connection.hold_long_axis(orient)
