@@ -98,9 +98,10 @@
 ## Validation
 
 - `cargo xtask fast`: file length, banned words, dependency direction, fmt
-  and clippy pass. Release tests: `creeer_sim` 254 passed (241 at the
+  and clippy pass. Release tests: `creeer_sim` 256 passed (241 at the
   step-0 baseline after fixing three pre-existing test-compile breaks,
-  +11 bond-graph tests, +1 48-cell timing test, +1 v20 fixture test);
+  +11 bond-graph tests, +1 48-cell timing test, +1 v20 fixture test,
+  +2 from the g3 merge);
   `creeer_server` 178 passed, 12 failed — the identical 12 that fail on
   the base commit (build-by-hand cluster, tree joints, parked stack;
   LAWS known breaches, proven by running both). The base tip also failed
