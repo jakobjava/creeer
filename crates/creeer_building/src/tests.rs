@@ -175,6 +175,49 @@ fn every_fastener_is_valid_and_makes_a_physical_joint() {
     }
 }
 
+/// A fastener out of reason is refused where its law is made, not taken until the solver
+/// meets its (unphysical) law and panics: a lashing drawn past its strength (its yield
+/// past its peak), a peg past the embedment formula's reach, and slips inverted.
+#[test]
+fn a_lashing_drawn_past_its_strength_is_refused_not_a_panic() {
+    use crate::fasteners::Kind;
+    let (all, m) = catalogue();
+    let sides = (&c24(&m, 0.15), &c24(&m, 0.15));
+    // A lashing drawn to 1.5 of its strength: its yield (friction on the clamp) passes its
+    // peak (friction on the breaking load), which no joint law can carry.
+    let mut drawn = named(&all, "bast_lashing").clone();
+    if let Kind::Lashing { pretension, .. } = &mut drawn.kind {
+        *pretension = 1.5;
+    }
+    assert!(
+        drawn.law(&m, sides, &ONE, 0.15).is_err(),
+        "drawn past its strength, it is refused"
+    );
+    // A peg of 120 mm: the embedment factor (1 − 0.01·d, d in mm) has gone negative.
+    let mut peg = named(&all, "peg_25").clone();
+    if let Kind::Peg {
+        diameter, length, ..
+    } = &mut peg.kind
+    {
+        *diameter = 0.12;
+        *length = 0.40;
+    }
+    assert!(
+        peg.law(&m, sides, &ONE, 0.15).is_err(),
+        "past the embedment formula's reach, it is refused"
+    );
+    // Slips inverted: failure before the peak.
+    let mut inverted = named(&all, "nail_100").clone();
+    inverted.peak_slip = 0.010;
+    inverted.failure_slip = 0.005;
+    assert!(
+        inverted
+            .law(&m, (&c24(&m, 0.05), &c24(&m, 0.05)), &ONE, 0.05)
+            .is_err(),
+        "failing before its peak, it is refused"
+    );
+}
+
 /// Green wood fastens by its seasoned density, not its wet one (EN 1995-1-1's ρ at 12 %).
 #[test]
 fn green_wood_holds_by_its_seasoned_density() {

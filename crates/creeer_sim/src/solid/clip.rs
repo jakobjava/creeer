@@ -15,8 +15,14 @@ const PLANE_EPS: f64 = 1e-9;
 pub enum FaceSurface {
     /// Natural outer bark (peelable with an edged tool).
     Bark,
-    /// Freshly cut, split, sawn, or debarked wood.
+    /// Freshly cut, sawn, or debarked wood.
     CutWood,
+    /// Along-grain split (cleaved) wood: fibres exposed, end grain at its
+    /// rim — drawn/routed as cut wood but told apart, since a split face
+    /// guides the next blow and shows end grain (one-tree-look).
+    Split,
+    /// Fresh brittle-stone fracture face (a flake's scar).
+    Flaked,
     /// Unmodified stone, metal, or generic exterior.
     Natural,
 }

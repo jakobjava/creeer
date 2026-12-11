@@ -167,6 +167,87 @@ pub fn aim(things: &[Thing], origin: DVec3, direction: DVec3, length: f64) -> Op
 }
 
 impl LooseView {
+    /// The member `point` (m, world) is on: the loose thing lying there (its rock or wood,
+    /// the part about the point along its longest axis, its radius), so a blow on it
+    /// sounds on its matter. The nearest such thing containing the point wins.
+    pub fn member_at(
+        &self,
+        point: DVec3,
+        taken: &BTreeSet<u64>,
+        laid: &BTreeMap<u64, Laid>,
+        rocks: &creeer_terrain::geology::rocks::RockTable,
+    ) -> Option<creeer_net::message::StruckMember> {
+        use creeer_net::message::StruckMember;
+        let mut best: Option<(f64, StruckMember)> = None;
+        let mut consider = |centre: DVec3, turn: DQuat, half: DVec3, material: String| {
+            let local = turn.conjugate() * (point - centre);
+            if (local.abs() - half).max_element() > 0.05 {
+                return;
+            }
+            // Along its longest axis, a member of the other two halves' mean radius.
+            let k = if half.x >= half.y && half.x >= half.z {
+                0
+            } else if half.y >= half.z {
+                1
+            } else {
+                2
+            };
+            let along = turn * [DVec3::X, DVec3::Y, DVec3::Z][k];
+            let reach = half.max_element();
+            let radius = (half.x + half.y + half.z - reach) * 0.5;
+            let member = StruckMember {
+                material,
+                a: centre - along * reach,
+                b: centre + along * reach,
+                radius: radius.max(0.005),
+            };
+            let d = (point - centre).length();
+            if best.as_ref().is_none_or(|(far, _)| d < *far) {
+                best = Some((d, member));
+            }
+        };
+        for l in self.cells.values().flatten() {
+            if taken.contains(&l.id) {
+                continue;
+            }
+            match l.what {
+                Lying::Stone { rock, size } => {
+                    let name = rocks
+                        .rocks
+                        .get(usize::from(rock))
+                        .map_or_else(String::new, |r| r.name.clone());
+                    consider(l.centre, l.turn, size * 0.5, name);
+                }
+                Lying::Branch {
+                    wood,
+                    length,
+                    radius,
+                } => {
+                    let name = self.scatter.woods.get(wood).cloned().unwrap_or_default();
+                    consider(
+                        l.centre,
+                        l.turn,
+                        DVec3::new(length * 0.5, radius, radius),
+                        name,
+                    );
+                }
+            }
+        }
+        for l in laid.values() {
+            // Its matter, not its word ("stone" rings on no material): the word only
+            // where no matter is told (loose matter).
+            let material = if l.material.is_empty() {
+                l.word.clone()
+            } else {
+                l.material.clone()
+            };
+            consider(l.centre, l.turn, l.half, material);
+        }
+        best.map(|(_, m)| m)
+    }
+}
+
+impl LooseView {
     /// Everything lying about into `out` as what it is (G2.11, `part_view.rs`): a stone a lump
     /// in its rock's colour, a dead branch a stick with its bark, a made thing its pieces.
     pub fn draw(
@@ -211,5 +292,64 @@ impl LooseView {
             }
             out.things.push(drawn);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_point_on_a_loose_thing_names_its_matter() {
+        let data = crate::content::data();
+        let terrain =
+            creeer_server::world::load_terrain(&data, crate::planet_net::PLANET).expect("terrain");
+        let mut view = LooseView::new(&terrain).expect("scatter");
+        let spawn = creeer_server::world::spawn_point(&terrain);
+        view.update(&terrain, spawn, (0, 0));
+        let rocks = &terrain.planet().geology.rocks;
+        let taken = BTreeSet::new();
+        let laid = BTreeMap::new();
+        let thing = view
+            .things(&taken, &laid, rocks)
+            .into_iter()
+            .next()
+            .expect("something lying about");
+        let member = view
+            .member_at(thing.centre, &taken, &laid, rocks)
+            .expect("the thing at its centre");
+        assert!(!member.material.is_empty(), "its matter named: {member:?}");
+        assert!(member.radius > 0.0, "its radius: {}", member.radius);
+        assert!(
+            member.a.distance(thing.centre) < 0.6 && member.b.distance(thing.centre) < 0.6,
+            "about its centre {}: {member:?}",
+            thing.word
+        );
+        assert!(
+            view.member_at(thing.centre + DVec3::X * 50.0, &taken, &laid, rocks)
+                .is_none(),
+            "nothing there"
+        );
+        // A laid thing sounds on its material (its rock), not its word ("stone" rings
+        // on no matter in the library): the member names the granite it is.
+        let mut laid = BTreeMap::new();
+        laid.insert(
+            (1 << 63) | 7,
+            Laid {
+                id: (1 << 63) | 7,
+                centre: thing.centre + DVec3::X * 5.0,
+                turn: thing.turn,
+                half: thing.half,
+                colour: [128, 120, 110],
+                word: "stone".into(),
+                material: "granite".into(),
+                parts: Vec::new(),
+                mass: 1.0,
+            },
+        );
+        let member = view
+            .member_at(thing.centre + DVec3::X * 5.0, &taken, &laid, rocks)
+            .expect("the laid stone at its centre");
+        assert_eq!(member.material, "granite", "its matter, not its word");
     }
 }

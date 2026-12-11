@@ -18,6 +18,8 @@ const LEANS: [f64; 5] = [-0.08, -0.04, 0.0, 0.04, 0.08];
 /// by `lean`, takes, and whether it ended down.
 fn dropped(height: f64, lean: f64) -> (f64, bool) {
     let mut world = World::new(DT);
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.statics.push(StaticShape::Plane {
         normal: DVec3::Y,
         offset: 0.0,

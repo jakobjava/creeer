@@ -55,23 +55,9 @@ impl Held {
 
 impl Held {
     /// Where in its swing (`animate::upper::swing`) a character holding tool `index` is, `seconds`
-    /// after the swing began: raising until its downswing (−1 to 0), striking (0 to 1, the head's
-    /// angle as the square of the time: its spin builds evenly), freeing the tool after the blow
-    /// (1 to 2); none past its cycle.
+    /// after the swing began, by the one mapping in `creeer_sim` (its blow at this tool's own
+    /// raise + downswing, freeing after it to its span; none past its span).
     pub fn swing_progress(&self, index: u8, seconds: f64) -> Option<f64> {
-        use creeer_sim::strike::{CYCLE, swing};
-        let s = swing(self.tool(index)?);
-        // The blow at this tool's own raise + downswing (the server's law, `creeer_sim`):
-        // freeing the tool after it fills the rest of the cycle.
-        let blow = s.to_blow();
-        Some(match seconds {
-            t if !(0.0..CYCLE).contains(&t) => return None,
-            t if t < s.raise => t / s.raise - 1.0,
-            t if t < blow => {
-                let x = (t - s.raise) / s.strike;
-                x * x
-            }
-            t => 1.0 + (t - blow) / (CYCLE - blow),
-        })
+        creeer_sim::strike::swing(self.tool(index)?).progress(seconds)
     }
 }

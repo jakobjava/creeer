@@ -198,6 +198,9 @@ fn a_frame_bent_in_a_crash_is_drawn_bent() {
         crate::world::DT,
     );
     block.structure.orientation[0] = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Y, up);
+    // The falling block's surface values (formerly the kernel defaults).
+    block.friction = 0.5;
+    block.restitution = 0.2;
     game.server.world.add_body(block, None);
     // Until it rests (and the last change has gone out: a few send rounds more). How long the
     // block takes to settle on the bent frame is chaotic: of eight drops a micrometre apart,

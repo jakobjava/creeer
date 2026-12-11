@@ -77,12 +77,17 @@ impl Field {
         let k = round(FINEST_CELL);
         let edits = terrain.edits();
         let (lo, hi) = (centre - reach - k, centre + reach + k);
-        let near: Vec<Edit> = (edits.log().iter().enumerate())
-            .filter(|&(i, e)| {
+        // The edits that may reach this box, from the spatial index (`Edits::candidates`):
+        // a blow measures its hole against nearby edits only, however long the log.
+        let near: Vec<Edit> = edits
+            .candidates(lo, hi, 0.0)
+            .into_iter()
+            .filter(|&i| Some(i as usize) != without)
+            .map(|i| edits.log()[i as usize])
+            .filter(|e| {
                 let (blo, bhi) = e.brush().bounds();
-                Some(i) != without && blo.cmple(hi).all() && bhi.cmpge(lo).all()
+                blo.cmple(hi).all() && bhi.cmpge(lo).all()
             })
-            .map(|(_, e)| *e)
             .collect();
         let mut samples = Vec::new();
         for i in -n.x..=n.x {

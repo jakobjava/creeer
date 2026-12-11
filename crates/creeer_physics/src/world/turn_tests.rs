@@ -16,11 +16,14 @@ fn crate_at(at: DVec3, half: f64) -> Body {
         DT,
     );
     b.friction = 0.6;
+    b.restitution = 0.2;
     b
 }
 
 fn ground() -> World {
     let mut world = World::new(DT);
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.statics.push(StaticShape::Plane {
         normal: DVec3::Y,
         offset: 0.0,

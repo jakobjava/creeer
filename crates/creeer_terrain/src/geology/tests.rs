@@ -197,6 +197,188 @@ fn deposits_near_finds_the_deposit_around_a_point() {
     assert!(near.contains(&d), "the seam itself is found");
 }
 
+/// On a steep slope the soil cover scales away (`rock_at`'s sample), exposing a shallow
+/// deposit: the rock and its deposit hit (grade) must come from that same sample, not
+/// from a full-cover sample still buried in the soil column. Home's own shallow deposits
+/// sit on flat ground (and its slopes over 25° almost nowhere), so the world here is
+/// synthetic: steep relief, a 2 m soil over granite, and a placer lens whose top reaches
+/// 0.5 m down, placed (by seed search) on a steep slope.
+#[test]
+fn rock_deposit_agrees_with_the_slope_scaled_sample() {
+    use crate::Terrain;
+    use crate::elevation::{Elevation, Layer as Relief, LayerKind, Octaves};
+    use crate::geology::deposits::DepositKind;
+    use crate::geology::{Layer, Province};
+    use crate::noise::Perlin;
+    use crate::terrain::natural_slope;
+    use std::sync::{Arc, Mutex};
+
+    // Relief steep everywhere: ±3 km over 1.5 km wavelengths slopes past 40° in places.
+    let steep = Arc::new(Elevation::new(
+        home().elevation.radius,
+        7,
+        Octaves {
+            wavelength: 900_000.0,
+            octaves: 2,
+            gain: 0.5,
+        },
+        vec![(0.0, -2000.0), (0.5, 0.0), (1.0, 2000.0)],
+        vec![Relief {
+            name: "steep".to_owned(),
+            kind: LayerKind::Fbm,
+            noise: Octaves {
+                wavelength: 1_500.0,
+                octaves: 3,
+                gain: 0.5,
+            },
+            amplitude: 3_000.0,
+            mask: None,
+            land_only: false,
+        }],
+    ));
+
+    fn synthetic(seed: u64, elevation: &Arc<Elevation>) -> crate::geology::Geology {
+        let home = home();
+        let rocks = home.geology.rocks.clone();
+        let soil = rocks.rock("soil").expect("soil");
+        let granite = rocks.rock("granite").expect("granite");
+        let noise = |i: u64| Perlin::new(seed ^ 0x6765_6f6c_6f67_7900 ^ i.wrapping_mul(0x9e37));
+        crate::geology::Geology {
+            rocks,
+            provinces: vec![Province {
+                name: "test".to_owned(),
+                elevation: (f64::NEG_INFINITY, f64::INFINITY),
+                bias: 0.0,
+                folds: None,
+                column: vec![
+                    Layer {
+                        rock: soil,
+                        thickness: (2.0, 2.0),
+                    },
+                    Layer {
+                        rock: granite,
+                        thickness: (f64::INFINITY, f64::INFINITY),
+                    },
+                ],
+            }],
+            deposits: vec![DepositKind {
+                name: "test placer".to_owned(),
+                rock: granite,
+                provinces: vec![0],
+                elevation: (f64::NEG_INFINITY, f64::INFINITY),
+                latitude: (0.0, std::f64::consts::FRAC_PI_2),
+                level: 0,
+                chance: 1.0,
+                size: (100.0, 100.0),
+                thickness: (2.0, 2.0),
+                depth: (1.5, 1.5),
+                irregularity: 0.0,
+            }],
+            elevation: Arc::clone(elevation),
+            datum: home.datum,
+            radius: home.elevation.radius,
+            seed,
+            province_noise: Octaves {
+                wavelength: 900_000.0,
+                octaves: 2,
+                gain: 0.5,
+            },
+            variation: 30_000.0,
+            province_noises: vec![noise(0)],
+            layer_noises: (100..116).map(noise).collect(),
+            fold_noise: noise(200),
+            outline_noise: noise(201),
+            deposit_cache: Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    // The reference terrain carries the steep relief (its heights place the probes);
+    // only the geology under test is replaced, per seed below.
+    let home_ref = home();
+    let reference = Terrain::new(Planet {
+        name: "test".to_owned(),
+        seed: 0,
+        radius: home_ref.radius,
+        mu: home_ref.mu,
+        sidereal_day: home_ref.sidereal_day,
+        axial_tilt: home_ref.axial_tilt,
+        datum: home_ref.datum,
+        elevation: Arc::clone(&steep),
+        geology: synthetic(0, &steep),
+        atmosphere: None,
+        ocean: None,
+    });
+    let mut candidate = None;
+    'search: for seed in 0..256u64 {
+        let g = synthetic(seed, &steep);
+        for face in 0..6 {
+            let key = TileKey {
+                face,
+                level: 0,
+                i: 0,
+                j: 0,
+            };
+            let Some(d) = g.generate_deposit(0, key) else {
+                continue;
+            };
+            for axis in 0..2 {
+                for s in [0.0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9] {
+                    let column = if axis == 0 {
+                        d.center + d.axes[0] * (d.radii.x * s)
+                    } else {
+                        d.center + d.axes[1] * (d.radii.y * s)
+                    };
+                    let up = column.normalize();
+                    let surface = up
+                        * (reference.planet().datum.radius(up) + reference.surface_height(column));
+                    for depth in [0.2, 0.5, 0.8, 1.1, 1.4, 1.7] {
+                        let p = surface - up * depth;
+                        if d.hit(p, &g).is_none() {
+                            continue;
+                        }
+                        let slope = natural_slope(
+                            &reference.planet().datum,
+                            &mut reference.heights().sampler(1.0),
+                            p,
+                        );
+                        let cover = crate::geology::Geology::cover_on_slope(slope);
+                        if cover >= 0.5 {
+                            continue;
+                        }
+                        let h = reference.surface_height(p);
+                        let scaled = g.sample(p, h, &[d], cover);
+                        let Some(hit) = scaled.deposit else { continue };
+                        if (hit.grade - 1.0).abs() < 0.05 {
+                            continue;
+                        }
+                        let full = g.sample(p, h, &[d], 1.0);
+                        if full.rock == scaled.rock && full.deposit == scaled.deposit {
+                            continue; // full cover agrees: not the disputed band
+                        }
+                        candidate = Some((seed, p, scaled.rock, scaled.deposit));
+                        break 'search;
+                    }
+                }
+            }
+        }
+    }
+    let (seed, p, rock, hit) = candidate.expect("a steep shallow outcrop in 256 seeds");
+    let terrain = Terrain::new(Planet {
+        name: "test".to_owned(),
+        seed,
+        radius: home_ref.radius,
+        mu: home_ref.mu,
+        sidereal_day: home_ref.sidereal_day,
+        axial_tilt: home_ref.axial_tilt,
+        datum: home_ref.datum,
+        elevation: Arc::clone(&steep),
+        geology: synthetic(seed, &steep),
+        atmosphere: None,
+        ocean: None,
+    });
+    assert_eq!(terrain.rock_deposit(p), Some((rock, hit)));
+}
+
 #[test]
 fn geology_is_bit_identical_across_platforms() {
     let planet = home();

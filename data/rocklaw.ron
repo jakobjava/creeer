@@ -1,0 +1,24 @@
+// How a terrain rock with no engineering row gets its law (creeer_materials::law):
+// the pack's stated ratios from its measured compressive strength. Moduli are NOT
+// synthesised here (no rock E exists in data yet: docs/future-improvements.md).
+(
+    // Tensile strength = UCS / this: measured UCS/tensile ratios run 8-20 by rock
+    // (Goodman, Rock Mechanics); 12 is the band's middle.
+    tensile_divisor: 12.0,
+    // Bending (modulus of rupture) = UCS / this: MOR typically runs 1.5-2x the
+    // Brazilian tensile strength, i.e. UCS/6 to UCS/10; 8 sits mid-band.
+    bending_divisor: 8.0,
+    // Shear strength = UCS / this: intact-rock shear/tensile and shear/UCS
+    // compilations put direct shear near UCS/10 (estimate, flagged).
+    shear_divisor: 10.0,
+    // Boring specific energy = UCS x this: ADR-0048's softwood boring ratio
+    // (8.3 x across-grain strength) carried to stone, nominal.
+    bore_factor: 8.3,
+    // Low-speed rebound of rock on ground (measured band ~0.2-0.4; 0.3 mid).
+    restitution: 0.3,
+    // Soil's own rebound for a body's contact with fixed ground (bulk soil
+    // barely rebounds at low speed, ~0-0.2; 0.1 mid-band estimate, flagged).
+    // The old kernel default here was 0.5, unphysical for soil.
+    ground_restitution: 0.1,
+    sources: "Goodman, Rock Mechanics (UCS/tensile 8-20); ADR-0048 (bore factor); ratios are flagged estimates where noted",
+)

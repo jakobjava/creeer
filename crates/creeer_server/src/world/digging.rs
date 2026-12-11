@@ -13,12 +13,12 @@ use creeer_sim::dig;
 use creeer_sim::items::{Bulk, Item, Piece};
 use creeer_sim::strike::Swing;
 use creeer_terrain::geology::rocks::Strength;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// A ledger's cell (m): blows within it dig the same spot (unless they fall in a hole).
 const SPOT: f64 = 0.5;
 /// A blow within this of a spot's hole digs that hole (m): its floor and walls.
-const IN_HOLE: f64 = 0.1;
+pub(super) const IN_HOLE: f64 = 0.1;
 /// A hand-dug hole's radius (m): a spade's width, a post's hole (25–30 cm across).
 pub(super) const HOLE: f64 = 0.15;
 /// How deep a hole is dug from above by hand before it must widen (m): an arm and a tool's
@@ -41,6 +41,9 @@ const GROUND: f64 = 288.15;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Digging {
     pub(super) pits: BTreeMap<[i32; 3], Pit>,
+    /// Pit keys by the spot cells their hole brush reaches (`holes::brush_cells`):
+    /// a blow's spot lookup touches its own cell's pits, not every pit.
+    pub(super) brush_cells: HashMap<[i32; 3], Vec<[i32; 3]>>,
     /// What was cut from the terrain since the server started (m³).
     pub(super) cut: f64,
 }
@@ -83,14 +86,25 @@ impl ServerWorld {
     /// Avatar `by`'s blow of `swing` (none: bare hands) on the ground at `at`, with the
     /// catalogue's tool `tool` or what the hands hold.
     pub(super) fn dig(&mut self, by: EntityId, at: DVec3, (swing, tool): (&Swing, Option<u8>)) {
+        // A blow whose aim point was captured before another blow cut the dent there
+        // arrives in mid-air above the dent (at its centre the gradient is zero, so the
+        // 2 cm probe below would stay in the air and dig nothing): find the ground under
+        // the aim point first, as the swinging tool meets it on its way down.
+        let at = if self.terrain.density(at) > 0.0 {
+            self.ground_under(at)
+        } else {
+            at
+        };
         let (_, gradient) = self.terrain.density_gradient(at);
         let up = gradient.try_normalize().unwrap_or_else(|| at.normalize());
         let inside = at - up * 0.02;
-        let Some(rock) = self.terrain.rock_at(inside) else {
+        let Some((rock, hit)) = self.terrain.rock_deposit(inside) else {
             return;
         };
         let rocks = &self.terrain.planet().geology.rocks;
-        let r = &rocks.rocks[usize::from(rock)];
+        let Some(r) = rocks.rocks.get(usize::from(rock)) else {
+            return;
+        };
         let g = (self.world.planet.as_ref()).map_or(9.81, |p| p.acceleration(at).length());
         let excavation = dig::excavation_energy(r.strength, r.density, g);
         let solid = matches!(r.strength, Strength::Solid { .. });
@@ -107,7 +121,7 @@ impl ServerWorld {
                 dig::efficiency(dig::FINGERS, 1.0, ground, false),
                 excavation,
             );
-            self.dug(by, (at, inside), rock, volume);
+            self.dug(by, at, rock, hit, volume);
             return;
         };
         let volume = dig::dug(
@@ -122,7 +136,7 @@ impl ServerWorld {
         let impulse = 2.0 * energy / swing.speed.max(1e-9);
         let force = dig::peak_force(energy, volume, (impulse, super::making::CONTACT));
         self.binding_bears(by, force);
-        self.dug(by, (at, inside), rock, volume);
+        self.dug(by, at, rock, hit, volume);
     }
 
     /// The head that digs for avatar `by`: its hardness (Pa) and its tip's radius (m); none if
@@ -159,21 +173,36 @@ impl ServerWorld {
         }
     }
 
-    /// `volume` m³ of rock `rock` dug by `by` at `at` (`inside` the ground there): laid on its
-    /// spot's heap, and cut from the terrain at once by its spot's hole, grown.
-    fn dug(&mut self, by: EntityId, (at, inside): (DVec3, DVec3), rock: u16, volume: f64) {
+    /// `volume` m³ of rock `rock` dug by `by` at `at`, where `hit` is the deposit the
+    /// ground there sampled with, if any: laid on its spot's heap, and cut
+    /// from the terrain at once by its spot's hole, grown. The grade is that hit's: the
+    /// same slope-scaled sample that paid the rock (a full-cover resample would bury a
+    /// steep outcrop's deposit in soil and grade it average).
+    fn dug(
+        &mut self,
+        by: EntityId,
+        at: DVec3,
+        rock: u16,
+        hit: Option<creeer_terrain::geology::deposits::DepositHit>,
+        volume: f64,
+    ) {
         if volume.is_nan() || volume <= 0.0 {
             self.note(by, "it barely marked it".into());
             return;
         }
         let geology = &self.terrain.planet().geology;
-        let r = &geology.rocks.rocks[usize::from(rock)];
+        let Some(r) = geology.rocks.rocks.get(usize::from(rock)) else {
+            return;
+        };
         // A blow's volume is centimetres across, a deposit's grade varies over metres: its
-        // centre's grade is its own.
-        let grade = (geology
-            .sample_at(inside, self.terrain.surface_height(inside))
-            .deposit)
-            .filter(|hit| geology.deposits[usize::from(hit.kind)].rock == rock)
+        // centre's grade is its own (the hit the rock was sampled with, above).
+        let grade = hit
+            .filter(|hit| {
+                geology
+                    .deposits
+                    .get(usize::from(hit.kind))
+                    .is_some_and(|d| d.rock == rock)
+            })
             .map_or(1.0, |hit| hit.grade);
         let swell = match r.strength {
             Strength::Solid { .. } => SWELL_ROCK,
@@ -201,16 +230,33 @@ impl ServerWorld {
         self.cut_pit(key);
     }
 
-    /// The spot a blow at `at` digs: the hole it falls in, or its cell's.
+    /// The spot a blow at `at` digs: the hole it falls in, or its cell's. The first pit
+    /// (in ledger order) whose brush is within [`IN_HOLE`] of `at`, among the pits
+    /// registered in `at`'s cell — the same pit a scan of every pit would choose.
     fn spot_of(&self, at: DVec3) -> [i32; 3] {
         let edits = self.terrain.edits();
-        (self.digging.pits.iter())
-            .find(|(_, p)| {
-                p.brush.is_some_and(|(k, _)| {
-                    (edits.log().get(k)).is_some_and(|e| e.brush().distance(at) < IN_HOLE)
-                })
+        let cell = spot(at);
+        self.digging
+            .brush_cells
+            .get(&cell)
+            .into_iter()
+            .flatten()
+            .filter_map(|key| {
+                self.digging
+                    .pits
+                    .get(key)
+                    .and_then(|p| p.brush)
+                    .map(|(k, _)| (*key, k))
             })
-            .map_or_else(|| spot(at), |(key, _)| *key)
+            .filter(|&(_, k)| {
+                edits
+                    .log()
+                    .get(k)
+                    .is_some_and(|e| e.brush().distance(at) < IN_HOLE)
+            })
+            .map(|(key, _)| key)
+            .min()
+            .unwrap_or(cell)
     }
 
     /// `bulk` added to heap `heap` if it still lies, or laid as a new heap beside `at` toward
@@ -253,3 +299,7 @@ fn worn(piece: &mut Piece, lost: f64) {
 #[cfg(test)]
 #[path = "digging_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "digging_again_tests.rs"]
+mod again_tests;

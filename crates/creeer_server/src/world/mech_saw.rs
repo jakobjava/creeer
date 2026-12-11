@@ -76,7 +76,7 @@ impl ServerWorld {
             // blade radius on both in-plane axes, the square patch that bounded the
             // disc before oriented extents existed.
             let along = plane_n.any_orthonormal_vector();
-            let res = solid.apply(SolidCut::Plane {
+            let saw_cut = SolidCut::Plane {
                 point: plane_pt,
                 normal: plane_n,
                 kerf,
@@ -88,7 +88,8 @@ impl ServerWorld {
                     half_across: blade_r,
                 }),
                 surface: FaceSurface::CutWood,
-            });
+            };
+            let res = solid.apply(saw_cut.clone());
             if !res.changed {
                 if was_owned {
                     self.solids.bodies.insert(id, solid);
@@ -101,7 +102,7 @@ impl ServerWorld {
             if dust_mass > 1e-4 {
                 self.lay_sawdust(&mat, density, dust_mass, blade_pos);
             }
-            let count = self.commit_solid(id, solid);
+            let count = self.commit_solid(id, solid, Some(saw_cut));
             if count >= 2 {
                 for av in self.avatars() {
                     if let Some(i) = self.index(av)

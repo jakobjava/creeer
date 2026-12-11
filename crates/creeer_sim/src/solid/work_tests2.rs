@@ -23,6 +23,7 @@ fn log30(bark: bool) -> SolidBody {
             ],
             sides: 12,
             bark,
+            r#gen: crate::solid::STEM_GEN,
         },
         "spruce_green",
         800.0,
@@ -35,11 +36,27 @@ fn side_hit(log: &SolidBody) -> SolidHit {
         .expect("side hit")
 }
 
+use crate::items::kit::Densities;
+use creeer_materials::MatterLaw;
+
+/// The shipped densities, once (laws and pairs come from pack data).
+fn base() -> &'static Densities {
+    static BASE: std::sync::OnceLock<Densities> = std::sync::OnceLock::new();
+    BASE.get_or_init(|| Densities::from_data(&creeer_data::Data::base()).expect("base pack"))
+}
+
+fn law(id: &str) -> MatterLaw {
+    base().law(id).expect("shipped law")
+}
+
 fn wedge_tool(edge: Edge, energy: f64) -> WorkTool {
     WorkTool {
         profile: ContactProfile::Wedge(edge),
         hardness: 6.0e9,
         energy,
+        friction: base()
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
     }
 }
 
@@ -51,9 +68,15 @@ const STEEL: Edge = Edge {
 
 #[test]
 fn chip_depth_matches_the_pre_0048_behaviour() {
-    // The old law, recomputed independently: p = 0.6·(E/σ)^(1/3), clamped
-    // to [0, 80 mm] now (no minimum). The reviewed inversion
-    // (E/(0.22σ))^(1/3) would give 56.6 mm here — 2.76× deeper.
+    // The crushing law, recomputed independently from the law's own data:
+    // p = 0.6·(E/σ_c)^(1/3) with σ_c chert's compressive strength in pack data
+    // (300 MPa, geology/rocks.ron via `Densities::law`; this test formerly used
+    // a synthetic 200 MPa stone). Depth is now also limited to a fifth of the
+    // flake length the crack area allows (`making::knap`'s law at the law's
+    // fracture energy 32 J/m²): at 8000 J that limit is ~177 mm, far above the
+    // crushing depth, so the pre-0048 behaviour still governs here — the
+    // reviewed inversion (E/(0.22σ))^(1/3) would give ~47 mm. Depth is read
+    // from the plane's offset (0.4·p along the aim), the span from its extent.
     let rock = SolidBody::from_base(
         SolidBase::Lump {
             half: DVec3::splat(0.10),
@@ -63,7 +86,7 @@ fn chip_depth_matches_the_pre_0048_behaviour() {
         2600.0,
         None,
     );
-    let mat = WorkMaterial::stone(7.0e9, 200e6);
+    let law = law("chert");
     let hit = rock
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("rock hit");
@@ -72,11 +95,12 @@ fn chip_depth_matches_the_pre_0048_behaviour() {
         profile: ContactProfile::Blunt { tip_radius: 0.01 },
         hardness: 7.0e9,
         energy,
+        friction: base().friction("chert", "chert").expect("chert pair"),
     };
-    let plan = plan_cut(&rock, mat, hit, DVec3::NEG_X, DVec3::Y, tool).expect("chip");
+    let plan = plan_cut(&rock, &law, hit, DVec3::NEG_X, DVec3::Y, tool).expect("chip");
     assert_eq!(plan.kind, WorkKind::Chip);
-    // Depth is encoded as span = 1.4·p in the cut's extent (unclamped here).
     let SolidCut::Plane {
+        point,
         extent: Some(PlaneExtent {
             half_along: span, ..
         }),
@@ -85,18 +109,28 @@ fn chip_depth_matches_the_pre_0048_behaviour() {
     else {
         panic!("chip plan must carry its span");
     };
-    let recovered = span / 1.4;
-    let old_behaviour = 0.6 * det::cbrt(energy / 200e6);
-    println!("chip: recovered {recovered:.4} m, old law {old_behaviour:.4} m");
+    let recovered = (point - hit.point).dot(DVec3::NEG_X) / 0.4;
+    let old_behaviour = 0.6 * det::cbrt(energy / law.f_c_par);
+    let flake = (crate::making::INTO_CRACKS * energy / law.g_split / 1.6).sqrt();
+    assert!(
+        old_behaviour < 0.2 * flake,
+        "crushing must govern here: {old_behaviour} vs flake limit {}",
+        0.2 * flake
+    );
+    println!(
+        "chip: recovered {recovered:.4} m, crush law {old_behaviour:.4} m, flake {flake:.3} m"
+    );
     assert!((recovered - old_behaviour).abs() < 1e-9, "{recovered}");
-    assert!(recovered < 0.03, "the inverted factor would give ≈0.057 m");
+    assert!(recovered < 0.03, "the inverted factor would give ≈0.047 m");
+    // The span follows the fracture-area flake, clamped to the 0.14 m patch cap.
+    assert_eq!(span, 0.14, "{span}");
 }
 
 #[test]
 fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
     let log = log30(true);
     let hit = side_hit(&log);
-    let mat = WorkMaterial::wood(1.8e6);
+    let mat = law("spruce_green");
     // Edge along the grain (Z), aim swung within the face plane (toward Y,
     // so the edge stays aligned after projection) on a fresh natural
     // surface: at 75° from the normal the blow is near-tangential and must
@@ -120,7 +154,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
     );
     let err = plan_cut(
         &slab,
-        mat,
+        &mat,
         slab_hit,
         at75,
         DVec3::Z,
@@ -135,7 +169,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
     );
     let biting = plan_cut(
         &slab,
-        mat,
+        &mat,
         slab_hit,
         at50,
         DVec3::Z,
@@ -149,13 +183,13 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         det::sin(85.0_f64.to_radians()),
         0.0,
     );
-    let peel = plan_cut(&log, mat, hit, at85, DVec3::Z, wedge_tool(STEEL, 241.0)).expect("peel");
+    let peel = plan_cut(&log, &mat, hit, at85, DVec3::Z, wedge_tool(STEEL, 241.0)).expect("peel");
     assert_eq!(peel.kind, WorkKind::Peel);
     // Square cleave still cleaves, and a 2 J blow's crack is ~12 mm —
     // no 100 mm floor under the reach.
     let full = plan_cut(
         &log,
-        mat,
+        &mat,
         hit,
         DVec3::NEG_X,
         DVec3::Z,
@@ -165,7 +199,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
     assert_eq!(full.kind, WorkKind::Cleave);
     let tiny = plan_cut(
         &log,
-        mat,
+        &mat,
         hit,
         DVec3::NEG_X,
         DVec3::Z,
@@ -190,7 +224,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
 fn zero_energy_removes_no_matter_in_any_profile() {
     let log = log30(true);
     let hit = side_hit(&log);
-    let wood = WorkMaterial::wood(1.8e6);
+    let wood = law("spruce_green");
     let profiles = [
         ContactProfile::Auger {
             radius: 0.01,
@@ -209,9 +243,12 @@ fn zero_energy_removes_no_matter_in_any_profile() {
             profile,
             hardness: 6.0e9,
             energy: 0.0,
+            friction: base()
+                .friction("steel_s235", "spruce_green")
+                .expect("steel pair"),
         };
         assert!(
-            plan_cut(&log, wood, hit, DVec3::NEG_X, DVec3::Y, zero).is_err(),
+            plan_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Y, zero).is_err(),
             "{profile:?} at zero energy must remove nothing"
         );
     }
@@ -233,11 +270,12 @@ fn zero_energy_removes_no_matter_in_any_profile() {
         profile: ContactProfile::Blunt { tip_radius: 0.01 },
         hardness: 7.0e9,
         energy: 0.0,
+        friction: base().friction("chert", "chert").expect("chert pair"),
     };
     assert!(
         plan_cut(
             &rock,
-            WorkMaterial::stone(7.0e9, 200e6),
+            &law("chert"),
             rock_hit,
             DVec3::NEG_X,
             DVec3::Y,
@@ -250,7 +288,7 @@ fn zero_energy_removes_no_matter_in_any_profile() {
     let depth = |energy: f64| {
         let plan = plan_cut(
             &log,
-            wood,
+            &wood,
             hit,
             DVec3::NEG_X,
             DVec3::Y,

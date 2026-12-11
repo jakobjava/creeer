@@ -169,6 +169,7 @@ pub fn tools_sheet(
             body: Body::Standing(centre, DQuat::IDENTITY),
             wields: Some(tool),
             swing: None,
+            captured: None,
             swing_pitch: None,
             holding: None,
             made: None,

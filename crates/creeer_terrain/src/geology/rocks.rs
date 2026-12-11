@@ -150,6 +150,9 @@ impl RockTable {
             if hardness.is_nan() || hardness <= 0.0 {
                 return Err(context("hardness must be positive".into()));
             }
+            if !(density > 0.0 && density.is_finite()) {
+                return Err(context("density must be positive".into()));
+            }
             if table.minerals.iter().any(|x| x.name == m.name) {
                 return Err(DataError(format!("mineral {} defined twice", m.name)));
             }

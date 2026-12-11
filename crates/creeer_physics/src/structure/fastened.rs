@@ -62,10 +62,13 @@ pub struct JointLaw {
     pub damping: f64,
 }
 
+/// How many batches of fasteners a joint keeps apart (see [`Fastened::batches`]).
+const BATCHES: usize = 4;
+
 /// What a joint member keeps beyond a member's: its withdrawal and slip capacities.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fastened {
-    /// Withdrawal capacity (N).
+    /// Withdrawal capacity (N): all its batches together.
     pub withdrawal: f64,
     /// Peak slip force (N).
     pub lateral: f64,
@@ -74,6 +77,14 @@ pub struct Fastened {
     /// b's rest frame relative to a's (its node turned apart from a's when the joint was
     /// made, `Structure::join`): the joint's axes at b are these, turned.
     pub to_b: DQuat,
+    /// Its fasteners by batch (`Structure::refasten`): each entry the withdrawal (N) a batch
+    /// driven at the joint contributes and the joint's drawn plastic (m, its axial measure)
+    /// when that batch was driven. A batch holds in full until it too has drawn (then at its
+    /// sliding share, [`SLIDING`]): fasteners driven later into a joint already drawn are
+    /// undrawn, as a nail driven through slipped parts is. Their withdrawals sum to
+    /// `withdrawal`; past [`BATCHES`] batches the newest joins the first (drawn from the
+    /// start, the safe side for a handful of nails at one crossing).
+    pub batches: [(f64, f64); BATCHES],
 }
 
 impl JointLaw {
@@ -133,6 +144,8 @@ impl JointLaw {
             lateral: self.lateral_peak,
             interaction: self.interaction,
             to_b: DQuat::IDENTITY,
+            // One batch, driven undrawn where the joint is made.
+            batches: [(self.withdrawal, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)],
         };
         (section, material, kept)
     }
@@ -163,25 +176,47 @@ impl Element {
         self.material.elongation * length + f.lateral / slip_modulus
     }
 
-    /// What of its withdrawal the joint's fasteners hold, drawn as far as they are: all of it
-    /// until they are drawn, then their sliding friction ([`SLIDING`]), falling with what is
-    /// still in the wood to nothing at their last slip. 1 if its tension is not a withdrawal.
+    /// What of its withdrawal the joint's fasteners hold, drawn as far as they are: each
+    /// batch all of its own until it is drawn, then its sliding friction ([`SLIDING`]),
+    /// falling with what is still in the wood to nothing at its last slip; a batch driven
+    /// into an already drawn joint is undrawn (`Fastened::batches`). 1 if its tension is
+    /// not a withdrawal.
     pub(crate) fn pull_hold(&self) -> f64 {
         let Some(f) = self.pulls_out() else {
             return 1.0;
         };
-        let drawn = self.plastic[0];
-        if drawn <= 0.0 {
-            1.0
-        } else {
-            SLIDING * (1.0 - drawn / self.drawn_out(&f)).max(0.0)
+        if f.withdrawal <= 0.0 {
+            return 0.0;
         }
+        let out = self.drawn_out(&f);
+        let held: f64 = f
+            .batches
+            .iter()
+            .map(|&(withdrawal, at)| {
+                let drawn = (self.plastic[0] - at).max(0.0);
+                withdrawal
+                    * if drawn <= 0.0 {
+                        1.0
+                    } else {
+                        SLIDING * (1.0 - drawn / out).max(0.0)
+                    }
+            })
+            .sum();
+        (held / f.withdrawal).clamp(0.0, 1.0)
     }
 
-    /// How far its fasteners are drawn towards out (0–1; 0 if its tension is not a withdrawal).
+    /// How far its fasteners are drawn towards out (0–1; 0 if its tension is not a withdrawal):
+    /// the least drawn of its batches, so the joint is out only when every batch has drawn
+    /// its last slip (`Fastened::batches`).
     pub(crate) fn drawn_share(&self) -> f64 {
         self.pulls_out().map_or(0.0, |f| {
-            (self.plastic[0].max(0.0) / self.drawn_out(&f)).min(1.0)
+            let out = self.drawn_out(&f);
+            f.batches
+                .iter()
+                .filter(|&&(withdrawal, _)| withdrawal > 0.0)
+                .map(|&(_, at)| (self.plastic[0] - at).max(0.0) / out)
+                .fold(f64::INFINITY, f64::min)
+                .clamp(0.0, 1.0)
         })
     }
 

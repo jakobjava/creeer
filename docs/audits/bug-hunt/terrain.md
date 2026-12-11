@@ -291,3 +291,28 @@ already listed in `docs/future-improvements.md`, the other audits, or LAWS.md's 
     planet whose curve bottom is within a few hundred metres of datum plus a land-only Fbm
     layer; `min_height` then overstates the floor and occupancy culls real surface chunks
     (collidable, unmeshed). Shipped planets unaffected.
+
+## Fixes (agent/fix-terrain, 2026-12-10)
+
+FIXED e88d0cb — #1 invalid fill rock refused at the command boundary and dropped on save
+load; `rock_at`/bands never hand a bogus rock id to a caller (`.get()` at dig/post/probe).
+FIXED e18ce04 — #2 absurd brushes refused at decode (`MAX_BRUSH_RADIUS`/`MAX_TUNNEL_LENGTH`,
+shared with the server check) and indexing never enumerates unbounded cells (wide list).
+FIXED c18ca2f — #3 degenerate geology refused at load: no provinces, zero variation /
+province-noise / fold wavelengths, zero-size deposits, zero-density minerals.
+FIXED da9fb95 — #4 builds stamped with the edits version at take; a result built across
+an edit arrives stale and is rebuilt.
+FIXED 79b454e — #5 a blow arriving in mid-air over a fresh dent projects to the ground
+under its aim point and digs it.
+FIXED dc55c7a — #6 dug grade is the deposit hit of the same slope-scaled sample that paid
+for the rock (`Terrain::rock_deposit`).
+FIXED 24f2be1 — #7 a maxed hole merges its owed volume (and heap, if the occupant has
+none) into the pit occupying its floor spot.
+FIXED 565cec4 — #8 replacement history is one stamp per edit (sequence + per-edit
+`replaced_at`), not a queue per blow; sessions resend by sequence cursor.
+FIXED c7f6d8b — #9 `affecting`, dug fields, `last_near` and `spot_of` answer from spatial
+indexes (candidates/box cells, pit brush cells), not whole-log scans.
+FIXED 6228566, refined abc8afb — #10 `on_ground` iterates on past the usual three Newton
+steps only when still off the surface (converged placements stay bit-identical).
+FIXED 7a037f3 — #11 `min_height` subtracts every fractal layer's amplitude, land-only
+included, like `max_height`.

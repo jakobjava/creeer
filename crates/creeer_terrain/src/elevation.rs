@@ -163,14 +163,18 @@ impl Elevation {
         top + self.layers.iter().map(|l| l.amplitude).sum::<f64>()
     }
 
-    /// Lowest height the model can produce (m), for culling.
+    /// Lowest height the model can produce (m), for culling. Every fractal layer counts,
+    /// land-only included: its weight is zero only where the base is below −50 m, and
+    /// wherever the base is higher the layer still goes negative (by up to its amplitude,
+    /// like `max_height` counts every layer). Conservative where a deep curve bottom
+    /// would keep it out anyway.
     pub fn min_height(&self) -> f64 {
         let bottom = self.curve.iter().map(|&(_, h)| h).fold(f64::MAX, f64::min);
         bottom
             - self
                 .layers
                 .iter()
-                .filter(|l| l.kind == LayerKind::Fbm && !l.land_only)
+                .filter(|l| l.kind == LayerKind::Fbm)
                 .map(|l| l.amplitude)
                 .sum::<f64>()
     }

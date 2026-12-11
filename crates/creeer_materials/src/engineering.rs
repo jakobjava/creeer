@@ -10,6 +10,7 @@
 //! - **Surface:** thermal emissivity and solar absorptivity.
 
 use crate::curve::{Curve, CurveDef};
+use crate::law::{LawBase, LawDef, MatterLaw, ROOM};
 use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
 
@@ -107,6 +108,9 @@ pub struct Material {
     pub decomposes: Option<f64>,
     /// Where its values come from.
     pub sources: String,
+    /// Its one material law (ARCHITECTURE §1.2): the row's `law` block with its
+    /// density and room-temperature curves folded in.
+    pub law: MatterLaw,
 }
 
 /// A material's strength properties at one temperature, as the structure solver takes them.
@@ -196,6 +200,8 @@ pub(crate) struct MaterialDef {
     #[serde(default)]
     decomposes: Option<String>,
     sources: String,
+    /// The row's damage/cutting/contact law (required: every material has one).
+    law: LawDef,
 }
 
 const CONDUCTIVITY: Dimension = Dimension::POWER.div(Dimension::LENGTH.mul(Dimension::TEMPERATURE));
@@ -222,12 +228,26 @@ impl MaterialDef {
                 Err(format!("{what} must be in [0, 1]"))
             }
         };
+        let density = quantity(&self.density, Dimension::DENSITY)?;
+        let youngs_modulus = self.youngs_modulus.parse(Dimension::PRESSURE)?;
+        let shear_modulus = self.shear_modulus.parse(Dimension::PRESSURE)?;
+        let yield_strength = self.yield_strength.parse(Dimension::PRESSURE)?;
+        let ultimate_strength = self.ultimate_strength.parse(Dimension::PRESSURE)?;
+        let law = self.law.build(LawBase {
+            density,
+            e_par: youngs_modulus.at(ROOM),
+            g_par: shear_modulus.at(ROOM),
+            yield_strength: yield_strength.at(ROOM),
+            ultimate: ultimate_strength.at(ROOM),
+            elongation: self.elongation,
+            wood: self.kind == Kind::Wood,
+        })?;
         let m = Material {
-            density: quantity(&self.density, Dimension::DENSITY)?,
-            youngs_modulus: self.youngs_modulus.parse(Dimension::PRESSURE)?,
-            shear_modulus: self.shear_modulus.parse(Dimension::PRESSURE)?,
-            yield_strength: self.yield_strength.parse(Dimension::PRESSURE)?,
-            ultimate_strength: self.ultimate_strength.parse(Dimension::PRESSURE)?,
+            density,
+            youngs_modulus,
+            shear_modulus,
+            yield_strength,
+            ultimate_strength,
             compressive_strength: self
                 .compressive_strength
                 .map(|s| quantity(&s, Dimension::PRESSURE))
@@ -276,6 +296,7 @@ impl MaterialDef {
             name: self.name,
             kind: self.kind,
             sources: self.sources,
+            law,
         };
         check(&m)?;
         Ok(m)
@@ -315,5 +336,8 @@ fn check(m: &Material) -> Result<(), String> {
     {
         return Err("melting: solidus above liquidus, or negative latent heat".into());
     }
+    m.law
+        .check()
+        .map_err(|e| format!("material {}: {e}", m.id))?;
     Ok(())
 }

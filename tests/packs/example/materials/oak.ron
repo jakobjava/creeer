@@ -23,6 +23,17 @@
         emissivity: 0.9,
         absorptivity: 0.7,
         decomposes: Some("300 °C"),
+        // The example's own law, scaled from its row (across 4.6 MPa here against
+        // the base pack's oak_green 3.4: a mod replaces the whole row, law included).
+        law: (
+            e_perp: Some("0.85 GPa"),
+            f_t_par: "82 MPa", f_t_perp: "0.8 MPa", f_c_par: "24 MPa", f_c_perp: "4.6 MPa",
+            f_m_par: "57 MPa", f_v: "9 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "300 J/m^2", g_cross: "12000 J/m^2", g_shear: "1500 J/m^2",
+            r_par: "44 J/m^2", r_perp: "2200 J/m^2", tau_par: "14 MPa", tau_perp: "22 MPa",
+            hardness: "60 MPa", u_saw: "153 MJ/m^3", u_bore: "38 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.1,
+        ),
         sources: "About the Wood Handbook's white oak, green (an example)",
     ),
 ]

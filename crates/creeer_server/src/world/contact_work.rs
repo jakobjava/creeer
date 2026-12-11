@@ -13,7 +13,7 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Form, Item, Piece};
 use creeer_sim::reach;
-use creeer_sim::solid::work::{WorkKind, WorkMaterial, WorkTool, plan_cut};
+use creeer_sim::solid::work::{WorkKind, WorkTool, plan_cut};
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
@@ -22,9 +22,27 @@ use creeer_sim::trees::spine;
 pub(super) const HARDNESS_RATIO: f64 = 0.25;
 
 impl ServerWorld {
-    /// Extracts the active striking tool's [`WorkTool`] (contact profile, hardness, energy) for
-    /// avatar `by`. Works identically for creative catalogue tools and hand-made survival tools.
-    pub(super) fn work_tool_of(&self, by: EntityId, tool: Option<u8>, energy: f64) -> WorkTool {
+    /// Pair friction of a head of material `head` on workpiece `workpiece` from
+    /// the pack table; 0 (a frictionless edge) only where no pack data loaded.
+    fn tool_friction(&self, head: &str, workpiece: &str) -> f64 {
+        self.items
+            .densities
+            .as_ref()
+            .and_then(|d| d.friction(head, workpiece))
+            .unwrap_or(0.0)
+    }
+
+    /// Extracts the active striking tool's [`WorkTool`] (contact profile, hardness,
+    /// energy, pair friction on `workpiece`) for avatar `by`. Works identically
+    /// for creative catalogue tools and hand-made survival tools. Catalogue heads
+    /// are steel (`Tool::to_item` assumes the same; tools-as-items is W3-4's row).
+    pub(super) fn work_tool_of(
+        &self,
+        by: EntityId,
+        tool: Option<u8>,
+        energy: f64,
+        workpiece: &str,
+    ) -> WorkTool {
         if let Some(t) = tool
             && let Some(cat) = self.tools.get(usize::from(t))
         {
@@ -32,6 +50,7 @@ impl ServerWorld {
                 profile: cat.contact_profile(),
                 hardness: cat.hardness,
                 energy,
+                friction: self.tool_friction("steel_s235", workpiece),
             };
         }
         if let Some(held) = self.carried(by).and_then(|c| self.items.bodies.get(&c))
@@ -42,30 +61,55 @@ impl ServerWorld {
                 .densities
                 .as_ref()
                 .and_then(|d| d.hardness(&head.material))
-                .unwrap_or(3.5e7);
+                .unwrap_or(0.0);
             return WorkTool {
                 profile: head.contact(),
                 hardness,
                 energy,
+                friction: self.tool_friction(&head.material, workpiece),
             };
         }
+        // A bare hand: its hardness and edge friction are the `hand` material's
+        // data (0 where no densities loaded: it then chips nothing).
         WorkTool {
             profile: ContactProfile::Blunt { tip_radius: 0.03 },
-            hardness: 1.0e7,
+            hardness: self
+                .items
+                .densities
+                .as_ref()
+                .and_then(|d| d.hardness("hand"))
+                .unwrap_or(0.0),
             energy,
+            friction: self.tool_friction("hand", workpiece),
         }
     }
 
-    /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D wedge
-    /// or kerf into the curved lower stem (`SolidBody`) at the exact hit point and checks the
-    /// plastic stress block along the grain (ADR-0047).
+    /// Tags a freshly built `body` of `material` with its pack self friction and
+    /// law restitution (the kernel's untagged fallback stays where data is absent).
+    pub(crate) fn tag_surface(&self, body: &mut Body, material: &str) {
+        if let Some(d) = &self.items.densities {
+            d.tag(body, material);
+        }
+    }
+
+    /// The workpiece law of `material` from pack data, or `None` where the packs
+    /// carry none (a loose ground, or no densities loaded): the strike is then
+    /// refused with a note, never panicked on (a shipped pack's missing law is
+    /// a validator error at load, not a runtime surprise).
+    fn workpiece_law(&self, material: &str) -> Option<creeer_materials::MatterLaw> {
+        self.items.densities.as_ref().and_then(|d| d.law(material))
+    }
+
+    /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D
+    /// wedge or kerf into the curved lower stem (`SolidBody`) at the exact hit point, checks
+    /// the plastic stress block (ADR-0047), and returns the hit with the member struck.
     pub(super) fn contact_standing_tree(
         &mut self,
         by: EntityId,
         tree: u64,
         z: f64,
         (swing, tool): (&Swing, Option<u8>),
-    ) -> Option<DVec3> {
+    ) -> Option<(DVec3, creeer_net::message::StruckMember)> {
         let (standing, grown) = self.standing(tree)?;
         let forest = Arc::clone(self.trees.forest.as_ref()?);
         let species = &forest.species[usize::from(standing.species)];
@@ -80,7 +124,7 @@ impl ServerWorld {
             return None;
         }
         let energy = swing.energy;
-        let work_tool = self.work_tool_of(by, tool, energy);
+        let work_tool = self.work_tool_of(by, tool, energy, &species.wood);
         let inv = leaned_turn.conjugate();
         let striker_local = inv * (centre - standing.base);
         let from_dir = DVec3::new(striker_local.x, striker_local.y, 0.0).normalize_or(DVec3::X);
@@ -90,23 +134,34 @@ impl ServerWorld {
         let horiz = DVec3::Z.cross(from_dir).normalize_or(DVec3::Y);
         let edge_local = if turned { DVec3::Z } else { horiz };
 
+        // Resolved before the standing entry borrows `self` mutably below.
+        let law = self.workpiece_law(&species.wood);
         let existing = self.trees.cuts.get(&tree).cloned();
         let solid = self.solids.standing.entry(tree).or_insert_with(|| {
             super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
         });
         let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
         let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
-        let mat = WorkMaterial::wood(species.across);
-        let plan = match plan_cut(solid, mat, hit, aim_local, edge_local, work_tool) {
+        // The member struck, told with the blow so it sounds on its wood (stem about the blow, 0.8 m each way).
+        let member = creeer_net::message::StruckMember {
+            material: species.wood.clone(),
+            a: standing.base + leaned_turn * DVec3::new(0.0, 0.0, (z - 0.8).max(0.0)),
+            b: standing.base + leaned_turn * DVec3::new(0.0, 0.0, z + 0.8),
+            radius: r_z,
+        };
+        let Some(law) = law else {
+            self.note(by, format!("no material data for {}", species.wood));
+            return Some((standing.base + leaned_turn * hit.point, member));
+        };
+        let plan = match plan_cut(solid, &law, hit, aim_local, edge_local, work_tool) {
             Ok(p) => p,
             Err(why) => {
                 self.note(by, why.into());
-                return Some(standing.base + leaned_turn * hit.point);
+                return Some((standing.base + leaned_turn * hit.point, member));
             }
         };
         let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
-        // Depths played along this azimuth, measured on the solid itself
-        // (centreline ray) before releasing the borrow for the calls below.
+        // Depths played along this azimuth, measured on the solid before the calls below.
         let depth_before = (r_z - hit.point.dot(from_dir)).clamp(0.0, 2.0 * r_z);
         let res = solid.apply(plan.cut);
         let depth_after = solid
@@ -130,13 +185,8 @@ impl ServerWorld {
             self.wear_head(by, tool, wear);
         }
 
-        // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
-        // the solid actually played: store the legacy notch volume of the
-        // depth gained on this azimuth (measured above, before/after). Replay
-        // (`depth_of` in `standing_stem_solid`) inverts exactly that
-        // volume, so a saved-and-loaded notch replays at the played depth
-        // — accumulating the blow's raw removed volume instead would
-        // replay ~33 mm for a ~240 mm played notch (ADR-0048).
+        // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with the solid played:
+        // the volume of the depth gained here; replay inverts it exactly (ADR-0048).
         let azimuth = creeer_math::det::atan2(from_dir.y, from_dir.x);
         let cut_entry = self
             .trees
@@ -155,12 +205,11 @@ impl ServerWorld {
         if plan.kind == WorkKind::Peel && res.removed_volume > 0.0 {
             self.lay_bark_strip(&species.wood, res.removed_volume * grown.density, hit_world);
             self.note(by, format!("peeled bark from {}", species.name));
-            return Some(hit_world);
+            return Some((hit_world, member));
         }
 
-        // Check the plastic stress block of what is left (ADR-0047): the load is the tree's
-        // own weight through its lean, bow and crown (stem-local, the frame this section is
-        // sliced in), moved by the world's wind turned into that same frame.
+        // The plastic stress block of what is left (ADR-0047): the tree's own weight
+        // through its lean, bow and crown, with the wind turned into the stem frame.
         let wind_world = self
             .surroundings
             .sky
@@ -189,7 +238,7 @@ impl ServerWorld {
                 self.note(by, "it goes over".into());
             }
         }
-        Some(hit_world)
+        Some((hit_world, member))
     }
 
     /// Unified strike handler on any dynamic body (`SolidBody`, felled log, loose wooden piece,
@@ -225,7 +274,6 @@ impl ServerWorld {
             return None;
         }
 
-        let work_tool = self.work_tool_of(by, tool, energy);
         // Staged promotion (C6): transform with the effective orientation
         // (`body * align`); nothing persists unless a changed cut commits.
         let (mut solid, align) = self.ensure_solid(id)?;
@@ -248,20 +296,19 @@ impl ServerWorld {
             .normalize_or(hit.normal.any_orthonormal_vector());
         let edge_local = if turned { grain } else { perp_grain };
 
-        let across = self
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.across(&solid.material))
-            .unwrap_or(4.0e6);
-        let mat = WorkMaterial::wood(across);
-        let plan = match plan_cut(&solid, mat, hit, aim_local, edge_local, work_tool) {
+        let Some(law) = self.workpiece_law(&solid.material) else {
+            self.note(by, format!("no material data for {}", solid.material));
+            return Some(0.0);
+        };
+        let work_tool = self.work_tool_of(by, tool, energy, &solid.material);
+        let plan = match plan_cut(&solid, &law, hit, aim_local, edge_local, work_tool) {
             Ok(p) => p,
             Err(why) => {
                 self.note(by, why.into());
                 return Some(0.0);
             }
         };
+        let cut_msg = plan.cut.clone();
         let res = solid.apply(plan.cut);
         if !res.changed {
             return Some(0.0);
@@ -284,7 +331,7 @@ impl ServerWorld {
             self.lay_wood_chips(&material_name, density, removed_mass, hit_world);
         }
 
-        let count = self.commit_solid(id, solid);
+        let count = self.commit_solid(id, solid, Some(cut_msg));
         let msg = match (plan.kind, count) {
             (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
             (WorkKind::Cleave, _) => "split deepening along grain".into(),

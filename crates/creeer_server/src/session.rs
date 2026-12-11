@@ -58,8 +58,9 @@ pub struct Session {
     /// What it will be, once the queue lets the spawn out.
     pending: HashSet<EntityId>,
     edits_told: usize,
-    /// How many of the edits replaced in their place it has been told of (G2.9).
-    replaced_told: usize,
+    /// The replacement sequence it has been told of: edits replaced in their place
+    /// since (a dig spot grown, G2.9) are resent, each once.
+    replaced_told: u64,
     /// How many of the loose things picked up it has been told (G1.6c).
     taken_told: usize,
     /// How much of the log of items laid on the ground it has been told (G1.6).
@@ -149,6 +150,15 @@ impl Session {
         self.spawned.contains(&id) || self.pending.contains(&id)
     }
 
+    /// Every entity the client has (or is about to have): for dropping
+    /// derived caches of solids no client holds (rule d).
+    pub fn held_ids(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.spawned
+            .iter()
+            .copied()
+            .chain(self.pending.iter().copied())
+    }
+
     /// Where the client looks from: its avatar, or where avatars appear.
     fn centre(&self, world: &ServerWorld) -> DVec3 {
         self.avatar
@@ -227,14 +237,8 @@ impl Session {
         let log = edits.log();
         // Edits replaced in their place since (a dig spot grown) that it had: each again, alone
         // (sent again from the first, every blow sent a quarry's whole log after its hole).
-        let mut replaced = edits.replaced()[self.replaced_told.min(edits.replaced().len())..]
-            .iter()
-            .copied()
-            .filter(|&k| k < self.edits_told)
-            .collect::<Vec<usize>>();
-        replaced.sort_unstable();
-        replaced.dedup();
-        self.replaced_told = edits.replaced().len();
+        let replaced = edits.replaced_since(self.replaced_told, self.edits_told);
+        self.replaced_told = edits.replacement_seq();
         for k in replaced {
             let mut part = Edits::default();
             part.push(log[k]);
@@ -282,6 +286,18 @@ impl Session {
     pub fn plastic(&mut self, id: EntityId, change: &Plastic) {
         if self.has(id) {
             self.queue(&ServerMessage::Plastic(id, change.clone()));
+        }
+    }
+
+    /// Queues one solid change message (rule e), if the client has the
+    /// solid: (entity, revision after the cut, encoded `SolidCut`).
+    pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut: Vec<u8>) {
+        if self.has(id) {
+            self.queue(&ServerMessage::SolidCut {
+                entity: id,
+                revision,
+                cut,
+            });
         }
     }
 

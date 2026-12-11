@@ -28,11 +28,16 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let horiz_turn =
         creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, east.cross(up).normalize());
     let hull = tree.part_hull(&piece);
+    let wood_id = w.trees.forest.as_ref().expect("forest").species[usize::from(piece.species)]
+        .wood
+        .clone();
     let body = super::felling::part_body(
         &tree,
         &piece,
         &hull,
         (feet + east * 0.7 + up * 0.25, horiz_turn),
+        &wood_id,
+        w.items.densities.as_ref(),
     )
     .expect("log body");
     let log_id = w.add_body(body, None);
@@ -320,4 +325,38 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
         (replayed - played).abs() <= 0.02_f64.max(0.3 * played),
         "replayed {replayed} vs played {played}"
     );
+}
+
+#[test]
+fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
+    // A grain-carrying solid of a loose ground ("soil" has no law in the packs):
+    // the strike must refuse cleanly (review blocker 2), never panic.
+    let (mut w, ada, _t, _tree, east) = feller();
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    put(&mut w, ada, feet);
+    let solid = creeer_sim::solid::SolidBody::from_base(
+        creeer_sim::solid::SolidBase::Box {
+            half: DVec3::splat(0.15),
+            surface: creeer_sim::solid::FaceSurface::Natural,
+        },
+        "soil",
+        1500.0,
+        Some(DVec3::Z),
+    );
+    let at = feet + east * 0.5 + up * 0.2;
+    let body = super::solids::body_for_solid(
+        &solid,
+        at,
+        creeer_math::glam::DQuat::IDENTITY,
+        w.items.densities.as_ref(),
+    )
+    .expect("body");
+    let id = w.add_body(body, None);
+    w.solids.bodies.insert(id, solid.clone());
+    let before = solid.volume();
+    let removed = w.contact_body(ada, id, (at + up * 0.4, -up), (100.0, None));
+    assert_eq!(removed, Some(0.0));
+    let after = w.solids.bodies.get(&id).expect("solid kept").volume();
+    assert!((after - before).abs() < 1e-12, "{before} -> {after}");
 }

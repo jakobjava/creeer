@@ -104,6 +104,44 @@ fn hot_steel_is_softer_by_en_1993_1_2() {
     assert!((ratio * 0.31 - 1.0).abs() < 1e-3, "{ratio}");
 }
 
+/// The linear solve sees thermal expansion: a free bar heated to 600 °C lengthens by its
+/// thermal strain, tip displacement `expansion.integral × L`, with no load on it.
+#[test]
+fn linear_sees_thermal_expansion() {
+    let (l, t) = (2.0, 873.15);
+    let mut s = bar(l, 4, false);
+    heat_all(&mut s, t);
+    let (u, _) = statics::linear(&s).unwrap();
+    let steel = steel();
+    let want = steel.expansion.integral(BUILT_AT, t) * l;
+    assert!(
+        (u[4].x / want - 1.0).abs() < 1e-6,
+        "tip {} m, thermal expansion {} m",
+        u[4].x,
+        want
+    );
+    assert!(
+        u[4].y.abs() < 1e-9 && u[4].z.abs() < 1e-9,
+        "along its axis only"
+    );
+}
+
+/// And a plastic set: each element permanently longer by its plastic axial measure, the
+/// bar's tip stands displaced by their sum under no load.
+#[test]
+fn linear_sees_a_plastic_set() {
+    let mut s = bar(2.0, 4, false);
+    for e in &mut s.elements {
+        e.plastic[0] = 0.01;
+    }
+    let (u, _) = statics::linear(&s).unwrap();
+    assert!(
+        (u[4].x - 0.04).abs() < 1e-9,
+        "tip {} m, four sets of 10 mm",
+        u[4].x
+    );
+}
+
 /// Cooled back to 20 °C, a member is as it was: as long, as stiff, as strong.
 #[test]
 fn cooling_undoes_heating() {

@@ -89,6 +89,7 @@ pub(super) fn scene() -> Save {
         pits: Vec::new(),
         built: Vec::new(),
         mech: crate::save::SavedMech::default(),
+        solids: crate::save::SavedSolids::default(),
     }
 }
 

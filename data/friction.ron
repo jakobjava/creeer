@@ -1,0 +1,74 @@
+// Coulomb friction between material pairs (creeer_materials::friction, LAWS law 2):
+// dry coefficients unless a comment says otherwise. An explicit pair wins; any pair
+// not listed combines as the geometric mean of the two self values (the contact
+// kernel's own combination), so every material needs its self entry.
+//
+// To add a pair: the two material ids (engineering id or rock name) and the
+// coefficient. `creeer_tools validate` checks the values are sane, the ids known,
+// and that every material has a self entry.
+[    // Engineering materials against themselves (textbook dry bands' midpoints,
+    // estimates where no pair measurement exists).
+    (a: "steel_s235", b: "steel_s235", mu: 0.58),
+    (a: "aluminium_6061_t6", b: "aluminium_6061_t6", mu: 0.55),
+    (a: "copper_c11000", b: "copper_c11000", mu: 0.5),
+    (a: "titanium_6al4v", b: "titanium_6al4v", mu: 0.6),
+    (a: "concrete_c30", b: "concrete_c30", mu: 0.65),
+    (a: "glass_soda_lime", b: "glass_soda_lime", mu: 0.9),
+    (a: "ice", b: "ice", mu: 0.05),
+    (a: "granite", b: "granite", mu: 0.7),
+    (a: "spruce_bast", b: "spruce_bast", mu: 0.5),
+    // Skin on skin/wood order (a bare hand's edge friction; estimate).
+    (a: "hand", b: "hand", mu: 0.5),
+    // Woods against themselves: wood on wood runs 0.3-0.5 dry (less green/wet).
+    // 0.5 is the top of the band, for rough barked or rough-sawn surfaces (the
+    // common case: logs, sticks, crates); dressed bast on wood is the lashing
+    // clamp's own 0.4 in fasteners.ron, a different consumer.
+    (a: "spruce_c24", b: "spruce_c24", mu: 0.5),
+    (a: "spruce_green", b: "spruce_green", mu: 0.5),
+    (a: "pine_green", b: "pine_green", mu: 0.5),
+    (a: "birch_green", b: "birch_green", mu: 0.5),
+    (a: "oak_green", b: "oak_green", mu: 0.5),
+    // A polished steel edge on wood: smooth steel on wood slides at 0.1-0.3
+    // (Koubek & Dedičová 2014); 0.30 is ADR-0048's calibrated wedge value, kept so
+    // the calibrated penetration results stand. Rough steel runs ~0.7 (not modelled).
+    (a: "steel_s235", b: "spruce_green", mu: 0.3),
+    (a: "steel_s235", b: "pine_green", mu: 0.3),
+    (a: "steel_s235", b: "birch_green", mu: 0.3),
+    (a: "steel_s235", b: "oak_green", mu: 0.3),
+    (a: "steel_s235", b: "spruce_c24", mu: 0.3),
+    // A ground knapped-stone edge on wood: a smooth stone face slides near the
+    // polished-steel band (the geometric mean of the rough self values, ~0.51,
+    // would charge a dressed edge for a rubble surface).
+    (a: "chert", b: "spruce_green", mu: 0.35),
+    // Solid rocks against themselves: dry rock on rock runs 0.6-0.9 (0.7 typical for
+    // fresh granite-like surfaces); smoother/glassy and cleaved rocks lower.
+    (a: "andesite", b: "andesite", mu: 0.7),
+    (a: "basalt", b: "basalt", mu: 0.7),
+    (a: "gabbro", b: "gabbro", mu: 0.7),
+    (a: "peridotite", b: "peridotite", mu: 0.65),
+    (a: "sandstone", b: "sandstone", mu: 0.7),
+    (a: "shale", b: "shale", mu: 0.65),
+    (a: "limestone", b: "limestone", mu: 0.7),
+    (a: "schist", b: "schist", mu: 0.65),
+    (a: "gneiss", b: "gneiss", mu: 0.7),
+    (a: "marble", b: "marble", mu: 0.6),
+    (a: "porphyry copper ore", b: "porphyry copper ore", mu: 0.7),
+    (a: "banded iron formation", b: "banded iron formation", mu: 0.7),
+    (a: "laterite bauxite", b: "laterite bauxite", mu: 0.6),
+    (a: "rock salt", b: "rock salt", mu: 0.5),
+    (a: "coal", b: "coal", mu: 0.5),
+    (a: "nickel sulfide ore", b: "nickel sulfide ore", mu: 0.7),
+    (a: "uranium sandstone", b: "uranium sandstone", mu: 0.7),
+    (a: "anorthosite", b: "anorthosite", mu: 0.7),
+    (a: "ilmenite basalt", b: "ilmenite basalt", mu: 0.7),
+    (a: "chert", b: "chert", mu: 0.65),
+    (a: "obsidian", b: "obsidian", mu: 0.5),
+    // Loose ground against itself (interface values at the surface, dense state):
+    // soil at tan(35 deg) ~ 0.70 (dense topsoil phi 30-40 deg, Bowles); gravel at
+    // tan(38 deg) per rocks.ron's friction angle; wet mud low.
+    (a: "soil", b: "soil", mu: 0.7),
+    (a: "gravel", b: "gravel", mu: 0.78),
+    (a: "mud", b: "mud", mu: 0.3),
+    (a: "regolith", b: "regolith", mu: 0.65),
+    (a: "gold placer gravel", b: "gold placer gravel", mu: 0.78),
+]

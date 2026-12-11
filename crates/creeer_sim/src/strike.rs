@@ -18,7 +18,9 @@
 
 use crate::carry;
 use crate::tools::Tool;
+use creeer_math::Frame64;
 use creeer_math::det;
+use creeer_math::glam::DVec3;
 
 /// The volunteers' rod (1 kg, 0.65 m): its moment of inertia about its end (kg·m², a uniform
 /// rod's mL²/3) and its spin at impact (rad/s: 23.9 m/s at its end).
@@ -75,6 +77,69 @@ impl Swing {
     /// cycle by fiat: a bow saw's blow falls sooner than a pickaxe's, by their masses).
     pub fn to_blow(&self) -> f64 {
         self.raise + self.strike
+    }
+
+    /// How long the whole swing is drawn, retained and gated (s): the sustainable
+    /// [`CYCLE`] for ordinary tools; for a very heavy held thing whose raise alone outlasts
+    /// it, the blow plus one downswing to free the tool (`strike` again: freeing is a
+    /// pull-out through much the same arc at much the same pace — no freeing time is
+    /// measured per tool, ADR-0054 Limits). One span for server and client alike, so a
+    /// heavy blow falls after the cycle on both, drawn and heard, never clamped inside it.
+    pub fn span(&self) -> f64 {
+        CYCLE.max(self.to_blow() + self.strike)
+    }
+
+    /// Where in its swing (`animate::upper::swing`) this swing is, `seconds` after it began:
+    /// raising until its downswing (−1 to 0), striking (0 to 1, the head's angle as the
+    /// square of the time: its spin builds evenly), freeing the tool after the blow
+    /// (1 to 2); none outside its [`Swing::span`]. The one mapping the client draws by and
+    /// the server gates by.
+    pub fn progress(&self, seconds: f64) -> Option<f64> {
+        let blow = self.to_blow();
+        let span = self.span();
+        Some(match seconds {
+            t if !(0.0..span).contains(&t) => return None,
+            t if t < self.raise => t / self.raise - 1.0,
+            t if t < blow => {
+                let x = (t - self.raise) / self.strike;
+                x * x
+            }
+            t => 1.0 + (t - blow) / (span - blow),
+        })
+    }
+}
+
+/// Where `point` (m, world) stands when its body has been carried from frame `was` to
+/// frame `now`: the point in the body's own frame, as the server judges it (its node
+/// frame at the blow) — translation and rotation together, never translation alone.
+pub fn carried_to(point: DVec3, was: Frame64, now: Frame64) -> DVec3 {
+    now.transform_point(was.inverse().transform_point(point))
+}
+
+/// What a client's prediction of its own blow does when the server's report for that
+/// swing arrives after the predicted sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BlowCorrection {
+    /// Prediction and report agree: nothing more sounds.
+    Agrees,
+    /// Predicted a miss (its whoosh is sounding, and can be stopped), the server landed
+    /// it: stop the whoosh and sound the blow on what it struck.
+    ReplaceWhoosh,
+    /// Predicted landed (its thud has sounded; a struck body's ring cannot be recalled),
+    /// the server missed it: no second sound is added.
+    AlreadySounded,
+    /// Nothing has sounded yet: the report sounds alone.
+    SoundAlone,
+}
+
+/// The correction for a blow predicted `landed` (none: not yet sounded) whose server
+/// report says `missed`: one swing is heard once.
+pub fn correction(predicted: Option<bool>, missed: bool) -> BlowCorrection {
+    match predicted {
+        None => BlowCorrection::SoundAlone,
+        Some(true) if missed => BlowCorrection::AlreadySounded,
+        Some(false) if !missed => BlowCorrection::ReplaceWhoosh,
+        Some(_) => BlowCorrection::Agrees,
     }
 }
 

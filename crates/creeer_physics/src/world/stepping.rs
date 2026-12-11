@@ -111,7 +111,7 @@ pub(super) fn step(
     // Members compressed enough to buckle are split, their new joints colliding as the
     // others do (`structure/buckling.rs`).
     for body in bodies.iter_mut() {
-        for (node, radius) in body.solver.split_compressed(&mut body.structure) {
+        for (node, _parent, radius) in body.solver.split_compressed(&mut body.structure) {
             body.shapes
                 .push((node, super::shape::Shape::Sphere { radius }));
         }

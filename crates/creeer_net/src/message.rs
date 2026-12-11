@@ -153,12 +153,13 @@ pub fn from_bytes<T: Decode>(bytes: &[u8]) -> Result<T, DecodeError> {
     Ok(message)
 }
 
+mod blow;
 mod command;
 mod inputs;
 pub use command::{Command, Target};
 mod inventory;
 mod laid;
-pub use laid::{ItemLook, Laid, Part};
+pub use laid::{ItemLook, Laid, Part, SwingParams};
 mod mech;
 pub use mech::{MechBeltView, MechCommand, MechNetState, MechPartView, MechSpec};
 pub(crate) mod plastic;
@@ -167,7 +168,10 @@ mod server;
 mod trees;
 pub use plastic::MemberBox;
 pub use profile::ProfileReport;
-pub use server::{Age, Inventory, ItemView, MachineView, Plastic, ServerMessage, StoreView};
+pub use server::{
+    Age, Inventory, ItemView, MachineView, Plastic, RefusalKind, ServerMessage, StoreView,
+    StruckMember,
+};
 pub use trees::TreeCut;
 
 #[cfg(test)]

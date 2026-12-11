@@ -327,3 +327,22 @@ pub type KeyMap<V> =
     std::collections::HashMap<ChunkKey, V, std::hash::BuildHasherDefault<KeyHasher>>;
 /// A set of chunks.
 pub type KeySet = std::collections::HashSet<ChunkKey, std::hash::BuildHasherDefault<KeyHasher>>;
+
+/// The faces of `key` that need caps among `drawn`: those whose neighbour of the same
+/// level is not drawn, so a coarser or finer chunk meets it there (or nothing does: then
+/// no surface crosses that face and its cap is empty or hidden in rock).
+pub fn cap_mask(drawn: &KeySet, key: ChunkKey) -> u8 {
+    let mut mask = 0u8;
+    for face in 0..6 {
+        let mut step = creeer_math::glam::IVec3::ZERO;
+        step[face / 2] = if face % 2 == 0 { -1 } else { 1 };
+        let neighbour = ChunkKey {
+            pos: key.pos + step,
+            ..key
+        };
+        if !drawn.contains(&neighbour) {
+            mask |= 1 << face;
+        }
+    }
+    mask
+}

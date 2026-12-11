@@ -20,6 +20,9 @@ mod edit_gradient;
 #[cfg(test)]
 mod edit_gradient_tests;
 pub mod edits;
+mod edits_codec;
+#[cfg(test)]
+mod edits_codec_tests;
 #[cfg(test)]
 mod edits_tests;
 pub mod elevation;

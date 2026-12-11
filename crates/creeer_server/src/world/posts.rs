@@ -156,7 +156,13 @@ impl ServerWorld {
             return None;
         }
         let rock = self.terrain.rock_at(q)?;
-        let r = &self.terrain.planet().geology.rocks.rocks[usize::from(rock)];
+        let r = self
+            .terrain
+            .planet()
+            .geology
+            .rocks
+            .rocks
+            .get(usize::from(rock))?;
         let Strength::Loose { cohesion, friction } = r.strength else {
             return None;
         };

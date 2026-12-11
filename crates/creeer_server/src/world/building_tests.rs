@@ -329,3 +329,70 @@ fn a_pole_set_in_a_hole_stands_and_one_let_go_falls() {
         }
     }
 }
+
+/// A pole split mid-member as buckling splits a compressed one: the half appended then
+/// keeps the pole's wood record (its second half can still be sawn and fastened), instead
+/// of leaving `woods` shorter than the structure's elements.
+#[test]
+fn a_split_posts_second_half_keeps_its_wood() {
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    wait(&mut w, ada, 60);
+    let me = centre(&w, ada);
+    let up = character::plumb(&w.world, me);
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let ground = w.ground_under(me + east * 1.2);
+    // Made a built member where it lies, then split at mid-member as buckling splits a
+    // compressed member (`Structure::split_member`, the same append): its second half is
+    // the structure's last element, with no wood recorded for it yet.
+    let id = w.add_item(pole(), ground + up * 0.03, true);
+    w.make_built(id).expect("a member");
+    wait(&mut w, ada, 30);
+    let initial = {
+        let i = w.index(id).expect("there");
+        let body = &mut w.world.bodies[i];
+        let before = body.structure.element_count();
+        body.structure.split_member(0);
+        body.solver = creeer_physics::structure::ImplicitSolver::new(
+            &body.structure,
+            creeer_physics::structure::Scheme::Newmark,
+            DT,
+            1,
+        );
+        body.wake();
+        before
+    };
+    wait(&mut w, ada, 2);
+    let (count, woods) = {
+        let i = w.index(id).expect("there");
+        let s = &w.world.bodies[i].structure;
+        let woods = w.building.built.get(&id).expect("its record").woods.clone();
+        (s.element_count(), woods)
+    };
+    assert!(
+        count > initial,
+        "split at mid-member, it has one more element: {initial} elements, now {count}"
+    );
+    assert_eq!(
+        woods.len(),
+        count,
+        "every element has its wood record: {woods:?}"
+    );
+    assert!(
+        woods
+            .iter()
+            .all(|wood| wood.as_deref() == Some("spruce_green")),
+        "the appended half keeps the pole's wood: {woods:?}"
+    );
+    // And the appended half can be sawn: a blow on it is taken (not refused as no part).
+    let at = {
+        let i = w.index(id).expect("there");
+        let s = &w.world.bodies[i].structure;
+        let (a, b, _) = s.member(count - 1).expect("the appended half is a member");
+        0.5 * (s.position[a] + s.position[b])
+    };
+    assert!(
+        w.cut_member(ada, id, at, (100.0, None)).is_some(),
+        "the appended half is sawn as part of the pole"
+    );
+}
