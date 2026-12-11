@@ -130,7 +130,26 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
             (s.position[0], s.orientation[0])
         };
-        let mid = solid.pith[solid.pith.len() / 2];
+        // The lowest stem point at least a metre from the butt end (a hanging stem's
+        // mid-span can be metres up in its neighbours; low sections stay reachable).
+        let butt_z = solid.pith.first().map_or(0.0, |p| p.z);
+        let mid = solid
+            .pith
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.z > butt_z + 1.0)
+            .min_by(|(_, a), (_, b)| {
+                let ha = {
+                    let world = pos + turn * **a;
+                    (world - w.ground_under(world)).dot(world.normalize())
+                };
+                let hb = {
+                    let world = pos + turn * **b;
+                    (world - w.ground_under(world)).dot(world.normalize())
+                };
+                ha.total_cmp(&hb)
+            })
+            .map_or(solid.pith[solid.pith.len() / 2], |(_, p)| *p);
         let axis = pos + turn * mid;
         let up = axis.normalize();
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
@@ -138,8 +157,12 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         // Beside it every blow (the stem settles on its crown as bonds part), standing
         // clear of the crown; the made tool goes in her hands on the first blow.
         let feet = w.ground_under(axis + outward * 1.6);
-        put(&mut w, ada, feet);
-        wait(&mut w, ada, 30);
+        // Stand beside it again only if she is no longer beside it (a put re-lays every
+        // trunk about her; beside a settled stem she simply stays).
+        if (me - axis).length() > 2.0 {
+            put(&mut w, ada, feet);
+            wait(&mut w, ada, 30);
+        }
         if let Some(m) = made.take() {
             w.apply(&Command::Drop, Some(ada)).unwrap();
             w.put_in_hands(ada, Item::Made(Box::new(m)))
@@ -165,14 +188,15 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             at,
             seen: now,
         };
-        if w.apply(
-            &Command::Strike {
-                target,
-                started: now,
-            },
-            Some(ada),
-        )
-        .is_err()
+        if w
+            .apply(
+                &Command::Strike {
+                    target,
+                    started: now,
+                },
+                Some(ada),
+            )
+            .is_err()
         {
             continue;
         }

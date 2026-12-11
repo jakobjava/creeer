@@ -333,6 +333,8 @@ mod trees_tests;
 #[cfg(test)]
 mod trees_tests_b;
 #[cfg(test)]
+mod trees_tests_bench;
+#[cfg(test)]
 mod trees_tests_c;
 mod twist;
 mod unbuilding;

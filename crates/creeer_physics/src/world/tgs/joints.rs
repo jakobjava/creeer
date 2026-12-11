@@ -174,6 +174,47 @@ impl TgsJoint {
                 );
             }
         } else if let Kind::Ball { cone, twist } = self.joint.kind {
+            // A rigid lock (zero cone, point twist) constrains relative angular
+            // velocity on the locked axes directly, as a hinge constrains its pivot
+            // axes: the position stops below are deadbanded at zero angle (their
+            // axis degenerates as the frames align), so near the lock they apply no
+            // velocity constraint at all — spin then accumulates tick over tick
+            // while the position projection silently unwinds the pose each substep
+            // (measured on W3-7's bonded crown: twigs at 60+ rad/s of reported spin
+            // with frozen orientation, the turn-redo machinery chasing both).
+            let lock_perp = cone.is_some_and(|c| c <= 0.0);
+            let lock_twist = twist.is_some_and(|(lo, hi)| lo == hi);
+            if lock_perp || lock_twist {
+                let (u1, u2) = ax_a.any_orthonormal_pair();
+                let mut axes: [DVec3; 3] = [DVec3::ZERO; 3];
+                let mut n = 0;
+                if lock_perp {
+                    axes[n] = u1;
+                    n += 1;
+                    axes[n] = u2;
+                    n += 1;
+                }
+                if lock_twist {
+                    axes[n] = ax_a;
+                    n += 1;
+                }
+                for &u in &axes[..n] {
+                    let wa = tb[a].ang;
+                    let wb = b.map_or(DVec3::ZERO, |bi| tb[bi].ang);
+                    let (k, jp) = pivot_ang_axis(tb, a, b, arm_a, arm_b, k_pp_inv, u);
+                    if k > 1e-18 {
+                        let j = -u.dot(wa - wb) / k;
+                        let pt = jp * j;
+                        self.point_total += pt;
+                        tb[a].apply_impulse(pt, arm_a);
+                        tb[a].apply_ang_impulse(u * j);
+                        if let Some(bi) = b {
+                            tb[bi].apply_impulse(-pt, arm_b);
+                            tb[bi].apply_ang_impulse(-u * j);
+                        }
+                    }
+                }
+            }
             if let Some(limit) = cone {
                 let ang = det::acos(ax_a.dot(ax_b).clamp(-1.0, 1.0));
                 if ang >= limit - 1e-3

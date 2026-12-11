@@ -145,8 +145,21 @@ impl ServerWorld {
             * (ahead + 1.0)
             * DT;
         let dist = shape.distance(c, q, at);
-        let on_solid_notch = self.solids.bodies.contains_key(&id) && dist <= ON + gone;
-        if dist.abs() > ON + gone && !on_solid_notch {
+        // A solid's physics hulls are merged cells (≤8 per body): on a long bowed stem
+        // the drawn cell surface stands centimetres proud of the merged hull chords,
+        // and a player aims at the drawn surface. Judge a solid aim against the solid
+        // itself (cast from just outside the point to the solid's centroid), so a
+        // resting stem does not refuse honest aims the jitter allowance used to pass.
+        let on_solid_surface = self.solids.bodies.get(&id).is_some_and(|solid| {
+            let local = q.conjugate() * (at - c);
+            let (_, cen, _) = solid.mass_properties();
+            let dir = (cen - local).normalize_or(DVec3::X);
+            let back = ON + gone + 0.02;
+            solid
+                .raycast(local - dir * back, dir, back + ON + gone)
+                .is_some_and(|h| (h.distance - back).abs() <= ON + gone)
+        });
+        if dist.abs() > ON + gone && !on_solid_surface {
             return Err("not on the body as it was".into());
         }
         let local = q.conjugate() * (at - c);
