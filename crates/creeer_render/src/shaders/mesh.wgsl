@@ -143,6 +143,21 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> ModelOut {
             1.0, part_wear(v.normal, grain), i.color.r, part_height(local, i.rotation, i.scale),
         );
         out.part = vec4<f32>(f32(grain), f32(part_axis(grain, i.scale)), i.color.g, v.grain.x);
+        if grain == GRAIN_END {
+            // End grain unpacks its packed bytes (`MeshVertex::end_grain`): rings/m in
+            // part.z, and (heart_r, sapwood, bark) in metres through masks.w/y/x — the
+            // fragment reads them as pattern params and restores sane occlusion/wear/height.
+            out.part = vec4<f32>(
+                f32(grain), f32(part_axis(grain, i.scale)),
+                40.0 + 8.0 * f32((v.detail >> 16u) & 0xffu), -1.0,
+            );
+            out.masks = vec4<f32>(
+                f32((v.material >> 16u) & 0xffu) / 100.0,
+                f32(v.detail & 0xffu) / 100.0,
+                i.color.r,
+                f32((v.detail >> 24u) & 0xffu) / 100.0,
+            );
+        }
     }
     return out;
 }
@@ -237,18 +252,24 @@ fn shade_opaque(in: ModelOut) -> vec4<f32> {
     var pattern = vec2<f32>(0.0);
     var marks = vec2<f32>(-1.0, 0.0);
     if in.part.x > 0.5 {
-        pattern = part_pattern(palette[in.token], in.part, in.scale, at);
+        // (heart_r, sapwood, bark) metres for end grain, packed through masks by the vertex shader.
+        let end_params = vec3<f32>(in.masks.w, in.masks.y, in.masks.x);
+        pattern = part_pattern(palette[in.token], in.part, in.scale, at, end_params);
         marks = vec2<f32>(in.part.w, pattern.y);
     } else {
         pattern.x = pattern_of(palette[in.token].pattern, at);
     }
+    // End grain's masks carry its pattern metres, not occlusion/wear/height: restore sane ones.
+    let is_end = tag == GRAIN_END;
+    let occ_m = select(in.masks.x, 1.0, is_end);
     let surface = model_surface(
-        in.token, in.color, in.masks.x, in.masks.y, in.masks.z, in.masks.w,
+        in.token, in.color, occ_m, select(in.masks.y, 0.0, is_end), in.masks.z,
+        select(in.masks.w, 0.5, is_end),
         in.ageing.x, in.ageing.y, at, pattern.x, marks,
     );
     let is_bark = tag == GRAIN_BARK;
     let bumped = surface_bump(in.normal, in.rot, at, palette[in.token].pattern, is_bark);
-    let occlusion = ambient_occlusion(in.clip.xy, surface.colour, in.masks.x);
+    let occlusion = ambient_occlusion(in.clip.xy, surface.colour, occ_m);
     return vec4<f32>(lit(in.world, bumped, spread, surface, in.heat, occlusion), 1.0);
 }
 

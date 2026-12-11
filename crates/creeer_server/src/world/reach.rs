@@ -137,9 +137,12 @@ impl ServerWorld {
             .ok_or("a body with no shape")?;
         let (c, q) = *then.get(*node).ok_or("a node not kept")?;
         let s = &body.structure;
+        // Motion allowance: `ahead` ticks past the seen pose, plus the one tick between
+        // the history snapshot at `seen` (recorded at that tick's step start) and the
+        // live pose a command this tick is judged against.
         let gone = (s.velocity[*node].length()
             + s.angular_velocity[*node].length() * shape.bounding_radius())
-            * ahead
+            * (ahead + 1.0)
             * DT;
         let dist = shape.distance(c, q, at);
         let on_solid_notch = self.solids.bodies.contains_key(&id) && dist <= ON + gone;
