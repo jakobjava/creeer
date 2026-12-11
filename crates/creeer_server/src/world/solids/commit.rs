@@ -204,6 +204,7 @@ impl ServerWorld {
             }
             best
         };
+        let foliage_seed = self.solids.foliage.remove(&id);
         self.remove_entity(id);
         // Aligned with `parts`: a fragment too light for a body is `None` (its mass is
         // dust-scale; bonds anchored in it lay their foliage and drop, below).
@@ -227,6 +228,11 @@ impl ServerWorld {
         if let Some(tree_id) = stem_tree {
             for fid in spawned.iter().flatten() {
                 self.solids.stems.insert(fid.0, tree_id);
+            }
+        }
+        if let Some(seed) = foliage_seed {
+            for fid in spawned.iter().flatten() {
+                self.solids.foliage.insert(fid.0, seed);
             }
         }
         if let Some((pivot, across)) = hinge {

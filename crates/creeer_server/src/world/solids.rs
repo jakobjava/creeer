@@ -51,6 +51,9 @@ pub(super) struct Solids {
     pub(super) stems: BTreeMap<EntityId, u64>,
     /// Node bonds joining branch solids to their stems, sorted by (stem, branch).
     pub(super) bonds: Vec<NodeBond>,
+    /// Branch solids' foliage: entity → the seed of the tree it grew from (its leaf
+    /// material's tone). Fragments of a split inherit it; stems never carry one.
+    pub(super) foliage: BTreeMap<EntityId, u64>,
     /// Per-player blade orientation (`false`: across grain, `true`: along grain / cleave).
     pub(super) blade_turned: BTreeMap<String, bool>,
     /// Staged promotions (C6): (solid, frame alignment) applied at commit.
@@ -103,14 +106,18 @@ impl ServerWorld {
     }
 
     /// Encoded `SolidSpec`, revision and colour for body `id`, if a solid.
-    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
+    pub(super) fn solid_drawn(
+        &self,
+        id: EntityId,
+    ) -> Option<(Vec<u8>, u32, Option<[u8; 3]>, Option<u64>)> {
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
             .items
             .densities
             .as_ref()
             .and_then(|d| d.colour(&solid.material));
-        Some((encode_solid(solid), solid.revision, colour))
+        let foliage_seed = self.solids.foliage.get(&id).copied();
+        Some((encode_solid(solid), solid.revision, colour, foliage_seed))
     }
 
     /// `id`'s solid pith axis points (body-local), if it is a solid body.

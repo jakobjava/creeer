@@ -29,6 +29,17 @@ pub struct Foliage {
     pub mass: Mass,
     pub species: u16,
     pub lod: u8,
+    /// The seed of the tree it grew from and its species' colour variation: with them
+    /// the cluster instances in that tree's own leaf material (below), never a plain
+    /// white whose (tone, fade, variation) = (1, 1, 1) shifts leaf colour warm-white.
+    pub seed: u64,
+    pub variation: f32,
+}
+
+/// A foliage cluster's material: its own tree's tone, full fade, and its species'
+/// variation — the same word the standing tree instances with.
+pub(crate) fn foliage_material(f: &Foliage) -> Material {
+    Material::tree(standing_tone(f.seed), 1.0, f.variation)
 }
 
 /// The foliage LOD for a thing `d` (m) from the eye: the standing trees' cross-fade band
@@ -342,7 +353,7 @@ pub fn draw(
             Instance {
                 frame: Frame64::new(origin + f.centre, f.turn),
                 scale: (f.half * 2.0).as_vec3(),
-                material: Material::dielectric([1.0; 3], 0.8),
+                material: foliage_material(f),
                 heat: Some(creeer_render::SURROUNDINGS),
             },
         );

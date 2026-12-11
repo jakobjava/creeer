@@ -194,7 +194,7 @@ impl ServerWorld {
             standing.species,
             stem_id,
             shift,
-            (standing.base, leaned_turn),
+            (standing.base, leaned_turn, standing.seed),
             cut.z,
         );
     }
@@ -209,10 +209,10 @@ impl ServerWorld {
         species_idx: u16,
         stem_id: EntityId,
         stem_shift: DVec3,
-        placement: (DVec3, DQuat),
+        placement: (DVec3, DQuat, u64),
         above: f64,
     ) {
-        let (origin, turn_world) = placement;
+        let (origin, turn_world, seed) = placement;
         let Some(forest) = self.trees.forest.clone() else {
             return;
         };
@@ -261,6 +261,7 @@ impl ServerWorld {
             }
             let branch_id = self.add_unlifted(body);
             self.solids.bodies.insert(branch_id, bsolid);
+            self.solids.foliage.insert(branch_id, seed);
             if let Some(bi) = self.index(branch_id) {
                 for sib in &siblings {
                     if let Some(si) = self.index(*sib) {

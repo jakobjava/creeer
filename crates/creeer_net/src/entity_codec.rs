@@ -57,6 +57,13 @@ impl Encode for Kind {
                 w.bytes_with_length(&s.spec);
                 w.u32(s.revision);
                 encode_matter(w, &s.matter);
+                match s.foliage_seed {
+                    Some(seed) => {
+                        w.u8(1);
+                        w.u64(seed);
+                    }
+                    None => w.u8(0),
+                }
             }
         }
     }
@@ -121,6 +128,11 @@ impl Decode for Kind {
                 spec: r.bytes_with_length()?.to_vec(),
                 revision: r.u32()?,
                 matter: matter(r)?,
+                foliage_seed: match r.u8()? {
+                    0 => None,
+                    1 => Some(r.u64()?),
+                    _ => return Err(r.error("foliage seed flag is not a flag")),
+                },
             }),
             _ => return Err(r.error("unknown kind of entity")),
         })

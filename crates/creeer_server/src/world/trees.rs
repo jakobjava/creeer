@@ -237,6 +237,12 @@ impl ServerWorld {
             pending: t.pending.iter().map(|c| c.key()).collect(),
             edits: t.edits as u64,
             bonds,
+            foliage: self
+                .solids
+                .foliage
+                .iter()
+                .map(|(id, seed)| (id.0, *seed))
+                .collect(),
         }
     }
 
@@ -251,6 +257,11 @@ impl ServerWorld {
         let trunks = saved.trunks as usize;
         t.trunks = trunks.min(self.world.statics.len());
         self.solids.bonds = super::trees_sever::bonds_from_saved(saved.bonds);
+        self.solids.foliage = saved
+            .foliage
+            .iter()
+            .map(|(id, seed)| (EntityId(*id), *seed))
+            .collect();
         t.log = t.cuts.keys().chain(t.felled.keys()).copied().collect();
         t.pending = saved.pending.into_iter().map(Cell::from_key).collect();
         // (Legacy parts migrate in `migrate_saved_parts`, called by `persist`.)
@@ -308,7 +319,7 @@ impl ServerWorld {
                 part.species,
                 stem_id,
                 shift,
-                (origin, turn),
+                (origin, turn, part.seed),
                 part.from,
             );
             if hinged.contains(&id_u32) {

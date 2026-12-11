@@ -171,7 +171,7 @@ fn build_cached(
     }
 }
 
-fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
+pub(crate) fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
     let spec: SolidSpec = Reader::new(bytes).get().ok()?;
     Some(SolidBody::from_spec(spec))
 }

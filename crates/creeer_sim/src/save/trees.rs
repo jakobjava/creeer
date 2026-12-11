@@ -29,6 +29,9 @@ pub struct SavedTrees {
     /// foliage kg, stem-local anchor m, branch-local anchor m, break stress Pa, base radius m).
     /// Absent in older saves (no bonded crowns existed then).
     pub bonds: Vec<(u32, u32, f64, DVec3, DVec3, f64, f64)>,
+    /// Branch solids' foliage seeds (version 24, after the bonds): (entity, tree seed).
+    /// Absent in saves written before this record existed (bare crowns then).
+    pub foliage: Vec<(u32, u64)>,
 }
 
 impl SavedTrees {
@@ -41,6 +44,7 @@ impl SavedTrees {
             && self.cells.is_empty()
             && self.pending.is_empty()
             && self.bonds.is_empty()
+            && self.foliage.is_empty()
     }
 }
 
@@ -126,6 +130,12 @@ pub(super) fn trees_bytes(t: &SavedTrees) -> Vec<u8> {
         w.f64(*break_stress);
         w.f64(*base_radius);
     }
+    // Foliage seed records (version 24, after the bonds).
+    w.varint(t.foliage.len() as u64);
+    for (id, seed) in &t.foliage {
+        w.u32(*id);
+        w.u64(*seed);
+    }
     w.finish()
 }
 
@@ -197,6 +207,14 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
     } else {
         Vec::new()
     };
+    // Foliage seed records (version 24): present only when bytes remain after the bonds.
+    let foliage = if r.remaining() > 0 {
+        (0..r.count(12)?)
+            .map(|_| Ok((r.u32()?, r.u64()?)))
+            .collect::<Result<_, DecodeError>>()?
+    } else {
+        Vec::new()
+    };
     r.end()?;
     Ok(SavedTrees {
         cuts,
@@ -210,6 +228,7 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
         pending,
         edits,
         bonds,
+        foliage,
     })
 }
 

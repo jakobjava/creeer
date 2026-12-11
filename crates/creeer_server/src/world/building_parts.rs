@@ -178,6 +178,7 @@ impl ServerWorld {
         self.items.bodies.remove(&id);
         self.solids.bodies.remove(&id);
         self.solids.stems.remove(&id);
+        self.solids.foliage.remove(&id);
         self.solids.pending.remove(&id);
         let woods = vec![Some(g.wood); self.world.bodies[i].structure.element_count()];
         // A rigid part made a structure is something else to the clients: told anew, whoever

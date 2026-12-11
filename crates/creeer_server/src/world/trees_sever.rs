@@ -194,6 +194,7 @@ impl ServerWorld {
         self.trees.hinged_pivots.remove(&id);
         self.solids.bodies.remove(&id);
         self.solids.stems.remove(&id);
+        self.solids.foliage.remove(&id);
         self.solids.bonds.retain(|b| b.stem != id && b.branch != id);
         self.world.wake_near(body.structure.position[0], 1.0);
         Some(body)

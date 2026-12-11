@@ -53,11 +53,13 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
             spec,
             revision,
             colour,
+            foliage_seed,
         } => {
             return Kind::Solid(creeer_net::entity::SolidEntity {
                 spec: spec.clone(),
                 revision: *revision,
                 matter: matter(body, joined, *colour),
+                foliage_seed: *foliage_seed,
             });
         }
         Drawn::Thing | Drawn::Item { .. } => {}

@@ -38,6 +38,8 @@ pub enum Drawn {
         spec: Vec<u8>,
         revision: u32,
         colour: Option<[u8; 3]>,
+        /// Its tree's seed if a felled branch (foliage hangs on it, in its own material).
+        foliage_seed: Option<u64>,
     },
 }
 
@@ -113,11 +115,12 @@ impl ServerWorld {
                 };
             }
         }
-        if let Some((spec, revision, colour)) = self.solid_drawn(id) {
+        if let Some((spec, revision, colour, foliage_seed)) = self.solid_drawn(id) {
             return Drawn::Solid {
                 spec,
                 revision,
                 colour,
+                foliage_seed,
             };
         }
         self.item_colour(id)

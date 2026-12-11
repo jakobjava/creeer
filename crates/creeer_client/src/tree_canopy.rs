@@ -164,6 +164,8 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
                 mass: if tiers { Mass::Tier } else { Mass::Clump },
                 species: at.species,
                 lod: lod_for_distance((centre - eye).length()),
+                seed: part.seed,
+                variation: species.form.color_variation.clamp(0.0, 0.35) as f32,
             });
         }
     }
@@ -239,6 +241,8 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
                     mass: Mass::Clump,
                     species: at.species,
                     lod: lod_for_distance((centre - eye).length()),
+                    seed: part.seed,
+                    variation: species.form.color_variation.clamp(0.0, 0.35) as f32,
                 });
             }
         }
@@ -252,6 +256,8 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             mass: Mass::Clump,
             species: at.species,
             lod: lod_for_distance((centre - eye).length()),
+            seed: part.seed,
+            variation: species.form.color_variation.clamp(0.0, 0.35) as f32,
         });
     }
     if !tiers {
@@ -282,6 +288,8 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             mass: Mass::Tier,
             species: at.species,
             lod: lod_for_distance((centre - eye).length()),
+            seed: part.seed,
+            variation: species.form.color_variation.clamp(0.0, 0.35) as f32,
         });
     }
 }

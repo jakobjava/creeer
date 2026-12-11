@@ -27,5 +27,6 @@ pub use renet;
 /// `Command::Wield` becomes `HandTool`, `Kind::Character` drops its catalogue
 /// `wields` index, and a drawn `Part` carries its mass. 46, W3-7: `Kind::Tree`
 /// and its `TreePart` payload are deleted; a felled tree's stem and branches
-/// replicate as ordinary `Kind::Solid` entities.)
-pub const PROTOCOL_VERSION: u32 = 46;
+/// replicate as ordinary `Kind::Solid` entities. 47, W3-7 foliage: a branch solid
+/// carries its tree's seed so the client hangs its foliage in its own material.)
+pub const PROTOCOL_VERSION: u32 = 47;

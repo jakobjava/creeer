@@ -37,6 +37,7 @@ fn trees_scene() -> Save {
         pending: vec![0x77],
         edits: 2,
         bonds: Vec::new(),
+        foliage: Vec::new(),
     };
     save
 }
@@ -65,8 +66,10 @@ fn node_bonds_round_trip_and_old_saves_have_none() {
         0.031,
     );
     save.trees.bonds = vec![bond];
+    save.trees.foliage = vec![(9, 4242)];
     let back = Save::from_bytes(&save.to_bytes()).unwrap();
     assert_eq!(back.trees.bonds, vec![bond]);
+    assert_eq!(back.trees.foliage, vec![(9, 4242)]);
     // A pre-v24 save (no trailing bonds) reads with none, as the v11 fixture does above.
     assert!(trees_scene().trees.bonds.is_empty());
 }

@@ -38,9 +38,7 @@ fn crown_rest_measure() {
             .filter_map(|id| w.index(*id))
             .map(|i| {
                 let s = &w.world.bodies[i].structure;
-                s.velocity[0]
-                    .length()
-                    .max(s.angular_velocity[0].length())
+                s.velocity[0].length().max(s.angular_velocity[0].length())
             })
             .fold(0.0, f64::max)
     };
@@ -53,11 +51,13 @@ fn crown_rest_measure() {
         times.push(started.elapsed().as_secs_f64() * 1e3);
         if tick % 120 == 119 {
             let ids = crown_ids(&w);
-            let asleep = ids.iter().filter(|id| {
-                w.index(**id)
-                    .is_some_and(|i| w.world.bodies[i].sleep.asleep)
-            })
-            .count();
+            let asleep = ids
+                .iter()
+                .filter(|id| {
+                    w.index(**id)
+                        .is_some_and(|i| w.world.bodies[i].sleep.asleep)
+                })
+                .count();
             let mut fast: Vec<(f64, EntityId, f64, f64, u32)> = ids
                 .iter()
                 .filter_map(|id| {
@@ -95,7 +95,11 @@ fn crown_rest_measure() {
     let at = |q: f64| times[(q * (times.len() - 1) as f64) as usize];
     println!(
         "CROWNREST p50 {:.2} ms p99 {:.2} ms worst {:.2} ms; all-asleep at {:?} ticks ({} s); bodies {}",
-        at(0.5), at(0.99), at(1.0), asleep_at, asleep_at.map_or(-1.0, |t| t as f64 / 60.0), w.world.bodies.len()
+        at(0.5),
+        at(0.99),
+        at(1.0),
+        asleep_at,
+        asleep_at.map_or(-1.0, |t| t as f64 / 60.0),
+        w.world.bodies.len()
     );
 }
-

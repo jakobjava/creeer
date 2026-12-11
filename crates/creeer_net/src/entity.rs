@@ -126,6 +126,10 @@ pub struct SolidEntity {
     /// the next `SolidCut` message to its own copy bit-identically.
     pub revision: u32,
     pub matter: Matter,
+    /// The seed of the tree this solid grew from, if it is a felled crown's branch:
+    /// with it the client hangs the branch's foliage in its own tree's leaf material,
+    /// moving with the solid (`None` for every other solid).
+    pub foliage_seed: Option<u64>,
 }
 
 /// Steps of a grip's point per metre (about a millimetre, as a hold's offset:
