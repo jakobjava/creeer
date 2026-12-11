@@ -74,7 +74,7 @@ impl Drafting {
         let sheet = staked
             .active_sheet
             .filter(|&i| i < self.pad.folio.sheets.len());
-        let slots = self.pad.folio.world_slots(staked.origin, sheet);
+        let slots = self.cached_slots(staked.origin, sheet);
         let poses = connection.poses();
         let own = connection.own_load();
         let part_centre = centre + turn * part_centre_local;
@@ -141,17 +141,17 @@ impl Drafting {
             .aim_skipping(ray_origin, ray_dir, creeer_sim::reach::PLACING, own)
             .map(|hit| hit.distance);
         let mut best: Option<((u8, f64), WorldSlot)> = None;
-        for s in slots {
+        for s in slots.iter() {
             // Reach is judged to the segment, not its centre: at the near end of a long
             // slot the centre can be metres past placing reach while the part beside the
             // near segment is well within the hands' reach.
-            if point_to_seg3(eye, s.start, s.end) > creeer_sim::reach::PLACING || !free(&s) {
+            if point_to_seg3(eye, s.start, s.end) > creeer_sim::reach::PLACING || !free(s) {
                 continue;
             }
             if world_long.dot(s.axis()).abs() < CAPTURE_ALIGN {
                 continue;
             }
-            if !section_matches(part_half, long_idx, &s) {
+            if !section_matches(part_half, long_idx, s) {
                 continue;
             }
             let d_centre = point_to_seg3(part_centre, s.start, s.end);
@@ -170,7 +170,7 @@ impl Drafting {
             if let Some(score) = score
                 && best.as_ref().is_none_or(|(bs, _)| score < *bs)
             {
-                best = Some((score, s));
+                best = Some((score, s.clone()));
             }
         }
         let (_, slot) = best?;

@@ -59,6 +59,7 @@ mod control_rigs;
 mod crossings;
 mod demo;
 mod draft_site;
+mod draft_slots;
 mod draft_snap;
 mod draft_snap_geom;
 mod draft_ui;

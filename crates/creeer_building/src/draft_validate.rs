@@ -1,7 +1,8 @@
 //! Load-boundary validation for a folio (see `Folio::from_ron`).
 
 use crate::draft::{
-    Folio, Guide, MAX_COORD, MAX_MEMBER_LENGTH, MAX_SECTION, finite_in, positive_in,
+    Folio, Guide, MAX_COORD, MAX_GUIDES_PER_SHEET, MAX_MEMBER_LENGTH, MAX_MEMBERS_PER_SHEET,
+    MAX_SECTION, MAX_SHEETS, finite_in, positive_in,
 };
 
 impl Folio {
@@ -11,7 +12,27 @@ impl Folio {
     /// paper can mean, wide enough for any building, narrow enough that a corrupt
     /// file cannot stake infinite geometry.
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.sheets.len() > MAX_SHEETS {
+            return Err(format!(
+                "folio has {} sheets (most {MAX_SHEETS}): not a hand drawing",
+                self.sheets.len()
+            ));
+        }
         for sheet in &self.sheets {
+            if sheet.members.len() > MAX_MEMBERS_PER_SHEET {
+                return Err(format!(
+                    "sheet {:?} has {} members (most {MAX_MEMBERS_PER_SHEET})",
+                    sheet.name,
+                    sheet.members.len()
+                ));
+            }
+            if sheet.guides.len() > MAX_GUIDES_PER_SHEET {
+                return Err(format!(
+                    "sheet {:?} has {} guides (most {MAX_GUIDES_PER_SHEET})",
+                    sheet.name,
+                    sheet.guides.len()
+                ));
+            }
             if !finite_in(sheet.offset, MAX_COORD) {
                 return Err(format!(
                     "sheet {:?} offset {} m is not a finite site offset",

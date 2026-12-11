@@ -62,8 +62,14 @@ fn pinning_resets_stake_lift_and_yaw() {
     drafting.stake_yaw = 1.2;
     drafting.stake_lift = 2.5;
     assert!(drafting.cancel());
-    assert_eq!(drafting.stake_yaw, 0.0, "yaw must not leak into the next stake");
-    assert_eq!(drafting.stake_lift, 0.0, "lift must not leak into the next stake");
+    assert_eq!(
+        drafting.stake_yaw, 0.0,
+        "yaw must not leak into the next stake"
+    );
+    assert_eq!(
+        drafting.stake_lift, 0.0,
+        "lift must not leak into the next stake"
+    );
     // Entering staking again also starts from the dialled-in zero, not leftovers.
     drafting.stake_yaw = 0.9;
     drafting.stake_lift = 1.5;
@@ -87,4 +93,28 @@ fn opening_the_pad_clears_a_stale_stake_preview() {
         drafting.stake_preview.is_none(),
         "a later stake must not pin a previous session's preview"
     );
+}
+
+#[test]
+fn world_slots_are_cached_against_the_folio_revision() {
+    let mut drafting = Drafting::default();
+    let origin = creeer_math::Frame64::IDENTITY;
+    let first = drafting.cached_slots(origin, Some(0));
+    let second = drafting.cached_slots(origin, Some(0));
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &second),
+        "same revision and origin: the built slots are reused, not rebuilt"
+    );
+    // A folio mutation (revision bump) rebuilds.
+    drafting.pad.push_undo();
+    let third = drafting.cached_slots(origin, Some(0));
+    assert!(!std::sync::Arc::ptr_eq(&first, &third));
+    // A different stake origin rebuilds too.
+    let moved = creeer_math::Frame64::new(
+        creeer_math::glam::DVec3::new(5.0, 0.0, 0.0),
+        creeer_math::glam::DQuat::IDENTITY,
+    );
+    let fourth = drafting.cached_slots(moved, Some(0));
+    assert!(!std::sync::Arc::ptr_eq(&third, &fourth));
+    assert_eq!(fourth.len(), first.len());
 }

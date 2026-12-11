@@ -1,5 +1,6 @@
 //! 2D drafting snaps, geometry hit-testing, and part cross-section presets (ADR-0044).
 
+use super::DraftPad;
 use creeer_building::draft::{CrossRef, Guide, PlannedMember, Sheet};
 use std::f64::consts::PI;
 
@@ -111,6 +112,7 @@ pub fn snap_point(
     anchor: Option<[f64; 2]>,
     sheet: &Sheet,
     cross_refs: &[CrossRef],
+    intersections: &[[f64; 2]],
     snap: SnapSettings,
     radius: f64,
     typed_len: Option<f64>,
@@ -147,8 +149,8 @@ pub fn snap_point(
                 Guide::Circle { centre, .. } => try_pt(centre, SnapKind::Endpoint),
             }
         }
-        for pt in segment_intersections(sheet) {
-            try_pt(pt, SnapKind::Intersection);
+        for pt in intersections {
+            try_pt(*pt, SnapKind::Intersection);
         }
     }
 
@@ -198,6 +200,46 @@ pub fn snap_point(
         pt = [a[0] + ux * len, a[1] + uy * len];
     }
     (pt, kind)
+}
+
+/// The pad's revision-keyed snap caches: segment intersections are O(n²) to compute
+/// and cross-references rescan every sheet, so recomputing them on every hover frame
+/// froze the pad long before the physics on a large folio. Both are rebuilt only
+/// when the folio revision (bumped by every mutation) or the active sheet changes.
+#[derive(Debug, Default)]
+pub(crate) struct PadCache {
+    intersections_key: Option<(u64, usize)>,
+    intersections: Vec<[f64; 2]>,
+    cross_refs_key: Option<(u64, usize)>,
+    cross_refs: Vec<CrossRef>,
+}
+
+impl DraftPad {
+    /// The cached `(cross_refs, intersections)` for the active sheet at the current
+    /// folio revision, rebuilt only on a mutation or sheet change. Returned by
+    /// value (a copy of the cached vectors): the O(n) copy per frame is nothing
+    /// against the O(n²) intersection recompute it replaces, and owning the
+    /// result lets the canvas keep drawing while the pad mutates underneath.
+    pub(super) fn snap_cache(&mut self) -> (Vec<CrossRef>, Vec<[f64; 2]>) {
+        self.clamp_sheet();
+        let key = (self.revision, self.active_sheet);
+        if self.cache.cross_refs_key != Some(key) {
+            self.cache.cross_refs = self.folio.cross_references(self.active_sheet);
+            self.cache.cross_refs_key = Some(key);
+        }
+        if self.cache.intersections_key != Some(key) {
+            self.cache.intersections = self
+                .folio
+                .sheets
+                .get(self.active_sheet)
+                .map_or_else(Vec::new, segment_intersections);
+            self.cache.intersections_key = Some(key);
+        }
+        (
+            self.cache.cross_refs.clone(),
+            self.cache.intersections.clone(),
+        )
+    }
 }
 
 /// Finds the member closest to `pt` within `tol` (meters) plus half its drawn width.

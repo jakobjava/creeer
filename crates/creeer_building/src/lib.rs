@@ -6,6 +6,7 @@ pub mod assembly;
 mod assembly_tests;
 pub mod carve_pattern;
 pub mod draft;
+mod draft_cross;
 mod draft_starters;
 #[cfg(test)]
 mod draft_tests;

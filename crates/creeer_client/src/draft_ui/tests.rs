@@ -106,6 +106,91 @@ fn a_failed_save_leaves_the_previous_file_intact() {
 }
 
 #[test]
+fn snap_point_on_a_large_sheet_is_not_quadratic_per_frame() {
+    use creeer_building::draft::{PlannedMember, Sheet, SheetPlane};
+    // 2,000 members: the intersections are O(n^2) to compute once, but hovering
+    // the pad must not recompute them every frame — they are cached against the
+    // folio revision and rebuilt only when the folio changes.
+    let mut pad = DraftPad::default();
+    let mut sheet = Sheet::new("Big", SheetPlane::Side, 0.0);
+    for i in 0..2000 {
+        #[allow(clippy::cast_precision_loss)]
+        let x = -10.0 + (i as f64) * 0.01;
+        sheet.members.push(PlannedMember {
+            start: [x, -1.0],
+            end: [x, 1.0],
+            width: 0.1,
+            thickness: 0.05,
+            part_name: None,
+            on_edge: true,
+        });
+    }
+    // One horizontal crossing every vertical: 2,000 intersections.
+    sheet.members.push(PlannedMember {
+        start: [-11.0, 0.0],
+        end: [11.0, 0.0],
+        width: 0.1,
+        thickness: 0.05,
+        part_name: None,
+        on_edge: true,
+    });
+    pad.folio = Folio {
+        name: "Big".into(),
+        sheets: vec![sheet],
+    };
+    pad.active_sheet = 0;
+    let (_, first) = pad.snap_cache();
+    assert_eq!(first.len(), 2000, "every vertical crossed once");
+    // A direct edit that does not bump the revision (not a pad mutation path)
+    // leaves the cache standing: hovering stays O(1) in the intersections.
+    pad.folio.sheets[0].members.push(PlannedMember {
+        start: [-11.0, 0.5],
+        end: [11.0, 0.5],
+        width: 0.1,
+        thickness: 0.05,
+        part_name: None,
+        on_edge: true,
+    });
+    let (_, second) = pad.snap_cache();
+    assert_eq!(second.len(), 2000, "cached against the revision");
+    // A real pad mutation bumps the revision and the cache rebuilds.
+    pad.push_undo();
+    let (_, third) = pad.snap_cache();
+    assert_eq!(third.len(), 4000, "rebuilt after a folio mutation");
+}
+
+#[test]
+fn drawing_past_the_sheet_cap_is_refused_with_a_status() {
+    use creeer_building::draft::{MAX_MEMBERS_PER_SHEET, PlannedMember, Sheet, SheetPlane};
+    let mut pad = DraftPad::default();
+    let mut sheet = Sheet::new("Full", SheetPlane::Side, 0.0);
+    for _ in 0..MAX_MEMBERS_PER_SHEET {
+        sheet.members.push(PlannedMember {
+            start: [0.0, 0.0],
+            end: [1.0, 0.0],
+            width: 0.1,
+            thickness: 0.05,
+            part_name: None,
+            on_edge: true,
+        });
+    }
+    pad.folio = Folio {
+        name: "Full".into(),
+        sheets: vec![sheet],
+    };
+    pad.tool = DraftTool::Member;
+    pad.drag_start = Some([0.0, 0.0]);
+    super::canvas::handle_left_click(&mut pad, [1.0, 0.0]);
+    assert_eq!(
+        pad.folio.sheets[0].members.len(),
+        MAX_MEMBERS_PER_SHEET,
+        "no member past the cap"
+    );
+    assert!(pad.status.is_some(), "the player is told: {:?}", pad.status);
+    assert!(pad.drag_start.is_none(), "the stroke ends");
+}
+
+#[test]
 fn a_non_finite_sheet_offset_is_ignored() {
     let mut pad = DraftPad::default();
     let before = pad.folio.sheets[0].offset;

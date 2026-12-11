@@ -55,6 +55,7 @@ pub struct DraftPad {
     /// sheet/member indices, so a changed revision means they may denote a neighbour now
     /// and the engagement must be released (`draft_snap`); the pad's caches key on it too.
     pub(super) revision: u64,
+    pub(super) cache: tools::PadCache,
     pub(super) status: Option<String>,
     pub(super) saved_names: Vec<String>,
     /// Active 2D radial-symmetry part pattern drawn on the white paper (`DraftTool::Carve`).
@@ -84,6 +85,7 @@ impl Default for DraftPad {
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
+            cache: tools::PadCache::default(),
             status: None,
             saved_names: Vec::new(),
             carve_pattern: CarvePattern::gear_guide(12),

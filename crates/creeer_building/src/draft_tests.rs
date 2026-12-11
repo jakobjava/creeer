@@ -203,6 +203,26 @@ fn cross_ref_at_a_near_miss_tip_and_with_true_extents() {
 }
 
 #[test]
+fn loading_an_oversized_folio_is_rejected() {
+    use crate::draft::MAX_MEMBERS_PER_SHEET;
+    let mut sheet = Sheet::new("Big", SheetPlane::Side, 0.0);
+    for _ in 0..=MAX_MEMBERS_PER_SHEET {
+        sheet
+            .members
+            .push(member([0.0, 0.0], [1.0, 0.0], 0.1, 0.05));
+    }
+    let folio = Folio {
+        name: "Big".into(),
+        sheets: vec![sheet],
+    };
+    let ron = folio.to_ron().expect("serialize");
+    assert!(
+        Folio::from_ron(&ron).is_err(),
+        "a folio past the member cap must not load (instant pad freeze)"
+    );
+}
+
+#[test]
 fn ron_round_trip_is_exact() {
     let folio = Folio::starter_footbridge();
     let ron = folio.to_ron().expect("serialize");

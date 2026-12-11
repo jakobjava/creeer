@@ -3,7 +3,6 @@
 mod draw;
 
 use crate::bindings::{Action, Bindings};
-use draw::{draw_origin_axes, draw_slot_wireframe};
 use crate::draft_snap_geom::slot_filled_in;
 use crate::draft_ui::DraftPad;
 use crate::measure::MeasureTape;
@@ -15,6 +14,7 @@ use creeer_server::client::Connection;
 use creeer_ui::egui;
 use creeer_ui::paint::{self, Row};
 use creeer_ui::theme::{BODY, TEXT};
+use draw::{draw_origin_axes, draw_slot_wireframe};
 use std::f64::consts::PI;
 
 const STAKE_REACH: f64 = 14.0;
@@ -61,6 +61,11 @@ pub struct Drafting {
     /// The pad revision the engagement was captured at: a Folio edit that renumbers
     /// members renames this slot, so the engagement is released when it no longer matches.
     pub engaged_revision: u64,
+    /// World slots built for one `(revision, origin, sheet filter)`, shared between
+    /// the per-frame draw and the jig (`draft_slots`): rebuilding them (and cloning
+    /// every part name) several times a frame was pure waste on a large folio.
+    pub(crate) slots_cache:
+        std::cell::RefCell<Option<(u64, Frame64, Option<usize>, std::sync::Arc<Vec<WorldSlot>>)>>,
 }
 
 impl Drafting {
@@ -163,11 +168,7 @@ impl Drafting {
     /// The stake preview for the camera's aim right now: re-aimed at click time (as the
     /// measuring tape does), never last frame's cached preview — in fly mode `update`
     /// may not have run, and a scroll in the same frame batch must count.
-    fn fresh_stake_preview(
-        &mut self,
-        camera: &Camera,
-        connection: &Connection,
-    ) -> Option<Frame64> {
+    fn fresh_stake_preview(&mut self, camera: &Camera, connection: &Connection) -> Option<Frame64> {
         let hit = connection.aim(camera.position, camera.forward(), STAKE_REACH)?;
         // Capture the absolute folio direction once, from this first aim: later pans
         // move the aim point but must not rotate the dialled-in orientation.
@@ -236,38 +237,31 @@ impl Drafting {
         self.measure.update(camera, connection);
     }
 
-    /// Currently visible 3D [`WorldSlot`]s from the staked Folio.
-    pub fn visible_slots(&self) -> Vec<WorldSlot> {
-        let Some(staked) = &self.staked else {
-            return Vec::new();
-        };
-        let sheet = staked
-            .active_sheet
-            .filter(|&i| i < self.pad.folio.sheets.len());
-        self.pad.folio.world_slots(staked.origin, sheet)
-    }
-
     /// Draws staked (or previewed) chalk-white / charcoal-ink site guides and measuring tape.
     pub fn draw_world(&self, lines: &mut DebugLines, connection: &Connection) {
         if let Some(origin) = self.stake_preview.filter(|_| self.staking) {
-            let slots = self.pad.folio.world_slots(origin, None);
+            let slots = self.cached_slots(origin, None);
             draw_origin_axes(lines, origin);
-            for slot in &slots {
+            for slot in slots.iter() {
                 draw_slot_wireframe(lines, slot, [0.95, 0.92, 0.72, 0.85]);
             }
         } else if let Some(staked) = &self.staked {
             draw_origin_axes(lines, staked.origin);
             let poses = connection.poses();
-            for slot in self.visible_slots() {
+            let sheet = staked
+                .active_sheet
+                .filter(|&i| i < self.pad.folio.sheets.len());
+            let slots = self.cached_slots(staked.origin, sheet);
+            for slot in slots.iter() {
                 let id = (slot.sheet, slot.member);
                 let color = if self.highlighted == Some(id) || self.engaged == Some(id) {
                     [0.98, 0.88, 0.42, 1.0]
-                } else if slot_filled_in(&slot, &connection.kinds, &poses, None) {
+                } else if slot_filled_in(slot, &connection.kinds, &poses, None) {
                     [0.42, 0.78, 0.48, 0.45]
                 } else {
                     [0.93, 0.92, 0.88, 0.78]
                 };
-                draw_slot_wireframe(lines, &slot, color);
+                draw_slot_wireframe(lines, slot, color);
             }
         }
         self.measure.draw(lines);
