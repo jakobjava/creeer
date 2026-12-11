@@ -277,8 +277,12 @@ impl ServerWorld {
     }
 }
 
-/// The radius of what strikes on `head` (m): its edge's, or half its thinnest size (a face).
+/// The radius of what strikes on `head` (m): its edge's, its stated point's, or half
+/// its thinnest size (a face).
 fn tip(head: &Piece) -> f64 {
+    if let Some(creeer_sim::items::WorkingEnd::Point { tip }) = head.working {
+        return tip;
+    }
     head.edge
         .map_or_else(|| 0.5 * head.form.extents()[2], |e| e.radius)
 }

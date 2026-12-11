@@ -14,6 +14,11 @@ pub enum WorkingEnd {
     },
     /// Rotary boring bit: bore radius (m) and helical pitch (m).
     Auger { radius: f64, pitch: f64 },
+    /// A forged point or blade face ground to a stated radius (W3-4): a pick's point
+    /// (3 mm) or a shovel blade's edge (1 mm) on a head whose block form is thicker.
+    /// `tip` is the striking radius (m), as a toothed end's is; the profile it drives
+    /// is blunt, at that radius.
+    Point { tip: f64 },
 }
 
 /// Unified physical contact geometry of any striking/working head (`ADR-0046`).
@@ -56,6 +61,7 @@ pub fn profile_of(form: Form, edge: Option<Edge>, working: Option<WorkingEnd>) -
             tip_radius: tip,
         },
         Some(WorkingEnd::Auger { radius, pitch }) => ContactProfile::Auger { radius, pitch },
+        Some(WorkingEnd::Point { tip }) => ContactProfile::Blunt { tip_radius: tip },
         None => match edge {
             Some(e) => ContactProfile::Wedge(e),
             None => ContactProfile::Blunt {

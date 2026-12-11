@@ -55,8 +55,10 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes.
-pub const VERSION: u32 = 20;
+/// The version this game writes. (21, W3-4: the item codec gains `WorkingEnd::Point`,
+/// tag 4 — additive, so versions to 20 still load; the bump makes a newer save refuse
+/// cleanly in an older game rather than misread. Lead renumbers at merge.)
+pub const VERSION: u32 = 21;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

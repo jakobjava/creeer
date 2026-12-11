@@ -338,7 +338,7 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
     let p_saw = plan_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
     assert_eq!(p_saw.kind, WorkKind::Saw);
     // And bow_saw converts to a real Item whose head has a Toothed ContactProfile!
-    let saw_item = bow_saw.to_item();
+    let saw_item = bow_saw.item(&densities).expect("saw item");
     assert!(matches!(
         saw_item.head().expect("head").contact(),
         ContactProfile::Toothed { .. }

@@ -11,6 +11,8 @@ fn tool(mass: f64, inertia: f64, balance: f64, strike: f64) -> Tool {
         name: "test".into(),
         model: "test".into(),
         kind: Kind::Axe,
+        haft_material: "birch_green".into(),
+        head_material: "steel_hardened".into(),
         mass,
         head: 0.5 * mass,
         length: strike,

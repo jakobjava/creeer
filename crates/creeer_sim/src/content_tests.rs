@@ -30,8 +30,9 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     assert!(report.warnings.iter().any(|w| w.contains("ALN(L)")));
     let count = |kind| report.counts.iter().find(|(k, _)| *k == kind).map(|c| c.1);
     assert_eq!(count("species"), Some(1798));
-    // 15: oak_green (oak's own row) and hand (bare-hand surface as data).
-    assert_eq!(count("materials"), Some(15));
+    // 16: oak_green (oak's own row), hand (bare-hand surface as data) and
+    // steel_hardened (W3-4: the catalogue tools' head steel).
+    assert_eq!(count("materials"), Some(16));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
@@ -65,14 +66,15 @@ fn the_example_mod_replaces_adds_and_validates() {
     assert!(report.ok(), "{:#?}", report.errors);
     assert_ne!(data.hash(), Data::base().hash());
     let materials = MaterialTable::from_data(&data).unwrap();
-    // 15 base rows + the example's basalt (its granite and oak replace in place).
-    assert_eq!(materials.all().len(), 16);
+    // 16 base rows + the example's basalt (its granite and oak replace in place;
+    // steel_hardened, W3-4, sits at 2, after steel_s235).
+    assert_eq!(materials.all().len(), 17);
     // Replaced in place (same position), new ones after.
     let granite = materials.get("granite").unwrap();
     assert!((granite.youngs_modulus.at(20.0) - 60e9).abs() < 1.0);
-    assert_eq!(materials.all()[8].id, "granite");
-    assert_eq!(materials.all()[13].id, "oak_green");
-    assert_eq!(materials.all()[15].id, "basalt");
+    assert_eq!(materials.all()[9].id, "granite");
+    assert_eq!(materials.all()[14].id, "oak_green");
+    assert_eq!(materials.all()[16].id, "basalt");
     // A new rock goes after the base's, so the base's rocks keep their terrain ids.
     let base_rocks = RockTable::from_data(&Data::base()).unwrap();
     let rocks = RockTable::from_data(&data).unwrap();
