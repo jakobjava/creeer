@@ -64,8 +64,11 @@ impl ServerWorld {
         started: f64,
     ) -> Result<(), String> {
         let ready = self.ready_to_swing(by, started, false)?;
-        self.lying_in_reach(by, id)?;
-        self.begin_swing(by, ready, super::strikes::Aim::Lying(id));
+        let (item, centre, turn, _) = self.lying_in_reach(by, id)?;
+        // Its top as it lies, as `rouse_struck` will strike it: where a miss falls.
+        let up = centre.normalize();
+        let top = (turn.conjugate() * up).abs().dot(super::laid::half(&item));
+        self.begin_swing(by, ready, super::strikes::Aim::Lying(id), centre + up * top);
         Ok(())
     }
 

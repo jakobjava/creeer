@@ -6,21 +6,23 @@ use creeer_math::codec::{Reader, Writer};
 use creeer_math::glam::DVec3;
 use creeer_net::entity::{EntityId, Kind};
 use creeer_net::interp::Pose;
-use creeer_net::message::{Command, ServerMessage};
+use creeer_net::message::{Command, RefusalKind, ServerMessage, StruckMember};
 use creeer_sim::solid::{SolidBody, SolidCut};
 use std::collections::BTreeMap;
 
 /// A swing's blow as the server told it (landed or missed, on what, where): the contact
 /// result a client's own prediction is corrected by.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BlowReport {
     pub who: EntityId,
-    /// What it landed on (none: the ground, or a miss).
+    /// What it landed on (none: the ground, a miss, or `member`).
     pub on: Option<EntityId>,
     /// Where it landed, or where it swung at (world, m).
     pub at: DVec3,
     /// Whether it landed on nothing.
     pub missed: bool,
+    /// The member it landed on when that is no entity (a standing tree's stem).
+    pub member: Option<StruckMember>,
 }
 
 impl Connection {
@@ -41,7 +43,24 @@ impl Connection {
             }
             ServerMessage::Refused(why) => self.status = Status::Refused(why),
             ServerMessage::Spawn(id, kind) => {
+                // A kind change (a character fallen, what it holds changed) respawns it:
+                // its swing under way — tick, locked aim, captured swing — stands across
+                // the respawn; a wield change mid-swing does not retime or drop it.
+                let swing = (
+                    self.swings.remove(&id),
+                    self.swing_aims.remove(&id),
+                    self.captured_swings.remove(&id),
+                );
                 self.despawn_now(id);
+                if let Some(at) = swing.0 {
+                    self.swings.insert(id, at);
+                }
+                if let Some(a) = swing.1 {
+                    self.swing_aims.insert(id, a);
+                }
+                if let Some(c) = swing.2 {
+                    self.captured_swings.insert(id, c);
+                }
                 self.broken.remove(&id);
                 self.aim_shapes.forget(id);
                 // Seed the solid cache whole (rule e): later changes to
@@ -79,6 +98,10 @@ impl Connection {
             ServerMessage::Swing(id, at) => {
                 if self.welcome.as_ref().is_none_or(|w| w.avatar != id) {
                     self.swings.insert(id, at);
+                    // Its swing captured as it began (what it held then), for its drawn clock.
+                    if let Some(c) = self.capture_swing(id) {
+                        self.captured_swings.insert(id, c);
+                    }
                 }
             }
             ServerMessage::Blow {
@@ -86,13 +109,24 @@ impl Connection {
                 on,
                 at,
                 missed,
+                member,
             } => {
                 self.blow_reports.push(BlowReport {
                     who,
                     on,
                     at,
                     missed,
+                    member,
                 });
+                // Bounded: past 4096 the oldest half is dropped (counted, so a consumer
+                // indexing by count resynchronises), never grown without end.
+                if self.blow_reports.len() > 4096 {
+                    let drop = self.blow_reports.len() / 2;
+                    self.blow_reports.drain(..drop);
+                    #[allow(clippy::cast_possible_truncation)] // half of 4096
+                    let drop = drop as u64;
+                    self.reports_dropped += drop;
+                }
             }
             ServerMessage::Edits {
                 first,
@@ -112,26 +146,19 @@ impl Connection {
             ServerMessage::Item(id, look) => {
                 self.items.insert(id, look);
             }
-            ServerMessage::Refusal(why) => {
-                // A refused strike stops short through the body: the drawn swing the
-                // server refused (out of reach as it judged it, nothing in hand, not on
-                // the body as seen) is taken down at once, its locked aim with it — the
-                // arm comes back from a raise that will never land, instead of swinging
-                // through at air. A "still swinging" refusal is for an extra click inside
-                // a swing already drawn: that swing stands.
-                let own = self.welcome.as_ref().map(|w| w.avatar);
-                let strike_refusal = why.contains("reach")
-                    || why.contains("on the body")
-                    || why.contains("in hand to strike")
-                    || why.contains("no tree stands")
-                    || why.contains("not on its stem")
-                    || why == "down";
-                if strike_refusal
-                    && let Some(avatar) = own
+            ServerMessage::Refusal(why, kind) => {
+                // A refused strike stops short through the body, on the refusal's KIND
+                // (never its wording): the drawn swing the server refused is taken down
+                // at once, its locked aim and captured swing with it — the arm comes back
+                // from a raise that will never land. A `StillSwinging` refusal is for an
+                // extra click inside a swing already drawn: that swing stands.
+                if kind == RefusalKind::StrikeStopped
+                    && let Some(avatar) = self.welcome.as_ref().map(|w| w.avatar)
                     && self.swinging(avatar).is_some()
                 {
                     self.swings.remove(&avatar);
                     self.swing_aims.remove(&avatar);
+                    self.captured_swings.remove(&avatar);
                 }
                 self.refused = Some((why, std::time::Instant::now()));
             }
@@ -203,6 +230,12 @@ impl Connection {
                 self.command(Command::WantSolid(id));
             }
         }
+    }
+
+    /// Blow reports dropped as the bounded prefix (so a consumer indexing by count can
+    /// resynchronise its index by this much).
+    pub fn reports_dropped(&self) -> u64 {
+        self.reports_dropped
     }
 
     pub(super) fn snapshot(&mut self, bytes: &[u8]) {

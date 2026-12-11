@@ -18,7 +18,7 @@ impl ServerWorld {
         tree: u64,
         z: f64,
         (swing, tool): (&Swing, Option<u8>),
-    ) -> Option<DVec3> {
+    ) -> Option<(DVec3, creeer_net::message::StruckMember)> {
         let (standing, grown) = self.standing(tree)?;
         let forest = Arc::clone(self.trees.forest.as_ref()?);
         let species = &forest.species[usize::from(standing.species)];
@@ -51,15 +51,22 @@ impl ServerWorld {
         });
         let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
         let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
+        // The member struck, told with the blow so it sounds on its wood (stem about the blow, 0.8 m each way).
+        let member = creeer_net::message::StruckMember {
+            material: species.wood.clone(),
+            a: standing.base + leaned_turn * DVec3::new(0.0, 0.0, (z - 0.8).max(0.0)),
+            b: standing.base + leaned_turn * DVec3::new(0.0, 0.0, z + 0.8),
+            radius: r_z,
+        };
         let Some(law) = law else {
             self.note(by, format!("no material data for {}", species.wood));
-            return Some(standing.base + leaned_turn * hit.point);
+            return Some((standing.base + leaned_turn * hit.point, member));
         };
         let plan = match plan_cut(solid, &law, hit, aim_local, edge_local, work_tool) {
             Ok(p) => p,
             Err(why) => {
                 self.note(by, why.into());
-                return Some(standing.base + leaned_turn * hit.point);
+                return Some((standing.base + leaned_turn * hit.point, member));
             }
         };
         let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
@@ -132,7 +139,7 @@ impl ServerWorld {
         if plan.kind == WorkKind::Peel && res.removed_volume > 0.0 {
             self.lay_bark_strip(&species.wood, res.removed_volume * grown.density, hit_world);
             self.note(by, format!("peeled bark from {}", species.name));
-            return Some(hit_world);
+            return Some((hit_world, member));
         }
 
         // Check the plastic stress block of what is left (ADR-0047): the load is the tree's
@@ -166,6 +173,6 @@ impl ServerWorld {
                 self.note(by, "it goes over".into());
             }
         }
-        Some(hit_world)
+        Some((hit_world, member))
     }
 }

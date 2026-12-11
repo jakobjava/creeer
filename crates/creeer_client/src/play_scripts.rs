@@ -66,7 +66,7 @@ pub(crate) fn knap(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
         p.struck = p.t;
     } else if p.holding && p.t - p.struck > 2.2 && p.t < 14.0 {
         if let Some(core) = near.iter().max_by(|a, b| a.2.total_cmp(&b.2)) {
-            view.session.connection.strike_loose(core.0);
+            view.session.connection.strike_loose(core.0, None);
         }
         p.struck = p.t;
     }
@@ -90,7 +90,7 @@ pub(crate) fn fell(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
     let (walk, look, blow) = felling(view, p, me);
     if !matches!(blow, Blow::None) && walk == DVec3::ZERO && p.t - p.struck > 2.1 {
         match blow {
-            Blow::Tree(id) => view.session.connection.strike_tree(id, 0.7),
+            Blow::Tree(id) => view.session.connection.strike_tree(id, 0.7, None),
             Blow::Part(aimed) => view.session.connection.strike(aimed),
             Blow::None => {}
         }
