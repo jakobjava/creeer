@@ -1,7 +1,9 @@
-//! Binary codec for `SolidBase`/`SolidCut`/`Shape`/`FaceSurface` (ADR-0057).
+//! Binary codec for `SolidBase`/`SolidCut`/`Shape`/`FaceSurface` (ADR-0057);
+//! `Bond`/`SolidSpec` codec lives in `spec_codec.rs` (400-line limit).
 
 use super::{
-    ConvexCell, ConvexFace, FaceSurface, PlaneExtent, Shape, SolidBase, SolidCut, StemRing,
+    ConvexCell, ConvexFace, FaceSurface, PlaneExtent, Shape, SolidBase, SolidBody, SolidCut,
+    StemRing,
 };
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 
@@ -171,6 +173,11 @@ impl Encode for SolidCut {
                 w.f64(*depth);
                 w.u8(*sides);
                 w.put(surface);
+            }
+            Self::Sever { a, b } => {
+                w.u8(6);
+                w.u16(*a);
+                w.u16(*b);
             } // Tags 4/5 were `KeepComponent`/`Translate`, deleted with the
               // replay log (ADR-0057); no writer emits them again.
         }
@@ -247,6 +254,10 @@ impl Decode for SolidCut {
                 depth: r.finite()?,
                 sides: r.u8()?,
                 surface: r.get()?,
+            }),
+            6 => Ok(Self::Sever {
+                a: r.u16()?,
+                b: r.u16()?,
             }),
             4 | 5 => Err(r.error("deleted cut kind (KeepComponent/Translate)")),
             _ => Err(r.error("unknown solid cut")),
@@ -325,7 +336,8 @@ impl Decode for Shape {
 }
 
 /// Network/save payload for a [`SolidBody`]: its *current* shape (recipe
-/// if untouched, else tagged cells), material, density, grain, revision.
+/// if untouched, else tagged cells), material, density, grain, revision,
+/// and stored external bonds (`external`, trailing since save v20).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SolidSpec {
     pub shape: Shape,
@@ -337,4 +349,43 @@ pub struct SolidSpec {
     /// empty for non-stems and for shapes decoded from pre-pith saves, whose axis
     /// `from_spec` derives from the recipe rings when there is one).
     pub pith: Vec<creeer_math::glam::DVec3>,
+    pub external: Vec<super::Bond>,
+}
+
+impl SolidBody {
+    /// Extracts this solid's current-shape specification.
+    pub fn spec(&self) -> SolidSpec {
+        SolidSpec {
+            shape: self.shape.clone(),
+            material: self.material.clone(),
+            density: self.density,
+            grain: self.grain,
+            revision: self.revision,
+            external: self.external.clone(),
+            pith: self.pith.clone(),
+        }
+    }
+
+    /// Reconstructs a solid from its current-shape specification.
+    pub fn from_spec(spec: SolidSpec) -> Self {
+        let mut solid = Self {
+            shape: spec.shape,
+            material: spec.material,
+            density: spec.density,
+            grain: spec.grain,
+            revision: spec.revision,
+            external: spec.external,
+            severed: std::collections::BTreeSet::new(),
+            cache: std::cell::RefCell::new(None),
+            pith: spec.pith,
+        };
+        // A pre-pith payload (a v18/v20 save) carries no axis: derive a recipe stem's
+        // from its rings (the grown eccentricity is lost on those saves only).
+        if solid.pith.is_empty()
+            && let Shape::Recipe(SolidBase::CurvedStem { rings, .. }) = &solid.shape
+        {
+            solid.pith = rings.iter().map(|r| r.center).collect();
+        }
+        solid
+    }
 }

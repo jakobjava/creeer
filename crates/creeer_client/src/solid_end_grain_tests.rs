@@ -74,7 +74,7 @@ fn both_sides_of_a_cut_ring_about_the_same_pith() {
         extent: None,
         surface: FaceSurface::CutWood,
     });
-    let mut frags = solid.connected_components();
+    let mut frags = solid.components_with_law(None);
     assert_eq!(frags.len(), 2);
     let turn = grain_to_up(DVec3::Z);
     let mut originals = Vec::new();

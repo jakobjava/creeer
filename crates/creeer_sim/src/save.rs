@@ -1,7 +1,8 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 20** (G3.1): as 19, plus each `SOLI` spec's trailing external bonds (ADR-0059).
 //! **Version 19**: as 18, plus a joint's batches of fasteners in `WRLD` (each batch's withdrawal and the joint's draw when it was driven: driven into a drawn joint it is undrawn, and a save must resume it so; before, one batch drawn from the start).
-//! **Version 20**: as 19, plus each stem solid's pith axis in `SOLI` (v18/v19 derive it).
+//! **Version 21**: as 20, plus each stem solid's pith axis in `SOLI` (older specs derive it).
 //! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the `SolidCut::Plane`
 //! extent encoding change, ADR-0052).
@@ -26,8 +27,7 @@
 //!   if it is one (the player's name: they get it back when they come again).
 //! - `SURR` (F6.6, optional): water moving with each floating shape; without it, still.
 //!
-//! A section with a tag this version does not know is skipped (a later version may add
-//! one that an older game can do without); one it needs and does not find is an error.
+//! Unknown sections are skipped; a needed-but-missing section is an error.
 //!
 //! **Version 1** (F3): edit log alone (`CREEDITS`): a world on the reference planet.
 
@@ -37,6 +37,7 @@ use creeer_terrain::edits::Edits;
 
 mod ages;
 mod built;
+mod io;
 mod items;
 mod machines;
 mod mech;
@@ -54,7 +55,7 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-pub const VERSION: u32 = 20;
+pub const VERSION: u32 = 21;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -145,93 +146,6 @@ impl From<DecodeError> for SaveError {
 fn section(w: &mut Writer, tag: &[u8; 4], bytes: &[u8]) {
     w.raw(tag);
     w.bytes_with_length(bytes);
-}
-
-impl Save {
-    /// The save as bytes (version [`VERSION`]).
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut w = Writer::new();
-        w.raw(MAGIC);
-        w.u32(VERSION);
-        let sections = 4
-            + u64::from(!self.water.is_empty())
-            + u64::from(!self.parked.is_empty())
-            + u64::from(!self.machines.is_empty())
-            + u64::from(!self.people.is_empty())
-            + u64::from(!self.ages.is_empty())
-            + u64::from(!self.items.is_empty())
-            + u64::from(!self.trees.is_empty())
-            + u64::from(!self.pits.is_empty())
-            + u64::from(!self.built.is_empty())
-            + u64::from(!self.mech.is_empty())
-            + u64::from(!self.solids.is_empty());
-        w.varint(sections);
-        let mut meta = Writer::new();
-        meta.put(&self.planet);
-        meta.u64(self.tick);
-        meta.u32(self.next_id);
-        section(&mut w, b"META", meta.bytes());
-        section(&mut w, b"EDIT", &self.edits.to_bytes());
-        section(&mut w, b"WRLD", &self.world.to_bytes());
-        let mut ents = Writer::new();
-        ents.varint(self.entities.len() as u64);
-        for (id, player) in &self.entities {
-            ents.u32(*id);
-            ents.put(player);
-        }
-        section(&mut w, b"ENTS", ents.bytes());
-        if !self.water.is_empty() {
-            let mut surr = Writer::new();
-            surr.varint(self.water.len() as u64);
-            for &m in &self.water {
-                surr.f64(m);
-            }
-            section(&mut w, b"SURR", surr.bytes());
-        }
-        if !self.parked.is_empty() {
-            section(&mut w, b"PARK", &park_bytes(&self.parked, self.world.dt()));
-        }
-        if !self.machines.is_empty() {
-            section(&mut w, b"MACH", &machines::machine_bytes(&self.machines));
-        }
-        if !self.people.is_empty() {
-            section(&mut w, b"PEOP", &people::people_bytes(&self.people));
-        }
-        if !self.ages.is_empty() {
-            section(&mut w, b"AGES", &ages::ages_bytes(&self.ages));
-        }
-        if !self.items.is_empty() {
-            section(&mut w, b"ITEM", &items::items_bytes(&self.items));
-        }
-        if !self.trees.is_empty() {
-            section(&mut w, b"TREE", &trees::trees_bytes(&self.trees));
-        }
-        if !self.pits.is_empty() {
-            section(&mut w, b"PITS", &pits::pits_bytes(&self.pits));
-        }
-        if !self.built.is_empty() {
-            section(&mut w, b"BILT", &built::built_bytes(&self.built));
-        }
-        if !self.mech.is_empty() {
-            section(&mut w, b"MECH", &mech::mech_bytes(&self.mech));
-        }
-        if !self.solids.is_empty() {
-            section(&mut w, b"SOLI", &solids::solids_bytes(&self.solids));
-        }
-        w.finish()
-    }
-
-    /// A save from bytes of any version this game reads.
-    ///
-    /// # Errors
-    /// If the bytes are no save, a later version's, or damaged.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, SaveError> {
-        match bytes.get(..8) {
-            Some(m) if m == V1_MAGIC => from_v1(bytes),
-            Some(m) if m == MAGIC => from_sections(bytes),
-            _ => Err(SaveError::NotASave),
-        }
-    }
 }
 
 fn from_v1(bytes: &[u8]) -> Result<Save, SaveError> {

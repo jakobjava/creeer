@@ -1,5 +1,5 @@
-//! The authoritative world: physics on a planet's terrain, every body an entity clients
-//! know by id. The server checks what it is asked (plan.md §1): sandbox commands are a creative server's alone, within [`REACH`] of the asker, finite points only.
+//! The authoritative world: bodies on a planet's terrain, each an entity clients know.
+//! The server checks requests (plan.md §1): sandbox acts within [`REACH`], nothing non-finite.
 
 use crate::things::{frame, upright};
 use creeer_core::profile;
@@ -105,72 +105,6 @@ pub struct ServerWorld {
 }
 
 impl ServerWorld {
-    /// A new world on `terrain` (the planet of data file `planet`), with nothing on it.
-    pub fn new(data: Arc<Data>, terrain: Arc<Terrain>, planet: &str) -> Self {
-        let mut world = World::new(DT);
-        world.planet = Some(planet_gravity(terrain.planet()));
-        // Ground friction is tagged in `with` once the densities load.
-        Self::with(data, terrain, world, planet.to_owned(), 0)
-    }
-
-    fn with(
-        data: Arc<Data>,
-        terrain: Arc<Terrain>,
-        mut world: World,
-        planet: String,
-        tick: u64,
-    ) -> Self {
-        world.ground = Some(Arc::new(TerrainGround(Arc::clone(&terrain))));
-        let spawn = spawn_point(&terrain);
-        let species = SpeciesTable::from_data(&data).expect("the packs' species load");
-        let surroundings = Surroundings::of(terrain.planet(), &species)
-            .expect("the planet's air is of known gases");
-        let tools = creeer_sim::tools::Tool::all(&data).unwrap_or_default();
-        let items = items::Items::from_data(&data, &terrain);
-        persist::tag_ground(&mut world, items.densities.as_ref());
-        let trees = trees::Trees::from_data(&data, &terrain, spawn);
-        let building = building::Building::from_data(&data);
-        Self {
-            data,
-            terrain,
-            world,
-            planet,
-            tick,
-            ids: Vec::new(),
-            players: Vec::new(),
-            index: HashMap::new(),
-            next_id: 1,
-            spawn,
-            surroundings,
-            parked: creeer_sim::lod::Parked::default(),
-            returning: std::collections::VecDeque::new(),
-            machines: Vec::new(),
-            next_machine: 1,
-            reactions: Vec::new(),
-            people: std::collections::BTreeMap::new(),
-            changed: Vec::new(),
-            ages: ageing::Ages::default(),
-            looks: std::collections::BTreeMap::new(),
-            tools,
-            wields: std::collections::BTreeMap::new(),
-            history: history::History::default(),
-            swings: Vec::new(),
-            started: Vec::new(),
-            blows: Vec::new(),
-            misses: Vec::new(),
-            reports: Vec::new(),
-            carrying: std::collections::BTreeMap::new(),
-            items,
-            trees,
-            solids: solids::Solids::default(),
-            digging: digging::Digging::default(),
-            building,
-            mech: mech::MechState::new(),
-            watch: site::Watch::default(),
-            creative: false,
-        }
-    }
-
     fn reindex(&mut self) {
         self.index = self
             .ids
@@ -306,6 +240,7 @@ mod ageing;
 #[cfg(test)]
 mod ageing_tests;
 mod apart;
+mod boot;
 mod building;
 mod building_parts;
 #[cfg(test)]
@@ -364,6 +299,9 @@ pub mod site;
 #[cfg(test)]
 mod solid_wire_tests;
 mod solids;
+mod solids_sever;
+#[cfg(test)]
+mod solids_sever_tests;
 mod spawn;
 mod step;
 pub mod strikes;

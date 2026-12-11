@@ -121,7 +121,10 @@ fn plane_cut_splits_beam_into_two_owned_fragments_with_exact_roundtrip() {
     let expected_kerf = kerf * 0.20 * 2.0;
     assert!((res.removed_volume - expected_kerf).abs() < 1e-10);
 
-    let mut comps = beam.connected_components();
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let law = densities.law("spruce_green").expect("spruce law");
+    let mut comps = beam.components(&law);
     assert_eq!(comps.len(), 2, "full plane cut must separate into 2 pieces");
     let v_sum: f64 = comps.iter().map(SolidBody::volume).sum();
     assert!((v0 - (v_sum + res.removed_volume)).abs() < 1e-10);

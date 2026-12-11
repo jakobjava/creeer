@@ -167,7 +167,7 @@ fn both_sides_of_a_cut_on_the_same_pith_axis() {
         extent: None,
         surface: FaceSurface::CutWood,
     });
-    let mut frags = solid.connected_components();
+    let mut frags = solid.components_with_law(None);
     assert_eq!(frags.len(), 2, "the plane severs the stem");
     let pith_at = |pts: &[DVec3], z: f64| -> DVec3 {
         for w in pts.windows(2) {

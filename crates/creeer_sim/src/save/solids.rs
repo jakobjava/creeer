@@ -1,9 +1,9 @@
-//! The `SOLI` section (version 18, ADR-0057; v19 adds each stem solid's
-//! stored pith axis, ADR-0046 addendum one-tree-look): each solid's
-//! *current* shape — its `SolidSpec` (recipe if untouched, else tagged
-//! cells) — for dynamic solid bodies (by entity id) and for carved standing
-//! stems (by tree id). Poses stay in `WRLD`; a solid whose entity is in the
-//! world comes back cuttable exactly as saved (the orphan-hull regression).
+//! The `SOLI` section (version 18, ADR-0057; v20 external bonds, ADR-0059; v21 pith
+//! axes, ADR-0046 addendum): each solid's *current* shape — its
+//! `SolidSpec` (recipe if untouched, else tagged cells) — for dynamic solid
+//! bodies (by entity id) and for carved standing stems (by tree id). Poses
+//! stay in `WRLD`; a solid whose entity is in the world comes back cuttable
+//! exactly as saved (the orphan-hull regression).
 //!
 //! Pre-v18 saves stored no solid shapes, so there is nothing to migrate
 //! here: their orphan `WRLD` bodies stay as saved (geometry is never
@@ -49,44 +49,15 @@ pub(super) fn solids_bytes(s: &SavedSolids) -> Vec<u8> {
     w.finish()
 }
 
-/// One saved spec: current layout from v20 (pith axis included); a v18/v19 spec
-/// ends at its revision and decodes with an empty axis (`from_spec` derives a
-/// recipe stem's axis from its rings).
-fn spec_from(
-    r: &mut Reader<'_>,
-    version: u32,
-) -> Result<crate::solid::codec::SolidSpec, DecodeError> {
-    if version >= 19 {
-        return r.get();
-    }
-    let shape: crate::solid::Shape = r.get()?;
-    let bytes = r.bytes_with_length()?;
-    let material = String::from_utf8(bytes.to_vec()).map_err(|_| r.error("bad utf8"))?;
-    let density = r.finite()?;
-    let grain = match r.u8()? {
-        0 => None,
-        1 => Some(r.get()?),
-        _ => return Err(r.error("bad grain flag")),
-    };
-    Ok(crate::solid::codec::SolidSpec {
-        shape,
-        material,
-        density,
-        grain,
-        revision: r.u32()?,
-        pith: Vec::new(),
-    })
-}
-
-/// The solids from the section's bytes (`version` is the save's, for the
-/// spec layout: v20 carries pith axes, v18/v19 do not).
+/// The solids from the section's bytes, at save `version` (specs before
+/// v20 carry no external bonds; `SolidSpec` decode reads them as empty).
 pub(super) fn solids_from(bytes: &[u8], version: u32) -> Result<SavedSolids, SaveError> {
-    let mut r = Reader::new(bytes);
+    let mut r = Reader::versioned(bytes, version);
     let bodies = (0..r.count(8)?)
-        .map(|_| Ok((r.u32()?, spec_from(&mut r, version)?)))
+        .map(|_| Ok((r.u32()?, r.get()?)))
         .collect::<Result<_, DecodeError>>()?;
     let standing = (0..r.count(12)?)
-        .map(|_| Ok((r.u64()?, spec_from(&mut r, version)?)))
+        .map(|_| Ok((r.u64()?, r.get()?)))
         .collect::<Result<_, DecodeError>>()?;
     r.end()?;
     Ok(SavedSolids { bodies, standing })
