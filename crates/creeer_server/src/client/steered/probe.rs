@@ -81,16 +81,6 @@ pub(super) fn probe_for(kind: Option<&Kind>, one_hand: bool) -> Probe {
                 shapes,
             }
         }
-        Some(Kind::Tree(part)) => {
-            let shapes = creeer_physics::world::hull::Hull::new(&part.hull)
-                .ok()
-                .map(|(h, _)| vec![PhysShape::Hull(Arc::new(h))])
-                .unwrap_or_default();
-            Probe {
-                shapes,
-                ..Probe::default()
-            }
-        }
         _ => Probe::default(),
     }
 }

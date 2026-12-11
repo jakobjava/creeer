@@ -120,30 +120,23 @@ fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, m
     // bows away from the straight axis a vertical ray through the body centre can miss).
     let there = {
         let w = &play.server.world;
-        let Some(part) = w.part_record(id) else {
-            return Act::default();
-        };
-        let Some(tree) = w.forest().and_then(|f| f.grow_part(&part)) else {
-            return Act::default();
-        };
         let Some(i) = w.index(id) else {
             return Act::default();
         };
+        let Some(pith) = w.solid_pith(id) else {
+            return Act::default();
+        };
         let s = &w.world.bodies[i].structure;
-        let (_, centre, _) = tree.part_mass(&part);
-        // The centreline point nearest the player: walking to mid-span ends against the
+        // The pith point nearest the player: walking to mid-span ends against the
         // trunk's side metres short (the prediction walks through where the server stops).
-        let mut best: Option<(f64, DVec3)> = None;
-        let mut z = part.from;
-        while z <= part.to {
-            let p = s.position[0] + s.orientation[0] * (tree.centreline_at(z) - centre);
-            let d = (p - me).length_squared();
-            if best.is_none_or(|(bd, _)| d < bd) {
-                best = Some((d, p));
-            }
-            z += 0.5;
-        }
-        best.expect("span sampled").1
+        pith.iter()
+            .map(|p| s.position[0] + s.orientation[0] * *p)
+            .min_by(|a, b| {
+                (a - me)
+                    .length_squared()
+                    .total_cmp(&(b - me).length_squared())
+            })
+            .expect("span sampled")
     };
     // Stand beside the trunk at its middle (walking at the axis point itself ends against
     // the trunk's side metres short, the prediction walking through where the server stops).
@@ -195,10 +188,22 @@ mod tests {
             })
             .sum();
         let poses = c.poses();
+        let stems: std::collections::BTreeSet<_> =
+            play.server.world.tree_parts().into_iter().collect();
         let parts: f64 = (c.kinds.iter())
-            .filter(|(id, _)| poses.contains_key(id))
+            .filter(|(id, _)| poses.contains_key(id) && stems.contains(id))
             .filter_map(|(_, kind)| match kind {
-                creeer_net::entity::Kind::Tree(p) => Some(p.to - p.from),
+                creeer_net::entity::Kind::Solid(sol) => {
+                    let spec: creeer_sim::solid::codec::SolidSpec =
+                        creeer_math::codec::Reader::new(&sol.spec).get().ok()?;
+                    let solid = creeer_sim::solid::SolidBody::from_spec(spec);
+                    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+                    for cell in solid.cells().iter() {
+                        lo = lo.min(cell.bounds.0.z);
+                        hi = hi.max(cell.bounds.1.z);
+                    }
+                    (hi > lo).then_some(hi - lo)
+                }
                 _ => None,
             })
             .sum();
@@ -237,8 +242,13 @@ mod tests {
                     .avatar()
                     .map_or(DVec3::ZERO, |a| a.position + a.position.normalize() * 1.6);
                 let poses = c.poses();
+                let stems: std::collections::BTreeSet<_> =
+                    play.server.world.tree_parts().into_iter().collect();
                 let rays: Vec<DVec3> = (c.kinds.iter())
-                    .filter(|(_, k)| matches!(k, creeer_net::entity::Kind::Tree(_)))
+                    .filter(|(id, k)| {
+                        stems.contains(id)
+                            && matches!(k, creeer_net::entity::Kind::Solid(_))
+                    })
                     .filter_map(|(id, _)| Some((poses.get(id)?.position - eye).normalize()))
                     .collect();
                 let mut built = Vec::new();

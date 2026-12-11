@@ -84,8 +84,6 @@ fn reach_of(kind: &Kind) -> f64 {
         },
         Kind::Character { .. } => character::torso().length(),
         Kind::Structure(_) => 0.0,
-        // About the centre of mass, its corners as they are.
-        Kind::Tree(t) => t.hull.iter().map(|p| p.length()).fold(0.0, f64::max),
         Kind::Solid(_) => 4.0,
     }
 }
@@ -102,11 +100,7 @@ fn shape(kind: &Kind) -> Option<Shape> {
         // A fallen character's pelvis is among its segments; structures' members are not
         // aimed at yet.
         Kind::Character { .. } | Kind::Structure(_) => return None,
-        // A felled tree's stem (G1.7): its hull about its centre of mass, as the server has it.
-        Kind::Tree(t) => {
-            let (hull, centroid) = Hull::new(&t.hull).ok()?;
-            return Some(Shape::Hull(Arc::new(hull.about(-centroid))));
-        }
+        // A felled stem is a born solid now, aimed cell-exact by `solid_ray` above.
         Kind::Solid(_) => return None,
     };
     Some(match net {

@@ -147,11 +147,20 @@ impl ServerWorld {
         cut_snap.z = z;
         self.trees.log.push(tree);
 
-        // Spawn exact mass-conserving chips or bark strip from what was removed.
+        // Spawn exact mass-conserving chips or bark strip from what was removed: per blow,
+        // from the volume this blow actually took (the fall lays no summary chips any more).
         if outcome.kind == WorkKind::Peel && outcome.removed_m3 > 0.0 {
             self.lay_bark_strip(&species.wood, outcome.removed_m3 * grown.density, hit_world);
             self.note(by, format!("peeled bark from {}", species.name));
             return Some((hit_world, member));
+        }
+        if outcome.removed_m3 > 0.0 {
+            self.lay_wood_chips(
+                &species.wood,
+                grown.density,
+                outcome.removed_m3 * grown.density,
+                hit_world,
+            );
         }
 
         // Check the plastic stress block of what is left (ADR-0047): the load is the tree's

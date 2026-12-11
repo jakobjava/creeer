@@ -58,29 +58,40 @@ impl ServerWorld {
                 p.material.to_string(),
                 item.clone(),
             )
-        } else if let Some(part) = self.trees.parts.get(&id) {
-            let forest = self.trees.forest.as_ref().ok_or("no trees")?;
-            let tree = forest.grow_part(part).ok_or("no such tree")?;
-            if !tree.kept(part).is_empty() || self.trees.hinged.contains(&id) {
-                return Err("limb it first: its branches are still on".into());
+        } else if let Some(solid) = self.solids.bodies.get(&id).cloned() {
+            // A born stem/branch solid as a member: its pith ends and end sections.
+            // Still hinged, or still bonded to its tree, it is not yet a member — a
+            // physical state, not a strike path.
+            if solid.grain.is_none() {
+                return Err("only a piece of wood is a part".into());
             }
-            let (_, mass_centre, _) = tree.part_mass(part);
-            let top = part.to.min(tree.height);
-            let world = |z: f64| centre + turn * (DVec3::new(0.0, 0.0, z) - mass_centre);
-            let (d0, d1) = (2.0 * tree.radius(part.from), 2.0 * tree.radius(top));
-            let wood = forest.species[usize::from(part.species)].wood.clone();
+            if self.trees.hinged.contains(&id)
+                || self
+                    .solids
+                    .bonds
+                    .iter()
+                    .any(|b| b.stem == id || b.branch == id)
+            {
+                return Err("it is still joined to the tree".into());
+            }
+            let first = solid.pith.first().copied().unwrap_or(DVec3::ZERO);
+            let last = solid.pith.last().copied().unwrap_or(DVec3::Z);
+            let diam = |at: DVec3| -> f64 {
+                solid
+                    .slice_section(at, DVec3::Z)
+                    .map_or(0.05, |sec| 2.0 * (sec.area / std::f64::consts::PI).sqrt())
+            };
+            let (d0, d1) = (diam(first), diam(last));
+            let wood = solid.material.clone();
+            let length = (last - first).length();
             let log = Item::Piece(
-                Piece::solid(
-                    &wood,
-                    self.wood_density(&wood)?,
-                    log_form(0.25 * (d0 + d1), top - part.from),
-                ),
+                Piece::solid(&wood, self.wood_density(&wood)?, log_form(0.25 * (d0 + d1), length)),
                 Vec::new(),
             );
             let profile = Profile::Round { start: d0, end: d1 };
             (
-                world(part.from),
-                world(top),
+                centre + turn * first,
+                centre + turn * last,
                 turn * DVec3::X,
                 profile,
                 wood,
@@ -163,9 +174,9 @@ impl ServerWorld {
         self.world.bodies[i].solver =
             ImplicitSolver::new(&self.world.bodies[i].structure, Scheme::Newmark, DT, 1);
         self.items.bodies.remove(&id);
-        self.trees.parts.remove(&id);
-        self.trees.bucks.remove(&id);
-        self.trees.limbing.remove(&id);
+        self.solids.bodies.remove(&id);
+        self.solids.stems.remove(&id);
+        self.solids.pending.remove(&id);
         let woods = vec![Some(g.wood); self.world.bodies[i].structure.element_count()];
         // A rigid part made a structure is something else to the clients: told anew, whoever
         // has it (G2.11, A2 and A5, ADR-0041 and ADR-0043). Not told, clients went on drawing

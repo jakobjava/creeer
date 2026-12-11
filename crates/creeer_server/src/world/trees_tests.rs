@@ -142,6 +142,71 @@ fn a_character_walks_into_a_trunk_and_stops() {
     assert!(off.dot(east) > 0.0, "still on its side");
 }
 
+/// The mass ledger of a tree in this world (kg): the stump solid and every solid body's
+/// wood, the foliage still riding node bonds, and everything laid loose (chips).
+pub(super) fn tree_ledger(w: &ServerWorld, tree_id: u64) -> f64 {
+    let stump = w
+        .solids
+        .standing
+        .get(&tree_id)
+        .map_or(0.0, |s| s.mass());
+    let bodies: f64 = w.solids.bodies.values().map(|s| s.mass()).sum();
+    let foliage: f64 = w.solids.bonds.iter().map(|b| b.foliage_kg).sum();
+    let laid: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
+    stump + bodies + foliage + laid
+}
+
+/// Everything laid loose in the world (kg of items on the ground).
+pub(super) fn laid_mass(w: &ServerWorld) -> f64 {
+    w.items.laid.values().map(|(item, ..)| item.mass()).sum()
+}
+
+/// The world surface point of `id`'s solid cast from `outside` (a world point 0.5 m out
+/// from `axis_point` along `outward`) towards the solid: where a player's aim lands.
+pub(super) fn surface_point(w: &ServerWorld, id: EntityId, axis_point: DVec3, outward: DVec3) -> DVec3 {
+    let i = w.index(id).expect("there");
+    let s = &w.world.bodies[i].structure;
+    let (pos, turn) = (s.position[0], s.orientation[0]);
+    let solid = w.solids.bodies.get(&id).expect("a solid");
+    let inv = turn.conjugate();
+    let origin = inv * (axis_point + outward * 0.5 - pos);
+    let dir = (inv * -outward).normalize_or(DVec3::NEG_X);
+    solid
+        .raycast(origin, dir, 2.0)
+        .map_or(axis_point, |h| pos + turn * h.point)
+}
+
+/// Strikes `id` at world `at` with ada's axe (re-taking it if a blow tore it loose),
+/// standing beside the point. Returns true when the strike command was accepted.
+pub(super) fn strike_at(w: &mut ServerWorld, ada: EntityId, axe: EntityId, id: EntityId, at: DVec3) -> bool {
+    // Beside the point, on the ground under it out towards where ada already stands.
+    let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let side = (me - at).reject_from(at.normalize()).normalize_or(DVec3::X);
+    let feet = w.ground_under(at + side * 0.9);
+    put(w, ada, feet);
+    wait(w, ada, 10);
+    if w.carried(ada) != Some(axe)
+        && let Some(item) = w.remove_item(axe)
+    {
+        w.put_in_hands(ada, item).ok();
+        wait(w, ada, 30);
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let now = w.tick as f64;
+    w.apply(
+        &Command::Strike {
+            target: Target {
+                body: Some(id),
+                at,
+                seen: now,
+            },
+            started: now,
+        },
+        Some(ada),
+    )
+    .is_ok()
+}
+
 #[test]
 fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
     let (mut w, ada, t, tree, east) = feller();
@@ -157,23 +222,61 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
     let (notch, _) = chop(&mut w, ada, &t, 400, half);
+    // The mass accounted before the back cut: the played standing solid, the stem
+    // extension above its promoted top (the same constructor the fall spawns), the
+    // crown allocation above the cut height, and the chips already lying.
+    let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
+        let solid = w.solids.standing.get(&t.id).expect("the played solid");
+        let top_z = solid
+            .bounds()
+            .map_or(tree.height, |(_, hi)| hi.z)
+            .min(tree.height);
+        let wood = w.forest().unwrap().species[usize::from(t.species)].wood.clone();
+        let extension = tree.stem_solid(top_z, tree.height, &wood).mass();
+        let crown: f64 = tree
+            .nodes
+            .iter()
+            .filter(|n| n.z > 0.7)
+            .flat_map(|n| n.branches.iter())
+            .map(|b| b.wood + b.foliage)
+            .sum();
+        (solid.mass(), extension, crown, laid_mass(&w))
+    };
     // The back cut, from the west, until it goes.
     stand(&mut w, ada, &t, -east, r + 0.6);
     wait(&mut w, ada, 90);
     let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
     let (back, worst) = chop(&mut w, ada, &t, 400, felled);
-    let (&id, part) = w.trees.parts.iter().next().expect("its part a body");
-    let part = part.clone();
-    // No mass lost: the part is all that stood above the cut; the cut's wood lies as chips.
-    let i = w.index(id).unwrap();
-    let mass = w.world.bodies[i].structure.total_mass();
-    assert!((mass - tree.above(part.from).0).abs() < 1e-9 * mass);
+    let id = *w
+        .solids
+        .stems
+        .iter()
+        .find(|(_, tree_id)| **tree_id == t.id)
+        .map(|(id, _)| id)
+        .expect("its stem a born solid body");
+    // No mass lost at the fall: stump solid + stem and branch solids + foliage on the
+    // node bonds + the chips every blow laid = the standing solid, its extension above
+    // the promoted top, the crown allocation above the cut, and those chips. (The old
+    // assert against `Tree::above` pinned the analytic stem integral; the falling stem
+    // is now the played solid's own frustums, measured 0.97–1.07× that integral.)
+    let ledger = tree_ledger(&w, t.id);
+    let expected = standing_mass + extension_mass + crown_alloc + laid_at_capture;
+    assert!(
+        (ledger - expected).abs() < 1e-9 * expected,
+        "mass ledger at the fall: {ledger} kg accounted, {expected} kg before it \
+         (standing {standing_mass}, extension {extension_mass}, crown {crown_alloc}, laid {laid_at_capture})"
+    );
     assert!(w.trees.hinged.contains(&id));
     // It falls, and lies to the east, its hinge let go.
     wait(&mut w, ada, 900);
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
-    let (_, centre, _) = tree.part_mass(&part);
-    let top = s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, tree.height) - centre);
+    let top_local = w.solids.bodies[&id]
+        .pith
+        .iter()
+        .copied()
+        .max_by(|a, b| a.z.total_cmp(&b.z))
+        .expect("pith");
+    let top = s.position[0] + s.orientation[0] * top_local;
     let up = t.base.normalize();
     let lean = (s.orientation[0] * DVec3::Z).dot(up);
     println!(
@@ -192,127 +295,349 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
     );
 }
 
+/// Cut-face vertices of `solid` (tree frame: `solid` cells plus `shift`) that lie in the
+/// notch band (within 0.4 m vertically of `z`), off the stem axis by more than
+/// `min_radial`, on the `side` half (unit in tree frame): the played notch's own faces,
+/// not the sever plane's.
+fn notch_face_points(
+    solid: &creeer_sim::solid::SolidBody,
+    tree: &Tree,
+    z: f64,
+    side: DVec3,
+    shift: DVec3,
+) -> Vec<DVec3> {
+    use creeer_sim::solid::FaceSurface;
+    let mut out = Vec::new();
+    for cell in solid.cells().iter() {
+        for (fi, face) in cell.faces.iter().enumerate() {
+            if face.surface != FaceSurface::CutWood || cell.face_area(fi) <= 0.0 {
+                continue;
+            }
+            for &vi in &face.ring {
+                let p = cell.vertices[vi] + shift;
+                if (p.z - z).abs() > 0.4 {
+                    continue;
+                }
+                let off = p - tree.centreline_at(p.z);
+                if off.length() > 0.3 * tree.radius(z) && off.dot(side) > 0.0 {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
 #[test]
-fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
+fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     let (mut w, ada, t, tree, east) = feller();
-    let axe = w.carried(ada).expect("the feller's axe in hand");
+    let r = tree.radius(0.7);
+    stand(&mut w, ada, &t, east, r + 0.6);
+    let whole = std::f64::consts::PI * r * r;
+    let half = |w: &ServerWorld| {
+        w.solids
+            .standing
+            .get(&t.id)
+            .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
+            .is_some_and(|sec| sec.area <= 0.46 * whole)
+    };
+    chop(&mut w, ada, &t, 400, half);
+    // Accounted mass before the back cut (as in the fall test above).
+    let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
+        let solid = w.solids.standing.get(&t.id).expect("the played solid");
+        let top_z = solid.bounds().map_or(tree.height, |(_, hi)| hi.z).min(tree.height);
+        let wood = w.forest().unwrap().species[usize::from(t.species)].wood.clone();
+        let crown: f64 = tree
+            .nodes
+            .iter()
+            .filter(|n| n.z > 0.7)
+            .flat_map(|n| n.branches.iter())
+            .map(|b| b.wood + b.foliage)
+            .sum();
+        (
+            solid.mass(),
+            tree.stem_solid(top_z, tree.height, &wood).mass(),
+            crown,
+            laid_mass(&w),
+        )
+    };
+    stand(&mut w, ada, &t, -east, r + 0.6);
+    wait(&mut w, ada, 90);
+    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
+    chop(&mut w, ada, &t, 400, felled);
+
+    // The felled tree is told with its stump solid attached (never the empty solid).
+    let (cuts, _) = w.trees_since(0);
+    let cut = cuts
+        .iter()
+        .find(|c| c.id == t.id && c.felled)
+        .expect("the felled tree told");
+    assert!(!cut.solid.is_empty(), "the stump's solid is sent with the fall");
+
+    // Stump (standing-frame solid, unshifted) and butt (stem solid, recentered by the
+    // fall's commit: recover its shift from the pith's first point, the standing
+    // solid's first pith point at z = 0 on the centreline).
+    let stump = w.solids.standing.get(&t.id).expect("the stump solid").clone();
+    let stem_id = *w
+        .solids
+        .stems
+        .iter()
+        .find(|(_, tree_id)| **tree_id == t.id)
+        .map(|(id, _)| id)
+        .expect("the falling stem solid");
+    let butt = w.solids.bodies[&stem_id].clone();
+    let shift = tree.centreline_at(0.0) - butt.pith[0];
+    // The notch side in tree frame: world east turned back through the leaned frame.
+    let species = &w.forest().unwrap().species[usize::from(t.species)];
+    let leaned =
+        creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+    let side = (leaned.conjugate() * east).normalize_or(DVec3::X);
+    let stump_notch = notch_face_points(&stump, &tree, 0.7, side, DVec3::ZERO);
+    let butt_notch = notch_face_points(&butt, &tree, 0.7, side, shift);
+    assert!(
+        !stump_notch.is_empty(),
+        "the stump lost the notch: no cut faces at the notch"
+    );
+    assert!(
+        !butt_notch.is_empty(),
+        "the butt lost the notch: no cut faces at the notch"
+    );
+    // The two severed faces line up: stump and butt share vertices (the same plane
+    // clipping both, at the same tree-frame points).
+    let stump_verts: Vec<DVec3> = stump
+        .cells()
+        .iter()
+        .flat_map(|c| c.vertices.iter().copied())
+        .collect();
+    let shared = butt
+        .cells()
+        .iter()
+        .flat_map(|c| c.vertices.iter().map(|v| *v + shift))
+        .filter(|p| stump_verts.iter().any(|q| (p - q).length_squared() < 1e-12))
+        .count();
+    assert!(
+        shared >= 3,
+        "stump and butt faces do not line up ({shared} shared vertices)"
+    );
+    // And the sever removed nothing but its 2 µm kerf (laid as chips): the ledger closes.
+    let ledger = tree_ledger(&w, t.id);
+    let expected = standing_mass + extension_mass + crown_alloc + laid_at_capture;
+    assert!(
+        (ledger - expected).abs() < 1e-9 * expected,
+        "mass ledger: {ledger} accounted vs {expected} before the fall"
+    );
+}
+
+#[test]
+fn a_blow_on_a_felled_branch_cuts_the_branch_where_it_lands() {
+    let (mut w, ada, t, tree, east) = feller();
+    let axe = w.carried(ada).expect("the axe in hand");
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
     chop(&mut w, ada, &t, 600, felled);
     wait(&mut w, ada, 900);
-    let mass = |w: &ServerWorld| -> f64 {
-        let parts: f64 = (w.trees.parts.keys())
-            .chain(w.solids.bodies.keys())
-            .filter_map(|id| w.index(*id))
-            .map(|i| w.world.bodies[i].structure.total_mass())
-            .sum();
-        let laid: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-        parts + laid
+
+    // A bonded branch at least 1.5 m of drawn arc, and its 60% point.
+    let pick = w
+        .solids
+        .bonds
+        .iter()
+        .filter_map(|b| {
+            let solid = w.solids.bodies.get(&b.branch)?;
+            let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
+            (arc >= 1.5).then_some((b.branch, b.stem, arc))
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .expect("a bonded branch of 1.5 m or more");
+    let (branch_id, stem_id, arc) = pick;
+    let orig_span = {
+        let solid = &w.solids.bodies[&branch_id];
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for c in solid.cells().iter() {
+            lo = lo.min(c.bounds.0.z);
+            hi = hi.max(c.bounds.1.z);
+        }
+        hi - lo
     };
-    let before = mass(&w);
-    // Limb the crown first, then buck the clean stem in two via unified ContactWork!
-    for (along, until) in [(tree.crown_base + 1.0, 0usize), (1.5, 2usize)] {
-        for _ in 0..120 {
-            let target_body = if until == 0 {
-                w.trees
-                    .parts
-                    .iter()
-                    .find(|(_, p)| p.from <= along + 0.7 && along + 0.7 < p.to)
-                    .map(|(&id, p)| (id, Some(p.clone())))
-            } else {
-                w.trees
-                    .parts
-                    .iter()
-                    .find(|(_, p)| p.from <= along + 0.7 && along + 0.7 < p.to)
-                    .map(|(&id, p)| (id, Some(p.clone())))
-                    .or_else(|| w.solids.bodies.keys().next().map(|&id| (id, None)))
-            };
-            let Some((id, maybe_part)) = target_body else {
+    let ledger_before = tree_ledger(&w, t.id);
+    let at_local = {
+        let solid = &w.solids.bodies[&branch_id];
+        let mut left = 0.6 * arc;
+        let mut point = solid.pith[0];
+        for p in solid.pith.windows(2) {
+            let seg = (p[1] - p[0]).length();
+            if left <= seg {
+                point = p[0].lerp(p[1], left / seg.max(1e-12));
                 break;
-            };
-            let s = &w.world.bodies[w.index(id).unwrap()].structure;
-            let (axis, at) = if let Some(part) = maybe_part {
-                let (_, centre, _) = tree.part_mass(&part);
-                // Aim at the physics hull's own surface from above the centreline point
-                // (the convex hull chords across the bow, so a computed tube point can
-                // sit centimetres off it — the client aims by this same raycast).
-                let z = along + 0.7;
-                let ax = s.position[0] + s.orientation[0] * (tree.centreline_at(z) - centre);
-                let up = ax.normalize();
-                let origin = ax + up * 1.0;
-                let body = &w.world.bodies[w.index(id).unwrap()];
-                let at = body.shapes.first().and_then(|(_, shape)| {
-                    shape
-                        .ray(s.position[0], s.orientation[0], origin, -up)
-                        .map(|(t, _)| origin - up * t)
-                });
-                (ax, at.unwrap_or(ax))
-            } else {
-                // Aim at the solid's real raycast surface from above.
-                let up = s.position[0].normalize();
-                let inv = s.orientation[0].conjugate();
-                let hit_pt = w
-                    .solids
-                    .bodies
-                    .get(&id)
-                    .and_then(|sol| sol.raycast(inv * (up * 1.0), inv * (-up), 3.0))
-                    .map_or(s.position[0], |h| {
-                        s.position[0] + s.orientation[0] * h.point
-                    });
-                (s.position[0], hit_pt)
-            };
-            let up = axis.normalize();
-            let side = s.orientation[0] * DVec3::Z;
-            let across = up.cross(side).normalize();
-            let feet = w.ground_under(axis + across * 0.9);
-            put(&mut w, ada, feet);
+            }
+            left -= seg;
+        }
+        point
+    };
+    let (bpos, bturn) = {
+        let s = &w.world.bodies[w.index(branch_id).unwrap()].structure;
+        (s.position[0], s.orientation[0])
+    };
+    let axis_point = bpos + bturn * at_local;
+    let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let outward = (me - axis_point)
+        .reject_from(axis_point.normalize())
+        .normalize_or(DVec3::X);
+    let at = surface_point(&w, branch_id, axis_point, outward);
+    let before_keys: std::collections::BTreeSet<EntityId> =
+        w.solids.bodies.keys().copied().collect();
+
+    // Strike the branch where the crosshair lands until it parts there.
+    let mut severed = false;
+    for _ in 0..160 {
+        if !strike_at(&mut w, ada, axe, branch_id, at) {
+            // The branch may have settled; re-aim from its current pose.
+            let Some(i) = w.index(branch_id) else { break };
+            let s = &w.world.bodies[i].structure;
+            let p = s.position[0] + s.orientation[0] * at_local;
             wait(&mut w, ada, 10);
-            #[allow(clippy::cast_precision_loss)]
-            let now = w.tick as f64;
-            let target = Target {
-                body: Some(id),
-                at,
-                seen: now,
-            };
-            // The falling crown may have torn the axe from her grip on the way
-            // down (it lies intact where it fell): take it up again.
-            if w.carried(ada) != Some(axe)
-                && let Some(item) = w.remove_item(axe)
-            {
-                w.put_in_hands(ada, item).ok();
-                wait(&mut w, ada, 30);
-            }
-            w.apply(
-                &Command::Strike {
-                    target,
-                    started: now,
-                },
-                Some(ada),
-            )
-            .unwrap();
-            wait(&mut w, ada, 120);
-            let pieces = w.trees.parts.len() + w.solids.bodies.len();
-            let branches = (w.items.laid.values())
-                .filter(|(i, ..)| {
-                    i.head().is_some_and(|p| {
-                        p.material == "spruce_green"
-                            || p.material == "pine_green"
-                            || p.material == "birch_green"
-                    })
-                })
-                .count();
-            if (until > 0 && pieces >= until) || (until == 0 && branches > 0) {
-                break;
-            }
+            let _ = p;
+            continue;
+        }
+        wait(&mut w, ada, 120);
+        if !w.solids.bonds.iter().any(|b| b.branch == branch_id) {
+            severed = true;
+            break;
+        }
+    }
+    assert!(severed, "160 blows at the branch did not part it where aimed");
+    // The stub stays bonded; the outer piece is a new free solid.
+    let stub = w
+        .solids
+        .bonds
+        .iter()
+        .find(|b| b.stem == stem_id)
+        .map(|b| b.branch)
+        .filter(|id| *id != branch_id)
+        .expect("the stub still bonded to the stem");
+    let span = |w: &ServerWorld, id: EntityId| -> f64 {
+        let solid = &w.solids.bodies[&id];
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for c in solid.cells().iter() {
+            lo = lo.min(c.bounds.0.z);
+            hi = hi.max(c.bounds.1.z);
+        }
+        hi - lo
+    };
+    let stub_span = span(&w, stub);
+    let outer_id = *w
+        .solids
+        .bodies
+        .keys()
+        .find(|id| !before_keys.contains(id) && **id != stub)
+        .expect("the outer piece a new solid");
+    let outer_span = span(&w, outer_id);
+    assert!(
+        outer_span < 0.62 * orig_span && stub_span > 0.2 * orig_span,
+        "severed at stub {stub_span:.2} m + outer {outer_span:.2} m of {orig_span:.2} m (aimed at 60%)"
+    );
+    assert!(
+        stub_span > 0.05 && outer_span > 0.05,
+        "both pieces have length: stub {stub_span:.2}, outer {outer_span:.2}"
+    );
+    // The ledger over the whole tree closes to 1e-9 (wood, foliage and chips).
+    let ledger_after = tree_ledger(&w, t.id);
+    assert!(
+        (ledger_after - ledger_before).abs() < 1e-9 * ledger_before,
+        "branch blow ledger: {ledger_before} -> {ledger_after} kg"
+    );
+}
+
+#[test]
+fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
+    let (mut w, ada, t, tree, east) = feller();
+    let axe = w.carried(ada).expect("the axe in hand");
+    let r = tree.radius(0.7);
+    stand(&mut w, ada, &t, east, r + 0.6);
+    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
+    chop(&mut w, ada, &t, 600, felled);
+    wait(&mut w, ada, 900);
+    let before = tree_ledger(&w, t.id);
+    let bonds_before = w.solids.bonds.len();
+    assert!(bonds_before > 0, "the crown fell with its branches bonded");
+
+    // Cut one branch off where it stands (its mid point, as a player would aim).
+    let (branch_id, at) = {
+        let bond = w.solids.bonds.first().expect("a bonded branch").clone();
+        let (pos, turn) = {
+            let s = &w.world.bodies[w.index(bond.branch).unwrap()].structure;
+            (s.position[0], s.orientation[0])
+        };
+        let solid = &w.solids.bodies[&bond.branch];
+        let mid = solid.pith[solid.pith.len() / 2];
+        let axis_point = pos + turn * mid;
+        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let outward = (me - axis_point)
+            .reject_from(axis_point.normalize())
+            .normalize_or(DVec3::X);
+        (
+            bond.branch,
+            surface_point(&w, bond.branch, axis_point, outward),
+        )
+    };
+    for _ in 0..160 {
+        if !strike_at(&mut w, ada, axe, branch_id, at) {
+            continue;
+        }
+        wait(&mut w, ada, 120);
+        if w.solids.bonds.len() < bonds_before {
+            break;
         }
     }
     assert!(
-        w.trees.parts.len() + w.solids.bodies.len() >= 2,
-        "bucked in two"
+        w.solids.bonds.len() < bonds_before,
+        "no branch came off in 160 blows at its mid point"
     );
-    let after = mass(&w);
-    assert!((after - before).abs() < 0.05 * before, "{before} {after}");
+
+    // Then cut the stem itself in two at its mid span.
+    let stems_of = |w: &ServerWorld| -> Vec<EntityId> {
+        w.solids
+            .stems
+            .iter()
+            .filter(|(_, tree_id)| **tree_id == t.id)
+            .map(|(id, _)| *id)
+            .collect()
+    };
+    for _ in 0..200 {
+        if stems_of(&w).len() >= 2 {
+            break;
+        }
+        let Some(stem_id) = stems_of(&w).into_iter().next() else {
+            break;
+        };
+        let solid = w.solids.bodies[&stem_id].clone();
+        let mid = solid.pith[solid.pith.len() / 2];
+        let (pos, turn) = {
+            let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
+            (s.position[0], s.orientation[0])
+        };
+        let axis_point = pos + turn * mid;
+        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let outward = (me - axis_point)
+            .reject_from(axis_point.normalize())
+            .normalize_or(DVec3::X);
+        let at = surface_point(&w, stem_id, axis_point, outward);
+        if !strike_at(&mut w, ada, axe, stem_id, at) {
+            continue;
+        }
+        wait(&mut w, ada, 120);
+    }
+    assert!(
+        stems_of(&w).len() >= 2,
+        "the stem never came in two: {} stem pieces",
+        stems_of(&w).len()
+    );
+    let after = tree_ledger(&w, t.id);
+    assert!(
+        (after - before).abs() < 1e-9 * before,
+        "mass ledger piece by piece: {before} -> {after} kg"
+    );
 }
 
 #[test]

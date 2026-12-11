@@ -110,8 +110,6 @@ pub enum Kind {
     },
     /// A structure.
     Structure(Frame),
-    /// A felled tree's part (G1.7): grown again from its species, seed and size.
-    Tree(TreePart),
     /// A compound-convex editable solid (`creeer_sim::solid`, ADR-0046): its
     /// current shape as exact `SolidSpec` bytes (ADR-0057).
     Solid(SolidEntity),
@@ -155,21 +153,6 @@ impl Carried {
             one_hand,
         }
     }
-}
-
-/// A felled tree's part as a client draws it (`creeer_sim::trees::Part`): its tree (to grow it
-/// again), the span of its stem (m from its base), how many branches are off each node, where
-/// its centre of mass is in the tree's frame (the body's node), and its stem's hull about that.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TreePart {
-    pub species: u16,
-    pub seed: u64,
-    pub dbh: f64,
-    pub from: f64,
-    pub to: f64,
-    pub cut: Vec<u8>,
-    pub centre: DVec3,
-    pub hull: Vec<DVec3>,
 }
 
 impl Encode for EntityId {

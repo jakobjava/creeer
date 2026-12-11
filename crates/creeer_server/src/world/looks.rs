@@ -33,8 +33,6 @@ pub enum Drawn {
     Segment { person: EntityId, index: u8 },
     /// An item (G1.6c), in its material's colour.
     Item { colour: [u8; 3] },
-    /// A felled tree's part (G1.7), grown again by the client.
-    Tree(creeer_net::entity::TreePart),
     /// An editable compound-convex solid (`creeer_sim::solid`, ADR-0046).
     Solid {
         spec: Vec<u8>,
@@ -121,9 +119,6 @@ impl ServerWorld {
                 revision,
                 colour,
             };
-        }
-        if let Some(part) = self.tree_part(index) {
-            return Drawn::Tree(part);
         }
         self.item_colour(id)
             .map_or(Drawn::Thing, |colour| Drawn::Item { colour })

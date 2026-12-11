@@ -4,14 +4,15 @@
 //! it (`Tree::at_cut`), that part becomes a rigid body on a hinge where the cut went over, and
 //! falls. The hinge lets go when the tree has leant through the notch's opening.
 
+use super::solids::body_for_solid;
 use super::strikes::Aim;
 use super::*;
 use creeer_math::glam::{DQuat, DVec2};
-use creeer_physics::world::hull::Hull;
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
 use creeer_sim::items::{Bulk, Edge, Item};
 use creeer_sim::reach;
-use creeer_sim::trees::{Cut, Part, Tree, chop};
+use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut};
+use creeer_sim::trees::{Cut, Part, Tree, chop, spine};
 
 /// Wood chips lie loose, about a third solid; their pieces are a few centimetres.
 const CHIPS_SOLID: f64 = 0.35;
@@ -54,9 +55,11 @@ impl ServerWorld {
     }
 
     /// Tree `tree` goes over at `cut`, on its hinge (the middle of its edge in the cut's plane,
-    /// and the way it goes; none: nothing was left): the part above a body, held there by a
-    /// hinge joint across the way it goes, as hinge wood guides a falling tree. The notch's wood
-    /// lies as chips beside the stump (it came out of the standing tree, scenery).
+    /// and the way it goes; none: nothing was left): the played standing solid is severed at
+    /// the failing section — stump solid below, falling stem above, both carved exactly as
+    /// the blows left them — the stem above the promoted top is born from the skeleton, and
+    /// every kept branch is born a solid bonded at its node. A blow on any of it afterwards
+    /// is ordinary contact work on an ordinary solid.
     pub(super) fn fell(
         &mut self,
         tree: u64,
@@ -64,315 +67,226 @@ impl ServerWorld {
         cut: &Cut,
         hinge: Option<(DVec2, DVec2)>,
     ) {
-        let part = Part {
-            species: standing.species,
-            seed: standing.seed,
-            dbh: standing.dbh,
-            from: cut.z,
-            to: grown.height,
-            cut: Vec::new(),
+        let Some(forest) = self.trees.forest.clone() else {
+            return;
         };
-        let (_, centre) = grown.above(cut.z);
-        let (pivot, toward) =
-            hinge.unwrap_or((DVec2::ZERO, centre.truncate().normalize_or(DVec2::X)));
-        let hull = grown.notched_hull(&part, pivot, toward);
+        let species = &forest.species[usize::from(standing.species)];
+        let wood_id = species.wood.clone();
+        let density = grown.density;
+        let leaned_turn =
+            spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
         self.trees.cuts.remove(&tree);
-        self.trees.felled.insert(tree, cut.z);
         self.trees.log.push(tree);
         // What was fastened to it above the cut lets go (G2.9).
         self.let_go_of_tree(standing, cut.z);
-        let wood = cut.removed() * grown.density;
-        let stump = standing.base + standing.turn * DVec3::new(0.0, 0.0, cut.z);
-        self.lay_chips(&part, wood, stump);
-        let wood_id = self.trees.forest.as_ref().map_or_else(String::new, |f| {
-            f.species[usize::from(standing.species)].wood.clone()
+
+        // The played solid (or the same stem rebuilt from the cut summary where none was
+        // ever promoted, as in a test's direct call).
+        let mut solid = self.solids.standing.remove(&tree).unwrap_or_else(|| {
+            super::spawn::standing_stem_solid(grown, &wood_id, cut.z, Some(cut))
         });
-        let Some(body) = part_body(
-            grown,
-            &part,
-            &hull,
-            (standing.base, standing.turn),
-            &wood_id,
-            self.items.densities.as_ref(),
-        ) else {
+        let top_z = solid
+            .bounds()
+            .map_or(cut.z, |(_, hi)| hi.z)
+            .min(grown.height);
+        let (pivot2, toward2) = hinge.map_or_else(
+            || {
+                (
+                    grown.centreline_at(cut.z).truncate(),
+                    grown.above(cut.z).1.truncate().normalize_or(DVec2::X),
+                )
+            },
+            |h| h,
+        );
+        let pivot3 = DVec3::new(pivot2.x, pivot2.y, cut.z);
+        let toward3 = DVec3::new(toward2.x, toward2.y, 0.0).normalize_or(DVec3::X);
+        // The sever plane contains the hinge line and rises toward the fall at the notch's
+        // opening — the butt's bottom is the ramp the old hull faked, now real faces, so the
+        // stem turns on its hinge until the notch closes without clipping the stump.
+        let normal = if hinge.is_some() {
+            DVec3::Z * creeer_math::det::cos(chop::OPENING)
+                - toward3 * creeer_math::det::sin(chop::OPENING)
+        } else {
+            DVec3::Z
+        };
+        let parent_pith = solid.pith.clone();
+        let law = self.workpiece_law(&wood_id);
+        let sev = solid.apply(SolidCut::Plane {
+            point: pivot3,
+            normal,
+            kerf: 0.0,
+            extent: None,
+            surface: FaceSurface::CutWood,
+        });
+        // The stump is the severed lower component, still standing in its leaned frame
+        // (untouched local coordinates, so the client draws it where it stands).
+        let mut stump_cells: Vec<creeer_sim::solid::ConvexCell> = Vec::new();
+        let mut butt_cells: Vec<creeer_sim::solid::ConvexCell> = Vec::new();
+        for frag in solid.components_with_law(law.as_ref()) {
+            let (_, cen, _) = frag.mass_properties();
+            let cells = frag.cells();
+            if normal.dot(cen - pivot3) < 0.0 {
+                stump_cells.extend(cells.iter().cloned());
+            } else {
+                butt_cells.extend(cells.iter().cloned());
+            }
+        }
+        let sever_z = if hinge.is_some() {
+            let dtoward = (grown.centreline_at(cut.z).truncate() - pivot2).dot(toward2);
+            cut.z + dtoward * creeer_math::det::tan(chop::OPENING)
+        } else {
+            cut.z
+        };
+        self.trees.felled.insert(tree, sever_z);
+        let mut stump = SolidBody::from_cells(stump_cells, wood_id.clone(), density, Some(DVec3::Z));
+        stump.pith = parent_pith.clone();
+        self.solids.standing.insert(tree, stump);
+        // The sever kerf's own wood (a 2 µm slab) lies as chips at the stump: severing
+        // removes that and nothing more, so the ledger closes blow by blow.
+        let stump_at = standing.base + leaned_turn * grown.centreline_at(sever_z);
+        self.lay_chips(&wood_id, density, sev.removed_volume * density, stump_at);
+
+        // The falling stem: the severed butt plus the born skeleton stem above the
+        // promoted top (its first ring is the standing solid's top ring, so the seam
+        // faces coincide and bond).
+        let mut butt = SolidBody::from_cells(butt_cells, wood_id.clone(), density, Some(DVec3::Z));
+        butt.pith = parent_pith.clone();
+        if top_z < grown.height - 1e-9 {
+            let ext = grown.stem_solid(top_z, grown.height, &wood_id);
+            let mut cells: Vec<creeer_sim::solid::ConvexCell> =
+                butt.cells().iter().cloned().collect();
+            cells.extend(ext.cells().iter().cloned());
+            butt = SolidBody::from_cells(cells, wood_id.clone(), density, Some(DVec3::Z));
+            butt.pith = parent_pith;
+            butt.pith.extend(ext.pith.iter().copied());
+        }
+        let shift = butt.recenter();
+        let pos = standing.base + leaned_turn * shift;
+        let Some(body) = body_for_solid(&butt, pos, leaned_turn, self.items.densities.as_ref())
+        else {
             return;
         };
-        let id = self.add_unlifted(body);
-        self.trees.parts.insert(id, part);
+        let stem_id = self.add_unlifted(body);
+        self.solids.bodies.insert(stem_id, butt);
+        self.solids.stems.insert(stem_id, tree);
         // The fallen trunk's own box goes; its stump's stays.
         self.lay_trunks();
-        if hinge.is_none() {
-            return;
+        if hinge.is_some() {
+            let across = DVec3::new(-toward2.y, toward2.x, 0.0);
+            let at = standing.base + leaned_turn * pivot3;
+            let joint = Joint::new(
+                &self.world,
+                ((self.index(stem_id).expect("just added"), 0), None),
+                (
+                    at,
+                    leaned_turn * across,
+                    leaned_turn * DVec3::Z,
+                ),
+                JointKind::Hinge { range: None },
+            );
+            self.world.join(joint);
+            self.trees.hinged.insert(stem_id);
+            self.trees
+                .hinged_pivots
+                .insert(stem_id, (pivot3 - shift, across));
         }
-        let i = self.index(id).expect("just added");
-        let at = stump + standing.turn * pivot.extend(0.0);
-        let across = DVec3::new(-toward.y, toward.x, 0.0);
-        let (axis, reference) = (standing.turn * across, standing.turn * DVec3::Z);
-        let joint = Joint::new(
-            &self.world,
-            ((i, 0), None),
-            (at, axis, reference),
-            JointKind::Hinge { range: None },
+        self.spawn_branches(
+            grown,
+            species,
+            stem_id,
+            shift,
+            standing.base,
+            leaned_turn,
+            cut.z,
         );
-        self.world.join(joint);
-        self.trees.hinged.insert(id);
     }
 
-    /// `wood` kg of chips of `part`'s wood laid at `at`.
-    pub(super) fn lay_chips(&mut self, part: &Part, wood: f64, at: DVec3) {
-        let Some(forest) = self.trees.forest.as_ref() else {
-            return;
+    /// The kept branches above `above` (m, tree frame) of a born stem, each a solid bonded
+    /// at its node: `origin`/`turn_world` place the tree frame in the world, `stem_shift`
+    /// is the stem solid's recentring (its local anchors subtract it). Shared by the fall
+    /// and by save migration of a legacy part.
+    pub(super) fn spawn_branches(
+        &mut self,
+        grown: &Tree,
+        species: &creeer_sim::trees::Species,
+        stem_id: EntityId,
+        stem_shift: DVec3,
+        origin: DVec3,
+        turn_world: DQuat,
+        above: f64,
+    ) {
+        // `kept` reads only the span and the off-counts (none off here).
+        let span = Part {
+            species: 0,
+            seed: 0,
+            dbh: grown.dbh,
+            from: above,
+            to: grown.height,
+            cut: Vec::new(),
         };
-        let species = &forest.species[usize::from(part.species)];
-        if wood <= 0.0 {
+        let law = self.workpiece_law(&species.wood);
+        for (k, b) in grown.kept(&span) {
+            let Some((mut bsolid, base_tree, turn_local, r_base)) =
+                grown.branch_solid(species, k, b, &species.wood)
+            else {
+                continue;
+            };
+            let branch = &grown.nodes[k].branches[b];
+            let bshift = bsolid.recenter();
+            let bturn = turn_world * turn_local;
+            let base_world = origin + turn_world * base_tree;
+            let bpos = base_world + bturn * bshift;
+            let Some(mut body) =
+                body_for_solid(&bsolid, bpos, bturn, self.items.densities.as_ref())
+            else {
+                continue;
+            };
+            let wood_mass = bsolid.mass();
+            if branch.foliage > 0.0 {
+                body.solver
+                    .set_mass(&mut body.structure, 0, wood_mass + branch.foliage);
+            }
+            let branch_id = self.add_unlifted(body);
+            self.solids.bodies.insert(branch_id, bsolid);
+            // Axial break force: base area × peak traction at the branch's grain angle
+            // (Hankinson, from the material law — no constant in code).
+            let break_force = law.as_ref().map_or(f64::INFINITY, |law| {
+                let tangent = turn_local * DVec3::Z;
+                let theta =
+                    creeer_math::det::acos(tangent.dot(DVec3::Z).abs().clamp(0.0, 1.0));
+                std::f64::consts::PI * r_base * r_base * law.tensile_at(theta)
+            });
+            let bond = super::solids::NodeBond {
+                stem: stem_id,
+                branch: branch_id,
+                foliage_kg: branch.foliage,
+                stem_local: base_tree - stem_shift,
+                branch_local: -bshift,
+                break_force,
+                base_radius: r_base,
+            };
+            self.rejoin_bond(&bond);
+            self.solids.bonds.push(bond);
+        }
+        self.solids
+            .bonds
+            .sort_by(|a, b| (a.stem, a.branch).cmp(&(b.stem, b.branch)));
+    }
+
+    /// `kg` of chips of `material` (density `density` kg/m³) laid at `at`.
+    pub(super) fn lay_chips(&mut self, material: &str, density: f64, kg: f64, at: DVec3) {
+        if !(kg > 0.0) {
             return;
         }
         let chips = Item::Bulk(Bulk {
-            mass: wood,
-            composition: vec![(species.wood.clone(), 1.0)],
+            mass: kg,
+            composition: vec![(material.to_owned(), 1.0)],
             temperature: 288.15,
             specific_heat: 2700.0,
             grain: CHIP,
-            bulk_density: CHIPS_SOLID * species.density,
+            bulk_density: CHIPS_SOLID * density,
         });
         let up = character::plumb(&self.world, at);
         self.lay(chips, at, DQuat::from_rotation_arc(DVec3::Z, up));
     }
-
-    /// Handles blows on a felled `TreePart` that still carries branches: limbs nearby branches,
-    /// or bucks the stem preserving crown biomass on the branch-bearing upper piece (once all
-    /// branches are limbed, returns `None` so unified `ContactWork` promotes the clean log to a
-    /// full editable `SolidBody`!).
-    pub(super) fn try_limb_or_buck_crowned(
-        &mut self,
-        by: EntityId,
-        id: EntityId,
-        (at, way): (DVec3, DVec3),
-        (energy, locked): (f64, &super::locked_head::LockedHead),
-    ) -> Option<f64> {
-        let part = self.trees.parts.get(&id)?.clone();
-        let forest = self.trees.forest.clone()?;
-        let tree = forest.grow_part(&part)?;
-        if tree.kept(&part).is_empty() {
-            return None;
-        }
-        let species = &forest.species[usize::from(part.species)];
-        let i = self.index(id)?;
-        let s = &self.world.bodies[i].structure;
-        let (position, turn) = (s.position[0], s.orientation[0]);
-        let (_, centre, _) = tree.part_mass(&part);
-        let local = centre + turn.conjugate() * (at - position);
-        let z = local.z.clamp(part.from, part.to);
-        let spacing = species.branching.spacing;
-        let volume = chop::chopped(energy, self.held_edge(locked), species.across);
-        if volume <= 0.0 {
-            self.note(by, "it only bruised the bark: nothing sharp".into());
-            return Some(0.0);
-        }
-        let node_idx = (0..tree.nodes.len())
-            .filter(|&k| {
-                let n = &tree.nodes[k];
-                n.z >= part.from
-                    && n.z < part.to
-                    && part.off(k) < n.branches.len()
-                    && (n.z - z).abs() <= spacing
-            })
-            .min_by(|a, b| {
-                let d = |k: usize| (tree.nodes[k].z - z).abs();
-                d(*a).total_cmp(&d(*b))
-            });
-        let Some(node_idx) = node_idx else {
-            // Bucking below/away from remaining branches: accumulate cut and split cleanly,
-            // preserving exact crown mass on the upper piece!
-            let from_dir = turn.conjugate() * -way;
-            let azimuth = creeer_math::det::atan2(from_dir.y, from_dir.x);
-            let cut = self.trees.bucks.entry(id).or_insert_with(|| Cut::at(z));
-            cut.chop(azimuth, volume);
-            let cut = cut.clone();
-            let r = tree.radius(cut.z);
-            let whole = std::f64::consts::PI * r * r;
-            let left = creeer_sim::trees::section::Section::cut(r, &cut.notches(r))
-                .map_or(0.0, |s| s.area);
-            if left > 0.02 * whole {
-                // Not through yet: no note totals the cut (LAWS 8: no percentages —
-                // the kerf deepening is what is seen).
-                return Some(volume);
-            }
-            let kerf_mass = cut.removed() * tree.density;
-            let (start, width) = crown_kerf(&tree, &part, cut.z, kerf_mass);
-            let mut chips = tree.stem_exact(start, start + width).0;
-            let mut pieces = Vec::new();
-            for (from, to) in [(part.from, start), (start + width, part.to)] {
-                let p = Part {
-                    from,
-                    to,
-                    ..part.clone()
-                };
-                if to - from >= 0.02 {
-                    pieces.push(p);
-                } else {
-                    chips += tree.part_mass(&p).0;
-                }
-            }
-            let chip_at = position + turn * (DVec3::new(0.0, 0.0, start + 0.5 * width) - centre);
-            self.lay_chips(&part, chips, chip_at);
-            self.replace_tree_part(id, &part, &tree, pieces);
-            self.note(by, "cut through".into());
-            return Some(volume);
-        };
-        let progress = self.trees.limbing.entry(id).or_insert((node_idx, 0.0));
-        if progress.0 != node_idx {
-            *progress = (node_idx, 0.0);
-        }
-        progress.1 += volume;
-        let node = &tree.nodes[node_idx];
-        let order = Tree::cut_order(node);
-        let mut off = part.off(node_idx);
-        let mut came = Vec::new();
-        while let Some(&b) = order.get(off) {
-            let branch = &node.branches[b];
-            let need = chop::notch_volume(branch.radius, 2.0 * branch.radius);
-            if progress.1 < need {
-                break;
-            }
-            progress.1 -= need;
-            off += 1;
-            came.push(*branch);
-        }
-        if came.is_empty() {
-            self.note(by, "a cut into a branch".into());
-            return Some(volume);
-        }
-        let mut limbed = part.clone();
-        limbed.cut.resize(tree.nodes.len(), 0);
-        limbed.cut[node_idx] = u8::try_from(off).unwrap_or(u8::MAX);
-        let density = tree.density;
-        for b in &came {
-            let radius = (b.mass() / (density * std::f64::consts::PI * b.length)).sqrt();
-            let piece = creeer_sim::items::Piece::solid(
-                &species.wood,
-                density,
-                creeer_sim::items::Form::Rod {
-                    radius,
-                    length: b.length,
-                },
-            );
-            let middle = DVec3::new(0.0, 0.0, node.z) + b.direction() * (0.5 * b.length);
-            let world_at = position + turn * (middle - centre);
-            let up = character::plumb(&self.world, world_at);
-            let along = turn * b.direction();
-            let flat = (along - up * along.dot(up)).normalize_or(up.any_orthonormal_vector());
-            let frame = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(
-                flat,
-                up.cross(flat),
-                up,
-            ));
-            self.lay(Item::Piece(piece, Vec::new()), world_at, frame);
-        }
-        self.trees.limbing.remove(&id);
-        self.replace_tree_part(id, &part, &tree, vec![limbed]);
-        let n = came.len();
-        self.note(
-            by,
-            if n == 1 {
-                "a branch came off".into()
-            } else {
-                format!("{n} branches came off")
-            },
-        );
-        Some(volume)
-    }
-
-    fn replace_tree_part(&mut self, id: EntityId, part: &Part, tree: &Tree, pieces: Vec<Part>) {
-        let (_, centre, _) = tree.part_mass(part);
-        let Some(old) = self.remove_entity(id) else {
-            return;
-        };
-        let os = &old.structure;
-        let (opos, oturn) = (os.position[0], os.orientation[0]);
-        let (ovel, ospin) = (os.velocity[0], os.angular_velocity[0]);
-        let origin = opos - oturn * centre;
-        for piece in pieces {
-            let hull = tree.part_hull(&piece);
-            let wood_id = self.trees.forest.as_ref().map_or_else(String::new, |f| {
-                f.species[usize::from(piece.species)].wood.clone()
-            });
-            if let Some(mut body) = part_body(
-                tree,
-                &piece,
-                &hull,
-                (origin, oturn),
-                &wood_id,
-                self.items.densities.as_ref(),
-            ) {
-                let bat = body.structure.position[0];
-                body.structure.velocity[0] = ovel + ospin.cross(bat - opos);
-                body.structure.angular_velocity[0] = ospin;
-                body.solver.reset_history(&body.structure);
-                let new = self.add_unlifted(body);
-                self.trees.parts.insert(new, piece);
-            }
-        }
-    }
-}
-
-fn crown_kerf(tree: &Tree, part: &Part, z: f64, mass: f64) -> (f64, f64) {
-    let width = |s: f64| {
-        let (mut lo, mut hi) = (0.0, (part.to - s).max(0.0));
-        if tree.stem_exact(s, part.to).0 <= mass {
-            return hi;
-        }
-        for _ in 0..60 {
-            let mid = 0.5 * (lo + hi);
-            if tree.stem_exact(s, s + mid).0 < mass {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        hi
-    };
-    let mut start = z.clamp(part.from, part.to);
-    for _ in 0..4 {
-        let w = width(start);
-        match tree
-            .nodes
-            .iter()
-            .enumerate()
-            .find(|(k, n)| n.z >= start && n.z < start + w && part.off(*k) < n.branches.len())
-        {
-            Some((_, n)) => start = n.z + 1e-6,
-            None => return (start, w),
-        }
-    }
-    (start, width(start))
-}
-
-/// `part` of `tree` as a rigid body: `hull` its stem's (tree frame), its node at its centre of
-/// mass, the tree's frame at `origin` turned by `turn`. Its surface friction and
-/// restitution are `material`'s self pair and law values from pack data.
-pub(super) fn part_body(
-    tree: &Tree,
-    part: &Part,
-    hull: &[DVec3],
-    (origin, turn): (DVec3, DQuat),
-    material: &str,
-    densities: Option<&creeer_sim::items::kit::Densities>,
-) -> Option<Body> {
-    let (mass, centre, inertia) = tree.part_mass(part);
-    let (shape, centroid) = Hull::new(hull).ok()?;
-    let shape = shape.about(centre - centroid);
-    let mut body = Body::rigid_with(
-        Shape::Hull(Arc::new(shape)),
-        mass,
-        inertia,
-        origin + turn * centre,
-        DT,
-    );
-    body.structure.orientation[0] = turn;
-    if let Some(d) = densities {
-        d.tag(&mut body, material);
-    }
-    body.solver.reset_history(&body.structure);
-    Some(body)
 }

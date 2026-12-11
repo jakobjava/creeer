@@ -99,18 +99,18 @@ fn mech_parts_survive_a_save_load() {
 }
 
 #[test]
-fn powered_saw_refuses_a_crowned_felled_trunk_and_keeps_every_kilogram() {
+fn power_saw_refuses_a_stem_still_joined_to_its_branches() {
     let (mut w, ada, t, tree, east) = feller();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     let felled = |w: &super::ServerWorld| w.trees.felled.contains_key(&t.id);
     chop(&mut w, ada, &t, 600, felled);
     wait(&mut w, ada, 60);
     let id = *w
-        .trees
-        .parts
+        .solids
+        .stems
         .keys()
         .find(|&&id| w.has_kept_branches(id))
-        .expect("the freshly felled trunk still carries its crown");
+        .expect("the freshly down trunk still carries its crown");
     assert!(
         !w.is_sawable_timber(id),
         "a crowned part is not sawable timber"
@@ -151,12 +151,12 @@ fn powered_saw_refuses_a_crowned_felled_trunk_and_keeps_every_kilogram() {
         }]);
     }
     assert!(
-        w.trees.parts.contains_key(&id),
-        "the crowned part was not promoted to a stem-only solid"
+        w.solids.bodies.contains_key(&id),
+        "the stem is a born solid (the saw neither promoted nor replaced it)"
     );
     assert!(
-        !w.solids.bodies.contains_key(&id),
-        "no solid replaced the crowned part"
+        w.has_kept_branches(id),
+        "the crown is still joined after the refused sawing"
     );
     let mass_after = w.world.bodies[w.index(id).unwrap()].structure.total_mass();
     let laid_after: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();

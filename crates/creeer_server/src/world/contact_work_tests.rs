@@ -6,21 +6,10 @@ use super::*;
 use creeer_net::message::Target;
 
 #[test]
-fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
+fn a_clean_log_cleaves_along_grain_into_two_solid_halves() {
     let (mut w, ada, t, tree, _east) = feller();
     let axe = w.carried(ada).expect("the feller's axe in hand");
-    let piece = creeer_sim::trees::Part {
-        species: t.species,
-        seed: t.seed,
-        dbh: t.dbh,
-        from: 0.5,
-        to: 2.0_f64.min(tree.crown_base - 0.1).max(1.4),
-        cut: tree
-            .nodes
-            .iter()
-            .map(|n| u8::try_from(n.branches.len()).unwrap_or(0))
-            .collect(),
-    };
+    let (piece_from, piece_to) = (0.5, 2.0_f64.min(tree.crown_base - 0.1).max(1.4));
     let spawn = w.spawn();
     let feet = w.ground_under(spawn);
     let up = feet.normalize();
@@ -46,21 +35,22 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     }
     let horiz_turn =
         creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, east.cross(up).normalize());
-    let hull = tree.part_hull(&piece);
-    let wood_id = w.trees.forest.as_ref().expect("forest").species[usize::from(piece.species)]
+    let wood_id = w.trees.forest.as_ref().expect("forest").species[usize::from(t.species)]
         .wood
         .clone();
-    let body = super::felling::part_body(
-        &tree,
-        &piece,
-        &hull,
-        (spot + up * 0.25, horiz_turn),
-        &wood_id,
+    // The log as a fall now leaves it: a born stem solid (clean of branches here).
+    let mut solid = tree.stem_solid(piece_from, piece_to, &wood_id);
+    let shift = solid.recenter();
+    let body = super::solids::body_for_solid(
+        &solid,
+        spot + up * 0.25 + horiz_turn * shift,
+        horiz_turn,
         w.items.densities.as_ref(),
     )
     .expect("log body");
     let log_id = w.add_body(body, None);
-    w.trees.parts.insert(log_id, piece);
+    w.solids.bodies.insert(log_id, solid);
+    w.solids.stems.insert(log_id, t.id);
     wait(&mut w, ada, 30);
     // Chock the log between two rocks, as a player wedges it before riving:
     // otherwise each swing rolls it during the raise, fanning crack planes.
@@ -100,13 +90,7 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
         // crack's groove whiffs or grazes bark, and the next station
         // beyond the crack tip bites.
         for _attempt in 0..3 {
-            let Some(&target_id) = w
-                .trees
-                .parts
-                .keys()
-                .next()
-                .or_else(|| w.solids.bodies.keys().next())
-            else {
+            let Some(&target_id) = w.solids.bodies.keys().next() else {
                 break;
             };
             wait(&mut w, ada, 60);

@@ -1,7 +1,7 @@
 //! Binary codec (`creeer_math::codec`) for [`crate::entity::Kind`].
 
 use crate::entity::{
-    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, TreePart, tenths,
+    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, tenths,
 };
 use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
@@ -53,17 +53,6 @@ impl Encode for Kind {
                     w.varint(tenths(*radius));
                 }
                 crate::message::plastic::encode_boxes(w, &frame.boxes, frame.members.len());
-            }
-            Self::Tree(t) => {
-                w.u8(6);
-                w.u16(t.species);
-                w.u64(t.seed);
-                for v in [t.dbh, t.from, t.to] {
-                    w.f64(v);
-                }
-                w.bytes_with_length(&t.cut);
-                w.put(&t.centre);
-                w.put(&t.hull);
             }
             Self::Solid(s) => {
                 w.u8(7);
@@ -130,16 +119,6 @@ impl Decode for Kind {
                     boxes,
                 })
             }
-            6 => Self::Tree(TreePart {
-                species: r.u16()?,
-                seed: r.u64()?,
-                dbh: r.finite()?,
-                from: r.finite()?,
-                to: r.finite()?,
-                cut: r.bytes_with_length()?.to_vec(),
-                centre: r.get()?,
-                hull: r.get()?,
-            }),
             7 => Self::Solid(SolidEntity {
                 spec: r.bytes_with_length()?.to_vec(),
                 revision: r.u32()?,

@@ -228,7 +228,7 @@ fn felling_the_tree_lets_the_pole_go_and_it_falls() {
     w.fell(t.id, (&t, &grown), &Cut::at(0.5), None);
     assert!(tree_joint(&w, id).is_none(), "let go at once");
     // It stood balanced on its stump: pushed off away from the pole, it goes over.
-    let (&trunk, _) = w.trees.parts.iter().next().expect("the trunk a body");
+    let trunk = w.tree_parts().into_iter().next().expect("the trunk a body");
     let i = w.index(trunk).expect("there");
     let body = &mut w.world.bodies[i];
     body.structure.velocity[0] = -(t.turn * DVec3::X) * 1.5;

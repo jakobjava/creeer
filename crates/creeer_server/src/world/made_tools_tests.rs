@@ -79,34 +79,45 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     chop(&mut w, ada, &t, 600, felled);
     wait(&mut w, ada, 900);
     let mut made = Some(made_axe());
-    let along = tree.crown_base + 1.0;
-    // Branches still on the felled part(s): the made axe's progress, counted physically.
-    let branches_left = |w: &ServerWorld| {
-        w.trees
-            .parts
-            .values()
-            .map(|p| {
-                (tree.nodes.iter().enumerate())
-                    .filter(|(_, n)| n.z >= p.from && n.z < p.to)
-                    .map(|(k, n)| n.branches.len().saturating_sub(p.off(k)))
-                    .sum::<usize>()
-            })
-            .sum::<usize>()
+    // Progress counted physically on the born solids: wood out of the stem, a bond
+    // severed, or the stem parted — any of them is the axe cutting.
+    let progress = |w: &ServerWorld| -> (f64, usize, usize) {
+        let wood: f64 = w
+            .solids
+            .stems
+            .iter()
+            .filter(|(_, tree_id)| **tree_id == t.id)
+            .filter_map(|(id, _)| w.solids.bodies.get(id))
+            .map(|s| s.mass())
+            .sum();
+        let bonds = w.solids.bonds.len();
+        let stems = w.solids.stems.values().filter(|v| **v == t.id).count();
+        (wood, bonds, stems)
     };
-    let before = branches_left(&w);
+    let before = progress(&w);
     // (Through, measured: 221 blows, the binding holding all the while; 20 here for CI.)
     for _ in 0..20 {
-        let Some((&id, part)) =
-            (w.trees.parts.iter()).find(|(_, p)| p.from <= along && along < p.to)
+        let Some(stem_id) = w
+            .solids
+            .stems
+            .iter()
+            .find(|(_, tree_id)| **tree_id == t.id)
+            .map(|(id, _)| *id)
         else {
             break;
         };
-        let s = &w.world.bodies[w.index(id).unwrap()].structure;
-        let (_, centre, _) = tree.part_mass(part);
-        let axis = s.position[0] + s.orientation[0] * (tree.centreline_at(along) - centre);
+        let solid = w.solids.bodies[&stem_id].clone();
+        let (pos, turn) = {
+            let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
+            (s.position[0], s.orientation[0])
+        };
+        let mid = solid.pith[solid.pith.len() / 2];
+        let axis = pos + turn * mid;
         let up = axis.normalize();
-        let side = s.orientation[0] * DVec3::Z;
-        let feet = w.ground_under(axis + up.cross(side).normalize() * 0.9);
+        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let outward = (me - axis).reject_from(up).normalize_or(DVec3::X);
+        let at = super::trees_tests::surface_point(&w, stem_id, axis, outward);
+        let feet = w.ground_under(axis + outward * 0.9);
         // Beside it once, then the tool in the hands (a carried thing stays where it was).
         if let Some(m) = made.take() {
             put(&mut w, ada, feet);
@@ -117,14 +128,11 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             wait(&mut w, ada, 60);
         }
         wait(&mut w, ada, 10);
-        let s = &w.world.bodies[w.index(id).unwrap()].structure;
-        let axis = s.position[0] + s.orientation[0] * (tree.centreline_at(along) - centre);
-        let up = axis.normalize();
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = Target {
-            body: Some(id),
-            at: axis + up * tree.surface_radius(along),
+            body: Some(stem_id),
+            at,
             seen: now,
         };
         w.apply(
@@ -144,19 +152,15 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     }
     let notes = w.take_notes();
     // No note totals the cut (ADR-0053 deleted the "% through" strings): the cut itself
-    // is the evidence — wood taken out of the stem at `along`, or the stem severed there.
+    // is the evidence — wood taken out of the stem, a bond severed, or the stem parted.
     assert!(
         !notes.iter().any(|(_, n)| n.contains("% through")),
         "a percentage note remains: {notes:?}"
     );
-    let progressed = branches_left(&w) < before
-        || !w
-            .trees
-            .parts
-            .values()
-            .any(|p| p.from <= along && along < p.to)
+    let after = progress(&w);
+    let progressed = after.0 < before.0 - 1e-9 || after.1 < before.1 || after.2 > before.2
         || notes.iter().any(|(_, n)| n.contains("cut through"));
-    assert!(progressed, "it cut nothing: {notes:?}");
+    assert!(progressed, "it cut nothing: {before:?} -> {after:?}, {notes:?}");
 }
 
 /// The whole of it as a player does it (the user's play, G2.8): a chert core knapped with a

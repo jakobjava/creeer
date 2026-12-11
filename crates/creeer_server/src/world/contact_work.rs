@@ -80,22 +80,19 @@ impl ServerWorld {
         (at, way): (DVec3, DVec3),
         (energy, impulse, locked): (f64, f64, &LockedHead),
     ) -> Option<f64> {
-        // 1. Felled tree part with branches still attached: limb near branches, or buck across
-        //    preserving crown biomass on the upper section (clean limbed logs become SolidBody!).
-        if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, locked)) {
-            return Some(vol);
-        }
-        // 2. Built FEA structure member: cut member cleanly.
+        // 1. Built FEA structure member: cut member cleanly. (A felled crown needs no
+        //    pre-emption: its stem and branches are born solids, struck like any solid.)
+        // 2. Workable solid below.
         if let Some(vol) = self.cut_member(by, id, at, (energy, locked)) {
             return Some(vol);
         }
-        // 3. Workable solid (already a SolidBody, felled limbed log, or loose wooden Item::Piece).
+        // 3. Workable solid (already a SolidBody — a felled stem or branch included — or a
+        //    loose wooden Item::Piece awaiting promotion).
         let is_wood_workable = self
             .solids
             .bodies
             .get(&id)
             .is_some_and(|s| s.grain.is_some())
-            || self.trees.parts.contains_key(&id)
             || self.items.bodies.get(&id).is_some_and(|item| {
                 matches!(item, Item::Piece(p, inside) if inside.is_empty() && p.wall == 0.0
                     && self.items.densities.as_ref().is_some_and(|d| d.is_wood(&p.material)))

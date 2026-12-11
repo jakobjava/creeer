@@ -88,8 +88,9 @@ impl super::ServerWorld {
         self.trees.felled.contains_key(&tree)
     }
 
+    /// The stem entities of felled trees (born solids; fragments keep the tag).
     pub fn tree_parts(&self) -> Vec<creeer_net::entity::EntityId> {
-        self.trees.parts.keys().copied().collect()
+        self.solids.stems.keys().copied().collect()
     }
 
     /// `volume` m³ dug at `at` and not yet cut (as a while of digging there leaves it).
