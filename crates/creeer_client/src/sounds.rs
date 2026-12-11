@@ -28,6 +28,9 @@ pub struct Heard<'a> {
     pub feet: &'a dyn Fn(u32) -> Option<[(DVec3, bool); 2]>,
     /// What the crosshair is on (a point, and the body there), asked only when a blow falls.
     pub aimed: &'a dyn Fn() -> Option<(DVec3, Option<EntityId>)>,
+    /// The member (a standing stem, a loose thing) a point is on, if any: what a blow
+    /// there sounds on when it is no entity.
+    pub member: &'a dyn Fn(DVec3) -> Option<creeer_net::message::StruckMember>,
     /// The fastener chosen, and the tool in hand (its index in the tools' table).
     pub fastener: Option<&'a str>,
     pub wielding: Option<u8>,
@@ -77,16 +80,22 @@ pub struct Sounds {
     pub(crate) note: Option<Instant>,
     pub(crate) blows: Vec<Blow>,
     pub(crate) swung: Option<f64>,
-    /// The aim locked when the player's swing began (its point, its body, and that body's
-    /// pose then): the blow is heard there, not on the crosshair at blow time.
-    pub(crate) locked: Option<(DVec3, Option<EntityId>, Option<DVec3>)>,
+    /// The aim locked when the player's swing began: the blow is heard there, not on
+    /// the crosshair at blow time.
+    pub(crate) locked: Option<LockedAim>,
+    /// The player's swing as captured when it began (its own clock; never retimed).
+    pub(crate) own_swing: Option<creeer_server::client::CapturedSwing>,
     /// Whether this swing's blow has been sounded as landed (true) or missed (false);
     /// none until it sounds.
     pub(crate) sounded: Option<bool>,
+    /// The predicted whoosh's key, to stop it when the server replaces the prediction.
+    pub(crate) whoosh_key: Option<u64>,
     /// The server's result for this swing, arrived before its sound: used at the crossing.
     pub(crate) pending: Option<creeer_server::client::BlowReport>,
     /// Blow reports consumed so far (`Connection::blow_reports`).
     pub(crate) blow_seen: usize,
+    /// Blow reports dropped by the connection's bound, already resynchronised for.
+    pub(crate) dropped_seen: u64,
     /// Whooshes playing, to stop at their clock (key, when): a miss sounds for the
     /// downswing's length, then stops.
     pub(crate) stops: Vec<(u64, f64)>,
@@ -104,6 +113,16 @@ impl std::fmt::Debug for Sounds {
             .field("cost", &self.cost)
             .finish_non_exhaustive()
     }
+}
+
+/// The aim locked when a swing began: its point (m, world), its body, that body's frame
+/// then, and the member there if the blow is on no body.
+#[derive(Clone)]
+pub(crate) struct LockedAim {
+    pub point: DVec3,
+    pub body: Option<EntityId>,
+    pub was: Option<creeer_math::Frame64>,
+    pub member: Option<creeer_net::message::StruckMember>,
 }
 
 /// The wind's key, and the most sounds of one kind asked for in a frame (a collapse).
@@ -145,12 +164,14 @@ impl Sounds {
         let feet = |k: u32| people.and_then(|p| p.feet(k));
         let aimed =
             || crate::planet_aim::target(view, camera).map(|t| (t.aimed.point, t.aimed.body));
+        let member = |point: DVec3| crate::planet_aim::struck_member(view, point);
         let heard = Heard {
             connection: &view.session.connection,
             terrain: &view.terrain,
             ears: (camera.position, camera.right()),
             feet: &feet,
             aimed: &aimed,
+            member: &member,
             fastener: view.fastening.name(),
             wielding: view.wielding,
         };

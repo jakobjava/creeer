@@ -27,6 +27,15 @@ pub struct Aimed {
     pub seen: f64,
 }
 
+/// A swing as it began, captured at its start: its swing (timed by `creeer_sim`), its head
+/// piece's mass (kg, for its sound's size), and its catalogue tool if it wielded one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CapturedSwing {
+    pub swing: creeer_sim::strike::Swing,
+    pub head: f64,
+    pub tool: Option<u8>,
+}
+
 /// The shapes rays are cast against, by entity: each one's reach about its pose (a ball it
 /// lies within, from its kind's corners alone), and its shape, built the first time a ray
 /// passes within that reach and kept while the entity is what it is (2026-10-28: a felled
@@ -240,92 +249,6 @@ impl Connection {
 }
 
 impl Connection {
-    /// Strikes `aimed` with the tool in hand (G1.4e): swings the player's own avatar at once,
-    /// from its own tick, and asks the server to begin the swing then (the server's word of it
-    /// is for the others).
-    pub fn strike(&mut self, aimed: Aimed) {
-        let command = self.strike_command(aimed);
-        self.command_swing(command, Some(aimed));
-    }
-
-    /// Strikes loose thing `loose` lying on the ground (G1.6), as `strike` a body.
-    pub fn strike_loose(&mut self, loose: u64) {
-        let command = self.strike_loose_command(loose);
-        self.command_swing(command, None);
-    }
-
-    /// The command striking loose thing `loose` asks the server.
-    pub fn strike_loose_command(&self, loose: u64) -> creeer_net::message::Command {
-        let own = self.predicted.as_ref().and_then(|p| p.tick());
-        let started = own.map_or(self.drawn_at, f64::from);
-        creeer_net::message::Command::StrikeLoose { loose, started }
-    }
-
-    /// Sends a swing's `command`, its swing drawn from now (and aimed at `aimed`, if the
-    /// strike named a point, locked then). A click inside the previous swing's cycle is
-    /// refused by the server ("still swinging", its start clamped at most
-    /// [`MOST_BUFFER`](creeer_net::predict::MOST_BUFFER) ticks ahead): drawing it anyway
-    /// restarted the raise for a blow that never came, so a busy click leaves the drawn
-    /// swing — and its locked aim — standing. The jank-audit branch subtracted that buffer
-    /// from the cycle (restarting a few ticks early, for a blow the server still refused);
-    /// adding it keeps the drawn swing the server's (a few ticks' gap at the cycle's end,
-    /// while the arm is already back at rest).
-    fn command_swing(&mut self, command: creeer_net::message::Command, aimed: Option<Aimed>) {
-        self.command(command);
-        let own = self.predicted.as_ref().and_then(|p| p.tick());
-        if let (Some(w), Some(tick)) = (&self.welcome, own) {
-            let cycle = creeer_sim::strike::CYCLE * f64::from(creeer_net::channel::TICK_RATE);
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // ticks in a cycle
-            let cycle = cycle as u32;
-            #[allow(clippy::cast_possible_truncation)] // the buffer is a few ticks
-            let buffer = creeer_net::predict::MOST_BUFFER as u32;
-            let busy = self
-                .swings
-                .get(&w.avatar)
-                .is_some_and(|old| tick.saturating_sub(*old) < cycle + buffer);
-            if !busy {
-                self.swings.insert(w.avatar, tick);
-                match aimed {
-                    Some(a) => {
-                        self.swing_aims.insert(w.avatar, a);
-                    }
-                    None => {
-                        self.swing_aims.remove(&w.avatar);
-                    }
-                }
-            }
-        }
-    }
-
-    /// The command striking `aimed` asks the server (the swing begun at the player's own tick).
-    pub fn strike_command(&self, aimed: Aimed) -> creeer_net::message::Command {
-        let own = self.predicted.as_ref().and_then(|p| p.tick());
-        let started = own.map_or(self.drawn_at, f64::from);
-        let target = creeer_net::message::Target {
-            body: aimed.body,
-            at: aimed.point,
-            seen: aimed.seen,
-        };
-        creeer_net::message::Command::Strike { target, started }
-    }
-
-    /// How long ago character `id` began the swing it is in (s), as it is drawn: the player's
-    /// own avatar at its own tick, any other a little in the past; none past its cycle.
-    pub fn swinging(&self, id: EntityId) -> Option<f64> {
-        let started = f64::from(*self.swings.get(&id)?);
-        let own = self.welcome.as_ref().is_some_and(|w| w.avatar == id);
-        let now = match self.predicted.as_ref().and_then(|p| p.tick()) {
-            Some(tick) if own => f64::from(tick),
-            _ => self.drawn_at,
-        };
-        let seconds = (now - started) / f64::from(creeer_net::channel::TICK_RATE);
-        (0.0..creeer_sim::strike::CYCLE)
-            .contains(&seconds)
-            .then_some(seconds)
-    }
-}
-
-impl Connection {
     /// The load the player's own avatar carries, drawn in its hands: where it is from the
     /// avatar as both are drawn a little in the past (`interpolated`), from the avatar as
     /// predicted (`predicted`), so it moves with the hands (G1.4f: drawn in the past behind a
@@ -364,25 +287,10 @@ impl Connection {
             p.set_statics(statics);
         }
     }
-
-    /// Strikes standing tree `tree` at `height` up its stem (G1.7), as `strike` a body.
-    pub fn strike_tree(&mut self, tree: u64, height: f64) {
-        let command = self.strike_tree_command(tree, height);
-        self.command_swing(command, None);
-    }
-
-    /// The command striking standing tree `tree` at `height` asks the server (the swing begun at
-    /// the player's own tick).
-    pub fn strike_tree_command(&self, tree: u64, height: f64) -> creeer_net::message::Command {
-        let own = self.predicted.as_ref().and_then(|p| p.tick());
-        let started = own.map_or(self.drawn_at, f64::from);
-        creeer_net::message::Command::StrikeTree {
-            tree,
-            height,
-            started,
-        }
-    }
 }
+
+#[path = "aim_strike.rs"]
+mod strike_cmd;
 
 #[path = "aim_rays.rs"]
 mod rays;

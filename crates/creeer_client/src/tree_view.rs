@@ -17,6 +17,9 @@ use creeer_terrain::Terrain;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[path = "tree_view_member.rs"]
+mod member;
+
 /// How far from the camera trees are drawn (m), with smooth overlapping Bayer cross-fade bands.
 const DRAWN: f64 = 225.0;
 const FAR_OUT: f64 = 190.0;
