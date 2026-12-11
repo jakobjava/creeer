@@ -194,7 +194,7 @@ fn blows_to_fell_a_30cm_spruce_are_in_the_measured_ballpark() {
         let left = log
             .slice_section(DVec3::ZERO, DVec3::Z)
             .map_or(0.0, |s| s.area);
-        if left <= 0.10 * whole || log.connected_components().len() >= 2 {
+        if left <= 0.10 * whole || log.components(&spruce).len() >= 2 {
             break;
         }
     }

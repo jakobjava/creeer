@@ -1,28 +1,13 @@
-//! Topology & structural cross-section analysis for [`SolidBody`]:
-//! - `connected_components`: shared-face polygon-overlap adjacency splits severed pieces cleanly
-//!   into independent bodies.
-//! - `slice_section`: exact planar cross-section area, centroid, second moments and outline
-//!   polygons, judged by the plastic stress block (`plastic.rs`, ADR-0047) so trees and beams
-//!   go over under load without special-cased felling scripts.
+//! Structural cross-section analysis for [`SolidBody`]: `slice_section`
+//! gives the exact planar section (area, centroid, second moments, outline
+//! polygons), judged by the plastic stress block (`plastic.rs`, ADR-0047)
+//! so trees and beams go over under load without special-cased scripts.
+//! Topology lives in `bonds.rs`: components read derived bonds there.
 
 use super::SolidBody;
 use super::clip::ConvexCell;
 use creeer_math::det;
 use creeer_math::glam::{DVec2, DVec3};
-use std::collections::VecDeque;
-
-/// Maximum plane-to-plane gap treated as touching between adjacent cells (m).
-/// This is a numerical seam tolerance, not a physical kerf scale: cells
-/// from one split share their plane to floating-point accuracy
-/// (`~1e-12 m` at metre scale), so 1 um sits orders above seam noise and
-/// below the smallest kerf the slab builder emits (2 um, `ops.rs`) —
-/// a 0.15 mm razor kerf severs instead of floating as one body (M3).
-const TOUCH_EPS: f64 = 1e-6;
-/// Minimum shared-face overlap area to count as structurally connected
-/// (m²): 0.01 mm² (a 0.1 mm square). A visible 0.8 mm² wood strand holds
-/// newtons at green-wood tension and must link its cells (M3); the
-/// threshold stays far above shared-face projection noise (~1e-12 m²).
-const MIN_LINK_AREA: f64 = 1e-8;
 
 /// Exact 2D planar cross-section of a [`SolidBody`] on a cutting plane `(origin, normal)`.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,71 +94,6 @@ impl CrossSection {
 }
 
 impl SolidBody {
-    /// Raw face-connected cell groups of this solid's current cells.
-    pub(super) fn connected_components_raw(&self) -> Vec<Vec<ConvexCell>> {
-        let cells = self.cells();
-        let n = cells.len();
-        if n <= 1 {
-            return if n == 1 {
-                vec![cells.to_vec()]
-            } else {
-                Vec::new()
-            };
-        }
-        let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
-        for i in 0..n {
-            for j in (i + 1)..n {
-                if cells_connected(&cells[i], &cells[j]) {
-                    adj[i].push(j);
-                    adj[j].push(i);
-                }
-            }
-        }
-        let mut visited = vec![false; n];
-        let mut out = Vec::new();
-        for start in 0..n {
-            if visited[start] {
-                continue;
-            }
-            let mut queue = VecDeque::new();
-            let mut group = Vec::new();
-            visited[start] = true;
-            queue.push_back(start);
-            while let Some(u) = queue.pop_front() {
-                group.push(cells[u].clone());
-                for &v in &adj[u] {
-                    if !visited[v] {
-                        visited[v] = true;
-                        queue.push_back(v);
-                    }
-                }
-            }
-            out.push(group);
-        }
-        out
-    }
-
-    /// Partitions this solid's cells into face-connected components.
-    /// Returns one solid if still one piece, or `>= 2` independent solids
-    /// if a cut severed it. Each fragment *is* its cells (rule b): a new
-    /// object with the parent's material, never a filter over the parent.
-    pub fn connected_components(&self) -> Vec<SolidBody> {
-        let groups = self.connected_components_raw();
-        if groups.len() <= 1 {
-            return if groups.len() == 1 {
-                vec![self.clone()]
-            } else {
-                Vec::new()
-            };
-        }
-        groups
-            .into_iter()
-            .map(|group| {
-                SolidBody::from_cells(group, self.material.clone(), self.density, self.grain)
-            })
-            .collect()
-    }
-
     /// Slices `self` with the plane `(plane_p, plane_n)` and returns its exact [`CrossSection`].
     pub fn slice_section(&self, plane_p: DVec3, plane_n: DVec3) -> Option<CrossSection> {
         let n = plane_n.normalize_or_zero();
@@ -228,81 +148,6 @@ impl SolidBody {
             polygons,
         })
     }
-}
-
-/// Checks whether two convex cells share an opposing face with positive 2D overlap area.
-fn cells_connected(a: &ConvexCell, b: &ConvexCell) -> bool {
-    if !a.overlaps_box(b.bounds.0, b.bounds.1, TOUCH_EPS) {
-        return false;
-    }
-    for fa in &a.faces {
-        for fb in &b.faces {
-            if fa.normal.dot(fb.normal) > -0.99 || (fa.offset + fb.offset).abs() > TOUCH_EPS {
-                continue;
-            }
-            let n = fa.normal;
-            let u = n.any_orthonormal_vector();
-            let v = n.cross(u);
-            let origin = n * fa.offset;
-            let proj = |cell: &ConvexCell, ring: &[usize]| -> Vec<DVec2> {
-                ring.iter()
-                    .map(|&idx| {
-                        let r = cell.vertices[idx] - origin;
-                        DVec2::new(r.dot(u), r.dot(v))
-                    })
-                    .collect()
-            };
-            let poly_a = proj(a, &fa.ring);
-            // Reverse fb's ring so both polygons are CCW in `(u, v)`.
-            let mut poly_b = proj(b, &fb.ring);
-            poly_b.reverse();
-            if overlap_area_2d(&poly_a, &poly_b) >= MIN_LINK_AREA {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// 2D Sutherland–Hodgman intersection area of two CCW convex polygons.
-fn overlap_area_2d(subject: &[DVec2], clip: &[DVec2]) -> f64 {
-    if subject.len() < 3 || clip.len() < 3 {
-        return 0.0;
-    }
-    let mut poly = subject.to_vec();
-    let m = clip.len();
-    for k in 0..m {
-        if poly.is_empty() {
-            return 0.0;
-        }
-        let (a, b) = (clip[k], clip[(k + 1) % m]);
-        let edge = b - a;
-        let inside = |p: DVec2| edge.perp_dot(p - a) >= -1e-9;
-        let mut out = Vec::with_capacity(poly.len() + 1);
-        for i in 0..poly.len() {
-            let (curr, prev) = (poly[i], poly[(i + poly.len() - 1) % poly.len()]);
-            let (in_c, in_p) = (inside(curr), inside(prev));
-            if in_c != in_p {
-                let d_p = edge.perp_dot(prev - a);
-                let d_c = edge.perp_dot(curr - a);
-                let t = (d_p / (d_p - d_c)).clamp(0.0, 1.0);
-                out.push(prev.lerp(curr, t));
-            }
-            if in_c {
-                out.push(curr);
-            }
-        }
-        poly = out;
-    }
-    if poly.len() < 3 {
-        return 0.0;
-    }
-    let mut sum = 0.0;
-    for i in 0..poly.len() {
-        let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
-        sum += p.x * q.y - q.x * p.y;
-    }
-    0.5 * sum.abs()
 }
 
 /// Intersects `cell` with plane `n · x = d` and returns a CCW 2D polygon in `(u, v)`.

@@ -1,10 +1,18 @@
 //! Compound-convex solid matter engine (ADR-0046). The object's current shape
 //! is the truth (ARCHITECTURE.md §1.1, ADR-0057): untouched is [`Shape::Recipe`].
 
+mod body;
+pub mod bonds;
+#[cfg(test)]
+mod bonds_tests;
+#[cfg(test)]
+mod bonds_tests2;
+mod bonds_tick;
 pub mod clip;
 pub mod codec;
 pub(crate) mod hulls;
 pub mod ops;
+pub(crate) mod ops_planes;
 pub(crate) mod plastic;
 #[cfg(test)]
 mod regression_tests;
@@ -16,17 +24,20 @@ pub mod section;
 #[cfg(test)]
 mod shape_truth_tests;
 pub mod shapes;
+mod spec_codec;
 pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
 pub mod work;
 
+pub use bonds::{BodyId, Bond, BondEnd, NodeId};
+pub use bonds_tick::Severance;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;
 pub use section::CrossSection;
 pub use work::{WorkKind, WorkPlan, WorkTool, plan_cut};
 
-use creeer_math::glam::{DMat3, DVec3};
+use creeer_math::glam::DVec3;
 
 /// Hard physics collision-hull budget per solid; excess cells merge by minimal bloat.
 pub const MAX_PHYSICS_HULLS: usize = 8;
@@ -115,6 +126,10 @@ pub enum SolidCut {
         sides: u8,
         surface: FaceSurface,
     },
+    /// Severs the bond between cells `a` and `b` (sorted pair, either order
+    /// accepted): no material moves; the pair derives `damage = 1` until
+    /// the next geometric cut or until the caller commits the split.
+    Sever { a: u16, b: u16 },
 }
 
 /// A cut message arrived whose revision does not follow the receiver's:
@@ -137,9 +152,8 @@ pub struct SolidHit {
     pub cell: usize,
 }
 
-/// The physical thing as it is now (ARCHITECTURE.md §1.1): an untouched
-/// thing is its recipe (cells built on demand); the first change turns it
-/// into its current cells, each face tagged with its surface.
+/// The physical thing as it is now (§1.1): untouched is its recipe (cells on
+/// demand); the first change turns it into current cells, faces tagged.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     Recipe(SolidBase),
@@ -157,9 +171,12 @@ pub struct SolidBody {
     /// Incremented on every changing cut, so a receiver can tell whether a
     /// [`SolidCut`] message follows what it holds (see `apply_message`).
     pub revision: u32,
-    /// Droppable derived cache (rule d): a recipe's cells, keyed by the
-    /// revision they were built at. Never truth — rebuilt on demand,
-    /// excluded from equality, dropped on materialise or `drop_cache`.
+    /// Stored external bonds (§1.3), carried in the spec/save; empty until W3-7/9/14.
+    pub external: Vec<Bond>,
+    /// Transient severed pairs (`SolidCut::Sever`): excluded from spec, cleared by cuts.
+    pub(super) severed: std::collections::BTreeSet<(u16, u16)>,
+    /// Droppable derived cache (rule d): a recipe's cells, keyed by revision.
+    /// Never truth — rebuilt on demand, excluded from equality.
     cache: std::cell::RefCell<Option<(u32, std::sync::Arc<[ConvexCell]>)>>,
 }
 
@@ -170,6 +187,7 @@ impl PartialEq for SolidBody {
             && self.density == other.density
             && self.grain == other.grain
             && self.revision == other.revision
+            && self.external == other.external
     }
 }
 
@@ -188,6 +206,8 @@ impl SolidBody {
             density,
             grain: norm_grain(grain),
             revision: 1,
+            external: Vec::new(),
+            severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }
     }
@@ -206,6 +226,8 @@ impl SolidBody {
             density,
             grain: norm_grain(grain),
             revision: 1,
+            external: Vec::new(),
+            severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }
     }
@@ -256,95 +278,6 @@ impl SolidBody {
     /// Total mass (kg).
     pub fn mass(&self) -> f64 {
         self.volume() * self.density
-    }
-
-    /// Overall bounding box `(min, max)` in body-local coordinates.
-    pub fn bounds(&self) -> Option<(DVec3, DVec3)> {
-        let cells = self.cells();
-        let first = cells.first()?.bounds;
-        Some(cells.iter().skip(1).fold(first, |(lo, hi), c| {
-            (lo.min(c.bounds.0), hi.max(c.bounds.1))
-        }))
-    }
-
-    /// Exact `(mass, centroid, inertia_about_centroid)` in body-local coordinates.
-    pub fn mass_properties(&self) -> (f64, DVec3, DMat3) {
-        let cells = self.cells();
-        let vol: f64 = cells.iter().map(|c| c.volume).sum();
-        if vol <= 0.0 {
-            return (0.0, DVec3::ZERO, DMat3::ZERO);
-        }
-        let centroid = cells.iter().map(|c| c.centroid * c.volume).sum::<DVec3>() / vol;
-        let inertia = cells.iter().fold(DMat3::ZERO, |acc, c| {
-            acc + c.inertia_about(self.density, centroid)
-        });
-        (vol * self.density, centroid, inertia)
-    }
-
-    /// Exact fraction of exterior surface area that is still `FaceSurface::Bark` (`0..=1`).
-    pub fn bark_fraction(&self) -> f64 {
-        let (mut bark, mut total) = (0.0, 0.0);
-        for c in self.cells().iter() {
-            for (i, f) in c.faces.iter().enumerate() {
-                let a = c.face_area(i);
-                total += a;
-                if f.surface == FaceSurface::Bark {
-                    bark += a;
-                }
-            }
-        }
-        if total > 0.0 { bark / total } else { 0.0 }
-    }
-
-    /// Exact raycast against every convex cell in body-local coordinates.
-    pub fn raycast(&self, origin: DVec3, dir: DVec3, max_t: f64) -> Option<SolidHit> {
-        let mut best: Option<SolidHit> = None;
-        let mut limit = max_t;
-        for (idx, cell) in self.cells().iter().enumerate() {
-            if let Some((t, normal, surface)) = cell.raycast(origin, dir, limit) {
-                limit = t;
-                best = Some(SolidHit {
-                    distance: t,
-                    point: origin + dir * t,
-                    normal,
-                    surface,
-                    cell: idx,
-                });
-            }
-        }
-        best
-    }
-
-    /// Shifts every cell by `delta` (m); part of a commit, not a message:
-    /// it does not bump `revision`. The caller owns the pose compensation.
-    pub fn translate_cells(&mut self, delta: DVec3) {
-        self.materialize();
-        let Shape::Cells(rc) = &self.shape else {
-            return;
-        };
-        let mut work: Vec<ConvexCell> = rc.to_vec();
-        for c in &mut work {
-            for v in &mut c.vertices {
-                *v += delta;
-            }
-            for f in &mut c.faces {
-                f.offset += f.normal.dot(delta);
-            }
-            c.centroid += delta;
-            c.bounds = (c.bounds.0 + delta, c.bounds.1 + delta);
-        }
-        self.shape = Shape::Cells(work.into());
-    }
-
-    /// Shifts all cells by `-centroid`, returning it (m) for the caller's
-    /// pose compensation. Deterministic from the cells alone.
-    pub fn recenter(&mut self) -> DVec3 {
-        let (_, centroid, _) = self.mass_properties();
-        if centroid.length_squared() < 1e-16 {
-            return DVec3::ZERO;
-        }
-        self.translate_cells(-centroid);
-        centroid
     }
 }
 
