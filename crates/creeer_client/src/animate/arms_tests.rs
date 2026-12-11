@@ -43,7 +43,7 @@ fn centre() -> DVec3 {
 }
 
 /// A load whose point `grip` (its frame) is held at `at` (the world), turned `turn`.
-fn load(half: DVec3, grip: DVec3, at: DVec3, turn: DQuat, one_hand: bool) -> Load {
+pub(super) fn load(half: DVec3, grip: DVec3, at: DVec3, turn: DQuat, one_hand: bool) -> Load {
     Load {
         id: 7,
         frame: Frame64::new(at - turn * grip, turn),
@@ -58,7 +58,7 @@ fn load(half: DVec3, grip: DVec3, at: DVec3, turn: DQuat, one_hand: bool) -> Loa
 
 /// Holding `load` for `frames`: the animator, the last bones, and each hand's distance from
 /// where it holds (m; none for a hand that does not).
-fn hold(load: Load, frames: usize) -> (Animator, Vec<Frame64>, [Option<f64>; 2]) {
+pub(super) fn hold(load: Load, frames: usize) -> (Animator, Vec<Frame64>, [Option<f64>; 2]) {
     let mut animator = Animator::default();
     animator.set_hands(engineer().shapes());
     let body = Body::Standing(centre(), DQuat::IDENTITY);
@@ -80,7 +80,7 @@ fn hold(load: Load, frames: usize) -> (Animator, Vec<Frame64>, [Option<f64>; 2])
 
 /// The engineer's hold at elbow height, a forearm before him (`carry::held`), so far to his
 /// right (m).
-fn before(right: f64) -> DVec3 {
+pub(super) fn before(right: f64) -> DVec3 {
     carry::held(centre(), DVec3::Y, DVec3::Z) - DVec3::X * right
 }
 
@@ -139,14 +139,22 @@ fn two_hands_hold_a_box_under_its_sides_and_a_pole_along_it() {
         "{} at the bottom {bottom}",
         at(0)
     );
-    // A 2 m pole, 60 mm round, held across the body at its middle: the hands 0.4 m apart on it.
-    let pole = load(
+    // A 2 m round pole (a hull, as a Rod is), held across the body at its middle: the hands
+    // spread by the torque law (`hands_span(2.0)` = 1.0 m), not the old 0.4 m.
+    let mut pole = load(
         DVec3::new(1.0, 0.03, 0.03),
         DVec3::new(0.0, 0.03, 0.0),
         before(0.0),
         DQuat::IDENTITY,
         false,
     );
+    pole.points = (0..8)
+        .map(|k| {
+            let x = if k & 1 == 0 { -1.0 } else { 1.0 };
+            let a = f64::from(k >> 1) * std::f64::consts::FRAC_PI_2;
+            DVec3::new(x, 0.03 * creeer_math::det::cos(a), 0.03 * creeer_math::det::sin(a))
+        })
+        .collect();
     let (animator, bones, on_pole) = hold(pole, 60);
     let [pr, pl] = on_pole.map(|o| o.expect("both hands"));
     let rest = animator.states[&KEY]
@@ -163,7 +171,11 @@ fn two_hands_hold_a_box_under_its_sides_and_a_pole_along_it() {
     for o in [r, l, pr, pl] {
         assert!(o < 0.01, "{o} m");
     }
-    assert!((apart - carry::HANDS_APART).abs() < 0.01, "{apart} m apart");
+    assert!(
+        (apart - carry::hands_span(2.0)).abs() < 0.01,
+        "{apart} m apart, want the torque-law span {}",
+        carry::hands_span(2.0)
+    );
 }
 
 #[test]
