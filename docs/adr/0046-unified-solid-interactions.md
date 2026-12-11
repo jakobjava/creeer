@@ -334,6 +334,7 @@ landed; W3-6 will saw bonded stems by contact energy).
 | Instant bending-stress severance (σ vs `f_m_par`) | Same landing stripped ~98% of bonds on the impact spike | Rejected: fibres tear under sustained overload; severance now needs 30 ticks above stress |
 | Stump statics topped at the sever plane's centreline height | Stem held at 5° from upright by the flat cylinder poking through the inclined butt | Rejected: statics top at the plane minimum (the hinge line, `cut.z`) → falls to 90° |
 | Tip-only radius solve for branch mass (plan step 1 variant) | Required volume below the tube's fixed part for birch (tube/allocation 2.0–2.5): no non-negative tip radius reaches it | Rejected: uniform radius solve (taper ratios preserved) |
+| Rigid ball locks policed only by their position stops (TGS `Ball` cone/twist limits as shipped) | Crown twigs reported 40–70 rad/s spin with frozen orientation (turn 0.001 rad/tick): at zero angle the limit axis degenerates and the velocity constraint vanishes, while split-impulse position projection unwound the pose each substep; the turn machinery then substepped and redid the whole crown group every tick (rest bench p50 116 ms, never asleep in 20 s) | Fixed in physics: a zero cone / point twist now constrains relative angular velocity on the locked axes directly (`pivot_ang_axis`, as hinges do). Rest bench after: p50 0.70 ms, fully asleep by tick 120 (base g3 on the same bench: p50 13.21 ms, worst 77.81 ms, never asleep) |
 
 **Validation.** `cargo xtask fast` green. New acceptance tests (all player-action through
 `Command::Strike`/`StrikeTree`): `a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt`
@@ -352,9 +353,12 @@ legacy migration built here are the shared path the deleted silo never needed, w
 why the branch grows despite deleting the crowned handler, the hull fakes and the client
 rod draws.
 
-**Limits.** Felled crowns draw bare branch wood until canopy-over-solids lands (W3-11);
-order-3 forks are not born solids. The stump's fixed collision tops out flat at the sever
-plane minimum, so its drawn front edge stands above collision by the ramp rise.
-Bonded crowns sleep poorly in test worlds (0–84 of 158 bodies asleep after 900 ticks at
-rest; ticks while awake run tens of ms) — see `docs/future-improvements.md`. Crown air
-drag remains absent.
+**Limits.** Order-3 forks are not born solids (their foliage goes with them; the primary
+branches' clusters hang on the born piths). The stump's fixed collision tops out flat at
+the sever plane minimum, so its drawn front edge stands above collision by the ramp rise.
+Crown air drag and branch flex remain absent (rigid branches spike joint stress on
+landing, hence the sustained-overload severance rule). Foliage (added on review):
+a branch solid carries its tree's seed (protocol 47, save v24 records after the bonds);
+the client hangs clusters at 55%/80% of the branch pith arc, posed with the body, in
+`Material::tree(standing_tone(seed), 1, variation)` — the same material law now also
+fixed the notched standing crown, which instance through the same `foliage_material`.
