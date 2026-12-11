@@ -2,7 +2,7 @@
 
 //! swing locking (T5) and the spawned pick's dig band (T6).
 
-use super::tools_items_tests::{held_swing, log_and_ada};
+use super::tools_items_tests::{held_swing, log_and_ada, strike_once};
 
 use super::trees_tests::wait;
 
@@ -247,9 +247,9 @@ fn a_spawned_pick_digs_in_the_catalogue_band() {
 
     wait(&mut w, ada, 30);
 
-    let locked = w.lock_head(ada).expect("the pick's head");
+    let _locked = w.lock_head(ada);
 
-    let swing = held_swing(&w, ada);
+    let _swing = held_swing(&w, ada);
 
     let feet = w.ground_under(w.spawn());
 
@@ -296,7 +296,7 @@ fn a_spawned_pick_digs_in_the_catalogue_band() {
         excavation,
     );
 
-    w.dig(ada, at, &swing, Some(&locked));
+    strike_once(&mut w, ada, None, at);
 
     let pit = w
         .digging
