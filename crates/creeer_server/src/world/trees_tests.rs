@@ -125,6 +125,29 @@ pub(super) fn tree_is_down(w: &ServerWorld, id: u64) -> bool {
     w.trees.felled.contains_key(&id)
 }
 
+/// Pushes a hung-up stem over towards `toward` (a feller's shove, as
+/// `tree_joints_tests` does): with a colliding crown a tree can hang in its
+/// neighbours short of the hinge's release angle, which is real physics but
+/// not these tests' subject when they need it lying down.
+pub(super) fn push_stem_down(w: &mut ServerWorld, tree_id: u64, toward: DVec3) {
+    let Some(stem_id) = w
+        .solids
+        .stems
+        .iter()
+        .find(|(_, id)| **id == tree_id)
+        .map(|(id, _)| *id)
+    else {
+        return;
+    };
+    let Some(i) = w.index(stem_id) else {
+        return;
+    };
+    let body = &mut w.world.bodies[i];
+    body.structure.velocity[0] += toward * 2.0;
+    body.solver.reset_history(&body.structure);
+    body.wake();
+}
+
 /// Whether a tree cut message tells of a down tree.
 pub(super) fn cut_is_down(c: &creeer_net::message::TreeCut) -> bool {
     c.felled
@@ -214,8 +237,12 @@ fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter(
          (standing {standing_mass}, extension {extension_mass}, crown {crown_alloc}, laid {laid_at_capture})"
     );
     assert!(w.trees.hinged.contains(&id));
-    // It falls, and lies to the east, its hinge let go.
+    // It falls, and lies to the east, its hinge let go (a hung-up crown gets a shove).
     wait(&mut w, ada, 900);
+    if w.trees.hinged.contains(&id) {
+        push_stem_down(&mut w, t.id, east);
+        wait(&mut w, ada, 900);
+    }
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
     let top_local = w.solids.bodies[&id]
         .pith

@@ -1,7 +1,9 @@
 //! Born-solid crowns (W3-7, split from `trees_tests` for the 400-line rule): the mass
 //! ledger helper, the notch-survives-the-fall test, and the mid-branch blow test.
 
-use super::trees_tests::{axehand, cut_is_down, put, stand, strike_until, tree_is_down, wait};
+use super::trees_tests::{
+    axehand, cut_is_down, put, push_stem_down, stand, strike_until, tree_is_down, wait,
+};
 use super::*;
 use creeer_net::message::Target;
 use creeer_sim::trees::Tree;
@@ -65,7 +67,7 @@ pub(super) fn strike_at(
     }
     #[allow(clippy::cast_precision_loss)]
     let now = w.tick as f64;
-    w.apply(
+    let res = w.apply(
         &Command::Strike {
             target: Target {
                 body: Some(id),
@@ -75,8 +77,11 @@ pub(super) fn strike_at(
             started: now,
         },
         Some(ada),
-    )
-    .is_ok()
+    );
+    if let Err(e) = &res {
+        eprintln!("STRIKEDBG rejected: {e}");
+    }
+    res.is_ok()
 }
 
 /// Cut-face vertices of `solid` (tree frame: `solid` cells plus `shift`) that lie in the
@@ -249,6 +254,8 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
     let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
     strike_until(&mut w, ada, &t, 400, is_down);
     wait(&mut w, ada, 900);
+    push_stem_down(&mut w, t.id, east);
+    wait(&mut w, ada, 600);
 
     // The lowest mid-branch point (30–80% of its arc) of any bonded branch of at
     // least 1.5 m arc: where a standing player can reach it, as in play.
