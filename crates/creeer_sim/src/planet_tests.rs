@@ -249,9 +249,11 @@ fn planet_physics_is_bit_identical_across_platforms() {
     // set-aside fix, applied 2026-12-10), rolling resistance at point and patch contacts
     // (MuJoCo condim rolling dimensions, lever a²/R), fixed material points for sampled
     // ground patches in the TGS manifold, and round cylinder trunk statics: the same
-    // settling bodies by a straighter path, after 0xd58d_fcd9_2406_08f4.
+    // settling bodies by a straighter path, after 0xd58d_fcd9_2406_08f4. Then for the
+    // sampled-patch manifold points (fixed grid plus deepest per quadrant, 2026-12-10),
+    // after 0x2284_9f89_1b91_516f.
     assert_eq!(
-        hash, 0x2284_9f89_1b91_516f,
+        hash, 0x155d_45cd_cba0_4aca,
         "planet physics hash {hash:#018x}"
     );
 }
