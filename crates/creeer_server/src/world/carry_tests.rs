@@ -2,9 +2,11 @@
 //! and hold it where people hold loads, it drops when it pulls harder than they hold up, a
 //! throw sends it at the speed an overarm throw of its mass gets, the thrower pushed back.
 
+use super::building_tests::{pole, wait as settle_wait};
 use super::looks::Drawn;
 use super::tests::world;
 use super::*;
+use creeer_math::glam::DQuat;
 use creeer_net::message::Target;
 use creeer_physics::world::shape::Shape;
 use creeer_sim::carry;
@@ -251,6 +253,103 @@ fn walking_off_at_once_the_load_is_lifted_and_carried_along() {
     wait(&mut w, ada, 120, east * 1.2);
     assert_eq!(w.carried(ada), Some(id));
     assert!(w.terrain.density(at(&w, id)) > 0.5, "off the ground");
+}
+
+/// A nailed frame held by a node of its far pole: when the nail lets go and the frame
+/// comes apart in the hands, the hands stay on that pole (renumbered in its piece),
+/// instead of indexing the old structure's node in the piece (worst case: a panic).
+#[test]
+fn holding_a_frame_that_comes_apart_keeps_the_hands_on_its_piece() {
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    settle_wait(&mut w, ada, 60);
+    let me = at(&w, ada);
+    let up = character::plumb(&w.world, me);
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let ground = w.ground_under(me + east * 1.2);
+    let below = w.add_item(pole(), ground + up * 0.03, true);
+    let above = w.add_item(pole(), ground + up * 0.09, true);
+    let i = w.index(above).expect("there");
+    let s = &mut w.world.bodies[i].structure;
+    s.orientation[0] = DQuat::from_axis_angle(up, std::f64::consts::FRAC_PI_2) * s.orientation[0];
+    settle_wait(&mut w, ada, 90);
+    let j = w.index(below).expect("there");
+    let touch = (w.world.touching(w.index(above).expect("there"), 0.005))
+        .into_iter()
+        .find(|t| t.other.is_some_and(|(k, _)| k == j))
+        .expect("they cross")
+        .point;
+    let nail = w
+        .building
+        .fasteners
+        .iter()
+        .find(|f| f.name == "nail_100")
+        .expect("a nail")
+        .clone();
+    w.fasten(above, below, touch, &nail).expect("fastened");
+    // Held by the structure's last node: a node of the far (second) pole, put in at the
+    // crossing, whose index in its own piece after the split is far smaller.
+    let (load, held, held_at) = {
+        let i = w.index(above).expect("built");
+        let s = &w.world.bodies[i].structure;
+        let held = s.node_count() - 1;
+        (i, held, s.position[held])
+    };
+    w.take_hold(ada, (load, held), held_at).expect("taken");
+    assert_eq!(w.carried(ada), Some(above));
+    // The nail lets go: pieces and the held node's place in its piece.
+    let (body, joint) = {
+        let i = w.index(above).expect("built");
+        let s = &w.world.bodies[i].structure;
+        let joint = (0..s.element_count())
+            .find(|&e| s.joint_ends(e).is_some())
+            .expect("a joint");
+        (i, joint)
+    };
+    let body_ref = &mut w.world.bodies[body];
+    body_ref.structure.sever(joint);
+    body_ref.solver.refactor(&body_ref.structure);
+    body_ref.wake();
+    let (piece, local) = {
+        let s = &w.world.bodies[body].structure;
+        let pieces = s.pieces();
+        let (k, l) = pieces
+            .iter()
+            .enumerate()
+            .find_map(|(k, p)| p.iter().position(|&n| n == held).map(|l| (k, l)))
+            .expect("the held node in a piece");
+        assert_eq!(k, 1, "the held node is on the far pole: {pieces:?}");
+        (k, l)
+    };
+    let _ = piece;
+    // Two steps: the first comes apart, the second would grip the stale node.
+    settle_wait(&mut w, ada, 2);
+    let carried = w.carried(ada).expect("still held, on its piece");
+    assert_ne!(carried, above, "the far pole is its own entity now");
+    let c = w.carrying.get(&ada).expect("carrying");
+    assert_eq!(c.node, local, "the hands on the renumbered held node");
+    // Clients were told follows the piece at once: the told grip names its load in the
+    // piece's node 0 frame, not the frame as it was (else they draw the hands on the
+    // other piece until the grip moves enough to be told again).
+    let told = w.told_grip(ada).expect("told of the grip");
+    assert_eq!(
+        told.load, carried,
+        "clients told of the piece the hands now hold, not the frame as it was"
+    );
+    let i = w.index(carried).expect("its piece");
+    let now = w.world.bodies[i].structure.position[local];
+    assert!(
+        (now - held_at).length() < 0.1,
+        "the hands' node is the held node, where it was: {now} vs {held_at}"
+    );
+    // And the hands go on holding its piece as they lift and settle it.
+    settle_wait(&mut w, ada, 30);
+    assert_eq!(w.carried(ada), Some(carried), "still held");
+    assert_eq!(
+        w.carrying.get(&ada).expect("carrying").node,
+        local,
+        "still on the same node"
+    );
 }
 
 #[test]

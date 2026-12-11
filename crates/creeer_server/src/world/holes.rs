@@ -2,7 +2,7 @@
 //! then a shaft a post stands in, then wider, sized so the ground loses exactly what was dug
 //! there, measured only where it grows (`creeer_terrain::dug`).
 
-use super::digging::{HOLE, Pit, REACH, WIDEST, spot};
+use super::digging::{HOLE, IN_HOLE, Pit, REACH, WIDEST, spot};
 use super::*;
 use creeer_terrain::dug::Field;
 
@@ -71,6 +71,9 @@ impl ServerWorld {
                 field.grown_for(want, (shape, false), (0.0, flat))
             }
         };
+        if own.is_some() {
+            self.unregister_brush(key, &hole(pit.centre, from));
+        }
         let edit = Edit::Dig(hole(pit.centre, t));
         let index = match own {
             Some(k) => {
@@ -89,6 +92,10 @@ impl ServerWorld {
             }
             (p.took, p.brush) = (took, Some((index, t)));
         }
+        // (A hole grown as wide as it grows leaves the ledger below, unregistered.)
+        if t < 3.0 - 1e-9 {
+            self.register_brush(key, edit.brush());
+        }
         // Grown as wide as it grows: what it could not take digs on in its floor, a new spot
         // (else every blow there measured it again, to cut nothing).
         if t >= 3.0 - 1e-9
@@ -97,7 +104,21 @@ impl ServerWorld {
             let floor = done.centre - done.centre.normalize() * (REACH + WIDEST);
             let mut next = Pit::new(floor, done.owed().max(0.0));
             next.heap = done.heap;
-            self.digging.pits.entry(spot(floor)).or_insert(next);
+            // A pit already in the floor spot takes the owed volume (the heap from the
+            // cut already holds that mass: dropping it would double-count it, in the
+            // ground and in the heap both), and the heap if it has none of its own.
+            match self.digging.pits.entry(spot(floor)) {
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    e.insert(next);
+                }
+                std::collections::btree_map::Entry::Occupied(mut e) => {
+                    let occupant = e.get_mut();
+                    occupant.volume += next.volume;
+                    if occupant.heap.is_none() {
+                        occupant.heap = next.heap;
+                    }
+                }
+            }
         }
         let (lo, hi) = edit.brush().bounds();
         self.world
@@ -114,11 +135,44 @@ impl ServerWorld {
         };
         let (lo, hi) = edit.brush().bounds();
         let (lo, hi) = (lo - WIDEST - 1.0, hi + WIDEST + 1.0);
-        !(edits.log()[k + 1..].iter()).any(|e| {
-            let (blo, bhi) = e.brush().bounds();
-            matches!(e, Edit::Fill(..)) && blo.cmple(hi).all() && bhi.cmpge(lo).all()
-        })
+        !edits.any_fill_after(k, lo, hi)
     }
+
+    /// Lists pit `key` in the spot cells its hole `brush` reaches (within a blow's
+    /// [`IN_HOLE`](super::digging::IN_HOLE) of it), where `spot_of` looks for it.
+    fn register_brush(&mut self, key: [i32; 3], brush: &Brush) {
+        for cell in brush_cells(brush) {
+            let list = self.digging.brush_cells.entry(cell).or_default();
+            if !list.contains(&key) {
+                list.push(key);
+            }
+        }
+    }
+
+    /// Undoes [`Self::register_brush`] for the brush a pit grew from, before it grows.
+    fn unregister_brush(&mut self, key: [i32; 3], brush: &Brush) {
+        for cell in brush_cells(brush) {
+            if let Some(list) = self.digging.brush_cells.get_mut(&cell) {
+                list.retain(|k| *k != key);
+            }
+        }
+    }
+}
+
+/// The spot cells a hole `brush` reaches within a blow's [`IN_HOLE`] of itself: where a
+/// blow landing there digs this pit (`spot_of`), without scanning every pit per blow.
+fn brush_cells(brush: &Brush) -> Vec<[i32; 3]> {
+    let (lo, hi) = brush.bounds();
+    let (lo, hi) = (spot(lo - IN_HOLE), spot(hi + IN_HOLE));
+    let mut cells = Vec::new();
+    for x in lo[0]..=hi[0] {
+        for y in lo[1]..=hi[1] {
+            for z in lo[2]..=hi[2] {
+                cells.push([x, y, z]);
+            }
+        }
+    }
+    cells
 }
 
 /// Where a hole at `centre` grown to `t` is measured: the box about its axis (its centre, its

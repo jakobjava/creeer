@@ -160,6 +160,98 @@ fn the_work_of_drawing_a_nail_is_booked_as_plastic_work() {
     );
 }
 
+/// A nail drawn 15 mm of its 20 mm and given a second nail at the same crossing: the fresh
+/// nail is undrawn, so the joint holds its full withdrawal again (plus the old nail's
+/// sliding share), and lets go only when the fresh nail too has drawn its 20 mm, 15 mm
+/// further on. (As it was, the pair held a tenth of one nail's withdrawal and let go 5 mm
+/// later: the fresh nail inherited the old nail's draw against the doubled withdrawal.)
+#[test]
+fn a_second_nail_at_a_drawn_joint_restores_its_hold() {
+    let mut b = StructureBuilder::new();
+    let a = b.node(DVec3::ZERO);
+    let n = b.node(DVec3::Y * BETWEEN);
+    let end = b.node(DVec3::Y * (BETWEEN + 1.0));
+    b.support(a, Support::Clamped);
+    b.support(
+        n,
+        Support::Custom {
+            translation: DVec3::ONE,
+            rotation: DVec3::ZERO,
+        },
+    );
+    b.support(end, Support::Clamped);
+    b.fasten(a, n, &NAIL);
+    b.beam(n, end, Section::solid_round(0.008), STEEL_S235);
+    for node in [a, n] {
+        b.mass(node, 1.0, DMat3::from_diagonal(DVec3::splat(1e-3)));
+    }
+    let mut s = b.build();
+    s.gravity = DVec3::ZERO;
+    let start = s.position[end];
+    let mut solver = ImplicitSolver::new(&s, Scheme::Newmark, DT, 1);
+    let rate = 0.002;
+    let mut tick = 0u64;
+    // Pull slowly until the nail has drawn 15 mm.
+    while s.elements[0].plastic[0] < 0.015 {
+        tick += 1;
+        #[allow(clippy::cast_precision_loss)]
+        let t = tick as f64 * DT;
+        s.position[end] = start + DVec3::Y * rate * t;
+        solver.step(&mut s);
+        assert!(!s.elements[0].broken, "out before it was refastened");
+        assert!(tick < 3_000, "never drawn 15 mm");
+    }
+    // A second nail driven there: the law of two, the joint refastened where it stands.
+    let two = JointLaw {
+        axial: 2.0 * NAIL.axial,
+        bearing: 2.0 * NAIL.bearing,
+        withdrawal: 2.0 * NAIL.withdrawal,
+        lateral: 2.0 * NAIL.lateral,
+        lateral_yield: 2.0 * NAIL.lateral_yield,
+        lateral_peak: 2.0 * NAIL.lateral_peak,
+        twist: 2.0 * NAIL.twist,
+        twist_yield: 2.0 * NAIL.twist_yield,
+        ..NAIL
+    };
+    s.refasten(0, &two);
+    solver.refactor(&s);
+    // Keep pulling: the most it holds now, and whether it is out past the old last slip.
+    let mut most = 0.0f64;
+    let mut out_at: Option<f64> = None;
+    let mut past_old_out = false;
+    for _ in 0..3_000 {
+        tick += 1;
+        #[allow(clippy::cast_precision_loss)]
+        let t = tick as f64 * DT;
+        s.position[end] = start + DVec3::Y * rate * t;
+        solver.step(&mut s);
+        most = most.max(s.carried()[0].along);
+        let drawn = s.elements[0].plastic[0];
+        if drawn >= NAIL.slip_at_failure + 0.001 {
+            past_old_out = true;
+        }
+        if s.elements[0].broken {
+            out_at = Some(drawn);
+            break;
+        }
+    }
+    assert!(
+        most > 0.8 * NAIL.withdrawal,
+        "after the second nail it holds {most:.0} N, one nail's withdrawal {} N",
+        NAIL.withdrawal
+    );
+    assert!(
+        past_old_out,
+        "still holding past the old nail's last slip {} m",
+        NAIL.slip_at_failure
+    );
+    let out = out_at.expect("out at last, with the fresh nail drawn out too");
+    assert!(
+        (0.030..=0.045).contains(&out),
+        "out at {out:.4} m drawn: the fresh nail's 20 mm past its driving at 15 mm"
+    );
+}
+
 /// A 2 m C24 board, 150 × 50 mm laid flat, nailed at five crossings 0.5 m apart to stringers
 /// held fast below (one nail each), its end pulled up by `force` (N) for three ticks (50 ms):
 /// how many nails let go in each tick of the next second.

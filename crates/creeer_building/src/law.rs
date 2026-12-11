@@ -105,11 +105,54 @@ fn bearing(a: &Side, b: &Side, at: &Placement, between: f64) -> (f64, f64, f64) 
     (strength, e * at.contact / between, a.damping.max(b.damping))
 }
 
+/// Whether a law the formulas made is one the solver can take (`JointLaw::equivalent`
+/// asserts exactly this): every stiffness and capacity positive and finite, the peak at or
+/// above the yield, failure at or past the peak's slip. A fastener or placement out of
+/// reason (a data pack nobody validated) is refused here instead.
+///
+/// # Errors
+/// If the law is not physical.
+fn physical(law: &JointLaw) -> Result<(), String> {
+    let values = [
+        law.axial,
+        law.bearing,
+        law.withdrawal,
+        law.lateral,
+        law.lateral_yield,
+        law.lateral_peak,
+        law.slip_at_peak,
+        law.slip_at_failure,
+        law.twist,
+        law.twist_yield,
+        law.interaction,
+        law.damping,
+    ];
+    let bad = values.iter().any(|v| !v.is_finite())
+        || law.axial <= 0.0
+        || law.bearing <= 0.0
+        || law.withdrawal <= 0.0
+        || law.lateral <= 0.0
+        || law.lateral_yield <= 0.0
+        || law.lateral_peak < law.lateral_yield
+        || law.slip_at_peak <= 0.0
+        || law.slip_at_failure < law.slip_at_peak
+        || law.twist <= 0.0
+        || law.twist_yield <= 0.0
+        || law.interaction <= 0.0
+        || law.damping < 0.0;
+    if bad {
+        return Err(format!("this joint cannot hold as made: {law:?}"));
+    }
+    Ok(())
+}
+
 /// The law of `count` dowels through `a` (head side) into `b`, `between` (m) apart on their
 /// axes, or why they cannot hold.
 ///
 /// # Errors
-/// If a dowel is too short to reach far enough into `b`.
+/// If a dowel is too short to reach far enough into `b`, or is out of reason (its size,
+/// slips or material past what the code's formulas mean, where they would make a law no
+/// solver can take).
 pub fn dowels(
     dowel: &Dowel,
     a: &Side,
@@ -117,6 +160,38 @@ pub fn dowels(
     at: &Placement,
     between: f64,
 ) -> Result<JointLaw, String> {
+    if !(dowel.diameter > 0.0 && dowel.length > 0.0 && dowel.strength > 0.0) {
+        return Err(format!(
+            "a dowel of {} m by {} m at {} Pa: sizes and strength must be positive",
+            dowel.diameter, dowel.length, dowel.strength
+        ));
+    }
+    if !dowel.driven && dowel.diameter >= 0.1 {
+        // Embedment (eq. 8.32) carries (1 − 0.01·d) with d in mm: past 100 mm it stops
+        // meaning anything, and the yield it feeds goes with it.
+        return Err(format!(
+            "a peg of {} mm: past the embedment formula's reach (100 mm)",
+            dowel.diameter * 1e3
+        ));
+    }
+    if !(dowel.peak_slip > 0.0 && dowel.failure_slip >= dowel.peak_slip) {
+        return Err(format!(
+            "slips {} m at its peak, {} m at failure: it must fail at or past its peak",
+            dowel.peak_slip, dowel.failure_slip
+        ));
+    }
+    for side in [a, b] {
+        if !(side.density > 0.0
+            && side.across > 0.0
+            && side.across_stiffness > 0.0
+            && side.thickness > 0.0)
+        {
+            return Err("a part no fastener can hold in: its wood is out of reason".into());
+        }
+    }
+    if !(at.count > 0 && at.contact > 0.0 && between > 0.0) {
+        return Err("no fasteners, no bearing or no distance between their axes".into());
+    }
     let d = dowel.diameter * 1e3;
     let t1 = a.thickness * 1e3;
     let t2 = (dowel.length - a.thickness).min(b.thickness) * 1e3;
@@ -177,7 +252,7 @@ pub fn dowels(
     // Turning: each fastener's slip at its radius, and its own diameter as the least arm.
     let arm2 = at.spread + n * dowel.diameter * dowel.diameter;
     let lateral_yield = n * yield_one;
-    Ok(JointLaw {
+    let law = JointLaw {
         axial,
         bearing: strength,
         withdrawal: n * withdrawal_one,
@@ -194,14 +269,44 @@ pub fn dowels(
         twist_yield: yield_one * arm2.sqrt() * n.sqrt(),
         interaction: if dowel.driven { 1.0 } else { 2.0 },
         damping,
-    })
+    };
+    physical(&law)?;
+    Ok(law)
 }
 
 /// The law of a lashing round `a` and `b`, `between` (m) apart on their axes: a clamp. Its
 /// turns press the members together with twice their tension each; they slip by friction on
 /// that, from the hand-drawn tension at first, up to the cord's strength as slipping draws it
 /// tight; pulled apart, the cord breaks.
-pub fn lashing(cord: &Lashing, a: &Side, b: &Side, at: &Placement, between: f64) -> JointLaw {
+///
+/// # Errors
+/// If the cord is out of reason (no turns, drawn past its strength or not at all, no
+/// friction, slips inverted), or the law it makes is not physical (`physical`).
+pub fn lashing(
+    cord: &Lashing,
+    a: &Side,
+    b: &Side,
+    at: &Placement,
+    between: f64,
+) -> Result<JointLaw, String> {
+    if cord.wraps == 0 {
+        return Err("a lashing of no turns holds nothing".into());
+    }
+    if !(cord.pretension > 0.0 && cord.pretension <= 1.0) {
+        return Err(format!(
+            "a lashing drawn to {} of its strength: by hand it is drawn partway, never past it",
+            cord.pretension
+        ));
+    }
+    if !(cord.friction > 0.0 && cord.area > 0.0 && cord.strength > 0.0 && cord.stiffness > 0.0) {
+        return Err("a cord with no friction, section, strength or stiffness holds nothing".into());
+    }
+    if !(cord.peak_slip > 0.0 && cord.failure_slip >= cord.peak_slip) {
+        return Err(format!(
+            "slips {} m at its peak, {} m at failure: it must fail at or past its peak",
+            cord.peak_slip, cord.failure_slip
+        ));
+    }
     let strands = 2.0 * f64::from(cord.wraps);
     let breaks = cord.strength * cord.area;
     let (strength, axial, damping) = bearing(a, b, at, between);
@@ -211,7 +316,7 @@ pub fn lashing(cord: &Lashing, a: &Side, b: &Side, at: &Placement, between: f64)
     let lateral_yield = cord.friction * strands * cord.pretension * breaks;
     let lateral_peak = cord.friction * strands * breaks;
     let radius2 = at.contact / std::f64::consts::PI;
-    JointLaw {
+    let law = JointLaw {
         axial,
         bearing: strength,
         withdrawal: strands * breaks,
@@ -224,5 +329,7 @@ pub fn lashing(cord: &Lashing, a: &Side, b: &Side, at: &Placement, between: f64)
         twist_yield: lateral_yield * radius2.sqrt(),
         interaction: 2.0,
         damping,
-    }
+    };
+    physical(&law)?;
+    Ok(law)
 }

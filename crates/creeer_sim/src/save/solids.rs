@@ -49,7 +49,7 @@ pub(super) fn solids_bytes(s: &SavedSolids) -> Vec<u8> {
     w.finish()
 }
 
-/// One saved spec: current layout from v19 (pith axis included); a v18 spec
+/// One saved spec: current layout from v20 (pith axis included); a v18/v19 spec
 /// ends at its revision and decodes with an empty axis (`from_spec` derives a
 /// recipe stem's axis from its rings).
 fn spec_from(
@@ -79,7 +79,7 @@ fn spec_from(
 }
 
 /// The solids from the section's bytes (`version` is the save's, for the
-/// spec layout: v19 carries pith axes, v18 does not).
+/// spec layout: v20 carries pith axes, v18/v19 do not).
 pub(super) fn solids_from(bytes: &[u8], version: u32) -> Result<SavedSolids, SaveError> {
     let mut r = Reader::new(bytes);
     let bodies = (0..r.count(8)?)

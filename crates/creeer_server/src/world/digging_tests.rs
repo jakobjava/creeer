@@ -18,7 +18,7 @@ fn wait(w: &mut ServerWorld, ada: EntityId, n: u32) {
 }
 
 /// Ada standing, holding the pickaxe (or nothing), and a point on the ground 1.2 m east of her.
-fn ada(pick: bool) -> (ServerWorld, EntityId, DVec3) {
+pub(super) fn ada(pick: bool) -> (ServerWorld, EntityId, DVec3) {
     let mut w = world();
     let ada = w.avatar_of("ada");
     wait(&mut w, ada, 60);
@@ -55,7 +55,7 @@ fn strike(w: &mut ServerWorld, ada: EntityId, at: DVec3) {
 }
 
 /// Every heap's mass (kg).
-fn heaps(w: &ServerWorld) -> f64 {
+pub(super) fn heaps(w: &ServerWorld) -> f64 {
     (w.items.laid.values())
         .filter(|(i, ..)| matches!(i, Item::Bulk(_)))
         .map(|(i, ..)| i.mass())
@@ -93,6 +93,65 @@ fn a_picks_blow_lays_a_heap_of_the_ground_it_broke() {
     strike(&mut w, ada, at);
     assert_eq!(w.items.laid.len(), 1);
     assert!(heaps(&w) > 1.9 * mass);
+}
+
+/// A hole dug as wide as it grows leaves what its last blow owed (beyond the widest
+/// brush) to a new pit in its floor. If a pit already occupies that floor spot, the owed
+/// volume is merged into it, not dropped: the heap already holds that mass, so ground
+/// ledger and heap must agree (mass closure over cut + owed).
+#[test]
+fn a_maxed_hole_passes_its_owed_volume_to_an_occupied_floor_spot() {
+    let (mut w, ada, at) = ada(true);
+    // One ground throughout: a mound of soil (as in the 10,000-blow test).
+    let soil = w.terrain.planet().geology.rocks.rock("soil").unwrap();
+    let density = w.terrain.planet().geology.rocks.rocks[usize::from(soil)].density;
+    let up = at.normalize();
+    w.terrain.edit(Edit::Fill(
+        Brush::Sphere {
+            center: at,
+            radius: 2.5,
+        },
+        soil,
+    ));
+    let on = w.ground_under(at + up * 3.0);
+    // The occupant: a pit already sitting where the maxed hole's floor pit will land.
+    let floor = on - up * (REACH + WIDEST);
+    w.digging.pits.insert(spot(floor), Pit::new(floor, 0.0));
+    let swing = creeer_sim::strike::swing(&w.tools[0]);
+    // Dig the hole to its widest (the pit leaves the ledger at the transition).
+    let mut blows = 0;
+    loop {
+        w.dig(ada, on, (&swing, Some(0)));
+        blows += 1;
+        if !w.digging.pits.contains_key(&spot(on)) {
+            break;
+        }
+        assert!(blows < 6000, "the hole never maxed out");
+    }
+    let occupant = w
+        .digging
+        .pits
+        .get(&spot(floor))
+        .expect("the floor pit that took the owed volume");
+    assert!(
+        occupant.owed() > 0.0,
+        "the transition's owed volume vanished: {} m³ held, {} heap",
+        occupant.owed(),
+        occupant.heap.is_some()
+    );
+    assert!(
+        occupant.heap.is_some(),
+        "the occupant did not adopt the heap"
+    );
+    let owed: f64 = w.digging.pits.values().map(super::Pit::owed).sum();
+    let mass = heaps(&w);
+    let closure = mass - density * (w.digging.cut + owed);
+    assert!(
+        closure.abs() < 1e-9 * mass,
+        "{closure} kg of {mass} (cut {}, owed {owed}, {} blows)",
+        w.digging.cut,
+        blows
+    );
 }
 
 #[test]
