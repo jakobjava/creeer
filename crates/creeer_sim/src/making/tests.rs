@@ -1,19 +1,11 @@
-//! Making by hand (ADR-0030): a blow knaps chert to a sharp flake and crumbles granite, mass
-//! kept exactly; a weak blow bruises; bark peels as the branch's loss; a head bound to a haft
-//! swings as the parts say; a steel axe made of its parts swings as the catalogue's measured one.
+//! Making by hand (ADR-0030): a worked face leaves a stone its edge (chert flakes
+//! keen, granite crumbles edgeless); bark peels as the branch's loss; a head bound
+//! to a haft swings as the parts say; a steel axe made of its parts swings as the
+//! catalogue's measured one.
 
 use super::*;
 use crate::strike;
 use crate::tools::Recipe;
-
-const CHERT: Breaks = Breaks {
-    grain: 1e-5,
-    fracture_energy: 32.0,
-};
-const GRANITE: Breaks = Breaks {
-    grain: 3e-3,
-    fracture_energy: 45.0,
-};
 
 fn stone(material: &str, density: f64) -> Piece {
     Piece::solid(
@@ -25,49 +17,104 @@ fn stone(material: &str, density: f64) -> Piece {
     )
 }
 
-fn mass(b: &Broken) -> f64 {
-    match b {
-        Broken::Flake(p) => p.mass(),
-        Broken::Grit(g) => g.mass,
-    }
-}
-
-#[test]
-fn a_hard_blow_knaps_chert_to_a_sharp_flake_and_keeps_the_mass() {
-    let mut core = stone("chert", 2600.0);
-    let before = core.mass();
-    let flake = knap(&mut core, &CHERT, 20.0).expect("a flake");
-    assert!((core.mass() + mass(&flake) - before).abs() < 1e-12 * before);
-    let Broken::Flake(f) = flake else {
-        panic!("chert flakes")
-    };
-    let long = f.form.extents()[0];
-    assert!((0.03..0.06).contains(&long), "a flake {long} m long");
-    let edge = f.edge.unwrap();
-    assert!((edge.radius - 5e-6).abs() < 1e-12, "half a grain");
-    assert!((edge.angle - FLAKE_ANGLE).abs() < 1e-12);
-    assert!(
-        core.edge.is_some_and(|e| e.angle == CORE_ANGLE),
-        "the core keeps an edge"
+/// One 20 J chip blow on a lump of `mat`, through the shared contact
+/// path (the server's chip, at sim level): the solid after, and the
+/// material's grain (m) as the server resolves it (law, else geology).
+fn chipped(mat: &str) -> (crate::solid::SolidBody, f64) {
+    use crate::items::kit::Densities;
+    use crate::solid::{FaceSurface, SolidBase, SolidBody};
+    let densities = Densities::from_data(&creeer_data::Data::base()).unwrap();
+    let law = densities.law(mat).unwrap();
+    let grain = law
+        .grain_size
+        .unwrap_or_else(|| densities.breaks(mat).map_or(0.0, |b| b.grain));
+    let mut solid = SolidBody::from_base(
+        SolidBase::Lump {
+            half: DVec3::splat(0.06),
+            surface: FaceSurface::Natural,
+        },
+        mat,
+        densities.of(mat).unwrap(),
+        None,
     );
+    let hit = solid
+        .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .unwrap();
+    crate::solid::work::apply_contact(
+        &mut solid,
+        &law,
+        hit,
+        &crate::solid::work::Contact {
+            profile: crate::items::ContactProfile::Blunt { tip_radius: 0.015 },
+            hardness_pa: 12.0e9,
+            friction: 0.5,
+            aim_dir: DVec3::NEG_X,
+            edge_dir: DVec3::Y,
+            energy_j: 20.0,
+            impulse_n_s: 0.0,
+        },
+    )
+    .unwrap();
+    (solid, grain)
 }
 
 #[test]
-fn the_same_blow_crumbles_granite() {
-    let mut core = stone("granite", 2650.0);
-    let before = core.mass();
-    let grit = knap(&mut core, &GRANITE, 20.0).expect("something comes off");
-    assert!(matches!(grit, Broken::Grit(_)), "coarse grains crumble");
-    assert!((core.mass() + mass(&grit) - before).abs() < 1e-12 * before);
-    assert!(core.edge.is_none());
-}
-
-#[test]
-fn a_weak_blow_only_bruises() {
-    let mut core = stone("chert", 2600.0);
-    let before = core.clone();
-    assert!(knap(&mut core, &CHERT, 0.05).is_none());
-    assert_eq!(core, before);
+fn a_worked_face_leaves_a_core_edge_and_thin_stone_a_flake_edge() {
+    use crate::solid::{FaceSurface, SolidBase, SolidBody};
+    // Chert after a chip: the steep core edge where the flake came off,
+    // its radius half the grain (5 µm at chert's 10 µm grains).
+    let (core, grain) = chipped("chert");
+    let edge = edge_of(&core, grain).expect("the core's edge");
+    assert!((edge.angle - CORE_ANGLE).abs() < 1e-12, "{}", edge.angle);
+    assert!(
+        (edge.radius - 5e-6).abs() < 1e-12,
+        "half a grain: {}",
+        edge.radius
+    );
+    assert!(
+        edge.length > 0.0 && edge.length < 0.4,
+        "patched edge {}",
+        edge.length
+    );
+    // The same blow on granite: grains too coarse for the margin — the
+    // face crumbled, no edge (the server lays that chip as grit).
+    let (rock, grain) = chipped("granite");
+    assert!(
+        edge_of(&rock, grain).is_none(),
+        "crumbled granite holds no edge"
+    );
+    // A thin stone carries the keen flake margin along its length.
+    let flake = SolidBody::from_base(
+        SolidBase::Lump {
+            half: DVec3::new(0.025, 0.020, 0.005),
+            surface: FaceSurface::Natural,
+        },
+        "chert",
+        2580.0,
+        None,
+    );
+    let edge = edge_of(&flake, 1e-5).expect("the flake's edge");
+    assert!((edge.angle - FLAKE_ANGLE).abs() < 1e-12, "{}", edge.angle);
+    assert!(
+        (edge.length - 0.05).abs() < 1e-12,
+        "its length {}",
+        edge.length
+    );
+    // A virgin chunky stone has no edge yet.
+    let virgin = SolidBody::from_base(
+        SolidBase::Lump {
+            half: DVec3::splat(0.06),
+            surface: FaceSurface::Natural,
+        },
+        "chert",
+        2580.0,
+        None,
+    );
+    assert!(edge_of(&virgin, 1e-5).is_none());
+    // The piece form of a solid carries the same mass and edge.
+    let piece = piece_of(&flake, 1e-5);
+    assert!((piece.mass() - flake.mass()).abs() < 1e-12 * flake.mass());
+    assert!(piece.edge.is_some_and(|e| e.angle == FLAKE_ANGLE));
 }
 
 #[test]
@@ -229,11 +276,28 @@ fn a_stone_in_the_fist_swings_harder_than_a_pebble_and_softer_than_an_axe() {
 #[test]
 fn what_a_blow_leaves_is_named_by_its_shape() {
     use crate::items::kit::word;
-    let mut core = stone("chert", 2600.0);
+    let core = stone("chert", 2600.0);
     assert_eq!(word(&Item::Piece(core.clone(), Vec::new())), "stone");
-    let Some(Broken::Flake(flake)) = knap(&mut core, &CHERT, 20.0) else {
-        panic!("a flake")
-    };
+    // A flake as a chip gives it (keen edge), its core after (steep edge):
+    // the word follows the edge's angle, as edge_of derives it.
+    let mut flake = Piece::solid(
+        "chert",
+        2580.0,
+        Form::Lump {
+            size: DVec3::new(0.044, 0.035, 0.009),
+        },
+    );
+    flake.edge = Some(Edge {
+        angle: FLAKE_ANGLE,
+        length: 0.044,
+        radius: 5e-6,
+    });
+    let mut core = core;
+    core.edge = Some(Edge {
+        angle: CORE_ANGLE,
+        length: 0.035,
+        radius: 5e-6,
+    });
     assert_eq!(word(&Item::Piece(flake.clone(), Vec::new())), "flake");
     assert_eq!(word(&Item::Piece(core, Vec::new())), "worked stone");
     let haft = Piece::solid(

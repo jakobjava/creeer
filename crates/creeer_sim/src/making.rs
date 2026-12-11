@@ -1,32 +1,22 @@
-//! Making by hand (G1.6d, ADR-0030): what a blow breaks off a stone, bark stripped from a branch,
-//! and a head bound to a haft. No recipe: each is physics on the pieces as they are, so the same
-//! blow knaps chert to a sharp edge and crumbles granite.
-//!
-//! **A blow breaks a brittle piece** (a rock with `Breaks`). A share of the blow's energy goes
-//! into new crack surface at the rock's fracture energy G_c; the flake is as long as that surface
-//! allows (two faces of about L × 0.8 L), a fifth as thick. Where the rock's grains are coarser
-//! than a tenth of the flake's thickness, the flake crumbles to grit; else it comes off whole,
-//! its margin a feather edge, and the core keeps a steeper edge where it came from. No edge is
-//! sharper than half a grain: obsidian's are nanometres, chert's microns, granite's a millimetre.
+//! Making by hand (G1.6d, ADR-0030): a stone's edge worked out from its shape, bark
+//! stripped from a branch, and a head bound to a haft. No recipe: each is physics on
+//! the pieces as they are. (Brittle stone is chipped through the generic contact
+//! path since W3-5 — energy into crack surface at the law's fracture energy, the
+//! flake a fifth as thick as long, crumbling where grains are coarser than a tenth
+//! of that thickness — what remains here is edge derivation, bark and binding.)
+//! No edge is sharper than half a grain: obsidian's are nanometres, chert's microns,
+//! granite's a millimetre.
 //!
 //! **Bark** peels off a fresh branch by hand as a strip of inner bark (bast), its mass the
 //! branch's loss. **Binding** sets a head across a haft's end and winds a strip about the joint;
 //! what it holds is the strip's strength times its wraps and friction, and a head wedged into
 //! the haft's split end the wood's bearing across its grain besides (G2.3, `bind_split`).
 
-use crate::items::{Assembly, Bulk, Edge, Form, Item, Part, Piece};
+use crate::items::{Assembly, Edge, Form, Item, Part, Piece};
 use crate::solid::{FaceSurface, SolidBody};
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_terrain::geology::rocks::Breaks;
 use std::f64::consts::PI;
-
-/// The share of a blow's energy that goes into new crack surface. Calibrated: a 20 J
-/// hard-hammer blow on chert takes off a flake about 4 cm long, as experimental knapping's
-/// hard-hammer flakes are; the rest goes into motion, heat and sound.
-pub const INTO_CRACKS: f64 = 0.005;
-/// The smallest flake that comes off (m): a blow too weak for it only bruises.
-pub const SMALLEST_FLAKE: f64 = 0.005;
 /// A flake's margin's angle (rad, measured flakes' edges 20–45°) and a core's after flaking (60–80°).
 pub const FLAKE_ANGLE: f64 = 30.0 * PI / 180.0;
 pub const CORE_ANGLE: f64 = 70.0 * PI / 180.0;
@@ -118,76 +108,6 @@ pub const BARK: f64 = 0.0015;
 const PEELS_FROM: f64 = 0.006;
 /// Bark on bark and wood, wound and pulled tight: friction.
 const FRICTION: f64 = 0.5;
-
-/// What a blow broke off.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Broken {
-    /// A flake, with its edge.
-    Flake(Piece),
-    /// Grit: the rock crumbled.
-    Grit(Bulk),
-}
-
-/// A blow of `energy` (J) on brittle `piece` (a rock that `breaks`): what comes off, if anything;
-/// the piece shrinks by it and keeps an edge where it came from.
-pub fn knap(piece: &mut Piece, breaks: &Breaks, energy: f64) -> Option<Broken> {
-    let area = INTO_CRACKS * energy / breaks.fracture_energy;
-    let long = piece.form.extents()[0];
-    let length = (area / 1.6).sqrt().min(0.6 * long);
-    if length < SMALLEST_FLAKE {
-        return None;
-    }
-    let size = DVec3::new(length, 0.8 * length, 0.2 * length);
-    let mut volume = Form::Lump { size }.volume();
-    // At most a third of what is left at a blow.
-    volume = volume.min(piece.form.volume() / 3.0);
-    let scale = det::cbrt((piece.form.volume() - volume) / piece.form.volume());
-    let mass = piece.density * volume;
-    piece.form = scaled(piece.form, scale);
-    let size = size * det::cbrt(volume / Form::Lump { size }.volume());
-    let radius = (0.5 * breaks.grain).max(SHARPEST);
-    let crumbles = breaks.grain > 0.1 * size.z;
-    if !crumbles {
-        let rim = PI * 0.5 * (piece.form.extents()[0] + piece.form.extents()[1]);
-        let had = piece.edge.map_or(0.0, |e| e.length);
-        piece.edge = Some(Edge {
-            angle: CORE_ANGLE,
-            length: (had + size.y).min(rim),
-            radius,
-        });
-    }
-    Some(if crumbles {
-        Broken::Grit(Bulk {
-            mass,
-            composition: vec![(piece.material.clone(), 1.0)],
-            temperature: 288.15,
-            specific_heat: 800.0,
-            grain: breaks.grain,
-            // Loose grit packs to about 60 % solid.
-            bulk_density: 0.6 * piece.density,
-        })
-    } else {
-        let mut flake = Piece::solid(&piece.material, piece.density, Form::Lump { size });
-        flake.edge = Some(Edge {
-            angle: FLAKE_ANGLE,
-            length: size.x,
-            radius,
-        });
-        Broken::Flake(flake)
-    })
-}
-
-fn scaled(form: Form, s: f64) -> Form {
-    match form {
-        Form::Block { size } => Form::Block { size: size * s },
-        Form::Lump { size } => Form::Lump { size: size * s },
-        Form::Ball { radius } => Form::Ball { radius: radius * s },
-        Form::Rod { radius, length } => Form::Rod {
-            radius: radius * s,
-            length: length * s,
-        },
-    }
-}
 
 /// Bark peeled from `branch` (a rod of wood, fresh) as a strip of `bast` (its id and density):
 /// the branch thinner by the strip's mass. None if it is no rod or too thin to peel.

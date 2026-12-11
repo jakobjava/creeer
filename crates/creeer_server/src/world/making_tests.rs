@@ -413,7 +413,7 @@ fn a_made_axe_whose_binding_gives_comes_apart() {
 }
 
 #[test]
-fn a_flake_lying_where_it_fell_binds_onto_a_stick_and_a_strip_is_no_head() {
+fn a_flake_left_by_a_blow_binds_onto_a_stick_and_a_strip_is_no_head() {
     let (mut w, ada, east) = ada();
     // A flake knapped off a chert core: it lies on the ground (laid, not a body).
     let core = put_down(
