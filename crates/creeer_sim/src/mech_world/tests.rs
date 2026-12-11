@@ -346,7 +346,7 @@ fn degenerate_mech_specs_are_refused() {
         length: -1.0,
     };
     let mut restored = MechWorld::new();
-    restored.restore(vec![bad], Vec::new(), 10, 10, 7);
+    restored.restore(vec![bad], Vec::new(), 10, 10, 7, Vec::new());
     assert!(
         restored.part(a).is_none(),
         "degenerate restored axle dropped"

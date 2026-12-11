@@ -19,8 +19,8 @@ mod work;
 
 pub use solver::MechWorld;
 pub use types::{
-    BeltLink, BodyProbe, CamStrike, HostPose, MechId, MechKind, MechPart, MechReaction, MountHost,
-    SawHit, StepContext, StepOutput,
+    BeltLink, BodyProbe, CamStrike, ElemKey, ElemState, HostPose, MechId, MechKind, MechPart,
+    MechReaction, MountHost, SawHit, StepContext, StepOutput,
 };
 pub use work::{
     CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, cam_phase, crank_torque,

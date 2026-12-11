@@ -3,6 +3,8 @@
 //! **Version 20** (G3.1): as 19, plus each `SOLI` spec's trailing external bonds (ADR-0059).
 //! **Version 19**: as 18, plus a joint's batches of fasteners in `WRLD` (each batch's withdrawal and the joint's draw when it was driven: driven into a drawn joint it is undrawn, and a save must resume it so; before, one batch drawn from the start).
 //! **Version 21**: as 20, plus each stem solid's pith axis in `SOLI` (older specs derive it).
+//! **Version 22**: as 21, plus each `MECH` element's drivetrain state trailing the section
+//! (twist/grip/carried/flow by element key; older `MECH` sections end at the revision).
 //! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the `SolidCut::Plane`
 //! extent encoding change, ADR-0052).
@@ -55,7 +57,7 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

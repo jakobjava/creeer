@@ -138,6 +138,7 @@ fn mech_scene() -> Save {
         next_id: 13,
         next_belt: 4,
         revision: 41,
+        elem_state: Vec::new(),
     };
     save
 }

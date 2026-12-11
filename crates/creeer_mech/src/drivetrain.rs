@@ -252,6 +252,38 @@ impl Drivetrain {
         self.grip[element]
     }
 
+    /// An element's twist (rad): a shaft's elastic wind-up, a gear's place in its play.
+    pub fn twist(&self, element: usize) -> f64 {
+        self.twist[element]
+    }
+
+    /// Sets an element's twist (rad), as a shaft is rebuilt from kept state: plain
+    /// assignment, like [`Drivetrain::set_torque`] (no ledger booking; a rebuilt
+    /// drivetrain starts a fresh ledger either way).
+    pub fn set_twist(&mut self, element: usize, twist: f64) {
+        self.twist[element] = twist;
+    }
+
+    /// Sets a friction element's grip, as it is rebuilt from kept state.
+    pub fn set_grip(&mut self, element: usize, grip: Grip) {
+        self.grip[element] = grip;
+    }
+
+    /// Which way power flowed through an element last step.
+    pub fn flow(&self, element: usize) -> Flow {
+        self.flow[element]
+    }
+
+    /// Sets which way power flows through an element, as it is rebuilt from kept state.
+    pub fn set_flow(&mut self, element: usize, flow: Flow) {
+        self.flow[element] = flow;
+    }
+
+    /// Sets the torque an element carried last step (N·m), as it is rebuilt from kept state.
+    pub fn set_carried(&mut self, element: usize, carried: f64) {
+        self.carried[element] = carried;
+    }
+
     /// The torque an element carried last step (N·m): what its first node drove it with (the
     /// opposite of its torque on that node), for a gear, belt, clutch, brake, bearing or shaft.
     pub fn carried(&self, element: usize) -> f64 {

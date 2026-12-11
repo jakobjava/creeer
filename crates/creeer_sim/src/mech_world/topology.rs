@@ -2,7 +2,7 @@
 //! Rebuilt only when mechanical topology changes (`dirty == true`), preserving shaft angular
 //! speeds and handling jammed cyclic gear meshes safely without singular constraints.
 
-use super::types::{BeltLink, MechId, MechKind, MechPart, MountHost};
+use super::types::{BeltLink, ElemKey, ElemState, MechId, MechKind, MechPart, MountHost};
 use creeer_mech::{Drivetrain, Element, HOUSING, Node, belt_capacity};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
@@ -32,6 +32,9 @@ pub(super) struct Island {
     pub(super) axle_brake: BTreeMap<MechId, usize>,
     pub(super) belt_elem: BTreeMap<u32, usize>,
     pub(super) host: MountHost,
+    /// Stable key of each drivetrain element, by element index: rebuilds and saves
+    /// carry twist/grip/carried/flow over by key (mech #5).
+    pub(super) elem_keys: Vec<ElemKey>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -65,11 +68,37 @@ impl Edge {
     }
 }
 
-/// Discovers connected shaft islands and builds their [`Drivetrain`]s, preserving current speeds.
+/// The live element state of built islands, by [`ElemKey`], for the next rebuild or a save.
+pub(super) fn island_states(islands: &[Island]) -> Vec<ElemState> {
+    let mut out = Vec::new();
+    for island in islands {
+        for (i, &key) in island.elem_keys.iter().enumerate() {
+            out.push(ElemState {
+                key,
+                twist: island.drivetrain.twist(i),
+                carried: island.drivetrain.carried(i),
+                grip: island.drivetrain.grip(i),
+                flow: island.drivetrain.flow(i),
+            });
+        }
+    }
+    out
+}
+
+/// Discovers connected shaft islands and builds their [`Drivetrain`]s, preserving current
+/// speeds and every element's twist/grip state matched by [`ElemKey`] from `old` (the
+/// islands being replaced) and `pending` (state restored from a save).
 pub(super) fn rebuild_islands(
     parts: &BTreeMap<MechId, MechPart>,
     belts: &BTreeMap<u32, BeltLink>,
+    old: &[Island],
+    pending: &[ElemState],
 ) -> Vec<Island> {
+    let mut state: BTreeMap<ElemKey, ElemState> =
+        island_states(old).into_iter().map(|s| (s.key, s)).collect();
+    for s in pending {
+        state.insert(s.key, *s);
+    }
     let axles: Vec<MechId> = parts
         .values()
         .filter(|p| p.kind.is_axle())
@@ -112,7 +141,7 @@ pub(super) fn rebuild_islands(
             }
         }
         comp.sort_unstable();
-        islands.push(build_island(parts, &comp, &inertia, &edges));
+        islands.push(build_island(parts, &comp, &inertia, &edges, &state));
     }
     islands
 }
@@ -246,11 +275,13 @@ fn build_island(
     comp: &[MechId],
     inertia: &BTreeMap<MechId, f64>,
     edges: &[Edge],
+    state: &BTreeMap<ElemKey, ElemState>,
 ) -> Island {
     let mut dt = Drivetrain::new();
     let mut axle_node = BTreeMap::new();
     let mut axle_brake = BTreeMap::new();
     let mut belt_elem = BTreeMap::new();
+    let mut elem_keys: Vec<ElemKey> = Vec::new();
     let comp_set: BTreeSet<MechId> = comp.iter().copied().collect();
     let host = comp
         .iter()
@@ -267,11 +298,13 @@ fn build_island(
             viscous: BEARING_VISCOUS,
             coulomb: BEARING_COULOMB,
         });
+        elem_keys.push(ElemKey::Bearing(id));
         let brake_idx = dt.add(Element::Clutch {
             a: node,
             b: HOUSING,
             capacity: 0.0,
         });
+        elem_keys.push(ElemKey::Brake(id));
         axle_node.insert(id, node);
         axle_brake.insert(id, brake_idx);
     }
@@ -295,6 +328,7 @@ fn build_island(
                         stiffness: SHAFT_STIFFNESS,
                         damping: SHAFT_DAMPING,
                     });
+                    elem_keys.push(ElemKey::Shaft(key.0, key.1));
                 } else {
                     dt.add(Element::Gear {
                         a: na,
@@ -303,6 +337,7 @@ fn build_island(
                         efficiency: 0.99,
                         backlash: 0.0,
                     });
+                    elem_keys.push(ElemKey::Gear(key.0, key.1));
                 }
             }
             Edge::Gear { ratio, .. } => {
@@ -319,6 +354,7 @@ fn build_island(
                     efficiency: 0.96,
                     backlash: 0.01,
                 });
+                elem_keys.push(ElemKey::Gear(key.0, key.1));
             }
             Edge::Belt {
                 belt_id,
@@ -333,8 +369,18 @@ fn build_island(
                     efficiency: 0.94,
                     capacity,
                 });
+                elem_keys.push(ElemKey::Belt(belt_id));
                 belt_elem.insert(belt_id, elem);
             }
+        }
+    }
+    // Carry each kept element's twist/grip/carried/flow into its rebuilt element.
+    for (i, key) in elem_keys.iter().enumerate() {
+        if let Some(s) = state.get(key) {
+            dt.set_twist(i, s.twist);
+            dt.set_grip(i, s.grip);
+            dt.set_flow(i, s.flow);
+            dt.set_carried(i, s.carried);
         }
     }
     Island {
@@ -343,5 +389,6 @@ fn build_island(
         axle_brake,
         belt_elem,
         host,
+        elem_keys,
     }
 }

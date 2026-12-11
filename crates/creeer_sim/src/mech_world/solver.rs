@@ -2,7 +2,8 @@
 
 use super::topology::{BRAKE_CAPACITY, Island, rebuild_islands};
 use super::types::{
-    BeltLink, HostPose, MechId, MechPart, MechReaction, MountHost, StepContext, StepOutput,
+    BeltLink, ElemState, HostPose, MechId, MechPart, MechReaction, MountHost, StepContext,
+    StepOutput,
 };
 use super::work::gather_work;
 use creeer_math::glam::DVec3;
@@ -19,6 +20,8 @@ pub struct MechWorld {
     pub(super) next_belt: u32,
     pub(super) islands: Vec<Island>,
     pub(super) dirty: bool,
+    /// Element state restored from a save, applied at the next island rebuild.
+    pub(super) pending_elem: Vec<ElemState>,
     /// Monotonic counter incremented on topology/brake/hook edits (for delta network sync).
     pub revision: u64,
 }
@@ -57,7 +60,9 @@ impl MechWorld {
     ) -> StepOutput {
         self.update_world_poses(&host_pose);
         if self.dirty {
-            self.islands = rebuild_islands(&self.parts, &self.belts);
+            self.islands =
+                rebuild_islands(&self.parts, &self.belts, &self.islands, &self.pending_elem);
+            self.pending_elem.clear();
             self.dirty = false;
         }
         let mut out = StepOutput::default();

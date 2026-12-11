@@ -168,6 +168,36 @@ pub struct HostPose {
     pub angular_velocity: DVec3,
 }
 
+/// Which element of a rebuilt drivetrain this is, stable across rebuilds and saves:
+/// a shaft/gear between two axles (ids in increasing order), a belt by its link id, or
+/// an axle's own bearing/brake. Drivetrain state is carried over by this key, so an
+/// unrelated edit or a save load never resets a running machine's twists and grips.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ElemKey {
+    /// Compliant coupling between axles `a` and `b` (`a < b`).
+    Shaft(u32, u32),
+    /// Gear mesh between axles `a` and `b` (`a < b`).
+    Gear(u32, u32),
+    /// Friction belt link id.
+    Belt(u32),
+    /// Bearing of axle.
+    Bearing(u32),
+    /// Brake clutch of axle.
+    Brake(u32),
+}
+
+/// One element's live drivetrain state, kept across rebuilds and save/load (mech #5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ElemState {
+    pub key: ElemKey,
+    /// Shaft twist / gear place-in-play (rad).
+    pub twist: f64,
+    /// Torque carried last step (N·m).
+    pub carried: f64,
+    pub grip: creeer_mech::Grip,
+    pub flow: creeer_mech::Flow,
+}
+
 /// Live world pose and velocity of a rigid body hooked to a winch or beneath a cam/saw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BodyProbe {

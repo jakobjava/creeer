@@ -5,9 +5,10 @@
 //! engagements are input, not world state, and are not kept.
 
 use super::SaveError;
-use crate::mech_world::{BeltLink, MechKind, MechPart, MountHost};
+use crate::mech_world::{BeltLink, ElemKey, ElemState, MechKind, MechPart, MountHost};
 use creeer_math::codec::{DecodeError, Reader, Writer};
 use creeer_math::glam::DVec3;
+use creeer_mech::{Flow, Grip};
 
 /// The mechanical world of a save, as [`crate::mech_world::MechWorld::snapshot`] gives it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,6 +18,8 @@ pub struct SavedMech {
     pub next_id: u32,
     pub next_belt: u32,
     pub revision: u64,
+    /// Per-element drivetrain state (mech #5); empty in saves written before it existed.
+    pub elem_state: Vec<ElemState>,
 }
 
 impl SavedMech {
@@ -198,6 +201,44 @@ fn get_part(r: &mut Reader<'_>) -> Result<MechPart, DecodeError> {
     })
 }
 
+fn grip_code(g: Grip) -> u8 {
+    match g {
+        Grip::Stuck => 0,
+        Grip::Slipping(1) => 1,
+        Grip::Slipping(_) => 2,
+        Grip::Meshed(1) => 3,
+        Grip::Meshed(_) => 4,
+        Grip::Free => 5,
+    }
+}
+
+fn grip_from(code: u8) -> Grip {
+    match code {
+        1 => Grip::Slipping(1),
+        2 => Grip::Slipping(-1),
+        3 => Grip::Meshed(1),
+        4 => Grip::Meshed(-1),
+        5 => Grip::Free,
+        _ => Grip::Stuck,
+    }
+}
+
+fn flow_code(f: Flow) -> u8 {
+    match f {
+        Flow::Forward => 0,
+        Flow::Backward => 1,
+        Flow::Neutral => 2,
+    }
+}
+
+fn flow_from(code: u8) -> Flow {
+    match code {
+        1 => Flow::Backward,
+        2 => Flow::Neutral,
+        _ => Flow::Forward,
+    }
+}
+
 /// The mech section's bytes.
 pub(super) fn mech_bytes(m: &SavedMech) -> Vec<u8> {
     let mut w = Writer::new();
@@ -217,6 +258,26 @@ pub(super) fn mech_bytes(m: &SavedMech) -> Vec<u8> {
     w.u32(m.next_id);
     w.u32(m.next_belt);
     w.u64(m.revision);
+    // Trailing element state (mech #5): tags 0..4 = shaft, gear, belt, bearing, brake,
+    // with their axle/link ids. Readers of older saves find nothing trailing and keep
+    // the defaults; the section version is the save's global version.
+    w.varint(m.elem_state.len() as u64);
+    for s in &m.elem_state {
+        let (tag, a, b) = match s.key {
+            ElemKey::Shaft(a, b) => (0, a, b),
+            ElemKey::Gear(a, b) => (1, a, b),
+            ElemKey::Belt(id) => (2, id, 0),
+            ElemKey::Bearing(id) => (3, id, 0),
+            ElemKey::Brake(id) => (4, id, 0),
+        };
+        w.u8(tag);
+        w.u32(a);
+        w.u32(b);
+        w.f64(s.twist);
+        w.f64(s.carried);
+        w.u8(grip_code(s.grip));
+        w.u8(flow_code(s.flow));
+    }
     w.finish()
 }
 
@@ -241,12 +302,41 @@ pub(super) fn mech_from(bytes: &[u8]) -> Result<SavedMech, SaveError> {
     let next_id = r.u32()?;
     let next_belt = r.u32()?;
     let revision = r.u64()?;
-    r.end()?;
+    // Older saves end here; newer ones trail the element state (mech #5).
+    let mut elem_state = Vec::new();
+    if r.remaining() > 0 {
+        let n = r.count(24)?;
+        for _ in 0..n {
+            let tag = r.u8()?;
+            let a = r.u32()?;
+            let b = r.u32()?;
+            let key = match tag {
+                0 => ElemKey::Shaft(a, b),
+                1 => ElemKey::Gear(a, b),
+                2 => ElemKey::Belt(a),
+                3 => ElemKey::Bearing(a),
+                _ => ElemKey::Brake(a),
+            };
+            let twist = r.f64()?;
+            let carried = r.f64()?;
+            let grip = grip_from(r.u8()?);
+            let flow = flow_from(r.u8()?);
+            elem_state.push(ElemState {
+                key,
+                twist,
+                carried,
+                grip,
+                flow,
+            });
+        }
+        r.end()?;
+    }
     Ok(SavedMech {
         parts,
         belts,
         next_id,
         next_belt,
         revision,
+        elem_state,
     })
 }
