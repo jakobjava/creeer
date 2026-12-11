@@ -280,20 +280,21 @@ fn body_at(
 #[test]
 fn a_solid_part_in_the_slot_fills_it() {
     let (_, slot, _) = staked();
-    let spec = creeer_sim::solid::codec::SolidSpec {
-        base: creeer_sim::solid::SolidBase::Box {
+    let body = creeer_sim::solid::SolidBody::from_base(
+        creeer_sim::solid::SolidBase::Box {
             half: DVec3::new(1.5, 0.075, 0.0375),
             surface: creeer_sim::solid::clip::FaceSurface::CutWood,
         },
-        cuts: Vec::new(),
-        material: "oak".into(),
-        density: 600.0,
-        grain: Some(DVec3::X),
-    };
+        "oak",
+        600.0,
+        Some(DVec3::X),
+    );
+    let spec = body.spec();
     let mut w = creeer_math::codec::Writer::new();
     creeer_math::codec::Encode::encode(&spec, &mut w);
     let kind = Kind::Solid(creeer_net::entity::SolidEntity {
         spec: w.finish(),
+        revision: spec.revision,
         matter: test_matter(),
     });
     let id = creeer_net::entity::EntityId(9);
