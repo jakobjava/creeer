@@ -149,3 +149,21 @@ than the Carve no-consumer item already excluded by the hunt itself.
 13. **#11 Pad O(n²)** — only bites on folios of thousands of members (loading a shared file is the fast route).
 14. **#12 Solid replay per frame** — wasted full spec decode/replay while carrying any solid, staked or not; cost scales with cut count.
 15. **#15 Carve symmetry** — drawn contour goes nonsense when the fold is changed after drawing, in a tool with no consumer yet.
+
+## Fixes (agent/fix-drafting)
+
+FIXED cb10a24 — #1 Overhang flush-end choice flips: the guided centre is not a fixed point
+FIXED b05464c (+ test ported to the merged g3 solid spec in 8cd5986) — #2 slot_filled_in ignores Solid/Tree bodies and judges loose bodies by centre distance only
+FIXED 3baf860 — #3 Non-finite and absurd drafting values are accepted everywhere
+FIXED 9504b81 — #4 Engaged slot IDs are raw sheet/member indices and go stale on folio edits
+FIXED 2c5b420 — #5 Pinning a stake uses last frame's preview, which is only refreshed while walking
+FIXED 19ce93f — #6 Stake yaw is relative to the live camera forward, and yaw/lift leak across stakes
+FIXED d62de43 — #7 Reach is gated on the slot centre at capture but not at all while engaged
+FIXED ebe4934 — #8 The jig never compares cross-sections: any aligned part captures any slot
+FIXED e8192b7 — #9 Ray capture misses collinear slots and ignores occlusion
+FIXED 6a14048 — #10 Cross-reference ticks: near-plane tips land at the segment midpoint, and half-extents are swapped
+FIXED 4fe7f46 — #11 Pad hover is O(n²) per frame and nothing caps folio size
+FIXED a5c5000 — #12 Guide-shape decoding replays the whole solid spec every frame while carrying it
+FIXED 6248171 — #13 Page-slip edits (name, plane, offset) bypass undo and don't clear redo
+FIXED f4c8936 — #14 Sanitised save filenames collide silently; saves are non-atomic
+FIXED a8fda82 — #15 Changing Carve symmetry corrupts the drawn sector points
