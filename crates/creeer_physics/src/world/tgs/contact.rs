@@ -28,9 +28,7 @@ pub(super) struct TgsContact {
     pub radius_b: f64,
     /// Hertz `(radius, k)` for Lubkin drilling friction on spinning spheres, if active.
     drill_hertz: Option<(f64, f64)>,
-    /// Rolling resistance: Hertz `(k, R)` or a patch lever preset (m), this substep's
-    /// lever `a²/R` (Tabor; negligible on hard ground), the warm-seeded normal impulse
-    /// its torque is capped by, and the accumulated impulses/inertias about `t1`/`t2`.
+    /// Rolling resistance: Hertz `(k, R)` or patch lever, this substep's lever, warm seed, impulses/inertias about `t1`/`t2`.
     roll_hertz: Option<(f64, f64)>,
     roll_patch: f64,
     roll_e: f64,
@@ -159,9 +157,8 @@ impl TgsContact {
                 0.0
             };
         }
-        // Rolling resistance lever (MuJoCo condim rolling; Chrono): the elastic patch lever
-        // a²/R (Tabor), a = (F·R^1.5/k)^{1/3} at the warm force — micrometres on hard ground
-        // (a ball's roll untouched), millimetres on soil patches (Bekker, preset per patch).
+        // Rolling lever: elastic a²/R (Tabor) of the Hertz patch at the warm force —
+        // micrometres on hard ground, millimetres on soil patches (Bekker, per patch).
         self.roll_e = match self.roll_hertz {
             Some((k, r)) if k > 0.0 && r > 0.0 => {
                 let f = (self.jn / h).max(0.0);
@@ -170,15 +167,15 @@ impl TgsContact {
             }
             _ => self.roll_patch,
         };
-        self.k_roll = [self.t1, self.t2].map(|u| {
+        for (j, u) in [self.t1, self.t2].into_iter().enumerate() {
             let ka = u.dot(tb[self.a].inv_inertia_world * u);
             let kb = self.b.map_or(0.0, |b| u.dot(tb[b].inv_inertia_world * u));
-            if ka + kb > 1e-18 {
+            self.k_roll[j] = if ka + kb > 1e-18 {
                 1.0 / (ka + kb)
             } else {
                 0.0
-            }
-        });
+            };
+        }
 
         // Exact two-stage impact restitution from CLEAN pre-warm-start velocities.
         let va = tb[self.a].point_vel(arm_a);
@@ -350,10 +347,7 @@ impl TgsContact {
         // near-stick (a point contact: slip < 0.3 m/s and spin < 0.5 rad/s, a rolling
         // pole's inception, not a turning blade's; a patch: slip < 0.02 m/s, as a log
         // settles): sliding already dissipates by friction.
-        let slip = {
-            let vt = vrel - self.normal * self.normal.dot(vrel);
-            vt.length()
-        };
+        let slip = (vrel - self.normal * self.normal.dot(vrel)).length();
         let wrel = tb[self.a].ang - self.b.map_or(DVec3::ZERO, |b| tb[b].ang);
         let spin = (wrel - self.normal * self.normal.dot(wrel)).length();
         let slip_ok = if self.roll_hertz.is_some() {
