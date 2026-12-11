@@ -49,13 +49,16 @@ pub(super) fn body_of(
     body
 }
 
-/// A rod as a sixteen-sided prism along x.
+/// A rod as a thirty-two-sided prism along x: the round pole the player sees (its mesh is a
+/// smooth tube), within a stated tolerance — polygon sagitta r·(1−cos(π/32)) ≤ 0.5% of the
+/// radius (≤1 mm at the largest rod radius in the packs), law 4. Sixteen sides stood a pole
+/// on a vertex edge against a trunk's face and rolled it off (the tree-joints failures).
 fn prism(radius: f64, length: f64) -> Shape {
-    let points: Vec<DVec3> = (0..32)
+    let points: Vec<DVec3> = (0..64)
         .map(|k| {
-            let a = f64::from(k % 16) * std::f64::consts::TAU / 16.0;
+            let a = f64::from(k % 32) * std::f64::consts::TAU / 32.0;
             let (s, c) = det::sin_cos(a);
-            let x = if k < 16 { -0.5 } else { 0.5 } * length;
+            let x = if k < 32 { -0.5 } else { 0.5 } * length;
             DVec3::new(x, radius * c, radius * s)
         })
         .collect();

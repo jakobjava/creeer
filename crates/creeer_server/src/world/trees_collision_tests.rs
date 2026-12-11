@@ -1,5 +1,5 @@
-//! Trunk collision follows the curved trunk (REVIEW-4 #2): boxes stand on the skeleton
-//! centreline and clearance measures to it.
+//! Trunk collision follows the curved trunk (REVIEW-4 #2): round segments stand on the
+//! skeleton centreline and clearance measures to it.
 
 use super::tests::world;
 use super::*;
@@ -26,9 +26,10 @@ fn a_bowed_tree(w: &ServerWorld) -> (Standing, Tree) {
 
 #[test]
 fn trunk_collision_follows_the_curved_trunk() {
-    // LIVE law 4: the boxes a player collides with stand on the drawn (skeleton)
+    // LIVE law 4: the round segments a player collides with stand on the drawn (skeleton)
     // centreline, not the straight reference stem — at mid-height the drawn trunk is
-    // bowed decimetres aside of the axis a stem_only box would centre on.
+    // bowed decimetres aside of the axis a stem_only segment would centre on. (The
+    // failing-tests cylinders replace g3's square boxes, same centreline gate below.)
     let w = world();
     let (t, grown) = a_bowed_tree(&w);
     let forest = Arc::clone(w.forest().expect("the packs have trees"));
@@ -39,19 +40,19 @@ fn trunk_collision_follows_the_curved_trunk() {
     let (centre, local) = shapes
         .iter()
         .filter_map(|s| match s {
-            creeer_physics::world::shape::StaticShape::Box { center, .. } => {
+            creeer_physics::world::shape::StaticShape::Cylinder { center, .. } => {
                 let local = t.turn.conjugate() * (center - t.base);
                 Some((center, local))
             }
             _ => None,
         })
         .min_by(|a, b| (a.1.z - mid).abs().total_cmp(&(b.1.z - mid).abs()))
-        .expect("a trunk box");
+        .expect("a trunk segment");
     let _ = centre;
     let expect = grown.centreline_at(local.z);
     assert!(
         (local.truncate() - expect.truncate()).length() < 0.05,
-        "box at z {:.2} centred {} vs centreline {}",
+        "segment at z {:.2} centred {} vs centreline {}",
         local.z,
         local.truncate(),
         expect.truncate()

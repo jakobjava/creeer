@@ -28,6 +28,13 @@ pub(super) struct TgsContact {
     pub radius_b: f64,
     /// Hertz `(radius, k)` for Lubkin drilling friction on spinning spheres, if active.
     drill_hertz: Option<(f64, f64)>,
+    /// Rolling resistance: Hertz `(k, R)` or patch lever, this substep's lever, warm seed, impulses/inertias about `t1`/`t2`.
+    roll_hertz: Option<(f64, f64)>,
+    roll_patch: f64,
+    roll_e: f64,
+    pub(super) jn_seed: f64,
+    j_roll: [f64; 2],
+    k_roll: [f64; 2],
     pub friction: f64,
     pub restitution: f64,
     bounced: bool,
@@ -59,6 +66,8 @@ impl TgsContact {
         offset: f64,
         (radius_a, radius_b): (f64, f64),
         drill_hertz: Option<(f64, f64)>,
+        roll_hertz: Option<(f64, f64)>,
+        roll_patch: f64,
         (friction, restitution): (f64, f64),
         report: Report,
     ) -> Self {
@@ -75,6 +84,12 @@ impl TgsContact {
             radius_a,
             radius_b,
             drill_hertz,
+            roll_hertz,
+            roll_patch,
+            roll_e: 0.0,
+            jn_seed: 0.0,
+            j_roll: [0.0, 0.0],
+            k_roll: [0.0, 0.0],
             friction,
             restitution,
             bounced: false,
@@ -142,6 +157,25 @@ impl TgsContact {
                 0.0
             };
         }
+        // Rolling lever: elastic a²/R (Tabor) of the Hertz patch at the warm force —
+        // micrometres on hard ground, millimetres on soil patches (Bekker, per patch).
+        self.roll_e = match self.roll_hertz {
+            Some((k, r)) if k > 0.0 && r > 0.0 => {
+                let f = (self.jn / h).max(0.0);
+                let a = cbrt(f * r * r.sqrt() / k).min(0.002);
+                (a * a / r).min(0.004)
+            }
+            _ => self.roll_patch,
+        };
+        for (j, u) in [self.t1, self.t2].into_iter().enumerate() {
+            let ka = u.dot(tb[self.a].inv_inertia_world * u);
+            let kb = self.b.map_or(0.0, |b| u.dot(tb[b].inv_inertia_world * u));
+            self.k_roll[j] = if ka + kb > 1e-18 {
+                1.0 / (ka + kb)
+            } else {
+                0.0
+            };
+        }
 
         // Exact two-stage impact restitution from CLEAN pre-warm-start velocities.
         let va = tb[self.a].point_vel(arm_a);
@@ -182,6 +216,8 @@ impl TgsContact {
             self.jt1 = 0.0;
             self.jt2 = 0.0;
             self.j_twist = 0.0;
+            self.j_roll = [0.0, 0.0];
+            self.jn_seed = 0.0;
         }
     }
 
@@ -302,6 +338,40 @@ impl TgsContact {
                 tb[self.a].apply_ang_impulse(ang);
                 if let Some(b) = self.b {
                     tb[b].apply_ang_impulse(-ang);
+                }
+            }
+        }
+
+        // Rolling resistance: torque about each tangent axis, capped at the lever times
+        // the resting-scale normal impulse (twice the warm seed), only while rolling
+        // near-stick (a point contact: slip < 0.3 m/s and spin < 0.5 rad/s, a rolling
+        // pole's inception, not a turning blade's; a patch: slip < 0.1 m/s, as a log
+        // settles): sliding already dissipates by friction.
+        let slip = (vrel - self.normal * self.normal.dot(vrel)).length();
+        let wrel = tb[self.a].ang - self.b.map_or(DVec3::ZERO, |b| tb[b].ang);
+        let spin = (wrel - self.normal * self.normal.dot(wrel)).length();
+        let slip_ok = if self.roll_hertz.is_some() {
+            slip < 0.3 && spin < 0.5
+        } else {
+            slip < 0.1
+        };
+        if self.roll_e > 0.0 && self.jn > 0.0 && slip_ok {
+            let cap = self.roll_e * self.jn.min(2.0 * self.jn_seed + 1e-9);
+            for (j, u) in [self.t1, self.t2].into_iter().enumerate() {
+                let k = self.k_roll[j];
+                if k <= 0.0 {
+                    continue;
+                }
+                let old = self.j_roll[j];
+                let next = (old - k * wrel.dot(u)).clamp(-cap, cap);
+                self.j_roll[j] = next;
+                let d = next - old;
+                if d != 0.0 {
+                    let ang = u * d;
+                    tb[self.a].apply_ang_impulse(ang);
+                    if let Some(b) = self.b {
+                        tb[b].apply_ang_impulse(-ang);
+                    }
                 }
             }
         }

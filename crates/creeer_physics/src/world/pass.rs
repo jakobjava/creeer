@@ -351,27 +351,15 @@ impl World {
         contact.radius_a = raw.radius_a;
         contact.radius_b = raw.radius_b;
         contact.bump = super::ground_rise::is_bump(&raw);
-        contact.projected = raw.patch.as_ref().is_some_and(|v| !v.corner_on_a);
         let kept = anchors.find((a, na), local_a, b);
-        if contact.rolls() || contact.projected {
-            // Rolling or projected corner: anchor lies under A's surface point minus carried slip.
-            let slip = match kept {
-                Some(anchor::Kept::Slip(u)) => u,
-                _ => DVec3::ZERO,
-            };
+        {
+            // Every contact: anchor lies under A's surface point minus its carried stick
+            // offset (projected into this step's tangent plane by the geometry, `friction.rs`).
+            let slip = kept.map_or(DVec3::ZERO, |anchor::Kept(u)| u);
             let at = raw.point_a - raw.normal * raw.radius_a - slip;
             contact.anchor = match b {
                 Some((bb, nb)) => side(bb, nb, at),
                 None => Side::Fixed(at),
-            };
-        } else if let Some(anchor::Kept::Point(point)) = kept {
-            contact.anchor = match b {
-                Some((bb, nb)) => Side::Node {
-                    member: member(bb),
-                    node: nb,
-                    local: point,
-                },
-                None => Side::Fixed(point),
             };
         }
         let mass_of = |body: usize, node: NodeId| self.bodies[body].structure.masses()[node];

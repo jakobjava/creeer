@@ -1,10 +1,13 @@
-//! Friction anchors kept from one step to the next (see `contact.rs`): where on body B a
-//! contact point of body A sticks.
-//!
-//! Contacts between faces, edges and corners keep the anchor as a material point of B. A
-//! contact with a sphere moves over both surfaces as the sphere rolls, so it keeps its stick
-//! offset instead, and its next anchor lies that far from the new contact point
+//! Friction anchors kept from one step to the next (see `contact.rs`): the stick offset a
+//! contact carries, so its next anchor lies that far from the new contact point
 //! (`friction.rs`).
+//!
+//! Every contact carries its tangential spring as an offset (Cundall & Strack 1979; Luding
+//! 2008), projected into the next step's tangent plane — never as a material point of the
+//! other body: a point anchored at a face's foot, 10 cm off along the normal, is brought
+//! millimetres across the tangent plane by every turn of the normal, far past the 0.1 mm
+//! stick distance, and the friction so loaded pushes the body as it lets go (a pole rolled
+//! about its own axis and walked off its lean, G2.10; ADR-0005, carried springs).
 
 use super::Body;
 use super::contact::{Contacts, Side};
@@ -17,14 +20,10 @@ use std::collections::HashMap;
 /// same contact.
 const SAME_POINT: f64 = 0.02;
 
-/// What a contact keeps for the next step.
+/// What a contact keeps for the next step: its stick offset (world), A's friction point
+/// minus the anchor, at most the stick distance long.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Kept {
-    /// The anchored point: in B's node frame, or in the world for fixed geometry.
-    Point(DVec3),
-    /// The stick offset of a rolling contact (world): A's friction point minus the anchor.
-    Slip(DVec3),
-}
+pub struct Kept(pub DVec3);
 
 /// One anchor, with global body indices.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,22 +127,7 @@ pub fn after_step(bodies: &[&mut Body], group: &[usize], contacts: &Contacts) ->
                 } => Some((group[mb], nb)),
                 Side::Fixed(_) => None,
             };
-            let kept = if c.rolls() || c.projected {
-                Kept::Slip(contacts.end_slip(i, &states))
-            } else {
-                let moved = contacts.moved_anchor(i, &states);
-                Kept::Point(match c.anchor {
-                    Side::Node {
-                        member: mb,
-                        node: nb,
-                        local: lb,
-                    } => {
-                        let s = &bodies[mb].structure;
-                        moved.map_or(lb, |p| s.orientation[nb].conjugate() * (p - s.position[nb]))
-                    }
-                    Side::Fixed(p) => moved.unwrap_or(p),
-                })
-            };
+            let kept = Kept(contacts.end_slip(i, &states));
             Some(Anchor {
                 a: (group[member], node),
                 local_a: local,

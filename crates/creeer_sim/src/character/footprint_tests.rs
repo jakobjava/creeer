@@ -79,6 +79,7 @@ fn heights(world: &mut World, feet: DVec3, walk: DVec3, steps: usize) -> Vec<(f6
             c,
             Intent::walk(asked, false),
             (DVec3::Y, None),
+            0.0,
             &mut reactions,
         );
         world.step();
