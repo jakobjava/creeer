@@ -232,24 +232,45 @@ impl DraftPad {
     }
 
     fn slip_page(&mut self, ui: &mut egui::Ui) {
-        let sheet = &mut self.folio.sheets[self.active_sheet];
+        // Widgets edit locals; a change goes through the undoable setters, so a
+        // plane change (which reinterprets every member) is one undo step and
+        // clears redo like every other edit.
+        let idx = self.active_sheet;
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        let (mut name, mut plane, mut offset) = (sheet.name.clone(), sheet.plane, sheet.offset);
         ui.horizontal(|ui| {
             ui.label("Name:");
-            ui.add(egui::TextEdit::singleline(&mut sheet.name).desired_width(130.0));
-        });
-        ui.horizontal(|ui| {
-            for plane in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
-                ui.selectable_value(&mut sheet.plane, plane, plane.label());
+            if ui
+                .add(egui::TextEdit::singleline(&mut name).desired_width(130.0))
+                .changed()
+            {
+                self.set_sheet_name(idx, name.clone());
             }
         });
-        let (_, _, off_label) = sheet.plane.axes_labels();
+        ui.horizontal(|ui| {
+            let mut changed = false;
+            for p in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
+                changed |= ui.selectable_value(&mut plane, p, p.label()).changed();
+            }
+            if changed {
+                self.set_sheet_plane(idx, plane);
+            }
+        });
+        let (_, _, off_label) = plane.axes_labels();
         ui.horizontal(|ui| {
             ui.label(format!("{off_label}:"));
-            ui.add(
-                egui::DragValue::new(&mut sheet.offset)
-                    .speed(0.05)
-                    .fixed_decimals(2),
-            );
+            if ui
+                .add(
+                    egui::DragValue::new(&mut offset)
+                        .speed(0.05)
+                        .fixed_decimals(2),
+                )
+                .changed()
+            {
+                self.set_sheet_offset(idx, offset);
+            }
         });
         ui.horizontal(|ui| {
             if ui.button("Trace Copy").clicked() {
@@ -283,7 +304,13 @@ impl DraftPad {
     fn slip_folio(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("Folio:");
-            ui.add(egui::TextEdit::singleline(&mut self.folio.name).desired_width(130.0));
+            let mut name = self.folio.name.clone();
+            if ui
+                .add(egui::TextEdit::singleline(&mut name).desired_width(130.0))
+                .changed()
+            {
+                self.set_folio_name(name.clone());
+            }
             if ui.button("Save").clicked() {
                 self.save_folio();
             }

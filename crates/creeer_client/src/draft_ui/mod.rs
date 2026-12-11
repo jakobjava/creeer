@@ -119,6 +119,59 @@ impl DraftPad {
         self.record_undo(before);
     }
 
+    /// Renames a sheet as one undo step (clearing redo): every Folio mutation takes
+    /// this path, so a Page-slip edit is undoable like a drawn member and never
+    /// leaves a stale redo armed to overwrite it (the slip widgets once wrote the
+    /// sheet fields directly, bypassing the undo stack entirely).
+    pub(super) fn set_sheet_name(&mut self, idx: usize, name: String) {
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.name == name {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].name = name;
+    }
+
+    /// Changes a sheet's plane as one undo step: its members' `(u, v)` are
+    /// reinterpreted on the new plane, so the change must be reversible whole.
+    pub(super) fn set_sheet_plane(&mut self, idx: usize, plane: SheetPlane) {
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.plane == plane {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].plane = plane;
+    }
+
+    /// Moves a sheet's plane offset (m) as one undo step; a non-finite offset is
+    /// refused (it would stake the sheet at infinity).
+    pub(super) fn set_sheet_offset(&mut self, idx: usize, offset: f64) {
+        if !offset.is_finite() {
+            return;
+        }
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.offset == offset {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].offset = offset;
+    }
+
+    /// Renames the Folio as one undo step (clearing redo, like every edit).
+    pub(super) fn set_folio_name(&mut self, name: String) {
+        if self.folio.name == name {
+            return;
+        }
+        self.push_undo();
+        self.folio.name = name;
+    }
+
     pub(super) fn do_undo(&mut self) {
         if let Some(prev) = self.undo.pop() {
             self.redo.push(self.folio.clone());
@@ -287,6 +340,10 @@ impl DraftPad {
         self.draw_slip(ctx, slip_anchor);
     }
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
 
 fn sanitise_name(name: &str) -> String {
     name.trim()
