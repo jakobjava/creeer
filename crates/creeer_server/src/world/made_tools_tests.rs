@@ -165,15 +165,14 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             at,
             seen: now,
         };
-        if w
-            .apply(
-                &Command::Strike {
-                    target,
-                    started: now,
-                },
-                Some(ada),
-            )
-            .is_err()
+        if w.apply(
+            &Command::Strike {
+                target,
+                started: now,
+            },
+            Some(ada),
+        )
+        .is_err()
         {
             continue;
         }
