@@ -147,6 +147,7 @@ mod shimmer;
 mod solid_end_grain;
 mod solid_meshes;
 mod solid_paint;
+mod solid_shared;
 mod solid_view;
 mod sound_render;
 mod sounds;
