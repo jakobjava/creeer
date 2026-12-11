@@ -43,6 +43,12 @@ the agent scripts now relaunch a run that prints nothing in 4 minutes.
 (paused), W3-6 powered-contact and W3-10 beam-cut, then the spine W3-7 → W3-8 → W3-9. Free API until
 2026-12-16 08:59 CET.
 
+**Honest line count** (`docs/audits/w3-progress-2026-12-11.md`): wave 3 is meant to shrink the code, but
+tonight's merges added **+5,281 net production lines** (non-test .rs). The new shared systems landed
+(material law, bonds, skeleton, cut sizing); most of the deletions that pay for them are in the rows not
+yet done (W3-7…W3-10, about −1,300 estimated), and W3-1 added a law system rather than migrating to one.
+The audit lists every duplicate path still alive and the next five steps (W3-5, W3-6, W3-7, W3-8, W3-9).
+
 ## Branches
 
 - `main` (`6543bd4`, 2026-12-06): F0–F7, G1, and G2 with G2.11 playability and G2P.
