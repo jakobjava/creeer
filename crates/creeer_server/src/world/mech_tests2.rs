@@ -207,3 +207,65 @@ fn mech_parts_survive_host_parking() {
     );
     assert_eq!(view.belts.len(), 1);
 }
+
+/// A trip-hammer blow on a framed (multi-node) anvil adds no more energy than the
+/// hammer carried: the impulse's momentum is booked at the body's total mass, not
+/// dumped into joint 0 at joint 0's mass (mech #10).
+#[test]
+fn cam_strike_on_structure_adds_no_energy() {
+    use creeer_math::glam::DVec3;
+    use creeer_physics::structure::{Section, StructureBuilder};
+    let data = creeer_data::Data::base();
+    let materials = creeer_materials::MaterialTable::from_data(&data).expect("materials");
+    let spruce: creeer_physics::structure::Material = materials
+        .get("spruce_c24")
+        .expect("spruce_c24")
+        .structural(293.15)
+        .into();
+    // A five-node timber beam, 1.2 m joints (the anvil frame a hammer might hit).
+    let mut b = StructureBuilder::new();
+    let nodes: Vec<_> = (0..5)
+        .map(|i| b.node(DVec3::new(1.2 * f64::from(i), 0.0, 0.0)))
+        .collect();
+    for w in nodes.windows(2) {
+        b.beam_oriented(w[0], w[1], Section::rectangle(0.15, 0.15), spruce, DVec3::Y);
+    }
+    let mut s = b.build();
+    assert_eq!(s.node_count(), 5);
+    let total = s.total_mass();
+    assert!(total > 5.0, "beam mass sane: {total}");
+    let j = DVec3::new(0.0, -30.0, 0.0); // 30 N·s hammer blow, downward
+    let ke_of = |s: &creeer_physics::structure::Structure| -> f64 {
+        s.masses()
+            .iter()
+            .zip(&s.velocity)
+            .map(|(m, v)| 0.5 * m * v.length_squared())
+            .sum()
+    };
+    assert_eq!(ke_of(&s), 0.0);
+    super::mech_step::apply_strike_impulse(&mut s, j);
+    let ke = ke_of(&s);
+    let bound = 0.5 * j.length_squared() / total;
+    assert!(
+        ke <= bound * (1.0 + 1e-9),
+        "KE gain {ke} J exceeds the blow's {bound} J at total mass {total} kg"
+    );
+    for v in &s.velocity {
+        assert!(
+            v.length() <= 2.0 * j.length() / total,
+            "no joint kicked past the rigid share: |dv| = {}",
+            v.length()
+        );
+    }
+    // Momentum booked equals the blow, exactly.
+    let p: DVec3 = s
+        .masses()
+        .iter()
+        .zip(&s.velocity)
+        .map(|(m, v)| *v * *m)
+        .sum();
+    assert!(
+        (p - j).length() < 1e-9,
+        "momentum conserved into the body: {p} vs {j}"
+    );
+}

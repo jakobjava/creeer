@@ -3,6 +3,23 @@
 //! cam strikes and saw cuts onto bodies for one tick.
 
 use super::{DT, ServerWorld};
+use creeer_physics::structure::Structure;
+
+/// Books a hammer impulse `impulse` (N·s) onto a struck body: momentum is conserved
+/// into the body's total mass (every joint takes `impulse / M_total`, the rigid
+/// share), so the kinetic energy gained is exactly the blow's `½J²/M` — never joint
+/// 0's mass share of it, which would invent up to several times the hammer's bands
+/// of energy into one joint of a framed anvil (mech #10).
+pub(super) fn apply_strike_impulse(s: &mut Structure, impulse: DVec3) {
+    let total = s.total_mass();
+    if !(total > 1e-3 && total.is_finite()) {
+        return;
+    }
+    let dv = impulse / total;
+    for v in &mut s.velocity {
+        *v += dv;
+    }
+}
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_sim::mech_world::{BodyProbe, HostPose, MechKind, MountHost, StepContext};
@@ -82,7 +99,9 @@ impl ServerWorld {
                 entity: self.ids[i].0,
                 position: b.structure.position[0],
                 velocity: b.structure.velocity[0],
-                mass: b.structure.masses()[0],
+                // The body's whole mass (mech #10): joint 0's share would stiffen a
+                // winch rope against a fraction of the load it must lift.
+                mass: b.structure.total_mass(),
                 radius: b
                     .shapes
                     .iter()
@@ -169,11 +188,8 @@ impl ServerWorld {
                 && let Some(i) = self.index(EntityId(target))
             {
                 let body = &mut self.world.bodies[i];
-                let mass = body.structure.masses()[0];
-                if mass > 1e-3 && mass.is_finite() {
-                    body.wake();
-                    body.structure.velocity[0] += strike.impulse / mass;
-                }
+                body.wake();
+                apply_strike_impulse(&mut body.structure, strike.impulse);
                 let j = strike.impulse.length();
                 let energy = 0.5 * j * j / 15.0;
                 self.break_item_with_hardness(None, EntityId(target), energy, 6.0e9);
