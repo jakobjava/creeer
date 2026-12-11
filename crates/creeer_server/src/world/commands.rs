@@ -15,7 +15,7 @@ impl ServerWorld {
         let sandbox = !matches!(
             command,
             Command::Look { .. }
-                | Command::Wield { .. }
+                | Command::HandTool { .. }
                 | Command::Strike { .. }
                 | Command::Grab(_)
                 | Command::Drop
@@ -155,11 +155,8 @@ impl ServerWorld {
                 self.clear_of_trunks(*at, 0.3)?;
                 self.drop_kit(*item, *at)?;
             }
-            Command::Wield { tool } => {
-                let player = (by.and_then(|id| self.index(id)))
-                    .and_then(|i| self.players[i].clone())
-                    .ok_or("only a player holds a tool")?;
-                self.set_wield(&player, *tool)?;
+            Command::HandTool { tool } => {
+                self.hand_tool(by.ok_or("only a player holds a tool")?, *tool)?;
             }
             Command::Crate(at) => {
                 within(*at)?;

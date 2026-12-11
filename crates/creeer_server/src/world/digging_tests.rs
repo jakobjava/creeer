@@ -23,8 +23,7 @@ pub(super) fn ada(pick: bool) -> (ServerWorld, EntityId, DVec3) {
     let ada = w.avatar_of("ada");
     wait(&mut w, ada, 60);
     if pick {
-        w.apply(&Command::Wield { tool: Some(0) }, Some(ada))
-            .unwrap();
+        w.apply(&Command::HandTool { tool: 0 }, Some(ada)).unwrap();
     }
     let at = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
     let (east, _) = tangent_frame(character::plumb(&w.world, at));
@@ -117,11 +116,19 @@ fn a_maxed_hole_passes_its_owed_volume_to_an_occupied_floor_spot() {
     // The occupant: a pit already sitting where the maxed hole's floor pit will land.
     let floor = on - up * (REACH + WIDEST);
     w.digging.pits.insert(spot(floor), Pit::new(floor, 0.0));
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
+    let swing = {
+        let held = w
+            .carried(ada)
+            .and_then(|c| w.items.bodies.get(&c))
+            .and_then(|i| i.swinging())
+            .expect("the pick in hand");
+        creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike)
+    };
+    let locked = w.lock_head(ada);
     // Dig the hole to its widest (the pit leaves the ledger at the transition).
     let mut blows = 0;
     loop {
-        w.dig(ada, on, (&swing, Some(0)));
+        w.dig(ada, on, &swing, locked.as_ref());
         blows += 1;
         if !w.digging.pits.contains_key(&spot(on)) {
             break;
@@ -170,7 +177,15 @@ fn ten_thousand_blows_cut_pits_and_keep_the_mass() {
     ));
     let at = w.ground_under(at + up * 3.0);
     let (_, density) = ground(&w, at);
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
+    let swing = {
+        let held = w
+            .carried(ada)
+            .and_then(|c| w.items.bodies.get(&c))
+            .and_then(|i| i.swinging())
+            .expect("the pick in hand");
+        creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike)
+    };
+    let locked = w.lock_head(ada);
     let (east, north) = tangent_frame(up);
     let before = Field::around(&w.terrain, at, 5.0, 0.15).volume();
     let (mut slowest, mut total) = (0.0f64, 0.0);
@@ -179,7 +194,7 @@ fn ten_thousand_blows_cut_pits_and_keep_the_mass() {
         let off = if k % 2 == 0 { east } else { north } * if k % 4 < 2 { -0.5 } else { 0.5 };
         let p = w.ground_under(at + off + up * 0.5);
         let t = Instant::now();
-        w.dig(ada, p, (&swing, Some(0)));
+        w.dig(ada, p, &swing, locked.as_ref());
         let spent = t.elapsed().as_secs_f64();
         (slowest, total) = (slowest.max(spent), total + spent);
     }
@@ -232,7 +247,7 @@ fn bare_hands_dig_soil_but_not_rock() {
     assert_eq!(w.terrain.rock_at(on - up * 0.02), Some(granite));
     let heap = heaps(&w);
     w.items.notes.clear();
-    w.dig(ada, on, (&creeer_sim::dig::hands(), None));
+    w.dig(ada, on, &creeer_sim::dig::hands(), None);
     assert_eq!(heaps(&w), heap, "nothing dug from granite by hand");
     assert!(w.items.notes.iter().any(|(_, n)| n.contains("too hard")));
 }
@@ -254,6 +269,7 @@ fn a_stone_heads_edge_wears_and_blunts() {
     });
     w.put_in_hands(ada, Item::Piece(head, Vec::new())).unwrap();
     wait(&mut w, ada, 60);
+    let locked = w.lock_head(ada);
     let swing = creeer_sim::dig::hands();
     let granite = w.terrain.planet().geology.rocks.rock("granite").unwrap();
     let up = at.normalize();
@@ -267,7 +283,7 @@ fn a_stone_heads_edge_wears_and_blunts() {
     let on = w.ground_under(at + up * 3.0);
     assert_eq!(w.terrain.rock_at(on - up * 0.02), Some(granite));
     for _ in 0..200 {
-        w.dig(ada, on, (&swing, None));
+        w.dig(ada, on, &swing, locked.as_ref());
     }
     let held = w.carried(ada).unwrap();
     let Some(Item::Piece(p, _)) = w.items.bodies.get(&held) else {
@@ -281,9 +297,17 @@ fn a_stone_heads_edge_wears_and_blunts() {
 #[test]
 fn a_heap_runs_through_the_fingers_and_is_scooped_a_pocketful_at_a_time() {
     let (mut w, ada, at) = ada(true);
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
+    let swing = {
+        let held = w
+            .carried(ada)
+            .and_then(|c| w.items.bodies.get(&c))
+            .and_then(|i| i.swinging())
+            .expect("the pick in hand");
+        creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike)
+    };
+    let locked = w.lock_head(ada);
     for _ in 0..40 {
-        w.dig(ada, at, (&swing, Some(0)));
+        w.dig(ada, at, &swing, locked.as_ref());
     }
     let (&heap, (Item::Bulk(b), ..)) = w.items.laid.iter().next().expect("a heap") else {
         panic!("a heap of loose matter");
@@ -346,6 +370,7 @@ fn a_made_tool_is_held_in_one_hand_at_the_side() {
     // blow's impulse over 2 ms, as on stone, is 3.8 kN: it tore at every blow before).
     let held = w.items.bodies[&c.load].swinging().unwrap();
     let swing = creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike);
+    let locked = w.lock_head(ada);
     let at = w.ground_under(centre + c.facing * 1.2);
     let hold = match &w.items.bodies[&c.load] {
         Item::Made(a) => a.hold,
@@ -358,34 +383,7 @@ fn a_made_tool_is_held_in_one_hand_at_the_side() {
         "as stone, it would tear: {hold:.0} N, {rigid:.0} N"
     );
     for _ in 0..20 {
-        w.dig(ada, at, (&swing, None));
+        w.dig(ada, at, &swing, locked.as_ref());
     }
     assert!(w.carried(ada).is_some(), "it held together in soil");
-}
-
-#[test]
-#[ignore = "slow: probe: each blow's time"]
-fn probe_blow_times() {
-    let (mut w, ada, at) = ada(true);
-    let swing = creeer_sim::strike::swing(&w.tools[0]);
-    let up = at.normalize();
-    let (east, north) = tangent_frame(up);
-    let (mut most, mut sum) = (0.0f64, 0.0);
-    for k in 0..3000u32 {
-        let off = if k % 2 == 0 { east } else { north } * if k % 4 < 2 { -0.5 } else { 0.5 };
-        let p = w.ground_under(at + off + up * 0.5);
-        let t = Instant::now();
-        w.dig(ada, p, (&swing, Some(0)));
-        let s = t.elapsed().as_secs_f64() * 1e3;
-        (most, sum) = (most.max(s), sum + s);
-        if k % 100 == 99 {
-            eprintln!(
-                "{k}: mean {:.2} ms, worst {most:.1} ms, {} pits, {} edits",
-                sum / 100.0,
-                w.digging.pits.len(),
-                w.terrain.edits().len()
-            );
-            (most, sum) = (0.0, 0.0);
-        }
-    }
 }

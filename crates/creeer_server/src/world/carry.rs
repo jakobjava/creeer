@@ -103,7 +103,7 @@ impl ServerWorld {
         point: DVec3,
     ) -> Result<(), String> {
         let i = self.index(by).ok_or("no such avatar")?;
-        let player = self.players[i].clone().ok_or("only a player grabs")?;
+        self.players[i].clone().ok_or("only a player grabs")?;
         if self.people.get(&by).is_some_and(people::Person::fallen) {
             return Err("down".into());
         }
@@ -123,9 +123,6 @@ impl ServerWorld {
         let g = (self.world.planet.as_ref()).map_or(9.806_65, |p| p.acceleration(centre).length());
         if mass * g > 2.0 * carry::STRENGTH {
             return Err(format!("{mass:.0} kg: too heavy to move"));
-        }
-        if self.wields.remove(&player).is_some() {
-            self.changed.push(by);
         }
         let facing = (point - centre)
             .reject_from(up)

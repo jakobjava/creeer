@@ -13,8 +13,7 @@ use creeer_sim::strike;
 fn a_blow_on_a_standing_tree_is_told_with_its_wood() {
     let mut w = world();
     let ada = w.avatar_of("ada");
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
     let (t, tree) = super::trees_tests::a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
@@ -64,7 +63,7 @@ fn a_miss_sounds_at_its_locked_aim_when_its_body_is_gone() {
     )
     .unwrap();
     w.remove_entity(id).expect("the crate gone");
-    let due = blow_ticks(&w);
+    let due = blow_ticks(&w, ada);
     wait(&mut w, ada, due);
     assert!(w.take_blows().is_empty(), "nothing landed");
     let misses = w.take_misses();

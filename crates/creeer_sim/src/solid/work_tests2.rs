@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
-use crate::solid::{PlaneExtent, SolidBase, SolidHit, StemRing};
+use crate::solid::{FaceSurface, PlaneExtent, SolidBase, SolidHit, StemRing};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
@@ -49,11 +49,14 @@ fn law(id: &str) -> MatterLaw {
     base().law(id).expect("shipped law")
 }
 
-fn wedge_tool(edge: Edge, energy: f64) -> WorkTool {
-    WorkTool {
+fn wedge_tool(edge: Edge, energy: f64) -> Contact {
+    Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Wedge(edge),
-        hardness: 6.0e9,
-        energy,
+        hardness_pa: 6.0e9,
+        energy_j: energy,
         friction: base()
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
@@ -65,6 +68,28 @@ const STEEL: Edge = Edge {
     length: 0.09,
     radius: 1.0e-5,
 };
+
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
+}
 
 #[test]
 fn chip_depth_matches_the_pre_0048_behaviour() {
@@ -91,13 +116,16 @@ fn chip_depth_matches_the_pre_0048_behaviour() {
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("rock hit");
     let energy = 8000.0;
-    let tool = WorkTool {
+    let tool = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Blunt { tip_radius: 0.01 },
-        hardness: 7.0e9,
-        energy,
+        hardness_pa: 7.0e9,
+        energy_j: energy,
         friction: base().friction("chert", "chert").expect("chert pair"),
     };
-    let plan = plan_cut(&rock, &law, hit, DVec3::NEG_X, DVec3::Y, tool).expect("chip");
+    let plan = contact_cut(&rock, &law, hit, DVec3::NEG_X, DVec3::Y, tool).expect("chip");
     assert_eq!(plan.kind, WorkKind::Chip);
     let SolidCut::Plane {
         point,
@@ -152,7 +180,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         det::sin(75.0_f64.to_radians()),
         0.0,
     );
-    let err = plan_cut(
+    let err = contact_cut(
         &slab,
         &mat,
         slab_hit,
@@ -167,7 +195,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         det::sin(50.0_f64.to_radians()),
         0.0,
     );
-    let biting = plan_cut(
+    let biting = contact_cut(
         &slab,
         &mat,
         slab_hit,
@@ -183,11 +211,12 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         det::sin(85.0_f64.to_radians()),
         0.0,
     );
-    let peel = plan_cut(&log, &mat, hit, at85, DVec3::Z, wedge_tool(STEEL, 241.0)).expect("peel");
+    let peel =
+        contact_cut(&log, &mat, hit, at85, DVec3::Z, wedge_tool(STEEL, 241.0)).expect("peel");
     assert_eq!(peel.kind, WorkKind::Peel);
     // Square cleave still cleaves, and a 2 J blow's crack is ~12 mm —
     // no 100 mm floor under the reach.
-    let full = plan_cut(
+    let full = contact_cut(
         &log,
         &mat,
         hit,
@@ -197,7 +226,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
     )
     .expect("square cleave");
     assert_eq!(full.kind, WorkKind::Cleave);
-    let tiny = plan_cut(
+    let tiny = contact_cut(
         &log,
         &mat,
         hit,
@@ -239,16 +268,19 @@ fn zero_energy_removes_no_matter_in_any_profile() {
         ContactProfile::Wedge(STEEL),
     ];
     for profile in profiles {
-        let zero = WorkTool {
+        let zero = Contact {
+            aim_dir: DVec3::ZERO,
+            edge_dir: DVec3::ZERO,
+            impulse_n_s: 0.0,
             profile,
-            hardness: 6.0e9,
-            energy: 0.0,
+            hardness_pa: 6.0e9,
+            energy_j: 0.0,
             friction: base()
                 .friction("steel_s235", "spruce_green")
                 .expect("steel pair"),
         };
         assert!(
-            plan_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Y, zero).is_err(),
+            contact_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Y, zero).is_err(),
             "{profile:?} at zero energy must remove nothing"
         );
     }
@@ -266,14 +298,17 @@ fn zero_energy_removes_no_matter_in_any_profile() {
     let rock_hit = rock
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("rock hit");
-    let zero_hammer = WorkTool {
+    let zero_hammer = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Blunt { tip_radius: 0.01 },
-        hardness: 7.0e9,
-        energy: 0.0,
+        hardness_pa: 7.0e9,
+        energy_j: 0.0,
         friction: base().friction("chert", "chert").expect("chert pair"),
     };
     assert!(
-        plan_cut(
+        contact_cut(
             &rock,
             &law("chert"),
             rock_hit,
@@ -286,7 +321,7 @@ fn zero_energy_removes_no_matter_in_any_profile() {
     // A merely tiny blow bites proportionally tiny: no minimum-depth clamp
     // lifts it to a visible bite (depth ∝ √E, here 1e-4 of full energy).
     let depth = |energy: f64| {
-        let plan = plan_cut(
+        let plan = contact_cut(
             &log,
             &wood,
             hit,

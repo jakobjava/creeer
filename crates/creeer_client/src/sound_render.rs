@@ -139,7 +139,6 @@ fn played(
             aimed: &aim,
             member: &|_| None,
             fastener: Some("nail_75"),
-            wielding: None,
         };
         sounds.gather(&heard, dt);
     }

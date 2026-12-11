@@ -8,6 +8,7 @@ use creeer_net::message::Target;
 #[test]
 fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let (mut w, ada, t, tree, _east) = feller();
+    let axe = w.carried(ada).expect("the feller's axe in hand");
     let piece = creeer_sim::trees::Part {
         species: t.species,
         seed: t.seed,
@@ -25,12 +26,9 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let up = feet.normalize();
     let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
     put(&mut w, ada, feet);
-    // The flattest ground near the spawn for the log: on the slope east of
-    // spawn the swings roll it metres downhill (measured 25 m in one swing's
-    // settle-and-raise after the trunk-contact drilling fix changed its roll
-    // en route), so stations fan away from their intended overlap. A player
-    // riving a log chooses flat ground and wedges it there; the search is
-    // deterministic (the terrain is), over a ±2 m grid at 0.5 m spacing.
+    // The flattest ground near spawn for the log (deterministic ±2 m grid):
+    // on the slope east of spawn the swings rolled it metres downhill (25 m
+    // in one settle-and-raise, measured), fanning stations from their overlap.
     let mut spot = feet + east * 0.7;
     let mut best = f64::INFINITY;
     for i in -4..=4 {
@@ -64,9 +62,8 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let log_id = w.add_body(body, None);
     w.trees.parts.insert(log_id, piece);
     wait(&mut w, ada, 30);
-    // Chock the log between two rocks, as a player wedges a log against stones
-    // before riving: each swing's impulse would otherwise roll the round log
-    // metres during the raise, fanning every crack plane away from the last.
+    // Chock the log between two rocks, as a player wedges it before riving:
+    // otherwise each swing rolls it during the raise, fanning crack planes.
     for sign in [-1.0, 1.0] {
         let (p, orient) = {
             let s = &w.world.bodies[w.index(log_id).unwrap()].structure;
@@ -88,13 +85,10 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
         wait(&mut w, ada, 60);
     }
     // Turn blade 90° along the grain (`Y` key -> Command::TurnBlade(true)) and strike!
-    // A wedge's crack runs its energy reach along the grain from the blow
-    // (the calibrated reach for this axe on a 1.5 m log, centred on the
-    // hit), so riving is successive player swings walking along the log:
-    // each station's crack overlaps the last until the split runs end to
-    // end (bounded patches, never an infinite plane; ADR-0052). Stations
-    // run centre, ends, then mid-spans; a swing aimed inside an earlier
-    // crack's groove meets only void and whiffs harmlessly.
+    // A wedge's crack runs its energy reach along the grain from the blow (the
+    // calibrated reach for this axe on a 1.5 m log, centred on the hit), so
+    // riving is successive swings walking along the log, each station's crack
+    // overlapping the last until the split runs end to end (ADR-0052).
     w.apply(&Command::TurnBlade(true), Some(ada)).unwrap();
     let mut station = -0.78;
     while station <= 0.78 && w.solids.bodies.len() < 2 {
@@ -127,8 +121,18 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
             // each station. `put` teleports the avatar to the feet point;
             // no ground snap, so the offset is exact.
             let g = p + orient * DVec3::new(0.7, 0.0, station);
+            // Put the axe down before the teleport (a carried axe teleported
+            // beside the log can clip it and knock it off its chock), and take
+            // it up again once she stands there.
+            if w.carried(ada) == Some(axe) {
+                w.apply(&Command::Drop, Some(ada)).unwrap();
+            }
             put(&mut w, ada, g);
             wait(&mut w, ada, 10);
+            if let Some(item) = w.remove_item(axe) {
+                w.put_in_hands(ada, item).ok();
+                wait(&mut w, ada, 30);
+            }
             let (p, orient) = {
                 let s = &w.world.bodies[w.index(target_id).unwrap()].structure;
                 (s.position[0], s.orientation[0])
@@ -213,7 +217,7 @@ fn loose_rod(w: &mut ServerWorld, ada: EntityId) -> (EntityId, DVec3, DVec3, DVe
 fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
     let (mut w, ada, _t, _tree, _east) = feller();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
-    let out = w.contact_body(ada, id, (top, way), (20.0, None));
+    let out = w.contact_body(ada, id, (top, way), (20.0, 0.0, &super::tests::fist()));
     assert_eq!(out, Some(0.0), "bare hands only bruise the stick");
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
     let axis1 = s.orientation[0] * DVec3::X;
@@ -239,10 +243,10 @@ fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
 fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
     let (mut w, ada, _t, _tree, _east) = feller();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
+    // (The feller's spawned axe is already in hand, W3-4.)
     let analytic = std::f64::consts::PI * 0.02 * 0.02 * 1.2 * 800.0;
-    let out = w.contact_body(ada, id, (top, way), (95.0, Some(2)));
+    let locked = w.lock_head(ada).expect("the axe in hand");
+    let out = w.contact_body(ada, id, (top, way), (95.0, 0.0, &locked));
     assert!(
         out.is_some_and(|v| v > 0.0),
         "the axe must bite the rod, got {out:?}"
@@ -382,7 +386,12 @@ fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid.clone());
     let before = solid.volume();
-    let removed = w.contact_body(ada, id, (at + up * 0.4, -up), (100.0, None));
+    let removed = w.contact_body(
+        ada,
+        id,
+        (at + up * 0.4, -up),
+        (100.0, 0.0, &super::tests::fist()),
+    );
     assert_eq!(removed, Some(0.0));
     let after = w.solids.bodies.get(&id).expect("solid kept").volume();
     assert!((after - before).abs() < 1e-12, "{before} -> {after}");

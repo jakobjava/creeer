@@ -341,11 +341,10 @@ fn in_survival_a_player_lashes_a_pole_to_a_tree_aiming_at_the_trunk() {
 fn a_pole_leant_perpendicular_to_the_bow_does_not_roll_around_the_trunk() {
     let (mut w, ada, t, id, top) = leant_on(true, true);
     let pole_i = w.index(id).expect("pole");
-    let spin = {
+    let aim_off = {
         let s = &w.world.bodies[pole_i].structure;
         (top - s.position[0]).length()
     };
-    let aim_off = spin;
     let axis_w = {
         let s = &w.world.bodies[pole_i].structure;
         s.orientation[0] * DVec3::X
@@ -363,7 +362,7 @@ fn a_pole_leant_perpendicular_to_the_bow_does_not_roll_around_the_trunk() {
     let moved = (top_now - top).length();
     assert!(
         moved < 0.05,
-        "its top moved {moved:.3} m around the trunk in 10 s after the drop"
+        "its top moved {moved:.3} m around the trunk in 10 s awake"
     );
     assert!(
         w.touching_tree(id, top_now).is_ok(),

@@ -9,6 +9,7 @@
 [    // Engineering materials against themselves (textbook dry bands' midpoints,
     // estimates where no pair measurement exists).
     (a: "steel_s235", b: "steel_s235", mu: 0.58),
+    (a: "steel_hardened", b: "steel_hardened", mu: 0.58),
     (a: "aluminium_6061_t6", b: "aluminium_6061_t6", mu: 0.55),
     (a: "copper_c11000", b: "copper_c11000", mu: 0.5),
     (a: "titanium_6al4v", b: "titanium_6al4v", mu: 0.6),
@@ -36,6 +37,13 @@
     (a: "steel_s235", b: "birch_green", mu: 0.3),
     (a: "steel_s235", b: "oak_green", mu: 0.3),
     (a: "steel_s235", b: "spruce_c24", mu: 0.3),
+    // Hardened tool steel's ground edge on wood: the same polished-edge band and
+    // ADR-0048 calibrated value (W3-4: catalogue heads are this steel).
+    (a: "steel_hardened", b: "spruce_green", mu: 0.3),
+    (a: "steel_hardened", b: "pine_green", mu: 0.3),
+    (a: "steel_hardened", b: "birch_green", mu: 0.3),
+    (a: "steel_hardened", b: "oak_green", mu: 0.3),
+    (a: "steel_hardened", b: "spruce_c24", mu: 0.3),
     // A ground knapped-stone edge on wood: a smooth stone face slides near the
     // polished-steel band (the geometric mean of the rough self values, ~0.51,
     // would charge a dressed edge for a rubble surface).

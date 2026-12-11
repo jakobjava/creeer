@@ -201,7 +201,6 @@ impl PlanetView {
             return;
         };
         if let Some(loose) = target.loose {
-            self.wielding = None;
             self.holding.predict_grab(None, Some(loose));
             self.send(Command::Pick {
                 loose,
@@ -212,7 +211,6 @@ impl PlanetView {
         let Some(id) = target.aimed.body else {
             return;
         };
-        self.wielding = None;
         let a = target.aimed;
         self.holding.predict_grab(Some(id), None);
         let tgt = Target {

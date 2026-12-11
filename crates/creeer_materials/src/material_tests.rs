@@ -8,8 +8,9 @@ const C: f64 = 273.15;
 #[test]
 fn the_shipped_materials_load() {
     let table = MaterialTable::reference();
-    // 15: oak_green (oak's own row) and hand (bare-hand striking surface as data).
-    assert_eq!(table.all().len(), 15);
+    // 16: oak_green (oak's own row), hand (bare-hand striking surface as data) and
+    // steel_hardened (W3-4: the catalogue tools' head steel).
+    assert_eq!(table.all().len(), 16);
     for id in [
         "steel_s235",
         "aluminium_6061_t6",

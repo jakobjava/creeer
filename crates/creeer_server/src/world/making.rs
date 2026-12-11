@@ -31,20 +31,25 @@ impl ServerWorld {
     pub(super) fn broken_by(
         &mut self,
         by: EntityId,
+        entity: Option<EntityId>,
         on: EntityId,
         energy: f64,
         j: f64,
         striker_hardness: f64,
     ) {
         self.break_item_with_hardness(Some(by), on, energy, striker_hardness);
-        self.binding_bears(by, j / CONTACT);
+        if let Some(entity) = entity {
+            self.binding_bears(by, entity, j / CONTACT);
+        }
     }
 
     /// A blow whose peak force on the head is `force` (N) by what avatar `by` holds: if a made
     /// thing's binding gives, it comes apart.
-    pub(super) fn binding_bears(&mut self, by: EntityId, force: f64) {
-        let Some(held) = self.carried(by) else { return };
-        let Some(Item::Made(made)) = self.items.bodies.get(&held) else {
+    /// `force` (N) on `entity`'s head: if its binding gives, it comes apart.
+    /// Charged to the entity locked at the swing's start (`by` hears of it);
+    /// only let go of if the hands still hold it.
+    pub(super) fn binding_bears(&mut self, by: EntityId, entity: EntityId, force: f64) {
+        let Some(Item::Made(made)) = self.items.bodies.get(&entity) else {
             return;
         };
         let force = force * making::binding_share(made);
@@ -56,9 +61,14 @@ impl ServerWorld {
             force / 1e3,
             made.hold / 1e3
         );
-        let at = self.hands_point(by);
-        self.let_go(by);
-        if let Some(Item::Made(made)) = self.remove_item(held) {
+        let at = self.index(entity).map_or_else(
+            || self.hands_point(by),
+            |i| self.world.bodies[i].structure.position[0],
+        );
+        if self.carried(by) == Some(entity) {
+            self.let_go(by);
+        }
+        if let Some(Item::Made(made)) = self.remove_item(entity) {
             let up = character::plumb(&self.world, at);
             let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
             for (k, piece) in making::apart(*made).into_iter().enumerate() {

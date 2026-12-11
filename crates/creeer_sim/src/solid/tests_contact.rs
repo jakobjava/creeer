@@ -1,0 +1,157 @@
+//! Unified contact work (split from `tests.rs` for the line limit): notch, cleave,
+//! saw, peel and the rock hardness gate, through `apply_contact`.
+
+use super::*;
+use creeer_materials::MatterLaw;
+use creeer_math::glam::DVec3;
+
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
+}
+
+#[test]
+fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
+    use crate::items::{ContactProfile, Edge};
+    let log = SolidBody::from_base(
+        SolidBase::CurvedStem {
+            rings: vec![
+                StemRing {
+                    center: DVec3::new(0.0, 0.0, -0.6),
+                    radius: 0.12,
+                },
+                StemRing {
+                    center: DVec3::new(0.0, 0.0, 0.6),
+                    radius: 0.12,
+                },
+            ],
+            sides: 10,
+            bark: true,
+            r#gen: STEM_GEN,
+        },
+        "spruce",
+        450.0,
+        Some(DVec3::Z),
+    );
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law("spruce_green").expect("spruce law");
+    let hit_side = log
+        .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .expect("side hit");
+    let axe = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
+        profile: ContactProfile::Wedge(Edge {
+            angle: 25.0_f64.to_radians(),
+            length: 0.09,
+            radius: 1e-5,
+        }),
+        hardness_pa: 6.0e9,
+        energy_j: 95.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
+    };
+    // 1. Edge perpendicular to grain (+Y vs +Z) -> Notch!
+    let p_notch = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, axe).expect("notch");
+    assert_eq!(p_notch.kind, WorkKind::Notch);
+
+    // 2. Edge aligned with grain (+Z vs +Z) -> Cleave (stone-age plank splitting)!
+    let p_cleave = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
+    assert_eq!(p_cleave.kind, WorkKind::Cleave);
+
+    // 3. Grazing aim along bark surface -> Peel!
+    let p_peel = contact_cut(
+        &log,
+        &wood,
+        hit_side,
+        DVec3::new(-0.2, 0.0, 0.98).normalize(),
+        DVec3::Y,
+        axe,
+    )
+    .expect("peel");
+    assert_eq!(p_peel.kind, WorkKind::Peel);
+
+    // 4. Bow saw (Toothed) -> Saw!
+    let data = creeer_data::Data::base();
+    let tools = crate::tools::Recipe::all(&data).expect("tools");
+    let bow_saw = tools.iter().find(|t| t.name == "bow_saw").expect("bow_saw");
+    let saw_tool = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
+        profile: bow_saw
+            .item(&densities)
+            .expect("saw item")
+            .head()
+            .expect("saw head")
+            .contact(),
+        hardness_pa: densities.hardness(&bow_saw.head_material).unwrap(),
+        energy_j: 60.0,
+        friction: densities
+            .friction("steel_s235", "spruce_green")
+            .expect("steel pair"),
+    };
+    let p_saw = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
+    assert_eq!(p_saw.kind, WorkKind::Saw);
+    // And bow_saw converts to a real Item whose head has a Toothed ContactProfile!
+    let saw_item = bow_saw.item(&densities).expect("saw item");
+    assert!(matches!(
+        saw_item.head().expect("head").contact(),
+        ContactProfile::Toothed { .. }
+    ));
+
+    // 5. Soft wooden stick cannot chip chert (enforces striker hardness)!
+    let rock = SolidBody::from_base(
+        SolidBase::Lump {
+            half: DVec3::splat(0.10),
+            surface: FaceSurface::Natural,
+        },
+        "chert",
+        2600.0,
+        None,
+    );
+    let chert_mat = densities.law("chert").expect("chert law");
+    let rock_hit = rock
+        .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .expect("rock hit");
+    let soft_stick = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
+        profile: ContactProfile::Blunt { tip_radius: 0.015 },
+        hardness_pa: 3.5e7,
+        energy_j: 40.0,
+        friction: densities.friction("chert", "chert").expect("chert pair"),
+    };
+    assert!(
+        contact_cut(
+            &rock,
+            &chert_mat,
+            rock_hit,
+            DVec3::NEG_X,
+            DVec3::Y,
+            soft_stick
+        )
+        .is_err()
+    );
+}

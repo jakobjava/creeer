@@ -78,7 +78,7 @@ pub fn lumberjack(tick: u32, play: &Play) -> Vec<Act> {
             let mine = tick % EVERY == (31 * index) % EVERY;
             if tick == 1 {
                 let mut act = Act::default();
-                act.commands.push(Command::Wield { tool: Some(2) });
+                act.commands.push(Command::HandTool { tool: 2 });
                 return act;
             }
             if !w.felled(t.id) {
