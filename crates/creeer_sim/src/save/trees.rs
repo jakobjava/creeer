@@ -7,6 +7,7 @@
 use super::SaveError;
 use crate::trees::{Cut, Part};
 use creeer_math::codec::{DecodeError, Reader, Writer};
+use creeer_math::glam::DVec3;
 
 /// The trees of a world, as a save keeps them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -24,6 +25,10 @@ pub struct SavedTrees {
     pub cells: Vec<u64>,
     pub pending: Vec<u64>,
     pub edits: u64,
+    /// Node bonds of born-solid crowns (version 24, trailing): (stem entity, branch entity,
+    /// foliage kg, stem-local anchor m, branch-local anchor m, break force N, base radius m).
+    /// Absent in older saves (no bonded crowns existed then).
+    pub bonds: Vec<(u32, u32, f64, DVec3, DVec3, f64, f64)>,
 }
 
 impl SavedTrees {
@@ -35,6 +40,7 @@ impl SavedTrees {
             && self.trunks == 0
             && self.cells.is_empty()
             && self.pending.is_empty()
+            && self.bonds.is_empty()
     }
 }
 
@@ -101,6 +107,18 @@ pub(super) fn trees_bytes(t: &SavedTrees) -> Vec<u8> {
         }
     }
     w.u64(t.edits);
+    // Node-bond records (version 24, trailing; older saves end at `edits`).
+    w.varint(t.bonds.len() as u64);
+    for (stem, branch, foliage, stem_at, branch_at, break_force, base_radius) in &t.bonds {
+        w.u32(*stem);
+        w.u32(*branch);
+        w.f64(*foliage);
+        for v in [stem_at.x, stem_at.y, stem_at.z, branch_at.x, branch_at.y, branch_at.z] {
+            w.f64(v);
+        }
+        w.f64(*break_force);
+        w.f64(*base_radius);
+    }
     w.finish()
 }
 
@@ -146,6 +164,24 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
         .map(|_| r.u64())
         .collect::<Result<_, _>>()?;
     let edits = r.u64()?;
+    // Node-bond records (version 24): present only when bytes remain (older saves end here).
+    let bonds = if r.remaining() > 0 {
+        (0..r.count(9)?)
+            .map(|_| {
+                let stem = r.u32()?;
+                let branch = r.u32()?;
+                let foliage = r.finite()?;
+                let at = |r: &mut Reader<'_>| -> Result<DVec3, DecodeError> {
+                    Ok(DVec3::new(r.finite()?, r.finite()?, r.finite()?))
+                };
+                let stem_at = at(&mut r)?;
+                let branch_at = at(&mut r)?;
+                Ok((stem, branch, foliage, stem_at, branch_at, r.finite()?, r.finite()?))
+            })
+            .collect::<Result<_, DecodeError>>()?
+    } else {
+        Vec::new()
+    };
     r.end()?;
     Ok(SavedTrees {
         cuts,
@@ -158,6 +194,7 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
         cells,
         pending,
         edits,
+        bonds,
     })
 }
 

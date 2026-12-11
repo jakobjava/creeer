@@ -1,5 +1,12 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 24** (W3-7): as 23, plus trailing node-bond records in `TREE` (the stem and
+//! branch solids a fall joins: their foliage kg, body-local anchors, break force and base
+//! radius). Older saves have none (no bonded crowns existed); their felled parts migrate
+//! to born solids at load (the server's one migration place), and in-progress crown
+//! counters (`bucks`/`limbing`) have no geometry to migrate and are dropped — documented
+//! loss, ADR-0046 addendum. New saves write those counters empty (byte-compatible fields).
+//!
 //! **Version 23** (failing-tests on W3-4): as 22, plus cylinder statics in `WRLD`
 //! (tag 3, a trunk's round segments; older statics read as they are) and friction
 //! anchors written unified (stick offset always, tag 1; older tag-0 material-point
@@ -70,7 +77,7 @@ pub use trees::SavedTrees;
 
 /// The version this game writes. (22 on g3: W3-4's `WorkingEnd::Point` item tag;
 /// 23 here: cylinder statics and unified anchors on top of it — see the header.)
-pub const VERSION: u32 = 23;
+pub const VERSION: u32 = 24;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

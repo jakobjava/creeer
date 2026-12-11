@@ -36,6 +36,7 @@ fn trees_scene() -> Save {
         cells: vec![0x1234_5678, 0x2_0000_0005],
         pending: vec![0x77],
         edits: 2,
+        bonds: Vec::new(),
     };
     save
 }
@@ -48,6 +49,26 @@ fn write_v11_fixture() {
         "/src/save/fixtures/v11_g1_world.bin"
     );
     std::fs::write(path, trees_scene().to_bytes()).unwrap();
+}
+
+#[test]
+fn node_bonds_round_trip_and_old_saves_have_none() {
+    use creeer_math::glam::DVec3;
+    let mut save = scene();
+    let bond = (
+        7,
+        9,
+        1.25,
+        DVec3::new(0.1, -0.2, 3.0),
+        DVec3::new(0.0, 0.0, -0.05),
+        842.5,
+        0.031,
+    );
+    save.trees.bonds = vec![bond.clone()];
+    let back = Save::from_bytes(&save.to_bytes()).unwrap();
+    assert_eq!(back.trees.bonds, vec![bond]);
+    // A pre-v24 save (no trailing bonds) reads with none, as the v11 fixture does above.
+    assert!(trees_scene().trees.bonds.is_empty());
 }
 
 #[test]

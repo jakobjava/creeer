@@ -5,14 +5,11 @@
 //! segments a character walks into.
 
 use super::grow::{Node, Tree, combine};
-use creeer_math::det;
-use creeer_math::glam::{DMat3, DQuat, DVec2, DVec3};
+use super::species::Species;
+use crate::solid::{STEM_GEN, STEM_SIDES, SolidBase, SolidBody, StemRing};
+use creeer_math::glam::{DMat3, DQuat, DVec3};
 use creeer_physics::world::shape::StaticShape;
 
-/// Corners of a ring of the stem's hull.
-const RING: usize = 12;
-/// The stem's hull has a ring at least this often (m).
-const RINGS_EVERY: f64 = 3.0;
 /// The thinnest a hull's ring is drawn to (m): a stem's top is a point.
 const TIP: f64 = 0.01;
 /// A standing trunk's collision segments: round cylinders on the skeleton centreline
@@ -83,38 +80,151 @@ impl Tree {
         combine(&lumps)
     }
 
-    /// The corners of `part`'s stem hull (tree frame): rings along it.
-    pub fn part_hull(&self, part: &Part) -> Vec<DVec3> {
-        let to = part.to.min(self.height);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few
-        let n = ((to - part.from) / RINGS_EVERY).ceil().max(1.0) as usize;
-        let mut points = Vec::with_capacity((n + 1) * RING);
-        for k in 0..=n {
-            #[allow(clippy::cast_precision_loss)]
-            let z = part.from + (to - part.from) * k as f64 / n as f64;
-            // On the skeleton centreline at its mean surface radius: the hull a felled part
-            // collides with before promotion is the stem the solid promotes from.
-            let c = self.centreline_at(z);
-            let r = self.surface_radius(z).max(TIP);
-            for cc in 0..RING {
-                #[allow(clippy::cast_precision_loss)]
-                let (s, cs) = det::sin_cos(std::f64::consts::TAU * cc as f64 / RING as f64);
-                points.push(c + DVec3::new(r * cs, r * s, 0.0));
+    /// This stem from `from` to `to` (m) as a born [`SolidBody`] (the fall's stem and the
+    /// extension above a severed standing solid): rings on the drawn centreline at the
+    /// drawn surface radii, at most 0.6 m apart (the ends, every skeleton ring height
+    /// inside, and a 0.6 m grid), in the tree frame. Its mass is those frustums'
+    /// area-exact sum — the shape that is drawn is the shape that falls (LAWS 4); it
+    /// differs from the analytic `stem_exact` integral by the skeleton's own radius
+    /// measure (measured 0.97–1.07× across the shipped species, ADR-0046 addendum).
+    pub fn stem_solid(&self, from: f64, to: f64, material: &str) -> SolidBody {
+        let mut zs: Vec<f64> = vec![from, to];
+        let mut z = from + 0.6;
+        while z < to {
+            zs.push(z);
+            z += 0.6;
+        }
+        for r in &self.stem_rings {
+            if r.centre.z > from && r.centre.z < to {
+                zs.push(r.centre.z);
             }
         }
-        points
+        zs.sort_by(f64::total_cmp);
+        zs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        let rings: Vec<StemRing> = zs
+            .iter()
+            .map(|&z| StemRing {
+                center: self.centreline_at(z),
+                radius: self.surface_radius(z).max(0.008),
+            })
+            .collect();
+        let mut solid = SolidBody::from_base(
+            SolidBase::CurvedStem {
+                rings,
+                sides: STEM_SIDES,
+                bark: true,
+                r#gen: STEM_GEN,
+            },
+            material.to_string(),
+            self.density,
+            Some(DVec3::Z),
+        );
+        solid.pith = self.pith_points_at(&zs, DVec3::ZERO);
+        solid
     }
 
-    /// `part`'s hull with its base as the notch left it: rising from `pivot` (where it went
-    /// over, in the cut's plane) towards `toward` (unit) at the notch's opening, so it turns on
-    /// its hinge until the notch closes.
-    pub fn notched_hull(&self, part: &Part, pivot: DVec2, toward: DVec2) -> Vec<DVec3> {
-        let rise = det::tan(super::chop::OPENING);
-        let mut points = self.part_hull(part);
-        for p in points.iter_mut().filter(|p| p.z <= part.from) {
-            p.z += (p.truncate() - pivot).dot(toward).max(0.0) * rise;
+    /// Node `k`'s branch `b` as a born [`SolidBody`]: the drawn skeleton tube of that
+    /// branch (its curved nodes, scaled as the tree is), turned into a branch-local
+    /// frame (+z along its base-to-tip chord, origin at its base), with every ring
+    /// radius scaled by one factor so the frustum volume times the wood density is
+    /// exactly the branch's allocated fresh wood (`branch.wood`). The drawn taper
+    /// ratios and arc length survive the solve unchanged; the radius factor itself is
+    /// measured per species in the ADR-0046 addendum (the archetype tube radii and the
+    /// allometric allocation disagree by up to ~2×, and mass is the measured quantity).
+    ///
+    /// Returns the solid, the branch base in the tree frame (the tube's first scaled
+    /// node), the local-to-tree turn, and the solved base radius (m).
+    pub fn branch_solid(
+        &self,
+        species: &Species,
+        k: usize,
+        b: usize,
+        material: &str,
+    ) -> Option<(SolidBody, DVec3, DQuat, f64)> {
+        let node = self.nodes.get(k)?;
+        let branch = node.branches.get(b)?;
+        if branch.wood <= 0.0 || self.density <= 0.0 {
+            return None;
         }
-        points
+        let skel = self.skeleton.as_ref()?;
+        let (r_scale, h_scale) = super::skeleton::instance_scale(species, skel, self.dbh);
+        let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
+        let flat: usize = self.nodes[..k].iter().map(|n| n.branches.len()).sum::<usize>() + b;
+        let tube = skel.branches.iter().filter(|t| t.order == 2).nth(flat);
+        let (points, radii): (Vec<DVec3>, Vec<f64>) = match tube {
+            Some(tube) if tube.nodes.len() >= 2 => (
+                tube.nodes.iter().map(|n| scale_pt(n.pos)).collect(),
+                tube.nodes.iter().map(|n| n.radius * r_scale).collect(),
+            ),
+            _ => {
+                // No skeleton tube for this record: the straight chord the crown draw
+                // falls back to, base radius tapering to a fifth at the tip.
+                let base = self.centreline_at(node.z);
+                (
+                    vec![base, base + branch.direction() * branch.length],
+                    vec![branch.radius.max(0.012), (0.22 * branch.radius).max(0.005)],
+                )
+            }
+        };
+        let base = points[0];
+        let axis = (points[points.len() - 1] - base).normalize_or(DVec3::Z);
+        let reference = if axis.z.abs() < 0.9 { DVec3::Z } else { DVec3::X };
+        let x = (reference - axis * reference.dot(axis)).normalize_or(DVec3::X);
+        let y = axis.cross(x);
+        let turn = DQuat::from_mat3(&DMat3::from_cols(x, y, axis)).normalize();
+        // Rings rising along the local axis (a droop may fold a node back; it drops).
+        let mut centres: Vec<DVec3> = Vec::with_capacity(points.len());
+        let mut radii_kept: Vec<f64> = Vec::with_capacity(points.len());
+        for (p, r) in points.iter().zip(&radii) {
+            let local = turn.conjugate() * (*p - base);
+            if centres.last().is_some_and(|c: &DVec3| local.z <= c.z + 1e-9) {
+                continue;
+            }
+            centres.push(local);
+            radii_kept.push(*r);
+        }
+        if centres.len() < 2 {
+            return None;
+        }
+        // The last drawn point always closes the tube.
+        let last = turn.conjugate() * (*points.last().expect("points") - base);
+        if last.z > centres.last().expect("centres").z + 1e-9 {
+            centres.push(last);
+            radii_kept.push(*radii.last().expect("radii"));
+        }
+        let drawn_vol: f64 = centres
+            .windows(2)
+            .zip(radii_kept.windows(2))
+            .map(|(w, r)| {
+                let h = w[1].z - w[0].z;
+                std::f64::consts::PI * h * (r[0] * r[0] + r[0] * r[1] + r[1] * r[1]) / 3.0
+            })
+            .sum();
+        if !(drawn_vol > 0.0) {
+            return None;
+        }
+        let solve = ((branch.wood / self.density) / drawn_vol).sqrt();
+        let rings: Vec<StemRing> = centres
+            .iter()
+            .zip(&radii_kept)
+            .map(|(&center, &r)| StemRing {
+                center,
+                radius: (r * solve).max(1e-6),
+            })
+            .collect();
+        let base_radius = rings[0].radius;
+        let solid = SolidBody::from_base(
+            SolidBase::CurvedStem {
+                rings,
+                sides: STEM_SIDES,
+                bark: true,
+                r#gen: STEM_GEN,
+            },
+            material.to_string(),
+            self.density,
+            Some(DVec3::Z),
+        );
+        Some((solid, base, turn, base_radius))
     }
 
     /// The round segments a standing trunk is to what walks into it, up to height `up_to`

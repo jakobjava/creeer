@@ -35,6 +35,8 @@ mod tests_cut;
 #[cfg(test)]
 mod tests_hinge;
 #[cfg(test)]
+mod felled_tests;
+#[cfg(test)]
 mod tests_skeleton;
 
 pub use chop::Cut;
