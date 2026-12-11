@@ -56,7 +56,7 @@ impl MechWorld {
     pub fn step(
         &mut self,
         ctx: &StepContext,
-        host_pose: impl Fn(u32) -> Option<HostPose>,
+        host_pose: impl Fn(u32, u32) -> Option<HostPose>,
     ) -> StepOutput {
         self.update_world_poses(&host_pose);
         // Hosts that moved since the rebuild (toppled, carried, slid into mesh) change
@@ -97,7 +97,7 @@ impl MechWorld {
             // stepped blind: its shafts keep the speeds they parked with (mech #1).
             let active = island.axle_node.keys().any(|id| match self.parts[id].host {
                 MountHost::World => true,
-                MountHost::Entity(e) => host_pose(e).is_some(),
+                MountHost::Entity(e, node) => host_pose(e, node).is_some(),
             });
             active_islands.push(active);
             if !active {
@@ -116,7 +116,9 @@ impl MechWorld {
                 }
             }
             let spin = match island.host {
-                MountHost::Entity(e) => host_pose(e).map_or(DVec3::ZERO, |h| h.angular_velocity),
+                MountHost::Entity(e, node) => {
+                    host_pose(e, node).map_or(DVec3::ZERO, |h| h.angular_velocity)
+                }
                 MountHost::World => DVec3::ZERO,
             };
             island.drivetrain.step(ctx.dt, spin);
@@ -131,7 +133,7 @@ impl MechWorld {
             // spin, the one housing frame the scalar drivetrain knows — see
             // docs/future-improvements.md.)
             for (&axle_id, &node) in &island.axle_node {
-                let MountHost::Entity(entity) = self.parts[&axle_id].host else {
+                let MountHost::Entity(entity, _) = self.parts[&axle_id].host else {
                     continue;
                 };
                 let torque = island.drivetrain.reaction_on(node);
@@ -149,7 +151,7 @@ impl MechWorld {
         out
     }
 
-    fn update_world_poses(&mut self, host_pose: &impl Fn(u32) -> Option<HostPose>) {
+    fn update_world_poses(&mut self, host_pose: &impl Fn(u32, u32) -> Option<HostPose>) {
         let ids: Vec<MechId> = self.parts.keys().copied().collect();
         for id in ids {
             let (host, local_pos, local_axis) = {
@@ -158,7 +160,7 @@ impl MechWorld {
             };
             let (wp, wa) = match host {
                 MountHost::World => (local_pos, local_axis.normalize_or(DVec3::X)),
-                MountHost::Entity(e) => match host_pose(e) {
+                MountHost::Entity(e, node) => match host_pose(e, node) {
                     Some(h) => (
                         h.position + h.orientation * local_pos,
                         (h.orientation * local_axis).normalize_or(DVec3::X),

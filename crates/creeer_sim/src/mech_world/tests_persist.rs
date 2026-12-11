@@ -41,7 +41,7 @@ fn snapshot_restores_parts_belts_and_fresh_ids() {
     assert_eq!(restored.revision, revision);
     // The restored world steps (islands rebuild) and never reissues an id.
     let c = ctx(1.0 / 60.0);
-    restored.step(&c, |_| None);
+    restored.step(&c, |_, _| None);
     let fresh = restored.mount_axle(
         MountHost::World,
         DVec3::new(3.0, 0.0, 0.0),
@@ -120,14 +120,14 @@ fn loaded_island_steps_bit_identically() {
     c.cranks.push((crank, 1.0));
     c.cranks.push((crank2, 1.0));
     for _ in 0..120 {
-        live.step(&c, |_| None);
+        live.step(&c, |_, _| None);
     }
     let (parts, belts, next_id, next_belt, revision, elem_state) = live.snapshot();
     let mut restored = MechWorld::new();
     restored.restore(parts, belts, next_id, next_belt, revision, elem_state);
     for _ in 0..120 {
-        live.step(&c, |_| None);
-        restored.step(&c, |_| None);
+        live.step(&c, |_, _| None);
+        restored.step(&c, |_, _| None);
     }
     let bits = |w: &MechWorld| -> Vec<(u32, u64, u64, u64)> {
         w.parts()

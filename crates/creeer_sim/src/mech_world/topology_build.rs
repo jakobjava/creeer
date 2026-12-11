@@ -245,7 +245,7 @@ pub(super) fn build_island(
     let host = comp
         .iter()
         .map(|id| parts[id].host)
-        .find(|h| matches!(h, MountHost::Entity(_)))
+        .find(|h| matches!(h, MountHost::Entity(..)))
         .unwrap_or(MountHost::World);
     for &id in comp {
         let p = &parts[&id];

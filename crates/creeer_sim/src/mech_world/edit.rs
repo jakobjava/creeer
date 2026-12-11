@@ -252,7 +252,7 @@ impl MechWorld {
             .parts
             .values()
             .filter_map(|p| match p.host {
-                MountHost::Entity(e) if !exists(e) => Some(p.id),
+                MountHost::Entity(e, _) if !exists(e) => Some(p.id),
                 _ => None,
             })
             .collect();

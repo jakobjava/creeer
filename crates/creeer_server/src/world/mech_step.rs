@@ -21,7 +21,7 @@ impl ServerWorld {
             .world
             .parts()
             .filter_map(|p| match p.host {
-                MountHost::Entity(e) => Some(e),
+                MountHost::Entity(e, _) => Some(e),
                 MountHost::World => None,
             })
             .collect();
@@ -123,14 +123,17 @@ impl ServerWorld {
         };
         let index = &self.index;
         let world_bodies = &self.world.bodies;
-        let host_pose = |entity: u32| -> Option<HostPose> {
+        // Per-node host poses: a mount tracks its own structure joint as the body
+        // bends (mech #4); a stale node index clamps to the body's last joint.
+        let host_pose = |entity: u32, node: u32| -> Option<HostPose> {
             let i = *index.get(&EntityId(entity))?;
             let s = &world_bodies[i].structure;
+            let n = (node as usize).min(s.position.len() - 1);
             Some(HostPose {
-                position: s.position[0],
-                orientation: s.orientation[0],
-                velocity: s.velocity[0],
-                angular_velocity: s.angular_velocity[0],
+                position: s.position[n],
+                orientation: s.orientation[n],
+                velocity: s.velocity[n],
+                angular_velocity: s.angular_velocity[n],
             })
         };
         let out = self.mech.world.step(&ctx, host_pose);
@@ -141,11 +144,24 @@ impl ServerWorld {
             };
             let body = &mut self.world.bodies[i];
             body.wake();
-            let arm = r.at - body.structure.position[0];
+            // Load the joint nearest the reaction point, with the arm from it: a
+            // winch pull or housing torque lands on the member it acts on (mech #4).
+            let node = body
+                .structure
+                .position
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| {
+                    (**a - r.at)
+                        .length_squared()
+                        .total_cmp(&(**b - r.at).length_squared())
+                })
+                .map_or(0, |(ni, _)| ni);
+            let arm = r.at - body.structure.position[node];
             let torque = r.torque + arm.cross(r.force);
-            body.structure.load[0] += r.force;
-            body.structure.torque[0] += torque;
-            self.mech.applied.push((i, r.force, torque));
+            body.structure.load[node] += r.force;
+            body.structure.torque[node] += torque;
+            self.mech.applied.push((i, node, r.force, torque));
         }
         // Apply trip-hammer drop strike impulses and break brittle rock/ore on the anvil.
         for strike in out.strikes {
@@ -168,10 +184,11 @@ impl ServerWorld {
 
     /// Releases one-tick mechanical loads after `world.step()`.
     pub(super) fn mech_after(&mut self) {
-        for (i, force, torque) in self.mech.applied.drain(..) {
+        for (i, node, force, torque) in self.mech.applied.drain(..) {
             if let Some(body) = self.world.bodies.get_mut(i) {
-                body.structure.load[0] -= force;
-                body.structure.torque[0] -= torque;
+                let node = node.min(body.structure.position.len() - 1);
+                body.structure.load[node] -= force;
+                body.structure.torque[node] -= torque;
             }
         }
     }

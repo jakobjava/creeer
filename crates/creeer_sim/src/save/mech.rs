@@ -138,9 +138,10 @@ fn put_part(w: &mut Writer, p: &MechPart) {
     put_kind(w, &p.kind);
     match p.host {
         MountHost::World => w.u8(0),
-        MountHost::Entity(e) => {
+        MountHost::Entity(e, node) => {
             w.u8(1);
             w.u32(e);
+            w.u32(node);
         }
     }
     w.u32(p.axle.unwrap_or(0));
@@ -158,12 +159,18 @@ fn put_part(w: &mut Writer, p: &MechPart) {
     w.u32(p.hooked.unwrap_or(0));
 }
 
-fn get_part(r: &mut Reader<'_>) -> Result<MechPart, DecodeError> {
+fn get_part(r: &mut Reader<'_>, version: u32) -> Result<MechPart, DecodeError> {
     let id = r.u32()?;
     let kind = get_kind(r)?;
+    // The mount node rides the host from version 22 (mech #4); older saves bolt to
+    // node 0, as every mount then did.
     let host = match r.u8()? {
         0 => MountHost::World,
-        1 => MountHost::Entity(r.u32()?),
+        1 => {
+            let e = r.u32()?;
+            let node = if version >= 22 { r.u32()? } else { 0 };
+            MountHost::Entity(e, node)
+        }
         _ => return Err(r.error("unknown mech host")),
     };
     let axle = Some(r.u32()?).filter(|&a| a != 0);
@@ -287,7 +294,7 @@ pub(super) fn mech_bytes(m: &SavedMech) -> Vec<u8> {
 pub(super) fn mech_from(bytes: &[u8], version: u32) -> Result<SavedMech, SaveError> {
     let mut r = Reader::new(bytes);
     let parts = (0..r.count(80)?)
-        .map(|_| get_part(&mut r))
+        .map(|_| get_part(&mut r, version))
         .collect::<Result<Vec<_>, DecodeError>>()?;
     let belts = (0..r.count(32)?)
         .map(|_| {

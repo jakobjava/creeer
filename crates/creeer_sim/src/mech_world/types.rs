@@ -10,8 +10,10 @@ pub type MechId = u32;
 pub enum MountHost {
     /// Fixed in the world (anchored to terrain/ground).
     World,
-    /// Bolted onto a physics entity (G2 structure or rigid body, by raw entity id).
-    Entity(u32),
+    /// Bolted onto a physics entity (G2 structure or rigid body, by raw entity id),
+    /// at that body's structure node index: a bending structure's joints move
+    /// relative to each other, and the mount tracks its own joint (mech #4).
+    Entity(u32, u32),
 }
 
 /// The eight composable mechanical primitives (ADR-0045).

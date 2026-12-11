@@ -5,7 +5,8 @@
 //! **Version 21**: as 20, plus each stem solid's pith axis in `SOLI` (older specs derive it).
 //! **Version 22**: as 21, plus each `MECH` element's drivetrain state trailing the section
 //! (twist/grip/carried/flow by element key; older `MECH` sections end at the revision),
-//! and each belt's loop length in its record (older belts size from the restored span).
+//! each belt's loop length in its record (older belts size from the restored span), and
+//! each entity host's mount node index (older mounts bolt to node 0).
 //! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the `SolidCut::Plane`
 //! extent encoding change, ADR-0052).

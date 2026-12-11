@@ -16,7 +16,7 @@ pub(super) struct MechState {
     /// Player avatar -> `(crank_part_id, dir)` while actively turning a hand crank.
     pub(super) cranks: BTreeMap<EntityId, (u32, i8)>,
     /// One-tick mechanical loads applied to `world.bodies`, cleared after `world.step()`.
-    pub(super) applied: Vec<(usize, DVec3, DVec3)>,
+    pub(super) applied: Vec<(usize, usize, DVec3, DVec3)>,
 }
 
 impl MechState {
@@ -112,10 +112,22 @@ impl ServerWorld {
                     Some(id) => {
                         let i = self.index(*id).ok_or("host part is gone")?;
                         let s = &self.world.bodies[i].structure;
-                        let inv = s.orientation[0].conjugate();
+                        // Bolt to the joint nearest the mount point, and track it as
+                        // the structure bends (mech #4), not to joint 0's frame.
+                        let node = s
+                            .position
+                            .iter()
+                            .enumerate()
+                            .min_by(|(_, a), (_, b)| {
+                                (**a - *at)
+                                    .length_squared()
+                                    .total_cmp(&(**b - *at).length_squared())
+                            })
+                            .map_or(0, |(i, _)| i);
+                        let inv = s.orientation[node].conjugate();
                         (
-                            MountHost::Entity(id.0),
-                            inv * (*at - s.position[0]),
+                            MountHost::Entity(id.0, node as u32),
+                            inv * (*at - s.position[node]),
                             (inv * *axis).normalize_or(DVec3::X),
                         )
                     }

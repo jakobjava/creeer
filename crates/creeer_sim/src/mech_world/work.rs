@@ -158,7 +158,7 @@ pub fn cam_step(
 pub(super) fn gather_work(
     parts: &mut std::collections::BTreeMap<super::types::MechId, super::types::MechPart>,
     ctx: &super::types::StepContext,
-    host_pose: &impl Fn(u32) -> Option<super::types::HostPose>,
+    host_pose: &impl Fn(u32, u32) -> Option<super::types::HostPose>,
     axle_torque: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     axle_load: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     axle_brake_cap: &mut std::collections::BTreeMap<super::types::MechId, f64>,
@@ -172,8 +172,8 @@ pub(super) fn gather_work(
         let p = parts[&id].clone();
         // A part on an absent (parked) host is frozen with its island: it winds no rope,
         // strikes nothing and pushes nothing while its frame is away (mech #1).
-        if let MountHost::Entity(e) = p.host
-            && host_pose(e).is_none()
+        if let MountHost::Entity(e, node) = p.host
+            && host_pose(e, node).is_none()
         {
             continue;
         }
@@ -208,7 +208,7 @@ pub(super) fn gather_work(
                     (flow, rho),
                 );
                 *axle_load.entry(axle_id).or_default() += tau;
-                if let MountHost::Entity(e) = p.host
+                if let MountHost::Entity(e, _) = p.host
                     && thrust.abs() > 1e-4
                 {
                     out.reactions.push(MechReaction {
@@ -231,7 +231,9 @@ pub(super) fn gather_work(
                     (p.rope_out - p.speed * radius * ctx.dt).clamp(0.15, max_rope)
                 };
                 let drum_vel = match p.host {
-                    MountHost::Entity(e) => host_pose(e).map_or(DVec3::ZERO, |h| h.velocity),
+                    MountHost::Entity(e, node) => {
+                        host_pose(e, node).map_or(DVec3::ZERO, |h| h.velocity)
+                    }
                     MountHost::World => DVec3::ZERO,
                 };
                 let mut tension = 0.0;
@@ -252,7 +254,7 @@ pub(super) fn gather_work(
                             torque: DVec3::ZERO,
                             at: body.position,
                         });
-                        if let MountHost::Entity(e) = p.host {
+                        if let MountHost::Entity(e, _) = p.host {
                             out.reactions.push(MechReaction {
                                 entity: e,
                                 force: -force_load,

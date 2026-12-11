@@ -49,7 +49,7 @@ fn auto_meshing_spur_gears_multiply_speed_and_reverse_direction() {
     let mut c = ctx(1.0 / 60.0);
     c.cranks.push((crank, 1.0));
     for _ in 0..90 {
-        mw.step(&c, |_| None);
+        mw.step(&c, |_, _| None);
     }
     let w1 = mw.part(a1).unwrap().speed;
     let w2 = mw.part(a2).unwrap().speed;
@@ -86,7 +86,7 @@ fn belt_transmits_torque_and_slips_under_overload() {
     c.cranks.push((crank, 1.0));
     // Free output: belt grips and drives a2 at matching speed.
     for _ in 0..60 {
-        mw.step(&c, |_| None);
+        mw.step(&c, |_, _| None);
     }
     let w1 = mw.part(a1).unwrap().speed;
     let w2 = mw.part(a2).unwrap().speed;
@@ -94,7 +94,7 @@ fn belt_transmits_torque_and_slips_under_overload() {
     // Engage brake on a2: belt must slip while crank keeps turning a1.
     mw.toggle_brake(a2);
     for _ in 0..30 {
-        mw.step(&c, |_| None);
+        mw.step(&c, |_, _| None);
     }
     let b = mw.belts().find(|x| x.id == belt).unwrap();
     assert!(b.slipping, "overloaded belt should slip");
@@ -137,7 +137,7 @@ fn belt_slip_threshold_does_not_depend_on_click_order() {
         let mut c = ctx(1.0 / 60.0);
         c.cranks.push((crank, 1.0));
         for _ in 0..180 {
-            mw.step(&c, |_| None);
+            mw.step(&c, |_, _| None);
         }
         assert!(
             mw.belts().next().unwrap().slipping,
@@ -185,7 +185,7 @@ fn four_gear_loop_rotates() {
     let mut c = ctx(1.0 / 60.0);
     c.cranks.push((crank, 1.0));
     for _ in 0..360 {
-        mw.step(&c, |_| None);
+        mw.step(&c, |_, _| None);
     }
     let w: Vec<f64> = axles.iter().map(|a| mw.part(*a).unwrap().speed).collect();
     for (i, &wi) in w.iter().enumerate() {
@@ -232,7 +232,7 @@ fn three_gear_loop_jams() {
         c.cranks.push((crank, 1.0));
     }
     for _ in 0..180 {
-        mw.step(&c, |_| None);
+        mw.step(&c, |_, _| None);
     }
     for a in &axles {
         let w = mw.part(*a).unwrap().speed;
@@ -355,7 +355,7 @@ fn degenerate_mech_specs_are_refused() {
         restored.attach_to_axle(a, MechKind::Pulley { radius: 0.2 }, 0.0),
         None
     );
-    restored.step(&ctx(1.0 / 60.0), |_| None);
+    restored.step(&ctx(1.0 / 60.0), |_, _| None);
 }
 
 /// Topology rediscovery compares neighbours, not every pair (mech #14): 2000 axles
@@ -370,7 +370,7 @@ fn rebuild_scales_with_neighbours_not_parts() {
         let y = (i / 50) as f64 * 20.0;
         axles.push(mw.mount_axle(MountHost::World, DVec3::new(x, y, 0.0), DVec3::Z, 0.04, 0.8));
     }
-    mw.step(&ctx(1.0 / 60.0), |_| None);
+    mw.step(&ctx(1.0 / 60.0), |_, _| None);
     let (_, compared) = super::topology_build::collect_edges(&mw.parts, &mw.belts, &axles);
     assert!(
         compared < 50,

@@ -44,7 +44,7 @@ fn mech_scene() -> Save {
             max_rope: 6.0,
         },
     );
-    winch.host = MountHost::Entity(5);
+    winch.host = MountHost::Entity(5, 0);
     winch.axle = Some(6);
     winch.along = 0.2;
     winch.rope_out = 2.75;

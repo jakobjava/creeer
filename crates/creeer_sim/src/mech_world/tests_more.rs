@@ -5,7 +5,7 @@ use creeer_math::glam::DVec3;
 #[test]
 fn wind_blades_spin_up_self_limit_and_push_host_structure() {
     let mut mw = MechWorld::new();
-    let host = MountHost::Entity(42);
+    let host = MountHost::Entity(42, 0);
     let axle = mw.mount_axle(host, DVec3::new(0.0, 3.0, 0.0), DVec3::X, 0.06, 0.8);
     mw.attach_to_axle(
         axle,
@@ -22,7 +22,7 @@ fn wind_blades_spin_up_self_limit_and_push_host_structure() {
     c.wind = DVec3::new(8.0, 0.0, 0.0);
     let mut saw_thrust = false;
     for _ in 0..300 {
-        let out = mw.step(&c, |_| Some(HostPose::default()));
+        let out = mw.step(&c, |_, _| Some(HostPose::default()));
         if out
             .reactions
             .iter()
@@ -45,7 +45,7 @@ fn wind_blades_spin_up_self_limit_and_push_host_structure() {
 #[test]
 fn winch_hoists_load_applies_reaction_and_brake_holds() {
     let mut mw = MechWorld::new();
-    let host = MountHost::Entity(10);
+    let host = MountHost::Entity(10, 0);
     let axle = mw.mount_axle(host, DVec3::new(0.0, 2.5, 0.0), DVec3::Z, 0.05, 0.8);
     let winch = mw
         .attach_to_axle(
@@ -77,7 +77,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
             radius: 0.2,
             is_timber: false,
         });
-        let out = mw.step(&c, |_| Some(HostPose::default()));
+        let out = mw.step(&c, |_, _| Some(HostPose::default()));
         let fy: f64 = out
             .reactions
             .iter()
@@ -115,7 +115,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
             radius: 0.2,
             is_timber: false,
         });
-        let out = mw.step(&c, |_| Some(HostPose::default()));
+        let out = mw.step(&c, |_, _| Some(HostPose::default()));
         let fy: f64 = out
             .reactions
             .iter()
@@ -141,7 +141,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
             radius: 0.2,
             is_timber: false,
         });
-        let out = mw.step(&c, |_| Some(HostPose::default()));
+        let out = mw.step(&c, |_, _| Some(HostPose::default()));
         let fy: f64 = out
             .reactions
             .iter()
@@ -197,7 +197,7 @@ fn trip_hammer_cam_delivers_periodic_drop_impulses() {
         is_timber: false,
     });
     for _ in 0..180 {
-        let out = mw.step(&c, |_| None);
+        let out = mw.step(&c, |_, _| None);
         for s in &out.strikes {
             assert_eq!(s.target, Some(77));
             assert!(s.energy > 20.0 && s.impulse.y < -15.0);
@@ -217,7 +217,7 @@ fn topology_edit_preserves_running_shaft_speed() {
     let mut c = ctx(1.0 / 60.0);
     c.cranks.push((crank, 1.0));
     for _ in 0..60 {
-        mw.step(&c, |_| None);
+        mw.step(&c, |_, _| None);
     }
     let before = mw.part(a1).unwrap().speed;
     assert!(before > 5.0);
@@ -230,7 +230,7 @@ fn topology_edit_preserves_running_shaft_speed() {
         0.6,
     );
     c.cranks.clear();
-    mw.step(&c, |_| None);
+    mw.step(&c, |_, _| None);
     let after = mw.part(a1).unwrap().speed;
     assert!(
         (after - before).abs() < 0.5,
@@ -241,7 +241,7 @@ fn topology_edit_preserves_running_shaft_speed() {
 #[test]
 fn winch_pauses_when_hooked_load_is_absent() {
     let mut mw = MechWorld::new();
-    let host = MountHost::Entity(10);
+    let host = MountHost::Entity(10, 0);
     let axle = mw.mount_axle(host, DVec3::new(0.0, 2.5, 0.0), DVec3::Z, 0.05, 0.8);
     let winch = mw
         .attach_to_axle(
@@ -283,12 +283,12 @@ fn winch_pauses_when_hooked_load_is_absent() {
         if wound < 1.9 {
             break;
         }
-        mw.step(&probe(true, wound), |_| Some(HostPose::default()));
+        mw.step(&probe(true, wound), |_, _| Some(HostPose::default()));
         wound = mw.part(winch).unwrap().rope_out;
     }
     assert!(wound < 1.95, "present load: drum winds rope in ({wound})");
     for _ in 0..60 {
-        mw.step(&probe(false, wound), |_| Some(HostPose::default()));
+        mw.step(&probe(false, wound), |_, _| Some(HostPose::default()));
     }
     let p = mw.part(winch).unwrap();
     assert_eq!(
@@ -300,7 +300,7 @@ fn winch_pauses_when_hooked_load_is_absent() {
         "absent load: drum stalls against the held rope, speed {}",
         p.speed
     );
-    mw.step(&probe(true, wound), |_| Some(HostPose::default()));
+    mw.step(&probe(true, wound), |_, _| Some(HostPose::default()));
     let p = mw.part(winch).unwrap();
     let stretch = ((DVec3::new(0.0, 2.5 - wound, 0.0) - DVec3::new(0.0, 2.5, 0.0)).length()
         - p.rope_out)
