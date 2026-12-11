@@ -6,7 +6,9 @@ use crate::structure::Section;
 use crate::structure::section::STEEL_S235;
 use crate::structure::shapes::{Base, space_frame};
 use crate::world::hull::Hull;
+use crate::world::shape::StaticShape;
 use creeer_math::glam::{DQuat, DVec3};
+use std::sync::Arc;
 
 const DT: f64 = 1.0 / 60.0;
 

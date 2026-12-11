@@ -9,8 +9,8 @@ use creeer_math::glam::{DQuat, DVec3};
 
 mod cylinder;
 mod ground;
-pub use ground::ground_ray;
 use cylinder::hit_cylinder;
+pub use ground::ground_ray;
 use ground::march;
 
 /// What a ray met.
