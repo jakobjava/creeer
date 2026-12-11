@@ -15,6 +15,7 @@ mod tests_more;
 #[cfg(test)]
 mod tests_persist;
 mod topology;
+mod topology_build;
 mod types;
 mod validate;
 mod work;

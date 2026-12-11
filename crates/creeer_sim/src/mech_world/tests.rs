@@ -357,3 +357,23 @@ fn degenerate_mech_specs_are_refused() {
     );
     restored.step(&ctx(1.0 / 60.0), |_| None);
 }
+
+/// Topology rediscovery compares neighbours, not every pair (mech #14): 2000 axles
+/// spread 20 m apart rediscover with a handful of candidate comparisons, where the
+/// old all-pairs scan compared ~2M. One more mount must not cost O(n²) per tick.
+#[test]
+fn rebuild_scales_with_neighbours_not_parts() {
+    let mut mw = MechWorld::new();
+    let mut axles = Vec::new();
+    for i in 0..2000 {
+        let x = (i % 50) as f64 * 20.0;
+        let y = (i / 50) as f64 * 20.0;
+        axles.push(mw.mount_axle(MountHost::World, DVec3::new(x, y, 0.0), DVec3::Z, 0.04, 0.8));
+    }
+    mw.step(&ctx(1.0 / 60.0), |_| None);
+    let (_, compared) = super::topology_build::collect_edges(&mw.parts, &mw.belts, &axles);
+    assert!(
+        compared < 50,
+        "2000 far-apart axles: {compared} candidate pairs compared (want < 50)"
+    );
+}
