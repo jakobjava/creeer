@@ -148,6 +148,29 @@ fn a_vertical_loads_hands_have_a_body_relative_frame() {
     assert!(zs[0].dot(zs[1]) < -0.9, "hands not mirrored: {zs:?}");
 }
 
+/// A one-hand squared stick with an unequal section (120×40 mm): the palm lies on its
+/// lowest face at that face's half-extent, not floating off the narrow face on a round
+/// model of its largest half-extent.
+#[test]
+fn a_one_hand_squared_stick_is_gripped_on_its_lowest_face() {
+    let centre = DVec3::new(0.0, 1.3, 0.38);
+    let load = at(centre, DVec3::new(0.45, 0.06, 0.02), Vec::new(), None);
+    assert!(load.one_hand);
+    let hands = hands();
+    let [reach, other] = load.reaches(&reaching(), &hands, &|_| true);
+    assert!(other.is_none(), "one hand");
+    let reach = reach.expect("the right hand");
+    assert_eq!(reach.hold, Hold::Edge);
+    let p = reach.frame.position;
+    assert!(
+        (p.y - (centre.y - 0.06)).abs() < 0.01 && (p.z - centre.z).abs() < 0.02,
+        "hand at {p}, lowest face y {}",
+        centre.y - 0.06
+    );
+    let palm = reach.frame.rotation * DVec3::X * hands[0].palm_sign();
+    assert!(palm.dot(DVec3::Y) > 0.96, "palm {palm}, not up");
+}
+
 #[test]
 fn a_tapered_stick_is_held_thin_at_its_thin_end() {
     let ring = |x: f64, r: f64| {

@@ -178,8 +178,19 @@ impl Load {
         clear: &dyn Fn(DVec3) -> bool,
     ) -> [Option<Reach>; 2] {
         match self.slender() {
-            // Squared beam in two hands (box is its shape): face grip; round hulls keep on_pole.
-            Some(pole) if !self.one_hand && self.ball.is_none() && self.points.is_empty() => {
+            // Squared sections (box is its shape) take the face grip: in two hands always,
+            // in one hand when the section is unequal enough that a round palm (at its
+            // largest half-extent) would float >2 cm off the narrow face (the half-extents
+            // differ by more than that); round hulls keep on_pole.
+            Some(pole)
+                if self.ball.is_none()
+                    && self.points.is_empty()
+                    && (!self.one_hand || {
+                        let h = self.half.to_array();
+                        let (a, b) = (h[(pole.0 + 1) % 3], h[(pole.0 + 2) % 3]);
+                        a.max(b) - a.min(b) > 0.02
+                    }) =>
+            {
                 self.on_beam(pole, body, hands, clear)
             }
             Some(pole) => self.on_pole(pole, body, hands),
@@ -248,59 +259,6 @@ impl Load {
             Some(Reach {
                 hold: Hold::Grip(wrap),
                 frame: frame(on_axis - palm * (local_radius - wrap), x, y, z),
-            })
-        })
-    }
-
-    /// Two hands on a squared beam along axis `k`: palms under its lowest face (most `-up`, else toward
-    /// the body when vertical), `hands_span(length)` apart, origin on that face at its real half-extent.
-    fn on_beam(
-        &self,
-        (k, half, _radius): (usize, f64, f64),
-        body: &Reaching,
-        hands: &[HandShape; 2],
-        clear: &dyn Fn(DVec3) -> bool,
-    ) -> [Option<Reach>; 2] {
-        let local = DVec3::AXES[k];
-        let along = (self.grip - self.centre).dot(local);
-        let room = (half - HAND_HALF).max(0.0);
-        let apart = hands_span(2.0 * half).min(2.0 * room);
-        let lo = (along - 0.5 * apart).clamp(-room, room - apart);
-        let q = self.frame.rotation;
-        let axis = q * local;
-        // The grip face: lowest first (-up, weighted), then toward the body (-forward).
-        let (j, sign) = (0..3)
-            .filter(|&j| j != k)
-            .flat_map(|j| [(j, 1.0), (j, -1.0)])
-            .max_by(|&(a, sa), &(b, sb)| {
-                let score = |j: usize, s: f64| {
-                    let n = q * DVec3::AXES[j] * s;
-                    2.0 * n.dot(-body.up) + n.dot(-body.forward)
-                };
-                score(a, sa).total_cmp(&score(b, sb))
-            })
-            .unwrap_or((k, 1.0));
-        let face_n = q * DVec3::AXES[j] * sign;
-        let at = |t: f64| {
-            self.frame.transform_point(
-                self.centre + local * t + DVec3::AXES[j] * sign * self.half.to_array()[j],
-            )
-        };
-        let order = nearer(at(lo), at(lo + apart), body);
-        std::array::from_fn(|s| {
-            let on_face = order[s];
-            // Palm up: thumbs point outward (against `thumb_way`), fingers forward, wrist
-            // and forearm on the body side of the beam, never through it.
-            let y = -thumb_way(axis, s, body);
-            let x = -face_n * hands[s].palm_sign();
-            let z = x.cross(y);
-            Some(Reach {
-                hold: if clear(on_face) {
-                    Hold::Edge
-                } else {
-                    Hold::Open
-                },
-                frame: frame(on_face, x, y, z),
             })
         })
     }
@@ -393,6 +351,9 @@ fn thumb_way(axis: DVec3, s: usize, body: &Reaching) -> DVec3 {
 fn frame(at: DVec3, x: DVec3, y: DVec3, z: DVec3) -> Frame64 {
     Frame64::new(at, DQuat::from_mat3(&DMat3::from_cols(x, y, z)).normalize())
 }
+
+#[path = "grasp_beam.rs"]
+mod beam;
 
 #[cfg(test)]
 #[path = "grasp_tests.rs"]
