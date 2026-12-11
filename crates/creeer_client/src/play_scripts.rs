@@ -88,7 +88,7 @@ pub(crate) fn knap(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
                     distance: 0.0,
                     seen: c.drawn_at(),
                 });
-            c.strike(aimed);
+            view.session.connection.strike(aimed);
         }
         p.struck = p.t;
     }

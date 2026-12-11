@@ -280,6 +280,9 @@ mod made_tools_tests;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
+#[cfg(test)]
+#[path = "world/making_tests2.rs"]
+mod making_tests2;
 mod mech;
 mod mech_saw;
 #[cfg(test)]

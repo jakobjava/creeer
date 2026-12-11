@@ -103,6 +103,17 @@ impl ServerWorld {
         self.work_body(Some(by), id, (at, way), (energy, impulse, locked))
     }
 
+    /// A machine hammer blow (the trip cam) through the generic path:
+    /// its own point, impulse way and energy, told to nobody (W3-5).
+    pub(super) fn cam_contact(&mut self, target: EntityId, at: DVec3, impulse: DVec3, energy: f64) {
+        let way = impulse.normalize_or_zero();
+        if way == DVec3::ZERO {
+            return;
+        }
+        let head = super::locked_head::LockedHead::cam();
+        self.work_body(None, target, (at, way), (energy, impulse.length(), &head));
+    }
+
     /// The generic contact path itself, grained or grainless alike: the
     /// struck material's law decides what the contact does (wood
     /// notch/cleave/saw/peel, stone chip, bore) through the one sizing in
@@ -280,25 +291,20 @@ impl ServerWorld {
             // A unit lump scaled so its measured cell volume is the
             // removed volume exactly (a lump's volume scales with the
             // cube of its linear scale), mass exact by construction.
-            let unit = SolidBody::from_base(
-                SolidBase::Lump {
-                    half: DVec3::new(0.5, 0.4, 0.1),
-                    surface: FaceSurface::Natural,
-                },
-                material,
-                density,
-                None,
-            );
-            let s = creeer_math::det::cbrt(removed_m3 / unit.volume());
-            let flake = SolidBody::from_base(
-                SolidBase::Lump {
-                    half: DVec3::new(0.5, 0.4, 0.1) * s,
-                    surface: FaceSurface::Natural,
-                },
-                material,
-                density,
-                None,
-            );
+            let lump = |half: DVec3| {
+                SolidBody::from_base(
+                    SolidBase::Lump {
+                        half,
+                        surface: FaceSurface::Natural,
+                    },
+                    material,
+                    density,
+                    None,
+                )
+            };
+            let unit_half = DVec3::new(0.5, 0.4, 0.1);
+            let s = creeer_math::det::cbrt(removed_m3 / lump(unit_half).volume());
+            let flake = lump(unit_half * s);
             let spot = at + normal_w * (0.1 * s + 0.01) + across_w * 0.05;
             let turn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(
                 edge_w, across_w, normal_w,

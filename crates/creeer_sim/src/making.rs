@@ -244,3 +244,6 @@ pub fn apart(made: Assembly) -> Vec<Item> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "making/tests2.rs"]
+mod tests2;
