@@ -88,11 +88,12 @@ impl DraftPad {
                 ui.label(RichText::new("|").color(PAPER_EDGE));
                 if ink_link(ui, "−", GRAPHITE) && self.carve_pattern.symmetry > 1 {
                     let next = (self.carve_pattern.symmetry - 1).max(1);
-                    self.carve_pattern.symmetry = next;
+                    self.carve_pattern.set_symmetry(next);
                 }
                 ui.label(RichText::new(format!("{}×", self.carve_pattern.symmetry)).color(INK));
                 if ink_link(ui, "+", GRAPHITE) && self.carve_pattern.symmetry < 36 {
-                    self.carve_pattern.symmetry += 1;
+                    let next = self.carve_pattern.symmetry + 1;
+                    self.carve_pattern.set_symmetry(next);
                 }
                 ui.label(RichText::new("|").color(PAPER_EDGE));
                 if ink_link(ui, "Gear", GRAPHITE) {
