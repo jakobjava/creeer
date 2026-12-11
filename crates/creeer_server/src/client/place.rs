@@ -16,7 +16,7 @@ use super::hold::heading;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
 use creeer_net::message::Hold;
-use creeer_sim::reach;
+use creeer_sim::{carry, reach};
 
 /// How far below the standing eyes the spatial hold ray starts (m: lower-chest / upper-elbow
 /// height, so carried items stay naturally below the horizon instead of shoved in the face).
@@ -59,25 +59,77 @@ impl Connection {
     /// heading and roll while leveling any pitch tilt (or squaring upright if grabbed standing),
     /// and brings compact items comfortably into hand reach (instead of floating 1.4 m away at
     /// ground-pickup distance while forcing full arm lockout and stooping).
+    ///
+    /// A two-hand part lying end-on to the holder (its long axis along the holder→part line,
+    /// the way it was aimed at and taken) is turned across both hands here — the one place,
+    /// shared by the game client and scripted builders — and a two-hand carry starts at the
+    /// skeleton's own carrying distance (`carry::held` from the chest), so a fresh grab is
+    /// within the drawn arms' reach instead of on its own axis ~1 m out. Scrolling out to
+    /// placing reach remains the player's choice.
     pub fn initial_hold(&self) -> Option<(DQuat, f64)> {
         let load = self.own_load()?;
         let (origin, up) = self.hold_origin()?;
+        let avatar = self.avatar()?;
         let pose = self.poses().get(&load).copied()?;
         let q = pose.orientation.normalize();
+        // The holder→part line level with `up`: the heading the part was taken along.
+        let heading = (pose.position - origin).reject_from(up).try_normalize();
         let (orientation, max_init) = if let Some(corners) = self.corners(load) {
-            let world_long = (q * long_axis(&corners)).normalize();
-            let target = if world_long.dot(up).abs() > 0.707 {
+            let local_long = long_axis(&corners);
+            let world_long = (q * local_long).normalize();
+            let upright = world_long.dot(up).abs() > 0.707;
+            let target = if upright {
                 up * world_long.dot(up).signum()
             } else {
                 world_long.reject_from(up).normalize_or(world_long)
             };
-            let turn = (DQuat::from_rotation_arc(world_long, target) * q).normalize();
+            let mut turn = (DQuat::from_rotation_arc(world_long, target) * q).normalize();
             let radius = corners.iter().map(|c| c.length()).fold(0.0, f64::max);
+            #[allow(clippy::cast_precision_loss)] // corners
+            let mean = corners.iter().sum::<DVec3>() / corners.len().max(1) as f64;
+            let length = 2.0
+                * corners
+                    .iter()
+                    .map(|c| (*c - mean).dot(local_long).abs())
+                    .fold(0.0, f64::max);
+            // Two hands by the shared rule (`carry::two_hands` on radius and mass), or as the
+            // server told this grab held: a long part taken at its balance point can still be
+            // told one-handed at this instant, before its first steered hold flips it.
+            let mass = match self.kinds.get(&load) {
+                Some(Kind::Body(_, m)) => m.mass,
+                Some(Kind::Solid(s)) => s.matter.mass,
+                _ => 0.0,
+            };
+            let two_hands =
+                !self.own_carried().is_some_and(|c| c.one_hand) || carry::two_hands(radius, mass);
+            if two_hands
+                && !upright
+                && length >= 1.0
+                && let Some(heading) = heading
+            {
+                let flat = (turn * local_long).normalize();
+                if flat.dot(heading).abs() > 0.75 {
+                    let across = up.cross(heading).normalize_or(flat);
+                    let target = if flat.dot(across) < 0.0 {
+                        -across
+                    } else {
+                        across
+                    };
+                    turn = (DQuat::from_rotation_arc(flat, target) * turn).normalize();
+                }
+            }
             // Compact sticks/stones/blocks come comfortably into bent-elbow hand reach (~0.50 m,
-            // well inside `EASY * arm_reach` so arms stay locked on without stooping); long 2–3 m
-            // beams keep extra room so they don't snap into the chest.
+            // well inside `EASY * arm_reach` so arms stay locked on without stooping); a two-hand
+            // carry starts at `carry::held` (elbows + forearm before the chest), the point the
+            // drawn arms are built to touch.
             let comfortable = (0.50 + 0.35 * (radius - 0.6).max(0.0)).clamp(MIN_HOLD_DIST, 1.15);
-            (turn, comfortable)
+            let max_init = match (two_hands, heading) {
+                (true, Some(facing)) => (carry::held(avatar.position, up, facing) - origin)
+                    .length()
+                    .clamp(MIN_HOLD_DIST, comfortable),
+                _ => comfortable,
+            };
+            (turn, max_init)
         } else {
             (q, 0.52)
         };

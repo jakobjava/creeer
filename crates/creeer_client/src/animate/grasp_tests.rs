@@ -107,7 +107,7 @@ fn two_hands_on_a_long_beam_span_what_the_torque_law_assumes() {
     let reaches = load.reaches(&reaching(), &hands(), &|_| true);
     let apart = (reaches[0].expect("right").frame.position
         - reaches[1].expect("left").frame.position)
-    .length();
+        .length();
     let want = creeer_sim::carry::hands_span(3.0);
     assert!((apart - want).abs() < 0.01, "{apart} m apart, want {want}");
 }
@@ -124,11 +124,21 @@ fn a_vertical_loads_hands_have_a_body_relative_frame() {
     let mut zs = [DVec3::ZERO; 2];
     for (s, reach) in reaches.iter().enumerate() {
         let reach = reach.expect("both hands");
-        let (y, z) = (reach.frame.rotation * DVec3::Y, reach.frame.rotation * DVec3::Z);
+        let (y, z) = (
+            reach.frame.rotation * DVec3::Y,
+            reach.frame.rotation * DVec3::Z,
+        );
         zs[s] = z;
-        assert!(y.dot(DVec3::Y).abs() > 0.99, "hand {s} y {y} not along the axis");
+        assert!(
+            y.dot(DVec3::Y).abs() > 0.99,
+            "hand {s} y {y} not along the axis"
+        );
         assert!(z.dot(DVec3::Y).abs() < 0.1, "hand {s} z {z} not horizontal");
-        assert!(reach.frame.position.is_finite(), "hand {s} {:?}", reach.frame);
+        assert!(
+            reach.frame.position.is_finite(),
+            "hand {s} {:?}",
+            reach.frame
+        );
         assert!(
             (reach.frame.position.z - (centre.z - 0.075)).abs() < 0.01,
             "hand {s} at {}, not on the body-facing face",

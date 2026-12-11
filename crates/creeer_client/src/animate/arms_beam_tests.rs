@@ -50,9 +50,14 @@ fn a_squared_beam_at_hold_distance_is_gripped_on_its_bottom_face() {
     let inv = beam.frame.inverse();
     for s in 0..2 {
         let elbow = bones[ELBOW[s]].transform_point(joints[ELBOW[s]].2);
-        let wrist = bones[ELBOW[s]]
-            .transform_point(joints[ELBOW[s] + 1].2);
+        let wrist = bones[ELBOW[s] + 1].transform_point(joints[ELBOW[s] + 1].2);
         let _ = SHOULDER[s];
+        println!(
+            "hand {s}: elbow {} wrist {} (beam local {})",
+            inv.transform_point(elbow),
+            inv.transform_point(wrist),
+            inv.transform_point(elbow.lerp(wrist, 0.5))
+        );
         for t in [0.25, 0.5, 0.75] {
             let local = inv.transform_point(elbow.lerp(wrist, t));
             let inside = local.x.abs() < 1.51 && local.y.abs() < 0.085 && local.z.abs() < 0.0475;

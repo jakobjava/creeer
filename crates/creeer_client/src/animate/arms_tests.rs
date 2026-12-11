@@ -152,7 +152,11 @@ fn two_hands_hold_a_box_under_its_sides_and_a_pole_along_it() {
         .map(|k| {
             let x = if k & 1 == 0 { -1.0 } else { 1.0 };
             let a = f64::from(k >> 1) * std::f64::consts::FRAC_PI_2;
-            DVec3::new(x, 0.03 * creeer_math::det::cos(a), 0.03 * creeer_math::det::sin(a))
+            DVec3::new(
+                x,
+                0.03 * creeer_math::det::cos(a),
+                0.03 * creeer_math::det::sin(a),
+            )
         })
         .collect();
     let (animator, bones, on_pole) = hold(pole, 60);

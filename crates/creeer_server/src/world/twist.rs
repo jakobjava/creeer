@@ -19,10 +19,10 @@ impl ServerWorld {
             .collect();
         for (b, node, spin) in held {
             let mass = self.mass_of(b);
-            let Some(inertia) = (self.world.bodies[b].shapes.first()).map(|(_, s)| s.inertia(mass))
-            else {
+            let Some((_, shape)) = self.world.bodies[b].shapes.first() else {
                 continue;
             };
+            let inertia = shape.inertia(mass);
             let moments = [inertia.x_axis.x, inertia.y_axis.y, inertia.z_axis.z];
             let largest = moments.iter().copied().fold(0.0, f64::max);
             let (k, least) = (moments.iter().copied().enumerate())
@@ -30,10 +30,12 @@ impl ServerWorld {
             if !(least > 0.0 && least < SLENDER * largest) {
                 continue;
             }
+            let turn = self.world.bodies[b].structure.orientation[node];
+            let length = 2.0 * shape.extent(turn, turn * DVec3::AXES[k]);
             let s = &mut self.world.bodies[b].structure;
             let axis = s.orientation[node] * DVec3::AXES[k];
             let twist = (s.angular_velocity[node] - spin).dot(axis);
-            let most = grip() * DT / least;
+            let most = grip(length) * DT / least;
             s.angular_velocity[node] -= axis * twist.clamp(-most, most);
         }
     }

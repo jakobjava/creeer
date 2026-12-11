@@ -175,7 +175,10 @@ fn an_end_on_long_beam_is_turned_across_the_hands_on_grab() {
     assert_eq!(game.server.world.carried(ada), Some(id), "taken");
     let (orient, dist) = game.clients[0].0.initial_hold().expect("initial hold");
     let axis = orient * DVec3::X;
-    println!("end-on sill: axis·east {:.3}, initial distance {dist:.3} m", axis.dot(east));
+    println!(
+        "end-on sill: axis·east {:.3}, initial distance {dist:.3} m",
+        axis.dot(east)
+    );
     assert!(
         axis.dot(east).abs() < 0.1,
         "long axis {axis} not across the holder-to-part line (east {east})"

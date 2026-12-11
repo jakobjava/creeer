@@ -2,10 +2,11 @@
 //! held, one hand or two: `creeer_net::entity::Carried`) and its shape as drawn:
 //!
 //! - **One hand**: the right, at the point held.
-//! - **Two on a pole** (a load whose least moment is under a tenth of its largest,
-//!   `carry::SLENDER`: the server's test): along its long axis, `carry::HANDS_APART` apart about
-//!   the point held, kept on it, each closed round it as G1.4b closes a hand on a handle (laid on
-//!   a pole thicker than a hand wraps, closed on as much of it).
+//! - **Two on a pole** (a load whose least moment is under a tenth of its largest, `carry::SLENDER`):
+//!   along its long axis, `carry::hands_span` apart about the point held (the span the server's
+//!   torque law assumes), each closed round it as G1.4b closes a hand on a handle. A squared
+//!   section (a box beam, no hull points) is gripped on its faces instead (`on_beam`): palms
+//!   under its lowest face at its real half-extent there — no round handle exists to close on.
 //! - **Two on a box** (one: the right): on its sides across the body, the fingers curled under
 //!   its bottom, as people hold a box without handles (`hands_rest.rs`); a box on the ground, or
 //!   deeper below the point held than the forearms reach down its sides, flat on its sides at
@@ -18,7 +19,7 @@
 use super::hands::{HandShape, Hold};
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
-use creeer_sim::carry::{HANDS_APART, SLENDER};
+use creeer_sim::carry::{SLENDER, hands_span};
 
 /// The thickest handle the fingers close round (m, its radius): 50 mm across, the thickest of
 /// Kong and Lowe's handles (2005; the most comfortable 30–40 mm). A thicker pole has the hand
@@ -177,6 +178,10 @@ impl Load {
         clear: &dyn Fn(DVec3) -> bool,
     ) -> [Option<Reach>; 2] {
         match self.slender() {
+            // Squared beam in two hands (box is its shape): face grip; round hulls keep on_pole.
+            Some(pole) if !self.one_hand && self.ball.is_none() && self.points.is_empty() => {
+                self.on_beam(pole, body, hands, clear)
+            }
             Some(pole) => self.on_pole(pole, body, hands),
             None => {
                 let side = |s: usize| Some(self.on_side(s, body, &hands[s], clear));
@@ -200,7 +205,7 @@ impl Load {
         let at: Vec<f64> = if self.one_hand {
             vec![along.clamp(-room, room)]
         } else {
-            let apart = HANDS_APART.min(2.0 * room);
+            let apart = hands_span(2.0 * half).min(2.0 * room);
             let lo = (along - 0.5 * apart).clamp(-room, room - apart);
             vec![lo, lo + apart]
         };
@@ -209,14 +214,7 @@ impl Load {
         let points: Vec<DVec3> = at.into_iter().map(world).collect();
         // Each hand to the nearer (two: the pairing the shoulders reach the less far for).
         let order = match points.as_slice() {
-            [a, b] => {
-                let d = |p: DVec3, s: usize| (p - body.from[s]).length();
-                if d(*a, 0) + d(*b, 1) <= d(*b, 0) + d(*a, 1) {
-                    [Some(*a), Some(*b)]
-                } else {
-                    [Some(*b), Some(*a)]
-                }
-            }
+            [a, b] => nearer(*a, *b, body).map(Some),
             [a] => [Some(*a), None],
             _ => [None, None],
         };
@@ -236,9 +234,13 @@ impl Load {
                 .reject_from(y)
                 .try_normalize()
                 .unwrap_or_else(|| {
-                    (-body.up)
-                        .reject_from(y)
-                        .normalize_or(y.any_orthonormal_vector())
+                    // Shoulder→grip along the pole (vertical over a shoulder): z from the
+                    // body's forward rejected from the axis, never an arbitrary orthonormal.
+                    body.forward.reject_from(y).normalize_or(
+                        (-body.up)
+                            .reject_from(y)
+                            .normalize_or(y.any_orthonormal_vector()),
+                    )
                 });
             let x = y.cross(z);
             // The palm on the pole's surface, its axis that far on the palm's side.
@@ -246,6 +248,59 @@ impl Load {
             Some(Reach {
                 hold: Hold::Grip(wrap),
                 frame: frame(on_axis - palm * (local_radius - wrap), x, y, z),
+            })
+        })
+    }
+
+    /// Two hands on a squared beam along axis `k`: palms under its lowest face (most `-up`, else toward
+    /// the body when vertical), `hands_span(length)` apart, origin on that face at its real half-extent.
+    fn on_beam(
+        &self,
+        (k, half, _radius): (usize, f64, f64),
+        body: &Reaching,
+        hands: &[HandShape; 2],
+        clear: &dyn Fn(DVec3) -> bool,
+    ) -> [Option<Reach>; 2] {
+        let local = DVec3::AXES[k];
+        let along = (self.grip - self.centre).dot(local);
+        let room = (half - HAND_HALF).max(0.0);
+        let apart = hands_span(2.0 * half).min(2.0 * room);
+        let lo = (along - 0.5 * apart).clamp(-room, room - apart);
+        let q = self.frame.rotation;
+        let axis = q * local;
+        // The grip face: lowest first (-up, weighted), then toward the body (-forward).
+        let (j, sign) = (0..3)
+            .filter(|&j| j != k)
+            .flat_map(|j| [(j, 1.0), (j, -1.0)])
+            .max_by(|&(a, sa), &(b, sb)| {
+                let score = |j: usize, s: f64| {
+                    let n = q * DVec3::AXES[j] * s;
+                    2.0 * n.dot(-body.up) + n.dot(-body.forward)
+                };
+                score(a, sa).total_cmp(&score(b, sb))
+            })
+            .unwrap_or((k, 1.0));
+        let face_n = q * DVec3::AXES[j] * sign;
+        let at = |t: f64| {
+            self.frame.transform_point(
+                self.centre + local * t + DVec3::AXES[j] * sign * self.half.to_array()[j],
+            )
+        };
+        let order = nearer(at(lo), at(lo + apart), body);
+        std::array::from_fn(|s| {
+            let on_face = order[s];
+            // Palm up: thumbs point outward (against `thumb_way`), fingers forward, wrist
+            // and forearm on the body side of the beam, never through it.
+            let y = -thumb_way(axis, s, body);
+            let x = -face_n * hands[s].palm_sign();
+            let z = x.cross(y);
+            Some(Reach {
+                hold: if clear(on_face) {
+                    Hold::Edge
+                } else {
+                    Hold::Open
+                },
+                frame: frame(on_face, x, y, z),
             })
         })
     }
@@ -312,6 +367,16 @@ impl Load {
             hold: Hold::Open,
             frame: frame(edge - bottom * up_side, x, y, z),
         }
+    }
+}
+
+/// Two grip points paired to shoulders (right, left) as they reach the less far combined.
+fn nearer(a: DVec3, b: DVec3, body: &Reaching) -> [DVec3; 2] {
+    let d = |p: DVec3, s: usize| (p - body.from[s]).length();
+    if d(a, 0) + d(b, 1) <= d(b, 0) + d(a, 1) {
+        [a, b]
+    } else {
+        [b, a]
     }
 }
 
