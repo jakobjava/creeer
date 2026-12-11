@@ -151,6 +151,7 @@ mod sounds;
 mod sounds_blows;
 mod sounds_bodies;
 mod sounds_breaks;
+mod sounds_swing;
 mod sounds_things;
 mod stress_view;
 #[cfg(test)]

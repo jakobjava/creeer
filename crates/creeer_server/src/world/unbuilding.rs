@@ -86,7 +86,7 @@ impl ServerWorld {
         by: EntityId,
         id: EntityId,
         at: DVec3,
-        (energy, locked): (f64, &super::strikes::LockedHead),
+        (energy, locked): (f64, &super::locked_head::LockedHead),
     ) -> Option<f64> {
         let record = self.building.built.get(&id)?;
         let i = self.index(id)?;

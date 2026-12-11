@@ -48,7 +48,7 @@ impl ServerWorld {
 
     /// The cutting edge of a swing's locked head (W3-4: the held entity's head
     /// piece, locked at the swing's start), if it has one.
-    pub(super) fn held_edge(&self, locked: &super::strikes::LockedHead) -> Option<Edge> {
+    pub(super) fn held_edge(&self, locked: &super::locked_head::LockedHead) -> Option<Edge> {
         locked.edge()
     }
 
@@ -147,7 +147,7 @@ impl ServerWorld {
         by: EntityId,
         id: EntityId,
         (at, way): (DVec3, DVec3),
-        (energy, locked): (f64, &super::strikes::LockedHead),
+        (energy, locked): (f64, &super::locked_head::LockedHead),
     ) -> Option<f64> {
         let part = self.trees.parts.get(&id)?.clone();
         let forest = self.trees.forest.clone()?;

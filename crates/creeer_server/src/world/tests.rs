@@ -231,8 +231,8 @@ fn a_world_saved_and_loaded_is_as_it_was() {
 
 /// Bare hands as a swing locks them (W3-4): a blunt 3 cm face of hand hardness
 /// (10 MPa, pack data) in the `hand` material.
-pub(super) fn fist() -> crate::world::strikes::LockedHead {
-    crate::world::strikes::LockedHead {
+pub(super) fn fist() -> crate::world::locked_head::LockedHead {
+    crate::world::locked_head::LockedHead {
         profile: creeer_sim::items::ContactProfile::Blunt { tip_radius: 0.03 },
         hardness_pa: 10e6,
         material: "hand".into(),

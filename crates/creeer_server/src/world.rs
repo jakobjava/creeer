@@ -264,6 +264,7 @@ mod items;
 #[cfg(test)]
 mod items_tests;
 mod laid;
+mod locked_head;
 #[cfg(test)]
 mod lod_tests;
 pub mod looks;
@@ -313,6 +314,8 @@ mod tacking;
 mod tacking_tests;
 #[cfg(test)]
 mod tools_items_tests;
+#[cfg(test)]
+mod tools_items_tests2;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;

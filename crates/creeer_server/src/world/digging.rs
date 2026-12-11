@@ -90,7 +90,7 @@ impl ServerWorld {
         by: EntityId,
         at: DVec3,
         swing: &Swing,
-        locked: Option<&super::strikes::LockedHead>,
+        locked: Option<&super::locked_head::LockedHead>,
     ) {
         // A blow whose aim point was captured before another blow cut the dent there
         // arrives in mid-air above the dent (at its centre the gradient is zero, so the
@@ -292,3 +292,6 @@ mod tests;
 #[cfg(test)]
 #[path = "digging_again_tests.rs"]
 mod again_tests;
+#[cfg(test)]
+#[path = "digging_probe_tests.rs"]
+mod probe_tests;

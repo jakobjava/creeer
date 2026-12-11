@@ -25,36 +25,6 @@ pub(super) enum Aim {
     Lying(u64),
 }
 
-/// The striking head as it was when a swing began (W3-4 locking, plan T5): its
-/// contact profile, its hardness (Pa) and its material id (pair friction is
-/// resolved against the workpiece at the blow). None on a swing: bare hands.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct LockedHead {
-    pub profile: creeer_sim::items::ContactProfile,
-    pub hardness_pa: f64,
-    pub material: String,
-}
-
-impl LockedHead {
-    /// The radius of what strikes (m): its edge's, its point's/tooth's, a face's.
-    pub fn tip_radius(&self) -> f64 {
-        match self.profile {
-            creeer_sim::items::ContactProfile::Wedge(e) => e.radius,
-            creeer_sim::items::ContactProfile::Blunt { tip_radius }
-            | creeer_sim::items::ContactProfile::Toothed { tip_radius, .. } => tip_radius,
-            creeer_sim::items::ContactProfile::Auger { radius, .. } => radius,
-        }
-    }
-
-    /// Its cutting edge, if it has one.
-    pub fn edge(&self) -> Option<creeer_sim::items::Edge> {
-        match self.profile {
-            creeer_sim::items::ContactProfile::Wedge(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
 /// A swing on its way.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Swinging {
@@ -63,7 +33,7 @@ pub(super) struct Swinging {
     /// were already locked by the strike-timing law; its head is locked with them,
     /// so a tool swapped mid-raise changes neither (a blow with empty hands still
     /// misses, as that law has it).
-    locked: Option<LockedHead>,
+    locked: Option<super::locked_head::LockedHead>,
     started: u64,
     /// The swing as it began (its raise, downswing and spin), timed by [`strike::swing_of`]
     /// from what was in hand then: the hand that lets go mid-swing still misses on this
@@ -144,10 +114,10 @@ impl ServerWorld {
     /// head piece — its contact profile, its material's hardness from pack data
     /// (0 where no densities loaded, as the former held-head reader had it), its
     /// material id. None: bare hands (or a bulk, which has no head).
-    pub(super) fn lock_head(&self, by: EntityId) -> Option<LockedHead> {
+    pub(super) fn lock_head(&self, by: EntityId) -> Option<super::locked_head::LockedHead> {
         let held = self.carried(by)?;
         let head = self.items.bodies.get(&held)?.head()?;
-        Some(LockedHead {
+        Some(super::locked_head::LockedHead {
             profile: head.contact(),
             hardness_pa: self
                 .items

@@ -131,7 +131,7 @@ fn striking(
     if tick == 1 {
         // The axe and the pick by turns.
         let tool = if k.is_multiple_of(2) { 2 } else { 0 };
-        act.commands.push(Command::HandTool { tool: tool });
+        act.commands.push(Command::HandTool { tool });
     } else if mine
         && apart(me, there) < NEAR + 0.3
         && (tick / EVERY).is_multiple_of(4)

@@ -28,6 +28,9 @@ mod spec_codec;
 pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "tests_contact.rs"]
+mod tests_contact;
 pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId};

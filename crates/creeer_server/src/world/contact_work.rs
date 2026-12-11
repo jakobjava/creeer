@@ -9,7 +9,7 @@
 //!   is spent (`CrossSection::utilisation >= 1.0`, ADR-0047).
 //! - Consistent Archard tool wear and attenuated binding force across every strike.
 
-use super::strikes::LockedHead;
+use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
