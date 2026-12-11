@@ -59,19 +59,17 @@ impl ServerWorld {
                 item.clone(),
             )
         } else if let Some(solid) = self.solids.bodies.get(&id).cloned() {
-            // A born stem/branch solid as a member: its pith ends and end sections.
-            // Still hinged, or still bonded to its tree, it is not yet a member — a
-            // physical state, not a strike path.
+            // A born stem/branch solid as a member (pith ends, end sections); still
+            // hinged or bonded it is not yet one — a physical state, not a strike path.
             if solid.grain.is_none() {
                 return Err("only a piece of wood is a part".into());
             }
-            if self.trees.hinged.contains(&id)
-                || self
-                    .solids
-                    .bonds
-                    .iter()
-                    .any(|b| b.stem == id || b.branch == id)
-            {
+            let joined = self
+                .solids
+                .bonds
+                .iter()
+                .any(|b| b.stem == id || b.branch == id);
+            if self.trees.hinged.contains(&id) || joined {
                 return Err("it is still joined to the tree".into());
             }
             let first = solid.pith.first().copied().unwrap_or(DVec3::ZERO);

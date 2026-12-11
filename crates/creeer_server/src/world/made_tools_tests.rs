@@ -116,7 +116,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         let up = axis.normalize();
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
         let outward = (me - axis).reject_from(up).normalize_or(DVec3::X);
-        let at = super::trees_tests::surface_point(&w, stem_id, axis, outward);
+        let at = super::trees_tests_b::surface_point(&w, stem_id, axis, outward);
         let feet = w.ground_under(axis + outward * 0.9);
         // Beside it once, then the tool in the hands (a carried thing stays where it was).
         if let Some(m) = made.take() {
