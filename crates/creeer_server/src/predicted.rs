@@ -168,10 +168,14 @@ impl Predicted {
             brace: DVec3::ZERO,
         };
         let up = character::plumb(world, at);
-        character::steer(world, 0, act, (up, water), &mut reactions);
+        // The surroundings push before the steer, as on the server (`ServerWorld::step`):
+        // the stance grip reads the push already on the body, and the aero load the steer
+        // then overwrites is the same constant part on both, the dashpot carrying the rest.
         if let Some(a) = around.as_mut() {
             a.push(world);
         }
+        let pressed = around.as_ref().map_or(0.0, |a| a.pressed_along(0, up));
+        character::steer(world, 0, act, (up, water), pressed, &mut reactions);
         let work = |w: &World| -> u64 { w.bodies.iter().map(|b| b.solver.iterations_total).sum() };
         let before = work(world);
         world.step();

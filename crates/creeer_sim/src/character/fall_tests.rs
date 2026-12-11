@@ -35,7 +35,7 @@ fn dropped(height: f64, lean: f64) -> (f64, bool) {
         match &parts {
             None => {
                 let intent = Intent::default();
-                steer(&mut world, c, intent, (DVec3::Y, None), &mut reactions);
+                steer(&mut world, c, intent, (DVec3::Y, None), 0.0, &mut reactions);
                 let before = world.bodies[c].structure.velocity[0];
                 world.step();
                 let motion = (before, pushed_on(&world.strut_pushes(), c));
@@ -118,7 +118,7 @@ fn running_with_jump_held_it_lands_between_full_jumps() {
     let mut rising = false;
     for k in 0..360 {
         let intent = Intent::walk(DVec3::Z * 6.5, k >= 60);
-        steer(&mut world, c, intent, (DVec3::Y, None), &mut reactions);
+        steer(&mut world, c, intent, (DVec3::Y, None), 0.0, &mut reactions);
         let before = world.bodies[c].structure.velocity[0];
         world.step();
         let motion = (before, pushed_on(&world.strut_pushes(), c));

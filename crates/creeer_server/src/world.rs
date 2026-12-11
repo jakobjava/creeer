@@ -175,8 +175,7 @@ impl ServerWorld {
         self.ids.push(id);
         if player.is_some() {
             self.people.insert(id, people::Person::default());
-            // Avatars are predicted without Surroundings; spare them from ambient wind drift.
-            self.surroundings.spare(idx);
+            // Avatars are in the air and sea as every body is (ADR-0023), as their prediction steps them.
         }
         self.players.push(player);
         id
@@ -232,7 +231,8 @@ impl ServerWorld {
                 // Brace for the hands' pull, anticipated so a sustained push holds its aim.
                 brace: self.carrying.get(&id).map_or(DVec3::ZERO, |c| c.pull),
             };
-            character::steer(&mut self.world, i, act, (up, water), &mut self.reactions);
+            let p = self.surroundings.pressed_along(i, up);
+            character::steer(&mut self.world, i, act, (up, water), p, &mut self.reactions);
         }
     }
 }

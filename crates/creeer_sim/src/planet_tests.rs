@@ -245,8 +245,15 @@ fn planet_physics_is_bit_identical_across_platforms() {
     // face pressing as that face's patch, after 0xf693_96db_e738_02d4 (made together).
     // Then for G2P's deterministic f64 TGS rigid-body solver and sparse curved-ground manifolds
     // (2026-12-01), after 0xbd5f_e4db_4225_6f9d.
+    // Then for carried stick-offset springs at every contact (Cundall & Strack; ADR-0005's
+    // set-aside fix, applied 2026-12-10), rolling resistance at point and patch contacts
+    // (MuJoCo condim rolling dimensions, lever a²/R), fixed material points for sampled
+    // ground patches in the TGS manifold, and round cylinder trunk statics: the same
+    // settling bodies by a straighter path, after 0xd58d_fcd9_2406_08f4. Then for the
+    // sampled-patch manifold points (fixed grid plus deepest per quadrant, 2026-12-10),
+    // after 0x2284_9f89_1b91_516f.
     assert_eq!(
-        hash, 0xd58d_fcd9_2406_08f4,
+        hash, 0x155d_45cd_cba0_4aca,
         "planet physics hash {hash:#018x}"
     );
 }
