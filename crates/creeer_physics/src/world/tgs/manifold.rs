@@ -190,7 +190,10 @@ pub(super) fn build(
                         let raw_uv = sampled.vertices[vi];
                         let uv = [raw_uv[0].clamp(0.0, 1.0), raw_uv[1].clamp(0.0, 1.0)];
                         let la = bilinear(&la_corners, st_weights(uv));
-                        if picked.iter().any(|(p, _, _)| (*p - la).length_squared() < 1e-12) {
+                        if picked
+                            .iter()
+                            .any(|(p, _, _)| (*p - la).length_squared() < 1e-12)
+                        {
                             continue;
                         }
                         picked.push((la, sampled.feet[vi].0, sampled.feet[vi].1));
