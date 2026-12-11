@@ -4,7 +4,7 @@ mod draw;
 
 use crate::bindings::{Action, Bindings};
 use draw::{draw_origin_axes, draw_slot_wireframe};
-use crate::draft_snap::slot_filled_in;
+use crate::draft_snap_geom::slot_filled_in;
 use crate::draft_ui::DraftPad;
 use crate::measure::MeasureTape;
 use creeer_building::draft::WorldSlot;

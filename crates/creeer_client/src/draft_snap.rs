@@ -1,6 +1,7 @@
 //! Blueprint slot occupancy detection, ray/point snapping, and physical hold snapping (ADR-0044).
 
 use crate::draft_site::Drafting;
+use crate::draft_snap_geom::{point_to_seg3, ray_blocked_by, ray_to_segment, slot_filled_in};
 use creeer_building::draft::WorldSlot;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::Kind;
@@ -90,8 +91,7 @@ impl Drafting {
             let aligned = aligned_turn(s.turn, local_long, turn);
             // The slot's centre is the part's centre: its frame origin sits back from it
             // by the part's own centre offset (a hull's origin need not be its middle).
-            let origin =
-                snap_centre_fixed(s, part_len, flush_sign) - aligned * part_centre_local;
+            let origin = snap_centre_fixed(s, part_len, flush_sign) - aligned * part_centre_local;
             (origin, aligned, (s.sheet, s.member))
         };
         // Engaged: hold until steered/turned away, or another body fills the slot.
@@ -134,6 +134,12 @@ impl Drafting {
         // then by the part's centre beside it. (Scoring ray distance against centre
         // distance in one pool let a rail the ray crossed outrank the slot beside
         // the part; ranking centre first let it outrank the slot aimed at dead-on.)
+        // Ray capture must see the slot: the game's first hit along the view ray
+        // (the held part skipped — it rides in front of the eyes by design) nearer
+        // than the slot point is an occluder the geometric test cannot see through.
+        let first_hit = connection
+            .aim_skipping(ray_origin, ray_dir, creeer_sim::reach::PLACING, own)
+            .map(|hit| hit.distance);
         let mut best: Option<((u8, f64), WorldSlot)> = None;
         for s in slots {
             // Reach is judged to the segment, not its centre: at the near end of a long
@@ -150,8 +156,10 @@ impl Drafting {
             }
             let d_centre = point_to_seg3(part_centre, s.start, s.end);
             let (ray_t, _, d_ray) = ray_to_segment(ray_origin, ray_dir, s.start, s.end);
-            let by_ray =
-                ray_t > 0.15 && ray_t <= creeer_sim::reach::PLACING && d_ray <= SNAP_RADIUS;
+            let by_ray = ray_t > 0.15
+                && ray_t <= creeer_sim::reach::PLACING
+                && d_ray <= SNAP_RADIUS
+                && !ray_blocked_by(first_hit, ray_t);
             let score = if by_ray {
                 Some((0_u8, d_ray))
             } else if d_centre <= HOLD_SNAP_RADIUS {
@@ -183,8 +191,7 @@ fn section_matches(part_half: DVec3, long_idx: usize, slot: &WorldSlot) -> bool 
     part.sort_by(|a, b| a.total_cmp(b));
     let mut seat = [slot.half.y, slot.half.z];
     seat.sort_by(|a, b| a.total_cmp(b));
-    (part[0] - seat[0]).abs() <= SECTION_TOLERANCE
-        && (part[1] - seat[1]).abs() <= SECTION_TOLERANCE
+    (part[0] - seat[0]).abs() <= SECTION_TOLERANCE && (part[1] - seat[1]).abs() <= SECTION_TOLERANCE
 }
 
 /// The centre the part is guided to in `slot`: the slot's centre, shifted along it by
@@ -200,8 +207,7 @@ fn flush_sign(slot: &WorldSlot, ref_pt: DVec3, part_len: f64) -> f64 {
     if part_len - slot.length <= 0.04 {
         return 0.0;
     }
-    let near_start =
-        (ref_pt - slot.start).length_squared() <= (ref_pt - slot.end).length_squared();
+    let near_start = (ref_pt - slot.start).length_squared() <= (ref_pt - slot.end).length_squared();
     if near_start { 1.0 } else { -1.0 }
 }
 
@@ -234,150 +240,6 @@ fn aligned_turn(slot_turn: DQuat, local_long: DVec3, current: DQuat) -> DQuat {
         }
     }
     best
-}
-
-/// Whether any loose body or built structure member in `poses` already occupies `slot`,
-/// ignoring entity `except` (the player's
-/// own held part: guided into its slot, it must not read as filling it — the self-disengage
-/// that broke the held guide, review blocker 3).
-pub fn slot_filled_in(
-    slot: &WorldSlot,
-    kinds: &std::collections::BTreeMap<creeer_net::entity::EntityId, Kind>,
-    poses: &std::collections::BTreeMap<creeer_net::entity::EntityId, creeer_net::interp::Pose>,
-    except: Option<creeer_net::entity::EntityId>,
-) -> bool {
-    let axis = slot.axis();
-    for (id, kind) in kinds {
-        if Some(*id) == except {
-            continue;
-        }
-        let Some(pose) = poses.get(id) else {
-            continue;
-        };
-        match kind {
-            Kind::Body(..) | Kind::Tree(_) | Kind::Solid(_) => {
-                if body_fills_slot(slot, kind, pose, Some(*id)) {
-                    return true;
-                }
-            }
-            Kind::Structure(frame) => {
-                for (&[a, b], &r) in frame.members.iter().zip(&frame.radii) {
-                    if r <= 0.0 {
-                        continue;
-                    }
-                    let (Some(na), Some(nb)) =
-                        (frame.nodes.get(a as usize), frame.nodes.get(b as usize))
-                    else {
-                        continue;
-                    };
-                    let wa = pose.position + pose.orientation * *na;
-                    let wb = pose.position + pose.orientation * *nb;
-                    let mid = 0.5 * (wa + wb);
-                    let along = (wb - wa).try_normalize().unwrap_or(DVec3::X);
-                    if along.dot(axis).abs() > 0.94
-                        && point_to_seg3(mid, slot.start, slot.end) <= 0.08
-                    {
-                        return true;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
-/// Whether the loose body `kind` at `pose` occupies `slot`, judged on its shape's extent
-/// along the slot (as a seated timber is): its box centre (its frame origin need not be its
-/// middle) on the slot's line, its long axis along the slot's, and its length overlapping at
-/// least half the slot — so a short or crossed offcut at the centre does not block the jig,
-/// and a long part seated flush (centre shifted by half the overhang) does read as built.
-/// Every kind that can lie in a slot counts (body, tree part, editable solid alike).
-fn body_fills_slot(
-    slot: &WorldSlot,
-    kind: &Kind,
-    pose: &creeer_net::interp::Pose,
-    id: Option<creeer_net::entity::EntityId>,
-) -> bool {
-    // Cheap gate first: a far-away solid must not be decoded just to be discounted.
-    if point_to_seg3(pose.position, slot.start, slot.end) > slot.length + 5.0 {
-        return false;
-    }
-    let Some((centre_local, half, _, _)) = crate::held_load::bounds(id, kind) else {
-        return false;
-    };
-    let extents = half.to_array();
-    if !extents.iter().all(|v| v.is_finite() && *v >= 0.0) {
-        return false;
-    }
-    let mut axis_idx = 0_usize;
-    for i in 1..3 {
-        if extents[i] > extents[axis_idx] {
-            axis_idx = i;
-        }
-    }
-    let axis = slot.axis();
-    let long_world = pose.orientation * DVec3::AXES[axis_idx];
-    if long_world.dot(axis).abs() < 0.94 {
-        return false;
-    }
-    let centre = pose.position + pose.orientation * centre_local;
-    let rel = centre - slot.start;
-    let axial = rel.dot(axis);
-    let perp = (rel - axis * axial).length();
-    if perp > slot.half.y.max(slot.half.z) + 0.06 {
-        return false;
-    }
-    let hl = extents[axis_idx];
-    let overlap = (axial + hl).min(slot.length) - (axial - hl).max(0.0);
-    overlap > 0.0 && overlap >= 0.5 * slot.length
-}
-
-/// Distance from `p` to the finite 3D segment `a..b`.
-pub fn point_to_seg3(p: DVec3, a: DVec3, b: DVec3) -> f64 {
-    let ab = b - a;
-    let len2 = ab.length_squared();
-    if len2 < 1e-12 {
-        return (p - a).length();
-    }
-    let t = ((p - a).dot(ab) / len2).clamp(0.0, 1.0);
-    (p - (a + ab * t)).length()
-}
-
-/// Closest distance between a ray `(origin, dir)` (`dir` unit) and segment `a..b`.
-/// Returns `(ray_t, point_on_segment, distance)`.
-fn ray_to_segment(origin: DVec3, dir: DVec3, a: DVec3, b: DVec3) -> (f64, DVec3, f64) {
-    let u = dir;
-    let v = b - a;
-    let w = origin - a;
-    let bb = v.dot(v);
-    if bb < 1e-12 {
-        let s = (-w.dot(u)).max(0.0);
-        let p = origin + u * s;
-        return (s, a, (p - a).length());
-    }
-    let b_dot = u.dot(v);
-    let d = u.dot(w);
-    let e = v.dot(w);
-    let denom = bb - b_dot * b_dot;
-    let (mut s, mut t) = if denom.abs() < 1e-12 {
-        (0.0, (e / bb).clamp(0.0, 1.0))
-    } else {
-        ((b_dot * e - bb * d) / denom, (e - b_dot * d) / denom)
-    };
-    if s < 0.0 {
-        s = 0.0;
-        t = (e / bb).clamp(0.0, 1.0);
-    } else if t < 0.0 {
-        t = 0.0;
-        s = (-d).max(0.0);
-    } else if t > 1.0 {
-        t = 1.0;
-        s = (b_dot - d).max(0.0);
-    }
-    let ray_pt = origin + u * s;
-    let seg_pt = a + v * t;
-    (s, seg_pt, (ray_pt - seg_pt).length())
 }
 
 #[cfg(test)]

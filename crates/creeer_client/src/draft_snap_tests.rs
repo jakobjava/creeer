@@ -182,6 +182,59 @@ fn a_slot_is_not_filled_by_the_held_part_itself() {
 }
 
 #[test]
+fn ray_to_segment_collinear_overlap() {
+    // Sighting along the slot from its own end (the natural way to check a
+    // stringer line): ray and segment parallel, overlapping. The closest point
+    // is the segment's near end at ray_t = 3, distance 0 — the old parallel
+    // branch returned ray_t = 0, so a dead-on collinear aim never captured.
+    let (t, pt, d) = ray_to_segment(
+        DVec3::new(-3.0, 0.0, 0.0),
+        DVec3::X,
+        DVec3::ZERO,
+        DVec3::new(2.0, 0.0, 0.0),
+    );
+    assert!((t - 3.0).abs() < 1e-9, "ray_t {t}");
+    assert!(d < 1e-9, "distance {d}");
+    assert!((pt - DVec3::ZERO).length() < 1e-9, "segment point {pt:?}");
+    // Parallel but offset sideways: distance is the lateral offset, at the near end.
+    let (t, _, d) = ray_to_segment(
+        DVec3::new(-3.0, 0.1, 0.0),
+        DVec3::X,
+        DVec3::ZERO,
+        DVec3::new(2.0, 0.0, 0.0),
+    );
+    assert!(
+        (t - 3.0).abs() < 1e-9 && (d - 0.1).abs() < 1e-9,
+        "t {t} d {d}"
+    );
+    // Segment wholly behind the ray origin, collinear: closest pair is the
+    // origin with the segment's near end, ray_t = 0.
+    let (t, pt, d) = ray_to_segment(
+        DVec3::new(3.0, 0.0, 0.0),
+        DVec3::X,
+        DVec3::ZERO,
+        DVec3::new(2.0, 0.0, 0.0),
+    );
+    assert!(t.abs() < 1e-9 && (pt - DVec3::new(2.0, 0.0, 0.0)).length() < 1e-9);
+    assert!((d - 1.0).abs() < 1e-9, "distance {d}");
+}
+
+#[test]
+fn a_body_in_front_of_the_slot_blocks_ray_capture() {
+    // The game's own first hit along the view ray (connection.aim_skipping,
+    // skipping the held part): a hit clearly nearer than the slot point is an
+    // occluder between the eyes and the slot; a hit at the slot (a built member
+    // at its seat) or none at all is not.
+    assert!(
+        ray_blocked_by(Some(1.0), 2.0),
+        "wall 1 m ahead of a 2 m slot"
+    );
+    assert!(!ray_blocked_by(Some(1.98), 2.0), "at the slot");
+    assert!(!ray_blocked_by(Some(2.5), 2.0), "beyond the slot");
+    assert!(!ray_blocked_by(None, 2.0), "nothing hit");
+}
+
+#[test]
 fn ray_to_segment_hits_midair_rail() {
     let (t, pt, d) = ray_to_segment(
         DVec3::new(0.0, 1.5, 2.0),
