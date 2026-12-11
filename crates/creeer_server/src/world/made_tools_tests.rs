@@ -74,9 +74,23 @@ fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
 #[test]
 fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     let (mut w, ada, t, tree, east) = axehand();
-    stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
+    let r = tree.radius(0.7);
+    stand(&mut w, ada, &t, east, r + 0.6);
+    // Notch, then back cut (a one-sided notch can hang in the neighbours now that the
+    // crown collides; the fall itself is not this test's subject).
+    let whole = std::f64::consts::PI * r * r;
+    let half = |w: &ServerWorld| {
+        w.solids
+            .standing
+            .get(&t.id)
+            .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
+            .is_some_and(|sec| sec.area <= 0.46 * whole)
+    };
+    strike_until(&mut w, ada, &t, 400, half);
+    stand(&mut w, ada, &t, -east, r + 0.6);
+    wait(&mut w, ada, 90);
     let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
-    strike_until(&mut w, ada, &t, 600, is_down);
+    strike_until(&mut w, ada, &t, 400, is_down);
     wait(&mut w, ada, 900);
     let mut made = Some(made_axe());
     // Progress counted physically on the born solids: wood out of the stem, a bond
@@ -95,8 +109,13 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         (wood, bonds, stems)
     };
     let before = progress(&w);
-    // (Through, measured: 221 blows, the binding holding all the while; 20 here for CI.)
-    for _ in 0..20 {
+    // (Through, measured: 221 blows, the binding holding all the while; 20 here for CI.
+    // Refused strikes (the stem settling out of reach) are retried, not counted.)
+    let mut landed = 0usize;
+    for _try in 0..200 {
+        if landed >= 20 {
+            break;
+        }
         let Some(stem_id) = w
             .solids
             .stems
@@ -116,18 +135,29 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         let up = axis.normalize();
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
         let outward = (me - axis).reject_from(up).normalize_or(DVec3::X);
-        let at = super::trees_tests_b::surface_point(&w, stem_id, axis, outward);
-        let feet = w.ground_under(axis + outward * 0.9);
-        // Beside it once, then the tool in the hands (a carried thing stays where it was).
+        // Beside it every blow (the stem settles on its crown as bonds part), standing
+        // clear of the crown; the made tool goes in her hands on the first blow.
+        let feet = w.ground_under(axis + outward * 1.6);
+        put(&mut w, ada, feet);
+        wait(&mut w, ada, 30);
         if let Some(m) = made.take() {
-            put(&mut w, ada, feet);
-            wait(&mut w, ada, 30);
             w.apply(&Command::Drop, Some(ada)).unwrap();
             w.put_in_hands(ada, Item::Made(Box::new(m)))
                 .expect("in the hands");
             wait(&mut w, ada, 60);
         }
         wait(&mut w, ada, 10);
+        // Aim last, from the stem's pose now (it settles between blows).
+        let (pos, turn) = {
+            let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
+            (s.position[0], s.orientation[0])
+        };
+        let axis = pos + turn * mid;
+        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let outward = (me - axis)
+            .reject_from(axis.normalize())
+            .normalize_or(DVec3::X);
+        let at = super::trees_tests_b::surface_point(&w, stem_id, axis, outward);
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = Target {
@@ -135,14 +165,19 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             at,
             seen: now,
         };
-        w.apply(
-            &Command::Strike {
-                target,
-                started: now,
-            },
-            Some(ada),
-        )
-        .unwrap();
+        if w
+            .apply(
+                &Command::Strike {
+                    target,
+                    started: now,
+                },
+                Some(ada),
+            )
+            .is_err()
+        {
+            continue;
+        }
+        landed += 1;
         wait(&mut w, ada, 120);
         assert!(
             w.carried(ada).is_some(),
