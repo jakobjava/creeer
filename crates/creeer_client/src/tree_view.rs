@@ -321,7 +321,7 @@ fn emit_standing_tree(
     let variant = creeer_sim::trees::spine::variant_of(species, t.dbh, t.seed);
     let turn = creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve);
     let tone = standing_tone(t.seed);
-    let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+    let variation = crate::tree_draw::tree_variation(species);
     let dbh = t.dbh as f32;
     let height = species.height_at(t.dbh) as f32;
 

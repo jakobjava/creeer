@@ -182,7 +182,7 @@ pub(crate) fn standing_paint(
     solid: &SolidBody,
 ) -> SolidPaint {
     let wood = solid.grain.is_some();
-    let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+    let variation = crate::tree_draw::tree_variation(species);
     let bark_material = Material::tree(
         crate::tree_draw::standing_tone(standing.seed),
         1.0,
@@ -227,8 +227,7 @@ pub(crate) fn entity_paint(
     if let Some(species) = species {
         let rod_key = (u64::from(id.0) << 20).wrapping_mul(64).wrapping_add(32);
         let (tone, seed) = crate::part_view::tone_seed(rod_key);
-        #[allow(clippy::cast_possible_truncation)]
-        let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+        let variation = crate::tree_draw::tree_variation(species);
         let (_, plain_inner) = plain_paints(matter_colour, true);
         return SolidPaint {
             bark_token: token_of_bark(species, true),
