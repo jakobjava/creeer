@@ -302,29 +302,37 @@ impl Extra {
     pub fn tool(&self, index: u8) -> Option<&creeer_sim::tools::Tool> {
         self.tools.get(usize::from(index))
     }
-
-    pub fn swing(&self, index: u8) -> Option<creeer_sim::strike::Swing> {
-        self.tool(index).map(creeer_sim::strike::swing)
-    }
 }
 
-/// Tool `index`'s blow on `(point, body)`: its head's material and speed against what it
-/// struck there, whose modes ring.
-pub fn tool_blow_for(
+/// What a swing's blow struck: its captured swing, head mass (kg), where, body or member.
+pub struct BlowHit<'a> {
+    pub swing: &'a creeer_sim::strike::Swing,
+    pub head: f64,
+    pub point: DVec3,
+    pub body: Option<EntityId>,
+    pub member: Option<&'a creeer_net::message::StruckMember>,
+}
+
+/// A swing's blow on its `hit`: its head against what it struck, whose modes ring.
+pub fn blow_for(
     lib: &Library,
     extra: &Extra,
     h: &Heard<'_>,
-    index: u8,
-    (point, body): (DVec3, Option<EntityId>),
+    hit: BlowHit<'_>,
     seed: u64,
 ) -> Option<VoiceSpec> {
-    let tool = extra.tool(index)?;
-    let swing = creeer_sim::strike::swing(tool);
+    let BlowHit {
+        swing,
+        head,
+        point,
+        body,
+        member,
+    } = hit;
     // The head as a steel block of its mass, struck along the line from the eyes.
-    let side = creeer_math::det::cbrt(tool.head / lib.tools().acoustic.density);
+    let side = creeer_math::det::cbrt(head / lib.tools().acoustic.density);
     let half = DVec3::new(1.5 * side, 0.5 * side, 0.4 * side);
     let along = (point - h.ears.0).normalize_or(DVec3::NEG_Y);
-    let head = Body::boxed(
+    let head_body = Body::boxed(
         lib.tools(),
         half,
         (
@@ -333,27 +341,29 @@ pub fn tool_blow_for(
         ),
         Some(swing.mass),
     );
-    let target = body.and_then(|id| sounding(lib, extra, h.connection, id, point));
+    let struck = member.and_then(|m| {
+        lib.matter(&m.material)
+            .map(|matter| Body::member(matter, (m.a, m.b), m.radius))
+    });
+    let target =
+        struck.or_else(|| body.and_then(|id| sounding(lib, extra, h.connection, id, point)));
     let other = match target {
         Some(b) => Other::Body(b),
         None => Other::Ground(ground(lib, h.terrain, point - along * 0.05)),
     };
-    Some(strike(&head, &other, point, along * swing.speed, seed))
+    Some(strike(&head_body, &other, point, along * swing.speed, seed))
 }
 
-/// Tool `index`'s head sweeping past `point` at its swing's speed: the whoosh of a blow
-/// that lands on nothing (its head's size as in [`tool_blow_for`]).
-pub fn tool_whoosh(
+/// A swing's head sweeping past `point`: the whoosh of a blow that lands on nothing.
+pub fn whoosh_for(
     lib: &Library,
-    extra: &Extra,
-    index: u8,
+    swing: &creeer_sim::strike::Swing,
+    head: f64,
     point: DVec3,
     key: u64,
     seed: u64,
 ) -> Option<VoiceSpec> {
-    let tool = extra.tool(index)?;
-    let swing = creeer_sim::strike::swing(tool);
-    let size = creeer_math::det::cbrt(tool.head / lib.tools().acoustic.density);
+    let size = creeer_math::det::cbrt(head / lib.tools().acoustic.density);
     Some(creeer_audio::happenings::whoosh(
         point,
         swing.speed,

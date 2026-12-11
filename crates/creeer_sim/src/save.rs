@@ -1,6 +1,12 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 21** (failing-tests): as 20, plus hull/cylinder statics in `WRLD` (a trunk's round segments; older statics/anchors read as they are).
+//! **Version 22** (failing-tests + one-tree-look merged): as 21, plus hull/cylinder
+//! statics in `WRLD` (a trunk's round segments; older statics read as they are). The two
+//! branches each took 21 for a different addition (this one for the statics, g3 for the
+//! `SOLI` pith axis below), so the merged format is renumbered 22: a reader takes the
+//! pith axis from any version >= 21 (g3's v21 files) and cylinder statics by their tag.
+//! **Version 21** (one-tree-look): as 20, plus each stem solid's pith axis in `SOLI`
+//! (older specs derive it).
 //! **Version 20** (G3.1): as 19, plus each `SOLI` spec's trailing external bonds (ADR-0059).
 //! **Version 19**: as 18, plus a joint's batches of fasteners in `WRLD` (each batch's withdrawal and the joint's draw when it was driven: driven into a drawn joint it is undrawn, and a save must resume it so; before, one batch drawn from the start).
 //! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
@@ -56,7 +62,7 @@ pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
 /// The version this game writes.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -264,12 +270,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
     let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
-    // No `SOLI` in a pre-18 save: its solids held no shapes to migrate (the
-    // orphan-hull loss, documented in save/solids.rs); the section is empty.
-    let solids = soli.map_or_else(
-        || Ok(SavedSolids::default()),
-        |body| solids::solids_from(body, version),
-    )?;
+    let solids = match soli {
+        Some(b) => solids::solids_from(b, version),
+        None => Ok(SavedSolids::default()),
+    }?;
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {

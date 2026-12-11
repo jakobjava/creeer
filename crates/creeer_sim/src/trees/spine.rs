@@ -1,11 +1,11 @@
-//! Deterministic shared tree lean and curved trunk spine (ADR-0046).
+//! Deterministic shared tree lean and variant choice (ADR-0046 addendum 2026-12-10).
 //!
-//! Shared by GPU-instanced standing trees (`creeer_render`), client crosshair raycasting
-//! (`creeer_client::tree_view`), and server collision / Option B solid-trunk promotion so
-//! every system agrees on the exact curved trunk position in world space (zero visual pop).
+//! The curved trunk itself is the skeleton's (`skeleton.rs`): this module keeps only the
+//! per-tree lean rotation (shared by the instanced mesh, the load law's `gravity_tilt` and
+//! the aim) and the variant/archetype choice. The old `world_spine`/`bow_max` bow formulas
+//! are deleted: a tree's bow is its skeleton centreline's, read by every system alike.
 
 use super::Species;
-use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec2, DVec3};
 
 /// Deterministic signed hash in `[-1, 1]` from a seed.
@@ -65,35 +65,4 @@ pub fn gravity_tilt(seed: u64, trunk_curve: f64) -> DVec2 {
         * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
     let g = to_standing.conjugate() * DVec3::NEG_Z;
     DVec2::new(-g.x / g.z, -g.y / g.z)
-}
-
-/// The trunk centreline's bow at mid-height (m), in stem-local `(x, y)` coordinates: the same
-/// bow [`world_spine`] draws, `sin(π·z/H)` of it at height `z`. Its mass above a cut bears
-/// ahead of (or behind) the section by the average of this over the wood above.
-pub fn bow_max(seed: u64, trunk_curve: f64, height: f64) -> DVec2 {
-    let amp = (trunk_curve * height * 0.85).min(0.45);
-    let bow_ang = hash_signed(seed ^ 0x73) * std::f64::consts::PI;
-    let (bs, bc) = det::sin_cos(bow_ang);
-    let dir = DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2) * DVec3::new(bc, 0.0, -bs);
-    dir.truncate() * amp
-}
-
-/// World-space trunk spine point at height `z` (m) along the leaned, curved tree stem.
-pub fn world_spine(
-    base: DVec3,
-    stem_turn: DQuat,
-    species: &Species,
-    dbh: f64,
-    seed: u64,
-    z: f64,
-) -> DVec3 {
-    let h = species.height_at(dbh).max(1.5);
-    let u = (z / h).clamp(0.0, 1.0);
-    // Subtle deterministic bow matching the rendered species curve scale.
-    let bow_amp = (species.form.trunk_curve * h * 0.85).min(0.45);
-    let bow_ang = hash_signed(seed ^ 0x73) * std::f64::consts::PI;
-    let (bs, bc) = det::sin_cos(bow_ang);
-    let bow = det::sin(u * std::f64::consts::PI) * bow_amp;
-    let local_y_up = DVec3::new(bc * bow, z, -bs * bow);
-    base + mesh_turn(stem_turn, seed, species.form.trunk_curve) * local_y_up
 }

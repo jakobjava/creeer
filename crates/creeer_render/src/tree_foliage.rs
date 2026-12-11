@@ -5,15 +5,38 @@
 //! flat-plane seams) and baked interior canopy ambient occlusion.
 
 use crate::mesh::MeshData;
-use crate::tree_mesh::{CrownProfile, FoliageAnchor, Rng, TREE_LODS, TreeSkeleton, TreeSpec};
+use crate::tree_mesh::{AnchorData, CrownProfile, Rng, SkeletonData, TREE_LODS, TreeSpec};
 use crate::vertex::MeshVertex;
 use creeer_math::glam::Vec3;
 use std::f32::consts::PI;
 
+/// A felled branch's foliage: the standing builder's own spray cluster at one anchor (the
+/// same cards, grain, tokens and LOD rules as a standing crown's, instanced per branch at
+/// the fall instead of baked into the whole-tree mesh). Unit-sized about the origin along
+/// +Y; the caller scales it to the branch.
+pub fn build_clusters(spec: &TreeSpec, seed: u64) -> [MeshData; TREE_LODS] {
+    let skel = SkeletonData {
+        ref_dbh: 0.3,
+        ref_height: 2.0,
+        crown_base: 0.0,
+        crown_center: Vec3::ZERO,
+        crown_radius: 1.0,
+        lobes: Vec::new(),
+        branches: Vec::new(),
+        anchors: vec![AnchorData {
+            pos: Vec3::ZERO,
+            dir: Vec3::Y,
+            size: 0.55,
+            seed: 0.5,
+        }],
+    };
+    build_foliage_lods(spec, &skel, seed)
+}
+
 /// Builds 3 silhouette-matched botanical foliage meshes (`LOD0`, `LOD1`, `LOD2`) from `skel`.
 pub(crate) fn build_foliage_lods(
     spec: &TreeSpec,
-    skel: &TreeSkeleton,
+    skel: &SkeletonData,
     seed: u64,
 ) -> [MeshData; TREE_LODS] {
     [
@@ -23,7 +46,7 @@ pub(crate) fn build_foliage_lods(
     ]
 }
 
-fn build_lod(spec: &TreeSpec, skel: &TreeSkeleton, seed: u64, lod: usize) -> MeshData {
+fn build_lod(spec: &TreeSpec, skel: &SkeletonData, seed: u64, lod: usize) -> MeshData {
     let mut mesh = MeshData::default();
     let mut rng = Rng::new(seed);
     let density = spec.leaf_density.clamp(0.5, 1.6);
@@ -83,8 +106,8 @@ fn build_lod(spec: &TreeSpec, skel: &TreeSkeleton, seed: u64, lod: usize) -> Mes
 fn emit_spray_cluster(
     mesh: &mut MeshData,
     spec: &TreeSpec,
-    skel: &TreeSkeleton,
-    anchor: FoliageAnchor,
+    skel: &SkeletonData,
+    anchor: AnchorData,
     size: f32,
     count: usize,
     rng: &mut Rng,
@@ -158,7 +181,7 @@ fn emit_spray_cluster(
 fn push_cupped_card(
     mesh: &mut MeshData,
     spec: &TreeSpec,
-    skel: &TreeSkeleton,
+    skel: &SkeletonData,
     (origin, dir, right, up): (Vec3, Vec3, Vec3, Vec3),
     (half_w, len, cup): (f32, f32, f32),
     (card_seed, tone, h_norm, crown_r): (f32, f32, f32, f32),
@@ -207,107 +230,5 @@ fn push_cupped_card(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tree_mesh::{CrownProfile, TreeSpec, build_variants};
-    use crate::vertex::Grain;
-
-    fn sample_spec(profile: CrownProfile, leaf_grain: Grain) -> TreeSpec {
-        TreeSpec {
-            dbh_range: (0.20, 0.72),
-            height_abc: (1.75, 0.16, 2.0),
-            taper: 0.72,
-            crown_ratio: 0.65,
-            profile,
-            crown_radius: (1.1, 7.5),
-            branch_spacing: 0.60,
-            branches_per_node: (2, 4),
-            branch_angle_rad: (45f32.to_radians(), 80f32.to_radians()),
-            root_flare: 1.65,
-            flare_height: 1.5,
-            buttress_roots: 5,
-            flute_depth: 0.36,
-            trunk_curve: 0.02,
-            gnarl: 0.45,
-            crown_split: if profile == CrownProfile::Cone {
-                1.0
-            } else {
-                0.62
-            },
-            fork_spread: 0.55,
-            branch_droop: 0.18,
-            tip_lift: 0.24,
-            leaf_grain,
-            leaf_card_size: 0.95,
-            leaf_density: 1.0,
-            bark_token: 3,
-            marks_token: None,
-            leaves_token: 7,
-        }
-    }
-
-    #[test]
-    fn procedural_tree_variants_have_seamless_outward_wood_and_decreasing_lod_tris() {
-        for (profile, grain) in [
-            (CrownProfile::Cone, Grain::LeafNeedleSpray),
-            (CrownProfile::Paraboloid, Grain::LeafNeedleTuft),
-            (CrownProfile::Ellipsoid, Grain::LeafBroad),
-            (CrownProfile::Ellipsoid, Grain::LeafLobed),
-        ] {
-            let variants = build_variants(&sample_spec(profile, grain), 12345);
-            assert_eq!(variants.len(), crate::tree_mesh::TREE_VARIANTS);
-            for v in &variants {
-                // LOD triangle count decreases monotonically across LOD0 -> LOD1 -> LOD2.
-                assert!(v.wood[0].indices.len() > v.wood[1].indices.len());
-                assert!(v.wood[1].indices.len() > v.wood[2].indices.len());
-                assert!(v.foliage[0].indices.len() > v.foliage[1].indices.len());
-                assert!(v.foliage[1].indices.len() >= v.foliage[2].indices.len());
-                // Every wood vertex uses TreeBark (never wood_cut caps!) and unit normals.
-                let min_y = v.wood[0]
-                    .vertices
-                    .iter()
-                    .map(|vt| vt.position[1])
-                    .fold(f32::MAX, f32::min);
-                assert!(
-                    min_y < -0.25,
-                    "root base must bury into sloped ground: {min_y}"
-                );
-                for vt in &v.wood[0].vertices {
-                    let n = Vec3::from(vt.normal);
-                    assert!((n.length() - 1.0).abs() < 1e-2, "unit normal {n}");
-                    assert_eq!((vt.detail >> 8) & 0xff, Grain::TreeBark as u32);
-                    assert_eq!(
-                        vt.material & 0xffff,
-                        3,
-                        "no wood_cut ring token inside trunk"
-                    );
-                }
-                // Check CCW outward winding on trunk triangles.
-                let mut outward = 0usize;
-                let total = v.wood[0].indices.len() / 3;
-                for tri in v.wood[0].indices.as_chunks::<3>().0 {
-                    let a = Vec3::from(v.wood[0].vertices[tri[0] as usize].position);
-                    let b = Vec3::from(v.wood[0].vertices[tri[1] as usize].position);
-                    let c = Vec3::from(v.wood[0].vertices[tri[2] as usize].position);
-                    let fnm = (b - a).cross(c - a);
-                    let avg = Vec3::from(v.wood[0].vertices[tri[0] as usize].normal)
-                        + Vec3::from(v.wood[0].vertices[tri[1] as usize].normal)
-                        + Vec3::from(v.wood[0].vertices[tri[2] as usize].normal);
-                    if fnm.dot(avg) >= 0.0 {
-                        outward += 1;
-                    }
-                }
-                assert!(
-                    outward * 100 / total >= 98,
-                    "wood triangles must wind CCW outward: {outward}/{total}"
-                );
-                // Every foliage card vertex carries the species' botanical leaf grain & valid UVs.
-                assert!(!v.foliage[0].vertices.is_empty());
-                for vt in &v.foliage[0].vertices {
-                    assert_eq!((vt.detail >> 8) & 0xff, grain as u32);
-                    assert!(vt.grain[0].abs() <= 1.01 && (0.0..=1.01).contains(&vt.grain[1]));
-                }
-            }
-        }
-    }
-}
+#[path = "tree_foliage_tests.rs"]
+mod tests;

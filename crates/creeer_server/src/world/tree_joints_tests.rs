@@ -12,8 +12,7 @@ use creeer_math::glam::DQuat;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Target;
 use creeer_sim::items::{Form, Item, Piece};
-use creeer_sim::trees::spine;
-use creeer_sim::trees::{Cut, Standing, Tree};
+use creeer_sim::trees::{Cut, Standing};
 
 /// A green spruce pole, 50 mm round, `length` m long.
 fn pole(length: f64) -> Item {
@@ -36,24 +35,33 @@ fn leant(creative: bool) -> (ServerWorld, EntityId, Standing, EntityId, DVec3) {
     let mut w = world();
     w.creative = creative;
     let ada = w.avatar_of("ada");
-    let (t, _) = a_tree(&w);
-    let species = &w.forest().expect("trees").species[usize::from(t.species)];
-    let stem = Tree::stem_only(species, t.dbh);
-    // The trunk as drawn and now collided with: round, on its leaned, bowed spine. The pole
-    // is laid from 1 m out from its face to a top 1.6 m up its spine, on the bare arc twist:
+    let (t, stem) = a_tree(&w);
+    // The trunk as drawn and now collided with: round, on its skeleton centreline at its
+    // surface radius (the grown tree `a_tree` returns; the failing-tests fixture followed
+    // the old leaned/sine-bow spine that the one skeleton deleted). The pole is laid from
+    // 1 m out from its face to a top 1.6 m up its centreline, on the bare arc twist:
     // against the round trunk and a round (32-sided) pole it stays leaned there as a round
-    // pole does, where the square trunk box rolled it off its corner.
-    let leaned = spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
-    let bow = spine::bow_max(t.seed, species.form.trunk_curve, stem.height);
-    let spine_at = |z: f64| {
-        let s = creeer_math::det::sin(std::f64::consts::PI * z / stem.height);
-        t.base + leaned * DVec3::new(bow.x * s, bow.y * s, z)
+    // pole does, where the square trunk box rolled it off its corner. It leans against the
+    // face the trunk bows toward: measured on the merged skeleton, a pole leaned on the
+    // perpendicular face, once woken (the dropped branch beside it), rolls around the
+    // trunk in about a second — the centreline's slope there drives it azimuthally and
+    // rolling without slipping is slip-free, so friction cannot hold it, only the
+    // micrometre Hertz rolling lever at the rim contact. That roll-off on a bowed trunk's
+    // side is a known solver limit (docs/future-improvements.md), not what these tests
+    // exercise; against the bow face the slope lies in the pole's plane and it stands.
+    let spine_at = |z: f64| t.base + t.turn * stem.centreline_at(z);
+    let up = t.turn * DVec3::Z;
+    let bow_out = DVec3::new(stem.bow.x, stem.bow.y, 0.0);
+    let out = if bow_out.length() > 0.02 {
+        (t.turn * bow_out).normalize()
+    } else {
+        t.turn * DVec3::X
     };
-    let (out, side, up) = (leaned * DVec3::X, leaned * DVec3::Y, leaned * DVec3::Z);
-    let feet = w.ground_under(spine_at(0.0) + out * (stem.radius(0.0) + 0.9) + side * 0.7);
+    let side = up.cross(out).normalize_or(t.turn * DVec3::Y);
+    let feet = w.ground_under(spine_at(0.0) + out * (stem.surface_radius(0.0) + 0.9) + side * 0.7);
     put(&mut w, ada, feet);
-    let top = spine_at(1.6) + out * (stem.radius(1.6) + 0.02);
-    let ground = w.ground_under(spine_at(0.0) + out * (stem.radius(1.6) + 1.0));
+    let top = spine_at(1.6) + out * (stem.surface_radius(1.6) + 0.02);
+    let ground = w.ground_under(spine_at(0.0) + out * (stem.surface_radius(1.6) + 1.0));
     let foot = ground + ground.normalize() * 0.03;
     let along = top - foot;
     let id = w.add_item(pole(along.length()), foot + along * 0.5, false);
@@ -131,7 +139,8 @@ fn a_pole_nailed_to_a_tree_carries_a_load_at_its_top() {
     let nail = (w.building.fasteners.iter())
         .find(|f| f.name == "nail_100")
         .expect("a nail");
-    let r = w.forest().expect("trees").grow(&t).radius(1.6);
+    // The joint's trunk side is the surface radius there, as `tree_joint` now measures it.
+    let r = w.forest().expect("trees").grow(&t).surface_radius(1.6);
     let sides = (
         fasteners::side(w.wood("spruce_green").expect("wood"), 0.05).expect("a side"),
         fasteners::side(w.wood(wood).expect("wood"), 2.0 * r).expect("a side"),
@@ -251,12 +260,11 @@ fn unfastened_at_the_trunk_the_pole_lets_go() {
     // Aimed at the trunk beside its top (no body): the stem's round side facing it.
     let p = position(&w, id, top);
     let up = t.turn * DVec3::Z;
-    let axis = t.base + up * (p - t.base).dot(up);
-    let r = w
-        .forest()
-        .expect("trees")
-        .grow(&t)
-        .radius((p - t.base).dot(up));
+    let z = (p - t.base).dot(up);
+    let grown = w.forest().expect("trees").grow(&t);
+    // On the grown centreline at that height, at its surface radius (as trunk_at reads it).
+    let axis = t.base + t.turn * grown.centreline_at(z);
+    let r = grown.surface_radius(z);
     let at = axis + (p - axis).normalize() * r;
     w.apply(&Command::Unfasten(aim(&w, None, at)), Some(ada))
         .expect("begins");

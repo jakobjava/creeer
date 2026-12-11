@@ -5,6 +5,7 @@
 //! Felled stumps, actively notched stems, and felled/debarked logs render seamlessly in place.
 
 use crate::physics_sandbox::PhysicsSnapshot;
+use crate::tree_aim::{aim_points, segment_hit};
 use crate::tree_draw::{
     Placing, TreeInstance, branches, felled_stem, standing_cut_stem, standing_tone,
 };
@@ -16,6 +17,9 @@ use creeer_sim::trees::{Forest, Part, Standing, Tree};
 use creeer_terrain::Terrain;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+#[path = "tree_view_member.rs"]
+mod member;
 
 /// How far from the camera trees are drawn (m), with smooth overlapping Bayer cross-fade bands.
 const DRAWN: f64 = 225.0;
@@ -156,7 +160,7 @@ impl TreeView {
                 let stem = Tree::stem_only(species, t.dbh);
                 let tree = self.grown.get(&t.id).unwrap_or(&stem);
                 let cz = cut_info.map_or(0.8, |cut| cut.z);
-                crate::tree_draw::notched_tree_upper(out, t, tree, species, cz);
+                crate::tree_draw::notched_tree_upper(out, t, tree, species, cz, eye);
                 continue;
             }
 
@@ -172,7 +176,7 @@ impl TreeView {
                 species: t.species,
                 key: t.id,
             };
-            standing_cut_stem(out, tree, species, to, &at, None);
+            standing_cut_stem(out, tree, to, &at);
         }
         let poses = c.poses();
         for (id, kind) in &c.kinds {
@@ -206,7 +210,7 @@ impl TreeView {
                 key: u64::from(id.0) << 20,
             };
             felled_stem(out, tree, (p.from, p.to), &at, 0.0);
-            branches(out, tree, &part, &at, species, false, true);
+            branches(out, tree, &part, &at, species, true, eye);
         }
     }
 
@@ -225,10 +229,21 @@ impl TreeView {
                 continue;
             }
             let species = &self.forest.species[usize::from(t.species)];
-            let stem = Tree::stem_only(species, t.dbh);
+            // The grown tree when cached (within GROW_NEAR, where aiming happens), else the
+            // straight reference stem: both carry centreline rings to aim along.
+            let grown;
+            let tree: &Tree = match self.grown.get(&t.id) {
+                Some(g) => g,
+                None => {
+                    grown = Tree::stem_only(species, t.dbh);
+                    &grown
+                }
+            };
+            let stem = tree;
             let top =
                 (c.trees.get(&t.id).filter(|cut| cut.felled)).map_or(stem.height, |cut| cut.z);
-            // Raycast in the tree's actual leaned frame so aiming matches the visible curved trunk.
+            // Raycast in the tree's actual leaned frame, segment by centreline segment, so
+            // aiming matches the visible curved trunk (the skeleton's own rings).
             let lean_turn =
                 creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve)
                     * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
@@ -236,28 +251,22 @@ impl TreeView {
                 lean_turn.conjugate() * (origin - t.base),
                 lean_turn.conjugate() * dir,
             );
-            let mut hit = None;
-            let mut r = stem.radius(1.0);
-            for _ in 0..2 {
-                let (a, b, cc) = (
-                    d.x * d.x + d.y * d.y,
-                    o.x * d.x + o.y * d.y,
-                    o.x * o.x + o.y * o.y - r * r,
-                );
-                let disc = b * b - a * cc;
-                if a < 1e-12 || disc < 0.0 {
-                    hit = None;
-                    break;
+            let mut hit: Option<(f64, f64)> = None;
+            let mut prev: Option<(DVec3, f64)> = None;
+            for (centre, radius) in aim_points(stem) {
+                let seg = prev.map(|p| (p.0, centre, p.1, radius));
+                prev = Some((centre, radius));
+                let Some((a, b, ra, rb)) = seg else { continue };
+                if let Some((s, z)) = segment_hit(o, d, a, b, ra, rb)
+                    && s <= length
+                    && (0.0..top).contains(&z)
+                    && hit.is_none_or(|(bs, _)| s < bs)
+                {
+                    hit = Some((s, z));
                 }
-                let s = (-b - disc.sqrt()) / a;
-                let z = o.z + d.z * s;
-                hit = Some((s, z));
-                r = stem.radius(z.clamp(0.0, stem.height));
             }
             if let Some((s, z)) = hit
                 && s >= 0.0
-                && s <= length
-                && (0.0..top).contains(&z)
                 && best.is_none_or(|b| s < b.2)
             {
                 best = Some((*t, z, s));

@@ -4,22 +4,23 @@
 
 use crate::part_view::{Form, Made, Thing};
 use crate::physics_sandbox::PhysicsSnapshot;
-pub(crate) use crate::tree_canopy::branches;
+pub(crate) use crate::tree_canopy::{branches, stem_things};
+use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
-use creeer_math::{Frame64, det};
 use creeer_render::tree_mesh::{CrownProfile, TreeSpec};
 use creeer_render::{Grain, Instance, Material, Scene};
 use creeer_sim::trees::species::{LeafShape, Outline};
 use creeer_sim::trees::{Species, Tree};
 
-/// A mass of foliage's shape (`creeer_render::foliage`, used on felled branches).
+/// A mass of foliage's shape on felled branches: the standing builder's cluster layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mass {
     Clump,
     Tier,
 }
 
-/// A mass of foliage to draw on felled branches.
+/// A mass of foliage to draw on felled branches: a standing-builder leaf cluster of `mass`
+/// at distance LOD `lod` (`lod_for_distance`, the standing trees' own bands).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Foliage {
     pub centre: DVec3,
@@ -27,6 +28,21 @@ pub struct Foliage {
     pub half: DVec3,
     pub mass: Mass,
     pub species: u16,
+    pub lod: u8,
+}
+
+/// The foliage LOD for a thing `d` (m) from the eye: the standing trees' cross-fade band
+/// midpoints (`tree_view`'s LOD0 cross-fade ends at 46 m, LOD1's at 92 m), so a felled
+/// crown and a standing one at the same distance carry the same detail.
+#[must_use]
+pub fn lod_for_distance(d: f64) -> u8 {
+    if d < 41.0 {
+        0
+    } else if d < 83.0 {
+        1
+    } else {
+        2
+    }
 }
 
 /// One GPU-instanced procedural standing tree draw (wood + botanical foliage cards) with
@@ -79,20 +95,8 @@ pub(crate) fn standing_tone(seed: u64) -> f32 {
     (0.5 + 0.5 * hash_signed(seed ^ 0x55)).clamp(0.0, 1.0) as f32
 }
 
-/// Subtle organic trunk bow `(dx, dy)` driven by `species.form.trunk_curve`.
-pub(crate) fn stem_bow(key: u64, z: f64, height: f64, curve: f64) -> DVec3 {
-    if height < 2.0 || z <= 0.1 || curve <= 0.0 {
-        return DVec3::ZERO;
-    }
-    let u = (z / height).clamp(0.0, 1.0);
-    let bow = det::sin(u * std::f64::consts::PI) * (curve * height).min(0.32);
-    let a = hash_signed(key ^ 0x42) * std::f64::consts::PI;
-    let (s, c) = det::sin_cos(a);
-    DVec3::new(c * bow, s * bow, 0.0)
-}
-
-/// Converts a data-driven `flora/trees.ron` `Species` into a pure `TreeSpec` for procedural
-/// mesh generation (nothing hardcoded by species name).
+/// Converts a data-driven `flora/trees.ron` `Species` into the renderer's `TreeSpec`: only
+/// the tokens and leaf traits the meshes are drawn in (all shape is the sim skeleton's now).
 #[allow(clippy::cast_possible_truncation)]
 pub fn tree_spec(
     s: &Species,
@@ -112,35 +116,78 @@ pub fn tree_spec(
         LeafShape::LobedLeaf => Grain::LeafLobed,
     };
     TreeSpec {
-        dbh_range: (s.dbh.0 as f32, s.dbh.1 as f32),
-        height_abc: (s.height.0 as f32, s.height.1 as f32, s.height.2 as f32),
-        taper: s.taper as f32,
-        crown_ratio: s.crown.ratio as f32,
         profile,
-        crown_radius: (s.crown.radius.0 as f32, s.crown.radius.1 as f32),
-        branch_spacing: s.branching.spacing as f32,
-        branches_per_node: s.branching.per_node,
-        branch_angle_rad: (
-            s.branching.angle.0.to_radians() as f32,
-            s.branching.angle.1.to_radians() as f32,
-        ),
-        root_flare: s.form.root_flare as f32,
-        flare_height: s.form.flare_height as f32,
-        buttress_roots: s.form.buttress_roots,
         flute_depth: s.form.flute_depth as f32,
-        trunk_curve: s.form.trunk_curve as f32,
-        gnarl: s.form.gnarl as f32,
-        crown_split: s.form.crown_split as f32,
-        fork_spread: s.form.fork_spread as f32,
-        branch_droop: s.form.branch_droop as f32,
-        tip_lift: s.form.tip_lift as f32,
         leaf_grain,
-        leaf_card_size: s.form.leaf_card_size as f32,
         leaf_density: s.form.leaf_density as f32,
         bark_token,
         marks_token,
         leaves_token,
     }
+}
+
+/// One archetype's skeleton data for the renderer: the sim's `skeleton::variant` converted
+/// from the tree frame (+z up) to the mesh frame (+Y up) — `(x, y, z) → (x, z, −y)`, a proper
+/// rotation, so winding is preserved. Lobe angles shift by the sweep frame's quarter turn
+/// (its ring angle `θ` measures from mesh +z towards +x, the tree azimuth from +x: a ridge
+/// at tree azimuth `a` sits at sweep `θ = a + π/2`). Returns the variant seed too (foliage
+/// jitter in the renderer).
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn variant_skeleton(
+    s: &Species,
+    variant: u8,
+) -> (u64, creeer_render::tree_mesh::SkeletonData) {
+    use creeer_render::tree_mesh::{AnchorData, BranchData, LobeData, NodeData, SkeletonData};
+    use creeer_sim::trees::skeleton;
+    let skel = skeleton::variant(s, variant);
+    let pt = |p: DVec3| Vec3::new(p.x as f32, p.z as f32, -(p.y as f32));
+    let f = |x: f64| x as f32;
+    let data = SkeletonData {
+        ref_dbh: f(skel.dbh),
+        ref_height: f(skel.height),
+        crown_base: f(skel.crown_base),
+        crown_center: pt(skel.crown_center),
+        crown_radius: f(skel.crown_radius),
+        lobes: skel
+            .lobes
+            .iter()
+            .map(|l| LobeData {
+                angle: f(l.angle + std::f64::consts::FRAC_PI_2),
+                strength: f(l.strength),
+                width: f(l.width),
+            })
+            .collect(),
+        branches: skel
+            .branches
+            .iter()
+            .map(|l| BranchData {
+                nodes: l
+                    .nodes
+                    .iter()
+                    .map(|n| NodeData {
+                        pos: pt(n.pos),
+                        radius: f(n.radius),
+                        flare: f(n.flare),
+                        ao: f(n.ao),
+                        along: f(n.along),
+                    })
+                    .collect(),
+                order: l.order,
+                tone: f(l.tone),
+            })
+            .collect(),
+        anchors: skel
+            .anchors
+            .iter()
+            .map(|a| AnchorData {
+                pos: pt(a.pos),
+                dir: pt(a.dir),
+                size: f(a.size),
+                seed: f(a.seed),
+            })
+            .collect(),
+    };
+    (skeleton::variant_seed(&s.name, variant), data)
 }
 
 /// A tapering wooden rod (barked log or peeled sapwood) from `a` to `b` in tree frame.
@@ -181,6 +228,7 @@ pub(crate) fn notched_tree_upper(
     tree: &Tree,
     species: &Species,
     cz: f64,
+    eye: DVec3,
 ) {
     let cut_top = (cz + 1.3).min(tree.height).max(2.2).min(tree.height);
     if cut_top >= tree.height - 0.05 {
@@ -203,98 +251,25 @@ pub(crate) fn notched_tree_upper(
         to: tree.height,
         cut: Vec::new(),
     };
-    branches(out, tree, &upper, &at, species, false, true);
+    branches(out, tree, &upper, &at, species, true, eye);
 }
 
-/// Draws a felled stump or a standing stem with an active 3D directional felling notch.
-/// Uses single continuous spans so `wood_cut` caps appear ONLY at the actual chop cut, never
-/// as spurious mid-trunk rings.
+/// A felled stump: the stem from below ground to `to` on its centreline, so only the fresh
+/// cut top cap shows and the stump stands where the trunk stood.
 pub(crate) fn standing_cut_stem<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,
-    species: &Species,
     to: f64,
     at: &Placing<F>,
-    cut: Option<(f64, &[(f64, f64)])>,
 ) {
-    let flare = species.form.root_flare.clamp(1.0, 1.45);
-    if let Some((cz, notches)) = cut
-        && !notches.is_empty()
-        && cz > 0.15
-        && cz < to - 0.15
-    {
-        let r = tree.radius(cz).max(0.04);
-        let max_d = notches
-            .iter()
-            .map(|&(_, d)| d)
-            .fold(0.0, f64::max)
-            .min(1.85 * r);
-        let h_cut = (0.45 * max_d).clamp(0.06, 0.28);
-        let z0 = (cz - h_cut).max(0.05);
-        let z1 = (cz + h_cut).min(to - 0.05);
-        // Single buried flared stump segment below the notch, single clean trunk segment above.
-        rod(
-            &mut out.things,
-            at,
-            (DVec3::new(0.0, 0.0, -0.25), DVec3::new(0.0, 0.0, z0)),
-            (
-                tree.radius(0.0).max(0.01) * flare,
-                tree.radius(z0).max(0.01),
-            ),
-            Made::Log(at.species),
-            at.key * 64 + 1,
-        );
-        rod(
-            &mut out.things,
-            at,
-            (DVec3::new(0.0, 0.0, z1), DVec3::new(0.0, 0.0, to)),
-            (tree.radius(z1).max(0.01), tree.radius(to).max(0.006)),
-            Made::Log(at.species),
-            at.key * 64 + 2,
-        );
-        let (az, _) = notches
-            .iter()
-            .copied()
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap_or((0.0, max_d));
-        let (sa, ca) = det::sin_cos(az);
-        let hinge_r = (r - 0.42 * max_d).max(0.025);
-        let shift = DVec3::new(-ca, -sa, 0.0) * (0.42 * max_d);
-        rod(
-            &mut out.things,
-            at,
-            (
-                shift + DVec3::new(0.0, 0.0, z0),
-                shift + DVec3::new(0.0, 0.0, z1),
-            ),
-            (hinge_r, hinge_r),
-            Made::Built,
-            at.key * 131 + 1,
-        );
-        let floor_c = DVec3::new(ca * (r - 0.55 * max_d), sa * (r - 0.55 * max_d), z0 + 0.01);
-        let roof_c = DVec3::new(ca * (r * 0.92), sa * (r * 0.92), z1 - 0.01);
-        rod(
-            &mut out.things,
-            at,
-            (floor_c, roof_c),
-            (0.035_f64.min(r * 0.3), 0.025_f64.min(r * 0.25)),
-            Made::Built,
-            at.key * 131 + 2,
-        );
-        return;
-    }
-
-    // Felled stump: single segment buried at -0.25 m so only the fresh cut top cap shows.
-    rod(
+    stem_things(
         &mut out.things,
+        tree,
+        (-0.25, to),
         at,
-        (DVec3::new(0.0, 0.0, -0.25), DVec3::new(0.0, 0.0, to)),
-        (
-            tree.radius(0.0).max(0.01) * flare,
-            tree.radius(to).max(0.008),
-        ),
         Made::Log(at.species),
-        at.key * 64,
+        0,
+        1.0,
     );
 }
 
@@ -309,22 +284,27 @@ pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(
 ) {
     let frac = debarked.clamp(0.0, 1.0);
     let split = from + (to - from) * frac;
+    // Above a crown split the stem is its leader tubes (`tree_canopy::branches` draws
+    // them); the centreline pole ends at the trunk limb's top.
+    let top_z = match &tree.skeleton {
+        Some(skel) if !skel.leader_azimuths.is_empty() => skel
+            .branches
+            .first()
+            .and_then(|trunk| trunk.nodes.last())
+            .map_or(to, |n| {
+                n.pos.z * (tree.height / skel.height.max(1.0)).clamp(0.70, 1.45)
+            })
+            .min(to),
+        _ => to,
+    };
+    // On the centreline at surface radii (the skeleton stem), segments per ring height.
     let draw_span = |out: &mut PhysicsSnapshot, a: f64, b: f64, made: Made, salt: u64| {
+        let b = b.min(top_z);
         if b - a < 0.02 {
             return;
         }
         let r_scale = if made == Made::Built { 0.94 } else { 1.0 };
-        rod(
-            &mut out.things,
-            at,
-            (DVec3::new(0.0, 0.0, a), DVec3::new(0.0, 0.0, b)),
-            (
-                (tree.radius(a) * r_scale).max(0.005),
-                (tree.radius(b) * r_scale).max(0.004),
-            ),
-            made,
-            at.key * 64 + salt,
-        );
+        stem_things(&mut out.things, tree, (a, b), at, made, salt, r_scale);
     };
     if frac > 0.01 {
         draw_span(out, from, split, Made::Built, 0);
@@ -373,7 +353,7 @@ pub fn draw(
     foliage: &[Foliage],
 ) {
     for f in foliage {
-        let Some(mesh) = meshes.foliage(usize::from(f.species), f.mass) else {
+        let Some(mesh) = meshes.foliage(usize::from(f.species), f.mass, f.lod) else {
             continue;
         };
         scene.add(

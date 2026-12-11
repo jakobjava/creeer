@@ -92,11 +92,14 @@ impl Tree {
         for k in 0..=n {
             #[allow(clippy::cast_precision_loss)]
             let z = part.from + (to - part.from) * k as f64 / n as f64;
-            let r = self.radius(z).max(TIP);
-            for c in 0..RING {
+            // On the skeleton centreline at its mean surface radius: the hull a felled part
+            // collides with before promotion is the stem the solid promotes from.
+            let c = self.centreline_at(z);
+            let r = self.surface_radius(z).max(TIP);
+            for cc in 0..RING {
                 #[allow(clippy::cast_precision_loss)]
-                let (s, cs) = det::sin_cos(std::f64::consts::TAU * c as f64 / RING as f64);
-                points.push(DVec3::new(r * cs, r * s, z));
+                let (s, cs) = det::sin_cos(std::f64::consts::TAU * cc as f64 / RING as f64);
+                points.push(c + DVec3::new(r * cs, r * s, 0.0));
             }
         }
         points
@@ -115,36 +118,38 @@ impl Tree {
     }
 
     /// The round segments a standing trunk is to what walks into it, up to height `up_to`
-    /// (m): cylinders on the leaned, bowed spine the render draws (`spine::world_spine`:
-    /// in the leaned frame (+z up the leaned stem, `leaned`) the centreline sits at
-    /// `bow·sin(πz/H)` aside of the axis at height `z`, the frame contract in
-    /// `tests_hinge.rs`), each sized by the tolerance above. The tree's base at `base`, its
-    /// leaned frame `leaned`, its centreline bow `bow` (m at mid-height, stem-local:
-    /// `spine::bow_max`).
-    pub fn trunk_collision(
-        &self,
-        base: DVec3,
-        leaned: DQuat,
-        bow: DVec2,
-        up_to: f64,
-    ) -> Vec<StaticShape> {
+    /// (m): cylinders on the skeleton centreline the render draws (`centreline_at`, in the
+    /// tree frame `turn` puts at `base`: bow, crookedness and flare included, at the mean
+    /// fluted `surface_radius`), each sized by the tolerance above. This rebases the
+    /// failing-tests cylinders (which followed the old sinusoidal `bow_max` spine of the
+    /// pre-skeleton tree) onto the one skeleton g3 now grows: same round shape and 4 mm
+    /// tolerance, measured against `surface_radius(z)` on `centreline_at(z)` instead of
+    /// the analytic `radius(z)` on a sine bow. A segment is shortened (down to
+    /// `SEGMENT_MIN`) while the centreline chord's mid sagitta exceeds ~1.4 mm or the
+    /// surface radius changes by more than `TAPER_STEP` along it, so the stated tolerance
+    /// holds whatever the skeleton's local crookedness.
+    pub fn trunk_collision(&self, base: DVec3, turn: DQuat, up_to: f64) -> Vec<StaticShape> {
         let mut out = Vec::new();
         let top = up_to.min(self.height);
-        let spine_at = |z: f64| {
-            let s = det::sin(std::f64::consts::PI * z / self.height.max(1e-9));
-            base + leaned * DVec3::new(bow.x * s, bow.y * s, z)
-        };
+        let on = |z: f64| base + turn * self.centreline_at(z);
         let mut z = 0.0;
         while z < top {
-            let r_mid = self.radius(z);
-            if r_mid < THINNEST_SEGMENT {
+            let r_here = self.surface_radius(z);
+            if r_here < THINNEST_SEGMENT {
                 break;
             }
-            // |dr/dz| = r·taper/(H−z): the length over which the radius tapers by TAPER_STEP.
-            let slope = r_mid * self.taper / (self.height - z).max(0.05);
-            let step = (TAPER_STEP / slope.max(1e-12)).clamp(SEGMENT_MIN, SEGMENT_MAX);
+            let mut step = SEGMENT_MAX.min(top - z);
+            loop {
+                let next = z + step;
+                let sagitta = (on(0.5 * (z + next)) - 0.5 * (on(z) + on(next))).length();
+                let taper = (self.surface_radius(next) - r_here).abs();
+                if step <= SEGMENT_MIN || (sagitta <= 0.0014 && taper <= TAPER_STEP) {
+                    break;
+                }
+                step = (0.5 * step).max(SEGMENT_MIN).min(top - z);
+            }
             let next = (z + step).min(top);
-            let (a, b) = (spine_at(z), spine_at(next));
+            let (a, b) = (on(z), on(next));
             let axis = b - a;
             let length = axis.length();
             if length <= 1e-12 {
@@ -153,7 +158,7 @@ impl Tree {
             out.push(StaticShape::Cylinder {
                 center: 0.5 * (a + b),
                 rotation: DQuat::from_rotation_arc(DVec3::Z, axis / length),
-                radius: self.radius(0.5 * (z + next)).max(TIP),
+                radius: self.surface_radius(0.5 * (z + next)).max(TIP),
                 length,
             });
             z = next;

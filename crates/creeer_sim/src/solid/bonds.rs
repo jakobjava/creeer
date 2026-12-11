@@ -160,7 +160,12 @@ impl SolidBody {
             .into_iter()
             .map(|group| {
                 let picked: Vec<ConvexCell> = group.iter().map(|&i| cells[i].clone()).collect();
-                SolidBody::from_cells(picked, self.material.clone(), self.density, self.grain)
+                let mut frag =
+                    SolidBody::from_cells(picked, self.material.clone(), self.density, self.grain);
+                // Fragments keep the parent's pith axis (both sides of a sever ring
+                // about the same axis); their recenter translates it with the cells.
+                frag.pith = self.pith.clone();
+                frag
             })
             .collect()
     }

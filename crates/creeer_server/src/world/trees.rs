@@ -261,23 +261,21 @@ impl ServerWorld {
     }
 }
 
-/// The trunks of `trees` as round segments on their leaned, bowed spines — the trunk the
-/// render draws (`spine::world_spine`), within the tolerance stated at
-/// `Tree::trunk_collision`: whole where they stand, to their cut where `felled`.
+/// The trunks of `trees` as round segments on their skeleton centrelines — the trunk the
+/// render draws, within the tolerance stated at `Tree::trunk_collision`: whole where they
+/// stand, to their cut where `felled`.
 pub fn trunk_shapes<'a>(
     forest: &Forest,
     trees: impl Iterator<Item = &'a Standing>,
     felled: &BTreeMap<u64, f64>,
 ) -> Vec<StaticShape> {
-    use creeer_sim::trees::spine;
     let mut out = Vec::new();
     for t in trees {
-        let species = &forest.species[usize::from(t.species)];
-        let stem = Tree::stem_only(species, t.dbh);
+        // The grown tree: its round segments stand on the skeleton centreline the player
+        // sees (bow and flare included), not on a straight reference stem (LAWS law 4).
+        let stem = forest.grow(t);
         let up_to = felled.get(&t.id).copied().unwrap_or(stem.height);
-        let leaned = spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
-        let bow = spine::bow_max(t.seed, species.form.trunk_curve, stem.height);
-        out.extend(stem.trunk_collision(t.base, leaned, bow, up_to));
+        out.extend(stem.trunk_collision(t.base, t.turn, up_to));
     }
     out
 }
@@ -377,14 +375,14 @@ impl ServerWorld {
                 }
             };
             for t in trees {
-                let up = t.base.normalize();
-                let off = at - t.base;
-                let height = off.dot(up);
-                let stem = Tree::stem_only(&forest.species[usize::from(t.species)], t.dbh);
+                // Distance to the curved trunk itself: the point in the tree's frame,
+                // measured from its centreline at that height (bow included).
+                let stem = forest.grow(t);
+                let local = t.turn.conjugate() * (at - t.base);
                 let top = self.trees.felled.get(&t.id).copied().unwrap_or(stem.height);
-                let across = (off - up * height).length();
-                let r = stem.radius(height.clamp(0.0, top));
-                if height > -radius && height < top + radius && across < r + radius {
+                let across = (local - stem.centreline_at(local.z)).length();
+                let r = stem.surface_radius(local.z.clamp(0.0, top));
+                if local.z > -radius && local.z < top + radius && across < r + radius {
                     return Err("a tree stands there".into());
                 }
             }

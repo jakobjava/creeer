@@ -247,6 +247,7 @@ mod building_parts;
 mod building_tests;
 mod carry;
 mod commands;
+mod contact_standing;
 mod contact_work;
 #[cfg(test)]
 mod contact_work_tests;
@@ -314,6 +315,8 @@ mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;
 pub mod trees;
+#[cfg(test)]
+mod trees_collision_tests;
 #[cfg(test)]
 mod trees_tests;
 mod twist;

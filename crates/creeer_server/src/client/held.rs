@@ -93,6 +93,8 @@ impl Connection {
                 self.broken.remove(&id);
                 self.ages.remove(&id);
                 self.swings.remove(&id);
+                self.swing_aims.remove(&id);
+                self.captured_swings.remove(&id);
                 self.items.remove(&id);
             }
             ServerMessage::Taken(ids) => {

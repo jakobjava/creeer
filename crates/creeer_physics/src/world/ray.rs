@@ -7,6 +7,9 @@ use super::shape::{Shape, StaticShape};
 use crate::structure::NodeId;
 use creeer_math::glam::{DQuat, DVec3};
 
+mod cylinder;
+use cylinder::hit_cylinder;
+
 /// What a ray met.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
@@ -57,55 +60,6 @@ fn hit_box(o: DVec3, d: DVec3, centre: DVec3, turn: DQuat, half: DVec3) -> Optio
 }
 
 /// A ray against a convex hull (its faces' planes, in its frame at `centre`, `turn`).
-/// A ray against a capped cylinder of `radius` (m) and `length` (m) along its turn's Z at
-/// `centre`: side quadratic in the turn's frame, caps as planes, the nearer entry within
-/// the length; direction `d` is unit.
-fn hit_cylinder(
-    o: DVec3,
-    d: DVec3,
-    centre: DVec3,
-    turn: DQuat,
-    radius: f64,
-    length: f64,
-) -> Option<(f64, DVec3)> {
-    let inv = turn.conjugate();
-    let (lo, ld) = (inv * (o - centre), inv * d);
-    let half = 0.5 * length;
-    let mut best: Option<(f64, DVec3)> = None;
-    let offer = |best: &mut Option<(f64, DVec3)>, t: f64, n: DVec3| {
-        if t >= 0.0 && best.as_ref().is_none_or(|(bt, _)| t < *bt) {
-            *best = Some((t, turn * n));
-        }
-    };
-    // Side: (lo + t ld) in the XY disc.
-    let (a2, b2) = (
-        ld.truncate().length_squared(),
-        2.0 * ld.truncate().dot(lo.truncate()),
-    );
-    let disc = b2 * b2 - 4.0 * a2 * (lo.truncate().length_squared() - radius * radius);
-    if a2 > 1e-24 && disc >= 0.0 {
-        let t = (-b2 - disc.sqrt()) / (2.0 * a2);
-        let z = lo.z + ld.z * t;
-        if t >= 0.0 && z.abs() <= half {
-            let radial = (lo.truncate() + ld.truncate() * t).normalize_or_zero();
-            offer(&mut best, t, DVec3::new(radial.x, radial.y, 0.0));
-        }
-    }
-    // Caps.
-    if ld.z.abs() > 1e-24 {
-        for side in [-1.0, 1.0] {
-            let t = (side * half - lo.z) / ld.z;
-            if t >= 0.0 {
-                let p = lo + ld * t;
-                if p.truncate().length() <= radius {
-                    offer(&mut best, t, DVec3::new(0.0, 0.0, side));
-                }
-            }
-        }
-    }
-    best
-}
-
 fn hit_hull(
     o: DVec3,
     d: DVec3,
@@ -211,8 +165,10 @@ impl Shape {
     }
 
     /// How far `point` lies outside this shape at `centre`, turned by `turn` (m; negative
-    /// inside): exact for a ball and a box; for a hull its farthest face's plane, exact inside
-    /// and within its rounding of the corners outside.
+    /// inside): exact for a ball and a box; for a hull the farthest face plane inside
+    /// (exact depth there), and outside the true distance to the nearest face polygon —
+    /// a point on one face near a joint is on the hull even where a neighbour's infinite
+    /// plane extension reports it outside (a bowed trunk's aim point, centimetres deep).
     pub fn distance(&self, centre: DVec3, turn: DQuat, point: DVec3) -> f64 {
         let local = turn.conjugate() * (point - centre);
         match self {
@@ -221,11 +177,49 @@ impl Shape {
                 let q = local.abs() - *half;
                 q.max(DVec3::ZERO).length() + q.max_element().min(0.0)
             }
-            Self::Hull(hull) => (hull.faces().iter())
-                .map(|f| f.normal.dot(local) - f.offset)
-                .fold(f64::NEG_INFINITY, f64::max),
+            Self::Hull(hull) => {
+                let plane_max = (hull.faces().iter())
+                    .map(|f| f.normal.dot(local) - f.offset)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                if plane_max <= 0.0 {
+                    return plane_max;
+                }
+                // Outside: nearest face polygon (its ring is convex and planar).
+                let verts = hull.vertices();
+                hull.faces()
+                    .iter()
+                    .map(|f| face_polygon_distance(local, verts, &f.ring, f.normal))
+                    .fold(f64::INFINITY, f64::min)
+            }
         }
     }
+}
+
+/// Distance from `p` to a convex planar face polygon (`ring` CCW from outside, unit
+/// `normal`): the plane distance when `p` projects inside the polygon, else the nearest
+/// edge distance.
+fn face_polygon_distance(p: DVec3, verts: &[DVec3], ring: &[usize], normal: DVec3) -> f64 {
+    if ring.len() < 3 {
+        return f64::INFINITY;
+    }
+    let at = |i: usize| verts[ring[i]];
+    let plane = (p - at(0)).dot(normal).abs();
+    let proj = p - normal * (p - at(0)).dot(normal);
+    let inside = (0..ring.len()).all(|i| {
+        let (a, b) = (at(i), at((i + 1) % ring.len()));
+        (b - a).cross(proj - a).dot(normal) >= -1e-12
+    });
+    if inside {
+        return plane;
+    }
+    (0..ring.len())
+        .map(|i| {
+            let (a, b) = (at(i), at((i + 1) % ring.len()));
+            let ab = b - a;
+            let t = ((p - a).dot(ab) / ab.length_squared().max(1e-30)).clamp(0.0, 1.0);
+            (p - (a + ab * t)).length()
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 impl World {

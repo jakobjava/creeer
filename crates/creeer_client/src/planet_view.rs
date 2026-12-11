@@ -332,8 +332,12 @@ impl PlanetView {
         if self.walking {
             let can = armed || target.as_ref().is_some_and(|t| t.tree.is_none());
             match target.map(|t| (t.loose, t.tree, t.aimed)).filter(|_| can) {
-                Some((Some(loose), ..)) => self.session.connection.strike_loose(loose),
-                Some((_, Some((tree, z)), _)) => self.session.connection.strike_tree(tree, z),
+                Some((Some(loose), _, aimed)) => {
+                    self.session.connection.strike_loose(loose, Some(aimed))
+                }
+                Some((_, Some((tree, z)), aimed)) => {
+                    self.session.connection.strike_tree(tree, z, Some(aimed))
+                }
                 Some((.., aimed)) => self.session.connection.strike(aimed),
                 None => {}
             }

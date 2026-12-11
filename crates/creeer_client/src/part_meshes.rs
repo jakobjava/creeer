@@ -33,9 +33,9 @@ pub struct PartMeshes {
     round: BTreeMap<u16, MeshId>,
     board: BTreeMap<u16, MeshId>,
     /// Each species' log (by its index in the forest): its bark and marks on its side, cut wood
-    /// on its ends; and its felled-branch foliage's clump and tier.
+    /// on its ends; and its felled-branch foliage clusters: [clump, tier] × distance LOD.
     logs: Vec<MeshId>,
-    foliage: Vec<[MeshId; 2]>,
+    foliage: Vec<[[MeshId; creeer_render::tree_mesh::TREE_LODS]; 2]>,
     /// Each species' procedural whole-tree variants (fluted trunks + branches + botanical cards).
     trees: Vec<Vec<TreeVariantMeshes>>,
     /// A dead branch lying about (and its palette colour so picked-up sticks stay weathered).
@@ -109,7 +109,7 @@ impl PartMeshes {
             }
         }
         let cut = index(CUT);
-        for (si, s) in species.iter().enumerate() {
+        for s in species.iter() {
             let bark_tok = index(&s.tokens.bark);
             let marks_tok = s.tokens.marks.as_deref().and_then(index);
             let leaves_tok = index(&s.tokens.leaves);
@@ -119,19 +119,33 @@ impl PartMeshes {
             if let Some(log) = log.or_else(|| out.logs.first().copied()) {
                 out.logs.push(log);
             }
-            let sphere = creeer_render::mesh::Round::Sphere;
-            let leaves = leaves_tok.map(|t| {
-                use creeer_render::foliage::{clump_levels, tier_levels};
-                [clump_levels(t), tier_levels(t)].map(|levels| arena.add_levels(&levels, sphere))
+            // Felled-branch foliage: the standing builder's spray clusters (clump and tier
+            // layouts), one mesh per distance LOD — the same cards a standing crown wears.
+            let spec = bark_tok
+                .zip(leaves_tok)
+                .map(|(bt, lt)| crate::tree_draw::tree_spec(s, bt, marks_tok, lt));
+            let leaves = spec.map(|sp| {
+                use creeer_render::tree_mesh::CrownProfile;
+                let mut clump_spec = sp;
+                clump_spec.profile = CrownProfile::Ellipsoid;
+                let mut tier_spec = sp;
+                tier_spec.profile = CrownProfile::Cone;
+                [
+                    creeer_render::tree_foliage::build_clusters(&clump_spec, 0xC10B),
+                    creeer_render::tree_foliage::build_clusters(&tier_spec, 0x71E2),
+                ]
+                .map(|levels| levels.each_ref().map(|m| arena.add(m)))
             });
             if let Some(leaves) = leaves.or_else(|| out.foliage.first().copied()) {
                 out.foliage.push(leaves);
             }
-            let variants = bark_tok
-                .zip(leaves_tok)
-                .map(|(bt, lt)| {
-                    let spec = crate::tree_draw::tree_spec(s, bt, marks_tok, lt);
-                    creeer_render::tree_mesh::build_variants(&spec, si as u64 + 1)
+            let variants = spec
+                .map(|spec| {
+                    // The six archetypes are the sim skeleton's variants, converted once.
+                    let items: Vec<(u64, creeer_render::tree_mesh::SkeletonData)> = (0..6u8)
+                        .map(|v| crate::tree_draw::variant_skeleton(s, v))
+                        .collect();
+                    creeer_render::tree_mesh::build_variants(&spec, &items)
                         .into_iter()
                         .map(|v| TreeVariantMeshes {
                             ref_dbh: v.ref_dbh,
@@ -284,13 +298,15 @@ impl PartMeshes {
         self.logs.get(k).copied()
     }
 
-    /// Species `k`'s foliage of shape `mass`.
-    pub fn foliage(&self, k: usize, mass: crate::tree_draw::Mass) -> Option<MeshId> {
+    /// Species `k`'s felled-branch foliage cluster of shape `mass` at distance LOD `lod`:
+    /// the standing crown builder's cards, chosen by distance exactly as standing trees are.
+    pub fn foliage(&self, k: usize, mass: crate::tree_draw::Mass, lod: u8) -> Option<MeshId> {
         use crate::tree_draw::Mass;
         let [clump, tier] = *self.foliage.get(k)?;
+        let lod = (usize::from(lod)).min(creeer_render::tree_mesh::TREE_LODS - 1);
         Some(match mass {
-            Mass::Clump => clump,
-            Mass::Tier => tier,
+            Mass::Clump => clump[lod],
+            Mass::Tier => tier[lod],
         })
     }
 
@@ -320,67 +336,5 @@ fn round() -> creeer_render::mesh::Round {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The base pack's timber is found by its colour, as items are told; each species has its
-    /// log; and no two materials share a colour (else one would be drawn as the other).
-    #[test]
-    fn things_find_their_meshes_by_what_they_are_made_of() {
-        let data = creeer_data::Data::base();
-        let palette = Palette::from_data(&data).expect("the palette");
-        let species = creeer_sim::trees::species::load(&data).expect("the species");
-        let mut arena = MeshArena::default();
-        let meshes = PartMeshes::register(&mut arena, &palette, &species);
-        let timber = palette.token("timber").and_then(|t| t.shade.fixed());
-        let timber = timber.expect("timber's colour").0;
-        assert!(meshes.round_of(timber).is_some() && meshes.board_of(timber).is_some());
-        assert_eq!(meshes.logs.len(), species.len());
-        assert!(meshes.deadwood.is_some() && meshes.stone.is_some());
-        assert_eq!(meshes.built, meshes.round_of(timber));
-        let granite = [0xc4, 0xa1, 0x94];
-        assert!(
-            meshes.round_of(granite).is_none(),
-            "a rock is no material token"
-        );
-        let colours: std::collections::BTreeSet<[u8; 3]> =
-            meshes.materials.iter().map(|m| m.0).collect();
-        assert_eq!(colours.len(), meshes.materials.len());
-    }
-
-    /// Gravel is loose ground, granite solid rock; the kit's load crate (800 × 500 × 500 mm,
-    /// 18 kg empty, 25.5 kg a granite block put in) is hollow at every fill, a sleeper (1.2 m ×
-    /// 100 × 150 mm of spruce) solid, a box as thin as a sleeper hollow by its mass
-    /// (`data/kit.ron`, `data/materials/engineering.ron`).
-    #[test]
-    fn rocks_and_crates_are_told_by_what_they_weigh() {
-        let data = creeer_data::Data::base();
-        let palette = Palette::from_data(&data).expect("the palette");
-        let rocks = creeer_terrain::geology::rocks::RockTable::from_data(&data).expect("rocks");
-        let materials = creeer_materials::MaterialTable::from_data(&data).expect("materials");
-        let meshes = PartMeshes::register(&mut MeshArena::default(), &palette, &[])
-            .with_matter(&rocks, &materials);
-        let colour = |name| rocks.rocks[usize::from(rocks.rock(name).expect(name))].color;
-        let rock = |name| meshes.rock(colour(name)).expect(name);
-        assert!(rock("gravel").loose && !rock("granite").loose);
-        assert!(rock("granite").coarse && !rock("basalt").coarse && !rock("gravel").coarse);
-        assert_eq!(meshes.rock([0xc8, 0xa1, 0x6a]), None, "timber is no rock");
-        assert_eq!(meshes.block_of(colour("gravel")), meshes.sack);
-        assert_ne!(
-            meshes.block_of(colour("granite")),
-            meshes.block_of(colour("basalt"))
-        );
-        assert_eq!(meshes.lump_of(colour("granite")), meshes.coarse_stone);
-        let half = creeer_math::glam::DVec3::new(0.4, 0.25, 0.25);
-        for blocks in 0..=16 {
-            let mass = 18.0 + 25.5 * f64::from(blocks);
-            assert!(meshes.hollow(half, mass), "{blocks} blocks in it");
-        }
-        let sleeper = creeer_math::glam::DVec3::new(0.6, 0.05, 0.075);
-        let volume = 8.0 * 0.6 * 0.05 * 0.075;
-        assert!(!meshes.hollow(sleeper, volume * 420.0), "solid spruce");
-        assert!(!meshes.hollow(sleeper, 0.0), "unknown");
-        assert!(meshes.hollow(sleeper, volume * 90.0), "a thin box");
-        assert!(meshes.dressed.is_some() && meshes.sack.is_some());
-    }
-}
+#[path = "part_meshes_tests.rs"]
+mod tests;
