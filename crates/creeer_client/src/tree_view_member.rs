@@ -17,7 +17,16 @@ impl TreeView {
                 continue;
             }
             let species = &self.forest.species[usize::from(t.species)];
-            let grown = Tree::stem_only(species, t.dbh);
+            // The grown stem she stands at (cached near the camera), else grown now for
+            // this one point: its bowed centreline and surface radius, as struck.
+            let grown_now;
+            let grown: &Tree = match self.grown.get(&t.id) {
+                Some(g) => g,
+                None => {
+                    grown_now = self.forest.grow(t);
+                    &grown_now
+                }
+            };
             let leaned = creeer_sim::trees::spine::leaned_stem_turn(
                 t.turn,
                 t.seed,
@@ -27,15 +36,17 @@ impl TreeView {
             if !(0.0..=grown.height).contains(&local.z) {
                 continue;
             }
-            let radius = grown.radius(local.z);
-            let off = local.truncate().length();
+            let radius = grown.surface_radius(local.z);
+            let off = (local - grown.centreline_at(local.z))
+                .reject_from(DVec3::Z)
+                .length();
             if off > radius + 0.35 {
                 continue;
             }
             let member = StruckMember {
                 material: species.wood.clone(),
-                a: t.base + leaned * DVec3::new(0.0, 0.0, (local.z - 0.8).max(0.0)),
-                b: t.base + leaned * DVec3::new(0.0, 0.0, local.z + 0.8),
+                a: t.base + leaned * grown.centreline_at((local.z - 0.8).max(0.0)),
+                b: t.base + leaned * grown.centreline_at(local.z + 0.8),
                 radius,
             };
             if best.as_ref().is_none_or(|(d, _)| off < *d) {

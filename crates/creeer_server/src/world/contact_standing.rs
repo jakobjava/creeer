@@ -10,14 +10,17 @@ use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
 impl ServerWorld {
-    /// Unified strike handler on a standing tree (`tree`) at height `z`: carves a real 3D wedge
-    /// or kerf into the curved lower stem (`SolidBody`) at the exact hit point and checks the
-    /// plastic stress block along the grain (ADR-0047).
+    /// Unified strike handler on a standing tree (`tree`) at the aimed point `at`, along
+    /// the player's look `way` (both locked with the swing): casts the curved lower stem
+    /// (`SolidBody`) from behind that point along that way — the solid knows its own bowed
+    /// shape, so the blow lands on the aimed face at the aimed height — carves the wedge
+    /// or kerf there, and checks the plastic stress block along the grain (ADR-0047).
     pub(super) fn contact_standing_tree(
         &mut self,
         by: EntityId,
         tree: u64,
-        z: f64,
+        at: DVec3,
+        way: DVec3,
         (swing, locked): (&Swing, &LockedHead),
     ) -> Option<(DVec3, creeer_net::message::StruckMember)> {
         let (standing, grown) = self.standing(tree)?;
@@ -26,22 +29,18 @@ impl ServerWorld {
         let centre = self.world.bodies[self.index(by)?].structure.position[0];
         let leaned_turn =
             spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
-        let axis = standing.base + leaned_turn * DVec3::new(0.0, 0.0, z);
         let up = character::plumb(&self.world, centre);
-        let hands = reach::hands(centre, up);
-        let r_z = grown.radius(z);
-        if (axis - hands).length() - r_z > reach::REACH {
+        // Reach at the aimed point, by the one law (`reach::within`): the same predicate
+        // the client offered by and the server accepted by.
+        if !reach::within(centre, up, at) {
             return None;
         }
-        let energy = swing.energy;
         let inv = leaned_turn.conjugate();
-        let striker_local = inv * (centre - standing.base);
-        let from_dir = DVec3::new(striker_local.x, striker_local.y, 0.0).normalize_or(DVec3::X);
-        let aim_local = -from_dir;
+        let aimed_local = inv * (at - standing.base);
+        let z = aimed_local.z;
+        let way_local = (inv * way).normalize_or(DVec3::X);
+        let energy = swing.energy;
         let turned = self.blade_turned(by);
-        // Edge tangent on the stem: horizontal (across grain) by default, vertical if turned.
-        let horiz = DVec3::Z.cross(from_dir).normalize_or(DVec3::Y);
-        let edge_local = if turned { DVec3::Z } else { horiz };
 
         // Resolved before the standing entry borrows `self` mutably below.
         let law = self.workpiece_law(&species.wood);
@@ -50,14 +49,45 @@ impl ServerWorld {
         let solid = self.solids.standing.entry(tree).or_insert_with(|| {
             super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
         });
-        let ray_origin = DVec3::new(0.0, 0.0, z) + from_dir * (r_z + 0.6);
-        let hit = solid.raycast(ray_origin, aim_local, 2.0)?;
-        // The member struck, told with the blow so it sounds on its wood (stem about the blow, 0.8 m each way).
+        // The drive azimuth: the look's horizontal component in the stem frame, falling
+        // back to squarely into the aimed face when the look is near-vertical. The cast
+        // and the wedge both follow it (see the cast below).
+        let facing = (aimed_local - grown.centreline_at(z))
+            .reject_from(DVec3::Z)
+            .normalize_or(DVec3::X);
+        let drive_dir = way_local.reject_from(DVec3::Z).normalize_or(-facing);
+        // From behind the aimed point, along the look's azimuth at the aimed height: a
+        // point a hand's breadth inside the solid's true surface still casts from clear
+        // air outside it. (The look's full pitch would migrate the entry point down the
+        // ray blow by blow as the groove deepens, and the groove would dive below the
+        // aimed height instead of deepening there — measured: the section at the aimed
+        // height froze at 98% after five blows. The swing's azimuth is what finds the
+        // face; its pitch is the arm's arc, not the groove's direction.)
+        let ray_origin = aimed_local - drive_dir * 0.6;
+        let Some(hit) = solid.raycast(ray_origin, drive_dir, 2.0) else {
+            // Reached, but no wood along the look: say so, never silently nothing.
+            self.note(by, "no wood there: the swing missed the stem".into());
+            return None;
+        };
+        // The face struck: from the stem's own centreline at the hit's height toward the
+        // hit (solid frame), horizontal. The edge runs across it, unless turned.
+        let centre_pt = grown.centreline_at(hit.point.z);
+        let from_dir = (hit.point - centre_pt)
+            .reject_from(DVec3::Z)
+            .normalize_or(-way_local.reject_from(DVec3::Z).normalize_or(DVec3::X));
+        // The wedge drives along the same azimuth the cast followed: the penetration
+        // the contact law sizes is the edge driving into the face, along its azimuth
+        // (a grazing azimuth still glances or peels, as `apply_contact` judges it
+        // against the hit's normal).
+        let horiz = DVec3::Z.cross(drive_dir).normalize_or(DVec3::Y);
+        let edge_local = if turned { DVec3::Z } else { horiz };
+        // The member struck, told with the blow so it sounds on its wood (the stem about
+        // the blow on its centreline, 0.8 m each way, at the solid's surface radius).
         let member = creeer_net::message::StruckMember {
             material: species.wood.clone(),
-            a: standing.base + leaned_turn * DVec3::new(0.0, 0.0, (z - 0.8).max(0.0)),
-            b: standing.base + leaned_turn * DVec3::new(0.0, 0.0, z + 0.8),
-            radius: r_z,
+            a: standing.base + leaned_turn * grown.centreline_at((z - 0.8).max(0.0)),
+            b: standing.base + leaned_turn * grown.centreline_at(z + 0.8),
+            radius: grown.surface_radius(z),
         };
         let Some(law) = law else {
             self.note(by, format!("no material data for {}", species.wood));
@@ -67,7 +97,7 @@ impl ServerWorld {
             profile: locked.profile,
             hardness_pa: locked.hardness_pa,
             friction,
-            aim_dir: aim_local,
+            aim_dir: drive_dir,
             edge_dir: edge_local,
             energy_j: energy,
             impulse_n_s: swing.mass * swing.speed,
@@ -79,7 +109,12 @@ impl ServerWorld {
         // shallow cuts at zero). The legacy Cut volume still maps depth through `r_z`,
         // which its replay inverts at the same radius.
         let r_surf = grown.surface_radius(z);
-        let before_proj = hit.point.dot(from_dir);
+        // The analytic radius only maps the gained depth into the legacy Cut summary
+        // below, whose replay inverts at that same radius (`spawn::standing_stem_solid`).
+        let r_z = grown.radius(z);
+        // Projection from the centreline (the bowed axis the solid is built on), not
+        // from the straight axis: depth on the aimed face from its true surface.
+        let before_proj = (hit.point - centre_pt).dot(from_dir);
         let outcome = match apply_contact(solid, &law, hit, &contact) {
             Ok(o) => o,
             Err(why) => {
@@ -87,10 +122,13 @@ impl ServerWorld {
                 return Some((standing.base + leaned_turn * hit.point, member));
             }
         };
+        // Depth gained along the struck face's azimuth, cast squarely at it from the
+        // hit (outside the groove mouth, through it to its back wall).
         let depth_after = solid
-            .raycast(ray_origin, aim_local, 2.0)
+            .raycast(hit.point + from_dir * 0.6, -from_dir, 2.0)
             .map_or(2.0 * r_surf, |h| {
-                (before_proj - h.point.dot(from_dir)).clamp(0.0, 2.0 * r_surf)
+                let after_proj = (h.point - grown.centreline_at(h.point.z)).dot(from_dir);
+                (before_proj - after_proj).clamp(0.0, 2.0 * r_surf)
             });
         let sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
         let hit_world = standing.base + leaned_turn * hit.point;

@@ -1,6 +1,7 @@
 //! Integration tests for unified `ContactWork` (`ADR-0046`): grain-cleaving a felled log into
 //! two independent solid bodies with `Command::TurnBlade(true)`, plus bow-saw kerf cutting.
 
+use super::strike_aim_tests::strike_tree_command;
 use super::trees_tests::{feller, put, stand, wait};
 use super::*;
 use creeer_net::message::Target;
@@ -285,17 +286,8 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     for _ in 0..4 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        w.apply(
-            &Command::StrikeTree {
-                tree: t.id,
-                height: 0.7,
-                started: now,
-            },
-            Some(ada),
-        )
-        .unwrap();
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
+        w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
     }
     // Measure along the notch's own azimuth in stem-local space (the tree's

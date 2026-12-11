@@ -2,6 +2,7 @@
 //! fifth as thick as long: 20 mm for a 10 cm one, thicker than a 36 mm haft's radius), split-hafted
 //! and bound with bast, cuts a standing tree and a felled stem, and its binding holds.
 
+use super::strike_aim_tests::strike_tree_command;
 use super::trees_tests::{chop, feller, put, stand, wait};
 use super::*;
 use creeer_net::message::Target;
@@ -52,13 +53,7 @@ fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
         .expect("in the hands");
     wait(&mut w, ada, 60);
     for _ in 0..5 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        };
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
         assert!(
@@ -243,13 +238,7 @@ fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
     wait(&mut w, ada, 30);
     println!("{:?}", w.take_notes());
     for _ in 0..5 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        };
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
         let notes = w.take_notes();

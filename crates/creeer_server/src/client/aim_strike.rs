@@ -54,21 +54,33 @@ impl Connection {
         creeer_net::message::Command::StrikeLoose { loose, started }
     }
 
-    /// Strikes standing tree `tree` at `height` up its stem (G1.7), as `strike` a body:
-    /// its aim locked at the click when the strike named a point (`aimed`).
-    pub fn strike_tree(&mut self, tree: u64, height: f64, aimed: Option<Aimed>) {
-        let command = self.strike_tree_command(tree, height);
-        self.command_swing(command, aimed);
+    /// Strikes standing tree `tree` at the point `aimed` names, along the player's look
+    /// `look` (G1.7), as `strike` a body: its aim locked at the click, its point carried in
+    /// the command so the blow lands where the crosshair pointed.
+    pub fn strike_tree(&mut self, tree: u64, aimed: Aimed, look: creeer_math::glam::DVec3) {
+        let command = self.strike_tree_command(tree, aimed.point, look, aimed.seen);
+        self.command_swing(command, Some(aimed));
     }
 
-    /// The command striking standing tree `tree` at `height` asks the server (the swing begun at
-    /// the player's own tick).
-    pub fn strike_tree_command(&self, tree: u64, height: f64) -> creeer_net::message::Command {
+    /// The command striking standing tree `tree` at `at`, along `look`, seen at `seen`,
+    /// asks the server (the swing begun at the player's own tick).
+    pub fn strike_tree_command(
+        &self,
+        tree: u64,
+        at: creeer_math::glam::DVec3,
+        look: creeer_math::glam::DVec3,
+        seen: f64,
+    ) -> creeer_net::message::Command {
         let own = self.predicted.as_ref().and_then(|p| p.tick());
         let started = own.map_or(self.drawn_at, f64::from);
         creeer_net::message::Command::StrikeTree {
             tree,
-            height,
+            target: creeer_net::message::Target {
+                body: None,
+                at,
+                seen,
+            },
+            look,
             started,
         }
     }

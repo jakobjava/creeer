@@ -87,15 +87,10 @@ pub(super) fn chop(
     most: u32,
     done: impl Fn(&ServerWorld) -> bool,
 ) -> (u32, f64) {
+    let grown = Arc::clone(w.forest().expect("the packs have trees")).grow(t);
     let mut worst: f64 = 0.0;
     for blow in 1..=most {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        };
+        let strike = super::strike_aim_tests::strike_tree_command(w, ada, t, &grown, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         for _ in 0..120 {
             w.steer(ada, &AvatarInput::default());

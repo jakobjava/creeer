@@ -307,6 +307,8 @@ mod solids_sever_tests;
 mod spawn;
 mod step;
 #[cfg(test)]
+mod strike_aim_tests;
+#[cfg(test)]
 mod strike_height_tests;
 pub mod strikes;
 mod survival;

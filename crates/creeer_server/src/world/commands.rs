@@ -145,10 +145,11 @@ impl ServerWorld {
             }
             Command::StrikeTree {
                 tree,
-                height,
+                target,
+                look,
                 started,
             } => {
-                self.strike_tree(by.ok_or("only a player")?, *tree, *height, *started)?;
+                self.strike_tree(by.ok_or("only a player")?, *tree, target, *look, *started)?;
             }
             Command::Kit { item, at } => {
                 within(*at)?;
