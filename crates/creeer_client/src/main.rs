@@ -60,6 +60,7 @@ mod crossings;
 mod demo;
 mod draft_site;
 mod draft_snap;
+mod draft_stake;
 mod draft_ui;
 mod drive_bench;
 mod fastening;
