@@ -82,12 +82,9 @@ impl ServerWorld {
             let (d0, d1) = (diam(first), diam(last));
             let wood = solid.material.clone();
             let length = (last - first).length();
+            let form = log_form(0.25 * (d0 + d1), length);
             let log = Item::Piece(
-                Piece::solid(
-                    &wood,
-                    self.wood_density(&wood)?,
-                    log_form(0.25 * (d0 + d1), length),
-                ),
+                Piece::solid(&wood, self.wood_density(&wood)?, form),
                 Vec::new(),
             );
             let profile = Profile::Round { start: d0, end: d1 };

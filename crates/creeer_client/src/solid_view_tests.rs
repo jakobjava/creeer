@@ -24,7 +24,7 @@ fn a_down_branch_draws_its_foliage_in_its_trees_own_material() {
     let pose_pos = DVec3::new(100.0, 200.0, 300.0);
     let pose_turn = DQuat::from_rotation_y(0.7);
     let mut out = crate::physics_sandbox::PhysicsSnapshot::default();
-    crate::tree_view::emit_branch_foliage(
+    crate::solid_view::emit_branch_foliage(
         &mut out,
         pose_pos,
         pose_turn,
