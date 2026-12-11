@@ -111,7 +111,8 @@ edge and wear paths, and `Tool::to_item` had no production caller.
 - Catalogue tools are spawn recipes (`creeer_sim::tools::Recipe`, `data/tools.ron`): mass,
   head mass, length, materials, edge/teeth/tip, and the measured swing (`grip`, `radius`,
   `carry`, `gyration`, `strike`) kept as the validation datum those pieces are built to
-  reproduce. `Command::HandTool { tool }` (protocol 44) makes the recipe an `Item::Made` at
+  reproduce. `Command::HandTool { tool }` (protocol 45 on merge with g3, which took 44 for its
+  struck-member blows and typed refusals) makes the recipe an `Item::Made` at
   law densities and takes it in hand (creative only; away is `Drop` — the tool lies in the
   world, LAWS 3). `wields` (server map, drawable, wire) is deleted; a held tool is told and
   drawn as any carried item.
@@ -121,9 +122,12 @@ edge and wear paths, and `Tool::to_item` had no production caller.
   carries that radius as a new `WorkingEnd::Point`). Head material is a new pack row,
   `steel_hardened` (below).
 - A swing locks its head with its numbers: `begin_swing` captures the held entity's head
-  piece (profile, law hardness, material id) into the swing; the blow needs no re-read, so a
-  tool swapped mid-raise changes neither timing nor head (empty hands at the blow still
-  miss — ADR-0055's law kept). `work_tool_of`, `striking_edge`/`GROUND_EDGE`,
+  piece (entity id, profile, law hardness, material id) into the swing; the blow needs no
+  re-read, so a tool swapped mid-raise changes neither timing nor head — but empty hands
+  at the blow land nothing (a tool dropped mid-raise misses, review blocker 2), and wear
+  and binding load are charged to the locked entity, never to whatever is carried at the
+  blow (blocker 3). A held head of a material the packs do not know refuses the swing
+  outright (no silent hardness fallback). `work_tool_of`, `striking_edge`/`GROUND_EDGE`,
   `Swinging.tool`/`Blow.tool`/`Miss.tool`, `digging_head`'s catalogue branch and
   `wear_head`'s catalogue exemption are deleted; `held_edge(locked)` reads the locked head.
 - `apply_contact(&mut SolidBody, &MatterLaw, SolidHit, &Contact)` (ARCHITECTURE §2) is the
@@ -135,7 +139,7 @@ edge and wear paths, and `Tool::to_item` had no production caller.
   `Densities::friction` on the locked head's material) and impulse (for W3-6's powered
   contacts; sizing reads energy).
 - The client derives a held thing's swing and head size from what the server told of it —
-  parts' places, turns, sizes and (new on the wire, protocol 44) masses, swung by the same
+  parts' places, turns, sizes and (new on the wire, protocol 45) masses, swung by the same
   `Assembly` maths — for sound timing/timbre and swing animation. The catalogue drawing
   table (`Held`, authored tool meshes) is deleted; spawned tools draw as haft+head parts.
 
@@ -170,9 +174,10 @@ a birch stick refuses chert while the same blow in steel chips it; a spawned pic
 | Bow-saw frame as a mid-length rod | Carry 0.358 m vs measured 0.092 m. Frame-at-grip placement adopted: carry 0.096 m, gyration 0.294 m vs 0.330 m (−11 %, ~10 % of swing energy) — a bow is not two pieces; recorded as a limit below. |
 | Authored tool meshes for spawned tools (model id on `Assembly`) | Deferred, not smuggled: it is a codec/save change and a lead decision (the plan flagged it). Spawned tools draw as parts meanwhile. |
 
-**Cost.** `cargo xtask loc`: 220 850 → 221 933 lines all-in (+1 083, tests and the two new
-data rows included); production `.rs` +294 (new `Point` working end + codec tag, save v21,
-locked-head swing plumbing, spawn-and-take, per-part-mass wire, client swing-from-parts) —
+**Cost.** `cargo xtask loc` against the merged g3 tip: 224 377 → 225 735 lines all-in
+(+1 358, tests and the two new data rows included); production `.rs` +227 (new `Point`
+working end + codec tag, save v22,
+locked-head swing plumbing, spawn-and-take, per-part-mass wire, captured-swing plumbing) —
 the row's −200 estimate did not price those. Deletions: catalogue strike/edge/wear branches,
 `wields` state/wire/drawing, the `Tool` struct's runtime paths, `WorkTool`/`WorkPlan`.
 
@@ -180,15 +185,21 @@ the row's −200 estimate did not price those. Deletions: catalogue strike/edge/
 suites (T7, assertions unchanged) and T2's equivalence harness. `--play-bench fell` and
 `knap` (6 s): identical outcomes before/after (0 trees felled in-window, 1 flake, same last
 note); tick times varied run-to-run under parallel-machine load and are not claimed.
-`cargo xtask fast`: see the branch report for the failure list diffed against the base
-(12 known failures at the base, unchanged in kind).
+`cargo xtask fast` on the merged tree: file-length, banned-words, fmt and clippy
+clean; release tests stop at `creeer_server` with 205 passed and the same 12 known
+failures as the branch base, identical by name (build_deck/build_flow/lod/tree_joints
+LAWS breaches); sim 260 passed.
 
 **Limits.** Bow-saw frame gyration −11 % (above). `Assembly::swinging`'s corner reach
 over-reads a perpendicular head (pick strike 1.093 m vs measured 0.910 m; shovel 1.336 m vs
-1.479 m) — dig energy ratio measured 0.80 regardless. Client swing derivation uses block
-forms and farthest-part head selection (no edge data on the wire). Spawned tools draw as
-haft+head boxes, not the authored catalogue meshes. Save v21 and protocol 44 to be
-renumbered at merge if clashed.
+1.479 m) — dig energy ratio measured 0.80 regardless. Client swings are captured at the
+click from the item's told swing params (exact Assembly maths, server-side); bare hands
+fall back to the forearm swing. Spawned tools draw as
+haft+head boxes, not the authored catalogue meshes. Merged onto g3 (strike-followups:
+captured swings, `Swing::span`/`progress`, `StruckMember` blows, `RefusalKind`; one-tree:
+the single generator, save v21 on their side): protocol renumbered 44 → 45 and save
+21 → 22 here, fixture references regenerated; the client derivation duplicate deleted
+(g3's captured swing is the one path, fed by item swing params for spawned tools).
 ## Addendum: one tree generator — a tree is one tree (2026-12-10, one-tree-look)
 
 **Context.** ARCHITECTURE.md §3 (approved target), §1.1 (shape is truth), started early at the
