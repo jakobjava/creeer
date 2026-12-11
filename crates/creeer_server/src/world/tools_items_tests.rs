@@ -62,7 +62,7 @@ pub(super) fn held_swing(w: &ServerWorld, ada: EntityId) -> strike::Swing {
 }
 
 #[test]
-fn a_spawned_axe_and_a_made_axe_cut_a_log_in_the_same_bands() {
+fn a_spawned_axe_and_a_made_axe_cut_a_log_the_same() {
     // T1: the spawned steel axe bites 10–20 mm at its swing's energy (ADR-0048's
     // researched band), and removes 2.5–7.5x a bound chert axe's volume per blow
     // (the archaeology spread of ADR-0048, as in the sim sizing suite).
@@ -157,7 +157,7 @@ fn a_spawned_axe_and_a_made_axe_cut_a_log_in_the_same_bands() {
 }
 
 #[test]
-fn a_spawned_tool_wears_like_a_made_one() {
+fn a_spawned_tool_wears_and_comes_apart_like_a_made_one() {
     // T3: a spawned axe's head wears (Archard, in apply_contact) and its edge
     // blunts per dig::worn_tip, exactly as a made tool's does through the same
     // wear_head path. (Was: catalogue tools never wore.)
@@ -191,12 +191,27 @@ fn a_spawned_tool_wears_like_a_made_one() {
         edge_before.radius,
         edge_after.radius
     );
-    // Its binding is the item's own (the forged eye of its recipe build).
+    // Its binding is the item's own (the forged eye of its recipe build), and it
+    // gives like a made tool's when a blow's force overcomes it: the head comes
+    // off onto the ground, nothing vanishes.
     let held = w.carried(ada).expect("still held");
-    let Item::Made(made) = &w.items.bodies[&held] else {
-        panic!("still a made tool");
+    let (hold, share) = {
+        let Item::Made(made) = &w.items.bodies[&held] else {
+            panic!("still a made tool");
+        };
+        assert!((made.hold - 50_000.0).abs() < 1e-9, "hold {}", made.hold);
+        (made.hold, creeer_sim::making::binding_share(made))
     };
-    assert!((made.hold - 50_000.0).abs() < 1e-9, "hold {}", made.hold);
+    w.binding_bears(ada, hold / share * 2.0);
+    assert!(w.carried(ada).is_none(), "the binding gave");
+    assert!(
+        w.items
+            .laid
+            .values()
+            .any(|(i, ..)| i.mass() > 1.0
+                && i.head().is_some_and(|h| h.material == "steel_hardened")),
+        "the head lies where it came off"
+    );
 }
 
 #[test]

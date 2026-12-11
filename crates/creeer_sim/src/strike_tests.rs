@@ -115,6 +115,27 @@ fn a_light_tool_blows_sooner_than_a_heavy_one_and_the_saws_stroke_is_fastest() {
     assert!(raise_time(1.0, 0.7) > raise_time(1.0, 0.3));
 }
 
+/// T8 (W3-4): the energy a blow can spend on a free body is its collision energy
+/// (`0.5 * reduced * v^2`, `world/strikes.rs`), always less than the swing's whole
+/// kinetic energy: on a 1 kg body the axe's blow carries ~1/3 of its swing energy.
+/// A rooted tree (immovable) is the one case they agree. (From `agent/jank-audit`
+/// 5ad5b4d, re-pointed at the recipe's measured swing; the plan's T8.)
+#[test]
+fn a_blow_on_a_free_body_spends_less_than_the_whole_swing() {
+    let data = creeer_data::Data::base();
+    let axe = crate::tools::Recipe::all(&data).expect("tools")[2].clone();
+    let s = swing_of(axe.mass, axe.gyration, axe.carry, axe.strike);
+    for body in [1.0, 5.0, 15.0] {
+        let reduced = s.mass * body / (s.mass + body);
+        let collision = 0.5 * reduced * s.speed * s.speed;
+        println!(
+            "axe on a {body:.0} kg body: collision {collision:.0} J of the swing's {:.0} J",
+            s.energy
+        );
+        assert!(collision < s.energy, "{body} kg: {collision} J");
+    }
+}
+
 #[test]
 fn a_blow_conserves_momentum_and_bounces_by_its_restitution() {
     // Equal effective masses, no bounce: half the speed's momentum each.

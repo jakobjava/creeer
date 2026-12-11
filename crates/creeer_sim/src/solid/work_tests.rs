@@ -341,3 +341,85 @@ fn a_dull_edge_removes_far_less_and_glances_sooner() {
         "dull edge glances at 45°"
     );
 }
+
+/// T7 (W3-4): `apply_contact` reproduces the former `plan_cut` plans — steel
+/// penetration in ADR-0048's band, the stone/steel removed-volume ratio, the
+/// dull-edge ratio, saw-through and cleave/peel/bore kinds — entry-point-only
+/// re-pointing of the suite around this test, assertions unchanged.
+#[test]
+fn apply_contact_matches_the_old_plans() {
+    let log = log30();
+    let spruce = wood_law("spruce_green");
+    let hit = side_hit(&log);
+    // Steel penetration at the catalogue swing energy, in band.
+    let steel_plan = contact_cut(
+        &log,
+        &spruce,
+        hit,
+        DVec3::NEG_X,
+        DVec3::Y,
+        steel("spruce_green", STEEL_E),
+    )
+    .expect("steel notch");
+    assert_eq!(steel_plan.kind, WorkKind::Notch);
+    let steel_depth = notch_depth(&steel_plan);
+    assert!(
+        (0.010..=0.020).contains(&steel_depth),
+        "steel depth {steel_depth} m outside ADR-0048's 10-20 mm"
+    );
+    // Stone/steel removed-volume ratio in the literature band.
+    let removed = |t: Contact| {
+        let plan = contact_cut(&log, &spruce, hit, DVec3::NEG_X, DVec3::Y, t).expect("notch");
+        let mut grown = log.clone();
+        grown.apply(plan.cut).removed_volume
+    };
+    let ratio = removed(steel("spruce_green", STEEL_E)) / removed(stone());
+    assert!((2.5..=7.5).contains(&ratio), "stone/steel ratio {ratio}");
+    // Saw kerf, cleave along grain and peel on grazing: kinds emerge, as before.
+    let saw_plan = contact_cut(
+        &log,
+        &spruce,
+        hit,
+        DVec3::NEG_X,
+        DVec3::Y,
+        Contact {
+            aim_dir: DVec3::ZERO,
+            edge_dir: DVec3::ZERO,
+            impulse_n_s: 0.0,
+            profile: crate::items::ContactProfile::Toothed {
+                kerf: 0.0022,
+                pitch: 0.008,
+                length: 0.607,
+                tip_radius: 0.0005,
+            },
+            hardness_pa: 6.0e9,
+            energy_j: 74.0,
+            friction: base()
+                .friction("steel_s235", "spruce_green")
+                .expect("steel pair"),
+        },
+    )
+    .expect("saw kerf");
+    assert_eq!(saw_plan.kind, WorkKind::Saw);
+    let cleave_plan = contact_cut(
+        &log,
+        &spruce,
+        hit,
+        DVec3::NEG_X,
+        DVec3::Z,
+        steel("spruce_green", STEEL_E),
+    )
+    .expect("cleave");
+    assert_eq!(cleave_plan.kind, WorkKind::Cleave);
+    let graze = DVec3::new(-0.2, 0.0, 0.98).normalize();
+    let peel_plan = contact_cut(
+        &log,
+        &spruce,
+        hit,
+        graze,
+        DVec3::Y,
+        steel("spruce_green", STEEL_E),
+    )
+    .expect("peel");
+    assert_eq!(peel_plan.kind, WorkKind::Peel);
+}
