@@ -29,6 +29,11 @@ pub struct Foliage {
     pub mass: Mass,
     pub species: u16,
     pub lod: u8,
+    /// The tree's seed: its crown's tone is `standing_tone(seed)`, as the standing
+    /// tree's is, so the fall cannot repaint the leaves.
+    pub seed: u64,
+    /// The species' colour variation (clamped as standing trees clamp it, ≤0.35).
+    pub variation: f32,
 }
 
 /// The foliage LOD for a thing `d` (m) from the eye: the standing trees' cross-fade band
@@ -93,6 +98,21 @@ pub(crate) fn hash_signed(seed: u64) -> f64 {
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn standing_tone(seed: u64) -> f32 {
     (0.5 + 0.5 * hash_signed(seed ^ 0x55)).clamp(0.0, 1.0) as f32
+}
+
+/// A species' colour variation, clamped as every tree draw clamps it (`0..=0.35`):
+/// the one value standing, notched and felled foliage all wear.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn tree_variation(s: &Species) -> f32 {
+    s.form.color_variation.clamp(0.0, 0.35) as f32
+}
+
+/// A felled/notched crown's instance material: the tree's own standing material
+/// (`standing_tone` at its species' variation, fade solid) — never a plain
+/// colour, because the foliage shader reads a tree material's word as
+/// (tone, fade, variation) and white decode as a maximum warm shift.
+pub(crate) fn foliage_material(seed: u64, variation: f32) -> Material {
+    Material::tree(standing_tone(seed), 1.0, variation)
 }
 
 /// Converts a data-driven `flora/trees.ron` `Species` into the renderer's `TreeSpec`: only
@@ -361,7 +381,7 @@ pub fn draw(
             Instance {
                 frame: Frame64::new(origin + f.centre, f.turn),
                 scale: (f.half * 2.0).as_vec3(),
-                material: Material::dielectric([1.0; 3], 0.8),
+                material: foliage_material(f.seed, f.variation),
                 heat: Some(creeer_render::SURROUNDINGS),
             },
         );

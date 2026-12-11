@@ -86,3 +86,63 @@ fn felled_foliage_has_standing_clusters_at_every_lod() {
     assert_eq!(lod_for_distance(83.0), 2);
     assert_eq!(lod_for_distance(500.0), 2);
 }
+
+/// A felled birch's crown wears the standing tree's own material: the foliage
+/// shader reads the instance word as (tone, fade, variation), so the old plain
+/// white dielectric (tone 1, variation 1) decoded as a maximum warm shift —
+/// red ×2.15, green ×1.75 — the "super bright leaves" of 2026-12-11.
+#[test]
+#[allow(clippy::cast_possible_truncation)]
+fn a_felled_crown_wears_the_trees_own_tone() {
+    use crate::physics_sandbox::PhysicsSnapshot;
+    use crate::tree_draw::Placing;
+    use creeer_math::glam::{DQuat, DVec3};
+    use creeer_render::Material;
+    use creeer_sim::trees::{Part, Tree};
+    let data = creeer_data::Data::base();
+    let palette = Palette::from_data(&data).expect("the palette");
+    let species = creeer_sim::trees::species::load(&data).expect("the species");
+    let (idx, sp) = species
+        .iter()
+        .enumerate()
+        .find(|(_, s)| s.name == "birch")
+        .expect("birch");
+    let seed = 42u64;
+    let tree = Tree::grow(sp, seed, 0.5);
+    let part = Part {
+        species: u16::try_from(idx).expect("few species"),
+        seed,
+        dbh: tree.dbh,
+        from: 0.0,
+        to: tree.height,
+        cut: Vec::new(),
+    };
+    let mut snap = PhysicsSnapshot::default();
+    let at = Placing {
+        place: |p: DVec3| p,
+        turn: DQuat::IDENTITY,
+        species: u16::try_from(idx).expect("few species"),
+        key: 7,
+    };
+    crate::tree_draw::branches(&mut snap, &tree, &part, &at, sp, true, DVec3::ZERO);
+    assert!(!snap.foliage.is_empty(), "the felled crown draws foliage");
+    let meshes = PartMeshes::register(&mut MeshArena::default(), &palette, &species);
+    let mut scene = creeer_render::Scene::default();
+    crate::tree_draw::draw(&mut scene, &meshes, DVec3::ZERO, &snap.foliage);
+    let variation = sp.form.color_variation.clamp(0.0, 0.35) as f32;
+    let expect = Material::tree(crate::tree_draw::standing_tone(seed), 1.0, variation);
+    let mut seen = 0usize;
+    for f in &snap.foliage {
+        let mesh = meshes
+            .foliage(usize::from(f.species), f.mass, f.lod)
+            .expect("cluster mesh");
+        for inst in scene.instances_of(mesh) {
+            seen += 1;
+            assert_eq!(
+                inst.material, expect,
+                "felled foliage wears the tree's own tone/variation, not white"
+            );
+        }
+    }
+    assert!(seen > 0, "foliage instances drawn");
+}
