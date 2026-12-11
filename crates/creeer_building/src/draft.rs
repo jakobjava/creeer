@@ -6,6 +6,23 @@ use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 
+/// Largest sheet coordinate or offset a loaded drawing may hold (m): a building
+/// drawn on paper sits within a few hundred metres of its folio origin.
+pub(crate) const MAX_COORD: f64 = 500.0;
+/// Longest member a loaded drawing may hold (m).
+pub(crate) const MAX_MEMBER_LENGTH: f64 = 1000.0;
+/// Largest drawn cross-section side a loaded drawing may hold (m): timber and
+/// stone sections are centimetres to a few decimetres; 2 m is generous headroom.
+pub(crate) const MAX_SECTION: f64 = 2.0;
+
+pub(crate) fn finite_in(v: f64, max: f64) -> bool {
+    v.is_finite() && v.abs() <= max
+}
+
+pub(crate) fn positive_in(v: f64, max: f64) -> bool {
+    v.is_finite() && v > 0.0 && v <= max
+}
+
 /// Which orthogonal plane of an assembly a 2D sheet lies in (assembly local frame: `+X` length,
 /// `+Y` up, `+Z` width).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -207,13 +224,25 @@ impl Sheet {
     }
 
     /// Projects all valid (non-degenerate) members of this sheet into 3D [`WorldSlot`]s.
+    /// A non-finite or absurd member (reachable only before validation, e.g. built
+    /// in code) is skipped rather than staking a NaN-centre slot drawn every frame:
+    /// `len < 1e-4` is false for NaN, so finiteness is asked for explicitly.
     pub fn world_slots(&self, sheet_idx: usize, origin: Frame64) -> Vec<WorldSlot> {
+        if !self.offset.is_finite() {
+            return Vec::new();
+        }
         let (au, av, _) = self.plane.basis();
         let plane_normal = au.cross(av).normalize();
         let mut out = Vec::with_capacity(self.members.len());
         for (member_idx, m) in self.members.iter().enumerate() {
+            if !m.start.iter().chain(&m.end).all(|v| v.is_finite())
+                || !m.width.is_finite()
+                || !m.thickness.is_finite()
+            {
+                continue;
+            }
             let len = m.length();
-            if len < 1e-4 {
+            if !len.is_finite() || len < 1e-4 || len > MAX_MEMBER_LENGTH {
                 continue;
             }
             let local_a = self.to_local(m.start[0], m.start[1]);
@@ -273,13 +302,22 @@ impl Folio {
         ron::ser::to_string_pretty(self, pretty).map_err(|e| e.to_string())
     }
 
-    /// Parses a Folio from RON text.
+    /// Parses a Folio from RON text, rejecting any drawing the pad could not have
+    /// produced safely: a shared or hand-edited file may carry `NaN`/`inf` coordinates,
+    /// a negative width (which the eraser can then never hit) or an absurd length,
+    /// and such a member would stake NaN slots drawn every frame and could be removed
+    /// only by clearing the page. Validation is at this boundary, once, so every
+    /// consumer downstream may assume finite, positive, sane values.
     ///
     /// # Errors
-    /// If the text is not valid RON or does not match [`Folio`].
+    /// If the text is not valid RON, does not match [`Folio`], or holds an
+    /// out-of-range value.
     pub fn from_ron(text: &str) -> Result<Self, String> {
-        ron::from_str(text).map_err(|e| e.to_string())
+        let folio: Self = ron::from_str(text).map_err(|e| e.to_string())?;
+        folio.validate()?;
+        Ok(folio)
     }
+
 
     /// Projects either one sheet (`Some(idx)`) or all sheets (`None`) into 3D [`WorldSlot`]s.
     pub fn world_slots(&self, origin: Frame64, active_sheet: Option<usize>) -> Vec<WorldSlot> {

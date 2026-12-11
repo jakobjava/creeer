@@ -179,7 +179,14 @@ pub fn snap_point(
         }
     }
 
-    if let (Some(a), Some(len)) = (anchor, typed_len.filter(|&l| l > 0.01)) {
+    // A typed exact length is a person's number for a timber: finite and within a
+    // building's reach (10 mm ..= 100 m). Rust's parser accepts `inf`, which the old
+    // `l > 0.01` test passed straight into infinite member endpoints that could
+    // then never be erased by hand.
+    if let (Some(a), Some(len)) = (
+        anchor,
+        typed_len.filter(|&l| l.is_finite() && (0.01..=100.0).contains(&l)),
+    ) {
         let du = pt[0] - a[0];
         let dv = pt[1] - a[1];
         let d = creeer_math::det::hypot(du, dv);
@@ -201,7 +208,11 @@ pub fn hit_member(sheet: &Sheet, pt: [f64; 2], tol: f64) -> Option<usize> {
         .enumerate()
         .filter_map(|(i, m)| {
             let d = point_to_segment(pt, m.start, m.end);
-            let limit = 0.5 * m.width + tol;
+            // The drawn width's magnitude: a loaded drawing from before load
+            // validation could carry a negative width, and the eraser must still
+            // be able to find (and remove) such a member — a stroke the hand
+            // cannot hit is a stroke it can never take back.
+            let limit = 0.5 * m.width.abs() + tol;
             (d <= limit).then_some((i, d))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -314,56 +325,5 @@ pub fn ring_members(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use creeer_building::draft::SheetPlane;
-
-    #[test]
-    fn snap_prioritises_endpoints_and_angles() {
-        let mut sheet = Sheet::new("Test", SheetPlane::Side, 0.0);
-        sheet.members.push(PlannedMember {
-            start: [0.0, 0.0],
-            end: [2.0, 0.0],
-            width: 0.15,
-            thickness: 0.075,
-            part_name: None,
-            on_edge: true,
-        });
-        let (pt, kind) = snap_point(
-            [1.98, 0.02],
-            None,
-            &sheet,
-            &[],
-            SnapSettings::default(),
-            0.08,
-            None,
-        );
-        assert_eq!(kind, SnapKind::Endpoint);
-        assert!(dist(pt, [2.0, 0.0]) < 1e-9);
-
-        let (pt2, kind2) = snap_point(
-            [1.0, 0.95],
-            Some([0.0, 0.0]),
-            &sheet,
-            &[],
-            SnapSettings::default(),
-            0.08,
-            Some(2.0),
-        );
-        assert_eq!(kind2, SnapKind::Angle);
-        assert!((dist(pt2, [0.0, 0.0]) - 2.0).abs() < 1e-6);
-        assert!((pt2[0] - pt2[1]).abs() < 1e-6);
-    }
-
-    #[test]
-    fn ring_members_builds_closed_polygon_with_requested_subdivisions() {
-        let ring = ring_members([1.0, 2.0], 1.5, 0.0, 12, PRESETS[0], true);
-        assert_eq!(ring.len(), 12);
-        let chord = 2.0 * 1.5 * creeer_math::det::sin(PI / 12.0);
-        for (i, m) in ring.iter().enumerate() {
-            assert!((m.length() - chord).abs() < 1e-9);
-            let next = &ring[(i + 1) % 12];
-            assert!(dist(m.end, next.start) < 1e-9);
-        }
-    }
-}
+#[path = "tools_tests.rs"]
+mod tests;

@@ -85,6 +85,67 @@ fn mirror_flips_members_and_guides_about_axis() {
     }
 }
 
+fn member(start: [f64; 2], end: [f64; 2], width: f64, thickness: f64) -> PlannedMember {
+    PlannedMember {
+        start,
+        end,
+        width,
+        thickness,
+        part_name: None,
+        on_edge: false,
+    }
+}
+
+fn one_sheet_folio(member: PlannedMember) -> Folio {
+    let mut sheet = Sheet::new("Side", SheetPlane::Side, 0.0);
+    sheet.members.push(member);
+    Folio {
+        name: "Bad".into(),
+        sheets: vec![sheet],
+    }
+}
+
+#[test]
+fn from_ron_rejects_a_nan_member() {
+    let folio = one_sheet_folio(member([f64::NAN, 0.0], [1.0, 0.0], 0.1, 0.05));
+    let ron = folio.to_ron().expect("serialize");
+    assert!(
+        Folio::from_ron(&ron).is_err(),
+        "a NaN coordinate must not load: {ron}"
+    );
+}
+
+#[test]
+fn from_ron_rejects_negative_width_and_infinite_offset() {
+    let folio = one_sheet_folio(member([0.0, 0.0], [1.0, 0.0], -0.1, 0.05));
+    let ron = folio.to_ron().expect("serialize");
+    assert!(
+        Folio::from_ron(&ron).is_err(),
+        "a negative width must not load (the eraser could never hit it)"
+    );
+    let mut folio = one_sheet_folio(member([0.0, 0.0], [1.0, 0.0], 0.1, 0.05));
+    folio.sheets[0].offset = f64::INFINITY;
+    let ron = folio.to_ron().expect("serialize");
+    assert!(
+        Folio::from_ron(&ron).is_err(),
+        "an infinite offset must not load"
+    );
+}
+
+#[test]
+fn world_slots_skip_a_non_finite_member() {
+    let folio = one_sheet_folio(member([f64::NAN, 0.0], [1.0, 0.0], 0.1, 0.05));
+    assert!(
+        folio.world_slots(Frame64::IDENTITY, None).is_empty(),
+        "NaN members make NaN slots drawn every frame"
+    );
+    let folio = one_sheet_folio(member([0.0, 0.0], [f64::INFINITY, 0.0], 0.1, 0.05));
+    assert!(
+        folio.world_slots(Frame64::IDENTITY, None).is_empty(),
+        "infinite members make infinite slots"
+    );
+}
+
 #[test]
 fn ron_round_trip_is_exact() {
     let folio = Folio::starter_footbridge();

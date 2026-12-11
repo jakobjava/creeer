@@ -170,7 +170,7 @@ fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {
                 }
                 Some(a) => {
                     let r = dist(a, pt);
-                    if r > 0.01 {
+                    if r.is_finite() && r > 0.01 {
                         pad.push_undo();
                         let preset = PRESETS[pad.preset.min(PRESETS.len() - 1)];
                         let sheet = &mut pad.folio.sheets[pad.active_sheet];
