@@ -1,7 +1,7 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
 //! **Version 24** (W3-7): as 23, plus trailing node-bond records in `TREE` (the stem and
-//! branch solids a fall joins: their foliage kg, body-local anchors, break force and base
+//! branch solids a fall joins: their foliage kg, body-local anchors, break stress and base
 //! radius). Older saves have none (no bonded crowns existed); their felled parts migrate
 //! to born solids at load (the server's one migration place), and in-progress crown
 //! counters (`bucks`/`limbing`) have no geometry to migrate and are dropped — documented

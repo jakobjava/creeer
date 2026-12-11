@@ -25,10 +25,17 @@ pub(super) struct NodeBond {
     pub(super) stem_local: DVec3,
     /// The junction in the branch solid's local frame (m).
     pub(super) branch_local: DVec3,
-    /// Axial break force (N): base area × the law's peak traction at the branch angle;
-    /// infinite where no material law is loaded (no invented strength, LAWS 2).
-    pub(super) break_force: f64,
-    /// The branch base radius the break force was sized on (m).
+    /// Junction break stress (Pa): the branch wood's bending strength along its own
+    /// grain (`f_m_par` — a branch base is a cantilever that fails in bending, not by
+    /// axial pull at the stem angle; that sizing tore 97% of bonds on landing, measured
+    /// in the ADR-0046 addendum). Infinite where no material law is loaded (no invented
+    /// strength, LAWS 2). Judged as σ = |F|/A + |M|/W over the base section.
+    pub(super) break_stress: f64,
+    /// Consecutive ticks the junction stress has held above `break_stress` (runtime
+    /// only, not saved): fibres tear under sustained overload, not an impact spike
+    /// (see `sever_overloaded_bonds`).
+    pub(super) over_ticks: u32,
+    /// The branch base radius the section (A, W) is sized on (m).
     pub(super) base_radius: f64,
 }
 

@@ -189,7 +189,8 @@ impl ServerWorld {
                         .normalize_or(w2);
                     (p3.truncate(), w3)
                 });
-                self.solids.standing.remove(&tree);
+                // The played solid goes to `fell` itself: it severs it into stump and
+                // butt, notch faces and all (no rebuild from the summary).
                 self.fell(tree, (&standing, &grown), &cut_snap, hinge);
                 self.note(by, "it goes over".into());
             }

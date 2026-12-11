@@ -178,26 +178,46 @@ impl ServerWorld {
         self.lay_trunks();
     }
 
-    /// Node bonds whose joint force over the last step passed their break force: the
-    /// bond severs (exactly once, by removing it here), its foliage is laid where the
-    /// branch now hangs, and the branch goes on with its wood mass alone. A crown
-    /// striking the ground can tear bonds this way; the mass ledger still closes.
+    /// Node bonds whose junction stress (σ = |F|/A + |M|/W at the branch base, F the
+    /// joint point force and M its limit torques) has held above their break stress
+    /// for half a second of ticks: the bond severs (exactly once, by removing it here),
+    /// its foliage is laid where the branch now hangs, and the branch goes on with its
+    /// wood mass alone. Sustained overload tears fibres; a crown's landing spike
+    /// (a few ticks, energy going into flex the rigid model lacks) does not — measured:
+    /// instant severance stripped 97% of bonds on landing (ADR-0046 addendum).
     fn sever_overloaded_bonds(&mut self) {
-        let bonds = self.solids.bonds.clone();
-        for bond in bonds {
-            if !bond.break_force.is_finite() {
+        const OVER_TICKS: u32 = 30;
+        let mut i = 0;
+        while i < self.solids.bonds.len() {
+            let bond = self.solids.bonds[i].clone();
+            if !bond.break_stress.is_finite() || bond.base_radius <= 0.0 {
+                i += 1;
                 continue;
             }
             let (Some(si), Some(bi)) = (self.index(bond.stem), self.index(bond.branch))
             else {
+                i += 1;
                 continue;
             };
-            let force = (self.world.joints().iter())
+            let (force, moment) = (self.world.joints().iter())
                 .find(|j| {
                     (j.a.0 == si && j.b == Some((bi, 0))) || (j.a.0 == bi && j.b == Some((si, 0)))
                 })
-                .map_or(0.0, |j| j.force().length());
-            if force <= bond.break_force {
+                .map_or((0.0, 0.0), |j| {
+                    let m = (0..3).map(|k| j.stop_torque(k)).sum::<f64>().abs();
+                    (j.force().length(), m)
+                });
+            let r = bond.base_radius;
+            let stress = force / (std::f64::consts::PI * r * r)
+                + moment / (std::f64::consts::PI * r * r * r / 4.0);
+            let over = if stress > bond.break_stress {
+                bond.over_ticks + 1
+            } else {
+                0
+            };
+            self.solids.bonds[i].over_ticks = over;
+            if over < OVER_TICKS {
+                i += 1;
                 continue;
             }
             while let Some(k) = (self.world.joints().iter()).position(|j| {
@@ -205,9 +225,20 @@ impl ServerWorld {
             }) {
                 self.world.remove_joint(k);
             }
-            self.solids
+            self.solids.bonds.remove(i);
+            // The severed branch collides with its former siblings again.
+            for sib in self
+                .solids
                 .bonds
-                .retain(|b| !(b.stem == bond.stem && b.branch == bond.branch));
+                .iter()
+                .filter(|b| b.stem == bond.stem)
+                .map(|b| b.branch)
+                .collect::<Vec<_>>()
+            {
+                if let Some(si) = self.index(sib) {
+                    self.world.let_collide(bi, si);
+                }
+            }
             let (material, density, at, wood) = {
                 let sol = self.solids.bodies.get(&bond.branch);
                 (
@@ -352,7 +383,7 @@ impl ServerWorld {
                     b.foliage_kg,
                     b.stem_local,
                     b.branch_local,
-                    b.break_force,
+                    b.break_stress,
                     b.base_radius,
                 )
             })
@@ -387,14 +418,15 @@ impl ServerWorld {
             .bonds
             .into_iter()
             .map(
-                |(stem, branch, foliage_kg, stem_local, branch_local, break_force, base_radius)| {
+                |(stem, branch, foliage_kg, stem_local, branch_local, break_stress, base_radius)| {
                     super::solids::NodeBond {
                         stem: EntityId(stem),
                         branch: EntityId(branch),
                         foliage_kg,
                         stem_local,
                         branch_local,
-                        break_force,
+                        break_stress,
+                over_ticks: 0,
                         base_radius,
                     }
                 },

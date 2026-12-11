@@ -137,7 +137,11 @@ impl ServerWorld {
         } else {
             cut.z
         };
-        self.trees.felled.insert(tree, sever_z);
+        // The stump's fixed collision (trunk statics) tops out at the plane's lowest
+        // point — the hinge line at `cut.z` — so the flat-topped cylinders never poke
+        // through the inclined sever face and hold the butt up. (The drawn stump's
+        // front edge stands above that flat top by the ramp's rise; recorded limit.)
+        self.trees.felled.insert(tree, cut.z);
         let mut stump = SolidBody::from_cells(stump_cells, wood_id.clone(), density, Some(DVec3::Z));
         stump.pith = parent_pith.clone();
         self.solids.standing.insert(tree, stump);
@@ -225,6 +229,17 @@ impl ServerWorld {
             cut: Vec::new(),
         };
         let law = self.workpiece_law(&species.wood);
+        // Branches of one bonded crown do not collide with each other (their tubes
+        // overlap at the whorl by construction, and a rigid assembly's internal
+        // contacts would fight its bonds forever — the same rule as a joint's
+        // `collide: false`, extended over the crown). Severance lets them collide again.
+        let mut siblings: Vec<EntityId> = self
+            .solids
+            .bonds
+            .iter()
+            .filter(|bond| bond.stem == stem_id)
+            .map(|bond| bond.branch)
+            .collect();
         for (k, b) in grown.kept(&span) {
             let Some((mut bsolid, base_tree, turn_local, r_base)) =
                 grown.branch_solid(species, k, b, &species.wood)
@@ -248,21 +263,25 @@ impl ServerWorld {
             }
             let branch_id = self.add_unlifted(body);
             self.solids.bodies.insert(branch_id, bsolid);
-            // Axial break force: base area × peak traction at the branch's grain angle
-            // (Hankinson, from the material law — no constant in code).
-            let break_force = law.as_ref().map_or(f64::INFINITY, |law| {
-                let tangent = turn_local * DVec3::Z;
-                let theta =
-                    creeer_math::det::acos(tangent.dot(DVec3::Z).abs().clamp(0.0, 1.0));
-                std::f64::consts::PI * r_base * r_base * law.tensile_at(theta)
-            });
+            if let Some(bi) = self.index(branch_id) {
+                for sib in &siblings {
+                    if let Some(si) = self.index(*sib) {
+                        self.world.let_pass(bi, si);
+                    }
+                }
+            }
+            siblings.push(branch_id);
+            // Junction break stress: the branch wood's bending strength along its own
+            // grain, from the material law (no constant in code).
+            let break_stress = law.as_ref().map_or(f64::INFINITY, |law| law.f_m_par);
             let bond = super::solids::NodeBond {
                 stem: stem_id,
                 branch: branch_id,
                 foliage_kg: branch.foliage,
                 stem_local: base_tree - stem_shift,
                 branch_local: -bshift,
-                break_force,
+                break_stress,
+                over_ticks: 0,
                 base_radius: r_base,
             };
             self.rejoin_bond(&bond);
