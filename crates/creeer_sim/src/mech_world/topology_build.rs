@@ -48,6 +48,9 @@ impl Edge {
 /// always contain every candidate pair (mech #14).
 const CELL: f64 = 4.2;
 
+// World positions sit within a planet radius (~6.4e6 m), so cell indices stay
+// under ~2e6 — far inside i32; the cast cannot truncate at any reachable pose.
+#[allow(clippy::cast_possible_truncation)]
 fn cell_of(p: DVec3) -> (i32, i32, i32) {
     (
         (p.x / CELL).floor() as i32,

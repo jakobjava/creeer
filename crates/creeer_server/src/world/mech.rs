@@ -126,7 +126,7 @@ impl ServerWorld {
                             .map_or(0, |(i, _)| i);
                         let inv = s.orientation[node].conjugate();
                         (
-                            MountHost::Entity(id.0, node as u32),
+                            MountHost::Entity(id.0, u32::try_from(node).unwrap_or(u32::MAX)),
                             inv * (*at - s.position[node]),
                             (inv * *axis).normalize_or(DVec3::X),
                         )
