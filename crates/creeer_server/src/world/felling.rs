@@ -89,15 +89,13 @@ impl ServerWorld {
             .bounds()
             .map_or(cut.z, |(_, hi)| hi.z)
             .min(grown.height);
-        let (pivot2, toward2) = hinge.map_or_else(
-            || {
-                (
-                    grown.centreline_at(cut.z).truncate(),
-                    grown.above(cut.z).1.truncate().normalize_or(DVec2::X),
-                )
-            },
-            |h| h,
-        );
+        let (pivot2, toward2) = match hinge {
+            Some(h) => h,
+            None => (
+                grown.centreline_at(cut.z).truncate(),
+                grown.above(cut.z).1.truncate().normalize_or(DVec2::X),
+            ),
+        };
         let pivot3 = DVec3::new(pivot2.x, pivot2.y, cut.z);
         let toward3 = DVec3::new(toward2.x, toward2.y, 0.0).normalize_or(DVec3::X);
         // The sever plane contains the hinge line and rises toward the fall at the notch's
@@ -193,11 +191,10 @@ impl ServerWorld {
         }
         self.spawn_branches(
             grown,
-            species,
+            standing.species,
             stem_id,
             shift,
-            standing.base,
-            leaned_turn,
+            (standing.base, leaned_turn),
             cut.z,
         );
     }
@@ -209,13 +206,17 @@ impl ServerWorld {
     pub(super) fn spawn_branches(
         &mut self,
         grown: &Tree,
-        species: &creeer_sim::trees::Species,
+        species_idx: u16,
         stem_id: EntityId,
         stem_shift: DVec3,
-        origin: DVec3,
-        turn_world: DQuat,
+        placement: (DVec3, DQuat),
         above: f64,
     ) {
+        let (origin, turn_world) = placement;
+        let Some(forest) = self.trees.forest.clone() else {
+            return;
+        };
+        let species = &forest.species[usize::from(species_idx)];
         // `kept` reads only the span and the off-counts (none off here).
         let span = Part {
             species: 0,
@@ -286,12 +287,12 @@ impl ServerWorld {
         }
         self.solids
             .bonds
-            .sort_by(|a, b| (a.stem, a.branch).cmp(&(b.stem, b.branch)));
+            .sort_by_key(|b| (b.stem, b.branch));
     }
 
     /// `kg` of chips of `material` (density `density` kg/m³) laid at `at`.
     pub(super) fn lay_chips(&mut self, material: &str, density: f64, kg: f64, at: DVec3) {
-        if !(kg > 0.0) {
+        if kg <= 0.0 || kg.is_nan() {
             return;
         }
         let chips = Item::Bulk(Bulk {

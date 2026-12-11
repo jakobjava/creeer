@@ -211,7 +211,7 @@ impl Tree {
                 std::f64::consts::PI * h * (r[0] * r[0] + r[0] * r[1] + r[1] * r[1]) / 3.0
             })
             .sum();
-        if !(drawn_vol > 0.0) {
+        if drawn_vol <= 0.0 || !drawn_vol.is_finite() {
             return None;
         }
         let solve = ((branch.wood / self.density) / drawn_vol).sqrt();

@@ -64,7 +64,7 @@ fn node_bonds_round_trip_and_old_saves_have_none() {
         842.5,
         0.031,
     );
-    save.trees.bonds = vec![bond.clone()];
+    save.trees.bonds = vec![bond];
     let back = Save::from_bytes(&save.to_bytes()).unwrap();
     assert_eq!(back.trees.bonds, vec![bond]);
     // A pre-v24 save (no trailing bonds) reads with none, as the v11 fixture does above.

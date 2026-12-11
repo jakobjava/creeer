@@ -240,7 +240,7 @@ impl ServerWorld {
                 )
             })
             .collect();
-        bonds.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        bonds.sort_by_key(|b| (b.0, b.1));
         creeer_sim::save::SavedTrees {
             cuts: t.cuts.iter().map(|(id, c)| (*id, c.clone())).collect(),
             felled: t.felled.iter().map(|(id, z)| (*id, *z)).collect(),
@@ -344,7 +344,7 @@ impl ServerWorld {
             if let Some((tree_id, _)) = down.map(|(tid, z)| (*tid, *z)) {
                 self.solids.stems.insert(stem_id, tree_id);
             }
-            self.spawn_branches(&grown, species, stem_id, shift, origin, turn, part.from);
+            self.spawn_branches(&grown, part.species, stem_id, shift, (origin, turn), part.from);
             if hinged.contains(&id_u32) {
                 let pivot_tree = grown.centreline_at(part.from);
                 let at = origin + turn * pivot_tree;

@@ -13,7 +13,7 @@ impl ServerWorld {
         kg: f64,
         at: DVec3,
     ) {
-        if !(kg > 1e-12) {
+        if kg <= 1e-12 || kg.is_nan() {
             return;
         }
         let bulk = Bulk {
@@ -168,7 +168,7 @@ impl ServerWorld {
                 }
                 self.solids
                     .bonds
-                    .sort_by(|a, b| (a.stem, a.branch).cmp(&(b.stem, b.branch)));
+                    .sort_by_key(|b| (b.stem, b.branch));
                 self.world.wake_near(new_pos, 1.2);
                 return 1;
             }
@@ -340,7 +340,7 @@ impl ServerWorld {
         }
         self.solids
             .bonds
-            .sort_by(|a, b| (a.stem, a.branch).cmp(&(b.stem, b.branch)));
+            .sort_by_key(|b| (b.stem, b.branch));
         self.world.wake_near(pos, 2.0);
         spawned.iter().filter(|e| e.is_some()).count()
     }
