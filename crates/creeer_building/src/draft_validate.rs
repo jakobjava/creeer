@@ -1,6 +1,8 @@
 //! Load-boundary validation for a folio (see `Folio::from_ron`).
 
-use crate::draft::{Folio, Guide, MAX_COORD, MAX_MEMBER_LENGTH, MAX_SECTION, finite_in, positive_in};
+use crate::draft::{
+    Folio, Guide, MAX_COORD, MAX_MEMBER_LENGTH, MAX_SECTION, finite_in, positive_in,
+};
 
 impl Folio {
     /// Checks every sheet/member/guide value is finite and in a sane metric range
