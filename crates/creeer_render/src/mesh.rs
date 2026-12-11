@@ -150,6 +150,10 @@ pub(crate) struct MeshRange {
     pub first_index: u32,
     pub index_count: u32,
     pub base_vertex: i32,
+    /// Vertices this range holds in the shared buffer (0 once reclaimed).
+    pub vertex_count: u32,
+    /// Freed by `MeshArena::remove`/`replace` and awaiting compaction: never drawn.
+    pub dead: bool,
     pub bounding_radius: f32,
     /// A model's (its vertices name palette tokens): drawn with the full surface.
     pub model: bool,
@@ -177,6 +181,13 @@ pub struct MeshArena {
     indices: Vec<u32>,
     pub(crate) ranges: Vec<MeshRange>,
     pub(crate) meshes: Vec<Levels>,
+    /// Freed mesh slots, reused by the next registration (removing a mesh must not grow
+    /// the arena forever: a solid rebuilt on every blow used to orphan three meshes a blow).
+    free: Vec<u32>,
+    /// Live meshes (`len`).
+    live: usize,
+    /// Vertices awaiting compaction (dead ranges still in the buffers).
+    dead_vertices: usize,
     dirty: bool,
 }
 
@@ -226,6 +237,8 @@ impl MeshArena {
             first_index: u32::try_from(self.indices.len()).expect("arena too large"),
             index_count: u32::try_from(mesh.indices.len()).expect("mesh too large"),
             base_vertex: i32::try_from(self.vertices.len()).expect("arena too large"),
+            vertex_count: u32::try_from(mesh.vertices.len()).expect("mesh too large"),
+            dead: false,
             bounding_radius: mesh.bounding_radius(),
             model: mesh
                 .vertices
@@ -242,18 +255,100 @@ impl MeshArena {
     }
 
     fn register(&mut self, levels: Levels) -> MeshId {
+        self.live += 1;
+        if let Some(slot) = self.free.pop() {
+            self.meshes[slot as usize] = levels;
+            return MeshId(slot);
+        }
         self.meshes.push(levels);
         MeshId(u32::try_from(self.meshes.len() - 1).expect("too many meshes"))
     }
 
-    /// Number of registered meshes.
-    pub fn len(&self) -> usize {
-        self.meshes.len()
+    /// Replaces the mesh behind `id` with `mesh`, keeping the id (a solid rebuilt on every
+    /// cut): the old ranges are freed for compaction instead of orphaned in the buffers.
+    /// Replacing a freed id registers afresh and returns its new id.
+    pub fn replace(&mut self, id: MeshId, mesh: &MeshData) -> MeshId {
+        let slot = id.0 as usize;
+        if self.meshes.get(slot).is_none_or(|l| l.count == 0) {
+            return self.add(mesh);
+        }
+        self.tombstone(slot);
+        let first = self.push_range(mesh, 0.0);
+        self.meshes[slot] = Levels {
+            first,
+            count: 1,
+            round: None,
+        };
+        self.maybe_compact();
+        id
     }
 
-    /// True if no mesh is registered.
+    /// Frees `id`'s mesh: its ranges stop drawing at once, its slot is reused by the next
+    /// registration, and its buffer space is reclaimed by compaction. Idempotent.
+    pub fn remove(&mut self, id: MeshId) {
+        if self.meshes.get(id.0 as usize).is_none_or(|l| l.count == 0) {
+            return;
+        }
+        self.tombstone(id.0 as usize);
+        self.live -= 1;
+        self.free.push(id.0);
+        self.dirty = true;
+        self.maybe_compact();
+    }
+
+    /// Marks mesh `slot`'s ranges dead (drawn no more), keeping its slot for reuse.
+    fn tombstone(&mut self, slot: usize) {
+        let levels = self.meshes[slot];
+        for range in self.ranges[levels.first..levels.first + levels.count].iter_mut() {
+            self.dead_vertices += range.vertex_count as usize;
+            range.index_count = 0;
+            range.dead = true;
+        }
+        self.meshes[slot].count = 0;
+        self.dirty = true;
+    }
+
+    /// Reclaims the dead ranges' buffer space once it outweighs the live meshes (and is
+    /// worth the copy): the shared buffers are rebuilt without them, every live range's
+    /// offsets remapped in place — ids and levels are untouched.
+    fn maybe_compact(&mut self) {
+        const WORTH_IT: usize = 8192;
+        if self.dead_vertices >= WORTH_IT && self.dead_vertices * 2 > self.vertices.len() {
+            self.compact();
+        }
+    }
+
+    fn compact(&mut self) {
+        let mut vertices = Vec::with_capacity(self.vertices.len() - self.dead_vertices);
+        let mut indices = Vec::with_capacity(self.indices.len());
+        for range in &mut self.ranges {
+            if range.dead {
+                range.first_index = u32::try_from(indices.len()).expect("arena too large");
+                range.base_vertex = i32::try_from(vertices.len()).expect("arena too large");
+                range.vertex_count = 0;
+                continue;
+            }
+            let (base, first) = (range.base_vertex as usize, range.first_index as usize);
+            let (vc, ic) = (range.vertex_count as usize, range.index_count as usize);
+            range.first_index = u32::try_from(indices.len()).expect("arena too large");
+            range.base_vertex = i32::try_from(vertices.len()).expect("arena too large");
+            vertices.extend_from_slice(&self.vertices[base..base + vc]);
+            indices.extend_from_slice(&self.indices[first..first + ic]);
+        }
+        self.vertices = vertices;
+        self.indices = indices;
+        self.dead_vertices = 0;
+        self.dirty = true;
+    }
+
+    /// Number of live meshes registered.
+    pub fn len(&self) -> usize {
+        self.live
+    }
+
+    /// True if no mesh is live.
     pub fn is_empty(&self) -> bool {
-        self.meshes.is_empty()
+        self.live == 0
     }
 
     /// Returns the data to upload if it changed since the last call.
@@ -345,5 +440,40 @@ mod tests {
         assert!((arena.ranges[3].error - crate::primitives::sagitta(6)).abs() < 1e-7);
         assert!(arena.take_upload().is_some());
         assert!(arena.take_upload().is_none(), "uploads only when changed");
+    }
+
+    /// A solid rebuilt on every blow must not orphan its old meshes in the arena:
+    /// replacing reuses the id, removing frees it, and the buffers stay bounded however
+    /// many replacements came before (compaction reclaims the dead ranges).
+    #[test]
+    fn replacing_and_removing_meshes_frees_their_ranges() {
+        let mut arena = MeshArena::default();
+        let mesh = MeshData::cuboid(Vec3::ONE);
+        let id = arena.add(&mesh);
+        let verts = mesh.vertices.len();
+        for _ in 0..2000 {
+            assert_eq!(arena.replace(id, &mesh), id, "the slot is reused");
+        }
+        assert_eq!(arena.len(), 1, "one live mesh after 2000 rebuilds");
+        assert!(
+            arena.vertices.len() < 8192 + verts,
+            "dead ranges are reclaimed (bounded by the compaction threshold, not the \
+             2000 rebuilds): {} vertices kept for a {}-vertex mesh",
+            arena.vertices.len(),
+            verts
+        );
+        let cylinder = MeshData::cylinder(1.0, 1.0, 8);
+        let indices = cylinder.indices.len();
+        let other = arena.add(&cylinder);
+        assert_eq!(arena.len(), 2);
+        arena.remove(id);
+        assert_eq!(arena.len(), 1, "the removed mesh is no longer live");
+        assert_eq!(
+            arena.ranges[arena.meshes[other.0 as usize].first].index_count,
+            u32::try_from(indices).expect("few indices"),
+            "the surviving mesh still draws all its indices"
+        );
+        arena.remove(other);
+        assert!(arena.is_empty());
     }
 }

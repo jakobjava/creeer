@@ -123,22 +123,6 @@ impl TreeView {
         &self.forest
     }
 
-    /// Looks up standing tree `id` among currently loaded cells and returns `(Standing, Tree)`.
-    pub fn find_standing(&self, id: u64) -> Option<(Standing, Tree)> {
-        let standing = self
-            .cells
-            .values()
-            .flatten()
-            .find(|t| t.id == id)
-            .copied()?;
-        let tree = self
-            .grown
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| self.forest.grow(&standing));
-        Some((standing, tree))
-    }
-
     /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/felled
     /// stems and felled log parts.
     pub fn draw(&self, out: &mut PhysicsSnapshot, c: &creeer_server::Connection) {
