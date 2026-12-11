@@ -166,9 +166,7 @@ impl ServerWorld {
                     }
                     self.solids.bonds.push(bond);
                 }
-                self.solids
-                    .bonds
-                    .sort_by_key(|b| (b.stem, b.branch));
+                self.solids.bonds.sort_by_key(|b| (b.stem, b.branch));
                 self.world.wake_near(new_pos, 1.2);
                 return 1;
             }
@@ -338,9 +336,7 @@ impl ServerWorld {
             self.rejoin_bond(&bond);
             self.solids.bonds.push(bond);
         }
-        self.solids
-            .bonds
-            .sort_by_key(|b| (b.stem, b.branch));
+        self.solids.bonds.sort_by_key(|b| (b.stem, b.branch));
         self.world.wake_near(pos, 2.0);
         spawned.iter().filter(|e| e.is_some()).count()
     }

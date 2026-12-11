@@ -344,7 +344,14 @@ impl ServerWorld {
             if let Some((tree_id, _)) = down.map(|(tid, z)| (*tid, *z)) {
                 self.solids.stems.insert(stem_id, tree_id);
             }
-            self.spawn_branches(&grown, part.species, stem_id, shift, (origin, turn), part.from);
+            self.spawn_branches(
+                &grown,
+                part.species,
+                stem_id,
+                shift,
+                (origin, turn),
+                part.from,
+            );
             if hinged.contains(&id_u32) {
                 let pivot_tree = grown.centreline_at(part.from);
                 let at = origin + turn * pivot_tree;

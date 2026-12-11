@@ -285,9 +285,7 @@ impl ServerWorld {
             self.rejoin_bond(&bond);
             self.solids.bonds.push(bond);
         }
-        self.solids
-            .bonds
-            .sort_by_key(|b| (b.stem, b.branch));
+        self.solids.bonds.sort_by_key(|b| (b.stem, b.branch));
     }
 
     /// `kg` of chips of `material` (density `density` kg/m³) laid at `at`.
