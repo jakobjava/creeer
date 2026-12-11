@@ -111,10 +111,10 @@ fn both_sides_of_a_cut_ring_about_the_same_pith() {
             .iter()
             .find(|v| ((v.detail >> 8) & 0xff) == creeer_render::Grain::EndGrain as u32)
             .expect("end grain vertex");
-        let lines = 60.0 + 3.0 * ((v.detail >> 16) & 0xff) as f32;
+        let lines = 40.0 + 8.0 * ((v.detail >> 16) & 0xff) as f32;
         let expect = 1.0 / sp.growth.ring_width as f32;
         assert!(
-            (lines - expect).abs() <= 3.0,
+            (lines - expect).abs() <= 4.0,
             "ring lines {lines} vs species {expect}"
         );
     }

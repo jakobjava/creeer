@@ -273,7 +273,7 @@ mod tests {
         let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
         let trunk_top = skel.branches[0].nodes.last().expect("trunk").pos.z * h_scale;
         let part = Part {
-            species: idx as u16,
+            species: u16::try_from(idx).expect("few species"),
             seed: 42,
             dbh: tree.dbh,
             from: trunk_top - 0.5,
@@ -284,7 +284,7 @@ mod tests {
         let at = Placing {
             place: |p: DVec3| p,
             turn: DQuat::IDENTITY,
-            species: idx as u16,
+            species: u16::try_from(idx).expect("few species"),
             key: 7,
         };
         branches(

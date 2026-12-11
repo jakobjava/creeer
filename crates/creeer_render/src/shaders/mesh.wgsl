@@ -149,7 +149,7 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> ModelOut {
             // fragment reads them as pattern params and restores sane occlusion/wear/height.
             out.part = vec4<f32>(
                 f32(grain), f32(part_axis(grain, i.scale)),
-                60.0 + 3.0 * f32((v.detail >> 16u) & 0xffu), -1.0,
+                40.0 + 8.0 * f32((v.detail >> 16u) & 0xffu), -1.0,
             );
             out.masks = vec4<f32>(
                 f32((v.material >> 16u) & 0xffu) / 100.0,

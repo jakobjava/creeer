@@ -188,7 +188,8 @@ impl MeshVertex {
 
     /// A stem cut-face vertex with end grain in canonical (grain-up) coordinates: `pith`
     /// (m, across the grain) in `grain`; in `detail`, the sapwood width (bits 0–7, cm), the
-    /// grain id (8–15), the ring frequency (16–23, `(lines/m − 60) / 3`) and the heartwood
+    /// grain id (8–15), the ring frequency (16–23, `(lines/m − 40) / 8`, up to 2080/m —
+    /// past the 2000/m species validation allows) and the heartwood
     /// radius (24–31, cm); in `material`'s occlusion byte, the bark thickness (cm) — the
     /// vertex shader unpacks these for `Grain::EndGrain` (`mesh.wgsl`). All metres/cm are
     /// the wood's own: ring frequency is one over the species' mean ring width.
@@ -209,7 +210,7 @@ impl MeshVertex {
     ) -> Self {
         assert!(token < PART, "a token below the part's mark");
         let cm = |m: f32| (m * 100.0).round().clamp(0.0, 255.0) as u32;
-        let lines_q = ((ring_lines_per_m - 60.0) / 3.0).round().clamp(0.0, 255.0) as u32;
+        let lines_q = ((ring_lines_per_m - 40.0) / 8.0).round().clamp(0.0, 255.0) as u32;
         Self {
             position,
             normal,
@@ -295,8 +296,8 @@ mod tests {
         assert_eq!((end.detail >> 24) & 0xff, 11, "heartwood radius 11 cm");
         assert_eq!(
             (end.detail >> 16) & 0xff,
-            165,
-            "ring frequency (555 − 60) / 3"
+            64,
+            "ring frequency (555 - 40) / 8 = 64"
         );
         assert_eq!(
             (end.material >> 16) & 0xff,

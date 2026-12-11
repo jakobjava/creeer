@@ -182,12 +182,10 @@ impl Shape {
                     return plane_max;
                 }
                 // Outside: nearest face polygon (its ring is convex and planar).
+                let verts = hull.vertices();
                 hull.faces()
                     .iter()
-                    .map(|f| {
-                        let ring: Vec<DVec3> = f.ring.iter().map(|&i| hull.vertices()[i]).collect();
-                        face_polygon_distance(local, &ring, f.normal)
-                    })
+                    .map(|f| face_polygon_distance(local, verts, &f.ring, f.normal))
                     .fold(f64::INFINITY, f64::min)
             }
         }
@@ -197,24 +195,23 @@ impl Shape {
 /// Distance from `p` to a convex planar face polygon (`ring` CCW from outside, unit
 /// `normal`): the plane distance when `p` projects inside the polygon, else the nearest
 /// edge distance.
-fn face_polygon_distance(p: DVec3, ring: &[DVec3], normal: DVec3) -> f64 {
+fn face_polygon_distance(p: DVec3, verts: &[DVec3], ring: &[usize], normal: DVec3) -> f64 {
     if ring.len() < 3 {
         return f64::INFINITY;
     }
-    let plane = (p - ring[0]).dot(normal).abs();
-    let proj = p - normal * (p - ring[0]).dot(normal);
-    let inside = ring
-        .iter()
-        .zip(ring.iter().cycle().skip(1))
-        .take(ring.len())
-        .all(|(&a, &b)| (b - a).cross(proj - a).dot(normal) >= -1e-12);
+    let at = |i: usize| verts[ring[i]];
+    let plane = (p - at(0)).dot(normal).abs();
+    let proj = p - normal * (p - at(0)).dot(normal);
+    let inside = (0..ring.len()).all(|i| {
+        let (a, b) = (at(i), at((i + 1) % ring.len()));
+        (b - a).cross(proj - a).dot(normal) >= -1e-12
+    });
     if inside {
         return plane;
     }
-    ring.iter()
-        .zip(ring.iter().cycle().skip(1))
-        .take(ring.len())
-        .map(|(&a, &b)| {
+    (0..ring.len())
+        .map(|i| {
+            let (a, b) = (at(i), at((i + 1) % ring.len()));
             let ab = b - a;
             let t = ((p - a).dot(ab) / ab.length_squared().max(1e-30)).clamp(0.0, 1.0);
             (p - (a + ab * t)).length()
