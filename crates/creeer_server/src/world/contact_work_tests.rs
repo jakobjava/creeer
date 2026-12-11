@@ -1,7 +1,8 @@
 //! Integration tests for unified `ContactWork` (`ADR-0046`): grain-cleaving a felled log into
 //! two independent solid bodies with `Command::TurnBlade(true)`, plus bow-saw kerf cutting.
 
-use super::trees_tests::{feller, put, stand, strike_tree_command, wait};
+use super::strike_aim_tests::strike_tree_command;
+use super::trees_tests::{feller, put, stand, wait};
 use super::*;
 use creeer_net::message::Target;
 

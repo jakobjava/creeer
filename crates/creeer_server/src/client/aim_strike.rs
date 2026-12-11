@@ -57,12 +57,7 @@ impl Connection {
     /// Strikes standing tree `tree` at the point `aimed` names, along the player's look
     /// `look` (G1.7), as `strike` a body: its aim locked at the click, its point carried in
     /// the command so the blow lands where the crosshair pointed.
-    pub fn strike_tree(
-        &mut self,
-        tree: u64,
-        aimed: Aimed,
-        look: creeer_math::glam::DVec3,
-    ) {
+    pub fn strike_tree(&mut self, tree: u64, aimed: Aimed, look: creeer_math::glam::DVec3) {
         let command = self.strike_tree_command(tree, aimed.point, look, aimed.seen);
         self.command_swing(command, Some(aimed));
     }

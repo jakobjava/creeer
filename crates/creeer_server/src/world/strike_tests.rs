@@ -314,7 +314,7 @@ fn no_note_totals_work_or_weighs_an_outcome() {
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     let mut notes = Vec::new();
     for _ in 0..3 {
-        let strike = super::trees_tests::strike_tree_command(&w, ada, &t, &tree, 0.7);
+        let strike = super::strike_aim_tests::strike_tree_command(&w, ada, &t, &tree, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         let cycle = ticks(strike::CYCLE);
         wait(&mut w, ada, cycle);

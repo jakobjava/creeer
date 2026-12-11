@@ -43,7 +43,8 @@ impl ServerWorld {
             .as_ref()
             .ok_or("no tree stands there")?
             .species[usize::from(standing.species)];
-        let leaned = spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
+        let leaned =
+            spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
         let local = leaned.conjugate() * (target.at - standing.base);
         // The stem solid starts at the ground (0 m) and the client names from there too:
         // the flared foot is on the stem, as it is offered.
@@ -57,7 +58,12 @@ impl ServerWorld {
             let far = (target.at - reach::hands(centre, up)).length();
             return Err(format!("{far:.1} m away: out of reach"));
         }
-        self.begin_swing(by, ready, Aim::Tree(tree, target.at, look.normalize()), target.at);
+        self.begin_swing(
+            by,
+            ready,
+            Aim::Tree(tree, target.at, look.normalize()),
+            target.at,
+        );
         Ok(())
     }
 

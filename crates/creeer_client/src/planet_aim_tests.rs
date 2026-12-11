@@ -16,8 +16,11 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
     let data = crate::content::data();
     let terrain =
         creeer_server::world::load_terrain(&data, crate::planet_net::PLANET).expect("terrain");
-    let mut world =
-        creeer_server::world::ServerWorld::new(Arc::clone(&data), Arc::clone(&terrain), crate::planet_net::PLANET);
+    let mut world = creeer_server::world::ServerWorld::new(
+        Arc::clone(&data),
+        Arc::clone(&terrain),
+        crate::planet_net::PLANET,
+    );
     // "player" is the hosted client's own name (`planet_net::PLAYER`).
     let ada = world.avatar_of("player");
     let forest = Arc::clone(world.forest().expect("the packs have trees"));
@@ -28,14 +31,17 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
         .flat_map(|c| forest.in_cell(&terrain, c))
         .filter(|t| t.dbh >= 0.15)
         .collect();
-    near.sort_by(|a, b| (a.base - spawn).length().total_cmp(&(b.base - spawn).length()));
+    near.sort_by(|a, b| {
+        (a.base - spawn)
+            .length()
+            .total_cmp(&(b.base - spawn).length())
+    });
     // The first tree with open ground behind it: from where she will stand, looking at
     // chest height on the trunk, no ground within 6.5 m along the ray (RC1's staging).
     let staged = |cand: &creeer_sim::trees::Standing| -> bool {
         let tree = forest.grow(cand);
         let species = &forest.species[usize::from(cand.species)];
-        let leaned =
-            spine::leaned_stem_turn(cand.turn, cand.seed, species.form.trunk_curve);
+        let leaned = spine::leaned_stem_turn(cand.turn, cand.seed, species.form.trunk_curve);
         let up = cand.base.normalize();
         let side = (spawn - cand.base).reject_from(up).normalize_or(DVec3::X);
         let feet = world.ground_under(cand.base + side * 0.9);
@@ -64,7 +70,13 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
     let flat = (to - spawn.normalize() * to.dot(spawn.normalize())).normalize_or(DVec3::X);
     let walk = flat * 3.0;
     for _ in 0..1200 {
-        world.steer(ada, &AvatarInput { walk, ..Default::default() });
+        world.steer(
+            ada,
+            &AvatarInput {
+                walk,
+                ..Default::default()
+            },
+        );
         world.step();
     }
     for _ in 0..60 {
@@ -77,8 +89,7 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
     let joined = Instant::now();
     while view.session.connection.status() != &creeer_server::client::Status::Joined {
         assert!(joined.elapsed() < Duration::from_secs(15), "never joined");
-        view.session
-            .update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+        view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
         std::thread::sleep(Duration::from_millis(10));
     }
     for _ in 0..20 {
@@ -101,7 +112,9 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
     let z = 1.62;
     let on_axis = grown.centreline_at(z);
     let eye_local = leaned.conjugate() * (eye - standing.base);
-    let from = (eye_local - on_axis).reject_from(DVec3::Z).normalize_or(DVec3::X);
+    let from = (eye_local - on_axis)
+        .reject_from(DVec3::Z)
+        .normalize_or(DVec3::X);
     let point = standing.base + leaned * (on_axis + from * grown.surface_radius(z));
     let dir = (point - eye).normalize_or(DVec3::X);
     let camera = crate::planet_view::place(eye, dir);
@@ -126,4 +139,21 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
         "the tree under the crosshair, got {got:?}"
     );
     assert!(got.in_reach, "and within reach");
+    // Once felled, the stump under the same crosshair offers no tree strike (the server
+    // refuses one there): it is aimed at as whatever lies behind it, never as a tree.
+    view.session.connection.trees.insert(
+        t.id,
+        creeer_net::message::TreeCut {
+            id: t.id,
+            z: 0.8,
+            notches: Vec::new(),
+            felled: true,
+            solid: Vec::new(),
+        },
+    );
+    let on_stump = target(&view, &camera);
+    assert!(
+        on_stump.as_ref().is_none_or(|g| g.tree.is_none()),
+        "a felled stump offers no tree strike, got {on_stump:?}"
+    );
 }

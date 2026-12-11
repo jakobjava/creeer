@@ -127,8 +127,7 @@ impl ServerWorld {
         let depth_after = solid
             .raycast(hit.point + from_dir * 0.6, -from_dir, 2.0)
             .map_or(2.0 * r_surf, |h| {
-                let after_proj =
-                    (h.point - grown.centreline_at(h.point.z)).dot(from_dir);
+                let after_proj = (h.point - grown.centreline_at(h.point.z)).dot(from_dir);
                 (before_proj - after_proj).clamp(0.0, 2.0 * r_surf)
             });
         let sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);

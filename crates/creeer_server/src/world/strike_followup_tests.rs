@@ -17,7 +17,7 @@ fn a_blow_on_a_standing_tree_is_told_with_its_wood() {
     let (t, tree) = super::trees_tests::a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    let strike = super::trees_tests::strike_tree_command(&w, ada, &t, &tree, 0.7);
+    let strike = super::strike_aim_tests::strike_tree_command(&w, ada, &t, &tree, 0.7);
     w.apply(&strike, Some(ada)).unwrap();
     wait(&mut w, ada, ticks(strike::CYCLE));
     let reports = w.take_reports();

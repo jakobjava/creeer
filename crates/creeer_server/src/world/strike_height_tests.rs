@@ -1,7 +1,8 @@
 //! Blows land where they are aimed (the user's play, 2026-12-11: a blow aimed well above a
 //! notch widened the notch below instead): wood comes out of the stem at the struck height.
 
-use super::trees_tests::{a_tree, stand, strike_tree_command, wait};
+use super::strike_aim_tests::strike_tree_command;
+use super::trees_tests::{a_tree, stand, wait};
 use super::*;
 use creeer_sim::trees::{Standing, Tree};
 

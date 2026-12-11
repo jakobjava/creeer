@@ -2,7 +2,8 @@
 //! fifth as thick as long: 20 mm for a 10 cm one, thicker than a 36 mm haft's radius), split-hafted
 //! and bound with bast, cuts a standing tree and a felled stem, and its binding holds.
 
-use super::trees_tests::{chop, feller, put, stand, strike_tree_command, wait};
+use super::strike_aim_tests::strike_tree_command;
+use super::trees_tests::{chop, feller, put, stand, wait};
 use super::*;
 use creeer_net::message::Target;
 use creeer_sim::items::{Assembly, Edge, Form, Item, Piece};

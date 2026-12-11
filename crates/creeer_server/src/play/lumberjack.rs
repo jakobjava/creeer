@@ -105,19 +105,19 @@ fn felling(play: &Play, k: usize, t: &Standing, me: DVec3, mine: bool) -> Act {
     let r = grown.as_ref().map_or(0.1, |g| g.radius(CUT));
     let stand = t.base + t.turn * (DVec3::NEG_X * (r + 0.6));
     let mut act = Act::walk(towards(me, stand, 0.15));
-    if mine && apart(me, stand) < 0.5
+    if mine
+        && apart(me, stand) < 0.5
         && let (Some(forest), Some(grown)) = (forest, &grown)
     {
         // Aim as a player does: at the bowed surface point facing her, along her look.
         let species = &forest.species[usize::from(t.species)];
-        let leaned = creeer_sim::trees::spine::leaned_stem_turn(
-            t.turn,
-            t.seed,
-            species.form.trunk_curve,
-        );
+        let leaned =
+            creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
         let on_axis = grown.centreline_at(CUT);
         let local_me = leaned.conjugate() * (me - t.base);
-        let from = (local_me - on_axis).reject_from(DVec3::Z).normalize_or(DVec3::X);
+        let from = (local_me - on_axis)
+            .reject_from(DVec3::Z)
+            .normalize_or(DVec3::X);
         let at = t.base + leaned * (on_axis + from * grown.surface_radius(CUT));
         let look = (at - me).normalize_or(DVec3::X);
         let seen = play.client(k).drawn_at();

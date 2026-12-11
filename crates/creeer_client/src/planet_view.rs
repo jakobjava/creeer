@@ -60,19 +60,13 @@ pub struct PlanetView {
     pub walking: bool,
     /// Seen from the avatar's eyes (G2.10: building is done in first person), or from behind.
     pub first_person: bool,
-    /// Left click held after it began a swing: it swings again as each swing ends, until
-    /// let go (the user, 2026-12-11: "hold left click and swing continuously like in
-    /// minecraft").
+    /// Left click held after a swing began: swing again as each ends, until let go.
     pub swing_held: bool,
     /// Whether the inventory window is shown (G1.6a), and what lies loose about (G1.6c).
     pub inventory: bool,
     pub loose: Option<crate::loose_view::LooseView>,
-    /// The crosshair target at the last camera pose and drawn tick, computed once and
-    /// reused by the HUD, the sounds, the swing and the click in that frame
-    /// (`planet_aim::aimed_now`).
-    pub aim_cache: std::cell::RefCell<
-        Option<(DVec3, DVec3, u64, Option<crate::planet_aim::Target>)>,
-    >,
+    /// The frame's one crosshair target, reused by HUD/sounds/swing/click (`planet_aim::aimed_now`).
+    pub aim_cache: crate::planet_aim::AimCache,
     /// The trees about (G1.7), and the decoratives on the ground (G2.11).
     pub trees: Option<crate::tree_view::TreeView>,
     pub cover: Option<crate::ground_cover::GroundCover>,

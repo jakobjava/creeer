@@ -17,6 +17,9 @@ const NAMED: f64 = 2.0;
 /// How near the eye's ray must come to what the camera's met to be the same (m).
 const SAME: f64 = 0.05;
 
+/// The one computed crosshair target, keyed by camera pose and drawn tick.
+pub(crate) type AimCache = std::cell::RefCell<Option<(DVec3, DVec3, u64, Option<Target>)>>;
+
 /// What the crosshair is on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
@@ -107,8 +110,7 @@ pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
     let eye = reach::eye(centre, up);
     let to = point - eye;
     if to.length_squared() > 1e-12
-        && let Some(first) =
-            connection.aim_skipping(eye, to.normalize(), to.length() + SAME, load)
+        && let Some(first) = connection.aim_skipping(eye, to.normalize(), to.length() + SAME, load)
         && first.distance < to.length() - SAME
     {
         return body_target(first);

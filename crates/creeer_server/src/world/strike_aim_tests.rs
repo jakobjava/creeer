@@ -58,6 +58,40 @@ fn facing_point(w: &ServerWorld, ada: EntityId, t: &Standing, tree: &Tree, heigh
     t.base + turn * (on_axis + from * tree.surface_radius(height))
 }
 
+/// Ada's blow at `height` on tree `t`, as the client sends it from the crosshair: aimed
+/// at the bowed surface point she faces (centreline plus surface radius toward her),
+/// along her look at it.
+pub(super) fn strike_tree_command(
+    w: &ServerWorld,
+    ada: EntityId,
+    t: &Standing,
+    tree: &Tree,
+    height: f64,
+) -> Command {
+    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let species = &w.forest().expect("the packs have trees").species[usize::from(t.species)];
+    let leaned =
+        creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+    let on_axis = tree.centreline_at(height);
+    let local_ada = leaned.conjugate() * (centre - t.base);
+    let from = (local_ada - on_axis)
+        .reject_from(DVec3::Z)
+        .normalize_or(DVec3::X);
+    let at = t.base + leaned * (on_axis + from * tree.surface_radius(height));
+    #[allow(clippy::cast_precision_loss)]
+    let now = w.tick as f64;
+    Command::StrikeTree {
+        tree: t.id,
+        target: Target {
+            body: None,
+            at,
+            seen: now,
+        },
+        look: (at - centre).normalize_or(DVec3::X),
+        started: now,
+    }
+}
+
 #[test]
 fn a_blow_cuts_the_face_the_crosshair_pointed_at_not_the_strikers_face() {
     let (mut w, ada, t, tree, east, north) = ada_by_a_tree();
@@ -70,21 +104,18 @@ fn a_blow_cuts_the_face_the_crosshair_pointed_at_not_the_strikers_face() {
     let east_local = (turn.conjugate() * east)
         .reject_from(DVec3::Z)
         .normalize_or(DVec3::X);
-    let at = t.base
-        + turn * (tree.centreline_at(1.0) + east_local * tree.surface_radius(1.0));
+    let at = t.base + turn * (tree.centreline_at(1.0) + east_local * tree.surface_radius(1.0));
     blow(&mut w, ada, &t, at).expect("the blow is accepted");
     wait(&mut w, ada, 120);
     let east_local = (leaned(&w, &t).conjugate() * east)
         .reject_from(DVec3::Z)
         .normalize_or(DVec3::X);
     let aimed = creeer_math::det::atan2(east_local.y, east_local.x);
-    let cut = w
-        .trees
-        .cuts
-        .get(&t.id)
-        .expect("wood came out of the stem");
+    let cut = w.trees.cuts.get(&t.id).expect("wood came out of the stem");
     let (azimuth, _) = cut.notches[0];
-    let off = creeer_sim::trees::chop::angle_between(azimuth, aimed);
+    let off = (azimuth - aimed)
+        .rem_euclid(std::f64::consts::TAU)
+        .min(std::f64::consts::TAU - (azimuth - aimed).rem_euclid(std::f64::consts::TAU));
     assert!(
         off < 0.35,
         "notch azimuth {azimuth:.2} rad is {:.0} deg from the aimed east face {aimed:.2}",
@@ -107,7 +138,11 @@ fn a_birch(w: &ServerWorld) -> (Standing, Tree) {
         .flat_map(|c| forest.in_cell(&w.terrain, c))
         .filter(|t| t.species == u16::try_from(birch).unwrap() && (0.10..0.40).contains(&t.dbh))
         .collect();
-    near.sort_by(|a, b| (a.base - spawn).length().total_cmp(&(b.base - spawn).length()));
+    near.sort_by(|a, b| {
+        (a.base - spawn)
+            .length()
+            .total_cmp(&(b.base - spawn).length())
+    });
     let t = near[0];
     (t, forest.grow(&t))
 }
@@ -133,7 +168,11 @@ fn a_blow_on_a_bowed_birch_lands_on_the_bowed_surface() {
         .flat_map(|c| forest.in_cell(&w.terrain, c))
         .filter(|t| t.species == u16::try_from(birch).unwrap() && (0.10..0.40).contains(&t.dbh))
         .collect();
-    near.sort_by(|a, b| (a.base - spawn).length().total_cmp(&(b.base - spawn).length()));
+    near.sort_by(|a, b| {
+        (a.base - spawn)
+            .length()
+            .total_cmp(&(b.base - spawn).length())
+    });
     let mut best: Option<(Standing, Tree, f64, f64)> = None;
     for cand in near.iter().take(16) {
         let grown = forest.grow(cand);
@@ -147,11 +186,17 @@ fn a_blow_on_a_bowed_birch_lands_on_the_bowed_surface() {
         }
     }
     let (z, ratio) = best.as_ref().map_or((0.0, 0.0), |(_, _, z, r)| (*z, *r));
-    assert!(ratio > 1.15, "staged bow {ratio:.2} radii outside the straight axis");
+    assert!(
+        ratio > 1.15,
+        "staged bow {ratio:.2} radii outside the straight axis"
+    );
     let (t, tree) = best.map(|(t, g, _, _)| (t, g)).expect("a birch");
     let turn = leaned(&w, &t);
     let bow = tree.centreline_at(z).truncate();
-    assert!(bow.length() > tree.surface_radius(z), "the old straight ray misses");
+    assert!(
+        bow.length() > tree.surface_radius(z),
+        "the old straight ray misses"
+    );
     let side_local = DVec3::new(-bow.y, bow.x, 0.0).normalize_or(DVec3::X);
     let side = (turn * side_local).normalize_or(DVec3::X);
     stand(&mut w, ada, &t, side, tree.surface_radius(z) + 0.6);
@@ -159,10 +204,7 @@ fn a_blow_on_a_bowed_birch_lands_on_the_bowed_surface() {
     blow(&mut w, ada, &t, at).expect("the blow is accepted");
     wait(&mut w, ada, 120);
     assert!(
-        w.trees
-            .cuts
-            .get(&t.id)
-            .is_some_and(|c| c.removed() > 0.0),
+        w.trees.cuts.get(&t.id).is_some_and(|c| c.removed() > 0.0),
         "wood came out of the bowed surface at {z:.1} m (bow {:.2} m, radius {:.3} m)",
         bow.length(),
         tree.surface_radius(z)
@@ -179,10 +221,7 @@ fn a_blow_at_the_flared_foot_notches() {
     blow(&mut w, ada, &t, at).expect("a blow at the foot is accepted");
     wait(&mut w, ada, 120);
     assert!(
-        w.trees
-            .cuts
-            .get(&t.id)
-            .is_some_and(|c| c.removed() > 0.0),
+        w.trees.cuts.get(&t.id).is_some_and(|c| c.removed() > 0.0),
         "wood came out at the foot"
     );
 }
@@ -197,8 +236,8 @@ fn client_offer_and_server_accept_agree_on_reach() {
     let (t, tree) = a_birch(&w);
     // Ada on the side the bow leans to at 1 m, where the bowed surface point stands
     // farthest from the straight axis point the old server judged by.
-    let bow_side = (leaned(&w, &t) * tree.centreline_at(1.0).reject_from(DVec3::Z))
-        .normalize_or(DVec3::X);
+    let bow_side =
+        (leaned(&w, &t) * tree.centreline_at(1.0).reject_from(DVec3::Z)).normalize_or(DVec3::X);
     let east = bow_side;
     // The one reach law both sides judge by (`creeer_sim::reach::within`), applied to the
     // surface point the client names: offer, accept and landed blow must agree, on both
@@ -217,7 +256,10 @@ fn client_offer_and_server_accept_agree_on_reach() {
         let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
         let hands = creeer_sim::reach::hands(centre, centre.normalize());
         let d = (at - hands).length();
-        assert!((d - target_d).abs() < 0.02, "staged {d:.2} m for {target_d} m");
+        assert!(
+            (d - target_d).abs() < 0.02,
+            "staged {d:.2} m for {target_d} m"
+        );
         let client_within = creeer_sim::reach::within(centre, centre.normalize(), at);
         let before = w.trees.cuts.get(&t.id).map_or(0.0, |c| c.removed());
         let accepted = blow(&mut w, ada, &t, at).is_ok();

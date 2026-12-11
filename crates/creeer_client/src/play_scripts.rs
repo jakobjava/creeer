@@ -127,7 +127,9 @@ fn felling(view: &PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3, Blow)
         );
         let on_axis = grown.centreline_at(0.7);
         let local_me = leaned.conjugate() * (me - standing.base);
-        let from = (local_me - on_axis).reject_from(DVec3::Z).normalize_or(DVec3::X);
+        let from = (local_me - on_axis)
+            .reject_from(DVec3::Z)
+            .normalize_or(DVec3::X);
         let at = standing.base + leaned * (on_axis + from * grown.surface_radius(0.7));
         let aimed = Aimed {
             body: None,
@@ -136,7 +138,11 @@ fn felling(view: &PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3, Blow)
             seen: c.drawn_at(),
         };
         let look = (at - me).normalize_or(DVec3::X);
-        return (towards(me, stand, 0.15), at, Blow::Tree(standing.id, aimed, look));
+        return (
+            towards(me, stand, 0.15),
+            at,
+            Blow::Tree(standing.id, aimed, look),
+        );
     }
     // Limbing: the nearest node with branches still on, of the parts in view.
     let poses = c.poses();
