@@ -29,7 +29,7 @@ pub struct Person {
     /// Its health (a share: 1 whole, 0 dead).
     pub health: f64,
     /// What of it each of the body's parts has taken (`ragdoll::PARTS`; G1.9): shares of a
-    /// whole health, healing as it heals. Not saved: a loaded person's loss is its torso's.
+    /// whole health, healing as it heals. Saved (`PEOP`, version 18+).
     pub hurt: [f64; 4],
     strikes: Strikes,
     /// Fallen: its segments' entities, the avatar (the pelvis) first; standing: none.
@@ -269,7 +269,8 @@ impl ServerWorld {
         }
     }
 
-    /// The people as a save holds them.
+    /// The people as a save holds them, each with its parts' hurt and its
+    /// player's blade orientation (`PEOP`, version 18+).
     pub(super) fn saved_people(&self) -> Vec<SavedPerson> {
         (self.people.iter())
             .map(|(id, p)| SavedPerson {
@@ -278,22 +279,55 @@ impl ServerWorld {
                 parts: p.parts.iter().map(|e| e.0).collect(),
                 still: p.still,
                 dead_for: p.dead_for,
+                hurt: p.hurt,
+                blade_turned: self.player_name(*id, &p.parts).is_some_and(|name| {
+                    self.solids
+                        .blade_turned
+                        .get(&name)
+                        .copied()
+                        .unwrap_or(false)
+                }),
             })
             .collect()
+    }
+
+    /// The player name owning avatar `id` (or any of its ragdoll `parts`):
+    /// scanned from the ids/players arrays directly, so a fallen person's
+    /// blade orientation is found even when the index has no entry for the
+    /// avatar (review minor 9).
+    fn player_name(&self, id: EntityId, parts: &[EntityId]) -> Option<String> {
+        self.ids
+            .iter()
+            .zip(&self.players)
+            .find(|(e, _)| **e == id || parts.contains(e))
+            .and_then(|(_, p)| p.clone())
     }
 
     /// The people of a save (and a whole one for each avatar it does not name).
     pub(super) fn restore_people(&mut self, people: &[SavedPerson]) {
         for s in people {
+            // Pre-18 saves decode hurt as the torso loss the old restore
+            // formed (all-zero in the file), so this stays exact for them.
+            let hurt = if s.hurt.iter().all(|&h| h == 0.0) && s.health < 1.0 {
+                [0.0, 1.0 - s.health.clamp(0.0, 1.0), 0.0, 0.0]
+            } else {
+                s.hurt
+            };
             let person = Person {
                 health: s.health.clamp(0.0, 1.0),
                 parts: s.parts.iter().map(|&e| EntityId(e)).collect(),
                 still: s.still,
                 dead_for: s.dead_for,
-                hurt: [0.0, 1.0 - s.health.clamp(0.0, 1.0), 0.0, 0.0],
+                hurt,
                 ..Person::default()
             };
+            let parts = person.parts.clone();
             self.people.insert(EntityId(s.id), person);
+            if s.blade_turned
+                && let Some(player) = self.player_name(EntityId(s.id), &parts)
+            {
+                self.solids.blade_turned.insert(player, true);
+            }
         }
         for id in self.avatars() {
             self.people.entry(id).or_default();

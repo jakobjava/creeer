@@ -1,7 +1,6 @@
-//! The client's side of the game's protocol: its connection to a server (in process or over
-//! UDP), and everything the server told it: who it is, what is in its view and how it moves
-//! (drawn a little in the past, between snapshots), the terrain's edits, and its own avatar
-//! (predicted, `predicted.rs`). The game's window draws from it; tests play with it.
+//! The client's side of the game's protocol: its connection to a server (in process or over UDP),
+//! and everything the server told it: who it is, what is in its view and how it moves (drawn a
+//! little in the past, between snapshots), the terrain's edits, and its own avatar (predicted).
 
 use crate::play::record::Act;
 use crate::predicted::Predicted;
@@ -60,18 +59,24 @@ pub struct Connection {
     content: u64,
     said_hello: bool,
     status: Status,
-    /// What the server said when the client joined.
     pub welcome: Option<Welcome>,
     /// What each entity in view is.
     pub kinds: BTreeMap<EntityId, Kind>,
+    /// Editable solids held here (seeded whole, advanced by `SolidCut`).
+    pub solids: BTreeMap<EntityId, creeer_sim::solid::SolidBody>,
     /// Each entity's age, as the server last told it (G1.3c).
     pub ages: BTreeMap<EntityId, creeer_net::message::Age>,
     /// When each character last began a swing (G1.4e: the network tick).
     pub swings: BTreeMap<EntityId, u32>,
     /// The player's own last swing's locked aim (point and body as aimed when it began).
     pub swing_aims: BTreeMap<EntityId, Aimed>,
-    /// The server's blow reports since joining, in order (sounds consume by index).
+    /// Each swing's captured swing, drawn/sounded on its own clock (never retimed mid-swing).
+    pub captured_swings: BTreeMap<EntityId, CapturedSwing>,
+    /// The catalogue's tools (loaded with the terrain), to capture a wielded tool's swing.
+    catalogue: Vec<creeer_sim::tools::Tool>,
+    /// Blow reports in order (sounds consume by index; prefix dropped past 4096, counted below).
     pub blow_reports: Vec<BlowReport>,
+    reports_dropped: u64,
     /// The members of structures that are broken.
     pub broken: BTreeMap<EntityId, BTreeSet<u32>>,
     /// The world's machines as the server last told them (F7.4).
@@ -84,14 +89,12 @@ pub struct Connection {
     pub profile: Option<creeer_net::message::ProfileReport>,
     /// The jetpack's gas, as the server last told it (kg).
     pub gas: f64,
-    /// Its health (a share of a whole one), and whether it is down (its ragdoll, drawn as the
-    /// server has it: not predicted), as the server last told them.
+    /// Its health (a share), and whether it is down, as the server last told them.
     pub health: f64,
     pub fallen: bool,
     /// What each of the body's parts has taken (head, torso, arms, legs; G1.9).
     pub hurt: [f64; 4],
-    /// What the player carries, as the server last told it (G1.6a), and the loose things
-    /// picked up from the ground (G1.6c: not drawn).
+    /// What the player carries (G1.6a), and loose things taken from the ground (G1.6c).
     pub inventory: creeer_net::message::Inventory,
     pub taken: BTreeSet<u64>,
     /// The items laid at rest on the ground, by id (G1.6: drawn, not bodies).
@@ -108,27 +111,23 @@ pub struct Connection {
     pub edits: Edits,
     /// Changes whenever edits were replaced rather than added to.
     pub edits_generation: u64,
-    /// Edits added, replaced or dropped since the views last took them (each version of a
-    /// replaced one): where the terrain must be drawn anew (G2.9).
+    /// Edits added/replaced/dropped since the views last took them: where terrain is drawn anew.
     pub edits_dirty: Vec<creeer_terrain::edits::Edit>,
     receiver: Receiver,
     playback: Playback,
     drawn_at: f64,
     /// The shapes aimed at, built once each (`aim.rs`).
     aim_shapes: aim::AimShapes,
-    /// What changes the drawn world, held until its round is drawn (`held.rs`); the own load as
-    /// steered (`steered.rs`).
+    /// What changes the drawn world, held until its round is drawn; the own load as steered.
     held: held::Held,
     steered: steered::Steered,
     terrain: Option<Arc<Terrain>>,
     pub(crate) predicted: Option<Predicted>,
     /// Where the eyes are drawn, stooping (first person; G2.11 A4): placing aims from there.
     pub eyes: Option<DVec3>,
-    /// Whether this tick is a send round (every [`INPUT_EVERY`]: the inputs, and renet's
-    /// acknowledgements with them, go out together).
+    /// Whether this tick is a send round (every [`INPUT_EVERY`]).
     due: bool,
-    /// What it sent, act by act, while recording (`record`), and the commands since the
-    /// last input.
+    /// What it sent, act by act, while recording (`record`), and the commands since the last input.
     recording: Option<(Vec<Act>, Vec<Command>)>,
 }
 
@@ -152,11 +151,15 @@ impl Connection {
             status: Status::Connecting,
             welcome: None,
             kinds: BTreeMap::new(),
+            solids: BTreeMap::new(),
             broken: BTreeMap::new(),
             ages: BTreeMap::new(),
             swings: BTreeMap::new(),
             swing_aims: BTreeMap::new(),
+            captured_swings: BTreeMap::new(),
+            catalogue: Vec::new(),
             blow_reports: Vec::new(),
+            reports_dropped: 0,
             machines: Vec::new(),
             mech: creeer_net::message::MechNetState::default(),
             mech_at: None,
@@ -189,8 +192,7 @@ impl Connection {
         }
     }
 
-    /// Records from now on every input and command it sends (a play scene's track, or a
-    /// live player's: `play::record`).
+    /// Records from now on every input and command it sends (`play::record`).
     pub fn record(&mut self) {
         self.recording = Some((Vec::new(), Vec::new()));
     }
@@ -230,9 +232,9 @@ impl Connection {
         &self.status
     }
 
-    /// Gives it the terrain of the planet it plays on (the one the welcome names): the edits
-    /// so far are applied to it, and the avatar is predicted on it from now on.
+    /// Gives it the terrain of the planet it plays on: edits applied, avatar predicted on it.
     pub fn attach_terrain(&mut self, terrain: Arc<Terrain>, data: &creeer_data::Data) {
+        self.catalogue = creeer_sim::tools::Tool::all(data).unwrap_or_default();
         terrain.set_edits(self.edits.clone());
         // The planet's air and sea, as the server's world has them (its packs are this one's).
         let around = creeer_materials::species::SpeciesTable::from_data(data)
@@ -240,7 +242,7 @@ impl Connection {
             .and_then(|species| {
                 creeer_sim::surroundings::Surroundings::of(terrain.planet(), &species).ok()
             });
-        self.predicted = Some(Predicted::new(Arc::clone(&terrain), around));
+        self.predicted = Some(Predicted::new(Arc::clone(&terrain), around, data));
         self.terrain = Some(terrain);
     }
 
@@ -315,9 +317,8 @@ impl Connection {
         }
     }
 
-    /// One client tick of input: walk at `walk` (m/s, along the ground), jump or not, the
-    /// jetpack's `thrust` (a fraction of its most). It moves the predicted avatar at once and
-    /// goes to the server (with the last few).
+    /// One client tick of input: walk at `walk` (m/s), jump or not, jetpack `thrust` (a share
+    /// of its most). It moves the predicted avatar at once and goes to the server.
     pub fn input(&mut self, walk: DVec3, jump: bool, thrust: DVec3) {
         let Some(p) = &mut self.predicted else { return };
         let input = p.input(walk, jump, thrust);
@@ -383,7 +384,7 @@ impl Connection {
 }
 
 mod aim;
-pub use aim::Aimed;
+pub use aim::{Aimed, CapturedSwing};
 pub use place::{HOLD_ORIGIN_DROP, MIN_HOLD_DIST};
 pub use receive::BlowReport;
 mod apply;

@@ -15,8 +15,14 @@ const PLANE_EPS: f64 = 1e-9;
 pub enum FaceSurface {
     /// Natural outer bark (peelable with an edged tool).
     Bark,
-    /// Freshly cut, split, sawn, or debarked wood.
+    /// Freshly cut, sawn, or debarked wood.
     CutWood,
+    /// Along-grain split (cleaved) wood: fibres exposed, end grain at its
+    /// rim — drawn/routed as cut wood but told apart, since a split face
+    /// guides the next blow and shows end grain (one-tree-look).
+    Split,
+    /// Fresh brittle-stone fracture face (a flake's scar).
+    Flaked,
     /// Unmodified stone, metal, or generic exterior.
     Natural,
 }
@@ -118,12 +124,19 @@ impl ConvexCell {
 
     /// Exact ray intersection against this convex cell (Kay–Kajiya half-space slabs).
     /// Returns `(t_hit, outward_normal, surface)` for `0 <= t_hit <= max_t`.
+    /// An origin strictly inside the cell (or a zero direction) has no
+    /// surface hit: every entering plane then lies at `t < 0`, so no
+    /// face registers (M8). An origin exactly on the surface going in
+    /// registers at `t = 0`.
     pub fn raycast(
         &self,
         origin: DVec3,
         dir: DVec3,
         max_t: f64,
     ) -> Option<(f64, DVec3, FaceSurface)> {
+        if dir.length_squared() <= 0.0 {
+            return None;
+        }
         let mut t_enter = 0.0f64;
         let mut t_exit = max_t;
         let mut hit_face: Option<usize> = None;
@@ -137,7 +150,7 @@ impl ConvexCell {
             } else {
                 let t = num / den;
                 if den < 0.0 {
-                    if t > t_enter {
+                    if t >= t_enter {
                         t_enter = t;
                         hit_face = Some(i);
                     }
@@ -149,15 +162,7 @@ impl ConvexCell {
                 }
             }
         }
-        let face_idx = hit_face.or_else(|| {
-            // Ray originated inside the cell: pick the closest face.
-            (0..self.faces.len()).min_by(|&a, &b| {
-                let da = (self.faces[a].offset - self.faces[a].normal.dot(origin)).abs();
-                let db = (self.faces[b].offset - self.faces[b].normal.dot(origin)).abs();
-                da.total_cmp(&db)
-            })
-        })?;
-        let f = &self.faces[face_idx];
+        let f = &self.faces[hit_face?];
         Some((t_enter, f.normal, f.surface))
     }
 
@@ -173,6 +178,18 @@ impl ConvexCell {
     }
 }
 
+/// One side of a plane split, told apart from its neighbours because the
+/// callers must not confuse them (C3/C4): `Empty` is genuinely disjoint
+/// (no vertex on that side), `Culled` is a real piece below
+/// [`MIN_CELL_VOL`] (or degenerate) that clipping dropped as dust — its
+/// volume still leaves as chips, so the complement must be kept.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SplitHalf {
+    Cell(ConvexCell),
+    Empty,
+    Culled,
+}
+
 /// Splits convex polyhedron `cell` by plane `normal · x = offset`.
 /// Returns `(neg, pos)` where `neg` satisfies `normal · x <= offset` and `pos` satisfies
 /// `normal · x >= offset`. New cap faces receive `cut_surface`.
@@ -181,7 +198,7 @@ pub fn split_cell(
     normal: DVec3,
     offset: f64,
     cut_surface: FaceSurface,
-) -> (Option<ConvexCell>, Option<ConvexCell>) {
+) -> (SplitHalf, SplitHalf) {
     let scale = (cell.bounds.1 - cell.bounds.0).length().max(1e-3);
     let eps = PLANE_EPS * scale;
     let dists: Vec<f64> = cell
@@ -192,14 +209,35 @@ pub fn split_cell(
     let any_pos = dists.iter().any(|&d| d > eps);
     let any_neg = dists.iter().any(|&d| d < -eps);
     if !any_pos {
-        return (Some(cell.clone()), None);
+        return (SplitHalf::Cell(cell.clone()), SplitHalf::Empty);
     }
     if !any_neg {
-        return (None, Some(cell.clone()));
+        return (SplitHalf::Empty, SplitHalf::Cell(cell.clone()));
     }
-    let neg = build_half(cell, &dists, eps, normal, offset, cut_surface, true);
-    let pos = build_half(cell, &dists, eps, -normal, -offset, cut_surface, false);
-    (neg, pos)
+    let wrap = |half: Option<ConvexCell>| match half {
+        Some(c) => SplitHalf::Cell(c),
+        None => SplitHalf::Culled,
+    };
+    (
+        wrap(build_half(
+            cell,
+            &dists,
+            eps,
+            normal,
+            offset,
+            cut_surface,
+            true,
+        )),
+        wrap(build_half(
+            cell,
+            &dists,
+            eps,
+            -normal,
+            -offset,
+            cut_surface,
+            false,
+        )),
+    )
 }
 
 /// Constructs one side (`keep_neg`: `d <= eps`, else `d >= -eps`) of a plane split.

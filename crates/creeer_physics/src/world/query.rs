@@ -4,7 +4,7 @@ use super::World;
 use super::contact::Side;
 use super::ground;
 use super::narrow::{pose, shapes, with_static};
-use super::shape::RawContact;
+use super::shape::{Pose, RawContact, Shape};
 use crate::structure::NodeId;
 use creeer_math::glam::{DMat3, DVec3};
 
@@ -133,11 +133,40 @@ impl World {
     /// on the ground in the state it was just put in (a prediction set back to a server's
     /// state), where the last step's contacts would tell of another state.
     pub fn touching(&self, index: usize, margin: f64) -> Vec<Touch> {
+        let body = &self.bodies[index];
+        let s = &body.structure;
+        let probes: Vec<(Pose, &Shape)> = body
+            .shapes
+            .iter()
+            .map(|(node, shape)| (pose(s.position[*node], s.orientation[*node]), shape))
+            .collect();
+        self.touching_probes(&probes, margin, Some(index))
+    }
+
+    /// What shapes at given poses touch or nearly touch (a gap below `margin`) as things
+    /// are now: the ground, fixed geometry, other bodies (body `except` skipped, for a
+    /// shape held against the world it is already in, e.g. a client's carried load
+    /// against its prediction world, whose avatar it passes by). The one touch search
+    /// behind [`World::touching`]; probes are shapes not in this world, at poses of the
+    /// caller's choosing.
+    pub fn touching_at(
+        &self,
+        probes: &[(Pose, &Shape)],
+        margin: f64,
+        except: Option<usize>,
+    ) -> Vec<Touch> {
+        self.touching_probes(probes, margin, except)
+    }
+
+    fn touching_probes(
+        &self,
+        probes: &[(Pose, &Shape)],
+        margin: f64,
+        except: Option<usize>,
+    ) -> Vec<Touch> {
         let gap = |c: &RawContact| {
             (c.point_a - c.point_b).dot(c.normal) - c.radius_a - c.radius_b - c.inset
         };
-        let body = &self.bodies[index];
-        let s = &body.structure;
         let mut out = Vec::new();
         // A face's patch (four corners in a row, the last with index 3) touches where it
         // presses: its pressing polygon's middle, on B, at the polygon's least gap. Its corners
@@ -167,8 +196,7 @@ impl World {
                 });
             }
         };
-        for (node, shape) in &body.shapes {
-            let at = pose(s.position[*node], s.orientation[*node]);
+        for &(at, shape) in probes {
             if let Some(ground) = &self.ground {
                 for c in ground::contacts(ground.as_ref(), at, shape, margin) {
                     keep(c, None);
@@ -179,7 +207,12 @@ impl World {
                     keep(c, None);
                 }
             }
-            for (j, other) in self.bodies.iter().enumerate().filter(|(j, _)| *j != index) {
+            for (j, other) in self
+                .bodies
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| Some(*j) != except)
+            {
                 let o = &other.structure;
                 for (on, os) in &other.shapes {
                     let reach = shape.bounding_radius() + os.bounding_radius() + margin;

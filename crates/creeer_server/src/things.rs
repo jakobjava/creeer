@@ -13,8 +13,9 @@ pub(crate) fn upright(at: DVec3) -> DQuat {
 }
 
 /// A steel space frame (2 × 2 × 2 cells of 1 m, welded tubes of 50 mm, 3 mm wall: 160 kg)
-/// standing upright with its base centred at `at`.
-pub(crate) fn frame(at: DVec3) -> Body {
+/// standing upright with its base centred at `at`, its surface friction and
+/// restitution steel's from pack data (`densities`).
+pub(crate) fn frame(at: DVec3, densities: Option<&creeer_sim::items::kit::Densities>) -> Body {
     let structure = space_frame(
         [2, 2, 2],
         1.0,
@@ -30,7 +31,9 @@ pub(crate) fn frame(at: DVec3) -> Body {
         *p = at + turn * (*p - DVec3::new(1.0, 0.0, 1.0));
         *q = turn;
     }
-    body.friction = 0.6;
+    if let Some(d) = densities {
+        d.tag(&mut body, "steel_s235");
+    }
     body.solver.refactor(&body.structure);
     body.solver.reset_history(&body.structure);
     body

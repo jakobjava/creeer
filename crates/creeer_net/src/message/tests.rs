@@ -6,11 +6,13 @@ use crate::entity::{Frame, Look, Matter, Shape};
 use crate::quant::Quantised;
 use inputs::SAME_WALK;
 
+#[path = "roundtrip_tests.rs"]
+mod roundtrip_tests;
+
 fn back<T: Encode + Decode + PartialEq + std::fmt::Debug>(m: &T) {
     let bytes = to_bytes(m);
     assert_eq!(&from_bytes::<T>(&bytes).unwrap(), m);
-    // Cut short or with a byte too many: refused (but a snapshot, tag 6, is the rest of its
-    // packet whatever its length: the snapshot's own decoder checks it).
+    // Cut short/with a byte too many: refused (snapshot tag 6 excepted).
     if bytes.first() == Some(&6) {
         return;
     }
@@ -215,19 +217,29 @@ fn server_messages_read_back() {
         on: Some(EntityId(9)),
         at: DVec3::new(1.0, 2.0, 3.0),
         missed: false,
+        member: None,
     });
     back(&ServerMessage::Blow {
         who: EntityId(7),
         on: None,
         at: DVec3::new(-1.0, 0.5, 3.0),
         missed: true,
+        member: None,
     });
-    back(&ServerMessage::Refusal("fits no pocket".into()));
+    back(&ServerMessage::SolidCut {
+        entity: EntityId(2),
+        revision: 2,
+        cut: vec![0u8; 98],
+    });
+    back(&ServerMessage::Refusal(
+        "fits no pocket".into(),
+        crate::message::RefusalKind::Other,
+    ));
     // Six hours of 60 Hz ticks later, a year more.
     assert!((age.exposure_at(1200.0 + 6.0 * 3600.0 * 60.0, 60) - 2.5).abs() < 1e-9);
     assert!(
         (age.exposure_at(0.0, 60) - 1.5).abs() < 1e-12,
-        "never before it was told"
+        "never before told"
     );
     back(&ServerMessage::Edits {
         first: 17,
@@ -318,53 +330,6 @@ fn inputs_cost_a_byte_or_two_each() {
     w.u8(SAME_WALK);
     w.varint(0);
     assert!(from_bytes::<ClientMessage>(&w.finish()).is_err());
-}
-
-#[test]
-fn profiles_read_back() {
-    use creeer_core::profile::{Frame as Ticked, Span};
-    back(&ClientMessage::Profile(true));
-    back(&ClientMessage::Profile(false));
-    let frame = |tick, duration| Ticked {
-        tick,
-        duration,
-        names: vec!["physics: group".into(), "machines".into()],
-        threads: vec!["server".into(), "thread 3".into()],
-        spans: vec![
-            Span {
-                name: 1,
-                thread: 0,
-                depth: 0,
-                start: 10,
-                end: 2_000,
-            },
-            Span {
-                name: 0,
-                thread: 1,
-                depth: 2,
-                start: 3_000,
-                end: 9_000_000,
-            },
-        ],
-    };
-    let frames = [
-        frame(7, 16_000_000),
-        frame(8, 21_500_000),
-        frame(9, 16_700_000),
-    ];
-    let report = ProfileReport::of(&frames).expect("frames");
-    assert_eq!(report.durations, vec![16_000, 21_500, 16_700]);
-    assert_eq!(report.worst.tick, 8);
-    back(&ServerMessage::Profile(report));
-    assert!(ProfileReport::of(&[]).is_none());
-    // A span naming what the frame does not have is refused.
-    let mut bad = frame(1, 1);
-    bad.spans[0].name = 5;
-    let bytes = to_bytes(&ServerMessage::Profile(ProfileReport {
-        durations: vec![1],
-        worst: bad,
-    }));
-    assert!(from_bytes::<ServerMessage>(&bytes).is_err());
 }
 
 #[test]

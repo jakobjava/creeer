@@ -21,7 +21,11 @@ fn ground() -> StaticShape {
 }
 
 fn crate_at(y: f64, half: DVec3, mass: f64) -> Body {
-    Body::rigid(Shape::Box { half }, mass, DVec3::Y * y, DT)
+    // The scenario's surface values (formerly the kernel defaults, now explicit).
+    let mut b = Body::rigid(Shape::Box { half }, mass, DVec3::Y * y, DT);
+    b.friction = 0.5;
+    b.restitution = 0.2;
+    b
 }
 
 /// Steps until every body sleeps or `ticks` passed.
@@ -60,6 +64,8 @@ fn a_column_of_crates_sinks_a_reach_per_e_fold_of_its_load() {
 #[test]
 fn a_heavy_block_on_a_light_crate_sinks_micrometres() {
     let mut world = World::new(DT);
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.statics.push(ground());
     world.add(crate_at(0.5, DVec3::splat(0.5), 100.0));
     world.add(crate_at(1.5, DVec3::splat(0.5), 10_000.0));

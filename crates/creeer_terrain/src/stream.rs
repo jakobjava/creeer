@@ -13,7 +13,7 @@
 //! **Edits** mark the chunks they touch as stale: the old mesh stays on screen until the new
 //! one is built.
 
-use crate::chunk::{ChunkKey, KeyMap, KeySet, MAX_CHUNK_LEVEL, Occupancy};
+use crate::chunk::{ChunkKey, KeyMap, KeySet, MAX_CHUNK_LEVEL, Occupancy, cap_mask};
 use crate::edits::{Edit, round};
 use crate::terrain::Terrain;
 use creeer_math::glam::{DVec3, IVec3};
@@ -67,7 +67,10 @@ struct Entry<T> {
     used: u64,
 }
 
-type Built<T> = (ChunkKey, bool, Option<T>);
+/// A finished build: the chunk, whether it may hold surface, its data, and the edits
+/// version at its take (all of it sampled from then on: a later version means an edit
+/// landed during the build and the result is stale before it is inserted).
+type Built<T> = (ChunkKey, bool, Option<T>, u64);
 
 /// Work shared with the workers.
 #[derive(Default)]
@@ -193,23 +196,27 @@ impl<T: Send + Sync + 'static> Streamer<T> {
             .collect();
         {
             let mut work = self.queue.0.lock().unwrap_or_else(PoisonError::into_inner);
-            for (key, _, _) in &results {
+            for (key, _, _, _) in &results {
                 work.taken.remove(key);
             }
             self.in_flight.clone_from(&work.taken);
         }
-        for (key, mixed, data) in results {
+        let version = self.terrain.edits_version();
+        for (key, mixed, data, built_at) in results {
             let data = data.map(Arc::new);
             if let Some(d) = &data {
                 ready.push((key, Arc::clone(d)));
             }
             let used = self.frame;
+            // Built across an edit: stale at once, so `visit` queues it again below
+            // (an in-flight chunk the edit's invalidate could not mark).
+            let stale = built_at != version;
             self.entries.insert(
                 key,
                 Entry {
                     mixed,
                     data,
-                    stale: false,
+                    stale,
                     used,
                 },
             );
@@ -370,29 +377,11 @@ fn work<T>(
                 work = wake.wait(work).unwrap_or_else(PoisonError::into_inner);
             }
         };
+        let version = terrain.edits_version();
         let mixed = terrain.occupancy(key) == Occupancy::Mixed;
         let data = if mixed { build(terrain, key) } else { None };
-        if send.send((key, mixed, data)).is_err() {
+        if send.send((key, mixed, data, version)).is_err() {
             return;
         }
     }
-}
-
-/// The faces of `key` that need caps: those whose neighbour of the same level is not drawn,
-/// so a coarser or finer chunk meets it there (or nothing does: then no surface crosses that
-/// face and its cap is empty or hidden in rock).
-fn cap_mask(drawn: &KeySet, key: ChunkKey) -> u8 {
-    let mut mask = 0u8;
-    for face in 0..6 {
-        let mut step = IVec3::ZERO;
-        step[face / 2] = if face % 2 == 0 { -1 } else { 1 };
-        let neighbour = ChunkKey {
-            pos: key.pos + step,
-            ..key
-        };
-        if !drawn.contains(&neighbour) {
-            mask |= 1 << face;
-        }
-    }
-    mask
 }

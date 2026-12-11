@@ -15,10 +15,9 @@
         yield_strength: "68 MPa",
         ultimate_strength: "68 MPa",
         compressive_strength: Some("34 MPa"),
-        // Across the grain: well above spruce's 1.8 MPa and the example oak's 4.6 MPa, so
-        // cuts in it must come out shallower for the same blow. Its hardness by the packs'
-        // rule for tools (Densities: three times the tensile strength, Tabor 1951) is
-        // 204 MPa; the ignored law-2 hardness test watches for that value in plan_cut.
+        // Across the grain: well above spruce's 1.8 MPa and oak's 3.4 MPa, so
+        // cuts in it must come out shallower for the same blow. Its law (below)
+        // carries an invented hardness of 90 MPa, in no shipped wood's range.
         across: Some("6.8 MPa"),
         seasoned: Some("660 kg/m^3"),
         elongation: 0.0,
@@ -32,6 +31,15 @@
         emissivity: 0.9,
         absorptivity: 0.65,
         decomposes: Some("300 °C"),
+        law: (
+            e_perp: Some("1.2 GPa"),
+            f_t_par: "95 MPa", f_t_perp: "0.9 MPa", f_c_par: "34 MPa", f_c_perp: "6.8 MPa",
+            f_m_par: "68 MPa", f_v: "9 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "350 J/m^2", g_cross: "11000 J/m^2", g_shear: "1600 J/m^2",
+            r_par: "50 J/m^2", r_perp: "2500 J/m^2", tau_par: "16 MPa", tau_perp: "26 MPa",
+            hardness: "90 MPa", u_saw: "150 MJ/m^3", u_bore: "56 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.08,
+        ),
         sources: "Invented for the law-2 test: plausible dense-hardwood values, no real species",
     ),
     (
@@ -57,6 +65,16 @@
         emissivity: 0.92,
         absorptivity: 0.6,
         melting: Some(("1250 °C", "1300 °C", "380 kJ/kg")),
+        // The same stone as geology/rocks.ron's "invented stone": fracture energy
+        // 38 J/m^2 and mineral-mean hardness 8.2 GPa mirror that row.
+        law: (
+            f_t_par: "16 MPa", f_t_perp: "16 MPa", f_c_par: "175 MPa", f_c_perp: "175 MPa",
+            f_m_par: "16 MPa", f_v: "17 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "38 J/m^2", g_cross: "38 J/m^2", g_shear: "38 J/m^2",
+            r_par: "38 J/m^2", r_perp: "38 J/m^2", tau_par: "17 MPa", tau_perp: "17 MPa",
+            hardness: "8.2 GPa", u_saw: "1.45 GJ/m^3", u_bore: "1.45 GJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.28,
+        ),
         sources: "Invented for the law-2 test: plausible mid-range stone values, no real quarry",
     ),
 ]

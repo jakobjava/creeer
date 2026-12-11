@@ -17,11 +17,11 @@ use creeer_sim::carry;
 pub(super) const TURNING: f64 = 0.3;
 /// How far a load clears the body's front, held (m).
 const CLEAR: f64 = 0.01;
-/// The most one hand carries comfortably (kg: men's one-handed carrying, 9–10 kg) and the
-/// wrist's torque (N·m: radial deviation 11.0, flexion 12.2, Delp et al.): a load heavier, or
-/// levered more about the hand, takes both.
+/// The most one hand carries comfortably (kg: men's one-handed carrying, 9–10 kg): a load
+/// heavier, or levered more about the hand (past the wrist's torque, [`carry::WRIST`] in
+/// `creeer_sim`), takes both hands.
 const ONE_HAND: f64 = 9.0;
-pub(super) const WRIST: f64 = 11.0;
+pub(super) use carry::WRIST;
 
 /// A load carried.
 #[derive(Clone, Debug, PartialEq)]

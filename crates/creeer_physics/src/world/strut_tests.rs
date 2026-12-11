@@ -16,6 +16,9 @@ const G: f64 = 9.81;
 
 fn floor() -> World {
     let mut world = World::new(DT);
+    // The scenario's ground values (formerly the kernel defaults, now explicit).
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.statics.push(StaticShape::Plane {
         normal: DVec3::Y,
         offset: 0.0,
@@ -25,6 +28,8 @@ fn floor() -> World {
 
 fn ball(at: DVec3, mass: f64) -> Body {
     let mut b = Body::rigid(Shape::Sphere { radius: 0.2 }, mass, at, DT);
+    b.friction = 0.5;
+    b.restitution = 0.2;
     b.structure.gravity = DVec3::new(0.0, -G, 0.0);
     b.solver.reset_history(&b.structure);
     b
@@ -91,6 +96,7 @@ fn a_heavy_body_standing_on_a_light_plate_presses_it_down_unthrown() {
     );
     plate.structure.gravity = DVec3::new(0.0, -G, 0.0);
     plate.friction = 0.8;
+    plate.restitution = 0.2;
     let plate = world.add(plate);
     let body = world.add(ball(DVec3::new(0.0, 1.05, 0.0), 105.0));
     // Off the plate's centre, as a boot's heel would stand.

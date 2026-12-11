@@ -100,9 +100,11 @@ pub struct World {
     pub ground: Option<Arc<dyn Ground>>,
     /// Planet gravity for every body added from now on (replacing their uniform gravity).
     pub planet: Option<PlanetGravity>,
-    /// Friction coefficient of the fixed geometry.
+    /// Friction coefficient of the fixed geometry: zero until tagged at world
+    /// build from the pack pair table's ground self value (every game world
+    /// is; untagged worlds are frictionless).
     pub static_friction: f64,
-    /// Restitution of the fixed geometry.
+    /// Restitution of the fixed geometry, likewise zero until tagged.
     pub static_restitution: f64,
     /// What the fixed geometry and the ground are made of.
     pub static_surface: Surface,
@@ -140,8 +142,8 @@ impl World {
             statics: Vec::new(),
             ground: None,
             planet: None,
-            static_friction: 0.6,
-            static_restitution: 0.5,
+            static_friction: 0.0,
+            static_restitution: 0.0,
             static_surface: Surface::CONCRETE,
             contacts: Vec::new(),
             groups: Vec::new(),

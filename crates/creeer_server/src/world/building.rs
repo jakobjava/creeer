@@ -9,7 +9,7 @@
 //! tree's trunk is fastened to the tree alike (G2.9, `tree_joints.rs`).
 
 use super::*;
-use creeer_building::fasteners::{Fastener, Kind};
+use creeer_building::fasteners::{Fastener, Kind, problems};
 use creeer_materials::MaterialTable;
 use creeer_sim::items::Item;
 use crossing::Against;
@@ -95,9 +95,27 @@ pub(super) struct UnderWay {
 
 impl Building {
     pub(super) fn from_data(data: &creeer_data::Data) -> Self {
+        let materials = MaterialTable::from_data(data).ok();
+        // A data pack nobody validated must not load a fastener no joint can be made with
+        // (its law would only be refused, or worse, met in the solver): offending entries
+        // are dropped here, the rest of the pack loads as it did.
+        let fasteners: Vec<Fastener> = match &materials {
+            Some(m) => Fastener::all(data)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|f| {
+                    let wrong = problems(std::slice::from_ref(f), m);
+                    if !wrong.is_empty() {
+                        eprintln!("fasteners: dropped {}", wrong.join("; "));
+                    }
+                    wrong.is_empty()
+                })
+                .collect(),
+            None => Fastener::all(data).unwrap_or_default(),
+        };
         Self {
-            fasteners: Fastener::all(data).unwrap_or_default(),
-            materials: MaterialTable::from_data(data).ok(),
+            fasteners,
+            materials,
             hammering: (creeer_building::hammering::Hammering::all(data).ok())
                 .and_then(|h| h.into_iter().next()),
             ..Self::default()

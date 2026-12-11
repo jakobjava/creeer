@@ -9,24 +9,42 @@ use creeer_sim::items::{Form, Item};
 const REPOSE: f64 = 0.61;
 
 /// A body for `item` with its centre at `at`, at rest: a piece as its shape, a bulk as a heap
-/// (a cone at its angle of repose).
-pub(super) fn body_of(item: &Item, at: DVec3) -> Body {
-    let (shape, friction) = match item {
-        Item::Piece(p, _) => (
-            match p.form {
-                Form::Block { size } => Shape::Box { half: size * 0.5 },
-                Form::Ball { radius } => Shape::Sphere { radius },
-                Form::Rod { radius, length } => prism(radius, length),
-                Form::Lump { size } => lump(size),
-            },
-            0.6,
-        ),
-        Item::Bulk(b) => (heap(b.volume()), 0.7),
-        Item::Made(a) => (made(a), 0.6),
+/// (a cone at its angle of repose). Its surface friction and restitution are its
+/// (dominant) material's self pair and law values from pack data, falling back
+/// to the kernel's untagged values only without data.
+pub(super) fn body_of(
+    item: &Item,
+    at: DVec3,
+    densities: Option<&creeer_sim::items::kit::Densities>,
+) -> Body {
+    let shape = match item {
+        Item::Piece(p, _) => match p.form {
+            Form::Block { size } => Shape::Box { half: size * 0.5 },
+            Form::Ball { radius } => Shape::Sphere { radius },
+            Form::Rod { radius, length } => prism(radius, length),
+            Form::Lump { size } => lump(size),
+        },
+        Item::Bulk(b) => heap(b.volume()),
+        Item::Made(a) => made(a),
     };
     let mut body = Body::rigid(shape, item.mass(), at, DT);
     body.structure.orientation[0] = upright(at);
-    body.friction = friction;
+    if let Some(d) = densities {
+        // The material the surface is: a piece's own, a made thing's head, a
+        // bulk's dominant component by mass share.
+        let material = match item {
+            Item::Piece(p, _) => Some(p.material.as_str()),
+            Item::Made(_) => item.head().map(|h| h.material.as_str()),
+            Item::Bulk(b) => b
+                .composition
+                .iter()
+                .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(m, _)| m.as_str()),
+        };
+        if let Some(material) = material {
+            d.tag(&mut body, material);
+        }
+    }
     body.solver.reset_history(&body.structure);
     body
 }

@@ -73,13 +73,18 @@ fn crash(speed: f64, steel: Material) -> (World, f64) {
         *v = DVec3::X * speed;
     }
     let mut world = World::new(DT);
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     // The front joint is a ball of radius 0.1 m; the wall's face is 5 cm in front of it.
     world.statics.push(StaticShape::Box {
         center: DVec3::new(1.15, 0.0, 0.0),
         rotation: DQuat::IDENTITY,
         half: DVec3::splat(1.0),
     });
-    world.add(Body::structure(structure, DT));
+    let mut body = Body::structure(structure, DT);
+    body.friction = 0.5;
+    body.restitution = 0.2;
+    world.add(body);
     let start = world.energy();
     for _ in 0..60 {
         world.step();
@@ -191,6 +196,8 @@ fn a_real_steel_crash_crushes_as_hardening_and_strain_rate_say() {
 fn a_bridge_collapsing_under_a_block_sags_as_impact_substeps_have_it() {
     use crate::structure::shapes::{Base, space_frame};
     let mut world = World::new(DT);
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.statics.push(StaticShape::Plane {
         normal: DVec3::Y,
         offset: 0.0,
@@ -198,7 +205,10 @@ fn a_bridge_collapsing_under_a_block_sags_as_impact_substeps_have_it() {
     let tube = Section::round_tube(0.16, 0.008);
     let mut deck = space_frame([20, 1, 2], 2.0, tube, STEEL_S235, Base::Free);
     deck.translate(DVec3::new(-20.0, 4.0 + tube.extent[0], -2.0));
-    world.add(Body::structure(deck, DT));
+    let mut deck_body = Body::structure(deck, DT);
+    deck_body.friction = 0.5;
+    deck_body.restitution = 0.2;
+    world.add(deck_body);
     for x in [-20.5, 20.5] {
         world.statics.push(StaticShape::Box {
             center: DVec3::new(x, 2.0, 0.0),
@@ -210,12 +220,10 @@ fn a_bridge_collapsing_under_a_block_sags_as_impact_substeps_have_it() {
     let block = Shape::Box {
         half: DVec3::new(2.2, 0.5, 2.2),
     };
-    world.add(Body::rigid(
-        block,
-        10_000.0,
-        DVec3::new(0.0, deck_top + 1.0, 0.0),
-        DT,
-    ));
+    let mut block_body = Body::rigid(block, 10_000.0, DVec3::new(0.0, deck_top + 1.0, 0.0), DT);
+    block_body.friction = 0.5;
+    block_body.restitution = 0.2;
+    world.add(block_body);
     for _ in 0..300 {
         world.step();
     }

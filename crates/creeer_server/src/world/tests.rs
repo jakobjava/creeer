@@ -101,6 +101,47 @@ fn commands_act_within_reach_and_the_limits_only() {
     assert_eq!(w.world.bodies.len(), 4);
 }
 
+/// A fill naming a rock the planet does not have is refused like any other invalid edit:
+/// accepted, it would crash the server at the first blow dug into it, and the poisoned
+/// edit would be saved with the world.
+#[test]
+fn an_edit_filling_an_unknown_rock_is_refused() {
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    let mut edits = Edits::default();
+    edits.push(Edit::Fill(
+        Brush::Sphere {
+            center: above(&w, 1.0, 0.0),
+            radius: 1.0,
+        },
+        u16::MAX,
+    ));
+    assert!(
+        w.apply(&Command::Edit(edits.to_bytes()), Some(ada))
+            .is_err()
+    );
+    assert_eq!(w.terrain.edits().len(), 0);
+    // A real rock fills as before.
+    let granite = w
+        .terrain
+        .planet()
+        .geology
+        .rocks
+        .rock("granite")
+        .expect("granite");
+    let mut edits = Edits::default();
+    edits.push(Edit::Fill(
+        Brush::Sphere {
+            center: above(&w, 1.0, 0.0),
+            radius: 1.0,
+        },
+        granite,
+    ));
+    w.apply(&Command::Edit(edits.to_bytes()), Some(ada))
+        .unwrap();
+    assert_eq!(w.terrain.edits().len(), 1);
+}
+
 #[test]
 fn clearing_keeps_the_avatars_and_every_id() {
     let mut w = world();

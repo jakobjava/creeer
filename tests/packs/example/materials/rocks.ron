@@ -22,6 +22,14 @@
         emissivity: 0.9,
         absorptivity: 0.55,
         melting: Some(("1215 °C", "1260 °C", "400 kJ/kg")),
+        law: (
+            f_t_par: "12 MPa", f_t_perp: "12 MPa", f_c_par: "230 MPa", f_c_perp: "230 MPa",
+            f_m_par: "12 MPa", f_v: "23 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "45 J/m^2", g_cross: "45 J/m^2", g_shear: "45 J/m^2",
+            r_par: "45 J/m^2", r_perp: "45 J/m^2", tau_par: "23 MPa", tau_perp: "23 MPa",
+            hardness: "7 GPa", u_saw: "1.91 GJ/m^3", u_bore: "1.91 GJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
         sources: "Westerly granite: Brace (1965); thermal as the base pack's granite",
     ),
     // New: basalt as a building stone.
@@ -46,6 +54,14 @@
         emissivity: 0.93,
         absorptivity: 0.85,
         melting: Some(("1100 °C", "1250 °C", "420 kJ/kg")),
+        law: (
+            f_t_par: "14 MPa", f_t_perp: "14 MPa", f_c_par: "250 MPa", f_c_perp: "250 MPa",
+            f_m_par: "14 MPa", f_v: "25 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "57 J/m^2", g_cross: "57 J/m^2", g_shear: "57 J/m^2",
+            r_par: "57 J/m^2", r_perp: "57 J/m^2", tau_par: "25 MPa", tau_perp: "25 MPa",
+            hardness: "7 GPa", u_saw: "2.08 GJ/m^3", u_bore: "2.08 GJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
         sources: "Schultz (1995), Rock Mech. Rock Eng. 28; Hartlieb et al. (2016)",
     ),
 ]

@@ -44,6 +44,34 @@ fn around(
         .collect()
 }
 
+/// Down the axis of a dug shaft (a post hole: capsule r 0.15 m, 1 m deep) the edited
+/// density is the constant brush radius, so a fixed three Newton steps stop 0.45 m down,
+/// floating mid-shaft. `on_ground` iterates to the surface instead: the shaft floor.
+#[test]
+fn on_ground_reaches_a_dug_shafts_floor() {
+    use creeer_terrain::edits::{Brush, Edit};
+    let data = data();
+    let terrain = terrain(&data);
+    let surface = land(&terrain);
+    let up = surface.normalize();
+    terrain.edit(Edit::Dig(Brush::Capsule {
+        a: surface,
+        b: surface - up * 1.0,
+        radius: 0.15,
+    }));
+    let p = on_ground(&terrain, up);
+    assert!(
+        terrain.density(p).abs() < 1e-3,
+        "density {} m at the shaft floor point",
+        terrain.density(p)
+    );
+    assert!(
+        ((surface - p).length() - 1.15).abs() < 0.01,
+        "floor {} m below the surface, want 1.15",
+        (surface - p).length()
+    );
+}
+
 #[test]
 fn the_same_everywhere_and_each_found_by_its_id() {
     let data = data();

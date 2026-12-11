@@ -76,6 +76,18 @@
         absorptivity: 0.7,
         // Low-carbon steel: solidus ≈ 1495 °C, liquidus ≈ 1525 °C, heat of fusion ≈ 270 kJ/kg.
         melting: Some(("1495 °C", "1525 °C", "270 kJ/kg")),
+        // Law (isotropic): strengths from the curves above; shear yield by von Mises
+        // (0.577 x yield); fracture energies ductile-tearing estimates (flagged);
+        // hardness Vickers ~150; sawing/boring nominal at 6x the shear flow stress
+        // (no grain: the chip branch, not the saw branch, meets this law).
+        law: (
+            f_t_par: "360 MPa", f_t_perp: "360 MPa", f_c_par: "360 MPa", f_c_perp: "360 MPa",
+            f_m_par: "360 MPa", f_v: "136 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "50000 J/m^2", g_cross: "50000 J/m^2", g_shear: "50000 J/m^2",
+            r_par: "50000 J/m^2", r_perp: "50000 J/m^2", tau_par: "136 MPa", tau_perp: "136 MPa",
+            hardness: "1.5 GPa", u_saw: "816 MJ/m^3", u_bore: "816 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
         sources: "EN 1993-1-1, EN 1993-1-2, EN 10025-2, ASM (resistivity, melting)",
     ),
     (
@@ -119,6 +131,16 @@
         emissivity: 0.1,
         absorptivity: 0.2,
         melting: Some(("582 °C", "652 °C", "390 kJ/kg")),
+        // Law (isotropic, as steel above): von Mises shear 0.577 x 276 MPa;
+        // hardness Vickers ~107 (6061-T6 typical).
+        law: (
+            f_t_par: "310 MPa", f_t_perp: "310 MPa", f_c_par: "310 MPa", f_c_perp: "310 MPa",
+            f_m_par: "310 MPa", f_v: "159 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "30000 J/m^2", g_cross: "30000 J/m^2", g_shear: "30000 J/m^2",
+            r_par: "30000 J/m^2", r_perp: "30000 J/m^2", tau_par: "159 MPa", tau_perp: "159 MPa",
+            hardness: "1.05 GPa", u_saw: "954 MJ/m^3", u_bore: "954 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
         sources: "ASM Handbook vol. 2, EN 1999-1-2",
     ),
     (
@@ -147,6 +169,16 @@
         emissivity: 0.05,
         absorptivity: 0.3,
         melting: Some(("1084.6 °C", "1084.6 °C", "205 kJ/kg")),
+        // Law (isotropic): von Mises shear 0.577 x 69 MPa (annealed yield);
+        // hardness Vickers ~50 annealed.
+        law: (
+            f_t_par: "220 MPa", f_t_perp: "220 MPa", f_c_par: "220 MPa", f_c_perp: "220 MPa",
+            f_m_par: "220 MPa", f_v: "40 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "40000 J/m^2", g_cross: "40000 J/m^2", g_shear: "40000 J/m^2",
+            r_par: "40000 J/m^2", r_perp: "40000 J/m^2", tau_par: "40 MPa", tau_perp: "40 MPa",
+            hardness: "0.49 GPa", u_saw: "240 MJ/m^3", u_bore: "240 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
         sources: "ASM Handbook vol. 2, CRC Handbook of Chemistry and Physics (resistivity)",
     ),
     (
@@ -169,6 +201,15 @@
         emissivity: 0.3,
         absorptivity: 0.6,
         melting: Some(("1604 °C", "1660 °C", "290 kJ/kg")),
+        // Law (isotropic): von Mises shear 0.577 x 880 MPa; hardness Vickers ~349.
+        law: (
+            f_t_par: "950 MPa", f_t_perp: "950 MPa", f_c_par: "950 MPa", f_c_perp: "950 MPa",
+            f_m_par: "950 MPa", f_v: "508 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "60000 J/m^2", g_cross: "60000 J/m^2", g_shear: "60000 J/m^2",
+            r_par: "60000 J/m^2", r_perp: "60000 J/m^2", tau_par: "508 MPa", tau_perp: "508 MPa",
+            hardness: "3.4 GPa", u_saw: "3.05 GJ/m^3", u_bore: "3.05 GJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
         sources: "ASM Materials Properties Handbook: Titanium Alloys",
     ),
     (
@@ -197,6 +238,18 @@
         absorptivity: 0.6,
         // Pyrolysis and ignition near 300 °C.
         decomposes: Some("300 °C"),
+        // Law (seasoned spruce, EN 338 C24): f_t,0 14, f_t,90 0.5, f_c,90 2.5, f_v 2.6 MPa,
+        // E_90 0.37 GPa. Fracture/cutting: saw/bore estimates in the dry bands; hardness
+        // by Janka (spruce side grain 2.4 kN over the ball's 1e-4 m^2 -> 24 MPa).
+        law: (
+            e_perp: Some("0.37 GPa"),
+            f_t_par: "14 MPa", f_t_perp: "0.5 MPa", f_c_par: "21 MPa", f_c_perp: "2.5 MPa",
+            f_m_par: "24 MPa", f_v: "2.6 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "200 J/m^2", g_cross: "8000 J/m^2", g_shear: "1200 J/m^2",
+            r_par: "54 J/m^2", r_perp: "2700 J/m^2", tau_par: "10 MPa", tau_perp: "18 MPa",
+            hardness: "24 MPa", u_saw: "50 MJ/m^3", u_bore: "12 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.1,
+        ),
         sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood Handbook",
     ),
     (
@@ -225,6 +278,17 @@
         resistivity: "1e7 Ω·m",
         emissivity: 0.7,
         absorptivity: 0.65,
+        // Law (isotropic brittle): tensile 2.9, compressive 38 MPa from the curves;
+        // Mode-I fracture energy ~120 J/m^2 typical plain concrete (estimate);
+        // hardness an indentation estimate for the composite (flagged).
+        law: (
+            f_t_par: "2.9 MPa", f_t_perp: "2.9 MPa", f_c_par: "38 MPa", f_c_perp: "38 MPa",
+            f_m_par: "2.9 MPa", f_v: "3 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "120 J/m^2", g_cross: "120 J/m^2", g_shear: "120 J/m^2",
+            r_par: "120 J/m^2", r_perp: "120 J/m^2", tau_par: "3 MPa", tau_perp: "3 MPa",
+            hardness: "0.15 GPa", u_saw: "315 MJ/m^3", u_bore: "315 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.15,
+        ),
         sources: "EN 1992-1-1, EN 1992-1-2",
     ),
     (
@@ -249,6 +313,18 @@
         absorptivity: 0.1,
         // Softening point.
         decomposes: Some("720 °C"),
+        // Law (isotropic brittle): bending/tensile 45 MPa characteristic; compressive
+        // ~800 MPa typical soda-lime (estimate, ~18x tensile as glasses run);
+        // K_Ic ~0.9 MPa sqrt(m) -> G_c ~12 J/m^2 (Ray & Dutta via research S3.4);
+        // hardness Vickers ~6 GPa (minerals.ron's rhyolitic glass).
+        law: (
+            f_t_par: "45 MPa", f_t_perp: "45 MPa", f_c_par: "800 MPa", f_c_perp: "800 MPa",
+            f_m_par: "45 MPa", f_v: "25 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "12 J/m^2", g_cross: "12 J/m^2", g_shear: "12 J/m^2",
+            r_par: "12 J/m^2", r_perp: "12 J/m^2", tau_par: "25 MPa", tau_perp: "25 MPa",
+            hardness: "6 GPa", u_saw: "373 MJ/m^3", u_bore: "373 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.35,
+        ),
         sources: "EN 572-1, EN 16612",
     ),
     (
@@ -273,6 +349,17 @@
         emissivity: 0.97,
         absorptivity: 0.4,
         melting: Some(("0 °C", "0 °C", "333.55 kJ/kg")),
+        // Law (isotropic brittle): tensile 1.0, compressive 5 MPa from the curves;
+        // K_Ic ~0.1 MPa sqrt(m) -> G_c ~1.5 J/m^2 (estimate); hardness ~0.12 GPa
+        // near 0 C (estimate, falls fast as it warms).
+        law: (
+            f_t_par: "1 MPa", f_t_perp: "1 MPa", f_c_par: "5 MPa", f_c_perp: "5 MPa",
+            f_m_par: "1 MPa", f_v: "1 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "1.5 J/m^2", g_cross: "1.5 J/m^2", g_shear: "1.5 J/m^2",
+            r_par: "1.5 J/m^2", r_perp: "1.5 J/m^2", tau_par: "1 MPa", tau_perp: "1 MPa",
+            hardness: "0.12 GPa", u_saw: "41.5 MJ/m^3", u_bore: "41.5 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.15,
+        ),
         sources: "Petrenko & Whitworth, Physics of Ice (1999); CRC Handbook; IAPWS-95 (liquid)",
     ),
     (
@@ -296,6 +383,18 @@
         emissivity: 0.9,
         absorptivity: 0.55,
         melting: Some(("1215 °C", "1260 °C", "400 kJ/kg")),
+        // Law (isotropic brittle rock): tensile 10, compressive 200 MPa from above;
+        // fracture energy 45 J/m^2 as the geology table's granite (Breaks); hardness
+        // a mineral-mean estimate (quartz/feldspar aggregate); boring at 8.3x UCS
+        // (ADR-0048's softwood ratio carried to stone, nominal).
+        law: (
+            f_t_par: "10 MPa", f_t_perp: "10 MPa", f_c_par: "200 MPa", f_c_perp: "200 MPa",
+            f_m_par: "10 MPa", f_v: "20 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "45 J/m^2", g_cross: "45 J/m^2", g_shear: "45 J/m^2",
+            r_par: "45 J/m^2", r_perp: "45 J/m^2", tau_par: "20 MPa", tau_perp: "20 MPa",
+            hardness: "7 GPa", u_saw: "1.66 GJ/m^3", u_bore: "1.66 GJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
         sources: "Robertson (1988), USGS Open-File Report 88-441; Goodman, Rock Mechanics",
     ),
     (
@@ -314,7 +413,10 @@
         elongation: 0.0,
         hardening_start: 0.0,
         uniform_elongation: 0.0,
-        damping: 0.03,
+        // Stiffness-proportional c for a loss factor ~0.025 at 20 Hz (c = eta/omega),
+        // the woods' convention below; 0.03 here was a loss factor in c's place
+        // (material-data audit, headline 2).
+        damping: 2.0e-4,
         conductivity: "0.2 W/(m·K)",
         specific_heat: "2000 J/(kg·K)",
         expansion: "4e-6 K^-1",
@@ -322,6 +424,17 @@
         emissivity: 0.9,
         absorptivity: 0.7,
         decomposes: Some("300 °C"),
+        // Law: along-fibre values from above; the rest order-of-magnitude estimates
+        // (a lashing strip is worked in tension and peel, never crushed or sawn).
+        law: (
+            e_perp: Some("0.15 GPa"),
+            f_t_par: "20 MPa", f_t_perp: "2 MPa", f_c_par: "20 MPa", f_c_perp: "1 MPa",
+            f_m_par: "20 MPa", f_v: "2 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "100 J/m^2", g_cross: "500 J/m^2", g_shear: "100 J/m^2",
+            r_par: "100 J/m^2", r_perp: "500 J/m^2", tau_par: "2 MPa", tau_perp: "2 MPa",
+            hardness: "30 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
         sources: "Bark and bast-fibre strength: estimates (G1.6d), to be replaced by tests",
     ),
     // Green (living, fresh-felled) woods (G1.7, trees): small clear specimens, green, from the
@@ -367,6 +480,22 @@
         emissivity: 0.9,
         absorptivity: 0.7,
         decomposes: Some("300 °C"),
+        // Law (green red spruce): tension along 61 MPa, shear along 6.9 MPa (Handbook
+        // green values); tension across taken at EN 338's 0.5 MPa order; E across
+        // ~E/10 (Handbook Tab. 5-2). Splitting fracture 250 J/m^2 is ADR-0048's
+        // calibrated anchor inside the measured 100-300 initiation band; across-grain
+        // work ~9000 (Gordon & Jeronimidis, pine measured); shear 1400 from larch
+        // Mode-II measurements (stand-in, flagged). Hardness by Janka (2.4 kN).
+        // Sawing 60 MJ/m^3 and boring 15 MJ/m^3 are ADR-0048's calibrated values.
+        law: (
+            e_perp: Some("0.9 GPa"),
+            f_t_par: "61 MPa", f_t_perp: "0.5 MPa", f_c_par: "18.8 MPa", f_c_perp: "1.8 MPa",
+            f_m_par: "41 MPa", f_v: "6.9 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "250 J/m^2", g_cross: "9000 J/m^2", g_shear: "1400 J/m^2",
+            r_par: "30 J/m^2", r_perp: "1500 J/m^2", tau_par: "10 MPa", tau_perp: "18 MPa",
+            hardness: "24 MPa", u_saw: "60 MJ/m^3", u_bore: "15 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.1,
+        ),
         sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red spruce, green); Swedish Wood (moisture); heat of wet wood: Wood Handbook ch. 4, estimates",
     ),
     (
@@ -394,6 +523,20 @@
         emissivity: 0.9,
         absorptivity: 0.7,
         decomposes: Some("300 °C"),
+        // Law (green red pine): tension along ~56 MPa (MOR x the spruce tension/MOR
+        // ratio, flagged estimate); shear along ~6.2 MPa estimate; across-grain
+        // fracture 9200 J/m^2 measured (Gordon & Jeronimidis 1974, pine); separation
+        // work ~2000 J/m^2 and shear-plane stress ~18 MPa measured (pine microtome,
+        // Orlowski et al. 2022 via research S3.3); hardness by Janka (2.42 kN).
+        law: (
+            e_perp: Some("0.88 GPa"),
+            f_t_par: "56 MPa", f_t_perp: "0.5 MPa", f_c_par: "18.8 MPa", f_c_perp: "1.8 MPa",
+            f_m_par: "40 MPa", f_v: "6.2 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "250 J/m^2", g_cross: "9200 J/m^2", g_shear: "1400 J/m^2",
+            r_par: "40 J/m^2", r_perp: "2000 J/m^2", tau_par: "10 MPa", tau_perp: "18 MPa",
+            hardness: "24 MPa", u_saw: "60 MJ/m^3", u_bore: "15 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.1,
+        ),
         sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red pine, green); Swedish Wood (moisture); heat of wet wood: Wood Handbook ch. 4, estimates",
     ),
     (
@@ -421,6 +564,105 @@
         emissivity: 0.9,
         absorptivity: 0.7,
         decomposes: Some("300 °C"),
+        // Law (green paper birch): tension along ~66 MPa estimate (MOR x spruce ratio);
+        // shear along ~7.6 MPa estimate; fracture/cutting estimates in the spruce/pine
+        // bands; hardness by Janka (4.0 kN). Sawing/boring scaled from spruce by the
+        // across-grain ratio (1.9/1.8), as ADR-0048 scaled species resistances.
+        law: (
+            e_perp: Some("0.8 GPa"),
+            f_t_par: "66 MPa", f_t_perp: "0.7 MPa", f_c_par: "16.3 MPa", f_c_perp: "1.9 MPa",
+            f_m_par: "44 MPa", f_v: "7.6 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "250 J/m^2", g_cross: "10000 J/m^2", g_shear: "1500 J/m^2",
+            r_par: "36 J/m^2", r_perp: "1800 J/m^2", tau_par: "12 MPa", tau_perp: "20 MPa",
+            hardness: "40 MPa", u_saw: "63 MJ/m^3", u_bore: "16 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.1,
+        ),
         sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); moisture an estimate; heat of wet wood: Wood Handbook ch. 4, estimates",
+    ),
+    (
+        // Green oak (white oak standing in for European Q. robur, as the file's other
+        // green woods stand North American species in for European ones): Wood Handbook
+        // Table 5-3a green values (SG green 0.60, MOE 9.0 GPa, MOR 62 MPa, compression
+        // along 28 MPa, compression across at the proportional limit 3.4 MPa, SG12
+        // 0.68 -> 760 kg/m^3 seasoned; European seasoned density ~720 kg/m^3). Fresh
+        // density ~1000 kg/m^3 at the whole-stem moisture of a green oak (~65-75 %).
+        // Shear modulus by the file's E/16 rule. This replaces the birch substitution
+        // the flora pointed oak at (material-data audit, headline 1).
+        id: "oak_green",
+        name: "Oak, green (white oak's values for Q. robur)",
+        kind: Wood,
+        density: "1000 kg/m^3",
+        youngs_modulus: "9.0 GPa",
+        shear_modulus: "0.56 GPa",
+        yield_strength: "62 MPa",
+        ultimate_strength: "62 MPa",
+        compressive_strength: Some("28 MPa"),
+        across: Some("3.4 MPa"),
+        seasoned: Some("760 kg/m^3"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 1.6e-4,
+        conductivity: "0.25 W/(m·K)",
+        specific_heat: "2700 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e5 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.7,
+        decomposes: Some("300 °C"),
+        // Law (green white oak): tension along ~90 MPa estimate (MOR x spruce ratio);
+        // shear along ~10 MPa estimate; splitting at the top of the measured
+        // initiation band (ring-porous bridging, flagged estimate); hardness by
+        // Janka (5.99 kN). Sawing 113 MJ/m^3 = spruce's 60 scaled by the across
+        // ratio (3.4/1.8), inside oak's measured gross band 80-250 MJ/m^3.
+        law: (
+            e_perp: Some("0.9 GPa"),
+            f_t_par: "90 MPa", f_t_perp: "0.8 MPa", f_c_par: "28 MPa", f_c_perp: "3.4 MPa",
+            f_m_par: "62 MPa", f_v: "10 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "300 J/m^2", g_cross: "12000 J/m^2", g_shear: "1500 J/m^2",
+            r_par: "44 J/m^2", r_perp: "2200 J/m^2", tau_par: "14 MPa", tau_perp: "22 MPa",
+            hardness: "60 MPa", u_saw: "113 MJ/m^3", u_bore: "28 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.1,
+        ),
+        sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. robur; Janka: tool-work calibration research S2",
+    ),
+    (
+        // A striking hand (skin and flesh over bone): exists so a bare hand's
+        // hardness and friction are pack data, not code constants. Kind Concrete
+        // only because no tissue kind exists (it is never an item material; the
+        // kind drives no behaviour here). Values are flagged estimates between
+        // soft tissue (E ~0.1 MPa, density ~1050) and cortical bone (E ~15 GPa):
+        // hardness 10 MPa is the former bare-hand fallback, preserved.
+        id: "hand",
+        name: "Hand (skin and bone, striking surface)",
+        kind: Concrete,
+        density: "1050 kg/m^3",
+        youngs_modulus: "0.2 GPa",
+        // Near-incompressible, as soft tissue is: nu = E/2G - 1 ~ 0.43.
+        shear_modulus: "0.07 GPa",
+        yield_strength: "5 MPa",
+        ultimate_strength: "5 MPa",
+        compressive_strength: Some("10 MPa"),
+        elongation: 0.2,
+        hardening_start: 0.0,
+        uniform_elongation: 0.1,
+        damping: 2.0e-3,
+        conductivity: "0.45 W/(m·K)",
+        specific_heat: "3500 J/(kg·K)",
+        expansion: "7e-5 K^-1",
+        resistivity: "5 Ω·m",
+        emissivity: 0.97,
+        absorptivity: 0.65,
+        decomposes: Some("60 °C"),
+        law: (
+            e_perp: Some("0.05 GPa"),
+            f_t_par: "5 MPa", f_t_perp: "2 MPa", f_c_par: "10 MPa", f_c_perp: "5 MPa",
+            f_m_par: "5 MPa", f_v: "2 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "200 J/m^2", g_cross: "500 J/m^2", g_shear: "200 J/m^2",
+            r_par: "200 J/m^2", r_perp: "500 J/m^2", tau_par: "2 MPa", tau_perp: "2 MPa",
+            hardness: "10 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
+        sources: "Estimates: tissue properties (skin/flesh over bone composites), flagged; hardness preserves the former bare-hand value as data",
     ),
 ]

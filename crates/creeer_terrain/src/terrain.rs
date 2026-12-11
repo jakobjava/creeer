@@ -82,6 +82,13 @@ impl Terrain {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// The edits version: bumped by every edit, replacement and wholesale replacement.
+    /// A build stamped with an older version was built across an edit (the terrain
+    /// streamer's stale check).
+    pub fn edits_version(&self) -> u64 {
+        self.edits_version.load(Ordering::Acquire)
+    }
+
     /// Applies an edit.
     pub fn edit(&self, edit: Edit) {
         let mut edits = self
@@ -204,20 +211,40 @@ impl Terrain {
 
     /// The rock at `p` (material id), edits included; `None` in air.
     pub fn rock_at(&self, p: DVec3) -> Option<u16> {
+        self.rock_deposit(p).map(|(rock, _)| rock)
+    }
+
+    /// The rock at `p` and the deposit hit it was sampled with, edits included; `None` in
+    /// air. One sample makes both: on a steep slope the soil cover scales away, exposing
+    /// a shallow deposit whose grade belongs to the rock actually there — grading dug
+    /// ground from a separate full-cover sample would miss the deposit entirely (still
+    /// in its soil column) and pay average grade for ore (or the reverse at a rim).
+    /// A fill's rock has no hit.
+    pub fn rock_deposit(
+        &self,
+        p: DVec3,
+    ) -> Option<(u16, Option<crate::geology::deposits::DepositHit>)> {
         if self.density(p) >= 0.0 {
             return None;
         }
         let near: Vec<Edit> = self.edits().near(p).copied().collect();
-        Some(Edits::material(&near, p, 0.0).unwrap_or_else(|| {
-            // The same soil rule as the meshes: none on steep natural slopes.
-            let slope = natural_slope(&self.planet.datum, &mut self.heights.sampler(1.0), p);
-            let cover = Geology::cover_on_slope(slope);
-            let geology = &self.planet.geology;
-            let deposits = geology.deposits_near(p, 0.0);
-            geology
-                .sample(p, self.surface_height(p), &deposits, cover)
-                .rock
-        }))
+        // A fill naming a rock this planet does not have (a poisoned save, a hostile
+        // server's mirror) reads as the generator's rock: callers index the rock table
+        // with this id, and must never be handed a bogus one.
+        let fill = Edits::material(&near, p, 0.0)
+            .filter(|rock| usize::from(*rock) < self.planet.geology.rocks.rocks.len());
+        Some(match fill {
+            Some(rock) => (rock, None),
+            None => {
+                // The same soil rule as the meshes: none on steep natural slopes.
+                let slope = natural_slope(&self.planet.datum, &mut self.heights.sampler(1.0), p);
+                let cover = Geology::cover_on_slope(slope);
+                let geology = &self.planet.geology;
+                let deposits = geology.deposits_near(p, 0.0);
+                let sample = geology.sample(p, self.surface_height(p), &deposits, cover);
+                (sample.rock, sample.deposit)
+            }
+        })
     }
 
     /// The mesh of a chunk, with each vertex's rock as its material; `None` if the chunk

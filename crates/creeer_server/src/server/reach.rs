@@ -4,7 +4,7 @@
 
 use super::Server;
 use creeer_net::entity::EntityId;
-use creeer_net::message::{Command, ServerMessage, Target};
+use creeer_net::message::{Command, RefusalKind, ServerMessage, Target};
 
 impl Server {
     /// The world's tick at server tick `net` (as snapshots are numbered; fractional).
@@ -58,10 +58,28 @@ impl Server {
         self.world.apply(&command, Some(avatar))
     }
 
-    /// Client `id`'s player's command was refused, and why: told to them (G1.6), and noted.
-    pub(super) fn refuse(&mut self, id: creeer_net::renet::ClientId, player: String, why: String) {
+    /// Client `id`'s player's `command` was refused, and why: told to them (G1.6), and
+    /// noted. A refused strike carries its kind, judged by state not wording: inside a
+    /// swing under way it is `StillSwinging` (that swing stands), else `StrikeStopped`.
+    pub(super) fn refuse(
+        &mut self,
+        id: creeer_net::renet::ClientId,
+        player: String,
+        why: String,
+        command: &Command,
+        avatar: EntityId,
+    ) {
+        let strike = matches!(
+            command,
+            Command::Strike { .. } | Command::StrikeLoose { .. } | Command::StrikeTree { .. }
+        );
+        let kind = match strike {
+            true if self.world.swing_active(avatar) => RefusalKind::StillSwinging,
+            true => RefusalKind::StrikeStopped,
+            false => RefusalKind::Other,
+        };
         if let Some(s) = self.sessions.get_mut(&id) {
-            s.queue(&ServerMessage::Refusal(why.clone()));
+            s.queue(&ServerMessage::Refusal(why.clone(), kind));
         }
         self.events.push(super::Event::CommandRefused(player, why));
     }
@@ -100,6 +118,7 @@ impl Server {
                 on: report.on,
                 at: report.at,
                 missed: report.missed,
+                member: report.member.clone(),
             };
             for session in self.sessions.values_mut().filter(|s| s.has(report.by)) {
                 session.queue(&message);

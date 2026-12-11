@@ -8,6 +8,11 @@ use creeer_physics::world::World;
 /// The parked islands as the `PARK` section holds them (`dt`: the world's step).
 pub(super) fn park_bytes(parked: &[Vec<ParkedBody>], dt: f64) -> Vec<u8> {
     let mut world = World::new(dt);
+    // The synthetic world's statics are format filler (only its bodies are read
+    // back); they keep the values written since version 6 so old saves re-save
+    // byte-identical. Not surface data: see `World::from_bytes_of`.
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.bodies = parked.iter().flatten().map(|p| p.body.clone()).collect();
     let mut w = Writer::new();
     w.bytes_with_length(&world.to_bytes());

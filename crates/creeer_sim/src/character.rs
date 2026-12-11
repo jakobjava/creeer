@@ -135,6 +135,11 @@ pub struct Intent {
     pub load: f64,
     /// Stopping its walk (G1.10, `AvatarInput::stopping`): its legs brake at their most.
     pub stopping: bool,
+    /// The hands' pull expected this step (N, world frame: what the grip pulled the load
+    /// with last step). The legs brace against its reaction before it comes, as a person
+    /// pushing braces for the pushback — without it the walk damper creeps backwards
+    /// under a sustained push and whatever is held stops short of where it is aimed.
+    pub brace: DVec3,
 }
 
 impl Intent {
@@ -333,6 +338,10 @@ pub fn steer(
             mass: Some(mass),
         });
     }
+    // Bracing against the hands' expected pull: the legs supply it through the ground
+    // (the walk strut's friction cone still caps what they transmit), so a sustained
+    // push does not creep the character backwards off its aim.
+    force += intent.brace;
     let s = &mut world.bodies[index].structure;
     s.load[0] = force;
     s.torque[0] = torque;

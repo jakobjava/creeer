@@ -72,8 +72,17 @@ impl ServerWorld {
         let up = character::plumb(&self.world, centre);
         let gravity =
             (self.world.planet.as_ref()).map_or(-up * 9.806_65, |g| g.acceleration(centre));
-        let inertia = (self.world.bodies[b].shapes.first())
-            .map_or(DMat3::IDENTITY * (mass * 0.01), |(_, s)| s.inertia(mass));
+        // The load's inertia as the body was built with it (its shape's tensor, a
+        // solid's cell-integrated tensor): the one tensor both sides steer by — the
+        // client replicates shape+mass (or the solid's cells) and derives the same
+        // tensor for its predicted turn, so server and client turn limits agree.
+        let node = self.carrying.get(&by).expect("a carrier").node;
+        let stored = self.world.bodies[b].structure.inertia_of(node);
+        let inertia = if stored.x_axis.x + stored.y_axis.y + stored.z_axis.z > 0.0 {
+            stored
+        } else {
+            DMat3::IDENTITY * (mass * 0.01)
+        };
         let moments = [inertia.x_axis.x, inertia.y_axis.y, inertia.z_axis.z];
         let largest = moments.iter().copied().fold(0.0, f64::max);
         let least = moments.iter().copied().fold(f64::MAX, f64::min);

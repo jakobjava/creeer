@@ -18,15 +18,13 @@ use creeer_sim::character::bones::{SEGMENT_NAMES, STARTING_OUTFIT, finger_bones}
 use std::collections::HashMap;
 
 /// The head's segment (the ragdoll's order), and the eyes' place in it: ahead of the head's
-/// centre when looking level, shifting forward and slightly down as the view pitches down (as a
-/// head tilts about the neck, keeping the collar rim behind the frustum when looking straight down).
+/// centre when level, shifting forward/down as the view pitches down (a head tilting about the neck).
 const HEAD: usize = 2;
 const EYE_AHEAD: f64 = 0.11;
 const LOOK_DOWN_AHEAD: f64 = 0.16;
 const LOOK_DOWN_LIFT: f64 = 0.04;
 
-/// Parts kept on the player's own first-person body: head, face, hair, neck and headgear (such as
-/// goggles) are omitted instead of sinking the head bone into the torso.
+/// Parts kept on the player's own first-person body (head/face/hair/neck/headgear omitted).
 fn shown_first_person(part: &creeer_art::model_skin::Part) -> bool {
     !matches!(part.region.as_str(), "head" | "face" | "hair" | "neck")
 }
@@ -49,13 +47,14 @@ pub struct DrawnPerson {
     pub wields: Option<u8>,
     /// How long ago it began the swing it is in (G1.4e; s), if any.
     pub swing: Option<f64>,
+    /// Its swing as captured when it began (a made tool's own, timed as the server's).
+    pub captured: Option<creeer_server::client::CapturedSwing>,
     /// Its swing's aim above level (rad), if known (the player's own locked aim).
     pub swing_pitch: Option<f64>,
     /// What its hands hold (G1.4f), as drawn and where they hold it (G2.10), if anything but a
     /// made tool (`made`).
     pub holding: Option<crate::animate::grasp::Load>,
-    /// A made tool in its right hand (G1.10): its pieces about its centre, and where the hand
-    /// holds it there.
+    /// A made tool in its right hand (G1.10): its pieces about its centre, and the grip there.
     pub made: Option<(Vec<creeer_net::message::Part>, DVec3)>,
 }
 
@@ -187,10 +186,8 @@ impl People {
         self.animator.feet(key)
     }
 
-    /// The people into `scene` as the renderer draws them this frame, `dt` seconds after the
-    /// last, animated on `ground`, with the tools they hold (those no longer drawn are
-    /// forgotten). Returns the pieces of the made tools in their hands (G1.10), as boxes (centre,
-    /// turn, half extents, colour) for the caller to draw with the world's.
+    /// The people into `scene` as drawn this frame, `dt` after the last, on `ground`, with
+    /// their tools. Returns made tools' pieces in their hands as boxes for the caller.
     pub fn draw(
         &mut self,
         people: &[DrawnPerson],
@@ -206,15 +203,19 @@ impl People {
             // A tool carried in the right hand: the fingers closed on its handle at its balance.
             let tool =
                 (p.wields).and_then(|t| self.held.tool(t).map(|tool| (t, tool.carry_radius)));
-            // A made tool swung as the catalogue's axe is timed (its own swing is the server's).
+            // Timed by its captured swing (a made tool's own, as the server's); only a
+            // swing nothing captured falls back to its catalogue tool's (a made tool's,
+            // the axe's in the shot scenes that capture nothing).
             let swung = p.wields.or(p.made.as_ref().map(|_| AXE));
-            let swing = (swung.zip(p.swing)).and_then(|(t, s)| self.held.swing_progress(t, s));
+            let swing = match (p.captured, p.swing) {
+                (Some(cap), Some(s)) => cap.swing.progress(s),
+                _ => (swung.zip(p.swing)).and_then(|(t, s)| self.held.swing_progress(t, s)),
+            };
             self.animator
                 .swing(p.key, swing, p.swing_pitch.unwrap_or(0.0));
             self.animator.holding(p.key, p.holding.as_ref());
             let seen_from = self.first_person == Some(p.key);
-            // One's own body faces where the eyes look, in third person too (2026-12-10): the head
-            // and trunk lead, the pelvis follows stepping round, so strafing keeps facing the view.
+            // One's own body faces where the eyes look (head/trunk lead, pelvis follows).
             let face_aim = seen_from || self.own == Some(p.key);
             (self.animator).looking(p.key, self.looking.filter(|_| face_aim));
             let bones = self.animator.bones(p.key, &p.body, dt, ground);

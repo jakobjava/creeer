@@ -114,16 +114,21 @@ pub enum Kind {
     Structure(Frame),
     /// A felled tree's part (G1.7): grown again from its species, seed and size.
     Tree(TreePart),
-    /// A compound-convex editable solid (`creeer_sim::solid`, ADR-0046): exact `SolidSpec` bytes
-    /// replayed deterministically into convex cells + physical matter properties.
+    /// A compound-convex editable solid (`creeer_sim::solid`, ADR-0046): its
+    /// current shape as exact `SolidSpec` bytes (ADR-0057).
     Solid(SolidEntity),
 }
 
 /// An editable compound-convex solid replicated to clients (`ADR-0046`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SolidEntity {
-    /// Deterministic `creeer_sim::solid::codec::SolidSpec` bytes.
+    /// Deterministic `creeer_sim::solid::codec::SolidSpec` bytes: the
+    /// solid's current shape (recipe if untouched, else its tagged cells).
     pub spec: Vec<u8>,
+    /// The shape's revision: a client whose revision does not follow the
+    /// sender's takes the whole shape above; one that follows may apply
+    /// the next `SolidCut` message to its own copy bit-identically.
+    pub revision: u32,
     pub matter: Matter,
 }
 

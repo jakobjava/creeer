@@ -1,0 +1,71 @@
+//! World construction (split from `world.rs` for the line limit).
+
+use super::*;
+
+impl ServerWorld {
+    /// A new world on `terrain` (the planet of data file `planet`), with nothing on it.
+    pub fn new(data: Arc<Data>, terrain: Arc<Terrain>, planet: &str) -> Self {
+        let mut world = World::new(DT);
+        world.planet = Some(planet_gravity(terrain.planet()));
+        // Ground friction is tagged in `with` once the densities load.
+        Self::with(data, terrain, world, planet.to_owned(), 0)
+    }
+
+    pub(super) fn with(
+        data: Arc<Data>,
+        terrain: Arc<Terrain>,
+        mut world: World,
+        planet: String,
+        tick: u64,
+    ) -> Self {
+        world.ground = Some(Arc::new(TerrainGround(Arc::clone(&terrain))));
+        let spawn = spawn_point(&terrain);
+        let species = SpeciesTable::from_data(&data).expect("the packs' species load");
+        let surroundings = Surroundings::of(terrain.planet(), &species)
+            .expect("the planet's air is of known gases");
+        let tools = creeer_sim::tools::Tool::all(&data).unwrap_or_default();
+        let items = items::Items::from_data(&data, &terrain);
+        persist::tag_ground(&mut world, items.densities.as_ref());
+        let trees = trees::Trees::from_data(&data, &terrain, spawn);
+        let building = building::Building::from_data(&data);
+        Self {
+            data,
+            terrain,
+            world,
+            planet,
+            tick,
+            ids: Vec::new(),
+            players: Vec::new(),
+            index: HashMap::new(),
+            next_id: 1,
+            spawn,
+            surroundings,
+            parked: creeer_sim::lod::Parked::default(),
+            returning: std::collections::VecDeque::new(),
+            machines: Vec::new(),
+            next_machine: 1,
+            reactions: Vec::new(),
+            people: std::collections::BTreeMap::new(),
+            changed: Vec::new(),
+            ages: ageing::Ages::default(),
+            looks: std::collections::BTreeMap::new(),
+            tools,
+            wields: std::collections::BTreeMap::new(),
+            history: history::History::default(),
+            swings: Vec::new(),
+            started: Vec::new(),
+            blows: Vec::new(),
+            misses: Vec::new(),
+            reports: Vec::new(),
+            carrying: std::collections::BTreeMap::new(),
+            items,
+            trees,
+            solids: solids::Solids::default(),
+            digging: digging::Digging::default(),
+            building,
+            mech: mech::MechState::new(),
+            watch: site::Watch::default(),
+            creative: false,
+        }
+    }
+}

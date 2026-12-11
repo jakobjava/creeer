@@ -143,6 +143,11 @@ impl Encode for Element {
             w.f64(f.lateral);
             w.f64(f.interaction);
             w.put(&f.to_b);
+            // (Version 19 on: its batches of fasteners.)
+            for (withdrawal, at) in f.batches {
+                w.f64(withdrawal);
+                w.f64(at);
+            }
         }
     }
 }
@@ -185,11 +190,24 @@ impl Element {
         }
         self.crooked = flags & 1 != 0;
         if flags & 2 != 0 {
+            let withdrawal = r.finite()?;
+            let lateral = r.finite()?;
+            let interaction = r.finite()?;
+            let to_b = r.get()?;
+            // Before version 19 a joint's fasteners were one batch, drawn from the start.
+            let mut batches = [(withdrawal, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
+            if r.version() >= 19 {
+                for batch in &mut batches {
+                    batch.0 = r.finite()?;
+                    batch.1 = r.finite()?;
+                }
+            }
             self.fastened = Some(super::fastened::Fastened {
-                withdrawal: r.finite()?,
-                lateral: r.finite()?,
-                interaction: r.finite()?,
-                to_b: r.get()?,
+                withdrawal,
+                lateral,
+                interaction,
+                to_b,
+                batches,
             });
         }
         Ok(self)

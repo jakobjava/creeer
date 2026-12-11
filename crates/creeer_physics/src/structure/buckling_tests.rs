@@ -256,7 +256,9 @@ fn split_once(crooked: bool) -> ([DVec3; 2], [f64; 2], [f64; 2], f64) {
     let relumped = s.elements[0].mass() / 16.0 * (s.velocity[a] - s.velocity[c]).length_squared();
     let before = (momentum(&s), s.node_energy().0, s.elastic_energy());
     solver.wanted = vec![0];
-    assert_eq!(solver.split_compressed(&mut s).len(), 1);
+    let split = solver.split_compressed(&mut s);
+    assert_eq!(split.len(), 1, "split once");
+    assert_eq!(split[0].1, 0, "the member it was split from");
     let after = (momentum(&s), s.node_energy().0, s.elastic_energy());
     (
         [before.0, after.0],
@@ -264,6 +266,53 @@ fn split_once(crooked: bool) -> ([DVec3; 2], [f64; 2], [f64; 2], f64) {
         [before.2, after.2],
         relumped,
     )
+}
+
+/// A bent member split: its new joint's history starts as its ends' mean spin carries it
+/// (its previous orientation turned by the kink that made it, as its previous position is
+/// offset by the kink), instead of missing the kink turn and kicking its spin by
+/// kink/(3β) at the next BDF2 step.
+#[test]
+fn a_split_joint_starts_with_its_ends_mean_spin() {
+    let mut b = StructureBuilder::new();
+    let a = b.node(DVec3::ZERO);
+    let c = b.node(DVec3::new(2.0, 0.3, 0.1));
+    b.beam(a, c, Section::round_tube(0.1, 0.005), STEEL_S235);
+    b.mass(a, 50.0, creeer_math::glam::DMat3::IDENTITY);
+    b.mass(c, 80.0, creeer_math::glam::DMat3::IDENTITY);
+    let mut s = b.build();
+    s.gravity = DVec3::ZERO;
+    // Bent at both ends, turned apart: the split joint is made at a kink to their mean.
+    s.orientation[a] = DQuat::from_axis_angle(DVec3::Z, 0.25);
+    s.orientation[c] =
+        DQuat::from_axis_angle(DVec3::Z, -0.15) * DQuat::from_axis_angle(DVec3::X, 0.1);
+    s.velocity[a] = DVec3::new(3.0, -1.0, 0.5);
+    s.velocity[c] = DVec3::new(-2.0, 0.5, 1.0);
+    s.angular_velocity[a] = DVec3::new(0.0, 0.0, 0.4);
+    s.angular_velocity[c] = DVec3::new(0.0, 0.2, -0.3);
+    let mut solver = ImplicitSolver::new(&s, Scheme::Newmark, DT, 1);
+    solver.step(&mut s);
+    solver.wanted = vec![0];
+    let split = solver.split_compressed(&mut s);
+    assert_eq!(split.len(), 1, "split once");
+    let m = split[0].0;
+    // The rotation each joint made over the last step, from its recorded previous turn.
+    let turned = |now: DQuat, was: DQuat| now * was.conjugate();
+    let (qa, qc, qm) = (s.orientation[a], s.orientation[c], s.orientation[m]);
+    let (pa, pc, pm) = (
+        solver.previous_q[a],
+        solver.previous_q[c],
+        solver.previous_q[m],
+    );
+    let mean_ends = turned(qa, pa).slerp(turned(qc, pc), 0.5);
+    let own = turned(qm, pm);
+    let off = crate::so3::log(own * mean_ends.conjugate()).length();
+    let kink = crate::so3::log(qm * qa.slerp(qc, 0.5).conjugate()).length();
+    assert!(kink > 0.01, "the split joint stands at a kink: {kink} rad");
+    assert!(
+        off < 0.25 * kink,
+        "the new joint's last-step turn is off its ends' mean by {off} rad, its kink {kink} rad"
+    );
 }
 
 /// A split of a member swinging and vibrating keeps the momentum exactly. Re-lumped, the

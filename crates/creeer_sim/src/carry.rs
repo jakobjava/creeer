@@ -14,11 +14,17 @@
 use crate::character::{self, bones};
 use creeer_math::glam::{DQuat, DVec3};
 
+mod directly;
+pub use directly::{SteeredOut, SteeredPlan, SupportHit, directly, steered_alpha, steered_torque};
+
 /// Standard gravity (m/s²).
 const G: f64 = 9.806_65;
 /// The most a man lifts to elbow height (kg), and so the most force his hands hold with (N).
 pub const MOST_LIFTED: f64 = 58.6;
 pub const STRENGTH: f64 = MOST_LIFTED * G;
+/// The most torque one wrist turns a held load with (N·m: radial deviation 11.0, flexion 12.2,
+/// Delp et al.), shared by the server's hands and the client's predicted grip (W3-13).
+pub const WRIST: f64 = 11.0;
 /// A throw's energy, shared by the object and the forearm and hand (J), and the forearm and
 /// hand's share of a man's mass (2.52 %: published segment masses, as Cross takes them).
 const THROW: f64 = 128.0;
@@ -72,8 +78,8 @@ pub fn two_hand_torque(length: f64) -> f64 {
 /// caps are the physics (strength, wrist torque), the plan speeds are equilibrium speeds.
 pub const GRIP_HZ: f64 = 8.0;
 pub const GRIP_HZ_LIGHT: f64 = 14.0;
-/// How far the steered plan may lead the point held (m, rad): the god-object tether
-/// (`creeer_server`'s `hands_plan::directly`), preventing spring wind-up against obstacles.
+/// How far the steered plan may lead the point held (m, rad): the god-object tether of
+/// [`directly`], preventing spring wind-up against obstacles.
 pub const STEERED_LEAD: f64 = 0.08;
 pub const STEERED_LEAD_TURN: f64 = 0.12;
 pub const STEERED_LEAD_LIGHT: f64 = 0.20;
@@ -97,13 +103,8 @@ pub const LIGHT_FASTEST: f64 = 5.5;
 pub const LIGHT_TURN: f64 = 16.0;
 pub const LIGHT_BRAKE: f64 = 80.0;
 
-/// One step of `dt` s moving a steered hold from `from` towards `to`: full [`FASTEST`] at
-/// distance, smoothly decelerating at [`STEERED_BRAKE`] as it arrives so parts land gently.
-pub fn steered_move_step(from: DVec3, to: DVec3, dt: f64) -> DVec3 {
-    steered_move_step_with(from, to, dt, FASTEST, STEERED_BRAKE)
-}
-
-/// Like [`steered_move_step`], with explicit speed and braking caps.
+/// One step of `dt` s moving a steered hold from `from` towards `to`, at most `fastest`
+/// (m/s) with smooth deceleration at `brake` (m/s²) as it arrives so parts land gently.
 pub fn steered_move_step_with(from: DVec3, to: DVec3, dt: f64, fastest: f64, brake: f64) -> DVec3 {
     let delta = to - from;
     let dist = delta.length();
@@ -115,13 +116,9 @@ pub fn steered_move_step_with(from: DVec3, to: DVec3, dt: f64, fastest: f64, bra
 }
 
 /// One step of `dt` s turning from `from` towards `to` with angular acceleration limit `alpha`
-/// (rad/s²), capped at [`STEERED_TURN`]: exact bang-bang stopping speed `sqrt(2·α·θ)` so long
-/// beams turn briskly and stop dead on target with zero overshoot. Shared by server and client.
-pub fn steered_turn_step(from: DQuat, to: DQuat, alpha: f64, dt: f64) -> (DQuat, DVec3) {
-    steered_turn_step_with(from, to, alpha, STEERED_TURN, dt)
-}
-
-/// Like [`steered_turn_step`], with an explicit angular speed cap `max_turn` (rad/s).
+/// (rad/s²), capped at `max_turn` (rad/s): exact bang-bang stopping speed `sqrt(2·α·θ)` so
+/// long beams turn briskly and stop dead on target with zero overshoot. Shared by server and
+/// client (through [`directly`]'s step).
 pub fn steered_turn_step_with(
     from: DQuat,
     to: DQuat,
@@ -162,28 +159,6 @@ pub fn steered_turn_step_with(
 pub const PLAN_HZ: f64 = 3.0;
 pub const FASTEST: f64 = 2.0;
 pub const TURNING_AT_MOST: f64 = 6.0;
-/// How fast the hands turn a thing the player aims (rad/s: a flick of the wrists; G2.10, the
-/// first-person placing, `creeer_server`'s `hands.rs` and the client drawing its own load): it
-/// moves at most [`FASTEST`] (as fast as hands reach; at 4 m/s a post driven into its hole
-/// struck its floor and was thrown).
-pub const AIMED_TURN: f64 = 8.0;
-
-/// One step of `dt` s of the hands bringing a thing the player aims from `(at, turn)` to where
-/// it is aimed, `(to, to_turn)`: straight there, at most [`FASTEST`] and [`AIMED_TURN`]. Returns
-/// where and how it is turned then, its velocity and its spin. The server's hands and the client
-/// drawing its own load step by this one law, so the drawn load goes where the server's will.
-pub fn aimed_step(
-    (at, turn): (DVec3, DQuat),
-    (to, to_turn): (DVec3, DQuat),
-    dt: f64,
-) -> (DVec3, DQuat, DVec3, DVec3) {
-    let velocity = ((to - at) / dt).clamp_length_max(FASTEST);
-    let spin = ((to_turn * turn.conjugate()).normalize().to_scaled_axis() / dt)
-        .clamp_length_max(AIMED_TURN);
-    let turned = (DQuat::from_scaled_axis(spin * dt) * turn).normalize();
-    (at + velocity * dt, turned, velocity, spin)
-}
-
 /// The most the hands' plan accelerates a load of `mass` (kg) in one hand or two, under gravity
 /// `g` (m/s²): half what their strength leaves over its weight gives it and the arms
 /// ([`spare`]'s law), at least 0.5 m/s² (a load too heavy to lift still slides along).

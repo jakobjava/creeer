@@ -219,7 +219,7 @@ pub(crate) fn solid_to_meshes(
     let facing = |n: DVec3| (turn * n).as_vec3();
     let (mut cut, mut natural) = (MeshData::default(), MeshData::default());
     let mut bark_faces: Vec<BarkFace> = Vec::new();
-    for cell in &solid.cells {
+    for cell in solid.cells().iter() {
         for face in &cell.faces {
             if face.ring.len() < 3 {
                 continue;
@@ -247,7 +247,7 @@ pub(crate) fn solid_to_meshes(
                         weight: (0.5 * cross.length()).max(1e-9),
                     });
                 }
-                FaceSurface::CutWood => push_flat(
+                FaceSurface::CutWood | FaceSurface::Split => push_flat(
                     &mut cut,
                     cell,
                     face,
@@ -263,7 +263,7 @@ pub(crate) fn solid_to_meshes(
                         }
                     }),
                 ),
-                FaceSurface::Natural => push_flat(
+                FaceSurface::Natural | FaceSurface::Flaked => push_flat(
                     &mut natural,
                     cell,
                     face,

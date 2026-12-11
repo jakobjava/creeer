@@ -1,0 +1,9 @@
+// Invented friction pairs for the law-2 test: values no shipped pair has, so a
+// pass proves the pair table (and plan_cut's wedge friction) reads pack data.
+[
+    (a: "invented_wood", b: "invented_wood", mu: 0.42),
+    (a: "invented_stone", b: "invented_stone", mu: 0.68),
+    (a: "invented stone", b: "invented stone", mu: 0.68),
+    (a: "invented stone, tougher", b: "invented stone, tougher", mu: 0.68),
+    (a: "steel_s235", b: "invented_wood", mu: 0.44),
+]

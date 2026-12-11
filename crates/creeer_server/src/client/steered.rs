@@ -1,37 +1,46 @@
 //! The player's own load drawn where the server's hands will bring it (G2.10, ADR-0036). The
 //! server draws it at its pose a round trip after the player aimed it; so the client steps the
-//! hands' steered law (straight to the hold at the grip-equilibrium speeds, `creeer_sim::carry`)
-//! on each input it sends, as the server will when the input arrives, and draws the load moved
-//! on by how far that law took it from the input the server had applied at the moment drawn
-//! (each snapshot says which: `Snapshot::last_input`) to the newest, tethered at the display
-//! (`free_step` below) where the server's load is blocked. Where the server follows the law
-//! in free space, the drawn load glides as the server's will, a round trip early, and comes
-//! to the server's without a jump.
+//! hands' steered law on each input it sends, as the server will when the input arrives, and
+//! draws the load moved on by how far that law took it from the input the server had applied
+//! at the moment drawn (each snapshot says which: `Snapshot::last_input`) to the newest.
+//! Where the server follows the law in free space, the drawn load glides as the server's will,
+//! a round trip early, and comes to the server's without a jump.
+//!
+//! Since W3-13 the law stepped here is the server's own (`creeer_sim::carry::directly`:
+//! tether, support blocking, weight share, torque-limited turn), fed with the prediction
+//! world's touches at the load (`World::touching_at` on the prediction world) and the
+//! replicated shape's own inertia tensor for its turn — so a load aimed into a post or
+//! the ground is drawn stopped the frame it is aimed there, and the server's pose, when
+//! it arrives, agrees with the drawn one instead of snapping back. What the prediction
+//! world does not have (structures, other players) has no shape there to stop at (see
+//! `docs/future-improvements.md`).
 //!
 //! (Drawn at the newest hold at once, the load jumped there and the server's came on behind at
 //! the hands' speed, drawn up to 2.5 m apart as the view swept from the ground to the sky; and a
 //! model of a damped plan the server no longer followed for aimed holds drew it astray, G2.10.)
 //! Held steady (fastening), the server holds a point in the world: the hold's changes then count
-//! for nothing. As the god-object of haptics (Zilles and Salisbury 1995) keeps the hand's intent
-//! apart from what it holds, a load blocked (it did not follow) is drawn in what blocks it for
-//! the round trip and its glide, then where the server has it.
+//! for nothing.
 
 use super::Connection;
 use crate::world::DT;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
-use creeer_net::interp::Pose;
 use creeer_net::message::{AvatarInput, Hold};
 use creeer_sim::carry;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 /// Where the hands' law has brought the load after an input: its place from the avatar (m) and
-/// its turn, in the world's frame.
+/// its turn, in the world's frame, and the share of its weight its supports carry.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Follow {
     offset: DVec3,
     turn: DQuat,
+    rest_share: f64,
 }
+
+mod drawn;
+mod probe;
+use probe::{Probe, probe_for};
 
 /// The steering of the player's own load, as the client draws it.
 #[derive(Debug, Default)]
@@ -45,77 +54,138 @@ pub(crate) struct Steered {
     follows: VecDeque<(u32, Follow)>,
     /// Where the hands grip it, in its frame (as the server last told: `Carried::grip`).
     grip: DVec3,
-    /// Whether carried in one hand (uses crisp wrist speeds matching server `hands_plan::directly`).
+    /// Whether carried in one hand (uses crisp wrist speeds matching the server's shared step (`carry::directly`)).
     one_hand: bool,
-    /// Angular acceleration limit matching the server's `hands_plan::directly` (rad/s²).
-    alpha: f64,
+    /// The load's replicated shapes and turn limit, for the prediction world's touches and the
+    /// shared turn curve. Cached against `probe_kind` + `probe_one_hand`: rebuilding per
+    /// input would re-decode a solid's spec and re-merge its hulls every tick; a kind
+    /// (a solid's spec bytes carry its revision) only changes when the shape does.
+    probe: Probe,
+    probe_kind: Option<creeer_net::entity::Kind>,
+    probe_one_hand: bool,
     /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
     pub(super) live_hold: Option<Hold>,
 }
 
-/// The law stepped on from `from` towards `hold` (none, or held steady: not moved), at the point
-/// the hands grip (`grip`, in the load's frame), using the same translation speed and torque-aware
-/// stopping turn curve as the server's `hands_plan::directly` over `dt` s.
+/// The shared steered law stepped on from `from` towards `hold` (none, or held steady: not
+/// moved), at the point the hands grip (`grip`, in the load's frame), against `supports` (the
+/// prediction world's touches at the load) with the avatar's `(centre, v, up)`, over `dt` s.
+/// This is the server's own step (`carry::directly`): the same tether, blocking and weight
+/// share, so the drawn load stops where the server's hands stop it. The held point here is
+/// the plan's own last place (the client has no physics body for the load), so the tether
+/// holds it exactly as it would against a grip spring that followed the plan.
+///
+/// What the law cannot do without that body is stop at a movable thing met sideways (on the
+/// server the physics stops the body and the tether stops the plan; the law's own blocking
+/// is for fixed sides and downward supports). The client has no body for the load, so the
+/// drawn proxy is clamped out of any penetration the prediction world reports when it is
+/// drawn (`steered/drawn.rs`) — Zilles and Salisbury's proxy: where the world lets the load
+/// be, not where the aim means it.
+#[allow(clippy::too_many_arguments)]
 fn stepped(
     from: Follow,
     hold: Option<Hold>,
     grip: DVec3,
-    alpha: f64,
+    probe: &Probe,
+    supports: &[carry::SupportHit],
+    avatar: (DVec3, DVec3, DVec3),
     one_hand: bool,
     dt: f64,
 ) -> Follow {
     match hold {
         Some(h) if !h.steady && dt > 1e-9 => {
-            let (fastest, brake, max_turn) = if one_hand {
-                (carry::LIGHT_FASTEST, carry::LIGHT_BRAKE, carry::LIGHT_TURN)
-            } else {
-                (
-                    carry::STEERED_FASTEST,
-                    carry::STEERED_BRAKE,
-                    carry::STEERED_TURN,
-                )
+            let (centre, v, up) = avatar;
+            let plan = carry::SteeredPlan {
+                at: from.offset + from.turn * grip,
+                turn: from.turn,
+                rest_share: from.rest_share,
             };
-            let at = from.offset + from.turn * grip;
-            let to = h.offset + h.turn * grip;
-            let next_at = carry::steered_move_step_with(at, to, dt, fastest, brake);
-            let (turn, _) = carry::steered_turn_step_with(from.turn, h.turn, alpha, max_turn, dt);
+            let held = centre + plan.at;
+            let target = centre + h.offset + h.turn * grip;
+            let out = carry::directly(
+                plan,
+                (centre, v, up),
+                (target, h.turn),
+                (held, from.turn),
+                supports,
+                false,
+                probe.alpha,
+                one_hand,
+                dt,
+            );
             Follow {
-                offset: next_at - turn * grip,
-                turn,
+                offset: out.plan.at - out.plan.turn * grip,
+                turn: out.plan.turn,
+                rest_share: out.plan.rest_share,
             }
         }
+        Some(_) => Follow {
+            rest_share: 0.0,
+            ..from
+        },
         _ => from,
     }
 }
 
-/// Estimates the server's steered angular acceleration limit `alpha` (rad/s²) for entity `kind`.
-fn turn_alpha(kind: Option<&creeer_net::entity::Kind>, one_hand: bool) -> f64 {
-    use creeer_net::entity::{Kind, Shape};
-    let Some(Kind::Body(shape, matter)) = kind else {
-        return 60.0;
-    };
-    let mass = matter.mass.max(0.05);
-    let (radius, largest_moment) = match shape {
-        Shape::Box(h) => {
-            let r = h.length();
-            let (sx, sy, sz) = (2.0 * h.x, 2.0 * h.y, 2.0 * h.z);
-            let ix = mass * (sy * sy + sz * sz) / 12.0;
-            let iy = mass * (sx * sx + sz * sz) / 12.0;
-            let iz = mass * (sx * sx + sy * sy) / 12.0;
-            (r, ix.max(iy).max(iz))
-        }
-        Shape::Sphere(r) => (*r, 0.4 * mass * r * r),
-        Shape::Hull(pts) => {
-            let r = pts.iter().map(|p| p.length()).fold(0.05, f64::max);
-            (r, 0.4 * mass * r * r)
-        }
-    };
-    let torque = if one_hand {
-        11.0
-    } else {
-        carry::two_hand_torque(2.0 * radius)
-    };
-    (0.75 * torque / largest_moment.max(1e-6)).max(4.0)
+/// Touches within this gap count as contact (m): at rest a gap of millimetres is contact.
+const TOUCH_MARGIN: f64 = 0.005;
+
+/// Shapes at one pose, as `World::touching_at` probes.
+fn probes_of(
+    shapes: &[creeer_physics::world::shape::Shape],
+    at: DVec3,
+    turn: DQuat,
+) -> Vec<(
+    creeer_physics::world::shape::Pose,
+    &creeer_physics::world::shape::Shape,
+)> {
+    let pose = creeer_physics::world::narrow::pose(at, turn);
+    shapes.iter().map(|s| (pose, s)).collect()
+}
+
+/// Touches as the shared carry law's supports: a touch carries no measured force (the
+/// client knows contact, not its size), so it is fed as a force past the law's threshold
+/// — the law blocks only movement aimed into the touch, which is exactly the pressing
+/// the server's measured force would block. Fixed where the other side is ground or
+/// fixed geometry.
+fn supports_of(touches: Vec<creeer_physics::world::Touch>) -> Vec<carry::SupportHit> {
+    touches
+        .into_iter()
+        .map(|t| carry::SupportHit {
+            normal: t.normal,
+            force: 1.0,
+            fixed: t.other.is_none(),
+            gap: t.gap,
+        })
+        .collect()
+}
+
+/// A shape at `(at, turn)` pushed out of the prediction world's overlaps (m): out of the
+/// deepest overlap, then re-asked (a face's corners report the same overlap several
+/// times; the deepest one is the penetration), at most four times.
+pub(super) fn push_out(
+    p: &crate::predicted::Predicted,
+    shapes: &[creeer_physics::world::shape::Shape],
+    mut at: DVec3,
+    turn: DQuat,
+) -> DVec3 {
+    for _ in 0..4 {
+        let touches = p.touching(&probes_of(shapes, at, turn), TOUCH_MARGIN);
+        let Some(deep) = touches
+            .iter()
+            .filter(|t| t.gap < -1e-9)
+            .min_by(|a, b| a.gap.total_cmp(&b.gap))
+        else {
+            break;
+        };
+        at += deep.normal * (-deep.gap);
+    }
+    at
+}
+
+/// The predicted avatar's `(centre, velocity, up)` in the world, while it is predicted.
+fn p_avatar(s: &Connection) -> Option<(DVec3, DVec3, DVec3)> {
+    s.predicted.as_ref().and_then(|p| p.avatar_state())
 }
 
 impl Steered {
@@ -130,6 +200,7 @@ impl Steered {
                 return Follow {
                     offset: below.offset.lerp(f.offset, share),
                     turn: below.turn.slerp(f.turn, share),
+                    rest_share: below.rest_share + (f.rest_share - below.rest_share) * share,
                 };
             }
             (below, below_seq) = (*f, seq);
@@ -144,6 +215,18 @@ impl Steered {
 }
 
 impl Connection {
+    /// What the load at centre offset `offset` from the avatar, turned `turn`, touches in the
+    /// prediction world: its supports for the shared law (empty where nothing is predicted).
+    fn lead_supports(&self, offset: DVec3, turn: DQuat) -> Vec<carry::SupportHit> {
+        let (Some(p), Some((centre, _, _))) = (&self.predicted, p_avatar(self)) else {
+            return Vec::new();
+        };
+        supports_of(p.touching(
+            &probes_of(&self.steered.probe.shapes, centre + offset, turn),
+            TOUCH_MARGIN,
+        ))
+    }
+
     /// An input made: the law stepped on towards its hold (none, or held steady: not moved).
     pub(super) fn steered_input(&mut self, input: &AvatarInput) {
         let load = self.own_load();
@@ -160,22 +243,36 @@ impl Connection {
         let carried = self.own_carried();
         self.steered.grip = carried.map_or(DVec3::ZERO, |c| c.grip);
         self.steered.one_hand = carried.is_some_and(|c| c.one_hand);
-        self.steered.alpha = turn_alpha(
-            load.and_then(|id| self.kinds.get(&id)),
-            self.steered.one_hand,
-        );
-        let s = &mut self.steered;
+        let one_hand = self.steered.one_hand;
+        let kind = load.and_then(|id| self.kinds.get(&id));
+        if self.steered.probe_one_hand != one_hand || self.steered.probe_kind.as_ref() != kind {
+            self.steered.probe = probe_for(kind, one_hand);
+            self.steered.probe_kind = kind.cloned();
+            self.steered.probe_one_hand = one_hand;
+        }
         if input.hold.is_none() {
             // Held by the hands themselves (not aimed): the server's, drawn as it is; aimed
             // again, the law starts afresh where the server has it.
-            s.follows.clear();
-            s.pending.clear();
+            self.steered.follows.clear();
+            self.steered.pending.clear();
             return;
         }
-        match s.follows.back() {
-            Some(&(_, last)) => s.follows.push_back((
+        // The prediction world has just stepped this input: step the shared law against the
+        // touches it has there, as the server will against its supports when the input lands.
+        let probe = self.steered.probe.clone();
+        let grip = self.steered.grip;
+        let avatar = p_avatar(self).unwrap_or((DVec3::ZERO, DVec3::ZERO, DVec3::Y));
+        let next = self.steered.follows.back().map(|&(_, last)| {
+            let supports = self.lead_supports(last.offset, last.turn);
+            (last, supports)
+        });
+        let s = &mut self.steered;
+        match next {
+            Some((last, supports)) => s.follows.push_back((
                 input.seq,
-                stepped(last, input.hold, s.grip, s.alpha, s.one_hand, DT),
+                stepped(
+                    last, input.hold, grip, &probe, &supports, avatar, one_hand, DT,
+                ),
             )),
             None => s.pending.push_back((input.seq, input.hold)),
         }
@@ -200,7 +297,14 @@ impl Connection {
         let start = Follow {
             offset: drawn.position - me.position,
             turn: drawn.orientation,
+            rest_share: 0.0,
         };
+        // The replay steps against the prediction world's touches now (the world has moved
+        // on since those inputs; the touches are where the load is drawn, as they were then).
+        let probe = self.steered.probe.clone();
+        let grip = self.steered.grip;
+        let one_hand = self.steered.one_hand;
+        let avatar = p_avatar(self).unwrap_or((DVec3::ZERO, DVec3::ZERO, DVec3::Y));
         let s = &mut self.steered;
         while s.pending.get(1).is_some_and(|p| f64::from(p.0) <= applied) {
             s.pending.pop_front();
@@ -211,8 +315,15 @@ impl Connection {
         s.follows.push_back((seq, start));
         while let Some((seq, hold)) = s.pending.pop_front() {
             let last = s.follows.back().map_or(start, |f| f.1);
-            s.follows
-                .push_back((seq, stepped(last, hold, s.grip, s.alpha, s.one_hand, DT)));
+            let supports = match self.predicted.as_ref() {
+                Some(p) => supports_of(p.touching(
+                    &probes_of(&probe.shapes, avatar.0 + last.offset, last.turn),
+                    TOUCH_MARGIN,
+                )),
+                None => Vec::new(),
+            };
+            let next = stepped(last, hold, grip, &probe, &supports, avatar, one_hand, DT);
+            s.follows.push_back((seq, next));
         }
     }
 
@@ -243,149 +354,4 @@ impl Connection {
             s.follows.pop_front();
         }
     }
-
-    /// The player's own load in `poses` moved on by how far the hands' law takes it that the
-    /// server has not yet shown (`Steered`).
-    pub(super) fn steered_drawn(&self, poses: &mut BTreeMap<EntityId, Pose>) {
-        let s = &self.steered;
-        let Some(load) = s.load else { return };
-        if s.follows.is_empty() {
-            return;
-        }
-        let Some(pose) = poses.get_mut(&load) else {
-            return;
-        };
-        let (mut newest, shown) = (s.newest(), s.at(self.applied_at(self.drawn_at)));
-        // Advance smoothly between 60 Hz ticks toward the current frame's live hold so turning the
-        // mouse at high refresh rates feels immediate with zero 60 Hz stutter.
-        let sub_dt = self.predicted.as_ref().map_or(0.0, |p| p.since_tick());
-        if sub_dt > 1e-6 {
-            newest = stepped(newest, s.live_hold, s.grip, s.alpha, s.one_hand, sub_dt);
-        }
-        // God-object tether at the display (Zilles & Salisbury 1995; audit F3): the law
-        // stepped above knows nothing of surfaces (the server's plan is blocked by supports
-        // and tethered to the point held, `hands_plan::directly`), so drawn by it alone a
-        // load pressed onto posts or ground slides into them for a round trip, then snaps
-        // back. The shown law's lead over the server's load (`err`) past the tether
-        // (`carry::STEERED_LEAD*`: the server's plan never leads the point held by more)
-        // measures that penetration; `free_step` keeps the step newest−shown except the
-        // part that only deepens it. In free space the lead is within the tether and the
-        // drawn load is exactly as before; blocked, it rests where the server has it.
-        let grip = s.grip;
-        let held_grip = pose.position + pose.orientation * grip;
-        let delta = (newest.offset + newest.turn * grip) - (shown.offset + shown.turn * grip);
-        let delta_turn = creeer_physics::so3::log(newest.turn * shown.turn.conjugate());
-        let old_orientation = pose.orientation;
-        let (lead, lead_turn) = if s.one_hand {
-            (carry::STEERED_LEAD_LIGHT, carry::STEERED_LEAD_TURN_LIGHT)
-        } else {
-            (carry::STEERED_LEAD, carry::STEERED_LEAD_TURN)
-        };
-        // The shown law leads the server's load by the grip spring's own lag as well as
-        // by any block: at the plan's speed the lag is rate/ω (at the cap speed, exactly
-        // the tether). The threshold is the tether plus that lag at the step's rate over
-        // the round trip, so free motion at speed is never mistaken for a block; at rest
-        // (pressed in, stepping nowhere) it falls back to the tether alone.
-        let newest_seq = s.follows.back().map_or(0.0, |(q, _)| f64::from(*q));
-        let trip = ((newest_seq - self.applied_at(self.drawn_at)) * DT).max(DT);
-        let w = 2.0
-            * std::f64::consts::PI
-            * if s.one_hand {
-                carry::GRIP_HZ_LIGHT
-            } else {
-                carry::GRIP_HZ
-            };
-        let lag = delta.length() / (w * trip);
-        let lag_turn = delta_turn.length() / (w * trip);
-        let tethered = self.avatar_at(self.drawn_at).map(|av| {
-            let err = (shown.offset + shown.turn * grip) - (held_grip - av.position);
-            let err_turn = creeer_physics::so3::log(shown.turn * old_orientation.conjugate());
-            let orientation =
-                (creeer_physics::so3::exp(free_step(err_turn, delta_turn, lead_turn + lag_turn))
-                    * old_orientation)
-                    .normalize();
-            let grip_at = held_grip + free_step(err, delta, lead + lag);
-            Pose {
-                position: grip_at - orientation * grip,
-                orientation,
-            }
-        });
-        match tethered {
-            Some(drawn) => *pose = drawn,
-            None => {
-                pose.position += newest.offset - shown.offset;
-                pose.orientation =
-                    (newest.turn * shown.turn.conjugate() * pose.orientation).normalize();
-            }
-        }
-    }
-
-    /// The avatar as the snapshot at or before fractional tick `tick` had it, so the shown
-    /// law and the server's load are compared in the frame they were both stated in.
-    fn avatar_at(&self, tick: f64) -> Option<Pose> {
-        let avatar = self.welcome.as_ref()?.avatar;
-        let mut at = None;
-        for s in self.receiver().snapshots() {
-            if f64::from(s.tick) > tick {
-                break;
-            }
-            at = s.states.get(&avatar).map(|st| Pose {
-                position: st.position(),
-                orientation: st.orientation(),
-            });
-        }
-        at
-    }
-
-    /// How far the player's own load is drawn from where the server has it (m, the world's
-    /// frame; rad), as it is drawn now (for tests and diagnostics): the drawn pose less the
-    /// server's pose at the same moment, tether included.
-    pub fn steered_by(&self) -> (DVec3, f64) {
-        let Some(load) = self.steered.load else {
-            return (DVec3::ZERO, 0.0);
-        };
-        let (Some(drawn), Some(server)) = (
-            self.poses().get(&load).copied(),
-            self.server_poses().get(&load).copied(),
-        ) else {
-            return (DVec3::ZERO, 0.0);
-        };
-        (
-            drawn.position - server.position,
-            drawn.orientation.angle_between(server.orientation),
-        )
-    }
-
-    /// The newest input made with the load in hand, and the input the server had applied at the
-    /// moment drawn (fractional): their difference is the round trip as the player sees it.
-    pub fn steered_inputs(&self) -> (u32, f64) {
-        let newest = self.steered.follows.back().map_or(0, |s| s.0);
-        (newest, self.applied_at(self.drawn_at))
-    }
 }
-
-/// The step from the shown law to the newest, minus the part that only deepens a block
-/// already shown: the drawn load then rests where the server has it while pressed into
-/// it, and moves exactly with the step in free space. The evidence of a block is the
-/// shown law's lead over the server's load past the threshold `lead` (m or rad, tether
-/// plus spring lag): in free flight that lead is only the spring's lag and the step is
-/// legitimate travel-to-come (kept whole, however far past the tether the newest law
-/// has already run — cap it there and the load waits on the server a round trip, the
-/// lag this prediction exists to remove). As the shown penetration grows past the
-/// threshold the step's deepening part is removed in proportion (engagement over one
-/// tether's worth of penetration, so there is no snap as it engages or lifts).
-/// Continuous everywhere: each excess is a hockey-stick of its vector (no direction to
-/// flip as a lead crosses zero), and at rest in a block the step is nothing to remove.
-fn free_step(err: DVec3, step: DVec3, lead: f64) -> DVec3 {
-    let excess = |v: DVec3| v - v.clamp_length_max(lead);
-    let engage = if lead > 1e-12 {
-        (excess(err).length() / lead).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    step - (excess(err + step) - excess(err)) * engage
-}
-
-#[cfg(test)]
-#[path = "steered_tests.rs"]
-mod tests;

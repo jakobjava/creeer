@@ -6,6 +6,9 @@ use crate::mech_world::{MechKind, MechPart, MountHost};
 use creeer_math::glam::DVec3;
 
 const V16: &[u8] = include_bytes!("fixtures/v16_g3_world.bin");
+const V17: &[u8] = include_bytes!("fixtures/v17_g3_world.bin");
+const V19G3: &[u8] = include_bytes!("fixtures/v19_g3_world.bin");
+const V20: &[u8] = include_bytes!("fixtures/v20_g3_world.bin");
 
 fn part(id: u32, kind: MechKind) -> MechPart {
     MechPart {
@@ -156,5 +159,101 @@ fn the_version_16_fixture_keeps_its_mech_parts() {
     // Damaged in its mech section: refused.
     for cut in [V16.len() - 1, V16.len() - 60] {
         assert!(Save::from_bytes(&V16[..cut]).is_err(), "cut at {cut}");
+    }
+}
+
+#[test]
+#[ignore = "writes the version 17 fixture"]
+fn write_v17_fixture() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/save/fixtures/v17_g3_world.bin"
+    );
+    std::fs::write(path, mech_scene().to_bytes()).unwrap();
+}
+
+/// Version 17 (ADR-0052): as 16, written after the `SolidCut::Plane`
+/// extent encoding change. The v16 fixture above still reads (its
+/// reference is re-saved in today's format); this one pins a save as
+/// v17 writes it.
+#[test]
+fn the_version_17_fixture_keeps_its_mech_parts() {
+    let save = super::decoded::reads_as_before("v17_g3_world");
+    assert_eq!(save.mech, mech_scene().mech);
+    for cut in [V17.len() - 1, V17.len() - 60] {
+        assert!(Save::from_bytes(&V17[..cut]).is_err(), "cut at {cut}");
+    }
+}
+
+#[test]
+#[ignore = "writes the version 20 fixture (the v19 scene plus one solid carrying an external bond)"]
+fn write_v20_fixture() {
+    use crate::solid::{Bond, BondEnd, FaceSurface, SolidBase, SolidBody};
+    let mut save = Save::from_bytes(V19G3).expect("v19 reads");
+    let id = save.entities.first().expect("a body to carry the solid").0;
+    let mut spec = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::splat(0.1),
+            surface: FaceSurface::CutWood,
+        },
+        "spruce_green",
+        800.0,
+        Some(DVec3::Z),
+    )
+    .spec();
+    spec.external = vec![Bond {
+        a: BondEnd::Cell(0),
+        b: BondEnd::Ground,
+        area: 0.02,
+        normal: DVec3::NEG_Z,
+        centroid: DVec3::new(0.0, 0.0, -1.0),
+        t_peak: 30e6,
+        g_c: 9_000.0,
+        damage: 0.0,
+        slip: DVec3::ZERO,
+    }];
+    save.solids.bodies.push((id, spec));
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/save/fixtures/v20_g3_world.bin"
+    );
+    std::fs::write(path, save.to_bytes()).unwrap();
+}
+
+/// Version 20 (ADR-0059): as 19, each `SOLI` spec gains trailing external
+/// bonds. This fixture's SOLI section actually carries one (a root bond to
+/// the ground), so the versioned decode path is exercised for real — an
+/// empty-SOLI fixture would prove nothing. Pre-20 fixtures (v18, and g3's
+/// v19 in `v19_tests`) still read through the same reader.
+#[test]
+fn the_version_20_fixture_keeps_its_external_bonds() {
+    use crate::solid::BondEnd;
+    let save = super::decoded::reads_as_before("v20_g3_world");
+    let bonded: Vec<_> = save
+        .solids
+        .bodies
+        .iter()
+        .filter(|(_, s)| !s.external.is_empty())
+        .collect();
+    assert!(
+        save.solids
+            .standing
+            .iter()
+            .all(|(_, s)| s.external.is_empty()),
+        "the fixture's bond rides a dynamic body, not a standing stem"
+    );
+    assert_eq!(
+        bonded.len(),
+        1,
+        "exactly one solid carries an external bond"
+    );
+    let bond = &bonded[0].1.external[0];
+    assert_eq!(bond.a, BondEnd::Cell(0));
+    assert_eq!(bond.b, BondEnd::Ground);
+    assert!((bond.area - 0.02).abs() < 1e-12, "area {}", bond.area);
+    assert_eq!(bond.t_peak, 30e6);
+    assert_eq!(bond.g_c, 9_000.0);
+    for cut in [V20.len() - 1, V20.len() - 60] {
+        assert!(Save::from_bytes(&V20[..cut]).is_err(), "cut at {cut}");
     }
 }

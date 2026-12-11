@@ -155,6 +155,8 @@ fn a_hexagonal_prism_tips_over_its_lower_edge() {
 #[test]
 fn a_heap_of_rocks_settles_without_gaining_energy() {
     let mut world = World::new(DT);
+    world.static_friction = 0.6;
+    world.static_restitution = 0.5;
     world.statics.push(StaticShape::Plane {
         normal: DVec3::Y,
         offset: 0.0,
@@ -172,6 +174,7 @@ fn a_heap_of_rocks_settles_without_gaining_energy() {
         rock.structure.orientation[0] = rotation(DVec3::new(next(), next(), next()), 3.0 * next());
         rock.surface = surface::Surface::ROCK;
         rock.friction = 0.7;
+        rock.restitution = 0.2;
         world.add(rock);
     }
     // The energy is measured from where they start; the scale of what goes on is the

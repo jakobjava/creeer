@@ -1,9 +1,11 @@
 use crate::chunk::ChunkKey;
+use crate::edits::{Brush, Edit};
 use crate::elevation::fibonacci_sphere;
 use crate::stream::{StreamSettings, Streamer, Update};
 use crate::{Planet, Terrain};
 use creeer_math::glam::DVec3;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 fn terrain() -> Arc<Terrain> {
@@ -123,6 +125,82 @@ fn streaming_settles_on_a_consistent_level_of_detail() {
     }
     let points = surface_points(&terrain, ground, 50_000.0);
     assert!(covered(&draw, &points) > 0.99, "surface not covered");
+}
+
+/// An edit applied while its chunk is being built must not be lost: the result built
+/// across the edit is stale on arrival and the chunk is built again, so what is drawn
+/// matches what is collided with. (The edit here lands inside the build itself, the
+/// deterministic stand-in for the main thread editing during a worker's build.)
+#[test]
+fn a_chunk_built_across_an_edit_is_built_again() {
+    let terrain = terrain();
+    let up = DVec3::new(0.2, 0.9, -0.4).normalize();
+    let ground = up * (terrain.planet().datum.radius(up) + terrain.surface_height(up));
+    let camera = ground + up * 10.0;
+    let target = ChunkKey::containing(ground, 0);
+    let probe = ground + up * 1.0;
+    let granite = terrain
+        .planet()
+        .geology
+        .rocks
+        .rock("granite")
+        .expect("granite");
+    let edited = Arc::new(AtomicBool::new(false));
+    let builds = Arc::new(AtomicUsize::new(0));
+    let (edited2, builds2) = (Arc::clone(&edited), Arc::clone(&builds));
+    let settings = StreamSettings {
+        cache: 100_000,
+        ..StreamSettings::default()
+    };
+    let mut s = Streamer::new(
+        Arc::clone(&terrain),
+        settings,
+        move |t: &Terrain, key: ChunkKey| {
+            if key == target {
+                builds2.fetch_add(1, Ordering::SeqCst);
+                if !edited2.swap(true, Ordering::SeqCst) {
+                    // The main thread's edit, landing mid-build.
+                    t.edit(Edit::Fill(
+                        Brush::Sphere {
+                            center: probe,
+                            radius: 3.0,
+                        },
+                        granite,
+                    ));
+                }
+            }
+            // 1 once the fill is there (a point in solid rock), else 0.
+            t.mesh_chunk(key)
+                .map(|_| usize::from(t.density(probe) < 0.0))
+        },
+    );
+    let mut last = 0;
+    let start = Instant::now();
+    loop {
+        let update = s.update(camera);
+        for &(key, ref data) in &update.ready {
+            if key == target {
+                last = **data;
+            }
+        }
+        if s.outstanding() == 0
+            && update.ready.is_empty()
+            && start.elapsed() > Duration::from_millis(50)
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "does not settle"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        builds.load(Ordering::SeqCst) >= 2,
+        "the chunk built across the edit was not built again ({} builds)",
+        builds.load(Ordering::SeqCst)
+    );
+    assert_eq!(last, 1, "the rebuilt chunk does not show the fill");
 }
 
 #[test]
