@@ -192,13 +192,14 @@ pub(super) fn step(
         for c in &mut cm {
             c.solve_normal(&mut tb);
         }
-        // That pass may have lowered `jn` under friction solved against the old one:
-        // clamp friction to the new cap, then solve the joints once more, so the
-        // substep's velocity solve ends consistent in contacts and joints alike
-        // (not normal-last, joints-broken).
-        for c in &mut cm {
-            c.clamp_friction(&mut tb);
-        }
+        // Solve the joints once more after that pass, so the substep's velocity
+        // solve ends consistent in joints as well as contacts (not normal-last,
+        // joints-broken). Friction is deliberately not re-clamped to the lowered
+        // `jn` here: measured 2026-12-11, enforcing the cap after the final normal
+        // pass applies the undo as a tick-end velocity a resting pole across a
+        // trench then carries (0.07 m/s of creep where it lay still; re-solving
+        // friction instead gave 0.06-0.15 m/s). A coupled contact+joint block solve
+        // is the proper fix; see docs/future-improvements.md.
         for j in &mut jts {
             j.solve_vel(&mut tb, h);
         }

@@ -312,29 +312,6 @@ impl TgsContact {
         }
     }
 
-    /// Clamps the friction impulse to the cap of the current normal impulse, applying
-    /// the difference: the final normal pass may have lowered `jn` under friction
-    /// solved against the old one, which would leave it over its Coulomb cap.
-    pub fn clamp_friction(&mut self, tb: &mut [TgsBody]) {
-        if self.friction <= 0.0 {
-            return;
-        }
-        let max_f = self.friction * self.jn;
-        let len2 = self.jt1 * self.jt1 + self.jt2 * self.jt2;
-        if len2 <= max_f * max_f || len2 == 0.0 {
-            return;
-        }
-        let scale = max_f / len2.sqrt();
-        let (old1, old2) = (self.jt1, self.jt2);
-        self.jt1 *= scale;
-        self.jt2 *= scale;
-        let imp = self.t1 * (self.jt1 - old1) + self.t2 * (self.jt2 - old2);
-        tb[self.a].apply_impulse(imp, self.arm_a);
-        if let Some(b) = self.b {
-            tb[b].apply_impulse(-imp, self.arm_b);
-        }
-    }
-
     pub fn solve_pos(&self, tb: &mut [TgsBody]) {
         let (arm_a, arm_b, gap) = self.geometry(tb);
         if gap >= -POS_SLOP {

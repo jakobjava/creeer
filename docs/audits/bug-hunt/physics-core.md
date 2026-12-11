@@ -545,7 +545,12 @@ that criterion despite their severity):
   summed per bucket on write-back (one entry per key, sorted).
 - #14 SKIPPED — Verification verdict UNREACHABLE (production ranges stay within
   (−2.4, 2.5); substeps cannot jump the branch); not fixed.
-- #15 FIXED b99284f — After the final normal pass friction is clamped to the new cap and
-  the joints re-solved once; after pose/position sweeps joint point velocities are
-  projected (block solve + per-joint projection, as the pure-joint RATTLE path does).
+- #15 FIXED (joint halves) b99284f, friction clamp rejected after the g3 merge — After
+  the final normal pass the joints are re-solved once; after pose/position sweeps
+  joint point velocities are projected (block solve + per-joint projection, as the
+  pure-joint RATTLE path does). The friction clamp to the lowered cap tried in
+  b99284f was removed after the merge: it left a resting pole across a trench
+  creeping at 0.07 m/s (re-solving friction instead: 0.06-0.15 m/s), failing
+  `two_poles_carried_and_laid_across_a_gap`; the coupled block solve that would
+  hold all three is recorded in docs/future-improvements.md.
 - Planet hash pin updated in 327a0f5 for the corrected TGS physics (same hash every run).
