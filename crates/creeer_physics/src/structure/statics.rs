@@ -7,12 +7,16 @@
 //!   (∝ 1/β²) vanish and only elastic energy and external work remain.
 
 use super::Structure;
+use super::element::MEASURES;
 use super::solver::{ImplicitSolver, Refactoring, Scheme};
 use crate::sparse::{Cholesky, NotPositiveDefinite};
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 
 /// Small-deformation equilibrium: returns the displacement and the rotation vector of every
-/// node, without changing the structure.
+/// node, without changing the structure. A member's measures at rest are its initial strain
+/// (`−plastic −thermal`), whose internal force belongs on the right-hand side:
+/// `K·u = f_ext − Σ BᵀK·s_rest`, so a heated or plastically set member stands displaced
+/// under no load, as it does dynamically.
 ///
 /// # Errors
 /// If the structure is a mechanism (it can move without deforming, e.g. not supported).
@@ -33,6 +37,24 @@ pub fn linear(s: &Structure) -> Result<(Vec<DVec3>, Vec<DVec3>), NotPositiveDefi
         })
         .chain((0..n).map(|i| s.torque[i] * s.free_rotation[i]))
         .collect();
+    // The initial-strain force at rest: each element's elastic measures there
+    // (`kinematics` at the rest shape already reads `−plastic −thermal`), through its
+    // stiffness and gradients, masked to the free axes as the external loads are.
+    let mut init = vec![DVec3::ZERO; 2 * n];
+    for e in &s.elements {
+        let (rest_s, g) = e.kinematics(s.rest[e.a], DMat3::IDENTITY, s.rest[e.b], DMat3::IDENTITY);
+        let force = e.stiffness.apply(&rest_s);
+        for group in 0..4 {
+            let mut v = DVec3::ZERO;
+            for m in 0..MEASURES {
+                v += g[m][group] * force[m];
+            }
+            init[s.block(e.a, e.b, group)] += v;
+        }
+    }
+    for i in 0..2 * n {
+        f[i] -= init[i] * s.block_mask(i);
+    }
     chol.solve(&mut f);
     let rotations = f.split_off(n);
     Ok((f, rotations))

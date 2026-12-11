@@ -10,6 +10,7 @@ use creeer_sim::planet_gravity;
 use creeer_sim::powerhouse::Powerhouse;
 use creeer_sim::save::{ParkedBody, Save, SavedMachine};
 use creeer_terrain::Terrain;
+use creeer_terrain::edits::{Edit, Edits};
 use std::sync::Arc;
 
 /// Tags a world's fixed geometry with its ground surface values from pack data
@@ -40,7 +41,18 @@ impl ServerWorld {
     /// The world a save holds, on `terrain` (its planet's; the save's edits replace its own).
     pub fn from_save(data: Arc<Data>, save: Save, terrain: Arc<Terrain>) -> Self {
         let water = save.water.clone();
-        terrain.set_edits(save.edits);
+        // Fills naming a rock this planet does not have (a poisoned or foreign save) are
+        // dropped before they can crash a blow: a save's pits carry no brush indices
+        // (below, `Pit::new`), so the rebuilt log leaves nothing dangling.
+        let rocks = terrain.planet().geology.rocks.rocks.len();
+        let mut edits = Edits::default();
+        for edit in save.edits.log() {
+            let unknown_fill = matches!(edit, Edit::Fill(_, rock) if usize::from(*rock) >= rocks);
+            if !unknown_fill {
+                edits.push(*edit);
+            }
+        }
+        terrain.set_edits(edits);
         let mut world = save.world;
         if world.planet.is_none() {
             // A version 1 save: no world was saved with it. `with` tags the

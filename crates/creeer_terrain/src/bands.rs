@@ -61,8 +61,14 @@ impl<'a> Bands<'a> {
     /// far thicker than the soil); below it (a wall dug into the ground), the rock at its depth.
     /// (Whether a vertex lay within half a cell of a dig brush decided it before: on a dug rim,
     /// neighbours flipped between soil and rock, a sawtooth of colour; G1.3c.)
+    /// A fill's rock at `p`, if it names a rock this planet has (see `Terrain::rock_at`).
+    fn fill(&self, p: DVec3) -> Option<u16> {
+        Edits::material(&self.edits, p, self.tolerance)
+            .filter(|rock| usize::from(*rock) < self.geology.rocks.rocks.len())
+    }
+
     pub fn rock(&mut self, p: DVec3) -> u16 {
-        if let Some(rock) = Edits::material(&self.edits, p, self.tolerance) {
+        if let Some(rock) = self.fill(p) {
             return rock;
         }
         let up = p.normalize();
@@ -84,7 +90,7 @@ impl<'a> Bands<'a> {
     /// the share of it to blend in (from 0 a cell away to ½ at the edge, so the two sides meet
     /// in the same colour). `None` elsewhere: on natural ground, in a fill, away from edges.
     pub fn beyond(&mut self, p: DVec3, rock: u16) -> Option<(u16, f32)> {
-        if self.edits.is_empty() || Edits::material(&self.edits, p, self.tolerance).is_some() {
+        if self.edits.is_empty() || self.fill(p).is_some() {
             return None;
         }
         let up = p.normalize();

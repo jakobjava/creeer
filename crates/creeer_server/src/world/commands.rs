@@ -210,7 +210,8 @@ impl ServerWorld {
                 };
                 let (lo, hi) = edit.brush().bounds();
                 within((lo + hi) * 0.5)?;
-                check(edit)?;
+                let rocks = self.terrain.planet().geology.rocks.rocks.len();
+                check(edit, rocks)?;
                 self.terrain.edit(*edit);
                 // Bodies resting on removed ground must fall.
                 self.world
@@ -233,13 +234,24 @@ impl ServerWorld {
     }
 }
 
-/// Whether an edit is one a tool makes.
-fn check(edit: &Edit) -> Result<(), String> {
+/// Whether an edit is one a tool makes, filling a rock this planet has (`rocks` of them):
+/// an unknown rock id would crash every later blow dug into the fill.
+fn check(edit: &Edit, rocks: usize) -> Result<(), String> {
+    if let Edit::Fill(_, rock) = edit
+        && usize::from(*rock) >= rocks
+    {
+        return Err("a fill of a rock this planet does not have".into());
+    }
     match *edit.brush() {
-        Brush::Sphere { center, radius } if center.is_finite() && radius <= MOST_BRUSH => Ok(()),
+        Brush::Sphere { center, radius }
+            if center.is_finite() && radius > 0.0 && radius <= MOST_BRUSH =>
+        {
+            Ok(())
+        }
         Brush::Capsule { a, b, radius }
             if a.is_finite()
                 && b.is_finite()
+                && radius > 0.0
                 && radius <= MOST_BRUSH
                 && (b - a).length() <= MOST_TUNNEL =>
         {
