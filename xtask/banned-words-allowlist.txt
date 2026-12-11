@@ -40,8 +40,8 @@ crates/creeer_server/src/world.rs:felling
 crates/creeer_server/src/world/building_parts.rs:bucks
 crates/creeer_server/src/world/building_parts.rs:limbing
 crates/creeer_server/src/world/carry_tests.rs:fell
-crates/creeer_server/src/world/contact_work.rs:chop
-crates/creeer_server/src/world/contact_work.rs:fell
+crates/creeer_server/src/world/contact_standing.rs:chop
+crates/creeer_server/src/world/contact_standing.rs:fell
 crates/creeer_server/src/world/contact_work.rs:try_limb_or_buck_crowned
 crates/creeer_server/src/world/contact_work_tests.rs:felled_limbed_log_cleaves_along_grain_into_two_solid_halves
 crates/creeer_server/src/world/contact_work_tests.rs:feller

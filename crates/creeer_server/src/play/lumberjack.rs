@@ -7,7 +7,7 @@
 use super::Play;
 use super::record::Act;
 use super::scenes::world;
-use super::work::{apart, at, towards};
+use super::work::{apart, towards};
 use crate::ServerWorld;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Command;
@@ -109,15 +109,50 @@ fn felling(play: &Play, k: usize, t: &Standing, me: DVec3, mine: bool) -> Act {
 
 /// To the felled trunk `id`, and a blow on its middle every cycle.
 fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, mine: bool) -> Act {
-    let Some(there) = at(play, id) else {
-        return Act::default();
+    // Aim at the trunk's middle as drawn: its skeleton centreline at mid-span (the hull
+    // bows away from the straight axis a vertical ray through the body centre can miss).
+    let there = {
+        let w = &play.server.world;
+        let Some(part) = w.part_record(id) else {
+            return Act::default();
+        };
+        let Some(tree) = w.forest().and_then(|f| f.grow_part(&part)) else {
+            return Act::default();
+        };
+        let Some(i) = w.index(id) else {
+            return Act::default();
+        };
+        let s = &w.world.bodies[i].structure;
+        let (_, centre, _) = tree.part_mass(&part);
+        // The centreline point nearest the player: walking to mid-span ends against the
+        // trunk's side metres short (the prediction walks through where the server stops).
+        let mut best: Option<(f64, DVec3)> = None;
+        let mut z = part.from;
+        while z <= part.to {
+            let p = s.position[0] + s.orientation[0] * (tree.centreline_at(z) - centre);
+            let d = (p - me).length_squared();
+            if best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, p));
+            }
+            z += 0.5;
+        }
+        best.expect("span sampled").1
     };
-    let mut act = Act::walk(towards(me, there, 1.2));
+    // Stand beside the trunk at its middle (walking at the axis point itself ends against
+    // the trunk's side metres short, the prediction walking through where the server stops).
+    let side0 = (me - there)
+        .reject_from(there.normalize())
+        .normalize_or(DVec3::X);
+    let mut act = Act::walk(towards(me, there + side0 * 1.3, 0.25));
     if mine && apart(me, there) < 1.6 {
         let client = play.client(k);
-        let up = there.normalize();
+        // Aim horizontally at the centreline point from the avatar's side: a vertical ray
+        // runs along a trunk leaning on its stump, never meeting its side.
+        let side = (there - me)
+            .reject_from(me.normalize())
+            .normalize_or(DVec3::X);
         if let Some(a) = client
-            .aim(there + up * 3.0, -up, 5.0)
+            .aim(there + side * 2.5, -side, 5.0)
             .filter(|a| a.body == Some(id))
         {
             act.commands.push(client.strike_command(a));

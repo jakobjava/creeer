@@ -192,40 +192,64 @@ fn wind_overrides_the_notch_on_a_balanced_hinge() {
 }
 
 #[test]
-fn the_spine_bow_in_stem_local_frame_matches_the_world_spine() {
-    // The frame contract `load_at` rests on: a point of the world spine, brought into the
-    // leaned stem frame, sits exactly on the bow `bow_max` promises (and the lean tilt's
-    // magnitude is the tangent of `mesh_lean`'s angle).
+fn the_skeleton_centreline_is_the_bow_the_load_carries() {
+    // The frame contract `load_at` rests on, on the one skeleton (ADR-0046 addendum
+    // 2026-12-10; replaces the old world_spine/bow_max pair): a grown tree's bow is its
+    // scaled centreline's offset at mid-height, its centreline stands on the axis at the
+    // base, and the lean tilt's magnitude is the tangent of `mesh_lean`'s angle.
     use super::spine;
     let (forest, _) = forest();
     let spruce = &forest.species[0];
     for seed in [3u64, 12345, 987654321] {
-        let leaned = spine::leaned_stem_turn(
-            creeer_math::glam::DQuat::IDENTITY,
-            seed,
-            spruce.form.trunk_curve,
+        let tree = Tree::grow(spruce, seed, 0.3);
+        let mid = tree.centreline_at(tree.height * 0.5);
+        assert!(
+            (mid.truncate() - tree.bow).length() < 1e-9,
+            "seed {seed}: centreline {} vs bow {}",
+            mid.truncate(),
+            tree.bow
         );
-        let bow = spine::bow_max(seed, spruce.form.trunk_curve, spruce.height_at(0.3));
-        for z in [0.5, 5.0, 12.5, 24.0] {
-            let world = spine::world_spine(
-                DVec3::ZERO,
-                creeer_math::glam::DQuat::IDENTITY,
-                spruce,
-                0.3,
-                seed,
-                z,
-            );
-            let local = leaned.conjugate() * world;
-            #[allow(clippy::cast_precision_loss)]
-            let expect =
-                bow * creeer_math::det::sin(std::f64::consts::PI * z / spruce.height_at(0.3));
-            assert!(
-                (local.truncate() - expect).length() < 1e-9,
-                "seed {seed} z {z}: {} vs {expect}",
-                local.truncate()
-            );
-            assert!((local.z - z).abs() < 1e-9, "along the stem: {}", local.z);
-        }
+        // At the buried first ring (u = 0) the centreline is exactly on the axis; at the
+        // ground (z = 0, interpolated towards the 4 cm ring) the gnarl wiggle, proportional
+        // to u, is under 5 mm.
+        let buried = tree.centreline_at(-0.45);
+        assert!(
+            buried.truncate().length() < 1e-12,
+            "seed {seed}: centreline at the buried ring {}",
+            buried.truncate()
+        );
+        let foot = tree.centreline_at(0.0);
+        assert!(
+            foot.truncate().length() < 0.005,
+            "seed {seed}: centreline at the base {}",
+            foot.truncate()
+        );
+        assert!((foot.z).abs() < 1e-9, "along the stem: {}", foot.z);
+        // The bow's shape, against the skeleton spine law itself (sin(πu) + 0.28u²,
+        // `skeleton_grow::spine_at`) rather than the mid-height definition alone:
+        // offsets at quarter heights share one direction (the gnarl wiggle is a small
+        // perpendicular perturbation on spruce) and follow the law's ratios.
+        let q1 = tree.centreline_at(tree.height * 0.25).truncate();
+        let q3 = tree.centreline_at(tree.height * 0.75).truncate();
+        let shape = |u: f64| creeer_math::det::sin(std::f64::consts::PI * u) + 0.28 * u * u;
+        let (m1, m2, m3) = (q1.length(), mid.truncate().length(), q3.length());
+        assert!(m1 > 0.01, "seed {seed}: quarter bow {m1}");
+        assert!(
+            (m2 / m1 - shape(0.5) / shape(0.25)).abs() < 0.35,
+            "seed {seed}: mid/quarter bow ratio {} vs law {}",
+            m2 / m1,
+            shape(0.5) / shape(0.25)
+        );
+        assert!(
+            (m3 / m1 - shape(0.75) / shape(0.25)).abs() < 0.3,
+            "seed {seed}: three-quarter/quarter bow ratio {} vs law {}",
+            m3 / m1,
+            shape(0.75) / shape(0.25)
+        );
+        assert!(
+            q1.normalize().dot(q3.normalize()) > 0.85,
+            "seed {seed}: bow direction steady {q1} vs {q3}"
+        );
         // The lean angles themselves (`mesh_lean`'s two rotations), turned through
         // `gravity_tilt`'s frame change by hand: tilt = (−tan b, −tan a / cos b).
         let tilt = spine::gravity_tilt(seed, spruce.form.trunk_curve);

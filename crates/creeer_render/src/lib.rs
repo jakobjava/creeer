@@ -10,7 +10,6 @@ pub mod cover;
 pub mod debug_lines;
 pub mod extrude;
 pub mod extrude_shapes;
-pub mod foliage;
 pub mod ground_pattern;
 mod half;
 pub mod heatmap;
@@ -24,10 +23,8 @@ mod shadow;
 mod shadow_filter;
 pub mod skin;
 pub mod terrain;
-mod tree_boughs;
 pub mod tree_foliage;
 pub mod tree_mesh;
-mod tree_skeleton;
 pub mod vertex;
 
 pub use atmosphere::{Atmosphere, SeaSurface, Sky};

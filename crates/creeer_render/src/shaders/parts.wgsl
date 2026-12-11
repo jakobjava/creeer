@@ -10,6 +10,7 @@ const GRAIN_ROUND: u32 = 1u;
 const GRAIN_SAWN: u32 = 2u;
 const GRAIN_BARK: u32 = 3u;
 const GRAIN_LEAVES: u32 = 5u;
+const GRAIN_END: u32 = 11u;
 
 // Bark's furrows: across the stem (per metre) and along it, and its plates' breaks.
 const FURROWS: f32 = 28.0;
@@ -40,18 +41,52 @@ fn pith_of(seed: f32, section: vec2<f32>) -> vec2<f32> {
 }
 
 /// The Wood pattern's brightness at `p` (across, across, along; m) with the pith at `pith`: the
-/// models' soft streaks and wandering grain lines, the lines here the rings' crests.
-fn solid_wood(p: vec3<f32>, pith: vec2<f32>, footprint: f32, seed: f32) -> f32 {
+/// models' soft streaks and wandering grain lines, the lines here the rings' crests (`lines`
+/// rings per metre, `wander_amt` in rings: an end face wants little wander, a split face's
+/// long fibres more).
+fn solid_wood(p: vec3<f32>, pith: vec2<f32>, footprint: f32, seed: f32, lines: f32, wander_amt: f32) -> f32 {
     let c = p.xy - pith;
     let shift = vec3<f32>(seed * 17.0, seed * 29.0, seed * 7.0);
     let streaks = fbm(vec3<f32>(c * 60.0, p.z * 8.0) + shift, 5u, footprint * 60.0);
     let wander = fbm(vec3<f32>(c * 12.0, p.z * 0.5) + shift + 1.7, 3u, footprint * 12.0)
-        * GRAIN_WANDER;
-    let crest = sin((length(c) * GRAIN_LINES + wander) * 6.2831853);
+        * wander_amt;
+    let crest = sin((length(c) * lines + wander) * 6.2831853);
     let strength = fbm(vec3<f32>(c * 20.0, p.z) + shift + 3.1, 2u, footprint * 20.0) * 1.6;
-    let seen = 1.0 - smoothstep(0.25, 0.5, footprint * GRAIN_LINES);
-    let lines = mix(0.07, smoothstep(0.75, 1.0, crest) * strength, seen);
-    return 0.92 + 0.16 * streaks - 0.28 * lines;
+    let seen = select(1.0 - smoothstep(0.25, 0.5, footprint * lines), 0.0, lines <= 0.0);
+    let ring_lines = mix(0.07, smoothstep(0.75, 1.0, crest) * strength, seen);
+    return 0.92 + 0.16 * streaks - 0.28 * ring_lines;
+}
+
+/// Real end grain (ADR-0046 addendum, one-tree-look) at `p` (across, across, along; m) for a
+/// stem cut face: growth rings about the pith (`at.grain`, m) at `lines` rings per metre (one
+/// over the species' ring width — a spruce's ~1.8 mm, an oak's ~1.6 mm), light earlywood with
+/// a thin dark latewood band closing each year, darker heartwood inside `heart_r`, paler
+/// sapwood out to `heart_r + sap_t`, and the bark ring at the edge. A split face (normal
+/// across the grain) shows long grain instead: the same rings' cylinders sliced lengthways
+/// (fibres along the stem), with the same heart/sap/bark zoning by radius. `end_params` is
+/// (heart_r, sap_t, bark_t) in metres, unpacked by the vertex shader from the vertex bytes.
+fn end_grain(p: vec3<f32>, at: Place, lines: f32, end_params: vec3<f32>, seed: f32) -> f32 {
+    let heart_r = end_params.x;
+    let sap_t = end_params.y;
+    let bark_t = end_params.z;
+    let c = p.xy - at.grain;
+    let r = length(c);
+    let heart = 1.0 - smoothstep(heart_r - 0.003, heart_r + 0.003, r);
+    let bark_ring = smoothstep(heart_r + sap_t - bark_t, heart_r + sap_t - bark_t * 0.35, r);
+    let zone = mix(1.06, 0.80, heart) * mix(1.0, 0.40, bark_ring);
+    // End face: clean concentric years, barely wandering.
+    let wander = fbm(vec3<f32>(p.xy * 7.0, p.z * 0.7) + seed * 13.0, 3u, at.footprint * 7.0) * 0.12;
+    let fr = fract(r * lines + wander);
+    let late = smoothstep(0.70, 0.88, fr) * (1.0 - smoothstep(0.90, 1.0, fr) * 0.4);
+    var end_b = mix(1.05, 0.68, late);
+    end_b *= 0.95 + 0.10 * fbm(vec3<f32>(p.xy * 110.0, p.z * 36.0) + seed * 7.0, 2u, at.footprint * 110.0);
+    end_b *= zone;
+    let seen = 1.0 - smoothstep(0.30, 0.60, at.footprint * lines);
+    end_b = mix(0.98, end_b, seen);
+    // Split face: long fibres along the grain, zoned the same way by radius.
+    let long_b = solid_wood(p, at.grain, at.footprint, seed, lines, 2.5) * zone;
+    let endness = smoothstep(0.45, 0.80, abs(at.normal.y));
+    return mix(long_b, end_b, endness);
 }
 
 /// Bark's brightness at `p` (across, across, along; m): ridged vertical fissures + scaly plate
@@ -87,7 +122,7 @@ fn marks_at(p: vec3<f32>, footprint: f32, seed: f32) -> f32 {
 
 /// A part's pattern and marks at `local`: `part` is its grain, axis, seed and marks token (as
 /// `vs_main` gives it), `scale` its instance's size along its axes.
-fn part_pattern(token: Token, part: vec4<f32>, scale: vec3<f32>, at: Place) -> vec2<f32> {
+fn part_pattern(token: Token, part: vec4<f32>, scale: vec3<f32>, at: Place, end_params: vec3<f32>) -> vec2<f32> {
     let grain = u32(part.x);
     if token.pattern != PATTERN_WOOD {
         return vec2<f32>(pattern_of(token.pattern, at), 0.0);
@@ -99,12 +134,20 @@ fn part_pattern(token: Token, part: vec4<f32>, scale: vec3<f32>, at: Place) -> v
             let marked = select(0.0, marks_at(p, at.footprint, part.z), part.w >= 0.0);
             return vec2<f32>(bark(p, at.footprint, part.z), marked);
         }
+        case GRAIN_END: {
+            // part.z carries the ring frequency (rings/m), unpacked in the vertex shader.
+            return vec2<f32>(end_grain(p, at, part.z, end_params, dot(at.grain, vec2<f32>(3.7, 9.1))), 0.0);
+        }
         case GRAIN_SAWN: {
             let section = in_wood(scale, axis).xy;
-            return vec2<f32>(solid_wood(p, pith_of(part.z, section), at.footprint, part.z), 0.0);
+            return vec2<f32>(solid_wood(p, pith_of(part.z, section), at.footprint, part.z, GRAIN_LINES, GRAIN_WANDER), 0.0);
         }
         default: {
-            return vec2<f32>(solid_wood(p, vec2<f32>(0.0), at.footprint, part.z), 0.0);
+            // A round part's end (a log cap) rings about its axis with little wander; its
+            // side keeps the wandering long grain.
+            let end_face = abs(at.normal.y) > 0.65;
+            let wander = select(GRAIN_WANDER, 0.5, end_face);
+            return vec2<f32>(solid_wood(p, vec2<f32>(0.0), at.footprint, part.z, GRAIN_LINES, wander), 0.0);
         }
     }
 }

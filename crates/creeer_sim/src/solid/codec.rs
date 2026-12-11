@@ -345,6 +345,10 @@ pub struct SolidSpec {
     pub density: f64,
     pub grain: Option<creeer_math::glam::DVec3>,
     pub revision: u32,
+    /// The stem's pith axis (body-local points, index-aligned with a recipe's rings;
+    /// empty for non-stems and for shapes decoded from pre-pith saves, whose axis
+    /// `from_spec` derives from the recipe rings when there is one).
+    pub pith: Vec<creeer_math::glam::DVec3>,
     pub external: Vec<super::Bond>,
 }
 
@@ -358,12 +362,13 @@ impl SolidBody {
             grain: self.grain,
             revision: self.revision,
             external: self.external.clone(),
+            pith: self.pith.clone(),
         }
     }
 
     /// Reconstructs a solid from its current-shape specification.
     pub fn from_spec(spec: SolidSpec) -> Self {
-        Self {
+        let mut solid = Self {
             shape: spec.shape,
             material: spec.material,
             density: spec.density,
@@ -372,6 +377,15 @@ impl SolidBody {
             external: spec.external,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
+            pith: spec.pith,
+        };
+        // A pre-pith payload (a v18/v20 save) carries no axis: derive a recipe stem's
+        // from its rings (the grown eccentricity is lost on those saves only).
+        if solid.pith.is_empty()
+            && let Shape::Recipe(SolidBase::CurvedStem { rings, .. }) = &solid.shape
+        {
+            solid.pith = rings.iter().map(|r| r.center).collect();
         }
+        solid
     }
 }

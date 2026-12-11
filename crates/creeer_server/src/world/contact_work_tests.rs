@@ -275,16 +275,23 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
         wait(&mut w, ada, 120);
     }
     // Measure along the notch's own azimuth in stem-local space (the tree's
-    // yaw is arbitrary, so world east is not local +X).
+    // yaw is arbitrary, so world east is not local +X), from the uncut solid's
+    // own surface on the same ray (the stem's true surface is its centreline
+    // radius, flare included — deeper than the analytic radius `r`).
+    let uncut = super::spawn::standing_stem_solid(&tree, "spruce_green", 0.7, None);
     let measure = |solid: &creeer_sim::solid::SolidBody, azimuth: f64| -> f64 {
         let dir = DVec3::new(
             creeer_math::det::cos(azimuth),
             creeer_math::det::sin(azimuth),
             0.0,
         );
+        let origin = DVec3::new(0.0, 0.0, 0.7) + dir * (r + 0.6);
+        let ref_proj = uncut
+            .raycast(origin, -dir, 2.0)
+            .map_or(2.0 * r, |h| h.point.dot(dir));
         solid
-            .raycast(DVec3::new(0.0, 0.0, 0.7) + dir * (r + 0.6), -dir, 2.0)
-            .map_or(2.0 * r, |h| r - h.point.dot(dir))
+            .raycast(origin, -dir, 2.0)
+            .map_or(2.0 * r, |h| ref_proj - h.point.dot(dir))
     };
     let azimuth = w
         .trees

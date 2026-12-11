@@ -196,6 +196,9 @@ pub(crate) fn standing_paint(
         bark_tone: 0.5,
         height: trunk_height_mode(species, standing.dbh, standing.seed),
         cut_token: wood.then(|| token_index(CUT_TOKEN)).flatten(),
+        ring_width_m: species.growth.ring_width as f32,
+        sapwood_m: species.growth.sapwood as f32,
+        bark_m: species.growth.bark as f32,
         bark_material,
         bark_heat: Some(SURROUNDINGS),
         cut_material,
@@ -210,6 +213,7 @@ pub(crate) fn standing_paint(
 /// `entity << 20`, bark span salt 32 in `tree_draw::felled_stem`), so bucking or limbing it
 /// does not repaint it; a nameless wooden piece keeps the plain bark colour and gains the
 /// log-end cut token; anything else is plain in its matter colour, carried in sRGB once.
+#[allow(clippy::cast_possible_truncation)]
 pub(crate) fn entity_paint(
     id: EntityId,
     solid: &SolidBody,
@@ -231,6 +235,9 @@ pub(crate) fn entity_paint(
             bark_tone: tone,
             height: HeightMode::Flat,
             cut_token: token_index(CUT_TOKEN),
+            ring_width_m: species.growth.ring_width as f32,
+            sapwood_m: species.growth.sapwood as f32,
+            bark_m: species.growth.bark as f32,
             bark_material: Material::tree(seed, 1.0, variation),
             bark_heat: Some(SURROUNDINGS),
             cut_material: Material::part(tone, seed, 1.0),
@@ -247,6 +254,9 @@ pub(crate) fn entity_paint(
         bark_tone: 0.5,
         height: HeightMode::Flat,
         cut_token: wood.then(|| token_index(CUT_TOKEN)).flatten(),
+        ring_width_m: 0.0018,
+        sapwood_m: 0.09,
+        bark_m: 0.008,
         bark_material,
         bark_heat: None,
         cut_material: if wood {

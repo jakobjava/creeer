@@ -77,7 +77,14 @@ impl ServerWorld {
         Some((encode_solid(solid), solid.revision, colour))
     }
 
+    /// Felled part `id`'s span record, if it still is one (promoted solids are not).
+    pub(crate) fn part_record(&self, id: EntityId) -> Option<creeer_sim::trees::Part> {
+        self.trees.parts.get(&id).cloned()
+    }
+
     /// Whether felled part `id` still carries branches (promotion would delete the crown).
+    /// The hand path guards this (`try_limb_or_buck_crowned`); the powered saw must guard
+    /// it too, or promoting the part deletes the crown.
     pub(super) fn has_kept_branches(&self, id: EntityId) -> bool {
         let Some(part) = self.trees.parts.get(&id) else {
             return false;
@@ -142,20 +149,12 @@ impl ServerWorld {
             let tree = forest.grow_part(&part)?;
             let species = &forest.species[usize::from(part.species)];
             let (_, centre, _) = tree.part_mass(&part);
-            let len = (part.to - part.from).max(0.05);
-            // Rings ≤0.6 m apart: taper tracks pi r(z)^2 to <1% mass (H8).
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let segs = ((len / 0.6).ceil().clamp(1.0, 16.0)) as usize;
-            let mut rings = Vec::with_capacity(segs + 1);
-            for k in 0..=segs {
-                #[allow(clippy::cast_precision_loss)]
-                let z = part.from + len * (k as f64 / segs as f64);
-                rings.push(StemRing {
-                    center: DVec3::new(0.0, 0.0, z) - centre,
-                    radius: tree.radius(z).max(0.015),
-                });
-            }
-            let solid = SolidBody::from_base(
+            // The skeleton's centreline rings (bow/flare included), in the part body's frame:
+            // the promoted log is the stem as drawn, not a straightened chord of it. Ring
+            // spacing follows the skeleton's own nodes (≤ ~1 m on the trunk limb).
+            let rings = tree.stem_solid_rings(part.from, part.to.max(part.from + 0.05), centre);
+            let pith = tree.stem_pith_points(part.from, part.to.max(part.from + 0.05), centre);
+            let mut solid = SolidBody::from_base(
                 SolidBase::CurvedStem {
                     rings,
                     sides: STEM_SIDES,
@@ -167,6 +166,7 @@ impl ServerWorld {
                 tree.density,
                 Some(DVec3::Z),
             );
+            solid.pith = pith;
             self.solids
                 .pending
                 .insert(id, (solid.clone(), DQuat::IDENTITY));

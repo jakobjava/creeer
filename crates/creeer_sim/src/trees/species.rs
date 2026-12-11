@@ -94,6 +94,27 @@ pub struct Branching {
 
 pub use super::form::{LeafShape, TreeForm};
 
+/// How a species' wood grows, for its end grain (metres): one year's ring width, the
+/// sapwood band's thickness over the heartwood, and the bark's thickness.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Growth {
+    pub ring_width: f64,
+    pub sapwood: f64,
+    pub bark: f64,
+}
+
+impl Default for Growth {
+    /// A spruce-like default (slow rings, heartwood barely coloured) for packs that omit it.
+    fn default() -> Self {
+        Self {
+            ring_width: 0.0018,
+            sapwood: 0.09,
+            bark: 0.008,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SpeciesDef {
@@ -112,6 +133,8 @@ struct SpeciesDef {
     branch_mass: Biomass,
     foliage_mass: Biomass,
     fresh: f64,
+    #[serde(default)]
+    growth: Growth,
     bark: String,
     leaves: String,
     /// A token drawn over the bark in patches (a birch's dark marks), if any (G2.11).
@@ -163,6 +186,8 @@ pub struct Species {
     pub branch_mass: Biomass,
     pub foliage_mass: Biomass,
     pub fresh: f64,
+    /// Growth-ring width, sapwood thickness and bark thickness (m): its end grain.
+    pub growth: Growth,
     /// Colours (sRGB) of the bark and the foliage, and the tokens they are drawn in.
     pub bark: [u8; 3],
     pub leaves: [u8; 3],
@@ -234,6 +259,9 @@ pub fn load(data: &Data) -> Result<Vec<Species>, String> {
             && positive(s.foliage_mass.k1)
             && positive(s.branch_mass.k2)
             && positive(s.foliage_mass.k2)
+            && (0.0005..=0.012).contains(&s.growth.ring_width)
+            && (0.001..=0.6).contains(&s.growth.sapwood)
+            && (0.001..=0.1).contains(&s.growth.bark)
             && s.fresh >= 1.0
             && s.grows.latitude.0 <= s.grows.latitude.1
             && s.grows.elevation.0 <= s.grows.elevation.1
@@ -266,6 +294,7 @@ pub fn load(data: &Data) -> Result<Vec<Species>, String> {
             branch_mass: s.branch_mass,
             foliage_mass: s.foliage_mass,
             fresh: s.fresh,
+            growth: s.growth,
             bark: colour(&s.bark)?,
             leaves: colour(&s.leaves)?,
             tokens: Tokens {

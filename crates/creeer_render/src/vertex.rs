@@ -63,6 +63,11 @@ pub enum Grain {
     LeafLobed = 9,
     /// Continuous 3D procedural tree bark (fluted trunks, roots, curved boughs) with dither LOD.
     TreeBark = 10,
+    /// A stem solid's cut face with real end grain (`parts.wgsl`): rings about the pith in
+    /// `grain` (canonical across coordinates, m), with ring spacing, heartwood radius,
+    /// sapwood width and bark thickness packed in `detail`/`material` (see
+    /// `MeshVertex::end_grain`). Split faces (normal across the grain) show long grain.
+    EndGrain = 11,
 }
 
 impl Grain {
@@ -181,6 +186,43 @@ impl MeshVertex {
         }
     }
 
+    /// A stem cut-face vertex with end grain in canonical (grain-up) coordinates: `pith`
+    /// (m, across the grain) in `grain`; in `detail`, the sapwood width (bits 0–7, cm), the
+    /// grain id (8–15), the ring frequency (16–23, `(lines/m − 40) / 8`, up to 2080/m —
+    /// past the 2000/m species validation allows) and the heartwood
+    /// radius (24–31, cm); in `material`'s occlusion byte, the bark thickness (cm) — the
+    /// vertex shader unpacks these for `Grain::EndGrain` (`mesh.wgsl`). All metres/cm are
+    /// the wood's own: ring frequency is one over the species' mean ring width.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )] // quantised cm/lines, clamped above
+    pub fn end_grain(
+        position: [f32; 3],
+        normal: [f32; 3],
+        token: u16,
+        pith: [f32; 2],
+        ring_lines_per_m: f32,
+        heart_r_m: f32,
+        sapwood_m: f32,
+        bark_m: f32,
+    ) -> Self {
+        assert!(token < PART, "a token below the part's mark");
+        let cm = |m: f32| (m * 100.0).round().clamp(0.0, 255.0) as u32;
+        let lines_q = ((ring_lines_per_m - 40.0) / 8.0).round().clamp(0.0, 255.0) as u32;
+        Self {
+            position,
+            normal,
+            material: pack_material(PART | token, bark_m * 100.0 / 255.0, 0.0),
+            detail: cm(sapwood_m)
+                | u32::from(Grain::EndGrain as u8) << 8
+                | lines_q << 16
+                | cm(heart_r_m) << 24,
+            grain: pith,
+        }
+    }
+
     /// Alpha-cutout botanical leaf/needle card vertex (`uv` in `[-1, 1] × [0, 1]`).
     pub fn leaf_card(
         position: [f32; 3],
@@ -236,5 +278,32 @@ mod tests {
         let sharp = plain.as_part(5, Grain::Sawn, None);
         assert!(sharp.is_part() && !sharp.is_bevelled());
         assert!(sharp.grain[0] < 0.0, "no marks");
+        // End grain: pith in `grain`, sapwood/heartwood/bark packed cm, ring frequency.
+        let end = MeshVertex::end_grain(
+            [0.0; 3],
+            [0.0, 1.0, 0.0],
+            7,
+            [0.03, -0.02],
+            555.0,
+            0.11,
+            0.04,
+            0.01,
+        );
+        assert!(end.is_part() && !end.is_bevelled());
+        assert_eq!(end.material & 0x7fff, 7);
+        assert_eq!((end.detail >> 8) & 0xff, Grain::EndGrain as u32);
+        assert_eq!(end.detail & 0xff, 4, "sapwood 4 cm");
+        assert_eq!((end.detail >> 24) & 0xff, 11, "heartwood radius 11 cm");
+        assert_eq!(
+            (end.detail >> 16) & 0xff,
+            64,
+            "ring frequency (555 - 40) / 8 = 64"
+        );
+        assert_eq!(
+            (end.material >> 16) & 0xff,
+            1,
+            "bark 1 cm in the occlusion byte"
+        );
+        assert_eq!(end.grain, [0.03, -0.02]);
     }
 }
