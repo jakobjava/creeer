@@ -5,7 +5,7 @@
 
 use super::Connection;
 use creeer_math::glam::DVec3;
-use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
+use creeer_net::entity::{EntityId, Kind, Shape as NetShape, SolidEntity};
 use creeer_physics::world::hull::Hull;
 use creeer_physics::world::ray::ground_ray;
 use creeer_physics::world::shape::Shape;
@@ -39,13 +39,59 @@ pub struct CapturedSwing {
 /// lies within, from its kind's corners alone), and its shape, built the first time a ray
 /// passes within that reach and kept while the entity is what it is (2026-10-28: a felled
 /// part's hull of a few hundred corners took 0.7 ms to build, and every part's was built
-/// anew at every aim, twice a frame: 6 ms a frame beside four felled trees). With the number
-/// built so far.
+/// anew at every aim, twice a frame: 6 ms a frame beside four felled trees). An editable
+/// solid is likewise decoded once: its body kept under a fingerprint of its spec bytes and
+/// revision, so a cut (a new spec) rebuilds it once and a distant solid is culled by the
+/// reach before it is ever decoded (2026-12-11 playtest: every solid decoded on every aim).
+/// With the number built so far.
 #[derive(Debug, Default)]
-pub(crate) struct AimShapes(Mutex<BTreeMap<EntityId, AimShape>>, AtomicU64);
+pub(crate) struct AimShapes(Mutex<BTreeMap<EntityId, AimCached>>, AtomicU64);
 
-/// An entity's reach, and its shape once built (none: one aimed past).
-type AimShape = (f64, Option<Option<Shape>>);
+/// An entity's reach, and its shape once built (none: one aimed past). `fingerprint` is a
+/// solid's spec fingerprint (0 for other kinds, whose change forgets the entry at spawn);
+/// a different fingerprint drops the built shape with it.
+#[derive(Debug)]
+struct AimCached {
+    reach: f64,
+    fingerprint: u64,
+    shape: Option<Option<Shape>>,
+    solid: Option<Option<SolidAim>>,
+}
+
+/// A decoded editable solid for aiming: its exact body, and the bounding sphere about its
+/// pose origin (m) that its local bounds lie within — the cull before its raycast.
+#[derive(Debug)]
+struct SolidAim {
+    body: creeer_sim::solid::SolidBody,
+    radius: f64,
+}
+
+/// A solid spec's fingerprint (FNV over its bytes, mixed with its revision): the same
+/// bytes at a new revision (or new bytes at the same revision) fingerprint differently.
+fn solid_fingerprint(sol: &SolidEntity) -> u64 {
+    let mut h = sol.spec.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    h ^= u64::from(sol.revision).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    h
+}
+
+/// A decoded solid from its spec bytes, with the bounding sphere about its origin (m).
+fn decode_solid(spec: &[u8]) -> Option<SolidAim> {
+    let spec: creeer_sim::solid::codec::SolidSpec =
+        creeer_math::codec::Reader::new(spec).get().ok()?;
+    let body = creeer_sim::solid::SolidBody::from_spec(spec);
+    let (lo, hi) = body.bounds()?;
+    let mut radius = 0.0_f64;
+    for x in [lo.x, hi.x] {
+        for y in [lo.y, hi.y] {
+            for z in [lo.z, hi.z] {
+                radius = radius.max(DVec3::new(x, y, z).length());
+            }
+        }
+    }
+    Some(SolidAim { body, radius })
+}
 
 impl Connection {
     /// The shapes aimed at built so far (each once while its entity is what it is).
@@ -86,6 +132,8 @@ fn reach_of(kind: &Kind) -> f64 {
         Kind::Structure(_) => 0.0,
         // About the centre of mass, its corners as they are.
         Kind::Tree(t) => t.hull.iter().map(|p| p.length()).fold(0.0, f64::max),
+        // A solid's reach before its first decode (its true radius replaces it then, if
+        // larger): culled by this, a distant solid is never decoded at all.
         Kind::Solid(_) => 4.0,
     }
 }
@@ -181,8 +229,50 @@ impl Connection {
             let Some(kind) = (!aside(id)).then(|| self.kinds.get(&id)).flatten() else {
                 continue;
             };
+            // Too far from the line to reach it (its reach first, its shape's own radius
+            // then). A solid's reach before its first decode is the fixed 4 m of
+            // `reach_of`; once decoded a larger solid raises its reach to its own radius,
+            // so the pre-decode cull never keeps a known-large solid from its raycast.
+            let along = (pose.position - origin).dot(direction);
+            let off = (pose.position - origin - direction * along).length();
+            let fingerprint = match kind {
+                Kind::Solid(sol) => solid_fingerprint(sol),
+                _ => 0,
+            };
+            let entry = shapes.entry(id).or_insert_with(|| AimCached {
+                reach: reach_of(kind),
+                fingerprint,
+                shape: None,
+                solid: None,
+            });
+            if entry.fingerprint != fingerprint {
+                *entry = AimCached {
+                    reach: reach_of(kind),
+                    fingerprint,
+                    shape: None,
+                    solid: None,
+                };
+            }
+            if off > entry.reach || along > length + entry.reach {
+                continue;
+            }
             if let Kind::Solid(sol) = kind {
-                if let Some(d) = solid_ray(&sol.spec, pose, origin, direction, length)
+                let spec: &[u8] = &sol.spec;
+                let build = || {
+                    self.aim_shapes.1.fetch_add(1, Ordering::Relaxed);
+                    decode_solid(spec)
+                };
+                let Some(cached) = entry.solid.get_or_insert_with(build).as_ref() else {
+                    continue;
+                };
+                let radius = cached.radius;
+                let hit = (off <= radius && along <= length + radius)
+                    .then(|| solid_ray(&cached.body, pose, origin, direction, length))
+                    .flatten();
+                if entry.reach < radius {
+                    entry.reach = radius;
+                }
+                if let Some(d) = hit
                     && best.is_none_or(|b| d < b.distance)
                 {
                     best = Some(Aimed {
@@ -194,18 +284,11 @@ impl Connection {
                 }
                 continue;
             }
-            // Too far from the line to reach it (its reach first, its shape's own radius then).
-            let along = (pose.position - origin).dot(direction);
-            let off = (pose.position - origin - direction * along).length();
-            let (reach, built) = shapes.entry(id).or_insert_with(|| (reach_of(kind), None));
-            if off > *reach || along > length + *reach {
-                continue;
-            }
             let build = || {
                 self.aim_shapes.1.fetch_add(1, Ordering::Relaxed);
                 shape(kind)
             };
-            let Some(shape) = built.get_or_insert_with(build).as_ref() else {
+            let Some(shape) = entry.shape.get_or_insert_with(build).as_ref() else {
                 continue;
             };
             if off > shape.bounding_radius() || along > length + shape.bounding_radius() {
@@ -282,6 +365,7 @@ impl Connection {
     /// The fixed shapes the avatar's prediction meets (G1.7: the trunks about it, as the server
     /// lays them).
     pub fn set_statics(&mut self, statics: Vec<creeer_physics::world::shape::StaticShape>) {
+        self.bump_poses();
         if let Some(p) = self.predicted.as_mut() {
             p.set_statics(statics);
         }

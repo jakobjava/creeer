@@ -116,6 +116,13 @@ pub struct Connection {
     drawn_at: f64,
     /// The shapes aimed at, built once each (`aim.rs`).
     aim_shapes: aim::AimShapes,
+    /// The drawn poses sampled this frame (`draw.rs`): one sample per variant until the
+    /// frame moves on, instead of a re-sample (and a re-stepped aimed hold) per caller.
+    poses_cache: std::sync::Mutex<draw::PosesCache>,
+    /// Bumped by every entry point that can move what is drawn; part of the sample stamp.
+    poses_gen: std::sync::atomic::AtomicU64,
+    /// Samples actually taken (tests and benches: one per variant per frame).
+    pose_samples: std::sync::atomic::AtomicU64,
     /// What changes the drawn world, held until its round is drawn; the own load as steered.
     held: held::Held,
     steered: steered::Steered,
@@ -179,6 +186,9 @@ impl Connection {
             playback: Playback::new(1.0 / f64::from(TICK_RATE)),
             drawn_at: 0.0,
             aim_shapes: aim::AimShapes::default(),
+            poses_cache: std::sync::Mutex::new(draw::PosesCache::default()),
+            poses_gen: std::sync::atomic::AtomicU64::new(0),
+            pose_samples: std::sync::atomic::AtomicU64::new(0),
             held: held::Held::default(),
             steered: steered::Steered::default(),
             terrain: None,
@@ -231,6 +241,7 @@ impl Connection {
 
     /// Gives it the terrain of the planet it plays on: edits applied, avatar predicted on it.
     pub fn attach_terrain(&mut self, terrain: Arc<Terrain>, data: &creeer_data::Data) {
+        self.bump_poses();
         terrain.set_edits(self.edits.clone());
         // The planet's air and sea, as the server's world has them (its packs are this one's).
         let around = creeer_materials::species::SpeciesTable::from_data(data)
@@ -244,6 +255,7 @@ impl Connection {
 
     /// `dt` passed: takes in what the server sent.
     pub fn update(&mut self, dt: Duration) {
+        self.bump_poses();
         self.renet.update(dt);
         match &mut self.link {
             Link::Memory(end) => {
@@ -316,6 +328,7 @@ impl Connection {
     /// One client tick of input: walk at `walk` (m/s), jump or not, jetpack `thrust` (a share
     /// of its most). It moves the predicted avatar at once and goes to the server.
     pub fn input(&mut self, walk: DVec3, jump: bool, thrust: DVec3) {
+        self.bump_poses();
         let Some(p) = &mut self.predicted else { return };
         let input = p.input(walk, jump, thrust);
         if let Some((acts, commands)) = &mut self.recording {

@@ -41,6 +41,44 @@ type PointsCache = BTreeMap<EntityId, (u64, Points)>;
 /// A shape's bounds: centre, half extents (m), shared corners, sphere radius if a ball.
 type Bounds = (DVec3, DVec3, Points, Option<f64>);
 
+/// Solid specs decoded for bounds so far (tests: once per distinct spec, however often
+/// the bounds are asked — per snapshot person and per frame for the guide shape).
+static SOLID_BOUNDS_DECODED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A solid's bounds by spec fingerprint: decoding a spec replays every cut that made the
+/// shape, and the bounds are asked per frame for a carried solid — so each distinct spec
+/// is decoded once and kept (bounded, like `shared_points`' cache). Keyed by a fingerprint
+/// of the spec bytes (FNV, deterministic) and their length.
+fn solid_bounds(spec: &[u8]) -> Option<(DVec3, DVec3)> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<BTreeMap<(u64, usize), Option<(DVec3, DVec3)>>>> = OnceLock::new();
+    let fp = spec.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let key = (fp, spec.len());
+    let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+    {
+        let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(bounds) = cache.get(&key) {
+            return *bounds;
+        }
+    }
+    SOLID_BOUNDS_DECODED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let decoded = (|| {
+        let spec: creeer_sim::solid::codec::SolidSpec =
+            creeer_math::codec::Reader::new(spec).get().ok()?;
+        let body = creeer_sim::solid::SolidBody::from_spec(spec);
+        let (lo, hi) = body.bounds()?;
+        Some((0.5 * (lo + hi), 0.5 * (hi - lo)))
+    })();
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if cache.len() > 512 {
+        cache.clear();
+    }
+    cache.insert(key, decoded);
+    decoded
+}
+
 /// A hull's corners shared, built once per entity/shape: the snapshot path runs every
 /// frame, and copying a hull's corners into each frame's load allocated per frame
 /// (review minor 8). Keyed by entity and a fingerprint of the corners (FNV over their
@@ -99,11 +137,8 @@ fn bounds(id: Option<EntityId>, kind: &Kind) -> Option<Bounds> {
             (c, h, points, None)
         }),
         Kind::Solid(sol) => {
-            let spec: creeer_sim::solid::codec::SolidSpec =
-                creeer_math::codec::Reader::new(&sol.spec).get().ok()?;
-            let body = creeer_sim::solid::SolidBody::from_spec(spec);
-            let (lo, hi) = body.bounds()?;
-            Some((0.5 * (lo + hi), 0.5 * (hi - lo), empty, None))
+            let (centre, half) = solid_bounds(&sol.spec)?;
+            Some((centre, half, empty, None))
         }
         Kind::Structure(frame) => {
             let radius = frame.radii.iter().copied().fold(frame.radius, f64::max);
@@ -312,6 +347,46 @@ mod tests {
         assert!((got.half - DVec3::new(1.5, 0.06, 0.06)).length() < 1e-12);
         // Out of view: nothing to reach for.
         assert!(super::load(&held, &kinds, &BTreeMap::new()).is_none());
+    }
+
+    /// A carried solid's bounds come from decoding its whole spec and replaying its cuts:
+    /// asked every frame (the snapshot's people, the guide shape), that decode must happen
+    /// once per distinct spec, not once per ask.
+    #[test]
+    fn a_solids_bounds_are_decoded_once() {
+        use creeer_math::codec::Writer;
+        use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody};
+        let body = SolidBody::from_base(
+            SolidBase::Box {
+                half: DVec3::splat(0.234_567),
+                surface: FaceSurface::CutWood,
+            },
+            "spruce_green",
+            450.0,
+            Some(DVec3::X),
+        );
+        let mut w = Writer::new();
+        w.put(&body.spec());
+        let kind = Kind::Solid(creeer_net::entity::SolidEntity {
+            spec: w.finish(),
+            revision: body.revision,
+            matter: Matter {
+                mass: 1.0,
+                friction: 0.5,
+                restitution: 0.0,
+                surface: [1e9, 0.3, 0.002],
+                predicted: false,
+                colour: None,
+            },
+        });
+        let before = SOLID_BOUNDS_DECODED.load(std::sync::atomic::Ordering::Relaxed);
+        for _ in 0..10 {
+            let (centre, _axis, len) = guide_shape(&kind).expect("a solid has a guide shape");
+            assert!((centre - DVec3::ZERO).length() < 1e-9);
+            assert!((len - 2.0 * 0.234_567).abs() < 1e-9);
+        }
+        let after = SOLID_BOUNDS_DECODED.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(after - before, 1, "ten asks, one decode");
     }
 
     #[test]
