@@ -286,12 +286,15 @@ fn a_member_s_prism_from_the_builders_scene_is_a_closed_hull() {
 /// cannot be a hull must never reach the contact code (it would lose the contact).
 #[test]
 fn a_hull_with_a_zero_face_normal_is_refused() {
-    use creeer_math::codec::{Decode, Encode, Reader, Writer};
+    use creeer_math::codec::{Decode, Reader, Writer};
     let hull = Hull::cuboid(DVec3::new(0.3, 0.2, 0.4));
     let mut w = Writer::new();
     w.put(&hull);
     let mut bytes = w.finish();
-    assert!(Hull::decode(&mut Reader::new(&bytes)).is_ok(), "the hull as built");
+    assert!(
+        Hull::decode(&mut Reader::new(&bytes)).is_ok(),
+        "the hull as built"
+    );
     // Zero one axis face's normal (a (1,0,0) or (-1,0,0) triple in the encoding).
     let mut zeroed = false;
     for cand in [1.0_f64, -1.0] {
@@ -316,7 +319,7 @@ fn a_hull_with_a_zero_face_normal_is_refused() {
 /// the broadphase never pair-test the body).
 #[test]
 fn a_hull_with_a_negative_radius_is_refused() {
-    use creeer_math::codec::{Decode, Encode, Reader, Writer};
+    use creeer_math::codec::{Decode, Reader, Writer};
     let hull = Hull::cuboid(DVec3::new(0.3, 0.2, 0.4));
     let mut w = Writer::new();
     w.put(&hull);

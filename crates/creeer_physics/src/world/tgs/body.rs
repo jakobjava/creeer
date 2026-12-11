@@ -89,10 +89,13 @@ impl TgsBody {
         let free_t = s.free_translation[0];
         let free_r = s.free_rotation[0];
         // The water on node 0 (`structure/added.rs`): summed added mass and its momentum.
-        let (added, added_momentum) = s.added_mass.iter().filter(|a| a.node == 0).fold(
-            (DMat3::ZERO, DVec3::ZERO),
-            |(m, p), a| (m + a.matrix, p + a.momentum),
-        );
+        let (added, added_momentum) = s
+            .added_mass
+            .iter()
+            .filter(|a| a.node == 0)
+            .fold((DMat3::ZERO, DVec3::ZERO), |(m, p), a| {
+                (m + a.matrix, p + a.momentum)
+            });
         let has_added = added != DMat3::ZERO;
         let inv_mass = if mass > 0.0 && free_t != DVec3::ZERO {
             1.0 / mass

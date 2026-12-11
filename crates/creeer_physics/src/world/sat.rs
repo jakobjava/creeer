@@ -348,7 +348,10 @@ mod tests {
             (a - DVec3::new(0.0005, 0.0, 0.0)).length() < 1e-12,
             "point on the first edge at {a}"
         );
-        assert!((b - DVec3::new(0.0005, 0.0, 0.0)).length() < 1e-12, "at {b}");
+        assert!(
+            (b - DVec3::new(0.0005, 0.0, 0.0)).length() < 1e-12,
+            "at {b}"
+        );
     }
 
     /// A zero-length segment is a point: the closest points stay finite and exact.

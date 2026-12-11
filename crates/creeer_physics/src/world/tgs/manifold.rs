@@ -168,7 +168,8 @@ pub(super) fn build(
     if !warm_in.is_empty() {
         // Several manifold points can fall in one 1 cm bucket: the stored force is
         // the bucket's, shared between them, not seeded in full into each.
-        let mut occupancy: std::collections::HashMap<WarmKey, usize> = std::collections::HashMap::new();
+        let mut occupancy: std::collections::HashMap<WarmKey, usize> =
+            std::collections::HashMap::new();
         for c in &out {
             let key = warm_key(group, c.a, c.b, c.local_a);
             if warm_in.contains_key(&key) {
@@ -205,7 +206,8 @@ pub(super) fn write_back(
     let inv_h = if h > 0.0 { 1.0 / h } else { 0.0 };
     // Warm forces are summed per bucket: points sharing a key carry one force
     // together (last-point-wins would store whichever happened to be last).
-    let mut buckets: std::collections::HashMap<WarmKey, WarmEntry> = std::collections::HashMap::new();
+    let mut buckets: std::collections::HashMap<WarmKey, WarmEntry> =
+        std::collections::HashMap::new();
     for c in cm {
         if c.jn > 0.0 {
             let key = warm_key(group, c.a, c.b, c.local_a);
@@ -296,9 +298,9 @@ mod tests {
         write_back(&cm, &mut contacts, 1.0 / 60.0, h, &[0], &mut warm_out);
         assert_eq!(warm_out.len(), 1, "one entry per bucket: {warm_out:?}");
         assert!(
-            (warm_out[0].1 .0 - 200.0).abs() < 1e-9,
+            (warm_out[0].1.0 - 200.0).abs() < 1e-9,
             "bucket force {}",
-            warm_out[0].1 .0
+            warm_out[0].1.0
         );
     }
 }

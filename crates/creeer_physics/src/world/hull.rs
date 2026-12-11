@@ -233,7 +233,14 @@ impl creeer_math::codec::Encode for Hull {
 /// or hand-edited save must be refused here, never stepped (a zero normal would lose
 /// the contact exactly when the hulls penetrate; a negative radius would never be
 /// pair-tested at all). Tolerances are loose beside the exactness of built hulls.
-fn sound(vertices: &[DVec3], faces: &[Face], edges: &[Edge], volume: f64, spread: DMat3, radius: f64) -> bool {
+fn sound(
+    vertices: &[DVec3],
+    faces: &[Face],
+    edges: &[Edge],
+    volume: f64,
+    spread: DMat3,
+    radius: f64,
+) -> bool {
     // Sizes a save may hold (as `structure/save.rs` bounds its numbers).
     if vertices.iter().any(|v| v.abs().max_element() > 1e18) {
         return false;
@@ -307,7 +314,10 @@ fn sound(vertices: &[DVec3], faces: &[Face], edges: &[Edge], volume: f64, spread
             || v.length() <= 1e-9 * scale
             || u.dot(v).abs() > 1e-6 * u.length() * v.length()
             || (c2 - (c1 + c3 - c0)).length() > tol
-            || face.rectangle.iter().any(|&c| (n.dot(c) - face.offset).abs() > tol)
+            || face
+                .rectangle
+                .iter()
+                .any(|&c| (n.dot(c) - face.offset).abs() > tol)
         {
             return false;
         }
@@ -315,7 +325,10 @@ fn sound(vertices: &[DVec3], faces: &[Face], edges: &[Edge], volume: f64, spread
     // The spread (∫x·xᵀdV/V about the centroid) is symmetric positive-definite:
     // symmetric, with Sylvester's minors positive (within rounding).
     let s = spread;
-    let smax = s.to_cols_array().iter().fold(0.0_f64, |m, &x| m.max(x.abs()));
+    let smax = s
+        .to_cols_array()
+        .iter()
+        .fold(0.0_f64, |m, &x| m.max(x.abs()));
     let sym = (s.x_axis.y - s.y_axis.x).abs() <= 1e-9 * (1.0 + smax)
         && (s.x_axis.z - s.z_axis.x).abs() <= 1e-9 * (1.0 + smax)
         && (s.y_axis.z - s.z_axis.y).abs() <= 1e-9 * (1.0 + smax);

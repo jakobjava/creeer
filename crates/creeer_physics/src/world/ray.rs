@@ -105,9 +105,7 @@ fn hit_hull(
         let face = hull
             .faces()
             .iter()
-            .max_by(|a, b| {
-                (a.normal.dot(lo) - a.offset).total_cmp(&(b.normal.dot(lo) - b.offset))
-            })
+            .max_by(|a, b| (a.normal.dot(lo) - a.offset).total_cmp(&(b.normal.dot(lo) - b.offset)))
             .expect("a hull has faces");
         Some((0.0, turn * face.normal))
     } else {
@@ -371,8 +369,7 @@ fn march(
             return None;
         }
     }
-    hi.is_finite()
-        .then(|| (hi, unit_or(density(hi).1, -d)))
+    hi.is_finite().then(|| (hi, unit_or(density(hi).1, -d)))
 }
 
 #[cfg(test)]

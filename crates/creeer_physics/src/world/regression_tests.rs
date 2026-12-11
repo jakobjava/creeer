@@ -7,7 +7,10 @@ use creeer_math::glam::DVec3;
 const DT: f64 = 1.0 / 60.0;
 
 fn ground() -> StaticShape {
-    StaticShape::Plane { normal: DVec3::Y, offset: 0.0 }
+    StaticShape::Plane {
+        normal: DVec3::Y,
+        offset: 0.0,
+    }
 }
 
 /// A crate asleep on a body that is taken out of the world (a fallen person's segment when

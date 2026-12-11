@@ -250,7 +250,10 @@ fn a_made_thing_with_no_parts_is_refused_when_read() {
         bindings: Vec::new(),
         hold: 0.0,
     }));
-    assert!(read_back(&empty).is_err(), "a made thing of nothing decoded");
+    assert!(
+        read_back(&empty).is_err(),
+        "a made thing of nothing decoded"
+    );
 }
 
 fn data() -> Data {

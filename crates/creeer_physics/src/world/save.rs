@@ -101,11 +101,10 @@ impl Decode for StaticShape {
             Self::Plane { normal, .. } if (normal.length() - 1.0).abs() > 1e-6 => {
                 Err(r.error("a plane without a unit normal"))
             }
-            Self::Box {
-                rotation, half, ..
-            } if half.min_element() <= 0.0
-                || half.abs().max_element() > 1e18
-                || (rotation.length() - 1.0).abs() > 1e-6 =>
+            Self::Box { rotation, half, .. }
+                if half.min_element() <= 0.0
+                    || half.abs().max_element() > 1e18
+                    || (rotation.length() - 1.0).abs() > 1e-6 =>
             {
                 Err(r.error("a fixed box without volume"))
             }

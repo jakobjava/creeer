@@ -47,10 +47,7 @@ impl World {
                 out.push((body.structure.position[0], 0.0));
             }
             for (node, shape) in &body.shapes {
-                out.push((
-                    body.structure.position[*node],
-                    shape.bounding_radius(),
-                ));
+                out.push((body.structure.position[*node], shape.bounding_radius()));
             }
         }
         out
@@ -75,9 +72,7 @@ impl World {
             } else {
                 body.shapes
                     .iter()
-                    .map(|(node, shape)| {
-                        (body.structure.position[*node], shape.bounding_radius())
-                    })
+                    .map(|(node, shape)| (body.structure.position[*node], shape.bounding_radius()))
                     .collect()
             }
         };

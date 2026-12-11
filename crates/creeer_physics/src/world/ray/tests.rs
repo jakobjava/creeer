@@ -246,7 +246,9 @@ fn a_ray_from_inside_a_shape_meets_it_at_once() {
     let half = DVec3::new(0.3, 0.2, 0.4);
     let inside = DVec3::new(0.1, 0.05, 0.0);
     let ball = Shape::Sphere { radius: 0.5 };
-    let (t, n) = ball.ray(DVec3::ZERO, DQuat::IDENTITY, inside, DVec3::X).unwrap();
+    let (t, n) = ball
+        .ray(DVec3::ZERO, DQuat::IDENTITY, inside, DVec3::X)
+        .unwrap();
     assert_eq!(t, 0.0);
     assert!((n - inside.normalize()).length() < 1e-12, "ball normal {n}");
     // Exactly at the centre: the fallback is against the ray, never zero.

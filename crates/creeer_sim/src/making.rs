@@ -132,7 +132,7 @@ pub fn strip(branch: &mut Piece, bast: (&str, f64)) -> Option<Piece> {
     let lost = strip.mass() / (branch.density * PI * length);
     // A strip heavier than the branch's whole section peels nothing (the remainder
     // would be the root of a negative area): the branch keeps its radius.
-    if !(radius * radius > lost) {
+    if !lost.is_finite() || radius * radius <= lost {
         return None;
     }
     branch.form = Form::Rod {

@@ -366,4 +366,3 @@ fn a_resting_stack_sleeps_and_wakes_when_hit() {
         "the top box was pushed"
     );
 }
-
