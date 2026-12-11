@@ -80,7 +80,7 @@ pub(super) fn wait(w: &mut ServerWorld, ada: EntityId, n: u64) {
 
 /// Swings at tree `t` at `height` until `done` or `most` blows: the blows, and the slowest
 /// step (ms).
-pub(super) fn chop(
+pub(super) fn strike_until(
     w: &mut ServerWorld,
     ada: EntityId,
     t: &Standing,
@@ -111,7 +111,7 @@ pub(super) fn chop(
 }
 
 /// A world with ada beside a tree, the axe in hand, and the tree with its frame's east.
-pub(super) fn feller() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
+pub(super) fn axehand() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
     let mut w = world();
     let ada = w.avatar_of("ada");
     super::tools_items_tests::steel_axe(&mut w, ada);
@@ -120,9 +120,19 @@ pub(super) fn feller() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
     (w, ada, t, tree, east)
 }
 
+/// Whether tree `id` is down (its stump stands): the one place tests read it.
+pub(super) fn tree_is_down(w: &ServerWorld, id: u64) -> bool {
+    w.trees.felled.contains_key(&id)
+}
+
+/// Whether a tree cut message tells of a down tree.
+pub(super) fn cut_is_down(c: &creeer_net::message::TreeCut) -> bool {
+    c.felled
+}
+
 #[test]
 fn a_character_walks_into_a_trunk_and_stops() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, 3.0);
     let walk = AvatarInput {
         walk: -east * 1.5,
@@ -143,8 +153,8 @@ fn a_character_walks_into_a_trunk_and_stops() {
 }
 
 #[test]
-fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
-    let (mut w, ada, t, tree, east) = feller();
+fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter() {
+    let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     // The notch, from the east, half through.
     stand(&mut w, ada, &t, east, r + 0.6);
@@ -156,7 +166,7 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
-    let (notch, _) = chop(&mut w, ada, &t, 400, half);
+    let (notch, _) = strike_until(&mut w, ada, &t, 400, half);
     // The mass accounted before the back cut: the played standing solid, the stem
     // extension above its promoted top (the same constructor the fall spawns), the
     // crown allocation above the cut height, and the chips already lying.
@@ -182,8 +192,8 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
     // The back cut, from the west, until it goes.
     stand(&mut w, ada, &t, -east, r + 0.6);
     wait(&mut w, ada, 90);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    let (back, worst) = chop(&mut w, ada, &t, 400, felled);
+    let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
+    let (back, worst) = strike_until(&mut w, ada, &t, 400, is_down);
     let id = *w
         .solids
         .stems
@@ -234,9 +244,9 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
 
 #[test]
 fn a_save_keeps_what_was_done_to_the_trees() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    chop(&mut w, ada, &t, 3, |_| {
+    strike_until(&mut w, ada, &t, 3, |_| {
         false.then_some(()).is_some() || true
     });
     let save = w.to_save();
@@ -254,7 +264,7 @@ fn a_save_keeps_what_was_done_to_the_trees() {
 #[test]
 fn a_branch_carried_into_a_trunk_stays_steady_in_the_hands() {
     // (Found by a test walking a branch through the forest: it spun up to 145 rad/s.)
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, 2.5);
     let stick = creeer_sim::items::Piece::solid(
         "spruce_green",

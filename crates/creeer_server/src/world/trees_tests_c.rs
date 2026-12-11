@@ -1,13 +1,13 @@
 //! Born-solid crowns (W3-7, split from `trees_tests` for the 400-line rule): a bond's
 //! strength under load, and a crown cut piece by piece.
 
-use super::trees_tests::{chop, feller, stand, wait};
+use super::trees_tests::{axehand, stand, strike_until, tree_is_down, wait};
 use super::trees_tests_b::{laid_mass, strike_at, surface_point, tree_ledger};
 use super::*;
 
 #[test]
 fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     let whole = std::f64::consts::PI * r * r;
@@ -18,11 +18,11 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
-    chop(&mut w, ada, &t, 400, half);
+    strike_until(&mut w, ada, &t, 400, half);
     stand(&mut w, ada, &t, -east, r + 0.6);
     wait(&mut w, ada, 90);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 400, felled);
+    let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
+    strike_until(&mut w, ada, &t, 400, is_down);
     wait(&mut w, ada, 900);
 
     let bond = w.solids.bonds.first().expect("a bonded branch").clone();
@@ -73,7 +73,7 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
 
 #[test]
 fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     let axe = w.carried(ada).expect("the axe in hand");
     let r = tree.radius(0.7);
     // Notch, then back cut (as in the branch test: a one-sided notch can hang in the
@@ -87,11 +87,11 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
-    chop(&mut w, ada, &t, 400, half);
+    strike_until(&mut w, ada, &t, 400, half);
     stand(&mut w, ada, &t, -east, r + 0.6);
     wait(&mut w, ada, 90);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 400, felled);
+    let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
+    strike_until(&mut w, ada, &t, 400, is_down);
     wait(&mut w, ada, 900);
     let before = tree_ledger(&w, t.id);
     let bonds_before = w.solids.bonds.len();

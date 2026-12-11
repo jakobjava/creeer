@@ -1,13 +1,13 @@
 //! Integration tests for unified `ContactWork` (`ADR-0046`): grain-cleaving a felled log into
 //! two independent solid bodies with `Command::TurnBlade(true)`, plus bow-saw kerf cutting.
 
-use super::trees_tests::{feller, put, stand, wait};
+use super::trees_tests::{axehand, put, stand, wait};
 use super::*;
 use creeer_net::message::Target;
 
 #[test]
 fn a_clean_log_cleaves_along_grain_into_two_solid_halves() {
-    let (mut w, ada, t, tree, _east) = feller();
+    let (mut w, ada, t, tree, _east) = axehand();
     let axe = w.carried(ada).expect("the feller's axe in hand");
     let (piece_from, piece_to) = (0.5, 2.0_f64.min(tree.crown_base - 0.1).max(1.4));
     let spawn = w.spawn();
@@ -199,7 +199,7 @@ fn loose_rod(w: &mut ServerWorld, ada: EntityId) -> (EntityId, DVec3, DVec3, DVe
 /// broadside-on where the drawn stick was not.
 #[test]
 fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
-    let (mut w, ada, _t, _tree, _east) = feller();
+    let (mut w, ada, _t, _tree, _east) = axehand();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
     let out = w.contact_body(ada, id, (top, way), (20.0, 0.0, &super::tests::fist()));
     assert_eq!(out, Some(0.0), "bare hands only bruise the stick");
@@ -225,7 +225,7 @@ fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
 /// minus the notch chips, not the inscribed octagon's 90% of it.
 #[test]
 fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
-    let (mut w, ada, _t, _tree, _east) = feller();
+    let (mut w, ada, _t, _tree, _east) = axehand();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
     // (The feller's spawned axe is already in hand, W3-4.)
     let analytic = std::f64::consts::PI * 0.02 * 0.02 * 1.2 * 800.0;
@@ -265,7 +265,7 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
     // is measured on the live solid along the notch's azimuth; the
     // replayed depth the same way on the solid rebuilt from the
     // loaded Cut summary, exactly as the next strike would build it.
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     for _ in 0..4 {
@@ -346,7 +346,7 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
 fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
     // A grain-carrying solid of a loose ground ("soil" has no law in the packs):
     // the strike must refuse cleanly (review blocker 2), never panic.
-    let (mut w, ada, _t, _tree, east) = feller();
+    let (mut w, ada, _t, _tree, east) = axehand();
     let feet = w.ground_under(w.spawn());
     let up = feet.normalize();
     put(&mut w, ada, feet);

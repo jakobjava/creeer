@@ -2,7 +2,7 @@
 //! fifth as thick as long: 20 mm for a 10 cm one, thicker than a 36 mm haft's radius), split-hafted
 //! and bound with bast, cuts a standing tree and a felled stem, and its binding holds.
 
-use super::trees_tests::{chop, feller, put, stand, wait};
+use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
 use super::*;
 use creeer_net::message::Target;
 use creeer_sim::items::{Assembly, Edge, Form, Item, Piece};
@@ -44,7 +44,7 @@ pub(super) fn made_axe() -> Assembly {
 /// flake was thicker than the haft's radius, so only lashed on).
 #[test]
 fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     // The feller's spawned axe down first: hands take one thing (W3-4).
     w.apply(&Command::Drop, Some(ada)).unwrap();
@@ -73,10 +73,10 @@ fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
 /// the depth it cuts, not in a millisecond: taken so, every blow on a felled part broke it).
 #[test]
 fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 600, felled);
+    let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
+    strike_until(&mut w, ada, &t, 600, is_down);
     wait(&mut w, ada, 900);
     let mut made = Some(made_axe());
     // Progress counted physically on the born solids: wood out of the stem, a bond
@@ -172,7 +172,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
 /// hammerstone, a branch stripped, the sharpest flake bound on, and a standing tree struck.
 #[test]
 fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     // The feller's spawned axe down: she makes her tools by hand from here.
     w.apply(&Command::Drop, Some(ada)).unwrap();

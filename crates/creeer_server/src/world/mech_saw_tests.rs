@@ -2,7 +2,7 @@
 //! save/load; the saw refuses crowned trunks, cuts only by feeding, and lays its dust in one
 //! heap. (Split from `mech_tests` at the 400-line limit.)
 
-use super::trees_tests::{chop, feller, stand, wait};
+use super::trees_tests::{axehand, stand, strike_until, tree_is_down, wait};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{MechCommand, MechSpec};
 use creeer_sim::mech_world::SawHit;
@@ -100,10 +100,10 @@ fn mech_parts_survive_a_save_load() {
 
 #[test]
 fn power_saw_refuses_a_stem_still_joined_to_its_branches() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    let felled = |w: &super::ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 600, felled);
+    let is_down = |w: &super::ServerWorld| tree_is_down(w, t.id);
+    strike_until(&mut w, ada, &t, 600, is_down);
     wait(&mut w, ada, 60);
     let id = *w
         .solids

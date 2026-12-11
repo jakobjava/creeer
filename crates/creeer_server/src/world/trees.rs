@@ -5,7 +5,7 @@ use super::*;
 use creeer_net::message::TreeCut;
 use creeer_physics::world::shape::StaticShape;
 use creeer_sim::scatter::Cell;
-use creeer_sim::trees::{Cut, Forest, Standing, Tree, chop};
+use creeer_sim::trees::{Cut, Forest, Part, Standing, Tree, chop};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The clearing about the spawn, where no tree stands (m): a player starts in the open, and the
@@ -84,49 +84,6 @@ impl ServerWorld {
         }
     }
 
-    /// Up to `n` of the cells waiting, made (the first touch of new ground generates its
-    /// terrain: about 200 cells at once, when eight players' surroundings came into reach
-    /// together, took 9 ms).
-    pub(super) fn make_cells(&mut self, n: usize) {
-        let Some(forest) = self.trees.forest.clone() else {
-            return;
-        };
-        for _ in 0..n {
-            let Some(cell) = self.trees.pending.pop_first() else {
-                return;
-            };
-            let trees = forest.in_cell(&self.terrain, cell);
-            self.trees.cells.insert(cell, trees);
-        }
-    }
-
-    /// The cells near edits made since last seen, made again at once (their trees stand on the
-    /// ground, which may have moved).
-    fn remake_edited_cells(&mut self) {
-        let edits = self.terrain.edits();
-        if edits.len() == self.trees.edits {
-            return;
-        }
-        let new: Vec<(DVec3, DVec3)> = (edits.log().get(self.trees.edits..).unwrap_or_default())
-            .iter()
-            .map(|e| e.brush().bounds())
-            .collect();
-        self.trees.edits = edits.len();
-        let Some(forest) = self.trees.forest.clone() else {
-            return;
-        };
-        for (lo, hi) in new {
-            let centre = 0.5 * (lo + hi);
-            let reach = 0.5 * (hi - lo).length() + creeer_sim::trees::TREE_CELL;
-            for cell in forest.cells_near(centre, reach) {
-                if self.trees.cells.contains_key(&cell) {
-                    let trees = forest.in_cell(&self.terrain, cell);
-                    self.trees.cells.insert(cell, trees);
-                }
-            }
-        }
-    }
-
     /// The trunks about the players and every body awake, as boxes in the fixed geometry (the
     /// felled ones' stumps), in place of the last: of the cells made; those not yet are waiting.
     pub(super) fn lay_trunks(&mut self) {
@@ -168,14 +125,6 @@ impl ServerWorld {
         let shapes = trunk_shapes(&forest, near.values(), &self.trees.felled);
         self.trees.trunks = shapes.len();
         self.world.statics.extend(shapes);
-    }
-
-    /// The trunks laid with every cell they need made now (a test's world, set up).
-    #[cfg(test)]
-    pub(super) fn lay_trunks_now(&mut self) {
-        self.lay_trunks();
-        self.make_cells(usize::MAX);
-        self.lay_trunks();
     }
 
     /// Parts on their hinge that have leant past the notch's opening: the notch closed on
@@ -248,24 +197,6 @@ impl ServerWorld {
             solid,
         })
     }
-
-    /// Takes body `id` out of the world (a tree's part replaced by its pieces).
-    pub(super) fn remove_entity(&mut self, id: EntityId) -> Option<Body> {
-        let i = self.index(id)?;
-        let body = self.world.bodies[i].clone();
-        let map = self.world.retain_bodies(|k, _| k != i);
-        self.surroundings.retain(&map);
-        (self.ids, self.players) = (kept(&map, &self.ids), kept(&map, &self.players));
-        self.reindex();
-        self.ages.by_entity.remove(&id);
-        self.trees.hinged.remove(&id);
-        self.trees.hinged_pivots.remove(&id);
-        self.solids.bodies.remove(&id);
-        self.solids.stems.remove(&id);
-        self.solids.bonds.retain(|b| b.stem != id && b.branch != id);
-        self.world.wake_near(body.structure.position[0], 1.0);
-        Some(body)
-    }
 }
 
 /// The trunks of `trees` as round segments on their skeleton centrelines — the trunk the
@@ -285,6 +216,153 @@ pub fn trunk_shapes<'a>(
         out.extend(stem.trunk_collision(t.base, t.turn, up_to));
     }
     out
+}
+
+impl ServerWorld {
+    /// What was done to the trees, as a save keeps it. The legacy part/counter fields are
+    /// written empty (byte-compatible; W3-8 deletes them): a felled tree now saves as its
+    /// born solids (`SOLI`), its node bonds (below), and its stump solid.
+    pub(super) fn saved_trees(&self) -> creeer_sim::save::SavedTrees {
+        let t = &self.trees;
+        let mut bonds: Vec<(u32, u32, f64, DVec3, DVec3, f64, f64)> = self
+            .solids
+            .bonds
+            .iter()
+            .map(|b| {
+                (
+                    b.stem.0,
+                    b.branch.0,
+                    b.foliage_kg,
+                    b.stem_local,
+                    b.branch_local,
+                    b.break_stress,
+                    b.base_radius,
+                )
+            })
+            .collect();
+        bonds.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        creeer_sim::save::SavedTrees {
+            cuts: t.cuts.iter().map(|(id, c)| (*id, c.clone())).collect(),
+            felled: t.felled.iter().map(|(id, z)| (*id, *z)).collect(),
+            parts: Vec::new(),
+            hinged: t.hinged.iter().map(|id| id.0).collect(),
+            trunks: t.trunks as u64,
+            bucks: Vec::new(),
+            limbing: Vec::new(),
+            cells: t.cells.keys().map(|c| c.key()).collect(),
+            pending: t.pending.iter().map(|c| c.key()).collect(),
+            edits: t.edits as u64,
+            bonds,
+        }
+    }
+
+    /// What a save kept of the trees. Legacy `parts` are not restored here: `persist`
+    /// migrates them to born solids after the saved solids are back (one migration place).
+    pub(super) fn restore_trees(&mut self, saved: creeer_sim::save::SavedTrees) {
+        let t = &mut self.trees;
+        t.cuts = saved.cuts.into_iter().collect();
+        t.felled = saved.felled.into_iter().collect();
+        t.hinged = saved.hinged.into_iter().map(EntityId).collect();
+        #[allow(clippy::cast_possible_truncation)] // as many as were laid
+        let trunks = saved.trunks as usize;
+        t.trunks = trunks.min(self.world.statics.len());
+        self.solids.bonds = saved
+            .bonds
+            .into_iter()
+            .map(
+                |(
+                    stem,
+                    branch,
+                    foliage_kg,
+                    stem_local,
+                    branch_local,
+                    break_stress,
+                    base_radius,
+                )| {
+                    super::solids::NodeBond {
+                        stem: EntityId(stem),
+                        branch: EntityId(branch),
+                        foliage_kg,
+                        stem_local,
+                        branch_local,
+                        break_stress,
+                        over_ticks: 0,
+                        base_radius,
+                    }
+                },
+            )
+            .collect();
+        t.log = t.cuts.keys().chain(t.felled.keys()).copied().collect();
+        t.pending = saved.pending.into_iter().map(Cell::from_key).collect();
+        // (Legacy parts migrate in `migrate_saved_parts`, called by `persist`.)
+        #[allow(clippy::cast_possible_truncation)] // as many as there were
+        let edits = saved.edits as usize;
+        t.edits = edits;
+        // The cells made again: the same trees, from the same seed and ground.
+        if let Some(forest) = t.forest.clone() {
+            for key in saved.cells {
+                let cell = Cell::from_key(key);
+                let trees = forest.in_cell(&self.terrain, cell);
+                self.trees.cells.insert(cell, trees);
+            }
+        }
+    }
+
+    /// Migrates pre-v24 felled parts to born solids at their saved poses (the one
+    /// migration place): stem span + kept branches as bonded solids; a hinged part
+    /// gets its hinge at the span's centreline point (documented approximation).
+    pub(super) fn migrate_saved_parts(&mut self, parts: Vec<(u32, Part)>, hinged: Vec<u32>) {
+        let Some(forest) = self.trees.forest.clone() else {
+            return;
+        };
+        for (id_u32, part) in parts {
+            let id = EntityId(id_u32);
+            let (Some(idx), Some(grown)) = (self.index(id), forest.grow_part(&part)) else {
+                continue;
+            };
+            let species = &forest.species[usize::from(part.species)];
+            let (pos, turn) = {
+                let s = &self.world.bodies[idx].structure;
+                (s.position[0], s.orientation[0])
+            };
+            let (_, centre, _) = grown.part_mass(&part);
+            let origin = pos - turn * centre;
+            if self.remove_entity(id).is_none() {
+                continue;
+            }
+            let mut stem = grown.stem_solid(part.from, part.to.min(grown.height), &species.wood);
+            let shift = stem.recenter();
+            let at = origin + turn * shift;
+            let body =
+                super::solids::body_for_solid(&stem, at, turn, self.items.densities.as_ref());
+            let Some(body) = body else { continue };
+            let stem_id = self.add_unlifted(body);
+            self.solids.bodies.insert(stem_id, stem);
+            let down = self.trees.felled.iter().find(|(tid, z)| {
+                (*z - part.from).abs() < 1e-9 && !self.solids.stems.values().any(|v| v == *tid)
+            });
+            if let Some((tree_id, _)) = down.map(|(tid, z)| (*tid, *z)) {
+                self.solids.stems.insert(stem_id, tree_id);
+            }
+            self.spawn_branches(&grown, species, stem_id, shift, origin, turn, part.from);
+            if hinged.contains(&id_u32) {
+                let pivot_tree = grown.centreline_at(part.from);
+                let at = origin + turn * pivot_tree;
+                let joint = creeer_physics::world::joint::Joint::new(
+                    &self.world,
+                    ((self.index(stem_id).expect("just added"), 0), None),
+                    (at, turn * DVec3::Y, turn * DVec3::Z),
+                    creeer_physics::world::joint::Kind::Hinge { range: None },
+                );
+                self.world.join(joint);
+                self.trees.hinged.insert(stem_id);
+                self.trees
+                    .hinged_pivots
+                    .insert(stem_id, (pivot_tree - shift, DVec3::Y));
+            }
+        }
+        self.lay_trunks();
+    }
 }
 
 impl ServerWorld {

@@ -1,7 +1,7 @@
 //! Born-solid crowns (W3-7, split from `trees_tests` for the 400-line rule): the mass
 //! ledger helper, the notch-survives-the-fall test, and the mid-branch blow test.
 
-use super::trees_tests::{chop, feller, put, stand, wait};
+use super::trees_tests::{axehand, cut_is_down, put, stand, strike_until, tree_is_down, wait};
 use super::*;
 use creeer_net::message::Target;
 use creeer_sim::trees::Tree;
@@ -114,7 +114,7 @@ fn notch_face_points(
 
 #[test]
 fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     let whole = std::f64::consts::PI * r * r;
@@ -125,7 +125,7 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
-    chop(&mut w, ada, &t, 400, half);
+    strike_until(&mut w, ada, &t, 400, half);
     // Accounted mass before the back cut (as in the fall test above).
     let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
         let solid = w.solids.standing.get(&t.id).expect("the played solid");
@@ -152,14 +152,14 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     };
     stand(&mut w, ada, &t, -east, r + 0.6);
     wait(&mut w, ada, 90);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 400, felled);
+    let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
+    strike_until(&mut w, ada, &t, 400, is_down);
 
     // The felled tree is told with its stump solid attached (never the empty solid).
     let (cuts, _) = w.trees_since(0);
     let cut = cuts
         .iter()
-        .find(|c| c.id == t.id && c.felled)
+        .find(|c| c.id == t.id && cut_is_down(c))
         .expect("the felled tree told");
     assert!(
         !cut.solid.is_empty(),
@@ -227,8 +227,8 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
 }
 
 #[test]
-fn a_blow_on_a_felled_branch_cuts_the_branch_where_it_lands() {
-    let (mut w, ada, t, tree, east) = feller();
+fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
+    let (mut w, ada, t, tree, east) = axehand();
     let axe = w.carried(ada).expect("the axe in hand");
     let r = tree.radius(0.7);
     // Notch from the east, then the back cut from the west (as in the fall test): with a
@@ -243,11 +243,11 @@ fn a_blow_on_a_felled_branch_cuts_the_branch_where_it_lands() {
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
-    chop(&mut w, ada, &t, 400, half);
+    strike_until(&mut w, ada, &t, 400, half);
     stand(&mut w, ada, &t, -east, r + 0.6);
     wait(&mut w, ada, 90);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 400, felled);
+    let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
+    strike_until(&mut w, ada, &t, 400, is_down);
     wait(&mut w, ada, 900);
 
     // The lowest mid-branch point (30–80% of its arc) of any bonded branch of at
