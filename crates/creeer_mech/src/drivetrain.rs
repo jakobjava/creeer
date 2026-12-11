@@ -135,6 +135,8 @@ pub struct Drivetrain {
     pub(crate) ledger: Ledger,
     /// The torque on the housing from the parts last step (N·m, in its frame).
     pub(crate) reaction: DVec3,
+    /// Each part's own share of that torque (N·m, in its frame): what its mount feels.
+    pub(crate) reaction_on: Vec<DVec3>,
 }
 
 impl Default for Drivetrain {
@@ -164,6 +166,7 @@ impl Drivetrain {
             heat: Vec::new(),
             ledger: Ledger::new(0.0),
             reaction: DVec3::ZERO,
+            reaction_on: vec![DVec3::ZERO],
         }
     }
 
@@ -181,6 +184,7 @@ impl Drivetrain {
             torque: 0.0,
             load: 0.0,
         });
+        self.reaction_on.push(DVec3::ZERO);
         self.parts.len() - 1
     }
 
@@ -295,6 +299,17 @@ impl Drivetrain {
     /// couples (their axes apart).
     pub fn reaction(&self) -> DVec3 {
         self.reaction
+    }
+
+    /// One part's share of the housing torque last step (N·m, in the housing's frame):
+    /// the torque felt through its own mount — its bearing and brake against the housing,
+    /// its housing-motor torque, and its gyroscopic share. Torque transmitted between
+    /// parts (belt, gear, shaft) is not charged to either mount here: it reaches a mount
+    /// through that part's housing elements. On one housing the shares sum to
+    /// [`Drivetrain::reaction`] but for the couples of crossed-axis meshes, which stay
+    /// only in the total.
+    pub fn reaction_on(&self, node: Node) -> DVec3 {
+        self.reaction_on[node]
     }
 
     /// The parts' angular momentum (kg·m²/s, in the housing's frame).

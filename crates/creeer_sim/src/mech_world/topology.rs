@@ -1,8 +1,11 @@
 //! P4 drivetrain island discovery and [`creeer_mech::Drivetrain`] assembly (G3.1, ADR-0045).
-//! Rebuilt only when mechanical topology changes (`dirty == true`), preserving shaft angular
-//! speeds and handling jammed cyclic gear meshes safely without singular constraints.
+//! Rebuilt when mechanical topology changes (`dirty == true`) or when a member host has
+//! moved relative to its island-mates since the rebuild (poses are stamped per island),
+//! preserving shaft angular speeds and handling jammed cyclic gear meshes safely without
+//! singular constraints.
 
 use super::types::{BeltLink, ElemKey, ElemState, MechId, MechKind, MechPart, MountHost};
+use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element, HOUSING, Node, belt_capacity};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
@@ -35,6 +38,38 @@ pub(super) struct Island {
     /// Stable key of each drivetrain element, by element index: rebuilds and saves
     /// carry twist/grip/carried/flow over by key (mech #5).
     pub(super) elem_keys: Vec<ElemKey>,
+    /// Member poses at rebuild, absolute `(pos, axis)` per axle. A host moving relative
+    /// to its mates (or, for a lone axle, anywhere at all) changes these and forces a
+    /// rebuild, so belts/gears follow the hosts instead of poses at some past edit (#3).
+    pub(super) stamp: BTreeMap<MechId, (DVec3, DVec3)>,
+}
+
+/// Whether any member axle's pose has drifted from the island's rebuild stamp by more
+/// than the mesh tolerances care about (1 mm, or an axis turned by ~0.08°).
+pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -> bool {
+    let Some((&anchor, &(anchor_built, _))) = island.stamp.first_key_value() else {
+        return false;
+    };
+    let Some(anchor_now) = parts.get(&anchor).map(|p| p.world_pos) else {
+        return true;
+    };
+    for (&id, &(built, axis)) in &island.stamp {
+        let Some(p) = parts.get(&id) else {
+            return true;
+        };
+        // Multi-axle: drift relative to the anchor mate (a rigid island carried
+        // together is not stale). Lone axle: absolute move (it may have slid into
+        // mesh with a neighbouring island).
+        let drift = if island.stamp.len() == 1 {
+            p.world_pos - built
+        } else {
+            (p.world_pos - anchor_now) - (built - anchor_built)
+        };
+        if drift.length_squared() > 1e-6 || p.world_axis.dot(axis) < 0.999_999 {
+            return true;
+        }
+    }
+    false
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -251,6 +286,13 @@ fn collect_edges(
         if pa.world_axis.dot(pb.world_axis).abs() < PARALLEL_DOT {
             continue;
         }
+        // The belt is a loop of fixed length: if the hosts have moved so its span no
+        // longer fits (carried apart, or shoved together slack), it drives nothing
+        // until the span fits again (mech #3).
+        let needed = super::types::belt_loop_length((pb.world_pos - pa.world_pos).length(), ra, rb);
+        if !belt.length.is_finite() || (needed - belt.length).abs() > 0.05 {
+            continue;
+        }
         let sign = if pa.world_axis.dot(pb.world_axis) >= 0.0 {
             1.0
         } else {
@@ -383,6 +425,13 @@ fn build_island(
             dt.set_carried(i, s.carried);
         }
     }
+    let stamp: BTreeMap<MechId, (DVec3, DVec3)> = comp
+        .iter()
+        .map(|&id| {
+            let p = &parts[&id];
+            (id, (p.world_pos, p.world_axis))
+        })
+        .collect();
     Island {
         drivetrain: dt,
         axle_node,
@@ -390,5 +439,6 @@ fn build_island(
         belt_elem,
         host,
         elem_keys,
+        stamp,
     }
 }

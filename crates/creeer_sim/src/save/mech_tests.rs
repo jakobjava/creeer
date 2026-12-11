@@ -134,6 +134,9 @@ fn mech_scene() -> Save {
             pretension: 420.0,
             mu: 0.45,
             slipping: true,
+            // The fixture belts predate the length field: it sizes from the span
+            // between pulleys 4 (x=4, r=0.24) and 11 (x=11, r=0.16) at decode.
+            length: 2.0 * 7.0 + std::f64::consts::PI * (0.24 + 0.16),
         }],
         next_id: 13,
         next_belt: 4,

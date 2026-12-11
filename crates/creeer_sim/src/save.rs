@@ -4,7 +4,8 @@
 //! **Version 19**: as 18, plus a joint's batches of fasteners in `WRLD` (each batch's withdrawal and the joint's draw when it was driven: driven into a drawn joint it is undrawn, and a save must resume it so; before, one batch drawn from the start).
 //! **Version 21**: as 20, plus each stem solid's pith axis in `SOLI` (older specs derive it).
 //! **Version 22**: as 21, plus each `MECH` element's drivetrain state trailing the section
-//! (twist/grip/carried/flow by element key; older `MECH` sections end at the revision).
+//! (twist/grip/carried/flow by element key; older `MECH` sections end at the revision),
+//! and each belt's loop length in its record (older belts size from the restored span).
 //! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
 //! **Version 17** (G3.1): as 16 (no section change; the bump marks the `SolidCut::Plane`
 //! extent encoding change, ADR-0052).
@@ -264,7 +265,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
-    let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
+    let mech = mech_sec.map_or_else(
+        || Ok(SavedMech::default()),
+        |bytes| mech::mech_from(bytes, version),
+    )?;
     let solids = match soli {
         Some(b) => solids::solids_from(b, version),
         None => Ok(SavedSolids::default()),

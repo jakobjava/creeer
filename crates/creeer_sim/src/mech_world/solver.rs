@@ -1,6 +1,6 @@
 //! `MechWorld`: mounted mechanical parts registry and deterministic 60 Hz stepper (G3.1, ADR-0045).
 
-use super::topology::{BRAKE_CAPACITY, Island, rebuild_islands};
+use super::topology::{BRAKE_CAPACITY, Island, poses_stale, rebuild_islands};
 use super::types::{
     BeltLink, ElemState, HostPose, MechId, MechPart, MechReaction, MountHost, StepContext,
     StepOutput,
@@ -59,6 +59,11 @@ impl MechWorld {
         host_pose: impl Fn(u32) -> Option<HostPose>,
     ) -> StepOutput {
         self.update_world_poses(&host_pose);
+        // Hosts that moved since the rebuild (toppled, carried, slid into mesh) change
+        // the island's geometry: rediscover it this tick, twist/grip carried over.
+        if !self.dirty && self.islands.iter().any(|i| poses_stale(i, &self.parts)) {
+            self.dirty = true;
+        }
         if self.dirty {
             self.islands =
                 rebuild_islands(&self.parts, &self.belts, &self.islands, &self.pending_elem);
@@ -120,15 +125,22 @@ impl MechWorld {
                     belt.slipping = matches!(island.drivetrain.grip(elem_idx), Grip::Slipping(_));
                 }
             }
-            if let MountHost::Entity(entity) = island.host {
-                let reaction = island.drivetrain.reaction();
-                if reaction.length_squared() > 1e-10 {
-                    let at = host_pose(entity).map_or(DVec3::ZERO, |h| h.position);
+            // Per-axle housing reaction into its own host frame: a cross-host island
+            // (belt or mesh between two frames) loads both mounts, each by the torques
+            // on its own shafts. (The gyroscopic share rides the island's first host's
+            // spin, the one housing frame the scalar drivetrain knows — see
+            // docs/future-improvements.md.)
+            for (&axle_id, &node) in &island.axle_node {
+                let MountHost::Entity(entity) = self.parts[&axle_id].host else {
+                    continue;
+                };
+                let torque = island.drivetrain.reaction_on(node);
+                if torque.length_squared() > 1e-10 {
                     out.reactions.push(MechReaction {
                         entity,
                         force: DVec3::ZERO,
-                        torque: reaction,
-                        at,
+                        torque,
+                        at: self.parts[&axle_id].world_pos,
                     });
                 }
             }

@@ -135,6 +135,13 @@ impl MechWorld {
         {
             return None;
         }
+        let (MechKind::Pulley { radius: ra }, MechKind::Pulley { radius: rb }) = (pa.kind, pb.kind)
+        else {
+            return None;
+        };
+        // The loop this belt is: fixed length from the pulleys' current span (callers
+        // refresh poses before linking across hosts; see the server's LinkBelt).
+        let length = super::types::belt_loop_length((pb.world_pos - pa.world_pos).length(), ra, rb);
         let id = self.next_belt;
         self.next_belt += 1;
         self.belts.insert(
@@ -146,6 +153,7 @@ impl MechWorld {
                 pretension: pretension.clamp(20.0, 5_000.0),
                 mu: mu.clamp(0.1, 1.2),
                 slipping: false,
+                length,
             },
         );
         self.dirty = true;

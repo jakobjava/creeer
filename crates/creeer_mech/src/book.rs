@@ -55,6 +55,7 @@ pub(crate) fn finish(
     forward: &[Flow],
 ) {
     let mut reaction = DVec3::ZERO;
+    d.reaction_on.iter_mut().for_each(|r| *r = DVec3::ZERO);
     let mut dissipated = Sum::default();
     // The speeds midway through the step: J·(ω − ω₀)/h = ΣT times h·(ω + ω₀)/2 is exactly
     // ΔKE = h·Σ T·ω_mid, so every joule is some element's (no remainder of backward Euler's
@@ -106,9 +107,20 @@ pub(crate) fn finish(
         }
         // What it carried from its first node: the opposite of its torque on that node.
         d.carried[k] = -terms[0].1;
+        // A part's mount feels only its housing-mounted elements (bearing, brake): a
+        // belt/gear/shaft between two parts loads the far mount through that part's own
+        // housing elements, not by charging both mounts with the transmitted torque.
+        let to_housing = match d.elements[k] {
+            Element::Bearing { .. } => true,
+            Element::Clutch { b, .. } => b == HOUSING,
+            _ => false,
+        };
         for (node, t) in terms {
             if node != HOUSING {
                 reaction -= d.parts[node].axis * t;
+                if to_housing {
+                    d.reaction_on[node] -= d.parts[node].axis * t;
+                }
             }
         }
     }
@@ -127,9 +139,14 @@ pub(crate) fn finish(
         // A torque from the housing (a motor's): its stator takes the opposite. A load's
         // reaction is on whatever applied it (the ground under a wheel), not the housing.
         reaction -= p.axis * p.torque;
+        d.reaction_on[i] -= p.axis * p.torque;
     }
     // The parts' angular momentum is carried round as the housing turns: the housing turns it.
     reaction -= spin.cross(d.momentum());
+    for (i, p) in d.parts.iter().enumerate().skip(1) {
+        let share = spin.cross(p.axis * (p.inertia * p.speed));
+        d.reaction_on[i] -= share;
+    }
     d.reaction = reaction;
     // Each booked on its own: the ledger's closure checks the solve (step.rs's identity).
     d.ledger.import(imported.value());

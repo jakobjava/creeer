@@ -254,6 +254,7 @@ pub(super) fn mech_bytes(m: &SavedMech) -> Vec<u8> {
         w.f64(b.pretension);
         w.f64(b.mu);
         w.put(&b.slipping);
+        w.f64(b.length);
     }
     w.u32(m.next_id);
     w.u32(m.next_belt);
@@ -281,8 +282,9 @@ pub(super) fn mech_bytes(m: &SavedMech) -> Vec<u8> {
     w.finish()
 }
 
-/// The mech section from its bytes.
-pub(super) fn mech_from(bytes: &[u8]) -> Result<SavedMech, SaveError> {
+/// The mech section from its bytes. Belt loop lengths ride each belt from version 22
+/// (mech #3); older belts size themselves from the restored span in `sanitize_belts`.
+pub(super) fn mech_from(bytes: &[u8], version: u32) -> Result<SavedMech, SaveError> {
     let mut r = Reader::new(bytes);
     let parts = (0..r.count(80)?)
         .map(|_| get_part(&mut r))
@@ -296,9 +298,30 @@ pub(super) fn mech_from(bytes: &[u8]) -> Result<SavedMech, SaveError> {
                 pretension: r.finite()?,
                 mu: r.finite()?,
                 slipping: r.get()?,
+                length: if version >= 22 { r.finite()? } else { 0.0 },
             })
         })
         .collect::<Result<Vec<_>, DecodeError>>()?;
+    // Pre-22 belts carry no length: theirs is the loop the restored span fits, as linked.
+    let mut belts = belts;
+    if version < 22 {
+        for b in &mut belts {
+            let spans = |id: u32| {
+                parts.iter().find(|p| p.id == id).map(|p| {
+                    (
+                        p.world_pos,
+                        match p.kind {
+                            MechKind::Pulley { radius } => radius,
+                            _ => 0.0,
+                        },
+                    )
+                })
+            };
+            if let (Some((pa, ra)), Some((pb, rb))) = (spans(b.a), spans(b.b)) {
+                b.length = crate::mech_world::belt_loop_length((pb - pa).length(), ra, rb);
+            }
+        }
+    }
     let next_id = r.u32()?;
     let next_belt = r.u32()?;
     let revision = r.u64()?;

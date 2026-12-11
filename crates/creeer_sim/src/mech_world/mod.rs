@@ -9,6 +9,8 @@ mod solver;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_hosts;
+#[cfg(test)]
 mod tests_more;
 #[cfg(test)]
 mod tests_persist;
@@ -20,7 +22,7 @@ mod work;
 pub use solver::MechWorld;
 pub use types::{
     BeltLink, BodyProbe, CamStrike, ElemKey, ElemState, HostPose, MechId, MechKind, MechPart,
-    MechReaction, MountHost, SawHit, StepContext, StepOutput,
+    MechReaction, MountHost, SawHit, StepContext, StepOutput, belt_loop_length,
 };
 pub use work::{
     CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, cam_phase, crank_torque,

@@ -157,6 +157,16 @@ pub struct BeltLink {
     pub mu: f64,
     /// Whether the belt slipped during the last step.
     pub slipping: bool,
+    /// The belt loop's length (m), fixed when linked: it can only drive while the
+    /// pulleys' span still fits it (hosts carried apart leave it behind, mech #3).
+    pub length: f64,
+}
+
+/// The loop length (m) an open belt needs between pulley centres `span` (m) apart with
+/// radii `ra`, `rb` (m): two spans plus the half-wraps, `2C + π(ra + rb)` (the exact
+/// wrap correction is `(rb − ra)²/C`-sized, millimetres at these sizes).
+pub fn belt_loop_length(span: f64, ra: f64, rb: f64) -> f64 {
+    2.0 * span + std::f64::consts::PI * (ra + rb)
 }
 
 /// Live world pose and velocity of a host entity (supplied by `ServerWorld` each tick).
