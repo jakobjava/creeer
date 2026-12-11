@@ -1,6 +1,9 @@
-//! The hand tools (G1.4c, ADR-0027 decision 3): catalogue tools' masses and sizes
-//! (`data/tools.ron`), each drawn by its model (`data/models/models.ron`, class `Tool`) and
-//! held in the right hand by its grip. Their strikes (G1.4e) take their energy from these.
+//! Hand-tool spawn recipes (G1.4c, ADR-0027 decision 3; W3-4): each row of
+//! `data/tools.ron` is a real tool's measured mass, sizes and swing (`carry`,
+//! `gyration`, `strike` about the handle's end, as modelled in G1.4c), from which
+//! [`Recipe::item`] makes the same `Item::Made` a player binds by hand. The measured
+//! numbers stay as the recipe's validation datum; nothing runtime reads them —
+//! a spawned tool swings by its pieces, like any made one.
 
 use creeer_art::model::{Class, Entry};
 use creeer_data::Data;
@@ -10,26 +13,16 @@ use serde::Deserialize;
 /// Where the table is kept in a pack.
 pub const TABLE: &str = "tools.ron";
 
-/// What a tool is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-pub enum Kind {
-    /// Breaking rock (G1.5).
-    Pick,
-    /// Moving loose ground (G1.5).
-    Shovel,
-    /// Felling and splitting wood (G1.7).
-    Axe,
-    /// Cutting wood through (G1.7).
-    Saw,
-}
-
-/// A hand tool.
+/// One hand tool as a spawn recipe (W3-4).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Tool {
+pub struct Recipe {
     pub name: String,
     /// Its model's name in the models' manifest.
     pub model: String,
-    pub kind: Kind,
+    /// Its haft's and its head's materials (pack ids, W3-4): the densities that size the
+    /// pieces of [`Recipe::item`] come from their laws, never from constants here.
+    pub haft_material: String,
+    pub head_material: String,
     /// Its mass and its head's (kg).
     pub mass: f64,
     pub head: f64,
@@ -51,62 +44,81 @@ pub struct Tool {
     /// Its toothed blade, if it is a saw (`ADR-0046`): kerf (m), pitch (m), blade length (m).
     #[serde(default)]
     pub teeth: Option<(f64, f64, f64)>,
-    /// Its head's hardness (Pa) and the radius of what strikes (m), for digging (G1.5).
-    pub hardness: f64,
+    /// The radius of what strikes (m), for digging (G1.5) and its edge: a forged
+    /// pick's point 3 mm, a shovel's blade 1 mm, a ground axe edge 10 µm, a saw's
+    /// teeth 0.5 mm. Its head's hardness is its material law's, never this row's.
     pub tip: f64,
 }
 
-impl Tool {
-    /// Physical contact profile of this tool's working head (`ADR-0046`).
-    pub fn contact_profile(&self) -> crate::items::ContactProfile {
-        if let Some((kerf, pitch, length)) = self.teeth {
-            return crate::items::ContactProfile::Toothed {
-                kerf,
-                pitch,
-                length,
-                tip_radius: self.tip,
-            };
-        }
-        if let Some((angle_deg, length)) = self.edge {
-            return crate::items::ContactProfile::Wedge(crate::items::Edge {
-                angle: angle_deg.to_radians(),
-                length,
-                radius: self.tip.max(1e-5),
-            });
-        }
-        crate::items::ContactProfile::Blunt {
-            tip_radius: self.tip,
-        }
-    }
-
-    /// Real physical [`crate::items::Item`] equivalent of this catalogue tool (`ADR-0046`).
-    pub fn to_item(&self) -> crate::items::Item {
+impl Recipe {
+    /// This recipe made as a real [`crate::items::Item`] (W3-4, `ADR-0046` addendum):
+    /// a haft rod and a head block, sized from their materials' law densities so the
+    /// item's mass is exactly the recipe's (LAWS 3) — haft radius solved from the haft's
+    /// share of the mass at the recipe length (the recipe `radius`, a grip datum at the
+    /// fingers, and exact mass cannot both hold at any pack wood density: see the ADR).
+    /// A blunt head's thinnest dimension is twice its `tip` radius and it carries that
+    /// radius as a [`WorkingEnd::Point`](crate::items::WorkingEnd::Point), so its
+    /// digging tip is both its geometry's and its stated working end's (LAWS 4: the
+    /// face you see is the face that strikes); an edged or toothed head carries its
+    /// radius in its edge/teeth instead. A hafted head's centre sits where the
+    /// recipe's `carry` (its balance from the handle's end) puts the two pieces'
+    /// centre of mass; a toothed blade's frame sits at the grip with the blade at
+    /// its `strike` (the measured bow-saw balance: see the equivalence test).
+    ///
+    /// # Errors
+    /// If a material is unknown to `densities`, the heads' shares are not positive, or
+    /// the solved haft radius is outside what a hand closes on (1–3 cm).
+    pub fn item(
+        &self,
+        densities: &crate::items::kit::Densities,
+    ) -> Result<crate::items::Item, String> {
         use crate::items::{Assembly, Edge, Form, Item, Part, Piece, WorkingEnd};
         use creeer_math::glam::{DQuat, DVec3};
-        let haft_mass = (self.mass - self.head).max(0.05);
-        let haft_rho = 700.0; // hickory
+        let haft_rho = densities
+            .of(&self.haft_material)
+            .ok_or_else(|| format!("{}: no material {}", self.name, self.haft_material))?;
+        let head_rho = densities
+            .of(&self.head_material)
+            .ok_or_else(|| format!("{}: no material {}", self.name, self.head_material))?;
+        let haft_mass = self.mass - self.head;
+        if !(haft_mass > 0.0 && self.head > 0.0) {
+            return Err(format!(
+                "{}: mass {} kg, head {} kg",
+                self.name, self.mass, self.head
+            ));
+        }
         let haft_len = self.length.max(0.2);
-        let haft_r = (haft_mass / (haft_rho * std::f64::consts::PI * haft_len))
-            .sqrt()
-            .clamp(0.012, 0.025);
+        let haft_r = (haft_mass / (haft_rho * std::f64::consts::PI * haft_len)).sqrt();
+        if !(0.01..=0.03).contains(&haft_r) {
+            return Err(format!(
+                "{}: a haft {} m round is no handle a hand closes on",
+                self.name, haft_r
+            ));
+        }
         let haft = Piece::solid(
-            "birch",
+            &self.haft_material,
             haft_rho,
             Form::Rod {
                 radius: haft_r,
                 length: haft_len,
             },
         );
-        let steel_rho = 7850.0;
-        let head_vol = (self.head / steel_rho).max(1e-5);
-        let side = creeer_math::det::cbrt(head_vol);
-        let mut head = Piece::solid(
-            "steel_a36",
-            steel_rho,
-            Form::Block {
-                size: DVec3::new(side * 1.6, side, side * 0.625),
-            },
-        );
+        let head_vol = self.head / head_rho;
+        // A blunt head's thin dimension is its striking face's diameter (2 x tip), its
+        // other sides at the 1.6:1 block aspect an edged head keeps; an edged/toothed
+        // head is that compact block, its tip radius carried by the edge or teeth.
+        let size = if self.edge.is_none() && self.teeth.is_none() {
+            if self.tip <= 0.0 {
+                return Err(format!("{}: a blunt head with no tip radius", self.name));
+            }
+            let thin = 2.0 * self.tip;
+            let long = (head_vol / thin * 2.56).sqrt();
+            DVec3::new(long, long / 2.56, thin)
+        } else {
+            let side = creeer_math::det::cbrt(head_vol);
+            DVec3::new(side * 1.6, side, side * 0.625)
+        };
+        let mut head = Piece::solid(&self.head_material, head_rho, Form::Block { size });
         if let Some((angle_deg, length)) = self.edge {
             head.edge = Some(Edge {
                 angle: angle_deg.to_radians(),
@@ -122,22 +134,35 @@ impl Tool {
                 tip: self.tip,
             });
         }
-        Item::Made(Box::new(Assembly {
+        if self.edge.is_none() && self.teeth.is_none() {
+            head.working = Some(WorkingEnd::Point { tip: self.tip });
+        }
+        // Where the pieces sit: a hafted head's centre from the recipe's balance
+        // (its centre of mass `carry` m from the handle's end, the haft centred on
+        // the length), clamped to the haft; a toothed blade's frame at the grip
+        // (its mass centred on the origin) with the blade at its striking reach.
+        let (haft_at, head_at) = if self.teeth.is_some() {
+            (0.0, self.strike)
+        } else {
+            let solved = (self.carry * self.mass - haft_mass * 0.5 * haft_len) / self.head;
+            (0.5 * haft_len, solved.clamp(0.0, haft_len))
+        };
+        Ok(Item::Made(Box::new(Assembly {
             parts: vec![
                 Part {
                     piece: haft,
-                    at: DVec3::X * (0.5 * haft_len),
+                    at: DVec3::X * haft_at,
                     turn: DQuat::IDENTITY,
                 },
                 Part {
                     piece: head,
-                    at: DVec3::X * self.strike.min(haft_len),
+                    at: DVec3::X * head_at,
                     turn: DQuat::IDENTITY,
                 },
             ],
             bindings: Vec::new(),
             hold: 50_000.0, // forged eye / steel frame
-        }))
+        })))
     }
 
     /// Every tool, as the packs merge them by name.
@@ -151,10 +176,15 @@ impl Tool {
     }
 }
 
-/// What is wrong with the tools against the models: each must have a tool's model, a head
-/// lighter than the whole, a grip and a carry within its length, and handles a hand closes on
-/// there (1–3 cm).
-pub fn problems(tools: &[Tool], models: &[Entry]) -> Vec<String> {
+/// What is wrong with the recipes against the models and materials: each must have
+/// a tool's model, a head lighter than the whole, a grip and a carry within its
+/// length, handles a hand closes on there (1–3 cm), materials the packs know, and
+/// a build ([`Recipe::item`]) a hand can hold — where `densities` are given.
+pub fn problems(
+    tools: &[Recipe],
+    models: &[Entry],
+    densities: Option<&crate::items::kit::Densities>,
+) -> Vec<String> {
     let mut out = Vec::new();
     for t in tools {
         let at = &t.name;
@@ -187,11 +217,20 @@ pub fn problems(tools: &[Tool], models: &[Entry]) -> Vec<String> {
                 t.gyration, t.strike, t.carry, t.length
             ));
         }
-        if !(t.hardness > 0.0 && t.tip >= 0.0) {
-            out.push(format!(
-                "tool {at}: head {} Pa hard, tip {} m",
-                t.hardness, t.tip
-            ));
+        if t.tip < 0.0 {
+            out.push(format!("tool {at}: tip {} m", t.tip));
+        }
+        if let Some(d) = densities {
+            if d.of(&t.haft_material).is_none() || d.of(&t.head_material).is_none() {
+                let missing = if d.of(&t.haft_material).is_none() {
+                    &t.haft_material
+                } else {
+                    &t.head_material
+                };
+                out.push(format!("tool {at}: no material {missing}"));
+            } else if let Err(why) = t.item(d) {
+                out.push(format!("tool {at}: {why}"));
+            }
         }
         for r in [t.radius, t.carry_radius] {
             if !(0.01..=0.03).contains(&r) {
@@ -209,15 +248,15 @@ mod tests {
     #[test]
     fn the_four_tools_are_catalogue_tools_with_their_models() {
         let data = Data::base();
-        let tools = Tool::all(&data).expect("tools");
+        let tools = Recipe::all(&data).expect("tools");
         let models = Entry::all(&data).expect("models");
         assert!(
-            problems(&tools, &models).is_empty(),
+            problems(&tools, &models, None).is_empty(),
             "{:?}",
-            problems(&tools, &models)
+            problems(&tools, &models, None)
         );
-        let kinds: Vec<Kind> = tools.iter().map(|t| t.kind).collect();
-        assert_eq!(kinds, [Kind::Pick, Kind::Shovel, Kind::Axe, Kind::Saw]);
+        let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["pickaxe", "shovel", "axe", "bow_saw"]);
         // The 5 lb pick mattock's head.
         let pick = &tools[0];
         assert!((pick.head - 5.0 * 0.453_592_37).abs() < 0.01);
@@ -225,10 +264,11 @@ mod tests {
 
     #[test]
     fn a_tool_without_its_model_is_a_problem() {
-        let bad = Tool {
+        let bad = Recipe {
             name: "hammer".into(),
             model: "hammer".into(),
-            kind: Kind::Pick,
+            haft_material: "birch_green".into(),
+            head_material: "steel_hardened".into(),
             mass: 1.0,
             head: 2.0,
             length: 0.3,
@@ -240,9 +280,102 @@ mod tests {
             strike: 0.3,
             edge: None,
             teeth: None,
-            hardness: 0.0,
             tip: -1.0,
         };
-        assert_eq!(problems(&[bad], &[]).len(), 8);
+        assert_eq!(problems(&[bad], &[], None).len(), 8);
+    }
+
+    /// W3-4 equivalence harness (plan T2): each recipe made as an item swings as the
+    /// catalogue row measured it — mass exact by construction (LAWS 3), its centre
+    /// (`carry`, from the handle's end) within 3 cm and its radius of gyration about
+    /// the end within 5 % (swing energy goes as inertia^0.46, so 5 % inertia is ~2 %
+    /// energy: inside the ADR-0048 bands; more would mean the geometry is wrong).
+    /// The bow saw is the measured exception: its frame's mass sits at its grip
+    /// (carry 9.2 cm from the end with a 11.6 cm blade at 61.5 cm), which two pieces
+    /// can hold only with the frame centred on the origin — then its carry matches
+    /// (0.096 m) but its gyration reads 0.294 m against the table's 0.330 m (−11 %,
+    /// ~9 % of swing energy) because a rod frame is not a bow. Recorded in the ADR;
+    /// its bands here lock those actuals, not the hafted tools'.
+    #[test]
+    fn recipes_build_items_with_the_catalogue_swing() {
+        let data = Data::base();
+        let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
+        for tool in Recipe::all(&data).expect("tools") {
+            let item = tool.item(&densities).expect("item");
+            let s = item.swinging().expect("swings");
+            println!(
+                "{}: mass {:.3} (recipe {:.3}), carry {:.3} ({:.3}), gyration {:.3} ({:.3}), strike {:.3} ({:.3})",
+                tool.name,
+                s.mass,
+                tool.mass,
+                s.carry,
+                tool.carry,
+                s.gyration,
+                tool.gyration,
+                s.strike,
+                tool.strike
+            );
+            assert!((s.mass - tool.mass).abs() < 1e-9, "{}: mass", tool.name);
+            // The saw's bands are its recorded actuals (above), the hafted tools' the
+            // plan's 3 cm / 5 %.
+            let (carry_band, gyr_band) = if tool.teeth.is_some() {
+                (0.03, 0.13 * tool.gyration)
+            } else {
+                (0.03, 0.05 * tool.gyration)
+            };
+            assert!(
+                (s.carry - tool.carry).abs() <= carry_band,
+                "{}: carry {} vs {}",
+                tool.name,
+                s.carry,
+                tool.carry
+            );
+            assert!(
+                (s.gyration - tool.gyration).abs() <= gyr_band,
+                "{}: gyration {} vs {}",
+                tool.name,
+                s.gyration,
+                tool.gyration
+            );
+        }
+    }
+
+    /// W3-4 (plan T2, shape half): each recipe builds the working end its row states —
+    /// a pick's blunt face at its tip radius, an axe's wedge edge, a saw's teeth — and
+    /// a recipe naming an unknown material is refused, never silently built.
+    #[test]
+    fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
+        let data = Data::base();
+        let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
+        let tools = Recipe::all(&data).expect("tools");
+        let head_of = |tool: &Recipe| {
+            tool.item(&densities)
+                .expect("item")
+                .head()
+                .expect("head")
+                .clone()
+        };
+        // Pick: no edge; its point working end states its tip radius, and its
+        // thinnest size is that point's diameter.
+        let pick = head_of(&tools[0]);
+        assert!(pick.edge.is_none());
+        assert!(matches!(
+            pick.working,
+            Some(crate::items::WorkingEnd::Point { tip }) if (tip - tools[0].tip).abs() < 1e-12
+        ));
+        assert!((pick.form.extents()[2] - 2.0 * tools[0].tip).abs() < 1e-12);
+        // Axe: the wedge edge at its ground radius.
+        let axe = head_of(&tools[2]);
+        let edge = axe.edge.expect("edge");
+        assert!((edge.radius - tools[2].tip).abs() < 1e-12);
+        // Saw: teeth at their kerf.
+        let saw = head_of(&tools[3]);
+        assert!(matches!(
+            saw.working,
+            Some(crate::items::WorkingEnd::Toothed { kerf, .. }) if (kerf - 0.0022).abs() < 1e-12
+        ));
+        let mut bad = tools[2].clone();
+        bad.head_material = "unobtainium".into();
+        assert!(bad.item(&densities).is_err());
     }
 }

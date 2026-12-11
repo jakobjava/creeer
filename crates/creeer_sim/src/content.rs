@@ -160,13 +160,14 @@ fn art(data: &Data, rocks: &RockTable, report: &mut Report) {
         }
         Err(e) => report.errors.push(e),
     }
-    // The hand tools (G1.4c): catalogue tools, each with its model.
-    match (crate::tools::Tool::all(data), Entry::all(data)) {
+    // The hand-tool recipes (G1.4c, W3-4): each with its model and known materials.
+    match (crate::tools::Recipe::all(data), Entry::all(data)) {
         (Ok(tools), Ok(entries)) => {
-            report.counts.push(("tools", tools.len()));
+            report.counts.push(("tool recipes", tools.len()));
+            let densities = crate::items::kit::Densities::from_data(data).ok();
             report
                 .errors
-                .extend(crate::tools::problems(&tools, &entries));
+                .extend(crate::tools::problems(&tools, &entries, densities.as_ref()));
         }
         (Err(e), _) | (_, Err(e)) => report.errors.push(e),
     }

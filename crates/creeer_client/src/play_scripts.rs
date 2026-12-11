@@ -84,7 +84,7 @@ enum Blow {
 pub(crate) fn fell(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3) {
     // The steel axe, once (commands are rate-limited: one a frame crowded out the blows).
     if !p.holding {
-        view.session.command(Command::Wield { tool: Some(2) });
+        view.session.command(Command::HandTool { tool: 2 });
         p.holding = true;
     }
     let (walk, look, blow) = felling(view, p, me);

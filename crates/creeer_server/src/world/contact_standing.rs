@@ -1,10 +1,11 @@
 //! Standing-tree contact work, split from `contact_work.rs` (400-line limit): one strike
 //! handler promoting the lower stem and checking the plastic stress block (ADR-0047).
 
+use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::DVec3;
 use creeer_sim::reach;
-use creeer_sim::solid::work::{WorkKind, plan_cut};
+use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
@@ -17,7 +18,7 @@ impl ServerWorld {
         by: EntityId,
         tree: u64,
         z: f64,
-        (swing, tool): (&Swing, Option<u8>),
+        (swing, locked): (&Swing, &LockedHead),
     ) -> Option<(DVec3, creeer_net::message::StruckMember)> {
         let (standing, grown) = self.standing(tree)?;
         let forest = Arc::clone(self.trees.forest.as_ref()?);
@@ -33,7 +34,6 @@ impl ServerWorld {
             return None;
         }
         let energy = swing.energy;
-        let work_tool = self.work_tool_of(by, tool, energy, &species.wood);
         let inv = leaned_turn.conjugate();
         let striker_local = inv * (centre - standing.base);
         let from_dir = DVec3::new(striker_local.x, striker_local.y, 0.0).normalize_or(DVec3::X);
@@ -45,6 +45,7 @@ impl ServerWorld {
 
         // Resolved before the standing entry borrows `self` mutably below.
         let law = self.workpiece_law(&species.wood);
+        let friction = self.tool_friction(&locked.material, &species.wood);
         let existing = self.trees.cuts.get(&tree).cloned();
         let solid = self.solids.standing.entry(tree).or_insert_with(|| {
             super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
@@ -62,12 +63,14 @@ impl ServerWorld {
             self.note(by, format!("no material data for {}", species.wood));
             return Some((standing.base + leaned_turn * hit.point, member));
         };
-        let plan = match plan_cut(solid, &law, hit, aim_local, edge_local, work_tool) {
-            Ok(p) => p,
-            Err(why) => {
-                self.note(by, why.into());
-                return Some((standing.base + leaned_turn * hit.point, member));
-            }
+        let contact = Contact {
+            profile: locked.profile,
+            hardness_pa: locked.hardness_pa,
+            friction,
+            aim_dir: aim_local,
+            edge_dir: edge_local,
+            energy_j: energy,
+            impulse_n_s: swing.mass * swing.speed,
         };
         let prev_sec = solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
         // Depth gained along this azimuth, measured on the solid itself: the first hit's
@@ -77,7 +80,13 @@ impl ServerWorld {
         // which its replay inverts at the same radius.
         let r_surf = grown.surface_radius(z);
         let before_proj = hit.point.dot(from_dir);
-        let res = solid.apply(plan.cut);
+        let outcome = match apply_contact(solid, &law, hit, &contact) {
+            Ok(o) => o,
+            Err(why) => {
+                self.note(by, why.into());
+                return Some((standing.base + leaned_turn * hit.point, member));
+            }
+        };
         let depth_after = solid
             .raycast(ray_origin, aim_local, 2.0)
             .map_or(2.0 * r_surf, |h| {
@@ -90,13 +99,12 @@ impl ServerWorld {
         let impulse = swing.mass * swing.speed;
         let force = creeer_sim::dig::peak_force(
             energy,
-            res.removed_volume,
+            outcome.removed_m3,
             (impulse, super::making::CONTACT),
         );
-        self.binding_bears(by, force);
-        if work_tool.hardness > 0.0 && res.removed_volume > 0.0 {
-            let wear = energy * 1e-12 / (work_tool.hardness / 1e9).max(0.1);
-            self.wear_head(by, tool, wear);
+        if let Some(entity) = locked.entity {
+            self.binding_bears(by, entity, force);
+            self.wear_head(entity, outcome.wear_m3);
         }
 
         // Keep the Cut summary (what a save keeps, LAWS 4/10) in step with
@@ -136,8 +144,8 @@ impl ServerWorld {
         self.trees.log.push(tree);
 
         // Spawn exact mass-conserving chips or bark strip from what was removed.
-        if plan.kind == WorkKind::Peel && res.removed_volume > 0.0 {
-            self.lay_bark_strip(&species.wood, res.removed_volume * grown.density, hit_world);
+        if outcome.kind == WorkKind::Peel && outcome.removed_m3 > 0.0 {
+            self.lay_bark_strip(&species.wood, outcome.removed_m3 * grown.density, hit_world);
             self.note(by, format!("peeled bark from {}", species.name));
             return Some((hit_world, member));
         }

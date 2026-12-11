@@ -30,11 +30,14 @@ pub(super) enum Aim {
 }
 
 /// A swing on its way.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Swinging {
     by: EntityId,
-    /// The catalogue's tool (creative), or none: what the hands hold (G1.6d).
-    tool: Option<u8>,
+    /// The head it strikes with, locked when it began (W3-4): the swing's numbers
+    /// were already locked by the strike-timing law; its head is locked with them,
+    /// so a tool swapped mid-raise changes neither (a blow with empty hands still
+    /// misses, as that law has it).
+    locked: Option<super::locked_head::LockedHead>,
     started: u64,
     /// The swing as it began (its raise, downswing and spin), timed by [`strike::swing_of`]
     /// from what was in hand then: the hand that lets go mid-swing still misses on this
@@ -84,22 +87,52 @@ impl ServerWorld {
         Ok(())
     }
 
+    /// The head avatar `by` holds now, as a swing locks it (W3-4): the held item's
+    /// head piece — its contact profile, its material's hardness from pack data
+    /// (0 where no densities loaded, as the former held-head reader had it), its
+    /// material id. None: bare hands (or a bulk, which has no head).
+    pub(super) fn lock_head(&self, by: EntityId) -> Option<super::locked_head::LockedHead> {
+        let held = self.carried(by)?;
+        let head = self.items.bodies.get(&held)?.head()?;
+        Some(super::locked_head::LockedHead {
+            entity: Some(held),
+            profile: head.contact(),
+            hardness_pa: self
+                .items
+                .densities
+                .as_ref()
+                .and_then(|d| d.hardness(&head.material))
+                .unwrap_or(0.0),
+            material: head.material.clone(),
+        })
+    }
+
     /// Whether avatar `by` may begin a swing at its tick `started`, `bare` hands allowed (on the
-    /// ground, G1.5): what it strikes with (the catalogue's tool, or none: what its hands hold)
-    /// and the world's tick it begins at.
+    /// ground, G1.5): the world's tick it begins at.
     pub(super) fn ready_to_swing(
         &self,
         by: EntityId,
         started: f64,
         bare: bool,
-    ) -> Result<(Option<u8>, u64), String> {
+    ) -> Result<u64, String> {
         let i = self.index(by).ok_or("no such avatar")?;
-        let player = self.players[i].clone().ok_or("only a player strikes")?;
-        // The catalogue's tool in hand, or what the hands hold (G1.6d): a stone, a made axe.
-        let tool = self.wields.get(&player).copied();
+        self.players[i].clone().ok_or("only a player strikes")?;
+        // What the hands hold (G1.6d): a stone, a made axe — the one striking source.
         let held = self.carried(by).and_then(|c| self.items.bodies.get(&c));
-        if !bare && tool.is_none() && held.and_then(creeer_sim::items::Item::swinging).is_none() {
+        if !bare && held.and_then(creeer_sim::items::Item::swinging).is_none() {
             return Err("nothing in hand to strike with".into());
+        }
+        // No silent hardness fallback (review minor 4): a held head whose material
+        // the packs do not know refuses the swing outright.
+        if let Some(head) = held.and_then(|i| i.head())
+            && self
+                .items
+                .densities
+                .as_ref()
+                .and_then(|d| d.hardness(&head.material))
+                .is_none()
+        {
+            return Err(format!("no material data for {}", head.material));
         }
         if self.people.get(&by).is_some_and(people::Person::fallen) {
             return Err("down".into());
@@ -116,45 +149,31 @@ impl ServerWorld {
         if busy {
             return Err("still swinging".into());
         }
-        Ok((tool, started))
+        Ok(started)
     }
 
-    /// What avatar `by` swings with `tool` in hand aimed at `aim`, timed now: the catalogue's
-    /// tool, or what the hands hold (G1.6d), bare hands on the ground. None only where
-    /// `ready_to_swing` already refused (timed with bare hands so its blow still falls, as a
+    /// What avatar `by` swings aimed at `aim`, timed now: what the hands hold
+    /// (G1.6d), bare hands on the ground. None only where `ready_to_swing`
+    /// already refused (timed with bare hands so its blow still falls, as a
     /// miss, on schedule).
-    pub(super) fn swing_for(
-        &self,
-        by: EntityId,
-        tool: Option<u8>,
-        aim: Aim,
-    ) -> Option<strike::Swing> {
-        match tool {
-            Some(t) => self.tools.get(usize::from(t)).map(strike::swing),
-            None => {
-                let held = (self.carried(by))
-                    .and_then(|c| self.items.bodies.get(&c))
-                    .and_then(creeer_sim::items::Item::swinging);
-                match (held, aim) {
-                    (Some(h), _) => Some(strike::swing_of(h.mass, h.gyration, h.carry, h.strike)),
-                    (None, Aim::Ground(_)) => Some(creeer_sim::dig::hands()),
-                    (None, _) => None,
-                }
-            }
+    pub(super) fn swing_for(&self, by: EntityId, aim: Aim) -> Option<strike::Swing> {
+        let held = (self.carried(by))
+            .and_then(|c| self.items.bodies.get(&c))
+            .and_then(creeer_sim::items::Item::swinging);
+        match (held, aim) {
+            (Some(h), _) => Some(strike::swing_of(h.mass, h.gyration, h.carry, h.strike)),
+            (None, Aim::Ground(_)) => Some(creeer_sim::dig::hands()),
+            (None, _) => None,
         }
     }
 
-    /// Avatar `by`'s swing begins, `ready` as `ready_to_swing` found it, aimed at `aim`
-    /// (its point then, `at_start`).
-    pub(super) fn begin_swing(
-        &mut self,
-        by: EntityId,
-        (tool, started): (Option<u8>, u64),
-        aim: Aim,
-        at_start: DVec3,
-    ) {
+    /// Avatar `by`'s swing begins at tick `started`, aimed at `aim` (its point then,
+    /// `at_start`): its swing numbers and its striking head are locked from what
+    /// the hands hold now.
+    pub(super) fn begin_swing(&mut self, by: EntityId, started: u64, aim: Aim, at_start: DVec3) {
+        let locked = self.lock_head(by);
         let swing = self
-            .swing_for(by, tool, aim)
+            .swing_for(by, aim)
             .unwrap_or_else(creeer_sim::dig::hands);
         // Its blow falls at its own raise + downswing, at least a tick on (a blow cannot
         // fall the tick it began, before any step) and inside its span (a swing retained
@@ -165,7 +184,7 @@ impl ServerWorld {
         self.started.push((by, started));
         self.swings.push(Swinging {
             by,
-            tool,
+            locked,
             started,
             swing,
             due,
@@ -199,28 +218,23 @@ impl ServerWorld {
         if self.people.get(&s.by).is_some_and(people::Person::fallen) {
             return None;
         }
-        // The swing timed when it began; what it swings with is still judged now: a tool
-        // put down mid-raise (nothing swinging in hand, not bare hands on the ground) or a
-        // catalogue tool gone from the table lands on nothing.
+        // The swing timed when it began, its head locked with it (W3-4): a tool
+        // swapped mid-raise does not retime or re-head this blow, and wear/binding
+        // are charged to the locked entity (review blocker 3). But empty hands at
+        // the blow land nothing (review blocker 2): a tool dropped mid-raise
+        // misses, however it was locked. Bare hands begun on the ground still dig.
         let swing = s.swing;
-        match s.tool {
-            Some(t) => {
-                self.tools.get(usize::from(t))?;
-            }
-            None => {
-                let held = (self.carried(s.by))
-                    .and_then(|c| self.items.bodies.get(&c))
-                    .and_then(creeer_sim::items::Item::swinging);
-                if held.is_none() && !matches!(s.aim, Aim::Ground(_)) {
-                    return None;
-                }
-            }
+        if self.carried(s.by).is_none() && s.locked.is_some() {
+            return None;
+        }
+        if s.locked.is_none() && !matches!(s.aim, Aim::Ground(_)) {
+            return None;
         }
         if let Aim::Tree(tree, z) = s.aim {
-            let (at, member) = self.contact_standing_tree(s.by, tree, z, (&swing, s.tool))?;
+            let locked = s.locked.as_ref()?;
+            let (at, member) = self.contact_standing_tree(s.by, tree, z, (&swing, locked))?;
             return Some(Blow {
                 by: s.by,
-                tool: s.tool,
                 on: None,
                 at,
                 impulse: DVec3::ZERO,
@@ -262,10 +276,9 @@ impl ServerWorld {
         };
         let way = if way.dot(up) > 0.0 { -way } else { way };
         let Some((id, node)) = on else {
-            self.dig(s.by, at, (&swing, s.tool));
+            self.dig(s.by, at, &swing, s.locked.as_ref());
             return Some(Blow {
                 by: s.by,
-                tool: s.tool,
                 on: None,
                 at,
                 impulse: DVec3::ZERO,
@@ -281,23 +294,24 @@ impl ServerWorld {
         // What the blow breaks (G1.6d, `making.rs`): its collision's energy into the struck.
         let reduced = swing.mass * mass / (swing.mass + mass);
         let energy = 0.5 * reduced * swing.speed * swing.speed;
-        let cut = self.contact_body(s.by, id, (at, way), (energy, s.tool));
+        let locked = s.locked.as_ref();
+        let cut = locked.and_then(|l| self.contact_body(s.by, id, (at, way), (energy, j, l)));
         match cut {
             Some(cut) => {
                 let contact = super::making::CONTACT;
                 let force = creeer_sim::dig::peak_force(energy, cut, (j, contact));
-                self.binding_bears(s.by, force);
+                if let Some(entity) = locked.and_then(|l| l.entity) {
+                    self.binding_bears(s.by, entity, force);
+                }
             }
             None => {
-                // Only the tool's hardness is spent here (the breakage law).
-                let workpiece = self.workpiece_material(id);
-                let hardness = self.work_tool_of(s.by, s.tool, energy, &workpiece).hardness;
-                self.broken_by(s.by, id, energy, j, hardness);
+                // Only the head's hardness is spent here (the breakage law).
+                let hardness = locked.map_or(0.0, |l| l.hardness_pa);
+                self.broken_by(s.by, locked.and_then(|l| l.entity), id, energy, j, hardness);
             }
         }
         Some(Blow {
             by: s.by,
-            tool: s.tool,
             on: Some(id),
             at,
             impulse: way * j,

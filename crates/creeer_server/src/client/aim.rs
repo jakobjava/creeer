@@ -28,12 +28,11 @@ pub struct Aimed {
 }
 
 /// A swing as it began, captured at its start: its swing (timed by `creeer_sim`), its head
-/// piece's mass (kg, for its sound's size), and its catalogue tool if it wielded one.
+/// piece's mass (kg, for its sound's size).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CapturedSwing {
     pub swing: creeer_sim::strike::Swing,
     pub head: f64,
-    pub tool: Option<u8>,
 }
 
 /// The shapes rays are cast against, by entity: each one's reach about its pose (a ball it

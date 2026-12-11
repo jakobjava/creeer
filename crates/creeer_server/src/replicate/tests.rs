@@ -63,36 +63,31 @@ fn bodies_are_drawn_as_what_they_are() {
         hair: 5,
         outfit: vec!["boots".into()],
     };
-    let ada = |fallen, wields, carries| Drawn::Person {
+    let ada = |fallen, carries| Drawn::Person {
         player: "ada".into(),
         look: look.clone(),
         fallen,
-        wields,
         carries,
     };
     let cases = [
-        (false, None, None),
-        (true, None, None),
-        (false, Some(2), None),
+        (false, None),
+        (true, None),
         (
             false,
-            None,
             Some(Carried::new(EntityId(9), DVec3::new(0.1, -0.2, 0.3), false)),
         ),
         (
             false,
-            None,
             Some(Carried::new(EntityId(9), DVec3::new(0.0, 0.0, 0.6), true)),
         ),
     ];
-    for (fallen, wields, carries) in cases {
+    for (fallen, carries) in cases {
         assert_eq!(
-            kind(&ball, &ada(fallen, wields, carries), false),
+            kind(&ball, &ada(fallen, carries), false),
             Kind::Character {
                 player: "ada".into(),
                 look: look.clone(),
                 fallen,
-                wields,
                 carries,
             }
         );
