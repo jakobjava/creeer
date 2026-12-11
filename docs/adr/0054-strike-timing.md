@@ -193,3 +193,24 @@ misses (above). Another player's drawn swing still pitches level (its aim is not
 from the report's struck body or member. The heavy span's freeing allowance (one
 downswing) is a scale, not a measured freeing time — the same caveat as the recovery
 remainder above.
+
+## Addendum round 2: review of the follow-ups (2026-12-11)
+
+**Blocker — the busy gate is the previous swing's span.** The client's first
+implementation gated a click on the span of the swing it was about to capture (the new
+tool's): swapped axe → heavy rod, a click past the axe's cycle was refused locally for a
+blow the server (gating on the swing it kept) would have begun; swapped back, a click
+inside the rod's span restarted a drawn swing the server refuses. The gate is now the
+captured swing already standing (`aim_strike.rs`), tested both ways between the spans.
+
+**StillSwinging by state, not wording.** The kind was classified by matching the reason
+text ("still swinging"); a click inside a swing under way refused for another reason
+(hands emptied mid-swing) was misclassified `StrikeStopped` and took the standing swing
+down. The server now judges the kind by its own state (`swing_active`): inside a swing
+under way, `StillSwinging` whatever the reason. Covered end to end (in-air refusal stops
+short; empty-hands click inside the swing stands — fails under string classification).
+
+**Laid things carry their material (protocol 44).** A predicted blow on a laid thing
+resolved its word ("stone"), which names no material in the sound library; `Laid` now
+carries its matter's name (server-side, the head piece's material) and the prediction
+sounds on that, the word only where no matter is told.
