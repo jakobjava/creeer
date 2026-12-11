@@ -69,8 +69,12 @@ pub struct Forest {
     /// skeleton costs ~0.25 ms, and trunk collision/clearance ask for the same trees
     /// every few ticks — cached clones (cleared wholesale past the cap) keep the
     /// per-tick cost at a map lookup. Pure memoisation: values are deterministic.
-    grown: std::sync::Arc<std::sync::RwLock<std::collections::BTreeMap<(u16, u64, u64), Tree>>>,
+    grown: GrownCache,
 }
+
+/// Memoised grown trees keyed by (species, seed, dbh bits); see `Forest::grown`.
+type GrownCache =
+    std::sync::Arc<std::sync::RwLock<std::collections::BTreeMap<(u16, u64, u64), Tree>>>;
 
 /// A tree standing: its id, its base, its frame (+z up its stem), and what grows it again.
 #[derive(Clone, Copy, Debug, PartialEq)]
