@@ -1,4 +1,4 @@
-//! `creeer_client --play-bench <knap|fell|bridge> [--seconds <s>] [--each-second] [--gate]`
+//! `creeer_client --play-bench <knap|fell|bridge|aim> [--seconds <s>] [--each-second] [--gate]`
 //! (2026-10-28): a singleplayer game as the window plays it, headless, its frames timed phase
 //! by phase. The server is hosted on its own thread in real time (`host.rs`); each frame does
 //! what `app/planet.rs` does while walking (the session's ticks and its prediction, the player's

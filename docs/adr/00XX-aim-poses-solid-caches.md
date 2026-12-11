@@ -6,12 +6,12 @@ LAWS 10/11 (respond at once; fast and real together). Generic caches keyed by sh
 ## Decision
 
 1. **Aim decodes each solid once.** `AimShapes` (server `client/aim.rs`) caches a decoded
-   `SolidBody` per entity under a fingerprint of its spec bytes and revision. A ray farther
-   than the entity's reach from the line never decodes it (the pre-existing 4 m solid reach,
-   raised to the solid's own bounds radius once decoded); a ray within reach raycasts the
-   cached body, culled first by the bounds radius about its pose origin. A changed spec
-   (a cut arrives as new bytes and a new revision) fingerprints differently and rebuilds
-   once. `aim_rays::solid_ray` no longer decodes.
+   `SolidBody` per entity under its spec key (revision + byte length; a cut bumps the
+   revision with its new bytes, a respawn forgets the entry). A solid not yet decoded is
+   **not culled at all** — its true radius is unknown until decoded, and any blind reach
+   missed long trunk solids on a first aim across them (review finding 1, addendum below);
+   once decoded it is culled by its own bounds radius about its pose origin on every aim.
+   `aim_rays::solid_ray` no longer decodes.
 2. **Held bounds decode once.** `held_load::solid_bounds` caches `(centre, half)` by spec
    fingerprint, like `shared_points` already did for hull corners.
 3. **One poses sample per frame.** `Connection::poses`/`server_poses` share a stamped memo:
@@ -62,10 +62,20 @@ LAWS 10/11 (respond at once; fast and real together). Generic caches keyed by sh
 | Free mesh arena space only at the tail | Ranges interleave (levels are contiguous ranges), so tail truncation frees almost nothing. Tombstones plus an in-place compaction that remaps live offsets reclaims regardless of order, and ids stay valid. |
 | Lower the compaction threshold to keep buffers tiny | Compaction copies the live buffers; it only pays once dead space outweighs live space (then the copy is amortised by the dead bytes). 8192 dead vertices minimum keeps small arenas churn-free. |
 
+## Addendum (review findings, 2026-12-11 branch review)
+
+- Finding 1 (blocker): the original fixed 4 m pre-decode reach made striking a long
+  trunk solid (one solid notch-to-top, >8 m on tall trees) history-dependent — a first
+  aim across it >4 m from its centre passed through it. Fixed as decision 1 above;
+  regression test `a_first_aim_at_a_long_solid_hits_across_its_whole_length`.
+- Finding 2: the cache key is O(1) (revision + length); hashing whole spec bytes on
+  every aim kept per-aim cost O(spec bytes). Sound under the protocol invariant in
+  `aim.rs::solid_key` (bytes change only with a revision bump or a forgetting respawn).
+- Findings 3/4: `MeshArena` compaction now renumbers live ranges (the vec shrinks too),
+  and `MeshId` carries the slot's registration generation so a stale id cannot free the
+  slot's new tenant (`a_stale_id_does_not_free_the_mesh_that_reused_its_slot`).
+
 ## Known limit
 
-A solid never yet decoded is culled by the fixed 4 m reach before its true radius is
-known: a hypothetical solid spanning more than 8 m whose near end lies more than 4 m from
-the ray line through its centre would be missed until aimed nearer its centre. Solids in
-the game are logs, stems and timbers of a few metres; recorded in
-`docs/future-improvements.md` (bounds from the spec recipe without a full decode).
+Still unrouted: `sounds_things` decodes a solid per sound event (rare, not per frame);
+recorded in `docs/future-improvements.md`.

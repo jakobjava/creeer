@@ -209,4 +209,40 @@ mod tests {
         let _ = conn.poses();
         assert_eq!(conn.pose_samples(), 3, "and reuses it");
     }
+
+    /// The same, beside a predicted avatar with a welcome (the bare-connection test above
+    /// has neither): the stamp's predicted-tick/since and steered live-hold fields move the
+    /// sample exactly when they move, and not between asks.
+    #[test]
+    fn poses_stay_one_sample_beside_a_predicted_avatar() {
+        use crate::server::tests::{Game, still};
+        use creeer_math::glam::{DQuat, DVec3};
+        use creeer_net::message::Hold;
+        let mut game = Game::new(crate::world::tests::world());
+        game.join("ada", None);
+        game.run(60, still);
+        let c = &mut game.clients[0].0;
+        assert!(c.avatar().is_some(), "the avatar is predicted");
+        let before = c.pose_samples();
+        for _ in 0..5 {
+            let _ = c.poses();
+        }
+        assert_eq!(c.pose_samples() - before, 1, "five asks, one sample");
+        // A new live hold (the steered stamp's field) resamples once, then reuses.
+        c.set_hold(Some(Hold {
+            offset: DVec3::new(0.4, 0.0, 0.5),
+            turn: DQuat::IDENTITY,
+            steady: false,
+        }));
+        let before = c.pose_samples();
+        for _ in 0..5 {
+            let _ = c.poses();
+        }
+        assert_eq!(c.pose_samples() - before, 1, "the new hold samples once");
+        let before = c.pose_samples();
+        for _ in 0..5 {
+            let _ = c.server_poses();
+        }
+        assert_eq!(c.pose_samples() - before, 1, "the server's take likewise");
+    }
 }

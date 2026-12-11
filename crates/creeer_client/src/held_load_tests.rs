@@ -53,8 +53,10 @@ fn a_solids_bounds_are_decoded_once() {
     );
     let mut w = Writer::new();
     w.put(&body.spec());
+    let spec = w.finish();
+    let key = spec_key(&spec);
     let kind = Kind::Solid(creeer_net::entity::SolidEntity {
-        spec: w.finish(),
+        spec,
         revision: body.revision,
         matter: Matter {
             mass: 1.0,
@@ -65,14 +67,17 @@ fn a_solids_bounds_are_decoded_once() {
             colour: None,
         },
     });
-    let before = SOLID_BOUNDS_DECODED.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(solid_bounds_decodes(key), 0, "this spec was never decoded");
     for _ in 0..10 {
         let (centre, _axis, len) = guide_shape(&kind).expect("a solid has a guide shape");
         assert!((centre - DVec3::ZERO).length() < 1e-9);
         assert!((len - 2.0 * 0.234_567).abs() < 1e-9);
     }
-    let after = SOLID_BOUNDS_DECODED.load(std::sync::atomic::Ordering::Relaxed);
-    assert_eq!(after - before, 1, "ten asks, one decode");
+    assert_eq!(
+        solid_bounds_decodes(key),
+        1,
+        "ten asks, one decode of this spec"
+    );
 }
 
 #[test]

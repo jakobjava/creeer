@@ -53,7 +53,7 @@ fn arena_records_ranges_and_upload_once() {
     let a = arena.add(&MeshData::cuboid(Vec3::ONE));
     let b = arena.add(&MeshData::cylinder(1.0, 1.0, 8));
     assert_ne!(a, b);
-    let range_b = arena.ranges[b.0 as usize];
+    let range_b = arena.ranges[b.slot as usize];
     assert_eq!(range_b.first_index, 36);
     assert_eq!(range_b.base_vertex, 24);
     assert!(
@@ -64,12 +64,12 @@ fn arena_records_ranges_and_upload_once() {
     model.vertices[0].material = crate::vertex::pack_material(3, 1.0, 0.0);
     let c = arena.add(&model);
     assert!(
-        arena.ranges[c.0 as usize].model,
+        arena.ranges[c.slot as usize].model,
         "a vertex naming a token makes a model"
     );
     // A round shape's levels: one mesh, a range for each level, after the others.
     let d = arena.add_levels(&crate::primitives::cylinder_levels(), Round::Cylinder);
-    let levels = arena.meshes[d.0 as usize];
+    let levels = arena.meshes[d.slot as usize];
     assert_eq!((levels.first, levels.count), (3, 10));
     assert_eq!(arena.len(), 4);
     assert!((arena.ranges[3].error - crate::primitives::sagitta(6)).abs() < 1e-7);
@@ -104,10 +104,42 @@ fn replacing_and_removing_meshes_frees_their_ranges() {
     arena.remove(id);
     assert_eq!(arena.len(), 1, "the removed mesh is no longer live");
     assert_eq!(
-        arena.ranges[arena.meshes[other.0 as usize].first].index_count,
+        arena.ranges[arena.meshes[other.slot as usize].first].index_count,
         u32::try_from(indices).expect("few indices"),
         "the surviving mesh still draws all its indices"
     );
     arena.remove(other);
+    assert!(arena.is_empty());
+    // The ranges vec itself is bounded by what is live (plus one compaction window of
+    // tombstones), not by the 2000 rebuilds that passed through it.
+    assert!(
+        arena.ranges.len() < 512,
+        "ranges kept: {} after 2000 rebuilds and both removals",
+        arena.ranges.len()
+    );
+}
+
+/// A stale id (its slot reused by a newer mesh) must not free the new tenant.
+#[test]
+fn a_stale_id_does_not_free_the_mesh_that_reused_its_slot() {
+    let mut arena = MeshArena::default();
+    let mesh = MeshData::cuboid(Vec3::ONE);
+    let stale = arena.add(&mesh);
+    arena.remove(stale);
+    let tenant = arena.add(&mesh);
+    assert_eq!(tenant.slot, stale.slot, "the slot is reused");
+    assert_ne!(tenant.generation, stale.generation, "as a new generation");
+    arena.remove(stale);
+    assert_eq!(arena.len(), 1, "the tenant survives the stale remove");
+    assert_eq!(
+        arena.ranges[arena.meshes[tenant.slot as usize].first].index_count, 36,
+        "and still draws"
+    );
+    // Replacing with the stale id likewise leaves the tenant alone (a fresh mesh is added).
+    let fresh = arena.replace(stale, &mesh);
+    assert_ne!(fresh, tenant);
+    assert_eq!(arena.len(), 2);
+    arena.remove(tenant);
+    arena.remove(fresh);
     assert!(arena.is_empty());
 }

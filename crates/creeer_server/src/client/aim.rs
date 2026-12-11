@@ -40,20 +40,22 @@ pub struct CapturedSwing {
 /// passes within that reach and kept while the entity is what it is (2026-10-28: a felled
 /// part's hull of a few hundred corners took 0.7 ms to build, and every part's was built
 /// anew at every aim, twice a frame: 6 ms a frame beside four felled trees). An editable
-/// solid is likewise decoded once: its body kept under a fingerprint of its spec bytes and
-/// revision, so a cut (a new spec) rebuilds it once and a distant solid is culled by the
-/// reach before it is ever decoded (2026-12-11 playtest: every solid decoded on every aim).
+/// solid is likewise decoded once: its body kept under its spec's key (revision and byte
+/// length — a cut bumps the revision, a spawn forgets the entry), rebuilt once per change
+/// and culled by its own bounds radius on every aim after its decode. Before that first
+/// decode it is not culled at all: a fixed blind reach missed long trunk solids on their
+/// first aim across them, making strikes depend on aim history (review finding 1).
 /// With the number built so far.
 #[derive(Debug, Default)]
 pub(crate) struct AimShapes(Mutex<BTreeMap<EntityId, AimCached>>, AtomicU64);
 
-/// An entity's reach, and its shape once built (none: one aimed past). `fingerprint` is a
-/// solid's spec fingerprint (0 for other kinds, whose change forgets the entry at spawn);
-/// a different fingerprint drops the built shape with it.
+/// An entity's reach, and its shape once built (none: one aimed past). `spec_key` is a
+/// solid's (revision, spec byte length) (0, 0 for other kinds, whose change forgets the
+/// entry at spawn); a different key drops the built shape with it.
 #[derive(Debug)]
 struct AimCached {
     reach: f64,
-    fingerprint: u64,
+    spec_key: (u32, usize),
     shape: Option<Option<Shape>>,
     solid: Option<Option<SolidAim>>,
 }
@@ -66,14 +68,13 @@ struct SolidAim {
     radius: f64,
 }
 
-/// A solid spec's fingerprint (FNV over its bytes, mixed with its revision): the same
-/// bytes at a new revision (or new bytes at the same revision) fingerprint differently.
-fn solid_fingerprint(sol: &SolidEntity) -> u64 {
-    let mut h = sol.spec.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    });
-    h ^= u64::from(sol.revision).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    h
+/// A solid spec's cache key: its revision and spec byte length (O(1) — hashing the whole
+/// spec on every aim kept per-aim cost O(spec bytes), review finding 2). Sound because a
+/// solid's bytes for one entity only change two ways, both covered: a cut arrives as a
+/// `SolidCut` that bumps the revision with the new bytes (`receive::solid_cut`), and a
+/// whole-shape (re)spawn forgets this entry first (`receive.rs` Spawn, `held.rs` Despawn).
+fn solid_key(sol: &SolidEntity) -> (u32, usize) {
+    (sol.revision, sol.spec.len())
 }
 
 /// A decoded solid from its spec bytes, with the bounding sphere about its origin (m).
@@ -132,9 +133,9 @@ fn reach_of(kind: &Kind) -> f64 {
         Kind::Structure(_) => 0.0,
         // About the centre of mass, its corners as they are.
         Kind::Tree(t) => t.hull.iter().map(|p| p.length()).fold(0.0, f64::max),
-        // A solid's reach before its first decode (its true radius replaces it then, if
-        // larger): culled by this, a distant solid is never decoded at all.
-        Kind::Solid(_) => 4.0,
+        // A solid's reach is its decoded bounds radius (set at decode); before that it is
+        // not culled at all (see the aim loop) — any blind number here missed long solids.
+        Kind::Solid(_) => 0.0,
     }
 }
 
@@ -230,30 +231,32 @@ impl Connection {
                 continue;
             };
             // Too far from the line to reach it (its reach first, its shape's own radius
-            // then). A solid's reach before its first decode is the fixed 4 m of
-            // `reach_of`; once decoded a larger solid raises its reach to its own radius,
-            // so the pre-decode cull never keeps a known-large solid from its raycast.
+            // then) — except a solid not yet decoded: its true radius is unknown until
+            // decoded, and any blind reach culls long trunk solids on a first aim across
+            // them (history-dependent strikes, review finding 1). Such a solid decodes on
+            // this aim (once per spec) and is culled by its true radius from then on.
             let along = (pose.position - origin).dot(direction);
             let off = (pose.position - origin - direction * along).length();
-            let fingerprint = match kind {
-                Kind::Solid(sol) => solid_fingerprint(sol),
-                _ => 0,
+            let spec_key = match kind {
+                Kind::Solid(sol) => solid_key(sol),
+                _ => (0, 0),
             };
             let entry = shapes.entry(id).or_insert_with(|| AimCached {
                 reach: reach_of(kind),
-                fingerprint,
+                spec_key,
                 shape: None,
                 solid: None,
             });
-            if entry.fingerprint != fingerprint {
+            if entry.spec_key != spec_key {
                 *entry = AimCached {
                     reach: reach_of(kind),
-                    fingerprint,
+                    spec_key,
                     shape: None,
                     solid: None,
                 };
             }
-            if off > entry.reach || along > length + entry.reach {
+            let solid_pending = matches!(kind, Kind::Solid(_)) && entry.solid.is_none();
+            if !solid_pending && (off > entry.reach || along > length + entry.reach) {
                 continue;
             }
             if let Kind::Solid(sol) = kind {
@@ -269,9 +272,7 @@ impl Connection {
                 let hit = (off <= radius && along <= length + radius)
                     .then(|| solid_ray(&cached.body, pose, origin, direction, length))
                     .flatten();
-                if entry.reach < radius {
-                    entry.reach = radius;
-                }
+                entry.reach = radius;
                 if let Some(d) = hit
                     && best.is_none_or(|b| d < b.distance)
                 {

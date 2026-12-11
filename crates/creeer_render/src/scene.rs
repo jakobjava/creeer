@@ -216,7 +216,7 @@ impl Scene {
 
     /// Adds one instance of `mesh`.
     pub fn add(&mut self, mesh: MeshId, instance: Instance) {
-        let index = mesh.0 as usize;
+        let index = mesh.slot as usize;
         if self.batches.len() <= index {
             self.batches.resize_with(index + 1, Vec::new);
         }
@@ -230,7 +230,9 @@ impl Scene {
 
     /// The instances of `mesh`.
     pub fn instances_of(&self, mesh: MeshId) -> &[Instance] {
-        self.batches.get(mesh.0 as usize).map_or(&[], Vec::as_slice)
+        self.batches
+            .get(mesh.slot as usize)
+            .map_or(&[], Vec::as_slice)
     }
 }
 

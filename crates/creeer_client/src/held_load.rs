@@ -41,22 +41,41 @@ type PointsCache = BTreeMap<EntityId, (u64, Points)>;
 /// A shape's bounds: centre, half extents (m), shared corners, sphere radius if a ball.
 type Bounds = (DVec3, DVec3, Points, Option<f64>);
 
-/// Solid specs decoded for bounds so far (tests: once per distinct spec, however often
-/// the bounds are asked — per snapshot person and per frame for the guide shape).
-static SOLID_BOUNDS_DECODED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// A solid spec's fingerprint (FNV over its bytes, deterministic) and length: its cache key.
+fn spec_key(spec: &[u8]) -> (u64, usize) {
+    (
+        spec.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        }),
+        spec.len(),
+    )
+}
+
+/// Decodes per spec key (tests, per key — a process-wide counter made the decode-once
+/// assertion flaky against parallel tests, review finding 6).
+static SOLID_DECODERS: std::sync::OnceLock<std::sync::Mutex<BTreeMap<(u64, usize), u64>>> =
+    std::sync::OnceLock::new();
+
+/// How often `key`'s spec was actually decoded for bounds (tests).
+#[cfg(test)]
+fn solid_bounds_decodes(key: (u64, usize)) -> u64 {
+    SOLID_DECODERS
+        .get_or_init(|| std::sync::Mutex::new(BTreeMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .copied()
+        .unwrap_or(0)
+}
 
 /// A solid's bounds by spec fingerprint: decoding a spec replays every cut that made the
 /// shape, and the bounds are asked per frame for a carried solid — so each distinct spec
-/// is decoded once and kept (bounded, like `shared_points`' cache). Keyed by a fingerprint
-/// of the spec bytes (FNV, deterministic) and their length.
+/// is decoded once and kept (bounded, like `shared_points`' cache).
 fn solid_bounds(spec: &[u8]) -> Option<(DVec3, DVec3)> {
     use std::sync::{Mutex, OnceLock};
     type SolidCache = BTreeMap<(u64, usize), Option<(DVec3, DVec3)>>;
     static CACHE: OnceLock<Mutex<SolidCache>> = OnceLock::new();
-    let fp = spec.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    });
-    let key = (fp, spec.len());
+    let key = spec_key(spec);
     let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
     {
         let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -64,7 +83,16 @@ fn solid_bounds(spec: &[u8]) -> Option<(DVec3, DVec3)> {
             return *bounds;
         }
     }
-    SOLID_BOUNDS_DECODED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    {
+        let mut decoders = SOLID_DECODERS
+            .get_or_init(|| Mutex::new(BTreeMap::new()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if decoders.len() > 512 {
+            decoders.clear();
+        }
+        *decoders.entry(key).or_insert(0) += 1;
+    }
     let decoded = (|| {
         let spec: creeer_sim::solid::codec::SolidSpec =
             creeer_math::codec::Reader::new(spec).get().ok()?;
