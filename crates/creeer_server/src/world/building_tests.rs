@@ -233,8 +233,7 @@ fn an_axe_cuts_a_built_pole_through() {
     let (mut w, ada, _, above, at) = crossed(true);
     fasten(&mut w, ada, above, at, "nail_100").expect("begins");
     wait(&mut w, ada, 400);
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
     let bodies = w.world.bodies.len();
     for _ in 0..60 {
         let i = w.index(above).expect("built");
@@ -392,7 +391,8 @@ fn a_split_posts_second_half_keeps_its_wood() {
         0.5 * (s.position[a] + s.position[b])
     };
     assert!(
-        w.cut_member(ada, id, at, (100.0, None)).is_some(),
+        w.cut_member(ada, id, at, (100.0, &super::tests::fist()))
+            .is_some(),
         "the appended half is sawn as part of the pole"
     );
 }

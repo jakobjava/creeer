@@ -12,7 +12,7 @@ const G: f64 = 9.806_65;
 fn run(world: &mut World, c: usize, n: usize, intent: Intent) {
     let mut reactions = Vec::new();
     for _ in 0..n {
-        steer(world, c, intent, (DVec3::Y, None), &mut reactions);
+        steer(world, c, intent, (DVec3::Y, None), 0.0, &mut reactions);
         world.step();
         release(world, &mut reactions);
     }

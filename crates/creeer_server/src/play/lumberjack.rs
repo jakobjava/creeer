@@ -7,7 +7,7 @@
 use super::Play;
 use super::record::Act;
 use super::scenes::world;
-use super::work::{apart, towards};
+use super::work::{apart, at, towards};
 use crate::ServerWorld;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Command;
@@ -78,15 +78,22 @@ pub fn lumberjack(tick: u32, play: &Play) -> Vec<Act> {
             let mine = tick % EVERY == (31 * index) % EVERY;
             if tick == 1 {
                 let mut act = Act::default();
-                act.commands.push(Command::Wield { tool: Some(2) });
+                act.commands.push(Command::HandTool { tool: 2 });
                 return act;
             }
             if !w.felled(t.id) {
                 return felling(play, k, t, me, mine);
             }
-            // Its trunk where it lies (the parts in order: the k-th, or any left).
-            let part = parts.get(k).or(parts.last());
-            part.map_or_else(Act::default, |&id| bucking(play, k, id, me, mine))
+            // The felled part nearest it (its own tree's trunk or another's, whichever it
+            // stands by: the k-th part by creation is across the clearing as often as not,
+            // behind standing trunks it cannot walk through).
+            let part = parts
+                .iter()
+                .filter_map(|&id| at(play, id).map(|p| (apart(me, p), id)))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, id)| id)
+                .or_else(|| parts.last().copied());
+            part.map_or_else(Act::default, |id| bucking(play, k, id, me, mine))
         })
         .collect()
 }
@@ -147,14 +154,24 @@ fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, m
     if mine && apart(me, there) < 1.6 {
         let client = play.client(k);
         // Aim horizontally at the centreline point from the avatar's side: a vertical ray
-        // runs along a trunk leaning on its stump, never meeting its side.
+        // runs along a trunk leaning on its stump, never meeting its side. Aimed from the
+        // server's place this can miss the drawn trunk outright while it settles (its
+        // interpolated pose lags by the snapshot buffer), so where that ray does not land
+        // on this part, aim from above the part as drawn, work.rs's way.
         let side = (there - me)
             .reject_from(me.normalize())
             .normalize_or(DVec3::X);
-        if let Some(a) = client
+        let landed = client
             .aim(there + side * 2.5, -side, 5.0)
             .filter(|a| a.body == Some(id))
-        {
+            .or_else(|| {
+                let drawn = client.poses().get(&id).map(|p| p.position)?;
+                let up = drawn.normalize();
+                client
+                    .aim(drawn + up * 3.0, -up, 5.0)
+                    .filter(|a| a.body == Some(id))
+            });
+        if let Some(a) = landed {
             act.commands.push(client.strike_command(a));
         }
     }

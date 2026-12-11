@@ -1,6 +1,5 @@
 //! What a client asks the world for (reliable), and how it is written.
 
-use super::NONE;
 use crate::entity::EntityId;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;
@@ -23,9 +22,10 @@ pub enum Command {
     /// The player's chosen skin tone and hair colour (G1.3e: indices into the palette's
     /// lists; the server keeps their colour and outfit).
     Look { skin: u8, hair: u8 },
-    /// The tool the player holds in the right hand (G1.4c: an index into the tools' table,
-    /// `creeer_sim::tools`; none, empty-handed).
-    Wield { tool: Option<u8> },
+    /// Take the catalogue tool `tool` (W3-4: an index into the tools' spawn recipes,
+    /// `creeer_sim::tools`) made as a real item into the hands (creative servers only;
+    /// putting it away is `Drop`, so the tool lies in the world and never vanishes).
+    HandTool { tool: u8 },
     /// Strike what the player aims at with the tool in hand (G1.4e), the swing begun at the
     /// player's own tick `started` (fractional, as snapshots are numbered: its avatar's, ahead).
     Strike { target: Target, started: f64 },
@@ -156,9 +156,9 @@ impl Encode for Command {
                 w.u8(*skin);
                 w.u8(*hair);
             }
-            Self::Wield { tool } => {
+            Self::HandTool { tool } => {
                 w.u8(7);
-                w.u8(tool.unwrap_or(NONE));
+                w.u8(*tool);
             }
             Self::Strike { target, started } => {
                 w.u8(8);
@@ -276,9 +276,7 @@ impl Decode for Command {
                 skin: r.u8()?,
                 hair: r.u8()?,
             },
-            7 => Command::Wield {
-                tool: Some(r.u8()?).filter(|&t| t != NONE),
-            },
+            7 => Command::HandTool { tool: r.u8()? },
             8 => Command::Strike {
                 target: r.get()?,
                 started: r.f64()?,

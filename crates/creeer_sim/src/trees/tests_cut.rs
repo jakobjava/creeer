@@ -7,7 +7,7 @@ use super::section::{Notch, Section};
 use super::tests::{data, forest};
 use super::*;
 use crate::items::{Edge, Form, Piece};
-use crate::tools::Tool;
+use crate::tools::Recipe;
 use crate::{making, strike};
 use std::f64::consts::PI;
 
@@ -101,10 +101,10 @@ fn a_notch_through_holds_pi_r_cubed_and_its_depth_is_found_again() {
 /// A steel axe's blow on a tree (J: the energy its striking point's effective mass carries into
 /// what does not move) and its edge.
 pub(super) fn steel_axe() -> (f64, Option<Edge>) {
-    let axe = (Tool::all(&data()).unwrap().into_iter())
+    let axe = (Recipe::all(&data()).unwrap().into_iter())
         .find(|t| t.name == "axe")
         .unwrap();
-    let s = strike::swing(&axe);
+    let s = strike::swing_of(axe.mass, axe.gyration, axe.carry, axe.strike);
     let (angle, length) = axe.edge.unwrap();
     let edge = Edge {
         angle: angle.to_radians(),

@@ -165,8 +165,11 @@ pub(super) fn slides(
 /// (N): the push along the vertical already holds legs·sin φ of friction uphill on the face, so
 /// the walk's may add μ·legs·cos φ − legs·sin φ uphill and μ·legs·cos φ + legs·sin φ downhill,
 /// and μ·legs·cos φ across: on a body slipping under the soles the friction is then μ·N against
-/// the slip, as Coulomb's. None is left for the step's load (`Some(ZERO)`); on fixed ground,
-/// nothing set (`None`).
+/// the slip, as Coulomb's. None is left for the step's load (`Some(ZERO)`). On fixed ground
+/// the same walk grips the world (`b` none, the point fixed): a stance asked for no speed
+/// (`target` zero at a sole's one-step damping, `character::steer`) is held by it within the
+/// cone — static friction, not a damper towards zero velocity, which creeps under any steady
+/// push (ADR-0023 amended, 2026-12-10).
 ///
 /// (With the walk put on as a load from the speeds as the step began, a pole's top, which rolls
 /// as a body of 0.94 kg, was pushed by a damper of 420 N·s/m that 60 Hz holds steady only on
@@ -182,7 +185,6 @@ pub(super) fn walks(
     (up, target): (DVec3, DVec3),
     (c, legs, mu): (f64, f64, f64),
 ) -> Option<DVec3> {
-    hit.body?;
     let n = hit.normal;
     let level = n.dot(up).clamp(0.0, 1.0);
     let tilt = (1.0 - level * level).sqrt();
@@ -192,7 +194,15 @@ pub(super) fn walks(
         .try_normalize()
         .unwrap_or_else(|| up.any_orthonormal_vector());
     let axes = [uphill, up.cross(uphill)];
-    let up_down = [-(hold + sideways).max(0.0), (hold - sideways).max(0.0)];
+    // On fixed ground the walk's force *is* the ground's tangential force (the legs' strut
+    // pushes along `up` only), so its cone is Coulomb's whole: μ·N each way, N the legs'
+    // push along the normal. On a body the strut's own tangential share is already in the
+    // face's friction, as the doc above derives.
+    let up_down = if hit.body.is_none() {
+        [-hold, hold]
+    } else {
+        [-(hold + sideways).max(0.0), (hold - sideways).max(0.0)]
+    };
     // A walk asked for wakes the character and what it walks on (a load changed would; this
     // is no load).
     if target != DVec3::ZERO {

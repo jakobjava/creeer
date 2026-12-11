@@ -31,9 +31,8 @@ pub struct Heard<'a> {
     /// The member (a standing stem, a loose thing) a point is on, if any: what a blow
     /// there sounds on when it is no entity.
     pub member: &'a dyn Fn(DVec3) -> Option<creeer_net::message::StruckMember>,
-    /// The fastener chosen, and the tool in hand (its index in the tools' table).
+    /// The fastener chosen.
     pub fastener: Option<&'a str>,
-    pub wielding: Option<u8>,
 }
 
 /// What gathering cost the frame.
@@ -173,7 +172,6 @@ impl Sounds {
             aimed: &aimed,
             member: &member,
             fastener: view.fastening.name(),
-            wielding: view.wielding,
         };
         self.gather(&heard, dt);
     }

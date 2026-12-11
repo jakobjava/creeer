@@ -17,7 +17,6 @@
 //! than a heavy one's and neither waits out the cycle.
 
 use crate::carry;
-use crate::tools::Tool;
 use creeer_math::Frame64;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
@@ -141,11 +140,6 @@ pub fn correction(predicted: Option<bool>, missed: bool) -> BlowCorrection {
         Some(false) if !missed => BlowCorrection::ReplaceWhoosh,
         Some(_) => BlowCorrection::Agrees,
     }
-}
-
-/// `tool` swung at full effort.
-pub fn swing(tool: &Tool) -> Swing {
-    swing_of(tool.mass, tool.gyration, tool.carry, tool.strike)
 }
 
 /// Anything swung at full effort about its grip (G1.6d: a made tool, a stone in the fist): of

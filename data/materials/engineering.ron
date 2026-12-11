@@ -91,6 +91,44 @@
         sources: "EN 1993-1-1, EN 1993-1-2, EN 10025-2, ASM (resistivity, melting)",
     ),
     (
+        // Hardened carbon tool steel (W3-4): the catalogue tools' heads (data/tools.ron:
+        // hardened carbon tool steel, HRC 52-58, about 6 GPa). A forged axe/pick head is
+        // heat-treated for exactly this; S235's 1.5 GPa law above is structural mild steel
+        // and would roll at the edge. Density, moduli and thermal data are the steel
+        // family's (S235's tables, scalars here); strengths by Tabor's hardness relation
+        // (UTS ~ hardness/3 ~ 2.0 GPa at 600 HV; yield ~0.85 of UTS for quenched and
+        // tempered high-carbon steel), flagged estimates; hardness 6.0 GPa (HRC 52-58 is
+        // 540-650 HV by ASTM E140 conversion, as tools.ron has long stated).
+        id: "steel_hardened",
+        name: "Hardened carbon tool steel",
+        kind: Metal,
+        density: "7850 kg/m^3",
+        youngs_modulus: "210 GPa",
+        shear_modulus: "80.8 GPa",
+        yield_strength: "1700 MPa",
+        ultimate_strength: "2000 MPa",
+        elongation: 0.06,
+        hardening_start: 0.0,
+        uniform_elongation: 0.02,
+        damping: 0.001,
+        conductivity: "53 W/(m·K)",
+        specific_heat: "490 J/(kg·K)",
+        expansion: "1.3e-5 K^-1",
+        resistivity: "1.6e-7 Ω·m",
+        emissivity: 0.7,
+        absorptivity: 0.7,
+        melting: Some(("1495 °C", "1525 °C", "270 kJ/kg")),
+        law: (
+            f_t_par: "2000 MPa", f_t_perp: "2000 MPa", f_c_par: "2000 MPa", f_c_perp: "2000 MPa",
+            f_m_par: "2000 MPa", f_v: "980 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "50000 J/m^2", g_cross: "50000 J/m^2", g_shear: "50000 J/m^2",
+            r_par: "50000 J/m^2", r_perp: "50000 J/m^2", tau_par: "980 MPa", tau_perp: "980 MPa",
+            hardness: "6.0 GPa", u_saw: "5.88 GJ/m^3", u_bore: "5.88 GJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
+        sources: "tools.ron head hardness (HRC 52-58 ~ 6 GPa; ASTM E140 HV conversion); Tabor hardness-strength relation (estimate); steel-family thermal data from S235 above",
+    ),
+    (
         id: "aluminium_6061_t6",
         name: "Aluminium 6061-T6",
         kind: Metal,

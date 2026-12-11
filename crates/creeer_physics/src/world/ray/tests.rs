@@ -294,6 +294,21 @@ fn a_ray_from_inside_a_shape_meets_it_at_once() {
     });
     let hit = world.ray(inside, DVec3::X, 10.0, None).unwrap();
     assert_eq!((hit.distance, hit.normal), (0.0, DVec3::Y));
+    // A fixed cylinder: the side is nearer than either cap, so its radial normal.
+    let mut world = World::new(DT);
+    world.statics.push(StaticShape::Cylinder {
+        center: DVec3::ZERO,
+        rotation: DQuat::IDENTITY,
+        radius: 0.3,
+        length: 1.0,
+    });
+    let hit = world.ray(inside, DVec3::X, 10.0, None).unwrap();
+    assert_eq!(hit.distance, 0.0);
+    assert!(
+        (hit.normal - inside.normalize()).length() < 1e-12,
+        "cylinder normal {}",
+        hit.normal
+    );
 }
 
 #[test]

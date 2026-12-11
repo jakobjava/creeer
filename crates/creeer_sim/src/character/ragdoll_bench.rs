@@ -41,7 +41,7 @@ fn case(crate_at: Option<DVec3>, states: &mut Vec<Vec<u8>>) -> (f64, f64, Option
     let mut reactions = Vec::new();
     let idle = Intent::default();
     for _ in 0..60 {
-        steer(&mut world, c, idle, (DVec3::Y, None), &mut reactions);
+        steer(&mut world, c, idle, (DVec3::Y, None), 0.0, &mut reactions);
         world.step();
         release(&mut world, &mut reactions);
     }
@@ -76,7 +76,7 @@ fn case(crate_at: Option<DVec3>, states: &mut Vec<Vec<u8>>) -> (f64, f64, Option
         if down {
             states.push(world.to_bytes());
         } else {
-            steer(&mut world, c, idle, (DVec3::Y, None), &mut reactions);
+            steer(&mut world, c, idle, (DVec3::Y, None), 0.0, &mut reactions);
         }
         let start = std::time::Instant::now();
         world.step();

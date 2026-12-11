@@ -261,7 +261,9 @@ impl ServerWorld {
     }
 }
 
-/// The trunks of `trees` as boxes: whole where they stand, to their cut where `felled`.
+/// The trunks of `trees` as round segments on their skeleton centrelines — the trunk the
+/// render draws, within the tolerance stated at `Tree::trunk_collision`: whole where they
+/// stand, to their cut where `felled`.
 pub fn trunk_shapes<'a>(
     forest: &Forest,
     trees: impl Iterator<Item = &'a Standing>,
@@ -269,11 +271,11 @@ pub fn trunk_shapes<'a>(
 ) -> Vec<StaticShape> {
     let mut out = Vec::new();
     for t in trees {
-        // The grown tree: its boxes stand on the skeleton centreline the player sees
-        // (bow and flare included), not on a straight reference stem (LAWS law 4).
+        // The grown tree: its round segments stand on the skeleton centreline the player
+        // sees (bow and flare included), not on a straight reference stem (LAWS law 4).
         let stem = forest.grow(t);
         let up_to = felled.get(&t.id).copied().unwrap_or(stem.height);
-        out.extend(stem.trunk_boxes(t.base, t.turn, up_to));
+        out.extend(stem.trunk_collision(t.base, t.turn, up_to));
     }
     out
 }

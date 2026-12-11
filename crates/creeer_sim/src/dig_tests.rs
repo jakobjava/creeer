@@ -1,6 +1,6 @@
 use super::*;
 use crate::strike;
-use crate::tools::Tool;
+use crate::tools::Recipe;
 use creeer_data::Data;
 use creeer_terrain::geology::rocks::RockTable;
 
@@ -25,8 +25,13 @@ fn ground(rocks: &RockTable, name: &str) -> (f64, f64, bool) {
 
 /// The catalogue's pickaxe's blow: its energy into ground that does not give (J).
 fn pick_blow() -> f64 {
-    let tools = Tool::all(&Data::base()).expect("tools");
-    let s = strike::swing(&tools[0]);
+    let tools = Recipe::all(&Data::base()).expect("tools");
+    let s = strike::swing_of(
+        tools[0].mass,
+        tools[0].gyration,
+        tools[0].carry,
+        tools[0].strike,
+    );
     0.5 * s.mass * s.speed * s.speed
 }
 

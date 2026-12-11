@@ -32,6 +32,11 @@ pub struct Surroundings {
     /// The water bodies put back into the world had moving with them, by body index, for
     /// when they are met (parked bodies, `crate::lod`).
     expected: Vec<(usize, Vec<f64>)>,
+    /// The air's and sea's load on each body's first node at the last push (N, world):
+    /// what the weather is pressing with this step, for a stance's static grip
+    /// (`character::stance`); rebuilt at every push.
+    pub pressed: Vec<DVec3>,
+    before: Vec<DVec3>,
 }
 
 impl Surroundings {
@@ -68,6 +73,8 @@ impl Surroundings {
             known: 0,
             restored: Vec::new(),
             expected: Vec::new(),
+            pressed: Vec::new(),
+            before: Vec::new(),
         })
     }
 
@@ -156,6 +163,9 @@ impl Surroundings {
     /// Before the world's step: the air's and the sea's forces on.
     pub fn push(&mut self, world: &mut World) {
         self.meet(world);
+        self.before.clear();
+        self.before
+            .extend(world.bodies.iter().map(|b| b.structure.load[0]));
         if let Some(sky) = &self.sky {
             // (Air only: under water the sea's floaters drag the hull.)
             aero::push(sky, None, world, &mut self.frames);
@@ -163,6 +173,25 @@ impl Surroundings {
         if let Some(sea) = &self.sea {
             sea::push(sea, world, &mut self.floaters);
         }
+        self.pressed.clear();
+        self.pressed.extend(
+            world
+                .bodies
+                .iter()
+                .zip(&self.before)
+                .map(|(b, before)| b.structure.load[0] - *before),
+        );
+    }
+
+    /// The environmental load on body `index`'s first node at the last push (zero if none).
+    pub fn pressed_at(&self, index: usize) -> DVec3 {
+        self.pressed.get(index).copied().unwrap_or(DVec3::ZERO)
+    }
+
+    /// That load along the ground (across `up`, N): what a stance grips against this step.
+    pub fn pressed_along(&self, index: usize, up: DVec3) -> f64 {
+        let p = self.pressed_at(index);
+        (p - up * p.dot(up)).length()
     }
 
     /// After the world's step of `h`: off again (last on, first off).

@@ -7,8 +7,10 @@ use super::shape::{Shape, StaticShape};
 use crate::structure::NodeId;
 use creeer_math::glam::{DQuat, DVec3};
 
+mod cylinder;
 mod ground;
 pub use ground::ground_ray;
+use cylinder::hit_cylinder;
 use ground::march;
 
 /// What a ray met.
@@ -304,6 +306,18 @@ impl World {
                     half,
                 } => {
                     if let Some((t, n)) = hit_box(origin, d, *center, *rotation, *half) {
+                        offer(&mut best, t, n, None);
+                    }
+                }
+                StaticShape::Cylinder {
+                    center,
+                    rotation,
+                    radius,
+                    length,
+                } => {
+                    if let Some((t, n)) =
+                        hit_cylinder(origin, d, *center, *rotation, *radius, *length)
+                    {
                         offer(&mut best, t, n, None);
                     }
                 }

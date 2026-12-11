@@ -259,7 +259,7 @@ fn a_load_pushed_against_a_post_is_drawn_stopped_the_frame_it_is_aimed_there() {
         rotation: DQuat::IDENTITY,
         half: post_half,
     };
-    game.server.world.world.statics.push(post_shape);
+    game.server.world.world.statics.push(post_shape.clone());
     game.clients[0].0.set_statics(vec![post_shape]);
     // How far past touching the post the drawn box is (m along east; the aim below asks
     // for 6 cm past it).

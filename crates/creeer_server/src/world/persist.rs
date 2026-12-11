@@ -22,22 +22,6 @@ pub(super) fn tag_ground(world: &mut World, densities: Option<&creeer_sim::items
 }
 
 impl ServerWorld {
-    /// The material id of entity `id`'s solid or held head piece, where it has one.
-    pub(super) fn workpiece_material(&self, id: EntityId) -> String {
-        self.solids
-            .bodies
-            .get(&id)
-            .map(|s| s.material.clone())
-            .or_else(|| {
-                self.items
-                    .bodies
-                    .get(&id)
-                    .and_then(|i| i.head())
-                    .map(|h| h.material.clone())
-            })
-            .unwrap_or_default()
-    }
-
     /// The world a save holds, on `terrain` (its planet's; the save's edits replace its own).
     pub fn from_save(data: Arc<Data>, save: Save, terrain: Arc<Terrain>) -> Self {
         let water = save.water.clone();

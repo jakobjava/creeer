@@ -6,13 +6,12 @@ use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_net::message::StruckMember;
 
-/// A blow that fell: by whom, with which tool, on what (none: the ground), where, the impulse it
+/// A blow that fell: by whom, on what (none: the ground), where, the impulse it
 /// gave (N·s; none on the ground) and its energy (J). `member`: the member struck when that
 /// is no entity (a standing tree's stem, its wood and radius).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Blow {
     pub by: EntityId,
-    pub tool: Option<u8>,
     pub on: Option<EntityId>,
     pub at: DVec3,
     pub impulse: DVec3,
@@ -21,12 +20,11 @@ pub struct Blow {
 }
 
 /// A swing whose blow fell on nothing (its point gone out of reach, its body gone, the
-/// striker down): by whom, with which tool, and where it swung at (the aim as it stands when
+/// striker down): by whom, and where it swung at (the aim as it stands when
 /// the blow falls), for the striker to hear and see the miss.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Miss {
     pub by: EntityId,
-    pub tool: Option<u8>,
     pub at: DVec3,
 }
 
@@ -78,7 +76,7 @@ impl ServerWorld {
         for s in &mut self.swings {
             if s.due <= self.tick && !s.done {
                 s.done = true;
-                falling.push(*s);
+                falling.push(s.clone());
             }
         }
         for s in falling {
@@ -102,11 +100,7 @@ impl ServerWorld {
                         missed: true,
                         member: None,
                     });
-                    self.misses.push(Miss {
-                        by: s.by,
-                        tool: s.tool,
-                        at,
-                    });
+                    self.misses.push(Miss { by: s.by, at });
                 }
             }
         }

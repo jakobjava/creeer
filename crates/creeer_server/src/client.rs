@@ -72,8 +72,6 @@ pub struct Connection {
     pub swing_aims: BTreeMap<EntityId, Aimed>,
     /// Each swing's captured swing, drawn/sounded on its own clock (never retimed mid-swing).
     pub captured_swings: BTreeMap<EntityId, CapturedSwing>,
-    /// The catalogue's tools (loaded with the terrain), to capture a wielded tool's swing.
-    catalogue: Vec<creeer_sim::tools::Tool>,
     /// Blow reports in order (sounds consume by index; prefix dropped past 4096, counted below).
     pub blow_reports: Vec<BlowReport>,
     reports_dropped: u64,
@@ -157,7 +155,6 @@ impl Connection {
             swings: BTreeMap::new(),
             swing_aims: BTreeMap::new(),
             captured_swings: BTreeMap::new(),
-            catalogue: Vec::new(),
             blow_reports: Vec::new(),
             reports_dropped: 0,
             machines: Vec::new(),
@@ -234,7 +231,6 @@ impl Connection {
 
     /// Gives it the terrain of the planet it plays on: edits applied, avatar predicted on it.
     pub fn attach_terrain(&mut self, terrain: Arc<Terrain>, data: &creeer_data::Data) {
-        self.catalogue = creeer_sim::tools::Tool::all(data).unwrap_or_default();
         terrain.set_edits(self.edits.clone());
         // The planet's air and sea, as the server's world has them (its packs are this one's).
         let around = creeer_materials::species::SpeciesTable::from_data(data)

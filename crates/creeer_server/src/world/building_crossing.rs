@@ -299,24 +299,31 @@ impl ServerWorld {
         } else {
             true
         };
-        Ok(if a_first {
-            Crossing {
-                head: a,
-                tail: b,
-                on_head: pa,
-                on_tail: pb,
-                way,
-                touch,
-            }
+        let (head, tail, on_head, on_tail, toward) = if a_first {
+            (a, b, pa, pb, way)
         } else {
-            Crossing {
-                head: b,
-                tail: a,
-                on_head: pb,
-                on_tail: pa,
-                way: -way,
-                touch,
-            }
+            (b, a, pb, pa, -way)
+        };
+        // The nail goes through the head part as a carpenter drives it: perpendicular to the
+        // head's face it enters (the head section's across-axis nearest the way to the tail),
+        // not along the skew line between the axes. Thickness along that line through a board
+        // rolled a degree by its settling read 53 mm for a 50 mm board, and a second nail's
+        // withdrawal with it (the crossing test's ratio, 2026-12-10); through the face it is
+        // the board's depth as laid, whatever the roll.
+        let axis = |u: DVec3| if u.dot(toward) < 0.0 { -u } else { u };
+        let (y, z) = (axis(head.frame.y), axis(head.frame.z));
+        let way = if y.dot(toward).abs() >= z.dot(toward).abs() {
+            y
+        } else {
+            z
+        };
+        Ok(Crossing {
+            head,
+            tail,
+            on_head,
+            on_tail,
+            way,
+            touch,
         })
     }
 }

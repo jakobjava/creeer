@@ -77,8 +77,13 @@ fn a_made_tools_swing_is_captured_at_the_click_and_kept() {
         Vec::new(),
     );
     let (mut game, expected, ada, _centre, up, east) = holding(lump);
-    let tools = creeer_sim::tools::Tool::all(&game.server.world.data).expect("the tools");
-    let axe = strike::swing(&tools[2]);
+    let densities =
+        creeer_sim::items::kit::Densities::from_data(&game.server.world.data).expect("densities");
+    let recipe =
+        creeer_sim::tools::Recipe::all(&game.server.world.data).expect("recipes")[2].clone();
+    let axe_item = recipe.item(&densities).expect("axe item");
+    let hs = axe_item.swinging().expect("swings");
+    let axe = strike::swing_of(hs.mass, hs.gyration, hs.carry, hs.strike);
     assert!(
         (expected.to_blow() - axe.to_blow()).abs() > 0.05,
         "the lump blows at {} s, the axe at {} s",
@@ -150,7 +155,7 @@ fn until_tick(game: &mut super::Game, tick: u32) {
 fn a_swap_gates_on_the_previous_swing_not_the_new_tool() {
     let (mut game, _centre, up, east) = joined();
     let ada = game.clients[0].0.welcome.as_ref().unwrap().avatar;
-    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.clients[0].0.command(Command::HandTool { tool: 2 });
     game.run(30, still);
     let aimed = ground_aim(&game, up, east);
     game.clients[0].0.strike(aimed);
@@ -170,10 +175,7 @@ fn a_swap_gates_on_the_previous_swing_not_the_new_tool() {
         "blows at {}",
         heavy.to_blow()
     );
-    game.server
-        .world
-        .apply(&Command::Wield { tool: None }, Some(ada))
-        .unwrap();
+    game.server.world.apply(&Command::Drop, Some(ada)).unwrap();
     game.server.world.put_in_hands(ada, rod).unwrap();
     game.run(30, still);
     // Between the axe's span (+buffer) and the rod's: the rod's swing must begin.
@@ -197,7 +199,7 @@ fn a_swap_gates_on_the_previous_swing_not_the_new_tool() {
     );
     // Swap back to the axe inside the rod's span: the click leaves her swing standing.
     game.server.world.apply(&Command::Drop, Some(ada)).unwrap();
-    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.clients[0].0.command(Command::HandTool { tool: 2 });
     game.run(30, still);
     until_tick(&mut game, heavy_start + 180);
     let aimed = ground_aim(&game, up, east);

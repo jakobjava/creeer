@@ -84,13 +84,23 @@ fn two_poles_across(link: Option<creeer_net::link::Conditions>) -> Vec<(f64, f64
         b.align_long_to(east);
         // Finish aligning in front of the chest, then extend over the gap and lower onto both banks.
         b.hold_in_view(looking(east, up), DVec3::ZERO, 60);
-        let bank_mid = 0.5 * (at(&b, 4.3, n) + at(&b, 6.7, n));
+        // Supports near the pole's ends (±1.4 m of its 3 m), not ±1.2 m: laid gently on the
+        // rim crests at ±1.2 m the second pole bridges between them and its ends cantilever
+        // 0.19-0.21 m over the ground falling away past the trench (measured), failing "on
+        // both banks" at its ends. On supports near its ends it rests on them there, as laid.
+        let bank_mid = 0.5 * (at(&b, 4.1, n) + at(&b, 6.9, n));
         b.hold_centre(bank_mid + up * 0.25, DVec3::ZERO, 60);
-        b.hold_centre(bank_mid + up * 0.04, DVec3::ZERO, 120);
+        b.hold_centre(bank_mid + up * 0.06, DVec3::ZERO, 120);
         b.game.clients[0]
             .0
             .command(creeer_net::message::Command::Drop);
-        b.game.run(180, super::still);
+        // Settling takes its time laid gently (the old helper overshot by up to 0.40 m and
+        // dropped the poles from that height, bouncing them to sleep inside 180 ticks): the
+        // second pole comes to rest on the banks slowly, rolling a little on the rim as it
+        // settles under the carried-spring friction (ADR-0005), and sleeps at about tick
+        // 570 after the drop (measured; the slow link's sleeps within 90). Twelve seconds
+        // lets both links come to the same rest the assertion below has always asked.
+        b.game.run(720, super::still);
         let (e0, e1) = ends(&b, pole);
         let over = |e: DVec3| (e - b.game.server.world.ground_under(e)).dot(up);
         let across = creeer_math::det::acos(((e1 - e0).normalize().dot(east)).abs().min(1.0));

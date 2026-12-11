@@ -19,6 +19,7 @@ use super::surface::Surface;
 use super::{Body, World};
 use crate::structure::{Structure, read_solver, write_solver};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
+use creeer_math::glam::DVec3;
 use std::sync::Arc;
 
 impl Encode for Shape {
@@ -76,6 +77,18 @@ impl Encode for StaticShape {
                 w.put(rotation);
                 w.put(half);
             }
+            Self::Cylinder {
+                center,
+                rotation,
+                radius,
+                length,
+            } => {
+                w.u8(3);
+                w.put(center);
+                w.put(rotation);
+                w.f64(*radius);
+                w.f64(*length);
+            }
         }
     }
 }
@@ -92,6 +105,12 @@ impl Decode for StaticShape {
                 rotation: r.get()?,
                 half: r.get()?,
             },
+            3 => Self::Cylinder {
+                center: r.get()?,
+                rotation: r.get()?,
+                radius: r.finite()?,
+                length: r.finite()?,
+            },
             _ => return Err(r.error("unknown fixed shape")),
         };
         // As dynamic `Shape` decode: geometry a step could not use (a flat box a hull
@@ -107,6 +126,19 @@ impl Decode for StaticShape {
                     || (rotation.length() - 1.0).abs() > 1e-6 =>
             {
                 Err(r.error("a fixed box without volume"))
+            }
+            Self::Cylinder {
+                rotation,
+                radius,
+                length,
+                ..
+            } if *radius <= 0.0
+                || *length <= 0.0
+                || *radius > 1e18
+                || *length > 1e18
+                || (rotation.length() - 1.0).abs() > 1e-6 =>
+            {
+                Err(r.error("a fixed cylinder without volume"))
             }
             _ => Ok(shape),
         }
@@ -194,11 +226,7 @@ fn write_anchor(a: &Anchor, w: &mut Writer) {
     w.put(&a.b.map(|b| b.0));
     w.put(&a.b.map(|b| b.1));
     match a.kept {
-        Kept::Point(p) => {
-            w.u8(0);
-            w.put(&p);
-        }
-        Kept::Slip(s) => {
+        Kept(s) => {
             w.u8(1);
             w.put(&s);
         }
@@ -216,8 +244,13 @@ fn read_anchor(r: &mut Reader<'_>) -> Result<Anchor, DecodeError> {
         _ => return Err(r.error("half an anchor")),
     };
     let kept = match r.u8()? {
-        0 => Kept::Point(r.get()?),
-        1 => Kept::Slip(r.get()?),
+        // A version ≤16 material-point anchor: contacts carry stick offsets now; its
+        // point is read and dropped (the contact starts unloaded, as a new contact would).
+        0 => {
+            let _: DVec3 = r.get()?;
+            Kept(DVec3::ZERO)
+        }
+        1 => Kept(r.get()?),
         _ => return Err(r.error("unknown anchor")),
     };
     let bump = if r.version() >= 13 { r.get()? } else { None };

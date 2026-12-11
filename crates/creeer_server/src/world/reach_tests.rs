@@ -157,10 +157,10 @@ fn the_sandbox_commands_are_a_creative_servers_alone() {
     // A player's look is theirs anywhere; the catalogue's tools a creative server's alone (in
     // survival a player holds what they made, G1.6b); the host's own commands are unchecked.
     let why = w
-        .apply(&Command::Wield { tool: Some(0) }, Some(ada))
+        .apply(&Command::HandTool { tool: 0 }, Some(ada))
         .unwrap_err();
     assert!(why.contains("make one"), "{why}");
-    w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
+    w.apply(&Command::Drop, Some(ada)).unwrap();
     w.apply(&Command::Crate(crate_at), None).unwrap();
     w.creative = true;
     w.apply(&Command::Crate(crate_at + up * 1.5), Some(ada))

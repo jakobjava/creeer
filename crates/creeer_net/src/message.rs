@@ -46,9 +46,6 @@ pub struct Hold {
     pub steady: bool,
 }
 
-/// No tool, as a wielded tool's index is sent.
-pub const NONE: u8 = u8::MAX;
-
 /// From a client to the server.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientMessage {

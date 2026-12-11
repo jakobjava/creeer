@@ -245,6 +245,13 @@ fn planet_physics_is_bit_identical_across_platforms() {
     // face pressing as that face's patch, after 0xf693_96db_e738_02d4 (made together).
     // Then for G2P's deterministic f64 TGS rigid-body solver and sparse curved-ground manifolds
     // (2026-12-01), after 0xbd5f_e4db_4225_6f9d.
+    // Then for carried stick-offset springs at every contact (Cundall & Strack; ADR-0005's
+    // set-aside fix, applied 2026-12-10), rolling resistance at point and patch contacts
+    // (MuJoCo condim rolling dimensions, lever a²/R), fixed material points for sampled
+    // ground patches in the TGS manifold, and round cylinder trunk statics: the same
+    // settling bodies by a straighter path, after 0xd58d_fcd9_2406_08f4. Then for the
+    // sampled-patch manifold points (fixed grid plus deepest per quadrant, 2026-12-10),
+    // after 0x2284_9f89_1b91_516f.
     // Then for the physics-core bug-hunt fixes (2026-12-10, docs/audits/bug-hunt/physics-core.md):
     // added mass carried into TGS collisions instead of dropped for every body in a group
     // (the two-ball case of the fix's test goes from the dry-mass 1 m/s to the shared
@@ -252,9 +259,9 @@ fn planet_physics_is_bit_identical_across_platforms() {
     // friction clamped to the final normal cap and joint point velocities projected after
     // pose integration, warm-start forces shared per bucket instead of seeded in full into
     // each point, and closest points between millimetre edges meeting between them; after
-    // 0xd277_8442_af7f_39a3 (the same hash on every run: deterministic, changed physics).
+    // 0xc754_f804_8968_a52f (the same hash on every run: deterministic, changed physics).
     assert_eq!(
-        hash, 0xd277_8442_af7f_39a3,
+        hash, 0xc754_f804_8968_a52f,
         "planet physics hash {hash:#018x}"
     );
 }

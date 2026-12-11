@@ -191,17 +191,17 @@ fn only_a_body_in_reach_is_grabbed_and_one_at_a_time() {
         ..top(&w, id)
     };
     assert!(w.apply(&Command::Grab(him), Some(ada)).is_err());
-    // With the axe in hand: put away. Then the hands are full.
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
+    // With the axe in hand (spawned as an item, W3-4): the hands are full, so a
+    // grab is refused; put it down, then the grab takes the box.
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    let why = w.apply(&Command::Grab(top(&w, id)), Some(ada)).unwrap_err();
+    assert!(why.contains("hands full"), "{why}");
+    w.apply(&Command::Drop, Some(ada)).unwrap();
     w.apply(&Command::Grab(top(&w, id)), Some(ada)).unwrap();
-    let Drawn::Person {
-        wields, carries, ..
-    } = w.drawn(w.index(ada).unwrap())
-    else {
+    let Drawn::Person { carries, .. } = w.drawn(w.index(ada).unwrap()) else {
         panic!("a person");
     };
-    assert_eq!((wields, carries.map(|c| c.load)), (None, Some(id)));
+    assert_eq!(carries.map(|c| c.load), Some(id));
     let why = w.apply(&Command::Grab(top(&w, id)), Some(ada)).unwrap_err();
     assert!(why.contains("hands full"), "{why}");
     assert!(w.apply(&Command::Throw(DVec3::ZERO), Some(ada)).is_err());

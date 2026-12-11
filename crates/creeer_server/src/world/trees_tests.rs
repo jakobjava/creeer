@@ -42,15 +42,32 @@ pub(super) fn stand(w: &mut ServerWorld, ada: EntityId, t: &Standing, side: DVec
 pub(super) fn put(w: &mut ServerWorld, ada: EntityId, feet: DVec3) {
     let i = w.index(ada).unwrap();
     let up = feet.normalize();
-    let body = &mut w.world.bodies[i];
-    let s = &mut body.structure;
-    s.position[0] =
-        feet + up * (character::body(feet, up, DT).structure.position[0] - feet).length();
-    s.orientation[0] = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Y, up);
-    s.velocity[0] = DVec3::ZERO;
-    s.angular_velocity[0] = DVec3::ZERO;
-    body.solver.reset_history(&body.structure);
-    body.wake();
+    let delta = {
+        let body = &mut w.world.bodies[i];
+        let s = &mut body.structure;
+        let was = s.position[0];
+        s.position[0] =
+            feet + up * (character::body(feet, up, DT).structure.position[0] - feet).length();
+        s.orientation[0] = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Y, up);
+        s.velocity[0] = DVec3::ZERO;
+        s.angular_velocity[0] = DVec3::ZERO;
+        let delta = s.position[0] - was;
+        body.solver.reset_history(&body.structure);
+        body.wake();
+        delta
+    };
+    // What she holds moves with her (a teleport, not a throw): left behind, the
+    // grip would tear it from her hands within half a second.
+    if let Some(load) = w.carried(ada)
+        && let Some(j) = w.index(load)
+    {
+        let held = &mut w.world.bodies[j];
+        held.structure.position[0] += delta;
+        held.structure.velocity[0] = DVec3::ZERO;
+        held.structure.angular_velocity[0] = DVec3::ZERO;
+        held.solver.reset_history(&held.structure);
+        held.wake();
+    }
     w.lay_trunks_now();
 }
 
@@ -97,8 +114,7 @@ pub(super) fn chop(
 pub(super) fn feller() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
     let mut w = world();
     let ada = w.avatar_of("ada");
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
     let (t, tree) = a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     (w, ada, t, tree, east)
@@ -179,6 +195,7 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
 #[test]
 fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
     let (mut w, ada, t, tree, east) = feller();
+    let axe = w.carried(ada).expect("the feller's axe in hand");
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
@@ -258,6 +275,14 @@ fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
                 at,
                 seen: now,
             };
+            // The falling crown may have torn the axe from her grip on the way
+            // down (it lies intact where it fell): take it up again.
+            if w.carried(ada) != Some(axe)
+                && let Some(item) = w.remove_item(axe)
+            {
+                w.put_in_hands(ada, item).ok();
+                wait(&mut w, ada, 30);
+            }
             w.apply(
                 &Command::Strike {
                     target,
@@ -329,6 +354,8 @@ fn a_branch_carried_into_a_trunk_stays_steady_in_the_hands() {
         false,
     );
     let hold = w.world.bodies[w.index(held).unwrap()].structure.position[0];
+    // The feller's spawned axe down first: hands take one thing (W3-4).
+    w.apply(&Command::Drop, Some(ada)).unwrap();
     w.take_hold(ada, (w.index(held).unwrap(), 0), hold).unwrap();
     wait(&mut w, ada, 60);
     let walk = AvatarInput {
