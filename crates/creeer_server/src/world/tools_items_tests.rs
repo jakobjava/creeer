@@ -256,7 +256,7 @@ fn a_spawned_tool_wears_and_comes_apart_like_a_made_one() {
             },
             Some(ada),
         );
-        if let Err(why) = &swung {
+        if swung.is_err() {
             break;
         }
         wait(&mut w, ada, 130);

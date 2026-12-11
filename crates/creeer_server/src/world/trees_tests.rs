@@ -195,6 +195,7 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
 #[test]
 fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
     let (mut w, ada, t, tree, east) = feller();
+    let axe = w.carried(ada).expect("the feller's axe in hand");
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
@@ -274,6 +275,14 @@ fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
                 at,
                 seen: now,
             };
+            // The falling crown may have torn the axe from her grip on the way
+            // down (it lies intact where it fell): take it up again.
+            if w.carried(ada) != Some(axe)
+                && let Some(item) = w.remove_item(axe)
+            {
+                w.put_in_hands(ada, item).ok();
+                wait(&mut w, ada, 30);
+            }
             w.apply(
                 &Command::Strike {
                     target,

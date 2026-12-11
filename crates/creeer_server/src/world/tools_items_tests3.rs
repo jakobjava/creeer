@@ -69,6 +69,7 @@ fn a_swap_wears_the_axe_not_the_stone() {
     let due = {
         let swing = held_swing(&w, ada);
         #[allow(clippy::cast_precision_loss)]
+        #[allow(clippy::cast_possible_truncation)] // ticks, not ages
         let d = (swing.to_blow() / DT).round() as u64;
         d + 5
     };

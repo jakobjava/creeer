@@ -8,6 +8,7 @@ use creeer_net::message::Target;
 #[test]
 fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     let (mut w, ada, t, tree, _east) = feller();
+    let axe = w.carried(ada).expect("the feller's axe in hand");
     let piece = creeer_sim::trees::Part {
         species: t.species,
         seed: t.seed,
@@ -107,8 +108,18 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
             // each station. `put` teleports the avatar to the feet point;
             // no ground snap, so the offset is exact.
             let g = p + orient * DVec3::new(0.7, 0.0, station);
+            // Put the axe down before the teleport (a carried axe teleported
+            // beside the log can clip it and knock it off its chock), and take
+            // it up again once she stands there.
+            if w.carried(ada) == Some(axe) {
+                w.apply(&Command::Drop, Some(ada)).unwrap();
+            }
             put(&mut w, ada, g);
             wait(&mut w, ada, 10);
+            if let Some(item) = w.remove_item(axe) {
+                w.put_in_hands(ada, item).ok();
+                wait(&mut w, ada, 30);
+            }
             let (p, orient) = {
                 let s = &w.world.bodies[w.index(target_id).unwrap()].structure;
                 (s.position[0], s.orientation[0])
