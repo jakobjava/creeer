@@ -1,4 +1,4 @@
-//! Server commit of structural severances (ADR-00XX, plan step 5): the
+//! Server commit of structural severances (ADR-0059, plan step 5): the
 //! pure sim tick decides which bonds a load severs; this helper applies
 //! them and commits immediately — the contract the tick's cell-pair keys
 //! rely on (any geometric cut renumbers cells and clears the marks).

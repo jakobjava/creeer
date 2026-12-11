@@ -1,4 +1,4 @@
-//! Bond graph tests (ADR-00XX): shared-face derivation against analytics,
+//! Bond graph tests (ADR-0059): shared-face derivation against analytics,
 //! Hankinson strength at a grain angle, sever-by-load with no blow, and
 //! bit-identical client/server replay of the same change messages.
 

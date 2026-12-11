@@ -86,3 +86,4 @@ Status is the ADR's own header, shortened. "Partly superseded" means one decisio
 | [0056](0056-matter-law.md) | One material law per material id: every number the solvers read is pack data (W3-1) | Accepted |
 | [0057](0057-shape-is-the-truth.md) | The object's current shape is the truth; a cut is only a message (W3-0) | Accepted |
 | [0058](0058-structure-fea-fixes.md) | Structure-FEA bug fixes: hands, cut hulls, drawn joints, split records | Accepted |
+| [0059](0059-bond-graph.md) | Cohesive bond graph derived from shared cell faces; breaking by load (W3-2) | Accepted |

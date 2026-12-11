@@ -1,4 +1,4 @@
-//! Bond derivation cost at the 48-cell cap (ADR-00XX, plan §6), split from
+//! Bond derivation cost at the 48-cell cap (ADR-0059, plan §6), split from
 //! `bonds_tests.rs` for the 400-line limit.
 
 use super::*;

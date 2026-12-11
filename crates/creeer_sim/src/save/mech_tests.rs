@@ -220,7 +220,7 @@ fn write_v20_fixture() {
     std::fs::write(path, save.to_bytes()).unwrap();
 }
 
-/// Version 20 (ADR-00XX): as 19, each `SOLI` spec gains trailing external
+/// Version 20 (ADR-0059): as 19, each `SOLI` spec gains trailing external
 /// bonds. This fixture's SOLI section actually carries one (a root bond to
 /// the ground), so the versioned decode path is exercised for real — an
 /// empty-SOLI fixture would prove nothing. Pre-20 fixtures (v18, and g3's

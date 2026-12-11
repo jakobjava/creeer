@@ -1,4 +1,4 @@
-//! ADR-00XX server test: the structural tick's severances commit through
+//! ADR-0059 server test: the structural tick's severances commit through
 //! `commit_solid` — the entity splits under load alone, holders of the
 //! severed load are dropped, and mass is conserved.
 

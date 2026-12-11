@@ -1,4 +1,4 @@
-# ADR-00XX: Cohesive bond graph derived from shared cell faces (W3-2 `bond-graph`)
+# ADR-0059: Cohesive bond graph derived from shared cell faces (W3-2 `bond-graph`)
 
 - **Status:** Accepted (wave-3 row W3-2, ARCHITECTURE §1.3/§5; builds on
   ADR-0046 unified solids, ADR-0047 plastic block, ADR-0056 matter law,

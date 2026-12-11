@@ -284,7 +284,7 @@ impl ServerWorld {
         let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
         let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
 
-        // Components read bonds (ADR-00XX); without pack data the same
+        // Components read bonds (ADR-0059); without pack data the same
         // derivation runs topology-only (no invented strengths, LAWS 2).
         let law = self
             .items

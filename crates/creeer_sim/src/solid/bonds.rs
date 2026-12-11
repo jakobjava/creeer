@@ -1,4 +1,4 @@
-//! Cohesive bonds between cells (ARCHITECTURE §1.3, ADR-00XX): internal
+//! Cohesive bonds between cells (ARCHITECTURE §1.3, ADR-0059): internal
 //! bonds are derived from shared cell faces — area (m²), centroid and normal
 //! (body-local) from the overlap of opposing faces, peak traction `t_peak`
 //! (Pa) from the material law via Hankinson at the face-normal angle to the
@@ -23,7 +23,7 @@ use std::collections::VecDeque;
 /// so 1 µm matches opposing faces without bridging a real kerf (the old
 /// `TOUCH_EPS`, renamed for seams; kerf floor in `ops.rs` stays above it).
 const SEAM_EPS: f64 = 1e-6;
-/// Per-bond strength scatter (ADR-00XX): a uniform factor in
+/// Per-bond strength scatter (ADR-0059): a uniform factor in
 /// `[1−w, 1+w]` with `w = 2·CoV·√3` has coefficient of variation exactly
 /// `CoV` (uniform width `W` has CoV `W/√12`); CoV 0.25 is the middle of the
 /// Wood Handbook 16–34 % band. `2·0.25·√3 = 0.8660254037844386…`.

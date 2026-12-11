@@ -1,4 +1,4 @@
-//! The structural tick (ARCHITECTURE §2 step 5, ADR-00XX): a pure function
+//! The structural tick (ARCHITECTURE §2 step 5, ADR-0059): a pure function
 //! of a solid, its law, and the current loads in body-local coordinates.
 //! Sections are sliced along the grain axis at each bond-row station and
 //! priced by the ADR-0047 plastic block; a section at utilisation ≥ 1
