@@ -78,6 +78,38 @@ pub(super) fn wait(w: &mut ServerWorld, ada: EntityId, n: u64) {
     }
 }
 
+/// Ada's blow at `height` on tree `t`, as the client sends it from the crosshair: aimed
+/// at the bowed surface point she faces (centreline plus surface radius toward her),
+/// along her look at it.
+pub(super) fn strike_tree_command(
+    w: &ServerWorld,
+    ada: EntityId,
+    t: &Standing,
+    tree: &Tree,
+    height: f64,
+) -> Command {
+    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let species = &w.forest().expect("the packs have trees").species[usize::from(t.species)];
+    let leaned =
+        creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+    let on_axis = tree.centreline_at(height);
+    let local_ada = leaned.conjugate() * (centre - t.base);
+    let from = (local_ada - on_axis).reject_from(DVec3::Z).normalize_or(DVec3::X);
+    let at = t.base + leaned * (on_axis + from * tree.surface_radius(height));
+    #[allow(clippy::cast_precision_loss)]
+    let now = w.tick as f64;
+    Command::StrikeTree {
+        tree: t.id,
+        target: Target {
+            body: None,
+            at,
+            seen: now,
+        },
+        look: (at - centre).normalize_or(DVec3::X),
+        started: now,
+    }
+}
+
 /// Swings at tree `t` at `height` until `done` or `most` blows: the blows, and the slowest
 /// step (ms).
 pub(super) fn chop(
@@ -87,15 +119,10 @@ pub(super) fn chop(
     most: u32,
     done: impl Fn(&ServerWorld) -> bool,
 ) -> (u32, f64) {
+    let grown = Arc::clone(w.forest().expect("the packs have trees")).grow(t);
     let mut worst: f64 = 0.0;
     for blow in 1..=most {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        };
+        let strike = strike_tree_command(w, ada, t, &grown, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         for _ in 0..120 {
             w.steer(ada, &AvatarInput::default());

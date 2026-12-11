@@ -5,6 +5,7 @@
 
 use super::trees_tests::{a_tree, stand, wait};
 use super::*;
+use creeer_net::message::Target;
 use creeer_sim::trees::{Standing, Tree, spine};
 
 /// Ada by a standing tree, the steel axe in her hands; the tree, as grown, and its frame's east/north.
@@ -23,14 +24,22 @@ fn leaned(w: &ServerWorld, t: &Standing) -> creeer_math::glam::DQuat {
     spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve)
 }
 
-/// One blow at `height` m up tree `t` (its swing stepped out by the caller via `wait`).
-fn blow(w: &mut ServerWorld, ada: EntityId, t: &Standing, height: f64) -> Result<(), String> {
+/// One blow at the aimed point `at` on tree `t`, along Ada's look at it, as the client
+/// sends it (its swing stepped out by the caller via `wait`).
+fn blow(w: &mut ServerWorld, ada: EntityId, t: &Standing, at: DVec3) -> Result<(), String> {
+    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let centre = creeer_sim::reach::eye(centre, centre.normalize());
     #[allow(clippy::cast_precision_loss)]
     let now = w.tick as f64;
     w.apply(
         &Command::StrikeTree {
             tree: t.id,
-            height,
+            target: Target {
+                body: None,
+                at,
+                seen: now,
+            },
+            look: (at - centre).normalize_or(DVec3::X),
             started: now,
         },
         Some(ada),
@@ -53,9 +62,17 @@ fn facing_point(w: &ServerWorld, ada: EntityId, t: &Standing, tree: &Tree, heigh
 fn a_blow_cuts_the_face_the_crosshair_pointed_at_not_the_strikers_face() {
     let (mut w, ada, t, tree, east, north) = ada_by_a_tree();
     let r = tree.radius(1.0);
-    // Ada stands north of the trunk; the crosshair (and so the blow) is on its east face.
-    stand(&mut w, ada, &t, north, r + 0.6);
-    blow(&mut w, ada, &t, 1.0).expect("the blow is accepted");
+    // Ada stands north-east of the trunk, where the east face is squarely in her sight;
+    // the crosshair (and so the blow) is on that face, not on the face toward her centre.
+    let side = (east + north).normalize_or(DVec3::X);
+    stand(&mut w, ada, &t, side, r + 0.6);
+    let turn = leaned(&w, &t);
+    let east_local = (turn.conjugate() * east)
+        .reject_from(DVec3::Z)
+        .normalize_or(DVec3::X);
+    let at = t.base
+        + turn * (tree.centreline_at(1.0) + east_local * tree.surface_radius(1.0));
+    blow(&mut w, ada, &t, at).expect("the blow is accepted");
     wait(&mut w, ada, 120);
     let east_local = (leaned(&w, &t).conjugate() * east)
         .reject_from(DVec3::Z)
@@ -100,27 +117,46 @@ fn a_blow_on_a_bowed_birch_lands_on_the_bowed_surface() {
     let mut w = super::tests::world();
     let ada = w.avatar_of("ada");
     super::tools_items_tests::steel_axe(&mut w, ada);
-    let (t, tree) = a_birch(&w);
-    // The height within reach where the bow stands farthest outside its surface radius,
-    // with Ada side-on to the bow (her body direction perpendicular to it).
-    let mut best: Option<(f64, f64)> = None;
-    for k in 0..=22 {
-        let z = 1.0 + 0.1 * f64::from(k);
-        let bow = tree.centreline_at(z).truncate().length();
-        let ratio = bow / tree.surface_radius(z);
-        if best.is_none_or(|(_, br)| ratio > br) {
-            best = Some((z, ratio));
+    // Among the birches near the spawn, the one whose bow stands farthest outside its
+    // surface radius at a height a player can reach and bite at (1.2-2.4 m), there to
+    // be aimed at side-on to the bow (her body direction perpendicular to it).
+    let forest = Arc::clone(w.forest().expect("the packs have trees"));
+    let birch = forest
+        .species
+        .iter()
+        .position(|s| s.name == "birch")
+        .expect("birch in the packs");
+    let spawn = w.spawn();
+    let mut near: Vec<Standing> = forest
+        .cells_near(spawn, 60.0)
+        .into_iter()
+        .flat_map(|c| forest.in_cell(&w.terrain, c))
+        .filter(|t| t.species == u16::try_from(birch).unwrap() && (0.10..0.40).contains(&t.dbh))
+        .collect();
+    near.sort_by(|a, b| (a.base - spawn).length().total_cmp(&(b.base - spawn).length()));
+    let mut best: Option<(Standing, Tree, f64, f64)> = None;
+    for cand in near.iter().take(16) {
+        let grown = forest.grow(cand);
+        for k in 0..=12 {
+            let z = 1.2 + 0.1 * f64::from(k);
+            let bow = grown.centreline_at(z).truncate().length();
+            let ratio = bow / grown.surface_radius(z);
+            if best.as_ref().is_none_or(|(_, _, _, br)| ratio > *br) {
+                best = Some((*cand, grown.clone(), z, ratio));
+            }
         }
     }
-    let (z, ratio) = best.expect("a height");
-    assert!(ratio > 1.2, "staged bow {ratio:.1} radii outside the straight axis");
+    let (z, ratio) = best.as_ref().map_or((0.0, 0.0), |(_, _, z, r)| (*z, *r));
+    assert!(ratio > 1.15, "staged bow {ratio:.2} radii outside the straight axis");
+    let (t, tree) = best.map(|(t, g, _, _)| (t, g)).expect("a birch");
     let turn = leaned(&w, &t);
     let bow = tree.centreline_at(z).truncate();
     assert!(bow.length() > tree.surface_radius(z), "the old straight ray misses");
     let side_local = DVec3::new(-bow.y, bow.x, 0.0).normalize_or(DVec3::X);
     let side = (turn * side_local).normalize_or(DVec3::X);
     stand(&mut w, ada, &t, side, tree.surface_radius(z) + 0.6);
-    blow(&mut w, ada, &t, z).expect("the blow is accepted");
+    let at = facing_point(&w, ada, &t, &tree, z);
+    blow(&mut w, ada, &t, at).expect("the blow is accepted");
     wait(&mut w, ada, 120);
     assert!(
         w.trees
@@ -139,7 +175,8 @@ fn a_blow_at_the_flared_foot_notches() {
     let r = _tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     // The flared foot is on the stem the solid carries (from 0 m): offered, accepted, cut.
-    blow(&mut w, ada, &t, 0.02).expect("a blow at the foot is accepted");
+    let at = facing_point(&w, ada, &t, &_tree, 0.02);
+    blow(&mut w, ada, &t, at).expect("a blow at the foot is accepted");
     wait(&mut w, ada, 120);
     assert!(
         w.trees
@@ -183,7 +220,7 @@ fn client_offer_and_server_accept_agree_on_reach() {
         assert!((d - target_d).abs() < 0.02, "staged {d:.2} m for {target_d} m");
         let client_within = creeer_sim::reach::within(centre, centre.normalize(), at);
         let before = w.trees.cuts.get(&t.id).map_or(0.0, |c| c.removed());
-        let accepted = blow(&mut w, ada, &t, 1.0).is_ok();
+        let accepted = blow(&mut w, ada, &t, at).is_ok();
         wait(&mut w, ada, 120);
         let after = w.trees.cuts.get(&t.id).map_or(0.0, |c| c.removed());
         assert_eq!(

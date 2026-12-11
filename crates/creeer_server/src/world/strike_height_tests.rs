@@ -1,7 +1,7 @@
 //! Blows land where they are aimed (the user's play, 2026-12-11: a blow aimed well above a
 //! notch widened the notch below instead): wood comes out of the stem at the struck height.
 
-use super::trees_tests::{a_tree, stand, wait};
+use super::trees_tests::{a_tree, stand, strike_tree_command, wait};
 use super::*;
 use creeer_sim::trees::{Standing, Tree};
 
@@ -24,15 +24,9 @@ fn area_at(w: &ServerWorld, tree: u64, z: f64) -> f64 {
 }
 
 /// Blows from where Ada stands at `height` m up the stem, `n` of them.
-fn strike_at(w: &mut ServerWorld, ada: EntityId, tree: u64, height: f64, n: u32) {
+fn strike_at(w: &mut ServerWorld, ada: EntityId, t: &Standing, tree: &Tree, height: f64, n: u32) {
     for _ in 0..n {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree,
-            height,
-            started: now,
-        };
+        let strike = strike_tree_command(w, ada, t, tree, height);
         w.apply(&strike, Some(ada)).unwrap();
         wait(w, ada, 120);
     }
@@ -44,11 +38,11 @@ fn a_blow_above_a_notch_cuts_where_it_lands_not_in_the_notch() {
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     // A notch begun low on the stem, as in the user's picture.
-    strike_at(&mut w, ada, t.id, 0.7, 4);
+    strike_at(&mut w, ada, &t, &tree, 0.7, 4);
     let (low, high) = (area_at(&w, t.id, 0.7), area_at(&w, t.id, 1.6));
     assert!(w.standing(t.id).is_some(), "it still stands");
     // Then blows 0.9 m higher, at the crosshair.
-    strike_at(&mut w, ada, t.id, 1.6, 4);
+    strike_at(&mut w, ada, &t, &tree, 1.6, 4);
     let (low_after, high_after) = (area_at(&w, t.id, 0.7), area_at(&w, t.id, 1.6));
     println!(
         "at 0.7 m: {:.0} -> {:.0} cm²; at 1.6 m: {:.0} -> {:.0} cm²",
@@ -76,7 +70,7 @@ fn blows_a_few_centimetres_apart_leave_no_slices_between_them() {
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     for height in [0.70, 0.75, 0.65, 0.72, 0.67, 0.70, 0.74, 0.66] {
-        strike_at(&mut w, ada, t.id, height, 1);
+        strike_at(&mut w, ada, &t, &tree, height, 1);
     }
     assert!(w.standing(t.id).is_some(), "it still stands");
     // The surface's distance from the stem's axis up the stem, on the notch's side.

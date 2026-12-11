@@ -46,11 +46,13 @@ impl Server {
             },
             Command::StrikeTree {
                 tree,
-                height,
+                target,
+                look,
                 started,
             } => Command::StrikeTree {
                 tree: *tree,
-                height: *height,
+                target: seen(target),
+                look: *look,
                 started: self.world_tick(*started),
             },
             other => other.clone(),
