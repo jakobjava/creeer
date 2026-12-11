@@ -13,6 +13,11 @@
 //! - `bridge` (G2.11 A5, ADR-0043): the bridge site with its footbridge built and nailed
 //!   (`creeer_server::client::bridge_bench`), in first person: among the spare timber, a handrail
 //!   post taken, carried before the eyes to the bridge's near end, held there, put down.
+//! - `aim` (2026-12-11): *lumberjack*'s feller in first person with the steel axe held, the
+//!   crosshair's target computed every frame, the real aimed-hold update
+//!   (`holding.update_with_draft`) each frame and the solids (the notched stem, then its parts)
+//!   drawn through `SolidView` — the path the user plays with a tool in hand, whose per-frame
+//!   aim/poses/solid costs the other variants never switch on.
 //!
 //! It prints the frames over budget with their phases, each phase's p50 and worst, the hosted
 //! server's ticks, and the frames a felled part is drawn by none (a flash). `--gate` fails on
@@ -58,6 +63,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|i| args.get(i + 1)?.parse().ok())
         .unwrap_or(match what.as_str() {
             "fell" => 45.0,
+            "aim" => 30.0,
             "bridge" => 40.0,
             _ => 16.0,
         });
@@ -71,19 +77,21 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 Some(creeer_server::client::bridge_bench::Builder::new(site)),
             )
         }
-        "knap" | "fell" => {
-            let name = if what == "fell" {
-                "lumberjack"
-            } else {
+        "knap" | "fell" | "aim" => {
+            let name = if what == "knap" {
                 "toolmaking"
+            } else {
+                "lumberjack"
             };
             let scene = creeer_server::play::scenes::scene(name).ok_or("no such scene")?;
             let mut world = (scene.build)(terrain);
             // The user's game is survival; the feller takes the creative steel axe.
-            world.creative = what == "fell";
+            world.creative = what != "knap";
             (world, None)
         }
-        other => return Err(format!("no play bench `{other}` (knap, fell, bridge)").into()),
+        other => {
+            return Err(format!("no play bench `{other}` (knap, fell, bridge, aim)").into());
+        }
     };
     let mut view = PlanetView::hosting(world)?;
     view.walking = true;
@@ -130,6 +138,21 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                         (walk, me)
                     }
                     (None, "fell") => crate::play_scripts::fell(&mut view, &mut player, me),
+                    (None, "aim") => {
+                        // The feller's walk and blows, but at his eyes looking at the cut
+                        // (first person, as played with a tool in hand).
+                        let (walk, look) = crate::play_scripts::fell(&mut view, &mut player, me);
+                        let up = me.normalize();
+                        let eye = creeer_sim::reach::eye(me, up);
+                        let ahead = look - eye;
+                        if ahead.length_squared() > 1e-9 {
+                            first_person = Some(creeer_server::client::bridge_bench::looking(
+                                ahead.normalize(),
+                                up,
+                            ));
+                        }
+                        (walk, look)
+                    }
                     (None, _) => crate::play_scripts::knap(&mut view, &mut player, me),
                 }
             }
@@ -150,6 +173,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 }
             };
         }
+        if what == "aim" {
+            // The aimed-hold update as the app runs it every frame (`app/planet.rs`),
+            // here with this frame's camera (the app's is last frame's follow camera).
+            view.holding
+                .update_with_draft(&camera, &mut view.session.connection, None);
+        }
         view.update_terrain(&mut renderer, camera.position);
         mark(2, &mut lap);
         let snapshot = view.snapshot();
@@ -165,6 +194,15 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         let ground =
             crate::people_ground::PlanetGround::new(&view.terrain, &view.session.connection);
         people.draw(&snapshot.people, dt, &ground, &mut scene);
+        if what == "aim" {
+            // The solids as the app draws them (`SolidView::draw_planet`): the notched
+            // stem's meshes rebuilt per blow, the felled parts' solids emitted per frame.
+            crate::solid_view::SolidView::draw_planet(
+                &mut view,
+                &mut renderer.meshes,
+                &mut scene,
+            );
+        }
         mark(4, &mut lap);
         let _ = crate::planet_aim::target(&view, &camera);
         mark(5, &mut lap);
@@ -239,8 +277,16 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let c = &view.session.connection;
     let flakes = c.laid.values().filter(|l| l.word == "flake").count();
     let felled = c.trees.values().filter(|t| t.felled).count();
+    let solids = c
+        .kinds
+        .values()
+        .filter(|k| matches!(k, Kind::Solid(_)))
+        .count();
     println!(
-        "flakes lying {flakes}, trees felled {felled}; the builder {:?}; last note {:?}",
+        "flakes lying {flakes}, trees felled {felled}, solids in view {solids}; \
+         aim shapes built {}, pose samples {}; the builder {:?}; last note {:?}",
+        c.aim_shapes_built(),
+        c.pose_samples(),
         builder.as_ref().map(|b| b.doing),
         c.noted.as_ref().map(|n| &n.0)
     );

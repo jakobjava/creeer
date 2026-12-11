@@ -118,11 +118,6 @@ impl TreeView {
         }
     }
 
-    /// The forest definition (species, placement).
-    pub fn forest(&self) -> &Forest {
-        &self.forest
-    }
-
     /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/felled
     /// stems and felled log parts.
     pub fn draw(&self, out: &mut PhysicsSnapshot, c: &creeer_server::Connection) {
