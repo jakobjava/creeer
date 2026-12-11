@@ -170,8 +170,8 @@ a birch stick refuses chert while the same blow in steel chips it; a spawned pic
 | Bow-saw frame as a mid-length rod | Carry 0.358 m vs measured 0.092 m. Frame-at-grip placement adopted: carry 0.096 m, gyration 0.294 m vs 0.330 m (−11 %, ~10 % of swing energy) — a bow is not two pieces; recorded as a limit below. |
 | Authored tool meshes for spawned tools (model id on `Assembly`) | Deferred, not smuggled: it is a codec/save change and a lead decision (the plan flagged it). Spawned tools draw as parts meanwhile. |
 
-**Cost.** `cargo xtask loc`: 220 850 → 221 793 lines all-in (+943, tests and the two new
-data rows included); production `.rs` +285 (new `Point` working end + codec tag, save v21,
+**Cost.** `cargo xtask loc`: 220 850 → 221 933 lines all-in (+1 083, tests and the two new
+data rows included); production `.rs` +294 (new `Point` working end + codec tag, save v21,
 locked-head swing plumbing, spawn-and-take, per-part-mass wire, client swing-from-parts) —
 the row's −200 estimate did not price those. Deletions: catalogue strike/edge/wear branches,
 `wields` state/wire/drawing, the `Tool` struct's runtime paths, `WorkTool`/`WorkPlan`.
