@@ -234,7 +234,14 @@ impl LooseView {
             }
         }
         for l in laid.values() {
-            consider(l.centre, l.turn, l.half, l.word.clone());
+            // Its matter, not its word ("stone" rings on no material): the word only
+            // where no matter is told (loose matter).
+            let material = if l.material.is_empty() {
+                l.word.clone()
+            } else {
+                l.material.clone()
+            };
+            consider(l.centre, l.turn, l.half, material);
         }
         best.map(|(_, m)| m)
     }
@@ -323,5 +330,26 @@ mod tests {
                 .is_none(),
             "nothing there"
         );
+        // A laid thing sounds on its material (its rock), not its word ("stone" rings
+        // on no matter in the library): the member names the granite it is.
+        let mut laid = BTreeMap::new();
+        laid.insert(
+            (1 << 63) | 7,
+            Laid {
+                id: (1 << 63) | 7,
+                centre: thing.centre + DVec3::X * 5.0,
+                turn: thing.turn,
+                half: thing.half,
+                colour: [128, 120, 110],
+                word: "stone".into(),
+                material: "granite".into(),
+                parts: Vec::new(),
+                mass: 1.0,
+            },
+        );
+        let member = view
+            .member_at(thing.centre + DVec3::X * 5.0, &taken, &laid, rocks)
+            .expect("the laid stone at its centre");
+        assert_eq!(member.material, "granite", "its matter, not its word");
     }
 }

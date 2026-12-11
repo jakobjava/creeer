@@ -48,6 +48,7 @@ fn item_messages_read_back_as_written() {
             colour: [200, 160, 100],
         }],
         mass: 0.2,
+        material: "granite".into(),
     }]));
     back(&ServerMessage::Note("a flake came off".into()));
     back(&ServerMessage::Item(

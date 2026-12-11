@@ -102,6 +102,7 @@ impl ServerWorld {
                     colour,
                     word: creeer_sim::items::kit::word(item).into(),
                     mass: item.mass(),
+                    material: item.head().map_or_else(String::new, |h| h.material.clone()),
                     parts: match item {
                         Item::Made(a) => {
                             let (lo, hi) = a.bounds();

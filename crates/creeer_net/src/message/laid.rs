@@ -18,6 +18,9 @@ pub struct Laid {
     pub parts: Vec<Part>,
     /// Its mass (kg, G1.9: told as it is lifted).
     pub mass: f64,
+    /// Its matter's name in the packs (empty for loose matter): what a blow on it
+    /// sounds on, never its word.
+    pub material: String,
 }
 
 /// A piece of a made thing as drawn: where it sits in the thing's frame (about its centre), how
@@ -62,6 +65,7 @@ impl Encode for Laid {
         text(w, &self.word);
         w.put(&self.parts);
         w.f64(self.mass);
+        text(w, &self.material);
     }
 }
 
@@ -78,6 +82,7 @@ impl Decode for Laid {
             word: read_text(r)?,
             parts: r.get()?,
             mass: r.finite()?,
+            material: read_text(r)?,
         })
     }
 }
