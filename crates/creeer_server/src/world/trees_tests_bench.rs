@@ -8,6 +8,7 @@ use super::*;
 /// `--ignored --nocapture`. Numbers recorded in AGENT_REPORT.md.
 #[test]
 #[ignore = "slow: measures crown tick cost at rest"]
+#[allow(clippy::cast_possible_truncation)] // percentile index into the tick times
 fn crown_rest_measure() {
     let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);

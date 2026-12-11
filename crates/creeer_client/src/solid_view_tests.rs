@@ -16,6 +16,7 @@ use creeer_sim::trees::spine;
 /// white dielectric whose (1,1,1) decodes as maximum warm shift — the 2026-12-11
 /// "super bright leaves" bug).
 #[test]
+#[allow(clippy::cast_possible_truncation)] // colour variation to the instance word
 fn a_down_branch_draws_its_foliage_in_its_trees_own_material() {
     let sp = &species()[2];
     let seed = 4242u64;

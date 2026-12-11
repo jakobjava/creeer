@@ -39,6 +39,9 @@ pub(super) struct NodeBond {
     pub(super) base_radius: f64,
 }
 
+/// A solid as it is drawn: encoded spec bytes, revision, sRGB colour, foliage seed.
+pub(super) type DrawnSolid = (Vec<u8>, u32, Option<[u8; 3]>, Option<u64>);
+
 /// Server-owned runtime state for editable compound-convex solids.
 #[derive(Debug, Default)]
 pub(super) struct Solids {
@@ -105,11 +108,8 @@ impl ServerWorld {
             .unwrap_or(false)
     }
 
-    /// Encoded `SolidSpec`, revision and colour for body `id`, if a solid.
-    pub(super) fn solid_drawn(
-        &self,
-        id: EntityId,
-    ) -> Option<(Vec<u8>, u32, Option<[u8; 3]>, Option<u64>)> {
+    /// Encoded `SolidSpec`, revision, colour and foliage seed for body `id`, if a solid.
+    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<DrawnSolid> {
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
             .items

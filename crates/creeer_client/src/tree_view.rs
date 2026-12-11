@@ -114,6 +114,7 @@ impl TreeView {
 
     /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/felled
     /// stems and felled log parts.
+    #[allow(clippy::cast_possible_truncation)] // colour variation to the instance word
     pub fn draw(&self, out: &mut PhysicsSnapshot, c: &creeer_server::Connection) {
         let eye = self.eye;
         for t in self.cells.values().flatten() {
