@@ -148,6 +148,10 @@ impl Encode for Item {
                 w.f64(b.specific_heat);
                 w.f64(b.grain);
                 w.f64(b.bulk_density);
+                // Save 27 (protocol 52): the solid fraction trails the bulk.
+                // Readers of older saves (version below 27) stop above and
+                // take the bulk as all solid, as every pre-pool bulk was.
+                w.f64(b.phase_fraction_solid);
             }
             Self::Made(a) => {
                 w.u8(2);
@@ -173,14 +177,22 @@ impl Decode for Item {
                 let composition = (0..r.count(9)?)
                     .map(|_| Ok((read_text(r)?, r.finite()?)))
                     .collect::<Result<_, DecodeError>>()?;
-                Self::Bulk(Bulk {
+                let mut bulk = Bulk {
                     mass,
                     composition,
                     temperature: r.finite()?,
                     specific_heat: r.finite()?,
                     grain: r.finite()?,
                     bulk_density: r.finite()?,
-                })
+                    phase_fraction_solid: 1.0,
+                };
+                // Save 27: the trailing solid fraction (older saves have
+                // none: all solid). Protocol readers run at the latest
+                // version and always read it.
+                if r.version() >= crate::save::VERSION {
+                    bulk.phase_fraction_solid = r.finite()?.clamp(0.0, 1.0);
+                }
+                Self::Bulk(bulk)
             }
             2 => {
                 let parts = (0..r.count(40)?)

@@ -23,6 +23,7 @@ fn sand(mass: f64, t: f64) -> Bulk {
         specific_heat: 830.0,
         grain: 0.0005,
         bulk_density: 1600.0,
+        phase_fraction_solid: 1.0,
     }
 }
 
@@ -34,6 +35,7 @@ fn ore(mass: f64, t: f64) -> Bulk {
         specific_heat: 600.0,
         grain: 0.01,
         bulk_density: 1800.0,
+        phase_fraction_solid: 1.0,
     }
 }
 
