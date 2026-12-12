@@ -2,6 +2,7 @@
 //! drawn on white drafting paper (metric units, orthogonal planes with meter offsets) and
 //! projected into 3D space when staked on site for Litematica-style build guides and snapping.
 
+use crate::radial_pattern::RadialPattern;
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
@@ -163,6 +164,12 @@ pub struct Sheet {
     pub guides: Vec<Guide>,
     #[serde(default)]
     pub members: Vec<PlannedMember>,
+    /// Radial-symmetry part patterns drawn on this sheet with the Carve pen
+    /// (gear/cam/wheel guides for hand carving; never buildable members, so
+    /// they do not project to world slots). Persisted with the sheet so a
+    /// saved folio keeps its patterns (ADR-0044 addendum 2026-12-12).
+    #[serde(default)]
+    pub outlines: Vec<RadialPattern>,
 }
 
 impl Sheet {
@@ -174,6 +181,7 @@ impl Sheet {
             offset,
             guides: Vec::new(),
             members: Vec::new(),
+            outlines: Vec::new(),
         }
     }
 
@@ -278,7 +286,16 @@ impl Folio {
     /// # Errors
     /// If the text is not valid RON or does not match [`Folio`].
     pub fn from_ron(text: &str) -> Result<Self, String> {
-        ron::from_str(text).map_err(|e| e.to_string())
+        let folio: Self = ron::from_str(text).map_err(|e| e.to_string())?;
+        // Patterns are validated at this boundary (non-finite or absurd
+        // radii in a hand-edited file must not reach the pen); the wider
+        // folio-wide value audit is follow-on work (bug-hunt drafting #3).
+        for sheet in &folio.sheets {
+            for outline in &sheet.outlines {
+                outline.validate()?;
+            }
+        }
+        Ok(folio)
     }
 
     /// Projects either one sheet (`Some(idx)`) or all sheets (`None`) into 3D [`WorldSlot`]s.

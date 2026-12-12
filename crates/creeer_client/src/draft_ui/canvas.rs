@@ -104,7 +104,7 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
     });
 
     if pad.tool == DraftTool::Carve {
-        super::carve_draw::draw_carve_sheet(pad, &painter, paper, hover.map(|(p, _)| p));
+        super::radial_draw::draw_radial_sheet(pad, &painter, paper, hover.map(|(p, _)| p));
     } else if pad.tool != DraftTool::Select
         && let Some((pt, kind)) = hover
     {
@@ -113,7 +113,11 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
 
     if response.clicked_by(egui::PointerButton::Secondary) {
         if pad.tool == DraftTool::Carve {
-            pad.carve_pattern.sector_points.pop();
+            // Proximity eraser (14 px in sector space); works on the
+            // pad-local starter too, materialising it in one undo step.
+            if let Some(raw) = raw_hover {
+                pad.carve_erase(raw, 14.0 / pad.zoom);
+            }
         } else if pad.drag_start.is_some() {
             pad.drag_start = None;
             pad.typed_len.clear();
@@ -152,9 +156,7 @@ fn erase_at(pad: &mut DraftPad, raw: [f64; 2], tol: f64) {
 
 fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {
     match pad.tool {
-        DraftTool::Carve => {
-            pad.carve_pattern.add_radial_point(pt);
-        }
+        DraftTool::Carve => pad.carve_click(pt),
         DraftTool::Select => {
             let tol = 10.0 / pad.zoom;
             let sheet = &pad.folio.sheets[pad.active_sheet];

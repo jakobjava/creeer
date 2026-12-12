@@ -8,8 +8,6 @@
 # in physical words) and delete the line, do not add lines. Regenerate the audit list with
 # `cargo xtask banned-words --list`.
 #
-crates/creeer_building/src/carve_pattern.rs:CarvePattern
-crates/creeer_building/src/lib.rs:carve_pattern
 crates/creeer_server/src/play.rs:lumberjack
 crates/creeer_server/src/play.rs:quarry
 crates/creeer_server/src/play/lumberjack.rs:bucking

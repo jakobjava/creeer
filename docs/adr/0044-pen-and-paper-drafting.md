@@ -117,3 +117,159 @@ wheel lift. Yaw/lift reset on pin, cancel and re-entry.
 
 Measured and rejected: rebuilding the frame from the live camera forward plus a yaw
 offset (previous behaviour) — panning rotated the folio by the pan.
+
+## Addendum 2026-12-12: the radial pen finished, and the hand-work numbers checked (G3.1 phase 2 steps 0+2)
+
+Prior work: `docs/research/g3-drafting-jig.md` §3.2/§4 (steps 0 and 2 — steps 1
+and 4 are other branches: marks on solids, and the dedicated bench view the
+user chose on 2026-12-12 instead of the research's camera assist);
+`docs/research/tool-work-calibration.md` (ADR-0048's measured bands);
+bug-hunt `docs/audits/bug-hunt/drafting.md` #15 (symmetry corruption, confirmed
+by code read), #3 (non-finite RON values), #11 (pad hover cost — deferred here);
+ADR-0048/0056/0062 (cut sizing, matter laws, powered contacts).
+
+### Step 2 — the pen, finished (paper only, no simulation)
+
+- **Persisted.** `Sheet` gains `outlines: Vec<RadialPattern>` (`#[serde(default)]`,
+  so pre-existing `drawings/*.ron` load with empty outlines — pinned by
+  `folio_persists_outlines_and_old_ron_loads_empty`). The pad's working pattern
+  is now an index (`pattern_idx`) into the active sheet's list, created lazily
+  as the starter 12-tooth gear guide; edits snapshot through the existing
+  `push_undo`, so pattern edits are undoable like every other folio edit.
+  Clear Page clears outlines with guides/members. Patterns still do not
+  project to world slots (they are carving guides, not planned members).
+- **Symmetry-change bug fixed (#15).** `RadialPattern::set_symmetry`
+  re-canonicalises every sector point into the new sector
+  (`angle rem_euclid(new step)`), sorts, and merges wrap-aware duplicates
+  (`min(|a−b|, step−|a−b|) < 0.04·step`, keeping the larger radius).
+  `add_radial_point`'s dedup is wrap-aware on the same terms — a point just
+  past the boundary now replaces one just before it instead of duplicating.
+- **Proximity eraser.** Right-click in the Carve tool removes the sector
+  point nearest the (sector-canonicalised) cursor within 14 px/zoom, via
+  `hits_point`/`remove_at`; pop-last-point is deleted.
+- **Layout guides.** `layout_guides()` derives pencil construction geometry
+  from the pattern: bore, pitch, root and tip circles, one spoke per
+  division, and 4 mm chord-step tick crosses (radial + tangential arms) on
+  the pitch circle at every division — exactly what stepping the divisions
+  off with dividers on wood produces (research §1.2). Drawn through the
+  existing graphite `draw_guide` path; a fold-1 cam gets circles only.
+- **Honest gear guide.** Named module geometry replaces the fractional
+  trapezoid: `m = 2R/N`, addendum `1.00·m`, dedendum `1.25·m` (0.25·m tip
+  clearance for hand-cut teeth), tooth thickness `π·m/2` at the pitch circle
+  exact by straight-flank interpolation (tip half-angle `0.16·step` is the
+  one fitted shape choice, commented in code). Straight flanks, not an
+  involute — wooden cogs are laid out with rule and template.
+- **Validation.** `validate()` rejects non-finite/absurd radii, fold outside
+  `1..=36`, pitch inside bore, and insane sector points; `Folio::from_ron`
+  applies it to every outline (patterns only — the folio-wide audit of #3
+  stays follow-on, recorded in `docs/future-improvements.md`).
+  `contour_is_simple()` (proper-crossing + duplicate-vertex tests) gates the
+  paper drawing: a crossing contour draws in red pencil with a written note
+  instead of ink. Measured cost: 1000 checks on a 36-tooth gear take
+  18.4 ms total in release (0.018 ms per frame) —
+  `contour_check_on_a_36_tooth_gear_stays_cheap`.
+- **Renamed for LAWS 7.** `CarvePattern`/`carve_pattern` became
+  `RadialPattern`/`radial_pattern` (client draw file likewise): the type now
+  lives on `Sheet`, and referencing the old banned-word identifiers from new
+  files would have grown the allowlist by 4 entries instead of shrinking it
+  by 2. The RON format is unchanged (serde field names only).
+
+### Step 0 — hand-work calibration check (data only, one row corrected)
+
+The research (§1.6/§1.8) proposed repinning sawing to 15–35 MJ/m³ and boring
+to ≈1.1 MJ/m³ so a cog outline saws in 1–2 minutes. Re-derived against the
+ADR-0048 bands (full arithmetic in `tool-work-calibration.md` §8), both
+proposals confuse net with gross specific energy: 15–35 MJ/m³ is the
+*powered* saw band and 1.1 MJ/m³ needs a 20–30 mm/turn auger lead screw
+(real brace bits advance a few mm/turn; at 3 mm/turn the pack values imply
+sane hand torques). The shipped green-wood anchors stand (spruce 60/15,
+oak 113/28, inside the measured gross/net bands). One row was genuinely
+inconsistent: seasoned `spruce_c24` (the slab/timber row) carried 50/12
+MJ/m³ independent estimates that break ADR-0048's across-scaling every
+green row follows. It is now `u_saw = (100/3)·2.5 MPa = 83 MJ/m³`,
+`u_bore = 8.3·2.5 = 21 MJ/m³`, pinned by `work_tests4`. Measured
+consequences: the §1.8 outline kerf (1.09×10⁻⁴ m³) prices at 9020 J gross
+— minutes as pure kerf, so the 1–2 minute target must come from method
+(split the waste, saw tooth gaps, pare), which the physics already rewards
+via `g_split` vs `u_saw` — not from lowering the price of cutting; the
+Ø62×52 mm bore prices at 3297 J (≈30 N·m at a 3 mm pitch). No code changed;
+the data hash moves with the C24 row, and ADR-0048's stroke bands (which
+read `spruce_green`) are untouched.
+
+### Measured and rejected
+
+| Variant | Measured | Why not |
+|---|---|---|
+| Reset sector points when the fold changes (bug-hunt sketch) | Loses the player's whole drawing on a stepper click | Re-canonicalising preserves the folded drawing; both paths now keep the contour simple (tests above) |
+| Keep the pattern pad-local (status quo) | A saved folio silently lost its gear/cam pattern; undo never covered it | Patterns are folio data now (`Sheet.outlines`) |
+| Repin `u_saw` to 15–35 MJ/m³ and `u_bore` to ≈1.1 MJ/m³ (research §1.6) | Places gross hand work in the net powered band; bow-saw stroke counts fall out of the §5 worked example; bore needs a 20–30 mm lead-screw pitch | Rejected with arithmetic in `tool-work-calibration.md` §8; only the inconsistent C24 row moved (50/12 → 83/21) |
+| Grow the banned-words allowlist for `CarvePattern` references in `draft.rs` | `cargo xtask banned-words` reported 4 new (path, identifier) hits | Renamed to `RadialPattern`: allowlist −2 entries, check green |
+| Fractional-trapezoid gear guide (+0.85·m / −1.05·m) | Tip measured 0.137 m vs pitch+1.00·m = 0.140 m on the 12T guide | Named module proportions (above); pitch thickness exact |
+
+### Validation
+
+- `draft_tests`: wrap-aware boundary replacement; named module geometry
+  (tip/root/pitch-thickness arc); symmetry re-canonicalisation at 36×/6×/1×
+  (canonical, sorted, no duplicate consecutive contour points, simple);
+  layout-guide circles/spokes/ticks; bowtie rejection; `validate()` cases;
+  proximity eraser; folio RON round-trip with outlines, old-RON load,
+  NaN-outline rejection; contour-check cost guard. Red first: the wrap and
+  module tests failed on the old code (duplicate count 2≠1; tip 0.137≠0.140).
+- `work_tests4` (step 0): across-scaling on all five shipped woods and the
+  cog-slab bands. Red first: C24 failed both (50 vs 83 MJ/m³; 12 outside the
+  15–45 net drilling band).
+- `cargo xtask fast` — see the agent report for the run, including the one
+  pre-existing `creeer_client` failure proven on the base commit.
+
+### Cost / limits
+
+- Simulation tick: unchanged (0 ms — paper only). Client frame: layout-guide
+  drawing is bounded (≤4 circles + 3·36 ticks/spokes at fold 36) and the
+  contour check measured 0.018 ms above.
+- Save/protocol: none. Folio RON gains an optional `outlines` field
+  (serde-default); no `.creeer` or wire change. Data hash moves (C24 row).
+- Deferred (in `docs/future-improvements.md`): pattern→slab transfer
+  (step 5, needs marks from step 1); pad hover revision cache (#11);
+  folio-wide RON validation (#3 beyond patterns); `mirror_u` does not mirror
+  outlines (centred symmetric patterns unaffected; a cam's handedness is);
+  starter cog size (12T Ø240 mm default vs an 8T first cog — the research's
+  open question Q4, a starter-content choice for the bench branch).
+
+### Fix round 1 (2026-12-12, REVIEW.md verdict FIX FIRST)
+
+- **Items 1+2 fixed — the pen is never dead, and creation is coherent.**
+  The starter pattern is now pad-local (`starter_pattern`): shown on every
+  sheet (restoring the pre-round-0 always-present pattern), never persisted
+  and never snapshotted. The first real draw on a sheet materialises it
+  into that sheet in exactly one undo step (`carve_click`/`carve_erase`
+  snapshot once whether creating or editing; `with_pattern_edit` snapshots
+  folio patterns only). Entering the Carve tool, switching sheets
+  (`select_sheet`), "+ sheet" (`add_sheet`), Clear Page
+  (`clear_active_sheet`), folio load/starter replacement (`replace_folio`)
+  and undo-to-outline-less all leave the pen drawable with no tool
+  re-click. Saving after tool-entry alone persists no outline (tested).
+- **Item 3 fixed — validation bounds the expanded contour.** `validate()`
+  now rejects an expanded contour over 512 vertices
+  (`sector_points.len() × symmetry > 512`; the O(n²) paper check then costs
+  ≤131k segment pairs worst-case, so a hand-edited 10⁴-point sector cannot
+  freeze the pad), points with radius `< bore_radius`, and
+  `pitch_radius ≤ bore_radius`. All shipped guides validate (tested at
+  folds 6/12/36, cam and wheel), so legitimate old RON folios still load.
+- **Item 4 fixed — simplicity is a true simplicity test.**
+  `segments_touch` catches proper crossings *and* endpoint-on-segment
+  touches (vertex-on-edge, non-consecutive duplicate vertices) and
+  collinear overlaps, at the same O(n²) cost the 512 bound makes cheap
+  (measured: 0.051 ms/check at 144 edges, 0.47 ms/check at the 504-edge
+  validation bound, release). One failing case per category is pinned in
+  `draft_tests` (all three pass as "simple" on the round-0 code).
+- **Item 8 fixed.** The `work_tests4` diagnostic now prints expectations in
+  MJ/m³ (divided by 1e6), matching the labelled units; assertions unchanged.
+- **Items 5–7 remain deferred, explicitly.** (5) The revision-cached hover
+  intersections (#11) are not built: the per-frame recompute is pre-existing
+  cost and the research's cache-counter test spec for it is unmet — recorded
+  in `docs/future-improvements.md`. (6) `Sheet::mirror_u` still does not
+  mirror outlines (a fold-1 cam keeps its handedness under Flip L/R) —
+  canonical-sector mirroring is not trivial and is not half-implemented.
+  (7) `pattern_idx` never advances in the UI: only `outlines[0]` of a sheet
+  is reachable; any further persisted outlines in a RON folio are
+  unreachable from the pad (now stated here and in future-improvements).

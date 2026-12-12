@@ -277,15 +277,17 @@
         // Pyrolysis and ignition near 300 °C.
         decomposes: Some("300 °C"),
         // Law (seasoned spruce, EN 338 C24): f_t,0 14, f_t,90 0.5, f_c,90 2.5, f_v 2.6 MPa,
-        // E_90 0.37 GPa. Fracture/cutting: saw/bore estimates in the dry bands; hardness
-        // by Janka (spruce side grain 2.4 kN over the ball's 1e-4 m^2 -> 24 MPa).
+        // E_90 0.37 GPa. Fracture/cutting: saw/bore by ADR-0048's across-scaling from the
+        // green-spruce anchors (u_saw = (100/3)·f_c,90 = 83 MJ/m^3, u_bore = 8.3·f_c,90
+        // = 21 MJ/m^3) — inside the dry gross hand-saw band and the net drilling band
+        // (tool-work calibration §5); hardness by Janka (2.4 kN over 1e-4 m^2 -> 24 MPa).
         law: (
             e_perp: Some("0.37 GPa"),
             f_t_par: "14 MPa", f_t_perp: "0.5 MPa", f_c_par: "21 MPa", f_c_perp: "2.5 MPa",
             f_m_par: "24 MPa", f_v: "2.6 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
             g_split: "200 J/m^2", g_cross: "8000 J/m^2", g_shear: "1200 J/m^2",
             r_par: "54 J/m^2", r_perp: "2700 J/m^2", tau_par: "10 MPa", tau_perp: "18 MPa",
-            hardness: "24 MPa", u_saw: "50 MJ/m^3", u_bore: "12 MJ/m^3",
+            hardness: "24 MPa", u_saw: "83 MJ/m^3", u_bore: "21 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
         ),
         sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood Handbook",
