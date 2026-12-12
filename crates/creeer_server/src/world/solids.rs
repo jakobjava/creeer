@@ -39,6 +39,19 @@ pub(super) struct NodeBond {
     pub(super) base_radius: f64,
 }
 
+/// A compound's cached measures for the severance tick (root frame):
+/// total mass (kg, wood + bonded foliage), centre of mass (m), and per piece
+/// (root first) its solid id and revision (the freshness fingerprint), its
+/// mass including any bonded foliage (kg), its centre (m) and its AABB
+/// (lo, hi; m) — rebuilt whenever a piece's revision moves.
+#[derive(Clone, Debug)]
+#[allow(dead_code)] // total_mass is read by the cache equality test
+pub(super) struct CompoundCache {
+    pub(super) total_mass: f64,
+    pub(super) centre_root: DVec3,
+    pub(super) pieces: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)>,
+}
+
 /// A solid as it is drawn: encoded spec bytes, revision, sRGB colour, foliage
 /// seed, and the compound's other pieces as clients are told them.
 pub(super) type DrawnSolid = (
@@ -74,6 +87,11 @@ pub(super) struct Solids {
     /// (m/s, rad/s): the acceleration the bond loads are judged from is their
     /// change over a tick. Runtime only, never saved.
     pub(super) prev_motion: BTreeMap<EntityId, (DVec3, DVec3)>,
+    /// Per-compound caches for the severance tick, built when the compound's
+    /// body is built and refreshed whenever a piece's revision moved: sums
+    /// and per-piece centres/AABBs in the root frame, so a tick's bond loads
+    /// are arithmetic on numbers, never a re-measure of every solid.
+    pub(super) compound_cache: BTreeMap<EntityId, CompoundCache>,
     /// Branch solids' foliage: entity → the seed of the tree it grew from (its leaf
     /// material's tone). Fragments of a split inherit it; stems never carry one.
     pub(super) foliage: BTreeMap<EntityId, u64>,
@@ -91,7 +109,7 @@ mod commit_compound;
 mod compound;
 mod load;
 pub(super) use build::{
-    body_for_compound, body_for_solid, compound_mass, compound_pieces, encode_cut, encode_solid,
+    body_for_compound, body_for_solid, compound_pieces, encode_cut, encode_solid,
 };
 
 impl Solids {

@@ -3,8 +3,6 @@
 
 use super::*;
 
-use super::solids::compound_mass;
-use creeer_math::glam::DQuat;
 use std::collections::BTreeMap;
 
 /// Node bonds as a save keeps them (sorted by stem, branch): entity ids and the bond's
@@ -83,7 +81,11 @@ impl ServerWorld {
         // (roots are the bonds' stems, in sorted order)
     }
 
-    /// One compound's severance pass (see `sever_overloaded_bonds`).
+    /// One compound's severance pass (see `sever_overloaded_bonds`): every
+    /// number comes from the compound cache (refreshed only when a piece's
+    /// revision moved), so a tick is arithmetic over cached masses, centres
+    /// and AABBs - contacts attribute by AABB in the root frame, the exact
+    /// cell test only when several AABBs hold the point.
     fn sever_compound_bonds(&mut self, root: EntityId, over_ticks_needed: u32) {
         let Some(idx) = self.index(root) else {
             self.solids.prev_motion.remove(&root);
@@ -100,6 +102,12 @@ impl ServerWorld {
             self.solids.prev_motion.insert(root, (vel, spin));
             return;
         }
+        if !self.compound_cache_fresh(root) {
+            self.refresh_compound_cache(root);
+        }
+        let Some(cache) = self.solids.compound_cache.get(&root).cloned() else {
+            return;
+        };
         let (prev_vel, prev_spin) = self
             .solids
             .prev_motion
@@ -114,59 +122,70 @@ impl ServerWorld {
             .planet
             .as_ref()
             .map_or(DVec3::ZERO, |p| p.acceleration(pos));
-        let pieces = super::solids::compound_pieces(&self.solids, root);
-        let Some((_, centre_root, _)) = compound_mass(&self.solids, root, &pieces) else {
-            return;
-        };
-        let Some((root_origin, root_turn)) = self.root_world_pose(root) else {
-            return;
-        };
+        let root_origin = pos - turn * cache.centre_root;
         // Contact forces on the compound this tick (normal component; the
-        // world's `supports` is the last step's truth), attributed to the
-        // piece whose cells hold the point (branches before the stem: at a
-        // whorl the branch tube overlaps the stem). Per branch: the summed
-        // force and its moment about the branch centre.
-        let contacts: Vec<(DVec3, DVec3)> = self
-            .world
-            .supports(idx)
-            .iter()
-            .map(|sup| (sup.point, sup.normal * sup.force))
-            .collect();
+        // world's `supports` is the last step's truth), attributed per piece:
+        // branches before the stem (at a whorl the branch tube overlaps the
+        // stem), by AABB in the root frame, exact cells only on a tie.
         let mut contact_loads: BTreeMap<EntityId, (DVec3, DVec3)> = BTreeMap::new();
-        for (point, force) in &contacts {
-            let in_root = turn.conjugate() * (*point - pos) + centre_root;
-            let pid = pieces
+        let centre_of = |pid: EntityId| -> DVec3 {
+            cache
+                .pieces
+                .iter()
+                .find(|(id, _, _, _, _, _)| *id == pid)
+                .map_or(cache.centre_root, |(_, _, _, c, _, _)| {
+                    root_origin + turn * *c
+                })
+        };
+        for sup in self.world.supports(idx) {
+            let force = sup.normal * sup.force;
+            let in_root = turn.conjugate() * (sup.point - pos) + cache.centre_root;
+            let inside = |piece: &(EntityId, u32, f64, DVec3, DVec3, DVec3)| {
+                (in_root.x > piece.4.x - 0.02 && in_root.x < piece.5.x + 0.02)
+                    && (in_root.y > piece.4.y - 0.02 && in_root.y < piece.5.y + 0.02)
+                    && (in_root.z > piece.4.z - 0.02 && in_root.z < piece.5.z + 0.02)
+            };
+            let mut candidates: Vec<EntityId> = cache
+                .pieces
                 .iter()
                 .skip(1)
-                .chain(pieces.iter().take(1))
-                .find(|(id, rel_pos, rel_turn)| {
-                    let Some(solid) = self.solids.bodies.get(id) else {
+                .filter(|p| inside(p))
+                .map(|p| p.0)
+                .collect();
+            if candidates.iter().any(|id| *id != root)
+                && candidates.len() > 1
+            {
+                // Tie: the exact cell test decides (branches in order).
+                let exact = candidates.iter().copied().find(|pid| {
+                    let Some(rel) = self.solids.piece_pose.get(pid) else {
                         return false;
                     };
-                    let local = rel_turn.conjugate() * (in_root - *rel_pos);
+                    let Some(solid) = self.solids.bodies.get(pid) else {
+                        return false;
+                    };
+                    let local = rel.2.conjugate() * (in_root - rel.1);
                     solid.cells().iter().any(|cell| {
                         cell.faces
                             .iter()
                             .all(|f| f.normal.dot(local) <= f.offset + 0.02)
                     })
-                })
-                .map(|(id, _, _)| *id);
-            if let Some(pid) = pid
-                && pid != root
-                && let Some((origin, piece_turn)) = self.piece_world_pose(pid)
-            {
-                let cen = self
-                    .solids
-                    .bodies
-                    .get(&pid)
-                    .map_or(DVec3::ZERO, |s| s.mass_properties().1);
-                let com = origin + piece_turn * cen;
-                let e = contact_loads.entry(pid).or_insert((DVec3::ZERO, DVec3::ZERO));
-                e.0 += *force;
-                e.1 += (*point - com).cross(*force);
+                });
+                if let Some(pid) = exact {
+                    candidates = vec![pid];
+                }
             }
+            let Some(pid) = candidates.into_iter().next() else {
+                continue;
+            };
+            if pid == root {
+                continue;
+            }
+            let com = centre_of(pid);
+            let e = contact_loads.entry(pid).or_insert((DVec3::ZERO, DVec3::ZERO));
+            e.0 += force;
+            e.1 += (sup.point - com).cross(force);
         }
-        let mut severed: Vec<(super::solids::NodeBond, DVec3, (DVec3, DQuat))> = Vec::new();
+        let mut severed: Vec<(super::solids::NodeBond, DVec3)> = Vec::new();
         let bond_indices: Vec<usize> = self
             .solids
             .bonds
@@ -180,19 +199,19 @@ impl ServerWorld {
             if !bond.break_stress.is_finite() || bond.base_radius <= 0.0 {
                 continue;
             }
-            let Some(branch_solid) = self.solids.bodies.get(&bond.branch).cloned() else {
+            let Some(piece) = cache
+                .pieces
+                .iter()
+                .find(|(id, _, _, _, _, _)| *id == bond.branch)
+            else {
                 continue;
             };
-            let Some(piece_pose) = self.piece_world_pose(bond.branch) else {
-                continue;
-            };
-            let (_, cen, _) = branch_solid.mass_properties();
-            let com = piece_pose.0 + piece_pose.1 * cen;
-            let m_branch = branch_solid.mass() + bond.foliage_kg;
+            let m_branch = piece.2;
+            let com = root_origin + turn * piece.3;
             let r = com - pos;
             let a_point = accel + alpha.cross(r) + spin.cross(spin.cross(r));
             let f_inertial = (a_point - gravity) * m_branch;
-            let base = root_origin + root_turn * bond.stem_local;
+            let base = root_origin + turn * bond.stem_local;
             let (f_contact, m_about_centre) = contact_loads
                 .get(&bond.branch)
                 .copied()
@@ -211,7 +230,7 @@ impl ServerWorld {
             };
             self.solids.bonds[bi].over_ticks = over;
             if over >= over_ticks_needed {
-                severed.push((bond, com, piece_pose));
+                severed.push((bond, com));
             }
         }
         if severed.is_empty() {
@@ -222,7 +241,7 @@ impl ServerWorld {
         let Some(snap) = self.compound_snapshot(root) else {
             return;
         };
-        for (bond, com, pose) in &severed {
+        for (bond, com) in &severed {
             let (material, density) = self
                 .solids
                 .bodies
@@ -230,11 +249,12 @@ impl ServerWorld {
                 .map_or_else(|| (String::new(), 0.0), |s| (s.material.clone(), s.density));
             self.lay_foliage(&material, density, bond.foliage_kg, *com);
             self.solids.bonds.retain(|b| b.branch != bond.branch);
-            self.spawn_severed_piece(bond.branch, *pose, snap);
+            if let Some(pose) = self.piece_world_pose(bond.branch) {
+                self.spawn_severed_piece(bond.branch, pose, snap);
+            }
         }
         self.rebuild_compound_body(root, snap);
     }
-
 }
 
 impl ServerWorld {

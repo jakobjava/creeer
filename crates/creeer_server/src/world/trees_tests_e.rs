@@ -5,7 +5,8 @@
 use super::trees_tests::{axehand, push_stem_down, stand, strike_until, tree_is_down, wait};
 use super::trees_tests_b::tree_ledger;
 use super::*;
-use creeer_math::glam::DVec2;
+use creeer_math::glam::{DQuat, DVec2};
+use creeer_sim::solid::{FaceSurface, SolidCut};
 use creeer_sim::trees::{Cut, Part};
 
 /// Crowns' piece ids (stems and bonded branches) and how many distinct physics
@@ -220,4 +221,126 @@ fn a_migrated_part_keeps_only_its_still_kept_branches() {
         "migrated mass {got} kg against kept-path {expected} kg (cut branches resurrected?)"
     );
     assert_eq!(crown_bodies(&w), 1, "the migrated part is one compound body");
+}
+
+/// Fells the axehand tree directly (no blows): its compound stands ready.
+fn fell_direct(w: &mut ServerWorld, t: &creeer_sim::trees::Standing, tree: &creeer_sim::trees::Tree) -> EntityId {
+    let cut = Cut {
+        z: 0.7,
+        notches: Vec::new(),
+    };
+    let forest = w.forest().expect("the packs have trees").clone();
+    let wood = forest.species[usize::from(t.species)].wood.clone();
+    let solid = super::spawn::standing_stem_solid(tree, &wood, cut.z, Some(&cut));
+    w.solids.standing.insert(t.id, solid);
+    let pivot2 = tree.centreline_at(cut.z).truncate();
+    w.fell(t.id, (t, tree), &cut, Some((pivot2, DVec2::X)));
+    w.tree_parts()[0]
+}
+
+/// Total mass and centre (root frame) recomputed from the solids directly,
+/// independent of the cache's own summing code path.
+fn recomputed(w: &ServerWorld, root: EntityId) -> (f64, DVec3) {
+    let mut total = 0.0;
+    let mut centre = DVec3::ZERO;
+    let mut add = |pid: EntityId, pos: DVec3, turn: DQuat, foliage: f64| {
+        let solid = &w.solids.bodies[&pid];
+        let (m, c, _) = solid.mass_properties();
+        let centre_i = pos + turn * c;
+        total += m + foliage;
+        centre += centre_i * (m + foliage);
+    };
+    add(root, DVec3::ZERO, DQuat::IDENTITY, 0.0);
+    for bond in w.solids.bonds.iter().filter(|b| b.stem == root) {
+        let (_, pos, turn) = w.solids.piece_pose[&bond.branch];
+        add(bond.branch, pos, turn, bond.foliage_kg);
+    }
+    (total, centre / total)
+}
+
+#[test]
+fn compound_cache_matches_recomputed_mass_and_centre() {
+    let (mut w, _ada, t, tree, _east) = axehand();
+    let root = fell_direct(&mut w, &t, &tree);
+    assert!(
+        w.compound_cache_fresh(root),
+        "the fall builds the severance cache with the body"
+    );
+    let cache = w.solids.compound_cache[&root].clone();
+    let (total, centre) = recomputed(&w, root);
+    assert!(
+        (cache.total_mass - total).abs() < 1e-12 * total,
+        "cached total {} vs recomputed {total}",
+        cache.total_mass
+    );
+    assert!(
+        (cache.centre_root - centre).length() < 1e-12,
+        "cached centre {:?} vs recomputed {centre:?}",
+        cache.centre_root
+    );
+    // Per piece: cached mass (with foliage) and centre recompute identically.
+    for (pid, _rev, mass, centre_i, lo, hi) in &cache.pieces {
+        let (pos, turn) = if *pid == root {
+            (DVec3::ZERO, DQuat::IDENTITY)
+        } else {
+            let (_, p, t) = w.solids.piece_pose[pid];
+            (p, t)
+        };
+        let solid = &w.solids.bodies[pid];
+        let (wood, cen, _) = solid.mass_properties();
+        let foliage = w
+            .solids
+            .bonds
+            .iter()
+            .find(|b| b.branch == *pid)
+            .map_or(0.0, |b| b.foliage_kg);
+        assert!(
+            (mass - (wood + foliage)).abs() < 1e-12 * (wood + foliage).max(1.0),
+            "piece {pid:?} cached mass {mass}"
+        );
+        assert!(
+            (*centre_i - (pos + turn * cen)).length() < 1e-12,
+            "piece {pid:?} cached centre"
+        );
+        assert!((hi - lo).length() > 0.0, "piece {pid:?} has an AABB");
+    }
+}
+
+#[test]
+fn a_cut_invalidates_the_compound_cache() {
+    let (mut w, _ada, t, tree, _east) = axehand();
+    let root = fell_direct(&mut w, &t, &tree);
+    let total_before = w.solids.compound_cache[&root].total_mass;
+    let branch = w.solids.bonds[0].branch;
+    // Cut the branch piece in its own frame (as a blow's commit would leave
+    // it: new cells, bumped revision), without a commit.
+    let mut sol = w.solids.bodies[&branch].clone();
+    let (lo, hi) = sol.bounds().expect("branch bounds");
+    let applied = sol.apply(SolidCut::Plane {
+        point: DVec3::new(0.0, 0.0, 0.5 * (lo.z + hi.z)),
+        normal: DVec3::Z,
+        kerf: 0.01,
+        extent: None,
+        surface: FaceSurface::CutWood,
+    });
+    assert!(applied.changed, "the cut took wood out");
+    w.solids.bodies.insert(branch, sol);
+    assert!(
+        !w.compound_cache_fresh(root),
+        "the cut piece's revision moved: the cache must go stale"
+    );
+    w.refresh_compound_cache(root);
+    assert!(w.compound_cache_fresh(root), "refreshed after the cut");
+    let (total, centre) = recomputed(&w, root);
+    let cache = &w.solids.compound_cache[&root];
+    assert!(
+        (cache.total_mass - total).abs() < 1e-12 * total && cache.total_mass < total_before,
+        "cache after the cut {} vs recomputed {total} (before {total_before})",
+        cache.total_mass
+    );
+    assert!(
+        (cache.centre_root - centre).length() < 1e-12,
+        "centre after the cut {:?} vs {centre:?}",
+        cache.centre_root
+    );
 }

@@ -65,6 +65,92 @@ impl ServerWorld {
         ))
     }
 
+    /// (Re)builds compound `root`'s severance cache from its pieces as they
+    /// stand: total mass and centre exactly as `compound_mass` sums them,
+    /// per-piece mass (with bonded foliage), centre and AABB in the root
+    /// frame, fingerprinted by each piece's solid revision. Called when the
+    /// compound's body is built; the severance tick re-checks freshness and
+    /// refreshes on any revision move (a cut) or split. A compound too light
+    /// for a body loses its cache.
+    pub(in crate::world) fn refresh_compound_cache(&mut self, root: EntityId) {
+        let pieces = compound_pieces(&self.solids, root);
+        let Some((total, centre, _)) = compound_mass(&self.solids, root, &pieces) else {
+            self.solids.compound_cache.remove(&root);
+            return;
+        };
+        let mut cached: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)> =
+            Vec::with_capacity(pieces.len());
+        for (pid, pos, turn) in &pieces {
+            let Some(solid) = self.solids.bodies.get(pid) else {
+                self.solids.compound_cache.remove(&root);
+                return;
+            };
+            let (wood, cen, _) = solid.mass_properties();
+            let foliage = if *pid == root {
+                0.0
+            } else {
+                self.solids
+                    .bonds
+                    .iter()
+                    .find(|b| b.branch == *pid)
+                    .map_or(0.0, |b| b.foliage_kg)
+            };
+            let centre_i = *pos + *turn * cen;
+            let (lo, hi) = match solid.bounds() {
+                Some((blo, bhi)) => {
+                    let mut lo = DVec3::splat(f64::INFINITY);
+                    let mut hi = DVec3::splat(f64::NEG_INFINITY);
+                    for x in [blo.x, bhi.x] {
+                        for y in [blo.y, bhi.y] {
+                            for z in [blo.z, bhi.z] {
+                                let p = *pos + *turn * DVec3::new(x, y, z);
+                                lo = lo.min(p);
+                                hi = hi.max(p);
+                            }
+                        }
+                    }
+                    (lo, hi)
+                }
+                None => (centre_i, centre_i),
+            };
+            cached.push((
+                *pid,
+                solid.revision,
+                wood + foliage,
+                centre_i,
+                lo,
+                hi,
+            ));
+        }
+        self.solids.compound_cache.insert(
+            root,
+            CompoundCache {
+                total_mass: total,
+                centre_root: centre,
+                pieces: cached,
+            },
+        );
+    }
+
+    /// Whether compound `root`'s cache still matches its pieces (same solid
+    /// ids, same revisions): a cut to any piece bumps its revision and this
+    /// goes false until the next refresh.
+    pub(in crate::world) fn compound_cache_fresh(&self, root: EntityId) -> bool {
+        let Some(cache) = self.solids.compound_cache.get(&root) else {
+            return false;
+        };
+        let pieces = compound_pieces(&self.solids, root);
+        pieces.len() == cache.pieces.len()
+            && pieces.iter().zip(&cache.pieces).all(|((pid, _, _), (cid, rev, _, _, _, _))| {
+                *pid == *cid
+                    && self
+                        .solids
+                        .bodies
+                        .get(pid)
+                        .is_some_and(|s| s.revision == *rev)
+            })
+    }
+
     /// Rebuilds compound `root`'s body in place from its pieces as they now
     /// stand in the registry, on the root pose in `snap` (taken before the
     /// mutation), carrying the rigid motion in `snap` to the new centre of
@@ -92,6 +178,7 @@ impl ServerWorld {
             root_turn,
             self.items.densities.as_ref(),
         ) else {
+            self.solids.compound_cache.remove(&root);
             return false;
         };
         body.structure.velocity[0] = vel + spin.cross(body.structure.position[0] - old_pos);
@@ -112,6 +199,7 @@ impl ServerWorld {
             self.world.joint_mut(k).at_a = pivot - centre;
         }
         self.changed.push(root);
+        self.refresh_compound_cache(root);
         true
     }
 

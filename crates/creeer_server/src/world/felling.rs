@@ -220,6 +220,7 @@ impl ServerWorld {
             return;
         };
         self.add_unlifted_with_id(body, stem_id);
+        self.refresh_compound_cache(stem_id);
         // The fallen trunk's own box goes; its stump's stays.
         self.lay_trunks();
         if hinge.is_some() {

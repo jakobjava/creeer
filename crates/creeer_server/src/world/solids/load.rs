@@ -87,6 +87,7 @@ impl ServerWorld {
                     .prev_motion
                     .insert(root, (s.velocity[0], s.angular_velocity[0]));
             }
+            self.refresh_compound_cache(root);
             return;
         }
         // Pieces to merge (version 24 bodies, or poses to derive): a piece
@@ -231,6 +232,7 @@ impl ServerWorld {
             }
             Loc::Parked => self.replace_parked_body(root, merged),
         }
+        self.refresh_compound_cache(root);
     }
 
     /// Rebuilds a verified-mismatched loaded compound body in place (its
@@ -269,6 +271,7 @@ impl ServerWorld {
             }
             Loc::Parked => self.replace_parked_body(root, body),
         }
+        self.refresh_compound_cache(root);
     }
 
     /// Lays piece `pid`'s wood and its bond's foliage at the root's place and

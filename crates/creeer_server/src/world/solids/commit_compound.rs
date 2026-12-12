@@ -456,6 +456,7 @@ impl ServerWorld {
             body.structure.angular_velocity[0] = spin;
             body.solver.reset_history(&body.structure);
             self.add_unlifted_with_id(body, frag_pids[fi]);
+            self.refresh_compound_cache(frag_pids[fi]);
             self.solids.prev_motion.insert(
                 frag_pids[fi],
                 (self.world.bodies[self.index(frag_pids[fi]).expect("just added")].structure.velocity[0], spin),
