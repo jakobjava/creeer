@@ -273,6 +273,11 @@ impl ServerWorld {
         Some(outcome.removed_m3)
     }
 
+    /// Lays `mass` kg of wood chips/sawdust of `material` at `at`.
+    pub(super) fn lay_wood_chips(&mut self, material: &str, density: f64, mass: f64, at: DVec3) {
+        self.lay_bulk(material, density, mass, at, 0.03, 0.35, 2700.0, 0.0);
+    }
+
     /// Lays `mass` kg of loose `material` at `at` (offset `side_m` along
     /// the ground's tangent): wood chips or stone grit, removed mass whole.
     #[allow(clippy::too_many_arguments)]
