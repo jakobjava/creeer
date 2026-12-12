@@ -144,3 +144,98 @@ fn bench_rays_land_on_the_workpiece_where_the_aim_paths_agree() {
     cam.fade = 0.0;
     assert!((cam.gain() - 1.0).abs() < 1e-12);
 }
+
+/// REVIEW #2 (fix round 1): the fade-out must land on the *live* walking
+/// pose of this frame, not the pose snapshotted at entry — pressing W and
+/// walking ~0.2 m during the 0.15 s fade must not end in a camera pop.
+#[test]
+fn the_fade_blends_toward_the_live_pose_not_the_entry_snapshot() {
+    let bench = (DVec3::new(0.0, 1.4, -0.3), DVec3::new(0.0, -0.87, 0.5));
+    // Fully out (fade 0): exactly the live pose — and it is whichever live
+    // pose this frame computed (the avatar walked on), not a stored one.
+    let live_a = (DVec3::new(0.0, 1.68, 0.0), DVec3::NEG_Z);
+    let (pos, fwd) = blend_pose(live_a, bench, 0.0);
+    assert!(
+        (pos - live_a.0).length() < 1e-12,
+        "at fade 0 the camera is the live pose"
+    );
+    assert!((fwd - live_a.1).length() < 1e-12);
+    let live_b = (
+        DVec3::new(0.2, 1.68, -0.2),
+        DVec3::new(0.2, 0.0, -0.98).normalize(),
+    );
+    let (pos, _) = blend_pose(live_b, bench, 0.0);
+    assert!(
+        (pos - live_b.0).length() < 1e-12,
+        "the endpoint moved with the avatar"
+    );
+    // Fully in (fade 1): exactly the bench pose; midway: between the two.
+    let (pos, _) = blend_pose(live_b, bench, 1.0);
+    assert!((pos - bench.0).length() < 1e-12);
+    let (pos, _) = blend_pose(live_b, bench, 0.5);
+    assert!((pos - live_b.0.lerp(bench.0, 0.5)).length() < 1e-12);
+}
+
+/// REVIEW #3 (fix round 1): the client tell for "a tool in hand" must match
+/// the server's (`Carry::tool`, item is `Made`): a grip-less catalogue tool
+/// look still means a tool — Take at a bench must enter the stance path,
+/// never fall through to `grab_or_drop` and drop the tool.
+#[test]
+fn a_gripless_catalogue_tool_is_a_tool_not_a_body_to_drop() {
+    use creeer_net::message::{ItemLook, Part};
+    let catalogue = ItemLook {
+        word: "axe".into(),
+        // A made thing's pieces, as told — but no grip recorded on this look.
+        parts: vec![Part {
+            at: DVec3::ZERO,
+            turn: DQuat::IDENTITY,
+            half: DVec3::splat(0.05),
+            colour: [1, 2, 3],
+            mass: 0.5,
+        }],
+        mass: 1.0,
+        grip: None,
+        swing: None,
+    };
+    assert!(
+        holds_tool(Some(&catalogue), true),
+        "a made thing's pieces are a tool, grip or not"
+    );
+    // Look not yet arrived, but the server's inventory tells of an item in
+    // the hands: that is exactly a just-taken catalogue tool.
+    assert!(holds_tool(None, true), "an item in hand, look or not");
+    // A single piece in the hands is a body (the server refuses it too):
+    // its look is present, partless and gripless.
+    let piece = ItemLook {
+        word: "stone".into(),
+        parts: Vec::new(),
+        mass: 0.3,
+        grip: None,
+        swing: None,
+    };
+    assert!(!holds_tool(Some(&piece), true), "a held piece is a body");
+    assert!(
+        !holds_tool(Some(&piece), false),
+        "and stays one however the inventory reads"
+    );
+    // A made tool with its grip recorded: still a tool (unchanged).
+    let gripped = ItemLook {
+        grip: Some(DVec3::ZERO),
+        ..catalogue
+    };
+    assert!(holds_tool(Some(&gripped), true));
+    assert!(!holds_tool(None, false), "empty hands hold no tool");
+}
+
+/// REVIEW #2: the player's own body hides only once the camera has actually
+/// arrived at the bench (mid-fade it is still the walking camera).
+#[test]
+fn the_own_body_hides_only_once_the_bench_camera_has_arrived() {
+    assert!(
+        !arrived(0.0),
+        "at the walking pose the body is drawn as usual"
+    );
+    assert!(!arrived(0.4), "still mostly the walking camera");
+    assert!(arrived(0.6), "mostly the bench camera now");
+    assert!(arrived(1.0), "at the bench");
+}

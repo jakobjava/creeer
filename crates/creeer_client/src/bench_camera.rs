@@ -36,6 +36,41 @@ fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// The camera pose `fade` of the way from the live walking pose to the bench
+/// pose (both this frame's): at 0 exactly the live pose, at 1 exactly the
+/// bench. Blending toward the live pose every frame (REVIEW #2) means the
+/// fade-out lands wherever the boom/eyes are now — walking during the fade
+/// moves the endpoint with the avatar, so there is no pop back to a stale
+/// pose when the blend ends and the walking camera resumes.
+fn blend_pose(live: (DVec3, DVec3), bench: (DVec3, DVec3), fade: f64) -> (DVec3, DVec3) {
+    let s = smooth(fade);
+    (
+        live.0.lerp(bench.0, s),
+        live.1.lerp(bench.1, s).normalize_or(bench.1),
+    )
+}
+
+/// Whether the bench camera has arrived enough that the player's own body
+/// should not be drawn (past the blend's midpoint): before that the camera
+/// is still essentially the walking one, body and all.
+fn arrived(fade: f64) -> bool {
+    smooth(fade) > 0.5
+}
+
+/// Whether what the hands hold is a tool, as the client can tell it — aligned
+/// with the server's `Carry::tool` (the held item is `Made`, REVIEW #3): a
+/// made thing's look carries its pieces and its grip, either of which marks
+/// it made; a look not yet arrived falls back to the server's inventory tell
+/// (`hands_hold_item`: an item body is in the hands at all — a grabbed
+/// physics body is not an item body, so it reads false there). A present
+/// look that is neither gripped nor pieced is a single piece: a body.
+fn holds_tool(look: Option<&creeer_net::message::ItemLook>, hands_hold_item: bool) -> bool {
+    match look {
+        Some(l) => l.grip.is_some() || !l.parts.is_empty(),
+        None => hands_hold_item,
+    }
+}
+
 /// The bench camera's state: the measured surface (predicted at entry from
 /// the client's own measurement, then as the server confirms it), the slide
 /// along its axis, the look offsets about the anchor, and the settle fades.
@@ -49,9 +84,6 @@ pub struct BenchCam {
     /// 0 (walking camera) to 1 (bench camera), settled over [`FADE`] seconds.
     fade: f64,
     exiting: bool,
-    /// The walking camera's pose when the view was entered: the blend's start.
-    from_pos: DVec3,
-    from_fwd: DVec3,
     /// The avatar's centre when the stance was taken (the stance anchor the
     /// [`AWAY`] exit is measured from).
     stance_centre: DVec3,
@@ -126,14 +158,13 @@ impl PlanetView {
     /// surface from here ([`bench_top`], the server's own predicate): the
     /// view rises at once (predicted, as a grab is), the stance is asked of
     /// the server, and the server's word — told back as [`Stance`] — confirms
-    /// or ends it. Hands holding a body refuse (a held tool is fine, grip
-    /// [`ItemLook::grip`] being what the server told of a made tool held at
-    /// its balance). Returns whether the view was taken.
+    /// or ends it. Hands holding a body refuse (a held tool is fine: see
+    /// [`holds_tool`] for the client tell, aligned with the server's).
+    /// Returns whether the view was taken.
     ///
     /// [`Stance`]: creeer_net::message::ServerMessage::Stance
-    /// [`ItemLook::grip`]: creeer_net::message::ItemLook::grip
     pub fn try_enter_bench(&mut self, camera: &Camera) -> bool {
-        use creeer_net::message::{Command, ItemLook, Target as NetTarget};
+        use creeer_net::message::{Command, Target as NetTarget};
         if !self.walking || self.bench.is_active() {
             return false;
         }
@@ -149,10 +180,11 @@ impl PlanetView {
             return false;
         };
         let c = &self.session.connection;
-        let tool_in_hand = c
-            .own_carried()
-            .and_then(|carried| c.items.get(&carried.load))
-            .is_some_and(|look: &ItemLook| look.grip.is_some());
+        let tool_in_hand = holds_tool(
+            c.own_carried()
+                .and_then(|carried| c.items.get(&carried.load)),
+            c.inventory.hands.is_some(),
+        );
         if self.carrying() && !tool_in_hand {
             return false;
         }
@@ -183,8 +215,6 @@ impl PlanetView {
         self.bench.look_pitch = 0.0;
         self.bench.fade = 0.0;
         self.bench.exiting = false;
-        self.bench.from_pos = camera.position;
-        self.bench.from_fwd = camera.forward();
         self.bench.stance_centre = centre;
         self.bench.seq_seen = c.stance_seq;
         let a = target.aimed;
@@ -227,13 +257,20 @@ impl PlanetView {
     }
 
     /// Puts the camera at the bench pose for this frame (`dt` seconds on),
-    /// settling in and out over [`FADE`]. `Some(hide_own)` while the bench
-    /// pose (or its blend) is what is drawn — the player's own body is not
-    /// drawn, the camera standing where the leaning head would be — then `None`
-    /// once the blend out is done and the walking camera resumes.
+    /// settling in and out over [`FADE`] toward this frame's live walking
+    /// pose `live` (position, forward). `Some(hide_own)` while the bench
+    /// view is what is drawn — the player's own body is not drawn once the
+    /// camera has arrived ([`arrived`]), standing where the leaning head
+    /// would be — then `None` once the blend out is done and the walking
+    /// camera resumes (at the live pose it already blended onto).
     ///
     /// [`FADE`]: FADE
-    pub fn follow_bench(&mut self, camera: &mut Camera, dt: f64) -> Option<bool> {
+    pub fn follow_bench(
+        &mut self,
+        camera: &mut Camera,
+        dt: f64,
+        live: (DVec3, DVec3),
+    ) -> Option<bool> {
         if !self.bench.is_active() {
             return None;
         }
@@ -275,30 +312,15 @@ impl PlanetView {
         } else {
             self.bench.fade = (self.bench.fade + dt / FADE).min(1.0);
         }
-        let (bench_pos, bench_fwd) = self.bench.pose(centre)?;
+        let bench_pose = self.bench.pose(centre)?;
         let top_up = self.bench.top?.up;
-        let s = smooth(self.bench.fade);
-        let (pos, fwd) = if self.bench.exiting {
-            // Bench pose easing back to the walking pose it was entered from.
-            (
-                bench_pos.lerp(self.bench.from_pos, 1.0 - s),
-                bench_fwd
-                    .lerp(self.bench.from_fwd, 1.0 - s)
-                    .normalize_or(bench_fwd),
-            )
-        } else {
-            (
-                self.bench.from_pos.lerp(bench_pos, s),
-                self.bench
-                    .from_fwd
-                    .lerp(bench_fwd, s)
-                    .normalize_or(bench_fwd),
-            )
-        };
+        // One blend both ways: fade rises entering, falls leaving, and the
+        // endpoint is always this frame's live walking pose (REVIEW #2).
+        let (pos, fwd) = blend_pose(live, bench_pose, self.bench.fade);
         let fov = camera.fov_y;
         *camera = crate::planet_camera::place_up(pos, fwd, top_up);
         camera.fov_y = fov;
-        Some(true)
+        Some(arrived(self.bench.fade))
     }
 }
 
