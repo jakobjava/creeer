@@ -85,8 +85,9 @@ impl ServerWorld {
         if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, locked)) {
             return Some(vol);
         }
-        // 2. Built FEA structure member: cut member cleanly.
-        if let Some(vol) = self.cut_member(by, id, at, (energy, locked)) {
+        // 2. Built FEA structure member: contact work on its part solid
+        // (its truth), sections re-sliced from there (W3-10).
+        if let Some(vol) = self.strike_built_member(by, id, (at, way), (energy, impulse, locked)) {
             return Some(vol);
         }
         // 3. Workable solid (already a SolidBody, felled limbed log, or loose wooden Item::Piece).

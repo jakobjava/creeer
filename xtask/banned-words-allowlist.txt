@@ -81,8 +81,6 @@ crates/creeer_server/src/world/trees_tests.rs:chop
 crates/creeer_server/src/world/trees_tests.rs:felled
 crates/creeer_server/src/world/trees_tests.rs:feller
 crates/creeer_server/src/world/trees_tests.rs:notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller
-crates/creeer_server/src/world/unbuilding.rs:chop
-crates/creeer_server/src/world/unbuilding.rs:chopped
 crates/creeer_sim/src/character/injury.rs:Limb
 crates/creeer_sim/src/character/ragdoll.rs:Limb
 crates/creeer_sim/src/making.rs:knap

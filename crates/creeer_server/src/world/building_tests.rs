@@ -383,15 +383,18 @@ fn a_split_posts_second_half_keeps_its_wood() {
             .all(|wood| wood.as_deref() == Some("spruce_green")),
         "the appended half keeps the pole's wood: {woods:?}"
     );
-    // And the appended half can be sawn: a blow on it is taken (not refused as no part).
-    let at = {
+    // And the appended half can be sawn: a blow on its face is taken by its
+    // part solid (not refused as no part).
+    let (at, way) = {
         let i = w.index(id).expect("there");
         let s = &w.world.bodies[i].structure;
         let (a, b, _) = s.member(count - 1).expect("the appended half is a member");
-        0.5 * (s.position[a] + s.position[b])
+        let frame = s.member_frame(count - 1).expect("its frame");
+        let mid = 0.5 * (s.position[a] + s.position[b]);
+        (mid + frame.y * frame.half[0], -frame.y)
     };
     assert!(
-        w.cut_member(ada, id, at, (100.0, &super::tests::fist()))
+        w.strike_built_member(ada, id, (at, way), (100.0, 1.0, &super::tests::fist()))
             .is_some(),
         "the appended half is sawn as part of the pole"
     );

@@ -243,8 +243,10 @@ mod ageing_tests;
 mod apart;
 mod boot;
 mod building;
+mod building_cut;
 mod building_part_solid;
 mod building_parts;
+mod building_section;
 #[cfg(test)]
 mod building_tests;
 mod carry;
