@@ -78,7 +78,7 @@ impl ServerWorld {
             .densities
             .as_ref()
             .and_then(|d| d.law(&solid.material))
-            .map_or(0.0, |law| self.grain_of(&solid.material, &law));
+            .map_or(0.0, |law| law.grain_size.unwrap_or(0.0));
         Some(Item::Piece(
             creeer_sim::making::piece_of(solid, grain),
             Vec::new(),

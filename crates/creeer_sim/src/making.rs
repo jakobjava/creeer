@@ -16,7 +16,6 @@ use crate::items::{Assembly, Edge, Form, Item, Part, Piece};
 use crate::solid::{FaceSurface, SolidBody};
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_terrain::geology::rocks::Breaks;
 use std::f64::consts::PI;
 /// A flake's margin's angle (rad, measured flakes' edges 20–45°) and a core's after flaking (60–80°).
 pub const FLAKE_ANGLE: f64 = 30.0 * PI / 180.0;
@@ -24,28 +23,27 @@ pub const CORE_ANGLE: f64 = 70.0 * PI / 180.0;
 /// No edge is sharper than this (m): an atomic step.
 const SHARPEST: f64 = 1e-9;
 
-/// A grainless solid's cutting edge, worked out from its shape (LAWS 7: a
-/// thing's edge is a description worked out from its shape and material,
-/// for use as a striking head or a binding head — never stored, so it
-/// survives exactly as the shape does). `grain_m` is the material's grain
-/// size (m) from its law. A worked face (`Flaked` scar) leaves the steep
-/// core edge where it came off, unless the grains are coarser than a
-/// tenth of that chip's thickness — then the face crumbled and there is
-/// no edge, as the crystallites give no margin to hold one. A thin stone
-/// (a third as thick as long) carries the keen flake margin. Anything
-/// else, and every grained (wood) solid, has no stone edge.
+/// A grainless solid's cutting edge worked out from its shape (LAWS 7:
+/// never stored, so it survives exactly as the shape does). A `Flaked`
+/// scar leaves the steep core edge unless grains coarser than a tenth
+/// of that chip's thickness crumbled it; a thin stone carries the keen
+/// flake margin. Grained (wood) solids have no stone edge.
 pub fn edge_of(solid: &SolidBody, grain_m: f64) -> Option<Edge> {
     if solid.grain.is_some() {
         return None;
     }
     let radius = (0.5 * grain_m).max(SHARPEST);
-    let scar = solid.cells().iter().fold(0.0_f64, |best, cell| {
-        cell.faces
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.surface == FaceSurface::Flaked)
-            .fold(best, |best, (i, _)| best.max(cell.face_area(i)))
-    });
+    let scar = solid
+        .cells()
+        .iter()
+        .flat_map(|cell| {
+            cell.faces
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.surface == FaceSurface::Flaked)
+                .map(move |(i, _)| cell.face_area(i))
+        })
+        .fold(0.0_f64, f64::max);
     let (lo, hi) = solid.bounds()?;
     let mut ext = [hi.x - lo.x, hi.y - lo.y, hi.z - lo.z];
     ext.sort_by(|a, b| b.total_cmp(a));
@@ -70,12 +68,9 @@ pub fn edge_of(solid: &SolidBody, grain_m: f64) -> Option<Edge> {
     })
 }
 
-/// `solid` as a [`Piece`] of the same mass: its bounds lump, scaled so
-/// the lump's volume is the solid's, with [`edge_of`]'s edge. The scale
-/// is 1 for an untouched lump solid (its cells are the ellipsoid's
-/// volume at its own bounds, W3-5) and differs from 1 only by the
-/// chipped fraction's cube root otherwise (a few percent): the piece
-/// swings and binds as the solid it came from, at its exact mass.
+/// `solid` as a [`Piece`] of the same mass: its bounds lump scaled so
+/// the lump's volume is the solid's (scale 1 for an untouched lump;
+/// a few percent otherwise), with [`edge_of`]'s edge.
 pub fn piece_of(solid: &SolidBody, grain_m: f64) -> Piece {
     let (lo, hi) = solid.bounds().unwrap_or((DVec3::ZERO, DVec3::splat(0.02)));
     let size = hi - lo;
@@ -98,18 +93,6 @@ pub const BARK: f64 = 0.0015;
 const PEELS_FROM: f64 = 0.006;
 /// Bark on bark and wood, wound and pulled tight: friction.
 const FRICTION: f64 = 0.5;
-
-/// Gives `flake` (a lump of a rock that breaks) the edge a chipped margin leaves: its
-/// length along the flake's long side, as sharp as the rock's grain lets it be. Kept for
-/// the creative stone axe (a kit flake made into a tool by hand); brittle work itself
-/// goes through the generic contact path, not a piece-shrinking rule.
-pub fn flake_edge(flake: &mut Piece, breaks: &Breaks) {
-    flake.edge = Some(Edge {
-        angle: FLAKE_ANGLE,
-        length: flake.form.extents()[0],
-        radius: (0.5 * breaks.grain).max(SHARPEST),
-    });
-}
 
 /// Bark peeled from `branch` (a rod of wood, fresh) as a strip of `bast` (its id and density):
 /// the branch thinner by the strip's mass. None if it is no rod or too thin to peel.

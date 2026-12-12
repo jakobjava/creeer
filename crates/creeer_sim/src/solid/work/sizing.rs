@@ -96,11 +96,8 @@ pub(super) fn plan(
         // span along the edge (the wedge's engaged logic), and a swept
         // box (patch × thickness) of at most a third of its volume.
         let mut flake = (CRACK_SHARE * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
-        let (ext, vol) = solid
-            .bounds()
-            .map_or((DVec3::splat(0.2), solid.volume()), |(lo, hi)| {
-                (hi - lo, solid.volume())
-            });
+        let vol = solid.volume();
+        let ext = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
         let edge_span = ext.x * edge.x.abs() + ext.y * edge.y.abs() + ext.z * edge.z.abs();
         flake = flake.min(0.6 * ext.max_element()).min(edge_span.max(0.0));
         let swept = flake * flake * (0.2 * flake);

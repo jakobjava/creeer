@@ -271,23 +271,13 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", gpu.report());
     println!("a frame's own work after the first {WARMING} s: worst {own:.2} ms");
     let c = &view.session.connection;
-    // Flakes laid, and flakes as solids (a chip's flake is a solid now):
-    // thin solids among the replicated kinds.
+    // Flakes laid, and flakes as solids (a chip's flake is a solid now;
+    // at this station a flake is grams where a core is kilos).
     let flakes = c.laid.values().filter(|l| l.word == "flake").count()
         + c.kinds
             .values()
             .filter(|kind| {
-                let creeer_net::entity::Kind::Solid(sol) = kind else {
-                    return false;
-                };
-                let spec: Option<creeer_sim::solid::codec::SolidSpec> =
-                    creeer_math::codec::Reader::new(&sol.spec).get().ok();
-                let Some(spec) = spec else { return false };
-                let body = creeer_sim::solid::SolidBody::from_spec(spec);
-                body.bounds().is_some_and(|(lo, hi)| {
-                    let e = hi - lo;
-                    e.min_element() < 0.35 * e.max_element()
-                })
+                matches!(kind, creeer_net::entity::Kind::Solid(sol) if sol.matter.mass < 0.5)
             })
             .count();
     let felled = c.trees.values().filter(|t| t.felled).count();

@@ -59,46 +59,12 @@ impl ServerWorld {
         }
     }
 
-    /// The grain size (m) of `material`: its law's grain where the pack
-    /// law carries one, else its geology entry's (the shipped rock laws
-    /// state neither consistently; both tables agree where both speak).
-    pub(super) fn grain_of(&self, material: &str, law: &creeer_materials::MatterLaw) -> f64 {
-        law.grain_size.unwrap_or_else(|| {
-            self.items
-                .densities
-                .as_ref()
-                .and_then(|d| d.breaks(material))
-                .map_or(0.0, |b| b.grain)
-        })
-    }
-
     /// The workpiece law of `material` from pack data, or `None` where the packs
     /// carry none (a loose ground, or no densities loaded): the strike is then
     /// refused with a note, never panicked on (a shipped pack's missing law is
     /// a validator error at load, not a runtime surprise).
     pub(super) fn workpiece_law(&self, material: &str) -> Option<creeer_materials::MatterLaw> {
         self.items.densities.as_ref().and_then(|d| d.law(material))
-    }
-
-    /// Unified strike handler on any dynamic body (`SolidBody`, felled log, loose wooden piece,
-    /// built member, or brittle stone). Returns `Some(volume_removed)` if handled as matter work.
-    pub(super) fn contact_body(
-        &mut self,
-        by: EntityId,
-        id: EntityId,
-        (at, way): (DVec3, DVec3),
-        (energy, impulse, locked): (f64, f64, &LockedHead),
-    ) -> Option<f64> {
-        // 1. Felled tree part with branches still attached: limb near branches, or buck across
-        //    preserving crown biomass on the upper section (clean limbed logs become SolidBody!).
-        if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, locked)) {
-            return Some(vol);
-        }
-        // 2. Built FEA structure member: cut member cleanly.
-        if let Some(vol) = self.cut_member(by, id, at, (energy, locked)) {
-            return Some(vol);
-        }
-        self.work_body(Some(by), id, (at, way), (energy, impulse, locked))
     }
 
     /// A machine hammer blow (the trip cam) through the generic path:
@@ -112,11 +78,12 @@ impl ServerWorld {
         self.work_body(None, target, (at, way), (energy, impulse.length(), &head));
     }
 
-    /// The generic contact path itself, grained or grainless alike: the
-    /// struck material's law decides what the contact does (wood
-    /// notch/cleave/saw/peel, stone chip, bore) through the one sizing in
-    /// `apply_contact`. `by` is the striker told of the outcome (none for
-    /// a machine blow, which tells nobody). Returns the volume removed.
+    /// The one strike handler on any dynamic body, grained or grainless
+    /// alike: the struck material's law decides what the contact does
+    /// (wood notch/cleave/saw/peel, stone chip, bore) through the one
+    /// sizing in `apply_contact`. `by` is the striker told of the outcome
+    /// (none for a machine blow, which tells nobody and takes no
+    /// crowned/member pre-emptions). Returns the volume removed.
     pub(super) fn work_body(
         &mut self,
         by: Option<EntityId>,
@@ -124,7 +91,18 @@ impl ServerWorld {
         (at, way): (DVec3, DVec3),
         (energy, impulse, locked): (f64, f64, &LockedHead),
     ) -> Option<f64> {
-        // 3. Workable matter (already a SolidBody, a felled part, or a
+        // Hand strikes only: a crowned felled part (limb/buck preserving
+        // crown biomass) and a built member (cut cleanly) pre-empt the
+        // generic path; clean logs become solids below.
+        if let Some(by) = by {
+            if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, locked)) {
+                return Some(vol);
+            }
+            if let Some(vol) = self.cut_member(by, id, at, (energy, locked)) {
+                return Some(vol);
+            }
+        }
+        // Workable matter (already a SolidBody, a felled part, or a
         //    loose solid piece): any material. Containers (hollow
         //    pieces) stay unworked.
         let workable = self.solids.bodies.contains_key(&id)
@@ -202,21 +180,72 @@ impl ServerWorld {
         if outcome.kind == WorkKind::Peel {
             self.lay_bark_strip(&material_name, removed_mass, hit_world);
         } else if outcome.kind == WorkKind::Chip {
+            // The removed mass whole, at the hit in the (edge, across,
+            // normal) frame: a flake solid of exactly the removed volume
+            // where the stone's grains hold its margin, else grit.
+            use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody};
             let n_w = (turn * hit.normal).normalize_or(DVec3::Z);
             let e0 = turn * edge_local;
             let e_w = (e0 - n_w * e0.dot(n_w)).normalize_or(n_w.any_orthonormal_vector());
             let a_w = n_w.cross(e_w);
-            chip_note = Some(self.lay_chip_outcome(
-                &material_name,
-                density,
-                self.grain_of(&material_name, &law),
-                outcome.removed_m3,
-                hit_world,
-                (e_w, a_w, n_w),
-                vel,
-                spin,
-                pos,
-            ));
+            let grain = law.grain_size.unwrap_or(0.0);
+            // The flake the removed volume was, L × 0.8L × 0.2L: ellipsoid
+            // volume (π/6)·0.16·L³, and a lump cell measures its
+            // ellipsoid's volume, so a lump of these proportions has
+            // exactly the removed mass.
+            let flake_len =
+                creeer_math::det::cbrt(outcome.removed_m3 / (std::f64::consts::PI / 6.0 * 0.16));
+            let crumbles = grain > 0.1 * 0.2 * flake_len
+                || outcome.removed_m3 < creeer_sim::solid::clip::MIN_CELL_VOL;
+            let mut note = None;
+            if !crumbles {
+                let half = DVec3::new(flake_len * 0.5, flake_len * 0.4, flake_len * 0.1);
+                let flake = SolidBody::from_base(
+                    SolidBase::Lump {
+                        half,
+                        surface: FaceSurface::Natural,
+                    },
+                    &material_name,
+                    density,
+                    None,
+                );
+                let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
+                let fturn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(e_w, a_w, n_w))
+                    .normalize();
+                if let Some(mut body) = super::solids::body_for_solid(
+                    &flake,
+                    spot,
+                    fturn,
+                    self.items.densities.as_ref(),
+                ) {
+                    body.structure.velocity[0] = vel + spin.cross(spot - pos);
+                    body.structure.angular_velocity[0] = spin;
+                    body.solver.reset_history(&body.structure);
+                    let piece = creeer_sim::making::piece_of(&flake, grain);
+                    let fid = self.add_unlifted(body);
+                    self.solids.bodies.insert(fid, flake);
+                    note = Some(format!(
+                        "a flake came off: {}",
+                        creeer_sim::items::kit::describe(&Item::Piece(piece, Vec::new()))
+                    ));
+                }
+            }
+            chip_note = Some(note.unwrap_or_else(|| {
+                self.lay_bulk(
+                    &material_name,
+                    density,
+                    removed_mass,
+                    hit_world,
+                    grain,
+                    0.6,
+                    800.0,
+                    0.12,
+                );
+                format!(
+                    "it crumbled: {:.0} g of grit came off",
+                    removed_mass * 1000.0
+                )
+            }));
         } else if removed_mass > 1e-4 {
             self.lay_bulk(
                 &material_name,
@@ -252,9 +281,7 @@ impl ServerWorld {
     }
 
     /// Lays `mass` kg of loose `material` at `at` (offset `side_m` along
-    /// the ground's tangent): wood chips (grain 0.03 m, packing to 35 %
-    /// solid, wood's specific heat) or stone grit (the rock's grain,
-    /// packing to 60 % solid) — the removed mass whole either way.
+    /// the ground's tangent): wood chips or stone grit, removed mass whole.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lay_bulk(
         &mut self,
@@ -285,78 +312,6 @@ impl ServerWorld {
             at + side * side_m,
             DQuat::from_rotation_arc(DVec3::Z, up),
         );
-    }
-
-    /// What a chip took off `removed_m3` (m³) of `material`, laid at the
-    /// hit in the frame `(edge, across, normal)` (world, orthonormal),
-    /// moving as the struck body moved at `origin`: the removed mass
-    /// whole — a flake solid of exactly the removed volume where the
-    /// stone's grains are fine enough to hold its margin, else grit
-    /// (the stone crumbled, or the chip is dust under one lump cell).
-    /// Returns the note told to the striker.
-    #[allow(clippy::too_many_arguments)]
-    fn lay_chip_outcome(
-        &mut self,
-        material: &str,
-        density: f64,
-        grain: f64,
-        removed_m3: f64,
-        at: DVec3,
-        (edge_w, across_w, normal_w): (DVec3, DVec3, DVec3),
-        vel: DVec3,
-        spin: DVec3,
-        origin: DVec3,
-    ) -> String {
-        use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody};
-        let mass = removed_m3 * density;
-        // The flake the removed volume was: L × 0.8L × 0.2L (ellipsoid
-        // volume (π/6)·0.8·0.2·L³); grains coarser than a tenth of its
-        // thickness cannot hold the margin, so it crumbles instead.
-        let flake_len =
-            creeer_math::det::cbrt(removed_m3 / (std::f64::consts::PI / 6.0 * 0.8 * 0.2));
-        let crumbles =
-            grain > 0.1 * 0.2 * flake_len || removed_m3 < creeer_sim::solid::clip::MIN_CELL_VOL;
-        if !crumbles {
-            // A unit lump scaled so its measured cell volume is the
-            // removed volume exactly (a lump's volume scales with the
-            // cube of its linear scale), mass exact by construction.
-            let lump = |half: DVec3| {
-                SolidBody::from_base(
-                    SolidBase::Lump {
-                        half,
-                        surface: FaceSurface::Natural,
-                    },
-                    material,
-                    density,
-                    None,
-                )
-            };
-            let unit_half = DVec3::new(0.5, 0.4, 0.1);
-            let s = creeer_math::det::cbrt(removed_m3 / lump(unit_half).volume());
-            let flake = lump(unit_half * s);
-            let spot = at + normal_w * (0.1 * s + 0.01) + across_w * 0.05;
-            let turn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(
-                edge_w, across_w, normal_w,
-            ))
-            .normalize();
-            if let Some(mut body) =
-                super::solids::body_for_solid(&flake, spot, turn, self.items.densities.as_ref())
-            {
-                body.structure.velocity[0] = vel + spin.cross(spot - origin);
-                body.structure.angular_velocity[0] = spin;
-                body.solver.reset_history(&body.structure);
-                let piece = creeer_sim::making::piece_of(&flake, grain);
-                let id = self.add_unlifted(body);
-                self.solids.bodies.insert(id, flake);
-                return format!(
-                    "a flake came off: {}",
-                    creeer_sim::items::kit::describe(&Item::Piece(piece, Vec::new()))
-                );
-            }
-        }
-        // Grit: the removed mass as loose stone (it packs to 60 % solid).
-        self.lay_bulk(material, density, mass, at, grain, 0.6, 800.0, 0.12);
-        format!("it crumbled: {:.0} g of grit came off", mass * 1000.0)
     }
 
     /// Lays a real mass-conserving bark strip peeled from wood at `at`.

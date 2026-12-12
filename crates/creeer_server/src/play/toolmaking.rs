@@ -99,42 +99,33 @@ fn near(
     found.first().map(|f| f.0)
 }
 
-/// The solid bodies near `centre` as (mass, id, centre), heaviest
-/// first: the core a blow left and the flakes off it.
-fn solids_near(play: &Play, k: usize, centre: DVec3) -> Vec<(f64, EntityId, DVec3)> {
+/// Aim at the `rank`-th heaviest flake solid near `centre` (under half
+/// a kilo; the core is kilos): the ray as a player casts it, the solid
+/// itself as the fallback aim (a thin flake can slip the ray).
+fn flake_aim(play: &Play, k: usize, centre: DVec3, rank: usize) -> Option<crate::client::Aimed> {
     let client = play.client(k);
     let poses = client.poses();
-    let mut solids: Vec<(f64, EntityId, DVec3)> = (client.kinds.iter())
+    let mut flakes: Vec<(f64, EntityId, DVec3)> = (client.kinds.iter())
         .filter_map(|(id, kind)| {
             let Kind::Solid(sol) = kind else { return None };
-            let pose = poses.get(id)?;
-            ((pose.position - centre).length() < 2.5).then_some((
+            let pos = poses.get(id)?.position;
+            (sol.matter.mass < 0.5 && (pos - centre).length() < 2.5).then_some((
                 sol.matter.mass,
                 *id,
-                pose.position,
+                pos,
             ))
         })
         .collect();
-    solids.sort_by(|a, b| b.0.total_cmp(&a.0));
-    solids
-}
-
-/// Aim at solid `id` at `pos` as seen (the ray as a player casts it,
-/// with the solid itself as the fallback aim).
-fn aim_solid(play: &Play, k: usize, id: EntityId, pos: DVec3) -> Option<crate::client::Aimed> {
-    let up = pos.normalize();
-    let client = play.client(k);
-    client
-        .aim(pos + up * 1.5, -up, 3.0)
-        .filter(|a| a.body == Some(id))
-        .or_else(|| {
-            Some(crate::client::Aimed {
-                body: Some(id),
-                point: pos,
-                distance: 0.0,
-                seen: client.drawn_at(),
-            })
+    flakes.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (_, id, pos) = flakes.get(rank)?;
+    super::work::aim(play, k, *id).or_else(|| {
+        Some(crate::client::Aimed {
+            body: Some(*id),
+            point: *pos,
+            distance: 0.0,
+            seen: client.drawn_at(),
         })
+    })
 }
 
 /// *toolmaking*'s acts this tick.
@@ -149,11 +140,7 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
             let holder = k % 2 == 0;
             let up0 = centre.normalize();
             let side0 = out.cross(up0).normalize();
-            let stand = if holder {
-                stand + side0 * 0.9
-            } else {
-                stand + side0 * 0.9 - out * 0.9
-            };
+            let stand = stand + side0 * 0.9 - if holder { DVec3::ZERO } else { out * 0.9 };
             let me = play.avatar(k);
             let mut act = Act::walk(towards(me, stand, 0.1));
             if apart(me, stand) > 0.5 {
@@ -166,18 +153,18 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                 TAKE => {
                     // The holder takes the heavier stone (the core, to
                     // hold fast); the striker the lighter (the hammer).
-                    let mut stones: Vec<(u64, f64)> = (play.client(k).laid.values())
-                        .filter(|l| (l.centre - centre).length() < 0.8 && stone(l))
-                        .map(|l| (l.id, l.mass))
-                        .collect();
-                    stones.sort_by(|a, b| a.1.total_cmp(&b.1));
-                    let stone = if holder {
-                        stones.last()
+                    let laid = play
+                        .client(k)
+                        .laid
+                        .values()
+                        .filter(|l| (l.centre - centre).length() < 0.8 && stone(l));
+                    let pick = if holder {
+                        laid.max_by(|a, b| a.mass.total_cmp(&b.mass))
                     } else {
-                        stones.first()
+                        laid.min_by(|a, b| a.mass.total_cmp(&b.mass))
                     };
-                    stone.map(|s| Command::Pick {
-                        loose: s.0,
+                    pick.map(|s| Command::Pick {
+                        loose: s.id,
                         pocket: false,
                     })
                 }
@@ -193,12 +180,8 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                             .as_ref()
                             .map(|welcome| welcome.avatar);
                         let held = holder_id.and_then(|id| w.carried(id));
-                        held.and_then(|id| {
-                            let poses = client.poses();
-                            let pos = poses.get(&id)?.position;
-                            aim_solid(play, k, id, pos)
-                        })
-                        .map(|a| client.strike_command(a))
+                        held.and_then(|id| super::work::aim(play, k, id))
+                            .map(|a| client.strike_command(a))
                     }
                 }
                 PUT_DOWN => Some(Command::Drop),
@@ -209,28 +192,15 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                     })
                 }
                 STRIP => Some(Command::Strip),
-                BIND => {
-                    // Each binds his own flake: the flakes are the solids
-                    // under half a kilo (the core is kilos); heaviest
-                    // first, the holder takes the largest, the striker
-                    // the next.
-                    let solids = solids_near(play, k, centre);
-                    let flakes: Vec<&(f64, EntityId, DVec3)> =
-                        solids.iter().filter(|(mass, ..)| *mass < 0.5).collect();
-                    let pick = if holder {
-                        flakes.first()
-                    } else {
-                        flakes.get(1)
-                    };
-                    pick.and_then(|(_, id, pos)| aim_solid(play, k, *id, *pos))
-                        .map(|a| {
-                            Command::Bind(Target {
-                                body: a.body,
-                                at: a.point,
-                                seen: a.seen,
-                            })
-                        })
-                }
+                // Each binds his own flake: the holder the largest, the
+                // striker the next.
+                BIND => flake_aim(play, k, centre, usize::from(!holder)).map(|a| {
+                    Command::Bind(Target {
+                        body: a.body,
+                        at: a.point,
+                        seen: a.seen,
+                    })
+                }),
                 _ if t >= DIG_FROM && (t - DIG_FROM).is_multiple_of(EVERY) => {
                     let client = play.client(k);
                     let up = me.normalize();

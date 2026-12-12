@@ -79,16 +79,12 @@ pub(crate) fn knap(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
         } else if let Some((id, pos)) = solid {
             // Strike the solid core as seen, blow after blow.
             let up = pos.normalize();
-            let aimed = c
+            if let Some(aimed) = c
                 .aim(pos + up * 1.5, -up, 3.0)
                 .filter(|a| a.body == Some(id))
-                .unwrap_or(Aimed {
-                    body: Some(id),
-                    point: pos,
-                    distance: 0.0,
-                    seen: c.drawn_at(),
-                });
-            view.session.connection.strike(aimed);
+            {
+                view.session.connection.strike(aimed);
+            }
         }
         p.struck = p.t;
     }

@@ -296,7 +296,7 @@ impl ServerWorld {
         let reduced = swing.mass * mass / (swing.mass + mass);
         let energy = 0.5 * reduced * swing.speed * swing.speed;
         let locked = s.locked.as_ref();
-        let cut = locked.and_then(|l| self.contact_body(s.by, id, (at, way), (energy, j, l)));
+        let cut = locked.and_then(|l| self.work_body(Some(s.by), id, (at, way), (energy, j, l)));
         // The binding bears either way: on matter worked, the peak force
         // of the energy spent; on anything else, the whole impulse
         // stopped over the contact time.
