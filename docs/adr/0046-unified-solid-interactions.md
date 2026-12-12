@@ -362,3 +362,43 @@ a branch solid carries its tree's seed (protocol 47, save v24 records after the 
 the client hangs clusters at 55%/80% of the branch pith arc, posed with the body, in
 `Material::tree(standing_tone(seed), 1, variation)` — the same material law now also
 fixed the notched standing crown, which instance through the same `foliage_material`.
+
+**Continuation (2026-12-12, merged g3: fix-aim protocol, fix-looks, fix-carry, fix-stake,
+fix-aim-perf).** Protocol is 48 on this branch (their 46 + W3-7's 46/47; lead renumbers).
+Conflicts resolved keeping both: decoded-bounds aim culling (`Kind::Solid` reach 0.0 until
+decoded; `Kind::Tree` arm dropped with the kind), mesh-id reuse in `solid_view` (the felled
+stump keeps `open_top = false`), `foliage_material(seed, variation)` as the one signature,
+and this branch's `axehand`/`strike_until` test helpers re-pointed at g3's aimed
+`strike_tree_command`. Two game fixes fell out of finishing the piece-by-piece test:
+(1) `reached`'s pose history kept only bodies whose *origin* was within 8 m of a player,
+so the far end of a long stem was unaimable at arm's length ("not near a player when
+seen" at 0.9 m from the hands) — keeping now measures a shape's surface
+(`KEPT + bounding_radius`, history scope measured 0.01–0.03 ms/tick after). (2) TGS
+velocity/position sweeps ran their full budget (64 velocity iterations × 4 substeps for
+a 156-body group) regardless of convergence; both now stop when a sweep's largest
+correction falls under 1e-5 (m/s, rad/s) / 1e-7 (m, rad). Measured on the crown-rest
+bench (`--features creeer_physics/profile`, profiling on): pass mean 27.6 → 24.2 ms/tick,
+p50 35.5 → 27.0 ms — modest, because Gauss-Seidel on the locked assembly rarely reaches
+1e-5 inside the budget, so the early-out seldom fires. Rejected: lowering the iteration
+cap for large groups (buys speed by loosening chain convergence — trades accuracy for
+speed, LAWS 11).
+
+**Measured and rejected (continuation).**
+
+| Experiment | Measured | Verdict |
+|---|---|---|
+| Crown-rest bench after the g3 merge (aimed notch blows, stem starting below ground) | p50 25–27 ms, worst 1028–1526 ms (landing tick 315: pass 1177 ms, face searches 1160, turn redo), crown never asleep in 20 s: the assembly creeps (0.37 m/s uniform) and rolls on the slope instead of sprawling chocked as on the pre-merge fall | Not a solver-iteration defect: the group is awake because it genuinely moves (see piece-by-piece below). 5 ms budget not reached; remaining cost is the awake 156-body TGS group (pass 24 ms mean) + detect (8.5 ms) |
+| Piece-by-piece test staged once per target (fixed side, 1.0 m stand-off from the aimed surface point; hand distance + refusal printed per blow) | Branch phase exact (ledger constant to 1e-6 over its blows, parted in 2–5 blows). Stem phase: 1–2 blows land, then the struck assembly rolls away (stem origin 33–52 m over the following ~600 ticks, ada stationary to 1e-13, hands 0.9 → 52 m); `wait_for_rest` never calms in 3000–6000 ticks on this slope. Flat-corridor pick (≤1.5 m rise along the fall line) rolls the same | Test red, reported not weakened: a player walks after a rolling crown, but once-per-target staging cannot sever it. Root physics question (why a bonded crown rolls instead of chocking on its branches) is open — see future-improvements |
+| Pre-merge chase staging (previous agent's WIP loop, re-staging toward the stem whenever out of reach) | Stem severed, but ledger 721.546 → 721.033 kg (−0.512 kg, cause not isolated; per-blow ledger prints in later runs showed exact conservation through the branch phase and the first stem blows) | Superseded by the once-per-target staging above; loss left as an open measurement for whoever re-stages this test |
+
+**Validation (continuation).** `cargo xtask fast`: file-length, fmt and clippy green;
+release tests green except `a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass`
+(235 passed, 1 failed in creeer_server). Post-merge test fixes, none loosening an
+assertion: the notch test recovers the butt's recentring shift from the stump/butt piths
+(the standing solid now starts below ground, so its first pith point is not at z = 0);
+the bond test asserts the severance ledger over *all* bonds severed in the window (the
+200× load tears a neighbour too; laid == severed bonds' foliage to 1e-9 measured); the
+lumberjack scene aims bucking blows from the player's eye scanning the nearest pith
+points (the old from-above aim lands 4.9 m from the hands and is rightly refused;
+7 blows on trunks now). Made-axe felled-stem test: 128.1 s (baseline ~104 s; the tick
+cost is the same awake rolling crown as the bench).
