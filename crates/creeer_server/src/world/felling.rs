@@ -154,6 +154,7 @@ impl ServerWorld {
             specific_heat: 2700.0,
             grain: CHIP,
             bulk_density: CHIPS_SOLID * species.density,
+            phase_fraction_solid: 1.0,
         });
         let up = character::plumb(&self.world, at);
         self.lay(chips, at, DQuat::from_rotation_arc(DVec3::Z, up));

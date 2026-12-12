@@ -346,6 +346,7 @@ impl ServerWorld {
             specific_heat: 2700.0,
             grain: 0.03,
             bulk_density: 0.35 * density,
+            phase_fraction_solid: 1.0,
         };
         // The heap lies on the ground under the blade (`lay` puts it there), so it is the
         // ground point, not the blade height, the next heap must be near.

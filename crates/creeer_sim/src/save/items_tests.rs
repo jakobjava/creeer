@@ -28,6 +28,7 @@ fn items_scene() -> Save {
         specific_heat: 830.0,
         grain: 0.0005,
         bulk_density: 1600.0,
+        phase_fraction_solid: 1.0,
     };
     let held = vec![Item::Piece(stone, Vec::new()), Item::Bulk(sand)];
     let mut pocket = Store::new("jacket.chest.L", [0.095, 0.115, 0.03]);

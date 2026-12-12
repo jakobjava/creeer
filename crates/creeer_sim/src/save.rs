@@ -1,5 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 27** (G3.2 metal S1, `agent/g3-metal-pool`): as 26, plus each
+//! `Bulk` in the item codec trails its solid fraction
+//! (`phase_fraction_solid`, 0 liquid to 1 solid; protocol 52). Older bulks
+//! read all solid: nothing before the pool was ever molten. (This branch
+//! takes 27 above g3's 26; the lead renumbers at merge if another branch
+//! took it meanwhile, and the codec reads the field at `>= VERSION`.)
 //! **Version 26** (G3.2 steps 0-1, `agent/g3-heat`): as 25, plus each `SOLI`
 //! spec trails its heat state (surface/core temperature K, moisture kg/kg dry,
 //! charred fraction; spec codec, protocol 51). Older specs decode cold/dry —
@@ -87,8 +93,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (26: spec heat state on g3's 25; see header).
-pub const VERSION: u32 = 26;
+/// The version this game writes (27: bulk phase fraction on g3's 26; see header).
+pub const VERSION: u32 = 27;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -291,7 +297,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         Some(bytes) => ages::ages_from(bytes)?,
         None => Vec::new(),
     };
-    let items = item.map_or_else(|| Ok(SavedItems::default()), items::items_from)?;
+    let items = item.map_or_else(
+        || Ok(SavedItems::default()),
+        |bytes| items::items_from(bytes, version),
+    )?;
     let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;

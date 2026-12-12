@@ -160,5 +160,7 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
     let read25 = super::mech::mech_from(&super::mech::mech_bytes(&saved25), 25)
         .expect("the v25 section loads");
     assert_eq!(read25, saved25, "v25 keeps node, belt length and state");
-    assert_eq!(super::VERSION, 26, "this game writes past the mech version");
+    // Past the mech version (25), and past the heat-state version (26): this
+    // game writes 27 (bulk phase fraction trailing).
+    assert_eq!(super::VERSION, 27, "this game writes past the mech version");
 }
