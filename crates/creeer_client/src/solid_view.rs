@@ -40,7 +40,9 @@ struct CachedSolid {
 /// Client-side GPU mesh cache and blade-orientation state for editable solids.
 #[derive(Debug, Default)]
 pub struct SolidView {
-    entities: BTreeMap<EntityId, CachedSolid>,
+    /// Per drawn piece: (entity, piece solid id) — a compound crown's root
+    /// piece keys by its entity id; its branch pieces by their solid ids.
+    entities: BTreeMap<(EntityId, u32), CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
     /// Player wrist orientation (`false`: across grain, `true`: along grain / cleave).
     /// The player turns what is held (LAWS.md law 6); the server reads it as the edge's
@@ -59,10 +61,12 @@ impl SolidView {
         }
     }
 
-    /// Emits GPU instances for all replicated `Kind::Solid` entities.
+    /// Emits GPU instances for all replicated `Kind::Solid` entities: a
+    /// compound's root piece at the entity pose and each of its pieces at
+    /// the entity pose composed with the piece's local pose.
     pub fn emit_entities(&mut self, conn: &Connection, arena: &mut MeshArena, scene: &mut Scene) {
         let poses = conn.poses();
-        let mut live = Vec::new();
+        let mut live: Vec<(EntityId, u32)> = Vec::new();
         for (&id, kind) in &conn.kinds {
             let Kind::Solid(sol) = kind else {
                 continue;
@@ -70,35 +74,78 @@ impl SolidView {
             let Some(pose) = poses.get(&id).copied() else {
                 continue;
             };
-            live.push(id);
-            let h = fnv64(&sol.spec);
-            // Rebuild only on a spec change: a solid's paint (its species, tokens) never
-            // changes under the same spec bytes, and the palette loads once.
-            let stale = self.entities.get(&id).is_none_or(|c| c.hash != h);
-            if stale && let Some(solid) = decode_solid(&sol.spec) {
-                let paint = entity_paint(id, &solid, sol.matter.colour);
-                let old = self.entities.get(&id);
-                let cached = build_cached(solid, paint, h, arena, old);
-                self.entities.insert(id, cached);
+            self.emit_piece(
+                (id, id.0),
+                id,
+                &sol.spec,
+                sol.matter.colour,
+                pose.position,
+                pose.orientation,
+                arena,
+                scene,
+                &mut live,
+            );
+            for piece in &sol.pieces {
+                let ppos = pose.position + pose.orientation * piece.local_pos;
+                let pturn = pose.orientation * piece.local_turn;
+                self.emit_piece(
+                    (id, piece.id),
+                    EntityId(piece.id),
+                    &piece.spec,
+                    sol.matter.colour,
+                    ppos,
+                    pturn,
+                    arena,
+                    scene,
+                    &mut live,
+                );
             }
-            let Some(cached) = self.entities.get(&id) else {
-                continue;
-            };
-            let frame = Frame64::new(pose.position, pose.orientation * cached.to_mesh);
-            emit_paint(cached, frame, scene);
         }
         // Gone solids free their meshes (orphaned ids grew the arena without bound).
-        let dead: Vec<EntityId> = self
+        let dead: Vec<(EntityId, u32)> = self
             .entities
             .keys()
-            .filter(|id| !live.contains(id))
+            .filter(|key| !live.contains(key))
             .copied()
             .collect();
-        for id in dead {
-            if let Some(cached) = self.entities.remove(&id) {
+        for key in dead {
+            if let Some(cached) = self.entities.remove(&key) {
                 free_cached(arena, &cached);
             }
         }
+    }
+
+    /// Emits one piece's meshes at its world pose, (re)building its cache
+    /// entry only when its spec bytes changed.
+    #[allow(clippy::too_many_arguments)]
+    fn emit_piece(
+        &mut self,
+        key: (EntityId, u32),
+        paint_id: EntityId,
+        spec: &[u8],
+        matter_colour: Option<[u8; 3]>,
+        position: creeer_math::glam::DVec3,
+        orientation: creeer_math::glam::DQuat,
+        arena: &mut MeshArena,
+        scene: &mut Scene,
+        live: &mut Vec<(EntityId, u32)>,
+    ) {
+        live.push(key);
+        let h = fnv64(spec);
+        // Rebuild only on a spec change: a solid's paint (its species, tokens) never
+        // changes under the same spec bytes, and the palette loads once.
+        let stale = self.entities.get(&key).is_none_or(|c| c.hash != h);
+        if stale && let Some(solid) = decode_solid(spec) {
+            let paint = entity_paint(paint_id, &solid, matter_colour);
+            let old = self.entities.get(&key);
+            let cached = build_cached(solid, paint, h, arena, old);
+            self.entities.insert(key, cached);
+        }
+        let Some(cached) = self.entities.get(&key) else {
+            return;
+        };
+        let frame = Frame64::new(position, orientation * cached.to_mesh);
+        emit_paint(cached, frame, scene);
     }
 
     /// Emits carved standing-tree lower trunks (`TreeCut.solid`) in their exact leaned frame.

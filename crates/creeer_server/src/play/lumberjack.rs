@@ -135,17 +135,13 @@ fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, m
     // drawn radius the eye ray can miss while the trunk settles (measured).
     let near: Vec<DVec3> = {
         let w = &play.server.world;
-        let Some(i) = w.index(id) else {
+        let Some((pos, turn)) = w.piece_world_pose(id) else {
             return Act::default();
         };
         let Some(pith) = w.solid_pith(id) else {
             return Act::default();
         };
-        let s = &w.world.bodies[i].structure;
-        let mut pts: Vec<DVec3> = pith
-            .iter()
-            .map(|p| s.position[0] + s.orientation[0] * *p)
-            .collect();
+        let mut pts: Vec<DVec3> = pith.iter().map(|p| pos + turn * *p).collect();
         pts.sort_by(|a, b| {
             (a - me)
                 .length_squared()

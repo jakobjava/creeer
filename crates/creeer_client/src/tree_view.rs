@@ -38,6 +38,10 @@ pub struct TreeView {
     centre: DVec3,
     edits: (u64, usize),
     grown: BTreeMap<u64, Tree>,
+    /// Decoded felled branch solids for foliage, by (entity, piece id) with
+    /// the spec bytes they were decoded from: a spec change re-decodes once,
+    /// not every frame.
+    branch_solids: std::cell::RefCell<BTreeMap<(u32, u32), (Vec<u8>, Option<Arc<creeer_sim::solid::SolidBody>>)>>,
     eye: DVec3,
     /// Last `(avatar_pos, felled_count)` at which static trunk collision boxes were pushed.
     trunks_at: (DVec3, usize),
@@ -56,6 +60,7 @@ impl TreeView {
             centre: DVec3::ZERO,
             edits: (u64::MAX, 0),
             grown: BTreeMap::new(),
+            branch_solids: std::cell::RefCell::new(BTreeMap::new()),
             eye: DVec3::ZERO,
             trunks_at: (DVec3::splat(f64::NAN), usize::MAX),
         })
@@ -123,45 +128,89 @@ impl TreeView {
             let _ = felled;
         }
         // Foliage on born branch solids: clusters hang on the branch's own pith,
-        // posed with its body, in its tree's leaf material (its seed rides the solid).
+        // posed with its body, in its tree's leaf material (its seed rides the
+        // solid). A compound crown's branches are its pieces: each hangs at
+        // the entity pose composed with the piece's local pose.
         let poses = c.poses();
         for (id, kind) in &c.kinds {
             let (creeer_net::entity::Kind::Solid(sol), Some(pose)) = (kind, poses.get(id).copied())
             else {
                 continue;
             };
-            let Some(seed) = sol.foliage_seed else {
-                continue;
-            };
-            let Some(solid) = crate::solid_view::decode_solid(&sol.spec) else {
-                continue;
-            };
-            let Some(species_idx) = self
-                .forest
-                .species
-                .iter()
-                .position(|s| s.wood == solid.material)
-            else {
-                continue;
-            };
-            let species = &self.forest.species[species_idx];
-            let mass = if species.crown.outline == creeer_sim::trees::species::Outline::Cone {
-                Mass::Tier
-            } else {
-                Mass::Clump
-            };
-            crate::solid_foliage::emit_branch_foliage(
-                out,
-                pose.position,
-                pose.orientation,
-                &solid.pith,
-                seed,
-                u16::try_from(species_idx).unwrap_or(u16::MAX),
-                species.form.color_variation.clamp(0.0, 0.35) as f32,
-                mass,
-                eye,
-            );
+            let mut pieces: Vec<(u32, &[u8], Option<u64>, DVec3, DQuat)> = vec![(
+                id.0,
+                &sol.spec,
+                sol.foliage_seed,
+                DVec3::ZERO,
+                DQuat::IDENTITY,
+            )];
+            for piece in &sol.pieces {
+                pieces.push((
+                    piece.id,
+                    &piece.spec,
+                    piece.foliage_seed,
+                    piece.local_pos,
+                    piece.local_turn,
+                ));
+            }
+            for (piece_id, spec, seed, local_pos, local_turn) in pieces {
+                let Some(seed) = seed else {
+                    continue;
+                };
+                let Some(solid) = self.branch_solid(*id, piece_id, spec) else {
+                    continue;
+                };
+                let Some(species_idx) = self
+                    .forest
+                    .species
+                    .iter()
+                    .position(|s| s.wood == solid.material)
+                else {
+                    continue;
+                };
+                let species = &self.forest.species[species_idx];
+                let mass =
+                    if species.crown.outline == creeer_sim::trees::species::Outline::Cone {
+                        Mass::Tier
+                    } else {
+                        Mass::Clump
+                    };
+                crate::solid_foliage::emit_branch_foliage(
+                    out,
+                    pose.position + pose.orientation * local_pos,
+                    pose.orientation * local_turn,
+                    &solid.pith,
+                    seed,
+                    u16::try_from(species_idx).unwrap_or(u16::MAX),
+                    species.form.color_variation.clamp(0.0, 0.35) as f32,
+                    mass,
+                    eye,
+                );
+            }
         }
+        self.branch_solids
+            .borrow_mut()
+            .retain(|(entity, _), _| c.kinds.contains_key(&creeer_net::entity::EntityId(*entity)));
+    }
+
+    /// The decoded branch solid for `(entity, piece)` at `spec`, decoded once
+    /// per spec bytes (the foliage loop runs every frame).
+    fn branch_solid(
+        &self,
+        entity: creeer_net::entity::EntityId,
+        piece_id: u32,
+        spec: &[u8],
+    ) -> Option<Arc<creeer_sim::solid::SolidBody>> {
+        let mut cache = self.branch_solids.borrow_mut();
+        let key = (entity.0, piece_id);
+        if let Some((bytes, body)) = cache.get(&key)
+            && bytes.as_slice() == spec
+        {
+            return body.clone();
+        }
+        let body = crate::solid_view::decode_solid(spec).map(Arc::new);
+        cache.insert(key, (spec.to_vec(), body.clone()));
+        body
     }
 
     /// The standing tree the ray from `origin` along unit `dir` meets first within `length`

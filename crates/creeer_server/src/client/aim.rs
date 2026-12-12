@@ -57,7 +57,17 @@ struct AimCached {
     reach: f64,
     spec_key: (u32, usize),
     shape: Option<Option<Shape>>,
-    solid: Option<Option<SolidAim>>,
+    solid: Option<Option<Vec<SolidPieceAim>>>,
+}
+
+/// One decoded piece of an editable solid for aiming: its exact body, the
+/// bounding sphere about its own origin that culls it, and where it sits in
+/// the entity's frame (identity for the root piece).
+#[derive(Debug)]
+struct SolidPieceAim {
+    aim: SolidAim,
+    local_pos: DVec3,
+    local_turn: creeer_math::glam::DQuat,
 }
 
 /// A decoded editable solid for aiming: its exact body, and the bounding sphere about its
@@ -74,7 +84,8 @@ struct SolidAim {
 /// `SolidCut` that bumps the revision with the new bytes (`receive::solid_cut`), and a
 /// whole-shape (re)spawn forgets this entry first (`receive.rs` Spawn, `held.rs` Despawn).
 fn solid_key(sol: &SolidEntity) -> (u32, usize) {
-    (sol.revision, sol.spec.len())
+    let total: usize = sol.spec.len() + sol.pieces.iter().map(|p| p.spec.len()).sum::<usize>();
+    (sol.revision, total)
 }
 
 /// A decoded solid from its spec bytes, with the bounding sphere about its origin (m).
@@ -254,20 +265,48 @@ impl Connection {
                 continue;
             }
             if let Kind::Solid(sol) = kind {
-                let spec: &[u8] = &sol.spec;
                 let build = || {
                     self.aim_shapes.1.fetch_add(1, Ordering::Relaxed);
-                    decode_solid(spec)
+                    let root = decode_solid(&sol.spec)?;
+                    let mut pieces = vec![SolidPieceAim {
+                        aim: root,
+                        local_pos: DVec3::ZERO,
+                        local_turn: creeer_math::glam::DQuat::IDENTITY,
+                    }];
+                    for piece in &sol.pieces {
+                        if let Some(aim) = decode_solid(&piece.spec) {
+                            pieces.push(SolidPieceAim {
+                                aim,
+                                local_pos: piece.local_pos,
+                                local_turn: piece.local_turn,
+                            });
+                        }
+                    }
+                    Some(pieces)
                 };
                 let Some(cached) = entry.solid.get_or_insert_with(build).as_ref() else {
                     continue;
                 };
-                let radius = cached.radius;
-                let hit = (off <= radius && along <= length + radius)
-                    .then(|| solid_ray(&cached.body, pose, origin, direction, length))
-                    .flatten();
-                entry.reach = radius;
-                if let Some(d) = hit
+                let reach_all = cached
+                    .iter()
+                    .map(|p| p.local_pos.length() + p.aim.radius)
+                    .fold(0.0, f64::max);
+                let hit = (off <= reach_all && along <= length + reach_all).then(|| {
+                    cached
+                        .iter()
+                        .filter_map(|p| {
+                            let piece_pose = creeer_net::interp::Pose {
+                                position: pose.position + pose.orientation * p.local_pos,
+                                orientation: pose.orientation * p.local_turn,
+                            };
+                            solid_ray(&p.aim.body, piece_pose, origin, direction, length)
+                        })
+                        .fold(None, |best: Option<f64>, d| {
+                            Some(best.map_or(d, |b| b.min(d)))
+                        })
+                });
+                entry.reach = reach_all;
+                if let Some(Some(d)) = hit
                     && best.is_none_or(|b| d < b.distance)
                 {
                     best = Some(Aimed {

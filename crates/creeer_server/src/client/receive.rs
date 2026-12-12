@@ -66,15 +66,34 @@ impl Connection {
                 self.aim_shapes.forget(id);
                 // Seed the solid cache whole (rule e): later changes to
                 // this solid arrive as `SolidCut` messages on top of it.
+                // A compound's pieces seed under their solid ids beside the
+                // root's; the previous kind's pieces are dropped first.
+                if let Some(Kind::Solid(old)) = self.kinds.get(&id) {
+                    for piece in &old.pieces {
+                        self.solids.remove(&EntityId(piece.id));
+                    }
+                }
                 match &kind {
-                    Kind::Solid(sol) => match decode_solid(&sol.spec) {
-                        Some(body) => {
-                            self.solids.insert(id, body);
+                    Kind::Solid(sol) => {
+                        match decode_solid(&sol.spec) {
+                            Some(body) => {
+                                self.solids.insert(id, body);
+                            }
+                            None => {
+                                self.solids.remove(&id);
+                            }
                         }
-                        None => {
-                            self.solids.remove(&id);
+                        for piece in &sol.pieces {
+                            match decode_solid(&piece.spec) {
+                                Some(body) => {
+                                    self.solids.insert(EntityId(piece.id), body);
+                                }
+                                None => {
+                                    self.solids.remove(&EntityId(piece.id));
+                                }
+                            }
                         }
-                    },
+                    }
                     _ => {
                         self.solids.remove(&id);
                     }
@@ -190,6 +209,16 @@ impl Connection {
     pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut_bytes: &[u8]) {
         self.bump_poses();
         if !self.kinds.contains_key(&id) && !self.solids.contains_key(&id) {
+            return;
+        }
+        // A compound piece's cut is never told incrementally (the server
+        // re-tells its root's whole kind): ask for the root whole instead.
+        if !self.kinds.contains_key(&id)
+            && let Some((root, _)) = self.kinds.iter().find(|(_, kind)| {
+                matches!(kind, Kind::Solid(sol) if sol.pieces.iter().any(|p| EntityId(p.id) == id))
+            })
+        {
+            self.command(Command::WantSolid(*root));
             return;
         }
         let mut body = match self
