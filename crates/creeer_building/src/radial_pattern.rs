@@ -1,11 +1,8 @@
-//! 2D radial-symmetry part pattern drawn on white paper (`N`) as a draft guide for gear, cam
-//! and wheel parts (G3.1 Stage 2, ADR-0045).
-
+//! 2D radial-symmetry part pattern on white paper (`N`): gear/cam/wheel draft guide (ADR-0045).
 use crate::draft::Guide;
 use creeer_math::det;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, TAU};
-
 /// Mechanical function of a drafted & carved 2D part.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PartKind {
@@ -14,7 +11,6 @@ pub enum PartKind {
     Cam,
     Wheel,
 }
-
 impl PartKind {
     pub const fn label(self) -> &'static str {
         match self {
@@ -24,7 +20,6 @@ impl PartKind {
         }
     }
 }
-
 /// A 2D closed part pattern drawn on white paper (`N`) using radial `N`-fold symmetry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RadialPattern {
@@ -41,12 +36,9 @@ pub struct RadialPattern {
     /// Vertices inside one canonical sector `θ ∈ [0, TAU / symmetry)` (or full loop if `1`).
     pub sector_points: Vec<[f64; 2]>,
 }
-
 impl RadialPattern {
     /// One-tooth sector for a `teeth`-tooth wooden spur gear, from named module
-    /// geometry (straight flanks, not an involute — research §1.2): `m = 2R/N`,
-    /// addendum `1.00·m`, dedendum `1.25·m` (extra `0.25·m` tip clearance for
-    /// hand-cut teeth that swell and wear), tooth thickness `π·m/2` at pitch.
+    /// geometry (straight flanks — research §1.2): `m=2R/N`, +1.00·m / −1.25·m, `π·m/2` at pitch.
     pub fn gear_guide(teeth: u16) -> Self {
         let n = teeth.clamp(6, 36);
         let pitch_radius = f64::from(n) * 0.01;
@@ -55,9 +47,8 @@ impl RadialPattern {
         let r_tip = pitch_radius + module;
         let r_root = (pitch_radius - 1.25 * module).max(pitch_radius * 0.52);
         let step = TAU / f64::from(n);
-        // Tooth centred in the sector: half-thickness at pitch is step/4
-        // ((π·m/2)/R /2); tip half-angle 0.16·step is the fitted flank choice,
-        // root half-angle follows by interpolation so pitch thickness is exact.
+        // Half-thickness at pitch is step/4; tip half-angle 0.16·step fitted,
+        // root half-angle interpolated so pitch thickness π·m/2 is exact.
         let centre = 0.5 * step;
         let t = (pitch_radius - r_root) / (r_tip - r_root);
         let half_tip = 0.16 * step;
@@ -84,7 +75,6 @@ impl RadialPattern {
             sector_points: pts,
         }
     }
-
     /// Snail-shaped drop-cam pattern (`symmetry = 1`) for a trip hammer.
     pub fn cam_guide(base_r: f64, lift: f64) -> Self {
         let segs = 32usize;
@@ -112,7 +102,6 @@ impl RadialPattern {
             sector_points: pts,
         }
     }
-
     /// Round wooden pulley / wheel pattern (`symmetry = 16`).
     pub fn wheel_guide(radius: f64) -> Self {
         let n = 16u16;
@@ -130,9 +119,7 @@ impl RadialPattern {
             sector_points: vec![[r * c0, r * s0], [r * c1, r * s1]],
         }
     }
-
-    /// Inserts a 2D point drawn anywhere on the paper into the canonical symmetry sector,
-    /// sorted by angle so the resulting closed contour never self-intersects.
+    /// Inserts a paper point into the canonical sector, sorted by angle.
     pub fn add_radial_point(&mut self, pt: [f64; 2]) {
         let r = det::hypot(pt[0], pt[1]);
         if r < self.bore_radius * 1.12 || r > 0.55 {
@@ -167,7 +154,6 @@ impl RadialPattern {
             self.pitch_radius = mean_r.clamp(0.06, 0.45);
         }
     }
-
     /// Changes the fold, re-canonicalising sector points into the new sector
     /// (drafting #15); points folding onto one angle merge, keeping larger r.
     pub fn set_symmetry(&mut self, n: u16) {
@@ -205,12 +191,10 @@ impl RadialPattern {
         }
         self.sector_points = out;
     }
-
     /// Whether a sector point lies within `tol` metres of `pt` canonicalised.
     pub fn hits_point(&self, pt: [f64; 2], tol: f64) -> bool {
         self.nearest_sector_point(pt).is_some_and(|(_, d)| d <= tol)
     }
-
     /// Erases the sector point nearest `pt` within `tol` metres (the
     /// proximity eraser replacing pop-last-point). Returns whether removed.
     pub fn remove_at(&mut self, pt: [f64; 2], tol: f64) -> bool {
@@ -223,7 +207,6 @@ impl RadialPattern {
         self.sector_points.remove(idx);
         true
     }
-
     /// Nearest sector point to the canonical form of `pt`: index and metres.
     fn nearest_sector_point(&self, pt: [f64; 2]) -> Option<(usize, f64)> {
         let r = det::hypot(pt[0], pt[1]);
@@ -239,7 +222,6 @@ impl RadialPattern {
             .map(|(i, p)| (i, det::hypot(p[0] - canon[0], p[1] - canon[1])))
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
-
     /// Full closed CCW 2D polygon obtained by replicating `sector_points` `symmetry` times.
     pub fn full_contour(&self) -> Vec<[f64; 2]> {
         let fold = usize::from(self.symmetry.max(1));
@@ -259,7 +241,6 @@ impl RadialPattern {
         }
         out
     }
-
     /// Maximum outer radius of the full drafted contour (m).
     pub fn outer_radius(&self) -> f64 {
         self.sector_points
@@ -267,12 +248,10 @@ impl RadialPattern {
             .map(|p| det::hypot(p[0], p[1]))
             .fold(self.pitch_radius, f64::max)
     }
-
     /// Tip (outer) layout radius (m): the drafted contour's largest radius.
     pub fn tip_radius(&self) -> f64 {
         self.outer_radius()
     }
-
     /// Root layout radius (m): smallest drafted radius (pitch if none drawn).
     pub fn root_radius(&self) -> f64 {
         self.sector_points
@@ -280,7 +259,6 @@ impl RadialPattern {
             .map(|p| det::hypot(p[0], p[1]))
             .fold(self.pitch_radius, f64::min)
     }
-
     /// Pencil construction geometry (never ink/buildable — the [`Guide`]
     /// contract): bore/pitch/root/tip circles, spokes, 4 mm step tick crosses.
     pub fn layout_guides(&self) -> Vec<Guide> {
@@ -307,7 +285,6 @@ impl RadialPattern {
                     b: [spoke_r * c, spoke_r * s],
                 });
                 let p = [self.pitch_radius * c, self.pitch_radius * s];
-                // Radial and tangential arms of the prick cross at `p`.
                 for (ux, uy) in [(c, s), (s, -c)] {
                     out.push(Guide::Line {
                         a: [p[0] - tick * ux, p[1] - tick * uy],
@@ -318,7 +295,6 @@ impl RadialPattern {
         }
         out
     }
-
     /// RON boundary validation (drafting #3, patterns): finite sane metre radii.
     pub fn validate(&self) -> Result<(), String> {
         if !(1..=36).contains(&self.symmetry) {
@@ -333,20 +309,22 @@ impl RadialPattern {
                 return Err(format!("pattern {label} {value} is not a sane metre value"));
             }
         }
-        if self.pitch_radius < self.bore_radius {
-            return Err("pattern pitch radius is inside its bore".into());
+        if self.pitch_radius <= self.bore_radius {
+            return Err("pattern pitch radius is not outside its bore".into());
+        }
+        // Expanded contour ≤512 vertices keeps the O(n²) per-frame check cheap.
+        if self.sector_points.len() * usize::from(self.symmetry) > 512 {
+            return Err("pattern expanded contour exceeds 512 vertices".into());
         }
         for p in &self.sector_points {
             let r = det::hypot(p[0], p[1]);
-            if !p[0].is_finite() || !p[1].is_finite() || r <= 0.0 || r > 1.0 {
+            if !p[0].is_finite() || !p[1].is_finite() || r < self.bore_radius || r > 1.0 {
                 return Err(format!("pattern sector point {p:?} is not sane"));
             }
         }
         Ok(())
     }
-
-    /// Whether the full contour is simple (no self-crossing, no duplicate
-    /// consecutive points). The pen warns in red ink when this fails.
+    /// Whether the full contour is simple (no crossings/touches/duplicates).
     pub fn contour_is_simple(&self) -> bool {
         let pts = self.full_contour();
         let n = pts.len();
@@ -364,7 +342,7 @@ impl RadialPattern {
                     continue;
                 }
                 let (c, d) = seg(j);
-                if segments_cross(a, b, c, d) {
+                if segments_touch(a, b, c, d) {
                     return false;
                 }
             }
@@ -372,28 +350,50 @@ impl RadialPattern {
         true
     }
 }
-
 /// Polar angle of `pt` canonicalised into `[0, step)` (radians).
 fn sector_angle(pt: [f64; 2], step: f64) -> f64 {
     det::atan2(pt[1], pt[0]).rem_euclid(step)
 }
-
 /// Smallest angular distance on a circle of period `step` (radians), wrap-aware.
 fn angle_gap(a: f64, b: f64, step: f64) -> f64 {
     let d = (a - b).abs();
     d.min(step - d)
 }
-
 /// Signed area ×2 of triangle `a-b-c` (m²): the orientation test sign.
 fn orient(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
-
-/// Whether segments `a-b` and `c-d` cross properly (interiors meet once).
-fn segments_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
-    let o1 = orient(a, b, c);
-    let o2 = orient(a, b, d);
-    let o3 = orient(c, d, a);
-    let o4 = orient(c, d, b);
-    o1 * o2 < 0.0 && o3 * o4 < 0.0
+/// Whether segments `a-b` and `c-d` meet at all: proper crossing, or any
+/// touching — endpoint on segment (vertex-on-edge, duplicate vertices) and
+/// collinear overlap included. Orientation tolerance 1e-12 m².
+fn segments_touch(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    const EPS: f64 = 1e-12;
+    let s = |x: f64| {
+        if x > EPS {
+            1
+        } else if x < -EPS {
+            -1
+        } else {
+            0
+        }
+    };
+    let (o1, o2, o3, o4) = (
+        s(orient(a, b, c)),
+        s(orient(a, b, d)),
+        s(orient(c, d, a)),
+        s(orient(c, d, b)),
+    );
+    (o1 * o2 < 0 && o3 * o4 < 0)
+        || (o1 == 0 && on_segment(a, c, b))
+        || (o2 == 0 && on_segment(a, d, b))
+        || (o3 == 0 && on_segment(c, a, d))
+        || (o4 == 0 && on_segment(c, b, d))
+}
+/// Whether `p` (collinear with `a-b` by the caller's orientation test) lies
+/// within segment `a-b`, with a 1e-12 m tolerance on the bounding box.
+fn on_segment(a: [f64; 2], p: [f64; 2], b: [f64; 2]) -> bool {
+    p[0] >= a[0].min(b[0]) - 1e-12
+        && p[0] <= a[0].max(b[0]) + 1e-12
+        && p[1] >= a[1].min(b[1]) - 1e-12
+        && p[1] <= a[1].max(b[1]) + 1e-12
 }

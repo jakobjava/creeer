@@ -3,19 +3,16 @@ use crate::radial_pattern::RadialPattern;
 use creeer_math::Frame64;
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
-
 #[test]
 fn sheet_planes_project_orthogonally_with_offsets() {
     let origin = Frame64::new(DVec3::new(10.0, 20.0, 30.0), DQuat::IDENTITY);
     let side = Sheet::new("Side", SheetPlane::Side, 0.45);
     let front = Sheet::new("Front", SheetPlane::Front, -1.2);
     let top = Sheet::new("Top", SheetPlane::Top, 0.175);
-
     assert!((side.to_world(origin, 1.5, 0.8) - DVec3::new(11.5, 20.8, 30.45)).length() < 1e-12);
     assert!((front.to_world(origin, 0.4, 1.1) - DVec3::new(8.8, 21.1, 30.4)).length() < 1e-12);
     assert!((top.to_world(origin, -0.5, 0.3) - DVec3::new(9.5, 20.175, 30.3)).length() < 1e-12);
 }
-
 #[test]
 fn world_slots_are_right_handed_and_match_endpoints() {
     let folio = Folio::starter_footbridge();
@@ -38,7 +35,6 @@ fn world_slots_are_right_handed_and_match_endpoints() {
     assert_eq!(folio.world_slots(origin, Some(0)).len(), 6);
     assert_eq!(folio.world_slots(origin, Some(2)).len(), 11);
 }
-
 #[test]
 fn cross_references_detect_perpendicular_sheets() {
     let folio = Folio::starter_footbridge();
@@ -54,7 +50,6 @@ fn cross_references_detect_perpendicular_sheets() {
         "missing left-front post cross-ref: {refs:?}"
     );
 }
-
 #[test]
 fn mirror_flips_members_and_guides_about_axis() {
     let mut s = Sheet::new("Truss", SheetPlane::Side, 0.0);
@@ -86,7 +81,6 @@ fn mirror_flips_members_and_guides_about_axis() {
         _ => panic!("expected circle"),
     }
 }
-
 #[test]
 fn ron_round_trip_is_exact() {
     let folio = Folio::starter_footbridge();
@@ -94,12 +88,10 @@ fn ron_round_trip_is_exact() {
     let loaded = Folio::from_ron(&ron).expect("deserialize");
     assert_eq!(folio, loaded);
 }
-
 fn polar(r: f64, deg: f64) -> [f64; 2] {
     let (s, c) = det::sin_cos(deg.to_radians());
     [r * c, r * s]
 }
-
 #[test]
 fn radial_symmetry_replicates_sector_points_around_circle() {
     let mut pat = RadialPattern::gear_guide(12);
@@ -108,7 +100,6 @@ fn radial_symmetry_replicates_sector_points_around_circle() {
     pat.add_radial_point([-0.14, 0.02]);
     assert_eq!(pat.full_contour().len(), pat.sector_points.len() * 12);
 }
-
 #[test]
 fn a_point_across_the_sector_boundary_replaces_not_duplicates() {
     // Bug-hunt drafting #15: wrap-aware dedup in the canonical sector.
@@ -120,7 +111,6 @@ fn a_point_across_the_sector_boundary_replaces_not_duplicates() {
     let r = det::hypot(pat.sector_points[0][0], pat.sector_points[0][1]);
     assert!((r - 0.15).abs() < 1e-9, "replaced point radius {r}");
 }
-
 #[test]
 fn gear_guide_uses_named_module_geometry() {
     // m = 2R/N, addendum 1.00·m, dedendum 1.25·m, thickness π·m/2 at pitch.
@@ -146,7 +136,6 @@ fn gear_guide_uses_named_module_geometry() {
         "arc {arc}"
     );
 }
-
 #[test]
 fn changing_symmetry_recanonicalises_sector_points() {
     // Bug-hunt drafting #15: points drawn at 12×, fold set to 36×, must stay
@@ -176,7 +165,6 @@ fn changing_symmetry_recanonicalises_sector_points() {
     pat.set_symmetry(1);
     assert!(pat.contour_is_simple());
 }
-
 #[test]
 fn layout_guides_carry_named_circles_spokes_and_step_ticks() {
     let pat = RadialPattern::gear_guide(12);
@@ -227,7 +215,6 @@ fn layout_guides_carry_named_circles_spokes_and_step_ticks() {
         g, Guide::Circle { radius, .. } if (*radius - cam.bore_radius).abs() < 1e-12
     )));
 }
-
 #[test]
 fn contour_simplicity_and_pattern_validation() {
     assert!(RadialPattern::gear_guide(12).contour_is_simple());
@@ -246,7 +233,6 @@ fn contour_simplicity_and_pattern_validation() {
     inside.bore_radius = inside.pitch_radius + 0.01;
     assert!(inside.validate().is_err());
 }
-
 #[test]
 fn proximity_eraser_removes_the_canonical_neighbour() {
     let mut pat = RadialPattern::gear_guide(12);
@@ -262,7 +248,6 @@ fn proximity_eraser_removes_the_canonical_neighbour() {
     assert!(!pat.remove_at([0.01, 0.0], 0.005));
     assert_eq!(pat.sector_points.len(), before - 1);
 }
-
 #[test]
 fn contour_check_on_a_36_tooth_gear_stays_cheap() {
     // The paper redraw runs this per frame: 144 contour edges, ~10k
@@ -276,8 +261,22 @@ fn contour_check_on_a_36_tooth_gear_stays_cheap() {
     let elapsed = start.elapsed();
     println!("1000 contour checks (36T): {elapsed:?}");
     assert!(elapsed < std::time::Duration::from_secs(2), "{elapsed:?}");
+    // Worst case the validation bound allows: 14 sector points × fold 36
+    // = 504 contour edges (≤131k pairs per check).
+    let mut worst = RadialPattern::gear_guide(36);
+    worst.sector_points = (0..14)
+        .map(|k| polar(0.15 + 0.05 * f64::from(k % 2), f64::from(k) * 0.7))
+        .collect();
+    assert!(worst.validate().is_ok());
+    assert!(worst.contour_is_simple());
+    let start = std::time::Instant::now();
+    for _ in 0..200 {
+        assert!(worst.contour_is_simple());
+    }
+    let elapsed = start.elapsed();
+    println!("200 contour checks (504 edges): {elapsed:?}");
+    assert!(elapsed < std::time::Duration::from_secs(2), "{elapsed:?}");
 }
-
 #[test]
 fn folio_persists_outlines_and_old_ron_loads_empty() {
     let mut folio = Folio::blank("Cog");
@@ -293,7 +292,95 @@ fn folio_persists_outlines_and_old_ron_loads_empty() {
     let loaded = Folio::from_ron(old).expect("old RON loads");
     assert!(loaded.sheets[0].outlines.is_empty());
 }
-
+#[test]
+fn contour_simplicity_catches_touches_duplicates_and_overlaps() {
+    // REVIEW.md round 1 item 4: each polygon below passed the old
+    // proper-crossing-only test as "simple" and drew in ink.
+    let mk = |pts: Vec<[f64; 2]>| {
+        let mut p = RadialPattern::cam_guide(0.09, 0.34);
+        p.sector_points = pts;
+        p
+    };
+    // Vertex (0.1, 0) lies on the non-incident bottom edge.
+    let on_edge = mk(vec![
+        [0.0, 0.0],
+        [0.2, 0.0],
+        [0.2, 0.2],
+        [0.1, 0.2],
+        [0.1, 0.0],
+    ]);
+    assert!(!on_edge.contour_is_simple(), "vertex-on-edge");
+    // (0.1, 0.1) appears twice, non-consecutively.
+    let dup = mk(vec![
+        [0.02, 0.02],
+        [0.18, 0.02],
+        [0.18, 0.18],
+        [0.1, 0.1],
+        [0.02, 0.18],
+        [0.1, 0.1],
+    ]);
+    assert!(!dup.contour_is_simple(), "duplicate vertex");
+    // Edge (0.14,0)-(0.06,0) collinearly overlaps the bottom edge.
+    let overlap = mk(vec![
+        [0.02, 0.0],
+        [0.18, 0.0],
+        [0.18, 0.1],
+        [0.14, 0.1],
+        [0.14, 0.0],
+        [0.06, 0.0],
+        [0.06, 0.05],
+        [0.08, 0.12],
+    ]);
+    assert!(!overlap.contour_is_simple(), "collinear overlap");
+    // A genuinely simple outline still passes.
+    let square = mk(vec![[0.0, 0.0], [0.2, 0.0], [0.2, 0.2], [0.0, 0.2]]);
+    assert!(square.contour_is_simple(), "plain square");
+}
+#[test]
+fn validate_bounds_expanded_contour_bore_interior_and_pitch() {
+    // REVIEW.md round 1 item 3. Legit guides still validate.
+    for pat in [
+        RadialPattern::gear_guide(6),
+        RadialPattern::gear_guide(12),
+        RadialPattern::gear_guide(36),
+        RadialPattern::cam_guide(0.09, 0.34),
+        RadialPattern::wheel_guide(0.18),
+    ] {
+        assert!(pat.validate().is_ok(), "{:?}", pat.name);
+    }
+    // Expanded contour 20 × 36 = 720 > 512: rejected (the pad-freeze case).
+    let mut big = RadialPattern::gear_guide(36);
+    big.sector_points = (0..20).map(|k| polar(0.2, f64::from(k) * 3.0)).collect();
+    assert!(big.validate().is_err(), "720-vertex contour");
+    // 10^4-point sector at fold 36, the review's loaded-folio freeze case.
+    let mut huge = RadialPattern::gear_guide(36);
+    huge.sector_points = (0..10_000)
+        .map(|k| polar(0.2, f64::from(k % 360)))
+        .collect();
+    assert!(huge.validate().is_err(), "10^4-point sector");
+    // Just inside the bound validates: 14 × 36 = 504 ≤ 512.
+    let mut edge = RadialPattern::gear_guide(36);
+    edge.sector_points = (0..14).map(|k| polar(0.2, f64::from(k) * 0.7)).collect();
+    assert!(edge.validate().is_ok(), "504-vertex contour");
+    // A point inside the bore (r < bore_radius) is rejected.
+    let mut inside = RadialPattern::gear_guide(12);
+    inside.sector_points.push([inside.bore_radius * 0.5, 0.0]);
+    assert!(inside.validate().is_err(), "bore-interior point");
+    // pitch == bore is rejected (no points, so only this rule can fire).
+    let mut eq = RadialPattern::gear_guide(12);
+    eq.sector_points.clear();
+    eq.bore_radius = eq.pitch_radius;
+    assert!(eq.validate().is_err(), "pitch == bore");
+    // And the load boundary enforces the same: a folio carrying the
+    // bore-interior outline serializes but refuses to load back.
+    let mut folio = Folio::blank("Bad");
+    folio.sheets[0].outlines.push(inside);
+    let ron = folio.to_ron().expect("serialize");
+    assert!(
+        Folio::from_ron(&ron).is_err(),
+        "load rejects bore-interior point"
+    );
+}
 #[test]
 fn ron_with_a_nan_outline_is_rejected() {
     let bad = "(name: \"Bad\", sheets: [(name: \"S\", plane: Side, offset: 0.0, \
