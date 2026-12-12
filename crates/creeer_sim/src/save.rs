@@ -1,5 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 25** (W3-7 compounds): as 24, plus trailing compound piece poses and
+//! hinge pivots in `TREE` (a bonded crown is one body: its pieces' poses in the
+//! root frame, and where its hinge pivots). Version 24 saves hold the pieces as
+//! separate bodies; the server derives their poses from those bodies at load
+//! and merges them into compounds then.
+//!
 //! **Version 24** (W3-7): as 23, plus trailing node-bond records in `TREE` (the stem and
 //! branch solids a fall joins: their foliage kg, body-local anchors, break stress and base
 //! radius). Older saves have none (no bonded crowns existed); their felled parts migrate
@@ -77,7 +83,7 @@ pub use trees::SavedTrees;
 
 /// The version this game writes. (22 on g3: W3-4's `WorkingEnd::Point` item tag;
 /// 23 here: cylinder statics and unified anchors on top of it — see the header.)
-pub const VERSION: u32 = 24;
+pub const VERSION: u32 = 25;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

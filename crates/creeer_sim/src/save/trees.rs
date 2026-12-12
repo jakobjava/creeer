@@ -7,7 +7,7 @@
 use super::SaveError;
 use crate::trees::{Cut, Part};
 use creeer_math::codec::{DecodeError, Reader, Writer};
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 
 /// The trees of a world, as a save keeps them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -32,6 +32,20 @@ pub struct SavedTrees {
     /// Branch solids' foliage seeds (version 24, after the bonds): (entity, tree seed).
     /// Absent in saves written before this record existed (bare crowns then).
     pub foliage: Vec<(u32, u64)>,
+    /// Compound piece poses (version 25, after the foliage): each non-root
+    /// piece of a bonded crown as (piece solid id, root solid id, its origin
+    /// in the root piece's frame (m), its turn from its own frame). Absent in
+    /// version 24 saves, whose pieces were separate bodies (the server
+    /// derives their poses from those bodies at load).
+    pub pieces: Vec<(u32, u32, DVec3, DQuat)>,
+    /// Hinge pivots of stems still on their hinge (version 25, after the
+    /// pieces): (entity, pivot in the root piece's frame (m), across axis).
+    /// Absent before (a loaded stem could re-hinge only approximately).
+    pub hinge_pivots: Vec<(u32, DVec3, DVec3)>,
+    /// Stem pieces' tags (version 25, after the pivots): (stem solid id, the
+    /// tree it fell from). Before, loaded stems lost their tag (and with it
+    /// `tree_parts`).
+    pub stems: Vec<(u32, u64)>,
 }
 
 impl SavedTrees {
@@ -45,6 +59,9 @@ impl SavedTrees {
             && self.pending.is_empty()
             && self.bonds.is_empty()
             && self.foliage.is_empty()
+            && self.pieces.is_empty()
+            && self.hinge_pivots.is_empty()
+            && self.stems.is_empty()
     }
 }
 
@@ -136,6 +153,29 @@ pub(super) fn trees_bytes(t: &SavedTrees) -> Vec<u8> {
         w.u32(*id);
         w.u64(*seed);
     }
+    // Compound piece poses (version 25, after the foliage).
+    w.varint(t.pieces.len() as u64);
+    for (pid, root, pos, turn) in &t.pieces {
+        w.u32(*pid);
+        w.u32(*root);
+        for v in [pos.x, pos.y, pos.z, turn.x, turn.y, turn.z, turn.w] {
+            w.f64(v);
+        }
+    }
+    // Hinge pivots (version 25, after the pieces).
+    w.varint(t.hinge_pivots.len() as u64);
+    for (id, pivot, across) in &t.hinge_pivots {
+        w.u32(*id);
+        for v in [pivot.x, pivot.y, pivot.z, across.x, across.y, across.z] {
+            w.f64(v);
+        }
+    }
+    // Stem tags (version 25, after the pivots).
+    w.varint(t.stems.len() as u64);
+    for (id, tree) in &t.stems {
+        w.u32(*id);
+        w.u64(*tree);
+    }
     w.finish()
 }
 
@@ -215,6 +255,46 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
     } else {
         Vec::new()
     };
+    // Compound piece poses (version 25): present only when bytes remain.
+    let pieces = if r.remaining() > 0 {
+        (0..r.count(25)?)
+            .map(|_| {
+                let pid = r.u32()?;
+                let root = r.u32()?;
+                let v = |r: &mut Reader<'_>| -> Result<f64, DecodeError> { r.finite() };
+                Ok((
+                    pid,
+                    root,
+                    DVec3::new(v(&mut r)?, v(&mut r)?, v(&mut r)?),
+                    DQuat::from_xyzw(v(&mut r)?, v(&mut r)?, v(&mut r)?, v(&mut r)?),
+                ))
+            })
+            .collect::<Result<_, DecodeError>>()?
+    } else {
+        Vec::new()
+    };
+    // Hinge pivots (version 25): present only when bytes remain after the pieces.
+    let hinge_pivots = if r.remaining() > 0 {
+        (0..r.count(13)?)
+            .map(|_| {
+                let id = r.u32()?;
+                let at = |r: &mut Reader<'_>| -> Result<DVec3, DecodeError> {
+                    Ok(DVec3::new(r.finite()?, r.finite()?, r.finite()?))
+                };
+                Ok((id, at(&mut r)?, at(&mut r)?))
+            })
+            .collect::<Result<_, DecodeError>>()?
+    } else {
+        Vec::new()
+    };
+    // Stem tags (version 25): present only when bytes remain after the pivots.
+    let stems = if r.remaining() > 0 {
+        (0..r.count(12)?)
+            .map(|_| Ok((r.u32()?, r.u64()?)))
+            .collect::<Result<_, DecodeError>>()?
+    } else {
+        Vec::new()
+    };
     r.end()?;
     Ok(SavedTrees {
         cuts,
@@ -229,6 +309,9 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
         edits,
         bonds,
         foliage,
+        pieces,
+        hinge_pivots,
+        stems,
     })
 }
 
