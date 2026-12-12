@@ -3,12 +3,12 @@
 
 mod bars;
 mod canvas;
-mod carve_draw;
 mod draw;
+mod radial_draw;
 pub mod tools;
 
-use creeer_building::carve_pattern::CarvePattern;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
+use creeer_building::radial_pattern::RadialPattern;
 use creeer_ui::egui;
 use std::path::{Path, PathBuf};
 use tools::{DraftTool, PRESETS, SnapSettings};
@@ -53,8 +53,10 @@ pub struct DraftPad {
     pub(super) redo: Vec<Folio>,
     pub(super) status: Option<String>,
     pub(super) saved_names: Vec<String>,
-    /// Active 2D radial-symmetry part pattern drawn on the white paper (`DraftTool::Carve`).
-    pub carve_pattern: CarvePattern,
+    /// Index of the active sheet's working radial-symmetry pattern
+    /// (`DraftTool::Carve`) inside that sheet's `outlines`; the pattern
+    /// itself lives in the [`Folio`] so it persists in RON and undo.
+    pub(super) pattern_idx: usize,
     /// Set by clicking "Stake on Site" or "Clear Stake" inside the pad.
     pub request_stake: bool,
     pub request_clear_stake: bool,
@@ -81,7 +83,7 @@ impl Default for DraftPad {
             redo: Vec::new(),
             status: None,
             saved_names: Vec::new(),
-            carve_pattern: CarvePattern::gear_guide(12),
+            pattern_idx: 0,
             request_stake: false,
             request_clear_stake: false,
         };
@@ -118,6 +120,30 @@ impl DraftPad {
             self.selected = None;
             self.drag_start = None;
         }
+    }
+
+    /// The active sheet's working pattern, if it has one yet (created lazily
+    /// by [`Self::pattern_mut`] on first Carve use).
+    pub(super) fn pattern(&self) -> Option<&RadialPattern> {
+        let sheet = self.folio.sheets.get(self.active_sheet)?;
+        sheet
+            .outlines
+            .get(self.pattern_idx.min(sheet.outlines.len().saturating_sub(1)))
+    }
+
+    /// The active sheet's working pattern, creating the starter 12-tooth
+    /// gear guide on a sheet that has none. Because the pattern lives in
+    /// the folio, callers snapshot with `push_undo` before editing it.
+    pub(super) fn pattern_mut(&mut self) -> &mut RadialPattern {
+        self.clamp_sheet();
+        if self.folio.sheets[self.active_sheet].outlines.is_empty() {
+            self.folio.sheets[self.active_sheet]
+                .outlines
+                .push(RadialPattern::gear_guide(12));
+        }
+        let last = self.folio.sheets[self.active_sheet].outlines.len() - 1;
+        self.pattern_idx = self.pattern_idx.min(last);
+        &mut self.folio.sheets[self.active_sheet].outlines[self.pattern_idx]
     }
 
     pub(super) fn clamp_sheet(&mut self) {
@@ -179,6 +205,7 @@ impl DraftPad {
                 self.push_undo();
                 self.folio = loaded;
                 self.active_sheet = 0;
+                self.pattern_idx = 0;
                 self.selected = None;
                 self.drag_start = None;
                 self.status = Some(format!("Loaded {name}"));

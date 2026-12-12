@@ -4,8 +4,8 @@
 use super::draw::{GRAPHITE, INK, PAPER_BG, PAPER_EDGE, RED_PENCIL};
 use super::tools::{DraftTool, PRESETS};
 use super::{DraftPad, Slip};
-use creeer_building::carve_pattern::CarvePattern;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
+use creeer_building::radial_pattern::RadialPattern;
 use creeer_ui::egui::{self, Color32, RichText, Stroke, Vec2};
 
 const TAB_INACTIVE: Color32 = Color32::from_rgb(240, 242, 246);
@@ -78,6 +78,7 @@ impl DraftPad {
                     self.tool = tool;
                     self.drag_start = None;
                     if tool == DraftTool::Carve {
+                        self.pattern_mut();
                         self.pan = [0.0, 0.0];
                         self.zoom = 760.0;
                     }
@@ -86,27 +87,32 @@ impl DraftPad {
 
             if self.tool == DraftTool::Carve {
                 ui.label(RichText::new("|").color(PAPER_EDGE));
-                if ink_link(ui, "−", GRAPHITE) && self.carve_pattern.symmetry > 1 {
-                    let next = (self.carve_pattern.symmetry - 1).max(1);
-                    self.carve_pattern.symmetry = next;
+                let sym = self.pattern().map_or(12, |p| p.symmetry);
+                if ink_link(ui, "−", GRAPHITE) && sym > 1 {
+                    self.push_undo();
+                    self.pattern_mut().set_symmetry(sym - 1);
                 }
-                ui.label(RichText::new(format!("{}×", self.carve_pattern.symmetry)).color(INK));
-                if ink_link(ui, "+", GRAPHITE) && self.carve_pattern.symmetry < 36 {
-                    self.carve_pattern.symmetry += 1;
+                ui.label(RichText::new(format!("{sym}×")).color(INK));
+                if ink_link(ui, "+", GRAPHITE) && sym < 36 {
+                    self.push_undo();
+                    self.pattern_mut().set_symmetry(sym + 1);
                 }
                 ui.label(RichText::new("|").color(PAPER_EDGE));
                 if ink_link(ui, "Gear", GRAPHITE) {
-                    let n = self.carve_pattern.symmetry.clamp(8, 32);
-                    self.carve_pattern = CarvePattern::gear_guide(n);
+                    self.push_undo();
+                    *self.pattern_mut() = RadialPattern::gear_guide(sym.clamp(8, 32));
                 }
                 if ink_link(ui, "Cam", GRAPHITE) {
-                    self.carve_pattern = CarvePattern::cam_guide(0.09, 0.34);
+                    self.push_undo();
+                    *self.pattern_mut() = RadialPattern::cam_guide(0.09, 0.34);
                 }
                 if ink_link(ui, "Wheel", GRAPHITE) {
-                    self.carve_pattern = CarvePattern::wheel_guide(0.18);
+                    self.push_undo();
+                    *self.pattern_mut() = RadialPattern::wheel_guide(0.18);
                 }
                 if ink_link(ui, "Blank", GRAPHITE) {
-                    self.carve_pattern.sector_points.clear();
+                    self.push_undo();
+                    self.pattern_mut().sector_points.clear();
                 }
             }
 
@@ -269,6 +275,8 @@ impl DraftPad {
                 let s = &mut self.folio.sheets[self.active_sheet];
                 s.members.clear();
                 s.guides.clear();
+                s.outlines.clear();
+                self.pattern_idx = 0;
                 self.selected = None;
             }
             if self.folio.sheets.len() > 1 && ui.button("Tear Page").clicked() {
@@ -293,18 +301,21 @@ impl DraftPad {
                 self.push_undo();
                 self.folio = Folio::blank("Untitled");
                 self.active_sheet = 0;
+                self.pattern_idx = 0;
                 self.selected = None;
             }
             if ui.button("Footbridge").clicked() {
                 self.push_undo();
                 self.folio = Folio::starter_footbridge();
                 self.active_sheet = 0;
+                self.pattern_idx = 0;
                 self.selected = None;
             }
             if ui.button("Windmill Tower").clicked() {
                 self.push_undo();
                 self.folio = Folio::starter_windmill_tower();
                 self.active_sheet = 0;
+                self.pattern_idx = 0;
                 self.selected = None;
             }
             if ui.button("Clear Stake").clicked() {

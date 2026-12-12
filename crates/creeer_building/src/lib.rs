@@ -4,7 +4,6 @@
 pub mod assembly;
 #[cfg(test)]
 mod assembly_tests;
-pub mod carve_pattern;
 pub mod draft;
 mod draft_starters;
 #[cfg(test)]
@@ -14,6 +13,7 @@ mod faces_tests;
 pub mod fasteners;
 pub mod hammering;
 pub mod law;
+pub mod radial_pattern;
 #[cfg(test)]
 mod self_contact_tests;
 pub mod soil;

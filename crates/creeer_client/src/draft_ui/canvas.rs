@@ -104,7 +104,7 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
     });
 
     if pad.tool == DraftTool::Carve {
-        super::carve_draw::draw_carve_sheet(pad, &painter, paper, hover.map(|(p, _)| p));
+        super::radial_draw::draw_radial_sheet(pad, &painter, paper, hover.map(|(p, _)| p));
     } else if pad.tool != DraftTool::Select
         && let Some((pt, kind)) = hover
     {
@@ -113,7 +113,15 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
 
     if response.clicked_by(egui::PointerButton::Secondary) {
         if pad.tool == DraftTool::Carve {
-            pad.carve_pattern.sector_points.pop();
+            // Proximity eraser: removes the sector point under the cursor
+            // (14 px hit radius in sector space), not the last-added point.
+            if let Some(raw) = raw_hover {
+                let tol = 14.0 / pad.zoom;
+                if pad.pattern().is_some_and(|p| p.hits_point(raw, tol)) {
+                    pad.push_undo();
+                    pad.pattern_mut().remove_at(raw, tol);
+                }
+            }
         } else if pad.drag_start.is_some() {
             pad.drag_start = None;
             pad.typed_len.clear();
@@ -153,7 +161,14 @@ fn erase_at(pad: &mut DraftPad, raw: [f64; 2], tol: f64) {
 fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {
     match pad.tool {
         DraftTool::Carve => {
-            pad.carve_pattern.add_radial_point(pt);
+            let ok = pad.pattern().is_some_and(|p| {
+                let r = dist(pt, [0.0, 0.0]);
+                r >= p.bore_radius * 1.12 && r <= 0.55
+            });
+            if ok {
+                pad.push_undo();
+                pad.pattern_mut().add_radial_point(pt);
+            }
         }
         DraftTool::Select => {
             let tol = 10.0 / pad.zoom;
