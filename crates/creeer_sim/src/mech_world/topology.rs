@@ -26,6 +26,8 @@ pub(super) const BRAKE_CAPACITY: f64 = 4_000.0;
 /// Compliant shaft coupling torsional stiffness (N·m/rad) and damping (N·m·s/rad).
 pub(super) const SHAFT_STIFFNESS: f64 = 6_000.0;
 pub(super) const SHAFT_DAMPING: f64 = 60.0;
+/// A meshing gear pair's backlash play (rad, at the driven gear).
+pub(super) const GEAR_BACKLASH: f64 = 0.01;
 
 /// One solved connected component of shafts.
 #[derive(Clone, Debug)]
