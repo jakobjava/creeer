@@ -90,4 +90,23 @@
     // Obsidian: rhyolitic volcanic glass with a little magnetite dust, which makes it black.
     (name: "obsidian", color: "#1e1c22", porosity: 0.0, strength: Some("250 MPa"), grain: Some("0.00001 mm"), fracture_energy: Some("10 J/m^2"), minerals: [
         ("rhyolitic glass", 0.99), ("magnetite", 0.01)]),
+    // G3.2 S0 ores (appended at the end so existing rocks keep their terrain
+    // ids; placement in deposits is a worldgen decision for the lead, and
+    // the sulphide porphyry above stays deferred - research §1.2.3/§3.3):
+    // oxide (supergene) copper: malachite + cuprite in weathered, carbonate-
+    // bearing host rock, averaging 2.3 % Cu by mass at this modal mix (oxide
+    // surface ores run ~2-10 % Cu; a deposit's grade scales the graded pair
+    // around this average). Weathered and porous: 60 MPa, 0.5 mm grain,
+    // fracture energy 25 J/m² (weak sandstone/shale band, estimates).
+    (name: "oxide copper ore", color: "#71804a", porosity: 0.08, strength: Some("60 MPa"), grain: Some("0.5 mm"), fracture_energy: Some("25 J/m^2"), ore: true, graded: ["malachite", "cuprite"], minerals: [
+        ("quartz", 0.557), ("kaolinite", 0.16), ("goethite", 0.12), ("calcite", 0.08),
+        ("illite", 0.065), ("malachite", 0.010), ("cuprite", 0.008)]),
+    // Tin vein ore (greisen/lode host: quartz + muscovite with cassiterite),
+    // averaging 0.80 % Sn by mass at this modal mix (tin lodes run ~0.5-1.5 %
+    // Sn). Hard quartzose vein rock: 120 MPa, 1 mm grain, fracture energy
+    // 35 J/m² (estimates in the granite/sandstone bands). A placer variant
+    // is deferred (future-improvements).
+    (name: "tin vein ore", color: "#6e6257", porosity: 0.03, strength: Some("120 MPa"), grain: Some("1 mm"), fracture_energy: Some("35 J/m^2"), ore: true, graded: ["cassiterite"], minerals: [
+        ("quartz", 0.636), ("muscovite", 0.20), ("orthoclase", 0.10), ("biotite", 0.05),
+        ("pyrite", 0.01), ("cassiterite", 0.004)]),
 ]

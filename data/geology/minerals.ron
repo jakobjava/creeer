@@ -37,6 +37,9 @@
     (name: "gibbsite", formula: "Al(OH)3", density: "2420 kg/m^3", hardness: "0.8 GPa"),
     (name: "boehmite", formula: "AlO(OH)", density: "3030 kg/m^3", hardness: "3.5 GPa"),
     (name: "cassiterite", formula: "SnO2", density: "6950 kg/m^3", hardness: "11 GPa"),
+    // Cuprite (G3.2 S0, the oxide copper zone's other ore mineral): Cu2O,
+    // 88.8 % Cu by mass, density 6.1 g/cm³, Vickers hardness ~200 HV.
+    (name: "cuprite", formula: "Cu2O", density: "6100 kg/m^3", hardness: "2.0 GPa"),
     (name: "uraninite", formula: "UO2", density: "10600 kg/m^3", hardness: "7.0 GPa"),
     // Sulfides
     (name: "pyrite", formula: "FeS2", density: "5010 kg/m^3", hardness: "15 GPa"),
