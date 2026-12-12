@@ -234,3 +234,42 @@ read `spruce_green`) are untouched.
   outlines (centred symmetric patterns unaffected; a cam's handedness is);
   starter cog size (12T Ø240 mm default vs an 8T first cog — the research's
   open question Q4, a starter-content choice for the bench branch).
+
+### Fix round 1 (2026-12-12, REVIEW.md verdict FIX FIRST)
+
+- **Items 1+2 fixed — the pen is never dead, and creation is coherent.**
+  The starter pattern is now pad-local (`starter_pattern`): shown on every
+  sheet (restoring the pre-round-0 always-present pattern), never persisted
+  and never snapshotted. The first real draw on a sheet materialises it
+  into that sheet in exactly one undo step (`carve_click`/`carve_erase`
+  snapshot once whether creating or editing; `with_pattern_edit` snapshots
+  folio patterns only). Entering the Carve tool, switching sheets
+  (`select_sheet`), "+ sheet" (`add_sheet`), Clear Page
+  (`clear_active_sheet`), folio load/starter replacement (`replace_folio`)
+  and undo-to-outline-less all leave the pen drawable with no tool
+  re-click. Saving after tool-entry alone persists no outline (tested).
+- **Item 3 fixed — validation bounds the expanded contour.** `validate()`
+  now rejects an expanded contour over 512 vertices
+  (`sector_points.len() × symmetry > 512`; the O(n²) paper check then costs
+  ≤131k segment pairs worst-case, so a hand-edited 10⁴-point sector cannot
+  freeze the pad), points with radius `< bore_radius`, and
+  `pitch_radius ≤ bore_radius`. All shipped guides validate (tested at
+  folds 6/12/36, cam and wheel), so legitimate old RON folios still load.
+- **Item 4 fixed — simplicity is a true simplicity test.**
+  `segments_touch` catches proper crossings *and* endpoint-on-segment
+  touches (vertex-on-edge, non-consecutive duplicate vertices) and
+  collinear overlaps, at the same O(n²) cost the 512 bound makes cheap
+  (measured: 0.051 ms/check at 144 edges, 0.47 ms/check at the 504-edge
+  validation bound, release). One failing case per category is pinned in
+  `draft_tests` (all three pass as "simple" on the round-0 code).
+- **Item 8 fixed.** The `work_tests4` diagnostic now prints expectations in
+  MJ/m³ (divided by 1e6), matching the labelled units; assertions unchanged.
+- **Items 5–7 remain deferred, explicitly.** (5) The revision-cached hover
+  intersections (#11) are not built: the per-frame recompute is pre-existing
+  cost and the research's cache-counter test spec for it is unmet — recorded
+  in `docs/future-improvements.md`. (6) `Sheet::mirror_u` still does not
+  mirror outlines (a fold-1 cam keeps its handedness under Flip L/R) —
+  canonical-sector mirroring is not trivial and is not half-implemented.
+  (7) `pattern_idx` never advances in the UI: only `outlines[0]` of a sheet
+  is reachable; any further persisted outlines in a RON folio are
+  unreachable from the pad (now stated here and in future-improvements).
