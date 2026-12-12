@@ -5,11 +5,9 @@
 //! validator in [`Reaction::check`] / [`Refractory::check`] refuses broken rows
 //! at load (the `creeer_tools validate` path builds materials the same way).
 //!
-//! Units are SI. Element and volatile fractions are mass fractions (kg/kg).
-//! Heating values are per kg of dry matter. The volatile proxy species are
-//! CO, CO2, H2O, H2, CH4 (a stand-in for the whole volatile stream, tars
-//! included, research Q2) and N2; char is carbon (C(gr) thermodynamics,
-//! research Q4), so at the 500 °C reference the elements must close:
+//! Units are SI; fractions are mass fractions (kg/kg), heating values per kg
+//! dry. The volatile proxy (CO, CO2, H2O, H2, CH4, N2; research Q2) stands in
+//! for the whole stream, tars included; char is carbon (Q4), so at 500 °C:
 //! in = char yield (pure C) + volatiles x proxy + ash, to 0.01 kg/kg.
 
 use crate::elements;
@@ -154,37 +152,32 @@ impl Reaction {
     pub(crate) fn check(&self, service: Option<f64>) -> Result<(), String> {
         let e = self.elements;
         let v = self.volatiles;
-        // Finite first, every numeric field: comparisons written with `<`
-        // alone pass silently on NaN (a RON `NaN` in a volatile fraction or
-        // the ignition surface used to load clean), and range `contains`
-        // only guards the fields it is applied to. Sweep them all, then the
-        // range and ordering checks below run on values that cannot be NaN.
-        let labelled: [(&str, f64); 22] = [
-            ("composition carbon fraction", e.carbon),
-            ("composition hydrogen fraction", e.hydrogen),
-            ("composition oxygen fraction", e.oxygen),
-            ("composition nitrogen fraction", e.nitrogen),
-            ("composition ash fraction", e.ash),
-            ("volatiles co fraction", v.co),
-            ("volatiles co2 fraction", v.co2),
-            ("volatiles h2o fraction", v.h2o),
-            ("volatiles h2 fraction", v.h2),
-            ("volatiles ch4 fraction", v.ch4),
-            ("volatiles n2 fraction", v.n2),
-            ("higher heating value", self.higher_heating_value),
-            ("lower heating value", self.lower_heating_value),
-            ("heat of pyrolysis", self.heat_of_pyrolysis),
-            ("pyrolysis onset", self.pyrolysis_onset),
-            ("ignition surface", self.ignition_surface),
-            ("oxidation a", self.oxidation_a),
-            ("oxidation beta", self.oxidation_beta),
-            ("oxidation activation", self.oxidation_activation),
-            ("ash diffusivity", self.ash_diffusivity),
-            ("born moisture", self.born_moisture),
-            ("born char fraction", self.born_char),
-        ];
-        if let Some((what, _)) = labelled.iter().find(|(_, x)| !x.is_finite()) {
-            return Err(format!("{what} must be finite"));
+        // Finite first, every numeric field: `<`-only comparisons pass
+        // silently on NaN (a RON NaN in volatiles/ignition used to load
+        // clean). Sweep all, then range/ordering checks cannot see NaN.
+        let parts = [e.carbon, e.hydrogen, e.oxygen, e.nitrogen, e.ash];
+        let proxy = [v.co, v.co2, v.h2o, v.h2, v.ch4, v.n2];
+        if parts.iter().any(|x| !x.is_finite()) {
+            return Err("composition: an element fraction must be finite".into());
+        }
+        if proxy.iter().any(|x| !x.is_finite()) {
+            return Err("volatiles: a proxy fraction must be finite".into());
+        }
+        if !self.higher_heating_value.is_finite()
+            || !self.lower_heating_value.is_finite()
+            || !self.heat_of_pyrolysis.is_finite()
+            || !self.pyrolysis_onset.is_finite()
+            || !self.oxidation_a.is_finite()
+            || !self.oxidation_beta.is_finite()
+            || !self.oxidation_activation.is_finite()
+            || !self.ash_diffusivity.is_finite()
+            || !self.born_moisture.is_finite()
+            || !self.born_char.is_finite()
+        {
+            return Err("reaction: a numeric field must be finite".into());
+        }
+        if !self.ignition_surface.is_finite() {
+            return Err("ignition surface must be finite".into());
         }
         if service.is_some_and(|limit| !limit.is_finite()) {
             return Err("service limit must be finite".into());
@@ -196,14 +189,12 @@ impl Reaction {
         {
             return Err("yield: temperature or fraction must be finite".into());
         }
-        let parts = [e.carbon, e.hydrogen, e.oxygen, e.nitrogen, e.ash];
         if parts.iter().any(|x| !(0.0..=1.0).contains(x)) {
             return Err("composition: an element fraction outside [0, 1]".into());
         }
         if (parts.iter().sum::<f64>() - 1.0).abs() > 1e-6 {
             return Err("composition: element fractions must sum to 1".into());
         }
-        let proxy = [v.co, v.co2, v.h2o, v.h2, v.ch4, v.n2];
         if proxy.iter().any(|x| !(0.0..=1.0).contains(x))
             || (proxy.iter().sum::<f64>() - 1.0).abs() > 1e-6
         {
@@ -220,9 +211,6 @@ impl Reaction {
         }
         if self.lower_heating_value > self.higher_heating_value {
             return Err("lower heating value above the higher one".into());
-        }
-        if !self.heat_of_pyrolysis.is_finite() || !self.oxidation_beta.is_finite() {
-            return Err("reaction heats must be finite".into());
         }
         if !(self.oxidation_activation >= 0.0 && self.oxidation_activation.is_finite()) {
             return Err("oxidation activation must not be negative".into());
@@ -292,8 +280,7 @@ impl Refractory {
             || self.shock_gradient <= 0.0
         {
             return Err(
-                "refractory: service limit and shock gradient must be finite and positive"
-                    .into(),
+                "refractory: service limit and shock gradient must be finite and positive".into(),
             );
         }
         if let Some((at, growth)) = self.inversion

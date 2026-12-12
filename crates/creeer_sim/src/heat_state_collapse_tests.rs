@@ -207,16 +207,18 @@ fn syncing_a_one_node_lump_collapses_the_gradient_without_losing_enthalpy() {
 fn severing_a_thin_gradient_solid_keeps_mass_and_weighted_enthalpy() {
     let material = mat("charcoal_wood");
     let mut solid = thin_stem(&[(-0.6, 0.025), (0.0, 0.025), (0.6, 0.025)]);
-    assert!(!crate::heat_state::Lump::from_solid(
-        &solid,
-        &material,
-        AMBIENT,
-        AMBIENT,
-        101_325.0,
-        9.81,
-        AmbientLink::StillAir,
-    )
-    .two_node());
+    assert!(
+        !crate::heat_state::Lump::from_solid(
+            &solid,
+            &material,
+            AMBIENT,
+            AMBIENT,
+            101_325.0,
+            9.81,
+            AmbientLink::StillAir,
+        )
+        .two_node()
+    );
     let (mass, want) = (solid.mass(), weighted(&material, solid.mass(), &solid.heat));
     solid.apply(SolidCut::Sever { a: 0, b: 1 });
     let parts = solid.components(&material.law);

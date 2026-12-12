@@ -172,7 +172,6 @@ impl Material {
     pub fn diffusivity(&self, t: f64) -> f64 {
         self.conductivity.at(t) / self.heat_capacity(t)
     }
-
 }
 
 #[derive(Deserialize)]

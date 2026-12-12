@@ -211,13 +211,19 @@ fn shipped_rows_carry_one_decomposition_truth_and_no_charcoal_refractory() {
         );
     }
     let spruce = table.get("spruce_c24").expect("seasoned spruce");
-    assert!(spruce.decomposes.is_none(), "reaction onset is the one truth");
+    assert!(
+        spruce.decomposes.is_none(),
+        "reaction onset is the one truth"
+    );
     let onset = spruce
         .reaction
         .as_ref()
         .expect("spruce reaction")
         .pyrolysis_onset;
-    assert!((onset - (280.0 + C)).abs() < 1e-9, "280 degC onset: {onset}");
+    assert!(
+        (onset - (280.0 + C)).abs() < 1e-9,
+        "280 degC onset: {onset}"
+    );
 
     let charcoal = table.get("charcoal_wood").expect("charcoal row");
     assert!(charcoal.reaction.is_some(), "charcoal is a fuel");

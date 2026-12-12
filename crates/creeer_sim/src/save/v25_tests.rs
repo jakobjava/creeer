@@ -8,8 +8,8 @@ use super::tests::scene;
 use crate::heat_state::{SolidHeat, enthalpy_joules};
 use crate::solid::{FaceSurface, SolidBase, SolidBody};
 use creeer_materials::MaterialTable;
-use creeer_thermal::Enthalpy;
 use creeer_math::glam::DVec3;
+use creeer_thermal::Enthalpy;
 
 /// The heat state the fixture's part solid carries (a charcoal lump fresh
 /// from a warm bed: surface 900 K, core 500 K, stored moisture, carbonised).

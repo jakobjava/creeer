@@ -92,8 +92,7 @@ impl SolidHeat {
     /// core's enthalpy from every book that used it.
     pub fn enthalpy_mean_k(&self, material: &Material) -> f64 {
         let enthalpy = Enthalpy::new(&material.specific_heat, material.melting);
-        let guess =
-            SHELL_FRACTION * self.surface_k + (1.0 - SHELL_FRACTION) * self.core_k;
+        let guess = SHELL_FRACTION * self.surface_k + (1.0 - SHELL_FRACTION) * self.core_k;
         enthalpy.temperature(weighted_specific_enthalpy(&enthalpy, self), guess)
     }
 
@@ -221,8 +220,7 @@ impl Lump {
             // the solid's mass-weighted enthalpy (law 3: nothing invented).
             // `sync_into` then writes that one temperature to both fields —
             // the distribution is intentionally lost, the energy is not.
-            let guess =
-                SHELL_FRACTION * heat.surface_k + (1.0 - SHELL_FRACTION) * heat.core_k;
+            let guess = SHELL_FRACTION * heat.surface_k + (1.0 - SHELL_FRACTION) * heat.core_k;
             let collapsed =
                 enthalpy.temperature(weighted_specific_enthalpy(&enthalpy, heat), guess);
             (network.add_mass(mass, enthalpy, collapsed), None)
@@ -328,8 +326,7 @@ impl Lump {
 /// flag booked the surface temperature alone for thin solids and dropped
 /// the core — see `SolidHeat::enthalpy_mean_k`).
 fn weighted_specific_enthalpy(enthalpy: &Enthalpy, heat: &SolidHeat) -> f64 {
-    SHELL_FRACTION * enthalpy.at(heat.surface_k)
-        + (1.0 - SHELL_FRACTION) * enthalpy.at(heat.core_k)
+    SHELL_FRACTION * enthalpy.at(heat.surface_k) + (1.0 - SHELL_FRACTION) * enthalpy.at(heat.core_k)
 }
 
 /// Stored heat (J, from 20 degC) of `mass` kg of `material` in state `heat`:
