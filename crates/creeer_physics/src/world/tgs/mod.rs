@@ -11,7 +11,7 @@ mod struts;
 use super::Body;
 use super::contact::Contacts;
 use body::{TgsBody, point_inv_mass_mat, skew};
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 use std::collections::HashMap;
 
 /// Persistent cross-tick warm-start key: `(global_a, global_b_or_max, quantized_local_a)`.
@@ -37,6 +37,24 @@ const POS_SLOP: f64 = 5e-5;
 const POS_FACTOR: f64 = 0.7;
 /// Max positional shift per contact per sweep (m) for smooth depenetration of deep overlaps.
 const MAX_POS_CORR: f64 = 0.05;
+/// Velocity correction (m/s, rad/s) under which the velocity sweeps stop early:
+/// warm-started groups settle in a few sweeps instead of the full budget (a
+/// 156-body bonded crown ran all 64 iterations in all 4 substeps, 27 ms/tick
+/// measured; the residual after stopping is below sleep thresholds).
+const VEL_EPS: f64 = 1e-5;
+/// Position correction (m, rad) under which the projection sweeps stop early
+/// (residual penetration then stays ≪ 1 µm).
+const POS_EPS: f64 = 1e-7;
+
+/// Whether a projection sweep moved any body by less than [`POS_EPS`]
+/// (translation in metres, rotation in radians: twice the vector part of the
+/// relative quaternion).
+fn pos_converged(tb: &[TgsBody], prev_pos: &[DVec3], prev_rot: &[DQuat]) -> bool {
+    tb.iter().enumerate().all(|(i, b)| {
+        (b.pos - prev_pos[i]).length() < POS_EPS
+            && (b.rot * prev_rot[i].conjugate()).xyz().length() * 2.0 < POS_EPS
+    })
+}
 
 fn commit_bodies(bodies: &mut [&mut Body], tb: &[TgsBody]) {
     for (body, b) in bodies.iter_mut().zip(tb) {
@@ -137,6 +155,11 @@ pub(super) fn step(
 
     let vel_iters = VEL_ITERS.max(tb.len() * 2).min(64);
     let pos_iters = POS_ITERS.max(tb.len() / 2).min(16);
+    // Snapshots for the sweeps' convergence early-outs (reused every substep).
+    let mut prev_vel = vec![DVec3::ZERO; tb.len()];
+    let mut prev_ang = vec![DVec3::ZERO; tb.len()];
+    let mut prev_pos = vec![DVec3::ZERO; tb.len()];
+    let mut prev_rot = vec![DQuat::IDENTITY; tb.len()];
     for sub in 0..SUBSTEPS {
         let last_sub = sub + 1 == SUBSTEPS;
         for b in &mut tb {
@@ -162,6 +185,10 @@ pub(super) fn step(
             g.prepare_substep(sub, SUBSTEPS, h);
         }
         for iter in 0..vel_iters {
+            for (i, b) in tb.iter().enumerate() {
+                prev_vel[i] = b.vel;
+                prev_ang[i] = b.ang;
+            }
             for s in &mut struts {
                 s.solve_vel(&mut tb, h);
             }
@@ -179,6 +206,19 @@ pub(super) fn step(
             }
             for j in &mut jts {
                 j.solve_vel(&mut tb, h);
+            }
+            // Converged: the sweep moved nothing by more than the residual
+            // tolerance (after at least one block solve, so chains are tight).
+            if iter >= 4 {
+                let mut delta = 0.0f64;
+                for (i, b) in tb.iter().enumerate() {
+                    delta = delta
+                        .max((b.vel - prev_vel[i]).length())
+                        .max((b.ang - prev_ang[i]).length());
+                }
+                if delta < VEL_EPS {
+                    break;
+                }
             }
         }
         // One final normal-only pass so tilted-surface friction never leaves `vn < 0`.
@@ -245,6 +285,10 @@ pub(super) fn step(
             b.integrate_pose(h);
         }
         for _ in 0..pos_iters {
+            for (i, b) in tb.iter().enumerate() {
+                prev_pos[i] = b.pos;
+                prev_rot[i] = b.rot;
+            }
             for j in &jts {
                 j.solve_pos(&mut tb);
             }
@@ -254,14 +298,24 @@ pub(super) fn step(
             for b in &mut tb {
                 b.update_inertia();
             }
+            if pos_converged(&tb, &prev_pos, &prev_rot) {
+                break;
+            }
         }
         if !jts.is_empty() {
             for _ in 0..JOINT_POS_ITERS {
+                for (i, b) in tb.iter().enumerate() {
+                    prev_pos[i] = b.pos;
+                    prev_rot[i] = b.rot;
+                }
                 for j in &jts {
                     j.solve_pos(&mut tb);
                 }
                 for b in &mut tb {
                     b.update_inertia();
+                }
+                if pos_converged(&tb, &prev_pos, &prev_rot) {
+                    break;
                 }
             }
         }

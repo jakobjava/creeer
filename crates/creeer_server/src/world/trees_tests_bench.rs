@@ -45,11 +45,51 @@ fn crown_rest_measure() {
     };
     let mut times: Vec<f64> = Vec::with_capacity(1200);
     let mut asleep_at: Option<u64> = None;
+    // Per-tick physics profile deltas: the worst tick's composition is the
+    // landing-tick cost breakdown (detect vs solve vs turn redos). Needs the
+    // `profile` feature on creeer_physics (zeros without it).
+    let mut prof_tot = [0u64; creeer_physics::profile::SLOTS];
+    let mut worst_prof = [0u64; creeer_physics::profile::SLOTS];
+    let mut worst_ms = 0.0f64;
+    let mut worst_tick = 0u64;
+    let mut worst_contacts = 0usize;
+    let mut worst_awake = 0usize;
+    let mut prev_prof = creeer_physics::profile::take();
+    // Server-step sections (creeer_core scopes in `world::step`): physics slots
+    // alone left most of the wall tick unaccounted, so sum the frame totals too.
+    let _want = creeer_core::profile::want();
+    let mut clock = creeer_core::profile::clock(7);
+    let mut seen_frame = 0u64;
+    let mut scope_tot: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+    let mut frames_seen = 0u64;
     for tick in 0..1200u64 {
         let started = std::time::Instant::now();
         w.steer(ada, &AvatarInput::default());
         w.step();
-        times.push(started.elapsed().as_secs_f64() * 1e3);
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1e3;
+        times.push(elapsed_ms);
+        // `take` drains the counters, so this tick's delta is the take itself.
+        let delta = creeer_physics::profile::take();
+        for i in 0..creeer_physics::profile::SLOTS {
+            prof_tot[i] += delta[i];
+        }
+        let _ = prev_prof;
+        if elapsed_ms > worst_ms {
+            worst_ms = elapsed_ms;
+            worst_prof = delta;
+            worst_tick = tick + 1;
+            worst_contacts = w.world.contacts.len();
+            worst_awake = w.world.bodies.len() - w.world.sleeping();
+        }
+        if let Some(clock) = clock.as_mut() {
+            clock.end_tick(tick);
+        }
+        for frame in creeer_core::profile::frames_since(&mut seen_frame) {
+            frames_seen += 1;
+            for (name, ns) in frame.totals() {
+                *scope_tot.entry(name.to_owned()).or_default() += ns;
+            }
+        }
         if tick % 120 == 119 {
             let ids = crown_ids(&w);
             let asleep = ids
@@ -103,4 +143,41 @@ fn crown_rest_measure() {
         asleep_at.map_or(-1.0, |t| t as f64 / 60.0),
         w.world.bodies.len()
     );
+    // Worst tick composition and mean-per-tick profile (ns slots as ms/tick,
+    // count slots raw/tick), largest first.
+    let show = |label: &str, vals: [u64; creeer_physics::profile::SLOTS], div: f64| {
+        let mut rows: Vec<(u64, &str, bool)> = creeer_physics::profile::NAMES
+            .iter()
+            .enumerate()
+            .map(|(i, (slot, name))| (vals[i], *name, creeer_physics::profile::is_count(*slot)))
+            .filter(|(v, _, _)| *v > 0)
+            .collect();
+        rows.sort_by(|a, b| b.0.cmp(&a.0));
+        println!("{label}:");
+        for (v, name, count) in rows.iter().take(12) {
+            if *count {
+                #[allow(clippy::cast_precision_loss)]
+                let per = *v as f64 / div;
+                println!("  {name}: {per:.1} /tick");
+            } else {
+                #[allow(clippy::cast_precision_loss)]
+                let per_tick = *v as f64 / div / 1e6;
+                println!("  {name}: {per_tick:.3} ms/tick");
+            }
+        }
+    };
+    println!(
+        "WORSTTICK tick {worst_tick} {:.2} ms contacts {worst_contacts} awake {worst_awake}",
+        worst_ms
+    );
+    show("worst tick profile", worst_prof, 1.0);
+    show("mean over 1200 ticks", prof_tot, 1200.0);
+    println!("server scopes over {frames_seen} frames (ms/tick):");
+    let mut scopes: Vec<(u64, &String)> = scope_tot.iter().map(|(k, v)| (*v, k)).collect();
+    scopes.sort_by(|a, b| b.0.cmp(&a.0));
+    for (ns, name) in scopes {
+        #[allow(clippy::cast_precision_loss)]
+        let per = ns as f64 / frames_seen.max(1) as f64 / 1e6;
+        println!("  {name}: {per:.3}");
+    }
 }
