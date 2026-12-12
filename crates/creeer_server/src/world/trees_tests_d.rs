@@ -58,7 +58,7 @@ pub(super) fn stage_at(
         .map(|k| {
             #[allow(clippy::cast_precision_loss)]
             let a = k as f64 * std::f64::consts::FRAC_PI_4;
-            (east * a.cos() + north * a.sin())
+            (east * creeer_math::det::cos(a) + north * creeer_math::det::sin(a))
                 .reject_from(axis0.normalize())
                 .normalize_or(east)
         })

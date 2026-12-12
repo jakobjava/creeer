@@ -172,8 +172,9 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     );
 
     // Stump (standing-frame solid, unshifted) and butt (stem solid, recentered by the
-    // fall's commit: recover its shift from the pith's first point, the standing
-    // solid's first pith point at z = 0 on the centreline).
+    // fall: recover its shift from the piths' first points — the stump's pith is the
+    // standing solid's own, the butt's is that pith shifted by the recentring. The
+    // standing solid starts below ground now, so its first point is not at z = 0.)
     let stump = w
         .solids
         .standing
@@ -188,7 +189,7 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
         .map(|(id, _)| id)
         .expect("the falling stem solid");
     let butt = w.solids.bodies[&stem_id].clone();
-    let shift = tree.centreline_at(0.0) - butt.pith[0];
+    let shift = stump.pith[0] - butt.pith[0];
     // The notch side in tree frame: world east turned back through the leaned frame.
     let species = &w.forest().unwrap().species[usize::from(t.species)];
     let leaned =

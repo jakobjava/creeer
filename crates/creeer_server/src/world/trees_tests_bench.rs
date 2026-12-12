@@ -54,7 +54,7 @@ fn crown_rest_measure() {
     let mut worst_tick = 0u64;
     let mut worst_contacts = 0usize;
     let mut worst_awake = 0usize;
-    let mut prev_prof = creeer_physics::profile::take();
+    let _ = creeer_physics::profile::take(); // drain the felling phase's counters
     // Server-step sections (creeer_core scopes in `world::step`): physics slots
     // alone left most of the wall tick unaccounted, so sum the frame totals too.
     let _want = creeer_core::profile::want();
@@ -73,7 +73,6 @@ fn crown_rest_measure() {
         for i in 0..creeer_physics::profile::SLOTS {
             prof_tot[i] += delta[i];
         }
-        let _ = prev_prof;
         if elapsed_ms > worst_ms {
             worst_ms = elapsed_ms;
             worst_prof = delta;
@@ -152,7 +151,7 @@ fn crown_rest_measure() {
             .map(|(i, (slot, name))| (vals[i], *name, creeer_physics::profile::is_count(*slot)))
             .filter(|(v, _, _)| *v > 0)
             .collect();
-        rows.sort_by(|a, b| b.0.cmp(&a.0));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.0));
         println!("{label}:");
         for (v, name, count) in rows.iter().take(12) {
             if *count {
@@ -174,7 +173,7 @@ fn crown_rest_measure() {
     show("mean over 1200 ticks", prof_tot, 1200.0);
     println!("server scopes over {frames_seen} frames (ms/tick):");
     let mut scopes: Vec<(u64, &String)> = scope_tot.iter().map(|(k, v)| (*v, k)).collect();
-    scopes.sort_by(|a, b| b.0.cmp(&a.0));
+    scopes.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (ns, name) in scopes {
         #[allow(clippy::cast_precision_loss)]
         let per = ns as f64 / frames_seen.max(1) as f64 / 1e6;

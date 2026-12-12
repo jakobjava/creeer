@@ -54,6 +54,12 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     );
     // An overload no junction carries: sustained, it tears in half a second of ticks,
     // laying the branch's foliage where it hangs.
+    let bonds_before: Vec<(EntityId, f64)> = w
+        .solids
+        .bonds
+        .iter()
+        .map(|b| (b.branch, b.foliage_kg))
+        .collect();
     {
         let s = &mut w.world.bodies[branch_idx].structure;
         let up = s.position[0].normalize();
@@ -70,9 +76,18 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
         "the bond held under a 200x overload"
     );
     let laid_kg = laid_mass(&w) - laid_before;
+    // The 200x load tears through the stem: a neighbour bond may go with the
+    // target (measured: exactly the severed bonds' foliage_sum, to 1e-9). The
+    // ledger is what must close: every severed bond lays exactly its foliage.
+    let severed_kg: f64 = bonds_before
+        .iter()
+        .filter(|(branch, _)| !w.solids.bonds.iter().any(|b| b.branch == *branch))
+        .map(|(_, kg)| *kg)
+        .sum();
     assert!(
-        (laid_kg - bond.foliage_kg).abs() < 1e-9 * bond.foliage_kg.max(1.0),
-        "foliage laid on severance {laid_kg} kg vs the bond's {} kg",
+        (laid_kg - severed_kg).abs() < 1e-9 * severed_kg.max(1.0),
+        "foliage laid on severance {laid_kg} kg vs severed bonds {severed_kg} kg \
+         (target bond {})",
         bond.foliage_kg
     );
 }

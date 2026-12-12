@@ -129,9 +129,11 @@ fn felling(play: &Play, k: usize, t: &Standing, me: DVec3, mine: bool) -> Act {
 
 /// To the felled trunk `id`, and a blow on its middle every cycle.
 fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, mine: bool) -> Act {
-    // Aim at the trunk's middle as drawn: its skeleton centreline at mid-span (the hull
-    // bows away from the straight axis a vertical ray through the body centre can miss).
-    let there = {
+    // The trunk's pith points nearest the player first: walking to mid-span ends
+    // against the trunk's side metres short (the prediction walks through where
+    // the server stops), and the nearest point may be the thin tip end, whose
+    // drawn radius the eye ray can miss while the trunk settles (measured).
+    let near: Vec<DVec3> = {
         let w = &play.server.world;
         let Some(i) = w.index(id) else {
             return Act::default();
@@ -140,16 +142,19 @@ fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, m
             return Act::default();
         };
         let s = &w.world.bodies[i].structure;
-        // The pith point nearest the player: walking to mid-span ends against the
-        // trunk's side metres short (the prediction walks through where the server stops).
-        pith.iter()
+        let mut pts: Vec<DVec3> = pith
+            .iter()
             .map(|p| s.position[0] + s.orientation[0] * *p)
-            .min_by(|a, b| {
-                (a - me)
-                    .length_squared()
-                    .total_cmp(&(b - me).length_squared())
-            })
-            .expect("span sampled")
+            .collect();
+        pts.sort_by(|a, b| {
+            (a - me)
+                .length_squared()
+                .total_cmp(&(b - me).length_squared())
+        });
+        pts
+    };
+    let Some(&there) = near.first() else {
+        return Act::default();
     };
     // Stand beside the trunk at its middle (walking at the axis point itself ends against
     // the trunk's side metres short, the prediction walking through where the server stops).
@@ -159,24 +164,23 @@ fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, m
     let mut act = Act::walk(towards(me, there + side0 * 1.3, 0.25));
     if mine && apart(me, there) < 1.6 {
         let client = play.client(k);
-        // Aim horizontally at the centreline point from the avatar's side: a vertical ray
-        // runs along a trunk leaning on its stump, never meeting its side. Aimed from the
-        // server's place this can miss the drawn trunk outright while it settles (its
-        // interpolated pose lags by the snapshot buffer), so where that ray does not land
-        // on this part, aim from above the part as drawn, work.rs's way.
-        let side = (there - me)
-            .reject_from(me.normalize())
-            .normalize_or(DVec3::X);
-        let landed = client
-            .aim(there + side * 2.5, -side, 5.0)
-            .filter(|a| a.body == Some(id))
-            .or_else(|| {
-                let drawn = client.poses().get(&id).map(|p| p.position)?;
-                let up = drawn.normalize();
-                client
-                    .aim(drawn + up * 3.0, -up, 5.0)
-                    .filter(|a| a.body == Some(id))
-            });
+        // Aim from the player's eye at the trunk, scanning the nearest pith
+        // points as a player's crosshair would: the point lands beside her,
+        // inside reach. (Aiming from a point beyond the trunk, or down at its
+        // centre from above, lands metres along the stem where she cannot
+        // reach — measured refused at 4.9 m from the hands; and crown branches
+        // lying over the stem occlude a centre aim but not the surface facing
+        // her at some point along it.)
+        let up = me.normalize();
+        let eye = creeer_sim::reach::eye(me, up);
+        let landed = near
+            .iter()
+            .take(12)
+            .filter_map(|p| {
+                let dir = (*p - eye).normalize_or(DVec3::X);
+                client.aim(eye, dir, 5.0)
+            })
+            .find(|a| a.body == Some(id));
         if let Some(a) = landed {
             act.commands.push(client.strike_command(a));
         }
