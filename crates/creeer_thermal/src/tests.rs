@@ -354,3 +354,39 @@ fn linear_island_one_solve() {
     }
     assert_eq!(factorisations, 1);
 }
+
+/// The solid fraction against enthalpy (G3.2 S1): all solid below the melting
+/// interval, all liquid above it, and a share falling linearly with the
+/// enthalpy through it; a material that never melts stays solid.
+#[test]
+fn fraction_solid_is_linear_through_the_melting_interval() {
+    let melting =
+        creeer_materials::Melting {
+            solidus: 1103.15,
+            liquidus: 1273.15,
+            latent_heat: 170_000.0,
+        };
+    let h = Enthalpy::new(&const_cp_curve(385.0), Some(melting));
+    let (lo, hi) = h.melting().expect("it melts");
+    assert_eq!(h.fraction_solid(h.at(lo - 50.0)), 1.0);
+    assert_eq!(h.fraction_solid(h.at(hi + 50.0)), 0.0);
+    // Halfway through the interval's enthalpy, half solid.
+    let mid = 0.5 * (h.at(lo) + h.at(hi));
+    assert!((h.fraction_solid(mid) - 0.5).abs() < 1e-12);
+    // Monotone falling through the interval.
+    let mut prev = 1.0;
+    for k in 0..=20 {
+        let f = h.fraction_solid(h.at(lo + (hi - lo) * f64::from(k) / 20.0));
+        assert!(f <= prev && (0.0..=1.0).contains(&f), "{f}");
+        prev = f;
+    }
+    assert_eq!(prev, 0.0);
+    // No melting: solid at any enthalpy.
+    let dry = Enthalpy::constant(500.0);
+    assert_eq!(dry.fraction_solid(1.0e9), 1.0);
+    assert_eq!(dry.fraction_solid(-1.0e9), 1.0);
+}
+
+fn const_cp_curve(cp: f64) -> creeer_materials::Curve {
+    creeer_materials::Curve::constant(cp)
+}

@@ -154,4 +154,26 @@ impl Enthalpy {
     pub fn melting(&self) -> Option<(f64, f64)> {
         self.melt.map(|(lo, hi, _)| (lo, hi))
     }
+
+    /// The solid fraction at a specific enthalpy (J/kg): 1 below the melting
+    /// interval, 0 above it, and linear in the enthalpy between the interval's
+    /// end enthalpies (the interval's sensible heat rides along, so the share
+    /// is of the whole enthalpy rise, not of the latent heat alone). A material
+    /// that never melts is solid at every enthalpy. This is the v1 shape: the
+    /// latent heat is spread evenly over the interval, as [`Self::at`] spreads
+    /// it; a dendrite-arm (Scheil/lever-rule) shape is a later refinement.
+    pub fn fraction_solid(&self, specific_enthalpy_j_per_kg: f64) -> f64 {
+        let Some((lo, hi, _)) = self.melt else {
+            return 1.0;
+        };
+        let (h_lo, h_hi) = (self.at(lo), self.at(hi));
+        if h_hi <= h_lo {
+            return if specific_enthalpy_j_per_kg < h_lo {
+                1.0
+            } else {
+                0.0
+            };
+        }
+        ((h_hi - specific_enthalpy_j_per_kg) / (h_hi - h_lo)).clamp(0.0, 1.0)
+    }
 }
