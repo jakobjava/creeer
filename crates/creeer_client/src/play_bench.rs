@@ -1,4 +1,4 @@
-//! `creeer_client --play-bench <knap|fell|bridge|aim> [--seconds <s>] [--each-second] [--gate]`
+//! `creeer_client --play-bench <knap|fell|bridge|aim|cog> [--seconds <s>] [--each-second] [--gate]`
 //! (2026-10-28): a singleplayer game as the window plays it, headless, its frames timed phase
 //! by phase. The server is hosted on its own thread in real time (`host.rs`); each frame does
 //! what `app/planet.rs` does while walking (the session's ticks and its prediction, the player's
@@ -13,6 +13,9 @@
 //! - `bridge` (G2.11 A5, ADR-0043): the bridge site with its footbridge built and nailed
 //!   (`creeer_server::client::bridge_bench`), in first person: among the spare timber, a handrail
 //!   post taken, carried before the eyes to the bridge's near end, held there, put down.
+//! - `cog` (G3.1 phase 2): the cog bench staged (`creeer_server::play::cog`: nailed bench,
+//!   gear blank against the hook, holdfast jammed past it), the player standing at its front
+//!   looking at the clamped blank, ready for hand work;
 //! - `aim` (2026-12-11): *lumberjack*'s feller in first person with the steel axe held, the
 //!   crosshair's target computed every frame, the real aimed-hold update
 //!   (`holding.update_with_draft`) each frame and the solids (the notched stem, then its parts)
@@ -65,10 +68,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             "fell" => 45.0,
             "aim" => 30.0,
             "bridge" => 40.0,
+            "cog" => 20.0,
             _ => 16.0,
         });
     let data = crate::content::data();
     let terrain = creeer_server::world::load_terrain(&data, crate::planet_net::PLANET)?;
+    let mut cog_site = None;
     let (world, mut builder) = match what.as_str() {
         "bridge" => {
             let (world, site) = creeer_server::client::bridge_bench::site(terrain);
@@ -76,6 +81,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 world,
                 Some(creeer_server::client::bridge_bench::Builder::new(site)),
             )
+        }
+        "cog" => {
+            let (world, site) = creeer_server::play::cog::cog_world(terrain);
+            cog_site = Some(site);
+            (world, None)
         }
         "knap" | "fell" | "aim" => {
             let name = if what == "knap" {
@@ -90,7 +100,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             (world, None)
         }
         other => {
-            return Err(format!("no play bench `{other}` (knap, fell, bridge, aim)").into());
+            return Err(format!("no play bench `{other}` (knap, fell, bridge, aim, cog)").into());
         }
     };
     let mut view = PlanetView::hosting(world)?;
@@ -102,6 +112,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut lighting = Lighting::default();
     let mut camera = view.orbit_camera();
     let mut player = crate::play_scripts::Player::default();
+    player.bench = cog_site.as_ref().map(|s| (s.ground, s.east, s.north));
     let mut times: Vec<[f64; 7]> = Vec::new();
     let mut gpu = crate::gpu_passes::GpuPasses::default();
     let mut drawn: Vec<(f64, usize)> = Vec::new();
@@ -153,6 +164,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                         }
                         (walk, look)
                     }
+                    (None, "cog") => crate::play_scripts::cog(&mut view, &mut player, me),
                     (None, _) => crate::play_scripts::knap(&mut view, &mut player, me),
                 }
             }

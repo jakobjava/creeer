@@ -18,6 +18,8 @@ pub(crate) struct Player {
     holding: bool,
     /// The tree it fells.
     tree: Option<u64>,
+    /// The cog bench's ground and level ways (east, north), when staged.
+    pub(crate) bench: Option<(DVec3, DVec3, DVec3)>,
 }
 
 /// A walk along the ground from `from` towards `to`, stopping `near` m from it (m/s).
@@ -89,6 +91,19 @@ pub(crate) fn knap(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
         p.struck = p.t;
     }
     (walk, centre)
+}
+
+/// The bench player's walk and look this frame: to the bench's front
+/// (south) side, facing the clamped blank on its top.
+pub(crate) fn cog(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3) {
+    let _ = view;
+    let up = me.normalize();
+    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let (ground, east, north) = p.bench.unwrap_or((me - up * 0.9, east, north));
+    let stand = ground - north * 0.85 + up * (me - ground).dot(up);
+    let look = ground - north * 0.08 + up * 0.94;
+    let _ = east;
+    (towards(me, stand, 0.12), look)
 }
 
 /// What the feller does this frame.
