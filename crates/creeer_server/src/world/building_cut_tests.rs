@@ -8,7 +8,9 @@
 use super::building_tests::{centre, wait};
 use super::tests::world;
 use super::*;
+use creeer_materials::MaterialTable;
 use creeer_math::glam::{DVec2, DVec3};
+use creeer_sim::heat_state::{SolidHeat, enthalpy_joules};
 use creeer_sim::items::{Form, Item, Piece};
 
 /// A 150x50 mm spruce board, 2 m long, made a built member where it lies.
@@ -359,4 +361,32 @@ fn a_built_board_is_sawn_through_where_aimed() {
         wait(&mut w, ada, 2);
     }
     assert!(strokes <= 10, "sawn through in {strokes} strokes");
+}
+
+#[test]
+fn severing_a_built_part_keeps_its_heat_state() {
+    // FIX FIRST round 2 item 1: heat is intensive, so both fragments inherit it.
+    let mut heat = SolidHeat::uniform(900.0);
+    heat.core_k = 500.0;
+    heat.moisture_dry = 0.30;
+    heat.charred = 0.20;
+    let parent = super::building_cut_review_tests::three_ring_stem(heat);
+    let row = MaterialTable::reference()
+        .get("spruce_green")
+        .unwrap()
+        .clone();
+    let (mass, energy) = (parent.mass(), enthalpy_joules(&row, parent.mass(), &heat));
+    let (left, right) = super::building_cut::split_solid_at(&parent, 0.0).expect("both sides");
+    assert_eq!(left.heat, heat, "left fragment keeps the heat state");
+    assert_eq!(right.heat, heat, "right fragment keeps the heat state");
+    let booked = enthalpy_joules(&row, left.mass(), &left.heat)
+        + enthalpy_joules(&row, right.mass(), &right.heat);
+    assert!(
+        (left.mass() + right.mass() - mass).abs() <= 1e-9 * mass,
+        "mass {mass}"
+    );
+    assert!(
+        (booked - energy).abs() <= 1e-9 * energy.abs().max(1.0),
+        "enthalpy {energy} -> {booked}"
+    );
 }

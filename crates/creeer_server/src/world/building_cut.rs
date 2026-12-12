@@ -63,7 +63,7 @@ pub(super) fn part_chain(s: &Structure, elements: &[usize]) -> Vec<Link> {
 /// Two solids whose cells are `solid`'s split at local station `gap` (m):
 /// each cell goes whole to the side its centroid stands on, so mass is
 /// conserved exactly. `None` where a side has no cells.
-fn split_solid_at(solid: &SolidBody, gap: f64) -> Option<(SolidBody, SolidBody)> {
+pub(super) fn split_solid_at(solid: &SolidBody, gap: f64) -> Option<(SolidBody, SolidBody)> {
     let (mut left, mut right) = (Vec::new(), Vec::new());
     for cell in solid.cells().iter() {
         if cell.centroid.z < gap {
@@ -79,6 +79,7 @@ fn split_solid_at(solid: &SolidBody, gap: f64) -> Option<(SolidBody, SolidBody)>
         let mut frag =
             SolidBody::from_cells(cells, solid.material.clone(), solid.density, solid.grain);
         frag.pith = solid.pith.clone();
+        frag.heat = solid.heat;
         frag
     };
     Some((one(left), one(right)))
