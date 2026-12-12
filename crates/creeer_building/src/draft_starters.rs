@@ -80,6 +80,12 @@ impl Folio {
         }
     }
 
+    /// Built-in starter Folio for G3.1 phase 2: a nailed workbench (top slabs with dog-hole
+    /// gaps at 0.90 m, bearers, legs, stretchers and a front hook batten; `bench.rs`).
+    pub fn starter_bench() -> Self {
+        crate::bench::folio()
+    }
+
     /// Built-in starter Folio for G3.1: a timber A-frame windmill & winch gantry tower
     /// (`Front Frame`, `Rear Frame`, `Top Crossbeams`).
     pub fn starter_windmill_tower() -> Self {
