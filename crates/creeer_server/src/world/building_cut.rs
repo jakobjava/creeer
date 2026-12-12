@@ -144,7 +144,18 @@ impl ServerWorld {
             .copied()
             .filter(|&el| el != e_sev && mid_of(el) >= rel_gap)
             .collect();
-        if left_el.is_empty() || (right_el.is_empty() && solid_severed) {
+        // Breaking the element (the solid-severed path) drops it from both
+        // pieces: only where each side still has elements of its own does
+        // that leave both pieces whole. At a node (or a part end) the cut
+        // is made inside the neighbouring element instead (`cut_at`).
+        let break_it = solid_severed
+            && old_elements
+                .iter()
+                .any(|&el| el != e_sev && mid_of(el) < rel_gap)
+            && old_elements
+                .iter()
+                .any(|&el| el != e_sev && mid_of(el) >= rel_gap);
+        if left_el.is_empty() {
             return false;
         }
         // The right sub-part's chain starts at its first element's start
@@ -163,7 +174,7 @@ impl ServerWorld {
             part
         };
         let body = &mut self.world.bodies[i];
-        if solid_severed {
+        if break_it {
             // The solid came apart itself: break the element (no `cut_at`
             // on top of it, D1); pieces come apart next step.
             body.structure.sever(e_sev);

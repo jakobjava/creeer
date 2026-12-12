@@ -244,6 +244,8 @@ mod apart;
 mod boot;
 mod building;
 mod building_cut;
+#[cfg(test)]
+mod building_cut_tests;
 mod building_part_solid;
 mod building_parts;
 mod building_section;

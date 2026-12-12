@@ -107,7 +107,11 @@ impl ServerWorld {
         }
         let i = self.index(id)?;
         // The member nearest the aimed point, as it was found before
-        // (verbatim: the same element and station the counter used).
+        // (verbatim: the same element the counter used, distance to the
+        // clamped station). The station itself is the aimed point's own
+        // projection (`t_raw` in [0,1]): a wedge's apex is a line, so the
+        // re-slice must sample where the blow actually lands, not 5% of
+        // an element short of it at a node.
         let (e, t) = {
             let s = &self.world.bodies[i].structure;
             (0..s.element_count())
@@ -115,8 +119,9 @@ impl ServerWorld {
                 .map(|(e, a, b)| {
                     let (pa, pb) = (s.position[a], s.position[b]);
                     let d = pb - pa;
-                    let t = ((at - pa).dot(d) / d.length_squared()).clamp(0.05, 0.95);
-                    (e, t, (pa + d * t - at).length())
+                    let t_raw = (at - pa).dot(d) / d.length_squared();
+                    let t = t_raw.clamp(0.05, 0.95);
+                    (e, t_raw.clamp(0.0, 1.0), (pa + d * t - at).length())
                 })
                 .min_by(|x, y| x.2.total_cmp(&y.2))
                 .map(|(e, t, _)| (e, t))?
@@ -224,7 +229,10 @@ impl ServerWorld {
             let mut spent_at: Option<f64> = None;
             for l in &chain {
                 let mut best: Option<(f64, f64, Option<creeer_sim::solid::CrossSection>)> = None;
-                for cand in [0.5 * (l.s0 + l.s1), s_hit.clamp(l.s0, l.s1)] {
+                for cand in [
+                    0.5 * (l.s0 + l.s1),
+                    (hit.point.z - origin_z).clamp(l.s0, l.s1),
+                ] {
                     let z = origin_z + cand;
                     let cs = part.solid.slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z);
                     let area = cs.as_ref().map_or(0.0, |c| c.area);
@@ -246,7 +254,7 @@ impl ServerWorld {
             }
             (writes, spent_at)
         };
-        let gap = if severed { Some(at_local.z) } else { spent_at };
+        let gap = if severed { Some(hit.point.z) } else { spent_at };
         if let Some(gap_z) = gap
             && self.sever_part_at(id, i, p, &chain, gap_z, origin_z, severed, &cells_after)
         {

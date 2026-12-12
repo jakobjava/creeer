@@ -170,3 +170,132 @@ fn clip_half(polygon: &[DVec2], n: DVec2, d: f64) -> Vec<DVec2> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::building_part_solid::PartSolid;
+    use super::*;
+    use creeer_building::assembly::{Motion, Part, Profile};
+    use creeer_math::glam::DVec3;
+    use creeer_physics::structure::{Material, Section};
+
+    #[test]
+    fn a_virgin_board_slices_to_its_analytic_section() {
+        let part_def = Part {
+            start: DVec3::ZERO,
+            end: DVec3::X * 2.0,
+            up: DVec3::Y,
+            profile: Profile::Board {
+                width: 0.15,
+                depth: 0.05,
+            },
+            material: Material::from(
+                creeer_materials::MaterialTable::reference()
+                    .get("spruce_green")
+                    .expect("shipped")
+                    .structural(293.15),
+            ),
+            motion: Motion {
+                centre: DVec3::ZERO,
+                velocity: DVec3::ZERO,
+                spin: DVec3::ZERO,
+            },
+        };
+        let part = PartSolid::born(&part_def, "spruce_green", 800.0, vec![0, 1]);
+        let cs = part
+            .solid
+            .slice_section(DVec3::new(0.0, 0.0, 1.0), DVec3::Z)
+            .expect("a slice");
+        let got = section_from_cross(&cs, &part.virgin_at(1.0));
+        let want = Section::rectangle(0.15, 0.05);
+        let rel = |a: f64, b: f64| (a / b - 1.0).abs();
+        assert!(
+            rel(got.area, want.area) < 1e-9,
+            "area {} vs {}",
+            got.area,
+            want.area
+        );
+        assert!(
+            rel(got.i_y, want.i_y) < 1e-9,
+            "i_y {} vs {}",
+            got.i_y,
+            want.i_y
+        );
+        assert!(
+            rel(got.i_z, want.i_z) < 1e-9,
+            "i_z {} vs {}",
+            got.i_z,
+            want.i_z
+        );
+        assert!(
+            rel(got.plastic_modulus[0], want.plastic_modulus[0]) < 1e-9,
+            "plastic y {} vs {}",
+            got.plastic_modulus[0],
+            want.plastic_modulus[0]
+        );
+        assert!(
+            rel(got.plastic_modulus[1], want.plastic_modulus[1]) < 1e-9,
+            "plastic z {} vs {}",
+            got.plastic_modulus[1],
+            want.plastic_modulus[1]
+        );
+        assert!(rel(got.extent[0], want.extent[0]) < 1e-9);
+        assert!(rel(got.extent[1], want.extent[1]) < 1e-9);
+    }
+
+    #[test]
+    fn a_virgin_round_part_slices_to_its_polygon_section() {
+        let part_def = Part {
+            start: DVec3::ZERO,
+            end: DVec3::X * 2.0,
+            up: DVec3::Y,
+            profile: Profile::Round {
+                start: 0.1,
+                end: 0.1,
+            },
+            material: Material::from(
+                creeer_materials::MaterialTable::reference()
+                    .get("spruce_green")
+                    .expect("shipped")
+                    .structural(293.15),
+            ),
+            motion: Motion {
+                centre: DVec3::ZERO,
+                velocity: DVec3::ZERO,
+                spin: DVec3::ZERO,
+            },
+        };
+        let part = PartSolid::born(&part_def, "spruce_green", 800.0, vec![0]);
+        let cs = part
+            .solid
+            .slice_section(DVec3::new(0.0, 0.0, 1.0), DVec3::Z)
+            .expect("a slice");
+        let got = section_from_cross(&cs, &part.virgin_at(1.0));
+        let want = Section::solid_round(0.1);
+        let rel = |a: f64, b: f64| (a / b - 1.0).abs();
+        // The stem polygon is area-exact at any side count, so the area is the
+        // circle's; its second moment is the regular polygon's, the circle's
+        // times x(2+cos x)/(3 sin x) with x = 2*pi/20 (derived in the ADR).
+        assert!(
+            rel(got.area, want.area) < 1e-9,
+            "area {} vs {}",
+            got.area,
+            want.area
+        );
+        let x = std::f64::consts::TAU / 20.0;
+        let ratio = x * (2.0 + creeer_math::det::cos(x)) / (3.0 * creeer_math::det::sin(x));
+        assert!(
+            rel(got.i_y, want.i_y * ratio) < 1e-9,
+            "i_y {} vs {} (polygon ratio {ratio})",
+            got.i_y,
+            want.i_y
+        );
+        assert!(rel(got.i_z, want.i_y * ratio) < 1e-9);
+        assert!(
+            rel(got.plastic_modulus[0], want.plastic_modulus[0]) < 0.02,
+            "plastic {} vs {}",
+            got.plastic_modulus[0],
+            want.plastic_modulus[0]
+        );
+    }
+}
