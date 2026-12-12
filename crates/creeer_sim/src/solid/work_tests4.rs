@@ -28,7 +28,13 @@ fn seasoned_spruce_cutting_energies_follow_adr0048_across_scaling() {
     // 113 / 28, birch 1.9 -> 63 / 16); seasoned spruce C24 (across 2.5 MPa)
     // must follow the same law instead of carrying independent estimates.
     // Tolerance covers the whole-MJ/m³ rounding of the RON rows.
-    for id in ["spruce_c24", "spruce_green", "pine_green", "birch_green", "oak_green"] {
+    for id in [
+        "spruce_c24",
+        "spruce_green",
+        "pine_green",
+        "birch_green",
+        "oak_green",
+    ] {
         let law = wood_law(id);
         let expect_saw = (100.0 / 3.0) * law.f_c_perp;
         let expect_bore = 8.3 * law.f_c_perp;
@@ -108,5 +114,8 @@ fn cog_slab_saw_and_bore_energies_are_in_the_measured_bands() {
         oak.u_saw / 1.0e6
     );
     let bore_ratio = oak.u_bore / wood_law("spruce_green").u_bore;
-    assert!((1.5..=2.3).contains(&bore_ratio), "oak/spruce u_bore {bore_ratio}");
+    assert!(
+        (1.5..=2.3).contains(&bore_ratio),
+        "oak/spruce u_bore {bore_ratio}"
+    );
 }
