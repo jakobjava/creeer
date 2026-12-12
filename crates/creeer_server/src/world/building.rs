@@ -43,10 +43,11 @@ pub(super) struct Building {
     pub(super) materials: Option<MaterialTable>,
     /// Each built structure: what it is made of.
     pub(super) built: BTreeMap<EntityId, Built>,
+    /// Each built structure's part solids (W3-10): the truth its members
+    /// are cut on, one per part.
+    pub(super) part_solids: BTreeMap<EntityId, Vec<super::building_part_solid::PartSolid>>,
     /// Fastenings under way, by the player at work.
     pub(super) under_way: BTreeMap<EntityId, UnderWay>,
-    /// Cuts into built members (G2.6): by structure and element, the wood taken out (m³).
-    pub(super) cuts: BTreeMap<(EntityId, usize), f64>,
     /// How a player drives nails (`data/hammering.ron`'s first), the nails being driven (by
     /// player: begun at which tick, how many blows), and the blows landed not yet told (G2.11).
     pub(super) hammering: Option<creeer_building::hammering::Hammering>,

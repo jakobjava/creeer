@@ -49,6 +49,7 @@ mod lbfgs;
 #[cfg(test)]
 mod ltb_tests;
 mod mass;
+mod member_section;
 mod minimise;
 pub mod nails;
 #[cfg(test)]

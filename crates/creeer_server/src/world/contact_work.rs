@@ -81,13 +81,17 @@ impl ServerWorld {
         (energy, impulse, locked): (f64, f64, &LockedHead),
     ) -> Option<f64> {
         // Hand strikes only: a crowned felled part (limb/buck preserving
-        // crown biomass) and a built member (cut cleanly) pre-empt the
+        // crown biomass) and a built member (re-sliced) pre-empt the
         // generic path; clean logs become solids below.
         if let Some(by) = by {
             if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, locked)) {
                 return Some(vol);
             }
-            if let Some(vol) = self.cut_member(by, id, at, (energy, locked)) {
+            // A built FEA member: contact work on its part solid (its
+            // truth), sections re-sliced from there (W3-10).
+            if let Some(vol) =
+                self.strike_built_member(by, id, (at, way), (energy, impulse, locked))
+            {
                 return Some(vol);
             }
         }

@@ -1,5 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 24** (W3-10 `beam-cut`): as 23, plus `SOLI` trails each built
+//! structure's part solids (their current shapes, element lists and virgin
+//! profiles, ADR-0046 addendum), so a notched built member comes back with
+//! its notch. Older saves carry no part solids: their built members
+//! rebuild virgin part solids at load from their saved elements (their
+//! partial cuts were never saved under the old counter either).
 //! **Version 23** (failing-tests on W3-4): as 22, plus cylinder statics in `WRLD`
 //! (tag 3, a trunk's round segments; older statics read as they are) and friction
 //! anchors written unified (stick offset always, tag 1; older tag-0 material-point
@@ -70,7 +76,7 @@ pub use trees::SavedTrees;
 
 /// The version this game writes. (22 on g3: W3-4's `WorkingEnd::Point` item tag;
 /// 23 here: cylinder statics and unified anchors on top of it — see the header.)
-pub const VERSION: u32 = 23;
+pub const VERSION: u32 = 24;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -329,3 +335,5 @@ mod tests;
 mod v19_tests;
 #[cfg(test)]
 mod v23_tests;
+#[cfg(test)]
+mod v24_tests;
