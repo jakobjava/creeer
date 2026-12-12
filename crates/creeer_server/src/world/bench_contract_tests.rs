@@ -7,8 +7,12 @@ use super::bench_tests::bench_side;
 use super::*;
 use crate::play::cog::CogSite;
 use crate::world::site::BridgeSite;
+use creeer_building::assembly::{Profile, assemble};
 use creeer_building::bench;
 use creeer_building::draft::{Folio, SheetPlane};
+use creeer_building::fasteners::Fastener;
+use creeer_materials::MaterialTable;
+use creeer_physics::structure::{Material, Support, statics};
 use creeer_sim::items::Item;
 use std::time::Instant;
 
@@ -291,4 +295,126 @@ fn the_starter_bench_folio_draws_the_bench() {
         .filter(|m| m.part_name.as_deref() == Some("bench leg"))
         .count();
     assert!(legs >= 8, "legs drawn on the elevations: {legs}");
+}
+
+/// The bench is one geometry (LAWS 12, review #1): the starter folio's
+/// members are `bench::parts()` member-for-member (start/end projected on
+/// each sheet, width/thickness from the part's profile), the assembled
+/// `parts()` + `fastenings()` bench carries a 102 kg proof in statics, and
+/// the staged cog bench is that same bench — same mass, same joint
+/// withdrawals, joint for joint. (Element counts are not compared: node
+/// splitting differs by construction path, 99 staged vs assembled stations;
+/// mass and joint laws are the physics.)
+#[test]
+fn the_bench_is_one_geometry_through_parts_fastenings_folio_and_staging() {
+    let (w, _ada, site) = bench_side();
+    let materials = MaterialTable::from_data(&w.data).expect("materials");
+    let wood = materials.get("spruce_c24").expect("spruce_c24");
+    let material: Material = wood.structural(293.15).into();
+    let parts = bench::parts(material);
+    let profile = |i: usize| match parts[i].profile {
+        Profile::Board { width, depth } => (width, depth),
+        Profile::Round { .. } => panic!("bench parts are boards"),
+    };
+    let folio = Folio::starter_bench();
+    let sheet = |plane: SheetPlane, offset: f64| {
+        folio
+            .sheets
+            .iter()
+            .find(|s| s.plane == plane && s.offset == offset)
+            .unwrap_or_else(|| panic!("sheet {plane:?} at {offset}"))
+    };
+    // Top plan: the slabs (projected x/z) and the hook, in parts() order.
+    let top = sheet(SheetPlane::Top, bench::TOP_HEIGHT - 0.5 * bench::SLAB_THICKNESS);
+    assert_eq!(top.members.len(), bench::TOP_SLABS + 1, "top plan members");
+    for i in 0..bench::TOP_SLABS {
+        let (m, p) = (&top.members[i], &parts[i]);
+        let (width, depth) = profile(i);
+        assert_eq!(m.part_name.as_deref(), Some("bench top slab"));
+        assert_eq!(m.start, [p.start.x, p.start.z], "slab {i} start");
+        assert_eq!(m.end, [p.end.x, p.end.z], "slab {i} end");
+        assert_eq!((m.width, m.thickness), (width, depth), "slab {i} section");
+        assert_eq!(p.material, material, "slab {i} material");
+    }
+    let (hook_m, hook_p) = (&top.members[bench::TOP_SLABS], &parts[bench::HOOK]);
+    let (hw, hd) = profile(bench::HOOK);
+    assert_eq!(hook_m.part_name.as_deref(), Some("bench hook batten"));
+    assert_eq!(hook_m.start, [hook_p.start.x, hook_p.start.z]);
+    assert_eq!(hook_m.end, [hook_p.end.x, hook_p.end.z]);
+    assert_eq!((hook_m.width, hook_m.thickness), (hw, hd));
+    // Side elevations: bearer, the two legs on that side, the stretcher.
+    for (offset, bearer, legs, stretcher) in [
+        (-bench::BEARER_Z, bench::BEARER_SOUTH, [bench::LEG_SOUTH_WEST, bench::LEG_SOUTH_EAST], bench::STRETCHER_SOUTH),
+        (bench::BEARER_Z, bench::BEARER_NORTH, [bench::LEG_NORTH_WEST, bench::LEG_NORTH_EAST], bench::STRETCHER_NORTH),
+    ] {
+        let s = sheet(SheetPlane::Side, offset);
+        let expect = [bearer, legs[0], legs[1], stretcher];
+        assert_eq!(s.members.len(), expect.len(), "side sheet at {offset}");
+        for (m, &pi) in s.members.iter().zip(&expect) {
+            let p = &parts[pi];
+            let (width, depth) = profile(pi);
+            assert_eq!(m.start, [p.start.x, p.start.y], "part {pi} start");
+            assert_eq!(m.end, [p.end.x, p.end.y], "part {pi} end");
+            assert_eq!((m.width, m.thickness), (width, depth), "part {pi} section");
+        }
+    }
+    // End elevations: the two legs at that end, projected z/y.
+    for (offset, legs) in [
+        (-bench::LEG_X, [bench::LEG_SOUTH_WEST, bench::LEG_NORTH_WEST]),
+        (bench::LEG_X, [bench::LEG_SOUTH_EAST, bench::LEG_NORTH_EAST]),
+    ] {
+        let s = sheet(SheetPlane::Front, offset);
+        assert_eq!(s.members.len(), legs.len(), "end sheet at {offset}");
+        for (m, &pi) in s.members.iter().zip(&legs) {
+            let p = &parts[pi];
+            assert_eq!(m.start, [p.start.z, p.start.y], "leg {pi} start");
+            assert_eq!(m.end, [p.end.z, p.end.y], "leg {pi} end");
+        }
+    }
+    // Assembled through the one path: statics proof under 102 kg.
+    let all = Fastener::all(&w.data).expect("fasteners");
+    let nail = |n: &str| all.iter().find(|f| f.name == n).expect(n);
+    let fastenings = bench::fastenings(&materials, "spruce_c24", nail("nail_100"), nail("peg_25"))
+        .expect("bench fastenings");
+    let mut built = assemble(&parts, &fastenings).expect("bench assembles");
+    let s = &mut built.structure;
+    for n in 0..s.node_count() {
+        if s.position[n].y.abs() < 0.001 {
+            s.set_support(n, Support::Clamped);
+        }
+    }
+    s.gravity = DVec3::new(0.0, -9.806_65, 0.0);
+    #[allow(clippy::cast_precision_loss)] // ten slabs
+    for i in 0..bench::TOP_SLABS {
+        let x = bench::slab_centre_x(i);
+        let want = DVec3::new(x, bench::TOP_HEIGHT, 0.0);
+        let n = (0..s.node_count())
+            .min_by(|&a, &b| (s.position[a] - want).length().total_cmp(&(s.position[b] - want).length()))
+            .expect("a slab node");
+        s.load[n] += DVec3::new(0.0, -100.0 * 9.806_65 / bench::TOP_SLABS as f64, 0.0);
+    }
+    let (d, _) = statics::linear(s).expect("bench statics held");
+    let sink = d.iter().map(|v| -v.y).fold(0.0, f64::max);
+    assert!(sink < 0.05, "assembled bench sank {sink:.3} m under 100 kg");
+    // The staged bench is the same bench: mass and joint withdrawals.
+    let withdrawals = |s: &creeer_physics::structure::Structure| {
+        let mut v: Vec<f64> = (0..s.element_count())
+            .filter_map(|e| s.joint_withdrawal(e))
+            .collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    let bench_i = w.index(site.bench).expect("bench");
+    let staged = &w.world.bodies[bench_i].structure;
+    let (mass_a, mass_c) = (built.structure.total_mass(), staged.total_mass());
+    assert!(
+        (mass_c / mass_a - 1.0).abs() < 1e-6,
+        "staged mass {mass_c:.4} kg vs assembled {mass_a:.4} kg"
+    );
+    let (wa, wc) = (withdrawals(&built.structure), withdrawals(staged));
+    assert_eq!(wa.len(), wc.len(), "joint counts: assembled vs staged");
+    for (a, c) in wa.iter().zip(&wc) {
+        assert!((c / a - 1.0).abs() < 1e-6, "joint withdrawal staged {c:.1} N vs assembled {a:.1} N");
+    }
+    println!("one bench: assembled mass {mass_a:.2} kg, {} joints, statics sink {sink:.4} m", wa.len());
 }
