@@ -8,9 +8,10 @@ const C: f64 = 273.15;
 #[test]
 fn the_shipped_materials_load() {
     let table = MaterialTable::reference();
-    // 16: oak_green (oak's own row), hand (bare-hand striking surface as data) and
-    // steel_hardened (W3-4: the catalogue tools' head steel).
-    assert_eq!(table.all().len(), 16);
+    // 22: 16 (oak_green, hand, steel_hardened) plus the six G3.2 S0 rows
+    // (tin_white, bronze_sn10_cast, iron_bloom, charcoal, fired_clay,
+    // slag_fayalite) pinned in the_g32_metal_rows below.
+    assert_eq!(table.all().len(), 22);
     for id in [
         "steel_s235",
         "aluminium_6061_t6",
@@ -25,6 +26,70 @@ fn the_shipped_materials_load() {
     ] {
         assert!(table.get(id).is_some(), "{id}");
     }
+}
+
+/// The G3.2 S0 metal rows (docs/research/g3-metal-casting.md §4 S0, §1.10):
+/// each named row exists with its reference-round values, so a dropped or
+/// revalued row fails here before any furnace code reads it. Sources and
+/// bands are in engineering.ron and the ADR-0056 addendum.
+#[test]
+fn the_g32_metal_rows() {
+    let table = MaterialTable::reference();
+    let close = |id: &str, got: f64, want: f64| {
+        assert!((got / want - 1.0).abs() < 1e-9, "{id}: {got} != {want}");
+    };
+    // (id, density kg/m³, E GPa, yield MPa, UTS MPa, hardness GPa)
+    for (id, rho, e, y, u, h) in [
+        ("tin_white", 7310.0, 50e9, 15e6, 30e6, 0.1e9),
+        ("bronze_sn10_cast", 8750.0, 110e9, 140e6, 300e6, 1.0e9),
+        ("iron_bloom", 7850.0, 200e9, 210e6, 310e6, 0.95e9),
+        ("charcoal", 350.0, 0.5e9, 2e6, 2e6, 50e6),
+        ("fired_clay", 1900.0, 20e9, 10e6, 10e6, 1.0e9),
+        ("slag_fayalite", 3600.0, 60e9, 20e6, 20e6, 5.0e9),
+    ] {
+        let m = table.get(id).unwrap_or_else(|| panic!("{id} missing"));
+        close(id, m.density, rho);
+        close(id, m.youngs_modulus.at(293.15), e);
+        close(id, m.yield_strength.at(293.15), y);
+        close(id, m.ultimate_strength.at(293.15), u);
+        close(id, m.law.hardness, h);
+        assert!(!m.sources.is_empty(), "{id} cites no source");
+    }
+    // Tin melts sharp at 231.93 °C (CRC); cast 10 % bronze freezes over the
+    // wide Cu–Sn interval (solidus ~830 °C, liquidus ~1000 °C), the width
+    // that makes it mushy and porous-prone (research §1.3).
+    let melt = |id: &str| table.get(id).unwrap().melting.expect(id);
+    let tin = melt("tin_white");
+    close("tin_white liquidus", tin.liquidus, 231.93 + C);
+    close("tin_white solidus", tin.solidus, tin.liquidus);
+    let bronze = melt("bronze_sn10_cast");
+    close("bronze solidus", bronze.solidus, 830.0 + C);
+    close("bronze liquidus", bronze.liquidus, 1000.0 + C);
+    close("bronze latent", bronze.latent_heat, 170e3);
+    // Fayalite slag is liquid at the fayalite melting point, 1205 °C.
+    close(
+        "slag_fayalite liquidus",
+        melt("slag_fayalite").liquidus,
+        1205.0 + C,
+    );
+    // Kinds: ductile metals, glassy slag, brittle rock-like charcoal/clay
+    // (fired clay carries its compressive strength apart from its tensile).
+    assert_eq!(table.get("tin_white").unwrap().kind, Kind::Metal);
+    assert_eq!(table.get("bronze_sn10_cast").unwrap().kind, Kind::Metal);
+    assert_eq!(table.get("iron_bloom").unwrap().kind, Kind::Metal);
+    assert_eq!(table.get("slag_fayalite").unwrap().kind, Kind::Glass);
+    assert_eq!(table.get("charcoal").unwrap().kind, Kind::Rock);
+    assert_eq!(table.get("fired_clay").unwrap().kind, Kind::Rock);
+    close(
+        "fired_clay compressive",
+        table.get("fired_clay").unwrap().law.f_c_par,
+        40e6,
+    );
+    close(
+        "charcoal compressive",
+        table.get("charcoal").unwrap().law.f_c_par,
+        5e6,
+    );
 }
 
 #[test]

@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+mod inbox;
+
 /// The longest name a player may have (characters).
 pub const LONGEST_NAME: usize = 32;
 /// Ticks between the machines' list sent to every client (F7.4).
@@ -217,118 +219,6 @@ impl Server {
                 planet: self.world.planet.clone(),
             });
         }
-    }
-
-    fn connections(&mut self) {
-        while let Some(event) = self.renet.get_event() {
-            match event {
-                ServerEvent::ClientConnected { client_id } => {
-                    self.sessions.insert(client_id, Session::new(client_id));
-                }
-                ServerEvent::ClientDisconnected { client_id, .. } => {
-                    self.profiling.watch(client_id, false);
-                    // Its avatar stays where it is, for when the player comes again.
-                    if let Some(player) = self.sessions.remove(&client_id).and_then(|s| s.player) {
-                        self.events.push(Event::Left(player));
-                    }
-                }
-            }
-        }
-    }
-
-    fn receive(&mut self) {
-        let ids: Vec<ClientId> = self.sessions.keys().copied().collect();
-        for id in ids {
-            while let Some(bytes) = self.renet.receive_message(id, RELIABLE) {
-                match from_bytes::<ClientMessage>(&bytes) {
-                    Ok(ClientMessage::Hello {
-                        protocol,
-                        name,
-                        content,
-                    }) => self.hello(id, protocol, &name, content),
-                    Ok(ClientMessage::Command(command)) => {
-                        let Some(session) = self.sessions.get_mut(&id) else {
-                            continue;
-                        };
-                        let (Some(player), Some(avatar)) = (session.player.clone(), session.avatar)
-                        else {
-                            continue;
-                        };
-                        let result = if session.may_command() {
-                            self.command(&command, avatar)
-                        } else {
-                            Err("too many commands".into())
-                        };
-                        if let Err(why) = result {
-                            self.refuse(id, player, why, &command, avatar);
-                        }
-                    }
-                    Ok(ClientMessage::Profile(on)) => {
-                        if self.sessions.get(&id).is_some_and(|s| s.player.is_some()) {
-                            self.profiling.watch(id, on);
-                        }
-                    }
-                    Ok(ClientMessage::Inputs { .. }) | Err(_) => {}
-                }
-            }
-            while let Some(bytes) = self.renet.receive_message(id, UNRELIABLE) {
-                if let (Ok(ClientMessage::Inputs { ack, inputs }), Some(session)) = (
-                    from_bytes::<ClientMessage>(&bytes),
-                    self.sessions.get_mut(&id),
-                ) {
-                    session.acknowledged(ack);
-                    if session.avatar.is_some() {
-                        session.inputs.receive(&inputs);
-                    }
-                }
-            }
-        }
-    }
-
-    fn hello(&mut self, id: ClientId, protocol: u32, name: &str, content: u64) {
-        let name = name.trim();
-        let playing = self
-            .sessions
-            .values()
-            .any(|s| s.player.as_deref() == Some(name));
-        let refusal = if protocol != PROTOCOL_VERSION {
-            Some(format!(
-                "this server speaks protocol {PROTOCOL_VERSION}, the client {protocol}"
-            ))
-        } else if content != self.world.data.hash() {
-            Some(different_data(&self.world.data, content))
-        } else if name.is_empty() || name.chars().count() > LONGEST_NAME {
-            Some(format!("a name of 1 to {LONGEST_NAME} characters, please"))
-        } else if playing {
-            Some(format!("{name} is playing already"))
-        } else {
-            None
-        };
-        let Some(session) = self.sessions.get_mut(&id) else {
-            return;
-        };
-        if session.player.is_some() {
-            return;
-        }
-        if let Some(why) = refusal {
-            self.renet
-                .send_message(id, RELIABLE, to_bytes(&ServerMessage::Refused(why.clone())));
-            self.closing.push((id, self.world.tick));
-            self.events.push(Event::Refused(id, why));
-            return;
-        }
-        let avatar = self.world.avatar_of(name);
-        session.player = Some(name.to_owned());
-        session.avatar = Some(avatar);
-        let tick = self.net_tick;
-        session.queue(&ServerMessage::Welcome {
-            client: id,
-            avatar,
-            tick,
-            rate: TICK_RATE,
-            planet: self.world.planet.clone(),
-        });
-        self.events.push(Event::Joined(name.to_owned()));
     }
 
     fn send(&mut self) {

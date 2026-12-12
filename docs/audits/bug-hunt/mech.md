@@ -328,3 +328,20 @@ was compiled (read-only brief).
 11. **#10** — trip-hammer hits on a framed (multi-node) anvil kick the wrong joint at the wrong mass (energy factor conditional, see table).
 12. **#2** — only via crafted commands/saves (stock UI and writer cannot produce these): NaN-poisoned live world and unloadable save, negative-capacity belt energy creation, clamp panic on load+attach. Catastrophic if triggered, invisible in normal play.
 13. **#14** — only with very large part counts: every mount/remove/link tick pays a full O(n²) rediscovery, an unbounded worst-tick cost.
+
+## Fixes (agent/fix-mech, 2026-12-11)
+
+- #1 FIXED 6a6e838 (parked hosts keep their machines) + 7590efe (parked islands fully frozen: no blind gather/write-back)
+- #2 FIXED d91361e (degenerate specs refused at every boundary)
+- #3 FIXED afe6b20 (islands stamp member poses and rebuild on host drift; belts carry a loop length; per-axle reactions via `reaction_on`)
+- #4 FIXED 14cedfe (`MountHost::Entity(entity, node)`; mounts track and load their own structure joint)
+- #5 FIXED 27fbb56 (twist/grip/carried/flow carried by element key across rebuilds; trailing MECH state, save v22)
+- #6 FIXED 29aab72 (capstan capacity at the driver-side radius)
+- #7 FIXED 72baee1 (crank engagements validated, pruned, ended with the player)
+- #8 FIXED 7a0ec66 (cycle-closing meshes are gears) + 4f351ca (four-gear test discriminates at >4000 N·m by revert probe)
+- #9 FIXED ea5fd1e (non-parallel belt links refused)
+- #10 FIXED e8595f3 (strike impulse booked at total mass; probes report total mass) — the 15 kg / 6.0e9 hardness constants in the same block remain W3-6's, per ARCHITECTURE §5
+- #11 WRONG (no fix; slice starts at the first multiplier, as the verification table shows)
+- #12 FIXED 7590efe (absent hooked load freezes rope_out and locks the drum; gone loads unhooked; avatars refused at hook time)
+- #13 FIXED 3ce6209 (transition to empty rides the reliable channel)
+- #14 FIXED 8c59f55 (grid-bucketed neighbour rediscovery; 2000 axles in <50 comparisons)

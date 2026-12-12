@@ -104,7 +104,7 @@ crates/creeer_sim/src/trees/tests_cut.rs:chopped_from_one_side_it_goes_over_towa
 crates/creeer_sim/src/trees/tests_cut.rs:limbed
 crates/creeer_sim/src/trees/tests_hinge.rs:chop
 crates/creeer_sim/src/trees/tests_hinge.rs:chopped
-crates/creeer_server/src/world/mech_saw_tests.rs:chop
-crates/creeer_server/src/world/mech_saw_tests.rs:felled
-crates/creeer_server/src/world/mech_saw_tests.rs:feller
+crates/creeer_server/src/world/mech_powered_tests.rs:chop
+crates/creeer_server/src/world/mech_powered_tests.rs:felled
+crates/creeer_server/src/world/mech_powered_tests.rs:feller
 crates/creeer_sim/src/solid/work_tests.rs:blows_to_fell_a_30cm_spruce_are_in_the_measured_ballpark
