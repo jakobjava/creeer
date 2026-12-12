@@ -318,6 +318,16 @@ uses of `chop::chopped`/`notch_volume` are deleted (the `chop` module itself is 
   with `cut_at` instead and its hulls clipped there. A spent ligament that has not
   yet split the solid (area < ε or no slice, ε = `SLIVER_VOL`/0.1 m mouth = 2e-5 m²)
   always severs by `cut_at`.
+  **Review revision (blocker 2).** "Split into components" alone was wrong: a turned
+  blade's along-grain cleave also splits the solid (into strips side by side), and
+  reading that as a crosswise sever partitioned the part by centroid station and cut
+  the element across. The sever is now recognised only where the components part
+  *across* the grain (`building_cut_gap::crosswise_gap`): a candidate station (the
+  blow's, or the midpoint of a gap between disjoint component station ranges) where
+  no component straddles the plane — touching at it is the wedge apex — or where the
+  slice there is already below ε. Longitudinal strips' ranges overlap along the
+  whole member, so no candidate holds and the member stands, its section the sliced
+  union of the strips (one element for both strips: recorded limit below).
 - **D2 (section from slice).** Area, `I_y = i_uu`, `I_z = i_vv`, extents (farthest
   outline reach from the centroid) and both plastic moduli (first moments about the
   equal-area axis, the sand-heap rule) come from the slice polygons. Torsion keeps
@@ -357,6 +367,12 @@ uses of `chop::chopped`/`notch_volume` are deleted (the `chop` module itself is 
 | Strict D1 at a node | Saw kerf on the mid node of a 2 m board: breaking the containing element leaves the far piece element-less; `cut_at` on the neighbour is the sever there. |
 | One `Hull::new` over a half's points | Panics (`no entry found for key`, hull_build edges) on a cleaved, disconnected half. Per-cell hulls adopted. |
 | Swing-only cast for oblique swings | Grazing miss by 0.86 mm past a 25 mm radius pole, every later blow lost. Radial fallback cast adopted. |
+| Any ≥2-component split read as a crosswise sever (review blocker 2) | Turned blade, 100 J, on a board already notched at 0.5 m: the blow removed ~1.2e-4 m³ of along-grain kerf and the old code emitted "cut through", cut the element at the hit station (`cut_at`) and partitioned the part solid by centroid station (the strips' cells sorted by station, not by strip). `crosswise_gap` above replaces it; the member now stands with both strips in one part and one element, and a later blow on a strip's face still bites. |
+| Sliced-section perimeter by `k + len − 1` indexing (review blocker 3) | Every term but the closing edge read past the polygon's end (`get` → the vertex itself, distance 0): a virgin 150×50 mm board carried perimeter 0.05 m against the true 0.40 m, a ⌀100 mm round 0.0158 m against its outline's 0.3155 m — the heat-exchange surface of every cut section understated ~3–8×. Modulo edge walk now; both virgin tests assert perimeter. |
+| `bury_member` splitting elements without noting the halves (review blocker 1) | A 2 m pole set in its hole: the buried-length splits' appended elements (2, 3) belonged to no part solid, so they could not be struck and the part's chain ran compressed (its notch landed at the wrong station). `note_split_element` in `bury_member`, as `node_at` already did; the chain now runs the pole's 2.0 m. |
+| Notch-hull refresh replacing one hull and inserting the rest (review minor 4) | A ⌀50 mm pole at 10 J a blow: body shapes 4 → 16 by the eighth blow (each refresh inserted its half's new hulls over the previous extras, which stayed as phantom collision). Stale hulls of the half are retired first; the same pole now stands at 5 shapes after eight blows. |
+| Chip threshold on built members (review minor 9) | A 1 J blow removed 5.1e-5 kg and laid no chips (the borrowed 1e-4 kg threshold): mass left the world. Any removal on a built member now lays its chips; the generic loose-solid path keeps its threshold (future-improvements). |
+| Player-swing board staging (review minor 8, attempted, rejected as staging) | `Command::Strike` swings at a loose board: landed 46 times (5.5e-4 m³ removed) while the board crept out of reach, then whiffed; the notch also spreads as the aim follows the creep. Recorded in future-improvements (re-put pattern) rather than fixed here; the player path stands proven on the built-pole Strike test. |
 
 **Validation.** Virgin identity (`building_section` tests): board area/`I`/plastic
 moduli/extents vs `Section::rectangle` to 1e-9 relative; round ⌀100 mm area to 1e-9
@@ -370,7 +386,12 @@ virgin volume to sliver dust). Saw: 2 strokes at 100 J. Utilisation: at 10 kN ac
 20 mm toward the struck face, virgin section 0.078 holds, the section after 4 blows
 (area 19% left) is 6.03 — fails where its twin holds. Save: notched 40% deep, saved,
 loaded — part solid, volume and notch depth identical to 1e-9, severing in 3 further
-blows (5 in all). Play benches (6 s, this machine): `fell` 0 trees in-window and
+blows (5 in all). Review fixes (`building_cut_review_tests`): a turned-blade cleave
+removes its kerf (~1.2e-4 m³) with no element broken or cut and a later strip blow
+still bites; a set post maps every element to its part, its chain runs 2.0 m and a
+blow on its top element notches that station's slice; virgin perimeters assert to
+1e-9; pole hulls hold at 5 shapes after eight 10 J blows (was 16); a 1 J blow's
+5.1e-5 kg still lays its chips to 1e-9 kg. Play benches (6 s, this machine): `fell` 0 trees in-window and
 `knap` 1 flake, as the base; `bridge` builds under way (server p50 0.29 ms); worst
 ticks under parallel load are not claimed.
 
@@ -386,3 +407,10 @@ the severed span; cut severs pre-partition their solids so they are exact); the 
 member box follows the sliced extent, so the visible notch is the extent change plus
 the collision hulls, not the full groove silhouette (Rendering row in
 `docs/future-improvements.md`).
+**Review limits (measured).** FEA node mass follows the leanest slice over the whole
+element: after one 100 J blow on the 1 m board element the FEA mass fell
+12.0 → 9.56 kg against 0.005 kg of chips (after four: 2.26 kg against solid-plus-chips
+12.0 kg; the solid ledger itself closes to 1e-9 kg per blow in the tests). An
+along-grain split's strips share one FEA element (union section), and fragment cells
+freed by a cut stay in the part solid. Both rows are in
+`docs/future-improvements.md`.
