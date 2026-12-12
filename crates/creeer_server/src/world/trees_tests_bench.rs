@@ -28,11 +28,9 @@ fn crown_rest_measure() {
     strike_until(&mut w, ada, &t, 400, is_down);
 
     let crown_ids = |w: &ServerWorld| -> Vec<EntityId> {
-        let mut ids: Vec<EntityId> = w.tree_parts();
-        ids.extend(w.solids.bodies.keys().copied());
-        ids.sort();
-        ids.dedup();
-        ids
+        // A bonded crown is one compound body per stem: its pieces have no
+        // bodies of their own, so the stems are the bodies to sleep-count.
+        w.tree_parts()
     };
     let max_vel = |w: &ServerWorld, ids: &[EntityId]| -> f64 {
         ids.iter()

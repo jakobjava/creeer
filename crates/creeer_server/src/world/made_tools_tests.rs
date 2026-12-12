@@ -121,10 +121,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             break;
         };
         let solid = w.solids.bodies[&stem_id].clone();
-        let (pos, turn) = {
-            let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
-            (s.position[0], s.orientation[0])
-        };
+        let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece pose");
         // The lowest stem point at least a metre from the butt end (a hanging stem's
         // mid-span can be metres up in its neighbours; low sections stay reachable).
         let butt_z = solid.pith.first().map_or(0.0, |p| p.z);
@@ -166,10 +163,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         }
         wait(&mut w, ada, 10);
         // Aim last, from the stem's pose now (it settles between blows).
-        let (pos, turn) = {
-            let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
-            (s.position[0], s.orientation[0])
-        };
+        let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece pose");
         let axis = pos + turn * mid;
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
         let outward = (me - axis)

@@ -47,10 +47,7 @@ pub(super) fn stage_at(
     at_local: DVec3,
     prefer: DVec3,
 ) -> DVec3 {
-    let pose = |w: &ServerWorld| {
-        let s = &w.world.bodies[w.index(id).expect("target a body")].structure;
-        (s.position[0], s.orientation[0])
-    };
+    let pose = |w: &ServerWorld| w.piece_world_pose(id).expect("target a piece pose");
     let (pos, turn) = pose(w);
     let axis0 = pos + turn * at_local;
     let (east, north) = creeer_terrain::geology::deposits::tangent_frame(axis0.normalize());
@@ -87,11 +84,19 @@ pub(super) fn stage_at(
 /// 6000 ticks): a felled crown on a slope can creep and roll for metres after
 /// landing (measured 33 m), and no staging survives a moving target.
 pub(super) fn wait_for_rest(w: &mut ServerWorld, ada: EntityId, ids: &[EntityId]) {
+    // Pieces ride their compound root's body: track roots (deduped).
+    let roots_of = |w: &ServerWorld| -> Vec<EntityId> {
+        let mut roots: Vec<EntityId> = ids.iter().map(|id| w.compound_root_of(*id)).collect();
+        roots.sort();
+        roots.dedup();
+        roots
+    };
     let origins = |w: &ServerWorld| -> Vec<(EntityId, DVec3)> {
-        ids.iter()
-            .filter_map(|id| {
-                w.index(*id)
-                    .map(|i| (*id, w.world.bodies[i].structure.position[0]))
+        roots_of(w)
+            .into_iter()
+            .filter_map(|root| {
+                w.index(root)
+                    .map(|i| (root, w.world.bodies[i].structure.position[0]))
             })
             .collect()
     };
@@ -108,7 +113,7 @@ pub(super) fn wait_for_rest(w: &mut ServerWorld, ada: EntityId, ids: &[EntityId]
                     .map_or(0.0, |(_, b)| (*p - *b).length())
             })
             .fold(0.0, f64::max);
-        let fast = ids.iter().filter_map(|id| w.index(*id)).any(|i| {
+        let fast = roots_of(w).iter().filter_map(|id| w.index(*id)).any(|i| {
             let s = &w.world.bodies[i].structure;
             s.velocity[0].length() > 0.02 || s.angular_velocity[0].length() > 0.02
         });

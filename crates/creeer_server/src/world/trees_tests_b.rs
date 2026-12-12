@@ -31,9 +31,9 @@ pub(super) fn surface_point(
     axis_point: DVec3,
     outward: DVec3,
 ) -> DVec3 {
-    let i = w.index(id).expect("there");
-    let s = &w.world.bodies[i].structure;
-    let (pos, turn) = (s.position[0], s.orientation[0]);
+    // `id` is a piece solid id: its world pose is its compound root's body
+    // pose composed with its pose in the root frame.
+    let (pos, turn) = w.piece_world_pose(id).expect("a piece pose");
     let solid = w.solids.bodies.get(&id).expect("a solid");
     let inv = turn.conjugate();
     let origin = inv * (axis_point + outward * 0.5 - pos);
@@ -270,15 +270,14 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
             if arc < 1.5 {
                 return None;
             }
-            let i = w.index(bond.branch)?;
-            let s = &w.world.bodies[i].structure;
+            let (pos, turn) = w.piece_world_pose(bond.branch)?;
             let (mut best, mut along) = (f64::INFINITY, 0.0f64);
             let mut acc = 0.0;
             for p in solid.pith.windows(2) {
                 let seg = (p[1] - p[0]).length();
                 acc += seg;
                 let frac = acc / arc;
-                let world = s.position[0] + s.orientation[0] * p[1];
+                let world = pos + turn * p[1];
                 let height = (world - w.ground_under(world)).dot(world.normalize());
                 if (0.3..=0.8).contains(&frac) && height < best {
                     best = height;
@@ -329,10 +328,8 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
     // from its current pose each blow.
     let mut severed = false;
     for _blow in 0..160 {
-        let Some(i) = w.index(branch_id) else { break };
-        let (bpos, bturn) = {
-            let s = &w.world.bodies[i].structure;
-            (s.position[0], s.orientation[0])
+        let Some((bpos, bturn)) = w.piece_world_pose(branch_id) else {
+            break;
         };
         let axis_now = bpos + bturn * at_local;
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
@@ -340,11 +337,15 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
             .reject_from(axis_now.normalize())
             .normalize_or(DVec3::X);
         let at_now = surface_point(&w, branch_id, axis_now, outward);
-        if !strike_at(&mut w, ada, axe, branch_id, at_now, 0.9) {
+        // The blow names the compound entity; the server finds the branch
+        // piece the aimed point lies on.
+        if !strike_at(&mut w, ada, axe, stem_id, at_now, 0.9) {
             continue;
         }
         wait(&mut w, ada, 120);
-        if !w.solids.bonds.iter().any(|b| b.branch == branch_id) {
+        // Parted where aimed: a new solid (the outer piece) now exists. The
+        // stub keeps the branch's solid id and its bond.
+        if w.solids.bodies.keys().any(|id| !before_keys.contains(id)) {
             severed = true;
             break;
         }
@@ -353,15 +354,16 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
         severed,
         "160 blows at the branch did not part it where aimed"
     );
-    // The stub stays bonded (its bond now names the new stub fragment); the outer
-    // piece is a new free solid.
-    let stub = w
-        .solids
-        .bonds
-        .iter()
-        .find(|b| b.stem == stem_id && !before_keys.contains(&b.branch))
-        .map(|b| b.branch)
-        .expect("the stub still bonded to the stem");
+    // The stub stays bonded under the branch's own solid id; the outer piece
+    // is a new free solid.
+    let stub = branch_id;
+    assert!(
+        w.solids
+            .bonds
+            .iter()
+            .any(|b| b.branch == stub && b.stem == stem_id),
+        "the stub still bonded to the stem"
+    );
     let span = |w: &ServerWorld, id: EntityId| -> f64 {
         let solid = &w.solids.bodies[&id];
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);

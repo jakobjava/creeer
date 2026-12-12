@@ -36,23 +36,43 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
         bond.break_stress.is_finite(),
         "spruce law gives a break stress"
     );
-    let branch_idx = w.index(bond.branch).expect("the branch a body");
-    let weight = w.world.bodies[branch_idx].structure.total_mass() * 9.81;
+    let root_idx = w.index(bond.stem).expect("the crown a body");
+    // A force hung on the branch tip, applied as impulses at the tip each
+    // tick (a bonded branch has no body of its own to load any more): the
+    // junction moment is the force times the tip's lever about the base, so
+    // the force for a target junction stress comes from the bond's own
+    // section (A = πr², W = πr³/4) and break stress. The branch's own weight
+    // (a few MPa at this section) is far below both targets.
+    let tip_local = *w.solids.bodies[&bond.branch]
+        .pith
+        .last()
+        .expect("branch pith");
+    let (root_origin, root_turn) = w.root_world_pose(bond.stem).expect("root pose");
+    let base = root_origin + root_turn * bond.stem_local;
+    let (piece_origin, piece_turn) = w.piece_world_pose(bond.branch).expect("branch pose");
+    let tip0 = piece_origin + piece_turn * tip_local;
+    let up0 = tip0.normalize();
+    let lever = (tip0 - base).reject_from(up0).length();
+    let r_base = bond.base_radius;
+    let section = std::f64::consts::PI * r_base * r_base * r_base / 4.0;
+    let force_for = |target: f64| target * section / lever;
+    let hang = |w: &mut ServerWorld, ada: EntityId, force: f64, ticks: u64| {
+        for _ in 0..ticks {
+            let (o, t) = w.piece_world_pose(bond.branch).expect("branch pose");
+            let tip = o + t * tip_local;
+            let up = tip.normalize();
+            w.world.apply_impulse(root_idx, 0, up * (force * DT), tip);
+            wait(w, ada, 1);
+        }
+    };
     let laid_before = laid_mass(&w);
-    // Twice the branch's own weight hanging on it: the junction stress stays well
-    // under its bending strength, and the bond holds.
-    {
-        let s = &mut w.world.bodies[branch_idx].structure;
-        let up = s.position[0].normalize();
-        s.load[0] = -up * (2.0 * weight);
-        w.world.bodies[branch_idx].wake();
-    }
-    wait(&mut w, ada, 120);
+    // A third of break stress hung on the tip: the junction should hold.
+    hang(&mut w, ada, force_for(0.3 * bond.break_stress), 120);
     assert!(
         w.solids.bonds.iter().any(|b| b.branch == bond.branch),
-        "the bond severed under twice its branch's weight"
+        "the bond severed under a third of its break stress hung on the tip"
     );
-    // An overload no junction carries: sustained, it tears in half a second of ticks,
+    // Twice break stress (sustained, in half a second of ticks it tears),
     // laying the branch's foliage where it hangs.
     let bonds_before: Vec<(EntityId, f64)> = w
         .solids
@@ -60,20 +80,15 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
         .iter()
         .map(|b| (b.branch, b.foliage_kg))
         .collect();
-    {
-        let s = &mut w.world.bodies[branch_idx].structure;
-        let up = s.position[0].normalize();
-        s.load[0] = -up * (200.0 * weight);
-    }
     for _ in 0..20 {
-        wait(&mut w, ada, 30);
+        hang(&mut w, ada, force_for(2.0 * bond.break_stress), 30);
         if !w.solids.bonds.iter().any(|b| b.branch == bond.branch) {
             break;
         }
     }
     assert!(
         !w.solids.bonds.iter().any(|b| b.branch == bond.branch),
-        "the bond held under a 200x overload"
+        "the bond held under twice its break stress hung on the tip"
     );
     let laid_kg = laid_mass(&w) - laid_before;
     // The 200x load tears through the stem: a neighbour bond may go with the
@@ -193,16 +208,15 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     // arc) of any bonded branch, re-aimed each blow from its current pose. Success is
     // the branch parting there: its original body is replaced by stub + outer piece
     // (the bond itself follows the stub, so the bond count need not drop).
-    let (branch_id, at_local) = {
-        let mut best: Option<(f64, EntityId, DVec3)> = None;
+    let (branch_id, branch_root, at_local) = {
+        let mut best: Option<(f64, EntityId, EntityId, DVec3)> = None;
         for bond in &w.solids.bonds {
             let Some(solid) = w.solids.bodies.get(&bond.branch) else {
                 continue;
             };
-            let Some(i) = w.index(bond.branch) else {
+            let Some((pos, turn)) = w.piece_world_pose(bond.branch) else {
                 continue;
             };
-            let s = &w.world.bodies[i].structure;
             let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
             let mut acc = 0.0;
             for p in solid.pith.windows(2) {
@@ -211,23 +225,24 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
                 if !(0.3..=0.8).contains(&frac) {
                     continue;
                 }
-                let world = s.position[0] + s.orientation[0] * p[1];
+                let world = pos + turn * p[1];
                 let height = (world - w.ground_under(world)).dot(world.normalize());
-                if best.as_ref().is_none_or(|(h, _, _)| height < *h) {
-                    best = Some((height, bond.branch, p[1]));
+                if best.as_ref().is_none_or(|(h, _, _, _)| height < *h) {
+                    best = Some((height, bond.branch, bond.stem, p[1]));
                 }
             }
         }
-        let (_, id, local) = best.expect("a bonded branch lying low");
-        (id, local)
+        let (_, id, root, local) = best.expect("a bonded branch lying low");
+        (id, root, local)
     };
+    let branch_keys_before: std::collections::BTreeSet<EntityId> =
+        w.solids.bodies.keys().copied().collect();
     print_ledger("before branch blows", &w, t.id);
     // Stage her ONCE for this target (see `stage_at`): fixed side, 1.0 m out
     // from the aimed surface point, never re-derived from her body per blow.
     let outward = {
-        let i = w.index(branch_id).expect("the branch a body");
-        let s = &w.world.bodies[i].structure;
-        let axis_point = s.position[0] + s.orientation[0] * at_local;
+        let (pos, turn) = w.piece_world_pose(branch_id).expect("the branch a piece");
+        let axis_point = pos + turn * at_local;
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
         (me - axis_point)
             .reject_from(axis_point.normalize())
@@ -237,10 +252,8 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     let mut parted = false;
     for blow in 0..160 {
         axe = retake_axe(&mut w, ada, axe);
-        let Some(i) = w.index(branch_id) else { break };
-        let (pos, turn) = {
-            let s = &w.world.bodies[i].structure;
-            (s.position[0], s.orientation[0])
+        let Some((pos, turn)) = w.piece_world_pose(branch_id) else {
+            break;
         };
         let axis_point = pos + turn * at_local;
         let at = surface_point(&w, branch_id, axis_point, outward);
@@ -249,7 +262,7 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
         let res = w.apply(
             &Command::Strike {
                 target: Target {
-                    body: Some(branch_id),
+                    body: Some(branch_root),
                     at,
                     seen: now,
                 },
@@ -277,7 +290,13 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             print_ledger(&format!("branch blow {} DRIFT", blow + 1), &w, t.id);
             eprintln!("CUTDBG branch notes {notes:?}");
         }
-        if !w.solids.bonds.iter().any(|b| b.branch == branch_id) {
+        // Parted where aimed: the outer piece is a new solid (the stub keeps
+        // the branch's solid id and its bond).
+        if w.solids
+            .bodies
+            .keys()
+            .any(|id| !branch_keys_before.contains(id))
+        {
             parted = true;
             break;
         }
@@ -305,10 +324,7 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     // can stand at ground level beside it, as for the branch above.
     let mid = {
         let solid = w.solids.bodies[&stem_id].clone();
-        let (pos, turn) = {
-            let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
-            (s.position[0], s.orientation[0])
-        };
+        let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece");
         let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
         let (mut best, mut acc) = (f64::INFINITY, 0.0);
         let mut point = solid.pith[0];
@@ -330,8 +346,8 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     // against the slope it would roll down (measured rolling 33 m from the
     // other side). `stage_at` still tries every side until one stands.
     let stem_outward = {
-        let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
-        let axis_point = s.position[0] + s.orientation[0] * mid;
+        let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece");
+        let axis_point = pos + turn * mid;
         let up = axis_point.normalize();
         let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
         let h = |d: DVec3| w.ground_under(axis_point + d * 2.0).dot(up);
@@ -344,11 +360,10 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             break;
         }
         axe = retake_axe(&mut w, ada, axe);
-        let Some(i) = w.index(stem_id) else { break };
-        let (pos, turn) = {
-            let s = &w.world.bodies[i].structure;
-            (s.position[0], s.orientation[0])
+        let Some((pos, turn)) = w.piece_world_pose(stem_id) else {
+            break;
         };
+        let i = w.index(stem_id).expect("the stem a body");
         let axis_point = pos + turn * mid;
         let at = surface_point(&w, stem_id, axis_point, stem_outward);
         #[allow(clippy::cast_precision_loss)]
