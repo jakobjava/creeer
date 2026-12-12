@@ -1,0 +1,171 @@
+//! The fuel step: external heat and drying, pyrolysis, char oxidation
+//! (research 5.2 rates 1-3 and 5), as an inherent impl split out for the
+//! 400-line file limit. Fields are the parent module's, visible here as a
+//! submodule.
+
+use super::{
+    BOIL_K, CARBON_OXIDATION_J_PER_MOL, FuelEnvironment, FuelLump, LATENT_WATER, PYROLYSIS_A,
+    PYROLYSIS_EA, StepOutput, WATER_CP, carbon_molar_kg,
+};
+use creeer_chem::shrinking::Particle;
+use creeer_materials::elements::atomic_weight;
+use creeer_materials::reaction::{Elements, Reaction, Volatiles};
+use creeer_materials::species::R;
+use creeer_math::det;
+
+/// Differential form of the shrinking-core series: `dX/dt` at conversion
+/// `x` and driving concentration `c`, by differentiating
+/// [`Particle::time_to`]'s three closed-form times (film linear in X,
+/// layer `1-3(1-X)^(2/3)+2(1-X)`, reaction `1-(1-X)^(1/3)`). Same model,
+/// no bisection: calling `Particle::convert` per step costs its fixed
+/// 60-iteration inversion, where this is a handful of operations.
+fn shrinking_rate(p: &Particle, x: f64, c: f64) -> f64 {
+    if c <= 0.0 || x >= 1.0 || p.surface <= 0.0 || p.film == 0.0 {
+        return 0.0;
+    }
+    let left = 1.0 - x;
+    let base = p.density * p.radius / (p.b * c);
+    let tau_film = if p.film.is_infinite() {
+        0.0
+    } else {
+        base / (3.0 * p.film)
+    };
+    let tau_layer = base * p.radius / (6.0 * p.diffusivity);
+    let tau_reaction = base / p.surface;
+    let inv_cbrt = det::pow(left, -1.0 / 3.0);
+    let dtdx =
+        tau_film + tau_layer * 2.0 * (inv_cbrt - 1.0) + tau_reaction * (inv_cbrt * inv_cbrt / 3.0);
+    if dtdx.is_finite() && dtdx > 0.0 {
+        1.0 / dtdx
+    } else {
+        0.0
+    }
+}
+
+impl FuelLump {
+    /// Steps the lump `dt` seconds against `env` under `reaction`.
+    /// Order (operator split, stated): external heat and drying first
+    /// (drying is paid from the step's external heat, so a wet lump's
+    /// temperature holds while water leaves), then pyrolysis at the
+    /// resulting temperature, then char oxidation. Each sub-step books its
+    /// departing sensible enthalpy at the specific enthalpy the mass had
+    /// when it left, which is what makes the step ledger in
+    /// [`StepOutput`] exact. No allocation: the enthalpy curve is stored,
+    /// the row is passed in.
+    pub fn step(&mut self, reaction: &Reaction, env: &FuelEnvironment, dt: f64) -> StepOutput {
+        assert!(dt > 0.0 && dt.is_finite(), "a fuel step needs a duration");
+        assert!(
+            env.conductance_w_per_k >= 0.0 && env.oxygen_conc_mol_m3 >= 0.0 && env.film_m_s >= 0.0,
+            "environment links cannot be negative"
+        );
+        let mut out = StepOutput::default();
+        let t0 = self.temp_k;
+
+        // 1. External heat, then drying paid from it (research 5.2.1).
+        let q_ext = (env.conductance_w_per_k * (env.bath_k - t0) + env.imposed_heat_w) * dt;
+        out.external_heat_j = q_ext;
+        self.heat_j += q_ext;
+        self.retarget();
+        if self.water_kg > 0.0 && q_ext > 0.0 {
+            let l_eff = LATENT_WATER + WATER_CP * (BOIL_K - t0).max(0.0);
+            let dm = self.water_kg.min(q_ext / l_eff);
+            let h_now = self.enthalpy.at(self.temp_k);
+            out.water_kg = dm;
+            out.latent_heat_j = dm * l_eff;
+            out.departing_sensible_j += dm * h_now;
+            self.heat_j -= out.latent_heat_j + dm * h_now;
+            self.water_kg -= dm;
+            self.retarget();
+        }
+
+        // 2. Pyrolysis (research 5.2.2): Arrhenius on virgin dry mass,
+        // gated at the row onset, yield at the peak temperature reached.
+        // Char tracks converted*y(peak) telescopically: a rising peak
+        // reclassifies already-made char to volatiles (secondary loss,
+        // booked as carbon elements, no second reaction heat).
+        let t1 = self.temp_k;
+        let peak_before = self.peak_k;
+        self.peak_k = peak_before.max(t1);
+        if self.virgin_kg > 0.0 && t1 > reaction.pyrolysis_onset {
+            let k = PYROLYSIS_A * det::exp(-PYROLYSIS_EA / (R * t1));
+            let delta = self.virgin_kg * (1.0 - det::exp(-k * dt));
+            if delta > 0.0 {
+                let y_new = reaction.yield_at(self.peak_k);
+                let y_old = reaction.yield_at(peak_before);
+                let produced_raw = delta * y_new - self.converted_kg * (y_old - y_new);
+                let applied = produced_raw.max(-self.char_kg);
+                let ash_new = delta * reaction.elements.ash;
+                let vol_mass = delta - applied - ash_new;
+                let e = reaction.elements;
+                out.dry_pyrolysed_kg = delta;
+                out.volatile_elements = Elements {
+                    carbon: delta * e.carbon - applied,
+                    hydrogen: delta * e.hydrogen,
+                    oxygen: delta * e.oxygen,
+                    nitrogen: delta * e.nitrogen,
+                    ash: 0.0,
+                };
+                let primary = (delta * (1.0 - y_new - e.ash))
+                    .max(0.0)
+                    .min(vol_mass.max(0.0));
+                let v = reaction.volatiles;
+                out.volatile_species = Volatiles {
+                    co: primary * v.co,
+                    co2: primary * v.co2,
+                    h2o: primary * v.h2o,
+                    h2: primary * v.h2,
+                    ch4: primary * v.ch4,
+                    n2: primary * v.n2,
+                };
+                out.pyrolysis_heat_j = -reaction.heat_of_pyrolysis * delta;
+                out.char_delta_kg += applied;
+                out.ash_delta_kg = ash_new;
+                let h1 = self.enthalpy.at(t1);
+                out.departing_sensible_j += vol_mass * h1;
+                self.heat_j += out.pyrolysis_heat_j - vol_mass * h1;
+                self.virgin_kg -= delta;
+                self.converted_kg += delta;
+                self.ash_kg += ash_new;
+                self.char_kg += applied;
+                self.char_ref_kg = (self.char_ref_kg + applied).max(self.char_kg);
+                self.pyro_produced_kg = (self.pyro_produced_kg + applied).max(0.0);
+                self.retarget();
+            }
+        }
+
+        // 3. Char oxidation (research 5.2.3/5): shrinking-core rate at the
+        // surface oxygen concentration, carbon leaving as CO2. The oxygen
+        // is the stream's (explicit input, not depleted here; step 3's gas
+        // lump depletes it), so the solid loses only the carbon's mass.
+        let t2 = self.temp_k;
+        if self.char_kg > 0.0 && env.oxygen_conc_mol_m3 > 0.0 {
+            self.ensure_molar_density();
+            let particle = self.oxidation_particle(reaction, t2, env.film_m_s);
+            let x = self.char_conversion();
+            let dx = (shrinking_rate(&particle, x, env.oxygen_conc_mol_m3) * dt).min(1.0 - x);
+            let dc = dx * self.char_ref_kg;
+            if dc > 0.0 {
+                let moles = dc / carbon_molar_kg();
+                let oxygen_molar = atomic_weight(8) * 1e-3;
+                let q_ox = moles * CARBON_OXIDATION_J_PER_MOL;
+                let h2 = self.enthalpy.at(t2);
+                out.carbon_oxidised_kg = dc;
+                out.co2_kg = moles * (carbon_molar_kg() + 2.0 * oxygen_molar);
+                out.oxygen_consumed_kg = moles * 2.0 * oxygen_molar;
+                out.oxidation_heat_j = q_ox;
+                out.char_delta_kg -= dc;
+                out.departing_sensible_j += dc * h2;
+                let pyro_present = (self.pyro_produced_kg - self.pyro_oxidised_kg).max(0.0);
+                let share = (pyro_present / self.char_kg).clamp(0.0, 1.0);
+                self.pyro_oxidised_kg += dc * share;
+                self.heat_j += q_ox - dc * h2;
+                self.char_kg -= dc;
+                self.retarget();
+            }
+        }
+        self.peak_k = self.peak_k.max(self.temp_k);
+        out.temperature_k = self.temp_k;
+        out.peak_k = self.peak_k;
+        out
+    }
+}
