@@ -12,6 +12,9 @@ pub mod friction;
 pub mod law;
 #[cfg(test)]
 mod material_tests;
+pub mod reaction;
+#[cfg(test)]
+mod reaction_tests;
 pub mod species;
 #[cfg(test)]
 mod species_tests;
@@ -24,4 +27,5 @@ pub use engineering::{Kind, Material, Melting, RateLaw, Structural};
 pub use formula::{Formula, FormulaError};
 pub use friction::FrictionTable;
 pub use law::{MatterLaw, RockLaw};
+pub use reaction::{Elements, Reaction, Refractory, Volatiles};
 pub use table::MaterialTable;

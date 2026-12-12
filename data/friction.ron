@@ -29,6 +29,12 @@
     (a: "pine_green", b: "pine_green", mu: 0.5),
     (a: "birch_green", b: "birch_green", mu: 0.5),
     (a: "oak_green", b: "oak_green", mu: 0.5),
+    // G3.2 step-0 materials against themselves (dry bands, estimates):
+    // charcoal lumps (powdery carbon surfaces), earth, and fired clay brickwork.
+    (a: "charcoal_wood", b: "charcoal_wood", mu: 0.45),
+    (a: "clay_unfired", b: "clay_unfired", mu: 0.6),
+    (a: "clay_fired", b: "clay_fired", mu: 0.65),
+    (a: "fireclay", b: "fireclay", mu: 0.65),
     // A polished steel edge on wood: smooth steel on wood slides at 0.1-0.3
     // (Koubek & Dedičová 2014); 0.30 is ADR-0048's calibrated wedge value, kept so
     // the calibrated penetration results stand. Rough steel runs ~0.7 (not modelled).

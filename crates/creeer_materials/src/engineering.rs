@@ -11,6 +11,7 @@
 
 use crate::curve::{Curve, CurveDef};
 use crate::law::{LawBase, LawDef, MatterLaw, ROOM};
+use crate::reaction::{Reaction, ReactionDef, Refractory, RefractoryDef};
 use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
 
@@ -106,6 +107,10 @@ pub struct Material {
     pub melting: Option<Melting>,
     /// Where it decomposes, burns or softens instead (K), if it does.
     pub decomposes: Option<f64>,
+    /// How it decomposes and oxidises as a fuel (G3.2 step 0), if it ever burns.
+    pub reaction: Option<Reaction>,
+    /// How hot it may get as an enclosure wall (G3.2 step 0), if it is one.
+    pub refractory: Option<Refractory>,
     /// Where its values come from.
     pub sources: String,
     /// Its one material law (ARCHITECTURE §1.2): the row's `law` block with its
@@ -164,6 +169,14 @@ impl Material {
     pub fn diffusivity(&self, t: f64) -> f64 {
         self.conductivity.at(t) / self.heat_capacity(t)
     }
+
+    /// Where decomposition starts (K): the reaction row's onset, else
+    /// `decomposes`, else none.
+    pub fn pyrolysis_onset(&self) -> Option<f64> {
+        self.reaction
+            .as_ref()
+            .map_or(self.decomposes, |r| Some(r.pyrolysis_onset))
+    }
 }
 
 #[derive(Deserialize)]
@@ -199,6 +212,10 @@ pub(crate) struct MaterialDef {
     melting: Option<(String, String, String)>,
     #[serde(default)]
     decomposes: Option<String>,
+    #[serde(default)]
+    reaction: Option<ReactionDef>,
+    #[serde(default)]
+    refractory: Option<RefractoryDef>,
     sources: String,
     /// The row's damage/cutting/contact law (required: every material has one).
     law: LawDef,
@@ -292,6 +309,8 @@ impl MaterialDef {
                 .decomposes
                 .map(|s| quantity(&s, Dimension::TEMPERATURE))
                 .transpose()?,
+            reaction: self.reaction.map(ReactionDef::build).transpose()?,
+            refractory: self.refractory.map(RefractoryDef::build).transpose()?,
             id: self.id,
             name: self.name,
             kind: self.kind,
@@ -339,5 +358,15 @@ fn check(m: &Material) -> Result<(), String> {
     m.law
         .check()
         .map_err(|e| format!("material {}: {e}", m.id))?;
+    if let Some(reaction) = &m.reaction {
+        reaction
+            .check(m.refractory.map(|r| r.service_limit))
+            .map_err(|e| format!("material {}: {e}", m.id))?;
+    }
+    if let Some(refractory) = &m.refractory {
+        refractory
+            .check()
+            .map_err(|e| format!("material {}: {e}", m.id))?;
+    }
     Ok(())
 }
