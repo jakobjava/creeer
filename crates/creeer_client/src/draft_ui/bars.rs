@@ -4,7 +4,7 @@
 use super::draw::{GRAPHITE, INK, PAPER_BG, PAPER_EDGE, RED_PENCIL};
 use super::tools::{DraftTool, PRESETS};
 use super::{DraftPad, Slip};
-use creeer_building::draft::{Folio, Sheet, SheetPlane};
+use creeer_building::draft::{Folio, SheetPlane};
 use creeer_building::radial_pattern::RadialPattern;
 use creeer_ui::egui::{self, Color32, RichText, Stroke, Vec2};
 
@@ -31,9 +31,7 @@ impl DraftPad {
                         se: 0,
                     });
                 if ui.add(btn).clicked() {
-                    self.active_sheet = i;
-                    self.selected = None;
-                    self.drag_start = None;
+                    self.select_sheet(i);
                 }
             }
             let add_btn = egui::Button::new(RichText::new(" + ").color(GRAPHITE).size(12.5))
@@ -46,12 +44,7 @@ impl DraftPad {
                     se: 0,
                 });
             if ui.add(add_btn).clicked() {
-                self.push_undo();
-                let n = self.folio.sheets.len() + 1;
-                self.folio
-                    .sheets
-                    .push(Sheet::new(format!("Page {n}"), SheetPlane::Side, 0.0));
-                self.active_sheet = self.folio.sheets.len() - 1;
+                self.add_sheet();
             }
         });
     }
@@ -75,44 +68,33 @@ impl DraftPad {
                     RichText::new(name).color(INK)
                 };
                 if ui.add(egui::Button::new(txt).frame(false)).clicked() {
-                    self.tool = tool;
-                    self.drag_start = None;
-                    if tool == DraftTool::Carve {
-                        self.pattern_mut();
-                        self.pan = [0.0, 0.0];
-                        self.zoom = 760.0;
-                    }
+                    self.select_tool(tool);
                 }
             }
 
             if self.tool == DraftTool::Carve {
                 ui.label(RichText::new("|").color(PAPER_EDGE));
-                let sym = self.pattern().map_or(12, |p| p.symmetry);
+                let sym = self.effective_pattern().symmetry;
                 if ink_link(ui, "−", GRAPHITE) && sym > 1 {
-                    self.push_undo();
-                    self.pattern_mut().set_symmetry(sym - 1);
+                    self.with_pattern_edit(|p| p.set_symmetry(sym - 1));
                 }
                 ui.label(RichText::new(format!("{sym}×")).color(INK));
                 if ink_link(ui, "+", GRAPHITE) && sym < 36 {
-                    self.push_undo();
-                    self.pattern_mut().set_symmetry(sym + 1);
+                    self.with_pattern_edit(|p| p.set_symmetry(sym + 1));
                 }
                 ui.label(RichText::new("|").color(PAPER_EDGE));
                 if ink_link(ui, "Gear", GRAPHITE) {
-                    self.push_undo();
-                    *self.pattern_mut() = RadialPattern::gear_guide(sym.clamp(8, 32));
+                    let guide = RadialPattern::gear_guide(sym.clamp(8, 32));
+                    self.with_pattern_edit(|p| *p = guide);
                 }
                 if ink_link(ui, "Cam", GRAPHITE) {
-                    self.push_undo();
-                    *self.pattern_mut() = RadialPattern::cam_guide(0.09, 0.34);
+                    self.with_pattern_edit(|p| *p = RadialPattern::cam_guide(0.09, 0.34));
                 }
                 if ink_link(ui, "Wheel", GRAPHITE) {
-                    self.push_undo();
-                    *self.pattern_mut() = RadialPattern::wheel_guide(0.18);
+                    self.with_pattern_edit(|p| *p = RadialPattern::wheel_guide(0.18));
                 }
                 if ink_link(ui, "Blank", GRAPHITE) {
-                    self.push_undo();
-                    self.pattern_mut().sector_points.clear();
+                    self.with_pattern_edit(|p| p.sector_points.clear());
                 }
             }
 
@@ -271,13 +253,7 @@ impl DraftPad {
                 self.folio.sheets[self.active_sheet].mirror_u(0.0);
             }
             if ui.button("Clear Page").clicked() {
-                self.push_undo();
-                let s = &mut self.folio.sheets[self.active_sheet];
-                s.members.clear();
-                s.guides.clear();
-                s.outlines.clear();
-                self.pattern_idx = 0;
-                self.selected = None;
+                self.clear_active_sheet();
             }
             if self.folio.sheets.len() > 1 && ui.button("Tear Page").clicked() {
                 self.push_undo();
@@ -298,25 +274,13 @@ impl DraftPad {
         });
         ui.horizontal_wrapped(|ui| {
             if ui.button("Blank").clicked() {
-                self.push_undo();
-                self.folio = Folio::blank("Untitled");
-                self.active_sheet = 0;
-                self.pattern_idx = 0;
-                self.selected = None;
+                self.replace_folio(Folio::blank("Untitled"));
             }
             if ui.button("Footbridge").clicked() {
-                self.push_undo();
-                self.folio = Folio::starter_footbridge();
-                self.active_sheet = 0;
-                self.pattern_idx = 0;
-                self.selected = None;
+                self.replace_folio(Folio::starter_footbridge());
             }
             if ui.button("Windmill Tower").clicked() {
-                self.push_undo();
-                self.folio = Folio::starter_windmill_tower();
-                self.active_sheet = 0;
-                self.pattern_idx = 0;
-                self.selected = None;
+                self.replace_folio(Folio::starter_windmill_tower());
             }
             if ui.button("Clear Stake").clicked() {
                 self.request_clear_stake = true;

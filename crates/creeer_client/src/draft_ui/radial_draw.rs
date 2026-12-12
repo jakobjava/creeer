@@ -15,9 +15,9 @@ pub(super) fn draw_radial_sheet(
     rect: Rect,
     hover_pt: Option<[f64; 2]>,
 ) {
-    let Some(pat) = pad.pattern() else {
-        return;
-    };
+    // Always drawable: the sheet's own pattern, or the pad-local starter
+    // while the sheet has none yet (item 1: the pen is never dead).
+    let pat = pad.effective_pattern();
     let origin = sheet_to_screen(rect, pad.pan, pad.zoom, [0.0, 0.0]);
     #[allow(clippy::cast_possible_truncation)]
     let bore_px = (pat.bore_radius * pad.zoom) as f32;
