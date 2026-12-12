@@ -209,7 +209,7 @@ fn the_bench_is_one_geometry_through_parts_fastenings_folio_and_staging() {
         folio
             .sheets
             .iter()
-            .find(|s| s.plane == plane && s.offset == offset)
+            .find(|s| s.plane == plane && (s.offset - offset).abs() < 1e-9)
             .unwrap_or_else(|| panic!("sheet {plane:?} at {offset}"))
     };
     // Top plan: the slabs (projected x/z) and the hook, in parts() order.
@@ -218,8 +218,8 @@ fn the_bench_is_one_geometry_through_parts_fastenings_folio_and_staging() {
         bench::TOP_HEIGHT - 0.5 * bench::SLAB_THICKNESS,
     );
     assert_eq!(top.members.len(), bench::TOP_SLABS + 1, "top plan members");
-    for i in 0..bench::TOP_SLABS {
-        let (m, p) = (&top.members[i], &parts[i]);
+    for (i, p) in parts.iter().enumerate().take(bench::TOP_SLABS) {
+        let m = &top.members[i];
         assert_eq!(m.part_name.as_deref(), Some("bench top slab"));
         assert_eq!(
             (m.start, m.end, m.width, m.thickness, p.material),

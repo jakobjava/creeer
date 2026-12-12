@@ -357,7 +357,7 @@ pub fn folio() -> Folio {
     let side = |name: &str, z_off: f64| {
         let mut s = Sheet::new(name, SheetPlane::Side, z_off);
         for (i, p) in layout.iter().enumerate() {
-            if p.start.z == z_off && i >= BEARER_SOUTH && i != HOOK {
+            if (p.start.z - z_off).abs() < 1e-9 && i >= BEARER_SOUTH && i != HOOK {
                 s.members.push(member(p, |v| [v.x, v.y], part_name(i)));
             }
         }
@@ -366,7 +366,7 @@ pub fn folio() -> Folio {
     let end = |name: &str, x_off: f64| {
         let mut s = Sheet::new(name, SheetPlane::Front, x_off);
         for (i, p) in layout.iter().enumerate() {
-            if p.start.x == x_off && p.start.y == 0.0 {
+            if (p.start.x - x_off).abs() < 1e-9 && p.start.y.abs() < 1e-9 {
                 s.members.push(member(p, |v| [v.z, v.y], part_name(i)));
             }
         }
