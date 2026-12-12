@@ -306,12 +306,15 @@ pub(super) fn gather_work(
                     let axial = off.dot(p.world_axis).abs();
                     let radial = (off - p.world_axis * off.dot(p.world_axis)).length();
                     if axial <= 0.08 + b.radius * 0.4 && radial <= radius + b.radius {
+                        // Resisting torque (N·m) on the axle; its shaft power
+                        // `|ω·τ|` (W) is the cutting energy this tick's contact
+                        // can deliver, carried to the server on the hit.
                         let resist = -p.speed.signum() * 14.0 * radius;
                         *axle_load.entry(axle_id).or_default() += resist;
                         out.saw_hits.push(SawHit {
                             saw_id: id,
                             entity: b.entity,
-                            at: p.world_pos,
+                            power_w: (p.speed * resist).abs(),
                         });
                     }
                 }

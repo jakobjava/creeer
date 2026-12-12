@@ -308,6 +308,69 @@ fn trip_hammer_cam_delivers_periodic_drop_impulses() {
 }
 
 #[test]
+fn saw_hit_carries_blade_power() {
+    // T6: the hit's power is the shaft power its resisting torque absorbs,
+    // `|ω|·14·radius` (W), at the speed the blade carried into the tick; a
+    // blade below the cutting speed emits no hit at all.
+    let radius = 0.18;
+    let mut mw = MechWorld::new();
+    let axle = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::X, 0.04, 0.8);
+    let saw = mw
+        .attach_to_axle(
+            axle,
+            MechKind::Saw {
+                radius,
+                kerf: 0.004,
+            },
+            0.0,
+        )
+        .unwrap();
+    let crank = mw
+        .attach_to_axle(axle, MechKind::Crank { arm_radius: 0.30 }, 0.3)
+        .unwrap();
+    let mut c = ctx(1.0 / 60.0);
+    // Below SAW_MIN_OMEGA an uncranked blade in timber emits nothing.
+    c.bodies.push(BodyProbe {
+        entity: 55,
+        position: DVec3::ZERO,
+        velocity: DVec3::ZERO,
+        mass: 5.0,
+        radius: 0.12,
+        is_timber: true,
+    });
+    assert!(
+        mw.step(&c, |_| None).saw_hits.is_empty(),
+        "a slow blade does not cut"
+    );
+    c.cranks.push((crank, 1.0));
+    c.bodies.clear();
+    for _ in 0..120 {
+        mw.step(&c, |_| None);
+    }
+    let omega0 = mw.part(saw).unwrap().speed;
+    assert!(
+        omega0.abs() >= SAW_MIN_OMEGA,
+        "cranked blade spins past cutting speed: {omega0}"
+    );
+    c.bodies.push(BodyProbe {
+        entity: 55,
+        position: mw.part(saw).unwrap().world_pos,
+        velocity: DVec3::ZERO,
+        mass: 5.0,
+        radius: 0.12,
+        is_timber: true,
+    });
+    let out = mw.step(&c, |_| None);
+    assert_eq!(out.saw_hits.len(), 1, "one engaged timber, one hit");
+    let expected = omega0.abs() * 14.0 * radius;
+    assert!(
+        (out.saw_hits[0].power_w - expected).abs() < 1e-9 * expected.max(1.0),
+        "blade power {} W = |omega|*14*R at omega {omega0}: {expected} W",
+        out.saw_hits[0].power_w
+    );
+}
+
+#[test]
 fn topology_edit_preserves_running_shaft_speed() {
     let mut mw = MechWorld::new();
     let a1 = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.05, 0.8);

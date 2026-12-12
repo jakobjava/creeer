@@ -147,7 +147,7 @@ fn powered_saw_refuses_a_crowned_felled_trunk_and_keeps_every_kilogram() {
         w.advance_saw_cuts(&[SawHit {
             saw_id: 2,
             entity: id.0,
-            at: pos,
+            power_w: 0.0,
         }]);
     }
     assert!(
@@ -238,7 +238,7 @@ fn powered_saw_cuts_only_by_feeding_and_keeps_its_dust_in_one_heap() {
     let hit = SawHit {
         saw_id: 2,
         entity: id.0,
-        at: centre,
+        power_w: 0.0,
     };
     let solid_mass = |w: &super::ServerWorld| -> f64 {
         w.solids
