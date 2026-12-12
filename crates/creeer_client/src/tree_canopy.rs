@@ -2,7 +2,9 @@
 
 use crate::part_view::{Made, Thing};
 use crate::physics_sandbox::PhysicsSnapshot;
-use crate::tree_draw::{Foliage, Mass, Placing, hash_signed, lod_for_distance, rod, up_the_stem};
+use crate::tree_draw::{
+    Foliage, Mass, Placing, hash_signed, lod_for_distance, rod, tree_variation, up_the_stem,
+};
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::trees::species::Outline;
@@ -91,6 +93,9 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
 ) {
     let kept = tree.kept(part);
     let tiers = tiered(species);
+    // Every cluster carries the tree's own seed and species variation, so a felled
+    // or notched crown is instanced in the standing tree's material (tree_draw::draw).
+    let variation = tree_variation(species);
     // The skeleton's bough branches (order 2), in branch-record order, scaled as the tree is.
     let branch2: Vec<&creeer_sim::trees::skeleton::BranchData> = tree
         .skeleton
@@ -166,7 +171,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
                 species: at.species,
                 lod: lod_for_distance((centre - eye).length()),
                 seed: part.seed,
-                variation: species.form.color_variation.clamp(0.0, 0.35) as f32,
+                variation,
             });
         }
     }
@@ -243,7 +248,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
                     species: at.species,
                     lod: lod_for_distance((centre - eye).length()),
                     seed: part.seed,
-                    variation: species.form.color_variation.clamp(0.0, 0.35) as f32,
+                    variation,
                 });
             }
         }
@@ -258,7 +263,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             species: at.species,
             lod: lod_for_distance((centre - eye).length()),
             seed: part.seed,
-            variation: species.form.color_variation.clamp(0.0, 0.35) as f32,
+            variation,
         });
     }
     if !tiers {
@@ -290,7 +295,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             species: at.species,
             lod: lod_for_distance((centre - eye).length()),
             seed: part.seed,
-            variation: species.form.color_variation.clamp(0.0, 0.35) as f32,
+            variation,
         });
     }
 }

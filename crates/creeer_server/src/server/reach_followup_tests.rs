@@ -40,7 +40,7 @@ fn a_tree_and_loose_strike_lock_their_aim_like_a_body_strike() {
         seen: 0.0,
     };
     let client = &mut game.clients[0].0;
-    client.strike_tree(12345, 0.7, Some(aimed));
+    client.strike_tree(12345, aimed, east);
     let ada = client.welcome.as_ref().unwrap().avatar;
     assert_eq!(
         client.swing_aims[&ada].point, point,

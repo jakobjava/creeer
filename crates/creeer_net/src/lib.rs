@@ -25,8 +25,10 @@ pub use renet;
 /// The protocol's version: a client and server speak only if theirs are equal.
 /// (44 on g3: struck-member blows and typed refusals. 45, W3-4 on merge:
 /// `Command::Wield` becomes `HandTool`, `Kind::Character` drops its catalogue
-/// `wields` index, and a drawn `Part` carries its mass. 46, W3-7: `Kind::Tree`
-/// and its `TreePart` payload are deleted; a felled tree's stem and branches
-/// replicate as ordinary `Kind::Solid` entities. 47, W3-7 foliage: a branch solid
+/// `wields` index, and a drawn `Part` carries its mass. 46, fix-aim 2026-12-11:
+/// `Command::StrikeTree` carries the aimed point and look direction, locked with
+/// the swing like `Strike`'s target. 47, W3-7: `Kind::Tree` and its `TreePart`
+/// payload are deleted; a felled tree's stem and branches replicate as ordinary
+/// `Kind::Solid` entities. 48, W3-7 foliage (merged numbering): a branch solid
 /// carries its tree's seed so the client hangs its foliage in its own material.)
-pub const PROTOCOL_VERSION: u32 = 47;
+pub const PROTOCOL_VERSION: u32 = 48;

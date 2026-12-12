@@ -212,6 +212,37 @@ impl Steered {
     fn newest(&self) -> Follow {
         self.follows.back().map_or(Follow::default(), |f| f.1)
     }
+
+    /// A stamp of the steered hold's state (the drawn-poses sample's key, `draw.rs`):
+    /// which load, which inputs the law has stepped and queued, its grip and live target.
+    pub(super) fn stamp(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325_u64;
+        let mut mix = |v: u64| {
+            h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
+        };
+        mix(u64::from(self.load.map_or(0, |l| l.0)));
+        mix(u64::try_from(self.follows.len()).unwrap_or(u64::MAX));
+        mix(u64::from(self.follows.back().map_or(0, |(seq, _)| *seq)));
+        mix(u64::try_from(self.pending.len()).unwrap_or(u64::MAX));
+        mix(self.grip.x.to_bits());
+        mix(self.grip.y.to_bits());
+        mix(self.grip.z.to_bits());
+        mix(u64::from(self.one_hand as u8));
+        match &self.live_hold {
+            Some(hold) => {
+                mix(hold.offset.x.to_bits());
+                mix(hold.offset.y.to_bits());
+                mix(hold.offset.z.to_bits());
+                mix(hold.turn.x.to_bits());
+                mix(hold.turn.y.to_bits());
+                mix(hold.turn.z.to_bits());
+                mix(hold.turn.w.to_bits());
+                mix(u64::from(hold.steady as u8));
+            }
+            None => mix(0x9e37_79b9_7f4a_7c15),
+        }
+        h
+    }
 }
 
 impl Connection {

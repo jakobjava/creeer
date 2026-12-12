@@ -33,7 +33,7 @@ mod tests;
 mod tests_contact;
 pub mod work;
 
-pub use bonds::{BodyId, Bond, BondEnd, NodeId};
+pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
 pub use bonds_tick::Severance;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;

@@ -5,7 +5,6 @@
 //! (`hud_hands.rs`).
 
 use crate::bindings::{Action, Bindings};
-use crate::planet_aim::target;
 use crate::planet_view::PlanetView;
 use creeer_net::message::{Command, Target};
 use creeer_render::Camera;
@@ -15,7 +14,9 @@ use creeer_ui::theme::{HIGHLIGHT, TEXT_DIM};
 impl PlanetView {
     /// What the crosshair is on as a target, if it is a body within reach.
     pub(crate) fn reached(&self, camera: &Camera) -> Option<Target> {
-        let t = target(self, camera).filter(|t| t.in_reach && t.aimed.body.is_some())?;
+        let t = self
+            .aimed_now(camera)
+            .filter(|t| t.in_reach && t.aimed.body.is_some())?;
         Some(Target {
             body: t.aimed.body,
             at: t.aimed.point,
@@ -25,7 +26,8 @@ impl PlanetView {
 
     /// Puts away what the hands hold, or the item the crosshair is on.
     pub fn stow(&mut self, camera: &Camera) {
-        let loose = target(self, camera)
+        let loose = self
+            .aimed_now(camera)
             .filter(|t| t.in_reach)
             .and_then(|t| t.loose);
         if self.carrying() {
@@ -42,7 +44,8 @@ impl PlanetView {
 
     /// Binds the head the crosshair is on to the haft in the hands (G1.6d).
     pub fn bind(&mut self, camera: &Camera) {
-        let loose = target(self, camera)
+        let loose = self
+            .aimed_now(camera)
             .filter(|t| t.in_reach)
             .and_then(|t| t.loose);
         if let Some(id) = loose {

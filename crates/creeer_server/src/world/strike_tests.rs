@@ -314,17 +314,8 @@ fn no_note_totals_work_or_weighs_an_outcome() {
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     let mut notes = Vec::new();
     for _ in 0..3 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        w.apply(
-            &Command::StrikeTree {
-                tree: t.id,
-                height: 0.7,
-                started: now,
-            },
-            Some(ada),
-        )
-        .unwrap();
+        let strike = super::strike_aim_tests::strike_tree_command(&w, ada, &t, &tree, 0.7);
+        w.apply(&strike, Some(ada)).unwrap();
         let cycle = ticks(strike::CYCLE);
         wait(&mut w, ada, cycle);
         notes.extend(w.take_notes().into_iter().map(|(_, n)| n));

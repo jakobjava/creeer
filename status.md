@@ -2,6 +2,25 @@
 
 Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/`. Decisions: `docs/adr/README.md`.
 
+## Resume here (stopped by the user, 2026-12-11 evening)
+
+**Playtest 2026-12-11 fixes, all merged into `g3` and pushed (`0bc5cdbf`):** fix-aim (one look ray finds the
+tree; the blow carries the aimed point and cuts there; protocol 46), fix-looks (felled leaf colour, no
+shared-face rings), fix-stake (stake follows the crosshair, rests on the ground), fix-carry (beams across
+both hands), fix-aim-perf (one decode per solid for aiming). User: "already 10x better".
+
+**W3-7 crowned-solid: stopped mid-way, NOT merged.** Branch `agent/w3-crowned-solid`
+(worktree `C:/Users/jakmo/dev/creeer-agents/w3-crowned-solid`, 20 commits, tip is a WIP commit).
+- Done: a fall severs the played solid into stump + butt born solids (notch survives, tested); a blow
+  partway along a branch severs there; felled crowns keep their leaves; save v24.
+- Root-caused and fixed: rigid ball locks applied no velocity constraint near zero angle, so crown
+  twigs spun forever and never slept (`creeer_physics` `tgs/joints.rs`). Bench `trees_tests_bench.rs`:
+  p50 13.2 → 0.7 ms, crown asleep within 2 s (base g3 never sleeps).
+- Open: (1) `a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass` fails: its staging
+  (re-standing loop, reach threshold) ping-pongs; the WIP commit holds the half-done staging. (2) Worst
+  tick 29 ms when the crown lands (budget 5 ms). (3) No Ember review yet.
+- After W3-7: W3-8 legacy-delete, then W3-9 rooted-tree (strict chain; plans in `docs/plans/`).
+
 ## Morning report (overnight 2026-12-10 → 11)
 
 **`g3` is fully green:** `cargo xtask fast` exits 0 with no failing test (`8aff694` onwards; tip pushed).

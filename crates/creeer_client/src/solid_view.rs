@@ -8,16 +8,14 @@
 //! previewed (LAWS.md law 8, ADR-0053): the crosshair shows where the edge lands, and the
 //! notch the player cut is the only mark.
 
-use crate::physics_sandbox::PhysicsSnapshot;
 use crate::planet_view::PlanetView;
 use crate::solid_meshes::{
     CUT_TOKEN, HeightMode, SolidPaint, plain_paints, solid_to_meshes, trunk_height_mode,
 };
-use crate::tree_draw::{Foliage, Mass, lod_for_distance};
 use crate::tree_view::TreeView;
 use creeer_math::Frame64;
 use creeer_math::codec::Reader;
-use creeer_math::glam::{DQuat, DVec3, Vec3};
+use creeer_math::glam::{DQuat, Vec3};
 use creeer_net::entity::{EntityId, Kind};
 use creeer_render::{Instance, Material, MeshArena, MeshData, MeshId, SURROUNDINGS, Scene};
 use creeer_server::client::Connection;
@@ -79,7 +77,8 @@ impl SolidView {
             let stale = self.entities.get(&id).is_none_or(|c| c.hash != h);
             if stale && let Some(solid) = decode_solid(&sol.spec) {
                 let paint = entity_paint(id, &solid, sol.matter.colour);
-                let cached = build_cached(solid, paint, h, arena);
+                let old = self.entities.get(&id);
+                let cached = build_cached(solid, paint, h, arena, old);
                 self.entities.insert(id, cached);
             }
             let Some(cached) = self.entities.get(&id) else {
@@ -88,7 +87,18 @@ impl SolidView {
             let frame = Frame64::new(pose.position, pose.orientation * cached.to_mesh);
             emit_paint(cached, frame, scene);
         }
-        self.entities.retain(|id, _| live.contains(id));
+        // Gone solids free their meshes (orphaned ids grew the arena without bound).
+        let dead: Vec<EntityId> = self
+            .entities
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        for id in dead {
+            if let Some(cached) = self.entities.remove(&id) {
+                free_cached(arena, &cached);
+            }
+        }
     }
 
     /// Emits carved standing-tree lower trunks (`TreeCut.solid`) in their exact leaned frame.
@@ -104,12 +114,14 @@ impl SolidView {
             if cut.solid.is_empty() {
                 continue;
             }
-            let Some((standing, _)) = trees.find_standing(tree_id) else {
+            // The standing tree alone (no grown `Tree`: this drew every frame beside a
+            // notched tree only to discard the clone — the paint needs the tree's data).
+            let Some((standing, forest)) = trees.standing(tree_id) else {
                 continue;
             };
             live.push(tree_id);
             let h = fnv64(&cut.solid);
-            let species = &trees.forest().species[usize::from(standing.species)];
+            let species = &forest.species[usize::from(standing.species)];
             let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
             if stale && let Some(solid) = decode_solid(&cut.solid) {
                 let mut paint = standing_paint(species, &standing, &solid);
@@ -118,7 +130,8 @@ impl SolidView {
                 if cut.felled {
                     paint.open_top = false;
                 }
-                let cached = build_cached(solid, paint, h, arena);
+                let old = self.standing.get(&tree_id);
+                let cached = build_cached(solid, paint, h, arena, old);
                 self.standing.insert(tree_id, cached);
             }
             let Some(cached) = self.standing.get(&tree_id) else {
@@ -129,7 +142,17 @@ impl SolidView {
             let frame = Frame64::new(standing.base, turn * cached.to_mesh);
             emit_paint(cached, frame, scene);
         }
-        self.standing.retain(|id, _| live.contains(id));
+        let dead: Vec<u64> = self
+            .standing
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        for id in dead {
+            if let Some(cached) = self.standing.remove(&id) {
+                free_cached(arena, &cached);
+            }
+        }
     }
 }
 
@@ -155,21 +178,50 @@ fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene) {
     }
 }
 
+/// Builds a solid's meshes into the arena, reusing the previous build's mesh ids where
+/// they exist (a rebuild on every cut replaces in place instead of orphaning the old
+/// meshes in the append-only arena) and freeing any whose paint vanished.
 fn build_cached(
     solid: SolidBody,
     paint: SolidPaint,
     hash: u64,
     arena: &mut MeshArena,
+    old: Option<&CachedSolid>,
 ) -> CachedSolid {
     let (bark_data, cut_data, natural_data, to_mesh) = solid_to_meshes(&solid, &paint);
-    let add = |arena: &mut MeshArena, m: MeshData| (!m.indices.is_empty()).then(|| arena.add(&m));
     CachedSolid {
         hash,
         paint,
-        bark: add(arena, bark_data),
-        cut: add(arena, cut_data),
-        natural: add(arena, natural_data),
+        bark: put_mesh(arena, old.and_then(|o| o.bark), &bark_data),
+        cut: put_mesh(arena, old.and_then(|o| o.cut), &cut_data),
+        natural: put_mesh(arena, old.and_then(|o| o.natural), &natural_data),
         to_mesh,
+    }
+}
+
+/// One mesh of a rebuild: replaced in its old id, freed if the new mesh is empty, added
+/// if the old build had none.
+fn put_mesh(arena: &mut MeshArena, old: Option<MeshId>, mesh: &MeshData) -> Option<MeshId> {
+    if mesh.indices.is_empty() {
+        if let Some(id) = old {
+            arena.remove(id);
+        }
+        None
+    } else {
+        Some(match old {
+            Some(id) => arena.replace(id, mesh),
+            None => arena.add(mesh),
+        })
+    }
+}
+
+/// Frees every mesh a cached solid holds (it left view, or its stem was felled).
+fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
+    for id in [cached.bark, cached.cut, cached.natural]
+        .into_iter()
+        .flatten()
+    {
+        arena.remove(id);
     }
 }
 
@@ -189,7 +241,7 @@ pub(crate) fn standing_paint(
     solid: &SolidBody,
 ) -> SolidPaint {
     let wood = solid.grain.is_some();
-    let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+    let variation = crate::tree_draw::tree_variation(species);
     let bark_material = Material::tree(
         crate::tree_draw::standing_tone(standing.seed),
         1.0,
@@ -234,8 +286,7 @@ pub(crate) fn entity_paint(
     if let Some(species) = species {
         let rod_key = (u64::from(id.0) << 20).wrapping_mul(64).wrapping_add(32);
         let (tone, seed) = crate::part_view::tone_seed(rod_key);
-        #[allow(clippy::cast_possible_truncation)]
-        let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+        let variation = crate::tree_draw::tree_variation(species);
         let (_, plain_inner) = plain_paints(matter_colour, true);
         return SolidPaint {
             bark_token: token_of_bark(species, true),
@@ -318,76 +369,6 @@ fn fnv64(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })
-}
-
-/// Hangs two foliage clusters on a born branch solid: at 55% and 80% of its pith arc,
-/// sized by the branch left beyond the point (the standing crown's hang law), posed
-/// with the branch body so the leaves move with the wood they grew on.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn emit_branch_foliage(
-    out: &mut PhysicsSnapshot,
-    pose_pos: DVec3,
-    pose_turn: DQuat,
-    pith_local: &[DVec3],
-    seed: u64,
-    species_idx: u16,
-    variation: f32,
-    mass: Mass,
-    eye: DVec3,
-) {
-    if pith_local.len() < 2 {
-        return;
-    }
-    let arc: Vec<f64> = {
-        let mut acc = vec![0.0];
-        for w in pith_local.windows(2) {
-            acc.push(acc.last().copied().unwrap_or(0.0) + (w[1] - w[0]).length());
-        }
-        acc
-    };
-    let total = acc_total(&arc);
-    if total <= 0.0 {
-        return;
-    }
-    for frac in [0.55, 0.8] {
-        let target = frac * total;
-        let mut point = *pith_local.last().expect("pith");
-        let mut tangent = pith_local[1] - pith_local[0];
-        for (i, w) in pith_local.windows(2).enumerate() {
-            let seg = (w[1] - w[0]).length();
-            if target <= arc[i] + seg {
-                let t = if seg > 0.0 {
-                    ((target - arc[i]) / seg).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                point = w[0].lerp(w[1], t);
-                tangent = w[1] - w[0];
-                break;
-            }
-        }
-        let centre = pose_pos + pose_turn * point;
-        let up = centre.normalize();
-        let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
-        let tangent_world = pose_turn * tangent;
-        let yaw = creeer_math::det::atan2(tangent_world.dot(east), tangent_world.dot(north));
-        let turn = DQuat::from_rotation_arc(DVec3::Y, up) * DQuat::from_rotation_y(yaw);
-        let left = total * (1.0 - frac);
-        out.foliage.push(Foliage {
-            centre,
-            turn,
-            half: DVec3::new(0.50 * left, 0.38 * left, 0.46 * left).max(DVec3::splat(0.26)),
-            mass,
-            species: species_idx,
-            lod: lod_for_distance((centre - eye).length()),
-            seed,
-            variation,
-        });
-    }
-}
-
-fn acc_total(arc: &[f64]) -> f64 {
-    arc.last().copied().unwrap_or(0.0)
 }
 
 #[cfg(test)]

@@ -75,7 +75,7 @@ pub(crate) fn draw(
         crate::kit_ui::window(ctx, &mut screen.kit, (planet, camera), &take);
     }
     if screen.menu.is_none() {
-        let target = crate::planet_aim::target(planet, camera);
+        let target = planet.aimed_now(camera);
         crate::hud_feedback::draw(ctx, &planet.session.connection, &screen.failed);
         let (seen, name) = crate::hud_seen::seen(planet, target.as_ref());
         let prompts = crate::prompts::prompts(&seen);

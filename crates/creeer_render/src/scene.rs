@@ -1,7 +1,6 @@
 //! What to draw this frame: mesh instances with materials, plus lighting.
 //!
-//! Instances are described in f64 simulation space and converted to camera-relative f32
-//! only when the frame is built, so they stay precise anywhere in a solar system.
+//! Instances are described in f64 simulation space and converted to camera-relative f32 only when the frame is built, so they stay precise anywhere in a solar system.
 
 use crate::mesh::MeshId;
 use crate::vertex::quantise;
@@ -216,7 +215,7 @@ impl Scene {
 
     /// Adds one instance of `mesh`.
     pub fn add(&mut self, mesh: MeshId, instance: Instance) {
-        let index = mesh.0 as usize;
+        let index = mesh.slot as usize;
         if self.batches.len() <= index {
             self.batches.resize_with(index + 1, Vec::new);
         }
@@ -230,7 +229,8 @@ impl Scene {
 
     /// The instances of `mesh`.
     pub fn instances_of(&self, mesh: MeshId) -> &[Instance] {
-        self.batches.get(mesh.0 as usize).map_or(&[], Vec::as_slice)
+        let index = mesh.slot as usize;
+        self.batches.get(index).map_or(&[], Vec::as_slice)
     }
 }
 

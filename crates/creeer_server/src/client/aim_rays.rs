@@ -29,17 +29,15 @@ pub(super) fn member_ray(
         .map(|(t, _)| t)
 }
 
-/// Exact ray hit distance (m) against a replicated `Kind::Solid` body.
+/// Exact ray hit distance (m) against an already-decoded editable solid body (the caller
+/// owns the decode-once cache; decoding here per ray was the 2026-12-11 aim cost).
 pub(super) fn solid_ray(
-    spec_bytes: &[u8],
+    body: &creeer_sim::solid::SolidBody,
     pose: creeer_net::interp::Pose,
     origin: DVec3,
     direction: DVec3,
     length: f64,
 ) -> Option<f64> {
-    let spec: creeer_sim::solid::codec::SolidSpec =
-        creeer_math::codec::Reader::new(spec_bytes).get().ok()?;
-    let body = creeer_sim::solid::SolidBody::from_spec(spec);
     let inv = pose.orientation.conjugate();
     let hit = body.raycast(
         inv * (origin - pose.position),

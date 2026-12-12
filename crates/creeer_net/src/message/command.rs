@@ -62,11 +62,14 @@ pub enum Command {
     StrikeLoose { loose: u64, started: f64 },
     /// Bind the thing lying on the ground at `loose` (by its id) to the haft in the hands.
     BindLying(u64),
-    /// Strike standing tree `tree` (G1.7: by its id) at `height` m up its stem with what the
-    /// hands hold, the swing begun at the player's own tick `started`.
+    /// Strike standing tree `tree` (G1.7: by its id) at the aimed `target` point on its
+    /// stem, along the player's look `look` (unit, the world's frame), with what the hands
+    /// hold, the swing begun at the player's own tick `started`: the blow lands where the
+    /// crosshair pointed, on the face it pointed at (2026-12-11).
     StrikeTree {
         tree: u64,
-        height: f64,
+        target: Target,
+        look: DVec3,
         started: f64,
     },
     /// Fastens the two parts touching nearest the target with one of a fastener (G2.3: its
@@ -226,12 +229,14 @@ impl Encode for Command {
             }
             Self::StrikeTree {
                 tree,
-                height,
+                target,
+                look,
                 started,
             } => {
                 w.u8(24);
                 w.u64(*tree);
-                w.f64(*height);
+                w.put(target);
+                w.put(look);
                 w.f64(*started);
             }
             Self::Fasten { target, fastener } => {
@@ -313,7 +318,8 @@ impl Decode for Command {
             23 => Command::BindLying(r.u64()?),
             24 => Self::StrikeTree {
                 tree: r.u64()?,
-                height: r.f64()?,
+                target: r.get()?,
+                look: r.get()?,
                 started: r.f64()?,
             },
             25 => Self::Fasten {

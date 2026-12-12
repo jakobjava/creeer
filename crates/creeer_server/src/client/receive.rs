@@ -27,6 +27,7 @@ pub struct BlowReport {
 
 impl Connection {
     pub(super) fn handle(&mut self, message: ServerMessage) {
+        self.bump_poses();
         match message {
             ServerMessage::Welcome {
                 client,
@@ -187,6 +188,7 @@ impl Connection {
     /// is kept in step. A revision that does not follow (or an unreadable
     /// cut) drops the cache and asks for the whole shape instead.
     pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut_bytes: &[u8]) {
+        self.bump_poses();
         if !self.kinds.contains_key(&id) && !self.solids.contains_key(&id) {
             return;
         }

@@ -258,6 +258,103 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
     );
 }
 
+/// Blocker (review of fix-carry): a board the two-hands rule claims (3.5 kg deck board,
+/// bounding radius 0.58 m) but the grab at its balance point tells one-handed must stay
+/// across both hands after one client `Holding` update — the one-hand diagonal in
+/// `holding.rs` must not re-tilt what `initial_hold` (`place.rs`) turned across.
+#[test]
+fn a_two_hand_board_grabbed_end_on_stays_across_after_one_holding_update() {
+    use crate::planet_view::PlanetView;
+    use creeer_net::message::Command;
+    use std::time::{Duration, Instant};
+
+    fn run(view: &mut PlanetView, secs: f64) {
+        let end = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < end {
+            view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    let mut view = PlanetView::singleplayer(true).expect("a singleplayer game");
+    view.walking = true;
+    let joined = Instant::now();
+    while view.session.connection.status() != &creeer_server::client::Status::Joined {
+        assert!(joined.elapsed() < Duration::from_secs(15), "never joined");
+        run(&mut view, 0.05);
+    }
+    let terrain = std::sync::Arc::clone(&view.terrain);
+    let ground =
+        |p: DVec3| p.normalize() * (terrain.planet().datum.radius(p) + terrain.surface_height(p));
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let up0 = avatar.position.normalize();
+    // The board's long axis as it spawns (world +x levelled), dropped end-on ahead.
+    let long = DVec3::X.reject_from(up0).normalize();
+    let kit = creeer_sim::items::kit::kit(&creeer_data::Data::base()).expect("the kit");
+    let board = u8::try_from(
+        kit.iter()
+            .position(|k| k.name == "deck board")
+            .expect("a deck board"),
+    )
+    .expect("kit index fits");
+    let drop_at = ground(avatar.position + long * 0.9) + up0 * 0.2;
+    view.send(Command::Kit {
+        item: board,
+        at: drop_at,
+    });
+    run(&mut view, 1.5);
+    let own = view
+        .session
+        .connection
+        .welcome
+        .as_ref()
+        .expect("joined")
+        .avatar;
+    let part = view
+        .session
+        .connection
+        .poses()
+        .into_iter()
+        .filter(|(id, _)| *id != own)
+        .min_by(|a, b| {
+            (a.1.position - drop_at)
+                .length()
+                .total_cmp(&(b.1.position - drop_at).length())
+        })
+        .map(|(id, _)| id)
+        .expect("the board is there");
+    let pose = |view: &PlanetView| {
+        view.session
+            .connection
+            .poses()
+            .get(&part)
+            .copied()
+            .expect("pose")
+    };
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let up = avatar.position.normalize();
+    let eye = creeer_sim::reach::eye(avatar.position, up);
+    let camera = crate::planet_view::place(eye, (pose(&view).position - eye).normalize());
+    view.grab_or_drop(&camera);
+    run(&mut view, 0.5);
+    assert_eq!(
+        view.session.connection.own_load(),
+        Some(part),
+        "the board is taken"
+    );
+    // One client holding update, looking along the board as taken (end-on).
+    let heading = (pose(&view).position - avatar.position)
+        .reject_from(up)
+        .normalize();
+    let camera = crate::planet_view::place(eye, (pose(&view).position - eye).normalize());
+    view.holding.update(&camera, &mut view.session.connection);
+    let axis = view.holding.orientation * DVec3::X;
+    assert!(
+        axis.dot(heading).abs() < 0.35 && axis.dot(up).abs() < 0.35,
+        "held axis {axis} re-tilted off across (heading {heading}, up {up})"
+    );
+}
+
 #[test]
 fn compact_handheld_max_distance_clamps_wheel_within_arm_reach() {
     let mut h = held();
