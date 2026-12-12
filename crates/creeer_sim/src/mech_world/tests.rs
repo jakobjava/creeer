@@ -329,15 +329,16 @@ fn saw_hit_carries_blade_power() {
         .attach_to_axle(axle, MechKind::Crank { arm_radius: 0.30 }, 0.3)
         .unwrap();
     let mut c = ctx(1.0 / 60.0);
-    // Below SAW_MIN_OMEGA an uncranked blade in timber emits nothing.
-    c.bodies.push(BodyProbe {
+    let probe = |position| BodyProbe {
         entity: 55,
-        position: DVec3::ZERO,
+        position,
         velocity: DVec3::ZERO,
         mass: 5.0,
         radius: 0.12,
         is_timber: true,
-    });
+    };
+    // Below SAW_MIN_OMEGA an uncranked blade in timber emits nothing.
+    c.bodies.push(probe(DVec3::ZERO));
     assert!(
         mw.step(&c, |_| None).saw_hits.is_empty(),
         "a slow blade does not cut"
@@ -352,14 +353,7 @@ fn saw_hit_carries_blade_power() {
         omega0.abs() >= SAW_MIN_OMEGA,
         "cranked blade spins past cutting speed: {omega0}"
     );
-    c.bodies.push(BodyProbe {
-        entity: 55,
-        position: mw.part(saw).unwrap().world_pos,
-        velocity: DVec3::ZERO,
-        mass: 5.0,
-        radius: 0.12,
-        is_timber: true,
-    });
+    c.bodies.push(probe(mw.part(saw).unwrap().world_pos));
     let out = mw.step(&c, |_| None);
     assert_eq!(out.saw_hits.len(), 1, "one engaged timber, one hit");
     let expected = omega0.abs() * 14.0 * radius;

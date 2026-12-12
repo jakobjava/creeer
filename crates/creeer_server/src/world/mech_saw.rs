@@ -70,10 +70,7 @@ impl ServerWorld {
         let was_owned = owned.is_some();
         let (mut solid, align) = match owned {
             Some(s) => (s, DQuat::IDENTITY),
-            None => match self.ensure_solid(id) {
-                Some(pair) => pair,
-                None => return None,
-            },
+            None => self.ensure_solid(id)?,
         };
         let restore = |w: &mut Self, solid: SolidBody| {
             if was_owned {
@@ -234,7 +231,7 @@ impl ServerWorld {
             let rel = self.part_centre_velocity(&part) - mat_vel;
             let feed_w = rel - axis_w * rel.dot(axis_w);
             let feed_len = feed_w.length();
-            if !(feed_len > 0.0) || feed_len * DT < 1e-4 {
+            if feed_len * DT < 1e-4 || !feed_len.is_finite() {
                 continue;
             }
             let into_w = feed_w / feed_len;
@@ -303,7 +300,7 @@ impl ServerWorld {
                 continue;
             };
             let j = strike.impulse.length();
-            if !(j > 0.0) || !(hammer_mass > 0.0) {
+            if j <= 0.0 || !j.is_finite() || hammer_mass <= 0.0 || !hammer_mass.is_finite() {
                 continue;
             }
             let dir_w = strike.impulse / j;
