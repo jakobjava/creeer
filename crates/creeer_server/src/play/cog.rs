@@ -61,7 +61,8 @@ impl CogSite {
 
     /// The slab's east face (m, bench-local `x`), west of the dog slot its
     /// holdfast sits in (slot `0.120..0.142`, centre `0.131`): the jaw's
-    /// tip rests on the slab's top at this corner (10 mm overhang).
+    /// tip runs down this face from the slab's top to the bench top, its
+    /// west face flush with the slab's face — the east stop.
     pub const SLAB_EAST: f64 = 0.094;
     /// The slab's centre across (m, bench-local `z`): its front face on
     /// the hook batten's back (`-0.28 + hook width`).
@@ -311,16 +312,17 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     let bench_id = root;
 
     // The holdfast: forged bars as one made item, tapped into the dog
-    // slot past the blank's east edge, jaw over its top corner, shank
-    // angled in the slot. A made item's body is one convex hull about its
-    // bars, so its diagonal face (shank foot to tip) is real geometry the
-    // jam must reckon with: the bend is placed (in the bench's east-up
-    // plane, at the chosen lean) so the tip's end rests on the blank's
-    // top (1 mm tapped in, the preload) and the shank passes through the
-    // slot's middle at the bench top — the diagonal then bears on the
-    // slot's west corner and the shank wedges across the slot, which is
-    // the jam (measured, ADR-00XX). Placed with the shank through solid
-    // top slab instead, the hull drives through the bench and explodes.
+    // slot past the blank's east edge, its tip down the blank's east face
+    // to the bench top, shank angled in the slot. A made item's body is
+    // one convex hull about its bars, so its diagonal face (shank foot to
+    // tip) is real geometry the jam must reckon with: the bend is placed
+    // (in the bench's east-up plane, at the chosen lean) so the tip's end
+    // reaches the bench top (its west face flush the blank's east face,
+    // the east stop) and the shank passes through the slot's middle at
+    // the bench top — the diagonal then bears on the slot's west corner
+    // and the shank wedges across the slot, which is the jam (measured,
+    // ADR-00XX). Placed with the shank through solid top slab instead,
+    // the hull drives through the bench and explodes.
     let item = holdfast_item(&w);
     let (sin, cos) = creeer_math::det::sin_cos(LEAN);
     // Assembly axes in the world: +x down the shank (leaning west at the
@@ -333,7 +335,7 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         // The tip reaches down the blank's east face to the bench top:
         // its west face is the east stop, flush with the blank's face.
         let slab_top = bench::TOP_HEIGHT + 0.001;
-        // Tip end on the blank's top: bend.y + jaw*sin - tip*cos = slab_top.
+        // Tip end at the bench top: bend.y + jaw*sin - tip*cos = slab_top.
         let by = slab_top - jaw_len * sin + tip_len * cos;
         // Shank through the slot's middle at the bench top: t along ax
         // from the bend to bench-top height, bend.x from that point.

@@ -204,10 +204,18 @@ fn hull_point(w: &ServerWorld, site: &CogSite, near: DVec3) -> DVec3 {
 #[test]
 fn a_hammer_tap_on_the_holdfast_frees_the_blank() {
     let (mut w, ada, site) = bench_side();
-    // A basalt hammerstone lump in the hands (as the knapper's hammer).
+    // A basalt hammerstone lump in the hands (as the knapper's hammer),
+    // its density from the packs like every other material here.
+    let basalt = w
+        .items
+        .densities
+        .as_ref()
+        .expect("densities")
+        .of("basalt")
+        .expect("basalt in the packs");
     let stone = creeer_sim::items::Piece::solid(
         "basalt",
-        2900.0,
+        basalt,
         creeer_sim::items::Form::Lump {
             size: DVec3::new(0.10, 0.08, 0.06),
         },
