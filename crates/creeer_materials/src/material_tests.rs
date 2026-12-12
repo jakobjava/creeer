@@ -36,10 +36,7 @@ fn the_shipped_materials_load() {
 fn the_g32_metal_rows() {
     let table = MaterialTable::reference();
     let close = |id: &str, got: f64, want: f64| {
-        assert!(
-            (got / want - 1.0).abs() < 1e-9,
-            "{id}: {got} != {want}"
-        );
+        assert!((got / want - 1.0).abs() < 1e-9, "{id}: {got} != {want}");
     };
     // (id, density kg/m³, E GPa, yield MPa, UTS MPa, hardness GPa)
     for (id, rho, e, y, u, h) in [

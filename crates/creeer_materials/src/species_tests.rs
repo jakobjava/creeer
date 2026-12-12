@@ -115,23 +115,46 @@ fn the_g32_species() {
     // reconciled with malachite decomposing near 300 °C (ADR-0056 addendum).
     let mal = sp("Cu2CO3(OH)2(cr)");
     assert_eq!(mal.phase, Phase::Solid);
-    assert!((mal.molar_mass - 221.114e-3).abs() < 1e-6, "{}", mal.molar_mass);
-    assert!((mal.h(298.15) / 1e3 + 1186.6).abs() < 2.0, "{}", mal.h(298.15) / 1e3);
+    assert!(
+        (mal.molar_mass - 221.114e-3).abs() < 1e-6,
+        "{}",
+        mal.molar_mass
+    );
+    assert!(
+        (mal.h(298.15) / 1e3 + 1186.6).abs() < 2.0,
+        "{}",
+        mal.h(298.15) / 1e3
+    );
     assert!((mal.s(298.15) - 176.0).abs() < 1.0, "{}", mal.s(298.15));
     assert!((mal.cp(298.15) - 197.5).abs() < 3.0, "{}", mal.cp(298.15));
-    let calcination_g = |t: f64| {
-        2.0 * sp("CuO(cr)").g(t) + sp("CO2").g(t) + sp("H2O").g(t) - mal.g(t)
-    };
-    assert!(calcination_g(298.15) > 100e3, "{}", calcination_g(298.15) / 1e3);
-    assert!(calcination_g(1200.0) < 0.0, "{}", calcination_g(1200.0) / 1e3);
+    let calcination_g =
+        |t: f64| 2.0 * sp("CuO(cr)").g(t) + sp("CO2").g(t) + sp("H2O").g(t) - mal.g(t);
+    assert!(
+        calcination_g(298.15) > 100e3,
+        "{}",
+        calcination_g(298.15) / 1e3
+    );
+    assert!(
+        calcination_g(1200.0) < 0.0,
+        "{}",
+        calcination_g(1200.0) / 1e3
+    );
     // Fayalite Fe2SiO4: fitted ΔHf° = −1500 kJ/mol, S° = 142 J/(mol·K),
     // c_p(298) ≈ 175 J/(mol·K); liquid from the 1205 °C (1478 K) melting point.
     let fay = sp("Fe2SiO4(cr)");
     let fay_l = sp("Fe2SiO4(L)");
     assert_eq!(fay.phase, Phase::Solid);
     assert_eq!(fay_l.phase, Phase::Liquid);
-    assert!((fay.molar_mass - 203.771e-3).abs() < 1e-6, "{}", fay.molar_mass);
-    assert!((fay.h(298.15) / 1e3 + 1500.0).abs() < 2.0, "{}", fay.h(298.15) / 1e3);
+    assert!(
+        (fay.molar_mass - 203.771e-3).abs() < 1e-6,
+        "{}",
+        fay.molar_mass
+    );
+    assert!(
+        (fay.h(298.15) / 1e3 + 1500.0).abs() < 2.0,
+        "{}",
+        fay.h(298.15) / 1e3
+    );
     assert!((fay.s(298.15) - 142.0).abs() < 1.0, "{}", fay.s(298.15));
     assert!((fay.cp(298.15) - 175.1).abs() < 3.0, "{}", fay.cp(298.15));
     // 2 Fe0.947O + SiO2 + 0.106 Fe → Fe2SiO4 (atoms balance: Fe 2, Si 1, O 4):
