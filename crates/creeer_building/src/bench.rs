@@ -351,8 +351,7 @@ pub fn folio() -> Folio {
     let mut top = Sheet::new("Top Plan", SheetPlane::Top, layout[0].start.y);
     for (i, p) in layout.iter().enumerate() {
         if i < TOP_SLABS || i == HOOK {
-            top.members
-                .push(member(p, |v| [v.x, v.z], part_name(i)));
+            top.members.push(member(p, |v| [v.x, v.z], part_name(i)));
         }
     }
     let side = |name: &str, z_off: f64| {

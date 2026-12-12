@@ -12,6 +12,8 @@ use super::tests::terrain;
 use super::trees_tests::{put, wait};
 use super::*;
 use crate::play::cog::{CogSite, cog_world};
+use creeer_building::bench;
+use creeer_building::draft::{Folio, SheetPlane};
 use creeer_math::glam::DQuat;
 use creeer_net::message::{Hold, Target};
 use creeer_sim::items::Item;
@@ -88,10 +90,8 @@ fn push(w: &mut ServerWorld, ada: EntityId, site: &CogSite, dir: DVec3) -> (f64,
     let world_dir = site.east * dir.x + site.up() * dir.y + site.north * dir.z;
     let mut worst = 0.0f64;
     let (mut held, mut slipped_at, mut furthest) = (0.0f64, f64::INFINITY, 0.0f64);
-    // Escalate until the blank clearly slips, or the hands' pull has sat
-    // at their cap long enough to prove the hold (a player pulling at
-    // full strength into a jam for minutes proves nothing more, and the
-    // jam's contacts rightly creak by then).
+    // Escalate until the blank slips or the hands sit at cap (minutes of
+    // full-strength pulling into a jam prove nothing more).
     let mut at_cap = 0u32;
     'steps: for step in 0..10 {
         #[allow(clippy::cast_precision_loss)] // ten steps
@@ -149,15 +149,11 @@ fn the_blank_is_held_east_and_south_by_hook_and_holdfast() {
     );
 }
 
-/// South into the hook: the batten itself holds (its nails shear at ~1 kN
-/// class), but a free bench tips south first — its weight times half its
-/// stance over the top height (485 N × 0.245 m / 0.94 m ≈ 126 N
-/// quasi-statically for this 49.5 kg bench, ADR-00XX addendum). Sawing
-/// pushes are 20–80 N and paring 20–50 N (research §1.5), so the hook is
-/// asserted well above real working forces; the 287 N measured is
-/// transient at the hands' cap before bench joints fail in the spike
-/// tick, and sustained ≥200 N south is NOT claimed for this bench
-/// (track lead accepts the recorded finding, review #3).
+/// South into the hook: the batten holds (nails shear at ~1 kN class), but a
+/// free bench tips south first (485 N × 0.245/0.94 ≈ 126 N quasi-statically,
+/// ADR-00XX addendum). Sawing is 20–80 N, paring 20–50 N (research §1.5), so
+/// the hook is asserted well above working forces; sustained ≥200 N south is
+/// NOT claimed for this bench (the 287 N is transient at the cap, review #3).
 #[test]
 fn the_blank_is_held_south_by_the_hook_batten() {
     let (mut w, ada, site) = bench_side();
@@ -292,4 +288,111 @@ fn a_hammer_tap_on_the_holdfast_frees_the_blank() {
     let lifted = local(&w, &site, site.slab).y - before;
     println!("after {taps} taps (worst tick {worst:.2} ms): blank lifted {lifted:.3} m");
     assert!(lifted > 0.04, "{taps} taps: blank lifted {lifted:.3} m");
+}
+
+#[test]
+fn a_holdfast_is_forged_from_steel_bars_and_the_blank_is_kit_spruce() {
+    let (w, _ada, _site) = bench_side();
+    let densities = w.items.densities.as_ref().expect("densities");
+    let rho = densities.of("steel_hardened").expect("steel");
+    let rod = |r: f64, l: f64| {
+        creeer_sim::items::Piece::solid(
+            "steel_hardened",
+            rho,
+            creeer_sim::items::Form::Rod {
+                radius: r,
+                length: l,
+            },
+        )
+    };
+    let shear = densities.strength("steel_hardened").expect("strength") * 0.577;
+    let made = creeer_sim::making::hook_bar(
+        rod(0.0095, 0.15),
+        rod(0.0095, 0.03),
+        rod(0.008, 0.08),
+        shear,
+    )
+    .expect("bent bars");
+    let expected: f64 = [rod(0.0095, 0.15), rod(0.0095, 0.03), rod(0.008, 0.08)]
+        .iter()
+        .map(creeer_sim::items::Piece::mass)
+        .sum();
+    assert!(
+        (made.mass() - expected).abs() < 1e-9,
+        "forged bars weigh {} kg, their bars {expected}",
+        made.mass()
+    );
+    assert_eq!(made.parts.len(), 3, "shank, jaw and tip");
+    assert!(made.hold > 10_000.0, "the bend holds {:.0} N", made.hold);
+    // The kit's gear blank and holdfast bars, made as a player is handed them.
+    let kit = creeer_sim::items::kit::kit(&w.data).expect("kit");
+    let named = |n: &str| {
+        densities
+            .make(kit.iter().find(|k| k.name == n).expect(n))
+            .expect(n)
+    };
+    let Item::Piece(blank, _) = named("gear blank") else {
+        panic!("gear blank is a piece");
+    };
+    assert_eq!(blank.material, "spruce_c24");
+    assert_eq!(
+        blank.form,
+        creeer_sim::items::Form::Block {
+            size: DVec3::new(0.35, 0.04, 0.35)
+        }
+    );
+    let rho_wood = densities.of("spruce_c24").expect("spruce");
+    assert!((blank.mass() - 0.35 * 0.35 * 0.04 * rho_wood).abs() < 1e-9);
+    // The bars' actual forms, against the spec's sizes (kit.ron), each
+    // entry read fresh — never from the entry itself.
+    for (name, radius, length) in [
+        ("holdfast shank", 0.0095, 0.15),
+        ("holdfast jaw", 0.0095, 0.03),
+        ("holdfast tip", 0.008, 0.08),
+    ] {
+        let Item::Piece(p, _) = named(name) else {
+            panic!("{name} is a piece");
+        };
+        assert_eq!(p.material, "steel_hardened", "{name}");
+        assert_eq!(
+            p.form,
+            creeer_sim::items::Form::Rod { radius, length },
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_starter_bench_folio_draws_the_bench() {
+    let folio = Folio::starter_bench();
+    let top = folio
+        .sheets
+        .iter()
+        .find(|s| s.plane == SheetPlane::Top)
+        .expect("a top plan");
+    let slabs = top
+        .members
+        .iter()
+        .filter(|m| m.part_name.as_deref() == Some("bench top slab"))
+        .count();
+    assert_eq!(slabs, bench::TOP_SLABS);
+    let m = &top.members[0];
+    assert!(
+        (top.offset + 0.5 * m.thickness - bench::TOP_HEIGHT).abs() < 1e-9,
+        "folio top at {:.3} m",
+        top.offset + 0.5 * m.thickness
+    );
+    assert!(
+        top.members
+            .iter()
+            .any(|m| m.part_name.as_deref() == Some("bench hook batten")),
+        "the hook batten is drawn"
+    );
+    let legs = folio
+        .sheets
+        .iter()
+        .flat_map(|s| &s.members)
+        .filter(|m| m.part_name.as_deref() == Some("bench leg"))
+        .count();
+    assert!(legs >= 8, "legs drawn on the elevations: {legs}");
 }

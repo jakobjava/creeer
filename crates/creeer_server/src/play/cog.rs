@@ -1,21 +1,15 @@
-//! The cog bench (G3.1 phase 2 step 3, research §1.5/§3.4): a workbench
-//! staged assembled in a creative world — ten top slabs at 0.90 m with
-//! dog-hole gaps on bearers, legs and stretchers, a hook batten nailed on
-//! the front edge, a gear blank slab against the hook and a steel
-//! holdfast jammed in the dog hole past its edge (the [`CogSite`]). This
-//! is creative/test staging only: in play the bench is timbers the player
-//! nails together themselves (the starter folio, `creeer_building::bench`),
-//! the blank is their sawn slab and the holdfast a forged hooked bar
-//! (`creeer_sim::making::hook_bar`) they tap in by hand. Every joint here
-//! is the one a player's hands make (`fasten_now`/`nail_within`, the
-//! bridge demo's path), and the holdfast is an ordinary made item body:
-//! its holding is contact, friction and geometry or it is nothing.
-//!
-//! The bench stands 1.8 m north of the spawn, its length east, the
-//! player side (`-z`, the hook) to the south. Settled before it is
-//! handed over: the holdfast tapped home (placed a finger's breadth
-//! proud, jaw on the blank, shank angled in its hole) and the blank
-//! against the hook, then stepped until the jam settles.
+//! The cog bench (G3.1 phase 2 step 3, research §1.5/§3.4): a workbench staged
+//! assembled in a creative world — ten top slabs at 0.90 m with dog-hole gaps on
+//! bearers, legs and stretchers, a hook batten nailed on the front edge, a gear
+//! blank slab against the hook and a steel holdfast jammed in the dog hole past
+//! its edge (the [`CogSite`]). Creative/test staging only: in play the bench is
+//! timbers the player nails together themselves (the starter folio), the blank
+//! is their sawn slab and the holdfast a forged hooked bar they tap in by hand.
+//! Every joint here is the one a player's hands make (`fasten_now`/`nail_within`),
+//! and the holdfast is an ordinary made item body: its holding is contact,
+//! friction and geometry or it is nothing. The bench stands 1.8 m north of the
+//! spawn, length east, player side (`-z`, the hook) to the south, settled with
+//! the blank against the hook and the holdfast tapped home before handover.
 
 use super::scenes::world;
 use crate::ServerWorld;
@@ -24,9 +18,9 @@ use creeer_building::bench;
 use creeer_building::fasteners::Fastener;
 use creeer_materials::MaterialTable;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
-use creeer_physics::structure::Material;
 use creeer_net::entity::EntityId;
 use creeer_net::message::Command;
+use creeer_physics::structure::Material;
 use creeer_terrain::Terrain;
 use creeer_terrain::geology::deposits::tangent_frame;
 use std::sync::Arc;
@@ -34,11 +28,8 @@ use std::sync::Arc;
 /// Where the cog bench's things are (the bridge site's pattern).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CogSite {
-    /// The bench (one nailed structure).
     pub bench: EntityId,
-    /// The gear blank slab on it, against the hook.
     pub slab: EntityId,
-    /// The holdfast in the dog hole past the slab's east edge.
     pub holdfast: EntityId,
     /// The ground under the bench's middle, and the level ways (east, up,
     /// north) there: a local bench point `(x, y, z)` is
@@ -262,7 +253,7 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
             y_axis,
         );
     }
-    // The blank's centre (placed after the bench itself has settled, below).
+    // The blank's centre (placed below, before fastening).
     let sc = CogSite {
         bench: ent[0],
         slab,
@@ -332,7 +323,10 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
                 w.nail_within(
                     root,
                     point,
-                    (dir(parts[a].end - parts[a].start), dir(parts[b].end - parts[b].start)),
+                    (
+                        dir(parts[a].end - parts[a].start),
+                        dir(parts[b].end - parts[b].start),
+                    ),
                     name,
                 )
                 .map_err(why)
@@ -343,18 +337,15 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     // The bench structure keeps the root's id (the last part fastened in).
     let bench_id = root;
 
-    // The holdfast: forged bars as one made item, tapped into the dog
-    // slot past the blank's east edge, its tip down the blank's east face
-    // to the bench top, shank angled in the slot. A made item's body is
-    // one convex hull about its bars, so its diagonal face (shank foot to
-    // tip) is real geometry the jam must reckon with: the bend is placed
-    // (in the bench's east-up plane, at the chosen lean) so the tip's end
-    // reaches the bench top (its west face flush the blank's east face,
-    // the east stop) and the shank passes through the slot's middle at
-    // the bench top — the diagonal then bears on the slot's west corner
-    // and the shank wedges across the slot, which is the jam (measured,
-    // ADR-00XX). Placed with the shank through solid top slab instead,
-    // the hull drives through the bench and explodes.
+    // The holdfast: forged bars as one made item, tapped into the dog slot past
+    // the blank's east edge, its tip down the blank's east face to the bench top,
+    // shank angled in the slot. A made item's body is one convex hull about its
+    // bars, so its diagonal face (shank foot to tip) is real geometry the jam must
+    // reckon with: the bend is placed (at the chosen lean) so the tip's end
+    // reaches the bench top (west face flush the blank's east face, the east
+    // stop) and the shank passes through the slot's middle at the bench top —
+    // diagonal on the slot's west corner, shank wedged across the slot: the jam
+    // (measured, ADR-00XX). Through solid top slab instead, the hull explodes.
     let item = holdfast_item(&w);
     // The made hull's centroid in the assembly frame: the body sits there
     // (`item_bodies::made_hull`, the one implementation, review #7).
