@@ -59,14 +59,6 @@ impl ServerWorld {
         }
     }
 
-    /// The workpiece law of `material` from pack data, or `None` where the packs
-    /// carry none (a loose ground, or no densities loaded): the strike is then
-    /// refused with a note, never panicked on (a shipped pack's missing law is
-    /// a validator error at load, not a runtime surprise).
-    pub(super) fn workpiece_law(&self, material: &str) -> Option<creeer_materials::MatterLaw> {
-        self.items.densities.as_ref().and_then(|d| d.law(material))
-    }
-
     /// The grain size (m) of `material`: its law's grain where the pack
     /// law carries one, else its geology entry's (the shipped rock laws
     /// state neither consistently; both tables agree where both speak).
@@ -78,6 +70,14 @@ impl ServerWorld {
                 .and_then(|d| d.breaks(material))
                 .map_or(0.0, |b| b.grain)
         })
+    }
+
+    /// The workpiece law of `material` from pack data, or `None` where the packs
+    /// carry none (a loose ground, or no densities loaded): the strike is then
+    /// refused with a note, never panicked on (a shipped pack's missing law is
+    /// a validator error at load, not a runtime surprise).
+    pub(super) fn workpiece_law(&self, material: &str) -> Option<creeer_materials::MatterLaw> {
+        self.items.densities.as_ref().and_then(|d| d.law(material))
     }
 
     /// Unified strike handler on any dynamic body (`SolidBody`, felled log, loose wooden piece,
