@@ -1,6 +1,10 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 24** (W3-10 `beam-cut`): as 23, plus `SOLI` trails each built
+//! **Version 25** (G3.2 steps 0-1, `agent/g3-heat`): as 24, plus each `SOLI`
+//! spec trails its heat state (surface/core temperature K, moisture kg/kg dry,
+//! charred fraction; spec codec, protocol 47). Older specs decode cold/dry —
+//! no pre-G3.2 solid was ever hot. (W3-7 takes its own next number in parallel;
+//! the lead renumbers at merge.) **Version 24** (W3-10 `beam-cut`): as 23, plus `SOLI` trails each built
 //! structure's part solids (their current shapes, element lists and virgin
 //! profiles, ADR-0046 addendum), so a notched built member comes back with
 //! its notch. Older saves carry no part solids: their built members
@@ -74,9 +78,9 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes. (22 on g3: W3-4's `WorkingEnd::Point` item tag;
-/// 23 here: cylinder statics and unified anchors on top of it — see the header.)
-pub const VERSION: u32 = 24;
+/// The version this game writes. (24 on g3: W3-10 part solids in `SOLI`;
+/// 25 here: each spec's trailing heat state — see the header.)
+pub const VERSION: u32 = 25;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -337,3 +341,5 @@ mod v19_tests;
 mod v23_tests;
 #[cfg(test)]
 mod v24_tests;
+#[cfg(test)]
+mod v25_tests;

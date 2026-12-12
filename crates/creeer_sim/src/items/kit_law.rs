@@ -10,6 +10,12 @@ use creeer_materials::MatterLaw;
 use creeer_terrain::geology::rocks::Strength;
 
 impl Densities {
+    /// The engineering row of `material`, if the packs carry one (its thermal
+    /// and reaction data included; terrain rocks have no row).
+    pub fn material(&self, material: &str) -> Option<&creeer_materials::Material> {
+        self.materials.get(material)
+    }
+
     /// The material law of `material` (an engineering id or a rock name), if the
     /// packs carry one: a full row's `law` verbatim (one source per field; where
     /// a rock shares the id, the validator holds the two tables' fracture

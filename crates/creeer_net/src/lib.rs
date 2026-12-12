@@ -27,5 +27,6 @@ pub use renet;
 /// `Command::Wield` becomes `HandTool`, `Kind::Character` drops its catalogue
 /// `wields` index, and a drawn `Part` carries its mass. 46, fix-aim 2026-12-11:
 /// `Command::StrikeTree` carries the aimed point and look direction, locked with
-/// the swing like `Strike`'s target.)
-pub const PROTOCOL_VERSION: u32 = 46;
+/// the swing like `Strike`'s target. 47, G3.2 steps 0-1 on this branch: a drawn
+/// solid's spec trails its heat state (temperature/moisture/char), save v25.)
+pub const PROTOCOL_VERSION: u32 = 47;

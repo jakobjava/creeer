@@ -199,7 +199,7 @@ impl Reaction {
         if !(0.0..=1.0).contains(&self.born_char) {
             return Err("born char fraction outside [0, 1]".into());
         }
-        if !(self.pyrolysis_onset > 0.0) {
+        if self.pyrolysis_onset <= 0.0 || !self.pyrolysis_onset.is_finite() {
             return Err("pyrolysis onset must be a positive temperature".into());
         }
         if let Some(limit) = service

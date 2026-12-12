@@ -167,6 +167,11 @@ impl ServerWorld {
                 Some(DVec3::Z),
             );
             solid.pith = pith;
+            if let Some(densities) = self.items.densities.as_ref()
+                && let Some(row) = densities.material(&species.wood)
+            {
+                solid.heat = creeer_sim::heat_state::SolidHeat::born(Some(row));
+            }
             self.solids
                 .pending
                 .insert(id, (solid.clone(), DQuat::IDENTITY));
@@ -250,7 +255,12 @@ impl ServerWorld {
                 DQuat::IDENTITY,
             ),
         };
-        let solid = SolidBody::from_base(base, piece.material.clone(), piece.density, grain);
+        let mut solid = SolidBody::from_base(base, piece.material.clone(), piece.density, grain);
+        if let Some(densities) = self.items.densities.as_ref()
+            && let Some(row) = densities.material(&piece.material)
+        {
+            solid.heat = creeer_sim::heat_state::SolidHeat::born(Some(row));
+        }
         // Stage only (C6): item entry/pose/hull stay until a committed cut.
         self.solids.pending.insert(id, (solid.clone(), align_rot));
         Some((solid, align_rot))

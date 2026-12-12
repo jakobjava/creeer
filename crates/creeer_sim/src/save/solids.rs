@@ -250,10 +250,12 @@ mod tests {
     }
 
     #[test]
-    fn part_solids_round_trip_at_v24() {
+    fn part_solids_round_trip_at_v25() {
+        // v25 specs trail their heat state; a v24 section (written before it
+        // existed) is the committed v24 fixture's bytes, read in v25_tests.
         let saved = one_part();
         let bytes = solids_bytes(&saved);
-        assert_eq!(solids_from(&bytes, 24), Ok(saved));
+        assert_eq!(solids_from(&bytes, 25), Ok(saved));
     }
 
     #[test]
