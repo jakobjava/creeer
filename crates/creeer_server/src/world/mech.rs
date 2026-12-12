@@ -311,7 +311,7 @@ impl ServerWorld {
                 self.break_item_with_hardness(None, EntityId(target), energy, 6.0e9);
             }
         }
-        self.advance_saw_cuts(&out.saw_hits);
+        self.apply_saw_hits(&out.saw_hits);
     }
 
     /// Releases one-tick mechanical loads after `world.step()`.

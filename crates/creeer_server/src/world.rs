@@ -281,6 +281,8 @@ pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
 mod mech;
+#[cfg(test)]
+mod mech_powered_tests;
 mod mech_saw;
 #[cfg(test)]
 mod mech_saw_tests;
