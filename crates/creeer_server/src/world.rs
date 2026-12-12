@@ -241,6 +241,10 @@ mod ageing;
 #[cfg(test)]
 mod ageing_tests;
 mod apart;
+#[cfg(test)]
+mod bench_contract_tests;
+#[cfg(test)]
+mod bench_tests;
 mod boot;
 mod building;
 mod building_cut;
