@@ -251,7 +251,7 @@ pub fn fastenings(
         materials,
         hook_nails,
         wood,
-        (HOOK_HEIGHT, SLAB_THICKNESS, hook_axes),
+        (HOOK_WIDTH.min(HOOK_HEIGHT), SLAB_THICKNESS, hook_axes),
     )?;
     let bearer_mid = 0.5 * BEARER_LENGTH;
     let mut out = Vec::new();

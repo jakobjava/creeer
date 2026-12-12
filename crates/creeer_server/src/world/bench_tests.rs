@@ -37,9 +37,10 @@ fn local(w: &ServerWorld, site: &CogSite, id: EntityId) -> DVec3 {
     DVec3::new(r.dot(site.east), r.dot(site.up()), r.dot(site.north))
 }
 
-/// Ada grabs the blank at its top front edge, as a player reaches for it.
+/// Ada grabs the blank at its top front edge, as a player reaches for it
+/// (aimed at the blank where it lies, not where staging put it).
 fn grab_blank(w: &mut ServerWorld, ada: EntityId, site: &CogSite) {
-    let c = site.slab_centre();
+    let c = local(w, site, site.slab);
     #[allow(clippy::cast_precision_loss)]
     let seen = w.tick as f64;
     let target = Target {

@@ -107,7 +107,7 @@ fn drop_kit(w: &mut ServerWorld, name: &str, at: DVec3) -> EntityId {
         .unwrap_or_else(|| panic!("kit {name} made no body"))
 }
 
-const LEAN: f64 = 0.26; // shank from vertical (rad, ~15°: research §1.5's 10–15°; at 12–13° the post-refactor settle ejects under push, measured — ADR-00XX addendum)
+const LEAN: f64 = 0.21; // shank from vertical (rad, ~12°: research §1.5's 10–15°)
 
 /// The holdfast's pieces (`made in cog_world`): the kit's steel bars
 /// (`holdfast shank`/`jaw`/`tip` in `data/kit.ron`, the single spec for
@@ -221,14 +221,30 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         3 => "bench stretcher",
         _ => "bench hook batten",
     };
+    // Dropped in rows south of the bench (staging), then put in their
+    // parts() places below, in parts() order.
     let mut ent: Vec<EntityId> = Vec::with_capacity(parts.len());
-    for i in 0..parts.len() {
-        ent.push(drop_kit(&mut w, kit_name(i), at(0.0, 0.3, -1.2)));
+    for (dx, dz, n) in [
+        (0.16, -0.9, bench::TOP_SLABS),
+        (0.0, -1.2, 2),
+        (0.16, -1.5, 4),
+        (0.0, -1.8, 2),
+    ] {
+        for k in 0..n {
+            #[allow(clippy::cast_precision_loss)] // a few
+            let kf = k as f64;
+            ent.push(drop_kit(&mut w, kit_name(ent.len()), at(dx * kf, 0.3, dz)));
+        }
     }
+    ent.push(drop_kit(&mut w, kit_name(ent.len()), at(0.0, 0.3, -2.1)));
     let slab = drop_kit(&mut w, "gear blank", at(0.0, 0.3, -2.4));
-    // A bench-local unit direction in the world (nail_within compares
-    // member directions against the ways it is given).
-    let dir = |v: DVec3| (east * v.x + up * v.y + north * v.z).normalize();
+    // A bench-local unit direction in the world: normalized locally
+    // first, so axis-aligned parts get the exact basis vectors
+    // (nail_within compares member directions against the ways given).
+    let dir = |v: DVec3| {
+        let n = v.normalize();
+        east * n.x + up * n.y + north * n.z
+    };
     for (i, p) in parts.iter().enumerate() {
         let mid = 0.5 * (p.start + p.end);
         // The item frame's y: up for slabs/bearers/stretchers, north for
@@ -246,7 +262,7 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
             y_axis,
         );
     }
-    // The blank: front face on the hook's back, east face at the dog slot.
+    // The blank's centre (placed after the bench itself has settled, below).
     let sc = CogSite {
         bench: ent[0],
         slab,
@@ -267,7 +283,22 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         let (a, b) = (f.a, f.b);
         let pa = &parts[a];
         let on_a = pa.start + (pa.end - pa.start) * (f.on_a / (pa.end - pa.start).length());
-        let point = at(on_a.x, on_a.y, on_a.z);
+        // Slab-to-bearer points sit at the interface (as staged before
+        // the one-path refactor): node_at projects them onto both axes.
+        let py = if class(a) == 0 && class(b) == 1 {
+            bench::TOP_HEIGHT - bench::SLAB_THICKNESS
+        } else {
+            on_a.y
+        };
+        // Leg-to-stretcher points sit on the stretcher at its station
+        // (its end, where the tenon meets the leg), as staged before.
+        let point = if class(a) == 2 && class(b) == 3 {
+            let pb = &parts[b];
+            let on_b = pb.start + (pb.end - pb.start) * (f.on_b / (pb.end - pb.start).length());
+            at(on_b.x, on_b.y, on_b.z)
+        } else {
+            at(on_a.x, py, on_a.z)
+        };
         let name = match (class(a), class(b)) {
             (0, 1) => "nail_100",
             (1, 2) | (2, 3) => "peg_25",
@@ -325,6 +356,12 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     // ADR-00XX). Placed with the shank through solid top slab instead,
     // the hull drives through the bench and explodes.
     let item = holdfast_item(&w);
+    // The made hull's centroid in the assembly frame: the body sits there
+    // (`item_bodies::made_hull`, the one implementation, review #7).
+    let centroid = match &item {
+        creeer_sim::items::Item::Made(a) => crate::world::item_bodies::made_hull(a).1,
+        _ => DVec3::ZERO,
+    };
     let (sin, cos) = creeer_math::det::sin_cos(LEAN);
     // Assembly axes in the world: +x down the shank (leaning west at the
     // foot), +y along the jaw (west, rising a touch), +z north.
@@ -335,25 +372,18 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         let (jaw_len, tip_len) = (0.03, 0.08);
         // The tip reaches down the blank's east face to the bench top:
         // its west face is the east stop, flush with the blank's face.
-        let slab_top = bench::TOP_HEIGHT + 0.001;
-        // Tip end at the bench top: bend.y + jaw*sin - tip*cos = slab_top.
-        let by = slab_top - jaw_len * sin + tip_len * cos;
+        let tip_y = bench::TOP_HEIGHT + 0.001;
+        // Tip end at the bench top: bend.y + jaw*sin - tip*cos = tip_y.
+        let by = tip_y - jaw_len * sin + tip_len * cos;
         // Shank through the slot's middle at the bench top: t along ax
-        // from the bend to bench-top height, bend.x from that point.
+        // from the bend to bench-top height, bend.x from there.
         let t = (bench::TOP_HEIGHT - by) / -cos;
         let bx = CogSite::SLOT_X - t * -sin;
         DVec3::new(bx, by, CogSite::SLAB_Z)
     };
-    let bend_world = at(bend.x, bend.y, bend.z);
-    // The made hull's centroid in the assembly frame: the body sits there
-    // (`item_bodies::made_hull`, the one implementation, review #7).
-    let centroid = match &item {
-        creeer_sim::items::Item::Made(a) => crate::world::item_bodies::made_hull(a).1,
-        _ => DVec3::ZERO,
-    };
     let turn = DQuat::from_mat3(&DMat3::from_cols(ax, ay, az));
-    let placed_at = bend_world + turn * centroid;
-    let hf = w.add_item(item, bend_world, false);
+    let placed_at = at(bend.x, bend.y, bend.z) + turn * centroid;
+    let hf = w.add_item(item, at(bend.x, bend.y, bend.z), false);
     let i = w.index(hf).expect("holdfast body");
     let hf_body = &mut w.world.bodies[i];
     hf_body.structure.position[0] = placed_at;
