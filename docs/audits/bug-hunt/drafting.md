@@ -167,3 +167,11 @@ FIXED a5c5000 — #12 Guide-shape decoding replays the whole solid spec every fr
 FIXED 6248171 — #13 Page-slip edits (name, plane, offset) bypass undo and don't clear redo
 FIXED f4c8936 — #14 Sanitised save filenames collide silently; saves are non-atomic
 FIXED a8fda82 — #15 Changing Carve symmetry corrupts the drawn sector points
+
+Re-applied and re-verified on merged g3 after the pen landed (merge 6f16abd1,
+clippy cleanup ac7827a2): the pen rewrite had already fixed #5, #6, #12's
+decode-once half and #15 upstream (now in `radial_pattern.rs`); the other
+findings still reproduced on g3 and were re-applied onto the new path
+(load-time folio `validate()` for #3/#11 caps, `draft_cross.rs` for #10,
+revision counter + setters + atomic save for #4/#13/#14, 4-tuple
+`guide_shape` for #8, slot caches for #11). `cargo xtask fast` green.
