@@ -256,3 +256,48 @@ fn hands_holding_a_body_are_refused_but_a_tool_is_fine() {
         "a tool in hand works at the bench"
     );
 }
+
+/// REVIEW #1 (fix round 1): a predicted entry the server refuses must re-tell
+/// the current stance (`None` here), so the client's `stance_seq` bumps and
+/// its predicted bench view is corrected away — instead of staying up with
+/// no server stance behind it.
+#[test]
+fn a_refused_entry_retells_the_current_stance_so_the_prediction_is_corrected() {
+    let (mut w, ada, id, at) = bench();
+    let _ = at;
+    // Ada steps well back: her shoulders are now beyond ARM of the top, so
+    // the server refuses what a closer predicted avatar would have allowed.
+    let (bp, bt) = {
+        let s = &w.world.bodies[w.index(id).unwrap()].structure;
+        (s.position[0], s.orientation[0])
+    };
+    let depth = bt * DVec3::Z;
+    let far_feet = w.ground_under(bp - depth * 1.6);
+    put(&mut w, ada, far_feet);
+    wait(&mut w, ada, 30);
+    let at2 = aim_point(&w, id);
+    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let shoulders = creeer_sim::reach::shoulders(centre, centre.normalize());
+    assert!(
+        (at2 - shoulders).length() > creeer_sim::reach::ARM,
+        "staged beyond ARM: {} m",
+        (at2 - shoulders).length()
+    );
+    let why = w
+        .apply(
+            &Command::Stance {
+                target: target_at(&w, id, at2),
+                on: true,
+            },
+            Some(ada),
+        )
+        .unwrap_err();
+    assert!(why.contains("surface"), "refused for reach: {why}");
+    assert!(w.stance_of(ada).is_none(), "no stance was taken");
+    let told = w.take_stances();
+    assert_eq!(
+        told,
+        vec![(ada, None)],
+        "the refusal re-tells the current stance (None), bumping the client's seq"
+    );
+}

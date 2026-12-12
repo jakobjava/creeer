@@ -46,6 +46,23 @@ impl ServerWorld {
             self.clear_stance(by);
             return Ok(());
         }
+        // A refusal must correct a client's predicted entry (REVIEW #1): the
+        // client raised its bench view on its own measurement, so re-telling
+        // the stance as it stands (none, or the one already held) bumps its
+        // stance sequence and ends the prediction. Success tells in
+        // `take_stance` itself; the refusal path, unchanged otherwise.
+        match self.take_stance(by, target) {
+            Ok(()) => Ok(()),
+            Err(why) => {
+                let current = self.stance_of(by);
+                self.solids.stance_notes.push((by, current));
+                Err(why)
+            }
+        }
+    }
+
+    /// Taking the stance at `target` (see [`Self::stance`]).
+    fn take_stance(&mut self, by: EntityId, target: &Target) -> Result<(), String> {
         let i = self.index(by).ok_or("no such avatar")?;
         self.players[i]
             .clone()
