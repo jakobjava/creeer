@@ -195,9 +195,11 @@ values, heat of pyrolysis, pyrolysis onset, oxidation coefficients,
 activation, ash diffusivity, born moisture/char, the ignition surface, the
 service limit argument and every yield point (temperature and fraction) are
 each `is_finite`-checked; the volatile proxy additionally uses the range
-`contains` pattern (which rejects NaN) instead of `< 0`, and the
-ignition/onset, onset/service and element-closure comparisons are written
-negated (`!(a >= b)`), which NaN cannot pass. `Refractory::check` likewise
+`contains` pattern (which rejects NaN) instead of `< 0`. Because the sweep
+runs first, the ignition/onset, onset/service and element-closure
+comparisons that follow run in plain form on values that cannot be NaN
+(negated forms were tried first and the gate's clippy refused them:
+`neg_cmp_op_on_partial_ord`). `Refractory::check` likewise
 rejects non-finite (+inf used to pass `> 0`) service limits, shock gradients
 and inversion values. A RON `NaN` volatile fraction — which the RON reader
 accepts as a float — is now refused through the real load path

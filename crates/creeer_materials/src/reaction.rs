@@ -237,17 +237,17 @@ impl Reaction {
             return Err("pyrolysis onset must be a positive temperature".into());
         }
         if let Some(limit) = service
-            && !(self.pyrolysis_onset < limit)
+            && self.pyrolysis_onset >= limit
         {
             return Err("pyrolysis onset not below the service limit".into());
         }
-        if !(self.ignition_surface >= self.pyrolysis_onset) {
+        if self.ignition_surface < self.pyrolysis_onset {
             return Err("ignition surface below the pyrolysis onset".into());
         }
         // Element closure at 500 degC: in = char (pure C) + volatiles + ash.
         let yield_at_ref = self.yield_at(REFERENCE_K);
         let gas = 1.0 - yield_at_ref - e.ash;
-        if !(gas >= 0.0) {
+        if gas < 0.0 {
             return Err("balance: char yield plus ash exceeds the dry mass".into());
         }
         let species = species_elements();
@@ -260,7 +260,7 @@ impl Reaction {
             sum
         });
         let into = [e.carbon, e.hydrogen, e.oxygen, e.nitrogen];
-        if out.iter().zip(&into).any(|(o, i)| !((o - i).abs() <= 0.01)) {
+        if out.iter().zip(&into).any(|(o, i)| (o - i).abs() > 0.01) {
             return Err(format!(
                 "element balance at 500 degC does not close: in {into:?}, \
                  out char+volatiles {out:?} (kg/kg)"
