@@ -159,12 +159,16 @@ pub fn scene(name: &str) -> Option<&'static Scene> {
     SCENES.iter().find(|s| s.name == name)
 }
 
-/// The reference planet's terrain, loaded anew (the server's, or the clients' own).
+/// The reference planet's terrain: the planet (immutable generator data) is loaded once per
+/// process and shared; each call gets a sibling with its own edits, height cache and id (the
+/// server's, or a client's own).
 ///
 /// # Panics
 /// If the base pack has no reference planet.
 pub fn terrain() -> Arc<Terrain> {
-    load_terrain(&Data::base(), PLANET).expect("the reference planet")
+    static BASE: std::sync::OnceLock<Arc<Terrain>> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| load_terrain(&Data::base(), PLANET).expect("the reference planet"));
+    Arc::new(base.sibling())
 }
 
 /// A new world on the reference planet: a test server, creative (G1.4d).
