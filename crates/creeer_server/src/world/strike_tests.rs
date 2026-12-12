@@ -20,8 +20,7 @@ fn axe_and_crate() -> (ServerWorld, EntityId, EntityId) {
     let ground = w.ground_under(centre + east * 1.3);
     w.apply(&Command::Crate(ground + up * 0.55), None).unwrap();
     let id = *w.ids().last().unwrap();
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
     wait(&mut w, ada, 60);
     (w, ada, id)
 }
@@ -52,9 +51,20 @@ fn ticks(seconds: f64) -> u64 {
     (seconds / DT).round() as u64
 }
 
-/// Ticks until the axe in hand (tool 2)'s blow falls: its swing's raise + downswing.
-fn blow_ticks(w: &ServerWorld) -> u64 {
-    ticks(strike::swing(&w.tools[2]).to_blow())
+/// The swing of the axe in ada's hands (W3-4: a spawned item, swung by the same
+/// law from its pieces as a made axe is).
+fn axe_swing(w: &ServerWorld, ada: EntityId) -> strike::Swing {
+    let held = w
+        .carried(ada)
+        .and_then(|c| w.items.bodies.get(&c))
+        .and_then(creeer_sim::items::Item::swinging)
+        .expect("the axe in hand");
+    strike::swing_of(held.mass, held.gyration, held.carry, held.strike)
+}
+
+/// Ticks until the axe in hand's blow falls: its swing's raise + downswing.
+fn blow_ticks(w: &ServerWorld, ada: EntityId) -> u64 {
+    ticks(axe_swing(w, ada).to_blow())
 }
 
 #[test]
@@ -73,7 +83,7 @@ fn an_axe_blow_falls_when_its_raise_and_downswing_are_done_and_moves_the_crate_a
     assert_eq!(w.take_swings_started(), vec![(ada, w.tick)]);
     // Nothing until the blow: the axe's own to_blow ticks (its raise + downswing), not a
     // fixed second.
-    let due = blow_ticks(&w);
+    let due = blow_ticks(&w, ada);
     assert!(
         due < ticks(strike::CYCLE) / 2,
         "the axe blows well inside a second: {due}"
@@ -86,9 +96,12 @@ fn an_axe_blow_falls_when_its_raise_and_downswing_are_done_and_moves_the_crate_a
     let blows: Vec<Blow> = w.take_blows();
     assert_eq!(blows.len(), 1, "one blow");
     let blow = &blows[0];
-    assert_eq!((blow.by, blow.tool, blow.on), (ada, Some(2), Some(id)));
+    assert_eq!(
+        (blow.by, blow.on, blow.member.is_none()),
+        (ada, Some(id), true)
+    );
     // The impulse: the axe (17 m/s, 1.45 kg at its edge) on the 200 kg crate.
-    let swing = strike::swing(&w.tools[2]);
+    let swing = axe_swing(&w, ada);
     let way = blow.impulse.normalize();
     let crate_mass = w.world.effective_mass(i, 0, blow.at, way);
     let restitution = w.world.bodies[i].restitution;
@@ -146,7 +159,7 @@ fn one_swing_a_cycle_and_only_with_a_tool_in_hand_standing() {
     .unwrap();
     // Empty-handed: none.
     wait(&mut w, ada, ticks(strike::CYCLE));
-    w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
+    w.apply(&Command::Drop, Some(ada)).unwrap();
     let why = w
         .apply(
             &Command::Strike {
@@ -192,12 +205,12 @@ fn a_blow_on_the_ground_keeps_its_energy_for_digging() {
         Some(ada),
     )
     .unwrap();
-    let due = blow_ticks(&w);
+    let due = blow_ticks(&w, ada);
     wait(&mut w, ada, due);
     let blows = w.take_blows();
     assert_eq!(blows.len(), 1);
     assert_eq!((blows[0].on, blows[0].impulse), (None, DVec3::ZERO));
-    let energy = strike::swing(&w.tools[2]).energy;
+    let energy = axe_swing(&w, ada).energy;
     assert!((blows[0].energy - energy).abs() < 1e-9 && energy > 200.0);
 }
 
@@ -219,13 +232,13 @@ fn a_crate_gone_out_of_reach_before_the_blow_is_missed_and_told() {
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
     let at = w.world.bodies[i].structure.position[0] + east * 5.0;
     w.world.bodies[i].structure.position[0] = w.ground_under(at) + up * 0.55;
-    let due = blow_ticks(&w);
+    let due = blow_ticks(&w, ada);
     wait(&mut w, ada, due);
     assert!(w.take_blows().is_empty(), "nothing landed");
     // The miss is not silent: it is recorded where the swing fell, at the crate as it moved.
     let misses = w.take_misses();
     assert_eq!(misses.len(), 1, "one miss told");
-    assert_eq!((misses[0].by, misses[0].tool), (ada, Some(2)));
+    assert_eq!(misses[0].by, ada);
     assert!(
         (misses[0].at - target.at).length() > 4.0,
         "swung at the crate where it had gone: {:?} against {:?}",
@@ -251,7 +264,7 @@ fn a_swing_begins_at_the_players_own_tick_but_never_before_now() {
     };
     w.apply(&ahead, Some(ada)).unwrap();
     assert_eq!(w.take_swings_started(), vec![(ada, w.tick + 3)]);
-    let due = blow_ticks(&w);
+    let due = blow_ticks(&w, ada);
     wait(&mut w, ada, due + 2);
     assert!(w.take_blows().is_empty());
     wait(&mut w, ada, 1);
@@ -295,8 +308,7 @@ fn no_note_totals_work_or_weighs_an_outcome() {
     }
     let mut w = world();
     let ada = w.avatar_of("ada");
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
-        .unwrap();
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
     let (t, tree) = super::trees_tests::a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);

@@ -160,19 +160,26 @@ pub fn tools_sheet(
     camera.pitch = creeer_math::det::asin(d.y / d.length());
     camera.fov_y = 40f32.to_radians();
     let mut images = Vec::new();
-    for tool in 0..4u8 {
+    // Each spawn recipe (tools.ron) made as an item, drawn in his hand as a made
+    // thing's parts (W3-4: no catalogue meshes any more — the parts are the tool).
+    let data = crate::content::data();
+    let densities = creeer_sim::items::kit::Densities::from_data(&data).unwrap_or_default();
+    for tool in creeer_sim::tools::Recipe::all(&data).unwrap_or_default() {
         let mut scene = board.clone();
         scene.characters.clear();
+        let made = tool.item(&densities).ok().and_then(|item| match item {
+            creeer_sim::items::Item::Made(a) => Some(made_view(&a, &densities)),
+            _ => None,
+        });
         let person = crate::people::DrawnPerson {
             key: 1,
             look: look(&bones::STARTING_OUTFIT),
             body: Body::Standing(centre, DQuat::IDENTITY),
-            wields: Some(tool),
             swing: None,
             captured: None,
             swing_pitch: None,
             holding: None,
-            made: None,
+            made,
         };
         people.draw(&[person], 1.0 / 60.0, &Flat, &mut scene);
         images.push(renderer.capture(Frame {
@@ -254,4 +261,36 @@ pub(crate) fn side_by_side(images: &[Image]) -> Image {
         height: h,
         rgba,
     }
+}
+
+/// A made assembly as the net tells it (parts about their centre, grip at its
+/// balance), for drawing on the board.
+fn made_view(
+    a: &creeer_sim::items::Assembly,
+    densities: &creeer_sim::items::kit::Densities,
+) -> (Vec<creeer_net::message::Part>, DVec3) {
+    use creeer_sim::items::Form;
+    let total: f64 = a.parts.iter().map(|p| p.piece.mass()).sum();
+    let centroid = a
+        .parts
+        .iter()
+        .fold(DVec3::ZERO, |m, p| m + p.at * p.piece.mass())
+        / total.max(1e-9);
+    let half = |form: Form| match form {
+        Form::Block { size } | Form::Lump { size } => size * 0.5,
+        Form::Ball { radius } => DVec3::splat(radius),
+        Form::Rod { radius, length } => DVec3::new(length * 0.5, radius, radius),
+    };
+    let parts = (a.parts.iter())
+        .map(|p| creeer_net::message::Part {
+            at: p.at - centroid,
+            turn: p.turn,
+            half: half(p.piece.form),
+            colour: densities
+                .colour(&p.piece.material)
+                .unwrap_or([128, 120, 110]),
+            mass: p.piece.mass(),
+        })
+        .collect();
+    (parts, DVec3::X * a.swinging().carry - centroid)
 }

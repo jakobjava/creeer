@@ -6,24 +6,14 @@ use super::{Aimed, CapturedSwing, Connection};
 use creeer_net::entity::{EntityId, Kind};
 
 impl Connection {
-    /// The swing character `id` would begin now, captured as the server captures it: the
-    /// catalogue tool it wields, else what its hands hold (its item's swing), timed by
-    /// `creeer_sim::strike::swing_of` either way.
+    /// The swing character `id` would begin now, captured as the server captures it: what
+    /// its hands hold (its item's swing params, as told), timed by
+    /// `creeer_sim::strike::swing_of` (W3-4: a spawned catalogue tool is such an item,
+    /// captured by this same path as a made one).
     pub(crate) fn capture_swing(&self, id: EntityId) -> Option<CapturedSwing> {
-        let Kind::Character {
-            wields, carries, ..
-        } = self.kinds.get(&id)?
-        else {
+        let Kind::Character { carries, .. } = self.kinds.get(&id)? else {
             return None;
         };
-        if let Some(t) = wields {
-            let tool = self.catalogue.get(usize::from(*t))?;
-            return Some(CapturedSwing {
-                swing: creeer_sim::strike::swing(tool),
-                head: tool.head,
-                tool: Some(*t),
-            });
-        }
         let load = carries.map(|c| c.load)?;
         let params = self.items.get(&load)?.swing?;
         Some(CapturedSwing {
@@ -34,7 +24,6 @@ impl Connection {
                 params.strike,
             ),
             head: params.head,
-            tool: None,
         })
     }
 

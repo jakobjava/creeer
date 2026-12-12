@@ -129,9 +129,6 @@ pub struct Contact {
     /// Whether it is a bump of the ground (`ground_rise::bump`): its offset is kept for the
     /// next step (`anchor.rs`).
     pub bump: bool,
-    /// Whether A's point is found afresh each step (a face's corner on B, projected on A's
-    /// face): it keeps its stick offset for the next step, not its anchor (`anchor.rs`).
-    pub projected: bool,
     /// Coulomb friction coefficient μ.
     pub friction: f64,
     /// Coefficient of restitution for the impact law after the step.
@@ -186,7 +183,6 @@ impl Contact {
             dashpot: true,
             touching: false,
             bump: false,
-            projected: false,
             friction,
             restitution: 0.0,
             approach: 0.0,
@@ -349,16 +345,6 @@ impl Contacts {
     /// The carried friction points of contact `i`, if it has them.
     fn carried(&self, i: usize) -> Option<[Carried; 2]> {
         self.carried.get(i).copied().flatten()
-    }
-
-    /// Where the anchor of contact `i` must move after the step so that its offset is at
-    /// most [`STICK_DISTANCE`] (world point), or `None` if it stuck.
-    pub fn moved_anchor(&self, i: usize, states: &[MemberState<'_>]) -> Option<DVec3> {
-        let slip = self.geometry(states).at[i].3;
-        let length = slip.length();
-        let anchor = self.list[i].anchor;
-        (length > STICK_DISTANCE)
-            .then(|| point(anchor, states).0 + slip * (1.0 - STICK_DISTANCE / length))
     }
 
     /// The stick offset of contact `i` after the step, at most [`STICK_DISTANCE`] long: what

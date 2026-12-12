@@ -2,44 +2,26 @@
 //! momentum.
 
 use super::*;
-use crate::tools::Kind;
 
-/// A tool of `mass` (kg) whose moment of inertia about its handle's end is `inertia`, balanced
-/// `balance` m up, striking `strike` m out.
-fn tool(mass: f64, inertia: f64, balance: f64, strike: f64) -> Tool {
-    Tool {
-        name: "test".into(),
-        model: "test".into(),
-        kind: Kind::Axe,
-        mass,
-        head: 0.5 * mass,
-        length: strike,
-        grip: 0.05,
-        radius: 0.016,
-        carry: balance,
-        carry_radius: 0.016,
-        gyration: (inertia / mass).sqrt(),
-        strike,
-        edge: None,
-        teeth: None,
-        hardness: 6e9,
-        tip: 0.003,
-    }
+/// A thing of `mass` (kg) whose moment of inertia about its grip is `inertia`,
+/// balanced `balance` m out, striking `strike` m out, swung at full effort.
+fn swing_of_inertia(mass: f64, inertia: f64, balance: f64, strike: f64) -> Swing {
+    swing_of(mass, (inertia / mass).sqrt(), balance, strike)
 }
 
-/// A uniform rod of `mass` and `length`, struck with at its end.
-fn rod(mass: f64, length: f64) -> Tool {
-    tool(mass, mass * length * length / 3.0, 0.5 * length, length)
+/// A uniform rod of `mass` and `length`, swung at its end.
+fn rod(mass: f64, length: f64) -> Swing {
+    swing_of_inertia(mass, mass * length * length / 3.0, 0.5 * length, length)
 }
 
 #[test]
 fn the_volunteers_rods_are_swung_as_fast_as_they_swung_them() {
     // The 1 kg, 65 cm rod at its end: the mean the men reached.
-    assert!((swing(&rod(1.0, 0.65)).speed - 23.9).abs() < 1e-9);
+    assert!((rod(1.0, 0.65).speed - 23.9).abs() < 1e-9);
     // The others the men swung (0.5–1.5 kg, 40–90 cm): within the 14.0–35.5 m/s they reached.
     for mass in [0.5, 1.0, 1.5] {
         for length in [0.4, 0.65, 0.9] {
-            let v = swing(&rod(mass, length)).speed;
+            let v = rod(mass, length).speed;
             assert!((14.0..=35.5).contains(&v), "{mass} kg, {length} m: {v} m/s");
         }
     }
@@ -48,20 +30,20 @@ fn the_volunteers_rods_are_swung_as_fast_as_they_swung_them() {
 #[test]
 fn a_bat_is_swung_a_little_slower_than_collegiate_batters_swing_it() {
     // A baseball bat: 0.88 kg, about 0.25 kg·m² about the knob, its sweet spot 0.71 m out.
-    let bat = tool(0.88, 0.25, 0.58, 0.71);
-    let v = swing(&bat).speed;
+    let bat = swing_of_inertia(0.88, 0.25, 0.58, 0.71);
+    let v = bat.speed;
     // Trained batters reach 24.7–26.8 m/s there (Fleisig et al. 2002); the volunteers less.
     assert!((19.0..24.7).contains(&v), "{v} m/s");
 }
 
 #[test]
 fn speed_falls_with_swing_weight_as_measured_and_not_with_mass() {
-    let light = swing(&tool(1.0, 0.5, 0.6, 0.8));
-    let heavy = swing(&tool(1.0, 1.0, 0.6, 0.8));
+    let light = swing_of_inertia(1.0, 0.5, 0.6, 0.8);
+    let heavy = swing_of_inertia(1.0, 1.0, 0.6, 0.8);
     assert!((heavy.spin / light.spin - det::pow(0.5, 0.27)).abs() < 1e-12);
     // The same swing-weight twice as heavy: as fast (Cross and Bower: speed independent of
     // mass at a given swing-weight).
-    let massive = swing(&tool(2.0, 1.0, 0.6, 0.8));
+    let massive = swing_of_inertia(2.0, 1.0, 0.6, 0.8);
     assert!((massive.spin - heavy.spin).abs() < 1e-12);
     // Heavier swings carry more energy for all that (n < 0.5).
     assert!(heavy.energy > light.energy);
@@ -70,9 +52,9 @@ fn speed_falls_with_swing_weight_as_measured_and_not_with_mass() {
 #[test]
 fn the_packs_tools_strike_hard_and_take_their_time() {
     let data = creeer_data::Data::base();
-    let rod = swing(&rod(1.0, 0.65));
-    for t in Tool::all(&data).expect("tools") {
-        let s = swing(&t);
+    let rod = rod(1.0, 0.65);
+    for t in crate::tools::Recipe::all(&data).expect("tools") {
+        let s = swing_of(t.mass, t.gyration, t.carry, t.strike);
         println!(
             "{}: {:.1} rad/s, {:.1} m/s, {:.0} J, effective {:.2} kg, raised {:.2} s, struck {:.3} s, blow at {:.2} s",
             t.name,
@@ -99,10 +81,10 @@ fn the_packs_tools_strike_hard_and_take_their_time() {
 #[test]
 fn a_light_tool_blows_sooner_than_a_heavy_one_and_the_saws_stroke_is_fastest() {
     let data = creeer_data::Data::base();
-    let tools = Tool::all(&data).expect("tools");
+    let tools = crate::tools::Recipe::all(&data).expect("tools");
     let blow = |name: &str| {
         let t = tools.iter().find(|t| t.name == name).expect(name);
-        swing(t).to_blow()
+        swing_of(t.mass, t.gyration, t.carry, t.strike).to_blow()
     };
     let (saw, axe, pick, shovel) = (
         blow("bow_saw"),
@@ -133,6 +115,27 @@ fn a_light_tool_blows_sooner_than_a_heavy_one_and_the_saws_stroke_is_fastest() {
     assert!(raise_time(1.0, 0.7) > raise_time(1.0, 0.3));
 }
 
+/// T8 (W3-4): the energy a blow can spend on a free body is its collision energy
+/// (`0.5 * reduced * v^2`, `world/strikes.rs`), always less than the swing's whole
+/// kinetic energy: on a 1 kg body the axe's blow carries ~1/3 of its swing energy.
+/// A rooted tree (immovable) is the one case they agree. (From `agent/jank-audit`
+/// 5ad5b4d, re-pointed at the recipe's measured swing; the plan's T8.)
+#[test]
+fn a_blow_on_a_free_body_spends_less_than_the_whole_swing() {
+    let data = creeer_data::Data::base();
+    let axe = crate::tools::Recipe::all(&data).expect("tools")[2].clone();
+    let s = swing_of(axe.mass, axe.gyration, axe.carry, axe.strike);
+    for body in [1.0, 5.0, 15.0] {
+        let reduced = s.mass * body / (s.mass + body);
+        let collision = 0.5 * reduced * s.speed * s.speed;
+        println!(
+            "axe on a {body:.0} kg body: collision {collision:.0} J of the swing's {:.0} J",
+            s.energy
+        );
+        assert!(collision < s.energy, "{body} kg: {collision} J");
+    }
+}
+
 #[test]
 fn a_very_heavy_swing_blows_after_the_cycle_at_its_own_time() {
     // A 60 kg rod 1.4 m long held by its end: the hands' spare acceleration is floored at
@@ -159,7 +162,7 @@ fn a_very_heavy_swing_blows_after_the_cycle_at_its_own_time() {
         .unwrap();
     assert!((1.0..2.0).contains(&freeing), "freeing: {freeing}");
     // An ordinary tool's span is the cycle, unchanged.
-    let axe = swing(&rod(1.0, 0.65));
+    let axe = rod(1.0, 0.65);
     assert_eq!(axe.span(), CYCLE);
     assert_eq!(axe.progress(axe.to_blow()), Some(1.0));
 }

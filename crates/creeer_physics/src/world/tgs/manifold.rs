@@ -28,6 +28,40 @@ fn bilinear(corners: &[DVec3; 4], w: [f64; 4]) -> DVec3 {
     corners[0] * w[0] + corners[1] * w[1] + corners[2] * w[2] + corners[3] * w[3]
 }
 
+/// The ground (surface point and outward normal) under face point `uv`, interpolated over
+/// the sampled triangle holding it; none outside every triangle (a rectangle corner past a
+/// round face's domain).
+fn sampled_at(sampled: &super::super::shape::Sampled, uv: [f64; 2]) -> Option<(DVec3, DVec3)> {
+    for tri in &sampled.triangles {
+        let [a, b, c] = tri.map(|i| sampled.vertices[i]);
+        let (e1, e2, p) = (
+            [b[0] - a[0], b[1] - a[1]],
+            [c[0] - a[0], c[1] - a[1]],
+            [uv[0] - a[0], uv[1] - a[1]],
+        );
+        let det = e1[0] * e2[1] - e1[1] * e2[0];
+        if det.abs() < 1e-24 {
+            continue;
+        }
+        let (u, v) = (
+            (p[0] * e2[1] - p[1] * e2[0]) / det,
+            (e1[0] * p[1] - e1[1] * p[0]) / det,
+        );
+        if u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9 {
+            let (w0, w1, w2) = (1.0 - u - v, u, v);
+            let (fa, fb, fc) = (
+                sampled.feet[tri[0]],
+                sampled.feet[tri[1]],
+                sampled.feet[tri[2]],
+            );
+            let foot = fa.0 * w0 + fb.0 * w1 + fc.0 * w2;
+            let normal = (fa.1 * w0 + fb.1 * w1 + fc.1 * w2).normalize_or(fa.1);
+            return Some((foot, normal));
+        }
+    }
+    None
+}
+
 fn st_weights([s, t]: [f64; 2]) -> [f64; 4] {
     [(1.0 - s) * (1.0 - t), s * (1.0 - t), s * t, (1.0 - s) * t]
 }
@@ -60,6 +94,8 @@ pub(super) fn build(
                     c.offset,
                     (c.radius_a, c.radius_b),
                     drill,
+                    Some((hertz.k, hertz.radius)),
+                    0.0,
                     (c.friction, c.restitution),
                     Report::Single(ci),
                 ));
@@ -82,44 +118,87 @@ pub(super) fn build(
 
                 if let Some(sampled) = p.sampled.as_deref() {
                     let ba = &tb[a];
-                    // Keep the 4 closest-to-corner vertices (full support polygon on narrow faces)
-                    // plus up to 4 deepest interior/remaining points across 2x2 quadrants (<= 8).
-                    const CORNERS: [[f64; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-                    let mut corner_pick: [Option<(f64, usize)>; 4] = [None; 4];
-                    let mut quad_pick: [Option<(f64, usize)>; 4] = [None; 4];
-                    for (vi, &uv) in sampled.vertices.iter().enumerate() {
+                    // Fixed material points of the face (its corners and edge midpoints in
+                    // (s, t)), the ground under each by barycentric interpolation of the
+                    // sampled feet over the triangle holding it; none where no triangle of
+                    // the domain holds it (a rectangle corner outside a round face).
+                    // Choosing sampled vertices instead — deepest per quadrant, nearest each
+                    // corner — jumped points between steps as the body micro-moved: warm
+                    // starts missed, friction never accumulated stick, and a pole leaning on
+                    // a trunk rolled about its own axis and walked off it (the tree-joints
+                    // failures; phantom extrapolated arms outside the face, 35 mm out on a
+                    // 25 mm radius, drove it further).
+                    const GRID: [[f64; 2]; 8] = [
+                        [0.0, 0.0],
+                        [1.0, 0.0],
+                        [0.0, 1.0],
+                        [1.0, 1.0],
+                        [0.5, 0.0],
+                        [0.0, 0.5],
+                        [1.0, 0.5],
+                        [0.5, 1.0],
+                    ];
+                    // Rolling resistance lever only on a long patch (a pole's generator
+                    // line on the ground): a face patch already resists tipping by its
+                    // pressure shifting within it, and a lever there held plates tilted
+                    // and froze flakes mid-rock (strut/making tests, 2026-12-10). On
+                    // sampled ground the lever reaches 15 mm: soil compaction ahead of a
+                    // rolling log (Bekker's lever amplified by the furrow it ploughs; a
+                    // felled trunk creeping 2 mm/s downhill on a 4 mm lever comes to rest
+                    // on this, `rest_tests`).
+                    let long_edge = (la_corners[1] - la_corners[0]).length();
+                    let short_edge = (la_corners[3] - la_corners[0]).length();
+                    let aspect = long_edge.max(short_edge) / long_edge.min(short_edge).max(1e-12);
+                    let roll_patch = if aspect > 20.0 {
+                        (p.area / std::f64::consts::PI).sqrt().min(0.015)
+                    } else {
+                        0.0
+                    };
+                    let mut picked: Vec<(DVec3, DVec3, DVec3)> = Vec::new();
+                    for uv in GRID {
+                        let Some((foot, n)) = sampled_at(sampled, uv) else {
+                            continue;
+                        };
                         let w = st_weights(uv);
                         let la = bilinear(&la_corners, w);
+                        let pa = ba.pos + ba.rot * la;
+                        if n.dot(pa - foot) > 0.05 {
+                            continue;
+                        }
+                        picked.push((la, foot, n));
+                    }
+                    // Plus the deepest sampled vertex in each quadrant (the load point:
+                    // a pole swinging in its hole damps at its deepest rim point, which
+                    // the fixed grid can miss between corners).
+                    let mut deepest: [Option<(f64, usize)>; 4] = [None; 4];
+                    for (vi, &uv) in sampled.vertices.iter().enumerate() {
+                        let uv = [uv[0].clamp(0.0, 1.0), uv[1].clamp(0.0, 1.0)];
+                        let la = bilinear(&la_corners, st_weights(uv));
                         let pa = ba.pos + ba.rot * la;
                         let (foot, n) = sampled.feet[vi];
                         let gap = n.dot(pa - foot);
                         if gap > 0.05 {
                             continue;
                         }
-                        for (ci, &[cu, cv]) in CORNERS.iter().enumerate() {
-                            let d2 = (uv[0] - cu) * (uv[0] - cu) + (uv[1] - cv) * (uv[1] - cv);
-                            if d2 <= 0.25 && corner_pick[ci].is_none_or(|(b, _)| d2 < b) {
-                                corner_pick[ci] = Some((d2, vi));
-                            }
-                        }
                         let q = usize::from(uv[0] >= 0.5) + 2 * usize::from(uv[1] >= 0.5);
-                        if quad_pick[q].is_none_or(|(g, _)| gap < g) {
-                            quad_pick[q] = Some((gap, vi));
+                        if deepest[q].is_none_or(|(g, _)| gap < g) {
+                            deepest[q] = Some((gap, vi));
                         }
                     }
-                    let mut chosen = [usize::MAX; 8];
-                    let mut count = 0usize;
-                    for entry in corner_pick.into_iter().chain(quad_pick).flatten() {
+                    for entry in deepest.into_iter().flatten() {
                         let vi = entry.1;
-                        if !chosen[..count].contains(&vi) {
-                            chosen[count] = vi;
-                            count += 1;
+                        let raw_uv = sampled.vertices[vi];
+                        let uv = [raw_uv[0].clamp(0.0, 1.0), raw_uv[1].clamp(0.0, 1.0)];
+                        let la = bilinear(&la_corners, st_weights(uv));
+                        if picked
+                            .iter()
+                            .any(|(p, _, _)| (*p - la).length_squared() < 1e-12)
+                        {
+                            continue;
                         }
+                        picked.push((la, sampled.feet[vi].0, sampled.feet[vi].1));
                     }
-                    for &vi in &chosen[..count] {
-                        let w = st_weights(sampled.vertices[vi]);
-                        let la = bilinear(&la_corners, w);
-                        let (foot, n) = sampled.feet[vi];
+                    for (la, foot, n) in picked {
                         out.push(TgsContact::new(
                             a,
                             None,
@@ -129,6 +208,8 @@ pub(super) fn build(
                             0.0,
                             (0.0, 0.0),
                             None,
+                            None,
+                            roll_patch,
                             (base.friction, base.restitution),
                             Report::PatchCorner(first),
                         ));
@@ -143,6 +224,18 @@ pub(super) fn build(
                             pts = (0..8).map(|k| pts[(k as f64 * step) as usize]).collect();
                         }
                     }
+                    // Rolling resistance on a long patch only (a pole's generator line on the
+                    // ground, aspect ≫ 1): a face patch already resists tipping by its own
+                    // pressure shifting within it, and a lever there held a plate tilted
+                    // under its load (strut tests, 2026-12-10).
+                    let long_edge = (la_corners[1] - la_corners[0]).length();
+                    let short_edge = (la_corners[3] - la_corners[0]).length();
+                    let aspect = long_edge.max(short_edge) / long_edge.min(short_edge).max(1e-12);
+                    let roll_patch = if aspect > 20.0 {
+                        (p.area / std::f64::consts::PI).sqrt().min(0.004)
+                    } else {
+                        0.0
+                    };
                     for w in pts {
                         let la = bilinear(&la_corners, w);
                         let lb = bilinear(&lb_corners, w);
@@ -155,6 +248,8 @@ pub(super) fn build(
                             base.offset,
                             (base.radius_a, base.radius_b),
                             None,
+                            None,
+                            roll_patch,
                             (base.friction, base.restitution),
                             Report::PatchCorner(first),
                         ));
@@ -174,6 +269,9 @@ pub(super) fn build(
                 c.jt2 = ft_world.dot(c.t2) * h;
             }
         }
+    }
+    for c in &mut out {
+        c.jn_seed = c.jn;
     }
     out
 }

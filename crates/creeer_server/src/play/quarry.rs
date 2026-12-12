@@ -74,7 +74,7 @@ pub fn quarry(tick: u32, play: &Play) -> Vec<Act> {
             let mut act = Act::walk(towards(me, stand, 0.15));
             let index = u32::try_from(k).unwrap_or(0);
             if tick == 1 {
-                act.commands.push(Command::Wield { tool: Some(0) });
+                act.commands.push(Command::HandTool { tool: 0 });
             } else if tick % EVERY == (29 * index) % EVERY && apart(me, stand) < 0.5 {
                 let client = play.client(k);
                 let up = dig.normalize();

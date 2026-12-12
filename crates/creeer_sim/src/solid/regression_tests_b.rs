@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
+use creeer_materials::MatterLaw;
 use creeer_math::glam::{DVec2, DVec3};
 
 pub(super) fn stem(radius: f64, half_len: f64, sides: u8) -> SolidBody {
@@ -42,6 +43,28 @@ fn hit_at(point: DVec3, normal: DVec3) -> SolidHit {
 /// the energy budget paid for. Flats at the radius put corners at
 /// r / cos(pi/n), removing ~5% more than pi r^2 (8 sides). A through
 /// bore's removed volume must not exceed the bit cylinder.
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
+}
+
 #[test]
 fn m1_bore_never_cuts_wider_than_the_bit() {
     let mut block = SolidBody::from_base(
@@ -85,20 +108,23 @@ fn m1_cleave_run_is_bounded_by_the_energy_budget() {
     // The ring radius is the bark radius at this hit; the fabricated hit
     // sits on it (vertices lie slightly outside after H8's area scaling,
     // so nudge the point onto the area-exact surface is unnecessary:
-    // plan_cut only reads the point and normal).
-    let axe = WorkTool {
+    // contact_cut only reads the point and normal).
+    let axe = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Wedge(Edge {
             angle: 25.0_f64.to_radians(),
             length: 0.09,
             radius: 1e-5,
         }),
-        hardness: 6.0e9,
-        energy: 95.0,
+        hardness_pa: 6.0e9,
+        energy_j: 95.0,
         friction: densities
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
-    let plan = plan_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
+    let plan = contact_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
     assert_eq!(plan.kind, WorkKind::Cleave);
     let res = log.apply(plan.cut);
     assert!(res.changed);
@@ -124,20 +150,23 @@ fn m1_saw_kerf_is_bounded_by_the_blade_patch() {
         crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
     let wood = densities.law("spruce_green").expect("spruce law");
     let hit = hit_at(DVec3::new(0.12, 0.0, 0.0), DVec3::X);
-    let saw = WorkTool {
+    let saw = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Toothed {
             kerf: 0.0022,
             pitch: 0.008,
             length: 0.607,
             tip_radius: 0.008,
         },
-        hardness: 6.0e9,
-        energy: 2000.0,
+        hardness_pa: 6.0e9,
+        energy_j: 2000.0,
         friction: densities
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
-    let plan = plan_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Z, saw).expect("saw");
+    let plan = contact_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Z, saw).expect("saw");
     assert_eq!(plan.kind, WorkKind::Saw);
     let res = log.apply(plan.cut);
     assert!(res.changed);
@@ -217,7 +246,7 @@ fn m3_sub_mm2_strand_still_links_its_cells() {
 
 /// M8 (raycast): a ray starting inside a cell has no surface hit. The old
 /// fallback invented a zero-distance hit on the nearest infinite plane,
-/// which `plan_cut` then treated as a surface strike.
+/// which `contact_cut` then treated as a surface strike.
 #[test]
 fn m8_raycast_from_inside_a_cell_is_no_hit() {
     let block = SolidBody::from_base(

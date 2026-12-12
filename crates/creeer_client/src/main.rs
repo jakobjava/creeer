@@ -69,7 +69,6 @@ mod gpu_passes;
 mod ground_cover;
 mod ground_look;
 mod headless;
-mod held;
 mod held_load;
 mod holding;
 mod hud;

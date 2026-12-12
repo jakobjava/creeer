@@ -236,7 +236,6 @@ impl PlanetSession {
                 Kind::Character {
                     look,
                     fallen,
-                    wields,
                     carries,
                     ..
                 } => {
@@ -260,7 +259,6 @@ impl PlanetSession {
                             key: id.0,
                             look,
                             body,
-                            wields: *wields,
                             swing: c.swinging(*id),
                             captured: c.captured_swing(*id),
                             swing_pitch,
