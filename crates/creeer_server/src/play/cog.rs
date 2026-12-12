@@ -107,7 +107,7 @@ fn drop_kit(w: &mut ServerWorld, name: &str, at: DVec3) -> EntityId {
         .unwrap_or_else(|| panic!("kit {name} made no body"))
 }
 
-const LEAN: f64 = 0.21; // shank from vertical (rad, ~10°: research §1.5's 10–15°)
+const LEAN: f64 = 0.26; // shank from vertical (rad, ~15°: research §1.5's 10–15°; at 12–13° the post-refactor settle ejects under push, measured — ADR-00XX addendum)
 
 /// The holdfast's pieces (`made in cog_world`): the kit's steel bars
 /// (`holdfast shank`/`jaw`/`tip` in `data/kit.ron`, the single spec for
@@ -226,8 +226,9 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         ent.push(drop_kit(&mut w, kit_name(i), at(0.0, 0.3, -1.2)));
     }
     let slab = drop_kit(&mut w, "gear blank", at(0.0, 0.3, -2.4));
-    // A bench-local direction in the world.
-    let dir = |v: DVec3| east * v.x + up * v.y + north * v.z;
+    // A bench-local unit direction in the world (nail_within compares
+    // member directions against the ways it is given).
+    let dir = |v: DVec3| (east * v.x + up * v.y + north * v.z).normalize();
     for (i, p) in parts.iter().enumerate() {
         let mid = 0.5 * (p.start + p.end);
         // The item frame's y: up for slabs/bearers/stretchers, north for

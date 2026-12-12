@@ -262,25 +262,34 @@ pub fn fastenings(
                 a: i,
                 b: bearer,
                 on_a: z + 0.5 * TOP_WIDTH,
-                on_b: x + bearer_mid,
+                // The end slabs' centres fall just past the bearer's ends
+                // (the bearer is inset from the top's ends): their nail
+                // lands at the bearer's end, as `node_at` finds it.
+                on_b: (x + bearer_mid).clamp(0.0, BEARER_LENGTH),
                 law: slab_bearer,
             });
         }
     }
-    for (bearer, legs) in [
-        (BEARER_SOUTH, [LEG_SOUTH_WEST, LEG_SOUTH_EAST]),
-        (BEARER_NORTH, [LEG_NORTH_WEST, LEG_NORTH_EAST]),
+    // In leg order (south-west, north-west, south-east, north-east): the
+    // order a bench is framed up in, and the order staging merges them.
+    for (leg, bearer) in [
+        (LEG_SOUTH_WEST, BEARER_SOUTH),
+        (LEG_NORTH_WEST, BEARER_NORTH),
+        (LEG_SOUTH_EAST, BEARER_SOUTH),
+        (LEG_NORTH_EAST, BEARER_NORTH),
     ] {
-        for (k, leg) in legs.iter().enumerate() {
-            let x = if k == 0 { -LEG_X } else { LEG_X };
-            out.push(Fastening {
-                a: bearer,
-                b: *leg,
-                on_a: x + bearer_mid,
-                on_b: leg_length(),
-                law: bearer_leg,
-            });
-        }
+        let x = if leg == LEG_SOUTH_WEST || leg == LEG_NORTH_WEST {
+            -LEG_X
+        } else {
+            LEG_X
+        };
+        out.push(Fastening {
+            a: bearer,
+            b: leg,
+            on_a: x + bearer_mid,
+            on_b: leg_length(),
+            law: bearer_leg,
+        });
     }
     for (stretcher, legs) in [
         (STRETCHER_SOUTH, [LEG_SOUTH_WEST, LEG_SOUTH_EAST]),
