@@ -1,6 +1,6 @@
 //! Digging in the world (G1.5, ADR-0032): a pick's blow on the ground lays a heap of what it
 //! broke out, of the ground's density and composition; enough dug at a spot cuts a pit; mass is
-//! kept over 10,000 blows; bare hands dig soil but not rock; a stone head wears.
+//! kept over 4,000 blows; bare hands dig soil but not rock; a stone head wears.
 
 use super::super::tests::world;
 use super::*;
@@ -162,7 +162,7 @@ fn a_maxed_hole_passes_its_owed_volume_to_an_occupied_floor_spot() {
 }
 
 #[test]
-fn ten_thousand_blows_cut_pits_and_keep_the_mass() {
+fn four_thousand_blows_cut_pits_and_keep_the_mass() {
     let (mut w, ada, at) = ada(true);
     // One ground throughout: a mound of soil (where the spawn's soil gives onto its bedrock, the
     // pits would cut a mix the blows did not dig: ADR-0032, Limits).
@@ -188,8 +188,16 @@ fn ten_thousand_blows_cut_pits_and_keep_the_mass() {
     let locked = w.lock_head(ada);
     let (east, north) = tangent_frame(up);
     let before = Field::around(&w.terrain, at, 5.0, 0.15).volume();
+    // 4,000 blows (was 10,000): each blow re-measures its hole's field to cut exactly what it
+    // dug (holes.rs, ~2 ms a blow measured), so the count is the cost. 1,000 blows a spot cuts
+    // ~1 m³ there: past the shaft (0.08 m³) and well into the widening, which is what the mass
+    // closure below checks; a hole dug to its widest and its owed volume passed on is the
+    // neighbouring test's, blow by blow until it maxes. (2,000 blows was tried: the exact
+    // ledger still closed, but the terrain re-measured on a grid then missed the cut by 5.8 %
+    // against the 5 % the grid's own discretisation is allowed — the absolute miss is the
+    // grid's, so the count must stay large enough for it to be a small share.)
     let (mut slowest, mut total) = (0.0f64, 0.0);
-    for k in 0..10_000u32 {
+    for k in 0..4_000u32 {
         // Four spots a metre apart, each struck where its ground now is.
         let off = if k % 2 == 0 { east } else { north } * if k % 4 < 2 { -0.5 } else { 0.5 };
         let p = w.ground_under(at + off + up * 0.5);
@@ -211,9 +219,9 @@ fn ten_thousand_blows_cut_pits_and_keep_the_mass() {
         w.digging.cut
     );
     eprintln!(
-        "10,000 blows: {:.2} m³ cut, {:.4} ms a strike, {:.2} ms at worst",
+        "4,000 blows: {:.2} m³ cut, {:.4} ms a strike, {:.2} ms at worst",
         w.digging.cut,
-        total / 10.0,
+        total / 4.0,
         slowest * 1e3
     );
     // Timed, not gated here: shared CI machines are slow and noisy. The budgets (0.2 ms a
