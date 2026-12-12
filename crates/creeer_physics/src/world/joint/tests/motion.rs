@@ -219,6 +219,49 @@ fn a_ball_lifted_at_a_steady_speed_is_held_with_its_weight() {
 }
 
 #[test]
+fn a_rigid_ball_lock_holds_the_two_sides_turning_together() {
+    // A ball joint with a zero cone and a point twist is a rigid lock: the two
+    // sides must turn together, not merely meet at a point. Side b starts spun
+    // about the lock's axis; at a free point it would wind on turning in place
+    // (the phantom spin the crown's locks showed, ADR-0046), so their relative
+    // turn and relative spin must die away instead.
+    let mut world = World::new(DT);
+    let a = ball(&mut world, DVec3::ZERO, 1.0);
+    let b = ball(&mut world, DVec3::new(0.2, 0.0, 0.0), 1.0);
+    let kind = Kind::Ball {
+        cone: Some(0.0),
+        twist: Some((0.0, 0.0)),
+    };
+    let joint = Joint::new(
+        &world,
+        ((a, 0), Some((b, 0))),
+        (DVec3::new(0.1, 0.0, 0.0), DVec3::Z, DVec3::X),
+        kind,
+    );
+    world.join(joint);
+    world.bodies[b].structure.angular_velocity[0] = DVec3::Z * 3.0;
+    let relative = |world: &World| {
+        world.bodies[a].structure.orientation[0].conjugate()
+            * world.bodies[b].structure.orientation[0]
+    };
+    let at_start = relative(&world);
+    for _ in 0..120 {
+        world.step();
+    }
+    let drift = relative(&world).angle_between(at_start);
+    let (wa, wb) = (
+        world.bodies[a].structure.angular_velocity[0],
+        world.bodies[b].structure.angular_velocity[0],
+    );
+    assert!(
+        drift < 0.05 && (wb - wa).length() < 0.05,
+        "rigid lock let the sides turn apart: relative turn drifted {drift} rad, \
+         relative spin {:?}",
+        wb - wa
+    );
+}
+
+#[test]
 fn bodies_let_pass_may_be_let_collide_again() {
     let mut world = World::new(DT);
     let a = ball(&mut world, DVec3::ZERO, 1.0);
