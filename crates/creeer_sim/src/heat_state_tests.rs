@@ -207,7 +207,7 @@ fn a_severed_hot_solid_keeps_its_enthalpy() {
     };
     let (mass, energy) = (
         solid.mass(),
-        enthalpy_joules(&material, solid.mass(), &solid.heat, true),
+        enthalpy_joules(&material, solid.mass(), &solid.heat),
     );
     solid.apply(SolidCut::Sever { a: 0, b: 1 });
     let parts = solid.components(&material.law);
@@ -215,7 +215,7 @@ fn a_severed_hot_solid_keeps_its_enthalpy() {
     let mass_after: f64 = parts.iter().map(SolidBody::mass).sum();
     let energy_after: f64 = parts
         .iter()
-        .map(|p| enthalpy_joules(&material, p.mass(), &p.heat, true))
+        .map(|p| enthalpy_joules(&material, p.mass(), &p.heat))
         .sum();
     assert!(
         (mass_after - mass).abs() < 1e-9 * mass,
@@ -245,7 +245,7 @@ fn a_cut_books_the_removed_mass_and_its_heat() {
     solid.heat = SolidHeat::uniform(800.0);
     let (mass, energy) = (
         solid.mass(),
-        enthalpy_joules(&material, solid.mass(), &solid.heat, true),
+        enthalpy_joules(&material, solid.mass(), &solid.heat),
     );
     let cut = solid.apply(SolidCut::Plane {
         point: DVec3::new(0.12, 0.0, 0.0),
@@ -256,8 +256,8 @@ fn a_cut_books_the_removed_mass_and_its_heat() {
     });
     assert!(cut.removed_volume > 0.0, "the slab leaves the log");
     let removed_mass = cut.removed_volume * solid.density;
-    let kept = enthalpy_joules(&material, solid.mass(), &solid.heat, true);
-    let carried = enthalpy_joules(&material, removed_mass, &SolidHeat::uniform(800.0), true);
+    let kept = enthalpy_joules(&material, solid.mass(), &solid.heat);
+    let carried = enthalpy_joules(&material, removed_mass, &SolidHeat::uniform(800.0));
     assert!(
         (solid.mass() + removed_mass - mass).abs() < 1e-9 * mass,
         "mass closes"

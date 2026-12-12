@@ -5,8 +5,10 @@
 use super::Save;
 use super::solids::{SavedPartSolid, SavedProfile};
 use super::tests::scene;
-use crate::heat_state::SolidHeat;
+use crate::heat_state::{SolidHeat, enthalpy_joules};
 use crate::solid::{FaceSurface, SolidBase, SolidBody};
+use creeer_materials::MaterialTable;
+use creeer_thermal::Enthalpy;
 use creeer_math::glam::DVec3;
 
 /// The heat state the fixture's part solid carries (a charcoal lump fresh
@@ -62,6 +64,21 @@ fn the_version_25_fixture_reads_as_it_was_saved() {
         .and_then(|(_, parts)| parts.first());
     let part = found.expect("the fixture's part solid survives the read");
     assert_eq!(part.spec.heat, fixture_heat());
+    // The fixture solid is 0.05 m thick (one node) with a 900 K/500 K
+    // gradient: its booked enthalpy is the mass-weighted state, never the
+    // surface temperature alone (FIX FIRST item 1).
+    let material = MaterialTable::reference()
+        .get("charcoal_wood")
+        .expect("charcoal row")
+        .clone();
+    let body = SolidBody::from_spec(part.spec.clone());
+    let enthalpy = Enthalpy::new(&material.specific_heat, material.melting);
+    let want = body.mass() * (0.25 * enthalpy.at(900.0) + 0.75 * enthalpy.at(500.0));
+    let booked = enthalpy_joules(&material, body.mass(), &body.heat);
+    assert!(
+        (booked - want).abs() <= 1e-9 * want.abs(),
+        "fixture enthalpy {booked} vs mass-weighted {want}"
+    );
     let again = Save::from_bytes(&save.to_bytes()).unwrap();
     assert_eq!(again.to_bytes(), save.to_bytes());
 }

@@ -32,6 +32,8 @@ mod electrochem_tests;
 pub mod heat;
 pub mod heat_state;
 #[cfg(test)]
+mod heat_state_collapse_tests;
+#[cfg(test)]
 mod heat_state_tests;
 #[cfg(test)]
 mod heat_tests;

@@ -37,7 +37,9 @@ const SHELL_FRACTION: f64 = 0.25;
 pub struct SolidHeat {
     /// Surface shell temperature (K).
     pub surface_k: f64,
-    /// Core temperature (K); equal to the surface on a one-node solid.
+    /// Core temperature (K). A stored state may carry a gradient even on a
+    /// solid thin enough for one lump node; lumping collapses it by enthalpy
+    /// (`Lump::from_solid`) and `sync_into` writes the collapsed value here.
     pub core_k: f64,
     /// Water held, kg per kg of dry matter (0 when dry or not a fuel).
     pub moisture_dry: f64,
@@ -78,13 +80,21 @@ impl SolidHeat {
         heat
     }
 
-    /// Mass-weighted mean temperature (K): shell-weighted on a two-node solid.
-    pub fn mean_k(&self, two_node: bool) -> f64 {
-        if two_node {
-            SHELL_FRACTION * self.surface_k + (1.0 - SHELL_FRACTION) * self.core_k
-        } else {
-            self.surface_k
-        }
+    /// The enthalpy-mean temperature (K) of this state in `material`: the
+    /// single temperature whose specific enthalpy equals the mass-weighted
+    /// enthalpy (25 % shell over 75 % core), found by inverting the row's
+    /// enthalpy curve (`Enthalpy::temperature`, Newton to rounding). The
+    /// arithmetic mass mean of the temperatures preserves enthalpy only
+    /// where cp is constant; over a varying cp (granite's rises 790 to
+    /// 1000 J/(kg K) by 500 degC) it does not, so the curve is inverted
+    /// instead. This replaces the old `mean_k(two_node)`, which returned
+    /// the surface temperature alone on a one-node solid and dropped the
+    /// core's enthalpy from every book that used it.
+    pub fn enthalpy_mean_k(&self, material: &Material) -> f64 {
+        let enthalpy = Enthalpy::new(&material.specific_heat, material.melting);
+        let guess =
+            SHELL_FRACTION * self.surface_k + (1.0 - SHELL_FRACTION) * self.core_k;
+        enthalpy.temperature(weighted_specific_enthalpy(&enthalpy, self), guess)
     }
 
     /// Whether every value is finite and in range (a codec trusts nothing).
@@ -206,7 +216,16 @@ impl Lump {
             let core = network.add_mass((1.0 - SHELL_FRACTION) * mass, enthalpy, heat.core_k);
             (shell, Some(core))
         } else {
-            (network.add_mass(mass, enthalpy, heat.surface_k), None)
+            // One node holds one temperature: collapse the gradient to its
+            // enthalpy mean, inverting H, so the lump is born holding exactly
+            // the solid's mass-weighted enthalpy (law 3: nothing invented).
+            // `sync_into` then writes that one temperature to both fields —
+            // the distribution is intentionally lost, the energy is not.
+            let guess =
+                SHELL_FRACTION * heat.surface_k + (1.0 - SHELL_FRACTION) * heat.core_k;
+            let collapsed =
+                enthalpy.temperature(weighted_specific_enthalpy(&enthalpy, heat), guess);
+            (network.add_mass(mass, enthalpy, collapsed), None)
         };
         if let Some(core) = core {
             // Concentric conduction: interface area by the 2/3-power scaling of
@@ -290,23 +309,34 @@ impl Lump {
     }
 
     /// Writes the lump's temperatures back into `solid.heat`, keeping its
-    /// moisture and char fractions (chemistry is step 2's, not heat's).
+    /// moisture and char fractions (chemistry is step 2's, not heat's). On a
+    /// one-node lump both fields receive the single node temperature: the
+    /// surface/core gradient is intentionally collapsed (it was collapsed
+    /// again on the way in, by enthalpy inversion in `from_solid`), so a
+    /// thin solid that was lumped and synced forgets its distribution but
+    /// never its enthalpy.
     pub fn sync_into(&self, solid: &mut SolidBody) {
         solid.heat.surface_k = self.surface_k();
         solid.heat.core_k = self.core_k();
     }
 }
 
+/// Specific enthalpy (J/kg) of a state: the shell/core mass weighting the
+/// two-node split uses, whatever the solid's thickness. Thickness decides
+/// how many nodes a [`Lump`] carries; it never changes what the matter
+/// holds, so bookkeeping has exactly one weighting (the old `two_node`
+/// flag booked the surface temperature alone for thin solids and dropped
+/// the core — see `SolidHeat::enthalpy_mean_k`).
+fn weighted_specific_enthalpy(enthalpy: &Enthalpy, heat: &SolidHeat) -> f64 {
+    SHELL_FRACTION * enthalpy.at(heat.surface_k)
+        + (1.0 - SHELL_FRACTION) * enthalpy.at(heat.core_k)
+}
+
 /// Stored heat (J, from 20 degC) of `mass` kg of `material` in state `heat`:
-/// the shell/core split when `two_node`, else the surface temperature. The
-/// moved-away half of a cut books exactly this (removal tests), so severed
-/// and cut matter closes to rounding.
-pub fn enthalpy_joules(material: &Material, mass: f64, heat: &SolidHeat, two_node: bool) -> f64 {
+/// always the mass-weighted enthalpy above. The moved-away half of a cut
+/// books exactly this (removal tests), so severed and cut matter closes to
+/// rounding at any thickness.
+pub fn enthalpy_joules(material: &Material, mass: f64, heat: &SolidHeat) -> f64 {
     let enthalpy = Enthalpy::new(&material.specific_heat, material.melting);
-    if two_node {
-        mass * (SHELL_FRACTION * enthalpy.at(heat.surface_k)
-            + (1.0 - SHELL_FRACTION) * enthalpy.at(heat.core_k))
-    } else {
-        mass * enthalpy.at(heat.surface_k)
-    }
+    mass * weighted_specific_enthalpy(&enthalpy, heat)
 }
