@@ -167,7 +167,8 @@ pub fn scene(name: &str) -> Option<&'static Scene> {
 /// If the base pack has no reference planet.
 pub fn terrain() -> Arc<Terrain> {
     static BASE: std::sync::OnceLock<Arc<Terrain>> = std::sync::OnceLock::new();
-    let base = BASE.get_or_init(|| load_terrain(&Data::base(), PLANET).expect("the reference planet"));
+    let base =
+        BASE.get_or_init(|| load_terrain(&Data::base(), PLANET).expect("the reference planet"));
     Arc::new(base.sibling())
 }
 
