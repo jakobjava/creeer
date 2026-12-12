@@ -173,9 +173,7 @@ impl ServerWorld {
             .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
             .or_else(|| solid.raycast(at_local + outward * 0.45, -outward, 1.5))
             .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5));
-        let Some(hit) = hit else {
-            return None;
-        };
+        let hit = hit?;
         let grain = DVec3::Z;
         // Across the grain, unless the face struck is a groove wall
         // (its normal along the grain, where the cross degenerates):

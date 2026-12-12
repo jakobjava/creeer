@@ -4,8 +4,8 @@
 use super::Save;
 use super::solids::{SavedPartSolid, SavedProfile};
 use super::tests::scene;
-use creeer_math::glam::DVec3;
 use crate::solid::{FaceSurface, SolidBase, SolidBody};
+use creeer_math::glam::DVec3;
 
 /// The scene with one built structure's part solid in `SOLI` (a 2 m
 /// 150x50 mm board part, mid-way through its elements).

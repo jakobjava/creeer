@@ -383,8 +383,7 @@ fn a_split_posts_second_half_keeps_its_wood() {
             .all(|wood| wood.as_deref() == Some("spruce_green")),
         "the appended half keeps the pole's wood: {woods:?}"
     );
-    // And the appended half can be sawn: a blow on its face is taken by its
-    // part solid (not refused as no part).
+    // And the appended half can be sawn: a blow on its face is taken by its part solid.
     let (at, way) = {
         let i = w.index(id).expect("there");
         let s = &w.world.bodies[i].structure;
