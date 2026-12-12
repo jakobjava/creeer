@@ -91,23 +91,26 @@ fn leg_length() -> f64 {
     bearer_top() - BEARER_HEIGHT
 }
 
-fn board(start: DVec3, end: DVec3, up: DVec3, width: f64, depth: f64, material: Material) -> Part {
-    Part {
+/// One member's layout in the bench's local frame (the single geometry
+/// `parts()` and `folio()` both derive from — LAWS 12, review #1).
+struct Layout {
+    start: DVec3,
+    end: DVec3,
+    up: DVec3,
+    width: f64,
+    depth: f64,
+}
+
+fn layout() -> Vec<Layout> {
+    let top_y = TOP_HEIGHT - 0.5 * SLAB_THICKNESS;
+    let half_w = 0.5 * TOP_WIDTH;
+    let board = |start: DVec3, end: DVec3, up: DVec3, width: f64, depth: f64| Layout {
         start,
         end,
         up,
-        profile: Profile::Board { width, depth },
-        material,
-        motion: Motion::default(),
-    }
-}
-
-/// The bench's parts in the local frame, of `material` (seasoned spruce
-/// C24 from the packs' structural data, never a constant here: the caller
-/// reads it from the material table, LAWS 2).
-pub fn parts(material: Material) -> Vec<Part> {
-    let top_y = TOP_HEIGHT - 0.5 * SLAB_THICKNESS;
-    let half_w = 0.5 * TOP_WIDTH;
+        width,
+        depth,
+    };
     let mut out = Vec::with_capacity(TOP_SLABS + 9);
     for i in 0..TOP_SLABS {
         let x = slab_centre_x(i);
@@ -117,7 +120,6 @@ pub fn parts(material: Material) -> Vec<Part> {
             DVec3::X,
             SLAB_WIDTH,
             SLAB_THICKNESS,
-            material,
         ));
     }
     for z in [-BEARER_Z, BEARER_Z] {
@@ -128,7 +130,6 @@ pub fn parts(material: Material) -> Vec<Part> {
             DVec3::Y,
             BEARER_HEIGHT,
             BEARER_DEPTH,
-            material,
         ));
     }
     for (x, z) in [
@@ -143,7 +144,6 @@ pub fn parts(material: Material) -> Vec<Part> {
             DVec3::X,
             LEG_SECTION,
             LEG_SECTION,
-            material,
         ));
     }
     for z in [-LEG_Z, LEG_Z] {
@@ -155,7 +155,6 @@ pub fn parts(material: Material) -> Vec<Part> {
             DVec3::Y,
             STRETCHER_HEIGHT,
             STRETCHER_DEPTH,
-            material,
         ));
     }
     let hook_z = -half_w + 0.5 * HOOK_WIDTH;
@@ -166,9 +165,28 @@ pub fn parts(material: Material) -> Vec<Part> {
         DVec3::Z,
         HOOK_WIDTH,
         HOOK_HEIGHT,
-        material,
     ));
     out
+}
+
+/// The bench's parts in the local frame, of `material` (seasoned spruce
+/// C24 from the packs' structural data, never a constant here: the caller
+/// reads it from the material table, LAWS 2).
+pub fn parts(material: Material) -> Vec<Part> {
+    layout()
+        .into_iter()
+        .map(|p| Part {
+            start: p.start,
+            end: p.end,
+            up: p.up,
+            profile: Profile::Board {
+                width: p.width,
+                depth: p.depth,
+            },
+            material,
+            motion: Motion::default(),
+        })
+        .collect()
 }
 
 /// The joint law of one `fastener` through part `a` (thickness `ta` m along
@@ -195,19 +213,24 @@ fn law(
 /// The bench's fastenings: top slabs nailed down to both bearers
 /// (`nails`, through the slab into the bearer), bearers pegged to the legs
 /// (`pegs`, through the bearer's side into the leg), stretchers pegged to
-/// the legs, and the hook batten nailed through into the top slabs.
+/// the legs, and the hook batten nailed through into the top slabs
+/// (`hook_nails`). Thicknesses are each member's least section dimension
+/// along the fastener, as the server's `joint_law` takes them from a
+/// member (`member()` in `creeer_physics::structure`): the bearer enters
+/// a slab nail with its depth, not its height.
 pub fn fastenings(
     materials: &MaterialTable,
     wood: &str,
     nails: &Fastener,
     pegs: &Fastener,
+    hook_nails: &Fastener,
 ) -> Result<Vec<Fastening>, String> {
     let slab_axes = 0.5 * (SLAB_THICKNESS + BEARER_HEIGHT);
     let slab_bearer = law(
         materials,
         nails,
         wood,
-        (SLAB_THICKNESS, BEARER_HEIGHT, slab_axes),
+        (SLAB_THICKNESS, BEARER_DEPTH, slab_axes),
     )?;
     let bearer_leg_axes = 0.5 * BEARER_HEIGHT;
     let bearer_leg = law(
@@ -226,7 +249,7 @@ pub fn fastenings(
     let hook_axes = 0.5 * (HOOK_HEIGHT + SLAB_THICKNESS);
     let hook_slab = law(
         materials,
-        nails,
+        hook_nails,
         wood,
         (HOOK_HEIGHT, SLAB_THICKNESS, hook_axes),
     )?;
@@ -290,80 +313,54 @@ pub fn fastenings(
     Ok(out)
 }
 
+/// A part's kit name, by its index in [`layout`].
+fn part_name(i: usize) -> &'static str {
+    match i {
+        i if i < TOP_SLABS => "bench top slab",
+        BEARER_SOUTH | BEARER_NORTH => "bench bearer",
+        LEG_SOUTH_WEST..=LEG_NORTH_EAST => "bench leg",
+        STRETCHER_SOUTH | STRETCHER_NORTH => "bench stretcher",
+        _ => "bench hook batten",
+    }
+}
+
 /// The starter folio for the bench (`draft_starters.rs`): a top plan with
 /// the slabs and hook batten, a side elevation with bearers, legs and
-/// stretchers, and the two end elevations. Part names are the kit's
-/// (`data/kit.ron`), so a player builds it from kit timbers by hand.
+/// stretchers, and the two end elevations — every member derived from
+/// [`layout`], the same geometry `parts()` builds. Part names are the
+/// kit's (`data/kit.ron`), so a player builds it from kit timbers by hand.
 pub fn folio() -> Folio {
-    let member =
-        |start: [f64; 2], end: [f64; 2], width: f64, thickness: f64, name: &str| PlannedMember {
-            start,
-            end,
-            width,
-            thickness,
-            part_name: Some(name.to_owned()),
-            on_edge: false,
-        };
-    let mut top = Sheet::new(
-        "Top Plan",
-        SheetPlane::Top,
-        TOP_HEIGHT - 0.5 * SLAB_THICKNESS,
-    );
-    for i in 0..TOP_SLABS {
-        let x = slab_centre_x(i);
-        top.members.push(member(
-            [x, -0.5 * TOP_WIDTH],
-            [x, 0.5 * TOP_WIDTH],
-            SLAB_WIDTH,
-            SLAB_THICKNESS,
-            "bench top slab",
-        ));
+    let layout = layout();
+    let member = |p: &Layout, xy: fn(DVec3) -> [f64; 2], name: &str| PlannedMember {
+        start: xy(p.start),
+        end: xy(p.end),
+        width: p.width,
+        thickness: p.depth,
+        part_name: Some(name.to_owned()),
+        on_edge: false,
+    };
+    let mut top = Sheet::new("Top Plan", SheetPlane::Top, layout[0].start.y);
+    for (i, p) in layout.iter().enumerate() {
+        if i < TOP_SLABS || i == HOOK {
+            top.members
+                .push(member(p, |v| [v.x, v.z], part_name(i)));
+        }
     }
-    top.members.push(member(
-        [-0.5 * HOOK_LENGTH, -0.5 * TOP_WIDTH + 0.5 * HOOK_WIDTH],
-        [0.5 * HOOK_LENGTH, -0.5 * TOP_WIDTH + 0.5 * HOOK_WIDTH],
-        HOOK_WIDTH,
-        HOOK_HEIGHT,
-        "bench hook batten",
-    ));
     let side = |name: &str, z_off: f64| {
         let mut s = Sheet::new(name, SheetPlane::Side, z_off);
-        let bearer_y = bearer_top() - 0.5 * BEARER_HEIGHT;
-        s.members.push(member(
-            [-0.5 * BEARER_LENGTH, bearer_y],
-            [0.5 * BEARER_LENGTH, bearer_y],
-            BEARER_HEIGHT,
-            BEARER_DEPTH,
-            "bench bearer",
-        ));
-        for x in [-LEG_X, LEG_X] {
-            s.members.push(member(
-                [x, 0.0],
-                [x, leg_length()],
-                LEG_SECTION,
-                LEG_SECTION,
-                "bench leg",
-            ));
+        for (i, p) in layout.iter().enumerate() {
+            if p.start.z == z_off && i >= BEARER_SOUTH && i != HOOK {
+                s.members.push(member(p, |v| [v.x, v.y], part_name(i)));
+            }
         }
-        s.members.push(member(
-            [-(LEG_X - 0.5 * LEG_SECTION), STRETCHER_Y],
-            [LEG_X - 0.5 * LEG_SECTION, STRETCHER_Y],
-            STRETCHER_HEIGHT,
-            STRETCHER_DEPTH,
-            "bench stretcher",
-        ));
         s
     };
     let end = |name: &str, x_off: f64| {
         let mut s = Sheet::new(name, SheetPlane::Front, x_off);
-        for z in [-LEG_Z, LEG_Z] {
-            s.members.push(member(
-                [z, 0.0],
-                [z, leg_length()],
-                LEG_SECTION,
-                LEG_SECTION,
-                "bench leg",
-            ));
+        for (i, p) in layout.iter().enumerate() {
+            if p.start.x == x_off && p.start.y == 0.0 {
+                s.members.push(member(p, |v| [v.z, v.y], part_name(i)));
+            }
         }
         s
     };

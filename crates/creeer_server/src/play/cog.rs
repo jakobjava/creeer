@@ -21,7 +21,10 @@ use super::scenes::world;
 use crate::ServerWorld;
 use crate::world::site::BridgeSite;
 use creeer_building::bench;
+use creeer_building::fasteners::Fastener;
+use creeer_materials::MaterialTable;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_physics::structure::Material;
 use creeer_net::entity::EntityId;
 use creeer_net::message::Command;
 use creeer_terrain::Terrain;
@@ -168,73 +171,74 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     let up = ground.normalize();
     let at = |x: f64, y: f64, z: f64| ground + east * x + up * y + north * z;
 
-    // The timbers dropped in a row on the ground south of the bench, then
-    // put in their places (staging, as the bridge demo puts its timber).
-    let row = |w: &mut ServerWorld, name: &str, n: usize, dx: f64, dz: f64| {
-        (0..n)
-            .map(|k| {
-                #[allow(clippy::cast_precision_loss)] // a few
-                let kf = k as f64;
-                drop_kit(w, name, at(dx * kf, 0.3, dz))
-            })
-            .collect::<Vec<_>>()
+    // The bench's members and fastenings are the one geometry
+    // (`bench::parts()`/`fastenings()`, review #1): kit timbers dropped
+    // south of the bench, put in their parts() places, fastened in
+    // fastenings() order with the joints a player's hands make
+    // (`fasten_now`/`nail_within`, the bridge demo's path).
+    let materials = MaterialTable::from_data(&w.data).expect("materials");
+    let wood = materials.get("spruce_c24").expect("spruce_c24");
+    let material: Material = wood.structural(293.15).into();
+    let all_fasteners = Fastener::all(&w.data).expect("fasteners");
+    let fastener = |n: &str| {
+        all_fasteners
+            .iter()
+            .find(|f| f.name == n)
+            .unwrap_or_else(|| panic!("no fastener {n}"))
     };
-    let slabs = row(&mut w, "bench top slab", bench::TOP_SLABS, 0.16, -0.9);
-    let bearers = row(&mut w, "bench bearer", 2, 0.0, -1.2);
-    let legs = row(&mut w, "bench leg", 4, 0.16, -1.5);
-    let stretchers = row(&mut w, "bench stretcher", 2, 0.0, -1.8);
-    let hook = drop_kit(&mut w, "bench hook batten", at(0.0, 0.3, -2.1));
+    let parts = bench::parts(material);
+    let fastenings = bench::fastenings(
+        &materials,
+        "spruce_c24",
+        fastener("nail_100"),
+        fastener("peg_25"),
+        fastener("nail_75"),
+    )
+    .expect("bench fastenings");
+    // Which kind of part index `i` is (for its kit name and fastener).
+    let class = |i: usize| -> u8 {
+        match i {
+            i if i < bench::TOP_SLABS => 0,
+            bench::BEARER_SOUTH | bench::BEARER_NORTH => 1,
+            bench::LEG_SOUTH_WEST..=bench::LEG_NORTH_EAST => 2,
+            bench::STRETCHER_SOUTH | bench::STRETCHER_NORTH => 3,
+            _ => 4,
+        }
+    };
+    let kit_name = |i: usize| match class(i) {
+        0 => "bench top slab",
+        1 => "bench bearer",
+        2 => "bench leg",
+        3 => "bench stretcher",
+        _ => "bench hook batten",
+    };
+    let mut ent: Vec<EntityId> = Vec::with_capacity(parts.len());
+    for i in 0..parts.len() {
+        ent.push(drop_kit(&mut w, kit_name(i), at(0.0, 0.3, -1.2)));
+    }
     let slab = drop_kit(&mut w, "gear blank", at(0.0, 0.3, -2.4));
-
-    let top_y = bench::TOP_HEIGHT - 0.5 * bench::SLAB_THICKNESS;
-    for (i, id) in slabs.iter().enumerate() {
+    // A bench-local direction in the world.
+    let dir = |v: DVec3| east * v.x + up * v.y + north * v.z;
+    for (i, p) in parts.iter().enumerate() {
+        let mid = 0.5 * (p.start + p.end);
+        // The item frame's y: up for slabs/bearers/stretchers, north for
+        // legs (their length is the item's x), down for the hook.
+        let y_axis = match class(i) {
+            2 => north,
+            4 => -up,
+            _ => up,
+        };
         place(
             &mut w,
-            *id,
-            at(bench::slab_centre_x(i), top_y, 0.0),
-            north,
-            up,
+            ent[i],
+            at(mid.x, mid.y, mid.z),
+            dir(p.end - p.start),
+            y_axis,
         );
     }
-    let bearer_y = bench::TOP_HEIGHT - bench::SLAB_THICKNESS - 0.5 * bench::BEARER_HEIGHT;
-    for (id, z) in bearers.iter().zip([-bench::BEARER_Z, bench::BEARER_Z]) {
-        place(&mut w, *id, at(0.0, bearer_y, z), east, up);
-    }
-    for (id, (x, z)) in legs.iter().zip([
-        (-bench::LEG_X, -bench::LEG_Z),
-        (-bench::LEG_X, bench::LEG_Z),
-        (bench::LEG_X, -bench::LEG_Z),
-        (bench::LEG_X, bench::LEG_Z),
-    ]) {
-        place(
-            &mut w,
-            *id,
-            at(
-                x,
-                0.5 * (bench::TOP_HEIGHT - bench::SLAB_THICKNESS - bench::BEARER_HEIGHT),
-                z,
-            ),
-            up,
-            north,
-        );
-    }
-    for (id, z) in stretchers.iter().zip([-bench::LEG_Z, bench::LEG_Z]) {
-        place(&mut w, *id, at(0.0, bench::STRETCHER_Y, z), east, up);
-    }
-    place(
-        &mut w,
-        hook,
-        at(
-            0.0,
-            bench::TOP_HEIGHT + 0.5 * bench::HOOK_HEIGHT,
-            -0.5 * bench::TOP_WIDTH + 0.5 * bench::HOOK_WIDTH,
-        ),
-        east,
-        -up,
-    );
     // The blank: front face on the hook's back, east face at the dog slot.
     let sc = CogSite {
-        bench: slabs[0],
+        bench: ent[0],
         slab,
         holdfast: slab,
         ground,
@@ -244,70 +248,57 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     let c = sc.slab_centre();
     place(&mut w, slab, at(c.x, c.y, c.z), east, up);
 
-    // Nailed: slabs to the south bearer (root follows the first part, as
-    // the bridge demo), the north bearer into the first slab and looped to
-    // each slab, bearers pegged to legs, legs pegged to stretchers, the
-    // hook nailed down through into two slabs.
-    let iface = bench::TOP_HEIGHT - bench::SLAB_THICKNESS;
-    let mut root = slabs[0];
-    w.fasten_now(
-        (slabs[0], bearers[0]),
-        at(bench::slab_centre_x(0), iface, -bench::BEARER_Z),
-        "nail_100",
-    )
-    .expect("south bearer to first slab");
-    w.fasten_now(
-        (slabs[0], bearers[1]),
-        at(bench::slab_centre_x(0), iface, bench::BEARER_Z),
-        "nail_100",
-    )
-    .expect("north bearer to first slab");
-    for (i, id) in slabs.iter().enumerate().skip(1) {
-        let x = bench::slab_centre_x(i);
-        w.fasten_now((*id, root), at(x, iface, -bench::BEARER_Z), "nail_100")
-            .unwrap_or_else(|e| panic!("slab {i} to south bearer: {e}"));
-        root = *id;
-        w.nail_within(
-            root,
-            at(x, iface, bench::BEARER_Z),
-            (north, east),
-            "nail_100",
-        )
-        .unwrap_or_else(|e| panic!("slab {i} looped to north bearer: {e}"));
+    // Fastened in fastenings() order: a part joining the structure made so
+    // far is merged (the root follows the first part named, as the bridge
+    // demo), a repeat crossing inside it is looped with `nail_within`.
+    let mut in_root = vec![false; parts.len()];
+    let mut root = ent[0];
+    for (k, f) in fastenings.iter().enumerate() {
+        let (a, b) = (f.a, f.b);
+        let pa = &parts[a];
+        let on_a = pa.start + (pa.end - pa.start) * (f.on_a / (pa.end - pa.start).length());
+        let point = at(on_a.x, on_a.y, on_a.z);
+        let name = match (class(a), class(b)) {
+            (0, 1) => "nail_100",
+            (1, 2) | (2, 3) => "peg_25",
+            (4, 0) => "nail_75",
+            other => panic!("no fastener for bench parts {other:?}"),
+        };
+        let why = |e: String| format!("bench fastening {k} (parts {a},{b}): {e}");
+        match (in_root[a], in_root[b]) {
+            (false, false) => {
+                w.fasten_now((ent[a], ent[b]), point, name)
+                    .map_err(why)
+                    .expect("first bench joint");
+                root = ent[a];
+                in_root[a] = true;
+                in_root[b] = true;
+            }
+            (true, false) => {
+                w.fasten_now((root, ent[b]), point, name)
+                    .map_err(why)
+                    .expect("bench joint into structure");
+                in_root[b] = true;
+            }
+            (false, true) => {
+                w.fasten_now((ent[a], root), point, name)
+                    .map_err(why)
+                    .expect("bench joint into structure");
+                root = ent[a];
+                in_root[a] = true;
+            }
+            (true, true) => {
+                w.nail_within(
+                    root,
+                    point,
+                    (dir(parts[a].end - parts[a].start), dir(parts[b].end - parts[b].start)),
+                    name,
+                )
+                .map_err(why)
+                .expect("bench loop joint");
+            }
+        }
     }
-    let leg_top = bench::TOP_HEIGHT - bench::SLAB_THICKNESS - bench::BEARER_HEIGHT;
-    for (leg, (x, z)) in legs.iter().zip([
-        (-bench::LEG_X, -bench::LEG_Z),
-        (-bench::LEG_X, bench::LEG_Z),
-        (bench::LEG_X, -bench::LEG_Z),
-        (bench::LEG_X, bench::LEG_Z),
-    ]) {
-        w.fasten_now(
-            (root, *leg),
-            at(x, leg_top + 0.5 * bench::BEARER_HEIGHT, z),
-            "peg_25",
-        )
-        .unwrap_or_else(|e| panic!("leg at {x},{z} pegged: {e}"));
-    }
-    for (st, z) in stretchers.iter().zip([-bench::LEG_Z, bench::LEG_Z]) {
-        let west = -(bench::LEG_X - 0.5 * bench::LEG_SECTION);
-        w.fasten_now((root, *st), at(west, bench::STRETCHER_Y, z), "peg_25")
-            .unwrap_or_else(|e| panic!("stretcher at {z} pegged west: {e}"));
-        w.nail_within(root, at(-west, bench::STRETCHER_Y, z), (up, east), "peg_25")
-            .unwrap_or_else(|e| panic!("stretcher at {z} pegged east: {e}"));
-    }
-    let hook_at = |i: usize| {
-        at(
-            bench::slab_centre_x(i),
-            bench::TOP_HEIGHT + 0.5 * bench::HOOK_HEIGHT,
-            -0.5 * bench::TOP_WIDTH + 0.5 * bench::HOOK_WIDTH,
-        )
-    };
-    w.fasten_now((hook, root), hook_at(4), "nail_75")
-        .unwrap_or_else(|e| panic!("hook to slab 4: {e}"));
-    root = hook;
-    w.nail_within(root, hook_at(5), (east, north), "nail_75")
-        .unwrap_or_else(|e| panic!("hook looped to slab 5: {e}"));
     // The bench structure keeps the root's id (the last part fastened in).
     let bench_id = root;
 

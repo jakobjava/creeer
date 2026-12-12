@@ -374,8 +374,14 @@ fn the_bench_is_one_geometry_through_parts_fastenings_folio_and_staging() {
     // Assembled through the one path: statics proof under 102 kg.
     let all = Fastener::all(&w.data).expect("fasteners");
     let nail = |n: &str| all.iter().find(|f| f.name == n).expect(n);
-    let fastenings = bench::fastenings(&materials, "spruce_c24", nail("nail_100"), nail("peg_25"))
-        .expect("bench fastenings");
+    let fastenings = bench::fastenings(
+        &materials,
+        "spruce_c24",
+        nail("nail_100"),
+        nail("peg_25"),
+        nail("nail_75"),
+    )
+    .expect("bench fastenings");
     let mut built = assemble(&parts, &fastenings).expect("bench assembles");
     let s = &mut built.structure;
     for n in 0..s.node_count() {
