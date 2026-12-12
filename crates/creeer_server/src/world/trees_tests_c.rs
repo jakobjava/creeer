@@ -77,8 +77,7 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     );
     let laid_kg = laid_mass(&w) - laid_before;
     // The 200x load tears through the stem: a neighbour bond may go with the
-    // target (measured: exactly the severed bonds' foliage_sum, to 1e-9). The
-    // ledger is what must close: every severed bond lays exactly its foliage.
+    // target. The ledger must close: every severed bond lays exactly its foliage.
     let severed_kg: f64 = bonds_before
         .iter()
         .filter(|(branch, _)| !w.solids.bonds.iter().any(|b| b.branch == *branch))
