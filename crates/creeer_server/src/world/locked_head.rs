@@ -16,18 +16,6 @@ pub(super) struct LockedHead {
 }
 
 impl LockedHead {
-    /// The trip-hammer cam's head, interim (W3-5): a blunt face at a
-    /// hard steel hammer's hardness — no held entity, told to nobody.
-    /// W3-6 re-parameterises it from the hammer's own data.
-    pub(super) fn cam() -> Self {
-        Self {
-            entity: None,
-            profile: creeer_sim::items::ContactProfile::Blunt { tip_radius: 0.015 },
-            hardness_pa: 6.0e9,
-            material: String::new(),
-        }
-    }
-
     /// The radius of what strikes (m): its edge's, its point's/tooth's, a face's.
     pub fn tip_radius(&self) -> f64 {
         match self.profile {
