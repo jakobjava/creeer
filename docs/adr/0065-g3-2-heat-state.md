@@ -269,3 +269,197 @@ the row it already resolves), mirroring the promotion hook in
 spec). The `docs/future-improvements.md` born-state entry now records
 built parts as born-from-row, with the standing-stem/terrain remainder
 standing.
+
+## Addendum — Step 2: single-lump fuel chemistry (2026-12-13, agent/g3-heat-fuel)
+
+Research §8 step 2 / §5.2 rates 1-3 and 5, on branch `agent/g3-heat-fuel`
+(base g3 `a3f5332e`, save v26 / protocol 51 — **no save or protocol change
+in this slice**: the state already rides the spec from step 1). Nothing is
+wired to the server tick, and there is no gas lump, enclosure, draft or
+bellows here (step 3 owns those): one lump steps against an explicit
+environment, headless, with every ledger closing per step.
+
+### Decision and API
+
+New `crates/creeer_sim/src/fuel.rs` (+ `fuel/step.rs` for the step method,
+the 400-line limit; `fuel_tests.rs`). `heat_state.rs` is unchanged.
+
+- `FuelLump::new(mass_kg, &SolidHeat, &Material, radius_m)` /
+  `from_solid(&SolidBody, &Material, radius_m)`: partitions dry matter as
+  virgin + char (the `charred` fraction) + water, separated ash starting
+  at zero (ash inside virgin leaves only as pyrolysis separates it);
+  temperature is the state's enthalpy mean (the step-1 one-node collapse),
+  peak temperature starts there (the yield severity).
+- `FuelLump::step(&mut self, &Reaction, &FuelEnvironment, dt) ->
+  StepOutput`, the row passed in (no table scan, no per-step allocation:
+  the row's enthalpy curve is built once at construction). Operator
+  split, stated in code: external heat + drying, then pyrolysis, then
+  char oxidation.
+  - Drying (§5.2.1): paid from the step's external heat,
+    `dm = min(water, Q_ext / L_eff)`, `L_eff = 2.44 MJ/kg + cp_water *
+    max(0, 373.15 - T)` (water constants, universal). No kinetic cap:
+    no row field carries one (see Limits).
+  - Pyrolysis (§5.2.2): first-order Arrhenius on virgin dry mass,
+    `δ = m(1-exp(-k dt))`, gated at the row onset, `k = A exp(-Ea/RT)`
+    with labelled fitted process constants `A = 2.9e10 /s`,
+    `Ea = 180 kJ/mol` (rows carry onset and yield, no Arrhenius pair):
+    the pair anchors `k(773 K) = 0.02 /s` (~50 s at 500 °C) inside the
+    global-decomposition Ea band (research §3.2, Di Blasi 2008), which
+    puts k at the 553 K onset near 3e-7 /s — the cliff is the Arrhenius
+    law, the gate only forbids sub-onset rates. Yield `y(T_peak)` from
+    the row table, telescoped: char from pyrolysis tracks
+    `converted * y(peak)`, so a rising peak reclassifies made char to
+    volatiles as carbon elements (secondary loss, no second heat book).
+    Reaction heat is the row's signed heat of pyrolysis, never coded.
+  - Char oxidation (§5.2.3/5): sim-side adapter over
+    `creeer_chem::shrinking::Particle` (`FuelLump::oxidation_particle`:
+    radius stated, molar density from the char inventory, surface
+    velocity `a T^beta exp(-Ea/RT)` from the row, ash diffusivity the
+    row's, b = 1). The adapter advances conversion by the analytic
+    derivative of the particle's own `time_to` series (film + layer +
+    reaction resistances differentiated), not by calling
+    `Particle::convert` per step (measured-and-rejected below). Carbon
+    leaves as CO2 (+O2 consumed, both reported); the charged heat is
+    the universal C + O2 -> CO2 enthalpy (393.5 kJ/mol).
+- `FuelEnvironment { bath_k, conductance_w_per_k, imposed_heat_w,
+  oxygen_conc_mol_m3, film_m_s }`: everything environmental is explicit
+  input (a bath link power `G*(T_bath-T)`, an imposed flux-times-area,
+  surface oxygen concentration — 0 is inert — and the film coefficient,
+  `INFINITY` for no film resistance). Step 3 states these from ports.
+- `StepOutput`: `water_kg`, `latent_heat_j`, `dry_pyrolysed_kg`,
+  `volatile_elements` (C/H/O/N kg, ash 0 — exact by difference:
+  consumed virgin elements less char-as-pure-C less ash), 
+  `volatile_species` (the row proxy split of the primary volatile mass,
+  for step 3's gas lump), `char_delta_kg`, `ash_delta_kg`,
+  `carbon_oxidised_kg`, `co2_kg`, `oxygen_consumed_kg`,
+  `pyrolysis_heat_j` (into the lump, signed by the row),
+  `oxidation_heat_j`, `external_heat_j`, `departing_sensible_j`
+  (sensible carried out by solid-origin departing mass at the enthalpy
+  it held when leaving) and temperatures. The sensible ledger is
+  `dH = external + pyrolysis + oxidation - latent - departing`, closed
+  by construction and re-derived independently in tests.
+- Sync: `heat_state()` / `sync_into(&mut SolidBody)` write the single
+  node temperature to both fields and the fractions on the current dry
+  basis. Accessors for every mass part, `char_conversion()`,
+  `sensible_joules()`, `equiv_radius(mass, density)`,
+  `oxidation_surface(&Reaction, T)` complete the surface step 3 needs.
+
+### Fitted row: `charcoal_wood` char oxidation
+
+Was the step-0 placeholder `(3.5e6, 0, 180 kJ/mol)`, ash `2e-6 m2/s`
+(shared with all woods). Now, `charcoal_wood` only (woods untouched):
+
+| Field | Value | Basis |
+|---|---|---|
+| `oxidation_a` | `2.3e6` (m/s at beta 0) | Fitted: with the Ea below, the surface velocity crosses a forced-draft film coefficient (~0.02 m/s) near 950 K — reaction-controlled smoulder at an idle bed (600-800 °C, research §2.6), film/layer-controlled under blast (1100-1300 °C), where §2.6's oxygen ceiling, not kinetics, caps the burn |
+| `oxidation_beta` | `0.0` | No temperature exponent in the fit (the crossover is set by Ea and A alone) |
+| `oxidation_activation` | `150 kJ/mol` | Mid-band of global char-combustion activation energies (~120-180 kJ/mol in the char literature surveyed at research §3.2) |
+| `ash_diffusivity` | `1e-4 m2/s` | Effective O2 diffusivity through cracked porous ash/char near 1200 K: molecular O2 diffusivity there is ~2.2e-4 m2/s (2e-5 at 298 K scaled by T^1.75), times a porosity/tortuosity factor ~0.45. First-principles estimate, flagged effective |
+
+In-row comment and `sources` updated. The step-0 placeholder's layer
+time for a centimetre lump was tens of hours at bed temperature (the
+2e-6 value is a dense-solid diffusivity, not a cracked ash shell's);
+the fitted pair puts a 50 g lump at 1000 °C in pure oxygen at roughly
+40 % conversion in 10 min (test below), the right order against §2.6
+bed burn rates aggregated over many lumps.
+
+### Measured (fuel_tests, release)
+
+- 1 kg oven-dry spruce_c24 proxy, inert 500 °C bath (G = 30 W/K,
+  dt 0.1 s, 600 s): **char yield 32.0 %** of dry mass (band 30-36 %,
+  FAO 33 % at 500 °C; the lump's peak overshoots the bath slightly on
+  pyrolysis's own exothermic row heat), virgin left <0.01 %, element
+  ledger (C/H/O/N/ash) and mass ledger ≤1e-9 relative, energy ledger
+  imbalance 3e-15 relative.
+- Wet vs dry at the same imposed 1000 W, onset = time to 5 % of dry
+  mass pyrolysed: dry **655 s**, wet (100 % mdb) **3430 s, ratio 5.24**
+  (band ≥2×).
+- Char oxidation: fully charred 50 g `charcoal_wood` lump, 1000 °C,
+  pure-O2 stream at 1 atm (9.57 mol/m3), film 0.02 m/s, 600 s:
+  stepped conversion **0.3735** vs Levenspiel closed form
+  (`Particle::convert` on the adapter's particle) **0.3726 — 0.24 %
+  relative** (band ±30 %); CO2/O2 stoichiometry and energy ledger
+  ≤1e-9 relative; lump temperature peak ~1308 K under the stated
+  20 W/K bath link (no runaway).
+- Sign flip: identical lumps one 10 s step at 500 °C adiabatic, row
+  heat of pyrolysis negated in a test copy: booked pyrolysis heats are
+  exact opposites and the sensible gap equals their spread to ≤1e-9 —
+  the heat is data, not code.
+- Sync: a wet lump dried/pyrolysed in the bath reads back a valid
+  `SolidHeat` (moisture <1 % mdb, charred >0.2).
+
+### Flake heat inheritance (step-0/1 review minor, landed here)
+
+The chip flake in `crates/creeer_server/src/world/contact_work.rs`
+(was born cold from `SolidBody::from_base`) now inherits
+`flake.heat = solid.heat` before insertion. Heat state is intensive:
+copying it scales the carried enthalpy (`heat_state::enthalpy_joules`)
+by the flake's mass share exactly, and the parent keeps its state (the
+cut already removed the flake's mass — sever bookkeeping of step 1).
+Test beside the contact-work tests in
+`contact_work_flake_tests.rs` (own file: `contact_work_tests.rs` sits
+at the 400-line limit): a hot (900/600 K, moisture 0.2, charred 0.1)
+chert lump struck by a hammerstone head loses a flake solid; flake and
+parent both read the hot state, and mass + enthalpy (booked on
+granite's varying-cp row) close at **relative 0** in the measured run
+(10.890855 kg -> 10.871900 + 0.018955). No future-improvements Heat row
+existed for this minor, so none is struck; the ADR record is this note.
+
+### Measured and rejected
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Advance char conversion by calling `Particle::convert` each step | Its fixed 60-iteration bisection of `time_to` (pow + cbrt per iteration) is ~2 orders over this slice's ~200 flop/lump/step analytic budget (research §8 step 2), for the same series-resistance model | **Rejected for the per-step path.** The adapter differentiates the same three closed-form times (`dX/dt = 1/(dt/dX)`, a few operations); the test then proves the stepped path against `Particle::convert` itself (0.24 % at the reference). `creeer_chem` untouched |
+| Book volatile elements from the row proxy species fractions | The shipped proxy is a rounded 3-decimal fit: its element closure at 500 °C is ~9e-5 kg/kg (validator band 0.01), so a proxy-booked ledger cannot close at 1e-9 | **Rejected for the ledger.** `volatile_elements` books by difference (exact); the proxy survives as `volatile_species` for step 3's gas split, where its rounding is inside that lump's stated bands |
+| Instantaneous yield `y(T_now)` per increment instead of `y(T_peak)` telescoped | In a ramped heat-up the blended yield then depends on the path's step sizes near onset, not on the severity the lump reached (research §5.2.2 defines yield by peak) | **Rejected.** Char tracks `converted * y(peak)`; a rising peak moves made char to volatiles as carbon, keeping the 500 °C bath at its table yield regardless of heat-up path |
+| Drying kinetic cap `k_dry(T) * m_water` (§5.2.1 second term) | No row field carries a drying coefficient, and inventing one in code would be an unlabelled material constant (LAWS 2) | **Deferred, stated:** heat-flux cap only. Carried in future-improvements (Heat) as a row-field fit when a drying datum is sourced |
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- One-node chemistry: pyrolysis and oxidation run at the enthalpy-mean
+  temperature. Surface-first fronts on two-node lumps (research §5.2.2)
+  belong to step 3's registry, which owns the `heat_state::Lump`
+  links; this slice's sync collapses the gradient by enthalpy, losing
+  the distribution as step 1 documents.
+- Born char is booked as pure carbon at the `charred` fraction (Q4):
+  a `charcoal_wood` lump's char inventory therefore reads its fixed-
+  carbon share as carbon mass, its residual volatiles as virgin fuel
+  of row composition. Stated approximation, same as the row's closure.
+- Wood rows keep the step-0 placeholder oxidation/ash values (only
+  `charcoal_wood` was fitted here): a wood lump's own char oxidises at
+  placeholder rates until its row is fitted; clamp charcoal (the
+  `charcoal_wood` material from step 3's creation path) reads the
+  fitted row. Heat of pyrolysis (-0.3 MJ/kg woods) remains the step-0
+  estimate; per-species pyrolysis Arrhenius pairs remain the labelled
+  process constants above until rows carry them.
+- Char particle geometry is a stated equivalent sphere (radius input);
+  the molar density freezes at construction (or first char formation).
+  Product-layer growth past the ash the lump started with is the
+  Levenspiel term as coded in chem, unchanged.
+- Oxygen is not depleted by the lump (a stated stream concentration);
+  depletion is the gas lump's book (step 3). Product sensible enthalpy
+  leaves at the lump's row-curve enthalpy (step 3 recomputes gas cp).
+
+### Cost
+
+No tick work added (no production caller yet, by design). Per step:
+one Arrhenius exp pair for pyrolysis, one for the surface velocity,
+two powers for the shrinking derivative, the yield partition over the
+row's four points (passed in, no scan of anything larger), and the
+enthalpy-curve evaluations (stored `Arc<Enthalpy>`, no allocation).
+That is the research's analytic budget (~200 flops/lump/step at
+10 Hz) in kind; the fuel tests step 6000-step runs in milliseconds.
+The 5 ms tick budget is untouched because nothing calls this yet.
+
+### What step 3 inherits
+
+`FuelLump` + `FuelEnvironment` + `StepOutput` as the lump interface:
+the hearth registry states bath/conductance from its thermal links,
+imposed flux from port/radiation geometry, oxygen concentration and
+film coefficient from the gas lump and jet correlation, and books
+`volatile_elements`/`co2_kg` into the parcel and reaction heats into
+its island. The lump's own mass/element books are already exact, so
+step 3's carbon balance (§8 step 3 test) starts from a closed input.
+Canonical charcoal grade (S0 `charcoal` vs `charcoal_wood`) stays the
+lead's call at the step-2/S1 merge — recommendation recorded in the
+branch report, rows untouched here.
