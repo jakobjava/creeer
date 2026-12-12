@@ -73,7 +73,7 @@ impl MechWorld {
         }
         if self.dirty {
             let old = std::mem::take(&mut self.islands);
-            let (islands, built) = rebuild_islands(
+            let (islands, _built) = rebuild_islands(
                 &self.parts,
                 &self.belts,
                 old,
@@ -83,7 +83,7 @@ impl MechWorld {
             self.islands = islands;
             #[cfg(test)]
             {
-                self.island_builds += built;
+                self.island_builds += _built;
             }
             self.pending_elem.clear();
             self.dirty = false;

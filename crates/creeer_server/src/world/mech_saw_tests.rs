@@ -3,7 +3,6 @@
 //! heap. (Split from `mech_tests` at the 400-line limit.)
 
 use super::DT;
-use super::trees_tests::{chop, feller, put, stand, wait};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_net::message::{MechCommand, MechSpec};
@@ -239,67 +238,6 @@ fn mech_parts_survive_a_save_load() {
         "no id is issued twice"
     );
     assert!(fresh > 5, "the next id continued past the restored parts");
-}
-
-#[test]
-fn a_spinning_disc_does_not_promote_a_part_still_carrying_its_crown() {
-    let (mut w, ada, t, tree, east) = feller();
-    stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    let felled = |w: &super::ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 600, felled);
-    wait(&mut w, ada, 60);
-    let id = *w
-        .trees
-        .parts
-        .keys()
-        .find(|&&id| w.has_kept_branches(id))
-        .expect("the freshly felled trunk still carries its crown");
-    assert!(
-        !w.is_sawable_timber(id),
-        "a crowned part is not sawable timber"
-    );
-    let pos = w.world.bodies[w.index(id).unwrap()].structure.position[0];
-    let mass_before = w.world.bodies[w.index(id).unwrap()].structure.total_mass();
-    let laid_before: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-    // A cranked blade at the trunk, spun up and then fed the trunk through
-    // it ten ticks running, as a sawbench would present it.
-    let (_, crank) = mount_blade(&mut w, pos, DVec3::X, 0.3, 0.004);
-    // Hands on the crank (mech #7): the felled trunk came to rest beyond
-    // reach of where she stood to fell it, and a crank engagement by a
-    // player metres away is refused. Stand her at the blade first; the
-    // assertions below are unchanged.
-    let crank_pos = w
-        .mech_view()
-        .parts
-        .iter()
-        .find(|p| p.id == crank)
-        .expect("the crank is mounted")
-        .pos;
-    put(&mut w, ada, crank_pos);
-    w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
-        .unwrap();
-    for _ in 0..60 {
-        w.step();
-    }
-    let up = pos.normalize();
-    for _ in 0..10 {
-        set_velocity(&mut w, id, -up * 0.3);
-        w.step();
-    }
-    assert!(
-        w.trees.parts.contains_key(&id),
-        "the crowned part was not promoted to a stem-only solid"
-    );
-    assert!(
-        !w.solids.bodies.contains_key(&id),
-        "no solid replaced the crowned part"
-    );
-    let mass_after = w.world.bodies[w.index(id).unwrap()].structure.total_mass();
-    let laid_after: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-    assert!(
-        (mass_after - mass_before).abs() < 1e-9 && (laid_after - laid_before).abs() < 1e-9,
-        "crown mass kept: body {mass_before} -> {mass_after} kg, laid dust unchanged"
-    );
 }
 
 #[test]

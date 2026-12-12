@@ -2,8 +2,8 @@
 //! lengths and trailing element state. Split from mech_tests.rs (the
 //! 400-line limit) at the g3 merge.
 
-use super::{Save, SavedMech};
 use super::mech_fixture_tests::part;
+use super::{Save, SavedMech};
 use crate::mech_world::{MechKind, MechPart, MountHost};
 use creeer_math::glam::DVec3;
 
