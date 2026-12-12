@@ -214,8 +214,12 @@ data-carrying types every later wave row (W3-2 bonds, W3-4 tools) reads.
 - Tests fail-first (commit 1), then per-row data commits. Focused suites:
   `creeer_materials` (incl. the generic Wiedemann–Franz and Poisson gates
   over every metal row) and the `creeer_sim` ore-grade test pass; the pack
-  validator (`content_tests`, counts 1801 species / 22 materials) passes —
-  full `cargo xtask fast` figures are in the branch's `AGENT_REPORT.md`.
+  validator (`content_tests`, counts 1801 species / 22 materials) passes.
+  `creeer_tools validate`: 0 errors, the 2 known NASA enthalpy-step warnings
+  (SnS(cr), ALN(L)); counts 22 materials, 1801 species, 40 minerals, 29 rocks,
+  61 friction pairs. `cargo xtask fast`: all steps passed on the final run
+  (one earlier run flaked on the server profiler-span test under parallel
+  load — passes alone and on rerun; no server code in this branch).
 
 ### Limits
 
