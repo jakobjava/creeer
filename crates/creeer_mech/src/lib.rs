@@ -23,4 +23,5 @@ mod step;
 mod tests;
 
 pub use drivetrain::{Drivetrain, Element, Grip, HOUSING, Node, Part, belt_capacity};
+pub use elements::Flow;
 pub use step::MechReport;

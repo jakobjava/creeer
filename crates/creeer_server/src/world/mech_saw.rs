@@ -187,13 +187,16 @@ impl ServerWorld {
     }
 
     /// World velocity of a mech part's centre: its host body's point
-    /// velocity, or rest for a world-mounted part.
+    /// velocity at the part's mount node (mech #4: the joint the part is
+    /// bolted to, clamped to the body's last joint), or rest for a
+    /// world-mounted part.
     fn part_centre_velocity(&self, part: &MechPart) -> DVec3 {
         match part.host {
             MountHost::World => DVec3::ZERO,
-            MountHost::Entity(e) => self.index(EntityId(e)).map_or(DVec3::ZERO, |i| {
+            MountHost::Entity(e, node) => self.index(EntityId(e)).map_or(DVec3::ZERO, |i| {
                 let s = &self.world.bodies[i].structure;
-                s.velocity[0] + s.angular_velocity[0].cross(part.world_pos - s.position[0])
+                let n = (node as usize).min(s.position.len() - 1);
+                s.velocity[n] + s.angular_velocity[n].cross(part.world_pos - s.position[n])
             }),
         }
     }

@@ -83,7 +83,20 @@ pub enum Element {
 /// radius `radius` (m) it wraps by `wrap` rad with friction μ: (T₁ − T₂)·r with
 /// T₁/T₂ = e^(μθ) (Euler–Eytelwein) and T₁ + T₂ = 2·T₀.
 pub fn belt_capacity(tension: f64, radius: f64, wrap: f64, mu: f64) -> f64 {
-    let e = creeer_math::det::exp(mu * wrap);
+    // No pretension, no pulley, or no friction carries nothing — and nothing here may
+    // be negative or non-finite, or the "capacity" would push along the slip (mech #2).
+    if ![tension, radius, wrap, mu]
+        .iter()
+        .all(|v| v.is_finite() && *v >= 0.0)
+    {
+        return 0.0;
+    }
+    let x = mu * wrap;
+    if x > 50.0 {
+        // (e^x − 1)/(e^x + 1) saturates at 1 long before exp overflows.
+        return 2.0 * tension * radius;
+    }
+    let e = creeer_math::det::exp(x);
     2.0 * tension * (e - 1.0) / (e + 1.0) * radius
 }
 
@@ -122,6 +135,8 @@ pub struct Drivetrain {
     pub(crate) ledger: Ledger,
     /// The torque on the housing from the parts last step (N·m, in its frame).
     pub(crate) reaction: DVec3,
+    /// Each part's own share of that torque (N·m, in its frame): what its mount feels.
+    pub(crate) reaction_on: Vec<DVec3>,
 }
 
 impl Default for Drivetrain {
@@ -151,6 +166,7 @@ impl Drivetrain {
             heat: Vec::new(),
             ledger: Ledger::new(0.0),
             reaction: DVec3::ZERO,
+            reaction_on: vec![DVec3::ZERO],
         }
     }
 
@@ -168,6 +184,7 @@ impl Drivetrain {
             torque: 0.0,
             load: 0.0,
         });
+        self.reaction_on.push(DVec3::ZERO);
         self.parts.len() - 1
     }
 
@@ -239,6 +256,38 @@ impl Drivetrain {
         self.grip[element]
     }
 
+    /// An element's twist (rad): a shaft's elastic wind-up, a gear's place in its play.
+    pub fn twist(&self, element: usize) -> f64 {
+        self.twist[element]
+    }
+
+    /// Sets an element's twist (rad), as a shaft is rebuilt from kept state: plain
+    /// assignment, like [`Drivetrain::set_torque`] (no ledger booking; a rebuilt
+    /// drivetrain starts a fresh ledger either way).
+    pub fn set_twist(&mut self, element: usize, twist: f64) {
+        self.twist[element] = twist;
+    }
+
+    /// Sets a friction element's grip, as it is rebuilt from kept state.
+    pub fn set_grip(&mut self, element: usize, grip: Grip) {
+        self.grip[element] = grip;
+    }
+
+    /// Which way power flowed through an element last step.
+    pub fn flow(&self, element: usize) -> Flow {
+        self.flow[element]
+    }
+
+    /// Sets which way power flows through an element, as it is rebuilt from kept state.
+    pub fn set_flow(&mut self, element: usize, flow: Flow) {
+        self.flow[element] = flow;
+    }
+
+    /// Sets the torque an element carried last step (N·m), as it is rebuilt from kept state.
+    pub fn set_carried(&mut self, element: usize, carried: f64) {
+        self.carried[element] = carried;
+    }
+
     /// The torque an element carried last step (N·m): what its first node drove it with (the
     /// opposite of its torque on that node), for a gear, belt, clutch, brake, bearing or shaft.
     pub fn carried(&self, element: usize) -> f64 {
@@ -250,6 +299,17 @@ impl Drivetrain {
     /// couples (their axes apart).
     pub fn reaction(&self) -> DVec3 {
         self.reaction
+    }
+
+    /// One part's share of the housing torque last step (N·m, in the housing's frame):
+    /// the torque felt through its own mount — its bearing and brake against the housing,
+    /// its housing-motor torque, and its gyroscopic share. Torque transmitted between
+    /// parts (belt, gear, shaft) is not charged to either mount here: it reaches a mount
+    /// through that part's housing elements. On one housing the shares sum to
+    /// [`Drivetrain::reaction`] but for the couples of crossed-axis meshes, which stay
+    /// only in the total.
+    pub fn reaction_on(&self, node: Node) -> DVec3 {
+        self.reaction_on[node]
     }
 
     /// The parts' angular momentum (kg·m²/s, in the housing's frame).

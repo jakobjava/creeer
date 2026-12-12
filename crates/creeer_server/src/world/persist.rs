@@ -133,16 +133,17 @@ impl ServerWorld {
             );
         }
         {
-            let (parts, belts, next_id, next_belt, revision) = (
+            let (parts, belts, next_id, next_belt, revision, elem_state) = (
                 save.mech.parts,
                 save.mech.belts,
                 save.mech.next_id,
                 save.mech.next_belt,
                 save.mech.revision,
+                save.mech.elem_state,
             );
             this.mech
                 .world
-                .restore(parts, belts, next_id, next_belt, revision);
+                .restore(parts, belts, next_id, next_belt, revision, elem_state);
         }
         this.next_machine = save.machines.iter().map(|m| m.id + 1).max().unwrap_or(1);
         this.machines = (save.machines.iter())
@@ -213,13 +214,15 @@ impl ServerWorld {
                 .filter(|p| p.1 > 0.0)
                 .collect(),
             mech: {
-                let (parts, belts, next_id, next_belt, revision) = self.mech.world.snapshot();
+                let (parts, belts, next_id, next_belt, revision, elem_state) =
+                    self.mech.world.snapshot();
                 creeer_sim::save::SavedMech {
                     parts,
                     belts,
                     next_id,
                     next_belt,
                     revision,
+                    elem_state,
                 }
             },
             solids: creeer_sim::save::SavedSolids {

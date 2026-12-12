@@ -3,20 +3,29 @@
 //! solved deterministically on [`creeer_mech::Drivetrain`] islands with Newton's-third-law
 //! reactions back onto the host structures and rigid bodies.
 
+mod edit;
 mod persist;
 mod solver;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_hosts;
+#[cfg(test)]
+mod tests_more;
+#[cfg(test)]
 mod tests_persist;
+#[cfg(test)]
+mod tests_saw;
 mod topology;
+mod topology_build;
 mod types;
+mod validate;
 mod work;
 
 pub use solver::MechWorld;
 pub use types::{
-    BeltLink, BodyProbe, CamStrike, HostPose, MechId, MechKind, MechPart, MechReaction, MountHost,
-    SawHit, StepContext, StepOutput,
+    BeltLink, BodyProbe, CamStrike, ElemKey, ElemState, HostPose, MechId, MechKind, MechPart,
+    MechReaction, MountHost, SawHit, StepContext, StepOutput, belt_loop_length,
 };
 pub use work::{
     CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, cam_phase, crank_torque,

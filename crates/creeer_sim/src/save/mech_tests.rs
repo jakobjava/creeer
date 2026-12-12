@@ -10,7 +10,7 @@ const V17: &[u8] = include_bytes!("fixtures/v17_g3_world.bin");
 const V19G3: &[u8] = include_bytes!("fixtures/v19_g3_world.bin");
 const V20: &[u8] = include_bytes!("fixtures/v20_g3_world.bin");
 
-fn part(id: u32, kind: MechKind) -> MechPart {
+pub(super) fn part(id: u32, kind: MechKind) -> MechPart {
     MechPart {
         id,
         kind,
@@ -44,7 +44,7 @@ fn mech_scene() -> Save {
             max_rope: 6.0,
         },
     );
-    winch.host = MountHost::Entity(5);
+    winch.host = MountHost::Entity(5, 0);
     winch.axle = Some(6);
     winch.along = 0.2;
     winch.rope_out = 2.75;
@@ -134,10 +134,14 @@ fn mech_scene() -> Save {
             pretension: 420.0,
             mu: 0.45,
             slipping: true,
+            // The fixture belts predate the length field: it sizes from the span
+            // between pulleys 4 (x=4, r=0.24) and 11 (x=11, r=0.16) at decode.
+            length: 2.0 * 7.0 + std::f64::consts::PI * (0.24 + 0.16),
         }],
         next_id: 13,
         next_belt: 4,
         revision: 41,
+        elem_state: Vec::new(),
     };
     save
 }

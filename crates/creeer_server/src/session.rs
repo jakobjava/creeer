@@ -9,6 +9,7 @@
 //! the budget: the states of what the client has been told of, most important first.
 
 use crate::replicate::{Shapes, state};
+use crate::session_mech::{MechSend, mech_send};
 use crate::world::ServerWorld;
 use creeer_math::glam::DVec3;
 use creeer_net::channel::{Pacer, RELIABLE, UNRELIABLE};
@@ -21,16 +22,7 @@ use creeer_net::snapshot::Sender;
 use creeer_terrain::edits::Edits;
 use std::collections::{HashSet, VecDeque};
 
-/// How far a client sees (m).
-pub const VIEW: f64 = 600.0;
-/// What it has leaves its view only this much farther out.
-pub const LEAVE: f64 = 1.1;
-/// Edits per message (each at most 59 bytes: a message under 1 kB).
-pub const EDITS_PER_MESSAGE: usize = 16;
-/// Commands a client may give a second, and at once.
-pub const COMMANDS_PER_SECOND: f64 = 5.0;
-/// See [`COMMANDS_PER_SECOND`].
-pub const COMMAND_BURST: f64 = 10.0;
+pub use crate::session_mech::{COMMAND_BURST, COMMANDS_PER_SECOND, EDITS_PER_MESSAGE, LEAVE, VIEW};
 
 /// A message waiting to be sent, and the entity it brings into view if it is a spawn.
 #[derive(Debug)]
@@ -383,10 +375,18 @@ impl Session {
         self.pacer.flush();
         renet.send_message(self.client, UNRELIABLE, message);
         let rev = world.mech_revision();
-        if world.mech_active() || self.mech_rev != rev {
-            self.mech_rev = rev;
-            let mech = to_bytes(&ServerMessage::Mech(world.mech_view()));
-            renet.send_message(self.client, UNRELIABLE, mech);
+        match mech_send(world.mech_active(), self.mech_rev, rev) {
+            MechSend::Skip => {}
+            MechSend::Unreliable => {
+                self.mech_rev = rev;
+                let mech = to_bytes(&ServerMessage::Mech(world.mech_view()));
+                renet.send_message(self.client, UNRELIABLE, mech);
+            }
+            MechSend::Reliable => {
+                self.mech_rev = rev;
+                let mech = to_bytes(&ServerMessage::Mech(world.mech_view()));
+                renet.send_message(self.client, RELIABLE, mech);
+            }
         }
     }
 }
