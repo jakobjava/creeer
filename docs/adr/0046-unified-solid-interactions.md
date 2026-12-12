@@ -284,3 +284,105 @@ standing cross-fade midpoints. Benches (`--play-bench fell --seconds 6`, same ma
 g3 base frame p50 21–24 ms, HEAD 23 ms (second runs; first HEAD run cold-started at 42 ms);
 aim p50 0.33 → 0.65 ms (segment aim, allocation-free); server tick p50 unchanged 0.11 ms.
 Planet surface shots before/after in the run's `target/agent-tmp/`.
+
+## Addendum: a built member's truth is its part solid (2026-12-12, W3-10 `beam-cut`)
+
+**Context.** ARCHITECTURE.md §5 row W3-10 (audit merge 6) and `docs/plans/W3-10-beam-cut.md`:
+cutting a built member ran through `cut_member`'s synthetic volume counter
+(`chop::chopped` accumulated per element until `notch_volume` filled, invisible until
+sever). A built part now has a `SolidBody` born beside its FEA assembly from the same
+transient `Part` (Board → box, Round → two-ring stem, grain along local +Z so the slice
+frame is the section frame). A blow on a built structure is ordinary contact work on
+that solid (`apply_contact` with the locked head's `Contact`, chips and Archard wear as
+the generic path); every element of the part is then re-sliced and its FEA `Section`
+rewritten (`Structure::set_member_section`: stiffness and node mass follow), and the
+member severs when its ligament is spent. `cut_member`, `Building.cuts` and the server
+uses of `chop::chopped`/`notch_volume` are deleted (the `chop` module itself is W3-8's).
+
+**Prior work.**
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| ADR-0033 (G2.6 decision) | A built member cut through is severed in the FEA structure; salvage returns its items | **Kept.** `Structure::cut_at` + `Body::recut_shapes` remain the strand sever; `come_apart` attribution (first piece keeps items, woods per element) is unchanged and tested. |
+| ARCHITECTURE §1.5 | A part's `Section` is sliced from its part solid; identical to the analytic section for a virgin part; stations re-sliced on a cut, sever at zero ligament | **Taken.** Virgin identity measured below; the one deviation is sampling (next para). |
+| ADR-0048 `plan_cut` sizing | Calibrated wedge/kerf integrals inside `apply_contact` | **Kept verbatim.** No new sizing: axe/saw behaviour on built members is the same calibration as on logs. |
+| Eurocode-5 section polygons (this ADR) | Exact area/second moments of any remaining outline | **Taken.** `slice_section` polygons feed area, `I`, extents and the equal-area plastic moduli. |
+
+**Decisions.**
+
+- **D1 (sever).** If the contact already split the part solid into ≥2 components, that
+  is the sever: the element is broken (`sever`, no `cut_at` on top) and the components
+  become the sub-parts. Measured exception: at a node (or part end), breaking the
+  severed element would leave one piece with no elements at all (a saw kerf centred
+  exactly on the mid node of a 2 m board), so there the neighbouring element is cut
+  with `cut_at` instead and its hulls clipped there. A spent ligament that has not
+  yet split the solid (area < ε or no slice, ε = `SLIVER_VOL`/0.1 m mouth = 2e-5 m²)
+  always severs by `cut_at`.
+- **D2 (section from slice).** Area, `I_y = i_uu`, `I_z = i_vv`, extents (farthest
+  outline reach from the centroid) and both plastic moduli (first moments about the
+  equal-area axis, the sand-heap rule) come from the slice polygons. Torsion keeps
+  the virgin section's ratio to its polar moment and plastic torsion scales with
+  (area ratio)^1.5 — no closed form exists for an arbitrary polygon; stated
+  approximation, recorded in `docs/future-improvements.md`. Shear factors are the
+  virgin section's.
+- **Sampling.** Each element is sliced at its mid-station *and* at the hit station
+  clamped into it, leaner slice wins. Measured necessity: a wedge apex is a line —
+  its depth at axial offset s falls as `depth − |s|/tan(half-angle)`, so a 10 mm deep
+  first notch is gone 25 mm from its centre; mid-station slices alone (elements to
+  1 m) would never see it. The hit station is the raycast point's own, not the
+  counter's clamped station (5% of an element short at a node).
+- **Aim and edge.** The cast follows the generic pattern (from behind the aimed
+  point along the swing); an oblique swing that grazes past the remaining surface
+  by <1 mm (measured: aimed point standing where wood was cut away) falls back to a
+  square cast at that station. On groove-wall faces (normal along the grain, where
+  `grain × normal` degenerates and the generic fallback could pick the grain itself
+  and cleave) the edge is taken across the swing's drive instead.
+- **Hulls.** The struck element's half-hulls are rebuilt per blow from the edited
+  solid's cells (per-cell physics hulls, ≤8 per half). Measured: one `Hull::new` over
+  all half points panics the hull builder's edge map on a cracked/disconnected half.
+- **Save.** `SOLI` (v24) trails each built structure's part solids (spec, element
+  list, origin station, birth length, virgin profile). Pre-v24 saves rebuild virgin
+  part solids at load from their saved elements run by run (their partial cuts were
+  never saved under the counter either; geometry is never fabricated beyond the
+  virgin profile the saved sections imply). `Built.woods` stays as a derived cache
+  (seven reader sites; W3-14/§1.5 finish it). Chunky-post FEA boundary (ARCH open
+  question 1) is untouched.
+
+**Measured and rejected.**
+
+| Experiment | Measurement |
+|---|---|
+| Counter baseline (step 0, deleted path) | 100 J steel axe, fixed: `chopped` 2.77e-5 m³/blow severed a 50 mm member in 2 blows in both pole and 150×50 board (`notch_volume(25 mm, 50 mm)` = 4.91e-5 m³). |
+| Mid-station-only re-slicing (the plan's literal step 3) | First 10 mm notch invisible at every element mid (apex axial extent ±depth·tan θ ≈ ±4 mm); the member would never weaken. Replaced by mid + hit-station sampling above. |
+| Strict D1 at a node | Saw kerf on the mid node of a 2 m board: breaking the containing element leaves the far piece element-less; `cut_at` on the neighbour is the sever there. |
+| One `Hull::new` over a half's points | Panics (`no entry found for key`, hull_build edges) on a cleaved, disconnected half. Per-cell hulls adopted. |
+| Swing-only cast for oblique swings | Grazing miss by 0.86 mm past a 25 mm radius pole, every later blow lost. Radial fallback cast adopted. |
+
+**Validation.** Virgin identity (`building_section` tests): board area/`I`/plastic
+moduli/extents vs `Section::rectangle` to 1e-9 relative; round ⌀100 mm area to 1e-9
+(area-exact polygon) and second moment to 1e-9 against the exact polygon ratio
+`x(2+cos x)/(3 sin x)`, x = 2π/20 (1.00002, not the circle's — the §1.5 identity is
+exact for boards and polygon-exact for rounds). Axe: 5 measured 100 J blows sever the
+150×50 board (removed 6.4/19.3/32.2/44.4/55.7e-6 m³; chips mass = removed × 800 kg/m³
+to 1e-9 kg per blow; raycast notch depth 10→41 mm over blows 1–4), then pieces come
+apart with salvage intact (first keeps the item, woods all spruce, solids + chips =
+virgin volume to sliver dust). Saw: 2 strokes at 100 J. Utilisation: at 10 kN acting
+20 mm toward the struck face, virgin section 0.078 holds, the section after 4 blows
+(area 19% left) is 6.03 — fails where its twin holds. Save: notched 40% deep, saved,
+loaded — part solid, volume and notch depth identical to 1e-9, severing in 3 further
+blows (5 in all). Play benches (6 s, this machine): `fell` 0 trees in-window and
+`knap` 1 flake, as the base; `bridge` builds under way (server p50 0.29 ms); worst
+ticks under parallel load are not claimed.
+
+**Cost.** Against the branch base the row adds +1,417 production lines against its
+−120 estimate, which priced only the counter's deletion: the part-solid birth,
+section slicing, hull refresh, v24 save and their syncs on absorb/split/come-apart
+are new shared machinery, and the counter was ~70 lines. Deletions: `cut_member`,
+`Building.cuts`, two allowlist entries. `cargo xtask loc` total 231,752.
+
+**Limits.** Torsion/plastic-torsion scaling (D2); a part spanning pieces at an
+overload break keeps its birth origin station on each piece (offset error bounded by
+the severed span; cut severs pre-partition their solids so they are exact); the drawn
+member box follows the sliced extent, so the visible notch is the extent change plus
+the collision hulls, not the full groove silhouette (Rendering row in
+`docs/future-improvements.md`).
