@@ -80,9 +80,7 @@ pub struct PlanetView {
     /// Third-person camera boom and first-person eye smoothing (G2.11).
     pub boom: crate::planet_camera::Boom,
     pub eyes: crate::planet_camera::Eyes,
-    /// The dedicated bench view's camera state (ADR 00XX): up while a
-    /// working stance at a measured bench top is held.
-    pub bench: crate::bench_camera::BenchCam,
+    pub bench: crate::bench_camera::BenchCam, // the bench view's camera state while a stance holds (ADR 00XX)
     streamer: Streamer<TerrainMeshData>,
     /// Edit count and generation the streamed chunks reflect.
     seen_edits: (u64, usize),
@@ -112,8 +110,7 @@ impl std::fmt::Debug for PlanetView {
             .finish_non_exhaustive()
     }
 }
-
-pub use crate::terrain_mesh::render_mesh;
+pub use crate::terrain_mesh::render_mesh; // (re-exported for the shots)
 
 impl PlanetView {
     /// A singleplayer game on the reference planet (its server hosted in this process),

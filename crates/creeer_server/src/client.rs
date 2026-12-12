@@ -66,10 +66,7 @@ pub struct Connection {
     pub solids: BTreeMap<EntityId, creeer_sim::solid::SolidBody>,
     /// Each entity's age, as the server last told it (G1.3c).
     pub ages: BTreeMap<EntityId, creeer_net::message::Age>,
-    /// This player's working stance at a measured surface (ADR 00XX), as the
-    /// server last told it (none: standing free), and how many stance
-    /// messages have been told (so a predicted bench entry can tell its own
-    /// confirmation from the server's silence yet).
+    /// This player's bench stance as last told (ADR 00XX), and how many times told.
     pub stance: Option<creeer_net::message::StanceView>,
     pub stance_seq: u64,
     /// When each character last began a swing (G1.4e: the network tick).
@@ -136,7 +133,6 @@ pub struct Connection {
     /// What it sent, act by act, while recording (`record`), and the commands since the last input.
     recording: Option<(Vec<Act>, Vec<Command>)>,
 }
-
 impl std::fmt::Debug for Connection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Connection")
@@ -145,7 +141,6 @@ impl std::fmt::Debug for Connection {
             .finish_non_exhaustive()
     }
 }
-
 impl Connection {
     fn with(renet: RenetClient, link: Link, name: &str, content: u64) -> Self {
         Self {
@@ -221,9 +216,7 @@ impl Connection {
     }
 
     /// Joins as `name` the server at `server` over UDP.
-    ///
-    /// # Errors
-    /// If no socket can be opened.
+    /// # Errors: if no socket can be opened.
     pub fn udp(server: SocketAddr, name: &str, content: u64) -> Result<Self, String> {
         let (renet, transport) = creeer_net::udp::connect(server, creeer_net::udp::fresh_id())
             .map_err(|e| e.to_string())?;
@@ -325,8 +318,7 @@ impl Connection {
         }
     }
 
-    /// One client tick of input: walk at `walk` (m/s), jump or not, jetpack `thrust` (a share
-    /// of its most). It moves the predicted avatar at once and goes to the server.
+    /// One client tick of input: walk (m/s), jump, jetpack `thrust`; moves the predicted avatar.
     pub fn input(&mut self, walk: DVec3, jump: bool, thrust: DVec3) {
         self.bump_poses();
         let Some(p) = &mut self.predicted else { return };
