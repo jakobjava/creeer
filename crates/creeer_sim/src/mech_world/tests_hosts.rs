@@ -204,12 +204,12 @@ fn moving_host_rebuilds_only_its_own_island() {
         _ => None,
     };
     let c = ctx(1.0 / 60.0);
-    mw.step(&c, &poses);
+    mw.step(&c, poses);
     mw.island_builds = 0;
     let started = std::time::Instant::now();
     for _ in 0..120 {
         tick.set(tick.get() + 1);
-        mw.step(&c, &poses);
+        mw.step(&c, poses);
     }
     let elapsed = started.elapsed();
     let builds = mw.island_builds;
