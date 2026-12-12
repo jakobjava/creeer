@@ -75,6 +75,7 @@ impl ServerWorld {
         // would drop them) and reinserted remapped to the new frame(s).
         let stem_tree = self.solids.stems.remove(&id);
         let hinge = self.trees.hinged_pivots.remove(&id);
+        let hinge_strength = self.trees.hinged_strength.remove(&id);
 
         // Components read bonds (ADR-0059); without pack data the same
         // derivation runs topology-only (no invented strengths, LAWS 2).
@@ -117,6 +118,11 @@ impl ServerWorld {
                     pivot -= shift;
                     self.trees.hinged_pivots.insert(id, (pivot, across));
                     self.trees.hinged.insert(id);
+                    // Strength carried over (measured at the sever; a blow
+                    // on a falling stem does not re-measure the strip).
+                    if let Some(s) = hinge_strength {
+                        self.trees.hinged_strength.insert(id, s);
+                    }
                     // The world hinge point rides the recentring: patch its local anchor.
                     if let Some(k) =
                         (self.world.joints().iter()).position(|j| j.a.0 == idx && j.b.is_none())
@@ -205,6 +211,9 @@ impl ServerWorld {
                     .hinged_pivots
                     .insert(*fid, (pivot - shift, across));
                 self.trees.hinged.insert(*fid);
+                if let Some(s) = hinge_strength {
+                    self.trees.hinged_strength.insert(*fid, s);
+                }
                 if let Some(fidx) = self.index(*fid) {
                     let joint = Joint::new(
                         &self.world,

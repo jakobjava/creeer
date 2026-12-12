@@ -132,15 +132,15 @@ impl ServerWorld {
             cache
                 .pieces
                 .iter()
-                .find(|(id, _, _, _, _, _)| *id == pid)
-                .map_or(cache.centre_root, |(_, _, _, c, _, _)| {
+                .find(|(id, _, _, _, _, _, _)| *id == pid)
+                .map_or(cache.centre_root, |(_, _, _, c, _, _, _)| {
                     root_origin + turn * *c
                 })
         };
         for sup in self.world.supports(idx) {
             let force = sup.normal * sup.force;
             let in_root = turn.conjugate() * (sup.point - pos) + cache.centre_root;
-            let inside = |piece: &(EntityId, u32, f64, DVec3, DVec3, DVec3)| {
+            let inside = |piece: &(EntityId, u32, f64, DVec3, DVec3, DVec3, bool)| {
                 (in_root.x > piece.4.x - 0.02 && in_root.x < piece.5.x + 0.02)
                     && (in_root.y > piece.4.y - 0.02 && in_root.y < piece.5.y + 0.02)
                     && (in_root.z > piece.4.z - 0.02 && in_root.z < piece.5.z + 0.02)
@@ -202,7 +202,7 @@ impl ServerWorld {
             let Some(piece) = cache
                 .pieces
                 .iter()
-                .find(|(id, _, _, _, _, _)| *id == bond.branch)
+                .find(|(id, _, _, _, _, _, _)| *id == bond.branch)
             else {
                 continue;
             };
@@ -210,7 +210,13 @@ impl ServerWorld {
             let com = root_origin + turn * piece.3;
             let r = com - pos;
             let a_point = accel + alpha.cross(r) + spin.cross(spin.cross(r));
-            let f_inertial = (a_point - gravity) * m_branch;
+            // A sister-propped piece rides on its sisters: gravity does not
+            // load its bond (only its acceleration through the compound).
+            let f_inertial = if piece.6 {
+                a_point * m_branch
+            } else {
+                (a_point - gravity) * m_branch
+            };
             let base = root_origin + turn * bond.stem_local;
             let (f_contact, m_about_centre) = contact_loads
                 .get(&bond.branch)
@@ -327,6 +333,7 @@ impl ServerWorld {
         self.ages.by_entity.remove(&id);
         self.trees.hinged.remove(&id);
         self.trees.hinged_pivots.remove(&id);
+        self.trees.hinged_strength.remove(&id);
         for pid in pieces {
             self.solids.piece_pose.remove(&pid);
             self.solids.bodies.remove(&pid);

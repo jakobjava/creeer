@@ -37,6 +37,12 @@ pub(crate) struct Trees {
     /// on the right fragment.
     pub(super) hinged: BTreeSet<EntityId>,
     pub(super) hinged_pivots: BTreeMap<EntityId, (DVec3, DVec3)>,
+    /// Hinge wood strength per hinged stem: (remaining section area (m²),
+    /// section modulus about the hinge axis (m³), break stress (Pa) from the
+    /// material law), measured from the played solid's section at the sever
+    /// (`hinge_strength`). The hinge tears by load when the fibre stress
+    /// `|M|/W + |F|/A` passes it (see `release_hinges`).
+    pub(super) hinged_strength: BTreeMap<EntityId, (f64, f64, f64)>,
     /// How many of the world's fixed shapes (at their end) are trunks.
     pub(super) trunks: usize,
     /// The trees of the cells about what moves, as made; the cells waiting to be (a few a tick);
@@ -128,19 +134,35 @@ impl ServerWorld {
         self.world.statics.extend(shapes);
     }
 
-    /// Parts on their hinge that have leant past the notch's opening: the notch closed on
-    /// them, and the hinge tore (ADR-0031 decision 6).
+    /// Parts on their hinge that have leant past the notch's opening, or whose
+    /// hinge wood tears under load: the notch closed on them, and the hinge
+    /// tore (ADR-0031 decision 6). The angle rule is the upper bound (a hinge
+    /// certainly gone once the stem has leant through the notch's opening);
+    /// the load rule is the physics: as the notch closes the butt rests on
+    /// the stump's notch face and the remaining hinge fibres carry the
+    /// overturning moment net of that contact — past their section strength
+    /// they tear, and the tree goes over (a hinge held by angle alone hangs
+    /// forever at the closing angle, joint and contacts fighting).
     fn release_hinges(&mut self) {
         let hinged: Vec<EntityId> = self.trees.hinged.iter().copied().collect();
         for id in hinged {
             let Some(i) = self.index(id) else {
                 self.trees.hinged.remove(&id);
+                self.trees.hinged_pivots.remove(&id);
+                self.trees.hinged_strength.remove(&id);
                 continue;
             };
             let s = &self.world.bodies[i].structure;
             let along = s.orientation[0] * DVec3::Z;
             let up = character::plumb(&self.world, s.position[0]);
-            if along.dot(up) > creeer_math::det::cos(chop::OPENING) {
+            let past_angle = along.dot(up) <= creeer_math::det::cos(chop::OPENING);
+            let torn = !past_angle
+                && self
+                    .trees
+                    .hinged_strength
+                    .get(&id)
+                    .is_some_and(|&(area, wmod, sig)| self.hinge_overloaded(id, i, area, wmod, sig));
+            if !past_angle && !torn {
                 continue;
             }
             let joint = (self.world.joints().iter()).position(|j| j.a.0 == i && j.b.is_none());
@@ -148,7 +170,48 @@ impl ServerWorld {
                 self.world.remove_joint(k);
             }
             self.trees.hinged.remove(&id);
+            self.trees.hinged_pivots.remove(&id);
+            self.trees.hinged_strength.remove(&id);
         }
+    }
+
+    /// Whether hinged stem `id`'s hinge wood is overloaded: fibre stress
+    /// `|M|/W + |F|/A` over the remaining section measured at the sever,
+    /// against its break stress. `M` is the moment about the hinge axis the
+    /// hinge connection must react — the overturning moment of the stem's
+    /// weight about the hinge line (the joint's reaction moment: as the
+    /// notch closes and the tree leans further, the weight levers against
+    /// the fibres through exactly this moment, butt-face contact or not);
+    /// `F` is the hinge joint's reaction force.
+    fn hinge_overloaded(&self, id: EntityId, idx: usize, area: f64, wmod: f64, sig: f64) -> bool {
+        let Some(&(pivot_root, across_root)) = self.trees.hinged_pivots.get(&id) else {
+            return false;
+        };
+        let s = &self.world.bodies[idx].structure;
+        let (pos, turn) = (s.position[0], s.orientation[0]);
+        let (total, centre_root) = if self.compound_cache_fresh(id) {
+            let cache = &self.solids.compound_cache[&id];
+            (cache.total_mass, cache.centre_root)
+        } else {
+            let pieces = super::solids::compound_pieces(&self.solids, id);
+            match super::solids::compound_mass(&self.solids, id, &pieces) {
+                Some((t, c, _)) => (t, c),
+                None => return false,
+            }
+        };
+        let axis = turn * across_root;
+        let pivot_world = pos + turn * (pivot_root - centre_root);
+        let gravity = self
+            .world
+            .planet
+            .as_ref()
+            .map_or(DVec3::ZERO, |p| p.acceleration(pos));
+        let m_over = (pos - pivot_world).cross(gravity * total).dot(axis);
+        let joint_force = (self.world.joints().iter())
+            .find(|j| j.a.0 == idx && j.b.is_none())
+            .map_or(0.0, |j| j.force().length());
+        let stress = m_over.abs() / wmod + joint_force / area;
+        stress > sig
     }
 
     /// The trees changed since the first `told` of the log, as clients are told them (each
@@ -237,6 +300,11 @@ impl ServerWorld {
             .iter()
             .map(|(id, (pivot, across))| (id.0, *pivot, *across))
             .collect();
+        let hinge_strengths: Vec<(u32, f64, f64, f64)> = t
+            .hinged_strength
+            .iter()
+            .map(|(id, (a, w, s))| (id.0, *a, *w, *s))
+            .collect();
         let stems: Vec<(u32, u64)> = self
             .solids
             .stems
@@ -264,6 +332,7 @@ impl ServerWorld {
             pieces,
             hinge_pivots,
             stems,
+            hinge_strengths,
         }
     }
 
@@ -290,6 +359,11 @@ impl ServerWorld {
             .hinge_pivots
             .iter()
             .map(|(id, pivot, across)| (EntityId(*id), (*pivot, *across)))
+            .collect();
+        t.hinged_strength = saved
+            .hinge_strengths
+            .iter()
+            .map(|(id, a, w, s)| (EntityId(*id), (*a, *w, *s)))
             .collect();
         self.solids.stems = saved
             .stems
@@ -381,6 +455,12 @@ impl ServerWorld {
                 self.trees
                     .hinged_pivots
                     .insert(stem_id, (pivot_tree - shift, DVec3::Y));
+                if let Some(solid) = self.solids.bodies.get(&stem_id).cloned()
+                    && let Some(strength) =
+                        self.hinge_strength(&solid, pivot_tree - shift, DVec3::Y)
+                {
+                    self.trees.hinged_strength.insert(stem_id, strength);
+                }
             }
         }
         self.lay_trunks();

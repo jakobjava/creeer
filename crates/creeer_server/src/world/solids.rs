@@ -42,14 +42,20 @@ pub(super) struct NodeBond {
 /// A compound's cached measures for the severance tick (root frame):
 /// total mass (kg, wood + bonded foliage), centre of mass (m), and per piece
 /// (root first) its solid id and revision (the freshness fingerprint), its
-/// mass including any bonded foliage (kg), its centre (m) and its AABB
-/// (lo, hi; m) — rebuilt whenever a piece's revision moves.
+/// mass including any bonded foliage (kg), its centre (m), its AABB
+/// (lo, hi; m), and whether sister pieces prop it from below (`supported`:
+/// its weight then rides on them, not on its bond) — rebuilt whenever a
+/// piece's revision moves.
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // total_mass is read by the cache equality test
 pub(super) struct CompoundCache {
     pub(super) total_mass: f64,
     pub(super) centre_root: DVec3,
-    pub(super) pieces: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)>,
+    pub(super) pieces: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3, bool)>,
+    /// The body's up direction in the root frame when `supported` was
+    /// measured: a crown that has turned ~20° since (a fall, a landing)
+    /// needs its support flags re-measured in the new orientation.
+    pub(super) up_root: DVec3,
 }
 
 /// A solid as it is drawn: encoded spec bytes, revision, sRGB colour, foliage
@@ -107,9 +113,10 @@ mod build;
 mod commit;
 mod commit_compound;
 mod compound;
+mod hinge;
 mod load;
 pub(super) use build::{
-    body_for_compound, body_for_solid, compound_pieces, encode_cut, encode_solid,
+    body_for_compound, body_for_solid, compound_mass, compound_pieces, encode_cut, encode_solid,
 };
 
 impl Solids {

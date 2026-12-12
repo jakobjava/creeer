@@ -46,6 +46,9 @@ pub struct SavedTrees {
     /// tree it fell from). Before, loaded stems lost their tag (and with it
     /// `tree_parts`).
     pub stems: Vec<(u32, u64)>,
+    /// Hinge wood strengths (version 25, after the stems): (entity, remaining
+    /// section area m2, section modulus m3, break stress Pa).
+    pub hinge_strengths: Vec<(u32, f64, f64, f64)>,
 }
 
 impl SavedTrees {
@@ -62,6 +65,7 @@ impl SavedTrees {
             && self.pieces.is_empty()
             && self.hinge_pivots.is_empty()
             && self.stems.is_empty()
+            && self.hinge_strengths.is_empty()
     }
 }
 
@@ -175,6 +179,14 @@ pub(super) fn trees_bytes(t: &SavedTrees) -> Vec<u8> {
     for (id, tree) in &t.stems {
         w.u32(*id);
         w.u64(*tree);
+    }
+    // Hinge strengths (version 25, after the stems).
+    w.varint(t.hinge_strengths.len() as u64);
+    for (id, area, wmod, sig) in &t.hinge_strengths {
+        w.u32(*id);
+        for v in [area, wmod, sig] {
+            w.f64(*v);
+        }
     }
     w.finish()
 }
@@ -295,6 +307,14 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
     } else {
         Vec::new()
     };
+    // Hinge strengths (version 25): present only when bytes remain.
+    let hinge_strengths = if r.remaining() > 0 {
+        (0..r.count(28)?)
+            .map(|_| Ok((r.u32()?, r.finite()?, r.finite()?, r.finite()?)))
+            .collect::<Result<_, DecodeError>>()?
+    } else {
+        Vec::new()
+    };
     r.end()?;
     Ok(SavedTrees {
         cuts,
@@ -312,6 +332,7 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
         pieces,
         hinge_pivots,
         stems,
+        hinge_strengths,
     })
 }
 

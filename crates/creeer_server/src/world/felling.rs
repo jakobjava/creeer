@@ -126,6 +126,15 @@ impl ServerWorld {
         } else {
             DVec3::Z
         };
+        // Hinge wood strength measured where it physically is: the standing
+        // solid's horizontal section through the pivot (the back cut's
+        // height), before the sever plane parts it — after the sever the
+        // strip is in neither solid and the joint stands for it.
+        let hinge_strength = if hinge.is_some() {
+            self.hinge_strength(&solid, pivot3, DVec3::new(-toward2.y, toward2.x, 0.0))
+        } else {
+            None
+        };
         let parent_pith = solid.pith.clone();
         let law = self.workpiece_law(&wood_id);
         let sev = solid.apply(SolidCut::Plane {
@@ -237,6 +246,9 @@ impl ServerWorld {
             self.trees
                 .hinged_pivots
                 .insert(stem_id, (pivot3 - shift, across));
+            if let Some(strength) = hinge_strength {
+                self.trees.hinged_strength.insert(stem_id, strength);
+            }
         }
     }
 

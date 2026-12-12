@@ -65,6 +65,12 @@ impl ServerWorld {
         ))
     }
 
+    /// Hinge wood strength of `solid` at `pivot_local` (its frame): the
+    /// remaining section's area and its elastic section modulus about the
+    /// hinge axis (`across_local`, in the section plane), with the material
+    /// law's bending strength along the grain — the same law data the node
+    /// bonds break at. `None` where no section or no law: such a hinge is
+    /// held only by the angle bound in `release_hinges`, never invented.
     /// (Re)builds compound `root`'s severance cache from its pieces as they
     /// stand: total mass and centre exactly as `compound_mass` sums them,
     /// per-piece mass (with bonded foliage), centre and AABB in the root
@@ -78,7 +84,16 @@ impl ServerWorld {
             self.solids.compound_cache.remove(&root);
             return;
         };
-        let mut cached: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)> =
+        // Sister support: a piece whose cells sit just below another piece's
+        // cells (in the body's current up direction) rides on its sisters —
+        // its bond does not carry its weight. Measured here, at refresh,
+        // when the body's pose is the one being rebuilt for.
+        let up_root = self.index(root).map_or(DVec3::Z, |idx| {
+            let s = &self.world.bodies[idx].structure;
+            s.orientation[0].conjugate() * s.position[0].normalize()
+        });
+        let mut cell_points: Vec<Vec<DVec3>> = Vec::with_capacity(pieces.len());
+        let mut cached: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3, bool)> =
             Vec::with_capacity(pieces.len());
         for (pid, pos, turn) in &pieces {
             let Some(solid) = self.solids.bodies.get(pid) else {
@@ -113,6 +128,13 @@ impl ServerWorld {
                 }
                 None => (centre_i, centre_i),
             };
+            cell_points.push(
+                solid
+                    .cells()
+                    .iter()
+                    .map(|c| *pos + *turn * c.centroid)
+                    .collect(),
+            );
             cached.push((
                 *pid,
                 solid.revision,
@@ -120,7 +142,21 @@ impl ServerWorld {
                 centre_i,
                 lo,
                 hi,
+                false,
             ));
+        }
+        for bi in 1..cached.len() {
+            let com_b = cached[bi].3;
+            let supported = cell_points.iter().enumerate().any(|(oi, pts)| {
+                oi != bi
+                    && pts.iter().any(|q| {
+                        let rel = *q - com_b;
+                        let along = rel.dot(up_root);
+                        (-0.4..=-0.03).contains(&along)
+                            && (rel - up_root * along).length() < 0.4
+                    })
+            });
+            cached[bi].6 = supported;
         }
         self.solids.compound_cache.insert(
             root,
@@ -128,6 +164,7 @@ impl ServerWorld {
                 total_mass: total,
                 centre_root: centre,
                 pieces: cached,
+                up_root,
             },
         );
     }
@@ -139,9 +176,18 @@ impl ServerWorld {
         let Some(cache) = self.solids.compound_cache.get(&root) else {
             return false;
         };
+        // Support flags were measured in the body's then-up direction: a
+        // body turned ~20° since (falling, landing) needs them re-measured.
+        if let Some(idx) = self.index(root) {
+            let s = &self.world.bodies[idx].structure;
+            let up_now = s.orientation[0].conjugate() * s.position[0].normalize();
+            if up_now.dot(cache.up_root) < 0.94 {
+                return false;
+            }
+        }
         let pieces = compound_pieces(&self.solids, root);
         pieces.len() == cache.pieces.len()
-            && pieces.iter().zip(&cache.pieces).all(|((pid, _, _), (cid, rev, _, _, _, _))| {
+            && pieces.iter().zip(&cache.pieces).all(|((pid, _, _), (cid, rev, _, _, _, _, _))| {
                 *pid == *cid
                     && self
                         .solids

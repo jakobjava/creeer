@@ -96,6 +96,7 @@ impl ServerWorld {
         self.remove_hinge_joint(root);
         self.trees.hinged.remove(&root);
         self.trees.hinged_pivots.remove(&root);
+        self.trees.hinged_strength.remove(&root);
         self.solids.bodies.remove(&root);
         self.remove_entity(root);
     }
@@ -124,6 +125,7 @@ impl ServerWorld {
         motion: (DVec3, DQuat, DVec3, DVec3, DVec3),
     ) -> Option<EntityId> {
         let (_, _, old_pos, vel, spin) = motion;
+        let former_root = self.compound_root_of(pid);
         let solid = self.solids.bodies.remove(&pid)?;
         let seed = self.solids.foliage.remove(&pid);
         self.solids.piece_pose.remove(&pid);
@@ -137,6 +139,14 @@ impl ServerWorld {
         body.structure.angular_velocity[0] = spin;
         body.solver.reset_history(&body.structure);
         self.add_unlifted_with_id(body, new_id);
+        // The piece's base was born embedded in its stem's surface: let the
+        // two pass until they separate (the penetration would otherwise
+        // eject the piece at spawn).
+        if former_root != pid
+            && let (Some(a), Some(b)) = (self.index(new_id), self.index(former_root))
+        {
+            self.world.let_pass(a, b);
+        }
         self.solids.bodies.insert(new_id, solid);
         if let Some(seed) = seed {
             self.solids.foliage.insert(new_id, seed);
@@ -297,6 +307,7 @@ impl ServerWorld {
     ) -> usize {
         let (root_origin, root_turn, old_pos, vel, spin) = snap;
         let hinge = self.trees.hinged_pivots.remove(&root);
+        let hinge_strength = self.trees.hinged_strength.remove(&root);
         if hinge.is_some() {
             self.trees.hinged.remove(&root);
         }
@@ -326,6 +337,9 @@ impl ServerWorld {
                     .hinged_pivots
                     .insert(root, (pivot - shift, across));
                 self.trees.hinged.insert(root);
+                if let Some(s) = hinge_strength {
+                    self.trees.hinged_strength.insert(root, s);
+                }
             }
             // The root frame moved by the recentring: the new root origin is
             // the old one shifted along the root turn.
@@ -420,6 +434,9 @@ impl ServerWorld {
                     .hinged_pivots
                     .insert(frag_pids[fi], (pivot - shifts[fi], across));
                 self.trees.hinged.insert(frag_pids[fi]);
+                if let Some(s) = hinge_strength {
+                    self.trees.hinged_strength.insert(frag_pids[fi], s);
+                }
                 if frag_pids[fi] != root {
                     self.remove_hinge_joint(root);
                 }
