@@ -49,7 +49,8 @@
    so its measured cell volume is the removed volume exactly — spawned
    at the hit in the `(edge, across, normal)` frame with the struck
    body's velocity/spin. Mass is conserved to fp rounding (tests assert
-   flake + core = promoted mass to 1e-9 relative). Grain comes from the
+   flake/grit + core = the struck stone's piece mass to <1e-9 kg; see the
+   finish-pass section below). Grain comes from the
    law where carried, else `Densities::breaks` (the shipped granite
    engineering law carries no `grain_size`; the tables agree where both
    speak).
@@ -76,7 +77,7 @@
 |---|---|
 | Flake = the clipped-away cells captured from the cut | **Rejected.** Needs a removed-cells field the `WorkOutcome` does not have (ARCHITECTURE §2) and clip internals outside this row's files; the scaled unit lump is mass-exact by construction. |
 | Crushing-depth chip (`0.6·(E/σ_c)^⅓`, kerf 1 mm) | **Rejected.** 20 J on chert plans a 2.4 mm chip against measured ~4 cm flakes (ADR-0030 calibration). |
-| Pure geometric weak-blow bound (<1e-9 m³ at 0.05 J) | **Rejected as stated.** Clipping a sub-mm prism shatters the lump cell into fragments under `MIN_CELL_VOL`, culled as dust inside `removed_volume`: measured 8.8e-8 m³ (0.23 mg). The test asserts the measured bound with the reason stated; server conservation is exact regardless (removed = before − after). |
+| Pure geometric weak-blow bound (<1e-9 m³ at 0.05 J) | **Rejected as stated.** Clipping a sub-mm prism shatters the lump cell into fragments under `MIN_CELL_VOL`, culled as dust inside `removed_volume`: measured 8.8e-8 m³ with the old bevel, 3.1e-6 m³ (8 mg, 0.074 % of the rock) with the ellipsoid-volume bevel whose diagonal faces the patch edges meet. The test asserts that fraction with the reason stated; server conservation is exact regardless (removed = before − after). |
 | Anvil backstop restraint for loose cores (scene) | **Rejected.** A 120 kg, 0.55 m granite block square to the blow: cores tumbled over/around it and settled 47–85 m away (measured). Paired holding instead: a holder's grip held a core through three full blows (face recessed 10.9 mm, T8), which is how the toolmaking scene now knaps. |
 | Stored edge carriage (`Piece.edited` / `SolidBody.edge`) | **Does not exist on this tip** (plan gate). Derivation from faces+proportions needs no storage and survives save/load with the shape; a stored field remains the cleaner long-term form if edges must accumulate history (length growth per blow is approximated by the largest scar). |
 
@@ -91,9 +92,30 @@
   depth/thickness (`EPA`) modelling (Dibble & Pelcin geometry-dominance
   is the direction, not yet the model); `G_c` values are the flagged
   estimates of ARCHITECTURE §6 Q4.
-- Promotion re-measures a piece's volume (faceted lump cells vs the
-  ellipsoid form, ~1.8× on lumps): conservation tests measure from the
-  promoted solid. Pre-existing (W3-0 tolerance), recorded in
-  `docs/future-improvements.md`.
+- (Resolved in the finish pass below: promotion no longer re-measures.)
 - `Bulk::of` still does not exist; grit (and wood chips) remain
   hand-built literals, grit now from the law's grain/density.
+
+## Finish pass (2026-12-12): the lump cell is the ellipsoid's volume
+
+Review found the row proof unproven end-to-end: conservation was measured
+from the *promoted* solid, and piece→lump promotion made ~1.8× the
+struck mass (bevelled-box cells, bevel 0.78, against the ellipsoid
+`Form::Lump`; measured 7.997e-4 m³ vs 4.398e-4 m³ on a 14×10×6 cm core).
+Root cause is in `cell_lump` (`solid/shapes.rs`): a lump piece is an
+ellipsoid, so its solid cells must measure the ellipsoid volume at the
+same bounds. The bevel is now solved, not chosen: in half-extent units
+the cell is the unit cube cut by `|u.x|+|u.y|+|u.z| ≤ s` (`s = 3·bevel`,
+aspect-free), whose volume for `1 ≤ s ≤ 2` is `(4/3)(s³ − 3(s−1)³)`;
+equating to the ellipsoid's `4π/3` gives `s³ − 3(s−1)³ = π`, root
+s ≈ 1.5315 (bevel ≈ 0.5105, Newton in code). Bounds stay exact, the
+14-face construction and its raycast/clip behaviour are unchanged, and
+`piece_of`'s scale is 1 for an untouched lump. Conservation is now
+asserted against the struck stone itself (<1e-9 kg, chert flake and
+granite grit, plus the held-core and made-axe tests re-based likewise);
+a sim shape-truth test pins lump volume = ellipsoid volume at four
+aspect ratios. Rejected: scaling the lump at promotion (bounds shrink
+~18 % against the piece hull, LAWS 4) and an ellipsoid-sample
+polyhedron cell (bounds overshoot ~3.9 % at the item hull's sampling,
+pole-vertex hit normals, ~60-vertex cells; broke the edge-length and
+weak-blow tests). `cargo xtask fast` passes on the merged tree.
