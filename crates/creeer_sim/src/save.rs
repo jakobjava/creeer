@@ -346,3 +346,5 @@ mod v19_tests;
 mod v23_tests;
 #[cfg(test)]
 mod v24_tests;
+#[cfg(test)]
+mod v25_tests;
