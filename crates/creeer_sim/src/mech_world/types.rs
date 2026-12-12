@@ -10,8 +10,10 @@ pub type MechId = u32;
 pub enum MountHost {
     /// Fixed in the world (anchored to terrain/ground).
     World,
-    /// Bolted onto a physics entity (G2 structure or rigid body, by raw entity id).
-    Entity(u32),
+    /// Bolted onto a physics entity (G2 structure or rigid body, by raw entity id),
+    /// at that body's structure node index: a bending structure's joints move
+    /// relative to each other, and the mount tracks its own joint (mech #4).
+    Entity(u32, u32),
 }
 
 /// The eight composable mechanical primitives (ADR-0045).
@@ -157,6 +159,16 @@ pub struct BeltLink {
     pub mu: f64,
     /// Whether the belt slipped during the last step.
     pub slipping: bool,
+    /// The belt loop's length (m), fixed when linked: it can only drive while the
+    /// pulleys' span still fits it (hosts carried apart leave it behind, mech #3).
+    pub length: f64,
+}
+
+/// The loop length (m) an open belt needs between pulley centres `span` (m) apart with
+/// radii `ra`, `rb` (m): two spans plus the half-wraps, `2C + π(ra + rb)` (the exact
+/// wrap correction is `(rb − ra)²/C`-sized, millimetres at these sizes).
+pub fn belt_loop_length(span: f64, ra: f64, rb: f64) -> f64 {
+    2.0 * span + std::f64::consts::PI * (ra + rb)
 }
 
 /// Live world pose and velocity of a host entity (supplied by `ServerWorld` each tick).
@@ -166,6 +178,36 @@ pub struct HostPose {
     pub orientation: DQuat,
     pub velocity: DVec3,
     pub angular_velocity: DVec3,
+}
+
+/// Which element of a rebuilt drivetrain this is, stable across rebuilds and saves:
+/// a shaft/gear between two axles (ids in increasing order), a belt by its link id, or
+/// an axle's own bearing/brake. Drivetrain state is carried over by this key, so an
+/// unrelated edit or a save load never resets a running machine's twists and grips.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ElemKey {
+    /// Compliant coupling between axles `a` and `b` (`a < b`).
+    Shaft(u32, u32),
+    /// Gear mesh between axles `a` and `b` (`a < b`).
+    Gear(u32, u32),
+    /// Friction belt link id.
+    Belt(u32),
+    /// Bearing of axle.
+    Bearing(u32),
+    /// Brake clutch of axle.
+    Brake(u32),
+}
+
+/// One element's live drivetrain state, kept across rebuilds and save/load (mech #5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ElemState {
+    pub key: ElemKey,
+    /// Shaft twist / gear place-in-play (rad).
+    pub twist: f64,
+    /// Torque carried last step (N·m).
+    pub carried: f64,
+    pub grip: creeer_mech::Grip,
+    pub flow: creeer_mech::Flow,
 }
 
 /// Live world pose and velocity of a rigid body hooked to a winch or beneath a cam/saw.

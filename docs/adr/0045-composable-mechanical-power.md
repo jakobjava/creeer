@@ -53,3 +53,53 @@ Every mechanical part is either **mounted to a host** (`MountHost::Entity(id)` a
 - Mechanical assemblies are not yet persisted inside `.creeer` save files (added alongside G3.2 persistence).
 - Water-wheel current uses ocean immersion depth; flowing rivers/channels arrive with terrain hydrology later.
 - Survival item crafting of metal gears/bearings connects in G3.2 (physical smelting & casting).
+
+## Addendum 2026-12-11: bug-hunt fixes (docs/audits/bug-hunt/mech.md)
+
+Fourteen findings were verified against this design; thirteen were fixed on
+`agent/fix-mech` (one, #11, was WRONG). The changes below amend §2's "rebuilt only
+when edited" and the save limits; everything else stands.
+
+- **Topology follows hosts (was: edited only).** Each island stamps its member
+  poses at rebuild; a host drifting relative to its mates (or a lone axle moving
+  at all) forces rediscovery that tick. Rediscovery compares grid neighbours
+  (4.2 m cells, above every coupling's reach), not all pairs — the parked-island
+  grid in `sim::lod` is the in-repo precedent, followed here.
+- **Drivetrain state is kept.** Elements are keyed stably (shaft/gear by axle
+  pair, belt by link, bearing/brake by axle); twist, grip, carried torque and
+  flow survive rebuilds and are saved trailing the `MECH` section (save v22), so
+  a loaded world steps bit-identically. Each belt record also keeps its loop
+  length: a span that no longer fits the loop drives nothing.
+- **Hosts are joints, not frames.** `MountHost::Entity(entity, node)`: the mount
+  tracks its structure node as the body bends, reactions load the joint nearest
+  their point, and a cross-host island splits its housing reaction per axle
+  (`Drivetrain::reaction_on`: bearing/brake/motor/gyro shares per part).
+- **Boundaries validate.** Degenerate specs (zero teeth, negative radii/lengths)
+  are refused at command, attach and restore alike; crank engagements are
+  validated and end with their player; a winch whose load is absent freezes its
+  rope and locks its drum; the transition to an empty machine rides the reliable
+  channel (the per-tick stream stays unreliable).
+- **Strikes book at total mass.** A cam blow's momentum enters at the struck
+  body's total mass (KE gain exactly ½J²/M), and probes report total mass.
+
+### Prior work
+
+- Capstan capacity is Euler–Eytelwein's with ΔT radius-independent given T₀ — the
+  torque limit acts on the pulley the element names (textbook belt-drive law; the
+  earlier min-radius form was wrong on the driver side).
+- Neighbour-bucketed rediscovery follows the parked-island grid already in
+  `crates/creeer_sim/src/lod.rs` (same cell-neighbourhood argument).
+- Per-part reaction shares decompose `book::finish`'s existing term loop — no new
+  solver path; gear/belt/shaft terms between parts are internal and reach a mount
+  only through that part's housing elements.
+- The reliable-for-one-shot pattern matches the session's existing reliable
+  outbox for spawns (renet retransmits reliable messages until acked); the
+  unreliable snapshot stream is unchanged where it self-heals.
+
+### Measured and rejected
+
+| Experiment | Outcome |
+|---|---|
+| Fake 4000 N·m cycle brake (pre-fix) as a jam proof: `three_gear_loop_jams` at ~12000 N·m input with the brake patch restored | Test still passed — a stuck clutch reads as jammed through the redundant multipliers, so the triangle test cannot discriminate. Kept as the jam-outcome test; `four_gear_loop_rotates` at the same input is the discriminator (locks solid, speeds ~1e-13, with the brake patch; rotates with real gears). |
+| Per-node reaction charging *all* element terms to each node's frame | Both frames of a belted pair netted to zero (belt torque and crank-stator torque cancelling on one side, brake torque on the other) — physically the mount-load path. Restricted shares to housing-mounted elements (bearing, brake, motor, gyro). |
+| Winch test with a fixed probe load | Drum stalls at torque equilibrium (rope stretch vs crank stall), winding only 4 cm — the probe must ride the rope (hoisted load) for a wind-in precondition; test fixed accordingly, assertions unchanged in spirit. |

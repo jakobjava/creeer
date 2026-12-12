@@ -703,4 +703,271 @@
         ),
         sources: "Estimates: tissue properties (skin/flesh over bone composites), flagged; hardness preserves the former bare-hand value as data",
     ),
+    // G3.2 S0 rows (2026-12-12, docs/research/g3-metal-casting.md §4 S0/§1.10,
+    // ADR-0056 addendum): pure tin, the reference cast 10 % tin bronze,
+    // consolidated bloom (wrought) iron, charcoal fuel, fired clay for
+    // crucibles/moulds, and fayalite slag. Scalars are room-temperature
+    // reference values (the steel_hardened/copper precedent in this file);
+    // temperature tables for hot working come with that later step, recorded
+    // in docs/future-improvements.md. Isotropic laws follow the file's metal
+    // convention: shear/tau = 0.577 x yield (von Mises), u_saw = u_bore =
+    // 6 x tau (nominal gross process energy), ductile fracture energies
+    // flagged estimates like the steel rows'.
+    (
+        // White (beta) tin, pure: density 7310 kg/m³, E 50 GPa (nu 0.33 ->
+        // G 19 GPa), conductivity 66.8 W/(m·K), resistivity 1.15e-7 ohm·m,
+        // expansion 2.2e-5/K, c_p 227 J/(kg·K) (CRC Handbook pure tin);
+        // melts sharp at 231.93 °C, latent 59.2 kJ/kg (7.03 kJ/mol, CRC).
+        // Yield 15 / UTS 30 MPa and hardness ~0.1 GPa (~10 HV) are the middle
+        // of the cast pure-tin bands (yield 10-20, UTS 20-40 MPa in ASM-class
+        // compilations; research §1.10). Very ductile: elongation 0.5.
+        id: "tin_white",
+        name: "Tin (white, pure)",
+        kind: Metal,
+        density: "7310 kg/m^3",
+        youngs_modulus: "50 GPa",
+        shear_modulus: "19 GPa",
+        yield_strength: "15 MPa",
+        ultimate_strength: "30 MPa",
+        elongation: 0.5,
+        hardening_start: 0.0,
+        uniform_elongation: 0.3,
+        damping: 0.001,
+        conductivity: "66.8 W/(m·K)",
+        specific_heat: "227 J/(kg·K)",
+        expansion: "2.2e-5 K^-1",
+        resistivity: "1.15e-7 Ω·m",
+        // Oxidised surface order (estimate); polished tin radiates far less.
+        emissivity: 0.1,
+        absorptivity: 0.3,
+        melting: Some(("231.93 °C", "231.93 °C", "59.2 kJ/kg")),
+        law: (
+            f_t_par: "30 MPa", f_t_perp: "30 MPa", f_c_par: "30 MPa", f_c_perp: "30 MPa",
+            f_m_par: "30 MPa", f_v: "9 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "30000 J/m^2", g_cross: "30000 J/m^2", g_shear: "30000 J/m^2",
+            r_par: "30000 J/m^2", r_perp: "30000 J/m^2", tau_par: "9 MPa", tau_perp: "9 MPa",
+            hardness: "0.1 GPa", u_saw: "54 MJ/m^3", u_bore: "54 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
+        sources: "CRC Handbook (pure tin: density, k, rho, expansion, melting, latent); ASM-class cast pure-tin bands via docs/research/g3-metal-casting.md S1.10 (yield/UTS/hardness mid-band, flagged)",
+    ),
+    (
+        // Cast tin bronze, 10 % Sn (the C90700 class), sand-cast reference
+        // row: density 8750 kg/m³ (inverse volume mixing of Cu 8940 and Sn
+        // 7310 at 90/10 by mass gives 8745, research Appendix A); E 110 GPa
+        // (nu 0.34 -> G 41 GPa), conductivity 54 W/(m·K), resistivity
+        // 1.4e-7 ohm·m (ASM cast tin-bronze tables, Wiedemann-Franz pair);
+        // c_p 385 J/(kg·K), expansion 1.75e-5/K (bronze class values).
+        // Yield 140 / UTS 300 MPa, elongation 0.15, hardness 1.0 GPa are the
+        // sand-cast band's middle (yield 100-180, UTS 250-350 MPa, hardness
+        // 0.8-1.2 GPa, research §1.3/§1.10 after ASM vol. 2 / Callister).
+        // Melting is the wide Cu-Sn interval: solidus 830 °C, liquidus
+        // 1000 °C, latent ~170 kJ/kg (research §1.3/§4 S0, measured; pin).
+        id: "bronze_sn10_cast",
+        name: "Bronze 10 % tin, cast (reference)",
+        kind: Metal,
+        density: "8750 kg/m^3",
+        youngs_modulus: "110 GPa",
+        shear_modulus: "41 GPa",
+        yield_strength: "140 MPa",
+        ultimate_strength: "300 MPa",
+        elongation: 0.15,
+        hardening_start: 0.0,
+        uniform_elongation: 0.08,
+        damping: 0.001,
+        conductivity: "54 W/(m·K)",
+        specific_heat: "385 J/(kg·K)",
+        expansion: "1.75e-5 K^-1",
+        resistivity: "1.4e-7 Ω·m",
+        // Rough cast, oxidised skin order (estimate; polished bronze is far
+        // brighter in radiation).
+        emissivity: 0.35,
+        absorptivity: 0.5,
+        melting: Some(("830 °C", "1000 °C", "170 kJ/kg")),
+        law: (
+            f_t_par: "300 MPa", f_t_perp: "300 MPa", f_c_par: "300 MPa", f_c_perp: "300 MPa",
+            f_m_par: "300 MPa", f_v: "81 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "40000 J/m^2", g_cross: "40000 J/m^2", g_shear: "40000 J/m^2",
+            r_par: "40000 J/m^2", r_perp: "40000 J/m^2", tau_par: "81 MPa", tau_perp: "81 MPa",
+            hardness: "1.0 GPa", u_saw: "486 MJ/m^3", u_bore: "486 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
+        sources: "ASM Handbook vol. 2 cast tin bronze (C90700 class) via docs/research/g3-metal-casting.md S1.3/S1.10 and Appendix A (density by mixing); Cu-Sn phase diagram (solidus/liquidus); latent flagged estimate",
+    ),
+    (
+        // Consolidated bloom iron (wrought iron): research §1.4.4 measured
+        // ranges E 190-210 GPa, yield 180-250 MPa, UTS 270-350 MPa,
+        // elongation 20-40 %, hardness 0.8-1.1 GPa; this row takes their
+        // middle (E 200, yield 210, UTS 310 MPa, elongation 0.30, hardness
+        // 0.95 GPa). Density 7850 kg/m³ and thermal data are the iron
+        // family's (pure iron: k 60 W/(m·K) for wrought iron, c_p 450
+        // J/(kg·K), expansion 1.2e-5/K, resistivity 1.15e-7 ohm·m).
+        // Melting: low-carbon iron range (solidus lowered by the bloom's
+        // 0.02-0.5 % carbon, liquidus near pure iron's 1538 °C; latent
+        // 247 kJ/kg = 13.8 kJ/mol of iron) - flagged estimate from the Fe-C
+        // diagram. This iron is consolidated solid, never crucible-cast
+        // (research §1.4.5); the melting entry only books its enthalpy.
+        id: "iron_bloom",
+        name: "Bloom iron (wrought, consolidated)",
+        kind: Metal,
+        density: "7850 kg/m^3",
+        youngs_modulus: "200 GPa",
+        shear_modulus: "78 GPa",
+        yield_strength: "210 MPa",
+        ultimate_strength: "310 MPa",
+        elongation: 0.30,
+        hardening_start: 0.0,
+        uniform_elongation: 0.15,
+        damping: 0.001,
+        conductivity: "60 W/(m·K)",
+        specific_heat: "450 J/(kg·K)",
+        expansion: "1.2e-5 K^-1",
+        resistivity: "1.15e-7 Ω·m",
+        emissivity: 0.7,
+        absorptivity: 0.7,
+        melting: Some(("1500 °C", "1538 °C", "247 kJ/kg")),
+        law: (
+            f_t_par: "310 MPa", f_t_perp: "310 MPa", f_c_par: "310 MPa", f_c_perp: "310 MPa",
+            f_m_par: "310 MPa", f_v: "121 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "50000 J/m^2", g_cross: "50000 J/m^2", g_shear: "50000 J/m^2",
+            r_par: "50000 J/m^2", r_perp: "50000 J/m^2", tau_par: "121 MPa", tau_perp: "121 MPa",
+            hardness: "0.95 GPa", u_saw: "726 MJ/m^3", u_bore: "726 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
+        sources: "Wrought/bloom iron measured ranges via docs/research/g3-metal-casting.md S1.4.4/S1.10 (mid-band row); pure-iron thermal constants (CRC); Fe-C diagram melting estimate, flagged",
+    ),
+    (
+        // Charcoal lumps (pyrolysed wood, 75-90 % fixed carbon, research
+        // §1.1: ~30 MJ/kg as fuel - the energy itself is booked by the fuel
+        // chemistry, not here). Kind Rock: no carbon kind exists, and the
+        // hand row sets the precedent for the nearest kind; behaviour here
+        // is brittle crushing. Lump apparent density 350 kg/m³ (bed packing
+        // voids are geometry, not material), E 0.5 GPa with G 0.2 GPa
+        // (porous carbon, nu 0.25), tensile/bending 2 MPa, compressive
+        // 5 MPa, hardness 50 MPa: weak-lump estimates (flagged) inside the
+        // order a charcoal piece crushes in the hand. Thermal: k 0.15
+        // W/(m·K), c_p 1000 J/(kg·K) (between wood and graphite), expansion
+        // 4e-6/K, resistivity 0.1 ohm·m (all estimates); blackbody surface
+        // (emissivity/absorptivity 0.95); ignites near 350 °C in air.
+        // NOTE for the lead: agent/g3-heat had no charcoal row on its branch
+        // tip when this was written (checked 2026-12-12), so S0 adds it here;
+        // if the heat work wants a different lump grade, change this row.
+        id: "charcoal",
+        name: "Charcoal (lump)",
+        kind: Rock,
+        density: "350 kg/m^3",
+        youngs_modulus: "0.5 GPa",
+        shear_modulus: "0.2 GPa",
+        yield_strength: "2 MPa",
+        ultimate_strength: "2 MPa",
+        compressive_strength: Some("5 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.005,
+        conductivity: "0.15 W/(m·K)",
+        specific_heat: "1000 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "0.1 Ω·m",
+        emissivity: 0.95,
+        absorptivity: 0.95,
+        decomposes: Some("350 °C"),
+        law: (
+            f_t_par: "2 MPa", f_t_perp: "2 MPa", f_c_par: "5 MPa", f_c_perp: "5 MPa",
+            f_m_par: "2 MPa", f_v: "1 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "20 J/m^2", g_cross: "20 J/m^2", g_shear: "20 J/m^2",
+            r_par: "20 J/m^2", r_perp: "20 J/m^2", tau_par: "1 MPa", tau_perp: "1 MPa",
+            hardness: "50 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.1,
+        ),
+        sources: "Estimates flagged: lump density/strength class values for wood charcoal (75-90 % C, research S1.1); thermal constants between wood and graphite handbooks",
+    ),
+    (
+        // Fired clay (grog-tempered earthenware: crucibles, moulds, kiln
+        // furniture; research §1.6). Density 1900 kg/m³ (fired brick class),
+        // E 20 GPa, G 8 GPa (nu 0.25), tensile/bending 10 MPa, compressive
+        // 40 MPa, hardness 1.0 GPa (all flagged estimates inside the fired
+        // earthenware bands: E 10-30 GPa, tensile 5-15, compressive 20-60
+        // MPa). Thermal: k 0.8 W/(m·K) (brick band 0.6-1.0), c_p 850
+        // J/(kg·K), expansion 7e-6/K (the thermal-shock number), dry
+        // resistivity 1e8 ohm·m. It has no melting point here: slag/flux
+        // attack softens common earthenware near 1150 °C (decomposes entry,
+        // estimate; graphite/grog crucibles run hotter - a later grade row,
+        // see future-improvements). Fracture energy 30 J/m^2 (K_Ic ~1
+        // MPa.sqrt(m) at E 20 GPa); sawing/boring 300 MJ/m^3 brick-class
+        // estimates.
+        id: "fired_clay",
+        name: "Fired clay (earthenware)",
+        kind: Rock,
+        density: "1900 kg/m^3",
+        youngs_modulus: "20 GPa",
+        shear_modulus: "8 GPa",
+        yield_strength: "10 MPa",
+        ultimate_strength: "10 MPa",
+        compressive_strength: Some("40 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.005,
+        conductivity: "0.8 W/(m·K)",
+        specific_heat: "850 J/(kg·K)",
+        expansion: "7e-6 K^-1",
+        resistivity: "1e8 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.6,
+        decomposes: Some("1150 °C"),
+        law: (
+            f_t_par: "10 MPa", f_t_perp: "10 MPa", f_c_par: "40 MPa", f_c_perp: "40 MPa",
+            f_m_par: "10 MPa", f_v: "5 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "30 J/m^2", g_cross: "30 J/m^2", g_shear: "30 J/m^2",
+            r_par: "30 J/m^2", r_perp: "30 J/m^2", tau_par: "5 MPa", tau_perp: "5 MPa",
+            hardness: "1.0 GPa", u_saw: "300 MJ/m^3", u_bore: "300 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.25,
+        ),
+        sources: "Estimates flagged: fired earthenware/brick class bands (density, modulus, strength, conductivity of fireclay and brick handbooks); flux-softening temperature estimate, research S1.6",
+    ),
+    (
+        // Solidified fayalite slag (the glass the bloomery/crucible leaves:
+        // fayalite-wüstite melt frozen, research §1.4.3). Density 3600 kg/m³
+        // (solid slag band 3.5-4.0 g/cm³; pure fayalite crystal is 4390).
+        // Silicate-glass mechanics like the glass row, weaker: E 60 GPa,
+        // G 25 GPa (nu 0.2), tensile 20 MPa, compressive 200 MPa, hardness
+        // 5 GPa, fracture energy 15 J/m^2 (glass class, flagged estimates).
+        // Melting: solidus 1150 °C (wüstite-bearing slag runs below pure
+        // fayalite), liquidus 1205 °C (fayalite melting point), latent
+        // 400 kJ/kg (pure fayalite 85 kJ/mol = 417 kJ/kg from the species
+        // row, rounded for the impure slag; estimate). Thermal: k 1.2
+        // W/(m·K), c_p 900 J/(kg·K) solid slag order, expansion 9e-6/K,
+        // solid resistivity 1e7 ohm·m (the melt conducts ionically; this
+        // scalar is the cold solid's).
+        id: "slag_fayalite",
+        name: "Fayalite slag (solid)",
+        kind: Glass,
+        density: "3600 kg/m^3",
+        youngs_modulus: "60 GPa",
+        shear_modulus: "25 GPa",
+        yield_strength: "20 MPa",
+        ultimate_strength: "20 MPa",
+        compressive_strength: Some("200 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.005,
+        conductivity: "1.2 W/(m·K)",
+        specific_heat: "900 J/(kg·K)",
+        expansion: "9e-6 K^-1",
+        resistivity: "1e7 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.85,
+        melting: Some(("1150 °C", "1205 °C", "400 kJ/kg")),
+        law: (
+            f_t_par: "20 MPa", f_t_perp: "20 MPa", f_c_par: "200 MPa", f_c_perp: "200 MPa",
+            f_m_par: "20 MPa", f_v: "10 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "15 J/m^2", g_cross: "15 J/m^2", g_shear: "15 J/m^2",
+            r_par: "15 J/m^2", r_perp: "15 J/m^2", tau_par: "10 MPa", tau_perp: "10 MPa",
+            hardness: "5 GPa", u_saw: "250 MJ/m^3", u_bore: "250 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
+        sources: "Bloomery slag class values via docs/research/g3-metal-casting.md S1.4.3 (density band, fayalite melting point); glass-family mechanics estimates, flagged; latent from the fayalite species row",
+    ),
 ]

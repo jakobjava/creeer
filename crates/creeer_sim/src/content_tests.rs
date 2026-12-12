@@ -29,10 +29,11 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     assert!(report.warnings.iter().any(|w| w.contains("SnS(cr)")));
     assert!(report.warnings.iter().any(|w| w.contains("ALN(L)")));
     let count = |kind| report.counts.iter().find(|(k, _)| *k == kind).map(|c| c.1);
-    assert_eq!(count("species"), Some(1798));
-    // 16: oak_green (oak's own row), hand (bare-hand surface as data) and
-    // steel_hardened (W3-4: the catalogue tools' head steel).
-    assert_eq!(count("materials"), Some(16));
+    // 1798 NASA rows + the 3 G3.2 S0 estimate species (malachite, fayalite
+    // solid/liquid).
+    assert_eq!(count("species"), Some(1801));
+    // 22: 16 (oak_green, hand, steel_hardened) + the six G3.2 S0 rows.
+    assert_eq!(count("materials"), Some(22));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
@@ -66,15 +67,16 @@ fn the_example_mod_replaces_adds_and_validates() {
     assert!(report.ok(), "{:#?}", report.errors);
     assert_ne!(data.hash(), Data::base().hash());
     let materials = MaterialTable::from_data(&data).unwrap();
-    // 16 base rows + the example's basalt (its granite and oak replace in place;
-    // steel_hardened, W3-4, sits at 2, after steel_s235).
-    assert_eq!(materials.all().len(), 17);
+    // 22 base rows + the example's basalt (its granite and oak replace in place;
+    // steel_hardened, W3-4, sits at 2, after steel_s235; the six G3.2 S0 rows
+    // sit at 16..22, before the example's addition).
+    assert_eq!(materials.all().len(), 23);
     // Replaced in place (same position), new ones after.
     let granite = materials.get("granite").unwrap();
     assert!((granite.youngs_modulus.at(20.0) - 60e9).abs() < 1.0);
     assert_eq!(materials.all()[9].id, "granite");
     assert_eq!(materials.all()[14].id, "oak_green");
-    assert_eq!(materials.all()[16].id, "basalt");
+    assert_eq!(materials.all()[22].id, "basalt");
     // A new rock goes after the base's, so the base's rocks keep their terrain ids.
     let base_rocks = RockTable::from_data(&Data::base()).unwrap();
     let rocks = RockTable::from_data(&data).unwrap();

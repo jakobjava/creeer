@@ -115,12 +115,18 @@ fn mech_showcase_spins_wind_stations_hoists_on_left_click_and_runs_saw() {
         .structure
         .position[0]
         .dot(up);
-    w.apply_mech(
-        &MechCommand::Crank { crank: 8, dir: 1 },
-        Some(creeer_net::entity::EntityId(999)),
-    )
-    .expect("crank command applied");
+    // A real player standing at the crank (hands within reach of it).
+    let crank_pos = view.parts.iter().find(|p| p.id == 8).unwrap().pos;
+    let feet = crank_pos - up * 1.4;
+    let turner = w.add_body(
+        creeer_sim::character::body(feet, feet.normalize(), 1.0 / 60.0),
+        Some("ada".into()),
+    );
+    w.apply_mech(&MechCommand::Crank { crank: 8, dir: 1 }, Some(turner))
+        .expect("crank command applied");
+    let idle = creeer_net::message::AvatarInput::default();
     for _ in 0..160 {
+        w.steer(turner, &idle);
         w.step();
     }
     let end_h = w.world.bodies[w.index(block_id).unwrap()]

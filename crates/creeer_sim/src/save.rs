@@ -1,5 +1,12 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 25** (fix-mech): as 24, plus each `MECH` element's drivetrain state
+//! trailing the section (twist/grip/carried/flow by element key; older `MECH`
+//! sections end at the revision), each belt's loop length in its record (older
+//! belts size from the restored span), and each entity host's mount node index
+//! (older mounts bolt to node 0). This branch first took 22, then 24 above g3's
+//! 23 at the 8aff694 merge; g3's W3-10 then took 24 for part solids, so the
+//! mech gates are `>= 25` and g3 v22–v24 saves read with the old `MECH` record.
 //! **Version 24** (W3-10 `beam-cut`): as 23, plus `SOLI` trails each built
 //! structure's part solids (their current shapes, element lists and virgin
 //! profiles, ADR-0046 addendum), so a notched built member comes back with
@@ -74,9 +81,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes. (22 on g3: W3-4's `WorkingEnd::Point` item tag;
-/// 23 here: cylinder statics and unified anchors on top of it — see the header.)
-pub const VERSION: u32 = 24;
+/// The version this game writes (25: mech state/node/belt length on g3's 24; see header).
+pub const VERSION: u32 = 25;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -283,7 +289,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
-    let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
+    let mech = mech_sec.map_or_else(
+        || Ok(SavedMech::default()),
+        |bytes| mech::mech_from(bytes, version),
+    )?;
     let solids = match soli {
         Some(b) => solids::solids_from(b, version),
         None => Ok(SavedSolids::default()),
@@ -337,3 +346,5 @@ mod v19_tests;
 mod v23_tests;
 #[cfg(test)]
 mod v24_tests;
+#[cfg(test)]
+mod v25_tests;
