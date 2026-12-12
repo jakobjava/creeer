@@ -167,7 +167,16 @@ impl ServerWorld {
                 Dust::HeapAt(at) => self.lay_sawdust(&mat, density, removed_mass, at),
                 Dust::Scatter => {
                     let hit_world = pos + turn * hit.point;
-                    self.lay_wood_chips(&mat, density, removed_mass, hit_world);
+                    self.lay_bulk(
+                        &mat,
+                        density,
+                        removed_mass,
+                        hit_world,
+                        0.03,
+                        0.35,
+                        2700.0,
+                        0.0,
+                    );
                 }
             }
         }
