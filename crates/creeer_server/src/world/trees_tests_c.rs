@@ -4,9 +4,103 @@
 use super::trees_tests::{
     axehand, push_stem_down, put, stand, strike_until, tree_is_down, wait,
 };
-use super::trees_tests_b::{laid_mass, strike_at, surface_point, tree_ledger};
+use super::trees_tests_b::{laid_mass, surface_point, tree_ledger};
 use super::*;
 use creeer_net::message::Target;
+
+/// Hand-to-target distance (m) as the reach law measures it (hands from her centre).
+fn hands_dist(w: &ServerWorld, ada: EntityId, at: DVec3) -> f64 {
+    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    (at - creeer_sim::reach::hands(centre, centre.normalize())).length()
+}
+
+/// The ledger's parts (stump, solid bodies, bond foliage, laid loose), kg.
+fn ledger_parts(w: &ServerWorld, tree_id: u64) -> [f64; 4] {
+    [
+        w.solids.standing.get(&tree_id).map_or(0.0, |s| s.mass()),
+        w.solids.bodies.values().map(|s| s.mass()).sum(),
+        w.solids.bonds.iter().map(|b| b.foliage_kg).sum(),
+        w.items.laid.values().map(|(item, ..)| item.mass()).sum(),
+    ]
+}
+
+fn print_ledger(tag: &str, w: &ServerWorld, tree_id: u64) {
+    let p = ledger_parts(w, tree_id);
+    eprintln!(
+        "LEDGERDBG {tag}: stump {:.6} bodies {:.6} foliage {:.6} laid {:.6} total {:.6}",
+        p[0],
+        p[1],
+        p[2],
+        p[3],
+        p.iter().sum::<f64>()
+    );
+}
+
+/// Stages ada ONCE for a target at `at_local` on `id`: a fixed horizontal side
+/// (tried in order of closeness to `prefer`), 1.0 m out from the aimed surface
+/// point, keeping the first side where she stands still, upright and in reach
+/// after settling — a side under the crown or down a steep face ejects or
+/// slides her (measured: 45 m in 200 blows when the side was blind).
+fn stage_at(
+    w: &mut ServerWorld,
+    ada: EntityId,
+    axe: &mut EntityId,
+    id: EntityId,
+    at_local: DVec3,
+    prefer: DVec3,
+) -> DVec3 {
+    let pose = |w: &ServerWorld| {
+        let s = &w.world.bodies[w.index(id).expect("target a body")].structure;
+        (s.position[0], s.orientation[0])
+    };
+    let (pos, turn) = pose(w);
+    let axis0 = pos + turn * at_local;
+    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(axis0.normalize());
+    let mut dirs: Vec<DVec3> = (0..8)
+        .map(|k| {
+            #[allow(clippy::cast_precision_loss)]
+            let a = k as f64 * std::f64::consts::FRAC_PI_4;
+            (east * a.cos() + north * a.sin())
+                .reject_from(axis0.normalize())
+                .normalize_or(east)
+        })
+        .collect();
+    dirs.sort_by(|a, b| b.dot(prefer).total_cmp(&a.dot(prefer)));
+    for dir in dirs {
+        let (pos, turn) = pose(w);
+        let at = surface_point(w, id, pos + turn * at_local, dir);
+        let feet = w.ground_under(at + dir * 1.0);
+        put(w, ada, feet);
+        wait(w, ada, 25);
+        *axe = retake_axe(w, ada, *axe);
+        let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let drift = (centre - feet).reject_from(feet.normalize()).length();
+        let d = hands_dist(w, ada, at);
+        let fallen = w.person(ada).is_some_and(|p| p.fallen());
+        eprintln!(
+            "CUTDBG stage id {id:?} hands {d:.2} drift {drift:.2} fallen {fallen}"
+        );
+        if drift < 0.6 && !fallen && d < 2.2 {
+            return dir;
+        }
+    }
+    panic!("no side to stand at for {id:?} (every side ejected her or was out of reach)");
+}
+
+/// Takes the axe up again if a blow tore it loose (she does not move).
+fn retake_axe(w: &mut ServerWorld, ada: EntityId, axe: EntityId) -> EntityId {
+    if w.carried(ada) != Some(axe)
+        && let Some(item) = w.remove_item(axe)
+    {
+        let _ = w.apply(&Command::Drop, Some(ada));
+        w.put_in_hands(ada, item).ok();
+        if let Some(now) = w.carried(ada) {
+            wait(w, ada, 30);
+            return now;
+        }
+    }
+    axe
+}
 
 #[test]
 fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
@@ -183,23 +277,62 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
         let (_, id, local) = best.expect("a bonded branch lying low");
         (id, local)
     };
+    print_ledger("before branch blows", &w, t.id);
+    // Stage her ONCE for this target (see `stage_at`): fixed side, 1.0 m out
+    // from the aimed surface point, never re-derived from her body per blow.
+    let outward = {
+        let i = w.index(branch_id).expect("the branch a body");
+        let s = &w.world.bodies[i].structure;
+        let axis_point = s.position[0] + s.orientation[0] * at_local;
+        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        (me - axis_point)
+            .reject_from(axis_point.normalize())
+            .normalize_or(DVec3::X)
+    };
+    let outward = stage_at(&mut w, ada, &mut axe, branch_id, at_local, outward);
     let mut parted = false;
-    for _ in 0..160 {
+    for blow in 0..160 {
+        axe = retake_axe(&mut w, ada, axe);
         let Some(i) = w.index(branch_id) else { break };
         let (pos, turn) = {
             let s = &w.world.bodies[i].structure;
             (s.position[0], s.orientation[0])
         };
         let axis_point = pos + turn * at_local;
-        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        let outward = (me - axis_point)
-            .reject_from(axis_point.normalize())
-            .normalize_or(DVec3::X);
         let at = surface_point(&w, branch_id, axis_point, outward);
-        if !strike_at(&mut w, ada, axe, branch_id, at, 0.9) {
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        let res = w.apply(
+            &Command::Strike {
+                target: Target {
+                    body: Some(branch_id),
+                    at,
+                    seen: now,
+                },
+                started: now,
+            },
+            Some(ada),
+        );
+        let verdict = match &res {
+            Ok(()) => "accepted".to_owned(),
+            Err(e) => format!("REJECTED {e}"),
+        };
+        eprintln!(
+            "CUTDBG branch blow {} hands {:.3} {verdict}",
+            blow + 1,
+            hands_dist(&w, ada, at)
+        );
+        if res.is_err() {
+            wait(&mut w, ada, 30);
             continue;
         }
         wait(&mut w, ada, 120);
+        let notes = w.take_notes();
+        let drift = ledger_parts(&w, t.id).iter().sum::<f64>() - before;
+        if drift.abs() > 1e-6 * before {
+            print_ledger(&format!("branch blow {} DRIFT", blow + 1), &w, t.id);
+            eprintln!("CUTDBG branch notes {notes:?}");
+        }
         if !w.solids.bonds.iter().any(|b| b.branch == branch_id) {
             parted = true;
             break;
@@ -216,67 +349,60 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             .map(|(id, _)| *id)
             .collect()
     };
-    // Strike the stem from where ada stands, at the stem point nearest her (at least
-    // a metre from the butt end): teleporting her into the crown each blow knocks
-    // the axe loose, so she only steps beside the stem when it is out of reach.
-    let mut stem_accepted = 0usize;
-    for blow in 0..200 {
-        if stems_of(&w).len() >= 2 {
-            break;
-        }
-        let Some(stem_id) = stems_of(&w).into_iter().next() else {
-            break;
-        };
-        if w.carried(ada) != Some(axe)
-            && let Some(item) = w.remove_item(axe)
-        {
-            // The crown tore the axe loose: take it up again.
-            let _ = w.apply(&Command::Drop, Some(ada));
-            w.put_in_hands(ada, item).ok();
-            if let Some(now) = w.carried(ada) {
-                axe = now;
-            }
-            wait(&mut w, ada, 30);
-        }
+    // Stage her ONCE for the stem too: the mid point nearest her now (at least
+    // a metre from the butt end), a fixed outward side from that point, and
+    // 1.0 m of stand-off from its surface point — the loop never re-derives
+    // either from her body.
+    let stem_id = stems_of(&w).into_iter().next().expect("the stem a solid");
+    // The lowest mid point (1 m from either end of the pith arc): where she
+    // can stand at ground level beside it, as for the branch above.
+    let mid = {
         let solid = w.solids.bodies[&stem_id].clone();
         let (pos, turn) = {
             let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
             (s.position[0], s.orientation[0])
         };
+        let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
+        let (mut best, mut acc) = (f64::INFINITY, 0.0);
+        let mut point = solid.pith[0];
+        for p in solid.pith.windows(2) {
+            acc += (p[1] - p[0]).length();
+            if !(1.0..arc - 1.0).contains(&acc) {
+                continue;
+            }
+            let world = pos + turn * p[1];
+            let height = (world - w.ground_under(world)).dot(world.normalize());
+            if height < best {
+                best = height;
+                point = p[1];
+            }
+        }
+        point
+    };
+    let stem_outward = {
+        let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
+        let axis_point = s.position[0] + s.orientation[0] * mid;
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        let butt_z = solid.pith.first().map_or(0.0, |p| p.z);
-        let Some(mid) = solid
-            .pith
-            .iter()
-            .filter(|p| p.z > butt_z + 1.0 && p.length() <= 6.0)
-            .min_by(|a, b| {
-                let da = (pos + turn * **a - me).length_squared();
-                let db = (pos + turn * **b - me).length_squared();
-                da.total_cmp(&db)
-            })
-            .copied()
-        else {
+        (me - axis_point)
+            .reject_from(axis_point.normalize())
+            .normalize_or(DVec3::X)
+    };
+    let stem_outward = stage_at(&mut w, ada, &mut axe, stem_id, mid, stem_outward);
+    for blow in 0..200 {
+        if stems_of(&w).len() >= 2 {
             break;
+        }
+        axe = retake_axe(&mut w, ada, axe);
+        let Some(i) = w.index(stem_id) else { break };
+        let (pos, turn) = {
+            let s = &w.world.bodies[i].structure;
+            (s.position[0], s.orientation[0])
         };
         let axis_point = pos + turn * mid;
-        // Step towards the stem from outside the crown (teleporting beside it knocks
-        // her down and tears the axe loose; stepping in from the edge does not).
-        if (axis_point - me).length() > 2.3 {
-            let toward = (axis_point - me)
-                .reject_from(me.normalize())
-                .normalize_or(DVec3::X);
-            let feet = w.ground_under(me + toward * 1.2);
-            put(&mut w, ada, feet);
-            wait(&mut w, ada, 10);
-            continue;
-        }
-        let outward = (me - axis_point)
-            .reject_from(axis_point.normalize())
-            .normalize_or(DVec3::X);
-        let at = surface_point(&w, stem_id, axis_point, outward);
+        let at = surface_point(&w, stem_id, axis_point, stem_outward);
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
-        if let Err(e) = w.apply(
+        let res = w.apply(
             &Command::Strike {
                 target: Target {
                     body: Some(stem_id),
@@ -286,27 +412,28 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
                 started: now,
             },
             Some(ada),
-        ) {
-            eprintln!(
-                "STEMDBG rejected: {e} (dist {:.2}, ada-node {:.2})",
-                (axis_point - me).length(),
-                (me - pos).length()
-            );
+        );
+        let verdict = match &res {
+            Ok(()) => "accepted".to_owned(),
+            Err(e) => format!("REJECTED {e}"),
+        };
+        eprintln!(
+            "CUTDBG stem blow {} hands {:.3} {verdict} ada {:?} stemorg {:?}",
+            blow + 1,
+            hands_dist(&w, ada, at),
+            w.world.bodies[w.index(ada).unwrap()].structure.position[0],
+            w.world.bodies[i].structure.position[0]
+        );
+        if res.is_err() {
+            wait(&mut w, ada, 30);
             continue;
         }
-        stem_accepted += 1;
         wait(&mut w, ada, 120);
-        if blow % 20 == 19 {
-            println!(
-                "STEMDBG blow {} accepted {} stem_mass {:.3} notes {:?}",
-                blow + 1,
-                stem_accepted,
-                w.solids
-                    .bodies
-                    .get(&stem_id)
-                    .map_or(-1.0, |s| s.mass()),
-                w.take_notes()
-            );
+        let notes = w.take_notes();
+        let drift = ledger_parts(&w, t.id).iter().sum::<f64>() - before;
+        if drift.abs() > 1e-6 * before {
+            print_ledger(&format!("stem blow {} DRIFT", blow + 1), &w, t.id);
+            eprintln!("CUTDBG stem notes {notes:?}");
         }
     }
     assert!(

@@ -38,10 +38,15 @@ impl ServerWorld {
         if !avatars.is_empty() {
             for (body, id) in self.world.bodies.iter().zip(&self.ids) {
                 let s = &body.structure;
-                let close = (s.position.iter()).any(|p| {
-                    avatars
-                        .iter()
-                        .any(|a| (*p - *a).length_squared() <= KEPT * KEPT)
+                // Near means a shape's surface is near, not only its origin: a
+                // long stem's far end is metres from its centre, and a player
+                // standing there with the end in reach must still have its
+                // poses kept (`reached` refuses otherwise, however honest the
+                // aim — measured on a felled stem, W3-7 piece-by-piece test).
+                let close = body.shapes.iter().any(|(node, shape)| {
+                    let p = s.position[*node];
+                    let keep = KEPT + shape.bounding_radius();
+                    avatars.iter().any(|a| (*a - p).length_squared() <= keep * keep)
                 });
                 if close {
                     let nodes = s
