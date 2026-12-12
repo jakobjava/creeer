@@ -129,10 +129,10 @@ fn a_hammerstones_blow_takes_a_flake_off_a_chert_core_and_loses_no_mass() {
     let hammer = lump("basalt", 2900.0, DVec3::new(0.10, 0.08, 0.06));
     w.put_in_hands(ada, hammer).unwrap();
     wait(&mut w, ada, 60);
-    // Conservation is measured from the promoted solid: promoting a
-    // piece to its lump cells re-measures its volume (the faceted lump
-    // against the ellipsoid form), a jump that precedes any chip.
-    let promoted = w.ensure_solid(core).expect("the core promotes").0.mass();
+    // Conservation is against the struck stone itself (LAWS 3): the piece
+    // laying there before the blow, mass as a piece. Promotion to a solid
+    // is the same matter re-shown, not new matter.
+    let struck = w.items.bodies[&core].mass();
     strike(&mut w, ada, core);
     assert!(w.index(core).is_some(), "the core survives the blow");
     assert!(w.solids.bodies.contains_key(&core), "as a solid now");
@@ -145,8 +145,9 @@ fn a_hammerstones_blow_takes_a_flake_off_a_chert_core_and_loses_no_mass() {
     );
     let kept = w.solids.bodies[&core].mass() + flake_mass;
     assert!(
-        (kept - promoted).abs() < 1e-9 * promoted,
-        "flake + core kept: {kept} against promoted {promoted}"
+        (kept - struck).abs() < 1e-9,
+        "flake + core kept: {kept} against struck {struck} (diff {:.3} kg)",
+        kept - struck
     );
     // Both keep an edge as pieces: the flake keen, the core steep.
     let keen = solid_edge(&w, flake_id).expect("the flake's edge");
@@ -235,10 +236,9 @@ fn a_made_axe_whose_binding_gives_comes_apart() {
     let parts = made.parts.len() + made.bindings.len();
     w.put_in_hands(ada, Item::Made(Box::new(made))).unwrap();
     wait(&mut w, ada, 60);
-    // The expected total accounts promotion's re-measurement of the
-    // crate (faceted lump cells against the ellipsoid form).
-    let promoted = w.ensure_solid(crate_).expect("the crate promotes").0.mass();
-    let total = items_mass(&w, ada) - w.items.bodies[&crate_].mass() + promoted;
+    // Against the crate as struck (a lump piece): promoting it to a solid
+    // on the blow must not re-measure it.
+    let total = items_mass(&w, ada);
     strike(&mut w, ada, crate_);
     assert!(w.carried(ada).is_none(), "it fell apart in the hands");
     assert!(!w.items.bodies.values().any(|i| matches!(i, Item::Made(_))));

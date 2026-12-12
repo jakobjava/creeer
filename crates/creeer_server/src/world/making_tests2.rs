@@ -19,7 +19,7 @@ fn a_hammerstones_blow_crumbles_granite_to_grit_and_loses_no_mass() {
     let hammer = lump("basalt", 2900.0, DVec3::new(0.10, 0.08, 0.06));
     w.put_in_hands(ada, hammer).unwrap();
     wait(&mut w, ada, 60);
-    let promoted = w.ensure_solid(core).expect("the core promotes").0.mass();
+    let struck = w.items.bodies[&core].mass();
     strike(&mut w, ada, core);
     assert!(w.solids.bodies.contains_key(&core), "the core survives");
     assert!(
@@ -35,8 +35,9 @@ fn a_hammerstones_blow_crumbles_granite_to_grit_and_loses_no_mass() {
     assert!((0.001..=0.100).contains(&grit), "grit of {grit} kg");
     let kept = w.solids.bodies[&core].mass() + grit;
     assert!(
-        (kept - promoted).abs() < 1e-9 * promoted,
-        "grit + core kept: {kept} against promoted {promoted}"
+        (kept - struck).abs() < 1e-9,
+        "grit + core kept: {kept} against struck {struck} (diff {:.3} kg)",
+        kept - struck
     );
     // Coarse grains hold no margin: the crumbled core keeps no edge.
     assert!(
@@ -97,7 +98,7 @@ fn repeated_blows_work_one_face_of_the_core() {
     let hammer = lump("basalt", 2900.0, DVec3::new(0.10, 0.08, 0.06));
     w.put_in_hands(ada, hammer).unwrap();
     wait(&mut w, ada, 60);
-    let promoted = w.ensure_solid(core).expect("the core promotes").0.mass();
+    let struck = w.items.bodies[&core].mass();
     // Bob joins and takes the core in his hands: both stand steered
     // (an unsteered avatar topples).
     let bob = w.avatar_of("bob");
@@ -158,9 +159,9 @@ fn repeated_blows_work_one_face_of_the_core() {
         d3 - d1
     );
     let after = w.solids.bodies[&core].mass();
-    // Measured on the promoted solid: 1.3% over three blows (the band
-    // is the former piece-mass band rescaled by promotion's volume).
-    let lost = (promoted - after) / promoted;
+    // Against the struck stone: flakes/grit go to the ground, so the core
+    // alone loses their mass over three blows.
+    let lost = (struck - after) / struck;
     assert!(
         (0.005..=0.20).contains(&lost),
         "three blows took {lost:.0}% of the core"
