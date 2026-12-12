@@ -111,3 +111,73 @@ Findings, honestly:
 - **Threaded clamps and a face vice** remain out of the fastener set
   (research §1.5), as are round bored dog holes (the slot between slabs
   is the hole, per the shared contract).
+
+## Addendum (fix round 1, 2026-12-12/13): one geometry path, honest asserts
+
+Merged `g3` (42 commits) first, append-only kit intact. Post-merge baseline
+re-measured on this branch: east 287 N, lift 131 N, 1-tap release, proof
+0.899 m with 99 → 99 elements, contract 0.899 m / 1.298 × 0.560 m / gaps
+21–22 mm — all unchanged by the merge (the merge touched mech/save only).
+The baseline run itself was queue-killed twice (`target/agent-tmp/merge-test.log`);
+numbers above are from the final green suite run on the merged tree.
+
+- **One bench geometry path (review #1, LAWS 12).** `bench::layout()` is now
+  the single geometry `parts()` and `folio()` derive from, and cog staging
+  places kit timbers from `parts()` and fastens in `fastenings()` order
+  (merge into the root structure or loop within it), deleting the hand-copied
+  literals. `fastenings()` takes hook nails separately and slab–bearer laws
+  use member least dimensions like the server's `joint_law`, so its laws are
+  the staged joints' laws. Test-first (commit `a38ee5c3`, red by construction:
+  law thicknesses disagreed and nothing called `parts()`/`fastenings()`),
+  then refactor. The contract test now asserts folio == `parts()`
+  member-for-member, an assembled statics proof (102 kg, sink 0.3 mm), and
+  staged-vs-assembled mass (49.43 kg) and joint withdrawals (30 joints).
+  Element counts are not compared (99 staged vs assembled stations — node
+  splitting, not physics).
+- **Settle sensitivity (measured, rejected variants).** The refactored
+  construction initially settled differently: east ejected at 49 N.
+  Bisected to direction normalization (world-space normalize differs by
+  1 ulp from the basis vectors) and fasten-point placement (on-axis vs
+  interface/stretcher-end points insert nodes on a different solver path).
+  Restoring round-0-equivalent construction (local normalization, interface
+  points) restored the baseline exactly (east 287 N, south 287 N, lift
+  131 N). Raising the lean to 15° also held east (281 N) but broke south —
+  measured and rejected; the lean stays 12° and no number moved.
+- **Push tests assert slip only, not bench integrity (review #2).** East and
+  south pushes record the blank's slip force; bench integrity under
+  sustained cap pull is *not* asserted and does not hold: author runs split
+  the bench east (26 bodies) and south (11 bodies, 77/99 elements left) in
+  0.7–1.4 s ticks; the reviewer's run measured the same family (east 0
+  elements left / 26 bodies, south 77/99). Recorded as a known
+  structure/contact solver deferral (ADR-0039 family;
+  `docs/future-improvements.md`, Solvers and performance). The proof test
+  keeps its 99 → 99 assert and passes.
+- **South ≥200 N is not claimed (review #3).** A free 49.5 kg bench tips
+  south quasi-statically at 485 N × 0.245 m / 0.94 m ≈ 126 N; the measured
+  287 N is transient at the hands' cap before joints fail in the spike
+  tick. The ≥150 N assert stands on the first-principles reason above
+  (above the 20–80 N working forces, at the bench's own limit); heavier or
+  wider variants were measured and rejected in round 0 (settle explosions).
+  The track lead accepts this recorded finding.
+- **Deferred, explicitly:** worst loaded ticks (review run: tap 542 ms,
+  east 743 ms, south 1272 ms, proof 811 ms; this round: east 529 ms,
+  south 946 ms, lift 272 ms, tap ~640 ms, proof 50 ms, idle 34 ms/60 under
+  parallel load — all far over the 5 ms budget, solver-family cost,
+  tgs off-limits here; re-measure only, no fix attempted);
+  `hook_bar` unreachable in play (needs a forge path, G3.2 heat/bend, and
+  any new player action needs the user's approval, LAWS 6 — kit bars stay
+  inert in survival until then); `starter_bench` not wired into the client
+  draft UI (draft_ui is owned by the running g3-pen task; wire in a
+  follow-up after g3-pen merges); `--play-bench cog` not visually verified
+  (headless rerun after the merge only — the lead eyeballs the frame; no
+  screenshot-level claim is made here); round-0 tests were committed after
+  the implementation (review #12) — this round is test-first per item
+  (Item 1 test commit precedes its refactor; Items 2–5 are assert/comment/
+  guidance fixes committed with their test changes).
+- **Kit holdfast dims (review #6)** now have one spec: cog staging bends
+  the kit entries themselves, and the contract test asserts each bar's
+  actual form against the spec sizes (tip included), no longer deriving
+  an expected length from the entry under test. `hull_centroid`'s copy is
+  deleted in favour of `item_bodies::made_hull` (review #7, visibility
+  widened only), the tap hammer's density comes from the pack
+  (review #8), and the tip comments tell the truth (review #9).

@@ -151,12 +151,13 @@ fn the_blank_is_held_east_and_south_by_hook_and_holdfast() {
 
 /// South into the hook: the batten itself holds (its nails shear at ~1 kN
 /// class), but a free bench tips south first — its weight times half its
-/// stance over the top height (49.5 kg on a 0.245 m half-stance at 0.94 m:
-/// ~125 N quasi-statically, ADR-00XX). Sawing pushes are 20–80 N and
-/// paring 20–50 N (research §1.5), so the hook is asserted well above
-/// real working forces; the measured transient at the hands' cap is
-/// recorded in the push print, before the bench's joints fail in the
-/// spike tick (ADR-00XX findings).
+/// stance over the top height (485 N × 0.245 m / 0.94 m ≈ 126 N
+/// quasi-statically for this 49.5 kg bench, ADR-00XX addendum). Sawing
+/// pushes are 20–80 N and paring 20–50 N (research §1.5), so the hook is
+/// asserted well above real working forces; the 287 N measured is
+/// transient at the hands' cap before bench joints fail in the spike
+/// tick, and sustained ≥200 N south is NOT claimed for this bench
+/// (track lead accepts the recorded finding, review #3).
 #[test]
 fn the_blank_is_held_south_by_the_hook_batten() {
     let (mut w, ada, site) = bench_side();

@@ -68,6 +68,7 @@ Limits that later work already lifted are not listed. Examples: members that cou
 
 | **A made item is one convex hull** (G3.1 phase 2 bench): an L-shaped tool's body fills its notch (the holdfast's hull diagonal is real geometry its placement must reckon with, ADR-00XX). Per-part shapes on a rigid made body would tell as `Kind::Structure` with no members (invisible) today | Multi-shape rigid bodies on the wire (`Kind::Body` carries one shape): a protocol change, taken with the draw/prediction paths for held and lying made things | R | Medium | ADR-00XX (bench holding) |
 | **Forging a hooked bar by hand** (G3.1 phase 2 bench): the holdfast's bars are kit pieces and `making::hook_bar` joins them, but no player action heats and bends steel yet | G3.2 metalwork (heat, hammering at the forge): the bend becomes a player's strikes on a hot bar, held by the steel's hot strength | R | Medium | ADR-00XX (bench holding) |
+| **`starter_bench` in the draft UI** (G3.1 phase 2 bench): the Workbench folio exists in `creeer_building` but no client menu loads it, so the bench is not yet buildable from the folio in play | `draft_ui` is owned by the running g3-pen task; wire a third starter entry (`bars.rs`) in a follow-up after g3-pen merges, so the two tasks do not edit the same files | R | Small | ADR-00XX addendum (bench holding) |
 
 ### Editable solids (the compound-convex engine, ADR-0046/0048)
 
