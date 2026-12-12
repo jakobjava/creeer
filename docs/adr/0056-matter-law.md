@@ -235,3 +235,69 @@ data-carrying types every later wave row (W3-2 bonds, W3-4 tools) reads.
   ships data and the reference bronze row they must reproduce, nothing else.
 - `charcoal` is owned here only until the heat work states its own grade:
   `agent/g3-heat` carried no charcoal row at the checked tip (2026-12-12).
+
+## Addendum (2026-12-12): G3.2 metal S1 — the liquid pool as a `Bulk`
+
+- **Status:** Accepted as encoding + facade (branch `agent/g3-metal-pool`,
+  step S1 of `docs/research/g3-metal-casting.md` §4). Save 27, protocol 52
+  (next free on the g3 base at this branch's tip; the lead renumbers at
+  merge). No hot site is wired: nothing melts or pours in play yet.
+- **Prior work:** research §2/§3.1 (the enthalpy method already conserves
+  energy through phase change; Vintage Story's temperature gating taken,
+  its GUI/nugget/timer forms rejected) and §3.2 (element-mole pool over a
+  solution model). User decisions: no prebuilt metal parts — a pool is
+  ordinary matter recognised from what it is; real-time physics only.
+- **Decision:** a pool is a `Bulk`, never a new item kind.
+  - `Bulk.phase_fraction_solid: f64` (1 = all solid) trails the item codec
+    at save 27 / protocol 52. Decoders of older saves (and the versioned
+    `ITEM` reader) take 1.0: nothing before the pool was molten. The field
+    is version-gated, not end-of-stream detected: a bulk nested inside a
+    piece has no stream end of its own, so only the save version tells a
+    reader whether the trailing eight bytes are there.
+  - `Bulk::merge` mass-weights the phase like mass, species and heat;
+    `Bulk::split` carries it unchanged (same matter, same share).
+    `Bulk::of` (already present from the fire steps) now sets the phase
+    from the material's own melting curve at the given temperature.
+  - `LiquidPool` (`crates/creeer_sim/src/items/pool.rs`) is a facade over
+    a bulk wherever the bulk already lives (a container piece's contents):
+    element kilograms from the composition, and enthalpy ↔ temperature
+    through an alloy `creeer_thermal::Enthalpy` built from the
+    composition-weighted rows — specific heats mass-weighted over the union
+    of breakpoints; solidus/liquidus/latent mass-weighted over the rows
+    that melt. One named material therefore carries exactly its row's
+    interval (copper sharp over the thermal model's 1 K pure spread, the
+    reference bronze wide over 830–1000 °C); a mixture of pure rows gets
+    the weighted interval. `Enthalpy::fraction_solid(specific enthalpy)`
+    is the readback: 1 below the interval, 0 above, linear in enthalpy
+    through it (the latent heat is spread evenly, as `at` spreads it).
+  - Pool merge is enthalpy-exact: elements and phase merge as bulks do,
+    then the temperature lands on the merged alloy curve at the summed
+    joules. A pool with an unresolvable constituent still merges
+    (heat-capacity weighted, the ordinary bulk rule) and reports no curve.
+- **Measured and rejected**
+
+| What | Measured | Why not |
+|---|---|---|
+| A new `Item` variant / `MechKind` for the pool; a container reference type | Research S1 struck both: LAWS 1 — a pool *is* a bulk, and its host is wherever the bulk already lives | A second representation of the same matter |
+| End-of-stream detection of the trailing field (`remaining() == 0`) | Bulks nest inside pieces inside stores; the next bytes after a bulk are the next item's tag, indistinguishable from a phase float | Version-gated trailing field, the codec's existing mechanism |
+| Weighted solidus/liquidus as *the* alloy interval for mixed pure rows (e.g. 90 % copper row + 10 % tin row → a sharp melt near 999 °C, where real bronze freezes 830–1000 °C) | The weighted interval loses the mushy range entirely; it is booked as the v1 simplification it is | Kept only as the mixed-rows fallback; a bronze pool starts from the bronze row, and composition→interval curves are S6 data. The wide-range physics S6 needs is not claimed here |
+| Cu–Zn as the made-up alloy | Zinc exists as species (`Zn(cr)`/`Zn(L)`, melting 692.73 K) but has no engineering row: no specific-heat curve or `Melting` in the materials table to weight | Made-up alloy tested as 90/10 copper-row/tin-row (no shipped row is that mixture); an invented-material pool tested on the law-2 pack's `invented_stone` row (melting 1250–1300 °C). A zinc row is a data addition for whoever wants brass |
+
+- **Validation:** pool merge conserves elements and enthalpy (residuals
+  printed in `AGENT_REPORT.md`); a pure copper pool cooled by enthalpy
+  through its 1 K spread reads fraction-solid monotonically 0→1, half
+  solid at the melting point, and reheated by the same joules returns to
+  its temperature within 1e-3 K (the curve solver's own tolerance is far
+  tighter; the test states the looser bound); codec: phase < 1 round-trips
+  exactly bare and nested in a piece, pre-27 bytes read 1.0 and are refused
+  at version 27. `cargo xtask fast` result in `AGENT_REPORT.md`.
+- **What S2/S3/S6 inherit:** S2 hot sites read/write this bulk state
+  (temperature, phase, composition) and nothing else — a site is derived,
+  never saved. S3 reduction products accumulate as element-mass pools
+  (`from_element_masses`, names being material rows; mapping reaction
+  species to those names is S3's, with its data). S6 refines
+  `fraction_solid`'s linear shape and the mixed-rows interval with alloy
+  curve data, and turns a fully solid pool into a born solid; the
+  slag-retention rule, solution thermodynamics and zonal composition stay
+  deferred as the research records. Pool operations are O(#constituents);
+  this slice adds no tick-path work.
