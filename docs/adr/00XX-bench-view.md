@@ -91,13 +91,17 @@
   0.261 mm, max 0.298 mm** (the snapshot pose quantisation, ~0.25 mm), inside
   the 5 mm gate. The client-side seam grid (`bench_camera::tests`) agrees
   exactly (0.000 mm, same transform both sides).
-- **Same inputs, view on/off:** proven at the aim seam plus the accuracy test
-  above, as the brief allows when no replay harness fits: `target` and
-  `target_bench` are one inner function differing only in the eye-remap, and
-  `aimed_now` (the one function every strike/dig/prompt caller uses) picks
-  between them by view state alone, so given the same camera ray both produce
-  the same `Aimed` — the same `Target` is sent and the server judges the same
-  contact. A recorded-play replay of a full bench session is not run (below).
+- **Same inputs, view on/off:** supported at the aim seam plus the accuracy
+  test above, as the brief allows when no replay harness fits — but not
+  literally identical outcomes, and the earlier wording claiming so is
+  withdrawn (REVIEW #4): `target` and `target_bench` are one inner function
+  differing only in the eye-remap, so their results agree exactly when the
+  eye ray is unblocked, and differ exactly when it is blocked — which is the
+  intended bench behaviour (the standing eye's ray meets the bench's near
+  edge where the bench camera's does not; Decision 3). Every caller still
+  goes through the one `aimed_now`, and the server judges whatever `Target`
+  either path sends by the same reach/contact rules. A recorded-play replay
+  of a full bench session is not run (below).
 - **Cost:** the predicate runs once per Take press over the aimed body's
   cells (faces of one solid; the stance tick itself is a map insert/erase and
   one branch in `steer()`), the camera is client-frame only. No per-tick or
