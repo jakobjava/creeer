@@ -119,3 +119,37 @@ aspect ratios. Rejected: scaling the lump at promotion (bounds shrink
 polyhedron cell (bounds overshoot ~3.9 % at the item hull's sampling,
 pole-vertex hit normals, ~60-vertex cells; broke the edge-length and
 weak-blow tests). `cargo xtask fast` passes on the merged tree.
+
+## Fix pass (REVIEW, 2026-12-12): production lines trimmed, −200 not met
+
+Review measured production lines **up** (+244 by `git diff --numstat`
+over non-test `.rs` files since the merge-base `57290238`) against the
+row target −200. This pass deletes/simplifies to **+129** on the same
+measure (`cargo xtask loc --since 57290238` total +619, of which tests
++490: the conservation,
+edge, scene and shape-truth tests); the −200 target is **not met** and
+needs lead acceptance or the future rows below. Deleted or folded
+this pass: `contact_body` merged into the one `work_body` (the cam
+takes `by = None` and skips the hand-only pre-emptions, as before);
+`lay_chip_outcome` inlined at its one caller and the flake built
+directly at its proportions (a lump cell measures its ellipsoid's
+volume, so no unit-lump scaling); the server grain fallback deleted
+— `Densities::law` completes `grain_size` from the geology entry
+where an engineering row is silent; `sim::flake_edge` inlined at its
+one caller (the creative stone axe); the toolmaking scene's
+`solids_near`/`aim_solid` pair merged into one `flake_aim` reusing
+`play::work::aim` (the fallback aim remains only for thin ground
+flakes); the bench knapper's solid strike aims by ray alone (bench
+verified: flakes lying 1, server p99 3.57 ms). (A solved-constant
+lump bevel was tried and reverted: it differs from the Newton root
+by an ulp and the loose-stone settle test's tumbling core is chaotic
+at that scale.) Remaining
+growth is the row's own machinery, each item removable only by a
+named future row: flake spawn + generic gate (`contact_work.rs`),
+paired-holding scene (a second carry), edge derivation (stored edge
+carriage on `SolidBody`), bench solid chase, the cam interim head
+(W3-6 powered contact), chip sizing and the lump-volume bevel fix.
+Review minors 2–4 (perf budget 80 iterations, weak-blow clip dust,
+`piece_of` extent scale) are recorded in
+`docs/future-improvements.md`; minor 5 (cam head) there too; minor 6
+(solo launches) already recorded.
