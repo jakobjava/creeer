@@ -16,6 +16,7 @@ use crate::items::{Assembly, Edge, Form, Item, Part, Piece};
 use crate::solid::{FaceSurface, SolidBody};
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
+use creeer_terrain::geology::rocks::Breaks;
 use std::f64::consts::PI;
 /// A flake's margin's angle (rad, measured flakes' edges 20–45°) and a core's after flaking (60–80°).
 pub const FLAKE_ANGLE: f64 = 30.0 * PI / 180.0;
@@ -108,6 +109,18 @@ pub const BARK: f64 = 0.0015;
 const PEELS_FROM: f64 = 0.006;
 /// Bark on bark and wood, wound and pulled tight: friction.
 const FRICTION: f64 = 0.5;
+
+/// Gives `flake` (a lump of a rock that breaks) the edge a chipped margin leaves: its
+/// length along the flake's long side, as sharp as the rock's grain lets it be. Kept for
+/// the creative stone axe (a kit flake made into a tool by hand); brittle work itself
+/// goes through the generic contact path, not a piece-shrinking rule.
+pub fn flake_edge(flake: &mut Piece, breaks: &Breaks) {
+    flake.edge = Some(Edge {
+        angle: FLAKE_ANGLE,
+        length: flake.form.extents()[0],
+        radius: (0.5 * breaks.grain).max(SHARPEST),
+    });
+}
 
 /// Bark peeled from `branch` (a rod of wood, fresh) as a strip of `bast` (its id and density):
 /// the branch thinner by the strip's mass. None if it is no rod or too thin to peel.

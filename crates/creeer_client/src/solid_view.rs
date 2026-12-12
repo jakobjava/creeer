@@ -77,7 +77,8 @@ impl SolidView {
             let stale = self.entities.get(&id).is_none_or(|c| c.hash != h);
             if stale && let Some(solid) = decode_solid(&sol.spec) {
                 let paint = entity_paint(id, &solid, sol.matter.colour);
-                let cached = build_cached(solid, paint, h, arena);
+                let old = self.entities.get(&id);
+                let cached = build_cached(solid, paint, h, arena, old);
                 self.entities.insert(id, cached);
             }
             let Some(cached) = self.entities.get(&id) else {
@@ -86,7 +87,18 @@ impl SolidView {
             let frame = Frame64::new(pose.position, pose.orientation * cached.to_mesh);
             emit_paint(cached, frame, scene);
         }
-        self.entities.retain(|id, _| live.contains(id));
+        // Gone solids free their meshes (orphaned ids grew the arena without bound).
+        let dead: Vec<EntityId> = self
+            .entities
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        for id in dead {
+            if let Some(cached) = self.entities.remove(&id) {
+                free_cached(arena, &cached);
+            }
+        }
     }
 
     /// Emits carved standing-tree lower trunks (`TreeCut.solid`) in their exact leaned frame.
@@ -102,16 +114,19 @@ impl SolidView {
             if cut.felled || cut.solid.is_empty() {
                 continue;
             }
-            let Some((standing, _)) = trees.find_standing(tree_id) else {
+            // The standing tree alone (no grown `Tree`: this drew every frame beside a
+            // notched tree only to discard the clone — the paint needs the tree's data).
+            let Some((standing, forest)) = trees.standing(tree_id) else {
                 continue;
             };
             live.push(tree_id);
             let h = fnv64(&cut.solid);
-            let species = &trees.forest().species[usize::from(standing.species)];
+            let species = &forest.species[usize::from(standing.species)];
             let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
             if stale && let Some(solid) = decode_solid(&cut.solid) {
                 let paint = standing_paint(species, &standing, &solid);
-                let cached = build_cached(solid, paint, h, arena);
+                let old = self.standing.get(&tree_id);
+                let cached = build_cached(solid, paint, h, arena, old);
                 self.standing.insert(tree_id, cached);
             }
             let Some(cached) = self.standing.get(&tree_id) else {
@@ -122,7 +137,17 @@ impl SolidView {
             let frame = Frame64::new(standing.base, turn * cached.to_mesh);
             emit_paint(cached, frame, scene);
         }
-        self.standing.retain(|id, _| live.contains(id));
+        let dead: Vec<u64> = self
+            .standing
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        for id in dead {
+            if let Some(cached) = self.standing.remove(&id) {
+                free_cached(arena, &cached);
+            }
+        }
     }
 }
 
@@ -148,21 +173,50 @@ fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene) {
     }
 }
 
+/// Builds a solid's meshes into the arena, reusing the previous build's mesh ids where
+/// they exist (a rebuild on every cut replaces in place instead of orphaning the old
+/// meshes in the append-only arena) and freeing any whose paint vanished.
 fn build_cached(
     solid: SolidBody,
     paint: SolidPaint,
     hash: u64,
     arena: &mut MeshArena,
+    old: Option<&CachedSolid>,
 ) -> CachedSolid {
     let (bark_data, cut_data, natural_data, to_mesh) = solid_to_meshes(&solid, &paint);
-    let add = |arena: &mut MeshArena, m: MeshData| (!m.indices.is_empty()).then(|| arena.add(&m));
     CachedSolid {
         hash,
         paint,
-        bark: add(arena, bark_data),
-        cut: add(arena, cut_data),
-        natural: add(arena, natural_data),
+        bark: put_mesh(arena, old.and_then(|o| o.bark), &bark_data),
+        cut: put_mesh(arena, old.and_then(|o| o.cut), &cut_data),
+        natural: put_mesh(arena, old.and_then(|o| o.natural), &natural_data),
         to_mesh,
+    }
+}
+
+/// One mesh of a rebuild: replaced in its old id, freed if the new mesh is empty, added
+/// if the old build had none.
+fn put_mesh(arena: &mut MeshArena, old: Option<MeshId>, mesh: &MeshData) -> Option<MeshId> {
+    if mesh.indices.is_empty() {
+        if let Some(id) = old {
+            arena.remove(id);
+        }
+        None
+    } else {
+        Some(match old {
+            Some(id) => arena.replace(id, mesh),
+            None => arena.add(mesh),
+        })
+    }
+}
+
+/// Frees every mesh a cached solid holds (it left view, or its stem was felled).
+fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
+    for id in [cached.bark, cached.cut, cached.natural]
+        .into_iter()
+        .flatten()
+    {
+        arena.remove(id);
     }
 }
 
@@ -182,7 +236,7 @@ pub(crate) fn standing_paint(
     solid: &SolidBody,
 ) -> SolidPaint {
     let wood = solid.grain.is_some();
-    let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+    let variation = crate::tree_draw::tree_variation(species);
     let bark_material = Material::tree(
         crate::tree_draw::standing_tone(standing.seed),
         1.0,
@@ -194,6 +248,7 @@ pub(crate) fn standing_paint(
         bark_token: token_of_bark(species, wood),
         marks_token: species.tokens.marks.as_deref().and_then(token_index),
         bark_tone: 0.5,
+        open_top: true,
         height: trunk_height_mode(species, standing.dbh, standing.seed),
         cut_token: wood.then(|| token_index(CUT_TOKEN)).flatten(),
         ring_width_m: species.growth.ring_width as f32,
@@ -226,13 +281,13 @@ pub(crate) fn entity_paint(
     if let Some(species) = species {
         let rod_key = (u64::from(id.0) << 20).wrapping_mul(64).wrapping_add(32);
         let (tone, seed) = crate::part_view::tone_seed(rod_key);
-        #[allow(clippy::cast_possible_truncation)]
-        let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+        let variation = crate::tree_draw::tree_variation(species);
         let (_, plain_inner) = plain_paints(matter_colour, true);
         return SolidPaint {
             bark_token: token_of_bark(species, true),
             marks_token: species.tokens.marks.as_deref().and_then(token_index),
             bark_tone: tone,
+            open_top: false,
             height: HeightMode::Flat,
             cut_token: token_index(CUT_TOKEN),
             ring_width_m: species.growth.ring_width as f32,
@@ -252,6 +307,7 @@ pub(crate) fn entity_paint(
         bark_token: None,
         marks_token: None,
         bark_tone: 0.5,
+        open_top: false,
         height: HeightMode::Flat,
         cut_token: wood.then(|| token_index(CUT_TOKEN)).flatten(),
         ring_width_m: 0.0018,

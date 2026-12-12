@@ -35,8 +35,9 @@ const BODY: f64 = 80.0;
 /// The hands' strength moves them too, so even a pebble is lifted no faster than an arm moves.
 pub const ARMS: f64 = 2.0 * 0.0494 * BODY;
 
-/// The two hands this far apart on what they hold (m), each holding at most half the strength
-/// (G2.10, ADR-0036: their torque on it, and where they are drawn on a pole).
+/// The least two hands spread on what they hold (m: shoulder width on a short load, each
+/// holding at most half the strength; G2.10, ADR-0036): [`hands_span`] widens from here to
+/// [`WIDE_HANDS`] as the load lengthens, one span law for the drawn hands and the torque.
 pub const HANDS_APART: f64 = 0.4;
 /// How wide two hands comfortably spread along a long part (m: a 3 m beam held ~1.1 m apart
 /// turns crisply instead of lagging behind at shoulder width).

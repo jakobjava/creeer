@@ -57,6 +57,43 @@ pub(super) fn log_and_ada() -> (ServerWorld, EntityId, EntityId, DVec3, DVec3) {
 /// One player Strike at `at` (on `body`, or the ground when none), waited out
 /// past its blow (review minor 6: the proofs go through the player's action,
 /// not internal call sites).
+/// The steel catalogue axe (`tools.ron`'s third recipe), made as a real item and put in Ada's
+/// hands: what key 3 handed before it handed a stone axe (the user, 2026-12-11).
+pub(super) fn steel_axe(w: &mut ServerWorld, ada: EntityId) {
+    let densities = w.items.densities.as_ref().expect("materials");
+    let item = w.tools[2].item(densities).expect("the steel axe");
+    w.put_in_hands(ada, item).expect("in hand");
+}
+
+/// Key 3 on a creative server hands a stone axe made as a player makes it: a chert flake with
+/// knapping's edge, split-hafted in green spruce and bound with bast (the user, 2026-12-11:
+/// "a stone tool like i would make"), as strong as the one `bind` makes.
+#[test]
+fn key_three_hands_a_bound_stone_axe() {
+    let (mut w, ada, _id, _at, _way) = log_and_ada();
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    let axe = w.carried(ada).expect("the axe in hand");
+    let Item::Made(made) = &w.items.bodies[&axe] else {
+        panic!("a made tool");
+    };
+    let by_hand = made_axe();
+    let head = w.items.bodies[&axe].head().expect("a head");
+    assert_eq!(head.material, "chert");
+    assert!(head.edge.is_some(), "knapping's edge");
+    assert!(
+        (made.hold - by_hand.hold).abs() < 0.05 * by_hand.hold,
+        "it holds {} N, a hand-bound one {} N",
+        made.hold,
+        by_hand.hold
+    );
+    w.apply(&Command::Drop, Some(ada)).unwrap();
+    w.creative = false;
+    assert!(
+        w.apply(&Command::HandTool { tool: 2 }, Some(ada)).is_err(),
+        "survival makes its own"
+    );
+}
+
 pub(super) fn strike_once(w: &mut ServerWorld, ada: EntityId, body: Option<EntityId>, at: DVec3) {
     let swing = held_swing(w, ada);
     #[allow(clippy::cast_precision_loss)]
@@ -94,7 +131,7 @@ fn a_spawned_axe_and_a_made_axe_cut_a_log_the_same() {
     // researched band), and removes 2.5–7.5x a bound chert axe's volume per blow
     // (the archaeology spread of ADR-0048, as in the sim sizing suite).
     let (mut w, ada, id, at, _way) = log_and_ada();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    steel_axe(&mut w, ada);
     wait(&mut w, ada, 30);
     let steel_energy = held_swing(&w, ada).energy;
     let before = w.solids.bodies[&id].volume();
@@ -201,7 +238,7 @@ fn a_spawned_tool_wears_and_comes_apart_like_a_made_one() {
     // blunts per dig::worn_tip, exactly as a made tool's does through the same
     // wear_head path. (Was: catalogue tools never wore.)
     let (mut w, ada, id, _at, _way) = log_and_ada();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    steel_axe(&mut w, ada);
     wait(&mut w, ada, 30);
     let axe = w.carried(ada).expect("the axe in hand");
     let head_of = |w: &ServerWorld| w.items.bodies[&axe].head().expect("head").clone();
@@ -311,7 +348,7 @@ fn a_spawned_tool_does_not_vanish_and_round_trips_a_save() {
     // in the world at its recipe's mass, a Grab takes it again, and a save/load
     // keeps it as an ordinary item.
     let (mut w, ada, _id, _at, _way) = log_and_ada();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    steel_axe(&mut w, ada);
     wait(&mut w, ada, 30);
     let axe = w.carried(ada).expect("the axe in hand");
     let mass = w.items.bodies[&axe].mass();

@@ -75,3 +75,7 @@ pub fn arm_reach(side: usize, rest: Frame64) -> f64 {
 #[cfg(test)]
 #[path = "arms_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "arms_beam_tests.rs"]
+mod beam_tests;

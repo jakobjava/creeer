@@ -98,7 +98,7 @@ pub(crate) fn knap(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
 /// What the feller does this frame.
 enum Blow {
     None,
-    Tree(u64),
+    Tree(u64, Aimed, DVec3),
     Part(Aimed),
 }
 
@@ -112,7 +112,7 @@ pub(crate) fn fell(view: &mut PlanetView, p: &mut Player, me: DVec3) -> (DVec3, 
     let (walk, look, blow) = felling(view, p, me);
     if !matches!(blow, Blow::None) && walk == DVec3::ZERO && p.t - p.struck > 2.1 {
         match blow {
-            Blow::Tree(id) => view.session.connection.strike_tree(id, 0.7, None),
+            Blow::Tree(id, aimed, look) => view.session.connection.strike_tree(id, aimed, look),
             Blow::Part(aimed) => view.session.connection.strike(aimed),
             Blow::None => {}
         }
@@ -137,10 +137,34 @@ fn felling(view: &PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3, Blow)
     };
     let felled = c.trees.get(&standing.id).is_some_and(|t| t.felled);
     if !felled {
-        let r = forest.grow(&standing).radius(0.7);
+        let grown = forest.grow(&standing);
+        let r = grown.radius(0.7);
         let stand = standing.base + standing.turn * (DVec3::NEG_X * (r + 0.6));
-        let cut = standing.base + standing.turn * DVec3::new(0.0, 0.0, 0.7);
-        return (towards(me, stand, 0.15), cut, Blow::Tree(standing.id));
+        // Aim as a player does: at the bowed surface point facing her, along her look.
+        let species = &forest.species[usize::from(standing.species)];
+        let leaned = creeer_sim::trees::spine::leaned_stem_turn(
+            standing.turn,
+            standing.seed,
+            species.form.trunk_curve,
+        );
+        let on_axis = grown.centreline_at(0.7);
+        let local_me = leaned.conjugate() * (me - standing.base);
+        let from = (local_me - on_axis)
+            .reject_from(DVec3::Z)
+            .normalize_or(DVec3::X);
+        let at = standing.base + leaned * (on_axis + from * grown.surface_radius(0.7));
+        let aimed = Aimed {
+            body: None,
+            point: at,
+            distance: (at - me).length(),
+            seen: c.drawn_at(),
+        };
+        let look = (at - me).normalize_or(DVec3::X);
+        return (
+            towards(me, stand, 0.15),
+            at,
+            Blow::Tree(standing.id, aimed, look),
+        );
     }
     // Limbing: the nearest node with branches still on, of the parts in view.
     let poses = c.poses();

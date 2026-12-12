@@ -93,9 +93,24 @@ pub(crate) fn solid_to_meshes(
     let ring_lines = 1.0 / paint.ring_width_m.max(0.0005);
     let (mut cut, mut natural) = (MeshData::default(), MeshData::default());
     let mut bark_faces: Vec<BarkFace> = Vec::new();
-    for cell in solid.cells().iter() {
-        for face in &cell.faces {
-            if face.ring.len() < 3 {
+    // Faces two cells share are internal bond faces, never surfaces (`solid_shared`):
+    // every stem ring boundary's paired caps vanish here, for every solid.
+    let internal = crate::solid_shared::shared_faces(solid);
+    // A standing stem's top end (the plane its highest vertices lie in) carries on as the
+    // drawn trunk: not drawn. This one is *not* covered by the shared-face rule — the
+    // seam cap is exterior to the solid (no second cell shares it; the trunk above is
+    // drawn separately), so the paint keeps saying so (kept, with its test).
+    let open_top = paint.open_top.then(|| {
+        (solid.cells().iter())
+            .flat_map(|c| c.vertices.iter().map(|v| v.z))
+            .fold(f64::NEG_INFINITY, f64::max)
+    });
+    let is_open_top = |face: &creeer_sim::solid::ConvexFace| {
+        open_top.is_some_and(|top| face.normal.z > 0.999 && (face.offset - top).abs() < 1e-6)
+    };
+    for (ci, cell) in solid.cells().iter().enumerate() {
+        for (fi, face) in cell.faces.iter().enumerate() {
+            if face.ring.len() < 3 || internal[ci][fi] || is_open_top(face) {
                 continue;
             }
             match face.surface {

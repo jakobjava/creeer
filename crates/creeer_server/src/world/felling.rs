@@ -11,38 +11,59 @@ use creeer_physics::world::hull::Hull;
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
 use creeer_sim::items::{Bulk, Edge, Item};
 use creeer_sim::reach;
-use creeer_sim::trees::{Cut, Part, Tree, chop};
+use creeer_sim::trees::{Cut, Part, Tree, chop, spine};
 
 /// Wood chips lie loose, about a third solid; their pieces are a few centimetres.
 const CHIPS_SOLID: f64 = 0.35;
 const CHIP: f64 = 0.03;
 
 impl ServerWorld {
-    /// Avatar `by` strikes standing tree `tree` at `height` m up its stem (its swing begun at the
-    /// world's tick `started`).
+    /// Avatar `by` strikes standing tree `tree` at the aimed point `target.at`, along
+    /// their look `look` (its swing begun at the world's tick `started`): the point and
+    /// the way are locked with the swing, as `Aim::Body` locks a body's point, so the
+    /// blow lands where the crosshair pointed (the user, 2026-12-11). Reach is judged at
+    /// that point by the one law the client offers by (`reach::within`); whether the
+    /// point is on the stem, the blow's own cast against the stem solid decides.
     pub(super) fn strike_tree(
         &mut self,
         by: EntityId,
         tree: u64,
-        height: f64,
+        target: &creeer_net::message::Target,
+        look: DVec3,
         started: f64,
     ) -> Result<(), String> {
         let ready = self.ready_to_swing(by, started, false)?;
+        if !target.at.is_finite() || !look.is_finite() || look.length_squared() <= 0.0 {
+            return Err("an aim that is not finite".into());
+        }
         let (standing, grown) = self.standing(tree).ok_or("no tree stands there")?;
-        if !(height.is_finite() && (0.05..grown.height).contains(&height)) {
+        let species = &self
+            .trees
+            .forest
+            .as_ref()
+            .ok_or("no tree stands there")?
+            .species[usize::from(standing.species)];
+        let leaned =
+            spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
+        let local = leaned.conjugate() * (target.at - standing.base);
+        // The stem solid starts at the ground (0 m) and the client names from there too:
+        // the flared foot is on the stem, as it is offered.
+        if !(0.0..grown.height).contains(&local.z) {
             return Err("not on its stem".into());
         }
-        // Blows go into its cut, once begun.
-        let z = self.trees.cuts.get(&tree).map_or(height, |c| c.z);
-        let point = standing.base + standing.turn * DVec3::new(0.0, 0.0, z);
         let i = self.index(by).ok_or("no such avatar")?;
         let centre = self.world.bodies[i].structure.position[0];
-        let hands = reach::hands(centre, character::plumb(&self.world, centre));
-        let far = (point - hands).length() - grown.radius(z);
-        if far > reach::REACH {
+        let up = character::plumb(&self.world, centre);
+        if !reach::within(centre, up, target.at) {
+            let far = (target.at - reach::hands(centre, up)).length();
             return Err(format!("{far:.1} m away: out of reach"));
         }
-        self.begin_swing(by, ready, Aim::Tree(tree, z), point);
+        self.begin_swing(
+            by,
+            ready,
+            Aim::Tree(tree, target.at, look.normalize()),
+            target.at,
+        );
         Ok(())
     }
 

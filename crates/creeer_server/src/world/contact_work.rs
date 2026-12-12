@@ -206,7 +206,7 @@ impl ServerWorld {
         } else if outcome.kind == WorkKind::Chip {
             let n_w = (turn * hit.normal).normalize_or(DVec3::Z);
             let e0 = turn * edge_local;
-            let e_w = (e0 - n_w * e0.dot(n_w)).normalize_or(DVec3::X);
+            let e_w = (e0 - n_w * e0.dot(n_w)).normalize_or(n_w.any_orthonormal_vector());
             let a_w = n_w.cross(e_w);
             chip_note = Some(self.lay_chip_outcome(
                 &material_name,
@@ -223,7 +223,10 @@ impl ServerWorld {
             self.lay_wood_chips(&material_name, density, removed_mass, hit_world);
         }
 
-        let count = self.commit_solid(id, solid, Some(cut_msg));
+        // A chip split off after the cut: told as the whole shape (one cut message follows one
+        // revision). A stone chip's own note (a flake/grit laid above) takes precedence.
+        let told = outcome.chips.is_empty().then_some(cut_msg);
+        let count = self.commit_solid(id, solid, told);
         let msg = chip_note.unwrap_or_else(|| match (outcome.kind, count) {
             (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
             (WorkKind::Cleave, _) => "split deepening along grain".into(),

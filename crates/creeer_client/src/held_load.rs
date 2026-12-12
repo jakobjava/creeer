@@ -41,6 +41,73 @@ type PointsCache = BTreeMap<EntityId, (u64, Points)>;
 /// A shape's bounds: centre, half extents (m), shared corners, sphere radius if a ball.
 type Bounds = (DVec3, DVec3, Points, Option<f64>);
 
+/// A solid spec's fingerprint (FNV over its bytes, deterministic) and length: its cache key.
+fn spec_key(spec: &[u8]) -> (u64, usize) {
+    (
+        spec.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        }),
+        spec.len(),
+    )
+}
+
+/// Decodes per spec key (tests, per key — a process-wide counter made the decode-once
+/// assertion flaky against parallel tests, review finding 6).
+static SOLID_DECODERS: std::sync::OnceLock<std::sync::Mutex<BTreeMap<(u64, usize), u64>>> =
+    std::sync::OnceLock::new();
+
+/// How often `key`'s spec was actually decoded for bounds (tests).
+#[cfg(test)]
+fn solid_bounds_decodes(key: (u64, usize)) -> u64 {
+    SOLID_DECODERS
+        .get_or_init(|| std::sync::Mutex::new(BTreeMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// A solid's bounds by spec fingerprint: decoding a spec replays every cut that made the
+/// shape, and the bounds are asked per frame for a carried solid — so each distinct spec
+/// is decoded once and kept (bounded, like `shared_points`' cache).
+fn solid_bounds(spec: &[u8]) -> Option<(DVec3, DVec3)> {
+    use std::sync::{Mutex, OnceLock};
+    type SolidCache = BTreeMap<(u64, usize), Option<(DVec3, DVec3)>>;
+    static CACHE: OnceLock<Mutex<SolidCache>> = OnceLock::new();
+    let key = spec_key(spec);
+    let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+    {
+        let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(bounds) = cache.get(&key) {
+            return *bounds;
+        }
+    }
+    {
+        let mut decoders = SOLID_DECODERS
+            .get_or_init(|| Mutex::new(BTreeMap::new()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if decoders.len() > 512 {
+            decoders.clear();
+        }
+        *decoders.entry(key).or_insert(0) += 1;
+    }
+    let decoded = (|| {
+        let spec: creeer_sim::solid::codec::SolidSpec =
+            creeer_math::codec::Reader::new(spec).get().ok()?;
+        let body = creeer_sim::solid::SolidBody::from_spec(spec);
+        let (lo, hi) = body.bounds()?;
+        Some((0.5 * (lo + hi), 0.5 * (hi - lo)))
+    })();
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if cache.len() > 512 {
+        cache.clear();
+    }
+    cache.insert(key, decoded);
+    decoded
+}
+
 /// A hull's corners shared, built once per entity/shape: the snapshot path runs every
 /// frame, and copying a hull's corners into each frame's load allocated per frame
 /// (review minor 8). Keyed by entity and a fingerprint of the corners (FNV over their
@@ -99,11 +166,8 @@ fn bounds(id: Option<EntityId>, kind: &Kind) -> Option<Bounds> {
             (c, h, points, None)
         }),
         Kind::Solid(sol) => {
-            let spec: creeer_sim::solid::codec::SolidSpec =
-                creeer_math::codec::Reader::new(&sol.spec).get().ok()?;
-            let body = creeer_sim::solid::SolidBody::from_spec(spec);
-            let (lo, hi) = body.bounds()?;
-            Some((0.5 * (lo + hi), 0.5 * (hi - lo), empty, None))
+            let (centre, half) = solid_bounds(&sol.spec)?;
+            Some((centre, half, empty, None))
         }
         Kind::Structure(frame) => {
             let radius = frame.radii.iter().copied().fold(frame.radius, f64::max);
@@ -276,99 +340,5 @@ pub fn predict_own(view: &PlanetView, out: &mut PhysicsSnapshot) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use creeer_math::glam::DQuat;
-    use creeer_net::entity::Matter;
-
-    #[test]
-    fn a_held_box_and_a_pole_are_bounded_by_their_shapes() {
-        let matter = Matter {
-            mass: 20.0,
-            friction: 0.6,
-            restitution: 0.1,
-            surface: [1e9, 0.3, 0.002],
-            predicted: false,
-            colour: None,
-        };
-        let (id, pose) = (
-            EntityId(4),
-            Pose {
-                position: DVec3::new(1.0, 2.0, 3.0),
-                orientation: DQuat::from_rotation_y(0.3),
-            },
-        );
-        let poses = BTreeMap::from([(id, pose)]);
-        let held = Carried::new(id, DVec3::new(0.0, 0.2, 0.0), false);
-        let kinds = BTreeMap::from([(id, Kind::Body(Shape::Box(DVec3::splat(0.2)), matter))]);
-        let got = super::load(&held, &kinds, &poses).expect("in view");
-        assert_eq!((got.centre, got.half), (DVec3::ZERO, DVec3::splat(0.2)));
-        assert_eq!(got.frame.position, pose.position);
-        // A pole's hull: off its node, 3 m along x and 12 cm round.
-        let corners = vec![DVec3::new(-1.4, -0.06, -0.06), DVec3::new(1.6, 0.06, 0.06)];
-        let kinds = BTreeMap::from([(id, Kind::Body(Shape::Hull(corners), matter))]);
-        let got = super::load(&held, &kinds, &poses).expect("in view");
-        assert!((got.centre - DVec3::new(0.1, 0.0, 0.0)).length() < 1e-12);
-        assert!((got.half - DVec3::new(1.5, 0.06, 0.06)).length() < 1e-12);
-        // Out of view: nothing to reach for.
-        assert!(super::load(&held, &kinds, &BTreeMap::new()).is_none());
-    }
-
-    #[test]
-    fn a_pickup_is_predicted_until_the_server_confirms_or_refuses_it() {
-        let holding = crate::holding::Holding::default();
-        assert!(!holding.predicted_carrying(false, None));
-        // Grabbed: carrying at once (the reach and the swing click work before the
-        // round trip), until the server confirms; a second press in between is a drop.
-        holding.predict_grab(Some(EntityId(4)), None);
-        assert!(holding.predicted_carrying(false, None));
-        holding.predict_drop();
-        assert!(!holding.predicted_carrying(true, None));
-        // The server's let-go confirms the drop and clears the intent.
-        assert!(!holding.predicted_carrying(false, None));
-        assert!(holding.intent.get().is_none());
-        // A refusal since the grab clears it: the server's word (not carrying) stands.
-        holding.predict_grab(Some(EntityId(4)), None);
-        let Intent::Grab { at, .. } = holding.intent.get().expect("grab") else {
-            panic!("a grab");
-        };
-        assert!(!holding.predicted_carrying(false, Some(at)));
-        assert!(holding.intent.get().is_none());
-        // Confirmed by the server carrying: cleared, carrying true on the server's word.
-        holding.predict_grab(Some(EntityId(4)), None);
-        assert!(holding.predicted_carrying(true, None));
-        assert!(holding.intent.get().is_none());
-    }
-
-    #[test]
-    fn a_refused_or_timed_out_grab_stops_the_predicted_reach() {
-        // (Review minor 3: the drawn predicted reach consulted no refusal, so a
-        // refused grab left the arms reaching indefinitely until the next click.)
-        let holding = crate::holding::Holding::default();
-        holding.predict_grab(Some(EntityId(4)), None);
-        let Intent::Grab { at, .. } = holding.intent.get().expect("grab") else {
-            panic!("a grab");
-        };
-        // Still live unrefused and unconfirmed.
-        assert!(holding.live_intent(false, None).is_some());
-        // A refusal since the grab: intent cleared at once (the reach stops), and a
-        // refusal from before the grab does not clear a later one.
-        assert!(holding.live_intent(false, Some(at)).is_none());
-        assert!(holding.intent.get().is_none());
-        holding.predict_grab(Some(EntityId(5)), None);
-        let Intent::Grab { at: later, .. } = holding.intent.get().expect("grab") else {
-            panic!("a grab");
-        };
-        assert!(holding.live_intent(false, Some(at)).is_some());
-        // Confirmation clears it; so does the two-second bound, backdated here.
-        assert!(holding.live_intent(true, None).is_none());
-        holding.intent.set(Some(Intent::Grab {
-            body: Some(EntityId(6)),
-            loose: None,
-            at: Instant::now() - Duration::from_secs(3),
-        }));
-        assert!(holding.live_intent(false, None).is_none());
-        assert!(holding.intent.get().is_none());
-        let _ = later;
-    }
-}
+#[path = "held_load_tests.rs"]
+mod tests;

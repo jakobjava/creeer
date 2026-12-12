@@ -5,6 +5,28 @@ use super::Connection;
 use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
+use std::sync::{Mutex, PoisonError, atomic::AtomicU64};
+
+/// The drawn poses sampled for the current frame stamp, per variant: the player's own load
+/// as drawn steered (`poses`) and as the server has it (`server_poses`). One sample per
+/// variant per frame serves every caller (the snapshot, the aims, the HUD, the held load):
+/// before this memo each `poses()` re-sampled every entity and re-stepped the shared carry
+/// law and its prediction-world clamp for the aimed hold. `generation` is bumped by every entry
+/// point that can move what is drawn; `taken` counts the samples actually taken.
+#[derive(Debug, Default)]
+pub(crate) struct PosesState {
+    cache: Mutex<PosesCache>,
+    generation: AtomicU64,
+    taken: AtomicU64,
+}
+
+/// The two sampled variants' poses at their stamps.
+#[derive(Debug, Default)]
+struct PosesCache {
+    steered: Option<(u64, BTreeMap<EntityId, Pose>)>,
+    server: Option<(u64, BTreeMap<EntityId, Pose>)>,
+}
 
 impl Connection {
     /// The player's own avatar as drawn, once it has come.
@@ -36,7 +58,70 @@ impl Connection {
         self.shown_poses(false)
     }
 
+    /// Forgets the sampled poses: every entry point that can move what is drawn (a frame's
+    /// update or input, a told message, a new hold or statics) bumps the generation the
+    /// sample stamp mixes in, so the next ask samples afresh — and only that ask.
+    pub(super) fn bump_poses(&self) {
+        self.poses_state.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The poses sampled so far (one per variant per frame; tests and benches).
+    pub fn pose_samples(&self) -> u64 {
+        self.poses_state.taken.load(Ordering::Relaxed)
+    }
+
+    /// A stamp of everything a sample depends on (cheap O(1) fields only): the generation
+    /// above, the drawn tick and newest snapshot, who is in view (count and avatar), the
+    /// prediction's tick and time since it, and the steered hold's state (which inputs the
+    /// law has stepped, its grip and its live target). Equal stamps take the same sample:
+    /// between the frames' updates nothing here moves, and any movement the stamp cannot
+    /// see is one of the bumped entry points' doing.
+    fn poses_stamp(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325_u64;
+        let mut mix = |v: u64| {
+            h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
+        };
+        mix(self.poses_state.generation.load(Ordering::Relaxed));
+        mix(self.drawn_at.to_bits());
+        mix(u64::from(self.receiver.newest().map_or(0, |s| s.tick)));
+        mix(u64::try_from(self.kinds.len()).unwrap_or(u64::MAX));
+        mix(u64::from(self.fallen as u8));
+        mix(u64::from(self.welcome.as_ref().map_or(0, |w| w.avatar.0)));
+        if let Some(p) = &self.predicted {
+            mix(u64::from(p.tick().unwrap_or(0)));
+            mix(p.since_tick().to_bits());
+        }
+        mix(self.steered.stamp());
+        h
+    }
+
     fn shown_poses(&self, steered: bool) -> BTreeMap<EntityId, Pose> {
+        let stamp = self.poses_stamp();
+        {
+            let cache = (self.poses_state.cache.lock()).unwrap_or_else(PoisonError::into_inner);
+            let slot = if steered {
+                &cache.steered
+            } else {
+                &cache.server
+            };
+            if let Some((seen, poses)) = slot
+                && *seen == stamp
+            {
+                return poses.clone();
+            }
+        }
+        self.poses_state.taken.fetch_add(1, Ordering::Relaxed);
+        let poses = self.sample_poses(steered);
+        let mut cache = (self.poses_state.cache.lock()).unwrap_or_else(PoisonError::into_inner);
+        if steered {
+            cache.steered = Some((stamp, poses.clone()));
+        } else {
+            cache.server = Some((stamp, poses.clone()));
+        }
+        poses
+    }
+
+    fn sample_poses(&self, steered: bool) -> BTreeMap<EntityId, Pose> {
         let mut poses = self.playback.sample(&self.receiver);
         poses.retain(|id, _| self.kinds.contains_key(id));
         if self.fallen {
@@ -90,5 +175,74 @@ impl Connection {
     /// The snapshots received (for tests and diagnostics).
     pub fn receiver(&self) -> &super::Receiver {
         &self.receiver
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One frame asks for the drawn poses many times (snapshot, aims, HUD, the held load):
+    /// the interpolation sample and the steered-drawn step must be taken once per variant,
+    /// not once per caller. Before the memo each `poses()` re-sampled every entity and
+    /// re-stepped the aimed hold.
+    #[test]
+    fn poses_are_sampled_once_until_the_frame_moves_on() {
+        let (end, _server) = creeer_net::link::memory();
+        let mut conn = Connection::memory(end, "poses", 0);
+        for _ in 0..5 {
+            let _ = conn.poses();
+        }
+        assert_eq!(conn.pose_samples(), 1, "five asks, one sample");
+        for _ in 0..5 {
+            let _ = conn.server_poses();
+        }
+        assert_eq!(
+            conn.pose_samples(),
+            2,
+            "the server's take is its own one sample"
+        );
+        // The frame moves on: a new sample is taken (and then reused again).
+        conn.update(std::time::Duration::from_millis(16));
+        let _ = conn.poses();
+        assert_eq!(conn.pose_samples(), 3, "a new frame samples again");
+        let _ = conn.poses();
+        assert_eq!(conn.pose_samples(), 3, "and reuses it");
+    }
+
+    /// The same, beside a predicted avatar with a welcome (the bare-connection test above
+    /// has neither): the stamp's predicted-tick/since and steered live-hold fields move the
+    /// sample exactly when they move, and not between asks.
+    #[test]
+    fn poses_stay_one_sample_beside_a_predicted_avatar() {
+        use crate::server::tests::{Game, still};
+        use creeer_math::glam::{DQuat, DVec3};
+        use creeer_net::message::Hold;
+        let mut game = Game::new(crate::world::tests::world());
+        game.join("ada", None);
+        game.run(60, still);
+        let c = &mut game.clients[0].0;
+        assert!(c.avatar().is_some(), "the avatar is predicted");
+        let before = c.pose_samples();
+        for _ in 0..5 {
+            let _ = c.poses();
+        }
+        assert_eq!(c.pose_samples() - before, 1, "five asks, one sample");
+        // A new live hold (the steered stamp's field) resamples once, then reuses.
+        c.set_hold(Some(Hold {
+            offset: DVec3::new(0.4, 0.0, 0.5),
+            turn: DQuat::IDENTITY,
+            steady: false,
+        }));
+        let before = c.pose_samples();
+        for _ in 0..5 {
+            let _ = c.poses();
+        }
+        assert_eq!(c.pose_samples() - before, 1, "the new hold samples once");
+        let before = c.pose_samples();
+        for _ in 0..5 {
+            let _ = c.server_poses();
+        }
+        assert_eq!(c.pose_samples() - before, 1, "the server's take likewise");
     }
 }

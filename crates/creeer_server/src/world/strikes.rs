@@ -23,8 +23,9 @@ pub use fall::{Blow, Miss, Report};
 pub(super) enum Aim {
     Ground(DVec3),
     Body(EntityId, usize, DVec3),
-    /// A standing tree (G1.7, `felling.rs`), by its id, at its cut's height up its stem.
-    Tree(u64, f64),
+    /// A standing tree (G1.7, `felling.rs`), by its id: the aimed point (m, world) and
+    /// the player's look (unit, world), locked with the swing as a body's point is.
+    Tree(u64, DVec3, DVec3),
     /// What lies on the ground (G1.6c), by its id: made a body when the blow falls (`loose.rs`).
     Lying(u64),
 }
@@ -254,9 +255,9 @@ impl ServerWorld {
         if s.locked.is_none() && !matches!(s.aim, Aim::Ground(_)) {
             return None;
         }
-        if let Aim::Tree(tree, z) = s.aim {
+        if let Aim::Tree(tree, at, way) = s.aim {
             let locked = s.locked.as_ref()?;
-            let (at, member) = self.contact_standing_tree(s.by, tree, z, (&swing, locked))?;
+            let (at, member) = self.contact_standing_tree(s.by, tree, at, way, (&swing, locked))?;
             return Some(Blow {
                 by: s.by,
                 on: None,

@@ -128,3 +128,13 @@ pub fn angle_between(a: f64, b: f64) -> f64 {
     let d = (a - b).rem_euclid(std::f64::consts::TAU);
     d.min(std::f64::consts::TAU - d)
 }
+
+/// How high up a standing stem blows land at most (m): hands about 1.3 m up, reach 2.5 m.
+pub const STRUCK_UP_TO: f64 = 4.0;
+
+/// Where a struck standing stem's carvable solid ends (m up a `height` m tree whose first blow
+/// fell at `cut_z`): high enough that every blow lands on it where it is aimed (the user,
+/// 2026-12-11). The server builds the solid to here and the client draws the trunk from here.
+pub fn struck_stem_top(cut_z: f64, height: f64) -> f64 {
+    (cut_z + 1.3).max(STRUCK_UP_TO).min(height)
+}

@@ -320,3 +320,40 @@ fn forest_tick_sweep_over_200_stems() {
     let per_stem = start.elapsed() / 200;
     println!("forest tick sweep: {per_stem:?} per stem (200 stems, 12 cells each)");
 }
+
+/// The per-face statement the mesher culls by: two stacked boxes share exactly
+/// one face pair at the interface area; a half-offset neighbour shares the
+/// overlap area only. Bonds aggregate the same pairs (area sums must agree).
+#[test]
+fn shared_face_pairs_name_each_shared_face_and_its_area() {
+    let lo = bx(DVec3::new(0.0, 0.0, -0.1), DVec3::new(0.15, 0.15, 0.1));
+    let hi = bx(DVec3::new(0.0, 0.0, 0.1), DVec3::new(0.15, 0.15, 0.1));
+    let body = SolidBody::from_cells(vec![lo, hi], "spruce_green", 800.0, Some(DVec3::Z));
+    let pairs = body.shared_face_pairs();
+    assert_eq!(pairs.len(), 1, "one shared face pair: {pairs:?}");
+    let p = pairs[0];
+    assert_eq!((p.cell_a, p.cell_b), (0, 1));
+    assert!(
+        (p.area - 0.09).abs() < 1e-12,
+        "interface 0.3x0.3 m: {}",
+        p.area
+    );
+    let total: f64 = pairs.iter().map(|p| p.area).sum();
+    let bond_area: f64 = body.bonds_with_law(None).iter().map(|b| b.area).sum();
+    assert!(
+        (total - bond_area).abs() < 1e-12,
+        "pairs sum to the bond area: {total} vs {bond_area}"
+    );
+
+    // Half-offset: overlap is a quarter of each 0.3x0.3 face.
+    let lo = bx(DVec3::new(0.0, 0.0, -0.1), DVec3::new(0.15, 0.15, 0.1));
+    let hi = bx(DVec3::new(0.15, 0.15, 0.1), DVec3::new(0.15, 0.15, 0.1));
+    let body = SolidBody::from_cells(vec![lo, hi], "spruce_green", 800.0, Some(DVec3::Z));
+    let pairs = body.shared_face_pairs();
+    assert_eq!(pairs.len(), 1, "one partial pair: {pairs:?}");
+    assert!(
+        (pairs[0].area - 0.0225).abs() < 1e-12,
+        "overlap 0.15x0.15 m: {}",
+        pairs[0].area
+    );
+}
