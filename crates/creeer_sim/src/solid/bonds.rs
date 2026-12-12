@@ -13,7 +13,7 @@
 //! and server (LAWS 10).
 
 use super::SolidBody;
-use super::clip::ConvexCell;
+use super::clip::{ConvexCell, ConvexFace};
 use creeer_materials::MatterLaw;
 use creeer_math::det;
 use creeer_math::glam::{DVec2, DVec3};
@@ -69,6 +69,22 @@ pub struct Bond {
     pub damage: f64,
     /// Permanent micro-slip (m); always zero until softening lands.
     pub slip: DVec3,
+}
+
+/// One pair of faces, one in each of two cells, sharing positive area on a
+/// common plane: the per-face statement of what [`Bond`] aggregates per cell
+/// pair. The client mesher culls exactly these faces (an internal bond face is
+/// never a drawn surface), so drawn and bonded faces cannot disagree (LAWS 4).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SharedFace {
+    /// Cell and face indices of the pair's first face.
+    pub cell_a: u16,
+    pub face_a: u16,
+    /// Cell and face indices of the pair's second face.
+    pub cell_b: u16,
+    pub face_b: u16,
+    /// Overlap area (m²); always > 0.
+    pub area: f64,
 }
 
 /// The deterministic scatter factor for one bond id (sorted cell pair):
@@ -130,6 +146,42 @@ impl SolidBody {
                     },
                     slip: DVec3::ZERO,
                 });
+            }
+        }
+        out
+    }
+
+    /// Every pair of faces (one per cell) sharing positive area on a common
+    /// plane, in cell-pair then face order: the derivation [`Bond`]s aggregate,
+    /// exposed per face so presentation culls the same faces physics bonds.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn shared_face_pairs(&self) -> Vec<SharedFace> {
+        let cells = self.cells();
+        let mut out = Vec::new();
+        for i in 0..cells.len() {
+            for j in (i + 1)..cells.len() {
+                let (a, b) = (&cells[i], &cells[j]);
+                if !a.overlaps_box(b.bounds.0, b.bounds.1, SEAM_EPS) {
+                    continue;
+                }
+                for (fi, fa) in a.faces.iter().enumerate() {
+                    for (fj, fb) in b.faces.iter().enumerate() {
+                        if fa.normal.dot(fb.normal) > -0.99
+                            || (fa.offset + fb.offset).abs() > SEAM_EPS
+                        {
+                            continue;
+                        }
+                        if let Some((area, _)) = face_overlap(a, fa, b, fb) {
+                            out.push(SharedFace {
+                                cell_a: i as u16,
+                                face_a: fi as u16,
+                                cell_b: j as u16,
+                                face_b: fj as u16,
+                                area,
+                            });
+                        }
+                    }
+                }
             }
         }
         out
@@ -252,27 +304,10 @@ fn shared_face(a: &ConvexCell, b: &ConvexCell) -> Option<(f64, DVec3, DVec3)> {
             if fa.normal.dot(fb.normal) > -0.99 || (fa.offset + fb.offset).abs() > SEAM_EPS {
                 continue;
             }
-            let n = fa.normal;
-            let u = n.any_orthonormal_vector();
-            let v = n.cross(u);
-            let origin = n * fa.offset;
-            let proj = |cell: &ConvexCell, ring: &[usize]| -> Vec<DVec2> {
-                ring.iter()
-                    .map(|&idx| {
-                        let r = cell.vertices[idx] - origin;
-                        DVec2::new(r.dot(u), r.dot(v))
-                    })
-                    .collect()
-            };
-            let poly_a = proj(a, &fa.ring);
-            let mut poly_b = proj(b, &fb.ring);
-            poly_b.reverse();
-            if let Some((ar, cen)) = overlap_area_centroid(&poly_a, &poly_b)
-                && ar > 0.0
-            {
+            if let Some((ar, c)) = face_overlap(a, fa, b, fb) {
                 area += ar;
-                cent += (origin + u * cen.x + v * cen.y) * ar;
-                nrm += n * ar;
+                cent += c * ar;
+                nrm += fa.normal * ar;
             }
         }
     }
@@ -281,6 +316,34 @@ fn shared_face(a: &ConvexCell, b: &ConvexCell) -> Option<(f64, DVec3, DVec3)> {
     } else {
         None
     }
+}
+
+/// The overlap of two opposing faces on a common plane: area (m², > 0) and
+/// centroid (body-local, m). Both rings viewed from `fa`'s side: `fa`'s is CCW
+/// (rings wind CCW from outside), `fb`'s is CW, hence reversed for the clip.
+fn face_overlap(
+    a: &ConvexCell,
+    fa: &ConvexFace,
+    b: &ConvexCell,
+    fb: &ConvexFace,
+) -> Option<(f64, DVec3)> {
+    let n = fa.normal;
+    let u = n.any_orthonormal_vector();
+    let v = n.cross(u);
+    let origin = n * fa.offset;
+    let proj = |cell: &ConvexCell, ring: &[usize]| -> Vec<DVec2> {
+        ring.iter()
+            .map(|&idx| {
+                let r = cell.vertices[idx] - origin;
+                DVec2::new(r.dot(u), r.dot(v))
+            })
+            .collect()
+    };
+    let poly_a = proj(a, &fa.ring);
+    let mut poly_b = proj(b, &fb.ring);
+    poly_b.reverse();
+    let (ar, cen) = overlap_area_centroid(&poly_a, &poly_b)?;
+    (ar > 0.0).then_some((ar, origin + u * cen.x + v * cen.y))
 }
 
 /// 2D Sutherland–Hodgman intersection of two CCW convex polygons: the area

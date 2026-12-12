@@ -69,6 +69,19 @@ G3.0 (Pen & paper 2D drafting + site guides + measuring tape) → **the user pla
 - Strictly **2D** on **white paper**, with snapping, angles, and metric units (`m`); true 3D editing waits for CAD.
 - Multi-sheet **Folios** (a collection of 2D drawings for different sides/plans of an assembly) staked into 3D for Litematica-style building.
 
+## Decided with the user (2026-12-12)
+
+- **No prebuilt parts, ever:** even gears are hand-carved; bellows are built from leather and wood. Mech parts are
+  recognised from the made shape and material (measured at mount), never spawned as analytic parts in play.
+- **The game runs in real time** (charcoal mound 1–3 days, bloomery 4–8 h): no world-clock compression, no catch-up
+  while away. **Sleeping skips time:** while the player sleeps the world fast-forwards through the same physics
+  (coarser steps), so a burn really finishes overnight. The multiplayer rule (everyone asleep? a bed per player?) is open.
+- **A dedicated bench view** for close work on small parts; later the same seated view hosts CAD. Cuts stay ordinary
+  contacts (law 7); only the camera and input change.
+- **First gear from one slab;** built-up pegged cog wheels come with the sawmill.
+- **G3.2 (heat and metal) and the symmetry pen start now,** in parallel with the W3 chain and before the G3.1 playtest.
+- Research for all of this: `docs/research/g3-*.md`.
+
 ## Status (2026-12-07)
 
 | Step | State |

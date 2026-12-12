@@ -193,7 +193,7 @@ fn only_a_body_in_reach_is_grabbed_and_one_at_a_time() {
     assert!(w.apply(&Command::Grab(him), Some(ada)).is_err());
     // With the axe in hand (spawned as an item, W3-4): the hands are full, so a
     // grab is refused; put it down, then the grab takes the box.
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     let why = w.apply(&Command::Grab(top(&w, id)), Some(ada)).unwrap_err();
     assert!(why.contains("hands full"), "{why}");
     w.apply(&Command::Drop, Some(ada)).unwrap();

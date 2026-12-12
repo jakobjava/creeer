@@ -116,6 +116,8 @@ pub struct Connection {
     drawn_at: f64,
     /// The shapes aimed at, built once each (`aim.rs`).
     aim_shapes: aim::AimShapes,
+    /// The drawn poses sampled this frame (`draw.rs`): one sample per variant until the frame moves on.
+    poses_state: draw::PosesState,
     /// What changes the drawn world, held until its round is drawn; the own load as steered.
     held: held::Held,
     steered: steered::Steered,
@@ -179,6 +181,7 @@ impl Connection {
             playback: Playback::new(1.0 / f64::from(TICK_RATE)),
             drawn_at: 0.0,
             aim_shapes: aim::AimShapes::default(),
+            poses_state: draw::PosesState::default(),
             held: held::Held::default(),
             steered: steered::Steered::default(),
             terrain: None,
@@ -244,6 +247,7 @@ impl Connection {
 
     /// `dt` passed: takes in what the server sent.
     pub fn update(&mut self, dt: Duration) {
+        self.bump_poses();
         self.renet.update(dt);
         match &mut self.link {
             Link::Memory(end) => {
@@ -316,6 +320,7 @@ impl Connection {
     /// One client tick of input: walk at `walk` (m/s), jump or not, jetpack `thrust` (a share
     /// of its most). It moves the predicted avatar at once and goes to the server.
     pub fn input(&mut self, walk: DVec3, jump: bool, thrust: DVec3) {
+        self.bump_poses();
         let Some(p) = &mut self.predicted else { return };
         let input = p.input(walk, jump, thrust);
         if let Some((acts, commands)) = &mut self.recording {

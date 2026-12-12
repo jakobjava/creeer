@@ -1,6 +1,7 @@
 //! Integration tests for unified `ContactWork` (`ADR-0046`): grain-cleaving a felled log into
 //! two independent solid bodies with `Command::TurnBlade(true)`, plus bow-saw kerf cutting.
 
+use super::strike_aim_tests::strike_tree_command;
 use super::trees_tests::{feller, put, stand, wait};
 use super::*;
 use creeer_net::message::Target;
@@ -217,7 +218,12 @@ fn loose_rod(w: &mut ServerWorld, ada: EntityId) -> (EntityId, DVec3, DVec3, DVe
 fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
     let (mut w, ada, _t, _tree, _east) = feller();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
-    let out = w.contact_body(ada, id, (top, way), (20.0, 0.0, &super::tests::fist()));
+    let out = w.work_body(
+        Some(ada),
+        id,
+        (top, way),
+        (20.0, 0.0, &super::tests::fist()),
+    );
     assert_eq!(out, Some(0.0), "bare hands only bruise the stick");
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
     let axis1 = s.orientation[0] * DVec3::X;
@@ -246,7 +252,7 @@ fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
     // (The feller's spawned axe is already in hand, W3-4.)
     let analytic = std::f64::consts::PI * 0.02 * 0.02 * 1.2 * 800.0;
     let locked = w.lock_head(ada).expect("the axe in hand");
-    let out = w.contact_body(ada, id, (top, way), (95.0, 0.0, &locked));
+    let out = w.work_body(Some(ada), id, (top, way), (95.0, 0.0, &locked));
     assert!(
         out.is_some_and(|v| v > 0.0),
         "the axe must bite the rod, got {out:?}"
@@ -285,17 +291,8 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     for _ in 0..4 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        w.apply(
-            &Command::StrikeTree {
-                tree: t.id,
-                height: 0.7,
-                started: now,
-            },
-            Some(ada),
-        )
-        .unwrap();
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
+        w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
     }
     // Measure along the notch's own azimuth in stem-local space (the tree's
@@ -386,8 +383,8 @@ fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid.clone());
     let before = solid.volume();
-    let removed = w.contact_body(
-        ada,
+    let removed = w.work_body(
+        Some(ada),
         id,
         (at + up * 0.4, -up),
         (100.0, 0.0, &super::tests::fist()),

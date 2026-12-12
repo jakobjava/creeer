@@ -122,10 +122,28 @@ pub fn cell_frustum(
     ConvexCell::from_mesh(vertices, faces)
 }
 
-/// Builds a faceted 14-face beveled stone/lump cell inscribed in `half`.
+/// The bevel of a lump cell: the share whose cell volume is the
+/// ellipsoid's. In half-extent units the cell is the unit cube cut by
+/// `|u.x|+|u.y|+|u.z| <= s`, `s = 3·bevel` (aspect-free, so one `s`
+/// serves every lump); its volume `(4/3)(s³ - 3(s-1)³)` equated to the
+/// ellipsoid's `4π/3` gives `s³ - 3(s-1)³ = π`, s ≈ 1.5315 (Newton
+/// from 1.5; the former arbitrary 0.78 made ~1.8× mass at promotion).
+fn lump_bevel() -> f64 {
+    let mut s = 1.5;
+    for _ in 0..8 {
+        let g = s * s * s - 3.0 * (s - 1.0) * (s - 1.0) * (s - 1.0) - std::f64::consts::PI;
+        let gp = 3.0 * s * s - 9.0 * (s - 1.0) * (s - 1.0);
+        s -= g / gp;
+    }
+    s / 3.0
+}
+
+/// A faceted 14-face lump cell inscribed in `half`, corners cut at
+/// [`lump_bevel`] so its volume is the ellipsoid's at every aspect:
+/// promoting a lump piece creates no mass (LAWS 3).
 pub fn cell_lump(half: DVec3, surface: FaceSurface) -> Option<ConvexCell> {
     let mut cell = cell_box(DVec3::ZERO, half, surface)?;
-    let bevel = 0.78;
+    let bevel = lump_bevel();
     for sx in [-1.0, 1.0] {
         for sy in [-1.0, 1.0] {
             for sz in [-1.0, 1.0] {

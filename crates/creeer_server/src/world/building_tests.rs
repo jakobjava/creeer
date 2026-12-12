@@ -233,7 +233,7 @@ fn an_axe_cuts_a_built_pole_through() {
     let (mut w, ada, _, above, at) = crossed(true);
     fasten(&mut w, ada, above, at, "nail_100").expect("begins");
     wait(&mut w, ada, 400);
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     let bodies = w.world.bodies.len();
     for _ in 0..60 {
         let i = w.index(above).expect("built");
@@ -383,15 +383,17 @@ fn a_split_posts_second_half_keeps_its_wood() {
             .all(|wood| wood.as_deref() == Some("spruce_green")),
         "the appended half keeps the pole's wood: {woods:?}"
     );
-    // And the appended half can be sawn: a blow on it is taken (not refused as no part).
-    let at = {
+    // And the appended half can be sawn: a blow on its face is taken by its part solid.
+    let (at, way) = {
         let i = w.index(id).expect("there");
         let s = &w.world.bodies[i].structure;
         let (a, b, _) = s.member(count - 1).expect("the appended half is a member");
-        0.5 * (s.position[a] + s.position[b])
+        let frame = s.member_frame(count - 1).expect("its frame");
+        let mid = 0.5 * (s.position[a] + s.position[b]);
+        (mid + frame.y * frame.half[0], -frame.y)
     };
     assert!(
-        w.cut_member(ada, id, at, (100.0, &super::tests::fist()))
+        w.strike_built_member(ada, id, (at, way), (100.0, 1.0, &super::tests::fist()))
             .is_some(),
         "the appended half is sawn as part of the pole"
     );

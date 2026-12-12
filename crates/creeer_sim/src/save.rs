@@ -1,11 +1,18 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 24** (fix-mech on W3-4/failing-tests): as 23, plus each `MECH` element's
-//! drivetrain state trailing the section (twist/grip/carried/flow by element key; older
-//! `MECH` sections end at the revision), each belt's loop length in its record (older
-//! belts size from the restored span), and each entity host's mount node index (older
-//! mounts bolt to node 0). Renumbered past g3's 23 at merge: this branch first took 22,
-//! which g3 had already taken for the item codec below, so the mech gates are `>= 24`.
+//! **Version 25** (fix-mech): as 24, plus each `MECH` element's drivetrain state
+//! trailing the section (twist/grip/carried/flow by element key; older `MECH`
+//! sections end at the revision), each belt's loop length in its record (older
+//! belts size from the restored span), and each entity host's mount node index
+//! (older mounts bolt to node 0). This branch first took 22, then 24 above g3's
+//! 23 at the 8aff694 merge; g3's W3-10 then took 24 for part solids, so the
+//! mech gates are `>= 25` and g3 v22–v24 saves read with the old `MECH` record.
+//! **Version 24** (W3-10 `beam-cut`): as 23, plus `SOLI` trails each built
+//! structure's part solids (their current shapes, element lists and virgin
+//! profiles, ADR-0046 addendum), so a notched built member comes back with
+//! its notch. Older saves carry no part solids: their built members
+//! rebuild virgin part solids at load from their saved elements (their
+//! partial cuts were never saved under the old counter either).
 //! **Version 23** (failing-tests on W3-4): as 22, plus cylinder statics in `WRLD`
 //! (tag 3, a trunk's round segments; older statics read as they are) and friction
 //! anchors written unified (stick offset always, tag 1; older tag-0 material-point
@@ -74,8 +81,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (24: mech state/node/belt length on 23; see header).
-pub const VERSION: u32 = 24;
+/// The version this game writes (25: mech state/node/belt length on g3's 24; see header).
+pub const VERSION: u32 = 25;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -337,3 +344,5 @@ mod tests;
 mod v19_tests;
 #[cfg(test)]
 mod v23_tests;
+#[cfg(test)]
+mod v24_tests;

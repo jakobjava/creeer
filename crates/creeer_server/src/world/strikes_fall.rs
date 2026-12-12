@@ -52,9 +52,9 @@ impl ServerWorld {
                 let b = &self.world.bodies[i].structure;
                 b.position[node] + b.orientation[node] * local
             }),
-            Aim::Tree(tree, z) => self.standing(tree).map_or(s.at_start, |(standing, _)| {
-                standing.base + standing.turn * DVec3::new(0.0, 0.0, z)
-            }),
+            // The aimed point itself, locked with the swing: where the crosshair pointed,
+            // on the bowed surface — never the straight axis point.
+            Aim::Tree(_, at, _) => at,
             Aim::Lying(id) => match self.lying_in_reach(s.by, id) {
                 Ok((item, centre, turn, _)) => {
                     let up = centre.normalize();

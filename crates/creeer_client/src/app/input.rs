@@ -60,6 +60,9 @@ impl Running {
             && let Some(planet) = &mut self.planet
         {
             planet.mech.left_held = pressed;
+            if !pressed {
+                planet.swing_held = false;
+            }
         }
         if !pressed {
             return false;

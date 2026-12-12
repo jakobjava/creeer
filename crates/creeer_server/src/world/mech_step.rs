@@ -203,20 +203,22 @@ impl ServerWorld {
             body.structure.torque[node] += torque;
             self.mech.applied.push((i, node, r.force, torque));
         }
-        // Apply trip-hammer drop strike impulses and break brittle rock/ore on the anvil.
-        for strike in out.strikes {
+        // Trip-hammer drop: the strike's impulse moves the free body first
+        // (booked at the body's total mass, mech #10), then the hammer face
+        // meets the matter as a powered blunt contact at the drop's own
+        // energy (W3-6; the old 15 kg / 6.0e9 hardness block is gone with
+        // the raw plane-cut path it served).
+        for strike in &out.strikes {
             if let Some(target) = strike.target
                 && let Some(i) = self.index(EntityId(target))
             {
                 let body = &mut self.world.bodies[i];
                 body.wake();
                 apply_strike_impulse(&mut body.structure, strike.impulse);
-                let j = strike.impulse.length();
-                let energy = 0.5 * j * j / 15.0;
-                self.break_item_with_hardness(None, EntityId(target), energy, 6.0e9);
             }
         }
-        self.advance_saw_cuts(&out.saw_hits);
+        self.apply_cam_strikes(&out.strikes);
+        self.apply_saw_hits(&out.saw_hits);
     }
 
     /// Releases one-tick mechanical loads after `world.step()`.

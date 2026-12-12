@@ -95,3 +95,25 @@ Split into ≤ 400-line modules (`mod.rs`, `canvas.rs`, `tools.rs`), opened/clos
 - Staked Folios are local client state in G3.0 (not yet replicated to other multiplayer clients or saved inside `.creeer` world saves; RON files in `drawings/` persist designs across sessions).
 - Survival item gating (crafting paper and charcoal/pencil before opening `N`) is deferred until G3.2/survival progression; freely accessible during G3 development.
 - No stress, mass, or center-of-mass simulation inside the 2D drafting pad (reserved for 3D CAD).
+
+## Addendum 2026-12-11: the stake follows the crosshair and rests on the ground
+
+Prior work: playtest audit `docs/audits/play-2026-12-11/stake-and-carry.md` §1 and
+bug-hunt `docs/audits/bug-hunt/drafting.md` #5/#6 (both CONFIRMED by code read).
+The preview frame was rebuilt from the live camera forward each frame and refreshed
+only while walking, so in fly mode it froze and panning pivoted the folio about the
+player; the anchor was the first ray hit of any kind, so a slope across the footprint
+buried or floated the far members.
+
+Change (client-side only, no protocol change): `Drafting::update` now runs in both
+walk and fly (`app/planet.rs`, one call before the split) and a click recomputes the
+frame from the click-time camera instead of pinning the cached preview. The yaw
+reference is a world direction captured at the stake's first aim (or the pinned
+folio's own +X when re-staking to move it); the wheel turns about it, so panning
+translates without rotating. A body under the crosshair projects down along local
+up to the terrain; the rigid frame then lifts by the highest ground under its
+footprint (slot start/centre/end rays, the `kit_ui::where_put` pattern) plus the
+wheel lift. Yaw/lift reset on pin, cancel and re-entry.
+
+Measured and rejected: rebuilding the frame from the live camera forward plus a yaw
+offset (previous behaviour) — panning rotated the folio by the pan.

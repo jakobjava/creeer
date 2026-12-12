@@ -162,14 +162,14 @@ fn put_part(w: &mut Writer, p: &MechPart) {
 fn get_part(r: &mut Reader<'_>, version: u32) -> Result<MechPart, DecodeError> {
     let id = r.u32()?;
     let kind = get_kind(r)?;
-    // The mount node rides the host from version 24 (mech #4); older saves bolt to
-    // node 0, as every mount then did. (24, not this branch's first 22: g3's 22/23
-    // saves carry the old no-node MECH record.)
+    // The mount node rides the host from version 25 (mech #4); older saves bolt to
+    // node 0, as every mount then did. (25, not this branch's first 22/24: g3's
+    // 22/23/24 saves carry the old no-node MECH record.)
     let host = match r.u8()? {
         0 => MountHost::World,
         1 => {
             let e = r.u32()?;
-            let node = if version >= 24 { r.u32()? } else { 0 };
+            let node = if version >= 25 { r.u32()? } else { 0 };
             MountHost::Entity(e, node)
         }
         _ => return Err(r.error("unknown mech host")),
@@ -290,7 +290,7 @@ pub(super) fn mech_bytes(m: &SavedMech) -> Vec<u8> {
     w.finish()
 }
 
-/// The mech section from its bytes. Belt loop lengths ride each belt from version 24
+/// The mech section from its bytes. Belt loop lengths ride each belt from version 25
 /// (mech #3); older belts size themselves from the restored span in `sanitize_belts`.
 pub(super) fn mech_from(bytes: &[u8], version: u32) -> Result<SavedMech, SaveError> {
     let mut r = Reader::new(bytes);
@@ -306,13 +306,13 @@ pub(super) fn mech_from(bytes: &[u8], version: u32) -> Result<SavedMech, SaveErr
                 pretension: r.finite()?,
                 mu: r.finite()?,
                 slipping: r.get()?,
-                length: if version >= 24 { r.finite()? } else { 0.0 },
+                length: if version >= 25 { r.finite()? } else { 0.0 },
             })
         })
         .collect::<Result<Vec<_>, DecodeError>>()?;
-    // Pre-24 belts carry no length: theirs is the loop the restored span fits, as linked.
+    // Pre-25 belts carry no length: theirs is the loop the restored span fits, as linked.
     let mut belts = belts;
-    if version < 24 {
+    if version < 25 {
         for b in &mut belts {
             let spans = |id: u32| {
                 parts.iter().find(|p| p.id == id).map(|p| {
@@ -333,9 +333,9 @@ pub(super) fn mech_from(bytes: &[u8], version: u32) -> Result<SavedMech, SaveErr
     let next_id = r.u32()?;
     let next_belt = r.u32()?;
     let revision = r.u64()?;
-    // Older saves end here; newer ones trail the element state (mech #5).
+    // Older saves end here; version 25 trails the element state (mech #5).
     let mut elem_state = Vec::new();
-    if r.remaining() > 0 {
+    if version >= 25 && r.remaining() > 0 {
         let n = r.count(24)?;
         for _ in 0..n {
             let tag = r.u8()?;

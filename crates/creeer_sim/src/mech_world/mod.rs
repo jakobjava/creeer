@@ -14,6 +14,8 @@ mod tests_hosts;
 mod tests_more;
 #[cfg(test)]
 mod tests_persist;
+#[cfg(test)]
+mod tests_saw;
 mod topology;
 mod topology_build;
 mod types;

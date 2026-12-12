@@ -17,6 +17,9 @@ const NAMED: f64 = 2.0;
 /// How near the eye's ray must come to what the camera's met to be the same (m).
 const SAME: f64 = 0.05;
 
+/// The one computed crosshair target, keyed by camera pose and drawn tick.
+pub(crate) type AimCache = std::cell::RefCell<Option<(DVec3, DVec3, u64, Option<Target>)>>;
+
 /// What the crosshair is on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
@@ -35,7 +38,10 @@ pub struct Target {
 }
 
 /// What the crosshair of `camera` is on, while the engineer walks: a thing within reach, or just
-/// out of it.
+/// out of it. One pass along the crosshair ray over everything drawn there — bodies and
+/// terrain, loose things, standing trees — and the nearest hit wins, whether or not
+/// anything stands behind it within reach (a trunk against sky is still named). From his
+/// eye, whatever is in the way of the winner is what is reached for instead.
 pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
     let connection = &view.session.connection;
     let avatar = connection.avatar().filter(|_| view.walking)?;
@@ -46,75 +52,110 @@ pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
     // While carrying unbraced, aim past the held part so you see what is ahead; once braced
     // (`H` or after `J`), aim directly onto it so you can inspect and nail crossings accurately.
     let load = connection.own_load().filter(|_| !view.holding.braced());
-    let meant = connection.aim_skipping(camera.position, camera.forward(), length, load)?;
-    // A stone or branch on the ground, if the ray meets one first (G1.6c).
+    let dir = camera.forward();
+    // The one pass: each candidate absent is simply no hit, never a gate on the others.
+    let meant = connection.aim_skipping(camera.position, dir, length, load);
+    let seen = meant
+        .as_ref()
+        .map_or_else(|| connection.drawn_at(), |m| m.seen);
     let rocks = &view.terrain.planet().geology.rocks;
     let things = (view.loose.as_ref())
         .map(|l| l.things(&connection.taken, &connection.laid, rocks))
         .unwrap_or_default();
-    let loose = crate::loose_view::aim(&things, camera.position, camera.forward(), length)
-        .filter(|(_, t)| *t < meant.distance);
-    if let Some((l, t)) = loose {
-        let point = camera.position + camera.forward() * t;
-        let from_hands = (point - hands).length();
-        return (from_hands <= reach::REACH + NAMED).then(|| Target {
+    let loose_hit = crate::loose_view::aim(&things, camera.position, dir, length);
+    let tree_hit = view.trees.as_ref().and_then(|v| {
+        v.aim(connection, camera.position, dir, length)
+            .map(|a| (v, a))
+    });
+    enum Won {
+        Aimed(Aimed),
+        Loose(crate::loose_view::Thing),
+        Tree(String, u64, f64),
+    }
+    let mut won: Option<(Won, DVec3, f64)> = None;
+    let mut nearer = |cand: (Won, DVec3, f64)| {
+        if won.as_ref().is_none_or(|(_, _, d)| cand.2 < *d) {
+            won = Some(cand);
+        }
+    };
+    if let Some(m) = meant {
+        nearer((Won::Aimed(m), m.point, m.distance));
+    }
+    if let Some((l, t)) = loose_hit {
+        nearer((Won::Loose(l), camera.position + dir * t, t));
+    }
+    if let Some((v, (standing, z, s))) = tree_hit {
+        nearer((
+            Won::Tree(v.name(&standing), standing.id, z),
+            camera.position + dir * s,
+            s,
+        ));
+    }
+    let (won, point, _) = won?;
+    // From his eye: what is in the way of the winner, if anything, is reached for.
+    let body_target = |aimed: Aimed| -> Option<Target> {
+        let from_hands = (aimed.point - hands).length();
+        (from_hands <= reach::REACH + NAMED).then(|| Target {
+            what: name(aimed, connection),
+            from_hands,
+            in_reach: reach::within(centre, up, aimed.point),
+            loose: None,
+            tree: None,
+            mass: (aimed.body)
+                .and_then(|id| connection.items.get(&id))
+                .map(|i| i.mass),
+            aimed,
+        })
+    };
+    let eye = reach::eye(centre, up);
+    let to = point - eye;
+    if to.length_squared() > 1e-12
+        && let Some(first) = connection.aim_skipping(eye, to.normalize(), to.length() + SAME, load)
+        && first.distance < to.length() - SAME
+    {
+        return body_target(first);
+    }
+    let from_hands = (point - hands).length();
+    (from_hands <= reach::REACH + NAMED).then(|| match won {
+        Won::Aimed(aimed) => Target {
+            what: name(aimed, connection),
+            from_hands,
+            in_reach: reach::within(centre, up, aimed.point),
+            loose: None,
+            tree: None,
+            mass: (aimed.body)
+                .and_then(|id| connection.items.get(&id))
+                .map(|i| i.mass),
+            aimed,
+        },
+        Won::Loose(l) => Target {
             aimed: Aimed {
                 body: None,
                 point,
-                distance: t,
-                seen: meant.seen,
+                distance: (point - camera.position).length(),
+                seen,
             },
             what: l.name(),
             from_hands,
-            in_reach: from_hands <= reach::REACH,
+            in_reach: reach::within(centre, up, point),
             loose: Some(l.id),
             tree: None,
             mass: Some(l.mass),
-        });
-    }
-    // A standing tree's stem (G1.7), if the ray meets one first.
-    let tree = (view.trees.as_ref())
-        .and_then(|v| {
-            v.aim(connection, camera.position, camera.forward(), length)
-                .map(|a| (v, a))
-        })
-        .filter(|(_, (_, _, t))| *t < meant.distance);
-    if let Some((v, (t, z, s))) = tree {
-        let point = camera.position + camera.forward() * s;
-        let from_hands = (point - hands).length();
-        return (from_hands <= reach::REACH + NAMED).then(|| Target {
+        },
+        Won::Tree(what, id, z) => Target {
             aimed: Aimed {
                 body: None,
                 point,
-                distance: s,
-                seen: meant.seen,
+                distance: (point - camera.position).length(),
+                seen,
             },
-            what: v.name(&t),
+            what,
             from_hands,
-            in_reach: from_hands <= reach::REACH,
+            in_reach: reach::within(centre, up, point),
             loose: None,
-            tree: Some((t.id, z)),
+            tree: Some((id, z)),
             mass: None,
-        });
-    }
-    // From his eye: what is in the way, if anything.
-    let eye = reach::eye(centre, up);
-    let to = meant.point - eye;
-    let aimed = match connection.aim_skipping(eye, to.normalize(), to.length() + SAME, load) {
-        Some(first) if first.distance < to.length() - SAME => first,
-        _ => meant,
-    };
-    let from_hands = (aimed.point - hands).length();
-    (from_hands <= reach::REACH + NAMED).then(|| Target {
-        aimed,
-        what: name(aimed, connection),
-        from_hands,
-        in_reach: from_hands <= reach::REACH,
-        loose: None,
-        tree: None,
-        mass: (aimed.body)
-            .and_then(|id| connection.items.get(&id))
-            .map(|i| i.mass),
+        },
     })
 }
 
@@ -165,6 +206,27 @@ fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
 }
 
 impl PlanetView {
+    /// What the crosshair is on at this camera pose and drawn tick: computed once
+    /// (`target`) and reused by everyone who asks this frame — the HUD, the sounds, the
+    /// swing, the click — instead of re-cast 3+ times a frame. The cache key is the
+    /// camera's position and forward with the tick the world was drawn at: either
+    /// moving re-aims, and a still frame reuses.
+    pub fn aimed_now(&self, camera: &Camera) -> Option<Target> {
+        let key = (
+            camera.position,
+            camera.forward(),
+            self.session.connection.drawn_at().to_bits(),
+        );
+        if let Some((pos, fwd, tick, hit)) = self.aim_cache.borrow().as_ref()
+            && (*pos, *fwd, *tick) == key
+        {
+            return hit.clone();
+        }
+        let hit = target(self, camera);
+        *self.aim_cache.borrow_mut() = Some((key.0, key.1, key.2, hit.clone()));
+        hit
+    }
+
     /// Whether the player's character carries something (G1.4f), as predicted from the
     /// last grab/drop asked for until the server confirms it (`holding.rs`'s intent,
     /// `held_load.rs`): a second Take inside the round trip is the drop it means, and a
@@ -197,7 +259,7 @@ impl PlanetView {
             self.send(Command::Drop);
             return;
         }
-        let Some(target) = target(self, camera).filter(|t| t.in_reach) else {
+        let Some(target) = self.aimed_now(camera).filter(|t| t.in_reach) else {
             return;
         };
         if let Some(loose) = target.loose {
@@ -221,3 +283,7 @@ impl PlanetView {
         self.send(Command::Grab(tgt));
     }
 }
+
+#[cfg(test)]
+#[path = "planet_aim_tests.rs"]
+mod tests;

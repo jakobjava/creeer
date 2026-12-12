@@ -79,7 +79,7 @@ impl PreviewPass {
         self.scratch.clear();
         self.draws.clear();
         for p in previews {
-            let Some(&levels) = meshes.meshes.get(p.mesh.0 as usize) else {
+            let Some(&levels) = meshes.meshes.get(p.mesh.slot as usize) else {
                 continue;
             };
             let [r, g, b] = p.color.map(srgb_to_linear);

@@ -60,9 +60,13 @@ pub struct PlanetView {
     pub walking: bool,
     /// Seen from the avatar's eyes (G2.10: building is done in first person), or from behind.
     pub first_person: bool,
+    /// Left click held after a swing began: swing again as each ends, until let go.
+    pub swing_held: bool,
     /// Whether the inventory window is shown (G1.6a), and what lies loose about (G1.6c).
     pub inventory: bool,
     pub loose: Option<crate::loose_view::LooseView>,
+    /// The frame's one crosshair target, reused by HUD/sounds/swing/click (`planet_aim::aimed_now`).
+    pub aim_cache: crate::planet_aim::AimCache,
     /// The trees about (G1.7), and the decoratives on the ground (G2.11).
     pub trees: Option<crate::tree_view::TreeView>,
     pub cover: Option<crate::ground_cover::GroundCover>,
@@ -144,6 +148,7 @@ impl PlanetView {
             session,
             walking: false,
             first_person: true,
+            swing_held: false,
             inventory: false,
             holding: crate::holding::Holding::default(),
             shift: false,
@@ -152,6 +157,7 @@ impl PlanetView {
             solids: crate::solid_view::SolidView::default(),
             boom: crate::planet_camera::Boom::default(),
             eyes: crate::planet_camera::Eyes::default(),
+            aim_cache: std::cell::RefCell::new(None),
             loose: crate::loose_view::LooseView::new(&terrain),
             trees: crate::tree_view::TreeView::new(&terrain),
             cover: Some(crate::ground_cover::GroundCover::new(&terrain)),
@@ -321,23 +327,24 @@ impl PlanetView {
     /// reach (G1.4e, G1.6d); with bare hands, digs the ground within reach (G1.5).
     pub fn use_tool(&mut self, camera: &Camera) {
         let armed = self.carrying();
-        let target = (self
-            .walking
-            .then(|| crate::planet_aim::target(self, camera)))
-        .flatten()
-        .filter(|t| t.in_reach && (armed || t.aimed.body.is_none() && t.loose.is_none()));
+        let target = (self.walking.then(|| self.aimed_now(camera)))
+            .flatten()
+            .filter(|t| t.in_reach && (armed || t.aimed.body.is_none() && t.loose.is_none()));
         if self.walking {
             let can = armed || target.as_ref().is_some_and(|t| t.tree.is_none());
             match target.map(|t| (t.loose, t.tree, t.aimed)).filter(|_| can) {
                 Some((Some(loose), _, aimed)) => {
                     self.session.connection.strike_loose(loose, Some(aimed))
                 }
-                Some((_, Some((tree, z)), aimed)) => {
-                    self.session.connection.strike_tree(tree, z, Some(aimed))
+                Some((_, Some((tree, _z)), aimed)) => {
+                    self.session
+                        .connection
+                        .strike_tree(tree, aimed, camera.forward())
                 }
                 Some((.., aimed)) => self.session.connection.strike(aimed),
-                None => {}
+                None => return,
             }
+            self.swing_held = true;
             return;
         }
         let dir = camera.forward();

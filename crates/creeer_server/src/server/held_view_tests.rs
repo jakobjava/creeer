@@ -128,6 +128,116 @@ fn swept(link: Option<Conditions>) -> Held {
     out
 }
 
+/// The user's long squared beam end-on (playtest 2026-12-11, symptom 8): a 2.4 m sill lying
+/// along the holder→part line, taken two-handed, must be turned across both hands at grab
+/// (its long axis ⊥ that line) and started at carrying distance (`carry::held` from the
+/// chest), not held end-on ~0.7 m out on its own axis where no drawn hand reaches it.
+#[test]
+fn an_end_on_long_beam_is_turned_across_the_hands_on_grab() {
+    let mut game = Game::new(crate::world::tests::world());
+    game.join("ada", None);
+    game.run(120, super::still);
+    let centre = game.avatar(0);
+    let up = centre.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let sill = Item::Piece(
+        Piece::solid(
+            "spruce_green",
+            800.0,
+            Form::Block {
+                size: DVec3::new(2.4, 0.15, 0.15),
+            },
+        ),
+        Vec::new(),
+    );
+    let at = game.server.world.ground_under(centre + east * 1.2) + up * 0.075;
+    let id = game.server.world.add_item(sill, at + up * 0.1, true);
+    {
+        let w = &mut game.server.world;
+        let i = w.index(id).expect("there");
+        let b = &mut w.world.bodies[i];
+        let side = up.reject_from(east).normalize();
+        b.structure.orientation[0] =
+            DQuat::from_mat3(&DMat3::from_cols(east, side, east.cross(side)));
+        b.solver.reset_history(&b.structure);
+    }
+    game.run(60, super::still);
+    let client = &mut game.clients[0].0;
+    let drawn = client.poses()[&id].position;
+    let aimed = client.aim(drawn + up * 3.0, -up, 5.0).expect("the sill");
+    client.command(Command::Grab(Target {
+        body: aimed.body,
+        at: aimed.point,
+        seen: aimed.seen,
+    }));
+    game.run(30, super::still);
+    let ada = game.clients[0].0.welcome.as_ref().expect("joined").avatar;
+    assert_eq!(game.server.world.carried(ada), Some(id), "taken");
+    let (orient, dist) = game.clients[0].0.initial_hold().expect("initial hold");
+    let axis = orient * DVec3::X;
+    assert!(
+        axis.dot(east).abs() < 0.1,
+        "long axis {axis} not across the holder-to-part line (east {east})"
+    );
+    assert!(axis.dot(up).abs() < 0.1, "long axis {axis} not level");
+    assert!(
+        dist < 0.55,
+        "starts {dist} m out: a fresh two-hand carry must be at carrying distance"
+    );
+}
+
+/// A sub-metre two-hand beam (0.9 m, 120 mm square, ~10 kg) lying end-on is turned across
+/// too: the gate is its aspect (long against its section), not an absolute metre.
+#[test]
+fn a_sub_metre_two_hand_beam_is_turned_across_on_grab() {
+    let mut game = Game::new(crate::world::tests::world());
+    game.join("ada", None);
+    game.run(120, super::still);
+    let centre = game.avatar(0);
+    let up = centre.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let beam = Item::Piece(
+        Piece::solid(
+            "spruce_green",
+            800.0,
+            Form::Block {
+                size: DVec3::new(0.9, 0.12, 0.12),
+            },
+        ),
+        Vec::new(),
+    );
+    let at = game.server.world.ground_under(centre + east * 1.0) + up * 0.06;
+    let id = game.server.world.add_item(beam, at + up * 0.1, true);
+    {
+        let w = &mut game.server.world;
+        let i = w.index(id).expect("there");
+        let b = &mut w.world.bodies[i];
+        let side = up.reject_from(east).normalize();
+        b.structure.orientation[0] =
+            DQuat::from_mat3(&DMat3::from_cols(east, side, east.cross(side)));
+        b.solver.reset_history(&b.structure);
+    }
+    game.run(60, super::still);
+    let client = &mut game.clients[0].0;
+    let drawn = client.poses()[&id].position;
+    let aimed = client.aim(drawn + up * 3.0, -up, 5.0).expect("the beam");
+    client.command(Command::Grab(Target {
+        body: aimed.body,
+        at: aimed.point,
+        seen: aimed.seen,
+    }));
+    game.run(30, super::still);
+    let ada = game.clients[0].0.welcome.as_ref().expect("joined").avatar;
+    assert_eq!(game.server.world.carried(ada), Some(id), "taken");
+    let (orient, dist) = game.clients[0].0.initial_hold().expect("initial hold");
+    let axis = orient * DVec3::X;
+    assert!(
+        axis.dot(east).abs() < 0.1 && axis.dot(up).abs() < 0.1,
+        "sub-metre beam axis {axis} not across/level (east {east})"
+    );
+    assert!(dist < 0.55, "starts {dist} m out, want carrying distance");
+}
+
 /// Looked round, walked with, lossless and over 100 ms each way: held, within reach, level, no
 /// faster than walking and the hands together; drawn moving no faster than the hands, off the
 /// server's while gliding by no more than the hands go in a round trip, and where it is at rest.

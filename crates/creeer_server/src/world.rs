@@ -243,7 +243,15 @@ mod ageing_tests;
 mod apart;
 mod boot;
 mod building;
+mod building_cut;
+mod building_cut_gap;
+#[cfg(test)]
+mod building_cut_review_tests;
+#[cfg(test)]
+mod building_cut_tests;
+mod building_part_solid;
 mod building_parts;
+mod building_section;
 #[cfg(test)]
 mod building_tests;
 mod carry;
@@ -280,7 +288,14 @@ mod made_tools_tests;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
+#[cfg(test)]
+#[path = "world/making_tests2.rs"]
+mod making_tests2;
 mod mech;
+#[cfg(test)]
+mod mech_cam_tests;
+#[cfg(test)]
+mod mech_powered_tests;
 mod mech_saw;
 #[cfg(test)]
 mod mech_saw_tests;
@@ -309,6 +324,10 @@ mod solids_sever;
 mod solids_sever_tests;
 mod spawn;
 mod step;
+#[cfg(test)]
+mod strike_aim_tests;
+#[cfg(test)]
+mod strike_height_tests;
 pub mod strikes;
 mod survival;
 #[cfg(test)]
