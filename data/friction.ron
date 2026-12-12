@@ -79,4 +79,16 @@
     (a: "mud", b: "mud", mu: 0.3),
     (a: "regolith", b: "regolith", mu: 0.65),
     (a: "gold placer gravel", b: "gold placer gravel", mu: 0.78),
+    // G3.2 S0 self pairs (estimates in the same dry bands as the rows above:
+    // soft tin like copper, bronze like copper, bloom iron like steel,
+    // rough charcoal lumps high, earthenware like stone, glassy slag below
+    // polished glass, the two new ore rocks like their host classes).
+    (a: "tin_white", b: "tin_white", mu: 0.45),
+    (a: "bronze_sn10_cast", b: "bronze_sn10_cast", mu: 0.5),
+    (a: "iron_bloom", b: "iron_bloom", mu: 0.58),
+    (a: "charcoal", b: "charcoal", mu: 0.6),
+    (a: "fired_clay", b: "fired_clay", mu: 0.7),
+    (a: "slag_fayalite", b: "slag_fayalite", mu: 0.6),
+    (a: "oxide copper ore", b: "oxide copper ore", mu: 0.65),
+    (a: "tin vein ore", b: "tin vein ore", mu: 0.7),
 ]

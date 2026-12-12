@@ -1810,4 +1810,24 @@
     (name: "NH4NO3(I)", atoms: [("N", 2.0), ("H", 4.0), ("O", 3.0)], phase: Solid, ranges: [399.0, 442.85], polynomials: [[0e0, 0e0, 1.295325882e1, 1.563531705e-2, 0e0, 0e0, 0e0, -4.78370128e4, -5.848510823e1]], note: "tpis89 Cubic(I). Gurvich,1989 pt1 p370 pt2 p322.               React."),
     (name: "NH4NO3(L)", atoms: [("N", 2.0), ("H", 4.0), ("O", 3.0)], phase: Liquid, ranges: [442.85, 900.0], polynomials: [[0e0, 0e0, 1.936373881e1, 0e0, 0e0, 0e0, 0e0, -4.8437933e4, -8.903005276e1]], note: "tpis89 Liquid  Gurvich,1989 pt1 p370 pt2 p322.                 React."),
     (name: "N2H4(L)", atoms: [("N", 2.0), ("H", 4.0)], phase: Liquid, ranges: [100.0, 800.0], polynomials: [[2.080965738e4, -7.41816763e2, 1.916569184e1, -4.53933012e-2, 1.342024252e-4, -1.470873931e-7, 6.05628826e-11, 5.73540818e3, -8.82021394e1]], note: "g11/99 Hydrazine.Hf:Gurvich,1989 pt1 p360. Chase,1998(12/65).  React."),
+    // Hand-added G3.2 S0 estimate species (2026-12-12; NOT from the NASA import
+    // above, which has no malachite or fayalite entry). Each polynomial is the
+    // simple form c_p/R = a2/T + a3 + a4*T (a1 = a5 = a6 = a7 = 0) with b1/b2
+    // solved to reproduce the fitted ΔHf°(298 K) and S°(298 K) in its note, so
+    // heats of formation add up in reactions like any NASA row (docs/adr/0056
+    // addendum: sources, and why malachite's ΔHf is not the quoted −1517).
+    // ESTIMATE malachite: ΔHf° = −1186.6 kJ/mol = NASA products of calcination
+    // (2 CuO + CO2 + H2O(g), −946.6 kJ/mol) minus the measured calcination
+    // enthalpy ≈ 240 kJ/mol (~1.1 kJ/g, TG-DSC decomposition near 300 °C in
+    // flowing air); S° = 176 J/(mol·K); c_p(298) ≈ 198 J/(mol·K) (≈0.9 J/(g·K)).
+    (name: "Cu2CO3(OH)2(cr)", atoms: [("Cu", 2.0), ("C", 1.0), ("O", 5.0), ("H", 2.0)], phase: Solid, ranges: [200.0, 1200.0], polynomials: [[0e0, -1950.0, 30.0, 1.0e-3, 0e0, 0e0, 0e0, -140596.215, -156.598449]], note: "ESTIMATE (G3.2 S0): fitted to calcination enthalpy 240 kJ/mol and S° 176 J/(mol·K); see ADR-0056 addendum."),
+    // ESTIMATE fayalite solid: ΔHf° = −1500 kJ/mol (formation from 2 FeO + SiO2
+    // ≈ −45 kJ/mol against the NASA oxides here, wüstite taken as Fe0.947O with
+    // 0.106 Fe making up Fe2: ΔG of formation < 0 at 1473 K, pinned by test);
+    // S° = 142 J/(mol·K); c_p(298) ≈ 175 J/(mol·K).
+    (name: "Fe2SiO4(cr)", atoms: [("Fe", 2.0), ("Si", 1.0), ("O", 4.0)], phase: Solid, ranges: [200.0, 1478.15], polynomials: [[0e0, 0e0, 21.0, 2.0e-4, 0e0, 0e0, 0e0, -186678.572, -102.630487]], note: "ESTIMATE (G3.2 S0): fitted to ΔHf° −1500 kJ/mol and S° 142 J/(mol·K); see ADR-0056 addendum."),
+    // ESTIMATE fayalite liquid: constant c_p/R = 29 (241 J/(mol·K), molten
+    // slag order), joined to the solid at the fayalite melting point
+    // 1205 °C = 1478.15 K with ΔH_fus = 85 kJ/mol (417 kJ/kg).
+    (name: "Fe2SiO4(L)", atoms: [("Fe", 2.0), ("Si", 1.0), ("O", 4.0)], phase: Liquid, ranges: [1478.15, 3000.0], polynomials: [[0e0, 0e0, 29.0, 0e0, 0e0, 0e0, 0e0, -188062.129, -153.80705]], note: "ESTIMATE (G3.2 S0): fayalite liquid, ΔH_fus 85 kJ/mol at 1478.15 K; see ADR-0056 addendum."),
 ]

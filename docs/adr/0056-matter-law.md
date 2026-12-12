@@ -153,3 +153,85 @@ data-carrying types every later wave row (W3-2 bonds, W3-4 tools) reads.
 - Catalogue tool heads resolve friction as `steel_s235` (tools carry no head
   material in data; `Tool::to_item` assumes steel likewise) — W3-4's
   tools-as-items row removes the assumption.
+
+## Addendum (2026-12-12): G3.2 S0 — species, materials and ores for metal
+
+- **Status:** Accepted as data (branch `agent/g3-metal-data`, step S0 of
+  `docs/research/g3-metal-casting.md` §4). No simulation code changed; no
+  save/protocol change (new rocks append at the end of `rocks.ron` so
+  existing terrain ids stand; new materials append by name).
+- **Prior work:** the research document's §2 survey (Vintage Story/TFC chain
+  shape taken, GUI/timers/nuggets rejected; Chvorinov, Flemings, Campbell,
+  Gaskell, Levenspiel shrinking-core as already implemented) and §1's
+  measured bands. User decisions of 2026-12-12 (`docs/milestones/g3-plan.md`)
+  bind the later steps named below; they change no number here.
+- **Decision:** add exactly the S0 rows, each citing its source in the data
+  file and pinned by a named test (`the_g32_metal_rows`, `the_g32_species`,
+  `the_g32_metal_fractions`, `the_g32_ore_rocks_carry_workable_grades`)
+  written before the data:
+  - *Species* (`data/chemistry/species.ron`, hand-added estimate tail):
+    `Cu2CO3(OH)2(cr)` fitted to ΔHf° = −1186.6 kJ/mol, S° = 176 J/(mol·K),
+    c_p(298) ≈ 198 J/(mol·K); `Fe2SiO4(cr)` fitted to ΔHf° = −1500 kJ/mol,
+    S° = 142 J/(mol·K), c_p(298) ≈ 175 J/(mol·K); `Fe2SiO4(L)` joined at
+    1478.15 K (fayalite's 1205 °C melting point) with ΔH_fus = 85 kJ/mol
+    and c_p/R = 29. Simple-form NASA-9 polynomials (b1/b2 solved from the
+    fitted targets); calcination ΔG > 0 at 298 K and < 0 at 1200 K, and
+    fayalite formation from wüstite + quartz ΔG < 0 at 1473 K, are tested.
+  - *Materials* (`data/materials/engineering.ron`): `tin_white` (7310 kg/m³,
+    E 50 GPa, 15/30 MPa, 0.1 GPa, melts 231.93 °C — CRC pure tin, ASM-band
+    strengths), `bronze_sn10_cast` (8750 kg/m³ by inverse mixing, E 110 GPa,
+    140/300 MPa, 1.0 GPa, solidus 830 °C/liquidus 1000 °C/latent 170 kJ/kg —
+    ASM C90700-class cast bands via research §1.3/§1.10), `iron_bloom`
+    (7850 kg/m³, E 200 GPa, 210/310 MPa, 0.95 GPa — mid-band of the measured
+    wrought-iron ranges, research §1.4.4; melting range an Fe–C estimate),
+    `charcoal` (350 kg/m³ lump, 2 MPa tensile/5 MPa compressive, ignites
+    ~350 °C — flagged class estimates; `agent/g3-heat` had no charcoal row
+    at its tip when checked, so S0 owns it for now), `fired_clay` (1900 kg/m³,
+    E 20 GPa, 10 MPa tensile/40 MPa compressive, softens ~1150 °C under flux
+    attack — flagged earthenware bands), `slag_fayalite` (3600 kg/m³ solid
+    slag band, melts 1150–1205 °C, latent 400 kJ/kg from the species row).
+    Isotropic metal laws follow this file's convention (von Mises shear,
+    u = 6·tau, ductile fracture energies flagged).
+  - *Geology*: `cuprite` mineral (Cu₂O, 6100 kg/m³, 88.8 % Cu);
+    `oxide copper ore` graded malachite/cuprite averaging 2.3 % Cu;
+    `tin vein ore` graded cassiterite averaging 0.80 % Sn. Sulphide ores
+    stay deferred (research §1.2.3); deposit placement is the lead's
+    worldgen decision (future-improvements, Terrain).
+  - *Friction*: self pairs for all eight new ids in `data/friction.ron`
+    (band estimates, flagged); the validator's completeness check covers
+    them like every other row.
+
+### Measured and rejected
+
+| What | Measured | Why not |
+|---|---|---|
+| Malachite ΔHf° = −1517 kJ/mol (quoted in research §3.1) | With NASA's CuO/CO₂/H₂O heats (products −946.6 kJ/mol) that gives a calcination enthalpy of 571 kJ/mol; at 600 K in flowing air (pCO₂·pH₂O ~ 10⁻⁵ bar) ΔG stays ≈ +300 kJ/mol for any physical S° — malachite could never decompose near its observed ~300 °C loss of CO₂/H₂O. The fitted −1186.6 kJ/mol (calcination 240 kJ/mol ≈ 1.1 kJ/g, TG-DSC order) puts the flowing-air crossover at ~600 K, as observed | Internally inconsistent with the observed decomposition; replaced by the fitted estimate above, flagged in the data |
+| Temperature tables on the new metal rows | No band in research §1 gives yield-vs-T points for bronze/tin/bloom iron; inventing a curve shape would be a code constant in data's clothing | Room-temperature scalars (the `steel_hardened` precedent); hot-strength tables belong to the hot-working step and are recorded in future-improvements |
+| Placer tin rock instead of vein rock | Research §3.3 allows either; a vein at 0.80 % Sn is workable by digging today, a placer at ~1 kg/m³ SnO₂ needs a panning/concentration step that does not exist yet | Vein now; placer variant deferred (future-improvements) |
+
+### Validation
+
+- Tests fail-first (commit 1), then per-row data commits. Focused suites:
+  `creeer_materials` (incl. the generic Wiedemann–Franz and Poisson gates
+  over every metal row) and the `creeer_sim` ore-grade test pass; the pack
+  validator (`content_tests`, counts 1801 species / 22 materials) passes.
+  `creeer_tools validate`: 0 errors, the 2 known NASA enthalpy-step warnings
+  (SnS(cr), ALN(L)); counts 22 materials, 1801 species, 40 minerals, 29 rocks,
+  61 friction pairs. `cargo xtask fast`: all steps passed on the final run
+  (one earlier run flaked on the server profiler-span test under parallel
+  load — passes alone and on rerun; no server code in this branch).
+
+### Limits
+
+- The three species are flagged ESTIMATE polynomials (simple form, fitted
+  targets), not measured NASA/JANAF fits; a measured malachite/fayalite fit
+  retires the flags (future-improvements, Chemistry).
+- Charcoal and fired-clay strengths/thermal constants, and every fracture
+  energy on the new rows, are class-band estimates flagged where they stand;
+  the linear `u_saw = 6·tau` metal convention is nominal (no grain: the chip
+  branch, not the saw branch, meets these laws — same note as `steel_s235`).
+- Alloy synthesis (composition → law), hot-strength tables, the liquid pool
+  and every furnace behaviour are later S-steps of the research plan; S0
+  ships data and the reference bronze row they must reproduce, nothing else.
+- `charcoal` is owned here only until the heat work states its own grade:
+  `agent/g3-heat` carried no charcoal row at the checked tip (2026-12-12).
