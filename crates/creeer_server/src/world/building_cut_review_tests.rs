@@ -275,35 +275,44 @@ fn a_set_post_keeps_every_element_on_its_part_solid() {
 
 #[test]
 fn repeated_blows_do_not_grow_the_struck_members_hulls() {
-    // The notch hull refresh replaces the struck element's half hull
-    // with the edited solid's cell hulls for that half. Replacing one
-    // and inserting the rest without retiring the previous extras
-    // grows the body's shapes every blow (measured: 4 shapes at birth,
-    // 5 after 30 J blows 3-8); the count after the first refresh must
-    // hold while the board is still whole.
-    let (mut w, ada, id) = board();
-    let mut shapes_first = None;
+    // The notch hull refresh replaces the struck element's half hulls
+    // with the edited solid's cell hulls for each half. Replacing one
+    // hull and inserting the rest without retiring the previous
+    // extras grows the body's shapes (and phantom collision hulls)
+    // whenever a half's cells make more than one hull: measured on
+    // this pole at 10 J a blow (its solid's cells run 1-6 as the notch
+    // deepens), the old refresh took the body from 4 shapes to 16 by
+    // the eighth blow. Retiring the half's stale hulls first holds
+    // the count at the hulls the half's cells actually make (5 after
+    // eight blows here, within 2 of the 4 the pole was born with).
+    use super::building_tests::pole;
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    wait(&mut w, ada, 60);
+    super::tools_items_tests::steel_axe(&mut w, ada);
+    let me = centre(&w, ada);
+    let up = character::plumb(&w.world, me);
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let ground = w.ground_under(me + east * 1.2);
+    let id = w.add_item(pole(), ground + up * 0.03, true);
+    w.make_built(id).expect("a member");
+    wait(&mut w, ada, 30);
+    let shapes0 = w.world.bodies[w.index(id).unwrap()].shapes.len();
     for b in 1..=8 {
-        let (at, way) = mid_face(&w, id);
-        let removed = blow(&mut w, ada, id, 30.0, at, way).expect("a blow");
+        let (at, way) = face_at(&w, id, 0.4);
+        let removed = blow(&mut w, ada, id, 10.0, at, way).expect("a blow");
         assert!(removed > 0.0, "blow {b} removed nothing");
         assert!(
             !w.take_notes().iter().any(|(_, n)| n == "cut through"),
-            "severed at blow {b} (30 J severs at the ninth)"
+            "severed at blow {b} (10 J severs this pole at the eleventh)"
         );
-        let shapes = w.world.bodies[w.index(id).unwrap()].shapes.len();
-        if b == 1 {
-            shapes_first = Some(shapes);
-        }
-        if b == 8 {
-            assert_eq!(
-                Some(shapes),
-                shapes_first,
-                "hulls grew from {shapes_first:?} after blow 1 to {shapes} after blow 8"
-            );
-        }
         wait(&mut w, ada, 2);
     }
+    let shapes8 = w.world.bodies[w.index(id).unwrap()].shapes.len();
+    assert!(
+        shapes8 <= shapes0 + 2,
+        "hulls grew from {shapes0} at birth to {shapes8} after eight blows"
+    );
 }
 
 #[test]

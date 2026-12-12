@@ -3,7 +3,8 @@
 //! after the time it takes; what it held may then fall apart (`apart.rs`).
 
 use super::building::UnderWay;
-use super::building_cut::{crosswise_gap, part_chain};
+use super::building_cut::part_chain;
+use super::building_cut_gap::crosswise_gap;
 use super::building_section::section_from_cross;
 use super::locked_head::LockedHead;
 use super::*;
@@ -231,7 +232,10 @@ impl ServerWorld {
             + axis_cur * (hit.point.z - at_local.z);
         if outcome.kind == WorkKind::Peel {
             self.lay_bark_strip(&material, removed_mass, hit_world);
-        } else if removed_mass > 1e-4 {
+        } else if removed_mass > 0.0 {
+            // However small the removal (a tap's 5e-5 kg), its chips are
+            // laid: the solid has lost the volume either way, and mass
+            // that goes nowhere is mass from nothing (LAWS 3).
             self.lay_wood_chips(&material, density, removed_mass, hit_world);
         }
         // Re-slice every element of the part at its mid-station and at the
