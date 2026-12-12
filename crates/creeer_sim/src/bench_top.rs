@@ -188,14 +188,11 @@ fn principal_axis(cluster: &[&Face], mean: DVec3, up: DVec3) -> DVec3 {
             svv += y * y;
         }
     }
-    // The eigenvector at angle theta = 0.5 * atan2(2 suv, suu - svv).
+    // The eigenvector at angle theta = 0.5 * atan2(2 suv, suu - svv) (an
+    // isotropic cluster has atan2(0, 0) = 0, taking the basis's first axis).
     let theta = 0.5 * creeer_math::det::atan2(2.0 * suv, suu - svv);
     let (sin, cos) = creeer_math::det::sin_cos(theta);
-    let (tx, ty) = if suu == svv && suv == 0.0 {
-        (1.0, 0.0)
-    } else {
-        (cos, sin)
-    };
+    let (tx, ty) = (cos, sin);
     let tangent = u * tx + v * ty;
     if tx < 0.0 || (tx == 0.0 && ty < 0.0) {
         -tangent
