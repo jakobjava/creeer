@@ -85,6 +85,18 @@ impl ServerWorld {
         ))
     }
 
+    /// What avatar `by` holds as an item: its item body, or the piece a
+    /// loose grainless solid (a chipped core or flake) is as a piece —
+    /// the one held-stone reading for swinging, locking and binding.
+    pub(super) fn held_item(&self, by: EntityId) -> Option<Item> {
+        let held = self.carried(by)?;
+        self.items
+            .bodies
+            .get(&held)
+            .cloned()
+            .or_else(|| self.solid_piece(held))
+    }
+
     /// Avatar `by` strips bark from the branch in its hands.
     pub(super) fn strip(&mut self, by: EntityId) -> Result<(), String> {
         let held = self

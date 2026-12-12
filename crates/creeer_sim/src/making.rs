@@ -42,8 +42,9 @@ pub fn edge_of(solid: &SolidBody, grain_m: f64) -> Option<Edge> {
     let scar = solid.cells().iter().fold(0.0_f64, |best, cell| {
         cell.faces
             .iter()
-            .filter(|f| f.surface == FaceSurface::Flaked)
-            .fold(best, |best, f| best.max(face_area(cell, f.ring.as_slice())))
+            .enumerate()
+            .filter(|(_, f)| f.surface == FaceSurface::Flaked)
+            .fold(best, |best, (i, _)| best.max(cell.face_area(i)))
     });
     let (lo, hi) = solid.bounds()?;
     let mut ext = [hi.x - lo.x, hi.y - lo.y, hi.z - lo.z];
@@ -70,10 +71,11 @@ pub fn edge_of(solid: &SolidBody, grain_m: f64) -> Option<Edge> {
 }
 
 /// `solid` as a [`Piece`] of the same mass: its bounds lump, scaled so
-/// the lump's volume is the solid's, with [`edge_of`]'s edge. The fitted
-/// facet itself is not carried (a lump has no facet to carry) — within
-/// the stated vis/sim tolerance, the piece swings and binds as the
-/// solid it came from.
+/// the lump's volume is the solid's, with [`edge_of`]'s edge. The scale
+/// is 1 for an untouched lump solid (its cells are the ellipsoid's
+/// volume at its own bounds, W3-5) and differs from 1 only by the
+/// chipped fraction's cube root otherwise (a few percent): the piece
+/// swings and binds as the solid it came from, at its exact mass.
 pub fn piece_of(solid: &SolidBody, grain_m: f64) -> Piece {
     let (lo, hi) = solid.bounds().unwrap_or((DVec3::ZERO, DVec3::splat(0.02)));
     let size = hi - lo;
@@ -90,19 +92,6 @@ pub fn piece_of(solid: &SolidBody, grain_m: f64) -> Piece {
     );
     piece.edge = edge_of(solid, grain_m);
     piece
-}
-
-/// Area (m²) of one cell face's polygon (Newell's method, exact for the
-/// planar faces the clipper leaves).
-fn face_area(cell: &crate::solid::ConvexCell, ring: &[usize]) -> f64 {
-    let mut acc = DVec3::ZERO;
-    for w in ring.windows(2) {
-        acc += cell.vertices[w[0]].cross(cell.vertices[w[1]]);
-    }
-    if let (Some(&a), Some(&b)) = (ring.first(), ring.last()) {
-        acc += cell.vertices[a].cross(cell.vertices[b]);
-    }
-    0.5 * acc.length()
 }
 /// Inner bark's thickness on a branch (m), and the least branch radius it peels from (m).
 pub const BARK: f64 = 0.0015;

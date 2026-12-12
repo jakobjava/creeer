@@ -71,15 +71,13 @@ impl ServerWorld {
     /// law carries one, else its geology entry's (the shipped rock laws
     /// state neither consistently; both tables agree where both speak).
     pub(super) fn grain_of(&self, material: &str, law: &creeer_materials::MatterLaw) -> f64 {
-        match law.grain_size {
-            Some(g) => g,
-            None => self
-                .items
+        law.grain_size.unwrap_or_else(|| {
+            self.items
                 .densities
                 .as_ref()
                 .and_then(|d| d.breaks(material))
-                .map_or(0.0, |b| b.grain),
-        }
+                .map_or(0.0, |b| b.grain)
+        })
     }
 
     /// Unified strike handler on any dynamic body (`SolidBody`, felled log, loose wooden piece,
@@ -220,7 +218,16 @@ impl ServerWorld {
                 pos,
             ));
         } else if removed_mass > 1e-4 {
-            self.lay_wood_chips(&material_name, density, removed_mass, hit_world);
+            self.lay_bulk(
+                &material_name,
+                density,
+                removed_mass,
+                hit_world,
+                0.03,
+                0.35,
+                2700.0,
+                0.0,
+            );
         }
 
         // A chip split off after the cut: told as the whole shape (one cut message follows one
@@ -244,21 +251,40 @@ impl ServerWorld {
         Some(outcome.removed_m3)
     }
 
-    /// Lays `mass` kg of wood chips/sawdust of `material` at `at`.
-    pub(super) fn lay_wood_chips(&mut self, material: &str, density: f64, mass: f64, at: DVec3) {
+    /// Lays `mass` kg of loose `material` at `at` (offset `side_m` along
+    /// the ground's tangent): wood chips (grain 0.03 m, packing to 35 %
+    /// solid, wood's specific heat) or stone grit (the rock's grain,
+    /// packing to 60 % solid) — the removed mass whole either way.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn lay_bulk(
+        &mut self,
+        material: &str,
+        density: f64,
+        mass: f64,
+        at: DVec3,
+        grain: f64,
+        pack: f64,
+        specific_heat: f64,
+        side_m: f64,
+    ) {
         if mass <= 0.0 {
             return;
         }
-        let chips = Item::Bulk(Bulk {
+        let bulk = Item::Bulk(Bulk {
             mass,
             composition: vec![(material.to_owned(), 1.0)],
             temperature: 288.15,
-            specific_heat: 2700.0,
-            grain: 0.03,
-            bulk_density: 0.35 * density,
+            specific_heat,
+            grain,
+            bulk_density: pack * density,
         });
         let up = character::plumb(&self.world, at);
-        self.lay(chips, at, DQuat::from_rotation_arc(DVec3::Z, up));
+        let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+        self.lay(
+            bulk,
+            at + side * side_m,
+            DQuat::from_rotation_arc(DVec3::Z, up),
+        );
     }
 
     /// What a chip took off `removed_m3` (m³) of `material`, laid at the
@@ -329,21 +355,7 @@ impl ServerWorld {
             }
         }
         // Grit: the removed mass as loose stone (it packs to 60 % solid).
-        let grit = Item::Bulk(Bulk {
-            mass,
-            composition: vec![(material.to_owned(), 1.0)],
-            temperature: 288.15,
-            specific_heat: 800.0,
-            grain,
-            bulk_density: 0.6 * density,
-        });
-        let up = character::plumb(&self.world, at);
-        let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        self.lay(
-            grit,
-            at + side * 0.12,
-            DQuat::from_rotation_arc(DVec3::Z, up),
-        );
+        self.lay_bulk(material, density, mass, at, grain, 0.6, 800.0, 0.12);
         format!("it crumbled: {:.0} g of grit came off", mass * 1000.0)
     }
 

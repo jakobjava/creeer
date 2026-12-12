@@ -230,9 +230,6 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                                 seen: a.seen,
                             })
                         })
-                        .or_else(|| {
-                            near(play, k, centre, |l| l.word == "flake").map(Command::BindLying)
-                        })
                 }
                 _ if t >= DIG_FROM && (t - DIG_FROM).is_multiple_of(EVERY) => {
                     let client = play.client(k);
