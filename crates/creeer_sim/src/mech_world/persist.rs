@@ -66,7 +66,7 @@ impl MechWorld {
         let elem_state = if self.islands.is_empty() {
             self.pending_elem.clone()
         } else {
-            island_states(&self.islands)
+            island_states(self.islands.iter())
         };
         (
             self.parts.values().cloned().collect(),

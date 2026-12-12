@@ -232,6 +232,45 @@ pub(super) fn collect_edges(
     (edges, compared)
 }
 
+/// The element keys `build_island` assigns for this component/edge set, in
+/// element order. A rebuilt component may reuse its previous island only
+/// when this matches the island's own keys (REVIEW-2 #4).
+pub(super) fn elem_keys_for(comp: &[MechId], edges: &[Edge]) -> Vec<ElemKey> {
+    let comp_set: BTreeSet<MechId> = comp.iter().copied().collect();
+    let mut keys = Vec::new();
+    for &id in comp {
+        keys.push(ElemKey::Bearing(id));
+        keys.push(ElemKey::Brake(id));
+    }
+    let mut seen_pair: BTreeSet<(MechId, MechId)> = BTreeSet::new();
+    for e in edges {
+        let (a, b) = e.endpoints();
+        if !comp_set.contains(&a) || !comp_set.contains(&b) {
+            continue;
+        }
+        let pair = (a.min(b), a.max(b));
+        match *e {
+            Edge::Coaxial { sign, .. } => {
+                if !seen_pair.insert(pair) {
+                    continue;
+                }
+                keys.push(if sign > 0.0 {
+                    ElemKey::Shaft(pair.0, pair.1)
+                } else {
+                    ElemKey::Gear(pair.0, pair.1)
+                });
+            }
+            Edge::Gear { .. } => {
+                if seen_pair.insert(pair) {
+                    keys.push(ElemKey::Gear(pair.0, pair.1));
+                }
+            }
+            Edge::Belt { belt_id, .. } => keys.push(ElemKey::Belt(belt_id)),
+        }
+    }
+    keys
+}
+
 pub(super) fn build_island(
     parts: &BTreeMap<MechId, MechPart>,
     comp: &[MechId],
@@ -243,7 +282,7 @@ pub(super) fn build_island(
     let mut axle_node = BTreeMap::new();
     let mut axle_brake = BTreeMap::new();
     let mut belt_elem = BTreeMap::new();
-    let mut elem_keys: Vec<ElemKey> = Vec::new();
+    let elem_keys = elem_keys_for(comp, edges);
     let comp_set: BTreeSet<MechId> = comp.iter().copied().collect();
     let host = comp
         .iter()
@@ -260,13 +299,11 @@ pub(super) fn build_island(
             viscous: BEARING_VISCOUS,
             coulomb: BEARING_COULOMB,
         });
-        elem_keys.push(ElemKey::Bearing(id));
         let brake_idx = dt.add(Element::Clutch {
             a: node,
             b: HOUSING,
             capacity: 0.0,
         });
-        elem_keys.push(ElemKey::Brake(id));
         axle_node.insert(id, node);
         axle_brake.insert(id, brake_idx);
     }
@@ -290,7 +327,6 @@ pub(super) fn build_island(
                         stiffness: SHAFT_STIFFNESS,
                         damping: SHAFT_DAMPING,
                     });
-                    elem_keys.push(ElemKey::Shaft(key.0, key.1));
                 } else {
                     dt.add(Element::Gear {
                         a: na,
@@ -299,7 +335,6 @@ pub(super) fn build_island(
                         efficiency: 0.99,
                         backlash: 0.0,
                     });
-                    elem_keys.push(ElemKey::Gear(key.0, key.1));
                 }
             }
             Edge::Gear { ratio, .. } => {
@@ -316,7 +351,6 @@ pub(super) fn build_island(
                     efficiency: 0.96,
                     backlash: GEAR_BACKLASH,
                 });
-                elem_keys.push(ElemKey::Gear(key.0, key.1));
             }
             Edge::Belt {
                 belt_id,
@@ -331,7 +365,6 @@ pub(super) fn build_island(
                     efficiency: BELT_EFFICIENCY,
                     capacity,
                 });
-                elem_keys.push(ElemKey::Belt(belt_id));
                 belt_elem.insert(belt_id, elem);
             }
         }

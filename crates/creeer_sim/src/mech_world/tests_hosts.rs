@@ -176,6 +176,62 @@ fn belt_stops_transmitting_when_hosts_separate() {
     );
 }
 
+/// REVIEW-2 #4: a lone axle carried >1 mm/tick makes its island stale every
+/// tick. That must rebuild that island alone, not every island in the world:
+/// with 2000 lone axles and one mover, 120 ticks at 2 mm/tick may build the
+/// mover's island ~120 times, not ~120×2000. (Before the narrow fix this
+/// counted 240,000 builds and dominated the tick.)
+#[test]
+fn moving_host_rebuilds_only_its_own_island() {
+    use std::cell::Cell;
+    let mut mw = MechWorld::new();
+    // 1999 static lone axles on a 20 m grid (no edges between them).
+    for i in 0..1999u32 {
+        let x = (i % 50) as f64 * 20.0;
+        let y = (i / 50) as f64 * 20.0;
+        mw.mount_axle(MountHost::World, DVec3::new(x, y, 0.0), DVec3::Z, 0.04, 0.8);
+    }
+    // One lone axle on a carried frame, far from the grid.
+    let mover = mw.mount_axle(MountHost::Entity(77, 0), DVec3::ZERO, DVec3::Z, 0.04, 0.8);
+    // Initial build, then measure only the moving ticks.
+    let tick = Cell::new(0usize);
+    let poses = |e: u32, _node: u32| match e {
+        77 => Some(pose_at(DVec3::new(
+            5_000.0 + 0.002 * tick.get() as f64,
+            0.0,
+            0.0,
+        ))),
+        _ => None,
+    };
+    let c = ctx(1.0 / 60.0);
+    mw.step(&c, &poses);
+    mw.island_builds = 0;
+    let started = std::time::Instant::now();
+    for _ in 0..120 {
+        tick.set(tick.get() + 1);
+        mw.step(&c, &poses);
+    }
+    let elapsed = started.elapsed();
+    let builds = mw.island_builds;
+    eprintln!("moving-host: {builds} island builds in 120 ticks over 2000 axles ({elapsed:?})");
+    assert!(
+        builds <= 240,
+        "one moving lone axle rebuilt {builds} islands in 120 ticks (want <= 240: \
+         its own island per tick, not the whole world)"
+    );
+    assert!(
+        elapsed.as_secs() < 5,
+        "120 moving-host ticks took {elapsed:?}"
+    );
+    // The mover still tracks its carried frame.
+    let p = mw.part(mover).unwrap();
+    assert!(
+        (p.world_pos.x - (5_000.0 + 0.002 * 120.0)).abs() < 1e-9,
+        "mover followed its frame: {}",
+        p.world_pos
+    );
+}
+
 /// A belt joining two entity frames loads both mounts: the housing reaction is split
 /// per axle into its own host frame, not dumped on the first frame found. Both
 /// shares are pinned (magnitude and sign) against the drivetrain equations at the

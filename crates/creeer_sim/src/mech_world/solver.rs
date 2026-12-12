@@ -24,6 +24,9 @@ pub struct MechWorld {
     pub(super) pending_elem: Vec<ElemState>,
     /// Monotonic counter incremented on topology/brake/hook edits (for delta network sync).
     pub revision: u64,
+    /// Test instrumentation: islands built by the last rebuilds (cumulative).
+    #[cfg(test)]
+    pub(super) island_builds: usize,
 }
 
 impl MechWorld {
@@ -61,12 +64,27 @@ impl MechWorld {
         self.update_world_poses(&host_pose);
         // Hosts that moved since the rebuild (toppled, carried, slid into mesh) change
         // the island's geometry: rediscover it this tick, twist/grip carried over.
-        if !self.dirty && self.islands.iter().any(|i| poses_stale(i, &self.parts)) {
+        // A rebuild triggered only by motion reuses every island whose axles,
+        // elements and poses are unchanged (REVIEW-2 #4); an edit-triggered
+        // rebuild (mount/attach/link/remove/restore set `dirty`) builds fresh.
+        let edit_dirty = self.dirty;
+        if !edit_dirty && self.islands.iter().any(|i| poses_stale(i, &self.parts)) {
             self.dirty = true;
         }
         if self.dirty {
-            self.islands =
-                rebuild_islands(&self.parts, &self.belts, &self.islands, &self.pending_elem);
+            let old = std::mem::take(&mut self.islands);
+            let (islands, built) = rebuild_islands(
+                &self.parts,
+                &self.belts,
+                old,
+                &self.pending_elem,
+                !edit_dirty,
+            );
+            self.islands = islands;
+            #[cfg(test)]
+            {
+                self.island_builds += built;
+            }
             self.pending_elem.clear();
             self.dirty = false;
         }

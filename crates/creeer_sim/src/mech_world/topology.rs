@@ -4,7 +4,7 @@
 //! preserving shaft angular speeds and handling jammed cyclic gear meshes safely without
 //! singular constraints.
 
-use super::topology_build::{build_island, collect_edges};
+use super::topology_build::{build_island, collect_edges, elem_keys_for};
 use super::types::{BeltLink, ElemKey, ElemState, MechId, MechPart, MountHost};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Node};
@@ -78,7 +78,7 @@ pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -
 }
 
 /// The live element state of built islands, by [`ElemKey`], for the next rebuild or a save.
-pub(super) fn island_states(islands: &[Island]) -> Vec<ElemState> {
+pub(super) fn island_states<'a>(islands: impl Iterator<Item = &'a Island>) -> Vec<ElemState> {
     let mut out = Vec::new();
     for island in islands {
         for (i, &key) in island.elem_keys.iter().enumerate() {
@@ -100,21 +100,31 @@ pub(super) fn island_states(islands: &[Island]) -> Vec<ElemState> {
 pub(super) fn rebuild_islands(
     parts: &BTreeMap<MechId, MechPart>,
     belts: &BTreeMap<u32, BeltLink>,
-    old: &[Island],
+    old: Vec<Island>,
     pending: &[ElemState],
-) -> Vec<Island> {
-    let mut state: BTreeMap<ElemKey, ElemState> =
-        island_states(old).into_iter().map(|s| (s.key, s)).collect();
-    for s in pending {
-        state.insert(s.key, *s);
-    }
+    reuse_unchanged: bool,
+) -> (Vec<Island>, usize) {
+    // Previous islands by their (sorted) axle set, for reuse below: a
+    // component whose axles, elements and poses are unchanged keeps its
+    // island (and drivetrain state) instead of being rebuilt fresh.
+    let mut by_axles: BTreeMap<Vec<MechId>, Island> = old
+        .into_iter()
+        .map(|i| (i.axle_node.keys().copied().collect(), i))
+        .collect();
+    // Carried element state, built lazily at the first fresh build: a
+    // motion-triggered rebuild that reuses almost every island must not
+    // pay to snapshot all of them first (REVIEW-2 #4). Islands already
+    // reused by then are gone from `by_axles`, which is fine: their state
+    // travels inside them, and no fresh component can need it (components
+    // are disjoint). Pending (restored) state wins over carried state.
+    let mut state: Option<BTreeMap<ElemKey, ElemState>> = None;
     let axles: Vec<MechId> = parts
         .values()
         .filter(|p| p.kind.is_axle())
         .map(|p| p.id)
         .collect();
     if axles.is_empty() {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     let mut inertia: BTreeMap<MechId, f64> = BTreeMap::new();
     for p in parts.values() {
@@ -133,6 +143,7 @@ pub(super) fn rebuild_islands(
     }
     let mut visited = BTreeSet::new();
     let mut islands = Vec::new();
+    let mut built = 0usize;
     for &start in &axles {
         if !visited.insert(start) {
             continue;
@@ -150,7 +161,36 @@ pub(super) fn rebuild_islands(
             }
         }
         comp.sort_unstable();
-        islands.push(build_island(parts, &comp, &inertia, &edges, &state));
+        // Reuse the previous island when this rebuild was triggered only by
+        // a moved host (never by an edit, and never with restored state
+        // pending) and this component's axles, elements and poses are
+        // unchanged: the drivetrain inside is already the rebuilt one,
+        // state and speeds included. Anything else builds fresh, carrying
+        // twist/grip state over by key as before (REVIEW-2 #4).
+        let reused = (reuse_unchanged
+            && pending.is_empty()
+            && by_axles.get(&comp).is_some_and(|prev| {
+                !poses_stale(prev, parts) && prev.elem_keys == elem_keys_for(&comp, &edges)
+            }))
+        .then(|| by_axles.remove(&comp).expect("checked present"));
+        match reused {
+            Some(prev) => islands.push(prev),
+            None => {
+                built += 1;
+                let state = state.get_or_insert_with(|| {
+                    let mut carried: BTreeMap<ElemKey, ElemState> =
+                        island_states(by_axles.values())
+                            .into_iter()
+                            .map(|s| (s.key, s))
+                            .collect();
+                    for s in pending {
+                        carried.insert(s.key, *s);
+                    }
+                    carried
+                });
+                islands.push(build_island(parts, &comp, &inertia, &edges, state));
+            }
+        }
     }
-    islands
+    (islands, built)
 }
