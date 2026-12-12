@@ -247,17 +247,21 @@ fn a_holdfast_is_forged_from_steel_bars_and_the_blank_is_kit_spruce() {
     );
     let rho_wood = densities.of("spruce_c24").expect("spruce");
     assert!((blank.mass() - 0.35 * 0.35 * 0.04 * rho_wood).abs() < 1e-9);
-    for (name, radius) in [("holdfast shank", 0.0095), ("holdfast jaw", 0.0095)] {
+    // The bars' actual forms, against the spec's sizes (kit.ron), each
+    // entry read fresh — never from the entry itself.
+    for (name, radius, length) in [
+        ("holdfast shank", 0.0095, 0.15),
+        ("holdfast jaw", 0.0095, 0.03),
+        ("holdfast tip", 0.008, 0.08),
+    ] {
         let Item::Piece(p, _) = named(name) else {
             panic!("{name} is a piece");
         };
-        assert_eq!(p.material, "steel_hardened");
+        assert_eq!(p.material, "steel_hardened", "{name}");
         assert_eq!(
             p.form,
-            creeer_sim::items::Form::Rod {
-                radius,
-                length: p.form.extents()[0]
-            }
+            creeer_sim::items::Form::Rod { radius, length },
+            "{name}"
         );
     }
 }

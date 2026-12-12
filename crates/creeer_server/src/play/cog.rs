@@ -108,26 +108,34 @@ fn drop_kit(w: &mut ServerWorld, name: &str, at: DVec3) -> EntityId {
 
 const LEAN: f64 = 0.21; // shank from vertical (rad, ~10°: research §1.5's 10–15°)
 
-/// The holdfast's pieces (`made in cog_world`): steel bars from the packs'
-/// hardened steel density, bent by `hook_bar` with the bend holding at the
-/// steel's shear strength over the shank's section.
+/// The holdfast's pieces (`made in cog_world`): the kit's steel bars
+/// (`holdfast shank`/`jaw`/`tip` in `data/kit.ron`, the single spec for
+/// their sizes — review #6), bent by `hook_bar` with the bend holding at
+/// the steel's shear strength over the shank's section.
 fn holdfast_item(w: &ServerWorld) -> creeer_sim::items::Item {
-    use creeer_sim::items::{Form, Piece};
+    use creeer_sim::items::Item;
     let densities = creeer_sim::items::kit::Densities::from_data(&w.data).expect("densities");
-    let rho = densities.of("steel_hardened").expect("steel_hardened");
     // Von Mises: shear is a hardened steel's tensile strength x 0.577 (its law's ratio).
     let shear = densities
         .strength("steel_hardened")
         .expect("steel strength")
         * 0.577;
-    let rod = |radius: f64, length: f64| {
-        Piece::solid("steel_hardened", rho, Form::Rod { radius, length })
+    let kit = creeer_sim::items::kit::kit(&w.data).expect("kit");
+    let bar = |name: &str| {
+        let entry = kit
+            .iter()
+            .find(|k| k.name == name)
+            .unwrap_or_else(|| panic!("no kit {name}"));
+        match densities.make(entry).expect("holdfast bar") {
+            Item::Piece(p, _) => p,
+            _ => unreachable!("a kit bar is a piece"),
+        }
     };
     creeer_sim::items::Item::Made(Box::new(
         creeer_sim::making::hook_bar(
-            rod(0.0095, 0.15),
-            rod(0.0095, 0.03),
-            rod(0.008, 0.08),
+            bar("holdfast shank"),
+            bar("holdfast jaw"),
+            bar("holdfast tip"),
             shear,
         )
         .expect("bent bars"),
