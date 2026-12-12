@@ -4,7 +4,7 @@
 //! the FAO Table 4 yield fit; charcoal, unfired/fired clay and fireclay are new).
 
 use crate::MaterialTable;
-use crate::reaction::{Elements, Reaction, Volatiles};
+use crate::reaction::{Elements, Reaction, Refractory, Volatiles};
 
 const C: f64 = 273.15;
 
@@ -164,6 +164,70 @@ fn broken_reaction_rows_are_refused() {
 }
 
 #[test]
+fn nan_and_infinite_reaction_fields_are_refused() {
+    // FIX FIRST item 5: every numeric field is finite-validated. Comparisons
+    // written as `<` pass silently on NaN, so a RON NaN used to load clean.
+    let mut bad = good();
+    bad.volatiles.co = f64::NAN;
+    let err = bad.check(None).unwrap_err();
+    assert!(err.contains("volatile"), "{err}");
+
+    let mut bad = good();
+    bad.ignition_surface = f64::NAN;
+    let err = bad.check(None).unwrap_err();
+    assert!(err.contains("ignition"), "{err}");
+
+    let mut bad = good();
+    bad.ignition_surface = f64::INFINITY;
+    let err = bad.check(None).unwrap_err();
+    assert!(err.contains("ignition"), "{err}");
+
+    let mut bad = good();
+    bad.yield_char.last_mut().expect("yield points").0 = f64::NAN;
+    let err = bad.check(None).unwrap_err();
+    assert!(err.contains("yield"), "{err}");
+
+    let err = good().check(Some(f64::NAN)).unwrap_err();
+    assert!(err.contains("service"), "{err}");
+
+    let bad = Refractory {
+        service_limit: f64::INFINITY,
+        shock_gradient: 300.0,
+        inversion: None,
+    };
+    let err = bad.check().unwrap_err();
+    assert!(err.contains("refractory"), "{err}");
+}
+
+#[test]
+fn shipped_rows_carry_one_decomposition_truth_and_no_charcoal_refractory() {
+    // FIX FIRST items 4 and 6a.
+    let table = MaterialTable::reference();
+    for m in table.all() {
+        assert!(
+            !(m.reaction.is_some() && m.decomposes.is_some()),
+            "{} carries both `decomposes` and a reaction onset",
+            m.id
+        );
+    }
+    let spruce = table.get("spruce_c24").expect("seasoned spruce");
+    assert!(spruce.decomposes.is_none(), "reaction onset is the one truth");
+    let onset = spruce
+        .reaction
+        .as_ref()
+        .expect("spruce reaction")
+        .pyrolysis_onset;
+    assert!((onset - (280.0 + C)).abs() < 1e-9, "280 degC onset: {onset}");
+
+    let charcoal = table.get("charcoal_wood").expect("charcoal row");
+    assert!(charcoal.reaction.is_some(), "charcoal is a fuel");
+    assert!(
+        charcoal.refractory.is_none(),
+        "charcoal is fuel, not an enclosure wall: no refractory service limit"
+    );
+}
+
+#[test]
 fn broken_shipped_rows_are_refused_through_parse() {
     let good_text = include_str!("../../../data/materials/engineering.ron");
     let wrong_sum = good_text.replacen("carbon: 0.50", "carbon: 0.55", 1);
@@ -174,4 +238,16 @@ fn broken_shipped_rows_are_refused_through_parse() {
     );
     let rising = good_text.replacen("0.42", "0.20", 1);
     assert!(MaterialTable::parse(&rising).unwrap_err().contains("yield"));
+    // A second decomposition temperature beside the reaction onset (item 4).
+    let dual = good_text.replacen(
+        "reaction: Some((",
+        "decomposes: Some(\"280 °C\"), reaction: Some((",
+        1,
+    );
+    let err = MaterialTable::parse(&dual).unwrap_err();
+    assert!(err.contains("decomposes"), "{err}");
+    // A NaN volatile fraction taking the real load path (item 5).
+    let nan_proxy = good_text.replacen("co: 0.205", "co: NaN", 1);
+    let err = MaterialTable::parse(&nan_proxy).unwrap_err();
+    assert!(err.contains("volatile"), "{err}");
 }

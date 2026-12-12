@@ -105,7 +105,10 @@ pub struct Material {
     pub absorptivity: f64,
     /// How it melts, if it does.
     pub melting: Option<Melting>,
-    /// Where it decomposes, burns or softens instead (K), if it does.
+    /// Where it decomposes, burns or softens instead (K), if it does. A row
+    /// carrying a `reaction` states its decomposition temperature there as
+    /// the pyrolysis onset instead — one truth per row, never both (the
+    /// validator in `check` refuses a row carrying the two).
     pub decomposes: Option<f64>,
     /// How it decomposes and oxidises as a fuel (G3.2 step 0), if it ever burns.
     pub reaction: Option<Reaction>,
@@ -170,13 +173,6 @@ impl Material {
         self.conductivity.at(t) / self.heat_capacity(t)
     }
 
-    /// Where decomposition starts (K): the reaction row's onset, else
-    /// `decomposes`, else none.
-    pub fn pyrolysis_onset(&self) -> Option<f64> {
-        self.reaction
-            .as_ref()
-            .map_or(self.decomposes, |r| Some(r.pyrolysis_onset))
-    }
 }
 
 #[derive(Deserialize)]
@@ -354,6 +350,20 @@ fn check(m: &Material) -> Result<(), String> {
         && !(melt.solidus <= melt.liquidus && melt.latent_heat >= 0.0)
     {
         return Err("melting: solidus above liquidus, or negative latent heat".into());
+    }
+    // One decomposition truth per row: a reaction row's onset is it, a
+    // reaction-less row's `decomposes` is it, and a row carrying both would
+    // drift (the shipped woods once carried 300 degC beside a 280 degC
+    // onset, with no consumer deciding between them).
+    if m.reaction.is_some() && m.decomposes.is_some() {
+        return Err(format!(
+            "material {}: decomposes and a reaction pyrolysis onset both present; \
+             keep only the reaction onset",
+            m.id
+        ));
+    }
+    if m.decomposes.is_some_and(|d| !d.is_finite()) {
+        return Err(format!("material {}: decomposes must be finite", m.id));
     }
     m.law
         .check()

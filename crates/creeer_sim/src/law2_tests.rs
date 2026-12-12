@@ -74,6 +74,10 @@ fn invented_materials_load_from_data_only() {
     let reaction = wood.reaction.as_ref().expect("invented reaction data");
     approx(reaction.higher_heating_value, 18.2e6, 1.0);
     approx(reaction.pyrolysis_onset, 290.0 + 273.15, 1e-9);
+    assert!(
+        wood.decomposes.is_none(),
+        "one decomposition truth: the reaction onset only"
+    );
     approx(reaction.yield_at(500.0 + 273.15), 0.34, 1e-12);
     approx(reaction.born_moisture, 0.55, 1e-12);
     approx(reaction.elements.carbon, 0.48, 1e-12);

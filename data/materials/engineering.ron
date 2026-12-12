@@ -274,8 +274,8 @@
         resistivity: "1e11 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.6,
-        // Pyrolysis and ignition near 300 °C.
-        decomposes: Some("300 °C"),
+        // No `decomposes` beside the reaction row: its 280 °C onset is this
+        // row's one decomposition truth (the old 300 °C duplicate drifted).
         // Law (seasoned spruce, EN 338 C24): f_t,0 14, f_t,90 0.5, f_c,90 2.5, f_v 2.6 MPa,
         // E_90 0.37 GPa. Fracture/cutting: saw/bore estimates in the dry bands; hardness
         // by Janka (spruce side grain 2.4 kN over the ball's 1e-4 m^2 -> 24 MPa).
@@ -437,6 +437,9 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
         melting: Some(("1215 °C", "1260 °C", "400 kJ/kg")),
         // Refractory (G3.2 step 0): granite melts 1215-1260 degC (above);
         // quartz alpha-beta inversion at 573 degC, ~1% volume jump (research 2.4).
+        // shock_gradient 300 K is UNSOURCED: no citation was found for it, so it
+        // stands as an estimate pending a fit/source when thermal-shock
+        // gradient damage lands (G3.2 step 7; future-improvements, Heat).
         refractory: Some((service_limit: "1215 °C", shock_gradient: "300 K", inversion: Some(("573 °C", 0.01)))),
         // Law (isotropic brittle rock): tensile 10, compressive 200 MPa from above;
         // fracture energy 45 J/m^2 as the geology table's granite (Breaks); hardness
@@ -450,7 +453,7 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
             hardness: "7 GPa", u_saw: "1.66 GJ/m^3", u_bore: "1.66 GJ/m^3",
             saw_rip_factor: 1.0, restitution: 0.3,
         ),
-        sources: "Robertson (1988), USGS Open-File Report 88-441; Goodman, Rock Mechanics",
+        sources: "Robertson (1988), USGS Open-File Report 88-441; Goodman, Rock Mechanics; refractory shock gradient (300 K) unsourced estimate, pending a step-7 fit",
     ),
     (
         id: "spruce_bast",
@@ -534,7 +537,7 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.7,
-        decomposes: Some("300 °C"),
+        // No `decomposes`: the reaction onset below is this row's one truth.
         // Law (green red spruce): tension along 61 MPa, shear along 6.9 MPa (Handbook
         // green values); tension across taken at EN 338's 0.5 MPa order; E across
         // ~E/10 (Handbook Tab. 5-2). Splitting fracture 250 J/m^2 is ADR-0048's
@@ -591,7 +594,7 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red spruce, green); Swedi
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.7,
-        decomposes: Some("300 °C"),
+        // No `decomposes`: the reaction onset below is this row's one truth.
         // Law (green red pine): tension along ~56 MPa (MOR x the spruce tension/MOR
         // ratio, flagged estimate); shear along ~6.2 MPa estimate; across-grain
         // fracture 9200 J/m^2 measured (Gordon & Jeronimidis 1974, pine); separation
@@ -646,7 +649,7 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red pine, green); Swedish
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.7,
-        decomposes: Some("300 °C"),
+        // No `decomposes`: the reaction onset below is this row's one truth.
         // Law (green paper birch): tension along ~66 MPa estimate (MOR x spruce ratio);
         // shear along ~7.6 MPa estimate; fracture/cutting estimates in the spruce/pine
         // bands; hardness by Janka (4.0 kN). Sawing/boring scaled from spruce by the
@@ -674,7 +677,10 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red pine, green); Swedish
             volatiles: (co: 0.205, co2: 0.345, h2o: 0.317, h2: 0.030, ch4: 0.100, n2: 0.003),
             born_moisture: 0.75, born_char: 0.0,
         )),
-sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); moisture an estimate; heat of wet wood: Wood Handbook ch. 4, estimates",
+        // Reaction-fit honesty: the softwood reaction above is re-used verbatim
+        // for birch (only born_moisture is birch's) — an estimate pending the
+        // G3.2 step-2 species fit; do not read it as a birch measurement.
+sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); moisture an estimate; heat of wet wood: Wood Handbook ch. 4, estimates; reaction re-used verbatim from the softwood fit, estimate pending the G3.2 step-2 species fit",
     ),
     (
         // Green oak (white oak standing in for European Q. robur, as the file's other
@@ -706,7 +712,7 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); mois
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.7,
-        decomposes: Some("300 °C"),
+        // No `decomposes`: the reaction onset below is this row's one truth.
         // Law (green white oak): tension along ~90 MPa estimate (MOR x spruce ratio);
         // shear along ~10 MPa estimate; splitting at the top of the measured
         // initiation band (ring-porous bridging, flagged estimate); hardness by
@@ -735,7 +741,10 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); mois
             volatiles: (co: 0.205, co2: 0.345, h2o: 0.317, h2: 0.030, ch4: 0.100, n2: 0.003),
             born_moisture: 0.70, born_char: 0.0,
         )),
-sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. robur; Janka: tool-work calibration research S2",
+        // Reaction-fit honesty: the softwood reaction above is re-used verbatim
+        // for oak (only born_moisture is oak's) — an estimate pending the
+        // G3.2 step-2 species fit; do not read it as an oak measurement.
+sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. robur; Janka: tool-work calibration research S2; reaction re-used verbatim from the softwood fit, estimate pending the G3.2 step-2 species fit",
     ),
     (
         // A striking hand (skin and flesh over bone): exists so a bare hand's
@@ -814,7 +823,8 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. 
             volatiles: (co: 0.505, co2: 0.207, h2o: 0.103, h2: 0.130, ch4: 0.040, n2: 0.015),
             born_moisture: 0.10, born_char: 0.84,
         )),
-        refractory: Some((service_limit: "600 °C", shock_gradient: "500 K", inversion: None)),
+        // No refractory block: charcoal is fuel, not an enclosure wall, so it
+        // carries no service limit (its reaction onset above is its truth).
         law: (
             e_perp: Some("0.3 GPa"),
             f_t_par: "1.5 MPa", f_t_perp: "0.3 MPa", f_c_par: "3 MPa", f_c_perp: "1 MPa",

@@ -30,7 +30,7 @@
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.65,
-        decomposes: Some("300 °C"),
+        // No decomposes beside the reaction onset: one truth per row, enforced.
         // Reaction data (G3.2 step 0 law-2 probe): invented fuel numbers no
         // shipped wood has; the volatile proxy closes the elements at 500 degC
         // (yield interpolated 0.34 there) with char as pure carbon.

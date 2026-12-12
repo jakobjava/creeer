@@ -51,8 +51,9 @@ pub struct Reaction {
     /// heat, negative releases it (wood pyrolysing past ~280 degC is mildly
     /// exothermic, FAO ch. 4; the row's value is fitted in G3.2 step 2).
     pub heat_of_pyrolysis: f64,
-    /// Temperature where decomposition starts (K). Falls back to a material's
-    /// `decomposes` where a row states no reaction (see `Material`).
+    /// Temperature where decomposition starts (K): the one decomposition
+    /// truth of a row carrying a reaction. A row without a reaction states
+    /// `decomposes` instead; the validator refuses a row carrying both.
     pub pyrolysis_onset: f64,
     /// Surface temperature a flame needs above it to sustain (K, informational:
     /// piloted ignition data, research section 2.1).
@@ -152,17 +153,61 @@ impl Reaction {
     /// refractory limit, if it has one). Every refusal names its quantity.
     pub(crate) fn check(&self, service: Option<f64>) -> Result<(), String> {
         let e = self.elements;
+        let v = self.volatiles;
+        // Finite first, every numeric field: comparisons written with `<`
+        // alone pass silently on NaN (a RON `NaN` in a volatile fraction or
+        // the ignition surface used to load clean), and range `contains`
+        // only guards the fields it is applied to. Sweep them all, then the
+        // range and ordering checks below run on values that cannot be NaN.
+        let labelled: [(&str, f64); 22] = [
+            ("composition carbon fraction", e.carbon),
+            ("composition hydrogen fraction", e.hydrogen),
+            ("composition oxygen fraction", e.oxygen),
+            ("composition nitrogen fraction", e.nitrogen),
+            ("composition ash fraction", e.ash),
+            ("volatiles co fraction", v.co),
+            ("volatiles co2 fraction", v.co2),
+            ("volatiles h2o fraction", v.h2o),
+            ("volatiles h2 fraction", v.h2),
+            ("volatiles ch4 fraction", v.ch4),
+            ("volatiles n2 fraction", v.n2),
+            ("higher heating value", self.higher_heating_value),
+            ("lower heating value", self.lower_heating_value),
+            ("heat of pyrolysis", self.heat_of_pyrolysis),
+            ("pyrolysis onset", self.pyrolysis_onset),
+            ("ignition surface", self.ignition_surface),
+            ("oxidation a", self.oxidation_a),
+            ("oxidation beta", self.oxidation_beta),
+            ("oxidation activation", self.oxidation_activation),
+            ("ash diffusivity", self.ash_diffusivity),
+            ("born moisture", self.born_moisture),
+            ("born char fraction", self.born_char),
+        ];
+        if let Some((what, _)) = labelled.iter().find(|(_, x)| !x.is_finite()) {
+            return Err(format!("{what} must be finite"));
+        }
+        if service.is_some_and(|limit| !limit.is_finite()) {
+            return Err("service limit must be finite".into());
+        }
+        if self
+            .yield_char
+            .iter()
+            .any(|p| !p.0.is_finite() || !p.1.is_finite())
+        {
+            return Err("yield: temperature or fraction must be finite".into());
+        }
         let parts = [e.carbon, e.hydrogen, e.oxygen, e.nitrogen, e.ash];
-        if parts.iter().any(|v| !(0.0..=1.0).contains(v)) {
+        if parts.iter().any(|x| !(0.0..=1.0).contains(x)) {
             return Err("composition: an element fraction outside [0, 1]".into());
         }
         if (parts.iter().sum::<f64>() - 1.0).abs() > 1e-6 {
             return Err("composition: element fractions must sum to 1".into());
         }
-        let v = self.volatiles;
         let proxy = [v.co, v.co2, v.h2o, v.h2, v.ch4, v.n2];
-        if proxy.iter().any(|x| *x < 0.0) || (proxy.iter().sum::<f64>() - 1.0).abs() > 1e-6 {
-            return Err("volatiles: proxy fractions must be >= 0 and sum to 1".into());
+        if proxy.iter().any(|x| !(0.0..=1.0).contains(x))
+            || (proxy.iter().sum::<f64>() - 1.0).abs() > 1e-6
+        {
+            return Err("volatiles: proxy fractions must be in [0, 1] and sum to 1".into());
         }
         let positive = [
             ("higher heating value", self.higher_heating_value),
@@ -183,6 +228,7 @@ impl Reaction {
             return Err("oxidation activation must not be negative".into());
         }
         if self.yield_char.len() < 2
+            || self.yield_char.iter().any(|p| p.0 <= 0.0)
             || self.yield_char.windows(2).any(|w| w[1].0 <= w[0].0)
             || self.yield_char.iter().any(|p| !(0.0..=1.0).contains(&p.1))
             || self.yield_char.windows(2).any(|w| w[1].1 > w[0].1)
@@ -203,17 +249,17 @@ impl Reaction {
             return Err("pyrolysis onset must be a positive temperature".into());
         }
         if let Some(limit) = service
-            && self.pyrolysis_onset >= limit
+            && !(self.pyrolysis_onset < limit)
         {
             return Err("pyrolysis onset not below the service limit".into());
         }
-        if self.ignition_surface < self.pyrolysis_onset {
+        if !(self.ignition_surface >= self.pyrolysis_onset) {
             return Err("ignition surface below the pyrolysis onset".into());
         }
         // Element closure at 500 degC: in = char (pure C) + volatiles + ash.
         let yield_at_ref = self.yield_at(REFERENCE_K);
         let gas = 1.0 - yield_at_ref - e.ash;
-        if gas < 0.0 {
+        if !(gas >= 0.0) {
             return Err("balance: char yield plus ash exceeds the dry mass".into());
         }
         let species = species_elements();
@@ -226,7 +272,7 @@ impl Reaction {
             sum
         });
         let into = [e.carbon, e.hydrogen, e.oxygen, e.nitrogen];
-        if out.iter().zip(&into).any(|(o, i)| (o - i).abs() > 0.01) {
+        if out.iter().zip(&into).any(|(o, i)| !((o - i).abs() <= 0.01)) {
             return Err(format!(
                 "element balance at 500 degC does not close: in {into:?}, \
                  out char+volatiles {out:?} (kg/kg)"
@@ -238,11 +284,22 @@ impl Reaction {
 
 impl Refractory {
     pub(crate) fn check(&self) -> Result<(), String> {
-        if !(self.service_limit > 0.0 && self.shock_gradient > 0.0) {
-            return Err("refractory: service limit and shock gradient must be positive".into());
+        // Finite and positive: `> 0` alone admits +inf, and admits nothing
+        // about NaN beyond failing the comparison.
+        if !self.service_limit.is_finite()
+            || !self.shock_gradient.is_finite()
+            || self.service_limit <= 0.0
+            || self.shock_gradient <= 0.0
+        {
+            return Err(
+                "refractory: service limit and shock gradient must be finite and positive"
+                    .into(),
+            );
         }
         if let Some((at, growth)) = self.inversion
-            && !(at > 0.0
+            && !(at.is_finite()
+                && growth.is_finite()
+                && at > 0.0
                 && at <= self.service_limit
                 && (0.0..=0.5).contains(&growth)
                 && growth > 0.0)
