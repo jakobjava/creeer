@@ -32,15 +32,16 @@ pub(super) fn section_from_cross(cs: &CrossSection, virgin: &Section) -> Section
             .map(|v| (pick(*v) - c).abs())
             .fold(0.0, f64::max)
     };
+    // Every outline edge once: vertex k to vertex k+1, wrapping at the
+    // close. (The previous form indexed k + len - 1 with no modulo, so
+    // every term but the closing edge read past the polygon's end and
+    // summed to zero: a 150x50 mm board carried 0.05 m, not 0.40 m.)
     let perimeter: f64 = cs
         .polygons
         .iter()
         .map(|poly| {
-            poly.iter()
-                .enumerate()
-                .map(|(k, p)| {
-                    p.distance(*poly.get(k.wrapping_add(poly.len().max(1) - 1)).unwrap_or(p))
-                })
+            (0..poly.len())
+                .map(|k| poly[k].distance(poly[(k + 1) % poly.len()]))
                 .sum::<f64>()
         })
         .sum();

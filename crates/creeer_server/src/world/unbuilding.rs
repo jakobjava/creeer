@@ -3,7 +3,7 @@
 //! after the time it takes; what it held may then fall apart (`apart.rs`).
 
 use super::building::UnderWay;
-use super::building_cut::part_chain;
+use super::building_cut::{crosswise_gap, part_chain};
 use super::building_section::section_from_cross;
 use super::locked_head::LockedHead;
 use super::*;
@@ -194,18 +194,24 @@ impl ServerWorld {
         let contact =
             self.locked_contact(locked, energy, impulse, &material, aim_local, edge_local);
         // The contact itself, on the part solid (only matter work here).
+        // A contact that leaves the solid in pieces severs the member
+        // only where the pieces part across the grain (`crosswise_gap`):
+        // a turned blade's along-grain split leaves strips side by side
+        // along the whole member, which a station partition would cut
+        // in the wrong place and strand.
         let applied = {
             let parts = self.building.part_solids.get_mut(&id)?;
             let part = &mut parts[p];
             match apply_contact(&mut part.solid, &law, hit, &contact) {
                 Ok(o) => {
                     let comps = part.solid.components_with_law(Some(&law));
-                    Ok((o, comps.len() >= 2))
+                    let gap = crosswise_gap(&part.solid, &comps, hit.point.z, SEVER_AREA);
+                    Ok((o, gap))
                 }
                 Err(why) => Err(why),
             }
         };
-        let (outcome, severed) = match applied {
+        let (outcome, severed_gap) = match applied {
             Ok(v) => v,
             Err(why) => {
                 self.note(by, why.into());
@@ -264,9 +270,18 @@ impl ServerWorld {
             }
             (writes, spent_at)
         };
-        let gap = if severed { Some(hit.point.z) } else { spent_at };
+        let gap = severed_gap.or(spent_at);
         if let Some(gap_z) = gap
-            && self.sever_part_at(id, i, p, &chain, gap_z, origin_z, severed, &solid_after)
+            && self.sever_part_at(
+                id,
+                i,
+                p,
+                &chain,
+                gap_z,
+                origin_z,
+                severed_gap.is_some(),
+                &solid_after,
+            )
         {
             self.note(by, "cut through".into());
             return Some(outcome.removed_m3);
