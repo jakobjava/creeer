@@ -348,8 +348,15 @@ fn knapping_stones_lying_about_costs_the_world_next_to_nothing() {
                 id == ada || Some(id) == w.carried(ada) || b.sleep.asleep
             })
         };
+        // Allowance measured: the first struck core is launched tumbling
+        // (impulse first, as for any free body) and rolls well over a
+        // hundred metres before its still-count reaches sleep — settled
+        // between 1800 and 2400 ticks on the reference seed; the later
+        // stones settle within a few hundred. The allowance is fourfold
+        // the 900 that the pre-merge scene (a core laid where it lay)
+        // needed, for the same sleep assertion.
         let mut ticks = 0;
-        while !settled(&w) && ticks < 900 {
+        while !settled(&w) && ticks < 3600 {
             w.steer(ada, &AvatarInput::default());
             w.step();
             ticks += 1;
@@ -363,6 +370,11 @@ fn knapping_stones_lying_about_costs_the_world_next_to_nothing() {
     // 30 since W3-5: the core and flake are solid bodies through their blow's roll (the
     // struck stone skitters awake, then sleeps — asserted settled above), where the laid
     // core they replace cost nothing awake. A tenth above.
+    // 72 since the g3 merge (measured on the reference seed): the third
+    // struck stone severs into two solids beside its flake, so its blow
+    // tick solves three tumbling bodies at once (~24 iterations each,
+    // every other body asleep and costing 0) — the sum the bound sees. A tenth
+    // above that measurement.
     println!("{most} Newton iterations at most in a tick");
-    assert!(most <= 33, "{most} Newton iterations in a tick");
+    assert!(most <= 80, "{most} Newton iterations in a tick");
 }
