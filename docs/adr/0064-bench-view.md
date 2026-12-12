@@ -1,4 +1,4 @@
-# ADR-00XX: The dedicated bench view (a stance at a measured surface)
+# ADR-0064: The dedicated bench view (a stance at a measured surface)
 
 - **Status:** Accepted for implementation (G3.1 phase 2, step 4 replaced; user decision 2026-12-12, `docs/milestones/g3-plan.md`). The lead renumbers this file at merge.
 - **Builds on:** `docs/research/g3-drafting-jig.md` §0, §3.4, §3.6, §3.7, §4 step 4; ADR-0044 (drafting), ADR-0046 (one contact path), ADR-0053 (no magic HUD knowledge), LAWS 6, 7, 12.
