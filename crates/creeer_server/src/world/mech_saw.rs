@@ -9,7 +9,7 @@
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Item};
-use creeer_sim::mech_world::{MechKind, MechPart, MountHost, SawHit};
+use creeer_sim::mech_world::{CamStrike, MechKind, MechPart, MountHost, SawHit};
 use creeer_sim::solid::SolidBody;
 use creeer_sim::solid::work::{Contact, apply_contact};
 
@@ -20,7 +20,6 @@ const HEAD_STEEL: &str = "steel_hardened";
 
 /// Where a powered contact's removed matter goes: sawdust merged into the
 /// one heap at the blade (ADR-0049), or grit scattered at the hit point.
-#[allow(dead_code)] // the cam strike constructs `Scatter` (next step)
 enum Dust {
     HeapAt(DVec3),
     Scatter,
@@ -29,7 +28,6 @@ enum Dust {
 /// How the contact's ray reaches the solid: along the feed through the disc
 /// plane, or in from just behind the strike point (the hand path's 0.45 m,
 /// falling back to 0.8 m).
-#[allow(dead_code)] // the cam strike constructs `Past` (next step)
 enum Ray {
     Disc {
         centre_w: DVec3,
@@ -277,6 +275,53 @@ impl ServerWorld {
                     }
                 }
             }
+        }
+    }
+
+    /// Trip-hammer strikes (`MechKind::Cam`) as blunt contacts: the drop's
+    /// own energy (`m·g·h` from the sim) and impulse, the hammer head a
+    /// hardened-steel sphere of the hammer's mass at the steel law's
+    /// density (radius `∛(3m/4πρ)` — the spherical-head assumption,
+    /// recorded in the ADR addendum; no hammer-head row exists in the
+    /// packs yet). The ray reaches in from just behind the anvil point,
+    /// as on the hand path. Brittle rock chips by the sizing's hardness
+    /// gate and fracture energies; timber only bruises (the impulse in
+    /// `mech_before` already moved it). Removed matter lies as grit.
+    pub(super) fn apply_cam_strikes(&mut self, strikes: &[CamStrike]) {
+        let Some(head_law) = self.workpiece_law(HEAD_STEEL) else {
+            return;
+        };
+        for strike in strikes {
+            let Some(target) = strike.target else {
+                continue;
+            };
+            let id = EntityId(target);
+            let Some(part) = self.mech.world.part(strike.cam_id).cloned() else {
+                continue;
+            };
+            let MechKind::Cam { hammer_mass, .. } = part.kind else {
+                continue;
+            };
+            let j = strike.impulse.length();
+            if !(j > 0.0) || !(hammer_mass > 0.0) {
+                continue;
+            }
+            let dir_w = strike.impulse / j;
+            let tip_radius = creeer_math::det::cbrt(
+                3.0 * hammer_mass / (4.0 * std::f64::consts::PI * head_law.density),
+            );
+            self.powered_contact(
+                id,
+                Ray::Past {
+                    at_w: strike.at,
+                    dir_w,
+                },
+                ContactProfile::Blunt { tip_radius },
+                dir_w.any_orthonormal_vector(),
+                strike.energy,
+                j,
+                Dust::Scatter,
+            );
         }
     }
 
