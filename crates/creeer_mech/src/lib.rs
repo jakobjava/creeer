@@ -20,6 +20,8 @@ mod grip;
 mod solve;
 mod step;
 #[cfg(test)]
+mod crank_tests;
+#[cfg(test)]
 mod tests;
 
 pub use drivetrain::{Drivetrain, Element, Grip, HOUSING, Node, Part, belt_capacity};

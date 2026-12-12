@@ -1,0 +1,311 @@
+//! The crank-slider element against its closed forms: x(θ) = r·cosθ +
+//! √(L² − r²sin²θ) (m), dx/dθ = −r·sinθ·(1 + r·cosθ/√(L² − r²sin²θ)) (m/rad).
+//! θ is the crank angle from the slider axis' dead-centre line, x the slider's
+//! distance from the crank centre along that axis (research g3-sawmill §1.5/§3.3A).
+
+use crate::{Drivetrain, Element, HOUSING, PartKind};
+use creeer_math::det;
+use creeer_math::glam::DVec3;
+
+/// Analytic slider position (m) at crank angle θ (rad), written out here from
+/// the research formula so the solver is checked against it, not against itself.
+fn analytic_x(theta: f64, r: f64, l: f64) -> f64 {
+    let (s, c) = det::sin_cos(theta);
+    r * c + (l * l - r * r * s * s).sqrt()
+}
+
+/// Analytic dx/dθ (m/rad): differentiate analytic_x term by term.
+fn analytic_j(theta: f64, r: f64, l: f64) -> f64 {
+    let (s, c) = det::sin_cos(theta);
+    let d = (l * l - r * r * s * s).sqrt();
+    -r * s * (1.0 + r * c / d)
+}
+
+fn closes(d: &Drivetrain) -> f64 {
+    d.ledger().relative_imbalance(d.stored())
+}
+
+/// A crank turned at a steady ω: the slider sits on x(θ) to 1e-12 m over a
+/// whole revolution (dead centres included, landed on exactly), and the
+/// stroke is exactly 2r for three crank/pitman ratios.
+#[test]
+fn crank_slider_matches_the_analytic_displacement() {
+    // (crank radius r, pitman length L) in metres: L/r = 5.5, 5 and 4/3; the
+    // last swings the pitman through asin(0.75) ≈ 49°, far past a mill's ≈11°.
+    for (r, l) in [(0.22, 1.2), (0.10, 0.50), (0.30, 0.40)] {
+        let omega = 2.0; // rad/s, steady: the crank's inertia is huge (below)
+        let steps = 4096;
+        // Steps that land exactly on dead centres: Δθ = 2π/4096 per step.
+        let h = std::f64::consts::TAU / (steps as f64 * omega);
+        let mut d = Drivetrain::new();
+        // 1e15 kg·m² against a 1 kg slider: the constraint's reaction changes
+        // ω by ~½·m·J²·ω/I ≈ 1e-16 of it, so θ advances at ω to rounding.
+        let crank = d.part(1e15, DVec3::Z);
+        let slider = d.slider(1.0, DVec3::X);
+        d.add(Element::CrankSlider {
+            a: crank,
+            b: slider,
+            crank_radius: r,
+            pitman_len: l,
+        });
+        d.set_coord(crank, 0.0); // top dead centre: x = L + r, J = 0
+        d.set_coord(slider, analytic_x(0.0, r, l));
+        d.set_speed(crank, omega);
+        d.set_speed(slider, analytic_j(0.0, r, l) * omega);
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for n in 0..=steps {
+            let ideal = n as f64 * (std::f64::consts::TAU / steps as f64);
+            // The slider's place against the analytic curve at the ideal angle
+            // (the drift of θ itself from ideal is < 1e-12 rad, checked next).
+            let got = d.coord(slider);
+            assert!(
+                (got - analytic_x(ideal, r, l)).abs() < 1e-12,
+                "r={r} l={l} step {n}: slider {got} against {}",
+                analytic_x(ideal, r, l)
+            );
+            assert!(
+                (d.coord(crank) - ideal).abs() < 1e-9,
+                "r={r} l={l} step {n}: crank angle {} against {ideal}",
+                d.coord(crank)
+            );
+            lo = lo.min(got);
+            hi = hi.max(got);
+            if n < steps {
+                let report = d.step(h, DVec3::ZERO);
+                assert!(report.settled, "r={r} l={l} step {n}: {report:?}");
+                assert!(d.coord(slider).is_finite());
+            }
+        }
+        // Stroke: from top dead centre (sampled) to bottom dead centre
+        // (sampled at step 2048): exactly 2r, whatever L.
+        assert!(
+            ((hi - lo) - 2.0 * r).abs() < 1e-12,
+            "r={r} l={l}: stroke {} against {}",
+            hi - lo,
+            2.0 * r
+        );
+        assert!(closes(&d) < 1e-10, "r={r} l={l}: ledger {}", closes(&d));
+    }
+}
+
+/// A force on the slider reflects to the crank as τ = F·dx/dθ: held at rest
+/// by a brake, the element carries exactly that torque at 30°, 90° and 150°
+/// (and nothing at a dead centre, where dx/dθ = 0).
+#[test]
+fn force_reflects_by_the_jacobian() {
+    let (r, l) = (0.22, 1.2);
+    for deg in [30.0, 90.0, 150.0] {
+        let theta = deg.to_radians();
+        let mut d = Drivetrain::new();
+        let crank = d.part(0.5, DVec3::Z);
+        let slider = d.slider(20.0, DVec3::X);
+        let elem = d.add(Element::CrankSlider {
+            a: crank,
+            b: slider,
+            crank_radius: r,
+            pitman_len: l,
+        });
+        let brake = d.add(Element::Clutch {
+            a: crank,
+            b: HOUSING,
+            capacity: 1e9,
+        });
+        d.set_coord(crank, theta);
+        d.set_coord(slider, analytic_x(theta, r, l));
+        // 1000 N pushing the slider back along its axis, held at rest: the
+        // pitman carries 1000 N, the crank feels 1000·dx/dθ of torque, and
+        // the brake carries its opposite (carried() reads −torque on a).
+        let force = 1000.0;
+        d.set_load(slider, -force);
+        for _ in 0..10 {
+            d.step(1e-3, DVec3::ZERO);
+        }
+        assert_eq!(d.speed(crank), 0.0, "deg {deg}: the brake holds");
+        assert_eq!(d.speed(slider), 0.0, "deg {deg}: the slider cannot move");
+        let expected = force * analytic_j(theta, r, l);
+        let carried = d.carried(elem);
+        assert!(
+            (carried - expected).abs() <= 1e-9 * expected.abs(),
+            "deg {deg}: carried {carried} against {expected}"
+        );
+        assert!(
+            (d.carried(brake) + expected).abs() <= 1e-9 * expected.abs(),
+            "deg {deg}: brake carried {} against {}",
+            d.carried(brake),
+            -expected
+        );
+        assert!(closes(&d) < 1e-12, "deg {deg}: ledger {}", closes(&d));
+    }
+    // At top dead centre dx/dθ = 0: the same force costs no crank torque (the
+    // pitman pushes the pin sideways, into the crank bearings, not round).
+    let mut d = Drivetrain::new();
+    let crank = d.part(0.5, DVec3::Z);
+    let slider = d.slider(20.0, DVec3::X);
+    let elem = d.add(Element::CrankSlider {
+        a: crank,
+        b: slider,
+        crank_radius: r,
+        pitman_len: l,
+    });
+    d.add(Element::Clutch {
+        a: crank,
+        b: HOUSING,
+        capacity: 1e9,
+    });
+    d.set_coord(crank, 0.0);
+    d.set_coord(slider, analytic_x(0.0, r, l));
+    d.set_load(slider, -1000.0);
+    d.step(1e-3, DVec3::ZERO);
+    assert!(
+        d.carried(elem).abs() < 1e-9,
+        "dead centre carries {} N·m",
+        d.carried(elem)
+    );
+    assert_eq!(d.speed(slider), 0.0);
+}
+
+/// Ten seconds of free reciprocation through both dead centres twice per
+/// revolution (a 45 kg gate on an 11 kg·m² flywheel at 100 rpm, the research
+/// §1.5 machine): no step gains energy, and the ledger closes. The midpoint
+/// constraint row books no work, so the kinetic energy itself is conserved
+/// to the solve's rounding — asserted, not assumed.
+#[test]
+fn dead_centre_crossing_gains_no_energy() {
+    let (r, l) = (0.22, 1.2);
+    let mut d = Drivetrain::new();
+    let crank = d.part(11.0, DVec3::Z);
+    let slider = d.slider(45.0, DVec3::X);
+    d.add(Element::CrankSlider {
+        a: crank,
+        b: slider,
+        crank_radius: r,
+        pitman_len: l,
+    });
+    let omega0 = 10.5; // ≈100 rpm
+    d.set_coord(crank, 0.0);
+    d.set_coord(slider, analytic_x(0.0, r, l));
+    d.set_speed(crank, omega0);
+    d.set_speed(slider, 0.0); // J(0) = 0 at dead centre
+    let ke0 = d.stored();
+    let h = 1e-3;
+    let mut prev_sector = d.coord(crank) / std::f64::consts::PI;
+    let mut crossings = 0;
+    for i in 0..10_000 {
+        let report = d.step(h, DVec3::ZERO);
+        assert!(report.settled, "step {i}: {report:?}");
+        let now = d.stored();
+        assert!(
+            now <= ke0 * (1.0 + 1e-9),
+            "step {i}: gained energy, {now} over {ke0}"
+        );
+        assert!(now.is_finite() && d.speed(crank).is_finite());
+        let sector = d.coord(crank) / std::f64::consts::PI;
+        if sector.floor() > prev_sector.floor() {
+            crossings += (sector.floor() - prev_sector.floor()) as usize;
+            prev_sector = sector;
+        }
+    }
+    // 10 s at ≈100 rpm is ≈16 revolutions ≈ 32 dead-centre crossings; the
+    // count proves the run really crossed them (not stalled at the first).
+    assert!(crossings >= 30, "crossings {crossings}");
+    assert!(
+        (d.stored() / ke0 - 1.0).abs() < 1e-6,
+        "kinetic {} of {}",
+        d.stored(),
+        ke0
+    );
+    assert!(
+        d.ledger().totals().1.abs() < 1e-6 * ke0,
+        "dissipated {} J",
+        d.ledger().totals().1
+    );
+    assert!(closes(&d) < 1e-10, "ledger {}", closes(&d));
+}
+
+/// A braked crank cannot turn, so the pitman cannot move the slider: a slider
+/// arriving with speed meets the locked constraint and stops dead in one
+/// step (the backward-Euler fallback), its kinetic energy booked as the
+/// element's heat — it does not bounce back through the locked crank.
+#[test]
+fn locked_rotor_blocks_the_slider() {
+    let (r, l) = (0.22, 1.2);
+    let theta = 0.9;
+    let mut d = Drivetrain::new();
+    let crank = d.part(2.0, DVec3::Z);
+    let slider = d.slider(45.0, DVec3::X);
+    let elem = d.add(Element::CrankSlider {
+        a: crank,
+        b: slider,
+        crank_radius: r,
+        pitman_len: l,
+    });
+    d.add(Element::Clutch {
+        a: crank,
+        b: HOUSING,
+        capacity: 1e9,
+    });
+    d.set_coord(crank, theta);
+    d.set_coord(slider, analytic_x(theta, r, l));
+    d.set_speed(slider, 3.0); // m/s into a locked crank: inconsistent on purpose
+    let h = 1e-3;
+    d.step(h, DVec3::ZERO);
+    assert_eq!(d.speed(crank), 0.0);
+    assert!(
+        d.speed(slider).abs() < 1e-12,
+        "slider speed {}",
+        d.speed(slider)
+    );
+    assert_eq!(d.coord(crank), theta);
+    assert!(
+        (d.coord(slider) - analytic_x(theta, r, l)).abs() < 1e-12,
+        "slider coord {}",
+        d.coord(slider)
+    );
+    // Its kinetic energy, ½·45·3² = 202.5 J, is booked dissipated/heat by the
+    // stopping step (the brake's impulse does no work: the crank never turns).
+    let heat = d.take_heat(elem);
+    assert!(
+        (heat / 202.5 - 1.0).abs() < 1e-6,
+        "heat {heat} against 202.5 J"
+    );
+    for _ in 0..100 {
+        d.step(h, DVec3::ZERO);
+        assert_eq!(d.speed(slider), 0.0);
+        assert_eq!(d.coord(crank), theta);
+    }
+    assert!(closes(&d) < 1e-10, "ledger {}", closes(&d));
+}
+
+/// A prismatic part on its own translates without turning: mass (kg), speed
+/// and position in m/s and m along its axis, coord advancing by speed·time.
+#[test]
+fn a_free_slider_translates_along_its_axis() {
+    let mut d = Drivetrain::new();
+    let slider = d.slider(2.0, DVec3::X);
+    assert_eq!(d.kind(slider), PartKind::Prismatic);
+    assert_eq!(d.kind(d.part(1.0, DVec3::Z)), PartKind::Rotary);
+    d.set_coord(slider, 0.5);
+    d.set_speed(slider, 1.0);
+    for _ in 0..100 {
+        d.step(0.01, DVec3::ZERO);
+    }
+    assert_eq!(d.speed(slider), 1.0);
+    assert!((d.coord(slider) - 1.5).abs() < 1e-12, "coord {}", d.coord(slider));
+    assert!(closes(&d) < 1e-12, "ledger {}", closes(&d));
+}
+
+/// A pitman no longer than the crank radius cannot turn a full revolution
+/// (√(L² − r²sin²θ) vanishes mid-stroke): refused at build time.
+#[test]
+#[should_panic(expected = "pitman longer than its crank radius")]
+fn crank_slider_needs_pitman_longer_than_its_crank_radius() {
+    let mut d = Drivetrain::new();
+    let crank = d.part(1.0, DVec3::Z);
+    let slider = d.slider(1.0, DVec3::X);
+    d.add(Element::CrankSlider {
+        a: crank,
+        b: slider,
+        crank_radius: 0.5,
+        pitman_len: 0.5,
+    });
+}
