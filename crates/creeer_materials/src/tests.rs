@@ -71,6 +71,23 @@ fn mass_fractions() {
     assert!((total - 1.0).abs() < 1e-12);
 }
 
+/// The G3.2 ore minerals carry their metal fractions from their formulas
+/// (atomic weights of Appendix A of the metal research): malachite 57.5 % Cu,
+/// cuprite 88.8 % Cu, cassiterite 78.8 % Sn, fayalite 54.8 % Fe by mass.
+#[test]
+fn the_g32_metal_fractions() {
+    for (formula, z, want) in [
+        ("Cu2CO3(OH)2", 29, 0.5748), // Cu in malachite
+        ("Cu2O", 29, 0.8882),        // Cu in cuprite
+        ("SnO2", 50, 0.7877),        // Sn in cassiterite
+        ("Fe2SiO4", 26, 0.5480),     // Fe in fayalite
+    ] {
+        let f = Formula::parse(formula).expect(formula);
+        let got = f.mass_fraction(z);
+        assert!((got - want).abs() < 1e-3, "{formula}: {got}, want {want}");
+    }
+}
+
 #[test]
 fn malformed_formulas_are_rejected() {
     for text in ["", "cu", "Xx2", "(H2O", "H2O)", "()", "2", "Fe··O"] {

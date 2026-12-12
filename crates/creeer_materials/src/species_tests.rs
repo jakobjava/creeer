@@ -50,6 +50,7 @@ fn the_shipped_species_parse_and_match_janaf() {
         );
     }
     let water = table.get("H2O").unwrap();
+    // (the G3.2 estimate species are pinned in the_g32_species below)
     // From the game's atomic weights (IUPAC's abridged: mass balances add up from the same ones).
     assert!(
         (water.molar_mass - 18.015e-3).abs() < 1e-9,
@@ -96,4 +97,52 @@ fn polynomials_join_at_their_range_boundaries() {
         }
     }
     assert!(worst.0 < 1e-3, "H/RT jumps by {} ({})", worst.0, worst.1);
+}
+
+/// The G3.2 S0 estimate species (docs/research/g3-metal-casting.md §4 S0):
+/// NASA has no malachite or fayalite entry, so these polynomials are fitted
+/// estimates (flagged in species.ron and the ADR-0056 addendum) to the
+/// measured heats/entropies pinned here, and to the two reaction directions
+/// the furnace chemistry will rely on: malachite calcines when hot, and
+/// fayalite forms from wüstite + quartz at bloomery temperature.
+#[test]
+fn the_g32_species() {
+    let table = SpeciesTable::reference();
+    let sp = |name: &str| table.get(name).unwrap_or_else(|| panic!("{name} missing"));
+    // Malachite Cu2CO3(OH)2: fitted ΔHf° = −1186.6 kJ/mol (calcination
+    // enthalpy 240 kJ/mol against NASA's CuO/CO2/H2O), S° = 176 J/(mol·K),
+    // c_p(298) ≈ 197 J/(mol·K). The −1517 kJ/mol sometimes quoted cannot be
+    // reconciled with malachite decomposing near 300 °C (ADR-0056 addendum).
+    let mal = sp("Cu2CO3(OH)2(cr)");
+    assert_eq!(mal.phase, Phase::Solid);
+    assert!((mal.molar_mass - 221.114e-3).abs() < 1e-6, "{}", mal.molar_mass);
+    assert!((mal.h(298.15) / 1e3 + 1186.6).abs() < 2.0, "{}", mal.h(298.15) / 1e3);
+    assert!((mal.s(298.15) - 176.0).abs() < 1.0, "{}", mal.s(298.15));
+    assert!((mal.cp(298.15) - 197.5).abs() < 3.0, "{}", mal.cp(298.15));
+    let calcination_g = |t: f64| {
+        2.0 * sp("CuO(cr)").g(t) + sp("CO2").g(t) + sp("H2O").g(t) - mal.g(t)
+    };
+    assert!(calcination_g(298.15) > 100e3, "{}", calcination_g(298.15) / 1e3);
+    assert!(calcination_g(1200.0) < 0.0, "{}", calcination_g(1200.0) / 1e3);
+    // Fayalite Fe2SiO4: fitted ΔHf° = −1500 kJ/mol, S° = 142 J/(mol·K),
+    // c_p(298) ≈ 175 J/(mol·K); liquid from the 1205 °C (1478 K) melting point.
+    let fay = sp("Fe2SiO4(cr)");
+    let fay_l = sp("Fe2SiO4(L)");
+    assert_eq!(fay.phase, Phase::Solid);
+    assert_eq!(fay_l.phase, Phase::Liquid);
+    assert!((fay.molar_mass - 203.771e-3).abs() < 1e-6, "{}", fay.molar_mass);
+    assert!((fay.h(298.15) / 1e3 + 1500.0).abs() < 2.0, "{}", fay.h(298.15) / 1e3);
+    assert!((fay.s(298.15) - 142.0).abs() < 1.0, "{}", fay.s(298.15));
+    assert!((fay.cp(298.15) - 175.1).abs() < 3.0, "{}", fay.cp(298.15));
+    // 2 Fe0.947O + SiO2 + 0.106 Fe → Fe2SiO4 (atoms balance: Fe 2, Si 1, O 4):
+    // ΔG < 0 at 1200 °C (1473 K), so slag forms in a bloomery-hot charge.
+    let t = 1473.15;
+    let dg = fay.g(t)
+        - (2.0 * sp("Fe.947O(cr)").g(t) + sp("SiO2(a-qz)").g(t) + 0.106 * sp("Fe(a)").g(t));
+    assert!(dg < -5e3, "fayalite formation ΔG {dg} J/mol at 1473 K");
+    // The liquid joins the solid at 1478 K with ΔH_fus = 85 kJ/mol.
+    let fus = fay_l.h(1478.15) - fay.h(1478.15);
+    assert!((fus - 85e3).abs() < 1e3, "{fus}");
+    assert!(fay_l.g(1400.0) > fay.g(1400.0), "solid wins cold");
+    assert!(fay_l.g(1600.0) < fay.g(1600.0), "liquid wins hot");
 }
