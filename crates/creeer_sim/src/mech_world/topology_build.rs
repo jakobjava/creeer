@@ -2,8 +2,8 @@
 //! span) by grid neighbours, and building one [`creeer_mech::Drivetrain`] per island.
 
 use super::topology::{
-    BEARING_COULOMB, BEARING_VISCOUS, COAXIAL_GAP_TOL, GEAR_AXIAL_TOL, GEAR_BACKLASH,
-    GEAR_MESH_TOL, Island, PARALLEL_DOT, SHAFT_DAMPING, SHAFT_STIFFNESS,
+    BEARING_COULOMB, BEARING_VISCOUS, BELT_EFFICIENCY, COAXIAL_GAP_TOL, GEAR_AXIAL_TOL,
+    GEAR_BACKLASH, GEAR_MESH_TOL, Island, PARALLEL_DOT, SHAFT_DAMPING, SHAFT_STIFFNESS,
 };
 use super::types::{BeltLink, ElemKey, ElemState, MechId, MechKind, MechPart, MountHost};
 use creeer_math::glam::DVec3;
@@ -328,7 +328,7 @@ pub(super) fn build_island(
                     a: na,
                     b: nb,
                     ratio,
-                    efficiency: 0.94,
+                    efficiency: BELT_EFFICIENCY,
                     capacity,
                 });
                 elem_keys.push(ElemKey::Belt(belt_id));

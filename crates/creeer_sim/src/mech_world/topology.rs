@@ -28,6 +28,9 @@ pub(super) const SHAFT_STIFFNESS: f64 = 6_000.0;
 pub(super) const SHAFT_DAMPING: f64 = 60.0;
 /// A meshing gear pair's backlash play (rad, at the driven gear).
 pub(super) const GEAR_BACKLASH: f64 = 0.01;
+/// A belt link's forward efficiency: the driven pulley receives this share
+/// of the driving pulley's (capacity-limited) torque; the rest is slip heat.
+pub(super) const BELT_EFFICIENCY: f64 = 0.94;
 
 /// One solved connected component of shafts.
 #[derive(Clone, Debug)]

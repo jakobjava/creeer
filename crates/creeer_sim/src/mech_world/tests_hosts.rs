@@ -177,7 +177,25 @@ fn belt_stops_transmitting_when_hosts_separate() {
 }
 
 /// A belt joining two entity frames loads both mounts: the housing reaction is split
-/// per axle into its own host frame, not dumped on the first frame found.
+/// per axle into its own host frame, not dumped on the first frame found. Both
+/// shares are pinned (magnitude and sign) against the drivetrain equations at the
+/// slipping steady state, not merely sampled for non-zero torque:
+///
+/// - three crank entries drive the driver past the belt's capstan capacity
+///   `C = belt_capacity(pretension, r_a, π, μ)` (the a-side pulley radius, the
+///   torque the belt element limits on its first node), so the belt slips and
+///   its torque on the driver is exactly `C`;
+/// - the driven axle is braked solid (4000 N·m ≫ C), so it stays at rest and
+///   the belt keeps slipping against it;
+/// - per-node torque balance at steady speed then fixes each housing
+///   reaction (`reaction_on` = −(housing-element torques + applied torque) on
+///   that node, along the shaft axis ẑ): on the driver, crank − C − bearing
+///   friction = 0 gives R₁ = −C·ẑ; on the driven axle the belt delivers only
+///   its forward efficiency share ηC (the slipping belt element's output
+///   torque is `through(η)/ratio · C`, ratio 1 here), so belt − brake −
+///   bearing = 0 gives R₂ = +ηC·ẑ (the brake/bearing split on that frame
+///   cancels). The shares sum to −(1−η)C·ẑ: the difference is the belt's
+///   slip loss, booked as heat where the belt slides.
 #[test]
 fn cross_host_island_reacts_on_both_hosts() {
     let mut mw = MechWorld::new();
@@ -201,27 +219,73 @@ fn cross_host_island_reacts_on_both_hosts() {
     mw.link_belt(p1, p2, 300.0, 0.45).unwrap();
     mw.toggle_brake(a2);
     let mut c = ctx(1.0 / 60.0);
-    c.cranks.push((crank, 1.0));
+    // Three hands on the crank: ~120 N·m at stall, past the belt's capacity
+    // below, so the settled state is the slipping one the derivation assumes.
+    for _ in 0..3 {
+        c.cranks.push((crank, 1.0));
+    }
     let poses = |e: u32, _node: u32| match e {
         10 | 11 => Some(pose_at(DVec3::ZERO)),
         _ => None,
     };
-    let mut reacted = [false, false];
-    // Watch while the crank still leans on the belt (its Hill torque falls to zero at
-    // top cadence): the reaction is live early, quiet once free-spinning.
-    for _ in 0..60 {
+    // Settle to the slipping steady state, then average both frames'
+    // reactions over two more seconds (the discrete solve breathes a
+    // little around the equilibrium; the mean is the pinned quantity).
+    for _ in 0..600 {
+        mw.step(&c, poses);
+    }
+    let (mut sum1, mut sum2, mut n1, mut n2) = (DVec3::ZERO, DVec3::ZERO, 0, 0);
+    for _ in 0..120 {
         let out = mw.step(&c, poses);
         for r in &out.reactions {
-            if r.entity == 10 && r.torque.length_squared() > 1e-6 {
-                reacted[0] = true;
+            if r.entity == 10 {
+                sum1 += r.torque;
+                n1 += 1;
             }
-            if r.entity == 11 && r.torque.length_squared() > 1e-6 {
-                reacted[1] = true;
+            if r.entity == 11 {
+                sum2 += r.torque;
+                n2 += 1;
             }
         }
     }
     assert!(
-        reacted[0] && reacted[1],
-        "both frames feel the drive reaction, got {reacted:?}"
+        n1 > 0 && n2 > 0,
+        "both frames react every tick ({n1}, {n2})"
+    );
+    let (r1, r2) = (sum1 / n1 as f64, sum2 / n2 as f64);
+    // Regime witnesses: the derivation's premises, checked not assumed.
+    assert!(
+        mw.belts().next().expect("the belt").slipping,
+        "the belt is slipping at capacity"
+    );
+    assert!(
+        mw.part(a2).unwrap().speed.abs() < 1e-3,
+        "the braked driven axle is locked: {}",
+        mw.part(a2).unwrap().speed
+    );
+    assert!(
+        mw.part(a1).unwrap().speed > 1.0,
+        "the slipping driver spins: {}",
+        mw.part(a1).unwrap().speed
+    );
+    let cap = creeer_mech::belt_capacity(300.0, 0.2, std::f64::consts::PI, 0.45);
+    let eta = super::topology::BELT_EFFICIENCY;
+    let tol = 1.0 + 0.02 * cap;
+    assert!(
+        (r1 + DVec3::Z * cap).length() < tol,
+        "driver frame feels -C ẑ: got {r1}, want {} (C={cap:.2})",
+        -DVec3::Z * cap
+    );
+    assert!(
+        (r2 - DVec3::Z * (eta * cap)).length() < tol,
+        "driven frame feels +ηC ẑ: got {r2}, want {} (ηC={:.2})",
+        DVec3::Z * (eta * cap),
+        eta * cap
+    );
+    assert!(
+        (r1 + r2 + DVec3::Z * ((1.0 - eta) * cap)).length() < tol,
+        "the shares differ by the belt slip loss (1-η)C: {} + {}",
+        r1,
+        r2
     );
 }
