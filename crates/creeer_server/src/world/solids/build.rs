@@ -8,12 +8,15 @@ use creeer_physics::world::shape::Shape;
 use creeer_sim::items::kit::Densities;
 use creeer_sim::solid::MAX_PHYSICS_HULLS;
 
-/// Physics hulls per piece of a compound: the same per-solid budget single
-/// solids have always had ([`MAX_PHYSICS_HULLS`]), so a branch's collision
-/// shape is exactly what it was as its own body. (A smaller cap merged bent
-/// tubes into hulls fat enough to hang a fall on a neighbour's trunk —
-/// measured in the ADR-0046 continuation.)
-const BRANCH_HULLS: usize = MAX_PHYSICS_HULLS;
+/// Physics hulls per branch piece of a compound (the stem piece keeps
+/// [`MAX_PHYSICS_HULLS`]): a branch tube merges into two convex hulls. Mass
+/// and inertia always come from the solids exactly — only the collision
+/// outline is coarser (a bent tube's two hulls deviate from its drawn curve
+/// by its bend's sagitta, stated here: the reach law already judges aims
+/// against the solid itself, not these hulls). Two hulls per branch keeps a
+/// whole crown at a few hundred shapes on its one body instead of ~1000,
+/// which detect must test against the ground every awake tick.
+const BRANCH_HULLS: usize = 2;
 
 /// Builds a physics [`Body`] for `solid` at world pose `(pos, turn)` with compound hulls capped
 /// strictly to [`creeer_sim::solid::MAX_PHYSICS_HULLS`]. Its surface friction and

@@ -23,6 +23,69 @@ struct Item {
     margin: f64,
     /// A ball about the shape's middle in its node's frame (`ball`), for bodies on several nodes.
     middle: (DVec3, f64),
+    /// The shape's world AABB (lo, hi; m): the midphase cull — a shape is only
+    /// narrowphase-tested where its box actually overlaps the other's (a
+    /// compound body's far-flung hulls have node-centred balls metres wide
+    /// but thin boxes of their own).
+    bounds: (DVec3, DVec3),
+}
+
+/// A shape's world AABB at `pose`.
+fn shape_bounds(shape: &Shape, pose: &Pose) -> (DVec3, DVec3) {
+    match shape {
+        Shape::Sphere { radius } => {
+            let r = DVec3::splat(*radius);
+            (pose.position - r, pose.position + r)
+        }
+        Shape::Box { half } => {
+            let m = creeer_math::glam::DMat3::from_quat(pose.rotation).abs();
+            let e = m * *half;
+            (pose.position - e, pose.position + e)
+        }
+        Shape::Hull(hull) => hull.vertices().iter().fold(
+            (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+            |(lo, hi), v| {
+                let p = pose.position + pose.rotation * *v;
+                (lo.min(p), hi.max(p))
+            },
+        ),
+    }
+}
+
+/// A fixed shape's world AABB (plane: none, it is never culled), for the
+/// statics midphase cull in `detect`.
+fn static_bounds(fixed: &StaticShape) -> Option<(DVec3, DVec3)> {
+    match fixed {
+        StaticShape::Plane { .. } => None,
+        StaticShape::Box { center, rotation, half } => {
+            let e = creeer_math::glam::DMat3::from_quat(*rotation).abs() * *half;
+            Some((*center - e, *center + e))
+        }
+        StaticShape::Cylinder {
+            center,
+            rotation,
+            radius,
+            length,
+        } => {
+            // Axis extents: half length along the axis plus the disc's reach
+            // perpendicular to it, per world axis.
+            let axis = *rotation * DVec3::Z;
+            let e = axis.abs() * (0.5 * length)
+                + DVec3::new(
+                    (1.0 - axis.x * axis.x).max(0.0).sqrt(),
+                    (1.0 - axis.y * axis.y).max(0.0).sqrt(),
+                    (1.0 - axis.z * axis.z).max(0.0).sqrt(),
+                ) * radius;
+            Some((*center - e, *center + e))
+        }
+    }
+}
+
+/// Whether two AABBs overlap when grown by `margin` (m).
+fn overlaps(a: (DVec3, DVec3), b: (DVec3, DVec3), margin: f64) -> bool {
+    (a.0.x - margin <= b.1.x && b.0.x - margin <= a.1.x)
+        && (a.0.y - margin <= b.1.y && b.0.y - margin <= a.1.y)
+        && (a.0.z - margin <= b.1.z && b.0.z - margin <= a.1.z)
 }
 
 /// How far apart (m) two shapes of one body lie in its rest shape at least, to meet each other
@@ -82,14 +145,16 @@ impl World {
                 let speed = s.velocity[node].length() + s.angular_velocity[node].length() * radius;
                 // Far enough to meet anything this body could reach in this step, twice over.
                 let margin = 0.005 + 2.0 * speed * self.dt;
+                let pose = Pose {
+                    position: s.position[node],
+                    rotation: s.orientation[node],
+                };
                 items.push(Item {
                     body: b,
                     node,
                     shape: shape.clone(),
-                    pose: Pose {
-                        position: s.position[node],
-                        rotation: s.orientation[node],
-                    },
+                    bounds: shape_bounds(shape, &pose),
+                    pose,
                     reach: radius + margin,
                     margin,
                     middle: if many {
@@ -120,6 +185,9 @@ impl World {
         // Bodies joined do not collide with each other, unless their joint says so; nor do
         // bodies let pass.
         let unjoined = self.unjoined_pairs();
+        // Fixed shapes' AABBs once for the whole step (the statics midphase cull).
+        let static_boxes: Vec<Option<(DVec3, DVec3)>> =
+            self.statics.iter().map(static_bounds).collect();
         let bumps = super::anchor::bumps(&self.anchors);
         let joined = |a: usize, b: usize| unjoined.binary_search(&(a.min(b), a.max(b))).is_ok();
         let one = |(i, a): (usize, &Item)| {
@@ -136,6 +204,9 @@ impl World {
                     continue;
                 }
                 let margin = a.margin + b.margin;
+                if !overlaps(a.bounds, b.bounds, margin) {
+                    continue;
+                }
                 for raw in narrow::shapes((a.pose, &a.shape), (b.pose, &b.shape), margin) {
                     local.push((a.body, a.node, Some((b.body, b.node)), raw));
                 }
@@ -143,23 +214,11 @@ impl World {
             if asleep(a.body) {
                 return local;
             }
-            for fixed in &self.statics {
-                let culled = match fixed {
-                    StaticShape::Box { center, half, .. } => {
-                        (*center - a.pose.position).length() > a.reach + half.length()
-                    }
-                    StaticShape::Cylinder {
-                        center,
-                        radius,
-                        length,
-                        ..
-                    } => {
-                        (*center - a.pose.position).length()
-                            > a.reach + (radius * radius + 0.25 * length * length).sqrt()
-                    }
-                    StaticShape::Plane { .. } => false,
-                };
-                if culled {
+            for (fixed, fbox) in self.statics.iter().zip(&static_boxes) {
+                // Midphase cull: the shape's own AABB against the fixed
+                // shape's (a long hull's node ball reaches metres past its
+                // thin box; the box is what can actually touch).
+                if fbox.is_some_and(|b| !overlaps(a.bounds, b, a.margin)) {
                     continue;
                 }
                 for raw in narrow::with_static((a.pose, &a.shape), fixed, a.margin) {
@@ -167,16 +226,26 @@ impl World {
                 }
             }
             if let Some(ground) = &self.ground {
-                let had = bumps.get(&(a.body, a.node)).map_or(&[][..], Vec::as_slice);
-                let kept = |p: DVec3| {
-                    let local_p = a.pose.rotation.conjugate() * (p - a.pose.position);
-                    (had.iter())
-                        .find(|(at, _)| (*at - local_p).length() < SAME_BUMP)
-                        .map(|&(_, inset)| inset)
-                };
-                let shape = &a.shape;
-                for raw in contacts_kept(&**ground, a.pose, shape, a.margin, &kept) {
-                    local.push((a.body, a.node, None, raw));
+                // Midphase cull by the shape's own AABB: its centre's estimated
+                // distance to the ground (under-reading by at most half, as in
+                // `contacts_kept`'s own rejection) against its half-diagonal —
+                // airborne hulls of a sprawled body skip the ground sampling.
+                let centre = 0.5 * (a.bounds.0 + a.bounds.1);
+                let halfdiag = 0.5 * (a.bounds.1 - a.bounds.0).length();
+                let near = super::ground::estimate(&**ground, centre)
+                    .is_some_and(|e| e * 0.5 <= halfdiag + a.margin);
+                if near {
+                    let had = bumps.get(&(a.body, a.node)).map_or(&[][..], Vec::as_slice);
+                    let kept = |p: DVec3| {
+                        let local_p = a.pose.rotation.conjugate() * (p - a.pose.position);
+                        (had.iter())
+                            .find(|(at, _)| (*at - local_p).length() < SAME_BUMP)
+                            .map(|&(_, inset)| inset)
+                    };
+                    let shape = &a.shape;
+                    for raw in contacts_kept(&**ground, a.pose, shape, a.margin, &kept) {
+                        local.push((a.body, a.node, None, raw));
+                    }
                 }
             }
             local
