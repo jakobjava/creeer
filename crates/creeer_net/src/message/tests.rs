@@ -112,6 +112,15 @@ fn client_messages_read_back() {
             loose: 1 << 50,
             pocket: true,
         },
+        Command::Stance { target, on: true },
+        Command::Stance {
+            target: Target {
+                body: None,
+                at: DVec3::ZERO,
+                seen: 3.5,
+            },
+            on: false,
+        },
     ] {
         back(&ClientMessage::Command(command));
     }
@@ -269,6 +278,15 @@ fn server_messages_read_back() {
             boxes: Some(vec![Some(([0.075, 0.025], DVec3::Y)), None]),
         },
     ));
+    back(&ServerMessage::Stance(Some(StanceView {
+        body: EntityId(9),
+        point: DVec3::new(0.25, 0.9, -1.0),
+        up: DVec3::Y,
+        tangent: DVec3::X,
+        span_min: -0.4,
+        span_max: 0.4,
+    })));
+    back(&ServerMessage::Stance(None));
     back(&ServerMessage::Snapshot(vec![1, 2, 3]));
     back(&ServerMessage::Machines(vec![
         MachineView {

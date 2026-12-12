@@ -120,6 +120,11 @@ pub enum ServerMessage {
         revision: u32,
         cut: Vec<u8>,
     },
+    /// The working stance the server holds for this player (the bench view,
+    /// ADR 00XX): the measured surface it was taken at, or none when left,
+    /// refused, or cleared by a movement key. Told to its owner only, on
+    /// every change, so the client's bench camera follows the server's word.
+    Stance(Option<super::StanceView>),
 }
 
 /// An entity's age as a client draws it: its exposure (years of weathering) as of network
@@ -313,6 +318,13 @@ impl Encode for ServerMessage {
                 w.u32(*revision);
                 w.bytes_with_length(cut);
             }
+            Self::Stance(stance) => {
+                w.u8(23);
+                w.put(&stance.is_some());
+                if let Some(s) = stance {
+                    w.put(s);
+                }
+            }
         }
     }
 }
@@ -394,6 +406,10 @@ impl Decode for ServerMessage {
                 revision: r.u32()?,
                 cut: r.bytes_with_length()?.to_vec(),
             },
+            23 => {
+                let some: bool = r.get()?;
+                Self::Stance(if some { Some(r.get()?) } else { None })
+            }
             _ => return Err(r.error("unknown server message")),
         })
     }

@@ -66,6 +66,12 @@ pub struct Connection {
     pub solids: BTreeMap<EntityId, creeer_sim::solid::SolidBody>,
     /// Each entity's age, as the server last told it (G1.3c).
     pub ages: BTreeMap<EntityId, creeer_net::message::Age>,
+    /// This player's working stance at a measured surface (ADR 00XX), as the
+    /// server last told it (none: standing free), and how many stance
+    /// messages have been told (so a predicted bench entry can tell its own
+    /// confirmation from the server's silence yet).
+    pub stance: Option<creeer_net::message::StanceView>,
+    pub stance_seq: u64,
     /// When each character last began a swing (G1.4e: the network tick).
     pub swings: BTreeMap<EntityId, u32>,
     /// The player's own last swing's locked aim (point and body as aimed when it began).
@@ -154,6 +160,8 @@ impl Connection {
             solids: BTreeMap::new(),
             broken: BTreeMap::new(),
             ages: BTreeMap::new(),
+            stance: None,
+            stance_seq: 0,
             swings: BTreeMap::new(),
             swing_aims: BTreeMap::new(),
             captured_swings: BTreeMap::new(),

@@ -26,6 +26,10 @@ impl Server {
                 started: self.world_tick(*started),
             },
             Command::Grab(t) => Command::Grab(seen(t)),
+            Command::Stance { target, on } => Command::Stance {
+                target: seen(target),
+                on: *on,
+            },
             Command::Stow(Some(t)) => Command::Stow(Some(seen(t))),
             Command::PutIn(t) => Command::PutIn(seen(t)),
             Command::TakeFrom { container, item } => Command::TakeFrom {
@@ -106,6 +110,21 @@ impl Server {
                 .filter(|s| s.avatar == Some(avatar))
             {
                 s.queue(&inventory);
+            }
+        }
+    }
+
+    /// Tells each player whose bench stance changed what it now is (ADR 00XX):
+    /// its measured surface, or none when left, refused or moved out of.
+    pub(super) fn tell_stances(&mut self) {
+        for (avatar, stance) in self.world.take_stances() {
+            let message = ServerMessage::Stance(stance);
+            for s in self
+                .sessions
+                .values_mut()
+                .filter(|s| s.avatar == Some(avatar))
+            {
+                s.queue(&message);
             }
         }
     }

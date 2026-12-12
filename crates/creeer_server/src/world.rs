@@ -210,6 +210,11 @@ impl ServerWorld {
 
     /// Steers avatar `id` by `input` for the next step.
     pub fn steer(&mut self, id: EntityId, input: &AvatarInput) {
+        // Any movement key leaves the bench stance (and is then processed
+        // normally below): the stance is where the player chose to stand.
+        if input.walk.length_squared() > 0.0 || input.jump {
+            self.clear_stance(id);
+        }
         // A fallen character is its ragdoll: there is nothing to steer.
         if self.people.get(&id).is_some_and(people::Person::fallen) {
             return;
@@ -241,6 +246,10 @@ mod ageing;
 #[cfg(test)]
 mod ageing_tests;
 mod apart;
+mod bench_stance;
+#[cfg(test)]
+#[path = "world/bench_tests.rs"]
+mod bench_tests;
 mod boot;
 mod building;
 mod building_cut;
