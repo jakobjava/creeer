@@ -224,6 +224,7 @@ impl Server {
     fn send(&mut self) {
         self.tell_swings_and_blows();
         self.tell_inventories();
+        self.tell_stances();
         let changed = self.world.take_changed();
         let aged = self.world.take_aged();
         let cut_notes = self.world.take_cut_notes();

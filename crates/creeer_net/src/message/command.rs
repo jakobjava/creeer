@@ -90,6 +90,52 @@ pub enum Command {
     /// shape-truth, rule e): the client's solid revision did not follow a
     /// `SolidCut` message, so it cannot apply the next one.
     WantSolid(EntityId),
+    /// Take (or leave) a working stance at the surface `target` aims at (the
+    /// dedicated bench view, ADR 00XX): the server measures the aimed solid's
+    /// top as the player saw it and, if it qualifies and the hands hold no
+    /// body, records the stance (transient, no physics change) and tells it
+    /// back; `on: false` leaves it. Explicit, so a lost race between a
+    /// movement-key clear and the client's own exit cannot toggle it back on.
+    Stance { target: Target, on: bool },
+}
+
+/// A work surface as the server measured it for a player's stance (the bench
+/// view's anchor): the solid, the aim projected on its plane and the plane's
+/// normal and principal axis (world frame), and how far the surface runs
+/// along that axis either way from the point (m). Carried by
+/// [`super::ServerMessage::Stance`]; the client aims the bench camera from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StanceView {
+    pub body: EntityId,
+    pub point: DVec3,
+    pub up: DVec3,
+    pub tangent: DVec3,
+    pub span_min: f64,
+    pub span_max: f64,
+}
+
+impl Encode for StanceView {
+    fn encode(&self, w: &mut Writer) {
+        w.put(&self.body);
+        w.put(&self.point);
+        w.put(&self.up);
+        w.put(&self.tangent);
+        w.f64(self.span_min);
+        w.f64(self.span_max);
+    }
+}
+
+impl Decode for StanceView {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            body: r.get()?,
+            point: r.get()?,
+            up: r.get()?,
+            tangent: r.get()?,
+            span_min: r.f64()?,
+            span_max: r.f64()?,
+        })
+    }
 }
 
 /// What a player aims at, as they saw it (G1.4d): a point on a body (none: the ground), in the
@@ -264,6 +310,11 @@ impl Encode for Command {
                 w.u8(32);
                 w.put(id);
             }
+            Self::Stance { target, on } => {
+                w.u8(33);
+                w.put(target);
+                w.u8(u8::from(*on));
+            }
         }
     }
 }
@@ -331,6 +382,10 @@ impl Decode for Command {
             30 => Self::Mech(r.get()?),
             31 => Self::TurnBlade(r.u8()? != 0),
             32 => Self::WantSolid(r.get()?),
+            33 => Self::Stance {
+                target: r.get()?,
+                on: r.u8()? != 0,
+            },
             _ => return Err(r.error("unknown command")),
         })
     }

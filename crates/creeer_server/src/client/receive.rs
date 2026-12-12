@@ -137,6 +137,10 @@ impl Connection {
             ServerMessage::Plastic(id, plastic) => self.deformed(id, &plastic),
             ServerMessage::Snapshot(snapshot) => self.snapshot(&snapshot),
             ServerMessage::Machines(list) => self.machines = list,
+            ServerMessage::Stance(stance) => {
+                self.stance = stance;
+                self.stance_seq = self.stance_seq.wrapping_add(1);
+            }
             ServerMessage::Mech(mech) => {
                 self.mech = mech;
                 self.mech_at = Some(std::time::Instant::now());

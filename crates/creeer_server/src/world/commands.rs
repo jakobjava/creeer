@@ -37,6 +37,7 @@ impl ServerWorld {
                 | Command::SetPost(_)
                 | Command::Mech(_)
                 | Command::WantSolid(_)
+                | Command::Stance { .. }
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -64,6 +65,9 @@ impl ServerWorld {
                 self.strike(by.ok_or("only a player strikes")?, target, *started)?;
             }
             Command::Grab(target) => self.grab(by.ok_or("only a player grabs")?, target)?,
+            Command::Stance { target, on } => {
+                self.stance(by.ok_or("only a player works at a bench")?, target, *on)?
+            }
             Command::Mech(cmd) => self.apply_mech(cmd, by)?,
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),
             Command::Throw(direction) => {

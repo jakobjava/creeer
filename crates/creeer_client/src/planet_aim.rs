@@ -43,6 +43,20 @@ pub struct Target {
 /// anything stands behind it within reach (a trunk against sky is still named). From his
 /// eye, whatever is in the way of the winner is what is reached for instead.
 pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
+    target_inner(view, camera, true)
+}
+
+/// As [`target`], for the bench camera (ADR 00XX): the same one aim path — the
+/// same pass along the camera ray, the same reach naming — but without the
+/// eye-remap: the bench camera already stands where the leaning player's eyes
+/// are, a hand's breadth over the work, so the standing eye's ray (which meets
+/// the bench's near edge first) would rename the workpiece as the bench. Skip
+/// that one check and everything else is shared verbatim.
+pub(crate) fn target_bench(view: &PlanetView, camera: &Camera) -> Option<Target> {
+    target_inner(view, camera, false)
+}
+
+fn target_inner(view: &PlanetView, camera: &Camera, from_eye: bool) -> Option<Target> {
     let connection = &view.session.connection;
     let avatar = connection.avatar().filter(|_| view.walking)?;
     let centre = avatar.position;
@@ -109,7 +123,8 @@ pub fn target(view: &PlanetView, camera: &Camera) -> Option<Target> {
     };
     let eye = reach::eye(centre, up);
     let to = point - eye;
-    if to.length_squared() > 1e-12
+    if from_eye
+        && to.length_squared() > 1e-12
         && let Some(first) = connection.aim_skipping(eye, to.normalize(), to.length() + SAME, load)
         && first.distance < to.length() - SAME
     {
@@ -222,7 +237,13 @@ impl PlanetView {
         {
             return hit.clone();
         }
-        let hit = target(self, camera);
+        // One aim path: the bench camera (when up) aims through the same pass
+        // as the walking camera, from its own pose (ADR 00XX).
+        let hit = if self.bench.is_active() {
+            target_bench(self, camera)
+        } else {
+            target(self, camera)
+        };
         *self.aim_cache.borrow_mut() = Some((key.0, key.1, key.2, hit.clone()));
         hit
     }
