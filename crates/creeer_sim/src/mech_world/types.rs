@@ -217,15 +217,19 @@ pub struct CamStrike {
     pub energy: f64,
 }
 
-/// A spinning blade in contact with a timber body this tick. How much material the blade has
-/// taken is read from the body's own cut geometry (the server applies the blade's disc as a
-/// planar kerf), never accumulated here: a blade merely touching wood it is not fed into removes
-/// nothing further, however long it spins.
+/// A spinning blade in contact with a timber body this tick, carrying the blade power (W)
+/// the contact loads on the shaft this tick (`|ω|·τ_resist`, the same torque the drivetrain
+/// solves against): the server turns it into a toothed contact of `power_w·dt` joules, so the
+/// shaft work removed is the cutting energy delivered. How much material the blade has taken
+/// is read from the body's own cut geometry, never accumulated here: a blade merely touching
+/// wood it is not fed into removes nothing further, however long it spins. The blade's pose
+/// is the part's own, so no position rides along.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SawHit {
     pub saw_id: MechId,
     pub entity: u32,
-    pub at: DVec3,
+    /// Blade power absorbed by this contact this tick (W).
+    pub power_w: f64,
 }
 
 /// Everything produced by one mechanical step to feed back into physics & server logic.
