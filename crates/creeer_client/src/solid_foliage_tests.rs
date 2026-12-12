@@ -79,4 +79,3 @@ fn stem(material: &str) -> SolidBody {
 fn species() -> Vec<creeer_sim::trees::Species> {
     creeer_sim::trees::species::load(&creeer_data::Data::base()).expect("the species")
 }
-

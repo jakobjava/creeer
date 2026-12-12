@@ -1,106 +1,13 @@
 //! Born-solid crowns (W3-7, split from `trees_tests` for the 400-line rule): a bond's
 //! strength under load, and a crown cut piece by piece.
 
-use super::trees_tests::{
-    axehand, push_stem_down, put, stand, strike_until, tree_is_down, wait,
-};
+use super::trees_tests::{axehand, push_stem_down, stand, strike_until, tree_is_down, wait};
 use super::trees_tests_b::{laid_mass, surface_point, tree_ledger};
+use super::trees_tests_d::{
+    hands_dist, ledger_parts, print_ledger, retake_axe, stage_at, wait_for_rest,
+};
 use super::*;
 use creeer_net::message::Target;
-
-/// Hand-to-target distance (m) as the reach law measures it (hands from her centre).
-fn hands_dist(w: &ServerWorld, ada: EntityId, at: DVec3) -> f64 {
-    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-    (at - creeer_sim::reach::hands(centre, centre.normalize())).length()
-}
-
-/// The ledger's parts (stump, solid bodies, bond foliage, laid loose), kg.
-fn ledger_parts(w: &ServerWorld, tree_id: u64) -> [f64; 4] {
-    [
-        w.solids.standing.get(&tree_id).map_or(0.0, |s| s.mass()),
-        w.solids.bodies.values().map(|s| s.mass()).sum(),
-        w.solids.bonds.iter().map(|b| b.foliage_kg).sum(),
-        w.items.laid.values().map(|(item, ..)| item.mass()).sum(),
-    ]
-}
-
-fn print_ledger(tag: &str, w: &ServerWorld, tree_id: u64) {
-    let p = ledger_parts(w, tree_id);
-    eprintln!(
-        "LEDGERDBG {tag}: stump {:.6} bodies {:.6} foliage {:.6} laid {:.6} total {:.6}",
-        p[0],
-        p[1],
-        p[2],
-        p[3],
-        p.iter().sum::<f64>()
-    );
-}
-
-/// Stages ada ONCE for a target at `at_local` on `id`: a fixed horizontal side
-/// (tried in order of closeness to `prefer`), 1.0 m out from the aimed surface
-/// point, keeping the first side where she stands still, upright and in reach
-/// after settling — a side under the crown or down a steep face ejects or
-/// slides her (measured: 45 m in 200 blows when the side was blind).
-fn stage_at(
-    w: &mut ServerWorld,
-    ada: EntityId,
-    axe: &mut EntityId,
-    id: EntityId,
-    at_local: DVec3,
-    prefer: DVec3,
-) -> DVec3 {
-    let pose = |w: &ServerWorld| {
-        let s = &w.world.bodies[w.index(id).expect("target a body")].structure;
-        (s.position[0], s.orientation[0])
-    };
-    let (pos, turn) = pose(w);
-    let axis0 = pos + turn * at_local;
-    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(axis0.normalize());
-    let mut dirs: Vec<DVec3> = (0..8)
-        .map(|k| {
-            #[allow(clippy::cast_precision_loss)]
-            let a = k as f64 * std::f64::consts::FRAC_PI_4;
-            (east * a.cos() + north * a.sin())
-                .reject_from(axis0.normalize())
-                .normalize_or(east)
-        })
-        .collect();
-    dirs.sort_by(|a, b| b.dot(prefer).total_cmp(&a.dot(prefer)));
-    for dir in dirs {
-        let (pos, turn) = pose(w);
-        let at = surface_point(w, id, pos + turn * at_local, dir);
-        let feet = w.ground_under(at + dir * 1.0);
-        put(w, ada, feet);
-        wait(w, ada, 25);
-        *axe = retake_axe(w, ada, *axe);
-        let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        let drift = (centre - feet).reject_from(feet.normalize()).length();
-        let d = hands_dist(w, ada, at);
-        let fallen = w.person(ada).is_some_and(|p| p.fallen());
-        eprintln!(
-            "CUTDBG stage id {id:?} hands {d:.2} drift {drift:.2} fallen {fallen}"
-        );
-        if drift < 0.6 && !fallen && d < 2.2 {
-            return dir;
-        }
-    }
-    panic!("no side to stand at for {id:?} (every side ejected her or was out of reach)");
-}
-
-/// Takes the axe up again if a blow tore it loose (she does not move).
-fn retake_axe(w: &mut ServerWorld, ada: EntityId, axe: EntityId) -> EntityId {
-    if w.carried(ada) != Some(axe)
-        && let Some(item) = w.remove_item(axe)
-    {
-        let _ = w.apply(&Command::Drop, Some(ada));
-        w.put_in_hands(ada, item).ok();
-        if let Some(now) = w.carried(ada) {
-            wait(w, ada, 30);
-            return now;
-        }
-    }
-    axe
-}
 
 #[test]
 fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
@@ -198,17 +105,28 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
                 return false;
             }
             let grown = forest.grow(cand);
-            let mut s = 2.0;
+            // Flat-ish ground along the fall line too: on a slope the landed
+            // bonded crown creeps and rolls for tens of metres when struck
+            // (measured), so no fixed staging can cut it — the subject here is
+            // cutting a down crown apart, not chasing a rolling one.
+            let (mut lo, mut hi, mut s) = (f64::INFINITY, f64::NEG_INFINITY, 0.0);
             while s < grown.height {
                 let p = cand.base + east0 * s;
-                if pool.iter().any(|u| u.id != cand.id && (u.base - p).length() < 3.0) {
+                if s >= 2.0
+                    && pool
+                        .iter()
+                        .any(|u| u.id != cand.id && (u.base - p).length() < 3.0)
+                {
                     return false;
                 }
+                let h = w.ground_under(p).dot(p.normalize());
+                lo = lo.min(h);
+                hi = hi.max(h);
                 s += 2.0;
             }
-            true
+            hi - lo < 1.5
         });
-        let t = *pick.expect("a spruce with a clear fall corridor");
+        let t = *pick.expect("a spruce with a clear, flat fall corridor");
         let tree = forest.grow(&t);
         let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
         (w, ada, t, tree, east)
@@ -232,14 +150,26 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
     strike_until(&mut w, ada, &t, 400, is_down);
     wait(&mut w, ada, 900);
-    if w
-        .solids
+    if w.solids
         .stems
         .iter()
         .any(|(id, tid)| *tid == t.id && w.trees.hinged.contains(id))
     {
         push_stem_down(&mut w, t.id, east);
         wait(&mut w, ada, 600);
+    }
+    // Let the landed crown actually stop before cutting it (see `wait_for_rest`):
+    // measured creeping at about 0.3 m/s here, rolling 33 m once struck.
+    {
+        let mut ids: Vec<EntityId> = w
+            .solids
+            .stems
+            .iter()
+            .filter(|(_, tree_id)| **tree_id == t.id)
+            .map(|(id, _)| *id)
+            .collect();
+        ids.extend(w.solids.bonds.iter().map(|b| b.branch));
+        wait_for_rest(&mut w, ada, &ids);
     }
     let before = tree_ledger(&w, t.id);
     let bonds_before = w.solids.bonds.len();
@@ -349,10 +279,13 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             .map(|(id, _)| *id)
             .collect()
     };
-    // Stage her ONCE for the stem too: the mid point nearest her now (at least
-    // a metre from the butt end), a fixed outward side from that point, and
-    // 1.0 m of stand-off from its surface point — the loop never re-derives
-    // either from her body.
+    // The branch cut may have shifted the assembly: let it stop again, then
+    // stage her ONCE for the stem (see `stage_at`).
+    {
+        let mut ids = stems_of(&w);
+        ids.extend(w.solids.bonds.iter().map(|b| b.branch));
+        wait_for_rest(&mut w, ada, &ids);
+    }
     let stem_id = stems_of(&w).into_iter().next().expect("the stem a solid");
     // The lowest mid point (1 m from either end of the pith arc): where she
     // can stand at ground level beside it, as for the branch above.
@@ -379,13 +312,17 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
         }
         point
     };
+    // Prefer the downhill side: blows struck from there drive the stem uphill,
+    // against the slope it would roll down (measured rolling 33 m from the
+    // other side). `stage_at` still tries every side until one stands.
     let stem_outward = {
         let s = &w.world.bodies[w.index(stem_id).unwrap()].structure;
         let axis_point = s.position[0] + s.orientation[0] * mid;
-        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        (me - axis_point)
-            .reject_from(axis_point.normalize())
-            .normalize_or(DVec3::X)
+        let up = axis_point.normalize();
+        let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
+        let h = |d: DVec3| w.ground_under(axis_point + d * 2.0).dot(up);
+        let grad = east * (h(east) - h(-east)) + north * (h(north) - h(-north));
+        (-grad).reject_from(up).normalize_or(DVec3::X)
     };
     let stem_outward = stage_at(&mut w, ada, &mut axe, stem_id, mid, stem_outward);
     for blow in 0..200 {

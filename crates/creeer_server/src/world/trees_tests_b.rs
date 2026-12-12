@@ -2,7 +2,7 @@
 //! ledger helper, the notch-survives-the-fall test, and the mid-branch blow test.
 
 use super::trees_tests::{
-    axehand, cut_is_down, put, push_stem_down, stand, strike_until, tree_is_down, wait,
+    axehand, cut_is_down, push_stem_down, put, stand, strike_until, tree_is_down, wait,
 };
 use super::*;
 use creeer_net::message::Target;

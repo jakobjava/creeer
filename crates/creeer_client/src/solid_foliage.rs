@@ -76,7 +76,6 @@ fn acc_total(arc: &[f64]) -> f64 {
     arc.last().copied().unwrap_or(0.0)
 }
 
-
 #[cfg(test)]
 #[path = "solid_foliage_tests.rs"]
 mod tests;

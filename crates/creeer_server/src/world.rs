@@ -338,6 +338,8 @@ mod trees_tests_b;
 mod trees_tests_bench;
 #[cfg(test)]
 mod trees_tests_c;
+#[cfg(test)]
+mod trees_tests_d;
 mod twist;
 mod unbuilding;
 pub use {ageing::Ages, regions::Tag, spawn::spawn_point};

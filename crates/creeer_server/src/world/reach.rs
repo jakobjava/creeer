@@ -46,7 +46,9 @@ impl ServerWorld {
                 let close = body.shapes.iter().any(|(node, shape)| {
                     let p = s.position[*node];
                     let keep = KEPT + shape.bounding_radius();
-                    avatars.iter().any(|a| (*a - p).length_squared() <= keep * keep)
+                    avatars
+                        .iter()
+                        .any(|a| (*a - p).length_squared() <= keep * keep)
                 });
                 if close {
                     let nodes = s
