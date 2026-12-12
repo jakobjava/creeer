@@ -272,7 +272,7 @@ mod grip_told;
 mod grip_told_tests;
 mod hands;
 mod holes;
-mod item_bodies;
+pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
 mod items_tests;

@@ -342,8 +342,12 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         DVec3::new(bx, by, CogSite::SLAB_Z)
     };
     let bend_world = at(bend.x, bend.y, bend.z);
-    // The hull's centroid in the assembly frame: the body sits there.
-    let centroid = hull_centroid(&item);
+    // The made hull's centroid in the assembly frame: the body sits there
+    // (`item_bodies::made_hull`, the one implementation, review #7).
+    let centroid = match &item {
+        creeer_sim::items::Item::Made(a) => crate::world::item_bodies::made_hull(a).1,
+        _ => DVec3::ZERO,
+    };
     let turn = DQuat::from_mat3(&DMat3::from_cols(ax, ay, az));
     let placed_at = bend_world + turn * centroid;
     let hf = w.add_item(item, bend_world, false);
@@ -366,31 +370,4 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         w.step();
     }
     (w, site)
-}
-
-/// The made hull's centroid in its assembly frame (the point a made
-/// item's body node sits at, `item_bodies::made_hull`).
-fn hull_centroid(item: &creeer_sim::items::Item) -> DVec3 {
-    use creeer_physics::world::hull::Hull;
-    use creeer_sim::items::{Form, Item};
-    let Item::Made(a) = item else {
-        return DVec3::ZERO;
-    };
-    let mut points = Vec::new();
-    for p in &a.parts {
-        let half = match p.piece.form {
-            Form::Block { size } | Form::Lump { size } => size * 0.5,
-            Form::Ball { radius } => DVec3::splat(radius),
-            Form::Rod { radius, length } => DVec3::new(0.5 * length, radius, radius),
-        };
-        for k in 0..8 {
-            let corner = DVec3::new(
-                if k & 1 == 0 { -half.x } else { half.x },
-                if k & 2 == 0 { -half.y } else { half.y },
-                if k & 4 == 0 { -half.z } else { half.z },
-            );
-            points.push(p.at + p.turn * corner);
-        }
-    }
-    Hull::new(&points).expect("parts make a hull").1
 }
