@@ -39,11 +39,13 @@ fn seasoned_spruce_cutting_energies_follow_adr0048_across_scaling() {
         let expect_saw = (100.0 / 3.0) * law.f_c_perp;
         let expect_bore = 8.3 * law.f_c_perp;
         println!(
-            "{id}: across {:.2} MPa, u_saw {:.1} (expect {expect_saw:.1}), \
-             u_bore {:.1} (expect {expect_bore:.1}) MJ/m³",
+            "{id}: across {:.2} MPa, u_saw {:.1} (expect {:.1}), \
+             u_bore {:.1} (expect {:.1}) MJ/m³",
             law.f_c_perp / 1.0e6,
             law.u_saw / 1.0e6,
+            expect_saw / 1.0e6,
             law.u_bore / 1.0e6,
+            expect_bore / 1.0e6,
         );
         assert!(
             (law.u_saw / expect_saw - 1.0).abs() <= 0.06,
