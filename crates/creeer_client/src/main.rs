@@ -44,6 +44,7 @@
 mod action_wheel;
 mod animate;
 mod app;
+mod bench_camera;
 mod bindings;
 mod bindings_keys;
 mod bridge_site;

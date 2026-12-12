@@ -50,6 +50,12 @@ impl crate::planet_view::PlanetView {
         };
         let up = avatar.position.normalize();
         camera.level_to(up);
+        // The dedicated bench view (ADR 00XX), while its stance holds: the
+        // camera stands over the bench top instead of on the boom or at the
+        // eyes, blending in and out over a fraction of a second.
+        if let Some(hide) = self.follow_bench(camera, dt) {
+            return hide;
+        }
         let c = &self.session.connection;
         if self.first_person {
             // (Down, the avatar is its pelvis: the eyes are in its head, wherever it lies.)

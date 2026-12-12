@@ -14,7 +14,14 @@ impl PlanetView {
                 return true;
             }
             Action::Take => {
-                self.grab_or_drop(camera);
+                // At a qualifying bench top, Take raises the dedicated bench
+                // view instead of grabbing the top (grabbing a nailed bench
+                // top is no player outcome; ADR 00XX). Again, it leaves.
+                if self.bench.is_active() {
+                    self.leave_bench(camera);
+                } else if !self.try_enter_bench(camera) {
+                    self.grab_or_drop(camera);
+                }
                 return true;
             }
             Action::Pocket => {
