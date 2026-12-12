@@ -1,6 +1,8 @@
 //! Binary codec (`creeer_math::codec`) for [`crate::entity::Kind`].
 
-use crate::entity::{Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, tenths};
+use crate::entity::{
+    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, SolidPiece, tenths,
+};
 use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;
@@ -57,12 +59,15 @@ impl Encode for Kind {
                 w.bytes_with_length(&s.spec);
                 w.u32(s.revision);
                 encode_matter(w, &s.matter);
-                match s.foliage_seed {
-                    Some(seed) => {
-                        w.u8(1);
-                        w.u64(seed);
-                    }
-                    None => w.u8(0),
+                encode_seed(w, s.foliage_seed);
+                w.varint(s.pieces.len() as u64);
+                for p in &s.pieces {
+                    w.u32(p.id);
+                    w.bytes_with_length(&p.spec);
+                    w.u32(p.revision);
+                    encode_seed(w, p.foliage_seed);
+                    w.put(&p.local_pos);
+                    w.put(&p.local_turn);
                 }
             }
         }
@@ -128,14 +133,40 @@ impl Decode for Kind {
                 spec: r.bytes_with_length()?.to_vec(),
                 revision: r.u32()?,
                 matter: matter(r)?,
-                foliage_seed: match r.u8()? {
-                    0 => None,
-                    1 => Some(r.u64()?),
-                    _ => return Err(r.error("foliage seed flag is not a flag")),
-                },
+                foliage_seed: decode_seed(r)?,
+                pieces: (0..r.count(10)?)
+                    .map(|_| {
+                        Ok(SolidPiece {
+                            id: r.u32()?,
+                            spec: r.bytes_with_length()?.to_vec(),
+                            revision: r.u32()?,
+                            foliage_seed: decode_seed(r)?,
+                            local_pos: r.get()?,
+                            local_turn: r.get()?,
+                        })
+                    })
+                    .collect::<Result<_, DecodeError>>()?,
             }),
             _ => return Err(r.error("unknown kind of entity")),
         })
+    }
+}
+
+fn encode_seed(w: &mut Writer, seed: Option<u64>) {
+    match seed {
+        Some(seed) => {
+            w.u8(1);
+            w.u64(seed);
+        }
+        None => w.u8(0),
+    }
+}
+
+fn decode_seed(r: &mut Reader<'_>) -> Result<Option<u64>, DecodeError> {
+    match r.u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(r.u64()?)),
+        _ => Err(r.error("foliage seed flag is not a flag")),
     }
 }
 

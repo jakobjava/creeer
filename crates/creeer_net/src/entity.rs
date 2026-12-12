@@ -3,7 +3,7 @@
 
 use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 
 /// An entity's id, the same for every client and stable for its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -130,6 +130,32 @@ pub struct SolidEntity {
     /// with it the client hangs the branch's foliage in its own tree's leaf material,
     /// moving with the solid (`None` for every other solid).
     pub foliage_seed: Option<u64>,
+    /// The other pieces of this solid when it is one body of several solids (a
+    /// felled crown: the stem above is the root piece — `spec`/`revision`/
+    /// `foliage_seed` — and its bonded branches ride as pieces, each a solid in
+    /// its own right with the pose it sits at in this entity's frame). Empty for
+    /// an ordinary single solid.
+    pub pieces: Vec<SolidPiece>,
+}
+
+/// One non-root piece of a compound solid entity (see [`SolidEntity::pieces`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SolidPiece {
+    /// The piece's solid id (the same counter entity ids come from; a piece is
+    /// addressed by it in cut messages, never aimed at as an entity).
+    pub id: u32,
+    /// Its shape as exact `SolidSpec` bytes.
+    pub spec: Vec<u8>,
+    /// Its shape's revision (see [`SolidEntity::revision`]).
+    pub revision: u32,
+    /// Its tree's seed if a felled branch (see [`SolidEntity::foliage_seed`]).
+    pub foliage_seed: Option<u64>,
+    /// Where the piece's solid-local origin sits in the entity's frame (m): the
+    /// entity's pose is its physics body's (origin at the compound's centre of
+    /// mass), so the piece's world pose is the entity's composed with this one.
+    pub local_pos: DVec3,
+    /// The piece's turn in the entity's frame.
+    pub local_turn: DQuat,
 }
 
 /// Steps of a grip's point per metre (about a millimetre, as a hold's offset:

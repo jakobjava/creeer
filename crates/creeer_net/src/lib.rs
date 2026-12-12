@@ -30,5 +30,7 @@ pub use renet;
 /// the swing like `Strike`'s target. 47, W3-7: `Kind::Tree` and its `TreePart`
 /// payload are deleted; a felled tree's stem and branches replicate as ordinary
 /// `Kind::Solid` entities. 48, W3-7 foliage (merged numbering): a branch solid
-/// carries its tree's seed so the client hangs its foliage in its own material.)
-pub const PROTOCOL_VERSION: u32 = 48;
+/// carries its tree's seed so the client hangs its foliage in its own material.
+/// 49, W3-7 compound crowns: a felled crown is one compound body, so a
+/// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
+pub const PROTOCOL_VERSION: u32 = 49;
