@@ -74,7 +74,8 @@ pub enum SolidBase {
         /// identifier as `gen` is reserved in edition 2024).
         r#gen: u32,
     },
-    /// Faceted 14-face rock/stone lump inscribed in `half`.
+    /// Faceted rock/stone lump: the ellipsoid of half-extents `half`, at
+    /// that ellipsoid's exact volume (`shapes::cell_lump`).
     Lump { half: DVec3, surface: FaceSurface },
 }
 

@@ -183,10 +183,17 @@ fn a_weak_blow_moves_almost_nothing() {
     .expect("a weak blow still plans");
     // Bound from measurement, not the bare prism geometry (which plans
     // ~1e-9 m³ here): clipping a sub-mm prism shatters the lump's cell
-    // into fragments, and those under MIN_CELL_VOL (0.5 cm³) are culled
-    // as dust inside removed_volume — measured 8.8e-8 m³ (0.23 mg of
-    // chert). The fact stands: a weak blow moves almost nothing.
-    assert!(out.removed_m3 < 1e-7, "{} m³", out.removed_m3);
+    // into fragments, and those under MIN_CELL_VOL (5e-7 m³) are culled
+    // as dust inside removed_volume. With the ellipsoid-volume bevel
+    // (W3-5) the patch edges meet the diagonal faces and strand more
+    // such fragments — measured 3.1e-6 m³. The fact stands, stated
+    // against the rock: a weak blow moves under a thousandth of it.
+    assert!(
+        out.removed_m3 < 1e-3 * rock.volume(),
+        "{} m³ of {} m³",
+        out.removed_m3,
+        rock.volume()
+    );
 }
 
 #[test]

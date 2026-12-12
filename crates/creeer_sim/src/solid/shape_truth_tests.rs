@@ -316,9 +316,7 @@ fn split_and_flaked_faces_carry_their_tags() {
 /// (π/6)·size.x·size.y·size.z; the solid's cells over the same half
 /// extents must measure that volume (not the bounding box's), for a
 /// blocky lump, a thin flake and a rod-like lump alike — promotion
-/// creates no mass. Bounds may exceed the nominal half extents only
-/// by the faceting scale (the equal-volume convention `cell_frustum`
-/// uses for stems), asserted at 5 %.
+/// creates no mass, at the piece's own bounds.
 #[test]
 fn lump_solid_volume_is_the_ellipsoid_piece_volume() {
     for size in [

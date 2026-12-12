@@ -122,10 +122,36 @@ pub fn cell_frustum(
     ConvexCell::from_mesh(vertices, faces)
 }
 
-/// Builds a faceted 14-face beveled stone/lump cell inscribed in `half`.
+/// The bevel of a lump cell (its corner planes at this share of the
+/// corner distance): the share whose cell volume is the ellipsoid's.
+/// In half-extent units (u = x / half per axis) the cell is the unit
+/// cube cut by `|u.x|+|u.y|+|u.z| <= s` with `s = 3·bevel` — the corner
+/// planes in these units are aspect-free, so one `s` serves every
+/// lump. For `1 <= s <= 2` that body's volume is the octahedron's
+/// `(4/3)s³` less six caps of `(2/3)(s-1)³` beyond the cube faces:
+/// `(4/3)(s³ - 3(s-1)³)`. The ellipsoid in the same unit cube is
+/// `4π/3`, so `s` solves `s³ - 3(s-1)³ = π` (Newton from 1.5; the
+/// root is s ≈ 1.5315, bevel ≈ 0.5105 — the former arbitrary 0.78
+/// held ~1.8× the ellipsoid volume and made mass at promotion).
+fn lump_bevel() -> f64 {
+    let mut s = 1.5;
+    for _ in 0..8 {
+        let g = s * s * s - 3.0 * (s - 1.0) * (s - 1.0) * (s - 1.0) - std::f64::consts::PI;
+        let gp = 3.0 * s * s - 9.0 * (s - 1.0) * (s - 1.0);
+        s -= g / gp;
+    }
+    s / 3.0
+}
+
+/// Builds a faceted 14-face stone/lump cell inscribed in `half`: a box
+/// whose corners are cut at [`lump_bevel`], so its volume is the
+/// ellipsoid's `(π/6)·(2·half)` product at every aspect ratio. A lump
+/// piece's mass is that ellipsoid's (LAWS 3), so promoting a piece to
+/// this solid creates no mass (W3-5; shape-truth test in
+/// `shape_truth_tests`).
 pub fn cell_lump(half: DVec3, surface: FaceSurface) -> Option<ConvexCell> {
     let mut cell = cell_box(DVec3::ZERO, half, surface)?;
-    let bevel = 0.78;
+    let bevel = lump_bevel();
     for sx in [-1.0, 1.0] {
         for sy in [-1.0, 1.0] {
             for sz in [-1.0, 1.0] {
