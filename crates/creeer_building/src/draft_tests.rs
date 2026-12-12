@@ -264,6 +264,21 @@ fn proximity_eraser_removes_the_canonical_neighbour() {
 }
 
 #[test]
+fn contour_check_on_a_36_tooth_gear_stays_cheap() {
+    // The paper redraw runs this per frame: 144 contour edges, ~10k
+    // orientation pairs. 1000 checks must stay far inside a frame budget
+    // (generous bound: it guards the complexity class, not the machine).
+    let pat = RadialPattern::gear_guide(36);
+    let start = std::time::Instant::now();
+    for _ in 0..1000 {
+        assert!(pat.contour_is_simple());
+    }
+    let elapsed = start.elapsed();
+    println!("1000 contour checks (36T): {elapsed:?}");
+    assert!(elapsed < std::time::Duration::from_secs(2), "{elapsed:?}");
+}
+
+#[test]
 fn folio_persists_outlines_and_old_ron_loads_empty() {
     let mut folio = Folio::blank("Cog");
     folio.sheets[0].outlines.push(RadialPattern::gear_guide(12));
