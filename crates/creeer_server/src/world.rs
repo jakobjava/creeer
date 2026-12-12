@@ -268,6 +268,8 @@ mod commands;
 mod contact_standing;
 mod contact_work;
 #[cfg(test)]
+mod contact_work_flake_tests;
+#[cfg(test)]
 mod contact_work_tests;
 mod courses;
 mod digging;
