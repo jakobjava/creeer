@@ -158,3 +158,107 @@ Each also in `docs/future-improvements.md` (Heat, electricity, drivetrains):
 - Oxidation kinetics, heat of pyrolysis and ash diffusivity are fitted
   placeholders (flagged in-row) to be fitted against Levenspiel/FAO in step 2;
   species-level wood compositions are one shared softwood fit until then.
+
+## Addendum — FIX FIRST round 1 (2026-12-12)
+
+`REVIEW.md` verdict FIX FIRST on the two commits above; this addendum records
+the dispositions. Items 2, 3 and 7 are lead dispositions with no code this
+round; items 1, 4, 5 and 6 are fixed. Save 25 / protocol 47 stand (item 7:
+the lead renumbers at merge if a parallel branch took the same numbers).
+
+**Item 1 (blocker) — one-node enthalpy is now exact.** A solid at or below
+the 0.08 m two-node thickness whose surface and core temperatures differ was
+booked at its surface temperature alone: the branch's own save-v25 fixture
+(0.05 m charcoal, 900 K/500 K) booked 1,747,728 J instead of the
+mass-weighted 883,728 J — 864 kJ invented (LAWS law 3). `enthalpy_joules`
+now always books `m·(0.25·H(surface) + 0.75·H(core))`; the `two_node` flag
+that selected the surface-only branch is deleted (thickness decides lump
+node count, never bookkeeping — law 12, one path), and
+`SolidHeat::mean_k(two_node)` is replaced by
+`SolidHeat::enthalpy_mean_k(material)`. A one-node `Lump` is born at that
+enthalpy-mean temperature, obtained by inverting the row's enthalpy curve
+with the in-tree `creeer_thermal::Enthalpy::temperature` (ADR-0010's Newton
+inverse; prior work taken verbatim, no new solver). The arithmetic mean
+temperature was measured and rejected: granite's cp rises 790→1000 J/(kg·K)
+between 20 and 500 °C, so its enthalpy mean for the 900/500 K state is
+≈606 K, not 600 K, and only the inversion books the weighted enthalpy to
+1e-9 over a varying cp as well as a constant one. `sync_into` documents the
+intentional collapse: a one-node lump writes its single temperature to both
+fields — the gradient is lost as information, its enthalpy is not. Thin
+sever and cut closure (900 K/500 K, 0.05 m) now close against the
+independent weighted expectation, not merely against themselves.
+
+**Item 5 — the validator finite-sweeps every numeric field.**
+`Reaction::check` now refuses any non-finite value before a single range or
+ordering comparison: element fractions, volatile proxy fractions, heating
+values, heat of pyrolysis, pyrolysis onset, oxidation coefficients,
+activation, ash diffusivity, born moisture/char, the ignition surface, the
+service limit argument and every yield point (temperature and fraction) are
+each `is_finite`-checked; the volatile proxy additionally uses the range
+`contains` pattern (which rejects NaN) instead of `< 0`, and the
+ignition/onset, onset/service and element-closure comparisons are written
+negated (`!(a >= b)`), which NaN cannot pass. `Refractory::check` likewise
+rejects non-finite (+inf used to pass `> 0`) service limits, shock gradients
+and inversion values. A RON `NaN` volatile fraction — which the RON reader
+accepts as a float — is now refused through the real load path
+(`MaterialTable::parse` → build → check), proven by test.
+
+**Item 4 — one decomposition truth per row.** The shipped woods carried both
+`decomposes: 300 °C` and a reaction onset of 280 °C, and nothing consumed
+either (no production caller of `decomposes` or of the fallback accessor
+existed — grep-verified). Choice recorded here: **where a reaction row
+exists, its pyrolysis onset is the truth and `decomposes` must be absent**;
+the validator refuses a row carrying both, whatever the values. The five
+shipped wood rows and the law-2 invented wood drop their duplicate
+`decomposes` (rows without a reaction — spruce bast, glass, hand, unfired
+clay, the example oak — keep theirs as their sole truth), and the
+caller-less `Material::pyrolysis_onset()` accessor is deleted rather than
+kept as a second statement of the choice. No code or test expectation of
+300 °C for a reaction wood existed to update (grep-verified; the 300 °C
+figure was the old rounded shorthand beside FAO's 270–280 °C exothermic
+onset, research §2.1); the research document's historical mention stands.
+
+**Item 6 — data honesty.** (a) `charcoal_wood`'s refractory block (600 °C
+service limit) is removed: charcoal is fuel, not an enclosure wall, and no
+consumer of `refractory` exists outside the validator and tests
+(grep-verified); a test asserts the row now carries none and still loads.
+(b) No new fits were invented this round: `birch_green` and `oak_green`
+carry in-row comments and `sources` text flagging that their reaction is
+the softwood fit re-used verbatim (only born moisture is species-specific),
+an estimate pending the step-2 species fit; granite's 300 K shock gradient
+is flagged in-row and in `sources` as unsourced, pending a source or fit at
+step 7. Both are carried in `docs/future-improvements.md` (Heat).
+
+**Item 2 — confirmed accepted deferral.** `heat_state::Lump` and `Bulk::of`
+have zero production callers: no heat source reaches a solid before step 2,
+so there is nothing to step or build in the tick yet, and wiring belongs to
+the step-2 owner (`g3-heat-fuel`). This round adds no tick stepping.
+
+**Item 3 — accepted, no code.** Born moisture/char are set only where a
+material row resolves at promotion; standing stems and terrain-rock pieces
+stay cold/dry. That is other tracks' creation paths; the
+`docs/future-improvements.md` entry stands.
+
+**Round 2 (REVIEW-2 items 1 and 4).** Item 1: the built-part sever in the
+server (`building_cut::split_solid_at`) built both fragments with
+`SolidBody::from_cells` and copied `pith` but not `heat`, resetting a hot
+part solid to cold/dry in play and bypassing the `solid/bonds.rs`
+inheritance the item-1 fix relies on. Both fragments now copy
+`solid.heat` exactly as `pith` is copied (one path, law 12): heat is
+intensive, so mass and enthalpy close by mass (test: 900 K/500 K,
+moisture 0.30, char 0.20 parent; fragment states equal, summed
+`enthalpy_joules` closes to 1e-9). Audit of every other `from_cells`
+fragment birth: `components_with_law` already copies heat; cuts keep heat
+on what remains; `PartSolid::from_saved` restores it via the spec;
+`split_for_piece` clones the part (heat included); the
+`refresh_hull_halves` sub-solid is throwaway hull geometry rebuilt per
+blow and never persisted, so heat is irrelevant there; remaining
+`from_cells` sites are test constructions. Item 4: built part solids are
+now born from their material row like promoted pieces — `PartSolid::born`
+takes the born heat state, set at both production births
+(`born_part_solid` from the resolved wood row, `rebuild_part_solids` from
+the row it already resolves), mirroring the promotion hook in
+`world/solids.rs`. `from_saved` is unaffected (saved heat restores via
+spec). The `docs/future-improvements.md` born-state entry now records
+built parts as born-from-row, with the standing-stem/terrain remainder
+standing.
