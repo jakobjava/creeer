@@ -221,27 +221,69 @@ impl Builder {
     /// above their stringers and post feet short of their holes by just that much.
     pub(super) fn hold_centre(&mut self, world_centre: DVec3, walk: DVec3, ticks: u32) {
         for _ in 0..ticks {
-            let eye = self.eye();
-            let mut dir = (world_centre - eye).normalize_or(self.east);
-            let mut origin = eye;
-            for _ in 0..3 {
-                origin = self.game.clients[0]
-                    .0
-                    .hold_ray_origin(dir)
-                    .map_or(eye, |(o, _)| o);
-                dir = (world_centre - origin).normalize_or(self.east);
-            }
-            let off = world_centre - origin;
-            let dist = off
-                .length()
-                .clamp(crate::client::MIN_HOLD_DIST, reach::PLACING);
-            let view = looking(dir, self.up);
-            self.dist = dist;
-            let client = &mut self.game.clients[0].0;
-            let hold = client.direct_hold(view, self.orient, self.dist, self.pinned);
-            client.set_hold(hold);
-            self.game.tick(|_| (walk, false));
+            self.hold_tick(world_centre, walk);
         }
+    }
+
+    /// Holds at `world_centre` for at most `ticks`, stopping early once `done` has held for
+    /// three consecutive ticks: the fixed counts were margins over the tick the held part (or
+    /// the work it is held for, like a backfill) actually arrives, and the ticks past arrival
+    /// only re-step a settled state. The cap stays the old count, so a part that never arrives
+    /// fails its assertion exactly as before.
+    pub(super) fn hold_centre_until(
+        &mut self,
+        world_centre: DVec3,
+        walk: DVec3,
+        ticks: u32,
+        done: impl Fn(&Self) -> bool,
+    ) {
+        let mut still = 0u32;
+        for _ in 0..ticks {
+            self.hold_tick(world_centre, walk);
+            if done(self) {
+                still += 1;
+                if still >= 3 {
+                    break;
+                }
+            } else {
+                still = 0;
+            }
+        }
+    }
+
+    /// `id`'s centre sits within `tol` of `at` and it is (nearly) still there: the arrival a
+    /// [`Self::hold_centre_until`] waits for, so a part merely passing through `at` with speed
+    /// does not count as arrived.
+    pub(super) fn settled_at(&self, id: EntityId, at: DVec3, tol: f64) -> bool {
+        let w = &self.game.server.world;
+        let s = &w.world.bodies[w.index(id).expect("there")].structure;
+        (s.position[0] - at).length() < tol
+            && s.velocity[0].length() < 0.05
+            && s.angular_velocity[0].length() < 0.1
+    }
+
+    /// One tick of [`Self::hold_centre`]: aim the held part's centre at `world_centre`.
+    fn hold_tick(&mut self, world_centre: DVec3, walk: DVec3) {
+        let eye = self.eye();
+        let mut dir = (world_centre - eye).normalize_or(self.east);
+        let mut origin = eye;
+        for _ in 0..3 {
+            origin = self.game.clients[0]
+                .0
+                .hold_ray_origin(dir)
+                .map_or(eye, |(o, _)| o);
+            dir = (world_centre - origin).normalize_or(self.east);
+        }
+        let off = world_centre - origin;
+        let dist = off
+            .length()
+            .clamp(crate::client::MIN_HOLD_DIST, reach::PLACING);
+        let view = looking(dir, self.up);
+        self.dist = dist;
+        let client = &mut self.game.clients[0].0;
+        let hold = client.direct_hold(view, self.orient, self.dist, self.pinned);
+        client.set_hold(hold);
+        self.game.tick(|_| (walk, false));
     }
 
     /// Steers what is held along `view` at `self.dist`, walking `walk`.
