@@ -1,4 +1,4 @@
-# ADR-00XX: Internal faces are never drawn; a felled crown wears the tree's material (playtest 2026-12-11, symptoms 1–2)
+# ADR-0061: Internal faces are never drawn; a felled crown wears the tree's material (playtest 2026-12-11, symptoms 1–2)
 
 - **Status:** Accepted (number assigned by the lead at merge). Implements the
   root-cause audit `docs/audits/play-2026-12-11/tree-looks.md` §S1–S2 on the

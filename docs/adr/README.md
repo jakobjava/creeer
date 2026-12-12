@@ -87,3 +87,7 @@ Status is the ADR's own header, shortened. "Partly superseded" means one decisio
 | [0057](0057-shape-is-the-truth.md) | The object's current shape is the truth; a cut is only a message (W3-0) | Accepted |
 | [0058](0058-structure-fea-fixes.md) | Structure-FEA bug fixes: hands, cut hulls, drawn joints, split records | Accepted |
 | [0059](0059-bond-graph.md) | Cohesive bond graph derived from shared cell faces; breaking by load (W3-2) | Accepted |
+| [0060](0060-aim-poses-solid-caches.md) | Each solid decoded once for aiming; poses sampled once a frame; rebuilt meshes freed | Accepted |
+| [0061](0061-shared-faces-and-one-crown-material.md) | Internal faces never drawn; a felled crown wears the tree's material | Accepted |
+| [0062](0062-powered-contact.md) | Powered saw and cam emit contacts through apply_contact (W3-6) | Accepted |
+| [0063](0063-stone-chip.md) | Stone chips through the generic contact path, mass conserved (W3-5) | Accepted |

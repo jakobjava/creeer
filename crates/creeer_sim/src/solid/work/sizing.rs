@@ -81,31 +81,42 @@ pub(super) fn plan(
     }
 
     // 2. Grainless brittle solid (rock/stone): requires a hard striker
-    // (`c.hardness_pa >= 0.25 * law.hardness`: stone/antler/metal hammerstones
-    // knap chert; soft wooden sticks cannot).
+    // (the one hardness gate, in the sizing only: `CHIP_HARDNESS_RATIO`
+    // against the workpiece law's hardness — stone/antler/metal
+    // hammerstones chip chert; soft wooden sticks cannot).
     if solid.grain.is_none() {
-        if c.hardness_pa < 0.25 * law.hardness {
+        if c.hardness_pa < CHIP_HARDNESS_RATIO * law.hardness {
             return Err("too soft to chip this stone");
         }
+        // Flake length from the crack area the blow's fracture share can
+        // create at the law's fracture energy: A = CRACK_SHARE·E/G_c over
+        // two faces of about L × 0.8 L, so L = √(A/1.6) and the flake is
+        // a fifth as thick as long — a tougher stone plans the smaller
+        // chip. Capped by the solid itself: 0.6× its longest extent, its
+        // span along the edge (the wedge's engaged logic), and a swept
+        // box (patch × thickness) of at most a third of its volume.
+        let mut flake = (CRACK_SHARE * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
+        let vol = solid.volume();
+        let ext = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
+        let edge_span = ext.x * edge.x.abs() + ext.y * edge.y.abs() + ext.z * edge.z.abs();
+        flake = flake.min(0.6 * ext.max_element()).min(edge_span.max(0.0));
+        let swept = flake * flake * (0.2 * flake);
+        if swept > vol / 3.0 && swept > 0.0 {
+            flake *= det::cbrt((vol / 3.0) / swept);
+        }
+        let thick = 0.2 * flake;
         let plane_n = (into + across_edge * 0.55).normalize();
-        // Depth: crushing penetration p = CHIP_DEPTH_FACTOR × (E/σ_c)^(1/3), the
-        // pre-0048 behaviour (E ≈ 4.63·σ_c·p³), limited to a fifth of the flake
-        // length the blow's crack area allows at the law's fracture energy — the
-        // knapping law of `making::knap` (one share into cracks, flake two faces
-        // of about L × 0.8 L), so a tougher stone plans the smaller chip.
-        let flake = (crate::making::INTO_CRACKS * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
-        let crush = CHIP_DEPTH_FACTOR * det::cbrt(c.energy_j / law.f_c_par.max(1.0));
-        let depth = crush.min(0.2 * flake).clamp(0.0, 0.08);
-        let p = hit.point + into * (depth * 0.4);
-        let span = (0.5 * flake).clamp(0.0, 0.14);
+        let p = hit.point + into * (thick * 0.4);
+        let span = CHIP_EXTENT_FACTOR * flake * 0.5;
         return Ok((
             super::WorkKind::Chip,
             SolidCut::Plane {
                 point: p,
                 normal: plane_n,
-                kerf: 0.001,
+                kerf: thick,
                 extent: Some(chip_extent(p, edge, plane_n, span)),
-                surface: FaceSurface::Natural,
+                // The scar a chip leaves is a flaked (conchoidal) face.
+                surface: FaceSurface::Flaked,
             },
         ));
     }

@@ -12,7 +12,6 @@ crates/creeer_building/src/carve_pattern.rs:CarvePattern
 crates/creeer_building/src/lib.rs:carve_pattern
 crates/creeer_server/src/play.rs:lumberjack
 crates/creeer_server/src/play.rs:quarry
-crates/creeer_server/src/play/client_probe.rs:knapping_one_player
 crates/creeer_server/src/play/lumberjack.rs:bucking
 crates/creeer_server/src/play/lumberjack.rs:fell
 crates/creeer_server/src/play/lumberjack.rs:felled
@@ -60,9 +59,6 @@ crates/creeer_server/src/world/made_tools_tests.rs:a_made_axe_cuts_a_felled_stem
 crates/creeer_server/src/world/made_tools_tests.rs:chop
 crates/creeer_server/src/world/made_tools_tests.rs:felled
 crates/creeer_server/src/world/made_tools_tests.rs:feller
-crates/creeer_server/src/world/making.rs:knap
-crates/creeer_server/src/world/making_tests.rs:a_flake_lying_where_it_fell_binds_onto_a_stick_and_a_strip_is_no_head
-crates/creeer_server/src/world/making_tests.rs:a_hammerstones_blow_knaps_a_chert_core_and_loses_no_mass
 crates/creeer_server/src/world/mech_showcase.rs:lay_lumber_demo
 crates/creeer_server/src/world/reach_tests.rs:fell
 crates/creeer_server/src/world/solids.rs:bucks
@@ -85,11 +81,8 @@ crates/creeer_server/src/world/unbuilding.rs:chop
 crates/creeer_server/src/world/unbuilding.rs:chopped
 crates/creeer_sim/src/character/injury.rs:Limb
 crates/creeer_sim/src/character/ragdoll.rs:Limb
-crates/creeer_sim/src/making.rs:knap
-crates/creeer_sim/src/making/tests.rs:a_hard_blow_knaps_chert_to_a_sharp_flake_and_keeps_the_mass
 crates/creeer_sim/src/making/tests.rs:chop
 crates/creeer_sim/src/making/tests.rs:chopped
-crates/creeer_sim/src/making/tests.rs:knap
 crates/creeer_sim/src/save/trees.rs:bucks
 crates/creeer_sim/src/save/trees.rs:felled
 crates/creeer_sim/src/save/trees.rs:limbing

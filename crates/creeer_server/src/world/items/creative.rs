@@ -41,10 +41,17 @@ impl ServerWorld {
             piece("bast strip")?,
         );
         let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        let breaks = densities
+        // The kit flake's edge, as a chipped margin leaves it: along its
+        // long side, as sharp as the rock's grain lets it be.
+        let grain = densities
             .breaks(&flake.material)
-            .ok_or("the flake is no rock")?;
-        creeer_sim::making::flake_edge(&mut flake, &breaks);
+            .ok_or("the flake is no rock")?
+            .grain;
+        flake.edge = Some(creeer_sim::items::Edge {
+            angle: creeer_sim::making::FLAKE_ANGLE,
+            length: flake.form.extents()[0],
+            radius: (0.5 * grain).max(1e-9),
+        });
         let strength = densities
             .strength(&bast.material)
             .ok_or("a binding of what?")?;

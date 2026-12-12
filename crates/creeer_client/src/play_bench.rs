@@ -271,7 +271,15 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", gpu.report());
     println!("a frame's own work after the first {WARMING} s: worst {own:.2} ms");
     let c = &view.session.connection;
-    let flakes = c.laid.values().filter(|l| l.word == "flake").count();
+    // Flakes laid, and flakes as solids (a chip's flake is a solid now;
+    // at this station a flake is grams where a core is kilos).
+    let flakes = c.laid.values().filter(|l| l.word == "flake").count()
+        + c.kinds
+            .values()
+            .filter(|kind| {
+                matches!(kind, creeer_net::entity::Kind::Solid(sol) if sol.matter.mass < 0.5)
+            })
+            .count();
     let felled = c.trees.values().filter(|t| t.felled).count();
     let solids = c
         .kinds

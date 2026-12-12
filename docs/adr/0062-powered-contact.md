@@ -1,4 +1,4 @@
-# ADR-0049 addendum (W3-6): powered saw and cam emit `Contact`s
+# ADR-0062: powered saw and cam emit `Contact`s (W3-6; extends ADR-0049)
 
 **Status:** Implemented on `agent/w3-powered-contact` (number assigned at merge).
 **Builds on:** ADR-0049 (this addendum closes its deferred work), ADR-0048

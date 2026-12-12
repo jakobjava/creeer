@@ -48,12 +48,19 @@ pub const BITE_WITH_GRAIN: f64 = 2.45;
 /// `docs/research/tool-work-calibration.md` §5, so the share is dominated
 /// by wedge/friction losses that were not separately measured).
 pub const FRACTURE_SHARE: f64 = 0.45;
-/// Brittle chip depth factor (dimensionless): chip penetration
-/// p = factor × (E/σ_c)^(1/3) (m), i.e. E ≈ 4.63·σ_c·p³ — a conchoidal
-/// chip's volume scales as p³. This restores exactly the pre-0048
-/// behaviour `0.6·(E/σ)^(1/3)` (reviewed inversion corrected; the
-/// reciprocal form `p = (E/(0.22σ))^(1/3)` would be 2.76× deeper).
-pub const CHIP_DEPTH_FACTOR: f64 = 0.6;
+/// Fraction of a blow's energy into new crack surface when stone chips
+/// (dimensionless; ADR-0030: 20 J on chert, G_c 32 J/m², then plans a
+/// ~4 cm flake, L × 0.8 L × 0.2 L, as experimental flakes are).
+pub const CRACK_SHARE: f64 = 0.005;
+/// Minimum striker/workpiece hardness ratio (dimensionless) for a chip:
+/// below it the head cannot indent enough to start the flake. Basalt
+/// (≈7 GPa) on chert (≈11 GPa) chips; a spruce stick (≈0.035 GPa) bruises.
+pub const CHIP_HARDNESS_RATIO: f64 = 0.25;
+/// Chip patch across, as a multiple of flake length L (dimensionless),
+/// slab one flake-thickness deep. FITTED (volume scales with patch
+/// area): at 1.0 the clip removed 1.15e-5 m³ on chert at 20 J against
+/// the ellipsoid's 7.2e-6; √(7.2/11.5) ≈ 0.79.
+pub const CHIP_EXTENT_FACTOR: f64 = 0.79;
 
 /// Dullness multiplier (dimensionless) on severing resistance: wood-cutting
 /// force is linear in √edge-radius (McKenzie & Cowling 1971), so with the

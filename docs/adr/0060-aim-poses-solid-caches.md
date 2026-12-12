@@ -1,4 +1,4 @@
-# ADR-00XX: decode each solid once, sample poses once a frame, free rebuilt solid meshes
+# ADR-0060: decode each solid once, sample poses once a frame, free rebuilt solid meshes
 
 Status: accepted (bug-fix branch, 2026-12-11 playtest symptom 4, `docs/audits/play-2026-12-11/tool-perf.md`).
 LAWS 10/11 (respond at once; fast and real together). Generic caches keyed by shape, never by activity (Principle 14).

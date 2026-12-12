@@ -98,7 +98,7 @@ carriage (§7 gate — if none exists, stop and escalate; do not add a server si
    server `broken_by`/`break_item_with_hardness`; `HARDNESS_RATIO`; mech cam one-site swap
    to the same contact helper (`at`+impulse dir+`CamStrike.energy`, W3-6 re-parameterises);
    prune banned-words allowlist (§5). Rewrite `making/tests.rs` knap facts (§6).
-4. **Close-out.** ADR addendum `docs/adr/00XX-stone-chip.md` (Prior work: ADR-0030 calibration,
+4. **Close-out.** ADR addendum `docs/adr/0063-stone-chip.md` (Prior work: ADR-0030 calibration,
    ADR-0048 integrals, Dibble & Pelcin 1995 geometry-dominance; Measured-and-rejected:
    radius-capture of removed cells — needs `ops.rs` outside owns and no field in ARCH §2's
    `WorkOutcome`; old `0.6·(E/σc)^⅓` depth law — 20 J ⇒ 2.4 mm/≈0.1 g vs measured ~4 cm flake).

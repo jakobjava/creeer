@@ -101,7 +101,7 @@ needs no sim change: `CamStrike` already carries E, j, `at`.
 4. **Delete leftovers.** `lay_sawdust` `Bulk` literal → `Bulk::of` if W3-0 landed (else keep fn, note dependency);
    unused imports (`mech_saw.rs:7`); prune allowlist (§4). If `mech_saw_tests.rs` (307 today) would pass 400, split
    cam tests + one-line mod at `world.rs:365` (reported).
-5. **Close-out.** ADR addendum to ADR-0049 (`docs/adr/00XX-powered-contact.md`): Prior work — ADR-0049's deferred
+5. **Close-out.** ADR addendum to ADR-0049 (`docs/adr/0062-powered-contact.md`): Prior work — ADR-0049's deferred
    `plan_cut` routing, ADR-0048/`tool-work-calibration.md` u bands, Hlásková 164/86 MJ/m³ (`unified-matter-prior-work.md:243-246`); Measured-and-rejected — energy-gating the raw plane (two planners), sim-emitted `Contact` (no
    hit/law sim-side), disc-exact round extent (box ≤√2·R, deferred as in ADR-0049). Update `future-improvements.md:129` (partial; τ(material) remains), keep `:130`, add hammer-head data gap + patch-vs-chord limit.
    Report `cargo xtask` count before/after.
