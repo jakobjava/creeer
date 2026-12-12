@@ -1,5 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 26** (G3.2 steps 0-1, `agent/g3-heat`): as 25, plus each `SOLI`
+//! spec trails its heat state (surface/core temperature K, moisture kg/kg dry,
+//! charred fraction; spec codec, protocol 51). Older specs decode cold/dry —
+//! no pre-G3.2 solid was ever hot. (The branch first took 25 above g3's 24;
+//! fix-mech took g3's 25 meanwhile, so this change is renumbered 26 at merge
+//! and the heat gate is `>= 26`; the mech gates stay `>= 25`.)
 //! **Version 25** (fix-mech): as 24, plus each `MECH` element's drivetrain state
 //! trailing the section (twist/grip/carried/flow by element key; older `MECH`
 //! sections end at the revision), each belt's loop length in its record (older
@@ -81,8 +87,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (25: mech state/node/belt length on g3's 24; see header).
-pub const VERSION: u32 = 25;
+/// The version this game writes (26: spec heat state on g3's 25; see header).
+pub const VERSION: u32 = 26;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -348,3 +354,5 @@ mod v23_tests;
 mod v24_tests;
 #[cfg(test)]
 mod v25_tests;
+#[cfg(test)]
+mod v26_tests;

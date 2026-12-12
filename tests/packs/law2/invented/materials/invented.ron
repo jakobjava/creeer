@@ -30,7 +30,21 @@
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.65,
-        decomposes: Some("300 °C"),
+        // No decomposes beside the reaction onset: one truth per row, enforced.
+        // Reaction data (G3.2 step 0 law-2 probe): invented fuel numbers no
+        // shipped wood has; the volatile proxy closes the elements at 500 degC
+        // (yield interpolated 0.34 there) with char as pure carbon.
+        reaction: Some((
+            elements: (carbon: 0.48, hydrogen: 0.065, oxygen: 0.415, nitrogen: 0.003, ash: 0.037),
+            higher_heating_value: "18.2 MJ/kg", lower_heating_value: "16.8 MJ/kg",
+            heat_of_pyrolysis: "-0.25 MJ/kg",
+            pyrolysis_onset: "290 °C", ignition_surface: "340 °C",
+            yield_char: [("300 °C", 0.40), ("600 °C", 0.31), ("900 °C", 0.27)],
+            oxidation: (1.2e6, 0.5, "165 kJ/mol"),
+            ash_diffusivity: "5e-6 m^2/s",
+            volatiles: (co: 0.217, co2: 0.263, h2o: 0.395, h2: 0.040, ch4: 0.080, n2: 0.005),
+            born_moisture: 0.55, born_char: 0.0,
+        )),
         law: (
             e_perp: Some("1.2 GPa"),
             f_t_par: "95 MPa", f_t_perp: "0.9 MPa", f_c_par: "34 MPa", f_c_perp: "6.8 MPa",

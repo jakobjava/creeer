@@ -217,6 +217,7 @@ impl SolidBody {
                 // Fragments keep the parent's pith axis (both sides of a sever ring
                 // about the same axis); their recenter translates it with the cells.
                 frag.pith = self.pith.clone();
+                frag.heat = self.heat;
                 frag
             })
             .collect()

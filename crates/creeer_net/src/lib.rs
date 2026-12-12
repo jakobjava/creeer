@@ -31,4 +31,6 @@ pub use renet;
 /// 50, bench view 2026-12-12 (g3-bench-view): `Command::Stance` and
 /// `ServerMessage::Stance` (the server-judged work stance and its measured top).
 /// Numbers 47-49 are claimed by parallel branches; the lead renumbers at merge.
-pub const PROTOCOL_VERSION: u32 = 50;
+/// 51, G3.2 steps 0-1 (g3-heat, renumbered from the branch's 47 at merge): a
+/// drawn solid's spec trails its heat state (temperature/moisture/char), save v26.)
+pub const PROTOCOL_VERSION: u32 = 51;

@@ -32,8 +32,10 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     // 1798 NASA rows + the 3 G3.2 S0 estimate species (malachite, fayalite
     // solid/liquid).
     assert_eq!(count("species"), Some(1801));
-    // 22: 16 (oak_green, hand, steel_hardened) + the six G3.2 S0 rows.
-    assert_eq!(count("materials"), Some(22));
+    // 26: 16 (oak_green, hand, steel_hardened) + the six G3.2 S0 rows + the
+    // four G3.2 steps 0-1 rows (charcoal_wood, clay_unfired, clay_fired,
+    // fireclay).
+    assert_eq!(count("materials"), Some(26));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
@@ -67,16 +69,16 @@ fn the_example_mod_replaces_adds_and_validates() {
     assert!(report.ok(), "{:#?}", report.errors);
     assert_ne!(data.hash(), Data::base().hash());
     let materials = MaterialTable::from_data(&data).unwrap();
-    // 22 base rows + the example's basalt (its granite and oak replace in place;
-    // steel_hardened, W3-4, sits at 2, after steel_s235; the six G3.2 S0 rows
-    // sit at 16..22, before the example's addition).
-    assert_eq!(materials.all().len(), 23);
+    // 26 base rows + the example's basalt (its granite and oak replace in place;
+    // steel_hardened, W3-4, sits at 2, after steel_s235; the G3.2 rows (S0 at
+    // 16..22, steps 0-1 after) sit before the example's addition).
+    assert_eq!(materials.all().len(), 27);
     // Replaced in place (same position), new ones after.
     let granite = materials.get("granite").unwrap();
     assert!((granite.youngs_modulus.at(20.0) - 60e9).abs() < 1.0);
     assert_eq!(materials.all()[9].id, "granite");
     assert_eq!(materials.all()[14].id, "oak_green");
-    assert_eq!(materials.all()[22].id, "basalt");
+    assert_eq!(materials.all()[26].id, "basalt");
     // A new rock goes after the base's, so the base's rocks keep their terrain ids.
     let base_rocks = RockTable::from_data(&Data::base()).unwrap();
     let rocks = RockTable::from_data(&data).unwrap();

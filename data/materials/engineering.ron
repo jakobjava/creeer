@@ -274,8 +274,8 @@
         resistivity: "1e11 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.6,
-        // Pyrolysis and ignition near 300 °C.
-        decomposes: Some("300 °C"),
+        // No `decomposes` beside the reaction row: its 280 °C onset is this
+        // row's one decomposition truth (the old 300 °C duplicate drifted).
         // Law (seasoned spruce, EN 338 C24): f_t,0 14, f_t,90 0.5, f_c,90 2.5, f_v 2.6 MPa,
         // E_90 0.37 GPa. Fracture/cutting: saw/bore by ADR-0048's across-scaling from the
         // green-spruce anchors (u_saw = (100/3)·f_c,90 = 83 MJ/m^3, u_bore = 8.3·f_c,90
@@ -290,7 +290,21 @@
             hardness: "24 MPa", u_saw: "83 MJ/m^3", u_bore: "21 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
         ),
-        sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood Handbook",
+                // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
+        // softwood band, volatile proxy fitted to close the elements at 500 degC
+        // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.
+        reaction: Some((
+            elements: (carbon: 0.50, hydrogen: 0.06, oxygen: 0.43, nitrogen: 0.002, ash: 0.008),
+            higher_heating_value: "19 MJ/kg", lower_heating_value: "17.7 MJ/kg",
+            heat_of_pyrolysis: "-0.3 MJ/kg",
+            pyrolysis_onset: "280 °C", ignition_surface: "320 °C",
+            yield_char: [("300 °C", 0.42), ("500 °C", 0.33), ("700 °C", 0.30), ("1000 °C", 0.25)],
+            oxidation: (3.5e6, 0.0, "180 kJ/mol"),
+            ash_diffusivity: "2e-6 m^2/s",
+            volatiles: (co: 0.205, co2: 0.345, h2o: 0.317, h2: 0.030, ch4: 0.100, n2: 0.003),
+            born_moisture: 0.12, born_char: 0.0,
+        )),
+sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood Handbook",
     ),
     (
         id: "concrete_c30",
@@ -423,6 +437,12 @@
         emissivity: 0.9,
         absorptivity: 0.55,
         melting: Some(("1215 °C", "1260 °C", "400 kJ/kg")),
+        // Refractory (G3.2 step 0): granite melts 1215-1260 degC (above);
+        // quartz alpha-beta inversion at 573 degC, ~1% volume jump (research 2.4).
+        // shock_gradient 300 K is UNSOURCED: no citation was found for it, so it
+        // stands as an estimate pending a fit/source when thermal-shock
+        // gradient damage lands (G3.2 step 7; future-improvements, Heat).
+        refractory: Some((service_limit: "1215 °C", shock_gradient: "300 K", inversion: Some(("573 °C", 0.01)))),
         // Law (isotropic brittle rock): tensile 10, compressive 200 MPa from above;
         // fracture energy 45 J/m^2 as the geology table's granite (Breaks); hardness
         // a mineral-mean estimate (quartz/feldspar aggregate); boring at 8.3x UCS
@@ -435,7 +455,7 @@
             hardness: "7 GPa", u_saw: "1.66 GJ/m^3", u_bore: "1.66 GJ/m^3",
             saw_rip_factor: 1.0, restitution: 0.3,
         ),
-        sources: "Robertson (1988), USGS Open-File Report 88-441; Goodman, Rock Mechanics",
+        sources: "Robertson (1988), USGS Open-File Report 88-441; Goodman, Rock Mechanics; refractory shock gradient (300 K) unsourced estimate, pending a step-7 fit",
     ),
     (
         id: "spruce_bast",
@@ -519,7 +539,7 @@
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.7,
-        decomposes: Some("300 °C"),
+        // No `decomposes`: the reaction onset below is this row's one truth.
         // Law (green red spruce): tension along 61 MPa, shear along 6.9 MPa (Handbook
         // green values); tension across taken at EN 338's 0.5 MPa order; E across
         // ~E/10 (Handbook Tab. 5-2). Splitting fracture 250 J/m^2 is ADR-0048's
@@ -536,7 +556,21 @@
             hardness: "24 MPa", u_saw: "60 MJ/m^3", u_bore: "15 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
         ),
-        sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red spruce, green); Swedish Wood (moisture); heat of wet wood: Wood Handbook ch. 4, estimates",
+                // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
+        // softwood band, volatile proxy fitted to close the elements at 500 degC
+        // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.
+        reaction: Some((
+            elements: (carbon: 0.50, hydrogen: 0.06, oxygen: 0.43, nitrogen: 0.002, ash: 0.008),
+            higher_heating_value: "19 MJ/kg", lower_heating_value: "17.7 MJ/kg",
+            heat_of_pyrolysis: "-0.3 MJ/kg",
+            pyrolysis_onset: "280 °C", ignition_surface: "320 °C",
+            yield_char: [("300 °C", 0.42), ("500 °C", 0.33), ("700 °C", 0.30), ("1000 °C", 0.25)],
+            oxidation: (3.5e6, 0.0, "180 kJ/mol"),
+            ash_diffusivity: "2e-6 m^2/s",
+            volatiles: (co: 0.205, co2: 0.345, h2o: 0.317, h2: 0.030, ch4: 0.100, n2: 0.003),
+            born_moisture: 1.15, born_char: 0.0,
+        )),
+sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red spruce, green); Swedish Wood (moisture); heat of wet wood: Wood Handbook ch. 4, estimates",
     ),
     (
         id: "pine_green",
@@ -562,7 +596,7 @@
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.7,
-        decomposes: Some("300 °C"),
+        // No `decomposes`: the reaction onset below is this row's one truth.
         // Law (green red pine): tension along ~56 MPa (MOR x the spruce tension/MOR
         // ratio, flagged estimate); shear along ~6.2 MPa estimate; across-grain
         // fracture 9200 J/m^2 measured (Gordon & Jeronimidis 1974, pine); separation
@@ -577,7 +611,21 @@
             hardness: "24 MPa", u_saw: "60 MJ/m^3", u_bore: "15 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
         ),
-        sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red pine, green); Swedish Wood (moisture); heat of wet wood: Wood Handbook ch. 4, estimates",
+                // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
+        // softwood band, volatile proxy fitted to close the elements at 500 degC
+        // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.
+        reaction: Some((
+            elements: (carbon: 0.50, hydrogen: 0.06, oxygen: 0.43, nitrogen: 0.002, ash: 0.008),
+            higher_heating_value: "19 MJ/kg", lower_heating_value: "17.7 MJ/kg",
+            heat_of_pyrolysis: "-0.3 MJ/kg",
+            pyrolysis_onset: "280 °C", ignition_surface: "320 °C",
+            yield_char: [("300 °C", 0.42), ("500 °C", 0.33), ("700 °C", 0.30), ("1000 °C", 0.25)],
+            oxidation: (3.5e6, 0.0, "180 kJ/mol"),
+            ash_diffusivity: "2e-6 m^2/s",
+            volatiles: (co: 0.205, co2: 0.345, h2o: 0.317, h2: 0.030, ch4: 0.100, n2: 0.003),
+            born_moisture: 1.0, born_char: 0.0,
+        )),
+sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red pine, green); Swedish Wood (moisture); heat of wet wood: Wood Handbook ch. 4, estimates",
     ),
     (
         id: "birch_green",
@@ -603,7 +651,7 @@
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.7,
-        decomposes: Some("300 °C"),
+        // No `decomposes`: the reaction onset below is this row's one truth.
         // Law (green paper birch): tension along ~66 MPa estimate (MOR x spruce ratio);
         // shear along ~7.6 MPa estimate; fracture/cutting estimates in the spruce/pine
         // bands; hardness by Janka (4.0 kN). Sawing/boring scaled from spruce by the
@@ -617,7 +665,24 @@
             hardness: "40 MPa", u_saw: "63 MJ/m^3", u_bore: "16 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
         ),
-        sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); moisture an estimate; heat of wet wood: Wood Handbook ch. 4, estimates",
+                // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
+        // softwood band, volatile proxy fitted to close the elements at 500 degC
+        // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.
+        reaction: Some((
+            elements: (carbon: 0.50, hydrogen: 0.06, oxygen: 0.43, nitrogen: 0.002, ash: 0.008),
+            higher_heating_value: "19 MJ/kg", lower_heating_value: "17.7 MJ/kg",
+            heat_of_pyrolysis: "-0.3 MJ/kg",
+            pyrolysis_onset: "280 °C", ignition_surface: "320 °C",
+            yield_char: [("300 °C", 0.42), ("500 °C", 0.33), ("700 °C", 0.30), ("1000 °C", 0.25)],
+            oxidation: (3.5e6, 0.0, "180 kJ/mol"),
+            ash_diffusivity: "2e-6 m^2/s",
+            volatiles: (co: 0.205, co2: 0.345, h2o: 0.317, h2: 0.030, ch4: 0.100, n2: 0.003),
+            born_moisture: 0.75, born_char: 0.0,
+        )),
+        // Reaction-fit honesty: the softwood reaction above is re-used verbatim
+        // for birch (only born_moisture is birch's) — an estimate pending the
+        // G3.2 step-2 species fit; do not read it as a birch measurement.
+sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); moisture an estimate; heat of wet wood: Wood Handbook ch. 4, estimates; reaction re-used verbatim from the softwood fit, estimate pending the G3.2 step-2 species fit",
     ),
     (
         // Green oak (white oak standing in for European Q. robur, as the file's other
@@ -649,7 +714,7 @@
         resistivity: "1e5 Ω·m",
         emissivity: 0.9,
         absorptivity: 0.7,
-        decomposes: Some("300 °C"),
+        // No `decomposes`: the reaction onset below is this row's one truth.
         // Law (green white oak): tension along ~90 MPa estimate (MOR x spruce ratio);
         // shear along ~10 MPa estimate; splitting at the top of the measured
         // initiation band (ring-porous bridging, flagged estimate); hardness by
@@ -664,7 +729,24 @@
             hardness: "60 MPa", u_saw: "113 MJ/m^3", u_bore: "28 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
         ),
-        sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. robur; Janka: tool-work calibration research S2",
+                // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
+        // softwood band, volatile proxy fitted to close the elements at 500 degC
+        // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.
+        reaction: Some((
+            elements: (carbon: 0.50, hydrogen: 0.06, oxygen: 0.43, nitrogen: 0.002, ash: 0.008),
+            higher_heating_value: "19 MJ/kg", lower_heating_value: "17.7 MJ/kg",
+            heat_of_pyrolysis: "-0.3 MJ/kg",
+            pyrolysis_onset: "280 °C", ignition_surface: "320 °C",
+            yield_char: [("300 °C", 0.42), ("500 °C", 0.33), ("700 °C", 0.30), ("1000 °C", 0.25)],
+            oxidation: (3.5e6, 0.0, "180 kJ/mol"),
+            ash_diffusivity: "2e-6 m^2/s",
+            volatiles: (co: 0.205, co2: 0.345, h2o: 0.317, h2: 0.030, ch4: 0.100, n2: 0.003),
+            born_moisture: 0.70, born_char: 0.0,
+        )),
+        // Reaction-fit honesty: the softwood reaction above is re-used verbatim
+        // for oak (only born_moisture is oak's) — an estimate pending the
+        // G3.2 step-2 species fit; do not read it as an oak measurement.
+sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. robur; Janka: tool-work calibration research S2; reaction re-used verbatim from the softwood fit, estimate pending the G3.2 step-2 species fit",
     ),
     (
         // A striking hand (skin and flesh over bone): exists so a bare hand's
@@ -971,5 +1053,161 @@
             saw_rip_factor: 1.0, restitution: 0.3,
         ),
         sources: "Bloomery slag class values via docs/research/g3-metal-casting.md S1.4.3 (density band, fayalite melting point); glass-family mechanics estimates, flagged; latent from the fayalite species row",
+    ),
+    // G3.2 steps 0-1 rows (heat track; merged 2026-12-12 alongside the S0 rows
+    // above): charcoal_wood/clay_fired stay distinct from S0 charcoal/fired_clay;
+    // canonical charcoal/clay grades are fitted in fire step 2 / metal S1.
+    (
+        // Wood charcoal (G3.2 step 0): the solid product of heating softwood to
+        // ~500 degC without air (FAO Forestry Paper 41 ch. 4-6): 84 % fixed
+        // carbon here, HHV 32 MJ/kg inside FAO Table 7's 29.9-35.6 band, lump
+        // density 160 kg/m^3 (conifer earth-kiln lumps 130-160, FAO ch. 6).
+        // Born with the 5-15 % moisture stored charcoal reabsorbs (FAO 10.1.1).
+        // Mechanical and thermal values are flagged estimates in the published
+        // charcoal ranges (friable, ~1-3 MPa crushing); fitted in G3.2 step 2.
+        id: "charcoal_wood",
+        name: "Wood charcoal (softwood, 500 degC earth burn)",
+        kind: Wood,
+        density: "160 kg/m^3",
+        youngs_modulus: "1.0 GPa",
+        shear_modulus: "0.35 GPa",
+        yield_strength: "3 MPa",
+        ultimate_strength: "3 MPa",
+        compressive_strength: Some("3 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.002,
+        conductivity: "0.08 W/(m·K)",
+        specific_heat: "1200 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e4 Ω·m",
+        emissivity: 0.95,
+        absorptivity: 0.9,
+        reaction: Some((
+            elements: (carbon: 0.88, hydrogen: 0.02, oxygen: 0.07, nitrogen: 0.002, ash: 0.028),
+            higher_heating_value: "32 MJ/kg", lower_heating_value: "31.5 MJ/kg",
+            heat_of_pyrolysis: "0 MJ/kg",
+            pyrolysis_onset: "400 °C", ignition_surface: "450 °C",
+            yield_char: [("300 °C", 0.88), ("500 °C", 0.84), ("700 °C", 0.80), ("1000 °C", 0.72)],
+            oxidation: (3.5e6, 0.0, "180 kJ/mol"),
+            ash_diffusivity: "2e-6 m^2/s",
+            volatiles: (co: 0.505, co2: 0.207, h2o: 0.103, h2: 0.130, ch4: 0.040, n2: 0.015),
+            born_moisture: 0.10, born_char: 0.84,
+        )),
+        // No refractory block: charcoal is fuel, not an enclosure wall, so it
+        // carries no service limit (its reaction onset above is its truth).
+        law: (
+            e_perp: Some("0.3 GPa"),
+            f_t_par: "1.5 MPa", f_t_perp: "0.3 MPa", f_c_par: "3 MPa", f_c_perp: "1 MPa",
+            f_m_par: "1.5 MPa", f_v: "0.5 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "30 J/m^2", g_cross: "200 J/m^2", g_shear: "60 J/m^2",
+            r_par: "20 J/m^2", r_perp: "200 J/m^2", tau_par: "0.5 MPa", tau_perp: "1 MPa",
+            hardness: "15 MPa", u_saw: "5 MJ/m^3", u_bore: "5 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.05,
+        ),
+        sources: "FAO Forestry Paper 41 (Simple technologies for charcoal making): ch. 4 Table 4, ch. 6 lump density, ch. 10 Tables 4/7 and 10.1 (fixed carbon, HHV, stored moisture); mechanical/thermal estimates flagged, fitted in G3.2 step 2",
+    ),
+    (
+        // Unfired clay / earth (G3.2 step 0): clamp covers, pit walls, daub.
+        // Dries, cracks and shrinks from ~100 degC and is spent as a structure
+        // by ~500 degC (research 2.4); conductivity is the earth-cover value.
+        id: "clay_unfired",
+        name: "Clay, unfired (earth)",
+        kind: Concrete,
+        density: "1600 kg/m^3",
+        youngs_modulus: "2 GPa",
+        shear_modulus: "0.8 GPa",
+        yield_strength: "1 MPa",
+        ultimate_strength: "1 MPa",
+        compressive_strength: Some("5 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.005,
+        conductivity: "0.6 W/(m·K)",
+        specific_heat: "1400 J/(kg·K)",
+        expansion: "8e-6 K^-1",
+        resistivity: "1e6 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.6,
+        decomposes: Some("500 °C"),
+        refractory: Some((service_limit: "500 °C", shock_gradient: "200 K", inversion: None)),
+        law: (
+            f_t_par: "1 MPa", f_t_perp: "1 MPa", f_c_par: "5 MPa", f_c_perp: "5 MPa",
+            f_m_par: "1 MPa", f_v: "1.5 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "60 J/m^2", g_cross: "60 J/m^2", g_shear: "60 J/m^2",
+            r_par: "60 J/m^2", r_perp: "60 J/m^2", tau_par: "1 MPa", tau_perp: "1 MPa",
+            hardness: "0.05 GPa", u_saw: "30 MJ/m^3", u_bore: "30 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.1,
+        ),
+        sources: "Research g3-fire-and-heat 2.4 (earth cover limit ~500 degC, k ~0.5); values flagged estimates, fitted when G3.2 steps 4/7 land",
+    ),
+    (
+        // Fired clay (G3.2 step 0): brick and earthenware walls. Conductivity
+        // 0.8 W/(mK) and service limit ~1050 degC are the research 2.4 worked
+        // values (fired clay brick k 0.6-1.0, slump onset 1000-1100 degC).
+        id: "clay_fired",
+        name: "Clay, fired (brick, earthenware)",
+        kind: Concrete,
+        density: "1900 kg/m^3",
+        youngs_modulus: "15 GPa",
+        shear_modulus: "6 GPa",
+        yield_strength: "8 MPa",
+        ultimate_strength: "8 MPa",
+        compressive_strength: Some("30 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.002,
+        conductivity: "0.8 W/(m·K)",
+        specific_heat: "900 J/(kg·K)",
+        expansion: "7e-6 K^-1",
+        resistivity: "1e8 Ω·m",
+        emissivity: 0.85,
+        absorptivity: 0.55,
+        refractory: Some((service_limit: "1050 °C", shock_gradient: "350 K", inversion: None)),
+        law: (
+            f_t_par: "8 MPa", f_t_perp: "8 MPa", f_c_par: "30 MPa", f_c_perp: "30 MPa",
+            f_m_par: "8 MPa", f_v: "12 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "80 J/m^2", g_cross: "80 J/m^2", g_shear: "80 J/m^2",
+            r_par: "80 J/m^2", r_perp: "80 J/m^2", tau_par: "12 MPa", tau_perp: "12 MPa",
+            hardness: "0.3 GPa", u_saw: "240 MJ/m^3", u_bore: "240 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.15,
+        ),
+        sources: "Research g3-fire-and-heat 2.4 (fired clay brick k 0.6-1.0 W/(mK), softening 1000-1100 degC); mechanical values flagged estimates",
+    ),
+    (
+        // Fireclay (G3.2 step 0): aluminosilicate refractory brick; service
+        // limit 1300-1400 degC (research 2.4), k 1.0-1.5 W/(mK) band mid-value.
+        id: "fireclay",
+        name: "Fireclay (aluminosilicate refractory)",
+        kind: Concrete,
+        density: "2100 kg/m^3",
+        youngs_modulus: "20 GPa",
+        shear_modulus: "8 GPa",
+        yield_strength: "10 MPa",
+        ultimate_strength: "10 MPa",
+        compressive_strength: Some("40 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.002,
+        conductivity: "1.2 W/(m·K)",
+        specific_heat: "1000 J/(kg·K)",
+        expansion: "6e-6 K^-1",
+        resistivity: "1e9 Ω·m",
+        emissivity: 0.85,
+        absorptivity: 0.5,
+        refractory: Some((service_limit: "1350 °C", shock_gradient: "400 K", inversion: None)),
+        law: (
+            f_t_par: "10 MPa", f_t_perp: "10 MPa", f_c_par: "40 MPa", f_c_perp: "40 MPa",
+            f_m_par: "10 MPa", f_v: "15 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "100 J/m^2", g_cross: "100 J/m^2", g_shear: "100 J/m^2",
+            r_par: "100 J/m^2", r_perp: "100 J/m^2", tau_par: "15 MPa", tau_perp: "15 MPa",
+            hardness: "0.5 GPa", u_saw: "400 MJ/m^3", u_bore: "400 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.15,
+        ),
+        sources: "Research g3-fire-and-heat 2.4 (fireclay service 1300-1400 degC, k 1.0-1.5); mechanical values flagged estimates",
     ),
 ]

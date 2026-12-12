@@ -36,12 +36,19 @@ pub(super) struct PartSolid {
 }
 
 impl PartSolid {
-    /// The solid of `part` (where it lies, of `wood` at `density` kg/m³),
-    /// mapped to `elements` of its structure.
-    pub(super) fn born(part: &Part, wood: &str, density: f64, elements: Vec<usize>) -> Self {
+    /// The solid of `part` (where it lies, of `wood` at `density` kg/m³ and
+    /// born heat state `heat` from its row), mapped to `elements`.
+    pub(super) fn born(
+        part: &Part,
+        wood: &str,
+        density: f64,
+        elements: Vec<usize>,
+        heat: creeer_sim::heat_state::SolidHeat,
+    ) -> Self {
         let axis = part.end - part.start;
         let length = axis.length().max(1e-6);
-        let solid = part_solid_of(part.profile, length, wood, density);
+        let mut solid = part_solid_of(part.profile, length, wood, density);
+        solid.heat = heat;
         Self {
             solid,
             elements,
@@ -196,14 +203,19 @@ impl ServerWorld {
         part: &Part,
         wood: &str,
     ) -> Result<(), String> {
-        let density = self.wood_density(wood)?;
+        let row = self.wood(wood)?;
+        let (density, heat) = (
+            row.density,
+            creeer_sim::heat_state::SolidHeat::born(Some(row)),
+        );
         let elements: Vec<usize> = {
             let i = self.index(id).ok_or("it is gone")?;
             (0..self.world.bodies[i].structure.element_count()).collect()
         };
-        self.building
-            .part_solids
-            .insert(id, vec![PartSolid::born(part, wood, density, elements)]);
+        self.building.part_solids.insert(
+            id,
+            vec![PartSolid::born(part, wood, density, elements, heat)],
+        );
         Ok(())
     }
 
@@ -318,8 +330,11 @@ impl ServerWorld {
                     depth: 2.0 * 0.5 * (first[1] + last[1]),
                 }
             };
-            let material = match self.wood(&wood) {
-                Ok(m) => creeer_physics::structure::Material::from(m.structural(293.15)),
+            let (material, heat) = match self.wood(&wood) {
+                Ok(m) => (
+                    creeer_physics::structure::Material::from(m.structural(293.15)),
+                    creeer_sim::heat_state::SolidHeat::born(Some(m)),
+                ),
                 Err(_) => continue,
             };
             let mut made = PartSolid::born(
@@ -338,6 +353,7 @@ impl ServerWorld {
                 &wood,
                 density,
                 run.clone(),
+                heat,
             );
             made.length = length;
             parts.push(made);

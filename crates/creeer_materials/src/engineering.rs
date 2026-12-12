@@ -11,6 +11,7 @@
 
 use crate::curve::{Curve, CurveDef};
 use crate::law::{LawBase, LawDef, MatterLaw, ROOM};
+use crate::reaction::{Reaction, ReactionDef, Refractory, RefractoryDef};
 use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
 
@@ -104,8 +105,15 @@ pub struct Material {
     pub absorptivity: f64,
     /// How it melts, if it does.
     pub melting: Option<Melting>,
-    /// Where it decomposes, burns or softens instead (K), if it does.
+    /// Where it decomposes, burns or softens instead (K), if it does. A row
+    /// carrying a `reaction` states its decomposition temperature there as
+    /// the pyrolysis onset instead — one truth per row, never both (the
+    /// validator in `check` refuses a row carrying the two).
     pub decomposes: Option<f64>,
+    /// How it decomposes and oxidises as a fuel (G3.2 step 0), if it ever burns.
+    pub reaction: Option<Reaction>,
+    /// How hot it may get as an enclosure wall (G3.2 step 0), if it is one.
+    pub refractory: Option<Refractory>,
     /// Where its values come from.
     pub sources: String,
     /// Its one material law (ARCHITECTURE §1.2): the row's `law` block with its
@@ -199,6 +207,10 @@ pub(crate) struct MaterialDef {
     melting: Option<(String, String, String)>,
     #[serde(default)]
     decomposes: Option<String>,
+    #[serde(default)]
+    reaction: Option<ReactionDef>,
+    #[serde(default)]
+    refractory: Option<RefractoryDef>,
     sources: String,
     /// The row's damage/cutting/contact law (required: every material has one).
     law: LawDef,
@@ -292,6 +304,8 @@ impl MaterialDef {
                 .decomposes
                 .map(|s| quantity(&s, Dimension::TEMPERATURE))
                 .transpose()?,
+            reaction: self.reaction.map(ReactionDef::build).transpose()?,
+            refractory: self.refractory.map(RefractoryDef::build).transpose()?,
             id: self.id,
             name: self.name,
             kind: self.kind,
@@ -336,8 +350,32 @@ fn check(m: &Material) -> Result<(), String> {
     {
         return Err("melting: solidus above liquidus, or negative latent heat".into());
     }
+    // One decomposition truth per row: a reaction row's onset is it, a
+    // reaction-less row's `decomposes` is it, and a row carrying both would
+    // drift (the shipped woods once carried 300 degC beside a 280 degC
+    // onset, with no consumer deciding between them).
+    if m.reaction.is_some() && m.decomposes.is_some() {
+        return Err(format!(
+            "material {}: decomposes and a reaction pyrolysis onset both present; \
+             keep only the reaction onset",
+            m.id
+        ));
+    }
+    if m.decomposes.is_some_and(|d| !d.is_finite()) {
+        return Err(format!("material {}: decomposes must be finite", m.id));
+    }
     m.law
         .check()
         .map_err(|e| format!("material {}: {e}", m.id))?;
+    if let Some(reaction) = &m.reaction {
+        reaction
+            .check(m.refractory.map(|r| r.service_limit))
+            .map_err(|e| format!("material {}: {e}", m.id))?;
+    }
+    if let Some(refractory) = &m.refractory {
+        refractory
+            .check()
+            .map_err(|e| format!("material {}: {e}", m.id))?;
+    }
     Ok(())
 }

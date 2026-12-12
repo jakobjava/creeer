@@ -202,7 +202,17 @@ mod tests {
                 spin: DVec3::ZERO,
             },
         };
-        let part = PartSolid::born(&part_def, "spruce_green", 800.0, vec![0, 1]);
+        let part = PartSolid::born(
+            &part_def,
+            "spruce_green",
+            800.0,
+            vec![0, 1],
+            creeer_sim::heat_state::SolidHeat::born(Some(
+                creeer_materials::MaterialTable::reference()
+                    .get("spruce_green")
+                    .expect("shipped"),
+            )),
+        );
         let cs = part
             .solid
             .slice_section(DVec3::new(0.0, 0.0, 1.0), DVec3::Z)
@@ -274,7 +284,17 @@ mod tests {
                 spin: DVec3::ZERO,
             },
         };
-        let part = PartSolid::born(&part_def, "spruce_green", 800.0, vec![0]);
+        let part = PartSolid::born(
+            &part_def,
+            "spruce_green",
+            800.0,
+            vec![0],
+            creeer_sim::heat_state::SolidHeat::born(Some(
+                creeer_materials::MaterialTable::reference()
+                    .get("spruce_green")
+                    .expect("shipped"),
+            )),
+        );
         let cs = part
             .solid
             .slice_section(DVec3::new(0.0, 0.0, 1.0), DVec3::Z)

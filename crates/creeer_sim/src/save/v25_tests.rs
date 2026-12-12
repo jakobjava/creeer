@@ -160,5 +160,5 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
     let read25 = super::mech::mech_from(&super::mech::mech_bytes(&saved25), 25)
         .expect("the v25 section loads");
     assert_eq!(read25, saved25, "v25 keeps node, belt length and state");
-    assert_eq!(super::VERSION, 25, "this game writes the mech version");
+    assert_eq!(super::VERSION, 26, "this game writes past the mech version");
 }

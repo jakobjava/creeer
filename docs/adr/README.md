@@ -92,3 +92,4 @@ Status is the ADR's own header, shortened. "Partly superseded" means one decisio
 | [0062](0062-powered-contact.md) | Powered saw and cam emit contacts through apply_contact (W3-6) | Accepted |
 | [0063](0063-stone-chip.md) | Stone chips through the generic contact path, mass conserved (W3-5) | Accepted |
 | [0064](0064-bench-view.md) | The dedicated bench view (a stance at a measured surface) | Accepted | Interact at a bench: server stance pose plus a client bench camera; same aim path and server-judged contacts as anywhere else. |
+| [0065](0065-g3-2-heat-state.md) | Reaction data, and heat state on solids (G3.2 steps 0-1) | Accepted | Temperature/moisture/char trail each solid spec (save v26); reaction/refractory pack data; nothing heats yet. |

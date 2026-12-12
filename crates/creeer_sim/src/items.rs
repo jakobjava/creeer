@@ -9,6 +9,7 @@
 //! What fits is decided by size and volume, as clothes' pockets hold things (DayZ's rule: no
 //! wider than the pocket in any direction, ADR-0028); bulk takes the pocket's shape.
 
+use creeer_materials::Material;
 use creeer_math::glam::DVec3;
 use std::f64::consts::PI;
 
@@ -149,6 +150,23 @@ pub struct Bulk {
 }
 
 impl Bulk {
+    /// `mass` kg of `material` at `temperature_k` (K), as one bulk: its
+    /// specific heat read from the material row at that temperature, its
+    /// composition the single material. The packed density is the row's solid
+    /// density (no void fraction until a pack states one, G3.2 step 2+), and
+    /// the grain size 0 until the caller knows it (set it after). The one
+    /// constructor for new bulk; hand-built literals keep their values.
+    pub fn of(material: &Material, mass: f64, temperature_k: f64) -> Self {
+        Self {
+            mass,
+            composition: vec![(material.id.clone(), 1.0)],
+            temperature: temperature_k,
+            specific_heat: material.specific_heat.at(temperature_k),
+            grain: 0.0,
+            bulk_density: material.density,
+        }
+    }
+
     /// Its volume, the voids included (m³).
     pub fn volume(&self) -> f64 {
         self.mass / self.bulk_density
