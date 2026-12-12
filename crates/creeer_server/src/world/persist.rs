@@ -102,8 +102,29 @@ impl ServerWorld {
             .into_iter()
             .map(|(id, spec)| (id, creeer_sim::solid::SolidBody::from_spec(spec)))
             .collect();
+        let built_ids: Vec<EntityId> = save.built.iter().map(|(id, _, _)| EntityId(*id)).collect();
         for (id, items, woods) in save.built {
             (this.building.built).insert(EntityId(id), super::building::Built { items, woods });
+        }
+        // Each built structure's part solids (SOLI, version 24+): a notched
+        // member comes back with its notch. A pre-v24 save kept none:
+        // rebuild virgin part solids from its saved elements.
+        this.building.part_solids = save
+            .solids
+            .parts
+            .into_iter()
+            .map(|(id, parts)| {
+                (
+                    EntityId(id),
+                    parts
+                        .into_iter()
+                        .map(super::building_part_solid::PartSolid::from_saved)
+                        .collect(),
+                )
+            })
+            .collect();
+        for id in built_ids {
+            this.rebuild_part_solids(id);
         }
         for (at, volume) in save.pits {
             this.digging.pits.insert(
@@ -207,6 +228,10 @@ impl ServerWorld {
                     .collect(),
                 standing: (self.solids.standing.iter())
                     .map(|(id, s)| (*id, s.spec()))
+                    .collect(),
+                parts: (self.building.part_solids.iter())
+                    .filter(|(id, _)| self.building.built.contains_key(id))
+                    .map(|(id, parts)| (id.0, parts.iter().map(|p| p.saved()).collect()))
                     .collect(),
             },
         }

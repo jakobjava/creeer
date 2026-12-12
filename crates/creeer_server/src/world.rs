@@ -243,6 +243,7 @@ mod ageing_tests;
 mod apart;
 mod boot;
 mod building;
+mod building_part_solid;
 mod building_parts;
 #[cfg(test)]
 mod building_tests;
