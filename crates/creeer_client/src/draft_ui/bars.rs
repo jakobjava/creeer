@@ -370,7 +370,7 @@ impl DraftPad {
         let Some(sheet) = self.folio.sheets.get(idx) else {
             return;
         };
-        if sheet.offset == offset {
+        if sheet.offset.total_cmp(&offset) == std::cmp::Ordering::Equal {
             return;
         }
         self.push_undo();

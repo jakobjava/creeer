@@ -206,13 +206,6 @@ fn section_matches(part_half: DVec3, long_idx: usize, slot: &WorldSlot) -> bool 
     (part[0] - seat[0]).abs() <= SECTION_TOLERANCE && (part[1] - seat[1]).abs() <= SECTION_TOLERANCE
 }
 
-/// The centre the part is guided to in `slot`: the slot's centre, shifted along it by
-/// half any overhang toward the end the part is brought from (flush at that end, the
-/// overhang past the far end to saw to the mark); a short part centres in the slot.
-fn snap_centre(slot: &WorldSlot, ref_pt: DVec3, part_len: f64) -> DVec3 {
-    snap_centre_fixed(slot, part_len, flush_sign(slot, ref_pt, part_len))
-}
-
 /// Which end `ref_pt` is nearer, as the flush sign for an overhanging part (+1 flush at
 /// the start, -1 at the end; 0 when there is no overhang worth shifting for, m).
 fn flush_sign(slot: &WorldSlot, ref_pt: DVec3, part_len: f64) -> f64 {

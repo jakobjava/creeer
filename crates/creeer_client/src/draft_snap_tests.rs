@@ -6,14 +6,19 @@ use creeer_math::Frame64;
 fn snap_centre_aligns_overhang_and_exact_lengths() {
     let folio = Folio::starter_footbridge();
     let slot = folio.world_slots(Frame64::IDENTITY, Some(0))[0].clone();
+    // The guided centre a capture chooses: flush sign from the reference point,
+    // then the fixed-point centre for that sign.
+    let guided = |slot: &WorldSlot, at: DVec3, len: f64| {
+        snap_centre_fixed(slot, len, flush_sign(slot, at, len))
+    };
     // Exact 3.0 m stringer: centred.
-    assert!((snap_centre(&slot, slot.centre, 3.0) - slot.centre).length() < 1e-9);
+    assert!((guided(&slot, slot.centre, 3.0) - slot.centre).length() < 1e-9);
     // Longer 3.6 m timber brought from the start: flush to the start (its centre
     // half the 0.60 m overhang on from the slot's centre, along the axis).
-    let over = snap_centre(&slot, slot.start, 3.6);
+    let over = guided(&slot, slot.start, 3.6);
     assert!((over - (slot.centre + slot.axis() * 0.3)).length() < 1e-9);
     // Shorter: centred.
-    assert!((snap_centre(&slot, slot.start, 2.0) - slot.centre).length() < 1e-9);
+    assert!((guided(&slot, slot.start, 2.0) - slot.centre).length() < 1e-9);
 }
 
 /// A drafting with the starter folio staked at the identity origin, and a bare

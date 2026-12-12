@@ -187,12 +187,13 @@ fn save_dir(tag: &str) -> std::path::PathBuf {
 }
 
 fn pad_named(name: &str, marker: &str) -> DraftPad {
-    let mut pad = DraftPad::default();
-    pad.folio = Folio {
-        name: name.into(),
-        sheets: vec![Sheet::new(marker, SheetPlane::Side, 0.0)],
-    };
-    pad
+    DraftPad {
+        folio: Folio {
+            name: name.into(),
+            sheets: vec![Sheet::new(marker, SheetPlane::Side, 0.0)],
+        },
+        ..Default::default()
+    }
 }
 
 #[test]

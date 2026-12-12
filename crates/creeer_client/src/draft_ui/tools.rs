@@ -107,6 +107,7 @@ pub const PRESETS: &[PartPreset] = &[
 
 /// Resolves a raw 2D cursor position `raw` (meters) using `snap`, `sheet`, `cross_refs`, optional
 /// `anchor` (first click of a segment), and pixel-scaled `radius` (meters).
+#[allow(clippy::too_many_arguments)]
 pub fn snap_point(
     raw: [f64; 2],
     anchor: Option<[f64; 2]>,

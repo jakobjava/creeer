@@ -65,9 +65,13 @@ pub struct Drafting {
     /// World slots built for one `(revision, origin, sheet filter)`, shared between
     /// the per-frame draw and the jig (`draft_slots`): rebuilding them (and cloning
     /// every part name) several times a frame was pure waste on a large folio.
-    pub(crate) slots_cache:
-        std::cell::RefCell<Option<(u64, Frame64, Option<usize>, std::sync::Arc<Vec<WorldSlot>>)>>,
+    pub(crate) slots_cache: SlotsCache,
 }
+
+/// The world-slot cache's key and value: `(folio revision, stake origin, sheet
+/// filter)` and the slots built for it, shared between draw and jig.
+type SlotsCache =
+    std::cell::RefCell<Option<(u64, Frame64, Option<usize>, std::sync::Arc<Vec<WorldSlot>>)>>;
 
 impl Drafting {
     /// Handles G3.0 drafting/staking/measuring actions (`bindings.rs`). Returns whether handled.
