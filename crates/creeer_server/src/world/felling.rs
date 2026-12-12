@@ -4,7 +4,6 @@
 //! it (`Tree::at_cut`), that part becomes a rigid body on a hinge where the cut went over, and
 //! falls. The hinge lets go when the tree has leant through the notch's opening.
 
-use super::solids::body_for_solid;
 use super::strikes::Aim;
 use super::*;
 use creeer_math::glam::{DQuat, DVec2};
@@ -185,13 +184,42 @@ impl ServerWorld {
         }
         let shift = butt.recenter();
         let pos = standing.base + leaned_turn * shift;
-        let Some(body) = body_for_solid(&butt, pos, leaned_turn, self.items.densities.as_ref())
-        else {
-            return;
-        };
-        let stem_id = self.add_unlifted(body);
+        // The crown is born one compound body: the stem piece is its root
+        // (solid id == entity id), every kept branch a piece in its frame,
+        // one physics body built from all of them (no joints between pieces:
+        // bonded matter is one rigid body until a bond severs).
+        let stem_id = self.alloc_id();
         self.solids.bodies.insert(stem_id, butt);
         self.solids.stems.insert(stem_id, tree);
+        self.attach_branches(
+            grown,
+            standing.species,
+            stem_id,
+            pos,
+            leaned_turn,
+            (standing.base, leaned_turn, standing.seed),
+            &Part {
+                species: standing.species,
+                seed: standing.seed,
+                dbh: grown.dbh,
+                from: cut.z,
+                to: grown.height,
+                cut: Vec::new(),
+            },
+        );
+        let Some((body, _centre)) = super::solids::body_for_compound(
+            &self.solids,
+            stem_id,
+            pos,
+            leaned_turn,
+            self.items.densities.as_ref(),
+        ) else {
+            // Too light for a body (a dust-scale stem): lay every piece and
+            // its foliage where it was rather than losing the mass.
+            self.lay_compound_residue(stem_id, pos);
+            return;
+        };
+        self.add_unlifted_with_id(body, stem_id);
         // The fallen trunk's own box goes; its stump's stays.
         self.lay_trunks();
         if hinge.is_some() {
@@ -209,101 +237,102 @@ impl ServerWorld {
                 .hinged_pivots
                 .insert(stem_id, (pivot3 - shift, across));
         }
-        self.spawn_branches(
-            grown,
-            standing.species,
-            stem_id,
-            shift,
-            (standing.base, leaned_turn, standing.seed),
-            cut.z,
-        );
     }
 
-    /// The kept branches above `above` (m, tree frame) of a born stem, each a solid bonded
-    /// at its node: `origin`/`turn_world` place the tree frame in the world, `stem_shift`
-    /// is the stem solid's recentring (its local anchors subtract it). Shared by the fall
-    /// and by save migration of a legacy part.
-    pub(super) fn spawn_branches(
+    /// Lays every piece of compound `root` (wood and bonded foliage) as loose
+    /// matter at `at` and drops the compound: the fall path for a stem too
+    /// light to be a body, so nothing vanishes unlaid.
+    pub(super) fn lay_compound_residue(&mut self, root: EntityId, at: DVec3) {
+        let pieces: Vec<EntityId> = super::solids::compound_pieces(&self.solids, root)
+            .iter()
+            .map(|(pid, _, _)| *pid)
+            .collect();
+        let bonds: Vec<super::solids::NodeBond> = self
+            .solids
+            .bonds
+            .iter()
+            .filter(|b| b.stem == root)
+            .cloned()
+            .collect();
+        for bond in &bonds {
+            let (material, density) = self
+                .solids
+                .bodies
+                .get(&bond.branch)
+                .map_or_else(|| (String::new(), 0.0), |s| (s.material.clone(), s.density));
+            self.lay_foliage(&material, density, bond.foliage_kg, at);
+        }
+        for pid in pieces {
+            if let Some(solid) = self.solids.bodies.remove(&pid) {
+                self.lay_chips(&solid.material, solid.density, solid.mass(), at);
+            }
+            self.solids.piece_pose.remove(&pid);
+            self.solids.foliage.remove(&pid);
+            self.solids.stems.remove(&pid);
+        }
+        self.solids.bonds.retain(|b| b.stem != root);
+    }
+
+    /// The kept branches of `part` (its span and its off-counts honoured —
+    /// migration of a legacy part must not resurrect branches already off),
+    /// each born a solid piece of compound `root_id` bonded at its node and
+    /// posed in the root piece's frame (`root_origin`/`root_turn` place that
+    /// frame in the world; `placement` places the tree frame). A branch that
+    /// cannot be born a solid (no tube, no wood) lays its wood and foliage
+    /// where it hung: matter only changes form.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn attach_branches(
         &mut self,
         grown: &Tree,
         species_idx: u16,
-        stem_id: EntityId,
-        stem_shift: DVec3,
+        root_id: EntityId,
+        root_origin: DVec3,
+        root_turn: DQuat,
         placement: (DVec3, DQuat, u64),
-        above: f64,
+        part: &Part,
     ) {
         let (origin, turn_world, seed) = placement;
         let Some(forest) = self.trees.forest.clone() else {
             return;
         };
         let species = &forest.species[usize::from(species_idx)];
-        // `kept` reads only the span and the off-counts (none off here).
-        let span = Part {
-            species: 0,
-            seed: 0,
-            dbh: grown.dbh,
-            from: above,
-            to: grown.height,
-            cut: Vec::new(),
-        };
         let law = self.workpiece_law(&species.wood);
-        // Branches of one bonded crown do not collide with each other (their tubes
-        // overlap at the whorl by construction, and a rigid assembly's internal
-        // contacts would fight its bonds forever — the same rule as a joint's
-        // `collide: false`, extended over the crown). Severance lets them collide again.
-        let mut siblings: Vec<EntityId> = self
-            .solids
-            .bonds
-            .iter()
-            .filter(|bond| bond.stem == stem_id)
-            .map(|bond| bond.branch)
-            .collect();
-        for (k, b) in grown.kept(&span) {
+        let back = root_turn.conjugate();
+        for (k, b) in grown.kept(part) {
+            let branch = &grown.nodes[k].branches[b];
+            let base_world = origin + turn_world * grown.centreline_at(grown.nodes[k].z);
             let Some((mut bsolid, base_tree, turn_local, r_base)) =
                 grown.branch_solid(species, k, b, &species.wood)
             else {
+                self.lay_chips(&species.wood, grown.density, branch.wood, base_world);
+                self.lay_foliage(&species.wood, grown.density, branch.foliage, base_world);
                 continue;
             };
-            let branch = &grown.nodes[k].branches[b];
             let bshift = bsolid.recenter();
             let bturn = turn_world * turn_local;
             let base_world = origin + turn_world * base_tree;
             let bpos = base_world + bturn * bshift;
-            let Some(mut body) =
-                body_for_solid(&bsolid, bpos, bturn, self.items.densities.as_ref())
-            else {
-                continue;
-            };
-            let wood_mass = bsolid.mass();
-            if branch.foliage > 0.0 {
-                body.solver
-                    .set_mass(&mut body.structure, 0, wood_mass + branch.foliage);
-            }
-            let branch_id = self.add_unlifted(body);
+            let branch_id = self.alloc_id();
+            let rel_pos = back * (bpos - root_origin);
+            let rel_turn = (back * bturn).normalize();
             self.solids.bodies.insert(branch_id, bsolid);
             self.solids.foliage.insert(branch_id, seed);
-            if let Some(bi) = self.index(branch_id) {
-                for sib in &siblings {
-                    if let Some(si) = self.index(*sib) {
-                        self.world.let_pass(bi, si);
-                    }
-                }
-            }
-            siblings.push(branch_id);
+            self.solids
+                .piece_pose
+                .insert(branch_id, (root_id, rel_pos, rel_turn));
             // Junction break stress: the branch wood's bending strength along its own
             // grain, from the material law (no constant in code).
             let break_stress = law.as_ref().map_or(f64::INFINITY, |law| law.f_m_par);
             let bond = super::solids::NodeBond {
-                stem: stem_id,
+                stem: root_id,
                 branch: branch_id,
                 foliage_kg: branch.foliage,
-                stem_local: base_tree - stem_shift,
+                stem_local: back * (base_world - root_origin),
                 branch_local: -bshift,
                 break_stress,
                 over_ticks: 0,
                 base_radius: r_base,
             };
-            self.rejoin_bond(&bond);
             self.solids.bonds.push(bond);
         }
         self.solids.bonds.sort_by_key(|b| (b.stem, b.branch));

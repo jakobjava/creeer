@@ -2,6 +2,7 @@
 //! felled parts live on the server, with nearby trunks laid as fixed physics shapes.
 
 use super::*;
+use creeer_math::glam::DQuat;
 use creeer_net::message::TreeCut;
 use creeer_physics::world::shape::StaticShape;
 use creeer_sim::scatter::Cell;
@@ -225,6 +226,23 @@ impl ServerWorld {
     pub(super) fn saved_trees(&self) -> creeer_sim::save::SavedTrees {
         let t = &self.trees;
         let bonds = super::trees_sever::bonds_to_saved(&self.solids.bonds);
+        let pieces: Vec<(u32, u32, DVec3, DQuat)> = self
+            .solids
+            .piece_pose
+            .iter()
+            .map(|(pid, (root, pos, turn))| (pid.0, root.0, *pos, *turn))
+            .collect();
+        let hinge_pivots: Vec<(u32, DVec3, DVec3)> = t
+            .hinged_pivots
+            .iter()
+            .map(|(id, (pivot, across))| (id.0, *pivot, *across))
+            .collect();
+        let stems: Vec<(u32, u64)> = self
+            .solids
+            .stems
+            .iter()
+            .map(|(id, tree)| (id.0, *tree))
+            .collect();
         creeer_sim::save::SavedTrees {
             cuts: t.cuts.iter().map(|(id, c)| (*id, c.clone())).collect(),
             felled: t.felled.iter().map(|(id, z)| (*id, *z)).collect(),
@@ -243,6 +261,9 @@ impl ServerWorld {
                 .iter()
                 .map(|(id, seed)| (id.0, *seed))
                 .collect(),
+            pieces,
+            hinge_pivots,
+            stems,
         }
     }
 
@@ -262,6 +283,19 @@ impl ServerWorld {
             .iter()
             .map(|(id, seed)| (EntityId(*id), *seed))
             .collect();
+        self.solids.piece_pose = saved.pieces.iter().map(|(pid, root, pos, turn)| {
+            (EntityId(*pid), (EntityId(*root), *pos, *turn))
+        }).collect();
+        t.hinged_pivots = saved
+            .hinge_pivots
+            .iter()
+            .map(|(id, pivot, across)| (EntityId(*id), (*pivot, *across)))
+            .collect();
+        self.solids.stems = saved
+            .stems
+            .iter()
+            .map(|(id, tree)| (EntityId(*id), *tree))
+            .collect();
         t.log = t.cuts.keys().chain(t.felled.keys()).copied().collect();
         t.pending = saved.pending.into_iter().map(Cell::from_key).collect();
         // (Legacy parts migrate in `migrate_saved_parts`, called by `persist`.)
@@ -278,9 +312,11 @@ impl ServerWorld {
         }
     }
 
-    /// Migrates pre-v24 felled parts to born solids at their saved poses (the one
-    /// migration place): stem span + kept branches as bonded solids; a hinged part
-    /// gets its hinge at the span's centreline point (documented approximation).
+    /// Migrates pre-v24 felled parts to born compound solids at their saved
+    /// poses (the one migration place): stem span + the part's still-kept
+    /// branches (its span and cut list honoured: branches already off in its
+    /// day stay off) as one compound body; a hinged part gets its hinge at
+    /// the span's centreline point (documented approximation).
     pub(super) fn migrate_saved_parts(&mut self, parts: Vec<(u32, Part)>, hinged: Vec<u32>) {
         let Some(forest) = self.trees.forest.clone() else {
             return;
@@ -303,10 +339,7 @@ impl ServerWorld {
             let mut stem = grown.stem_solid(part.from, part.to.min(grown.height), &species.wood);
             let shift = stem.recenter();
             let at = origin + turn * shift;
-            let body =
-                super::solids::body_for_solid(&stem, at, turn, self.items.densities.as_ref());
-            let Some(body) = body else { continue };
-            let stem_id = self.add_unlifted(body);
+            let stem_id = self.alloc_id();
             self.solids.bodies.insert(stem_id, stem);
             let down = self.trees.felled.iter().find(|(tid, z)| {
                 (*z - part.from).abs() < 1e-9 && !self.solids.stems.values().any(|v| v == *tid)
@@ -314,14 +347,26 @@ impl ServerWorld {
             if let Some((tree_id, _)) = down.map(|(tid, z)| (*tid, *z)) {
                 self.solids.stems.insert(stem_id, tree_id);
             }
-            self.spawn_branches(
+            self.attach_branches(
                 &grown,
                 part.species,
                 stem_id,
-                shift,
+                at,
+                turn,
                 (origin, turn, part.seed),
-                part.from,
+                &part,
             );
+            let Some((body, _)) = super::solids::body_for_compound(
+                &self.solids,
+                stem_id,
+                at,
+                turn,
+                self.items.densities.as_ref(),
+            ) else {
+                self.lay_compound_residue(stem_id, at);
+                continue;
+            };
+            self.add_unlifted_with_id(body, stem_id);
             if hinged.contains(&id_u32) {
                 let pivot_tree = grown.centreline_at(part.from);
                 let at = origin + turn * pivot_tree;

@@ -14,6 +14,7 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
+use creeer_sim::solid::{SolidBody, SolidHit};
 
 /// Minimum Vickers hardness ratio (`tool / rock`) required to chip/knap brittle stone
 /// (granite/limestone hammerstones & steel hammers knap chert; soft wood sticks cannot).
@@ -101,18 +102,52 @@ impl ServerWorld {
             return None;
         }
 
-        // Staged promotion (C6): transform with the effective orientation
-        // (`body * align`); nothing persists unless a changed cut commits.
-        let (mut solid, align) = self.ensure_solid(id)?;
-        let idx = self.index(id)?;
-        let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
+        // The piece struck and its world pose. A compound crown is one entity
+        // of several solids: the piece is whichever solid's surface the aimed
+        // point lies on (its own cast, as the single solid's below), scored by
+        // how close its cast lands to the aimed point.
+        let (mut solid, piece_id, pos, turn, hit) = if self.is_compound(id) {
+            let mut best: Option<(f64, EntityId, SolidBody, DVec3, DQuat, SolidHit)> = None;
+            for (pid, _, _) in super::solids::compound_pieces(&self.solids, id) {
+                let (Some(sol), Some((ppos, pturn))) = (
+                    self.solids.bodies.get(&pid).cloned(),
+                    self.piece_world_pose(pid),
+                ) else {
+                    continue;
+                };
+                let pinv = pturn.conjugate();
+                let p_aim = (pinv * way).normalize_or(DVec3::NEG_Z);
+                let p_at = pinv * (at - ppos);
+                let Some(h) = sol
+                    .raycast(p_at - p_aim * 0.45, p_aim, 1.5)
+                    .or_else(|| sol.raycast(p_at - p_aim * 0.8, p_aim, 2.5))
+                else {
+                    continue;
+                };
+                let score = (ppos + pturn * h.point - at).length();
+                if best.as_ref().is_none_or(|(s, _, _, _, _, _)| score < *s) {
+                    best = Some((score, pid, sol, ppos, pturn, h));
+                }
+            }
+            let (_, pid, sol, ppos, pturn, h) = best?;
+            (sol, pid, ppos, pturn, h)
+        } else {
+            // Staged promotion (C6): transform with the effective orientation
+            // (`body * align`); nothing persists unless a changed cut commits.
+            let (sol, align) = self.ensure_solid(id)?;
+            let idx = self.index(id)?;
+            let s = &self.world.bodies[idx].structure;
+            let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
+            let inv = turn.conjugate();
+            let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
+            let at_local = inv * (at - pos);
+            let hit = sol
+                .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
+                .or_else(|| sol.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
+            (sol, id, pos, turn, hit)
+        };
         let inv = turn.conjugate();
         let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
-        let at_local = inv * (at - pos);
-        let hit = solid
-            .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-            .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
 
         let grain = solid.grain.unwrap_or(DVec3::Z);
         let turned = self.blade_turned(by);
@@ -164,9 +199,9 @@ impl ServerWorld {
         }
 
         // A chip split off after the cut: told as the whole shape (one cut message follows one
-        // revision).
+        // revision). A compound piece's commit re-tells its whole kind instead.
         let told = outcome.chips.is_empty().then_some(cut_msg);
-        let count = self.commit_solid(id, solid, told);
+        let count = self.commit_solid(piece_id, solid, told);
         let msg = match (outcome.kind, count) {
             (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
             (WorkKind::Cleave, _) => "split deepening along grain".into(),

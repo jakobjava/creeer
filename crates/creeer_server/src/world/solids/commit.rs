@@ -1,5 +1,8 @@
 //! Committing solid edits (split from `solids.rs` for the 400-line rule): the one
-//! commit every caller shares — body rebuild, fragment spawn, and node-bond remap.
+//! commit every caller shares — body rebuild, fragment spawn, and (for a bonded
+//! crown) the compound remap in `commit_compound.rs`. A piece with no bonds
+//! takes the single path here exactly as before compounds existed; a bonded
+//! piece takes the compound path, which re-stands its whole body.
 
 use super::*;
 
@@ -28,43 +31,25 @@ impl ServerWorld {
         self.lay(Item::Bulk(bulk), at, DQuat::from_rotation_arc(DVec3::Z, up));
     }
 
-    /// Re-joins `bond`'s two bodies with a rigid ball joint at the bond's stem anchor
-    /// (as they stand now), removing any joint already between them. The joint's point
-    /// force is what the load path judges the bond by (`trees::sever_overloaded_bonds`).
-    pub(in crate::world) fn rejoin_bond(&mut self, bond: &NodeBond) {
-        let (Some(si), Some(bi)) = (self.index(bond.stem), self.index(bond.branch)) else {
-            return;
-        };
-        while let Some(k) = (self.world.joints().iter()).position(|j| {
-            (j.a.0 == si && j.b == Some((bi, 0))) || (j.a.0 == bi && j.b == Some((si, 0)))
-        }) {
-            self.world.remove_joint(k);
+    /// Commits a mutated `SolidBody` in place or severed; applied `cut` told as one message (rule e).
+    /// `id` is the piece's solid id: a bonded crown's branch piece commits through
+    /// the compound path (its whole body is re-stood), everything else here.
+    pub(in crate::world) fn commit_solid(
+        &mut self,
+        id: EntityId,
+        solid: SolidBody,
+        cut: Option<SolidCut>,
+    ) -> usize {
+        if self.solids.piece_pose.contains_key(&id) || self.is_compound(id) {
+            return self.commit_solid_compound(id, solid);
         }
-        let (at, bturn) = {
-            let ss = &self.world.bodies[si].structure;
-            let bs = &self.world.bodies[bi].structure;
-            (
-                ss.position[0] + ss.orientation[0] * bond.stem_local,
-                bs.orientation[0],
-            )
-        };
-        let joint = Joint::new(
-            &self.world,
-            ((si, 0), Some((bi, 0))),
-            (at, bturn * DVec3::Z, bturn * DVec3::X),
-            JointKind::Ball {
-                cone: Some(0.0),
-                twist: Some((0.0, 0.0)),
-            },
-        );
-        self.world.join(joint);
+        self.commit_solid_single(id, solid, cut)
     }
 
-    /// Commits a mutated `SolidBody` in place or severed; applied `cut` told as one message (rule e).
-    /// Node bonds follow their anchors: a commit that recentres a body shifts its anchors
-    /// with it, a split sends each bond with the fragment holding its anchor, and a branch
-    /// parted mid-length lays the outer piece's share of its foliage where it falls.
-    pub(in crate::world) fn commit_solid(
+    /// The single-solid commit (no bonds): body rebuilt in place, or the solid
+    /// parts into independent fragment entities, stem tag / foliage seed /
+    /// hinge following their fragments as they always have.
+    fn commit_solid_single(
         &mut self,
         id: EntityId,
         solid: SolidBody,
@@ -86,17 +71,8 @@ impl ServerWorld {
         let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
         let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
 
-        // Bonds, stem tag and hinge pivot involving `id`, taken out now (removal below
+        // Stem tag and hinge pivot involving `id`, taken out now (removal below
         // would drop them) and reinserted remapped to the new frame(s).
-        let mut bonds: Vec<NodeBond> = Vec::new();
-        self.solids.bonds.retain(|b| {
-            if b.stem == id || b.branch == id {
-                bonds.push(b.clone());
-                false
-            } else {
-                true
-            }
-        });
         let stem_tree = self.solids.stems.remove(&id);
         let hinge = self.trees.hinged_pivots.remove(&id);
 
@@ -114,7 +90,6 @@ impl ServerWorld {
         }
         if parts.len() == 1 {
             let mut single = parts.pop().unwrap();
-            let wood_mass = single.mass();
             let shift = single.recenter();
             let new_pos = pos + turn * shift;
             if let Some(mut body) =
@@ -149,24 +124,6 @@ impl ServerWorld {
                         self.world.joint_mut(k).at_a -= shift;
                     }
                 }
-                for mut bond in bonds {
-                    if bond.stem == id {
-                        bond.stem_local -= shift;
-                    }
-                    if bond.branch == id {
-                        bond.branch_local -= shift;
-                    }
-                    self.rejoin_bond(&bond);
-                    if bond.branch == id && bond.foliage_kg > 0.0 {
-                        // The branch body carries its foliage again (solver mass only;
-                        // the solid's own mass stays its wood).
-                        let body = &mut self.world.bodies[idx];
-                        body.solver
-                            .set_mass(&mut body.structure, 0, wood_mass + bond.foliage_kg);
-                    }
-                    self.solids.bonds.push(bond);
-                }
-                self.solids.bonds.sort_by_key(|b| (b.stem, b.branch));
                 self.world.wake_near(new_pos, 1.2);
                 return 1;
             }
@@ -207,14 +164,20 @@ impl ServerWorld {
         let foliage_seed = self.solids.foliage.remove(&id);
         self.remove_entity(id);
         // Aligned with `parts`: a fragment too light for a body is `None` (its mass is
-        // dust-scale; bonds anchored in it lay their foliage and drop, below).
+        // dust-scale).
         let mut spawned: Vec<Option<(EntityId, DVec3, DVec3, DQuat)>> = Vec::new();
         for mut frag in parts {
             let shift = frag.recenter();
             let frag_pos = pos + turn * shift;
+            let material = frag.material.clone();
+            let density = frag.density;
+            let frag_mass = frag.mass();
             let Some(mut body) =
                 body_for_solid(&frag, frag_pos, turn, self.items.densities.as_ref())
             else {
+                // Too light for a body: lay its dust-scale mass where it was
+                // rather than letting it vanish (LAWS 3).
+                self.lay_chips(&material, density, frag_mass, frag_pos);
                 spawned.push(None);
                 continue;
             };
@@ -257,92 +220,6 @@ impl ServerWorld {
                 }
             }
         }
-        let total_wood: f64 = frag_info.iter().map(|(_, m)| *m).sum();
-        for mut bond in bonds {
-            let stem_entry = (bond.stem == id).then(|| {
-                let fi = containing(bond.stem_local);
-                (fi, spawned.get(fi).copied().flatten())
-            });
-            let branch_entry = (bond.branch == id).then(|| {
-                let fi = containing(bond.branch_local);
-                (fi, spawned.get(fi).copied().flatten())
-            });
-            let dropped = stem_entry.is_some_and(|(_, e)| e.is_none())
-                || branch_entry.is_some_and(|(_, e)| e.is_none());
-            if dropped {
-                // A side anchored in a fragment too light for a body: lay the bond's
-                // foliage at the surviving partner (same wood matter) and reset a
-                // surviving branch body to its wood mass.
-                let (mat, den, at) = {
-                    let from = self
-                        .solids
-                        .bodies
-                        .get(&bond.branch)
-                        .or_else(|| self.solids.bodies.get(&bond.stem));
-                    let at = [bond.branch, bond.stem]
-                        .iter()
-                        .find_map(|e| self.index(*e))
-                        .map_or(pos, |i| self.world.bodies[i].structure.position[0]);
-                    (
-                        from.map_or_else(String::new, |s| s.material.clone()),
-                        from.map_or(0.0, |s| s.density),
-                        at,
-                    )
-                };
-                self.lay_foliage(&mat, den, bond.foliage_kg, at);
-                if bond.branch != id
-                    && let (Some(bi), Some(sol)) = (
-                        self.index(bond.branch),
-                        self.solids.bodies.get(&bond.branch).cloned(),
-                    )
-                {
-                    let body = &mut self.world.bodies[bi];
-                    body.solver.set_mass(&mut body.structure, 0, sol.mass());
-                }
-                continue;
-            }
-            if let Some((_, Some((fid, shift, ..)))) = stem_entry {
-                bond.stem = fid;
-                bond.stem_local -= shift;
-            }
-            if let Some((fi, Some((fid, shift, ..)))) = branch_entry {
-                let material = self
-                    .solids
-                    .bodies
-                    .get(&fid)
-                    .map_or_else(String::new, |s| s.material.clone());
-                let density = self.solids.bodies.get(&fid).map_or(0.0, |s| s.density);
-                bond.branch = fid;
-                bond.branch_local -= shift;
-                // The outer pieces carry their share of the foliage away (by wood
-                // mass); the stub keeps the rest on the bond.
-                let mut laid_kg = 0.0;
-                if total_wood > 0.0 {
-                    for (oi, entry) in spawned.iter().enumerate() {
-                        let Some((_, _, opos, _)) = entry else {
-                            continue;
-                        };
-                        if oi == fi {
-                            continue;
-                        }
-                        let share = bond.foliage_kg * frag_info[oi].1 / total_wood;
-                        self.lay_foliage(&material, density, share, *opos);
-                        laid_kg += share;
-                    }
-                }
-                bond.foliage_kg -= laid_kg;
-                if bond.foliage_kg > 0.0
-                    && let Some(bi) = self.index(fid)
-                {
-                    let body = &mut self.world.bodies[bi];
-                    body.solver
-                        .set_mass(&mut body.structure, 0, frag_info[fi].1 + bond.foliage_kg);
-                }
-            }
-            self.rejoin_bond(&bond);
-            self.solids.bonds.push(bond);
-        }
-        self.solids.bonds.sort_by_key(|b| (b.stem, b.branch));
         self.world.wake_near(pos, 2.0);
         spawned.iter().filter(|e| e.is_some()).count()
     }

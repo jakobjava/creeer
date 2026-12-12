@@ -39,8 +39,15 @@ pub(super) struct NodeBond {
     pub(super) base_radius: f64,
 }
 
-/// A solid as it is drawn: encoded spec bytes, revision, sRGB colour, foliage seed.
-pub(super) type DrawnSolid = (Vec<u8>, u32, Option<[u8; 3]>, Option<u64>);
+/// A solid as it is drawn: encoded spec bytes, revision, sRGB colour, foliage
+/// seed, and the compound's other pieces as clients are told them.
+pub(super) type DrawnSolid = (
+    Vec<u8>,
+    u32,
+    Option<[u8; 3]>,
+    Option<u64>,
+    Vec<creeer_net::entity::SolidPiece>,
+);
 
 /// Server-owned runtime state for editable compound-convex solids.
 #[derive(Debug, Default)]
@@ -53,7 +60,20 @@ pub(super) struct Solids {
     /// the tag when a blow parts them).
     pub(super) stems: BTreeMap<EntityId, u64>,
     /// Node bonds joining branch solids to their stems, sorted by (stem, branch).
+    /// A bonded crown is one compound body: the stem piece is its root (its
+    /// solid id is the entity id) and each branch piece rides in the root's
+    /// frame at [`Solids::piece_pose`]; severing a bond splits the compound.
     pub(super) bonds: Vec<NodeBond>,
+    /// Non-root compound pieces by solid id: (root solid id, piece origin in
+    /// the root piece's frame (m), piece turn from its own frame). Root pieces
+    /// (every single solid, and each compound's stem) have no entry: their
+    /// root is themselves. A piece's world pose is its root's composed with
+    /// this pose (`piece_world_pose`).
+    pub(super) piece_pose: BTreeMap<EntityId, (EntityId, DVec3, DQuat)>,
+    /// Each compound root's body velocity and spin at the last severance tick
+    /// (m/s, rad/s): the acceleration the bond loads are judged from is their
+    /// change over a tick. Runtime only, never saved.
+    pub(super) prev_motion: BTreeMap<EntityId, (DVec3, DVec3)>,
     /// Branch solids' foliage: entity → the seed of the tree it grew from (its leaf
     /// material's tone). Fragments of a split inherit it; stems never carry one.
     pub(super) foliage: BTreeMap<EntityId, u64>,
@@ -67,7 +87,12 @@ pub(super) struct Solids {
 
 mod build;
 mod commit;
-pub(super) use build::{body_for_solid, encode_cut, encode_solid};
+mod commit_compound;
+mod compound;
+mod load;
+pub(super) use build::{
+    body_for_compound, body_for_solid, compound_mass, compound_pieces, encode_cut, encode_solid,
+};
 
 impl Solids {
     /// Drops far solids' recipe-cells caches (rule d; rebuilds on touch).
@@ -117,12 +142,42 @@ impl ServerWorld {
             .as_ref()
             .and_then(|d| d.colour(&solid.material));
         let foliage_seed = self.solids.foliage.get(&id).copied();
-        Some((encode_solid(solid), solid.revision, colour, foliage_seed))
+        let pieces = self.compound_drawn_pieces(id);
+        Some((encode_solid(solid), solid.revision, colour, foliage_seed, pieces))
     }
 
     /// `id`'s solid pith axis points (body-local), if it is a solid body.
     pub(crate) fn solid_pith(&self, id: EntityId) -> Option<Vec<DVec3>> {
         self.solids.bodies.get(&id).map(|s| s.pith.clone())
+    }
+
+    /// The compound pieces of root `id` as clients are told them: every
+    /// non-root piece's shape and its pose in the entity (body) frame —
+    /// origin at the compound centre of mass, axes the root piece's. Empty
+    /// for a single solid.
+    fn compound_drawn_pieces(&self, id: EntityId) -> Vec<creeer_net::entity::SolidPiece> {
+        let pieces = build::compound_pieces(&self.solids, id);
+        if pieces.len() < 2 {
+            return Vec::new();
+        }
+        let Some((_, centre, _)) = build::compound_mass(&self.solids, id, &pieces) else {
+            return Vec::new();
+        };
+        pieces
+            .iter()
+            .skip(1)
+            .filter_map(|(pid, pos, turn)| {
+                let solid = self.solids.bodies.get(pid)?;
+                Some(creeer_net::entity::SolidPiece {
+                    id: pid.0,
+                    spec: encode_solid(solid),
+                    revision: solid.revision,
+                    foliage_seed: self.solids.foliage.get(pid).copied(),
+                    local_pos: *pos - centre,
+                    local_turn: (*turn).normalize(),
+                })
+            })
+            .collect()
     }
 
     /// Whether stem `id` still carries bonded branches. The powered saw guards on this

@@ -40,6 +40,8 @@ pub enum Drawn {
         colour: Option<[u8; 3]>,
         /// Its tree's seed if a felled branch (foliage hangs on it, in its own material).
         foliage_seed: Option<u64>,
+        /// Its compound's other pieces (a bonded crown's branches), if any.
+        pieces: Vec<creeer_net::entity::SolidPiece>,
     },
 }
 
@@ -115,12 +117,13 @@ impl ServerWorld {
                 };
             }
         }
-        if let Some((spec, revision, colour, foliage_seed)) = self.solid_drawn(id) {
+        if let Some((spec, revision, colour, foliage_seed, pieces)) = self.solid_drawn(id) {
             return Drawn::Solid {
                 spec,
                 revision,
                 colour,
                 foliage_seed,
+                pieces,
             };
         }
         self.item_colour(id)

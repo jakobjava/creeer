@@ -54,12 +54,16 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
             revision,
             colour,
             foliage_seed,
+            pieces,
         } => {
             return Kind::Solid(creeer_net::entity::SolidEntity {
                 spec: spec.clone(),
                 revision: *revision,
-                matter: matter(body, joined, *colour),
+                // A compound is never client-predicted: its pieces move as one
+                // body the client does not simulate.
+                matter: matter(body, joined || !pieces.is_empty(), *colour),
                 foliage_seed: *foliage_seed,
+                pieces: pieces.clone(),
             });
         }
         Drawn::Thing | Drawn::Item { .. } => {}

@@ -106,6 +106,9 @@ impl ServerWorld {
             .map(|(id, spec)| (id, creeer_sim::solid::SolidBody::from_spec(spec)))
             .collect();
         this.migrate_saved_parts(legacy_parts, legacy_hinged);
+        // Bonded crowns come back as one compound body each (version 24's
+        // separate piece bodies merge here; version 25's are verified).
+        this.rebuild_compounds_after_load();
         for (id, items, woods) in save.built {
             (this.building.built).insert(EntityId(id), super::building::Built { items, woods });
         }
