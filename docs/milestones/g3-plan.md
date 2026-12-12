@@ -73,7 +73,9 @@ G3.0 (Pen & paper 2D drafting + site guides + measuring tape) → **the user pla
 
 - **No prebuilt parts, ever:** even gears are hand-carved; bellows are built from leather and wood. Mech parts are
   recognised from the made shape and material (measured at mount), never spawned as analytic parts in play.
-- **Long burns run in real time, always** (charcoal mound 1–3 days, bloomery 4–8 h): no catch-up speed-up.
+- **The game runs in real time** (charcoal mound 1–3 days, bloomery 4–8 h): no world-clock compression, no catch-up
+  while away. **Sleeping skips time:** while the player sleeps the world fast-forwards through the same physics
+  (coarser steps), so a burn really finishes overnight. The multiplayer rule (everyone asleep? a bed per player?) is open.
 - **A dedicated bench view** for close work on small parts; later the same seated view hosts CAD. Cuts stay ordinary
   contacts (law 7); only the camera and input change.
 - **First gear from one slab;** built-up pegged cog wheels come with the sawmill.
