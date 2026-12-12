@@ -12,7 +12,7 @@ use creeer_math::glam::{DVec2, DVec3};
 use creeer_sim::items::{Form, Item, Piece};
 
 /// A 150x50 mm spruce board, 2 m long, made a built member where it lies.
-fn board() -> (ServerWorld, EntityId, EntityId) {
+pub(super) fn board() -> (ServerWorld, EntityId, EntityId) {
     let mut w = world();
     let ada = w.avatar_of("ada");
     wait(&mut w, ada, 60);
@@ -50,7 +50,7 @@ fn axe_blow(w: &mut ServerWorld, ada: EntityId, id: EntityId) -> Option<f64> {
 
 /// The surface point and inward way at the board's mid-span, on its thin
 /// (depth) face: from the element chain and its section frame as they lie.
-fn mid_face(w: &ServerWorld, id: EntityId) -> (DVec3, DVec3) {
+pub(super) fn mid_face(w: &ServerWorld, id: EntityId) -> (DVec3, DVec3) {
     let i = w.index(id).expect("built");
     let s = &w.world.bodies[i].structure;
     let elements: Vec<usize> = (0..s.element_count())
@@ -75,7 +75,7 @@ fn mid_face(w: &ServerWorld, id: EntityId) -> (DVec3, DVec3) {
 }
 
 /// The mid element of `id` now (its chain's middle link).
-fn mid_element(w: &ServerWorld, id: EntityId) -> usize {
+pub(super) fn mid_element(w: &ServerWorld, id: EntityId) -> usize {
     let i = w.index(id).expect("built");
     let s = &w.world.bodies[i].structure;
     let elements: Vec<usize> = (0..s.element_count())
@@ -93,7 +93,7 @@ fn mid_element(w: &ServerWorld, id: EntityId) -> usize {
 }
 
 /// Bulk mass laid in the world (kg): what the chips a blow laid weigh.
-fn laid_bulk(w: &ServerWorld) -> f64 {
+pub(super) fn laid_bulk(w: &ServerWorld) -> f64 {
     w.items
         .laid
         .values()
@@ -106,7 +106,7 @@ fn laid_bulk(w: &ServerWorld) -> f64 {
 
 /// Total volume (m³) of `id`'s part solids (one part before a sever, its
 /// two sub-parts after: the partition conserves cells).
-fn total_volume(w: &ServerWorld, id: EntityId) -> f64 {
+pub(super) fn total_volume(w: &ServerWorld, id: EntityId) -> f64 {
     w.building
         .part_solids
         .get(&id)

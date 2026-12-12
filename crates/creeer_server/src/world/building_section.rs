@@ -241,6 +241,14 @@ mod tests {
         );
         assert!(rel(got.extent[0], want.extent[0]) < 1e-9);
         assert!(rel(got.extent[1], want.extent[1]) < 1e-9);
+        // Perimeter (the heat-exchange surface a section carries):
+        // the rectangle's 2 x (150 + 50) mm, every edge summed.
+        assert!(
+            rel(got.perimeter, want.perimeter) < 1e-9,
+            "perimeter {} vs {}",
+            got.perimeter,
+            want.perimeter
+        );
     }
 
     #[test]
@@ -296,6 +304,22 @@ mod tests {
             "plastic {} vs {}",
             got.plastic_modulus[0],
             want.plastic_modulus[0]
+        );
+        // Perimeter: every polygon edge once (the 20-gon outline the
+        // stem slice carries), summed here by a plain modulo walk.
+        let perimeter: f64 = cs
+            .polygons
+            .iter()
+            .map(|poly| {
+                (0..poly.len())
+                    .map(|k| poly[k].distance(poly[(k + 1) % poly.len()]))
+                    .sum::<f64>()
+            })
+            .sum();
+        assert!(
+            rel(got.perimeter, perimeter) < 1e-9,
+            "perimeter {} vs outline {perimeter}",
+            got.perimeter
         );
     }
 }

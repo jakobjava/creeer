@@ -245,6 +245,8 @@ mod boot;
 mod building;
 mod building_cut;
 #[cfg(test)]
+mod building_cut_review_tests;
+#[cfg(test)]
 mod building_cut_tests;
 mod building_part_solid;
 mod building_parts;
