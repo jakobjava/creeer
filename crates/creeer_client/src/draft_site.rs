@@ -1,7 +1,9 @@
 //! Site staking, Litematica-style 3D chalk guides, and sheet cycling (G3.0, ADR-0044).
 
+mod draw;
+
 use crate::bindings::{Action, Bindings};
-use crate::draft_snap::slot_filled_in;
+use crate::draft_snap_geom::slot_filled_in;
 use crate::draft_ui::DraftPad;
 use crate::measure::MeasureTape;
 use creeer_building::draft::WorldSlot;
@@ -12,6 +14,7 @@ use creeer_server::client::Connection;
 use creeer_ui::egui;
 use creeer_ui::paint::{self, Row};
 use creeer_ui::theme::{BODY, TEXT};
+use draw::{draw_origin_axes, draw_slot_wireframe};
 use std::f64::consts::PI;
 
 const STAKE_REACH: f64 = 14.0;
@@ -51,7 +54,24 @@ pub struct Drafting {
     /// steered/turned away past the release, so converging into the slot never drops the
     /// guide (`draft_snap::snap_hold`).
     pub engaged: Option<(usize, usize)>,
+    /// Which end the engaged part was brought from for its overhang flush (+1 = flush at
+    /// the slot start, -1 = at its end, 0 = no overhang chosen): remembered at capture, as
+    /// a jig seat does not change its mind mid-travel — rederiving it from the guided
+    /// centre each frame flipped the target by the full overhang (`draft_snap`).
+    pub engaged_flush_sign: f64,
+    /// The pad revision the engagement was captured at: a Folio edit that renumbers
+    /// members renames this slot, so the engagement is released when it no longer matches.
+    pub engaged_revision: u64,
+    /// World slots built for one `(revision, origin, sheet filter)`, shared between
+    /// the per-frame draw and the jig (`draft_slots`): rebuilding them (and cloning
+    /// every part name) several times a frame was pure waste on a large folio.
+    pub(crate) slots_cache: SlotsCache,
 }
+
+/// The world-slot cache's key and value: `(folio revision, stake origin, sheet
+/// filter)` and the slots built for it, shared between draw and jig.
+type SlotsCache =
+    std::cell::RefCell<Option<(u64, Frame64, Option<usize>, std::sync::Arc<Vec<WorldSlot>>)>>;
 
 impl Drafting {
     /// Handles G3.0 drafting/staking/measuring actions (`bindings.rs`). Returns whether handled.
@@ -112,7 +132,7 @@ impl Drafting {
         self.staked = None;
         self.staking = false;
         self.reset_stake_controls();
-        self.engaged = None;
+        self.clear_engaged();
         self.highlighted = None;
     }
 
@@ -191,6 +211,11 @@ impl Drafting {
     /// Updates staking preview and measuring tape each frame.
     pub fn update(&mut self, camera: &Camera, connection: &Connection) {
         self.highlighted = None;
+        // A Folio edit since capture renumbers the raw member indices the engagement
+        // holds: release it rather than guiding into the neighbouring member.
+        if self.engaged.is_some() && self.engaged_revision != self.pad.revision() {
+            self.clear_engaged();
+        }
         if self.pad.request_stake {
             self.pad.request_stake = false;
             if !self.staking {
@@ -241,38 +266,31 @@ impl Drafting {
         ))
     }
 
-    /// Currently visible 3D [`WorldSlot`]s from the staked Folio.
-    pub fn visible_slots(&self) -> Vec<WorldSlot> {
-        let Some(staked) = &self.staked else {
-            return Vec::new();
-        };
-        let sheet = staked
-            .active_sheet
-            .filter(|&i| i < self.pad.folio.sheets.len());
-        self.pad.folio.world_slots(staked.origin, sheet)
-    }
-
     /// Draws staked (or previewed) chalk-white / charcoal-ink site guides and measuring tape.
     pub fn draw_world(&self, lines: &mut DebugLines, connection: &Connection) {
         if let Some(origin) = self.stake_preview.filter(|_| self.staking) {
-            let slots = self.pad.folio.world_slots(origin, None);
+            let slots = self.cached_slots(origin, None);
             draw_origin_axes(lines, origin);
-            for slot in &slots {
+            for slot in slots.iter() {
                 draw_slot_wireframe(lines, slot, [0.95, 0.92, 0.72, 0.85]);
             }
         } else if let Some(staked) = &self.staked {
             draw_origin_axes(lines, staked.origin);
             let poses = connection.poses();
-            for slot in self.visible_slots() {
+            let sheet = staked
+                .active_sheet
+                .filter(|&i| i < self.pad.folio.sheets.len());
+            let slots = self.cached_slots(staked.origin, sheet);
+            for slot in slots.iter() {
                 let id = (slot.sheet, slot.member);
                 let color = if self.highlighted == Some(id) || self.engaged == Some(id) {
                     [0.98, 0.88, 0.42, 1.0]
-                } else if slot_filled_in(&slot, &connection.kinds, &poses, None) {
+                } else if slot_filled_in(slot, &connection.kinds, &poses, None) {
                     [0.42, 0.78, 0.48, 0.45]
                 } else {
                     [0.93, 0.92, 0.88, 0.78]
                 };
-                draw_slot_wireframe(lines, &slot, color);
+                draw_slot_wireframe(lines, slot, color);
             }
         }
         self.measure.draw(lines);
@@ -343,46 +361,6 @@ impl Drafting {
         let y = if below_hint { 100.0 } else { 48.0 };
         let top = ctx.content_rect().center_top() + egui::vec2(0.0, y);
         paint::strip(&painter, top, &built);
-    }
-}
-
-fn draw_origin_axes(lines: &mut DebugLines, origin: Frame64) {
-    let p = origin.position;
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::X * 0.35,
-        [0.85, 0.32, 0.28, 0.9],
-    );
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::Y * 0.35,
-        [0.32, 0.78, 0.38, 0.9],
-    );
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::Z * 0.35,
-        [0.30, 0.55, 0.90, 0.9],
-    );
-}
-
-fn draw_slot_wireframe(lines: &mut DebugLines, slot: &WorldSlot, color: [f32; 4]) {
-    let c = slot.corners();
-    const EDGES: [(usize, usize); 12] = [
-        (0, 1),
-        (1, 2),
-        (2, 3),
-        (3, 0),
-        (4, 5),
-        (5, 6),
-        (6, 7),
-        (7, 4),
-        (0, 4),
-        (1, 5),
-        (2, 6),
-        (3, 7),
-    ];
-    for (a, b) in EDGES {
-        lines.line(c[a], c[b], color);
     }
 }
 

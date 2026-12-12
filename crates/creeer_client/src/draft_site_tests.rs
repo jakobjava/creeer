@@ -332,3 +332,27 @@ fn a_stake_aimed_at_a_body_rests_on_the_ground_below_it() {
         "the stake origin lies on the ground surface, density {density}"
     );
 }
+
+#[test]
+fn world_slots_are_cached_against_the_folio_revision() {
+    let mut drafting = Drafting::default();
+    let origin = creeer_math::Frame64::IDENTITY;
+    let first = drafting.cached_slots(origin, Some(0));
+    let second = drafting.cached_slots(origin, Some(0));
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &second),
+        "same revision and origin: the built slots are reused, not rebuilt"
+    );
+    // A folio mutation (revision bump) rebuilds.
+    drafting.pad.push_undo();
+    let third = drafting.cached_slots(origin, Some(0));
+    assert!(!std::sync::Arc::ptr_eq(&first, &third));
+    // A different stake origin rebuilds too.
+    let moved = creeer_math::Frame64::new(
+        creeer_math::glam::DVec3::new(5.0, 0.0, 0.0),
+        creeer_math::glam::DQuat::IDENTITY,
+    );
+    let fourth = drafting.cached_slots(moved, Some(0));
+    assert!(!std::sync::Arc::ptr_eq(&third, &fourth));
+    assert_eq!(fourth.len(), first.len());
+}

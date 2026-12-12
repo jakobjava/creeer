@@ -1,5 +1,6 @@
 //! 2D drafting snaps, geometry hit-testing, and part cross-section presets (ADR-0044).
 
+use super::DraftPad;
 use creeer_building::draft::{CrossRef, Guide, PlannedMember, Sheet};
 use std::f64::consts::PI;
 
@@ -106,11 +107,13 @@ pub const PRESETS: &[PartPreset] = &[
 
 /// Resolves a raw 2D cursor position `raw` (meters) using `snap`, `sheet`, `cross_refs`, optional
 /// `anchor` (first click of a segment), and pixel-scaled `radius` (meters).
+#[allow(clippy::too_many_arguments)]
 pub fn snap_point(
     raw: [f64; 2],
     anchor: Option<[f64; 2]>,
     sheet: &Sheet,
     cross_refs: &[CrossRef],
+    intersections: &[[f64; 2]],
     snap: SnapSettings,
     radius: f64,
     typed_len: Option<f64>,
@@ -147,8 +150,8 @@ pub fn snap_point(
                 Guide::Circle { centre, .. } => try_pt(centre, SnapKind::Endpoint),
             }
         }
-        for pt in segment_intersections(sheet) {
-            try_pt(pt, SnapKind::Intersection);
+        for pt in intersections {
+            try_pt(*pt, SnapKind::Intersection);
         }
     }
 
@@ -179,7 +182,14 @@ pub fn snap_point(
         }
     }
 
-    if let (Some(a), Some(len)) = (anchor, typed_len.filter(|&l| l > 0.01)) {
+    // A typed exact length is a person's number for a timber: finite and within a
+    // building's reach (10 mm ..= 100 m). Rust's parser accepts `inf`, which the old
+    // `l > 0.01` test passed straight into infinite member endpoints that could
+    // then never be erased by hand.
+    if let (Some(a), Some(len)) = (
+        anchor,
+        typed_len.filter(|&l| l.is_finite() && (0.01..=100.0).contains(&l)),
+    ) {
         let du = pt[0] - a[0];
         let dv = pt[1] - a[1];
         let d = creeer_math::det::hypot(du, dv);
@@ -193,6 +203,46 @@ pub fn snap_point(
     (pt, kind)
 }
 
+/// The pad's revision-keyed snap caches: segment intersections are O(n²) to compute
+/// and cross-references rescan every sheet, so recomputing them on every hover frame
+/// froze the pad long before the physics on a large folio. Both are rebuilt only
+/// when the folio revision (bumped by every mutation) or the active sheet changes.
+#[derive(Debug, Default)]
+pub(crate) struct PadCache {
+    intersections_key: Option<(u64, usize)>,
+    intersections: Vec<[f64; 2]>,
+    cross_refs_key: Option<(u64, usize)>,
+    cross_refs: Vec<CrossRef>,
+}
+
+impl DraftPad {
+    /// The cached `(cross_refs, intersections)` for the active sheet at the current
+    /// folio revision, rebuilt only on a mutation or sheet change. Returned by
+    /// value (a copy of the cached vectors): the O(n) copy per frame is nothing
+    /// against the O(n²) intersection recompute it replaces, and owning the
+    /// result lets the canvas keep drawing while the pad mutates underneath.
+    pub(super) fn snap_cache(&mut self) -> (Vec<CrossRef>, Vec<[f64; 2]>) {
+        self.clamp_sheet();
+        let key = (self.revision, self.active_sheet);
+        if self.cache.cross_refs_key != Some(key) {
+            self.cache.cross_refs = self.folio.cross_references(self.active_sheet);
+            self.cache.cross_refs_key = Some(key);
+        }
+        if self.cache.intersections_key != Some(key) {
+            self.cache.intersections = self
+                .folio
+                .sheets
+                .get(self.active_sheet)
+                .map_or_else(Vec::new, segment_intersections);
+            self.cache.intersections_key = Some(key);
+        }
+        (
+            self.cache.cross_refs.clone(),
+            self.cache.intersections.clone(),
+        )
+    }
+}
+
 /// Finds the member closest to `pt` within `tol` (meters) plus half its drawn width.
 pub fn hit_member(sheet: &Sheet, pt: [f64; 2], tol: f64) -> Option<usize> {
     sheet
@@ -201,7 +251,11 @@ pub fn hit_member(sheet: &Sheet, pt: [f64; 2], tol: f64) -> Option<usize> {
         .enumerate()
         .filter_map(|(i, m)| {
             let d = point_to_segment(pt, m.start, m.end);
-            let limit = 0.5 * m.width + tol;
+            // The drawn width's magnitude: a loaded drawing from before load
+            // validation could carry a negative width, and the eraser must still
+            // be able to find (and remove) such a member — a stroke the hand
+            // cannot hit is a stroke it can never take back.
+            let limit = 0.5 * m.width.abs() + tol;
             (d <= limit).then_some((i, d))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -314,56 +368,5 @@ pub fn ring_members(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use creeer_building::draft::SheetPlane;
-
-    #[test]
-    fn snap_prioritises_endpoints_and_angles() {
-        let mut sheet = Sheet::new("Test", SheetPlane::Side, 0.0);
-        sheet.members.push(PlannedMember {
-            start: [0.0, 0.0],
-            end: [2.0, 0.0],
-            width: 0.15,
-            thickness: 0.075,
-            part_name: None,
-            on_edge: true,
-        });
-        let (pt, kind) = snap_point(
-            [1.98, 0.02],
-            None,
-            &sheet,
-            &[],
-            SnapSettings::default(),
-            0.08,
-            None,
-        );
-        assert_eq!(kind, SnapKind::Endpoint);
-        assert!(dist(pt, [2.0, 0.0]) < 1e-9);
-
-        let (pt2, kind2) = snap_point(
-            [1.0, 0.95],
-            Some([0.0, 0.0]),
-            &sheet,
-            &[],
-            SnapSettings::default(),
-            0.08,
-            Some(2.0),
-        );
-        assert_eq!(kind2, SnapKind::Angle);
-        assert!((dist(pt2, [0.0, 0.0]) - 2.0).abs() < 1e-6);
-        assert!((pt2[0] - pt2[1]).abs() < 1e-6);
-    }
-
-    #[test]
-    fn ring_members_builds_closed_polygon_with_requested_subdivisions() {
-        let ring = ring_members([1.0, 2.0], 1.5, 0.0, 12, PRESETS[0], true);
-        assert_eq!(ring.len(), 12);
-        let chord = 2.0 * 1.5 * creeer_math::det::sin(PI / 12.0);
-        for (i, m) in ring.iter().enumerate() {
-            assert!((m.length() - chord).abs() < 1e-9);
-            let next = &ring[(i + 1) % 12];
-            assert!(dist(m.end, next.start) < 1e-9);
-        }
-    }
-}
+#[path = "tools_tests.rs"]
+mod tests;

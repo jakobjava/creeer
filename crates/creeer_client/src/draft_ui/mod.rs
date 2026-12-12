@@ -4,13 +4,14 @@ mod bars;
 mod canvas;
 mod draw;
 mod radial_draw;
+mod save;
 #[cfg(test)]
 mod tests;
 pub mod tools;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
 use creeer_building::radial_pattern::RadialPattern;
 use creeer_ui::egui;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tools::{DraftTool, PRESETS, SnapSettings};
 /// Directory where user-saved Folios are stored as RON files.
 const DRAWINGS_DIR: &str = "drawings";
@@ -47,6 +48,11 @@ pub struct DraftPad {
     pub(super) slip: Option<Slip>,
     pub(super) undo: Vec<Folio>,
     pub(super) redo: Vec<Folio>,
+    /// Bumped by every Folio mutation (edit, undo/redo, load): engaged slot ids are raw
+    /// sheet/member indices, so a changed revision means they may denote a neighbour now
+    /// and the engagement must be released (`draft_snap`); the pad's caches key on it too.
+    pub(super) revision: u64,
+    pub(super) cache: tools::PadCache,
     pub(super) status: Option<String>,
     pub(super) saved_names: Vec<String>,
     /// Index of the active sheet's working radial-symmetry pattern
@@ -80,6 +86,8 @@ impl Default for DraftPad {
             slip: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            revision: 0,
+            cache: tools::PadCache::default(),
             status: None,
             saved_names: Vec::new(),
             pattern_idx: 0,
@@ -92,18 +100,28 @@ impl Default for DraftPad {
     }
 }
 impl DraftPad {
-    /// Records the current Folio on the undo stack before mutating it.
+    /// The Folio's mutation counter (see the `revision` field): anything keyed by raw
+    /// sheet/member indices compares against this before trusting them.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Records the current Folio on the undo stack before mutating it (clearing redo
+    /// and bumping the revision: the one path every Folio mutation takes, so caches
+    /// and engagements never outlive an edit).
     pub(super) fn push_undo(&mut self) {
         self.undo.push(self.folio.clone());
         if self.undo.len() > 64 {
             self.undo.remove(0);
         }
         self.redo.clear();
+        self.revision = self.revision.wrapping_add(1);
     }
     pub(super) fn do_undo(&mut self) {
         if let Some(prev) = self.undo.pop() {
             self.redo.push(self.folio.clone());
             self.folio = prev;
+            self.revision = self.revision.wrapping_add(1);
             self.clamp_sheet();
             self.selected = None;
             self.drag_start = None;
@@ -113,11 +131,13 @@ impl DraftPad {
         if let Some(next) = self.redo.pop() {
             self.undo.push(self.folio.clone());
             self.folio = next;
+            self.revision = self.revision.wrapping_add(1);
             self.clamp_sheet();
             self.selected = None;
             self.drag_start = None;
         }
     }
+
     /// The active sheet's working pattern, if it has one yet.
     pub(super) fn pattern(&self) -> Option<&RadialPattern> {
         let sheet = self.folio.sheets.get(self.active_sheet)?;
@@ -263,27 +283,6 @@ impl DraftPad {
         names.sort();
         self.saved_names = names;
     }
-    pub(super) fn save_folio(&mut self) {
-        let safe = sanitise_name(&self.folio.name);
-        if safe.is_empty() {
-            self.status = Some("Give the Folio a name first".into());
-            return;
-        }
-        let dir = Path::new(DRAWINGS_DIR);
-        let path: PathBuf = dir.join(format!("{safe}.ron"));
-        let res = self.folio.to_ron().and_then(|text| {
-            std::fs::create_dir_all(dir)
-                .and_then(|()| std::fs::write(&path, text))
-                .map_err(|e| e.to_string())
-        });
-        match res {
-            Ok(()) => {
-                self.status = Some(format!("Saved {}", path.display()));
-                self.refresh_saved();
-            }
-            Err(e) => self.status = Some(format!("Save failed: {e}")),
-        }
-    }
     pub(super) fn load_folio(&mut self, name: &str) {
         let path = Path::new(DRAWINGS_DIR).join(format!("{name}.ron"));
         match std::fs::read_to_string(&path)
@@ -372,16 +371,4 @@ impl DraftPad {
             });
         self.draw_slip(ctx, slip_anchor);
     }
-}
-fn sanitise_name(name: &str) -> String {
-    name.trim()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }

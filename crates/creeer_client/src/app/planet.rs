@@ -155,6 +155,11 @@ impl Running {
             self.fly.speed = base * planet.altitude(self.camera.position).max(2.0) / 10.0;
             self.fly.update(&mut self.camera, dt);
             self.fly.speed = base;
+            // The stake preview (and measuring tape) refresh in fly mode too, as in
+            // walking: pinning must never use a preview frozen before the toggle.
+            planet
+                .draft
+                .update(&self.camera, &planet.session.connection);
             planet.session.update(dt, (DVec3::ZERO, false, DVec3::ZERO));
             planet.constrain_camera(&mut self.camera);
         }

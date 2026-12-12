@@ -69,7 +69,7 @@ fn a_solids_bounds_are_decoded_once() {
     });
     assert_eq!(solid_bounds_decodes(key), 0, "this spec was never decoded");
     for _ in 0..10 {
-        let (centre, _axis, len) = guide_shape(&kind).expect("a solid has a guide shape");
+        let (centre, _half, _axis, len) = guide_shape(&kind).expect("a solid has a guide shape");
         assert!((centre - DVec3::ZERO).length() < 1e-9);
         assert!((len - 2.0 * 0.234_567).abs() < 1e-9);
     }

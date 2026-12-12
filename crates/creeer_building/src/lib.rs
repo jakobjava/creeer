@@ -5,9 +5,13 @@ pub mod assembly;
 #[cfg(test)]
 mod assembly_tests;
 pub mod draft;
+mod draft_cross;
 mod draft_starters;
 #[cfg(test)]
 mod draft_tests;
+#[cfg(test)]
+mod draft_tests2;
+mod draft_validate;
 #[cfg(test)]
 mod faces_tests;
 pub mod fasteners;

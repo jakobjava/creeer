@@ -9,7 +9,7 @@ use super::tools::{
     DraftTool, PRESETS, SnapKind, dist, hit_guide, hit_member, ring_members, snap_point,
 };
 use super::{DraftPad, Selection};
-use creeer_building::draft::{Guide, PlannedMember};
+use creeer_building::draft::{Guide, MAX_GUIDES_PER_SHEET, MAX_MEMBERS_PER_SHEET, PlannedMember};
 use creeer_ui::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 /// Draws the clean white paper drawing area (no CAD window chrome, no Desmos axes).
@@ -43,7 +43,10 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
     }
 
     draw_grid(&painter, paper, pad.pan, pad.zoom);
-    let cross_refs = pad.folio.cross_references(pad.active_sheet);
+    // Revision-cached: recomputing cross-refs and segment intersections on every
+    // hover frame is O(n²) per frame on a large sheet (the pad froze long before
+    // the physics); both rebuild only on a folio mutation.
+    let (cross_refs, intersections) = pad.snap_cache();
     draw_cross_refs(&painter, paper, pad.pan, pad.zoom, &cross_refs);
 
     let raw_hover = response
@@ -97,6 +100,7 @@ pub(super) fn draw_canvas(pad: &mut DraftPad, ui: &mut egui::Ui, size: Vec2) {
             pad.drag_start,
             sheet,
             &cross_refs,
+            &intersections,
             pad.snap,
             snap_radius,
             typed_len,
@@ -154,7 +158,7 @@ fn erase_at(pad: &mut DraftPad, raw: [f64; 2], tol: f64) {
     }
 }
 
-fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {
+pub(super) fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {
     match pad.tool {
         DraftTool::Carve => pad.carve_click(pt),
         DraftTool::Select => {
@@ -172,7 +176,31 @@ fn handle_left_click(pad: &mut DraftPad, pt: [f64; 2]) {
                 }
                 Some(a) => {
                     let r = dist(a, pt);
-                    if r > 0.01 {
+                    // The same caps a loaded folio is validated against, so drawing
+                    // cannot grow a sheet the loader would later refuse (and the
+                    // pad would freeze on) — refused with a status, stroke ended.
+                    let full = match pad.tool {
+                        DraftTool::Ring => {
+                            pad.folio.sheets[pad.active_sheet].members.len() + pad.ring_sides
+                                > MAX_MEMBERS_PER_SHEET
+                        }
+                        DraftTool::Line | DraftTool::Circle => {
+                            pad.folio.sheets[pad.active_sheet].guides.len() >= MAX_GUIDES_PER_SHEET
+                        }
+                        DraftTool::Member | DraftTool::Select | DraftTool::Carve => {
+                            pad.folio.sheets[pad.active_sheet].members.len()
+                                >= MAX_MEMBERS_PER_SHEET
+                        }
+                    };
+                    if full {
+                        pad.status = Some(format!(
+                            "Sheet is full ({MAX_MEMBERS_PER_SHEET} members / {MAX_GUIDES_PER_SHEET} guides per sheet)"
+                        ));
+                        pad.drag_start = None;
+                        pad.typed_len.clear();
+                        return;
+                    }
+                    if r.is_finite() && r > 0.01 {
                         pad.push_undo();
                         let preset = PRESETS[pad.preset.min(PRESETS.len() - 1)];
                         let sheet = &mut pad.folio.sheets[pad.active_sheet];

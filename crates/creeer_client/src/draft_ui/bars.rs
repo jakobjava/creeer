@@ -220,24 +220,45 @@ impl DraftPad {
     }
 
     fn slip_page(&mut self, ui: &mut egui::Ui) {
-        let sheet = &mut self.folio.sheets[self.active_sheet];
+        // Widgets edit locals; a change goes through the undoable setters, so a
+        // plane change (which reinterprets every member) is one undo step and
+        // clears redo like every other edit.
+        let idx = self.active_sheet;
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        let (mut name, mut plane, mut offset) = (sheet.name.clone(), sheet.plane, sheet.offset);
         ui.horizontal(|ui| {
             ui.label("Name:");
-            ui.add(egui::TextEdit::singleline(&mut sheet.name).desired_width(130.0));
-        });
-        ui.horizontal(|ui| {
-            for plane in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
-                ui.selectable_value(&mut sheet.plane, plane, plane.label());
+            if ui
+                .add(egui::TextEdit::singleline(&mut name).desired_width(130.0))
+                .changed()
+            {
+                self.set_sheet_name(idx, name.clone());
             }
         });
-        let (_, _, off_label) = sheet.plane.axes_labels();
+        ui.horizontal(|ui| {
+            let mut changed = false;
+            for p in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
+                changed |= ui.selectable_value(&mut plane, p, p.label()).changed();
+            }
+            if changed {
+                self.set_sheet_plane(idx, plane);
+            }
+        });
+        let (_, _, off_label) = plane.axes_labels();
         ui.horizontal(|ui| {
             ui.label(format!("{off_label}:"));
-            ui.add(
-                egui::DragValue::new(&mut sheet.offset)
-                    .speed(0.05)
-                    .fixed_decimals(2),
-            );
+            if ui
+                .add(
+                    egui::DragValue::new(&mut offset)
+                        .speed(0.05)
+                        .fixed_decimals(2),
+                )
+                .changed()
+            {
+                self.set_sheet_offset(idx, offset);
+            }
         });
         ui.horizontal(|ui| {
             if ui.button("Trace Copy").clicked() {
@@ -267,7 +288,13 @@ impl DraftPad {
     fn slip_folio(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("Folio:");
-            ui.add(egui::TextEdit::singleline(&mut self.folio.name).desired_width(130.0));
+            let mut name = self.folio.name.clone();
+            if ui
+                .add(egui::TextEdit::singleline(&mut name).desired_width(130.0))
+                .changed()
+            {
+                self.set_folio_name(name.clone());
+            }
             if ui.button("Save").clicked() {
                 self.save_folio();
             }
@@ -303,4 +330,59 @@ impl DraftPad {
 fn ink_link(ui: &mut egui::Ui, label: &str, color: Color32) -> bool {
     ui.add(egui::Button::new(RichText::new(label).color(color)).frame(false))
         .clicked()
+}
+
+impl DraftPad {
+    /// Renames a sheet as one undo step (clearing redo): every Folio mutation takes
+    /// this path, so a Page-slip edit is undoable like a drawn member and never
+    /// leaves a stale redo armed to overwrite it (the slip widgets once wrote the
+    /// sheet fields directly, bypassing the undo stack entirely).
+    pub(super) fn set_sheet_name(&mut self, idx: usize, name: String) {
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.name == name {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].name = name;
+    }
+
+    /// Changes a sheet's plane as one undo step: its members' `(u, v)` are
+    /// reinterpreted on the new plane, so the change must be reversible whole.
+    pub(super) fn set_sheet_plane(&mut self, idx: usize, plane: SheetPlane) {
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.plane == plane {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].plane = plane;
+    }
+
+    /// Moves a sheet's plane offset (m) as one undo step; a non-finite offset is
+    /// refused (it would stake the sheet at infinity).
+    pub(super) fn set_sheet_offset(&mut self, idx: usize, offset: f64) {
+        if !offset.is_finite() {
+            return;
+        }
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.offset.total_cmp(&offset) == std::cmp::Ordering::Equal {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].offset = offset;
+    }
+
+    /// Renames the Folio as one undo step (clearing redo, like every edit).
+    pub(super) fn set_folio_name(&mut self, name: String) {
+        if self.folio.name == name {
+            return;
+        }
+        self.push_undo();
+        self.folio.name = name;
+    }
 }
