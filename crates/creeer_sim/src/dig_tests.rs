@@ -1,6 +1,6 @@
 use super::*;
 use crate::strike;
-use crate::tools::Tool;
+use crate::tools::Recipe;
 use creeer_data::Data;
 use creeer_terrain::geology::rocks::RockTable;
 
@@ -25,8 +25,13 @@ fn ground(rocks: &RockTable, name: &str) -> (f64, f64, bool) {
 
 /// The catalogue's pickaxe's blow: its energy into ground that does not give (J).
 fn pick_blow() -> f64 {
-    let tools = Tool::all(&Data::base()).expect("tools");
-    let s = strike::swing(&tools[0]);
+    let tools = Recipe::all(&Data::base()).expect("tools");
+    let s = strike::swing_of(
+        tools[0].mass,
+        tools[0].gyration,
+        tools[0].carry,
+        tools[0].strike,
+    );
     0.5 * s.mass * s.speed * s.speed
 }
 
@@ -40,6 +45,36 @@ fn every_rock_has_a_strength_and_its_minerals_a_hardness() {
         let e = excavation_energy(r.strength, r.density, G);
         assert!(e > 1e3 && e < 5e8, "{}: {e} J/m³", r.name);
     }
+}
+
+/// The G3.2 S0 ore rocks (docs/research/g3-metal-casting.md §4 S0): an oxide
+/// copper rock graded in malachite/cuprite (the crucible loop's ore; the
+/// sulphide porphyry stays for a later milestone) and a tin vein rock graded
+/// in cassiterite, each at a deposit-average grade a player can work with.
+#[test]
+fn the_g32_ore_rocks_carry_workable_grades() {
+    let rocks = rocks();
+    let grade = |rock: &str, element: &str| {
+        rocks.element_fraction(
+            rocks.rock(rock).expect(rock),
+            creeer_materials::elements::atomic_number(element).expect(element),
+        )
+    };
+    let cu = grade("oxide copper ore", "Cu");
+    assert!((0.01..0.04).contains(&cu), "oxide Cu {cu}");
+    let sn = grade("tin vein ore", "Sn");
+    assert!((0.005..0.012).contains(&sn), "vein Sn {sn}");
+    for name in ["oxide copper ore", "tin vein ore"] {
+        let r = &rocks.rocks[usize::from(rocks.rock(name).expect(name))];
+        assert!(r.ore, "{name} is an ore");
+        assert!(!r.graded.is_empty(), "{name} grades its ore minerals");
+        assert!(r.breaks.is_some(), "{name} is a solid rock");
+    }
+    // Cuprite, the oxide zone's other copper mineral, is in the pack.
+    assert!(
+        rocks.minerals.iter().any(|m| m.name == "cuprite"),
+        "cuprite mineral"
+    );
 }
 
 #[test]

@@ -14,6 +14,7 @@ pub mod aero;
 #[cfg(test)]
 mod aero_tests;
 pub mod ageing;
+pub mod bench_top;
 pub mod carry;
 pub mod character;
 pub mod content;

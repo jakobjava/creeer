@@ -60,8 +60,7 @@ fn client_messages_read_back() {
         Command::Frame(DVec3::new(0.5, 0.25, 0.125)),
         Command::Powerhouse(DVec3::new(4.0, -2.5, 1e5)),
         Command::Look { skin: 9, hair: 0 },
-        Command::Wield { tool: Some(3) },
-        Command::Wield { tool: None },
+        Command::HandTool { tool: 3 },
         Command::Strike {
             target: Target {
                 body: Some(EntityId(42)),
@@ -113,6 +112,15 @@ fn client_messages_read_back() {
             loose: 1 << 50,
             pocket: true,
         },
+        Command::Stance { target, on: true },
+        Command::Stance {
+            target: Target {
+                body: None,
+                at: DVec3::ZERO,
+                seen: 3.5,
+            },
+            on: false,
+        },
     ] {
         back(&ClientMessage::Command(command));
     }
@@ -163,7 +171,6 @@ fn server_messages_read_back() {
                 outfit: vec!["base_layer".into(), "boots".into()],
             },
             fallen: true,
-            wields: None,
             carries: Some(Carried::new(
                 EntityId(9),
                 DVec3::new(0.2, -1.3, 0.05),
@@ -179,7 +186,6 @@ fn server_messages_read_back() {
                 outfit: vec![],
             },
             fallen: false,
-            wields: Some(2),
             carries: Some(Carried::new(
                 EntityId(1 << 20),
                 DVec3::new(0.0, 0.3, 1.4),
@@ -272,6 +278,15 @@ fn server_messages_read_back() {
             boxes: Some(vec![Some(([0.075, 0.025], DVec3::Y)), None]),
         },
     ));
+    back(&ServerMessage::Stance(Some(StanceView {
+        body: EntityId(9),
+        point: DVec3::new(0.25, 0.9, -1.0),
+        up: DVec3::Y,
+        tangent: DVec3::X,
+        span_min: -0.4,
+        span_max: 0.4,
+    })));
+    back(&ServerMessage::Stance(None));
     back(&ServerMessage::Snapshot(vec![1, 2, 3]));
     back(&ServerMessage::Machines(vec![
         MachineView {

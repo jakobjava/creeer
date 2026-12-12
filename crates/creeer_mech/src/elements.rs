@@ -11,7 +11,7 @@ const NONE: (Node, f64) = (HOUSING, 0.0);
 
 /// Which way power flows through a transmission (its losses applied that way).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Flow {
+pub enum Flow {
     Forward,
     Backward,
     /// Neither way consistently within a step: what it carries is about nothing, and so is

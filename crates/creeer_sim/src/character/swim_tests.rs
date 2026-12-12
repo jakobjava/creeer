@@ -43,6 +43,7 @@ fn swim(
             *c,
             Intent::walk(act.0, act.1),
             (*up, water),
+            0.0,
             &mut reactions,
         );
         around.push(world);

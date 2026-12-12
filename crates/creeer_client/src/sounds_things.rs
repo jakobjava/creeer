@@ -15,13 +15,13 @@ use creeer_server::Connection;
 use creeer_terrain::Terrain;
 use std::f64::consts::PI;
 
-/// What sounds need of the packs besides the sound data: each tree species' wood, each
-/// fastener's material and size, the tools.
+/// What sounds need of the packs besides the sound data: each tree species' wood and each
+/// fastener's material and size. (A tool's swing and head come from the swing captured
+/// when it began, never from a catalogue, W3-4.)
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
     woods: Vec<String>,
     fasteners: Vec<(String, String, f64, f64)>,
-    tools: Vec<creeer_sim::tools::Tool>,
 }
 
 impl Extra {
@@ -41,12 +41,7 @@ impl Extra {
                 F::Lashing { .. } => None,
             })
             .collect();
-        let tools = creeer_sim::tools::Tool::all(data).unwrap_or_default();
-        Self {
-            woods,
-            fasteners,
-            tools,
-        }
+        Self { woods, fasteners }
     }
 }
 
@@ -295,13 +290,6 @@ pub fn underfoot<'l>(
         return None;
     }
     nearest(lib, extra, h.connection, at - up * 0.1, None)
-}
-
-/// Tool `index` of the packs' table, and its swing, as the sounds need them.
-impl Extra {
-    pub fn tool(&self, index: u8) -> Option<&creeer_sim::tools::Tool> {
-        self.tools.get(usize::from(index))
-    }
 }
 
 /// What a swing's blow struck: its captured swing, head mass (kg), where, body or member.

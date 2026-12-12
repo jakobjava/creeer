@@ -310,3 +310,45 @@ fn split_and_flaked_faces_carry_their_tags() {
         "untouched stone stays Natural beside the scar"
     );
 }
+
+/// LAWS 3/4 (W3-5): a lump solid is the same matter as the lump piece it
+/// was promoted from. A piece `Lump { size }` is an ellipsoid, volume
+/// (π/6)·size.x·size.y·size.z; the solid's cells over the same half
+/// extents must measure that volume (not the bounding box's), for a
+/// blocky lump, a thin flake and a rod-like lump alike — promotion
+/// creates no mass, at the piece's own bounds.
+#[test]
+fn lump_solid_volume_is_the_ellipsoid_piece_volume() {
+    for size in [
+        DVec3::new(0.14, 0.10, 0.06),
+        DVec3::new(0.05, 0.04, 0.01),
+        DVec3::new(0.20, 0.20, 0.20),
+        DVec3::new(0.30, 0.05, 0.05),
+    ] {
+        let solid = SolidBody::from_base(
+            SolidBase::Lump {
+                half: size * 0.5,
+                surface: FaceSurface::Natural,
+            },
+            "chert",
+            2580.0,
+            None,
+        );
+        let ellipsoid = std::f64::consts::PI / 6.0 * size.x * size.y * size.z;
+        let got = solid.volume();
+        assert!(
+            (got - ellipsoid).abs() < 1e-12 * ellipsoid,
+            "lump {size:?}: solid volume {got} vs ellipsoid {ellipsoid}"
+        );
+        let (lo, hi) = solid.bounds().expect("bounds");
+        let ext = hi - lo;
+        for a in 0..3 {
+            let want = [size.x, size.y, size.z][a];
+            assert!(
+                (ext[a] - want).abs() < 0.05 * want,
+                "lump {size:?}: axis {a} extent {} vs piece {want}",
+                ext[a]
+            );
+        }
+    }
+}

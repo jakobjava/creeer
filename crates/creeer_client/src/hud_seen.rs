@@ -125,7 +125,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         pinned: view.holding.pinned(),
         hands_part,
         hands_pocketable: held.and_then(kind_look).is_none_or(|l| l.volume <= POCKET),
-        tool: view.wielding.is_some(),
+        tool: c.inventory.hands.as_ref().is_some_and(|h| h.word == "tool"),
         swinging: c
             .welcome
             .as_ref()

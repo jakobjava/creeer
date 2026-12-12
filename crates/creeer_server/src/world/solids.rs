@@ -22,6 +22,12 @@ pub(super) struct Solids {
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
     /// Per-cut messages to tell (rule e): (entity, revision, encoded cut).
     pub(super) cut_notes: Vec<(EntityId, u32, Vec<u8>)>,
+    /// Each player's working stance at a measured surface (the bench view,
+    /// ADR 00XX): transient, per player, changing no physics state.
+    pub(super) stances:
+        std::collections::BTreeMap<EntityId, (EntityId, creeer_sim::bench_top::BenchTop)>,
+    /// Stances changed since their players were told: (avatar, its new stance).
+    pub(super) stance_notes: Vec<(EntityId, Option<creeer_net::message::StanceView>)>,
 }
 
 mod build;

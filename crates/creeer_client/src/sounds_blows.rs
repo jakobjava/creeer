@@ -9,7 +9,7 @@
 use crate::sounds::{Blow, Heard, LockedAim, Sounds};
 use creeer_math::Frame64;
 use creeer_math::glam::DVec3;
-use creeer_net::entity::{EntityId, Kind};
+use creeer_net::entity::EntityId;
 use creeer_net::message::StruckMember;
 use creeer_server::client::{BlowReport, CapturedSwing};
 
@@ -17,17 +17,9 @@ use creeer_server::client::{BlowReport, CapturedSwing};
 type Timed = (creeer_sim::strike::Swing, f64);
 
 impl Sounds {
-    /// The tool index this swing is timed and sounded with when nothing was captured:
-    /// what is wielded, else the axe a made tool is drawn swinging as.
-    fn own_tool(&self, h: &Heard<'_>) -> Option<u8> {
-        h.wielding
-            .filter(|i| self.extra.tool(*i).is_some())
-            .or_else(|| self.extra.tool(2).map(|_| 2))
-    }
-
     /// `who`'s swing as captured when it began (on the connection, kept through the
-    /// swing), else for the player's own the wielded tool's, else another's wielded
-    /// catalogue tool's.
+    /// swing); the player's own bare hands, when nothing was captured, fall back
+    /// to the forearm's swing (a fist makes no catalogue sound, W3-4).
     fn swing_of(&self, h: &Heard<'_>, who: EntityId) -> Option<Timed> {
         let own = h
             .connection
@@ -42,16 +34,10 @@ impl Sounds {
         if let Some(CapturedSwing { swing, head, .. }) = captured {
             return Some((swing, head));
         }
-        let tool = if own {
-            self.own_tool(h)
-        } else {
-            match h.connection.kinds.get(&who) {
-                Some(Kind::Character { wields, .. }) => *wields,
-                _ => None,
-            }
-        };
-        let tool = tool.and_then(|i| self.extra.tool(i))?;
-        Some((creeer_sim::strike::swing(tool), tool.head))
+        own.then(|| {
+            let hands = creeer_sim::dig::hands();
+            (hands, hands.mass)
+        })
     }
 
     /// A swing's whoosh at `point`, playing for its downswing then stopped; its key.

@@ -42,7 +42,7 @@ fn a_survival_player_has_no_jetpack_and_no_tools() {
     wait(&mut w, ada, 60, &thrust);
     assert!((at(&w, ada) - before).dot(up) < 0.01);
     let why = w
-        .apply(&Command::Wield { tool: Some(0) }, Some(ada))
+        .apply(&Command::HandTool { tool: 0 }, Some(ada))
         .unwrap_err();
     assert!(why.contains("make"), "{why}");
 }

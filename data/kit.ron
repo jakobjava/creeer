@@ -58,4 +58,12 @@
     // as the BTCV lays it out carries a crowd (about 3 t at its middle before a beam breaks):
     // carried loads sag it, these break it.
     (name: "test weight", material: "granite", form: Block(size: (1.0, 0.6, 0.63))),
+    // A hand-made stone axe's parts, as survival makes them (the made_axe of made_tools_tests.rs):
+    // a creative player's key 3 binds them as a player binds a head on (`making::bind_split`).
+    // A 36 mm green spruce haft, 60 cm.
+    (name: "axe haft", material: "spruce_green", form: Rod(radius: 0.018, length: 0.6)),
+    // A 10 cm chert flake as knapping gives it (a fifth as thick as long); its edge is knapping's.
+    (name: "chert flake", material: "chert", form: Lump(size: (0.10, 0.08, 0.02))),
+    // A strip of spruce bast to lash it with: 90 cm, 2 cm wide.
+    (name: "bast strip", material: "spruce_bast", form: Block(size: (0.9, 0.02, 0.0015))),
 ]

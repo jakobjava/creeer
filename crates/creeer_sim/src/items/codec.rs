@@ -59,6 +59,10 @@ impl Encode for Piece {
                 w.u8(3);
                 w.put(&[radius, pitch]);
             }
+            (_, Some(WorkingEnd::Point { tip })) => {
+                w.u8(4);
+                w.f64(tip);
+            }
         }
     }
 }
@@ -109,6 +113,7 @@ impl Decode for Piece {
                 let [radius, pitch]: [f64; 2] = r.get()?;
                 (None, Some(WorkingEnd::Auger { radius, pitch }))
             }
+            4 => (None, Some(WorkingEnd::Point { tip: r.finite()? })),
             _ => return Err(r.error("not a flag")),
         };
         Ok(Self {

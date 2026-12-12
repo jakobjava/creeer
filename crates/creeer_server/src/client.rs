@@ -66,14 +66,15 @@ pub struct Connection {
     pub solids: BTreeMap<EntityId, creeer_sim::solid::SolidBody>,
     /// Each entity's age, as the server last told it (G1.3c).
     pub ages: BTreeMap<EntityId, creeer_net::message::Age>,
+    /// This player's bench stance as last told (ADR 00XX), and how many times told.
+    pub stance: Option<creeer_net::message::StanceView>,
+    pub stance_seq: u64,
     /// When each character last began a swing (G1.4e: the network tick).
     pub swings: BTreeMap<EntityId, u32>,
     /// The player's own last swing's locked aim (point and body as aimed when it began).
     pub swing_aims: BTreeMap<EntityId, Aimed>,
     /// Each swing's captured swing, drawn/sounded on its own clock (never retimed mid-swing).
     pub captured_swings: BTreeMap<EntityId, CapturedSwing>,
-    /// The catalogue's tools (loaded with the terrain), to capture a wielded tool's swing.
-    catalogue: Vec<creeer_sim::tools::Tool>,
     /// Blow reports in order (sounds consume by index; prefix dropped past 4096, counted below).
     pub blow_reports: Vec<BlowReport>,
     reports_dropped: u64,
@@ -118,6 +119,8 @@ pub struct Connection {
     drawn_at: f64,
     /// The shapes aimed at, built once each (`aim.rs`).
     aim_shapes: aim::AimShapes,
+    /// The drawn poses sampled this frame (`draw.rs`): one sample per variant until the frame moves on.
+    poses_state: draw::PosesState,
     /// What changes the drawn world, held until its round is drawn; the own load as steered.
     held: held::Held,
     steered: steered::Steered,
@@ -130,7 +133,6 @@ pub struct Connection {
     /// What it sent, act by act, while recording (`record`), and the commands since the last input.
     recording: Option<(Vec<Act>, Vec<Command>)>,
 }
-
 impl std::fmt::Debug for Connection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Connection")
@@ -139,7 +141,6 @@ impl std::fmt::Debug for Connection {
             .finish_non_exhaustive()
     }
 }
-
 impl Connection {
     fn with(renet: RenetClient, link: Link, name: &str, content: u64) -> Self {
         Self {
@@ -154,10 +155,11 @@ impl Connection {
             solids: BTreeMap::new(),
             broken: BTreeMap::new(),
             ages: BTreeMap::new(),
+            stance: None,
+            stance_seq: 0,
             swings: BTreeMap::new(),
             swing_aims: BTreeMap::new(),
             captured_swings: BTreeMap::new(),
-            catalogue: Vec::new(),
             blow_reports: Vec::new(),
             reports_dropped: 0,
             machines: Vec::new(),
@@ -182,6 +184,7 @@ impl Connection {
             playback: Playback::new(1.0 / f64::from(TICK_RATE)),
             drawn_at: 0.0,
             aim_shapes: aim::AimShapes::default(),
+            poses_state: draw::PosesState::default(),
             held: held::Held::default(),
             steered: steered::Steered::default(),
             terrain: None,
@@ -213,9 +216,7 @@ impl Connection {
     }
 
     /// Joins as `name` the server at `server` over UDP.
-    ///
-    /// # Errors
-    /// If no socket can be opened.
+    /// # Errors: if no socket can be opened.
     pub fn udp(server: SocketAddr, name: &str, content: u64) -> Result<Self, String> {
         let (renet, transport) = creeer_net::udp::connect(server, creeer_net::udp::fresh_id())
             .map_err(|e| e.to_string())?;
@@ -234,7 +235,6 @@ impl Connection {
 
     /// Gives it the terrain of the planet it plays on: edits applied, avatar predicted on it.
     pub fn attach_terrain(&mut self, terrain: Arc<Terrain>, data: &creeer_data::Data) {
-        self.catalogue = creeer_sim::tools::Tool::all(data).unwrap_or_default();
         terrain.set_edits(self.edits.clone());
         // The planet's air and sea, as the server's world has them (its packs are this one's).
         let around = creeer_materials::species::SpeciesTable::from_data(data)
@@ -248,6 +248,7 @@ impl Connection {
 
     /// `dt` passed: takes in what the server sent.
     pub fn update(&mut self, dt: Duration) {
+        self.bump_poses();
         self.renet.update(dt);
         match &mut self.link {
             Link::Memory(end) => {
@@ -317,9 +318,9 @@ impl Connection {
         }
     }
 
-    /// One client tick of input: walk at `walk` (m/s), jump or not, jetpack `thrust` (a share
-    /// of its most). It moves the predicted avatar at once and goes to the server.
+    /// One client tick of input: walk (m/s), jump, jetpack `thrust`; moves the predicted avatar.
     pub fn input(&mut self, walk: DVec3, jump: bool, thrust: DVec3) {
+        self.bump_poses();
         let Some(p) = &mut self.predicted else { return };
         let input = p.input(walk, jump, thrust);
         if let Some((acts, commands)) = &mut self.recording {

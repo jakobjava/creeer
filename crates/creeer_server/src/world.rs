@@ -76,9 +76,10 @@ pub struct ServerWorld {
     ages: ageing::Ages,
     /// How each player's character looks, by name (G1.3e, `looks.rs`).
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
-    /// The hand tools (G1.4c, the packs' `tools.ron`), and the one each player holds, by name.
-    tools: Vec<creeer_sim::tools::Tool>,
-    wields: std::collections::BTreeMap<String, u8>,
+    /// The hand-tool spawn recipes (G1.4c as data, W3-4: `tools.ron` rows made into
+    /// real items on `Command::HandTool`). No catalogue state beyond the recipes:
+    /// a tool in hand is an ordinary carried item.
+    tools: Vec<creeer_sim::tools::Recipe>,
     /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
     /// The swings on their way, those begun since the sessions were told, this tick's blows
@@ -174,8 +175,7 @@ impl ServerWorld {
         self.ids.push(id);
         if player.is_some() {
             self.people.insert(id, people::Person::default());
-            // Avatars are predicted without Surroundings; spare them from ambient wind drift.
-            self.surroundings.spare(idx);
+            // Avatars are in the air and sea as every body is (ADR-0023), as their prediction steps them.
         }
         self.players.push(player);
         id
@@ -210,6 +210,11 @@ impl ServerWorld {
 
     /// Steers avatar `id` by `input` for the next step.
     pub fn steer(&mut self, id: EntityId, input: &AvatarInput) {
+        // Any movement key leaves the bench stance (and is then processed
+        // normally below): the stance is where the player chose to stand.
+        if input.walk.length_squared() > 0.0 || input.jump {
+            self.clear_stance(id);
+        }
         // A fallen character is its ragdoll: there is nothing to steer.
         if self.people.get(&id).is_some_and(people::Person::fallen) {
             return;
@@ -231,7 +236,8 @@ impl ServerWorld {
                 // Brace for the hands' pull, anticipated so a sustained push holds its aim.
                 brace: self.carrying.get(&id).map_or(DVec3::ZERO, |c| c.pull),
             };
-            character::steer(&mut self.world, i, act, (up, water), &mut self.reactions);
+            let p = self.surroundings.pressed_along(i, up);
+            character::steer(&mut self.world, i, act, (up, water), p, &mut self.reactions);
         }
     }
 }
@@ -240,9 +246,21 @@ mod ageing;
 #[cfg(test)]
 mod ageing_tests;
 mod apart;
+mod bench_stance;
+#[cfg(test)]
+#[path = "world/bench_tests.rs"]
+mod bench_tests;
 mod boot;
 mod building;
+mod building_cut;
+mod building_cut_gap;
+#[cfg(test)]
+mod building_cut_review_tests;
+#[cfg(test)]
+mod building_cut_tests;
+mod building_part_solid;
 mod building_parts;
+mod building_section;
 #[cfg(test)]
 mod building_tests;
 mod carry;
@@ -264,6 +282,7 @@ mod items;
 #[cfg(test)]
 mod items_tests;
 mod laid;
+mod locked_head;
 #[cfg(test)]
 mod lod_tests;
 pub mod looks;
@@ -278,13 +297,23 @@ mod made_tools_tests;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
+#[cfg(test)]
+#[path = "world/making_tests2.rs"]
+mod making_tests2;
 mod mech;
+#[cfg(test)]
+mod mech_cam_tests;
+#[cfg(test)]
+mod mech_powered_tests;
 mod mech_saw;
 #[cfg(test)]
 mod mech_saw_tests;
 mod mech_showcase;
+mod mech_step;
 #[cfg(test)]
 mod mech_tests;
+#[cfg(test)]
+mod mech_tests2;
 mod nailing;
 pub mod people;
 mod persist;
@@ -304,6 +333,10 @@ mod solids_sever;
 mod solids_sever_tests;
 mod spawn;
 mod step;
+#[cfg(test)]
+mod strike_aim_tests;
+#[cfg(test)]
+mod strike_height_tests;
 pub mod strikes;
 mod survival;
 #[cfg(test)]
@@ -311,6 +344,12 @@ mod survival_tests;
 mod tacking;
 #[cfg(test)]
 mod tacking_tests;
+#[cfg(test)]
+mod tools_items_tests;
+#[cfg(test)]
+mod tools_items_tests2;
+#[cfg(test)]
+mod tools_items_tests3;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;

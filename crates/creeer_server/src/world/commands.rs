@@ -15,7 +15,7 @@ impl ServerWorld {
         let sandbox = !matches!(
             command,
             Command::Look { .. }
-                | Command::Wield { .. }
+                | Command::HandTool { .. }
                 | Command::Strike { .. }
                 | Command::Grab(_)
                 | Command::Drop
@@ -37,6 +37,7 @@ impl ServerWorld {
                 | Command::SetPost(_)
                 | Command::Mech(_)
                 | Command::WantSolid(_)
+                | Command::Stance { .. }
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -64,6 +65,9 @@ impl ServerWorld {
                 self.strike(by.ok_or("only a player strikes")?, target, *started)?;
             }
             Command::Grab(target) => self.grab(by.ok_or("only a player grabs")?, target)?,
+            Command::Stance { target, on } => {
+                self.stance(by.ok_or("only a player works at a bench")?, target, *on)?
+            }
             Command::Mech(cmd) => self.apply_mech(cmd, by)?,
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),
             Command::Throw(direction) => {
@@ -145,21 +149,19 @@ impl ServerWorld {
             }
             Command::StrikeTree {
                 tree,
-                height,
+                target,
+                look,
                 started,
             } => {
-                self.strike_tree(by.ok_or("only a player")?, *tree, *height, *started)?;
+                self.strike_tree(by.ok_or("only a player")?, *tree, target, *look, *started)?;
             }
             Command::Kit { item, at } => {
                 within(*at)?;
                 self.clear_of_trunks(*at, 0.3)?;
                 self.drop_kit(*item, *at)?;
             }
-            Command::Wield { tool } => {
-                let player = (by.and_then(|id| self.index(id)))
-                    .and_then(|i| self.players[i].clone())
-                    .ok_or("only a player holds a tool")?;
-                self.set_wield(&player, *tool)?;
+            Command::HandTool { tool } => {
+                self.hand_tool(by.ok_or("only a player holds a tool")?, *tool)?;
             }
             Command::Crate(at) => {
                 within(*at)?;

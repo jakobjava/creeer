@@ -39,7 +39,74 @@ type Points = std::sync::Arc<[DVec3]>;
 /// `shared_points`' cache: entity → (corners fingerprint, corners).
 type PointsCache = BTreeMap<EntityId, (u64, Points)>;
 /// A shape's bounds: centre, half extents (m), shared corners, sphere radius if a ball.
-pub(crate) type Bounds = (DVec3, DVec3, Points, Option<f64>);
+type Bounds = (DVec3, DVec3, Points, Option<f64>);
+
+/// A solid spec's fingerprint (FNV over its bytes, deterministic) and length: its cache key.
+fn spec_key(spec: &[u8]) -> (u64, usize) {
+    (
+        spec.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        }),
+        spec.len(),
+    )
+}
+
+/// Decodes per spec key (tests, per key — a process-wide counter made the decode-once
+/// assertion flaky against parallel tests, review finding 6).
+static SOLID_DECODERS: std::sync::OnceLock<std::sync::Mutex<BTreeMap<(u64, usize), u64>>> =
+    std::sync::OnceLock::new();
+
+/// How often `key`'s spec was actually decoded for bounds (tests).
+#[cfg(test)]
+fn solid_bounds_decodes(key: (u64, usize)) -> u64 {
+    SOLID_DECODERS
+        .get_or_init(|| std::sync::Mutex::new(BTreeMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// A solid's bounds by spec fingerprint: decoding a spec replays every cut that made the
+/// shape, and the bounds are asked per frame for a carried solid — so each distinct spec
+/// is decoded once and kept (bounded, like `shared_points`' cache).
+fn solid_bounds(spec: &[u8]) -> Option<(DVec3, DVec3)> {
+    use std::sync::{Mutex, OnceLock};
+    type SolidCache = BTreeMap<(u64, usize), Option<(DVec3, DVec3)>>;
+    static CACHE: OnceLock<Mutex<SolidCache>> = OnceLock::new();
+    let key = spec_key(spec);
+    let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+    {
+        let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(bounds) = cache.get(&key) {
+            return *bounds;
+        }
+    }
+    {
+        let mut decoders = SOLID_DECODERS
+            .get_or_init(|| Mutex::new(BTreeMap::new()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if decoders.len() > 512 {
+            decoders.clear();
+        }
+        *decoders.entry(key).or_insert(0) += 1;
+    }
+    let decoded = (|| {
+        let spec: creeer_sim::solid::codec::SolidSpec =
+            creeer_math::codec::Reader::new(spec).get().ok()?;
+        let body = creeer_sim::solid::SolidBody::from_spec(spec);
+        let (lo, hi) = body.bounds()?;
+        Some((0.5 * (lo + hi), 0.5 * (hi - lo)))
+    })();
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if cache.len() > 512 {
+        cache.clear();
+    }
+    cache.insert(key, decoded);
+    decoded
+}
 
 /// A hull's corners shared, built once per entity/shape: the snapshot path runs every
 /// frame, and copying a hull's corners into each frame's load allocated per frame
@@ -68,59 +135,6 @@ fn shared_points(id: EntityId, corners: &[DVec3]) -> Points {
     let arc: Points = corners.into();
     cache.insert(id, (fp, arc.clone()));
     arc
-}
-
-/// A solid's bounds `(centre, half extents)` shared, decoded once per spec: decoding
-/// a `SolidSpec` and replaying every cut to learn its box cost a full spec replay
-/// on every frame a solid was carried (and on every occupancy scan), while the
-/// spec only changes when a cut lands. Keyed by an FNV fingerprint of the spec
-/// bytes (the `shared_points` precedent): identical bytes, identical bounds.
-type SolidBoundsCache = BTreeMap<u64, std::sync::Arc<(DVec3, DVec3)>>;
-
-fn solid_fingerprint(spec: &[u8]) -> u64 {
-    let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in spec {
-        fp = (fp ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    fp ^ (spec.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
-}
-
-fn solid_bounds_cache() -> &'static std::sync::Mutex<SolidBoundsCache> {
-    use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<SolidBoundsCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(BTreeMap::new()))
-}
-
-/// The cached bounds of the solid whose spec bytes are `spec`, decoding and
-/// replaying the spec only on the first ask for those bytes.
-pub(crate) fn solid_bounds_cached(spec: &[u8]) -> Option<std::sync::Arc<(DVec3, DVec3)>> {
-    let fp = solid_fingerprint(spec);
-    let cache = solid_bounds_cache();
-    {
-        let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(bounds) = cache.get(&fp) {
-            return Some(bounds.clone());
-        }
-    }
-    let decoded: creeer_sim::solid::codec::SolidSpec =
-        creeer_math::codec::Reader::new(spec).get().ok()?;
-    let body = creeer_sim::solid::SolidBody::from_spec(decoded);
-    let (lo, hi) = body.bounds()?;
-    let arc = std::sync::Arc::new((0.5 * (lo + hi), 0.5 * (hi - lo)));
-    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if cache.len() > 512 {
-        cache.clear();
-    }
-    cache.insert(fp, arc.clone());
-    Some(arc)
-}
-
-/// Whether `spec`'s bounds are already decoded (test/gating probe: lets a caller
-/// prove no decode happened without warming the entry itself).
-pub(crate) fn solid_bounds_is_cached(spec: &[u8]) -> bool {
-    let cache = solid_bounds_cache();
-    let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-    cache.contains_key(&solid_fingerprint(spec))
 }
 
 /// The box about a thing's shape in its own frame, its centre and half extents (m), with
@@ -152,7 +166,7 @@ pub(crate) fn bounds(id: Option<EntityId>, kind: &Kind) -> Option<Bounds> {
             (c, h, points, None)
         }),
         Kind::Solid(sol) => {
-            let (centre, half) = *solid_bounds_cached(&sol.spec)?;
+            let (centre, half) = solid_bounds(&sol.spec)?;
             Some((centre, half, empty, None))
         }
         Kind::Structure(frame) => {

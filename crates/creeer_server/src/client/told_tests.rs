@@ -221,7 +221,7 @@ fn refusal_kinds_travel_from_the_server_and_the_client_acts_on_them() {
     // (b) Axe at the crate; hands emptied mid-swing; a click at the crate inside the
     // swing is refused (nothing in hand) — but the kind is StillSwinging: the swing
     // under way stands.
-    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.clients[0].0.command(Command::HandTool { tool: 2 });
     game.run(60, still);
     let aimed = crate_aim_at(&game, crate_id, up);
     game.clients[0].0.strike(aimed);
@@ -237,10 +237,7 @@ fn refusal_kinds_travel_from_the_server_and_the_client_acts_on_them() {
             break;
         }
     }
-    game.server
-        .world
-        .apply(&Command::Wield { tool: None }, Some(ada))
-        .unwrap();
+    game.server.world.apply(&Command::Drop, Some(ada)).unwrap();
     game.run(12, still);
     let aimed = crate_aim_at(&game, crate_id, up);
     game.clients[0].0.strike(aimed);

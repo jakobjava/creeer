@@ -1,11 +1,37 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 25** (fix-mech): as 24, plus each `MECH` element's drivetrain state
+//! trailing the section (twist/grip/carried/flow by element key; older `MECH`
+//! sections end at the revision), each belt's loop length in its record (older
+//! belts size from the restored span), and each entity host's mount node index
+//! (older mounts bolt to node 0). This branch first took 22, then 24 above g3's
+//! 23 at the 8aff694 merge; g3's W3-10 then took 24 for part solids, so the
+//! mech gates are `>= 25` and g3 v22–v24 saves read with the old `MECH` record.
+//! **Version 24** (W3-10 `beam-cut`): as 23, plus `SOLI` trails each built
+//! structure's part solids (their current shapes, element lists and virgin
+//! profiles, ADR-0046 addendum), so a notched built member comes back with
+//! its notch. Older saves carry no part solids: their built members
+//! rebuild virgin part solids at load from their saved elements (their
+//! partial cuts were never saved under the old counter either).
+//! **Version 23** (failing-tests on W3-4): as 22, plus cylinder statics in `WRLD`
+//! (tag 3, a trunk's round segments; older statics read as they are) and friction
+//! anchors written unified (stick offset always, tag 1; older tag-0 material-point
+//! anchors read as zero offset). This change first took 22 on its own branch; W3-4
+//! took 22 for the item codec below, so on merge it is renumbered 23: a reader takes
+//! the pith axis from any version >= 21, the item codec's tags as they come, and
+//! cylinder statics by their tag. (A hull-static tag was briefly reserved here and
+//! removed again: no committed code ever constructed one or wrote the tag, so no
+//! save contains it and none changes.)
+//! **Version 22** (W3-4): as 21, plus the item codec gains `WorkingEnd::Point`, tag 4
+//! — additive, so versions to 20 still load; the bump makes a newer save refuse
+//! cleanly in an older game rather than misread.
+//! **Version 21** (one-tree-look): as 20, plus each stem solid's pith axis in `SOLI`
+//! (older specs derive it).
 //! **Version 20** (G3.1): as 19, plus each `SOLI` spec's trailing external bonds (ADR-0059).
 //! **Version 19**: as 18, plus a joint's batches of fasteners in `WRLD` (each batch's withdrawal and the joint's draw when it was driven: driven into a drawn joint it is undrawn, and a save must resume it so; before, one batch drawn from the start).
-//! **Version 21**: as 20, plus each stem solid's pith axis in `SOLI` (older specs derive it).
 //! **Version 18** (G3.1): as 17, plus optional `SOLI` (each solid's current shape, so an edited log comes back cuttable; ADR-0057); `PEOP` gains `hurt`/`blade_turned`.
-//! **Version 17** (G3.1): as 16 (no section change; the bump marks the `SolidCut::Plane`
-//! extent encoding change, ADR-0052).
+//! **Version 17** (G3.1): as 16 (no section change; the bump marks the
+//! `SolidCut::Plane` extent encoding change — oriented rectangles replace scalar-radius squares, the codec still decodes the old flag, ADR-0052).
 //! **Version 16** (G3.1): as 15, plus optional `MECH` (`crate::mech_world`; `save/mech.rs`) — without it every machine vanished on load.
 //! **Version 15**: as 14 (no format change). **14** (G2.3): + `BILT` built structures.
 //! **13** (G2.0): as 12, friction anchors keep their ground bump's inset (`WRLD`, ADR-0024).
@@ -55,7 +81,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-pub const VERSION: u32 = 21;
+/// The version this game writes (25: mech state/node/belt length on g3's 24; see header).
+pub const VERSION: u32 = 25;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -262,7 +289,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
-    let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
+    let mech = mech_sec.map_or_else(
+        || Ok(SavedMech::default()),
+        |bytes| mech::mech_from(bytes, version),
+    )?;
     let solids = match soli {
         Some(b) => solids::solids_from(b, version),
         None => Ok(SavedSolids::default()),
@@ -312,3 +342,9 @@ mod test_avatar;
 mod tests;
 #[cfg(test)]
 mod v19_tests;
+#[cfg(test)]
+mod v23_tests;
+#[cfg(test)]
+mod v24_tests;
+#[cfg(test)]
+mod v25_tests;

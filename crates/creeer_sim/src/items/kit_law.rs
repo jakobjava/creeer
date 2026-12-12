@@ -16,7 +16,14 @@ impl Densities {
     /// energies to agree), else a synthesised rock law below.
     pub fn law(&self, material: &str) -> Option<MatterLaw> {
         if let Some(m) = self.materials.get(material) {
-            return Some(m.law);
+            // One source per field, completed where the engineering row
+            // is silent: a rock's grain size is its geology entry's
+            // (the shipped rock laws state neither consistently).
+            let mut law = m.law;
+            if law.grain_size.is_none() {
+                law.grain_size = self.breaks(material).map(|b| b.grain);
+            }
+            return Some(law);
         }
         self.rock_law(material)
     }

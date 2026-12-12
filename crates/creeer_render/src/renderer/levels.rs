@@ -88,6 +88,8 @@ mod tests {
                 first_index: 0,
                 index_count: 0,
                 base_vertex: 0,
+                vertex_count: 0,
+                dead: false,
                 bounding_radius: 1.0,
                 model: false,
                 cutout: false,

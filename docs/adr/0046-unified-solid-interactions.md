@@ -98,6 +98,108 @@ known `creeer_server` failures (LAWS.md breaches, listed in the W3-3 report); af
 deletions the same 16 fail and everything else passes — no test was weakened or removed except
 the `CarveWorkpiece` test of the deleted sim itself.
 
+## Addendum: tools are items, one contact entry point (2026-12-11, W3-4)
+
+**Context.** ARCHITECTURE.md §5 row W3-4 (audit merge 3) and `docs/plans/W3-4-tools-items.md`,
+on top of merged W3-0/W3-1/W3-2 and the strike-timing law (ADR-0055, untouched). This
+addendum's predecessor claim — "creative tools are real Items" — was false at the audit:
+creative keys indexed a catalogue (`Tool` scalars, `wields: Option<u8>`) with its own strike,
+edge and wear paths, and `Tool::to_item` had no production caller.
+
+**Decision.** One striking source and one sizing entry point:
+
+- Catalogue tools are spawn recipes (`creeer_sim::tools::Recipe`, `data/tools.ron`): mass,
+  head mass, length, materials, edge/teeth/tip, and the measured swing (`grip`, `radius`,
+  `carry`, `gyration`, `strike`) kept as the validation datum those pieces are built to
+  reproduce. `Command::HandTool { tool }` (protocol 45 on merge with g3, which took 44 for its
+  struck-member blows and typed refusals) makes the recipe an `Item::Made` at
+  law densities and takes it in hand (creative only; away is `Drop` — the tool lies in the
+  world, LAWS 3). `wields` (server map, drawable, wire) is deleted; a held tool is told and
+  drawn as any carried item.
+- `Recipe::item(&Densities)` sizes the haft (radius solved from the haft's mass share at
+  the law density, so total and head masses are exact) and the head (volume from its mass
+  at its law density; a blunt head's thinnest dimension is twice its tip radius and it
+  carries that radius as a new `WorkingEnd::Point`). Head material is a new pack row,
+  `steel_hardened` (below).
+- A swing locks its head with its numbers: `begin_swing` captures the held entity's head
+  piece (entity id, profile, law hardness, material id) into the swing; the blow needs no
+  re-read, so a tool swapped mid-raise changes neither timing nor head — but empty hands
+  at the blow land nothing (a tool dropped mid-raise misses, review blocker 2), and wear
+  and binding load are charged to the locked entity, never to whatever is carried at the
+  blow (blocker 3). A held head of a material the packs do not know refuses the swing
+  outright (no silent hardness fallback). `work_tool_of`, `striking_edge`/`GROUND_EDGE`,
+  `Swinging.tool`/`Blow.tool`/`Miss.tool`, `digging_head`'s catalogue branch and
+  `wear_head`'s catalogue exemption are deleted; `held_edge(locked)` reads the locked head.
+- `apply_contact(&mut SolidBody, &MatterLaw, SolidHit, &Contact)` (ARCHITECTURE §2) is the
+  only cut planner: ADR-0048's sizing demoted to a private `plan` in `solid/work/sizing.rs`,
+  plus `solid.apply` and the Archard wear charge (moved verbatim). `WorkTool` and
+  `WorkPlan` (with its dead chalk `line`/`guide`) are deleted; both server strike sites
+  collapse to raycast → `Contact` → `apply_contact` → chips/commit. `Contact` also carries
+  pair friction (sizing's bite/wedge terms need it; the caller resolves it from
+  `Densities::friction` on the locked head's material) and impulse (for W3-6's powered
+  contacts; sizing reads energy).
+- The client derives a held thing's swing and head size from what the server told of it —
+  parts' places, turns, sizes and (new on the wire, protocol 45) masses, swung by the same
+  `Assembly` maths — for sound timing/timbre and swing animation. The catalogue drawing
+  table (`Held`, authored tool meshes) is deleted; spawned tools draw as haft+head parts.
+
+**Prior work.** ADR-0027 decision 3 (catalogue tools, G1.4c); ADR-0046 (this file, tools-as-
+items intent); ADR-0048 (calibrated sizing integrals, kept verbatim inside `plan_cut`'s
+successor); ADR-0055 (per-swing timing/locked aim — extended here from locked numbers to a
+locked head); audits `g3-architecture-audit` merge 3, `quality-map`, `g3-interaction-audit`
+F6/F7; ARCHITECTURE §2 (contact API) and §5 row W3-4; W3-1's `MatterLaw`/`Densities::law`
+(the hardness and densities above come from it). No external code was adapted: the swing law
+(Cross & Bower, `strike.rs`) and Archard wear were already in-tree and unchanged.
+
+Equivalence (recipe item vs measured row, `tools.rs` harness): mass exact for all four;
+carry and gyration about the handle's end — pick 0.763 m / 0.812 m (row 0.771 / 0.807),
+shovel 0.964 / 1.020 (0.964 / 1.047), axe 0.685 / 0.713 (0.685 / 0.711), bow saw 0.096 / 0.294
+(0.092 / 0.330). Player-action proofs (`world/tools_items_tests.rs`): spawned steel axe
+depth 14 mm at 242 J (ADR-0048 band 10–20 mm), steel/stone per-blow removed-volume ratio
+7.9 at the made axe's own 92 J swing; spawned-head wear grows and its edge blunts
+(10 µm → 43 µm over 200 blows); spawn → Drop → Grab and a save round-trip keep the item at
+its recipe mass; a mid-swing swap moves removed volume by 0.06 % (aim perturbation only);
+a birch stick refuses chert while the same blow in steel chips it; a spawned pick digs at
+0.80× the catalogue row's blow.
+
+**Measured and rejected.**
+
+| Rejected | Measurement |
+|---|---|
+| Haft radius = recipe `radius` at exact mass | Impossible jointly: at birch_green (840 kg/m³) the pick's haft at 18 mm × 0.915 m is 0.78 kg against its 1.13 kg share; the shovel's at 19 mm × 1.485 m is 1.42 kg against 0.82 kg. Solved radius (14–22 mm, inside the hand range) adopted; mass (LAWS 3) outranks the grip datum. |
+| Head centre with its far face at `strike` | Pick carry 0.642 m vs measured 0.771 m (CoM pulled in by half the head). Carry-solved centre adopted (0.763 m). |
+| `steel_s235` as the head material | Its law hardness is 1.5 GPa; forged heads are HRC 52–58 ≈ 6 GPa (`tools.ron`'s own datum). At 1.5 GPa the dig law's hardness factor `(H_tool/H_rock)²` falls ~16× on rock and the chip gate (0.25×) sits on a knife-edge. New `steel_hardened` pack row adopted (hardness 6.0 GPa; Tabor-derived strengths flagged as estimates there). |
+| Re-reading the held head at the blow | A swap between raise and blow changed the removed volume while the swing numbers stayed locked — the blow must be one contact, locked whole. Adopted locking; letting go entirely still misses (ADR-0055 kept). Bit-identical removed volume downgraded to 0.06 %: the striker's body is perturbed by carrying a different load, which legitimately moves the aim; the locked swing energy and head are exact. |
+| Pick tip from face geometry alone (the plan's expected gap) | Superseded by `WorkingEnd::Point`: the tip is stated data and the thin geometry agrees. Dig ratio 0.80 of catalogue (band ×0.5–2), not the face-radius shortfall feared. |
+| Bow-saw frame as a mid-length rod | Carry 0.358 m vs measured 0.092 m. Frame-at-grip placement adopted: carry 0.096 m, gyration 0.294 m vs 0.330 m (−11 %, ~10 % of swing energy) — a bow is not two pieces; recorded as a limit below. |
+| Authored tool meshes for spawned tools (model id on `Assembly`) | Deferred, not smuggled: it is a codec/save change and a lead decision (the plan flagged it). Spawned tools draw as parts meanwhile. |
+
+**Cost.** `cargo xtask loc` against the merged g3 tip: 224 377 → 225 735 lines all-in
+(+1 358, tests and the two new data rows included); production `.rs` +227 (new `Point`
+working end + codec tag, save v22,
+locked-head swing plumbing, spawn-and-take, per-part-mass wire, captured-swing plumbing) —
+the row's −200 estimate did not price those. Deletions: catalogue strike/edge/wear branches,
+`wields` state/wire/drawing, the `Tool` struct's runtime paths, `WorkTool`/`WorkPlan`.
+
+**Validation.** New `tools_items_tests` (T1/T3/T4/T5/T6 above) plus the re-pointed ADR-0048
+suites (T7, assertions unchanged) and T2's equivalence harness. `--play-bench fell` and
+`knap` (6 s): identical outcomes before/after (0 trees felled in-window, 1 flake, same last
+note); tick times varied run-to-run under parallel-machine load and are not claimed.
+`cargo xtask fast` on the merged tree: file-length, banned-words, fmt and clippy
+clean; release tests stop at `creeer_server` with 205 passed and the same 12 known
+failures as the branch base, identical by name (build_deck/build_flow/lod/tree_joints
+LAWS breaches); sim 260 passed.
+
+**Limits.** Bow-saw frame gyration −11 % (above). `Assembly::swinging`'s corner reach
+over-reads a perpendicular head (pick strike 1.093 m vs measured 0.910 m; shovel 1.336 m vs
+1.479 m) — dig energy ratio measured 0.80 regardless. Client swings are captured at the
+click from the item's told swing params (exact Assembly maths, server-side); bare hands
+fall back to the forearm swing. Spawned tools draw as
+haft+head boxes, not the authored catalogue meshes. Merged onto g3 (strike-followups:
+captured swings, `Swing::span`/`progress`, `StruckMember` blows, `RefusalKind`; one-tree:
+the single generator, save v21 on their side): protocol renumbered 44 → 45 and save
+21 → 22 here, fixture references regenerated; the client derivation duplicate deleted
+(g3's captured swing is the one path, fed by item swing params for spawned tools).
 ## Addendum: one tree generator — a tree is one tree (2026-12-10, one-tree-look)
 
 **Context.** ARCHITECTURE.md §3 (approved target), §1.1 (shape is truth), started early at the
@@ -182,3 +284,133 @@ standing cross-fade midpoints. Benches (`--play-bench fell --seconds 6`, same ma
 g3 base frame p50 21–24 ms, HEAD 23 ms (second runs; first HEAD run cold-started at 42 ms);
 aim p50 0.33 → 0.65 ms (segment aim, allocation-free); server tick p50 unchanged 0.11 ms.
 Planet surface shots before/after in the run's `target/agent-tmp/`.
+
+## Addendum: a built member's truth is its part solid (2026-12-12, W3-10 `beam-cut`)
+
+**Context.** ARCHITECTURE.md §5 row W3-10 (audit merge 6) and `docs/plans/W3-10-beam-cut.md`:
+cutting a built member ran through `cut_member`'s synthetic volume counter
+(`chop::chopped` accumulated per element until `notch_volume` filled, invisible until
+sever). A built part now has a `SolidBody` born beside its FEA assembly from the same
+transient `Part` (Board → box, Round → two-ring stem, grain along local +Z so the slice
+frame is the section frame). A blow on a built structure is ordinary contact work on
+that solid (`apply_contact` with the locked head's `Contact`, chips and Archard wear as
+the generic path); every element of the part is then re-sliced and its FEA `Section`
+rewritten (`Structure::set_member_section`: stiffness and node mass follow), and the
+member severs when its ligament is spent. `cut_member`, `Building.cuts` and the server
+uses of `chop::chopped`/`notch_volume` are deleted (the `chop` module itself is W3-8's).
+
+**Prior work.**
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| ADR-0033 (G2.6 decision) | A built member cut through is severed in the FEA structure; salvage returns its items | **Kept.** `Structure::cut_at` + `Body::recut_shapes` remain the strand sever; `come_apart` attribution (first piece keeps items, woods per element) is unchanged and tested. |
+| ARCHITECTURE §1.5 | A part's `Section` is sliced from its part solid; identical to the analytic section for a virgin part; stations re-sliced on a cut, sever at zero ligament | **Taken.** Virgin identity measured below; the one deviation is sampling (next para). |
+| ADR-0048 `plan_cut` sizing | Calibrated wedge/kerf integrals inside `apply_contact` | **Kept verbatim.** No new sizing: axe/saw behaviour on built members is the same calibration as on logs. |
+| Eurocode-5 section polygons (this ADR) | Exact area/second moments of any remaining outline | **Taken.** `slice_section` polygons feed area, `I`, extents and the equal-area plastic moduli. |
+
+**Decisions.**
+
+- **D1 (sever).** If the contact already split the part solid into ≥2 components, that
+  is the sever: the element is broken (`sever`, no `cut_at` on top) and the components
+  become the sub-parts. Measured exception: at a node (or part end), breaking the
+  severed element would leave one piece with no elements at all (a saw kerf centred
+  exactly on the mid node of a 2 m board), so there the neighbouring element is cut
+  with `cut_at` instead and its hulls clipped there. A spent ligament that has not
+  yet split the solid (area < ε or no slice, ε = `SLIVER_VOL`/0.1 m mouth = 2e-5 m²)
+  always severs by `cut_at`.
+  **Review revision (blocker 2).** "Split into components" alone was wrong: a turned
+  blade's along-grain cleave also splits the solid (into strips side by side), and
+  reading that as a crosswise sever partitioned the part by centroid station and cut
+  the element across. The sever is now recognised only where the components part
+  *across* the grain (`building_cut_gap::crosswise_gap`): a candidate station (the
+  blow's, or the midpoint of a gap between disjoint component station ranges) where
+  no component straddles the plane — touching at it is the wedge apex — or where the
+  slice there is already below ε. Longitudinal strips' ranges overlap along the
+  whole member, so no candidate holds and the member stands, its section the sliced
+  union of the strips (one element for both strips: recorded limit below).
+- **D2 (section from slice).** Area, `I_y = i_uu`, `I_z = i_vv`, extents (farthest
+  outline reach from the centroid) and both plastic moduli (first moments about the
+  equal-area axis, the sand-heap rule) come from the slice polygons. Torsion keeps
+  the virgin section's ratio to its polar moment and plastic torsion scales with
+  (area ratio)^1.5 — no closed form exists for an arbitrary polygon; stated
+  approximation, recorded in `docs/future-improvements.md`. Shear factors are the
+  virgin section's.
+- **Sampling.** Each element is sliced at its mid-station *and* at the hit station
+  clamped into it, leaner slice wins. Measured necessity: a wedge apex is a line —
+  its depth at axial offset s falls as `depth − |s|/tan(half-angle)`, so a 10 mm deep
+  first notch is gone 25 mm from its centre; mid-station slices alone (elements to
+  1 m) would never see it. The hit station is the raycast point's own, not the
+  counter's clamped station (5% of an element short at a node).
+- **Aim and edge.** The cast follows the generic pattern (from behind the aimed
+  point along the swing); an oblique swing that grazes past the remaining surface
+  by <1 mm (measured: aimed point standing where wood was cut away) falls back to a
+  square cast at that station. On groove-wall faces (normal along the grain, where
+  `grain × normal` degenerates and the generic fallback could pick the grain itself
+  and cleave) the edge is taken across the swing's drive instead.
+- **Hulls.** The struck element's half-hulls are rebuilt per blow from the edited
+  solid's cells (per-cell physics hulls, ≤8 per half). Measured: one `Hull::new` over
+  all half points panics the hull builder's edge map on a cracked/disconnected half.
+- **Save.** `SOLI` (v24) trails each built structure's part solids (spec, element
+  list, origin station, birth length, virgin profile). Pre-v24 saves rebuild virgin
+  part solids at load from their saved elements run by run (their partial cuts were
+  never saved under the counter either; geometry is never fabricated beyond the
+  virgin profile the saved sections imply). `Built.woods` stays as a derived cache
+  (seven reader sites; W3-14/§1.5 finish it). Chunky-post FEA boundary (ARCH open
+  question 1) is untouched.
+
+**Measured and rejected.**
+
+| Experiment | Measurement |
+|---|---|
+| Counter baseline (step 0, deleted path) | 100 J steel axe, fixed: `chopped` 2.77e-5 m³/blow severed a 50 mm member in 2 blows in both pole and 150×50 board (`notch_volume(25 mm, 50 mm)` = 4.91e-5 m³). |
+| Mid-station-only re-slicing (the plan's literal step 3) | First 10 mm notch invisible at every element mid (apex axial extent ±depth·tan θ ≈ ±4 mm); the member would never weaken. Replaced by mid + hit-station sampling above. |
+| Strict D1 at a node | Saw kerf on the mid node of a 2 m board: breaking the containing element leaves the far piece element-less; `cut_at` on the neighbour is the sever there. |
+| One `Hull::new` over a half's points | Panics (`no entry found for key`, hull_build edges) on a cleaved, disconnected half. Per-cell hulls adopted. |
+| Swing-only cast for oblique swings | Grazing miss by 0.86 mm past a 25 mm radius pole, every later blow lost. Radial fallback cast adopted. |
+| Any ≥2-component split read as a crosswise sever (review blocker 2) | Turned blade, 100 J, on a board already notched at 0.5 m: the blow removed ~1.2e-4 m³ of along-grain kerf and the old code emitted "cut through", cut the element at the hit station (`cut_at`) and partitioned the part solid by centroid station (the strips' cells sorted by station, not by strip). `crosswise_gap` above replaces it; the member now stands with both strips in one part and one element, and a later blow on a strip's face still bites. |
+| Sliced-section perimeter by `k + len − 1` indexing (review blocker 3) | Every term but the closing edge read past the polygon's end (`get` → the vertex itself, distance 0): a virgin 150×50 mm board carried perimeter 0.05 m against the true 0.40 m, a ⌀100 mm round 0.0158 m against its outline's 0.3155 m — the heat-exchange surface of every cut section understated ~3–8×. Modulo edge walk now; both virgin tests assert perimeter. |
+| `bury_member` splitting elements without noting the halves (review blocker 1) | A 2 m pole set in its hole: the buried-length splits' appended elements (2, 3) belonged to no part solid, so they could not be struck and the part's chain ran compressed (its notch landed at the wrong station). `note_split_element` in `bury_member`, as `node_at` already did; the chain now runs the pole's 2.0 m. |
+| Notch-hull refresh replacing one hull and inserting the rest (review minor 4) | A ⌀50 mm pole at 10 J a blow: body shapes 4 → 16 by the eighth blow (each refresh inserted its half's new hulls over the previous extras, which stayed as phantom collision). Stale hulls of the half are retired first; the same pole now stands at 5 shapes after eight blows. |
+| Chip threshold on built members (review minor 9) | A 1 J blow removed 5.1e-5 kg and laid no chips (the borrowed 1e-4 kg threshold): mass left the world. Any removal on a built member now lays its chips; the generic loose-solid path keeps its threshold (future-improvements). |
+| Player-swing board staging (review minor 8, attempted, rejected as staging) | `Command::Strike` swings at a loose board: landed 46 times (5.5e-4 m³ removed) while the board crept out of reach, then whiffed; the notch also spreads as the aim follows the creep. Recorded in future-improvements (re-put pattern) rather than fixed here; the player path stands proven on the built-pole Strike test. |
+
+**Validation.** Virgin identity (`building_section` tests): board area/`I`/plastic
+moduli/extents vs `Section::rectangle` to 1e-9 relative; round ⌀100 mm area to 1e-9
+(area-exact polygon) and second moment to 1e-9 against the exact polygon ratio
+`x(2+cos x)/(3 sin x)`, x = 2π/20 (1.00002, not the circle's — the §1.5 identity is
+exact for boards and polygon-exact for rounds). Axe: 5 measured 100 J blows sever the
+150×50 board (removed 6.4/19.3/32.2/44.4/55.7e-6 m³; chips mass = removed × 800 kg/m³
+to 1e-9 kg per blow; raycast notch depth 10→41 mm over blows 1–4), then pieces come
+apart with salvage intact (first keeps the item, woods all spruce, solids + chips =
+virgin volume to sliver dust). Saw: 2 strokes at 100 J. Utilisation: at 10 kN acting
+20 mm toward the struck face, virgin section 0.078 holds, the section after 4 blows
+(area 19% left) is 6.03 — fails where its twin holds. Save: notched 40% deep, saved,
+loaded — part solid, volume and notch depth identical to 1e-9, severing in 3 further
+blows (5 in all). Review fixes (`building_cut_review_tests`): a turned-blade cleave
+removes its kerf (~1.2e-4 m³) with no element broken or cut and a later strip blow
+still bites; a set post maps every element to its part, its chain runs 2.0 m and a
+blow on its top element notches that station's slice; virgin perimeters assert to
+1e-9; pole hulls hold at 5 shapes after eight 10 J blows (was 16); a 1 J blow's
+5.1e-5 kg still lays its chips to 1e-9 kg. Play benches (6 s, this machine): `fell` 0 trees in-window and
+`knap` 1 flake, as the base; `bridge` builds under way (server p50 0.29 ms); worst
+ticks under parallel load are not claimed.
+
+**Cost.** Against the branch base the row adds +1,417 production lines against its
+−120 estimate, which priced only the counter's deletion: the part-solid birth,
+section slicing, hull refresh, v24 save and their syncs on absorb/split/come-apart
+are new shared machinery, and the counter was ~70 lines. Deletions: `cut_member`,
+`Building.cuts`, two allowlist entries. `cargo xtask loc` total 231,752.
+
+**Limits.** Torsion/plastic-torsion scaling (D2); a part spanning pieces at an
+overload break keeps its birth origin station on each piece (offset error bounded by
+the severed span; cut severs pre-partition their solids so they are exact); the drawn
+member box follows the sliced extent, so the visible notch is the extent change plus
+the collision hulls, not the full groove silhouette (Rendering row in
+`docs/future-improvements.md`).
+**Review limits (measured).** FEA node mass follows the leanest slice over the whole
+element: after one 100 J blow on the 1 m board element the FEA mass fell
+12.0 → 9.56 kg against 0.005 kg of chips (after four: 2.26 kg against solid-plus-chips
+12.0 kg; the solid ledger itself closes to 1e-9 kg per blow in the tests). An
+along-grain split's strips share one FEA element (union section), and fragment cells
+freed by a cut stay in the part solid. Both rows are in
+`docs/future-improvements.md`.

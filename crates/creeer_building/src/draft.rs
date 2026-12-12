@@ -2,6 +2,7 @@
 //! drawn on white drafting paper (metric units, orthogonal planes with meter offsets) and
 //! projected into 3D space when staked on site for Litematica-style build guides and snapping.
 
+use crate::radial_pattern::RadialPattern;
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
@@ -14,7 +15,6 @@ pub(crate) const MAX_MEMBER_LENGTH: f64 = 1000.0;
 /// Largest drawn cross-section side a loaded drawing may hold (m): timber and
 /// stone sections are centimetres to a few decimetres; 2 m is generous headroom.
 pub(crate) const MAX_SECTION: f64 = 2.0;
-
 /// Most sheets a loaded folio may hold: a hand drawing has a handful; a file
 /// past this is a corrupt or hostile dump whose pad would freeze rebuilding it.
 pub const MAX_SHEETS: usize = 64;
@@ -189,6 +189,12 @@ pub struct Sheet {
     pub guides: Vec<Guide>,
     #[serde(default)]
     pub members: Vec<PlannedMember>,
+    /// Radial-symmetry part patterns drawn on this sheet with the Carve pen
+    /// (gear/cam/wheel guides for hand carving; never buildable members, so
+    /// they do not project to world slots). Persisted with the sheet so a
+    /// saved folio keeps its patterns (ADR-0044 addendum 2026-12-12).
+    #[serde(default)]
+    pub outlines: Vec<RadialPattern>,
 }
 
 impl Sheet {
@@ -200,6 +206,7 @@ impl Sheet {
             offset,
             guides: Vec::new(),
             members: Vec::new(),
+            outlines: Vec::new(),
         }
     }
 
@@ -233,9 +240,9 @@ impl Sheet {
     }
 
     /// Projects all valid (non-degenerate) members of this sheet into 3D [`WorldSlot`]s.
-    /// A non-finite or absurd member (reachable only before validation, e.g. built
-    /// in code) is skipped rather than staking a NaN-centre slot drawn every frame:
-    /// `len < 1e-4` is false for NaN, so finiteness is asked for explicitly.
+    /// A non-finite or absurd member is skipped rather than staking a NaN-centre
+    /// slot drawn every frame: `len < 1e-4` is false for NaN, so finiteness is
+    /// asked for explicitly.
     pub fn world_slots(&self, sheet_idx: usize, origin: Frame64) -> Vec<WorldSlot> {
         if !self.offset.is_finite() {
             return Vec::new();
@@ -312,17 +319,22 @@ impl Folio {
     }
 
     /// Parses a Folio from RON text, rejecting any drawing the pad could not have
-    /// produced safely: a shared or hand-edited file may carry `NaN`/`inf` coordinates,
-    /// a negative width (which the eraser can then never hit) or an absurd length,
-    /// and such a member would stake NaN slots drawn every frame and could be removed
-    /// only by clearing the page. Validation is at this boundary, once, so every
-    /// consumer downstream may assume finite, positive, sane values.
+    /// produced safely: a shared or hand-edited file may carry `NaN`/`inf`
+    /// coordinates, a negative width (which the eraser can then never hit) or an
+    /// absurd length, and such a member would stake NaN slots drawn every frame
+    /// and could be removed only by clearing the page. Patterns are validated at
+    /// this boundary too (non-finite or absurd radii must not reach the pen).
     ///
     /// # Errors
     /// If the text is not valid RON, does not match [`Folio`], or holds an
     /// out-of-range value.
     pub fn from_ron(text: &str) -> Result<Self, String> {
         let folio: Self = ron::from_str(text).map_err(|e| e.to_string())?;
+        for sheet in &folio.sheets {
+            for outline in &sheet.outlines {
+                outline.validate()?;
+            }
+        }
         folio.validate()?;
         Ok(folio)
     }

@@ -75,18 +75,19 @@ pub(crate) fn draw(
         crate::kit_ui::window(ctx, &mut screen.kit, (planet, camera), &take);
     }
     if screen.menu.is_none() {
-        let target = crate::planet_aim::target(planet, camera);
+        let target = planet.aimed_now(camera);
         crate::hud_feedback::draw(ctx, &planet.session.connection, &screen.failed);
         let (seen, name) = crate::hud_seen::seen(planet, target.as_ref());
         let prompts = crate::prompts::prompts(&seen);
         let keys = (&game.bindings, game.prompts_beside);
         crate::hud_crosshair::draw(ctx, name.as_deref(), &prompts, keys);
-        let tool = planet.wielding.and_then(tool_name);
         let held = crate::hud_seen::held_name(planet);
         let inventory = &planet.session.connection.inventory;
         let hands = (inventory, held.as_deref());
         let keys = (&game.bindings, screen.creative);
-        crate::hud_hands::draw(ctx, hands, tool.as_deref(), keys);
+        // No separate catalogue-tool row (W3-4): a held tool is the held item
+        // named above, like any made thing.
+        crate::hud_hands::draw(ctx, hands, None, keys);
         planet
             .draft
             .draw_hud(ctx, &game.bindings, !game.controls_seen);
@@ -101,18 +102,6 @@ pub(crate) fn draw(
     }
     profiler.window(ctx, Some(&mut planet.session.connection));
     request
-}
-
-/// The name of tool `index` of the tools' table (G1.4c), as a person says it.
-fn tool_name(index: u8) -> Option<String> {
-    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    let names = NAMES.get_or_init(|| {
-        (creeer_sim::tools::Tool::all(&crate::content::data()).unwrap_or_default())
-            .into_iter()
-            .map(|t| t.name.replace('_', " "))
-            .collect()
-    });
-    names.get(usize::from(index)).cloned()
 }
 
 /// Until the player has opened the controls once: how to, at the top of the screen.

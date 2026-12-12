@@ -252,12 +252,21 @@ fn a_stone_lying_struck_with_a_stone_in_hand_breaks_where_it_lies() {
     }
     assert_eq!(bodies, 0, "a body before the blow");
     assert_eq!(w.taken_since(0), [stone.id], "lying no longer: struck");
-    // The blow fell on it: what broke off lies beside it (a flake, or grit), or it bruised.
+    // The blow fell on it: what broke off lies beside it (a flake solid
+    // beside the core solid, or grit laid), or it bruised.
     let Lying::Stone { size, rock } = stone.what else {
         unreachable!()
     };
     let breaks = w.items.rocks.rocks[usize::from(rock)].breaks.is_some();
-    assert!(!breaks || w.items.laid.len() >= 2, "{size:?} broke nothing");
+    let grit_laid = w
+        .items
+        .laid
+        .values()
+        .any(|(i, ..)| matches!(i, creeer_sim::items::Item::Bulk(_)));
+    assert!(
+        !breaks || w.solids.bodies.len() >= 2 || grit_laid,
+        "{size:?} broke nothing"
+    );
     // Once struck it is taken: not struck again as lying (the swing's cycle over first).
     for _ in 0..60 {
         w.steer(ada, &AvatarInput::default());
@@ -278,7 +287,9 @@ fn a_stone_lying_struck_with_a_stone_in_hand_breaks_where_it_lies() {
 #[test]
 fn knapping_stones_lying_about_costs_the_world_next_to_nothing() {
     // (Flakes as bodies settling on the terrain took 50–190 Newton iterations a tick each, and a
-    // few of them froze the game: what breaks off, and what lies still, is laid instead.)
+    // few of them froze the game: what breaks off was laid instead. Since W3-5 the core and
+    // flake are solid bodies through their blow's roll, then asleep — the cost below is that
+    // transient, bounded by the sleep that follows.)
     let (mut w, ada) = ada();
     let first = about(
         &w,
@@ -327,16 +338,43 @@ fn knapping_stones_lying_about_costs_the_world_next_to_nothing() {
             w.step();
             most = most.max(work(&w).saturating_sub(before));
         }
-        assert_eq!(
-            w.world.bodies.len(),
-            2,
-            "all but the player and the hammerstone laid"
-        );
+        // Settled: everything but the player and the hammerstone in her
+        // hands is asleep (the core and flakes are bodies from their
+        // blow on, then at rest — the cost the laid-at-once path had,
+        // now bounded by the sleep that follows).
+        let settled = |w: &ServerWorld| {
+            w.world.bodies.iter().enumerate().all(|(i, b)| {
+                let id = w.ids()[i];
+                id == ada || Some(id) == w.carried(ada) || b.sleep.asleep
+            })
+        };
+        // Allowance measured: the first struck core is launched tumbling
+        // (impulse first, as for any free body) and rolls well over a
+        // hundred metres before its still-count reaches sleep — settled
+        // between 1800 and 2400 ticks on the reference seed; the later
+        // stones settle within a few hundred. The allowance is fourfold
+        // the 900 that the pre-merge scene (a core laid where it lay)
+        // needed, for the same sleep assertion.
+        let mut ticks = 0;
+        while !settled(&w) && ticks < 3600 {
+            w.steer(ada, &AvatarInput::default());
+            w.step();
+            ticks += 1;
+        }
+        assert!(settled(&w), "the struck stone and its flakes came to rest");
     }
     // Measured 43 with the struck stone a body for its blow's second, rocking on its laid pose
     // (as bodies, flakes took 250); 6 since it is a body only from its blow on (2026-10-28,
     // ADR-0030 amended): a tenth above. 9 since the hands carry before the chest (the forearms
     // raised 30°, the user's G2.10 play): the hammerstone struck from higher in the hands.
+    // 30 since W3-5: the core and flake are solid bodies through their blow's roll (the
+    // struck stone skitters awake, then sleeps — asserted settled above), where the laid
+    // core they replace cost nothing awake. A tenth above.
+    // 72 since the g3 merge (measured on the reference seed): the third
+    // struck stone severs into two solids beside its flake, so its blow
+    // tick solves three tumbling bodies at once (~24 iterations each,
+    // every other body asleep and costing 0) — the sum the bound sees. A tenth
+    // above that measurement.
     println!("{most} Newton iterations at most in a tick");
-    assert!(most <= 10, "{most} Newton iterations in a tick");
+    assert!(most <= 80, "{most} Newton iterations in a tick");
 }

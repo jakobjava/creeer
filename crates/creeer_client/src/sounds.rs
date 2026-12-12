@@ -31,9 +31,8 @@ pub struct Heard<'a> {
     /// The member (a standing stem, a loose thing) a point is on, if any: what a blow
     /// there sounds on when it is no entity.
     pub member: &'a dyn Fn(DVec3) -> Option<creeer_net::message::StruckMember>,
-    /// The fastener chosen, and the tool in hand (its index in the tools' table).
+    /// The fastener chosen.
     pub fastener: Option<&'a str>,
-    pub wielding: Option<u8>,
 }
 
 /// What gathering cost the frame.
@@ -162,8 +161,11 @@ impl Sounds {
         dt: f64,
     ) {
         let feet = |k: u32| people.and_then(|p| p.feet(k));
-        let aimed =
-            || crate::planet_aim::target(view, camera).map(|t| (t.aimed.point, t.aimed.body));
+        // The frame's one aim, asked once here and reused by the gather below.
+        let aimed_at = view
+            .aimed_now(camera)
+            .map(|t| (t.aimed.point, t.aimed.body));
+        let aimed = || aimed_at;
         let member = |point: DVec3| crate::planet_aim::struck_member(view, point);
         let heard = Heard {
             connection: &view.session.connection,
@@ -173,7 +175,6 @@ impl Sounds {
             aimed: &aimed,
             member: &member,
             fastener: view.fastening.name(),
-            wielding: view.wielding,
         };
         self.gather(&heard, dt);
     }

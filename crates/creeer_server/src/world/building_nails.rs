@@ -104,6 +104,7 @@ impl ServerWorld {
             let mine = self.building.built.entry(keep).or_default();
             mine.items.extend(record.items);
             mine.woods.extend(record.woods);
+            self.absorb_part_solids(keep, other, first);
         }
         let xi = self.index(keep).ok_or("it is gone")?;
         let end = self.world.bodies[xi].structure.element_count();

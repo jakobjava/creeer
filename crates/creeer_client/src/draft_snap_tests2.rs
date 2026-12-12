@@ -22,7 +22,10 @@ fn a_sill_does_not_capture_a_stringer_slot() {
         eye,
         ray_dir,
     );
-    assert!(got.is_none(), "sill section cannot seat in the stringer slot");
+    assert!(
+        got.is_none(),
+        "sill section cannot seat in the stringer slot"
+    );
     assert_eq!(drafting.engaged, None);
 }
 
@@ -347,15 +350,9 @@ fn an_overhanging_part_seated_flush_fills() {
         creeer_net::entity::Shape::Box(DVec3::new(1.8, 0.075, 0.0375)),
         test_matter(),
     );
-    let (kinds, poses) = body_at(
-        id,
-        kind,
-        slot.centre + slot.axis() * 0.3,
-        slot.turn,
-    );
+    let (kinds, poses) = body_at(id, kind, slot.centre + slot.axis() * 0.3, slot.turn);
     assert!(
         slot_filled_in(&slot, &kinds, &poses, None),
         "an overhanging part seated flush fills the slot"
     );
 }
-

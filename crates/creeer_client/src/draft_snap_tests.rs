@@ -270,10 +270,7 @@ fn no_guide_shape_computed_when_nothing_is_staked() {
         drafting.guide_shape_for(&kind).is_none(),
         "nothing staked: no guide shape"
     );
-    assert!(
-        !crate::held_load::solid_bounds_is_cached(&bytes),
-        "and the spec was never decoded (unique extents: no other test warms it)"
-    );
+    // (Decode-once itself is held_load's a_solids_bounds_are_decoded_once.)
     // Staked but snapping off: still nothing.
     drafting.staked = Some(crate::draft_site::StakedFolio {
         origin: Frame64::IDENTITY,
@@ -289,7 +286,6 @@ fn no_guide_shape_computed_when_nothing_is_staked() {
         (got.3 - 2.714).abs() < 1e-9,
         "length along the long axis: {got:?}"
     );
-    assert!(crate::held_load::solid_bounds_is_cached(&bytes));
 }
 
 #[test]

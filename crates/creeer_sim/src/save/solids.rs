@@ -17,6 +17,30 @@ use creeer_math::codec::{DecodeError, Reader, Writer};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
+/// A built part's virgin profile (W3-10, save v24): diameters at its two
+/// ends for a round part, width (along its up) and depth across it for a
+/// board (m). The part solid's own spec carries its current shape; this
+/// is the analytic profile its sections were sliced from at birth, so a
+/// shrunk section's torsion scaling still has its virgin reference.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SavedProfile {
+    Round { start: f64, end: f64 },
+    Board { width: f64, depth: f64 },
+}
+
+/// One built part's solid (W3-10): its current shape, which FEA elements
+/// of its structure it is, where along its local axis (grain, m from its
+/// birth start) its elements' chain begins, its birth length (m), and
+/// its virgin profile.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedPartSolid {
+    pub spec: crate::solid::codec::SolidSpec,
+    pub elements: Vec<usize>,
+    pub origin_z: f64,
+    pub length: f64,
+    pub profile: SavedProfile,
+}
+
 /// The solids of a world, as a save keeps them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedSolids {
@@ -24,12 +48,14 @@ pub struct SavedSolids {
     pub bodies: Vec<(u32, crate::solid::codec::SolidSpec)>,
     /// Carved standing stems, by tree id.
     pub standing: Vec<(u64, crate::solid::codec::SolidSpec)>,
+    /// Built structures' part solids (save v24), by structure entity id.
+    pub parts: Vec<(u32, Vec<SavedPartSolid>)>,
 }
 
 impl SavedSolids {
     /// Whether there is nothing to keep.
     pub fn is_empty(&self) -> bool {
-        self.bodies.is_empty() && self.standing.is_empty()
+        self.bodies.is_empty() && self.standing.is_empty() && self.parts.is_empty()
     }
 }
 
@@ -46,6 +72,30 @@ pub(super) fn solids_bytes(s: &SavedSolids) -> Vec<u8> {
         w.u64(*id);
         w.put(spec);
     }
+    // Save v24: built part solids, trailing (older sections end above).
+    w.varint(s.parts.len() as u64);
+    for (id, parts) in &s.parts {
+        w.u32(*id);
+        w.varint(parts.len() as u64);
+        for p in parts {
+            w.put(&p.spec);
+            w.put(&p.elements);
+            w.f64(p.origin_z);
+            w.f64(p.length);
+            match p.profile {
+                SavedProfile::Round { start, end } => {
+                    w.u8(0);
+                    w.f64(start);
+                    w.f64(end);
+                }
+                SavedProfile::Board { width, depth } => {
+                    w.u8(1);
+                    w.f64(width);
+                    w.f64(depth);
+                }
+            }
+        }
+    }
     w.finish()
 }
 
@@ -59,8 +109,51 @@ pub(super) fn solids_from(bytes: &[u8], version: u32) -> Result<SavedSolids, Sav
     let standing = (0..r.count(12)?)
         .map(|_| Ok((r.u64()?, r.get()?)))
         .collect::<Result<_, DecodeError>>()?;
+    // Save v24 trailing part solids; older saves carry none (their built
+    // members rebuild virgin part solids at load, as their partial cuts
+    // were never saved either).
+    let parts = if r.version() >= 24 {
+        (0..r.count(8)?)
+            .map(|_| {
+                let id = r.u32()?;
+                let list = (0..r.count(16)?)
+                    .map(|_| {
+                        let spec = r.get()?;
+                        let elements = r.get()?;
+                        let origin_z = r.f64()?;
+                        let length = r.f64()?;
+                        let profile = match r.u8()? {
+                            0 => SavedProfile::Round {
+                                start: r.f64()?,
+                                end: r.f64()?,
+                            },
+                            1 => SavedProfile::Board {
+                                width: r.f64()?,
+                                depth: r.f64()?,
+                            },
+                            _ => return Err(r.error("unknown part profile")),
+                        };
+                        Ok(SavedPartSolid {
+                            spec,
+                            elements,
+                            origin_z,
+                            length,
+                            profile,
+                        })
+                    })
+                    .collect::<Result<_, DecodeError>>()?;
+                Ok((id, list))
+            })
+            .collect::<Result<_, DecodeError>>()?
+    } else {
+        Vec::new()
+    };
     r.end()?;
-    Ok(SavedSolids { bodies, standing })
+    Ok(SavedSolids {
+        bodies,
+        standing,
+        parts,
+    })
 }
 
 /// Builds the lower curved-stem [`SolidBody`] for a standing tree, replaying
@@ -121,4 +214,56 @@ pub fn standing_stem_solid(
         }
     }
     solid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn one_part() -> SavedSolids {
+        let solid = SolidBody::from_base(
+            SolidBase::Box {
+                half: DVec3::new(0.075, 0.025, 1.0),
+                surface: FaceSurface::CutWood,
+            },
+            "spruce_green",
+            800.0,
+            Some(DVec3::Z),
+        );
+        SavedSolids {
+            bodies: Vec::new(),
+            standing: Vec::new(),
+            parts: vec![(
+                7,
+                vec![SavedPartSolid {
+                    spec: solid.spec(),
+                    elements: vec![0, 1],
+                    origin_z: 0.0,
+                    length: 2.0,
+                    profile: SavedProfile::Board {
+                        width: 0.15,
+                        depth: 0.05,
+                    },
+                }],
+            )],
+        }
+    }
+
+    #[test]
+    fn part_solids_round_trip_at_v24() {
+        let saved = one_part();
+        let bytes = solids_bytes(&saved);
+        assert_eq!(solids_from(&bytes, 24), Ok(saved));
+    }
+
+    #[test]
+    fn a_v23_section_has_no_part_solids() {
+        // The pre-v24 layout ends after the standing stems: two counts.
+        let mut w = Writer::new();
+        w.varint(0);
+        w.varint(0);
+        let bytes = w.finish();
+        let back = solids_from(&bytes, 23).expect("reads");
+        assert!(back.parts.is_empty() && back.is_empty());
+    }
 }

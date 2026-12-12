@@ -1,28 +1,26 @@
 //! Pen & paper 2D drafting pad UI (G3.0, ADR-0044): strictly 2D white drafting paper organised
 //! into multi-sheet [`Folio`]s, saved as RON files in `drawings/`.
-
 mod bars;
 mod canvas;
-mod carve_draw;
 mod draw;
+mod radial_draw;
+mod save;
+#[cfg(test)]
+mod tests;
 pub mod tools;
-
-use creeer_building::carve_pattern::CarvePattern;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
+use creeer_building::radial_pattern::RadialPattern;
 use creeer_ui::egui;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tools::{DraftTool, PRESETS, SnapSettings};
-
 /// Directory where user-saved Folios are stored as RON files.
 const DRAWINGS_DIR: &str = "drawings";
-
 /// Currently selected 2D item on the active sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Selection {
     Member(usize),
     Guide(usize),
 }
-
 /// Optional small paper-slip popover opened from the bottom margin strip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Slip {
@@ -30,7 +28,6 @@ pub(super) enum Slip {
     Page,
     Folio,
 }
-
 /// Interactive state of the 2D white-paper drafting pad.
 #[derive(Debug)]
 pub struct DraftPad {
@@ -58,13 +55,18 @@ pub struct DraftPad {
     pub(super) cache: tools::PadCache,
     pub(super) status: Option<String>,
     pub(super) saved_names: Vec<String>,
-    /// Active 2D radial-symmetry part pattern drawn on the white paper (`DraftTool::Carve`).
-    pub carve_pattern: CarvePattern,
+    /// Index of the active sheet's working radial-symmetry pattern
+    /// (`DraftTool::Carve`) inside that sheet's `outlines`; the pattern
+    /// itself lives in the [`Folio`] so it persists in RON and undo.
+    pub(super) pattern_idx: usize,
+    /// Pad-local starter pattern shown on sheets with no outline yet.
+    /// Never persisted or snapshotted; materialised into the active sheet
+    /// (in exactly one undo step) by the first real draw there.
+    pub(super) starter_pattern: RadialPattern,
     /// Set by clicking "Stake on Site" or "Clear Stake" inside the pad.
     pub request_stake: bool,
     pub request_clear_stake: bool,
 }
-
 impl Default for DraftPad {
     fn default() -> Self {
         let mut pad = Self {
@@ -88,7 +90,8 @@ impl Default for DraftPad {
             cache: tools::PadCache::default(),
             status: None,
             saved_names: Vec::new(),
-            carve_pattern: CarvePattern::gear_guide(12),
+            pattern_idx: 0,
+            starter_pattern: RadialPattern::gear_guide(12),
             request_stake: false,
             request_clear_stake: false,
         };
@@ -96,7 +99,6 @@ impl Default for DraftPad {
         pad
     }
 }
-
 impl DraftPad {
     /// The Folio's mutation counter (see the `revision` field): anything keyed by raw
     /// sheet/member indices compares against this before trusting them.
@@ -104,76 +106,17 @@ impl DraftPad {
         self.revision
     }
 
-    /// Records `before` on the undo stack (clearing redo) and bumps the revision: the one
-    /// path every Folio mutation takes, so caches and engagements never outlive an edit.
-    pub(super) fn record_undo(&mut self, before: Folio) {
-        self.undo.push(before);
+    /// Records the current Folio on the undo stack before mutating it (clearing redo
+    /// and bumping the revision: the one path every Folio mutation takes, so caches
+    /// and engagements never outlive an edit).
+    pub(super) fn push_undo(&mut self) {
+        self.undo.push(self.folio.clone());
         if self.undo.len() > 64 {
             self.undo.remove(0);
         }
         self.redo.clear();
         self.revision = self.revision.wrapping_add(1);
     }
-
-    /// Records the current Folio on the undo stack before mutating it.
-    pub(super) fn push_undo(&mut self) {
-        let before = self.folio.clone();
-        self.record_undo(before);
-    }
-
-    /// Renames a sheet as one undo step (clearing redo): every Folio mutation takes
-    /// this path, so a Page-slip edit is undoable like a drawn member and never
-    /// leaves a stale redo armed to overwrite it (the slip widgets once wrote the
-    /// sheet fields directly, bypassing the undo stack entirely).
-    pub(super) fn set_sheet_name(&mut self, idx: usize, name: String) {
-        let Some(sheet) = self.folio.sheets.get(idx) else {
-            return;
-        };
-        if sheet.name == name {
-            return;
-        }
-        self.push_undo();
-        self.folio.sheets[idx].name = name;
-    }
-
-    /// Changes a sheet's plane as one undo step: its members' `(u, v)` are
-    /// reinterpreted on the new plane, so the change must be reversible whole.
-    pub(super) fn set_sheet_plane(&mut self, idx: usize, plane: SheetPlane) {
-        let Some(sheet) = self.folio.sheets.get(idx) else {
-            return;
-        };
-        if sheet.plane == plane {
-            return;
-        }
-        self.push_undo();
-        self.folio.sheets[idx].plane = plane;
-    }
-
-    /// Moves a sheet's plane offset (m) as one undo step; a non-finite offset is
-    /// refused (it would stake the sheet at infinity).
-    pub(super) fn set_sheet_offset(&mut self, idx: usize, offset: f64) {
-        if !offset.is_finite() {
-            return;
-        }
-        let Some(sheet) = self.folio.sheets.get(idx) else {
-            return;
-        };
-        if sheet.offset == offset {
-            return;
-        }
-        self.push_undo();
-        self.folio.sheets[idx].offset = offset;
-    }
-
-    /// Renames the Folio as one undo step (clearing redo, like every edit).
-    pub(super) fn set_folio_name(&mut self, name: String) {
-        if self.folio.name == name {
-            return;
-        }
-        self.push_undo();
-        self.folio.name = name;
-    }
-
     pub(super) fn do_undo(&mut self) {
         if let Some(prev) = self.undo.pop() {
             self.redo.push(self.folio.clone());
@@ -184,7 +127,6 @@ impl DraftPad {
             self.drag_start = None;
         }
     }
-
     pub(super) fn do_redo(&mut self) {
         if let Some(next) = self.redo.pop() {
             self.undo.push(self.folio.clone());
@@ -196,6 +138,126 @@ impl DraftPad {
         }
     }
 
+    /// The active sheet's working pattern, if it has one yet.
+    pub(super) fn pattern(&self) -> Option<&RadialPattern> {
+        let sheet = self.folio.sheets.get(self.active_sheet)?;
+        sheet
+            .outlines
+            .get(self.pattern_idx.min(sheet.outlines.len().saturating_sub(1)))
+    }
+    /// The pattern the pen draws with: the active sheet's own, or the
+    /// pad-local starter while the sheet has none (always exists, so the
+    /// pen is never silently dead — REVIEW.md round 1 item 1).
+    pub(super) fn effective_pattern(&self) -> &RadialPattern {
+        self.pattern().unwrap_or(&self.starter_pattern)
+    }
+    /// Mutable access to the active sheet's pattern. Precondition: the
+    /// sheet has an outline (see [`Self::ensure_pattern_for_edit`]).
+    fn pattern_existing_mut(&mut self) -> &mut RadialPattern {
+        self.clamp_sheet();
+        let last = self.folio.sheets[self.active_sheet].outlines.len() - 1;
+        self.pattern_idx = self.pattern_idx.min(last);
+        &mut self.folio.sheets[self.active_sheet].outlines[self.pattern_idx]
+    }
+    /// The active sheet's pattern for editing, materialising the pad-local
+    /// starter into the folio first when the sheet has none. Materialisation
+    /// snapshots exactly once here; callers editing an existing pattern must
+    /// snapshot themselves (`push_undo`) before calling — never both for one
+    /// edit (one user action = one undo step, redo cleared once).
+    pub(super) fn ensure_pattern_for_edit(&mut self) -> &mut RadialPattern {
+        self.clamp_sheet();
+        if self.pattern().is_none() {
+            self.push_undo();
+            let starter = self.starter_pattern.clone();
+            self.folio.sheets[self.active_sheet].outlines.push(starter);
+            self.pattern_idx = self.folio.sheets[self.active_sheet].outlines.len() - 1;
+        }
+        self.pattern_existing_mut()
+    }
+    /// Runs a pattern edit with the correct snapshot: folio patterns are
+    /// snapshotted before editing; the pad-local starter edits snapshot
+    /// nothing and persist nothing (it is not folio data yet).
+    pub(super) fn with_pattern_edit(&mut self, edit: impl FnOnce(&mut RadialPattern)) {
+        if self.pattern().is_some() {
+            self.push_undo();
+            edit(self.pattern_existing_mut());
+        } else {
+            edit(&mut self.starter_pattern);
+        }
+    }
+    /// One Carve canvas click at sheet point `pt` (metres): materialises the
+    /// starter into the active sheet on first draw there, then adds the point.
+    pub(super) fn carve_click(&mut self, pt: [f64; 2]) {
+        let ok = {
+            let eff = self.effective_pattern();
+            let r = tools::dist(pt, [0.0, 0.0]);
+            r >= eff.bore_radius * 1.12 && r <= 0.55
+        };
+        if !ok {
+            return;
+        }
+        if self.pattern().is_some() {
+            self.push_undo();
+        }
+        self.ensure_pattern_for_edit().add_radial_point(pt);
+    }
+    /// One Carve right-click erase at `pt` within `tol` metres of a sector
+    /// point (starter included, materialising it first). Returns removed.
+    pub(super) fn carve_erase(&mut self, pt: [f64; 2], tol: f64) -> bool {
+        if !self.effective_pattern().hits_point(pt, tol) {
+            return false;
+        }
+        if self.pattern().is_some() {
+            self.push_undo();
+        }
+        self.ensure_pattern_for_edit().remove_at(pt, tol)
+    }
+    /// Selects a tool (the bottom-strip buttons route through here).
+    /// Entering Carve shows the effective pattern; it creates nothing.
+    pub(super) fn select_tool(&mut self, tool: DraftTool) {
+        self.tool = tool;
+        self.drag_start = None;
+        if tool == DraftTool::Carve {
+            self.pan = [0.0, 0.0];
+            self.zoom = 760.0;
+        }
+    }
+    /// Switches the active sheet tab.
+    pub(super) fn select_sheet(&mut self, idx: usize) {
+        self.active_sheet = idx;
+        self.pattern_idx = 0;
+        self.selected = None;
+        self.drag_start = None;
+    }
+    /// The "+ sheet" tab: appends a blank Side sheet and activates it.
+    pub(super) fn add_sheet(&mut self) {
+        self.push_undo();
+        let n = self.folio.sheets.len() + 1;
+        self.folio
+            .sheets
+            .push(Sheet::new(format!("Page {n}"), SheetPlane::Side, 0.0));
+        self.active_sheet = self.folio.sheets.len() - 1;
+        self.pattern_idx = 0;
+    }
+    /// Page-slip Clear Page: blanks the active sheet (members, guides, outlines).
+    pub(super) fn clear_active_sheet(&mut self) {
+        self.push_undo();
+        let sheet = &mut self.folio.sheets[self.active_sheet];
+        sheet.members.clear();
+        sheet.guides.clear();
+        sheet.outlines.clear();
+        self.pattern_idx = 0;
+        self.selected = None;
+    }
+    /// Replaces the whole folio as one undoable step (load / starter folios).
+    pub(super) fn replace_folio(&mut self, folio: Folio) {
+        self.push_undo();
+        self.folio = folio;
+        self.active_sheet = 0;
+        self.pattern_idx = 0;
+        self.selected = None;
+        self.drag_start = None;
+    }
     pub(super) fn clamp_sheet(&mut self) {
         if self.folio.sheets.is_empty() {
             self.folio
@@ -204,7 +266,6 @@ impl DraftPad {
         }
         self.active_sheet = self.active_sheet.min(self.folio.sheets.len() - 1);
     }
-
     fn refresh_saved(&mut self) {
         let Ok(entries) = std::fs::read_dir(DRAWINGS_DIR) else {
             self.saved_names.clear();
@@ -222,66 +283,6 @@ impl DraftPad {
         names.sort();
         self.saved_names = names;
     }
-
-    pub(super) fn save_folio(&mut self) {
-        match self.save_folio_to(Path::new(DRAWINGS_DIR)) {
-            Ok(path) => {
-                self.status = Some(format!("Saved {}", path.display()));
-                self.refresh_saved();
-            }
-            Err(e) => self.status = Some(format!("Save failed: {e}")),
-        }
-    }
-
-    /// Saves the Folio as `{sanitised name}.ron` under `dir`, returning the path.
-    /// Two protections a hand-written drawings folder needs: a different folio
-    /// whose name sanitises to the same file ("Bridge!" / "Bridge?") is refused
-    /// rather than silently overwritten — its only copy would be gone — and the
-    /// write is atomic (temp file in the same directory, renamed over the
-    /// target), so a crash mid-save truncates the temp file, never the drawing.
-    /// Re-saving the same folio (same stored name) overwrites as normal.
-    ///
-    /// # Errors
-    /// If the name is empty, the target holds a different (or unreadable) folio,
-    /// or the write/rename fails.
-    pub(super) fn save_folio_to(&mut self, dir: &Path) -> Result<PathBuf, String> {
-        let safe = sanitise_name(&self.folio.name);
-        if safe.is_empty() {
-            return Err("Give the Folio a name first".into());
-        }
-        let path: PathBuf = dir.join(format!("{safe}.ron"));
-        if path.exists() {
-            let existing = std::fs::read_to_string(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|text| Folio::from_ron(&text));
-            match existing {
-                Ok(existing) if existing.name != self.folio.name => {
-                    return Err(format!(
-                        "a different folio {:?} already saves as {}; give this one another name instead of overwriting it",
-                        existing.name,
-                        path.display()
-                    ));
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(format!(
-                        "{} exists but could not be read ({e}); not overwritten",
-                        path.display()
-                    ));
-                }
-            }
-        }
-        let text = self.folio.to_ron()?;
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let tmp: PathBuf = dir.join(format!("{safe}.ron.tmp"));
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        if let Err(e) = std::fs::rename(&tmp, &path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e.to_string());
-        }
-        Ok(path)
-    }
-
     pub(super) fn load_folio(&mut self, name: &str) {
         let path = Path::new(DRAWINGS_DIR).join(format!("{name}.ron"));
         match std::fs::read_to_string(&path)
@@ -289,17 +290,12 @@ impl DraftPad {
             .and_then(|t| Folio::from_ron(&t))
         {
             Ok(loaded) => {
-                self.push_undo();
-                self.folio = loaded;
-                self.active_sheet = 0;
-                self.selected = None;
-                self.drag_start = None;
+                self.replace_folio(loaded);
                 self.status = Some(format!("Loaded {name}"));
             }
             Err(e) => self.status = Some(format!("Load failed: {e}")),
         }
     }
-
     pub(super) fn delete_selected(&mut self) {
         let Some(sel) = self.selected.take() else {
             return;
@@ -316,7 +312,6 @@ impl DraftPad {
             _ => {}
         }
     }
-
     /// Renders the white-paper 2D drafting pad window when `self.open` is true.
     pub fn window(&mut self, ctx: &egui::Context) {
         if !self.open {
@@ -341,7 +336,6 @@ impl DraftPad {
             egui::Id::new("paper_dim"),
         ));
         bg.rect_filled(full, 0.0, egui::Color32::from_black_alpha(115));
-
         let sheet_w = (full.width() * 0.86).clamp(620.0, 1380.0);
         let sheet_h = (full.height() * 0.84).clamp(440.0, 820.0);
         let sheet_rect = egui::Rect::from_center_size(full.center(), egui::vec2(sheet_w, sheet_h));
@@ -351,7 +345,6 @@ impl DraftPad {
             1.0,
             egui::Color32::from_black_alpha(80),
         );
-
         let mut slip_anchor = sheet_rect.center_bottom();
         egui::Area::new(egui::Id::new("bare_paper_sheet"))
             .order(egui::Order::Middle)
@@ -378,21 +371,4 @@ impl DraftPad {
             });
         self.draw_slip(ctx, slip_anchor);
     }
-}
-
-#[cfg(test)]
-#[path = "tests.rs"]
-mod tests;
-
-fn sanitise_name(name: &str) -> String {
-    name.trim()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }

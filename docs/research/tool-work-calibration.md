@@ -337,6 +337,50 @@ on non-bark fresh surfaces the same near-tangential band glances (§6).
 - A per-tool table (axe ×1.0, stone axe ×0.3 …): violates Principle 14 and
   is unnecessary — §7's ratio emerges from energy, angle, length, radius.
 
+## 8. Addendum 2026-12-12 (G3.1 phase 2 step 0): the cog-slab hand-work check
+
+`docs/research/g3-drafting-jig.md` §1.6/§1.8 proposed repinning the shipped
+woods to a hand-saw band of 15–35 MJ/m³ and a bore specific energy near
+1.1 MJ/m³ (from `τ ≈ 15 N·m` over ≈2 turns of a Ø62 mm auger). Re-derived
+here against §5's bands, neither survives:
+
+- **Saw: gross vs net.** §5 distinguishes the *cutting-stroke* band
+  (dry spruce 20–60 MJ/m³) from *gross human input* incl. return stroke
+  and kerf friction (40–150), and the 5–35 MJ/m³ band belongs to powered
+  band/circular saws at production feeds. The contact layer receives
+  gross stroke work (ADR-0048 Limits: the catalogue bow saw's 74 J swing
+  figure), so 15–35 would price gross work at a net powered rate and cut
+  the §5 worked example (≈100–250 strokes for a Ø25 cm log) down to well
+  under its measured floor. The shipped anchors stand: spruce (green)
+  60 MJ/m³, oak 113 (inside oak's gross 80–250 band), both by the §7
+  across-ratio scaling. Hlásková's circular-saw beech (86–164 MJ/m³,
+  via ADR-0062) corroborates that even disc specific energies live in
+  this order, not an order below it.
+- **Bore: the pitch assumption.** The 1.1 MJ/m³ figure needs a lead-screw
+  advance of 20–30 mm/turn. A brace auger's lead screw is a few turns over
+  a centimetre of shank — a few mm/turn (estimate, no dataset found; the
+  argument needs only that it is not 20–30 mm). At 3 mm/turn a Ø62 × 52 mm
+  hole is ≈17 turns, and `u = τ·2π/(πr²·pitch)` with τ = 10–20 N·m gives
+  7–14 MJ/m³ — the shipped net band (§5 power drilling 15–45 MJ/m³ at
+  the spindle), not 1.1. The pack values stand, with one correction:
+- **Seasoned spruce correction.** `spruce_c24` (the slab/timber row,
+  `f_c_perp` 2.5 MPa) carried independent estimates (50 / 12 MJ/m³) that
+  break the §7 scaling every green row follows (birch 63/16, oak 113/28
+  are their across values × the spruce anchors). C24 is now
+  `u_saw = (100/3)·2.5 MPa = 83 MJ/m³` and `u_bore = 8.3·2.5 = 21 MJ/m³`,
+  pinned by `work_tests4` (`seasoned_spruce_cutting_energies_follow_adr0048_across_scaling`,
+  `cog_slab_saw_and_bore_energies_are_in_the_measured_bands`). Measured
+  consequences at the new row: the §1.8 outline kerf (1.09×10⁻⁴ m³)
+  prices at 9020 J gross — minutes of sawing as pure kerf, which is why
+  the real method splits the waste first and saws tooth gaps, not the
+  whole outline (the physics rewards it via `g_split` vs `u_saw`); the
+  Ø62 bore prices at 3297 J, ≈30 N·m mean torque at a 3 mm pitch —
+  heavy work on a 62 mm bit, as in reality.
+
+No code changed (`V = E/u_saw`, `depth = E/(A·u_bore)` unchanged); the
+data hash moves with the C24 row. ADR-0048's stroke bands are untouched
+(they read `spruce_green`, whose row did not move).
+
 ## Sources
 
 1. Council Tool (3.5 lb Jersey axe spec); Gränsfors Bruk (Scandinavian

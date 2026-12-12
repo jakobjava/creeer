@@ -19,6 +19,7 @@ impl ServerWorld {
             };
             self.surroundings.forget(i);
             let record = self.building.built.remove(&first);
+            let solids = self.building.part_solids.remove(&first);
             let mut entity_of: Vec<(usize, EntityId)> = Vec::with_capacity(pieces.len());
             for (k, (at, kept)) in pieces.into_iter().enumerate() {
                 let id = if k == 0 {
@@ -40,6 +41,12 @@ impl ServerWorld {
                         .collect();
                     let items = if k == 0 { r.items.clone() } else { Vec::new() };
                     self.building.built.insert(id, Built { items, woods });
+                }
+                if let Some(parts) = &solids {
+                    let mine = super::building_part_solid::split_for_piece(parts, &kept);
+                    if !mine.is_empty() {
+                        self.building.part_solids.insert(id, mine);
+                    }
                 }
             }
             // The hands on the structure as it was: onto the held node's piece and place
@@ -115,13 +122,19 @@ impl ServerWorld {
             };
             while record.woods.len() < members.len() {
                 let e = record.woods.len();
-                let wood = members[e].and_then(|(a, _)| {
-                    members
-                        .iter()
-                        .position(|m| m.is_some_and(|(_, b)| b == a))
-                        .and_then(|parent| record.woods.get(parent).cloned().flatten())
-                });
+                let parent = members[e]
+                    .and_then(|(a, _)| members.iter().position(|m| m.is_some_and(|(_, b)| b == a)));
+                let wood = parent.and_then(|parent| record.woods.get(parent).cloned().flatten());
                 record.woods.push(wood);
+                // The appended half belongs to its parent's part solid too
+                // (the same append `sync_woods` mirrors for the wood cache).
+                if let Some(p) = parent
+                    && let Some(parts) = self.building.part_solids.get_mut(&id)
+                    && let Some(part) = parts.iter_mut().find(|part| part.elements.contains(&p))
+                    && !part.elements.contains(&e)
+                {
+                    part.elements.push(e);
+                }
             }
         }
     }

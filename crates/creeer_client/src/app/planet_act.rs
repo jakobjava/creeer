@@ -14,7 +14,14 @@ impl PlanetView {
                 return true;
             }
             Action::Take => {
-                self.grab_or_drop(camera);
+                // At a qualifying bench top, Take raises the dedicated bench
+                // view instead of grabbing the top (grabbing a nailed bench
+                // top is no player outcome; ADR 00XX). Again, it leaves.
+                if self.bench.is_active() {
+                    self.leave_bench(camera);
+                } else if !self.try_enter_bench(camera) {
+                    self.grab_or_drop(camera);
+                }
                 return true;
             }
             Action::Pocket => {
@@ -80,9 +87,16 @@ impl PlanetView {
             other if self.draft.act(other) => return true,
             _ => return false,
         };
-        let tool = if tool == self.wielding { None } else { tool };
-        self.wielding = tool;
-        self.send(Command::Wield { tool });
+        // Spawn-and-take (W3-4): a tool key makes that recipe's item into the hands
+        // (the server refuses in survival or with hands full, and says so); the same
+        // key again, or away, puts what is held down — it lies in the world, never
+        // vanishes. What is held is the server's word (the inventory's hands).
+        let holding = self.session.connection.inventory.hands.is_some();
+        match tool {
+            Some(tool) if !holding => self.send(Command::HandTool { tool }),
+            _ if holding => self.send(Command::Drop),
+            _ => {}
+        }
         true
     }
 }

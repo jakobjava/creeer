@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
+use creeer_materials::MatterLaw;
 use creeer_math::glam::DVec3;
 
 /// Blocker 1 (review 2): an end-grain cleave drives `into` parallel to
@@ -20,6 +21,28 @@ fn spruce_data() -> &'static crate::items::kit::Densities {
     })
 }
 
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
+}
+
 #[test]
 fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
     let mut log = super::regression_tests_b::stem(0.30, 0.6, 12);
@@ -34,19 +57,22 @@ fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
         surface: FaceSurface::CutWood,
         cell: 0,
     };
-    let axe = WorkTool {
+    let axe = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Wedge(Edge {
             angle: 25.0_f64.to_radians(),
             length: 0.09,
             radius: 1e-5,
         }),
-        hardness: 6.0e9,
-        energy: 95.0,
+        hardness_pa: 6.0e9,
+        energy_j: 95.0,
         friction: spruce_data()
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
-    let plan = plan_cut(
+    let plan = contact_cut(
         &log,
         &spruce_data().law("spruce_green").expect("spruce law"),
         hit,

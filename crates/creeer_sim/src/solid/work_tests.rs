@@ -55,17 +55,20 @@ fn side_hit(log: &SolidBody) -> SolidHit {
         .expect("side hit")
 }
 
-fn tool(edge: Edge, energy: f64, friction: f64) -> WorkTool {
-    WorkTool {
+fn tool(edge: Edge, energy: f64, friction: f64) -> Contact {
+    Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: crate::items::ContactProfile::Wedge(edge),
-        hardness: 6.0e9,
-        energy,
+        hardness_pa: 6.0e9,
+        energy_j: energy,
         friction,
     }
 }
 
 /// The catalogue steel axe against workpiece `wood` (pair friction from data).
-fn steel(wood: &str, energy: f64) -> WorkTool {
+fn steel(wood: &str, energy: f64) -> Contact {
     tool(
         Edge {
             angle: 25.0_f64.to_radians(),
@@ -81,7 +84,7 @@ fn steel(wood: &str, energy: f64) -> WorkTool {
 /// a used ground radius (100 µm), and a made stone tool's swing energy
 /// (~150 J; `trees/tests_cut.rs` measures 124 J effective for a bound
 /// stone axe against the steel axe's 218 J).
-fn stone() -> WorkTool {
+fn stone() -> Contact {
     tool(
         Edge {
             angle: 60.0_f64.to_radians(),
@@ -95,11 +98,33 @@ fn stone() -> WorkTool {
     )
 }
 
-fn notch_depth(plan: &WorkPlan) -> f64 {
+fn notch_depth(plan: &WorkOutcome) -> f64 {
     match plan.cut {
         SolidCut::Wedge { depth, .. } => depth,
         _ => panic!("expected a wedge notch, got {:?}", plan.kind),
     }
+}
+
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
 }
 
 #[test]
@@ -107,7 +132,7 @@ fn steel_axe_penetration_matches_the_researched_per_blow_range() {
     let log = log30();
     let hit = side_hit(&log);
     let spruce = notch_depth(
-        &plan_cut(
+        &contact_cut(
             &log,
             &wood_law("spruce_green"),
             hit,
@@ -118,7 +143,7 @@ fn steel_axe_penetration_matches_the_researched_per_blow_range() {
         .expect("spruce notch"),
     );
     let oak = notch_depth(
-        &plan_cut(
+        &contact_cut(
             &log,
             &wood_law("oak_green"),
             hit,
@@ -138,7 +163,7 @@ fn steel_axe_penetration_matches_the_researched_per_blow_range() {
     assert!((0.5..=0.75).contains(&ratio), "{ratio}");
     // Halving the blow's energy shallows the bite by √2 (the ∝p² work law).
     let half = notch_depth(
-        &plan_cut(
+        &contact_cut(
             &log,
             &wood_law("spruce_green"),
             hit,
@@ -159,7 +184,7 @@ fn blows_to_fell_a_30cm_spruce_are_in_the_measured_ballpark() {
     // Perfect-hit estimate: the hinge fails at ≈90 % through (ADR-0031),
     // so the cut path is ≈0.27 m at the fresh-face penetration per chip.
     let fresh = notch_depth(
-        &plan_cut(
+        &contact_cut(
             &log,
             &spruce,
             side_hit(&log),
@@ -180,7 +205,7 @@ fn blows_to_fell_a_30cm_spruce_are_in_the_measured_ballpark() {
     for n in 1..=300 {
         blows = n;
         let hit = side_hit(&log);
-        let plan = plan_cut(
+        let plan = contact_cut(
             &log,
             &spruce,
             hit,
@@ -211,9 +236,9 @@ fn blows_to_fell_a_30cm_spruce_are_in_the_measured_ballpark() {
 fn a_stone_axe_needs_the_measured_multiple_of_a_steel_axe() {
     // Same fresh log, same square blow: compare the wood each blow removes.
     // Blows to fell scale inversely with removed volume per blow.
-    let removed = |t: WorkTool| {
+    let removed = |t: Contact| {
         let mut log = log30();
-        let plan = plan_cut(
+        let plan = contact_cut(
             &log,
             &wood_law("spruce_green"),
             side_hit(&log),
@@ -233,7 +258,7 @@ fn a_stone_axe_needs_the_measured_multiple_of_a_steel_axe() {
         ("steel", steel("spruce_green", STEEL_E)),
         ("stone", stone()),
     ] {
-        let plan = plan_cut(
+        let plan = contact_cut(
             &log,
             &wood_law("spruce_green"),
             side_hit(&log),
@@ -264,7 +289,7 @@ fn a_dull_edge_removes_far_less_and_glances_sooner() {
     let hit = side_hit(&log);
     let mat = wood_law("spruce_green");
     let sharp = notch_depth(
-        &plan_cut(
+        &contact_cut(
             &log,
             &mat,
             hit,
@@ -287,7 +312,8 @@ fn a_dull_edge_removes_far_less_and_glances_sooner() {
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     );
-    let dull = notch_depth(&plan_cut(&log, &mat, hit, DVec3::NEG_X, DVec3::Y, dull_tool).unwrap());
+    let dull =
+        notch_depth(&contact_cut(&log, &mat, hit, DVec3::NEG_X, DVec3::Y, dull_tool).unwrap());
     let depth_ratio = dull / sharp;
     println!("dull 1 mm vs honed: depth ratio {depth_ratio:.2}");
     assert!((0.35..=0.55).contains(&depth_ratio), "{depth_ratio}");
@@ -299,7 +325,7 @@ fn a_dull_edge_removes_far_less_and_glances_sooner() {
         creeer_math::det::sin(45.0_f64.to_radians()),
     );
     assert!(
-        plan_cut(
+        contact_cut(
             &log,
             &mat,
             hit,
@@ -311,7 +337,7 @@ fn a_dull_edge_removes_far_less_and_glances_sooner() {
         "honed edge bites at 45°"
     );
     assert!(
-        plan_cut(&log, &mat, hit, at45, DVec3::Y, dull_tool).is_err(),
+        contact_cut(&log, &mat, hit, at45, DVec3::Y, dull_tool).is_err(),
         "dull edge glances at 45°"
     );
 }

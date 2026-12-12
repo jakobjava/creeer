@@ -2,6 +2,7 @@
 //! fifth as thick as long: 20 mm for a 10 cm one, thicker than a 36 mm haft's radius), split-hafted
 //! and bound with bast, cuts a standing tree and a felled stem, and its binding holds.
 
+use super::strike_aim_tests::strike_tree_command;
 use super::trees_tests::{chop, feller, put, stand, wait};
 use super::*;
 use creeer_net::message::Target;
@@ -9,7 +10,7 @@ use creeer_sim::items::{Assembly, Edge, Form, Item, Piece};
 
 /// A 10 cm chert flake as knapping gives it, in a 36 mm green spruce haft's split end, bound
 /// with bast (green spruce across its grain), as the game binds it.
-fn made_axe() -> Assembly {
+pub(super) fn made_axe() -> Assembly {
     let haft = Piece::solid(
         "spruce_green",
         800.0,
@@ -46,18 +47,13 @@ fn made_axe() -> Assembly {
 fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
     let (mut w, ada, t, tree, east) = feller();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
+    // The feller's spawned axe down first: hands take one thing (W3-4).
+    w.apply(&Command::Drop, Some(ada)).unwrap();
     w.put_in_hands(ada, Item::Made(Box::new(made_axe())))
         .expect("in the hands");
     wait(&mut w, ada, 60);
     for _ in 0..5 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        };
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
         assert!(
@@ -77,7 +73,6 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
     chop(&mut w, ada, &t, 600, felled);
     wait(&mut w, ada, 900);
-    w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
     let mut made = Some(made_axe());
     let along = tree.crown_base + 1.0;
     // Branches still on the felled part(s): the made axe's progress, counted physically.
@@ -111,6 +106,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         if let Some(m) = made.take() {
             put(&mut w, ada, feet);
             wait(&mut w, ada, 30);
+            w.apply(&Command::Drop, Some(ada)).unwrap();
             w.put_in_hands(ada, Item::Made(Box::new(m)))
                 .expect("in the hands");
             wait(&mut w, ada, 60);
@@ -164,7 +160,8 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
 fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
     let (mut w, ada, t, tree, east) = feller();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    w.apply(&Command::Wield { tool: None }, Some(ada)).unwrap();
+    // The feller's spawned axe down: she makes her tools by hand from here.
+    w.apply(&Command::Drop, Some(ada)).unwrap();
     let feet = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
     let up = feet.normalize();
     let side = east.cross(up).normalize();
@@ -214,40 +211,102 @@ fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
         c.sort_by(|a, b| b.1.total_cmp(&a.1));
         c.into_iter().map(|c| c.0).collect()
     };
+    // Aiming at a body's top, as a player sees it.
+    let aim_top = |w: &ServerWorld, id: EntityId| -> Target {
+        let body = &w.world.bodies[w.index(id).unwrap()];
+        let c = body.structure.position[0];
+        let up = character::plumb(&w.world, c);
+        let half = body.shapes[0].1.extent(body.structure.orientation[0], up);
+        #[allow(clippy::cast_precision_loss)]
+        let seen = w.tick as f64;
+        Target {
+            body: Some(id),
+            at: c + up * half,
+            seen,
+        }
+    };
     pick(&mut w, hammer);
+    // Bob holds the core fast while Ada knaps it three times (a loose
+    // core struck full swing skitters away; both stand steered).
+    let bob = w.avatar_of("bob");
+    let wait_both = |w: &mut ServerWorld, n: u32| {
+        for _ in 0..n {
+            w.steer(ada, &AvatarInput::default());
+            w.steer(bob, &AvatarInput::default());
+            w.step();
+        }
+    };
+    wait_both(&mut w, 30);
+    // Bob walks from the spawn to the core (Ada stands by her tree).
+    let core_at = w.items.laid[&chert(&w)[0]].1;
+    for _ in 0..1800 {
+        let me = w.world.bodies[w.index(bob).unwrap()].structure.position[0];
+        let up = me.normalize();
+        let d = (core_at - me).reject_from(up);
+        if d.length() <= 1.2 {
+            break;
+        }
+        let walk = d.normalize() * (d.length() - 1.2).clamp(0.3, 1.2);
+        w.steer(ada, &AvatarInput::default());
+        w.steer(
+            bob,
+            &AvatarInput {
+                walk,
+                ..AvatarInput::default()
+            },
+        );
+        w.step();
+    }
+    w.apply(
+        &Command::Pick {
+            loose: chert(&w)[0],
+            pocket: false,
+        },
+        Some(bob),
+    )
+    .unwrap();
+    wait_both(&mut w, 60);
+    let core = w.carried(bob).expect("bob holds the core");
     for _ in 0..3 {
-        let core = chert(&w)[0];
         #[allow(clippy::cast_precision_loss)]
         let started = w.tick as f64;
         w.apply(
-            &Command::StrikeLoose {
-                loose: core,
+            &Command::Strike {
+                target: aim_top(&w, core),
                 started,
             },
             Some(ada),
         )
         .unwrap();
-        wait(&mut w, ada, 130);
+        wait_both(&mut w, 160);
     }
+    w.apply(&Command::Drop, Some(bob)).unwrap();
+    wait_both(&mut w, 30);
     w.apply(&Command::Drop, Some(ada)).unwrap();
     wait(&mut w, ada, 30);
     pick(&mut w, stick);
     w.apply(&Command::Strip, Some(ada)).unwrap();
     wait(&mut w, ada, 30);
-    let sharp = |w: &ServerWorld, k: u64| matches!(&w.items.laid[&k].0, Item::Piece(p, _) if p.edge.is_some_and(|e| e.angle < 0.8));
-    let flake = (chert(&w).into_iter()).find(|&k| sharp(&w, k));
-    let flake = flake.unwrap_or_else(|| panic!("no flake: {:?}", w.take_notes()));
-    w.apply(&Command::BindLying(flake), Some(ada)).unwrap();
+    // The sharpest flake: the heaviest thin chert solid lying there.
+    let flake = w
+        .solids
+        .bodies
+        .iter()
+        .filter(|(_, s)| s.material == "chert")
+        .filter_map(|(id, s)| {
+            let (lo, hi) = s.bounds()?;
+            let e = hi - lo;
+            (e.min_element() < 0.35 * e.max_element()).then_some((*id, s.mass()))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+        .unwrap_or_else(|| panic!("no flake: {:?}", w.take_notes()));
+    w.apply(&Command::Bind(aim_top(&w, flake)), Some(ada))
+        .unwrap();
     wait(&mut w, ada, 30);
     println!("{:?}", w.take_notes());
     for _ in 0..5 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        };
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
         let notes = w.take_notes();

@@ -8,7 +8,7 @@ use crate::draft_ui::DraftPad;
 use crate::measure::MeasureTape;
 use creeer_building::draft::WorldSlot;
 use creeer_math::Frame64;
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::DVec3;
 use creeer_render::{Camera, DebugLines};
 use creeer_server::client::Connection;
 use creeer_ui::egui;
@@ -37,14 +37,15 @@ pub struct Drafting {
     pub pad: DraftPad,
     pub staked: Option<StakedFolio>,
     pub staking: bool,
-    /// Scroll offset (rad) from the captured anchor direction, and lift (m): reset for
-    /// every stake, so yesterday's dialled yaw/lift never leak into the next session.
+    /// Yaw (rad) dialled in with the wheel, turned about the local up from the
+    /// direction captured at the stake's first aim (`stake_dir`); never re-derived
+    /// from the live camera, so panning translates the folio without rotating it.
     stake_yaw: f64,
+    /// The folio's `+X` direction (m: a unit vector) when staking began: the view
+    /// direction at the first aim, or the pinned folio's own `+X` when re-staking to
+    /// move it. `None` until the first aim of a stake.
+    stake_dir: Option<DVec3>,
     stake_lift: f64,
-    /// The absolute folio +X direction captured when staking starts (from the first
-    /// aim's horizon-projected forward): the wheel turns from here, so panning the view
-    /// afterwards does not rotate the preview by the pan.
-    stake_anchor: Option<DVec3>,
     stake_preview: Option<Frame64>,
     pub measure: MeasureTape,
     /// Slot `(sheet, member)` currently targeted for snapping this frame.
@@ -69,13 +70,6 @@ pub struct Drafting {
 }
 
 impl Drafting {
-    /// Resets the staking controls (yaw offset, lift, captured anchor) for a fresh stake.
-    fn reset_stake_controls(&mut self) {
-        self.stake_yaw = 0.0;
-        self.stake_lift = 0.0;
-        self.stake_anchor = None;
-    }
-
     /// Handles G3.0 drafting/staking/measuring actions (`bindings.rs`). Returns whether handled.
     pub fn act(&mut self, action: Action) -> bool {
         match action {
@@ -92,9 +86,8 @@ impl Drafting {
     /// Toggles the 2D white-paper drafting pad (`N`).
     pub fn toggle_pad(&mut self) {
         self.pad.open = !self.pad.open;
-        if self.pad.open {
+        if self.pad.open && self.staking {
             self.staking = false;
-            self.stake_preview = None;
             self.reset_stake_controls();
         }
     }
@@ -103,23 +96,39 @@ impl Drafting {
     pub fn toggle_stake(&mut self) {
         if self.staking {
             self.staking = false;
-            self.stake_preview = None;
             self.reset_stake_controls();
         } else {
-            self.staking = true;
-            self.pad.open = false;
-            self.reset_stake_controls();
+            self.enter_staking();
         }
+    }
+
+    /// Begins staking with fresh controls: no dialled yaw or lift leaks in from the
+    /// last stake. A folio already staked lends its pinned `+X` as the reference
+    /// direction, so re-staking to move it keeps the yaw it was pinned at; with none
+    /// staked the first aim captures the reference from the view.
+    fn enter_staking(&mut self) {
+        self.staking = true;
+        self.pad.open = false;
+        self.reset_stake_controls();
+        if let Some(staked) = &self.staked {
+            self.stake_dir = Some(staked.origin.rotation * DVec3::X);
+        }
+    }
+
+    /// Forgets the dialled yaw, lift and preview: they belong to one stake only.
+    fn reset_stake_controls(&mut self) {
+        self.stake_yaw = 0.0;
+        self.stake_dir = None;
+        self.stake_lift = 0.0;
+        self.stake_preview = None;
     }
 
     /// Clears any staked Folio from the site.
     pub fn clear_stake(&mut self) {
         self.staked = None;
         self.staking = false;
-        self.stake_preview = None;
         self.reset_stake_controls();
-        self.engaged = None;
-        self.engaged_flush_sign = 0.0;
+        self.clear_engaged();
         self.highlighted = None;
     }
 
@@ -165,29 +174,12 @@ impl Drafting {
         true
     }
 
-    /// The stake preview for the camera's aim right now: re-aimed at click time (as the
-    /// measuring tape does), never last frame's cached preview — in fly mode `update`
-    /// may not have run, and a scroll in the same frame batch must count.
-    fn fresh_stake_preview(&mut self, camera: &Camera, connection: &Connection) -> Option<Frame64> {
-        let hit = connection.aim(camera.position, camera.forward(), STAKE_REACH)?;
-        // Capture the absolute folio direction once, from this first aim: later pans
-        // move the aim point but must not rotate the dialled-in orientation.
-        if self.stake_anchor.is_none() {
-            self.stake_anchor = Some(stake_anchor_at(hit.point, camera.forward()));
-        }
-        let anchor = self.stake_anchor.unwrap_or(DVec3::X);
-        Some(horizon_frame_at(
-            hit.point,
-            anchor,
-            self.stake_yaw,
-            self.stake_lift,
-        ))
-    }
-
-    /// Left click in world: confirms stake or measuring point if active.
+    /// Left click in world: confirms stake or measuring point if active. The stake
+    /// pins the frame recomputed from this click's camera (as the measuring tape
+    /// re-aims), never a cached preview: what pins is where the crosshair is now.
     pub fn click(&mut self, camera: &Camera, connection: &Connection) -> bool {
         if self.staking {
-            if let Some(origin) = self.fresh_stake_preview(camera, connection) {
+            if let Some(origin) = self.stake_frame_now(camera, connection) {
                 let sheet = self.staked.as_ref().and_then(|s| s.active_sheet);
                 self.staked = Some(StakedFolio {
                     origin,
@@ -195,7 +187,6 @@ impl Drafting {
                     snapping: true,
                 });
                 self.staking = false;
-                self.stake_preview = None;
                 self.reset_stake_controls();
             }
             return true;
@@ -207,7 +198,6 @@ impl Drafting {
     pub fn cancel(&mut self) -> bool {
         if self.staking {
             self.staking = false;
-            self.stake_preview = None;
             self.reset_stake_controls();
             return true;
         }
@@ -224,17 +214,52 @@ impl Drafting {
         }
         if self.pad.request_stake {
             self.pad.request_stake = false;
-            self.staking = true;
-            self.reset_stake_controls();
+            if !self.staking {
+                self.enter_staking();
+            }
         }
         if self.pad.request_clear_stake {
             self.pad.request_clear_stake = false;
             self.clear_stake();
         }
         if self.staking {
-            self.stake_preview = self.fresh_stake_preview(camera, connection);
+            self.stake_preview = self.stake_frame_now(camera, connection);
         }
         self.measure.update(camera, connection);
+    }
+
+    /// The stake frame for the crosshair now: where the camera ray meets the ground
+    /// (a body under the crosshair stakes the folio on the ground beneath it), at the
+    /// captured yaw the player dialled in, settled onto the highest ground under its
+    /// footprint plus the wheel lift. The first aim of a stake captures the yaw
+    /// reference from the view direction there.
+    fn stake_frame_now(&mut self, camera: &Camera, connection: &Connection) -> Option<Frame64> {
+        let hit = connection.aim(camera.position, camera.forward(), STAKE_REACH)?;
+        let anchor = match (hit.body, connection.terrain()) {
+            (Some(_), Some(terrain)) => {
+                crate::draft_stake::ground_below(hit.point, terrain).unwrap_or(hit.point)
+            }
+            _ => hit.point,
+        };
+        let up = anchor.normalize_or(DVec3::Y);
+        if self.stake_dir.is_none() {
+            let forward = camera.forward();
+            self.stake_dir = Some(
+                (forward - up * forward.dot(up))
+                    .try_normalize()
+                    .unwrap_or_else(|| up.any_orthonormal_vector()),
+            );
+        }
+        let dir = self.stake_dir.unwrap_or(DVec3::X);
+        let base = crate::draft_stake::stake_frame(anchor, dir, self.stake_yaw);
+        let settle = connection.terrain().map_or(0.0, |terrain| {
+            let slots = self.pad.folio.world_slots(base, None);
+            crate::draft_stake::settle_lift(base, &slots, terrain)
+        });
+        Some(Frame64::new(
+            base.position + up * (settle + self.stake_lift),
+            base.rotation,
+        ))
     }
 
     /// Draws staked (or previewed) chalk-white / charcoal-ink site guides and measuring tape.
@@ -333,30 +358,6 @@ impl Drafting {
         let top = ctx.content_rect().center_top() + egui::vec2(0.0, y);
         paint::strip(&painter, top, &built);
     }
-}
-
-/// The absolute folio +X direction at `point` for a view `forward`: the forward
-/// projected onto the planet horizon there (captured once when staking starts, so
-/// later pans do not rotate the preview; near-vertical aims fall back to an arbitrary
-/// horizon direction, captured once and therefore stable).
-fn stake_anchor_at(point: DVec3, forward: DVec3) -> DVec3 {
-    let up = point.normalize_or(DVec3::Y);
-    (forward - up * forward.dot(up))
-        .try_normalize()
-        .unwrap_or_else(|| up.any_orthonormal_vector())
-}
-
-/// Builds a planet-horizon `Frame64` at `point + up * lift` whose +X is the captured
-/// `anchor` direction turned by the wheel `yaw` offset about the local up.
-fn horizon_frame_at(point: DVec3, anchor: DVec3, yaw: f64, lift: f64) -> Frame64 {
-    let up = point.normalize_or(DVec3::Y);
-    let base_x = (anchor - up * anchor.dot(up))
-        .try_normalize()
-        .unwrap_or_else(|| up.any_orthonormal_vector());
-    let x = (DQuat::from_axis_angle(up, yaw) * base_x).normalize();
-    let z = x.cross(up).normalize();
-    let rot = DQuat::from_mat3(&DMat3::from_cols(x, up, z)).normalize();
-    Frame64::new(point + up * lift, rot)
 }
 
 #[cfg(test)]

@@ -46,9 +46,6 @@ pub struct Hold {
     pub steady: bool,
 }
 
-/// No tool, as a wielded tool's index is sent.
-pub const NONE: u8 = u8::MAX;
-
 /// From a client to the server.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientMessage {
@@ -156,7 +153,7 @@ pub fn from_bytes<T: Decode>(bytes: &[u8]) -> Result<T, DecodeError> {
 mod blow;
 mod command;
 mod inputs;
-pub use command::{Command, Target};
+pub use command::{Command, StanceView, Target};
 mod inventory;
 mod laid;
 pub use laid::{ItemLook, Laid, Part, SwingParams};

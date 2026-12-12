@@ -83,9 +83,15 @@ pub(super) fn spot(p: DVec3) -> [i32; 3] {
 }
 
 impl ServerWorld {
-    /// Avatar `by`'s blow of `swing` (none: bare hands) on the ground at `at`, with the
-    /// catalogue's tool `tool` or what the hands hold.
-    pub(super) fn dig(&mut self, by: EntityId, at: DVec3, (swing, tool): (&Swing, Option<u8>)) {
+    /// Avatar `by`'s blow of `swing` on the ground at `at`, striking with the
+    /// swing's locked head (`locked`; none: bare hands, as locked at its start).
+    pub(super) fn dig(
+        &mut self,
+        by: EntityId,
+        at: DVec3,
+        swing: &Swing,
+        locked: Option<&super::locked_head::LockedHead>,
+    ) {
         // A blow whose aim point was captured before another blow cut the dent there
         // arrives in mid-air above the dent (at its centre the gradient is zero, so the
         // 2 cm probe below would stay in the air and dig nothing): find the ground under
@@ -111,7 +117,7 @@ impl ServerWorld {
         let ground = dig::mean_hardness(rocks.hardnesses(rock));
         // The ground does not give: the blow's energy is its effective mass's.
         let energy = 0.5 * swing.mass * swing.speed * swing.speed;
-        let Some((hardness, tip)) = self.digging_head(by, tool) else {
+        let Some((hardness, tip)) = locked.map(|l| (l.hardness_pa, l.tip_radius())) else {
             if solid {
                 self.note(by, "too hard for bare hands".into());
                 return;
@@ -130,34 +136,27 @@ impl ServerWorld {
             excavation,
         );
         let lost = dig::wear(energy, hardness, rocks.hardnesses(rock), excavation);
-        self.wear_head(by, tool, lost);
+        if let Some(entity) = locked.and_then(|l| l.entity) {
+            self.wear_head(entity, lost);
+        }
         // The head's binding takes the blow's force over the depth it went in (soil gives: a
         // blow into it is no blow on stone).
         let impulse = 2.0 * energy / swing.speed.max(1e-9);
         let force = dig::peak_force(energy, volume, (impulse, super::making::CONTACT));
-        self.binding_bears(by, force);
+        if let Some(entity) = locked.and_then(|l| l.entity) {
+            self.binding_bears(by, entity, force);
+        }
         self.dug(by, at, rock, hit, volume);
     }
 
-    /// The head that digs for avatar `by`: its hardness (Pa) and its tip's radius (m); none if
-    /// the hands are bare.
-    fn digging_head(&self, by: EntityId, tool: Option<u8>) -> Option<(f64, f64)> {
-        if let Some(t) = tool {
-            let t = self.tools.get(usize::from(t))?;
-            return Some((t.hardness, t.tip));
-        }
-        let head = self.items.bodies.get(&self.carried(by)?)?.head()?;
-        let hardness = self.items.densities.as_ref()?.hardness(&head.material)?;
-        Some((hardness, tip(head)))
-    }
-
-    /// The head of what avatar `by` holds loses `lost` m³ (the catalogue's tools are not worn).
-    pub(super) fn wear_head(&mut self, by: EntityId, tool: Option<u8>, lost: f64) {
-        if tool.is_some() || lost <= 0.0 {
+    /// The head of item `entity` loses `lost` m³ of it to wear (W3-4: a spawned
+    /// catalogue tool is an item, worn like any made one; charged to the entity
+    /// locked at the swing's start, never to whatever is carried now).
+    pub(super) fn wear_head(&mut self, entity: EntityId, lost: f64) {
+        if lost <= 0.0 {
             return;
         }
-        let Some(held) = self.carried(by) else { return };
-        let Some(item) = self.items.bodies.get_mut(&held) else {
+        let Some(item) = self.items.bodies.get_mut(&entity) else {
             return;
         };
         let piece = match item {
@@ -277,12 +276,6 @@ impl ServerWorld {
     }
 }
 
-/// The radius of what strikes on `head` (m): its edge's, or half its thinnest size (a face).
-fn tip(head: &Piece) -> f64 {
-    head.edge
-        .map_or_else(|| 0.5 * head.form.extents()[2], |e| e.radius)
-}
-
 /// `piece` worn by `lost` m³: its wear (the share of it lost) grows, and its edge blunts.
 fn worn(piece: &mut Piece, lost: f64) {
     let volume = piece.form.volume();
@@ -303,3 +296,6 @@ mod tests;
 #[cfg(test)]
 #[path = "digging_again_tests.rs"]
 mod again_tests;
+#[cfg(test)]
+#[path = "digging_probe_tests.rs"]
+mod probe_tests;

@@ -118,27 +118,6 @@ impl TreeView {
         }
     }
 
-    /// The forest definition (species, placement).
-    pub fn forest(&self) -> &Forest {
-        &self.forest
-    }
-
-    /// Looks up standing tree `id` among currently loaded cells and returns `(Standing, Tree)`.
-    pub fn find_standing(&self, id: u64) -> Option<(Standing, Tree)> {
-        let standing = self
-            .cells
-            .values()
-            .flatten()
-            .find(|t| t.id == id)
-            .copied()?;
-        let tree = self
-            .grown
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| self.forest.grow(&standing));
-        Some((standing, tree))
-    }
-
     /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/felled
     /// stems and felled log parts.
     pub fn draw(&self, out: &mut PhysicsSnapshot, c: &creeer_server::Connection) {
@@ -229,19 +208,18 @@ impl TreeView {
                 continue;
             }
             let species = &self.forest.species[usize::from(t.species)];
-            // The grown tree when cached (within GROW_NEAR, where aiming happens), else the
-            // straight reference stem: both carry centreline rings to aim along.
-            let grown;
-            let tree: &Tree = match self.grown.get(&t.id) {
-                Some(g) => g,
-                None => {
-                    grown = Tree::stem_only(species, t.dbh);
-                    &grown
-                }
+            // A felled tree's stump offers no strike: the server refuses it, so it is
+            // never named here (the stump itself is drawn, and aimed at as ground).
+            if c.trees.get(&t.id).is_some_and(|cut| cut.felled) {
+                continue;
+            }
+            // Only the grown tree (cached within GROW_NEAR of the camera, far beyond
+            // reach): its bowed centreline is the drawn trunk. A straight reference
+            // stem would aim beside a bowed trunk, so ungrown trees are not aimed at.
+            let Some(stem) = self.grown.get(&t.id) else {
+                continue;
             };
-            let stem = tree;
-            let top =
-                (c.trees.get(&t.id).filter(|cut| cut.felled)).map_or(stem.height, |cut| cut.z);
+            let top = stem.height;
             // Raycast in the tree's actual leaned frame, segment by centreline segment, so
             // aiming matches the visible curved trunk (the skeleton's own rings).
             let lean_turn =
@@ -322,7 +300,7 @@ fn emit_standing_tree(
     let variant = creeer_sim::trees::spine::variant_of(species, t.dbh, t.seed);
     let turn = creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve);
     let tone = standing_tone(t.seed);
-    let variation = species.form.color_variation.clamp(0.0, 0.35) as f32;
+    let variation = crate::tree_draw::tree_variation(species);
     let dbh = t.dbh as f32;
     let height = species.height_at(t.dbh) as f32;
 

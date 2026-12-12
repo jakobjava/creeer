@@ -24,9 +24,9 @@ pub enum Drawn {
         player: String,
         look: Look,
         fallen: bool,
-        /// The tool in its right hand (G1.4c), if any, and what its hands hold (G1.4f), where
-        /// and in how many as last told (G2.10: `grip_told.rs`).
-        wields: Option<u8>,
+        /// What its hands hold (G1.4f), where and in how many as last told (G2.10:
+        /// `grip_told.rs`). A held tool is an item among them (W3-4): no catalogue
+        /// index is told, because there is none.
         carries: Option<Carried>,
     },
     /// Segment `index` of the fallen character whose avatar is `person`.
@@ -102,7 +102,6 @@ impl ServerWorld {
             return Drawn::Person {
                 // Given when the avatar was (`avatar_of`).
                 look: (self.looks.get(&player).cloned()).unwrap_or_else(|| self.new_look(&player)),
-                wields: self.wields.get(&player).copied(),
                 carries: self.told_grip(id),
                 player,
                 fallen,
@@ -128,37 +127,5 @@ impl ServerWorld {
         }
         self.item_colour(id)
             .map_or(Drawn::Thing, |colour| Drawn::Item { colour })
-    }
-}
-
-impl ServerWorld {
-    /// `player` took tool `tool` in hand (an index into the tools' table), or put it away:
-    /// whoever has their character is told again.
-    ///
-    /// # Errors
-    /// If there is no such tool, or (in survival) none made.
-    pub fn set_wield(&mut self, player: &str, tool: Option<u8>) -> Result<(), String> {
-        // In survival a player holds only what they made (G1.6d), not the catalogue's tools.
-        if !self.creative && tool.is_some() {
-            return Err("no such tool to hand: make one".into());
-        }
-        match tool {
-            Some(t) if usize::from(t) >= self.tools.len() => {
-                return Err(format!("no tool {t} ({} known)", self.tools.len()));
-            }
-            Some(t) => {
-                self.wields.insert(player.to_owned(), t);
-            }
-            None => {
-                self.wields.remove(player);
-            }
-        }
-        let avatar = (self.players.iter())
-            .position(|p| p.as_deref() == Some(player))
-            .map(|i| self.ids[i]);
-        if let Some(id) = avatar {
-            self.changed.push(id);
-        }
-        Ok(())
     }
 }

@@ -140,9 +140,13 @@ fn ratio(i: u32, n: u32) -> f32 {
     r
 }
 
-/// Handle to a mesh registered in a [`MeshArena`].
+/// Handle to a mesh registered in a [`MeshArena`]: its slot and registration generation,
+/// so a stale id (slot reused) is ignored by `remove`/`replace`, not freeing the tenant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MeshId(pub(crate) u32);
+pub struct MeshId {
+    pub(crate) slot: u32,
+    pub(crate) generation: u32,
+}
 
 /// Where one mesh lives inside the shared buffers.
 #[derive(Clone, Copy, Debug)]
@@ -150,6 +154,9 @@ pub(crate) struct MeshRange {
     pub first_index: u32,
     pub index_count: u32,
     pub base_vertex: i32,
+    pub vertex_count: u32, // vertices held in the shared buffer (0 once reclaimed)
+    /// Freed by `MeshArena::remove`/`replace` and awaiting compaction: never drawn.
+    pub dead: bool,
     pub bounding_radius: f32,
     /// A model's (its vertices name palette tokens): drawn with the full surface.
     pub model: bool,
@@ -168,6 +175,8 @@ pub(crate) struct Levels {
     pub count: usize,
     /// How its error is measured, when it has levels.
     pub round: Option<Round>,
+    /// Registration generation of this slot (see [`MeshId`]).
+    pub generation: u32,
 }
 
 /// All meshes in one vertex and one index buffer (ADR-0003).
@@ -177,6 +186,13 @@ pub struct MeshArena {
     indices: Vec<u32>,
     pub(crate) ranges: Vec<MeshRange>,
     pub(crate) meshes: Vec<Levels>,
+    /// Freed mesh slots, reused by the next registration (removing a mesh must not grow
+    /// the arena forever: a solid rebuilt on every blow used to orphan three meshes a blow).
+    free: Vec<u32>,
+    /// Live meshes (`len`).
+    live: usize,
+    /// Vertices awaiting compaction (dead ranges still in the buffers).
+    dead_vertices: usize,
     dirty: bool,
 }
 
@@ -188,6 +204,7 @@ impl MeshArena {
             first,
             count: 1,
             round: None,
+            generation: 0,
         })
     }
 
@@ -204,6 +221,7 @@ impl MeshArena {
             first,
             count: levels.len(),
             round: Some(round),
+            generation: 0,
         })
     }
 
@@ -226,6 +244,8 @@ impl MeshArena {
             first_index: u32::try_from(self.indices.len()).expect("arena too large"),
             index_count: u32::try_from(mesh.indices.len()).expect("mesh too large"),
             base_vertex: i32::try_from(self.vertices.len()).expect("arena too large"),
+            vertex_count: u32::try_from(mesh.vertices.len()).expect("mesh too large"),
+            dead: false,
             bounding_radius: mesh.bounding_radius(),
             model: mesh
                 .vertices
@@ -241,19 +261,128 @@ impl MeshArena {
         self.ranges.len() - 1
     }
 
-    fn register(&mut self, levels: Levels) -> MeshId {
+    fn register(&mut self, mut levels: Levels) -> MeshId {
+        self.live += 1;
+        if let Some(slot) = self.free.pop() {
+            // The slot's next tenant: a new generation, so the old tenant's id goes stale.
+            levels.generation = self.meshes[slot as usize].generation.wrapping_add(1);
+            self.meshes[slot as usize] = levels;
+            return MeshId {
+                slot,
+                generation: levels.generation,
+            };
+        }
         self.meshes.push(levels);
-        MeshId(u32::try_from(self.meshes.len() - 1).expect("too many meshes"))
+        MeshId {
+            slot: u32::try_from(self.meshes.len() - 1).expect("too many meshes"),
+            generation: levels.generation,
+        }
     }
 
-    /// Number of registered meshes.
+    /// Replaces the mesh behind `id`, keeping the id (a solid rebuilt on every cut): the
+    /// old ranges are freed for compaction instead of orphaned. A freed/stale id registers afresh.
+    pub fn replace(&mut self, id: MeshId, mesh: &MeshData) -> MeshId {
+        let Some(slot) = self.live_slot(id) else {
+            return self.add(mesh);
+        };
+        let generation = self.meshes[slot].generation;
+        self.tombstone(slot);
+        let first = self.push_range(mesh, 0.0);
+        self.meshes[slot] = Levels {
+            first,
+            count: 1,
+            round: None,
+            generation,
+        };
+        self.maybe_compact();
+        id
+    }
+
+    /// Frees `id`'s mesh: ranges stop drawing at once, slot reused by the next registration,
+    /// buffer space reclaimed by compaction. Removing a freed/stale id is a no-op.
+    pub fn remove(&mut self, id: MeshId) {
+        let Some(slot) = self.live_slot(id) else {
+            return;
+        };
+        self.tombstone(slot);
+        self.live -= 1;
+        self.free.push(id.slot);
+        self.dirty = true;
+        self.maybe_compact();
+    }
+
+    /// `id`'s slot, if the id is that slot's current live tenant (not freed, not stale).
+    fn live_slot(&self, id: MeshId) -> Option<usize> {
+        let slot = id.slot as usize;
+        let levels = self.meshes.get(slot)?;
+        (levels.count > 0 && levels.generation == id.generation).then_some(slot)
+    }
+
+    /// Marks mesh `slot`'s ranges dead (drawn no more), keeping its slot for reuse.
+    fn tombstone(&mut self, slot: usize) {
+        let levels = self.meshes[slot];
+        for range in self.ranges[levels.first..levels.first + levels.count].iter_mut() {
+            self.dead_vertices += range.vertex_count as usize;
+            range.index_count = 0;
+            range.dead = true;
+        }
+        self.meshes[slot].count = 0;
+        self.dirty = true;
+    }
+
+    /// Reclaims dead ranges once they outweigh the live meshes: buffers rebuilt without
+    /// them, live offsets remapped in place — ids and levels are untouched.
+    fn maybe_compact(&mut self) {
+        const WORTH_IT: usize = 8192;
+        if self.dead_vertices >= WORTH_IT && self.dead_vertices * 2 > self.vertices.len() {
+            self.compact();
+        }
+    }
+
+    fn compact(&mut self) {
+        let mut vertices = Vec::with_capacity(self.vertices.len() - self.dead_vertices);
+        let mut indices = Vec::with_capacity(self.indices.len());
+        // Ranges shrink too: live ranges renumbered, every mesh's `first` remapped, so
+        // tombstones do not accumulate (rescans stay proportional to live, not history).
+        let mut ranges = Vec::with_capacity(self.ranges.len());
+        let mut remap: Vec<Option<usize>> = Vec::with_capacity(self.ranges.len());
+        for range in &self.ranges {
+            if range.dead {
+                remap.push(None);
+                continue;
+            }
+            let (base, first) = (range.base_vertex as usize, range.first_index as usize);
+            let (vc, ic) = (range.vertex_count as usize, range.index_count as usize);
+            let mut live = *range;
+            live.first_index = u32::try_from(indices.len()).expect("arena too large");
+            live.base_vertex = i32::try_from(vertices.len()).expect("arena too large");
+            vertices.extend_from_slice(&self.vertices[base..base + vc]);
+            indices.extend_from_slice(&self.indices[first..first + ic]);
+            remap.push(Some(ranges.len()));
+            ranges.push(live);
+        }
+        for levels in &mut self.meshes {
+            if levels.count > 0 {
+                levels.first = remap[levels.first].expect("a live mesh's first range lives");
+            } else {
+                levels.first = 0;
+            }
+        }
+        self.ranges = ranges;
+        self.vertices = vertices;
+        self.indices = indices;
+        self.dead_vertices = 0;
+        self.dirty = true;
+    }
+
+    /// Number of live meshes registered.
     pub fn len(&self) -> usize {
-        self.meshes.len()
+        self.live
     }
 
-    /// True if no mesh is registered.
+    /// True if no mesh is live.
     pub fn is_empty(&self) -> bool {
-        self.meshes.is_empty()
+        self.live == 0
     }
 
     /// Returns the data to upload if it changed since the last call.
@@ -267,83 +396,5 @@ impl MeshArena {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// For a convex mesh around the origin, every triangle must face away from the centre,
-    /// and every vertex normal must be unit length.
-    fn assert_convex_outward(mesh: &MeshData) {
-        for v in &mesh.vertices {
-            let n = Vec3::from(v.normal);
-            assert!((n.length() - 1.0).abs() < 1e-5, "normal {n} not unit");
-        }
-        for tri in mesh.indices.as_chunks::<3>().0 {
-            let [a, b, c] = tri.map(|i| Vec3::from(mesh.vertices[i as usize].position));
-            let face = (b - a).cross(c - a);
-            let centroid = (a + b + c) / 3.0;
-            assert!(
-                face.dot(centroid) > 0.0,
-                "triangle {a} {b} {c} faces inwards"
-            );
-        }
-    }
-
-    #[test]
-    fn cuboid_is_closed_and_faces_outwards() {
-        let mesh = MeshData::cuboid(Vec3::new(1.0, 2.0, 3.0));
-        assert_eq!(mesh.indices.len(), 36);
-        assert_convex_outward(&mesh);
-        let r = mesh.bounding_radius();
-        assert!((r - 14f32.sqrt()).abs() < 1e-5);
-    }
-
-    #[test]
-    fn sphere_faces_outwards_with_radial_normals() {
-        let mesh = MeshData::uv_sphere(2.0, 24, 12);
-        assert_convex_outward(&mesh);
-        for v in &mesh.vertices {
-            let (p, n) = (Vec3::from(v.position), Vec3::from(v.normal));
-            assert!((p.length() - 2.0).abs() < 1e-5);
-            assert!(n.dot(p.normalize()) > 0.9999);
-        }
-        // 24 × (12 − 2) quads plus 2 × 24 pole triangles.
-        assert_eq!(mesh.indices.len() / 3, 24 * 10 * 2 + 2 * 24);
-    }
-
-    #[test]
-    fn cylinder_faces_outwards() {
-        let mesh = MeshData::cylinder(0.5, 1.0, 16);
-        assert_convex_outward(&mesh);
-        assert_eq!(mesh.indices.len() / 3, 16 * 4);
-    }
-
-    #[test]
-    fn arena_records_ranges_and_upload_once() {
-        let mut arena = MeshArena::default();
-        let a = arena.add(&MeshData::cuboid(Vec3::ONE));
-        let b = arena.add(&MeshData::cylinder(1.0, 1.0, 8));
-        assert_ne!(a, b);
-        let range_b = arena.ranges[b.0 as usize];
-        assert_eq!(range_b.first_index, 36);
-        assert_eq!(range_b.base_vertex, 24);
-        assert!(
-            !range_b.model,
-            "procedural meshes take their instance's material"
-        );
-        let mut model = MeshData::cuboid(Vec3::ONE);
-        model.vertices[0].material = crate::vertex::pack_material(3, 1.0, 0.0);
-        let c = arena.add(&model);
-        assert!(
-            arena.ranges[c.0 as usize].model,
-            "a vertex naming a token makes a model"
-        );
-        // A round shape's levels: one mesh, a range for each level, after the others.
-        let d = arena.add_levels(&crate::primitives::cylinder_levels(), Round::Cylinder);
-        let levels = arena.meshes[d.0 as usize];
-        assert_eq!((levels.first, levels.count), (3, 10));
-        assert_eq!(arena.len(), 4);
-        assert!((arena.ranges[3].error - crate::primitives::sagitta(6)).abs() < 1e-7);
-        assert!(arena.take_upload().is_some());
-        assert!(arena.take_upload().is_none(), "uploads only when changed");
-    }
-}
+#[path = "mesh_tests.rs"]
+mod tests;

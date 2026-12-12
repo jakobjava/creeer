@@ -11,6 +11,9 @@ use creeer_net::message::Command;
 use creeer_sim::{character, reach};
 use std::time::Duration;
 
+#[path = "held_swing_tests.rs"]
+mod held_swing;
+
 /// Ada over a slow and lossy link and Bob, both joined and standing, Ada's avatar's centre and
 /// up, and the ground's way east.
 fn joined() -> (Game, DVec3, DVec3, DVec3) {
@@ -116,7 +119,7 @@ fn a_strike_over_a_slow_link_is_seen_by_the_others_and_its_blow_falls() {
         .apply(&Command::Crate(ground + up * 0.55), None)
         .unwrap();
     let id = *game.server.world.ids().last().unwrap();
-    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.clients[0].0.command(Command::HandTool { tool: 2 });
     game.run(60, still);
     // She aims at the crate's top and strikes.
     let client = &mut game.clients[0].0;
@@ -161,7 +164,7 @@ fn a_click_inside_a_swing_does_not_restart_her_drawn_swing() {
         .apply(&Command::Crate(ground + up * 0.55), None)
         .unwrap();
     let id = *game.server.world.ids().last().unwrap();
-    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.clients[0].0.command(Command::HandTool { tool: 2 });
     game.run(60, still);
     let client = &mut game.clients[0].0;
     let drawn = client.poses()[&id].position;
@@ -198,7 +201,7 @@ fn the_striker_is_told_her_landed_blow_and_her_miss() {
         .apply(&Command::Crate(ground + up * 0.55), None)
         .unwrap();
     let id = *game.server.world.ids().last().unwrap();
-    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.clients[0].0.command(Command::HandTool { tool: 2 });
     game.run(60, still);
     let client = &mut game.clients[0].0;
     let drawn = client.poses()[&id].position;
@@ -230,7 +233,7 @@ fn the_striker_is_told_her_landed_blow_and_her_miss() {
         .apply(&Command::Crate(ground + up * 0.55), None)
         .unwrap();
     let id = *game.server.world.ids().last().unwrap();
-    game.clients[0].0.command(Command::Wield { tool: Some(2) });
+    game.clients[0].0.command(Command::HandTool { tool: 2 });
     game.run(60, still);
     let client = &mut game.clients[0].0;
     let drawn = client.poses()[&id].position;

@@ -36,27 +36,27 @@ fn each_player_gets_a_colour_of_their_own_in_the_starting_outfit() {
 fn a_player_takes_a_tool_in_hand_and_is_seen_with_it() {
     let mut w = world();
     let ada = w.avatar_of("ada");
+    // What her hands hold, of the drawn person: nothing, then the spawned axe's
+    // item entity, then nothing again once it is put down (W3-4: a catalogue tool
+    // is a real item in hand, told like any carried thing, never an index).
     let held = |w: &crate::world::ServerWorld| {
-        let Drawn::Person { wields, .. } = w.drawn(w.index(ada).unwrap()) else {
+        let Drawn::Person { carries, .. } = w.drawn(w.index(ada).unwrap()) else {
             panic!("ada is drawn as a person");
         };
-        wields
+        carries.map(|c| c.load)
     };
     assert_eq!(held(&w), None);
-    // The axe (the third tool): kept, and whoever has her told again.
+    // The axe (the third recipe): made into the hands, and whoever has her told again.
     w.take_changed();
-    w.apply(&Command::Wield { tool: Some(2) }, Some(ada))
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada))
         .expect("a tool taken in hand");
-    assert_eq!(held(&w), Some(2));
+    let axe = held(&w).expect("the axe in hand");
     assert!(w.take_changed().contains(&ada));
-    // Put away.
-    w.apply(&Command::Wield { tool: None }, Some(ada))
-        .expect("put away");
+    // Put down: the tool lies in the world (it does not vanish), hands empty.
+    w.apply(&Command::Drop, Some(ada)).expect("put down");
     assert_eq!(held(&w), None);
+    assert!(w.index(axe).is_some(), "the axe lies in the world");
     // No such tool; not a player.
-    assert!(
-        w.apply(&Command::Wield { tool: Some(4) }, Some(ada))
-            .is_err()
-    );
-    assert!(w.apply(&Command::Wield { tool: Some(0) }, None).is_err());
+    assert!(w.apply(&Command::HandTool { tool: 4 }, Some(ada)).is_err());
+    assert!(w.apply(&Command::HandTool { tool: 0 }, None).is_err());
 }

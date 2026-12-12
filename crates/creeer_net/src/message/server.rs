@@ -50,10 +50,8 @@ pub enum ServerMessage {
     Machines(Vec<MachineView>),
     /// The server's profile, to a client that asked for it (`ClientMessage::Profile`).
     Profile(super::ProfileReport),
-    /// The player's own character as only the server knows it (G1.2): its jetpack's gas (kg), its
-    /// health (a share of a whole one), whether it is down (its ragdoll: not predicted), what its
-    /// pockets hold (kg, G1.6a), and what each part has taken (head, torso, arms, legs: shares,
-    /// G1.9), for the HUD and prediction. Sent with every snapshot round.
+    /// The player's own character as only the server knows it (G1.2): gas, health, down or
+    /// not, pockets' load, parts hurt (shares, G1.9) — for HUD/prediction, every round.
     Own {
         gas: f64,
         health: f64,
@@ -61,17 +59,14 @@ pub enum ServerMessage {
         fallen: bool,
         load: f64,
     },
-    /// An entity's age (G1.3c, `creeer_sim::ageing`): sent after its spawn, and when its
-    /// rate or wear changes.
+    /// An entity's age (G1.3c): sent after its spawn, and when its rate or wear changes.
     Age(EntityId, Age),
     /// A character began a swing of the tool in its hand at network tick `at` (G1.4e): its
     /// blow falls when that swing's raise and downswing are done (`creeer_sim`'s one swing
     /// law, from the tool in hand), not a fixed wait.
     Swing(EntityId, u32),
-    /// A swing's blow fell: who struck, what it landed on (none: the ground, or nothing),
-    /// where, and whether it missed (`missed`: it swung at air — gone out of reach, its
-    /// body gone). The server's contact result, for the striker's sound and sight of the
-    /// miss (predicted locally, corrected by this).
+    /// A swing's blow fell: who struck, what it landed on (none: ground, miss, or `member`),
+    /// where, and whether it missed — the server's contact result, correcting the prediction.
     Blow {
         /// Who struck.
         who: EntityId,
@@ -103,10 +98,8 @@ pub enum ServerMessage {
     Item(EntityId, super::ItemLook),
     /// Standing trees cut into or felled since last told (G1.7; everyone's, as the terrain is).
     Trees(Vec<super::TreeCut>),
-    /// The reliable messages after it went with the snapshot of this network tick (sent before
-    /// the first of a round's, 2026-10-28): a client drawing the past changes what it draws at
-    /// that tick, with that snapshot's bodies, not before (a felled part replaced by its pieces
-    /// was drawn by none for 3 ticks).
+    /// The reliable messages after it went with the snapshot of this network tick, so a
+    /// client drawing the past changes what it draws at that tick, not before.
     Round(u32),
     /// Composable mechanical power primitives and belts in the world (G3.1, ADR-0045).
     Mech(super::MechNetState),
@@ -120,10 +113,12 @@ pub enum ServerMessage {
         revision: u32,
         cut: Vec<u8>,
     },
+    /// The working stance held for this player (bench view, ADR 00XX): its measured
+    /// surface, or none when left/refused/moved out of. Owner only, on every change.
+    Stance(Option<super::StanceView>),
 }
 
-/// An entity's age as a client draws it: its exposure (years of weathering) as of network
-/// tick `at`, the rate it grows at (years per second) and its wear from use (0–1).
+/// An entity's age as a client draws it: exposure at tick `at`, its rate, and its wear (0–1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Age {
     pub exposure: f64,
@@ -313,6 +308,10 @@ impl Encode for ServerMessage {
                 w.u32(*revision);
                 w.bytes_with_length(cut);
             }
+            Self::Stance(stance) => {
+                w.u8(23);
+                w.put(stance);
+            }
         }
     }
 }
@@ -394,6 +393,7 @@ impl Decode for ServerMessage {
                 revision: r.u32()?,
                 cut: r.bytes_with_length()?.to_vec(),
             },
+            23 => Self::Stance(r.get()?),
             _ => return Err(r.error("unknown server message")),
         })
     }

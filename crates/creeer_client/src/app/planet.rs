@@ -113,19 +113,29 @@ impl Running {
         };
         // Whether the player's own body is not drawn: the camera at its eyes, or near them.
         let mut hide_own = false;
+        // 2D drafting (G3.0) and the measuring tape refresh in both walk and fly,
+        // from the camera as the last frame left it; a click re-aims, so the pin
+        // is exact either way.
+        planet
+            .draft
+            .update(&self.camera, &planet.session.connection);
         if planet.walking {
             // The keys steer the avatar; the camera follows it.
             self.fly.look(&mut self.camera);
             let speed = if self.fly.running() { RUN } else { WALK };
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
             let thrust = planet.thrust(walk, self.fly.thrusting());
-            // Direct spatial hold, 2D drafting (G3.0), and mechanical cranking (G3.1).
-            planet
-                .draft
-                .update(&self.camera, &planet.session.connection);
+            // Direct spatial hold and mechanical cranking (G3.1).
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
+            // Left click held on a swing: the next blow as soon as the last one is done.
+            if planet.swing_held
+                && planet.mech.left_held
+                && planet.session.connection.ready_to_swing()
+            {
+                planet.use_tool(&self.camera);
+            }
             for cmd in planet.mech.queue.drain(..) {
                 planet.session.command(cmd);
             }

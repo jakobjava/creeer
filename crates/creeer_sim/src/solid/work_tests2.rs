@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
-use crate::solid::{PlaneExtent, SolidBase, SolidHit, StemRing};
+use crate::solid::{FaceSurface, PlaneExtent, SolidBase, SolidHit, StemRing};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
@@ -49,11 +49,14 @@ fn law(id: &str) -> MatterLaw {
     base().law(id).expect("shipped law")
 }
 
-fn wedge_tool(edge: Edge, energy: f64) -> WorkTool {
-    WorkTool {
+fn wedge_tool(edge: Edge, energy: f64) -> Contact {
+    Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Wedge(edge),
-        hardness: 6.0e9,
-        energy,
+        hardness_pa: 6.0e9,
+        energy_j: energy,
         friction: base()
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
@@ -66,17 +69,38 @@ const STEEL: Edge = Edge {
     radius: 1.0e-5,
 };
 
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
+}
+
 #[test]
-fn chip_depth_matches_the_pre_0048_behaviour() {
-    // The crushing law, recomputed independently from the law's own data:
-    // p = 0.6·(E/σ_c)^(1/3) with σ_c chert's compressive strength in pack data
-    // (300 MPa, geology/rocks.ron via `Densities::law`; this test formerly used
-    // a synthetic 200 MPa stone). Depth is now also limited to a fifth of the
-    // flake length the crack area allows (`making::knap`'s law at the law's
-    // fracture energy 32 J/m²): at 8000 J that limit is ~177 mm, far above the
-    // crushing depth, so the pre-0048 behaviour still governs here — the
-    // reviewed inversion (E/(0.22σ))^(1/3) would give ~47 mm. Depth is read
-    // from the plane's offset (0.4·p along the aim), the span from its extent.
+fn chip_sizing_from_fracture_energy() {
+    // The chip is sized by fracture energy (W3-5), not the former
+    // crushing depth 0.6·(E/σ_c)^(1/3): at 20 J that gave a 2.4 mm,
+    // ~0.1 g chip, where measured hard-hammer flakes on chert are ~4 cm.
+    // The crack-area law (CRACK_SHARE·E/G_c over two faces of L × 0.8 L
+    // at chert's G_c = 32 J/m²) gives L = 4.4 cm at 20 J; the removed
+    // volume band is the flake ellipsoid's 0.0838·L³ for L in 3..6 cm
+    // (the former hand-making law's flake band). At 8000 J the solid's
+    // own caps bind instead: at most a third of it, still one piece.
     let rock = SolidBody::from_base(
         SolidBase::Lump {
             half: DVec3::splat(0.10),
@@ -90,40 +114,86 @@ fn chip_depth_matches_the_pre_0048_behaviour() {
     let hit = rock
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("rock hit");
-    let energy = 8000.0;
-    let tool = WorkTool {
+    let blow = |energy: f64| Contact {
+        aim_dir: DVec3::NEG_X,
+        edge_dir: DVec3::Y,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Blunt { tip_radius: 0.01 },
-        hardness: 7.0e9,
-        energy,
+        hardness_pa: 7.0e9,
+        energy_j: energy,
         friction: base().friction("chert", "chert").expect("chert pair"),
     };
-    let plan = plan_cut(&rock, &law, hit, DVec3::NEG_X, DVec3::Y, tool).expect("chip");
-    assert_eq!(plan.kind, WorkKind::Chip);
-    let SolidCut::Plane {
-        point,
-        extent: Some(PlaneExtent {
-            half_along: span, ..
-        }),
-        ..
-    } = plan.cut
-    else {
-        panic!("chip plan must carry its span");
-    };
-    let recovered = (point - hit.point).dot(DVec3::NEG_X) / 0.4;
-    let old_behaviour = 0.6 * det::cbrt(energy / law.f_c_par);
-    let flake = (crate::making::INTO_CRACKS * energy / law.g_split / 1.6).sqrt();
+    let mut struck = rock.clone();
+    let out = apply_contact(&mut struck, &law, hit, &blow(20.0)).expect("chip");
+    assert_eq!(out.kind, WorkKind::Chip);
+    println!("20 J on chert removes {:.3e} m³", out.removed_m3);
     assert!(
-        old_behaviour < 0.2 * flake,
-        "crushing must govern here: {old_behaviour} vs flake limit {}",
-        0.2 * flake
+        (2.3e-6..=1.8e-5).contains(&out.removed_m3),
+        "a 20 J blow removes {} m³",
+        out.removed_m3
     );
-    println!(
-        "chip: recovered {recovered:.4} m, crush law {old_behaviour:.4} m, flake {flake:.3} m"
+    assert_eq!(struck.components(&law).len(), 1, "the core stays one piece");
+    assert!(struck.volume() < rock.volume());
+
+    let mut struck = rock.clone();
+    let out = apply_contact(&mut struck, &law, hit, &blow(8000.0)).expect("chip");
+    assert!(
+        out.removed_m3 <= rock.volume() / 3.0,
+        "8000 J removes {} of {} m³",
+        out.removed_m3,
+        rock.volume()
     );
-    assert!((recovered - old_behaviour).abs() < 1e-9, "{recovered}");
-    assert!(recovered < 0.03, "the inverted factor would give ≈0.047 m");
-    // The span follows the fracture-area flake, clamped to the 0.14 m patch cap.
-    assert_eq!(span, 0.14, "{span}");
+    assert_eq!(struck.components(&law).len(), 1, "still one piece");
+}
+
+#[test]
+fn a_weak_blow_moves_almost_nothing() {
+    // Formerly `a_weak_blow_only_bruises` in the hand-making tests: that
+    // law returned None below its smallest flake. Through the sizing
+    // there is no minimum any more — at 0.05 J the crack law plans a
+    // ~2 mm flake and the clip moves almost nothing (below).
+    let rock = SolidBody::from_base(
+        SolidBase::Lump {
+            half: DVec3::splat(0.10),
+            surface: FaceSurface::Natural,
+        },
+        "chert",
+        2600.0,
+        None,
+    );
+    let law = law("chert");
+    let hit = rock
+        .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .expect("rock hit");
+    let mut struck = rock.clone();
+    let out = apply_contact(
+        &mut struck,
+        &law,
+        hit,
+        &Contact {
+            aim_dir: DVec3::NEG_X,
+            edge_dir: DVec3::Y,
+            impulse_n_s: 0.0,
+            profile: ContactProfile::Blunt { tip_radius: 0.01 },
+            hardness_pa: 7.0e9,
+            energy_j: 0.05,
+            friction: base().friction("chert", "chert").expect("chert pair"),
+        },
+    )
+    .expect("a weak blow still plans");
+    // Bound from measurement, not the bare prism geometry (which plans
+    // ~1e-9 m³ here): clipping a sub-mm prism shatters the lump's cell
+    // into fragments, and those under MIN_CELL_VOL (5e-7 m³) are culled
+    // as dust inside removed_volume. With the ellipsoid-volume bevel
+    // (W3-5) the patch edges meet the diagonal faces and strand more
+    // such fragments — measured 3.1e-6 m³. The fact stands, stated
+    // against the rock: a weak blow moves under a thousandth of it.
+    assert!(
+        out.removed_m3 < 1e-3 * rock.volume(),
+        "{} m³ of {} m³",
+        out.removed_m3,
+        rock.volume()
+    );
 }
 
 #[test]
@@ -152,7 +222,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         det::sin(75.0_f64.to_radians()),
         0.0,
     );
-    let err = plan_cut(
+    let err = contact_cut(
         &slab,
         &mat,
         slab_hit,
@@ -167,7 +237,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         det::sin(50.0_f64.to_radians()),
         0.0,
     );
-    let biting = plan_cut(
+    let biting = contact_cut(
         &slab,
         &mat,
         slab_hit,
@@ -183,11 +253,12 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         det::sin(85.0_f64.to_radians()),
         0.0,
     );
-    let peel = plan_cut(&log, &mat, hit, at85, DVec3::Z, wedge_tool(STEEL, 241.0)).expect("peel");
+    let peel =
+        contact_cut(&log, &mat, hit, at85, DVec3::Z, wedge_tool(STEEL, 241.0)).expect("peel");
     assert_eq!(peel.kind, WorkKind::Peel);
     // Square cleave still cleaves, and a 2 J blow's crack is ~12 mm —
     // no 100 mm floor under the reach.
-    let full = plan_cut(
+    let full = contact_cut(
         &log,
         &mat,
         hit,
@@ -197,7 +268,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
     )
     .expect("square cleave");
     assert_eq!(full.kind, WorkKind::Cleave);
-    let tiny = plan_cut(
+    let tiny = contact_cut(
         &log,
         &mat,
         hit,
@@ -239,16 +310,19 @@ fn zero_energy_removes_no_matter_in_any_profile() {
         ContactProfile::Wedge(STEEL),
     ];
     for profile in profiles {
-        let zero = WorkTool {
+        let zero = Contact {
+            aim_dir: DVec3::ZERO,
+            edge_dir: DVec3::ZERO,
+            impulse_n_s: 0.0,
             profile,
-            hardness: 6.0e9,
-            energy: 0.0,
+            hardness_pa: 6.0e9,
+            energy_j: 0.0,
             friction: base()
                 .friction("steel_s235", "spruce_green")
                 .expect("steel pair"),
         };
         assert!(
-            plan_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Y, zero).is_err(),
+            contact_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Y, zero).is_err(),
             "{profile:?} at zero energy must remove nothing"
         );
     }
@@ -266,14 +340,17 @@ fn zero_energy_removes_no_matter_in_any_profile() {
     let rock_hit = rock
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("rock hit");
-    let zero_hammer = WorkTool {
+    let zero_hammer = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Blunt { tip_radius: 0.01 },
-        hardness: 7.0e9,
-        energy: 0.0,
+        hardness_pa: 7.0e9,
+        energy_j: 0.0,
         friction: base().friction("chert", "chert").expect("chert pair"),
     };
     assert!(
-        plan_cut(
+        contact_cut(
             &rock,
             &law("chert"),
             rock_hit,
@@ -286,7 +363,7 @@ fn zero_energy_removes_no_matter_in_any_profile() {
     // A merely tiny blow bites proportionally tiny: no minimum-depth clamp
     // lifts it to a visible bite (depth ∝ √E, here 1e-4 of full energy).
     let depth = |energy: f64| {
-        let plan = plan_cut(
+        let plan = contact_cut(
             &log,
             &wood,
             hit,

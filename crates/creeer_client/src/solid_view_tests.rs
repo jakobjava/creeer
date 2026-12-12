@@ -319,3 +319,81 @@ fn render_is_identical_after_a_store_load_round_trip() {
         "bark and cut both draw"
     );
 }
+
+/// An uncut stem has no cut wood at its ring boundaries: every frustum cell
+/// tags both caps `CutWood`, and two cells share each interior ring, so those
+/// caps are one internal bond face seen from both sides — the tan rings the
+/// player saw at the foot and seam (2026-12-11). Only the recipe's true ends
+/// may draw: the bottom cap (buried on a real standing stem), and the top only
+/// when the paint does not say the trunk carries on above it (`open_top`: the
+/// seam face is exterior to the solid — no second cell shares it — so the
+/// generic cull cannot cover it and the paint must).
+#[test]
+fn an_uncut_stem_meshes_no_cut_wood() {
+    let sp = &species()[0];
+    let solid = stem(&sp.wood);
+    let paint = standing_paint(sp, &standing(0, 12345), &solid);
+    let (_, cut, _, _) = solid_to_meshes(&solid, &paint);
+    // Canonical y is the solid's z: rings at 0, 0.7, 1.4, top 2.1 (open).
+    assert_eq!(
+        cut.indices.len() / 3,
+        8,
+        "only the bottom end's 10-gon fan: {} cut triangles",
+        cut.indices.len() / 3
+    );
+    for &i in &cut.indices {
+        let v = &cut.vertices[usize::try_from(i).expect("index")];
+        assert!(
+            v.position[1].abs() < 1e-4,
+            "cut face at interior ring y={}",
+            v.position[1]
+        );
+    }
+    // A log's ends (no open seam): bottom and top caps, still no interiors.
+    let mut log_paint = paint;
+    log_paint.open_top = false;
+    let (_, ends, _, _) = solid_to_meshes(&solid, &log_paint);
+    assert_eq!(ends.indices.len() / 3, 16, "two end caps, no ring caps");
+    for &i in &ends.indices {
+        let v = &ends.vertices[usize::try_from(i).expect("index")];
+        let y = f64::from(v.position[1]);
+        assert!(
+            y.abs() < 1e-4 || (y - 2.1).abs() < 1e-4,
+            "cut face at interior ring y={y}"
+        );
+    }
+}
+
+/// On a wedge-cut solid the split sub-cells share cap faces at the ring the
+/// wedge crosses (z = 0.7 here): those shared faces are internal and must not
+/// draw as end-grain ledges inside the notch.
+#[test]
+fn a_cut_solid_culls_faces_shared_by_two_cells() {
+    use creeer_sim::solid::{FaceSurface, SolidCut};
+    let mut solid = stem("spruce_green");
+    let res = solid.apply(SolidCut::Wedge {
+        point: DVec3::new(0.155, 0.0, 0.7),
+        into: DVec3::NEG_X,
+        edge: DVec3::Y,
+        depth: 0.08,
+        half_angle: 0.4,
+        half_width: 0.2,
+        surface: FaceSurface::CutWood,
+    });
+    assert!(res.changed, "the played notch must bite");
+    let sp = &species()[0];
+    let paint = standing_paint(sp, &standing(0, 99), &solid);
+    let (_, cut, _, _) = solid_to_meshes(&solid, &paint);
+    for tri in cut.indices.as_chunks::<3>().0 {
+        let normal = Vec3::from(cut.vertices[usize::try_from(tri[0]).expect("index")].normal);
+        if normal.y.abs() > 0.999 {
+            for &i in tri {
+                let y = f64::from(cut.vertices[usize::try_from(i).expect("index")].position[1]);
+                assert!(
+                    y.abs() < 1e-4,
+                    "axial cut face at shared ring y={y} (seam top open, foot at 0)"
+                );
+            }
+        }
+    }
+}

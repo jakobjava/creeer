@@ -541,3 +541,24 @@ slot, guided in (engagement asserted), let go seated and settled flush (<8 cm of
 slot centre, axis >0.97, still). Shots `--planet jig` (first person) and `--planet jigback`
 (third person, stringer seated in the chalk wireframe). `cargo xtask fast` green except
 the 16 pre-existing server failures being fixed elsewhere (same list, no additions).
+
+**Addendum 2026-12-11 (playtest fix-carry).** *Prior work:* the traced audit
+`docs/audits/play-2026-12-11/stake-and-carry.md` §2.5 (g3 at 677f3c4), whose four fixes
+are adopted here in the one-path form: the end-on→across turn moved from the dead client
+branch (`holding.rs` guard `max_dist < PLACING`, while long parts get `PLACING`) into
+`Connection::initial_hold` (`place.rs`), deciding two hands by `carry::two_hands` as well
+as the told grip (a long part taken at its balance point is told one-handed until its
+first steered hold); two-hand carries start at `carry::held` distance from the chest
+instead of a radius-based ~0.8 m the drawn arms (≈0.67 m span) cannot touch; drawn span
+is `carry::hands_span(length)` everywhere (pole grip, beam grip, server unsteered/twist
+torque `hands::grip(length)`), deleting the fixed `HANDS_APART` span uses; squared
+sections (box shape, no hull points) get a face grip (`grasp::on_beam`: palms under the
+lowest face at the real half-extent, thumbs outward palm-up so fingers point forward and
+forearms stay on the body side), round hulls keep `on_pole`; a vertical pole's hand-frame
+`z` falls back to the body's forward rejected from the axis, never `any_orthonormal_vector`.
+*Measured and rejected:* auto-laying an upright-grabbed part across (rejected in the
+audit: setting a post upright is a core workflow; `R` lays it level instead — the fix is
+grip correctness on the vertical axis); IK bone stretching (already rejected above).
+Numbers: end-on sill axis·heading 1.000 → 0.001 across, start distance 0.712 → 0.38 m;
+stringer drawn hands on its bottom face (was 12 cm off on the axis), 1.1 m apart (was
+0.4 m), forearm midpoints below the beam; 2 m round pole 1.0 m apart (= `hands_span(2)`).

@@ -9,7 +9,6 @@ fn holding(carries: Option<Carried>) -> Kind {
         player: "ada".into(),
         look: Look::default(),
         fallen: false,
-        wields: None,
         carries,
     }
 }

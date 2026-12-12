@@ -21,6 +21,7 @@ fn paint(growth: &creeer_sim::trees::species::Growth) -> SolidPaint {
         bark_token: None,
         marks_token: None,
         bark_tone: 0.5,
+        open_top: false,
         height: crate::solid_meshes::HeightMode::Flat,
         cut_token: Some(3),
         ring_width_m: growth.ring_width as f32,

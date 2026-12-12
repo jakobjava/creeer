@@ -52,6 +52,23 @@ impl Running {
             self.set_looking(pressed);
             return true;
         }
+        // A movement key leaves the bench view (ADR 00XX) — and is then
+        // processed normally below: delivered, never swallowed.
+        if pressed
+            && matches!(
+                action,
+                Action::Forward | Action::Back | Action::Left | Action::Right | Action::Jump
+            )
+            && self
+                .planet
+                .as_ref()
+                .is_some_and(|p| p.bench.is_active() && !p.bench.exiting())
+        {
+            let cam = self.camera;
+            if let Some(planet) = &mut self.planet {
+                planet.leave_bench(&cam);
+            }
+        }
         if e.held {
             // Moving: the free camera's, or the avatar's walk.
             return self.fly.key(action, pressed);
@@ -60,6 +77,9 @@ impl Running {
             && let Some(planet) = &mut self.planet
         {
             planet.mech.left_held = pressed;
+            if !pressed {
+                planet.swing_held = false;
+            }
         }
         if !pressed {
             return false;
@@ -132,6 +152,12 @@ impl Running {
         {
             return;
         }
+        // At the bench the wheel slides the camera anchor along the top.
+        if let Some(p) = &mut self.planet
+            && p.bench_wheel(notches)
+        {
+            return;
+        }
         let held = self.holding().is_some_and(|h| h.wheel(notches));
         if !held && !self.system_scroll(notches) {
             self.fly.scroll(notches);
@@ -142,10 +168,23 @@ impl Running {
     /// the player's sensitivity (G2.11: the settings).
     pub(super) fn mouse_moved(&mut self, delta: (f64, f64)) {
         let (turned, gain) = self.holding().map_or((false, 1.0), |h| h.mouse(delta));
-        if !turned && self.looking && !self.system_mouse(delta.0, delta.1) {
-            let gain = gain * self.game.mouse_sensitivity;
-            let y = if self.game.invert_y { -1.0 } else { 1.0 };
-            self.fly.mouse_motion(delta.0 * gain, delta.1 * gain * y);
+        if turned || !self.looking {
+            return;
         }
+        if self.system_mouse(delta.0, delta.1) {
+            return;
+        }
+        let gain = gain * self.game.mouse_sensitivity;
+        let y = if self.game.invert_y { -1.0 } else { 1.0 };
+        // At the bench the mouse looks about the anchor, slowly (ADR 00XX),
+        // instead of turning the walking camera the bench pose replaces.
+        if let Some(planet) = &mut self.planet
+            && planet.bench.is_active()
+            && !planet.bench.exiting()
+        {
+            planet.bench.look(delta.0 * gain, delta.1 * gain * y);
+            return;
+        }
+        self.fly.mouse_motion(delta.0 * gain, delta.1 * gain * y);
     }
 }

@@ -28,14 +28,17 @@ mod spec_codec;
 pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "tests_contact.rs"]
+mod tests_contact;
 pub mod work;
 
-pub use bonds::{BodyId, Bond, BondEnd, NodeId};
+pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
 pub use bonds_tick::Severance;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;
 pub use section::CrossSection;
-pub use work::{WorkKind, WorkPlan, WorkTool, plan_cut};
+pub use work::{Contact, WorkKind, WorkOutcome, apply_contact};
 
 use creeer_math::glam::DVec3;
 
@@ -71,7 +74,8 @@ pub enum SolidBase {
         /// identifier as `gen` is reserved in edition 2024).
         r#gen: u32,
     },
-    /// Faceted 14-face rock/stone lump inscribed in `half`.
+    /// Faceted rock/stone lump: the ellipsoid of half-extents `half`, at
+    /// that ellipsoid's exact volume (`shapes::cell_lump`).
     Lump { half: DVec3, surface: FaceSurface },
 }
 

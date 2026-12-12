@@ -2,54 +2,6 @@ use super::*;
 use creeer_math::glam::DQuat;
 use creeer_net::entity::Matter;
 
-fn solid_kind(half: DVec3) -> Kind {
-    let body = creeer_sim::solid::SolidBody::from_base(
-        creeer_sim::solid::SolidBase::Box {
-            half,
-            surface: creeer_sim::solid::clip::FaceSurface::CutWood,
-        },
-        "oak",
-        600.0,
-        Some(DVec3::X),
-    );
-    let spec = body.spec();
-    let revision = spec.revision;
-    let mut w = creeer_math::codec::Writer::new();
-    creeer_math::codec::Encode::encode(&spec, &mut w);
-    Kind::Solid(creeer_net::entity::SolidEntity {
-        spec: w.finish(),
-        revision,
-        matter: Matter {
-            mass: 14.0,
-            friction: 0.6,
-            restitution: 0.1,
-            surface: [1e9, 0.3, 0.002],
-            predicted: false,
-            colour: None,
-        },
-    })
-}
-
-#[test]
-fn guide_shape_for_a_solid_is_cached() {
-    // Unique extents so no other test's solid shares this cache entry: the second
-    // call must return the very same cached bounds (Arc identity), proving the
-    // spec was decoded and replayed once, not every frame.
-    let kind = solid_kind(DVec3::new(1.234, 0.111, 0.055));
-    let Kind::Solid(sol) = &kind else {
-        panic!("solid");
-    };
-    let first = solid_bounds_cached(&sol.spec).expect("bounds");
-    let second = solid_bounds_cached(&sol.spec).expect("bounds again");
-    assert!(
-        std::sync::Arc::ptr_eq(&first, &second),
-        "second call reuses the cached decode"
-    );
-    let (centre, half, _, _) = bounds(None, &kind).expect("bounds");
-    assert!((centre - DVec3::ZERO).length() < 1e-12);
-    assert!((half - DVec3::new(1.234, 0.111, 0.055)).length() < 1e-12);
-}
-
 #[test]
 fn a_held_box_and_a_pole_are_bounded_by_their_shapes() {
     let matter = Matter {
@@ -81,6 +33,51 @@ fn a_held_box_and_a_pole_are_bounded_by_their_shapes() {
     assert!((got.half - DVec3::new(1.5, 0.06, 0.06)).length() < 1e-12);
     // Out of view: nothing to reach for.
     assert!(super::load(&held, &kinds, &BTreeMap::new()).is_none());
+}
+
+/// A carried solid's bounds come from decoding its whole spec and replaying its cuts:
+/// asked every frame (the snapshot's people, the guide shape), that decode must happen
+/// once per distinct spec, not once per ask.
+#[test]
+fn a_solids_bounds_are_decoded_once() {
+    use creeer_math::codec::Writer;
+    use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody};
+    let body = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::splat(0.234_567),
+            surface: FaceSurface::CutWood,
+        },
+        "spruce_green",
+        450.0,
+        Some(DVec3::X),
+    );
+    let mut w = Writer::new();
+    w.put(&body.spec());
+    let spec = w.finish();
+    let key = spec_key(&spec);
+    let kind = Kind::Solid(creeer_net::entity::SolidEntity {
+        spec,
+        revision: body.revision,
+        matter: Matter {
+            mass: 1.0,
+            friction: 0.5,
+            restitution: 0.0,
+            surface: [1e9, 0.3, 0.002],
+            predicted: false,
+            colour: None,
+        },
+    });
+    assert_eq!(solid_bounds_decodes(key), 0, "this spec was never decoded");
+    for _ in 0..10 {
+        let (centre, _half, _axis, len) = guide_shape(&kind).expect("a solid has a guide shape");
+        assert!((centre - DVec3::ZERO).length() < 1e-9);
+        assert!((len - 2.0 * 0.234_567).abs() < 1e-9);
+    }
+    assert_eq!(
+        solid_bounds_decodes(key),
+        1,
+        "ten asks, one decode of this spec"
+    );
 }
 
 #[test]

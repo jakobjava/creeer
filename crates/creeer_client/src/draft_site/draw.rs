@@ -1,4 +1,4 @@
-//! Chalk site-guide drawing for a staked Folio (split from `draft_site`, 400-line limit).
+//! Chalk-guide line drawing for a staked folio (split from draft_site for the file-length limit).
 
 use creeer_building::draft::WorldSlot;
 use creeer_math::Frame64;

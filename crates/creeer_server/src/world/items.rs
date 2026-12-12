@@ -4,6 +4,8 @@
 //! exactly one place, a body, a pocket or a container, so mass and matter are conserved. What
 //! the pockets hold is carried on the body (`character::set_load`).
 
+mod creative;
+
 use super::item_bodies::body_of;
 use super::*;
 use creeer_net::message::{Inventory, ItemView, StoreView, Target};

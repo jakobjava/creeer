@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
+use creeer_materials::MatterLaw;
 use creeer_math::glam::DVec3;
 
 fn stem(radius: f64, half_len: f64, sides: u8) -> SolidBody {
@@ -44,25 +45,50 @@ fn hit_at(point: DVec3, normal: DVec3) -> SolidHit {
 /// invented minimum. An 8 mm kindling offcut cleaved along the grain
 /// (diagonal ~82 mm < 100 mm) and a ~9 mm splinter sawn (diagonal < 10 mm)
 /// both panicked in the server strike path.
+/// One contact through the shared entry point, on a clone (plans never mutate
+/// the caller's solid in these tests; the outcome carries the cut).
+fn contact_cut(
+    solid: &SolidBody,
+    law: &MatterLaw,
+    hit: SolidHit,
+    aim: DVec3,
+    edge: DVec3,
+    tool: Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact(
+        &mut solid.clone(),
+        law,
+        hit,
+        &Contact {
+            aim_dir: aim,
+            edge_dir: edge,
+            ..tool
+        },
+    )
+}
+
 #[test]
 fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
     let densities =
         crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
     let wood = densities.law("spruce_green").expect("spruce law");
-    let axe = WorkTool {
+    let axe = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Wedge(Edge {
             angle: 25.0_f64.to_radians(),
             length: 0.09,
             radius: 1e-5,
         }),
-        hardness: 6.0e9,
-        energy: 95.0,
+        hardness_pa: 6.0e9,
+        energy_j: 95.0,
         friction: densities
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
     let kindling = stem(0.01, 0.04, 10);
-    let plan = plan_cut(
+    let plan = contact_cut(
         &kindling,
         &wood,
         hit_at(DVec3::new(0.01, 0.0, 0.0), DVec3::X),
@@ -74,20 +100,23 @@ fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
     assert_eq!(plan.kind, WorkKind::Cleave);
 
     let splinter = stem(0.002, 0.004, 10);
-    let saw = WorkTool {
+    let saw = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
         profile: ContactProfile::Toothed {
             kerf: 0.0022,
             pitch: 0.008,
             length: 0.607,
             tip_radius: 0.008,
         },
-        hardness: 6.0e9,
-        energy: 60.0,
+        hardness_pa: 6.0e9,
+        energy_j: 60.0,
         friction: densities
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
-    let plan = plan_cut(
+    let plan = contact_cut(
         &splinter,
         &wood,
         hit_at(DVec3::new(0.002, 0.0, 0.0), DVec3::X),

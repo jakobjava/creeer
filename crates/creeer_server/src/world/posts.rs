@@ -117,6 +117,11 @@ impl ServerWorld {
                 let wood =
                     (self.building.built.get(&id)).and_then(|r| r.woods.get(e).cloned().flatten());
                 self.world.bodies[i].structure.insert_node(e, t / end);
+                // The appended half is the structure's last element and
+                // belongs to its parent's part solid, as in `node_at`:
+                // without this the buried halves map to no part, cannot
+                // be struck, and compress the part's chain.
+                self.note_split_element(id, e);
                 end = t;
                 if let Some(r) = self.building.built.get_mut(&id) {
                     r.woods.push(wood);
