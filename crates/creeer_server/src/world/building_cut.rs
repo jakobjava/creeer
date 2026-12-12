@@ -100,7 +100,7 @@ impl ServerWorld {
         gap_z: f64,
         origin_z: f64,
         solid_severed: bool,
-        cells_after: &[ConvexCell],
+        solid_after: &SolidBody,
     ) -> bool {
         let rel_gap = gap_z - origin_z;
         let Some(link) = chain
@@ -181,7 +181,7 @@ impl ServerWorld {
             body.solver.refactor(&body.structure);
             body.wake();
             if let Some((y_frame, z_frame)) = frame {
-                refresh_hull_halves(body, cells_after, origin_z, link, y_frame, z_frame, pa, pb);
+                refresh_hull_halves(body, solid_after, origin_z, link, y_frame, z_frame, pa, pb);
             }
             let left = make(left_solid, std::mem::take(&mut left_el), origin_z);
             let right = make(right_solid, std::mem::take(&mut right_el), right_origin);
@@ -229,7 +229,7 @@ impl ServerWorld {
         e: usize,
         chain: &[Link],
         origin_z: f64,
-        cells: &[ConvexCell],
+        solid: &SolidBody,
     ) {
         let _ = id;
         let Some(link) = chain.iter().find(|l| l.e == e) else {
@@ -242,16 +242,19 @@ impl ServerWorld {
             body.structure.position[link.a],
             body.structure.position[link.b],
         );
-        refresh_hull_halves(body, cells, origin_z, link, frame.y, frame.z, pa, pb);
+        refresh_hull_halves(body, solid, origin_z, link, frame.y, frame.z, pa, pb);
     }
 }
 
 /// Replaces element `e`'s half hulls at its two ends with hulls of
-/// `cells` in each half (by their centroids' stations), in node frames.
+/// `solid`'s cells in each half (by their centroids' stations), in node
+/// frames: per-cell physics hulls (a single hull over all the points
+/// panics the hull builder on a cracked, disconnected half), capped at
+/// the physics hull budget per half.
 #[allow(clippy::too_many_arguments)]
 fn refresh_hull_halves(
     body: &mut creeer_physics::world::Body,
-    cells: &[ConvexCell],
+    solid: &SolidBody,
     origin_z: f64,
     link: &Link,
     y_frame: DVec3,
@@ -259,44 +262,67 @@ fn refresh_hull_halves(
     pa: DVec3,
     pb: DVec3,
 ) {
-    let s = &body.structure;
     let axis = (pb - pa).normalize_or(DVec3::Z);
-    let half_shape =
-        |lo: f64, hi: f64, node: NodeId| -> Option<creeer_physics::world::shape::Shape> {
-            let qs = s.orientation[node].conjugate();
-            let here = s.position[node];
-            let mut verts = Vec::new();
-            for cell in cells {
-                let z = cell.centroid.z - origin_z;
-                if z < lo || z > hi {
-                    continue;
-                }
-                for v in &cell.vertices {
-                    let f = if link.s1 > link.s0 {
-                        ((v.z - origin_z - link.s0) / (link.s1 - link.s0)).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    let world = pa + (pb - pa) * f + y_frame * v.x + z_frame * v.y;
-                    verts.push(qs * (world - here));
-                }
-            }
-            if verts.len() < 4 {
-                return None;
-            }
-            let (hull, centroid) = creeer_physics::world::hull::Hull::new(&verts).ok()?;
-            Some(creeer_physics::world::shape::Shape::Hull(Arc::new(
-                hull.about(-centroid),
-            )))
-        };
+    let cells = solid.cells();
     let mid = 0.5 * (link.s0 + link.s1);
-    let replace = |body: &mut creeer_physics::world::Body,
-                   node: NodeId,
-                   shape: creeer_physics::world::shape::Shape,
-                   target: f64| {
+    let halves = [(link.s0, mid, link.a, 0.25), (mid, link.s1, link.b, 0.75)];
+    for (lo, hi, node, target) in halves {
+        let half_cells: Vec<ConvexCell> = cells
+            .iter()
+            .filter(|c| {
+                let z = c.centroid.z - origin_z;
+                z >= lo && z <= hi
+            })
+            .cloned()
+            .collect();
+        if half_cells.is_empty() {
+            continue;
+        }
+        let sub = SolidBody::from_cells(
+            half_cells,
+            solid.material.clone(),
+            solid.density,
+            solid.grain,
+        );
+        let about_local = DVec3::new(0.0, 0.0, origin_z + 0.5 * (lo + hi));
+        let f_about = if link.s1 > link.s0 {
+            ((about_local.z - origin_z - link.s0) / (link.s1 - link.s0)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let world_about = pa + (pb - pa) * f_about;
         let s = &body.structure;
+        let qs = s.orientation[node].conjugate();
+        let here = s.position[node];
+        let mut shapes_new: Vec<creeer_physics::world::shape::Shape> = Vec::new();
+        for comp in sub.components_with_law(None) {
+            for hull in comp.physics_hulls(about_local) {
+                if shapes_new.len() >= creeer_sim::solid::MAX_PHYSICS_HULLS {
+                    break;
+                }
+                let verts: Vec<DVec3> = hull
+                    .vertices()
+                    .iter()
+                    .map(|v| {
+                        let world = world_about + y_frame * v.x + z_frame * v.y + axis * v.z;
+                        qs * (world - here)
+                    })
+                    .collect();
+                if let Ok((h, centroid)) = creeer_physics::world::hull::Hull::new(&verts) {
+                    shapes_new.push(creeer_physics::world::shape::Shape::Hull(Arc::new(
+                        h.about(-centroid),
+                    )));
+                }
+            }
+        }
+        if shapes_new.is_empty() {
+            continue;
+        }
+        // The old half hull at this node: the one whose centre stands
+        // nearest the half's quarter station along the element.
         let len = (link.s1 - link.s0).max(1e-9);
-        let mut best: Option<(usize, f64)> = None;
+        let mut best: Option<usize> = None;
+        let mut best_score = f64::INFINITY;
         for (idx, (nd, sh)) in body.shapes.iter().enumerate() {
             if *nd != node {
                 continue;
@@ -314,26 +340,21 @@ fn refresh_hull_halves(
                 .sum::<DVec3>()
                 / h.vertices().len() as f64;
             let along = (centre - pa).dot(axis) / len;
-            let perp = (centre - (pa + axis * ((centre - pa).dot(axis)))).length();
+            let perp = (centre - (pa + axis * (centre - pa).dot(axis))).length();
             if (0.02..0.98).contains(&along) && perp < 0.25 {
                 let score = (along - target).abs();
-                if best.as_ref().is_none_or(|(_, sc)| score < *sc) {
-                    best = Some((idx, score));
+                if score < best_score {
+                    best_score = score;
+                    best = Some(idx);
                 }
             }
         }
-        if let Some((idx, _)) = best {
-            body.shapes[idx].1 = shape;
+        let mut iter = shapes_new.into_iter();
+        if let (Some(idx), Some(first)) = (best, iter.next()) {
+            body.shapes[idx].1 = first;
+            for (k, extra) in iter.enumerate() {
+                body.shapes.insert(idx + 1 + k, (node, extra));
+            }
         }
-    };
-    let shapes = (
-        half_shape(link.s0, mid, link.a),
-        half_shape(mid, link.s1, link.b),
-    );
-    if let Some(shape) = shapes.0 {
-        replace(body, link.a, shape, 0.25);
-    }
-    if let Some(shape) = shapes.1 {
-        replace(body, link.b, shape, 0.75);
     }
 }

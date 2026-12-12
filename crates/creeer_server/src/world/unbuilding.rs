@@ -162,20 +162,32 @@ impl ServerWorld {
         }
         let material = self.building.part_solids[&id][p].solid.material.clone();
         let density = self.building.part_solids[&id][p].solid.density;
-        let hit = self.building.part_solids[&id][p]
-            .solid
+        let solid = &self.building.part_solids[&id][p].solid;
+        // Cast from behind the aimed point along the swing (the generic
+        // pattern). A swing whose way runs obliquely along the member can
+        // graze past the remaining surface by a hair (the aimed point
+        // stands where wood has since been cut away): then cast squarely
+        // in from outside at that station, as the standing stem cast does.
+        let outward = DVec3::new(at_local.x, at_local.y, 0.0).normalize_or(DVec3::Y);
+        let hit = solid
             .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-            .or_else(|| {
-                self.building.part_solids[&id][p].solid.raycast(
-                    at_local - aim_local * 0.8,
-                    aim_local,
-                    2.5,
-                )
-            })?;
+            .or_else(|| solid.raycast(at_local + outward * 0.45, -outward, 1.5))
+            .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5));
+        let Some(hit) = hit else {
+            return None;
+        };
         let grain = DVec3::Z;
-        let perp = grain
-            .cross(hit.normal)
-            .normalize_or(hit.normal.any_orthonormal_vector());
+        // Across the grain, unless the face struck is a groove wall
+        // (its normal along the grain, where the cross degenerates):
+        // then across the swing's own drive across the grain.
+        let across = grain.cross(hit.normal);
+        let perp = if across.length_squared() > 0.01 {
+            across.normalize()
+        } else {
+            grain
+                .cross(aim_local)
+                .normalize_or(hit.normal.any_orthonormal_vector())
+        };
         let edge_local = if self.blade_turned(by) { grain } else { perp };
         let Some(law) = self.workpiece_law(&material) else {
             self.note(by, format!("no material data for {material}"));
@@ -222,7 +234,7 @@ impl ServerWorld {
         // hit station clamped into it (a notch between mids must still
         // shrink the element it lies in): the leaner slice is the
         // element's section.
-        let cells_after = self.building.part_solids[&id][p].solid.cells();
+        let solid_after = self.building.part_solids[&id][p].solid.clone();
         let (writes, spent_at) = {
             let part = &self.building.part_solids[&id][p];
             let mut writes = Vec::new();
@@ -256,7 +268,7 @@ impl ServerWorld {
         };
         let gap = if severed { Some(hit.point.z) } else { spent_at };
         if let Some(gap_z) = gap
-            && self.sever_part_at(id, i, p, &chain, gap_z, origin_z, severed, &cells_after)
+            && self.sever_part_at(id, i, p, &chain, gap_z, origin_z, severed, &solid_after)
         {
             self.note(by, "cut through".into());
             return Some(outcome.removed_m3);
@@ -271,7 +283,7 @@ impl ServerWorld {
             body.solver.refactor(&body.structure);
             body.wake();
         }
-        self.refresh_notch_hulls(id, i, e, &chain, origin_z, &cells_after);
+        self.refresh_notch_hulls(id, i, e, &chain, origin_z, &solid_after);
         Some(outcome.removed_m3)
     }
 }
