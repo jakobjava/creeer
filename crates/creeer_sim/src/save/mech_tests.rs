@@ -29,6 +29,7 @@ pub(super) fn part(id: u32, kind: MechKind) -> MechPart {
         hooked: None,
         tension: 0.0,
         cam_lift: 0.0,
+        cam_peak: 0.0,
     }
 }
 

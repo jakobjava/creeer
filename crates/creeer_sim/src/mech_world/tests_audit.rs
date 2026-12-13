@@ -38,13 +38,21 @@ fn cam_rig(mw: &mut MechWorld) -> (MechId, MechId, MechId) {
 }
 
 /// M1: rocking the crank across the cam drop must not mint hammer energy. The
-/// shaft work in is the crank's (`Σ τ·ω·dt` at each tick's start, the audit's
-/// accounting); strike energy out may not exceed it.
+/// shaft work in is the crank's, booked at the midpoint velocity exactly as
+/// the drivetrain books applied-torque work (`book.rs` backward-Euler
+/// midpoint; start-of-tick sampling misbooks the braking ticks at each
+/// direction flip by the speed change across the tick), less the shaft's
+/// final kinetic energy. Strike energy out may not exceed it.
 #[test]
 fn crank_rocking_across_cam_drop_creates_no_energy() {
     let mut mw = MechWorld::new();
     let (axle, cam, crank) = cam_rig(&mut mw);
     let dt = 1.0 / 60.0;
+    let inertia: f64 = mw
+        .parts()
+        .filter(|p| p.id == axle || p.axle == Some(axle))
+        .map(|p| p.kind.inertia())
+        .sum();
     let (mut dir, mut work_in, mut strike_total) = (1.0f64, 0.0f64, 0.0f64);
     let (mut crossings, mut prev_phase) = (0usize, 0.0f64);
     for _ in 0..20_000 {
@@ -57,10 +65,11 @@ fn crank_rocking_across_cam_drop_creates_no_energy() {
         } else if phase < 0.80 {
             dir = 1.0;
         }
-        work_in += crank_torque(0.30, speed, dir) * speed * dt;
+        let tau_crank = crank_torque(0.30, speed, dir);
         let mut c = ctx(dt);
         c.cranks.push((crank, dir));
         let out = mw.step(&c, |_, _| None);
+        work_in += tau_crank * (speed + mw.part(axle).unwrap().speed) * 0.5 * dt;
         for s in &out.strikes {
             if s.cam_id == cam {
                 strike_total += s.energy;
@@ -76,9 +85,12 @@ fn crank_rocking_across_cam_drop_creates_no_energy() {
         }
     }
     assert!(crossings >= 20, "rocking completed {crossings} crossings");
+    let ke_final = 0.5 * inertia * mw.part(axle).unwrap().speed.powi(2);
     assert!(
-        strike_total <= work_in + 1e-6 * strike_total,
-        "M1: rocking minted energy: strikes {strike_total:.2} J > shaft work in {work_in:.2} J"
+        strike_total <= work_in - ke_final + 1e-6 * strike_total,
+        "M1: rocking minted energy: strikes {strike_total:.2} J > shaft work in {:.2} J \
+         (final KE {ke_final:.2} J)",
+        work_in - ke_final
     );
 }
 
@@ -127,21 +139,25 @@ fn cam_closed_loop_load_work_plus_strikes_never_positive() {
     let mgh = mass * g * lift_m;
     let steps = 720usize;
     let d = TAU / steps as f64;
-    let (mut prev_lift, mut load_work, mut strike_e) = (0.0f64, 0.0f64, 0.0f64);
-    for i in 0..steps {
-        let theta = i as f64 * d;
-        let (lift, tau, strike) = cam_step(prev_lift, theta, lift_m, mass, g);
+    let dt = 1.0 / 60.0;
+    let speed = d / dt;
+    let (mut peak, mut load_work, mut strike_e) = (0.0f64, 0.0f64, 0.0f64);
+    // One full forward revolution plus the tick past the wrap (the strike).
+    for i in 0..=steps {
+        let theta = (i as f64 * d).rem_euclid(TAU);
+        let (_lift, p, tau, strike) = cam_step(peak, theta, speed, dt, lift_m, mass, g);
+        peak = p;
         load_work += tau * d;
-        prev_lift = lift;
         if let Some((energy, _)) = strike {
             strike_e += energy;
         }
     }
+    // And back the same way, closed.
     for i in (0..steps).rev() {
         let theta = i as f64 * d;
-        let (lift, tau, strike) = cam_step(prev_lift, theta, lift_m, mass, g);
+        let (_lift, p, tau, strike) = cam_step(peak, theta, -speed, dt, lift_m, mass, g);
+        peak = p;
         load_work += tau * (-d);
-        prev_lift = lift;
         if let Some((energy, _)) = strike {
             strike_e += energy;
         }

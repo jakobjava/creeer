@@ -206,6 +206,10 @@ pub struct MechPart {
     pub tension: f64,
     /// For `Cam`: current hammer lift (0..1) for animation and strike edge detection.
     pub cam_lift: f64,
+    /// For `Cam`: highest lift the hammer has been raised to since its last
+    /// drop (0..1). The strike at the end of the fall pays `m·g·h·cam_peak`:
+    /// the work the shaft spent lifting the hammer there, and no more (M1).
+    pub cam_peak: f64,
 }
 
 /// A belt/rope drive linking two pulleys.

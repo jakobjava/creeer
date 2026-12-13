@@ -240,6 +240,10 @@ fn get_part(r: &mut Reader<'_>, version: u32) -> Result<MechPart, DecodeError> {
         hooked,
         tension,
         cam_lift,
+        // The cam peak rides the save from version 30 (see the version-30
+        // note at `put_part`); older saves rebuild it as the shaft turns,
+        // which can only understate a first strike, never invent one.
+        cam_peak: 0.0,
     })
 }
 

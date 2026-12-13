@@ -49,6 +49,7 @@ impl MechWorld {
                 hooked: None,
                 tension: 0.0,
                 cam_lift: 0.0,
+                cam_peak: 0.0,
             },
         );
         self.dirty = true;
@@ -99,6 +100,7 @@ impl MechWorld {
                 hooked: None,
                 tension: 0.0,
                 cam_lift: 0.0,
+                cam_peak: 0.0,
             },
         );
         self.dirty = true;
@@ -154,6 +156,7 @@ impl MechWorld {
                 hooked: None,
                 tension: 0.0,
                 cam_lift: 0.0,
+                cam_peak: 0.0,
             },
         );
         self.dirty = true;
