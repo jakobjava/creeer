@@ -90,6 +90,9 @@ mod tests4;
 #[cfg(test)]
 #[path = "work_tests5.rs"]
 mod tests5;
+#[cfg(test)]
+#[path = "work_tests6.rs"]
+mod tests6;
 
 /// One contact on one solid (ARCHITECTURE §2 steps 3–4): size the cut from
 /// the workpiece's law and the contact, apply it to the solid's cells, and

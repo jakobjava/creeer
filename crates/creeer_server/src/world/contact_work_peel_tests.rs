@@ -84,17 +84,32 @@ fn peeled_strip_material_matches_the_stem_species() {
             _ => None,
         })
         .collect();
-    assert_eq!(strips.len(), 1, "one strip laid, got {strips:?}");
-    let strip = strips[0];
+    // Round 1: bounded strips, no longer than the patch diameter
+    // (2 x 0.10 m patch radius here), summing to the removed mass whole.
+    assert!(strips.len() > 1, "bounded strips, got {strips:?}");
+    for strip in &strips {
+        assert_eq!(
+            strip.material, strips[0].material,
+            "every laid strip is the stem species' bast"
+        );
+        let creeer_sim::items::Form::Block { size } = strip.form else {
+            panic!("a strip is a block, got {:?}", strip.form);
+        };
+        assert!(
+            size.x <= 0.20 + 1e-9,
+            "strip length {} m exceeds patch diameter 0.20 m",
+            size.x
+        );
+    }
     assert_eq!(
-        strip.material, "oak_bast",
+        strips[0].material, "oak_bast",
         "an oak stem's peel lays oak bast, not spruce"
     );
-    let drift = (strip.mass() - removed_mass).abs();
+    let laid: f64 = strips.iter().map(|p| p.mass()).sum();
+    let drift = (laid - removed_mass).abs();
     assert!(
         drift <= 1e-9,
-        "strip {} kg vs removed {removed_mass} kg (drift {drift:.3e})",
-        strip.mass()
+        "strips total {laid} kg vs removed {removed_mass} kg (drift {drift:.3e})"
     );
 }
 
@@ -147,5 +162,34 @@ fn a_tiny_removal_from_a_loose_solid_still_lays_its_matter() {
     assert!(
         drift <= 1e-9,
         "laid {laid_mass} kg vs removed {removed_mass} kg (drift {drift:.3e})"
+    );
+}
+
+#[test]
+fn a_peel_with_no_bast_row_still_lays_its_mass() {
+    // Round 1: bast resolution failing (a wood the packs do not know)
+    // must never drop the peel's mass — mirror `lay_bulk`: lay it as
+    // bulk of the wood itself, same mass whole.
+    let mut w = super::tests::world();
+    let ada = w.avatar_of("ada");
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 10);
+    let at = feet + east * 0.5 + up * 0.2;
+    let before: std::collections::HashSet<u64> = w.items.laid.keys().copied().collect();
+    w.lay_bark_strip("ghost_wood", 0.25, at);
+    let laid_mass: f64 = w
+        .items
+        .laid
+        .iter()
+        .filter(|(laid_id, _)| !before.contains(*laid_id))
+        .map(|(_, (item, _, _))| item.mass())
+        .sum();
+    let drift = (laid_mass - 0.25).abs();
+    assert!(
+        drift <= 1e-9,
+        "laid {laid_mass} kg vs removed 0.25 kg (drift {drift:.3e})"
     );
 }

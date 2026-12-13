@@ -1,8 +1,8 @@
 //! Species peel sizing (g3-peel-species, ADR-0046 addendum): a tangential
 //! pass takes the bark the species actually has — the hit material law's
-//! `bark_thickness` (spruce 8 mm, oak 20 mm in the packs), no deeper —
-//! whether the working face is a wedge edge or a blunt spud face; a square
-//! blunt blow on bark only bruises. No law bark thickness, no peel.
+//! `bark_thickness` (spruce 8 mm, oak 20 mm), no deeper — wedge edge or
+//! blunt spud face; square blunt only bruises. No law bark, no peel.
+//! (Energy metering + directionless guard: `work_tests6`.)
 
 use super::*;
 use crate::items::{ContactProfile, Edge};
