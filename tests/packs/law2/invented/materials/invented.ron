@@ -53,7 +53,12 @@
             r_par: "50 J/m^2", r_perp: "2500 J/m^2", tau_par: "16 MPa", tau_perp: "26 MPa",
             hardness: "90 MPa", u_saw: "150 MJ/m^3", u_bore: "56 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.08,
+            // Invented bark (g3-peel-species): thickness and separation no
+            // shipped species states (spruce 8 mm/4, birch 6/3, pine 18/6,
+            // oak 20/12), so a peel to 12 mm can only come from this row.
+            bark_thickness: Some("12 mm"), bark_separation: Some("9 J/m^2"),
         ),
+        bark_material: Some("invented_bast"),
         sources: "Invented for the law-2 test: plausible dense-hardwood values, no real species",
     ),
     (
@@ -90,5 +95,40 @@
             saw_rip_factor: 1.0, restitution: 0.28,
         ),
         sources: "Invented for the law-2 test: plausible mid-range stone values, no real quarry",
+    ),
+    (
+        // The invented wood's own bast (its bark_material): same shape as the
+        // shipped bast rows, invented density, so a laid strip can only
+        // name this row.
+        id: "invented_bast",
+        name: "Invented inner bark (bast), fresh, along its fibres",
+        kind: Wood,
+        density: "640 kg/m^3",
+        youngs_modulus: "1.5 GPa",
+        shear_modulus: "0.1 GPa",
+        yield_strength: "20 MPa",
+        ultimate_strength: "20 MPa",
+        compressive_strength: None,
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 2.0e-4,
+        conductivity: "0.2 W/(m·K)",
+        specific_heat: "2000 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e9 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.7,
+        decomposes: Some("300 °C"),
+        law: (
+            e_perp: Some("0.15 GPa"),
+            f_t_par: "20 MPa", f_t_perp: "2 MPa", f_c_par: "20 MPa", f_c_perp: "1 MPa",
+            f_m_par: "20 MPa", f_v: "2 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "100 J/m^2", g_cross: "500 J/m^2", g_shear: "100 J/m^2",
+            r_par: "100 J/m^2", r_perp: "500 J/m^2", tau_par: "2 MPa", tau_perp: "2 MPa",
+            hardness: "30 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
+        sources: "Invented for the law-2 test: bast-row shape, invented values",
     ),
 ]
