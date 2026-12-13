@@ -24,51 +24,25 @@ fn pose_at(origin: DVec3) -> HostPose {
 #[test]
 fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     let mut mw = MechWorld::new();
-    let a = mw.mount_axle(
-        MountHost::World,
-        DVec3::new(0.0, 2.0, 0.0),
-        DVec3::Z,
-        0.04,
-        0.6,
-    );
-    let b = mw.mount_axle(
-        MountHost::Entity(77, 0),
-        DVec3::new(1.5, 2.0, 0.0),
-        DVec3::Z,
-        0.04,
-        0.6,
-    );
-    let c_axle = mw.mount_axle(
-        MountHost::World,
-        DVec3::new(3.0, 2.0, 0.0),
-        DVec3::Z,
-        0.04,
-        0.6,
-    );
+    let mount =
+        |host: MountHost, x: f64| mw.mount_axle(host, DVec3::new(x, 2.0, 0.0), DVec3::Z, 0.04, 0.6);
+    let a = mount(MountHost::World, 0.0);
+    let b = mount(MountHost::Entity(77, 0), 1.5);
+    let c_axle = mount(MountHost::World, 3.0);
     let pa = mw
         .attach_to_axle(a, MechKind::Pulley { radius: 0.2 }, 0.0)
         .unwrap();
-    let winch = mw
-        .attach_to_axle(
-            a,
-            MechKind::Winch {
-                radius: 0.12,
-                max_rope: 8.0,
-            },
-            0.15,
-        )
-        .unwrap();
-    let cam = mw
-        .attach_to_axle(
-            a,
-            MechKind::Cam {
-                lift: 0.35,
-                hammer_mass: 12.0,
-                arm_len: 0.7,
-            },
-            -0.25,
-        )
-        .unwrap();
+    let winch_kind = MechKind::Winch {
+        radius: 0.12,
+        max_rope: 8.0,
+    };
+    let winch = mw.attach_to_axle(a, winch_kind, 0.15).unwrap();
+    let cam_kind = MechKind::Cam {
+        lift: 0.35,
+        hammer_mass: 12.0,
+        arm_len: 0.7,
+    };
+    let cam = mw.attach_to_axle(a, cam_kind, -0.25).unwrap();
     let crank = mw
         .attach_to_axle(a, MechKind::Crank { arm_radius: 0.30 }, 0.25)
         .unwrap();
@@ -81,16 +55,11 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     let pc = mw
         .attach_to_axle(c_axle, MechKind::Pulley { radius: 0.2 }, 0.0)
         .unwrap();
-    let saw = mw
-        .attach_to_axle(
-            c_axle,
-            MechKind::Saw {
-                radius: 0.28,
-                kerf: 0.004,
-            },
-            0.2,
-        )
-        .unwrap();
+    let saw_kind = MechKind::Saw {
+        radius: 0.28,
+        kerf: 0.004,
+    };
+    let saw = mw.attach_to_axle(c_axle, saw_kind, 0.2).unwrap();
     mw.link_belt(pa, pb1, 2000.0, 1.2).unwrap();
     mw.link_belt(pb2, pc, 2000.0, 1.2).unwrap();
     mw.refresh_poses(&|_, _| None::<HostPose>);
@@ -98,9 +67,7 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     let load0 = drum0 + DVec3::new(0.0, -3.0, 0.0);
     assert!(mw.hook_winch(winch, Some((99, 0, load0))), "winch hooked");
     let mut c = ctx(1.0 / 60.0);
-    for _ in 0..60 {
-        c.cranks.push((crank, 1.0));
-    }
+    c.cranks = vec![(crank, 1.0); 60];
     let poses_up = |e: u32, _n: u32| (e == 77).then(|| pose_at(DVec3::ZERO));
     // Bodies are re-placed each tick from the parts' current poses: the
     // hooked load hangs taut (0.05 m stretch) below the drum, the timber
@@ -323,6 +290,37 @@ fn cam_wrap_crossing_cycle_mints_no_energy() {
         load_work + strike_e <= 0.01 * mgh,
         "wrap-crossing cycles minted energy: load {load_work:.3} J + strikes \
          {strike_e:.3} J over 20 cycles (m·g·h = {mgh:.2} J)"
+    );
+}
+
+/// Round-3 item 1: forward wrap overshoot. A forward tick crossing the
+/// wrap and landing on the rise must strike the *pre-wrap* peak only and
+/// keep the post-wrap end lift as the new peak — otherwise that lift is
+/// paid twice (struck, then returned backwards). Reviewer cycle
+/// `[(0,−0.05),(TAU−0.05,+0.5),(0.45,−0.45)]`: red +11.4419 J / 20 cycles.
+#[test]
+fn cam_forward_wrap_overshoot_mints_no_energy() {
+    const TAU: f64 = std::f64::consts::TAU;
+    let (lift_m, mass, g) = (0.35, 12.0, 9.806_65);
+    let mgh = mass * g * lift_m;
+    let dt = 1.0 / 60.0;
+    let cycle = [(0.0, -0.05), (TAU - 0.05, 0.5), (0.45, -0.45)];
+    let (mut peak, mut load_work, mut strike_e) = (0.0f64, 0.0f64, 0.0f64);
+    for _ in 0..20 {
+        for &(theta, dtheta) in &cycle {
+            let (_l, p, tau, strike) = cam_step(peak, theta, dtheta / dt, dt, lift_m, mass, g);
+            peak = p;
+            load_work += tau * dtheta;
+            if let Some((energy, _)) = strike {
+                strike_e += energy;
+            }
+        }
+        assert!(peak.abs() < 1e-12, "peak {peak} not 0 at θ=0 after cycle");
+    }
+    assert!(
+        load_work + strike_e <= 0.01 * mgh,
+        "forward overshoot minted: load {load_work:.3} J + strikes {strike_e:.3} J \
+         over 20 cycles (m·g·h = {mgh:.2} J)"
     );
 }
 
