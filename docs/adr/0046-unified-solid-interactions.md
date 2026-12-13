@@ -521,3 +521,148 @@ deferral above for the bore tools is superseded as follows.
   `docs/future-improvements.md` row; the flora-equality test's text scan
   of `trees.ron` fails opaquely on a formatting change — row there too.
   Perf: none (pack/validate path only; worst server tick unchanged).
+
+## Addendum: peel to the species thickness, blunt tangential included (2026-12-13, `g3-peel-species`)
+
+**Context.** `docs/plans/g3-trees-later.md` §`g3-peel-species` (source hand
+L1 in `docs/research/g3-hand-lumber.md`). Peel sizing shaved a fixed
+`BARK_PEEL_DEPTH` = 4 mm on a grazing wedge only, and the laid strip was
+always `spruce_bast` at a clamped length — species-blind in depth and in
+matter. The bark law shipped by `g3-packs-hand-tools` (above) already
+carries per-species `bark_thickness`/`bark_separation` and each wood row's
+`bark_material` bast id; nothing read them at sizing or laying time. A
+loose solid struck softly also lost sub-1e-4 kg removals to nowhere
+(the W3-10 remainder row in `docs/future-improvements.md`).
+
+**Prior work.** Hand-lumber §1.1 (spud/drawknife geometry and travel,
+cambium shear as the separation mechanism, species bark 6–20 mm in the
+flora tables) and L1's model; the packs addendum above for the law rows.
+The grazing seam itself is ADR-0048's (`|aim · normal| < 0.42` peels on
+bark, in every orientation) — kept, not replaced.
+
+**Decision.**
+- Sizing: on a `Bark` face under the grazing seam, any profile that
+  travels tangentially — wedge edge or blunt face (the spud's form) —
+  peels, to depth = the workpiece law's `bark_thickness`. The fixed
+  constant is deleted (LAWS 2/12: law read replaces it in the same
+  branch). Patch radius keeps the former bound, from the working face's
+  width (edge length, or blunt diameter): `(width·1.6)` clamped to
+  [0.10, 0.28] m — byte-identical for wedges. A law stating no bark
+  thickness never peels here; the contact falls through to the ordinary
+  rules (wedge glance/cleave/notch, blunt bruise). A square blunt blow
+  (`|aim · normal| ≥ 0.42`) still only bruises. Zero energy peels
+  nothing (the standing top gate, extended by test to both laws and
+  both peeling profiles).
+- Laying (`contact_work.rs`, local to `lay_bark_strip` and its caller's
+  bulk branch): the strip is the stem species' bast
+  (`Densities::material(wood).bark_material`, density from the pack),
+  its length solved from the removed mass at the strip's fixed width
+  and `making::BARK` thickness — no clamp, so strip mass equals removed
+  mass to float rounding. A wood stating no bast lays the same mass as
+  bulk chips of the wood itself. Any positive removal from a loose
+  solid now lays its bulk whole (the 1e-4 kg threshold is gone; the
+  built-member side already did this under W3-10).
+
+**Measured and rejected.**
+
+| Proposal | Verdict | Measurement / reason |
+|---|---|---|
+| Energy-metered partial depth (`A = η·E/G_bark`, depth < thickness on weak passes) | Deferred to `g3-hand-work` | Per-stroke hand energies do not exist yet to meter a pass; the brief pins depth = species thickness with the zero-energy gate as the floor. Row in `docs/future-improvements.md`. |
+| Grain-parallel travel term on the seam (research L1b) | Rejected for now | The ADR-0048 wedge seam peels across the grain too (`work_tests2` at85) and its tests pin that reading; a blunt-only grain term would fork one seam into two profile branches (LAWS 7). Row in `docs/future-improvements.md`. |
+| Clamped strip length [0.25, 1.10] m at spruce density | Deleted | The audit's mass leak: clamped length creates/destroys matter and the species was wrong for every non-spruce stem. Length is now solved, never clamped. |
+
+**Validation.** Sim (`work_tests5`): a tangential spud pass on Ø300 mm
+stems cuts depth exactly 8 mm (spruce) / 20 mm (oak) from the law,
+removed volumes 2.730e-4 m³ vs 7.491e-4 m³ (ratio 2.74, centred on
+20/8 over the same patch — a fixed depth would read 1.0), and a second
+blunt pass on the peeled patch only bruises (no deeper). Tangential
+blunt peels; square blunt bruises with the solid unchanged;
+`zero_energy_peels_nothing` covers both laws, both profiles, and the
+no-bark-law fallthrough (seasoned spruce). Server
+(`contact_work_peel_tests`): a tangential spud pass on an oak stem lays
+one `oak_bast` strip at the removed mass to ≤1e-9 kg; a 1 J tap
+removing 7.8e-7 kg now lays its bulk whole (drift ≤1e-9 kg). Existing
+peel expectations (`work_tests2`/`work_tests3` grazing wedge) stand
+unchanged at the new depth. One W3-4 server proof changed its
+expectation from the physics, with the derivation in the test: its
+steel blow grazes and peels (base 4 mm layer 3.353e-4 m³; now the
+law's 8 mm, 6.724e-4 m³), so its former way-cast "depth" band
+measured the grazing projection 1/|aim·normal|, not a bite; it now
+measures the normal inset against an uncut reference (7 mm measured,
+law band 6–10 mm) from a mirrored stance for both tools (ratio 1.89 =
+patch-area geometry, radii 0.144 m vs the 0.10 m floor).
+
+**Cost.** One law read per peel candidate on the same bounded clip;
+worst server tick unchanged within run-to-run variance (play benches
+in the branch report).
+
+**Limits.** Energy-metered partial peel and the grain-parallel seam
+term (table above, rows in `docs/future-improvements.md`). The
+zero-`aim` degenerate contact keeps the seam's historical reading
+(server contacts always carry a real aim).
+
+## Addendum round 1: bounded strips, energy-metered peel (2026-12-13, review FIX FIRST)
+
+**Context.** Review of the addendum above (items 1–5): uncapped strip
+length laid a 10.2 m ribbon from a 0.10 m patch; peel took the full law
+thickness at any positive energy (`bark_separation` unread); a
+zero-aim blunt contact peeled square; the T1 bands needed an
+independent leg; the bast fallback could drop mass.
+
+**Decision.**
+- *Energy coupling (sizing).* Peel depth = `bark_thickness ×
+  clamp(W_tangential / (bark_separation × π·radius²), 0, 1)`, where
+  `W_tangential = E·(1−(aim·normal)²)` is the tangential share of the
+  stroke — the complement of the wedge branch's fresh-surface
+  `E·cos²θ` bite (same cosine transfer, other component): the normal
+  share drives the blade in, the tangential share shears the cambium
+  Mode-II at the law's separation energy over the patch the cut will
+  take. A law stating no separation keeps the full-depth behaviour
+  (validator pairs the two bark fields; stated either way). Depth
+  tends to 0 with energy, like every other plan in sizing.
+- *Zero aim.* The peel branch requires a real travel direction
+  (`aim != ZERO`, as the `into` fallback already tests): directionless
+  contacts fall through to the ordinary rules (blunt bruises; wedge
+  glances/notches as before — its ordinary paths unchanged).
+- *Bounded strips (server).* `work_body`'s peel call site plumbs the
+  cut's patch radius into `lay_bark_strips`: strips at bark thickness,
+  each ≤ patch diameter (2×radius), laid in a row at successive
+  offsets, summing to the removed mass to float rounding. Legacy
+  callers without the cut keep the old signature bounded by the sizing
+  clamp's floor patch (0.10 m ⇒ ≤0.20 m strips).
+- *Never-drop fallback.* With no bast row or no density data the peel
+  lays its mass as bulk chips of the wood itself at the workpiece
+  density (`lay_bulk`'s contract: mass verbatim, density only packs
+  volume) — the mass lays in every case `lay_bulk` would lay it.
+
+**Prior work.** Round-0 addendum above (law thickness, species strip);
+hand-lumber §1.1 (cambium shear 1–20 J/m² slipping band);
+ADR-0048's cosine-squared useful-energy transfer.
+
+**Measured and rejected.**
+
+| Proposal | Verdict | Measurement / reason |
+|---|---|---|
+| Full depth at any E > 0 (round 0) | Rejected (this round) | A 0.01 J pat removed the full 20 mm oak layer (7.49e-4 m³ at 50 J equally at 0.01 J on the red run). Metered: same pat now plans 0.065 mm (0.01·(1−cos²θ)/(12·π·0.28²) of 20 mm). |
+| One strip, length solved (round 0) | Rejected (this round) | Oak pass laid one 10.19 m block from a 0.10 m patch. Bounded: 51 strips ≤0.20 m, Σmass drift ≤1e-9 kg (server test). |
+| Zero-aim reading of the seam (round 0) | Rejected (this round) | Directionless blunt peeled full depth on the red run; now bruises, solid unchanged. |
+
+**Validation.** Sim (`work_tests6`): pat pin exact from the formula
+(0.065 mm at r = 0.28 m, <1 mm), strong pass still exactly 20.00 mm,
+walked 0.05 J pats strip a band (max inset 2.6 mm, never past the law
+layer); directionless blunt removes nothing. Control (item 4):
+fixed patch/stance/energy, invented thicknesses 5 mm vs 12.5 mm ⇒
+insets 5.2 mm vs 12.9 mm, ratio 2.48 ≈ 2.5 — depth follows
+`bark_thickness`, independent of the T1 patch geometry. Server:
+bounded strips (every strip ≤0.20 m, Σ drift ≤1e-9 kg), ghost-wood
+fallback lays 0.25 kg whole. All pre-existing peel blows pay full
+price at their energies (95–242 J vs ≤0.6 J separation cost over
+their patches), so no existing expectation moved.
+
+**Cost.** Contact-time only: one multiply/divide per peel candidate;
+no new per-tick work. Play-bench in the branch report.
+
+**Limits.** The grain-parallel seam term remains deferred
+(`docs/future-improvements.md`); the energy-metered row is removed
+there (shipped here). Sustained per-stroke hand energies
+(`g3-hand-work`) will feed this same gate with metered travel.

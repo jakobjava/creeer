@@ -171,7 +171,17 @@ impl ServerWorld {
         let hit_world = pos + turn * hit.point;
         let mut chip_note: Option<String> = None;
         if outcome.kind == WorkKind::Peel {
-            self.lay_bark_strip(&material_name, removed_mass, hit_world);
+            let patch_radius = match &outcome.cut {
+                creeer_sim::solid::SolidCut::Peel { radius, .. } => *radius,
+                _ => 0.0,
+            };
+            self.lay_bark_strips(
+                &material_name,
+                removed_mass,
+                hit_world,
+                patch_radius,
+                Some(density),
+            );
         } else if outcome.kind == WorkKind::Chip {
             // The removed mass whole, at the hit in the (edge, across,
             // normal) frame: a flake solid of exactly the removed volume
@@ -246,7 +256,9 @@ impl ServerWorld {
                     removed_mass * 1000.0
                 )
             }));
-        } else if removed_mass > 1e-4 {
+        } else if removed_mass > 0.0 {
+            // Any removal lays its matter whole, however small: the solid
+            // has lost the volume either way (LAWS 3).
             self.lay_bulk(
                 &material_name,
                 density,
@@ -320,35 +332,68 @@ impl ServerWorld {
         );
     }
 
-    /// Lays a real mass-conserving bark strip peeled from wood at `at`.
-    pub(super) fn lay_bark_strip(&mut self, _wood: &str, mass: f64, at: DVec3) {
-        let bast_name = "spruce_bast";
-        let rho = self
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.of(bast_name))
-            .unwrap_or(450.0);
-        let vol = (mass / rho).max(1e-5);
+    /// [`Self::lay_bark_strips`] at the sizing clamp's floor patch (0.10 m).
+    pub(super) fn lay_bark_strip(&mut self, wood: &str, mass: f64, at: DVec3) {
+        let density = self.items.densities.as_ref().and_then(|d| d.of(wood));
+        self.lay_bark_strips(wood, mass, at, 0.10, density);
+    }
+
+    /// Bounded bast strips (≤ patch diameter, total = removed mass whole);
+    /// no bast row ⇒ bulk chips of the wood (`lay_bulk` mirror).
+    pub(super) fn lay_bark_strips(
+        &mut self,
+        wood: &str,
+        mass: f64,
+        at: DVec3,
+        radius: f64,
+        density: Option<f64>,
+    ) {
+        if mass.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            return;
+        }
+        let bast = self.items.densities.as_ref().and_then(|d| {
+            let bast = d.material(wood)?.bark_material.as_deref()?;
+            Some((bast.to_owned(), d.of(bast)?))
+        });
+        let Some((bast_name, rho)) = bast else {
+            let rho = density
+                .or_else(|| self.items.densities.as_ref().and_then(|d| d.of(wood)))
+                .unwrap_or(450.0);
+            self.lay_wood_chips(wood, rho, mass, at);
+            return;
+        };
         let width = 0.07;
         let thick = creeer_sim::making::BARK;
-        let length = (vol / (width * thick)).clamp(0.25, 1.10);
-        let strip = Item::Piece(
-            Piece::solid(
-                bast_name,
-                rho,
-                Form::Block {
-                    size: DVec3::new(length, width, thick),
-                },
-            ),
-            Vec::new(),
-        );
+        // Patch diameter; radius is sizing-clamped [0.10, 0.28] at the
+        // call sites, the clamp's floor covers the wrapper's default.
+        let max_len = (2.0 * radius).clamp(0.20, 0.56);
+        let total_len = mass / rho / (width * thick);
+        let mut count = 1.0;
+        while count * max_len < total_len {
+            count += 1.0;
+        }
+        let length = (mass / count) / rho / (width * thick);
         let up = character::plumb(&self.world, at);
         let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        self.lay(
-            strip,
-            at + side * 0.18 + up * 0.08,
-            DQuat::from_rotation_arc(DVec3::Z, up),
-        );
+        let mut i = 0.0;
+        while i < count {
+            let offset = 0.18 + i * (width + 0.015);
+            let strip = Item::Piece(
+                Piece::solid(
+                    &bast_name,
+                    rho,
+                    Form::Block {
+                        size: DVec3::new(length, width, thick),
+                    },
+                ),
+                Vec::new(),
+            );
+            self.lay(
+                strip,
+                at + side * offset + up * 0.08,
+                DQuat::from_rotation_arc(DVec3::Z, up),
+            );
+            i += 1.0;
+        }
     }
 }

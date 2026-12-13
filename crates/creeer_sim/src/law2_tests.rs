@@ -222,6 +222,12 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
     let graze = DVec3::new(-0.2, 0.0, 0.98).normalize();
     let peel = contact_cut(&log, &mat, hit, graze, DVec3::Y, wedge_tool).expect("graze");
     assert_eq!(peel.kind, WorkKind::Peel);
+    // Peel depth is this invented law's own bark thickness (12 mm, no
+    // shipped species' value), from data alone (g3-peel-species).
+    let SolidCut::Peel { depth, .. } = peel.cut else {
+        panic!("a peel plan");
+    };
+    approx(depth, 0.012, 1e-12);
     let tools = Recipe::all(&data).unwrap();
     let bow_saw = tools.iter().find(|t| t.name == "bow_saw").unwrap();
     let sawing = Contact {
