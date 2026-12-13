@@ -176,7 +176,7 @@ fn grab(w: &mut ServerWorld, rig: &Rig) {
 
 /// Board angle the hand means at time `t` (cosine ease open and shut).
 fn theta_at(t: f64) -> f64 {
-    let ease = |x: f64| 0.5 - 0.5 * (PI * x).cos();
+    let ease = |x: f64| 0.5 - 0.5 * creeer_math::det::cos(PI * x);
     let phase = t.rem_euclid(CYCLE_S);
     if phase < OPEN_S {
         THETA_MIN + (THETA_MAX - THETA_MIN) * ease(phase / OPEN_S)
@@ -188,6 +188,7 @@ fn theta_at(t: f64) -> f64 {
 /// Pumps `cycles` strokes; returns (per-stroke delivered litres, the
 /// smallest booked drive coordinate reached while closing, the peak
 /// booked pressure, the peak grip force).
+#[allow(clippy::cast_possible_truncation)]
 fn pump(w: &mut ServerWorld, rig: &Rig, cycles: usize) -> (Vec<f64>, f64, f64, f64) {
     grab(w, rig);
     assert_eq!(w.carried(rig.ada), Some(rig.upper), "the board is held");

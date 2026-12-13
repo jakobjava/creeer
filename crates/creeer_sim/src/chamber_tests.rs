@@ -136,6 +136,7 @@ pub(crate) fn litres(mol: f64) -> f64 {
 /// Pumps `cycles` hand strokes into `chamber`, returning per-stroke
 /// delivered litres (nozzle book over each closing phase) and the
 /// chamber's peak gauge pressure.
+#[allow(clippy::cast_possible_truncation)]
 pub(crate) fn pump_strokes(
     chamber: &mut Chamber,
     cycles: f64,
@@ -218,6 +219,7 @@ fn the_reference_build_delivers_five_to_eighteen_litres_a_stroke() {
 }
 
 #[test]
+#[allow(clippy::cast_possible_truncation)]
 fn pressure_is_earned_by_the_nozzle_curve_never_minted() {
     let geom = reference_geom();
     let mut chamber = Chamber::new(geom.clone(), U_CLOSED, P_AMB);
@@ -261,6 +263,7 @@ fn pressure_is_earned_by_the_nozzle_curve_never_minted() {
 }
 
 #[test]
+#[allow(clippy::cast_possible_truncation)]
 fn a_closed_nozzle_stalls_the_hand_at_its_force_cap() {
     let mut geom = reference_geom();
     geom.nozzle.area_m2 = 0.0;
@@ -315,6 +318,7 @@ fn a_closed_nozzle_stalls_the_hand_at_its_force_cap() {
 }
 
 #[test]
+#[allow(clippy::cast_possible_truncation)]
 fn sustained_pumping_at_300_litres_a_minute_heats_the_forge() {
     // Step 3's hearth rig, fed by the chamber instead of a stated flow:
     // a steady squeeze at 26 strokes/min (inside the researched 20-30),
