@@ -104,6 +104,13 @@ fn distant_machine_uses_local_gravity() {
     for &(_, crank) in &cams {
         c.cranks.push((crank, 1.0));
     }
+    // Per-part gravity samples at each machine's own pose (the fix's API):
+    // cam A down −Y (also the context default), cam B down −X.
+    let g = 9.806_65;
+    c.part_gravity = vec![
+        (cams[0].0, DVec3::new(0.0, -g, 0.0)),
+        (cams[1].0, DVec3::new(-g, 0.0, 0.0)),
+    ];
     // Bodies under both anvils (generous radius: the strike is emitted either
     // way; the direction is what is pinned).
     for (i, x) in [0.0f64, 10.0].into_iter().enumerate() {

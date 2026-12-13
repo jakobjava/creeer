@@ -140,6 +140,20 @@ impl ServerWorld {
         let gravity = (self.world.planet.as_ref()).map_or(DVec3::new(0.0, -9.806_65, 0.0), |g| {
             g.acceleration(sample_at)
         });
+        // Gravity is a field, sampled at each part's own pose (audit m5):
+        // a distant machine strikes along its local down, not the first
+        // part's. The context gravity above stays the fallback sample.
+        let part_gravity: Vec<(u32, DVec3)> = self
+            .mech
+            .world
+            .parts()
+            .map(|p| {
+                let grav = self.world.planet.as_ref().map_or(gravity, |pl| {
+                    pl.acceleration(p.world_pos)
+                });
+                (p.id, grav)
+            })
+            .collect();
         let rotor_flow = self.rotor_flow_samples();
         let cranks = self
             .mech
@@ -150,6 +164,7 @@ impl ServerWorld {
         let ctx = StepContext {
             dt: DT,
             gravity,
+            part_gravity,
             rotor_flow,
             cranks,
             bodies,

@@ -208,8 +208,15 @@ pub(super) fn gather_work(
     out: &mut super::types::StepOutput,
 ) {
     use super::types::{CamStrike, MechKind, MechReaction, MountHost, RotorGeom, SawHit};
-    let g = ctx.gravity.length().max(1e-6);
-    let down = ctx.gravity.normalize_or(DVec3::NEG_Y);
+    // Gravity is a field: each part works in the sample taken at its own
+    // pose when the provider gave one (audit m5), else the context default.
+    let gravity_for = |id: super::types::MechId| {
+        ctx.part_gravity
+            .iter()
+            .find(|(p, _)| *p == id)
+            .map(|(_, grav)| *grav)
+            .unwrap_or(ctx.gravity)
+    };
     let ids: Vec<_> = parts.keys().copied().collect();
     for id in ids {
         let p = parts[&id].clone();
@@ -262,7 +269,7 @@ pub(super) fn gather_work(
                     (RotorGeom::Float, Some(s)) => (
                         super::rotor::float_wheel_torque(
                             (count, length, chord, pitch),
-                            (p.world_axis, p.angle, p.speed, ctx.gravity),
+                            (p.world_axis, p.angle, p.speed, gravity_for(id)),
                             (s.velocity, s.density, s.immersion),
                         ),
                         0.0,
@@ -277,7 +284,7 @@ pub(super) fn gather_work(
                     ) => (
                         super::rotor::pocket_wheel_torque(
                             (pockets, pocket_volume, spill_angle, length, chord),
-                            (p.world_axis, p.angle, p.speed, ctx.gravity),
+                            (p.world_axis, p.angle, p.speed, gravity_for(id)),
                             (s.discharge, s.head, s.immersion, s.density),
                         ),
                         0.0,
@@ -369,6 +376,9 @@ pub(super) fn gather_work(
                 hammer_mass,
                 arm_len,
             } => {
+                let grav = gravity_for(id);
+                let g = grav.length().max(1e-6);
+                let down = grav.normalize_or(DVec3::NEG_Y);
                 let (new_lift, new_peak, tau, strike) = cam_step(
                     p.cam_peak,
                     p.angle,

@@ -319,8 +319,14 @@ pub struct RotorFlow {
 pub struct StepContext {
     /// Time step (s).
     pub dt: f64,
-    /// Local gravity vector (m/s², pointing down).
+    /// Local gravity vector (m/s², pointing down) at the default sample
+    /// point, for parts the provider did not sample individually.
     pub gravity: DVec3,
+    /// Per-part gravity samples `(part_id, acceleration m/s²)` for this tick:
+    /// gravity is a field, and a machine 90° around the planet has a
+    /// different down from the first machine mounted (audit m5). Parts
+    /// without a sample use [`StepContext::gravity`].
+    pub part_gravity: Vec<(MechId, DVec3)>,
     /// Per-rotor flow samples (one per driven rotor the provider reached).
     pub rotor_flow: Vec<RotorFlow>,
     /// Active player hand-cranking requests: `(crank_part_id, direction ∈ {-1.0, +1.0})`.
