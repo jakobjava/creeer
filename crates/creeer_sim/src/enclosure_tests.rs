@@ -20,6 +20,7 @@ use crate::enclosure::{
 };
 use crate::fuel::{FuelLump, equiv_radius};
 use crate::fuel_tests::mat;
+use crate::hearth_tests::steps_for;
 use crate::heat_state::SolidHeat;
 use creeer_materials::elements::atomic_weight;
 use creeer_math::glam::DVec3;
@@ -196,7 +197,7 @@ fn run_arm(uncovered: f64, temp_k: f64, duration_s: f64) -> Outcome {
     let mut reg = EnclosureRegistry::default();
     assert_eq!(reg.rebuild(spec), 1, "one pile, one enclosure");
     let dt = 1.0;
-    let steps = (duration_s / dt) as usize;
+    let steps = steps_for(duration_s, dt);
     let m_c = atomic_weight(6) * 1e-3;
     let initial_c = {
         let h = reg.enclosures()[0].hearth();

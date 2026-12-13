@@ -5,6 +5,7 @@ use crate::enclosure::{EnclosureRegistry, EnclosureSpec, StackLump, VentOpening}
 use crate::enclosure_tests::{AMBIENT, LUMP_KG, N_LUMPS, lump_radius, pile_spec, totals};
 use crate::fuel::FuelLump;
 use crate::fuel_tests::mat;
+use crate::hearth_tests::steps_for;
 use crate::heat_state::SolidHeat;
 use creeer_math::glam::DVec3;
 
@@ -27,7 +28,7 @@ fn sealed_core_holds_band_then_cools_twelve_hours_without_reheat() {
     let mut reg = EnclosureRegistry::default();
     assert_eq!(reg.rebuild(spec), 1);
     let dt = 5.0;
-    let steps = (12.0 * 3600.0 / dt) as usize;
+    let steps = steps_for(12.0 * 3600.0, dt);
     let dry0 = N_LUMPS as f64 * LUMP_KG;
     let initial_c = {
         let h = reg.enclosures()[0].hearth();
