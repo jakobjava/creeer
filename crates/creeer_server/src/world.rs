@@ -246,14 +246,14 @@ mod ageing;
 #[cfg(test)]
 mod ageing_tests;
 mod apart;
-mod bench_stance;
-#[cfg(test)]
-#[path = "world/bench_tests.rs"]
-mod bench_tests;
 #[cfg(test)]
 mod bench_contract_tests;
 #[cfg(test)]
 mod bench_holding_tests;
+mod bench_stance;
+#[cfg(test)]
+#[path = "world/bench_tests.rs"]
+mod bench_tests;
 mod boot;
 mod building;
 mod building_cut;
