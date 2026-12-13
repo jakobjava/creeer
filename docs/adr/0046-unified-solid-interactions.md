@@ -583,7 +583,14 @@ no-bark-law fallthrough (seasoned spruce). Server
 one `oak_bast` strip at the removed mass to ≤1e-9 kg; a 1 J tap
 removing 7.8e-7 kg now lays its bulk whole (drift ≤1e-9 kg). Existing
 peel expectations (`work_tests2`/`work_tests3` grazing wedge) stand
-unchanged at the new depth.
+unchanged at the new depth. One W3-4 server proof changed its
+expectation from the physics, with the derivation in the test: its
+steel blow grazes and peels (base 4 mm layer 3.353e-4 m³; now the
+law's 8 mm, 6.724e-4 m³), so its former way-cast "depth" band
+measured the grazing projection 1/|aim·normal|, not a bite; it now
+measures the normal inset against an uncut reference (7 mm measured,
+law band 6–10 mm) from a mirrored stance for both tools (ratio 1.89 =
+patch-area geometry, radii 0.144 m vs the 0.10 m floor).
 
 **Cost.** One law read per peel candidate on the same bounded clip;
 worst server tick unchanged within run-to-run variance (play benches
