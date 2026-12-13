@@ -313,17 +313,28 @@ fn second_gear_mesh_on_same_axle_pair_is_not_silently_dropped() {
     )
     .unwrap();
     // Second pair on the same shafts: 12T (r 0.08) / 24T (r 0.16), same 0.24 m
-    // centres at axial offset +0.25 m. Ratio −2 contradicts ratio −1: refused.
-    let second = mw.attach_to_axle(
+    // centres at axial offset +0.25 m. Ratio −2 contradicts ratio −1. The
+    // first gear of the pair still meshes nothing (a plain gear on its
+    // shaft); completing the second mesh is refused.
+    mw.attach_to_axle(
         a,
         MechKind::Gear {
             radius: 0.08,
             teeth: 12,
         },
         0.25,
+    )
+    .expect("a lone gear meshes nothing yet");
+    let completing = mw.attach_to_axle(
+        b,
+        MechKind::Gear {
+            radius: 0.16,
+            teeth: 24,
+        },
+        0.25,
     );
     assert_eq!(
-        second, None,
+        completing, None,
         "second gear mesh on the same axle pair refused at attach"
     );
     let crank = mw

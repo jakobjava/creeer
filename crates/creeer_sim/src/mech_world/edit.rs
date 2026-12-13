@@ -128,6 +128,64 @@ impl MechWorld {
         };
         let half = (0.5 * length).max(0.0);
         let along = along.clamp(-half, half);
+        // A second gear mesh between the same two shafts is refused here, at
+        // attach, where the caller sees the refusal (audit m3): discovery
+        // keeps one mesh per axle pair, so a second pair would otherwise be
+        // mounted, visibly interpenetrate, and silently do nothing (or, with
+        // a consistent ratio, pretend to constrain twice). One mesh per pair
+        // is the model; the second gear never enters it.
+        if let MechKind::Gear { radius, teeth } = kind
+            && teeth > 0
+            && radius > 0.0
+        {
+            let cand_pos = parent.world_pos + parent.world_axis * along;
+            let meshes = |pos: DVec3, axis: DVec3, r: f64, other: &MechPart| -> bool {
+                let MechKind::Gear {
+                    radius: ro,
+                    teeth: to,
+                } = other.kind
+                else {
+                    return false;
+                };
+                if to == 0 || !(ro > 0.0) {
+                    return false;
+                }
+                let dot = axis.dot(other.world_axis);
+                if dot.abs() < super::topology::PARALLEL_DOT {
+                    return false;
+                }
+                let diff = other.world_pos - pos;
+                let axial = diff.dot(axis).abs();
+                let radial = (diff - axis * diff.dot(axis)).length();
+                axial <= super::topology::GEAR_AXIAL_TOL
+                    && (radial - (r + ro)).abs() <= super::topology::GEAR_MESH_TOL
+            };
+            for other in self.parts.values() {
+                let Some(other_axle) = other.axle else {
+                    continue;
+                };
+                if other_axle == axle_id
+                    || !meshes(cand_pos, parent.world_axis, radius, other)
+                {
+                    continue;
+                }
+                // Candidate meshes with `other_axle`; refused if this axle
+                // already meshes with that same axle through another pair.
+                let already = self.parts.values().any(|mine| {
+                    let MechKind::Gear { radius: rm, .. } = mine.kind else {
+                        return false;
+                    };
+                    mine.axle == Some(axle_id)
+                        && self.parts.values().any(|theirs| {
+                            theirs.axle == Some(other_axle)
+                                && meshes(mine.world_pos, mine.world_axis, rm, theirs)
+                        })
+                });
+                if already {
+                    return None;
+                }
+            }
+        }
         let id = self.next_id;
         self.next_id += 1;
         let local_pos = parent.local_pos + parent.local_axis * along;
