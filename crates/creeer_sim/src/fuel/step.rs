@@ -86,9 +86,37 @@ impl FuelLump {
         let t1 = self.temp_k;
         let peak_before = self.peak_k;
         self.peak_k = peak_before.max(t1);
-        if self.virgin_kg > 0.0 && t1 > reaction.pyrolysis_onset {
+        // Dry mass this step would pyrolyse (0 when no virgin fuel stands
+        // over the onset, or the rate underflows the step). Computed here
+        // so an external peak rise is charged below whether or not the
+        // pyrolysis branch runs: recording the rise without charging it
+        // was the step-4 minor-2 leak (a bath ramp after conversion
+        // completed raised `peak_k` silently and kept char the higher
+        // peak's yield already forbids).
+        let delta_would = if self.virgin_kg > 0.0 && t1 > reaction.pyrolysis_onset {
             let k = PYROLYSIS_A * det::exp(-PYROLYSIS_EA / (R * t1));
-            let delta = self.virgin_kg * (1.0 - det::exp(-k * dt));
+            self.virgin_kg * (1.0 - det::exp(-k * dt))
+        } else {
+            0.0
+        };
+        if t1 > peak_before && delta_would <= 0.0 && self.converted_kg > 0.0 && self.char_kg > 0.0 {
+            let loss = (self.converted_kg
+                * (reaction.yield_at(peak_before) - reaction.yield_at(t1)))
+            .min(self.char_kg);
+            if loss > 0.0 {
+                let h1 = self.enthalpy.at(t1);
+                out.volatile_elements.carbon += loss;
+                out.departing_sensible_j += loss * h1;
+                out.char_delta_kg -= loss;
+                self.heat_j -= loss * h1;
+                self.char_kg -= loss;
+                self.char_ref_kg = (self.char_ref_kg - loss).max(self.char_kg);
+                self.pyro_produced_kg = (self.pyro_produced_kg - loss).max(0.0);
+                self.retarget();
+            }
+        }
+        if self.virgin_kg > 0.0 && t1 > reaction.pyrolysis_onset {
+            let delta = delta_would;
             if delta > 0.0 {
                 let y_new = reaction.yield_at(self.peak_k);
                 let y_old = reaction.yield_at(peak_before);
@@ -163,14 +191,19 @@ impl FuelLump {
             }
         }
         // 4. Secondary loss on reaction-heat peak rises (step-3 review
-        // fix): the pyrolysis sub-step charges rises arriving through the
-        // bath (peak to t1), but heat released by pyrolysis/oxidation in
-        // this step raises temp_k after that charge. Charge it here,
+        // fix): external (bath/imposed) rises are charged at sub-step 2
+        // entry — inside the pyrolysis branch when it runs, and directly
+        // when it does not (no virgin fuel, or a rate that underflows the
+        // step; step-4 minor 2). Heat released by pyrolysis/oxidation in
+        // this step raises temp_k after that charge, so charge it here,
         // telescopically — converted*(y(peak)-y(now)) of char reclassifies
         // to volatile carbon elements, departing at the peak enthalpy, no
-        // second reaction heat — so char from pyrolysis tracks
-        // converted*y(peak) whatever heated the lump. The peak is recorded
-        // before the departure retarget (the mass leaves at the peak).
+        // second reaction heat. The peak is recorded before the departure
+        // retarget (the mass leaves at the peak). Guarantee, stated
+        // precisely: pyrolysis-born char present tracks
+        // converted*y(peak) less what oxidation took, clamped at the
+        // char present — a loss beyond the pyrolysis-born remainder
+        // draws on born char (`pyro_produced_kg` floors at 0).
         if self.temp_k > self.peak_k && self.converted_kg > 0.0 && self.char_kg > 0.0 {
             let y_old = reaction.yield_at(self.peak_k);
             let y_new = reaction.yield_at(self.temp_k);

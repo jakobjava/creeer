@@ -15,41 +15,16 @@
 //! the final gas temperature solved from the target enthalpy at the reacted
 //! composition.
 
-use super::{Hearth, HearthOutput, STEFAN_BOLTZMANN, carbon_moles};
+use super::booking::{film_coeff_m_s, volatile_parcel};
+use super::{Hearth, HearthOutput, Port, carbon_moles, oxygen_moles, series_port_flow_m3_s};
 use crate::fuel::FuelEnvironment;
 use creeer_chem::System;
 use creeer_chem::{Fixed, equilibrate};
 use creeer_materials::elements::atomic_weight;
+use creeer_materials::reaction::Reaction;
 use creeer_materials::species::R;
 use creeer_math::det;
-
-/// Kinematic viscosity and O2-in-air diffusivity at `t` (m2/s), from their
-/// 293 K values (1.6e-5 and 2.0e-5, Incropera air tables) scaled by the
-/// kinetic-theory exponents (nu ~ T^1.7, D ~ T^1.75): standard property
-/// scalings, stated here once.
-fn air_transport(t: f64) -> (f64, f64) {
-    let ratio = t / 293.15;
-    (
-        1.6e-5 * det::pow(ratio, 1.7),
-        2.0e-5 * det::pow(ratio, 1.75),
-    )
-}
-
-/// Packed-bed film coefficient (m/s) at a particle of diameter `d_p` in a
-/// superficial velocity `v` (m/s): Wakao-Kaguei, `Sh = 2 + 1.1 Re^0.6
-/// Sc^(1/3)` (Incropera's packed-bed correlation; the `Sh = 2` stagnant
-/// sphere limit at no flow). Re on superficial velocity and particle size.
-fn film_coeff_m_s(v_super: f64, d_p: f64, t_gas: f64) -> f64 {
-    let (nu, diff) = air_transport(t_gas);
-    let re = v_super * d_p / nu;
-    let sc = nu / diff;
-    let sh = if re > 0.0 {
-        2.0 + 1.1 * det::pow(re, 0.6) * det::pow(sc, 1.0 / 3.0)
-    } else {
-        2.0
-    };
-    sh * diff / d_p
-}
+use creeer_thermal::STEFAN_BOLTZMANN;
 
 /// Temperature at which `moles` of `sys` hold `h_target` (J): Newton on the
 /// chem enthalpy (monotone in T), damped against polynomial segment joins.
@@ -103,6 +78,73 @@ impl Hearth {
         );
         let front = self.front(dt, air_flow_m3_s);
         self.finish_parcel(front, dt)
+    }
+
+    /// Steps the hearth `dt` seconds driven by ports (research 5.5, the
+    /// step-4 unified path): the stated inlet/outlet ports and buoyancy
+    /// draft `draft_pa` (from the enclosure registry, recomputed on
+    /// rebuild only) set the inflow through the series orifice law,
+    /// then the one step path above runs. Densities are the upstream
+    /// values now: ambient air in (cfg composition), parcel gas out.
+    pub fn step_ports(
+        &mut self,
+        dt: f64,
+        inlet: &Port,
+        outlet: &Port,
+        draft_pa: f64,
+    ) -> HearthOutput {
+        assert!(
+            dt > 0.0 && dt.is_finite() && draft_pa >= 0.0,
+            "a port-driven step needs a duration and a nonnegative draft"
+        );
+        let sys = &self.sys;
+        let (i_o2, i_n2, _, _, _, _, _) = self.indices();
+        let m_air = self.cfg.oxygen_mole_fraction * sys.species[i_o2].molar_mass
+            + (1.0 - self.cfg.oxygen_mole_fraction) * sys.species[i_n2].molar_mass;
+        let rho_in = self.cfg.pressure_pa * m_air / (R * self.cfg.ambient_k);
+        let gas_total: f64 = self.gas.moles[..sys.gases].iter().sum();
+        let rho_out = if gas_total > 0.0 {
+            let mass: f64 = self.gas.moles[..sys.gases]
+                .iter()
+                .zip(&sys.species[..sys.gases])
+                .map(|(n, s)| n * s.molar_mass)
+                .sum();
+            self.cfg.pressure_pa * (mass / gas_total) / (R * self.gas.temperature_k)
+        } else {
+            rho_in
+        };
+        let q = series_port_flow_m3_s(inlet, outlet, draft_pa, rho_in, rho_out);
+        self.step(dt, q)
+    }
+
+    /// The output of a step that did not run (a sleeping enclosure,
+    /// step 4): current temperatures, every flow zero. State is not
+    /// touched, so a sleeping hearth is bit-identical across steps.
+    pub(crate) fn idle_output(&self) -> HearthOutput {
+        let bed: Vec<f64> = self.lumps.iter().map(|h| h.lump.temperature_k()).collect();
+        let mean = bed.iter().sum::<f64>() / bed.len() as f64;
+        HearthOutput {
+            bed_temperatures_k: bed,
+            bed_temperature_k: mean,
+            gas_temperature_k: self.gas.temperature_k,
+            exhaust_total_mol: 0.0,
+            exhaust_co2_mol: 0.0,
+            exhaust_co_mol: 0.0,
+            exhaust_carbon_mol: 0.0,
+            exhaust_oxygen_mol: 0.0,
+            air_in_mol: 0.0,
+            oxidised_carbon_mol: 0.0,
+            steam_mol: 0.0,
+            volatile_mol: 0.0,
+            volatile_burn_mol_s: 0.0,
+            smoke_proxy_mol_s: 0.0,
+            radiation_j: 0.0,
+            wall_loss_j: 0.0,
+            air_enthalpy_j: 0.0,
+            exhaust_enthalpy_j: 0.0,
+            bath_transfer_j: 0.0,
+            transfer_correction_j: 0.0,
+        }
     }
 
     fn front(&mut self, dt: f64, air_flow_m3_s: f64) -> Front {
@@ -172,10 +214,8 @@ impl Hearth {
 
         // 2+3. Fuel lumps against the gas, booking into the parcel.
         let m_c = atomic_weight(6) * 1e-3;
-        let m_o2 = 2.0 * atomic_weight(8) * 1e-3;
         let n_sp = sys.species.len();
-        let a_rad_i = cfg.exposed_radiation_area_m2 / self.lumps.len() as f64;
-        let reaction = &self.reaction;
+        let reaction: &Reaction = &self.reaction;
         let mut bath_total = 0.0;
         let mut radiation_j = 0.0;
         let mut correction_j = 0.0;
@@ -186,9 +226,9 @@ impl Hearth {
             let tb = hl.lump.temperature_k();
             let q_rad_w = self.emissivity
                 * STEFAN_BOLTZMANN
-                * a_rad_i
+                * hl.radiation_area_m2
                 * (det::pow(tb, 4.0) - det::pow(cfg.ambient_k, 4.0));
-            let kc = film_coeff_m_s(v_super, 2.0 * hl.radius_m, tg_mix);
+            let kc = film_coeff_m_s(v_super * hl.velocity_scale, 2.0 * hl.radius_m, tg_mix);
             // Heat/mass analogy (Lewis number ~1 for gases, stated):
             // h = kc * rho * cp; link over the particle surface.
             let area_p = 4.0 * std::f64::consts::PI * hl.radius_m * hl.radius_m;
@@ -206,40 +246,56 @@ impl Hearth {
             radiation_j += q_rad_w * dt;
 
             let t_entry = out.temperature_k;
-            let mut parcel = vec![0.0; n_sp];
-            let n_co2 = out.carbon_oxidised_kg / m_c;
-            parcel[i_co2] += n_co2;
+            // Volatiles + steam enter by the exact element book (minor 1):
+            // secondary-loss carbon is in `volatile_elements`, never in
+            // the rounded proxy split alone.
+            let v = out.volatile_species;
+            let e = out.volatile_elements;
+            let (mut parcel, v_mol) = volatile_parcel(
+                sys,
+                (e.carbon, e.hydrogen, e.oxygen, e.nitrogen),
+                (v.co, v.co2, v.h2o, v.h2, v.ch4, v.n2),
+                i_co,
+                i_co2,
+                i_h2o,
+                i_h2,
+                i_ch4,
+                i_n2,
+                i_o2,
+                self.idx_cgr,
+            );
             let n_steam = out.water_kg / sys.species[i_h2o].molar_mass;
             parcel[i_h2o] += n_steam;
-            let v = out.volatile_species;
-            let feeds = [
-                (v.co, i_co),
-                (v.co2, i_co2),
-                (v.h2o, i_h2o),
-                (v.h2, i_h2),
-                (v.ch4, i_ch4),
-                (v.n2, i_n2),
-            ];
-            let mut v_mol = 0.0;
-            for (kg, j) in feeds {
-                let n = kg / sys.species[j].molar_mass;
-                parcel[j] += n;
-                v_mol += n;
-            }
-            // Oxygen the bed consumed leaves the gas; clamped at what the
-            // parcel holds (the lump saw the start-of-step concentration —
-            // the split's stated limit, seen only as the parcel empties).
-            let debit = (out.oxygen_consumed_kg / m_o2).min(moles[i_o2].max(0.0));
-            let parcel_h = sys.enthalpy(&parcel, t_entry);
-            let debit_h = debit * sys.species[i_o2].h(tg_mix);
             for (m, p) in moles.iter_mut().zip(&parcel) {
+                *m += *p;
+            }
+            // Oxidised carbon booked against the O2 the parcel actually
+            // holds now (minor 3): CO2 first (1 O2 per C), then CO
+            // (1/2 O2 per C), then graphite (none) — carbon and oxygen
+            // atoms both conserved whatever the lump oxidised against
+            // the start-of-step concentration. The debit is exactly the
+            // O2 the booked products carry, never clamped short of it.
+            let n_c = out.carbon_oxidised_kg / m_c;
+            let avail = moles[i_o2].max(0.0);
+            let co2_n = n_c.min(avail);
+            let rem_c = n_c - co2_n;
+            let co_n = rem_c.min(2.0 * (avail - co2_n));
+            let cgr_n = rem_c - co_n;
+            let debit = co2_n + 0.5 * co_n;
+            let mut ox = vec![0.0; n_sp];
+            ox[i_co2] = co2_n;
+            ox[i_co] = co_n;
+            ox[self.idx_cgr] = cgr_n;
+            let parcel_h = sys.enthalpy(&parcel, t_entry) + sys.enthalpy(&ox, t_entry);
+            let debit_h = debit * sys.species[i_o2].h(tg_mix);
+            for (m, p) in moles.iter_mut().zip(&ox) {
                 *m += *p;
             }
             moles[i_o2] -= debit;
             h_feed += parcel_h - debit_h - bath_j;
             correction_j += out.reaction_heat_j() - out.latent_heat_j - out.departing_sensible_j
                 + (parcel_h - debit_h);
-            oxidised += n_co2;
+            oxidised += n_c;
             steam += n_steam;
             volatile += v_mol;
         }
@@ -283,6 +339,9 @@ impl Hearth {
         let tg = temp_from_enthalpy(&self.sys, &eq.moles, front.h_feed - q_wall, eq.t);
         self.gas.moles = eq.moles.clone();
         self.gas.temperature_k = tg;
+        // The parcel breathes at constant pressure: its volume follows
+        // n*T/p every step (minor 5), graphite excluded from the gas.
+        self.gas.volume_m3 = self.gas.gas_moles(&self.sys) * R * tg / p;
         self.warm = Some((eq.moles, tg));
         self.output(&front, q_wall, dt)
     }
@@ -300,10 +359,12 @@ impl Hearth {
             exhaust_co2_mol: front.exh[i_co2],
             exhaust_co_mol: front.exh[i_co],
             exhaust_carbon_mol: carbon_moles(&self.sys, &front.exh),
+            exhaust_oxygen_mol: oxygen_moles(&self.sys, &front.exh),
             air_in_mol: front.air_mol,
             oxidised_carbon_mol: front.oxidised_carbon_mol,
             steam_mol: front.steam_mol,
             volatile_mol: front.volatile_mol,
+            volatile_burn_mol_s: front.volatile_mol / dt,
             smoke_proxy_mol_s: (front.exh[..self.sys.gases].iter().sum::<f64>() + unburned) / dt,
             radiation_j: front.radiation_j,
             wall_loss_j: q_wall,

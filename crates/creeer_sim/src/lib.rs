@@ -30,11 +30,18 @@ mod drive_tests;
 pub mod electrochem;
 #[cfg(test)]
 mod electrochem_tests;
+pub mod enclosure;
+#[cfg(test)]
+mod enclosure_tests;
+#[cfg(test)]
+mod enclosure_tests2;
 pub mod fuel;
 #[cfg(test)]
 mod fuel_tests;
 #[cfg(test)]
 mod fuel_tests2;
+#[cfg(test)]
+mod fuel_tests3;
 pub mod hearth;
 #[cfg(test)]
 mod hearth_tests;

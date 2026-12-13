@@ -3,7 +3,141 @@
 //! proof the lumps no longer see an infinite stream. Split from
 //! `hearth_tests` for the 400-line limit.
 
-use crate::hearth_tests::{DT, DURATION_S, flow_m3_s, run_arm, steps_for};
+use crate::fuel::{FuelLump, equiv_radius};
+use crate::fuel_tests::mat;
+use crate::hearth::{Hearth, HearthLump, oxygen_moles};
+use crate::hearth_tests::{
+    DT, DURATION_S, build_hearth, flow_m3_s, rig_config, run_arm, steps_for,
+};
+use crate::heat_state::SolidHeat;
+use creeer_materials::elements::atomic_weight;
+use creeer_materials::species::R;
+
+/// A virgin-spruce hearth by the step-3 rig geometry (minor 1 probe):
+/// `n` virgin lumps of `mass` kg at `temp_k`, oven-dry, uncharred.
+fn virgin_hearth(n: usize, mass: f64, temp_k: f64) -> Hearth {
+    let material = mat("spruce_c24");
+    let reaction = material.reaction.clone().expect("spruce reacts");
+    let heat = SolidHeat {
+        surface_k: temp_k,
+        core_k: temp_k,
+        moisture_dry: 0.0,
+        charred: 0.0,
+    };
+    let radius = equiv_radius(mass, material.density);
+    let top = std::f64::consts::PI * 0.075 * 0.075;
+    let lumps: Vec<HearthLump> = (0..n)
+        .map(|_| HearthLump {
+            lump: FuelLump::new(mass, &heat, &material, radius),
+            radiation_area_m2: top / n as f64,
+            velocity_scale: 1.0,
+            radius_m: radius,
+        })
+        .collect();
+    Hearth::new(rig_config(), lumps, reaction, material.emissivity)
+}
+
+#[test]
+fn virgin_lump_carbon_ledger_closes_every_step() {
+    // Minor 1: only the proxy volatile split was booked into the gas, so
+    // secondary-loss carbon (in `volatile_elements` only) leaked from the
+    // virgin-lump carbon ledger (~14 % of the carbon that left). This
+    // rig pyrolyses virgin spruce at a lit 773 K start under airflow, so
+    // the peak rises on reaction heat and secondary loss is charged.
+    // The same run checks the oxygen ledger (minor 3's bookkeeping on a
+    // virgin charge: solid O is the virgin oxygen left, gas O the
+    // parcel, exhaust O booked out, air O booked in), the energy ledger
+    // to 1e-6, the breathing volume (minor 5) and the volatile burn
+    // rate (minor 6). Worst-relative residuals are asserted at the end
+    // so a failure prints the whole run's worst, not step 1's.
+    let material = mat("spruce_c24");
+    let e_o = material.reaction.expect("spruce reacts").elements.oxygen;
+    let m_o = atomic_weight(8) * 1e-3;
+    let mut hearth = virgin_hearth(10, 0.5, 773.15);
+    let initial_c = hearth.solid_carbon_mol() + hearth.gas.carbon_moles(&hearth.sys);
+    let solid_o = |h: &Hearth| -> f64 {
+        h.lumps
+            .iter()
+            .map(|x| x.lump.virgin_kg() * e_o)
+            .sum::<f64>()
+            / m_o
+    };
+    let initial_o = solid_o(&hearth) + oxygen_moles(&hearth.sys, &hearth.gas.moles);
+    let h_solid0 = hearth.solid_sensible_j();
+    let h_gas0 = hearth.gas_enthalpy_j();
+    let q = flow_m3_s(100.0);
+    let (mut exhaust_c, mut exhaust_o, mut air_o) = (0.0, 0.0, 0.0);
+    let (mut air_e, mut exh_e, mut rad_e, mut wall_e, mut corr_e) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let (mut worst_c, mut worst_o, mut worst_v, mut max_burn) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for _ in 0..3000 {
+        let out = hearth.step(DT, q);
+        exhaust_c += out.exhaust_carbon_mol;
+        exhaust_o += out.exhaust_oxygen_mol;
+        air_o += 2.0 * out.air_in_mol * 0.21;
+        air_e += out.air_enthalpy_j;
+        exh_e += out.exhaust_enthalpy_j;
+        rad_e += out.radiation_j;
+        wall_e += out.wall_loss_j;
+        corr_e += out.transfer_correction_j;
+        let burn_expect = out.volatile_mol / DT;
+        assert!(
+            (out.volatile_burn_mol_s - burn_expect).abs() <= 1e-12 * burn_expect.max(1.0),
+            "volatile burn rate {} vs fed/dt {burn_expect}",
+            out.volatile_burn_mol_s
+        );
+        max_burn = max_burn.max(out.volatile_burn_mol_s);
+        let accounted_c =
+            hearth.solid_carbon_mol() + hearth.gas.carbon_moles(&hearth.sys) + exhaust_c;
+        worst_c = worst_c.max((accounted_c - initial_c).abs() / initial_c);
+        let accounted_o =
+            solid_o(&hearth) + oxygen_moles(&hearth.sys, &hearth.gas.moles) + exhaust_o;
+        worst_o = worst_o.max((accounted_o - initial_o - air_o).abs() / initial_o.max(1.0));
+        let expect_v = hearth.gas.gas_moles(&hearth.sys) * R * hearth.gas.temperature_k
+            / hearth.gas.pressure_pa;
+        worst_v = worst_v.max((hearth.gas.volume_m3 - expect_v).abs() / expect_v.max(1e-30));
+    }
+    let d_solid = hearth.solid_sensible_j() - h_solid0;
+    let d_gas = hearth.gas_enthalpy_j() - h_gas0;
+    let booked = air_e - exh_e - rad_e - wall_e + corr_e;
+    let scale = air_e.abs() + exh_e.abs() + rad_e.abs() + wall_e.abs() + corr_e.abs();
+    let rel_e = ((d_solid + d_gas) - booked).abs() / scale.max(1.0);
+    println!(
+        "virgin ledgers: worst carbon rel {worst_c:e}, worst oxygen rel {worst_o:e}, \
+         worst volume rel {worst_v:e}, energy rel {rel_e:e}, max volatile burn {max_burn:.4} mol/s"
+    );
+    assert!(worst_c <= 1e-9, "carbon ledger worst rel {worst_c:e}");
+    assert!(worst_o <= 1e-9, "oxygen ledger worst rel {worst_o:e}");
+    assert!(worst_v <= 1e-12, "parcel volume worst rel {worst_v:e}");
+    assert!(rel_e <= 1e-6, "energy ledger rel {rel_e:e}");
+    assert!(max_burn > 0.0, "volatiles burned during the run");
+}
+
+#[test]
+fn oxygen_ledger_closes_when_the_parcel_empties() {
+    // Minor 3: many lumps at a large dt against a trickle of air empties
+    // the parcel's O2 in the first step. Pre-fix the debit clamped at
+    // the inventory while CO2 booked in full, creating oxygen atoms.
+    // Gas-parcel book (born char carries no solid oxygen): initial gas
+    // O + air O in = held gas O + exhaust O out, every step.
+    let mut hearth = build_hearth(24);
+    let initial_o = oxygen_moles(&hearth.sys, &hearth.gas.moles);
+    let q = flow_m3_s(10.0);
+    let dt = 2.0;
+    let (mut air_o, mut exhaust_o, mut worst) = (0.0, 0.0, 0.0f64);
+    for _ in 0..60 {
+        let out = hearth.step(dt, q);
+        air_o += 2.0 * out.air_in_mol * 0.21;
+        exhaust_o += out.exhaust_oxygen_mol;
+        let held = oxygen_moles(&hearth.sys, &hearth.gas.moles);
+        worst = worst.max((held + exhaust_o - initial_o - air_o).abs() / initial_o);
+    }
+    println!(
+        "oxygen-starved rig: worst O rel {worst:e} over 60 steps at dt {dt} s, \
+         bed now {:.0} K",
+        hearth.bed_temperature_k()
+    );
+    assert!(worst <= 1e-9, "oxygen ledger worst rel {worst:e}");
+}
 
 #[test]
 fn carbon_ledger_closes_every_step_of_a_sweep_arm() {
@@ -18,16 +152,14 @@ fn carbon_ledger_closes_every_step_of_a_sweep_arm() {
     for i in 0..steps {
         let out = hearth.step(DT, q);
         exhaust_c += out.exhaust_carbon_mol;
-        if i % 97 == 0 || i + 1 == steps {
-            let accounted =
-                hearth.solid_carbon_mol() + hearth.gas.carbon_moles(&hearth.sys) + exhaust_c;
-            let rel = (accounted - initial).abs() / initial;
-            assert!(
-                rel <= 1e-9,
-                "step {}: carbon accounted {accounted:.9} mol vs initial {initial:.9} (rel {rel:e})",
-                i + 1
-            );
-        }
+        let accounted =
+            hearth.solid_carbon_mol() + hearth.gas.carbon_moles(&hearth.sys) + exhaust_c;
+        let rel = (accounted - initial).abs() / initial;
+        assert!(
+            rel <= 1e-9,
+            "step {}: carbon accounted {accounted:.9} mol vs initial {initial:.9} (rel {rel:e})",
+            i + 1
+        );
     }
     println!(
         "carbon ledger: initial {initial:.6} mol, exhaust {exhaust_c:.6} mol, \

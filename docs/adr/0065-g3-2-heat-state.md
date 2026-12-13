@@ -723,3 +723,179 @@ tick, and books grit enthalpy from parent solids when it lays them. Wall
 nodes (§5.4 links, step 7) replace the single stated wall conductance and
 the cavity radiation shortcut; the transfer-correction bookkeeping carries
 over unchanged, since it is defined against any solid-side row curve.
+
+## Addendum — Step 4: enclosure registry, draft, port-driven hearth (2026-12-13, agent/g3-heat-clamp)
+
+Research §8 step 4 / §5.1/5.4/5.5/5.6/7.1/7.2, on branch
+`agent/g3-heat-clamp` (base g3 `b6c6a211`, the step-3 merge). No save or
+protocol change (registry and port areas are derived state, rebuilt
+from solids; nothing persists), no server/client crate touched, no play
+scene (track plan puts it in step 8). Prior work is the research survey
+(§3/§5); this addendum records the step-4 choices, the inherited
+step-3 review minors 1–7 dispositions, and every rig measured and
+rejected on the way to the pinned bands.
+
+### Decision and API
+
+New `crates/creeer_sim/src/enclosure.rs` (+ `enclosure/registry.rs`,
+`enclosure_tests.rs`, `enclosure_tests2.rs`). `EnclosureRegistry::
+rebuild(EnclosureSpec)` forms enclosures by the §5.1 rule only — fuel
+lumps in mutual contact (centre distance within the sum of radii) with
+at least one lump on a non-fuel support share one `Hearth`; no code
+branches on pile kind (LAWS 7). Rebuild recomputes, once: coverage
+(§7.2 sample method — the cheap-query branch: deterministic fibonacci
+surface samples per lump, a sample covered when a cover sphere's
+surface lies within 0.10 m outside it; cover pieces are rig spheres,
+the server hook will substitute cell geometry), port areas (leak =
+uncovered fraction × stack surface (hemispheres), split at pile
+mid-height into inlet/outlet leaks; stated vents added per side,
+combined as one orifice per side with area-weighted Cd, leak Cd 0.6),
+draft Δp = g·H·Δρ with Δρ at the bed mean temperature of rebuild time
+(port height from vent centres, else pile height), thermal links
+(wall conductance k·A_covered/L from the stated cover data — rig reads
+the clay_unfired row k = 0.6 W/(m·K) over 0.15 m; per-lump radiation
+area = uncovered share × hemisphere; per-lump velocity scale =
+bed cross-section / 4πd² to the nearest inlet vent, the §5.4 local
+velocity of a spreading inlet), and gas volume (bounding-box pore
+volume). `step(dt)` advances each active enclosure through
+`Hearth::step_ports` at the caller's dt (10 Hz intended); cold+sealed
+enclosures sleep with bit-identical state. Smoke/steam rates ride in
+`EnclosureOutput` (scene-local; replication is step 9).
+
+**Port path unified (LAWS 12).** `Hearth::step(dt, air_flow_m3_s)`
+remains the one step path (the step-3 rig primitive, tests unchanged);
+`Hearth::step_ports(dt, inlet, outlet, draft)` derives the inflow from
+the series orifice law (`series_port_flow_m3_s`: draft spent across
+both restrictions at their upstream densities) and calls it. Nothing
+was deleted: the stated-flow primitive is the port path's interior,
+not a superseded caller.
+
+**Hearth API changes:** `HearthLump` gains `radiation_area_m2`
+(per-lump exposed area; the config's single exposed area is deleted —
+one path) and `velocity_scale` (local through-flow multiple, 1.0 in
+the uniform rig). `HearthOutput` gains `volatile_burn_mol_s` (minor 6:
+volatile moles fed per second, consumed by the parcel equilibrium —
+the §5.3 burn model; residual CO/H2/CH4 stays in the smoke unburned
+fraction) and `exhaust_oxygen_mol` (the O-ledger book). Step-3
+spike-table gas-T rows stand as recorded above (peak gas column);
+no new fit was made to them.
+
+### Inherited step-3 review minors — dispositions
+
+1. **Virgin-lump carbon leak — fixed, exact element booking.**
+   `hearth/step.rs` booked only the row proxy split (`volatile_species`,
+   primary mass only), so secondary-loss carbon in `volatile_elements`
+   never entered the gas. Booking now splits the lump's exact element
+   totals (C/H/O/N kg, secondary carbon included) over
+   CO/CO2/H2O/H2/CH4/N2/C(gr)/O2 guided by the proxy (`hearth/booking.rs`):
+   N2 carries all nitrogen, proxy CH4/H2O amounts (clamped to the
+   totals) lead, H2 takes the remaining hydrogen, CO/CO2 take the
+   remaining C/O, carbon the oxygen cannot carry falls out as graphite
+   (secondary carbon is pure C in the element book), surplus oxygen
+   stays O2. Red first: the virgin rig failed at step 1 (rel 1.5e-7,
+   proxy rounding) and leaked secondary carbon thereafter. Post-fix
+   worst carbon rel **2.8e-11**, worst oxygen rel **2.5e-11**, energy
+   rel 6.8e-9 over 3000 steps (`hearth_tests2::virgin_lump_carbon_ledger_closes_every_step`).
+2. **Item-6 invariant after conversion — fixed.** The pyrolysis
+   sub-step recorded `peak_k = max(peak, t1)` unconditionally and
+   charged the rise only when pyrolysis ran, so a bath ramp after
+   conversion completed raised the peak silently (red: char 0.2769 vs
+   converted·y(peak) 0.2666, rel 3.9e-2). The external rise is now
+   charged at sub-step-2 entry whether or not pyrolysis runs
+   (`fuel/step.rs`), and the sub-step-4 comment states the precise
+   guarantee (pyrolysis-born char tracks converted·y(peak) less
+   oxidation, clamped at char present). Post-fix rel ≤1e-6 with
+   phase-2 secondary loss 0.0227 kg (`fuel_tests3`).
+3. **Oxygen debit vs CO2 — fixed, conservation over rate.** Oxidised
+   carbon is booked sequentially against the O2 the parcel actually
+   holds (volatile parcel added first): CO2 up to inventory, then CO
+   (½ O2 per C), then graphite (none); the debit is exactly the O2 the
+   booked products carry. Normal rigs (parcel never empties) book
+   identically to before. New O-ledger test (24 lumps, dt 2 s, trickle
+   air): worst rel **9.1e-10** (`hearth_tests2::oxygen_ledger_closes_when_the_parcel_empties`),
+   plus the virgin-rig O ledger of minor 1.
+4. **Carbon test sampling — fixed:** every step, no 97th-step sample;
+   the test name now tells the truth.
+5. **Duplicated constant + stale volume — fixed:** sim's
+   `STEFAN_BOLTZMANN` deleted, `creeer_thermal::STEFAN_BOLTZMANN` used;
+   `GasLump.volume_m3` recomputed as nRT/p after every step (worst rel
+   0 in the virgin rig's tracking assert).
+6. **Volatile burn rate — added** (above). Smoke proxy unchanged in
+   formula (exhaust + unburned); the burn rate is the flame-side book.
+7. **Sweep 0/600/900 peaks** — accepted as recorded in the step-3
+   addendum; untouched.
+
+### Measured (enclosure tests, release)
+
+Coverage sweep (18×1 kg oven-dry spruce lumps, lit 425 °C, shell
+cover calibrated to the measured uncovered share, inlet vents
+r 0.015 m ×2, top outlet r 0.045 m, 6 h at dt 1 s):
+
+| Uncovered (measured) | Char yield | Brands (virgin left) | Burned to ash (oxidised C) | Peak bed |
+|---|---|---|---|---|
+| 0.000 (sealed) | 5.223 kg (29.0 %) | 0.000 kg | 0.000 kg | 759 °C |
+| 0.099 | 4.729 kg (26.3 %) | 0.000 kg | 0.121 kg | 848 °C |
+| 0.401 | 2.724 kg (15.1 %) | 7.186 kg (39.9 %) | 0.185 kg | 724 °C |
+
+Char yield and brand fraction are monotone in leak area; the 40 %
+case burns ≥25 % more to ash than sealed (0.185 kg vs ~0.000 kg, and
+>0.5 % of charge). Sealed-arm ledgers: carbon worst rel ≤1e-9,
+energy ≤1e-6 (asserted in the sweep test). Leaky arms run to
+700–850 °C spikes where the parcel solver's per-solve element
+tolerance accumulates to ~1e-7 relative over 21600 steps — recorded,
+not hidden: the 1e-9 enclosure ledger is claimed on the sealed arm
+and the virgin hearth rig, where temperatures stay in the solver's
+tight regime.
+
+Sealed hold (sealing-time charge: charred 0.65, moisture 0.15 mdb,
+480 °C start, full cover, no vents, dt 5 s, 12 h): reacting window
+120 s, window-mean core **521 °C** (max 544), global max **544 °C**,
+no reheat after the window (later max = temp at done), final 250 °C;
+char 13.737 kg retained of 18 kg dry; carbon worst rel **8.2e-11**,
+energy rel 4.2e-12.
+
+Draft (same hot charge, outlet at 0.42 m vs 1.42 m): Δp 2.85 → 10.15 Pa
+(H 0.39 → 1.39 m), first-step air in ratio 1.89 ≈ √(Δp ratio) 1.890.
+
+Sleep: cold+sealed enclosure bit-identical over 100 steps (exact
+equality assert). Formation: two supported piles form two enclosures,
+a fuel-supported component forms none.
+
+Perf: 16 active enclosures × 4 lumps at dt 0.1 s: **0.118 ms/step**
+measured (generous assert bound 10 ms; step-3 parcel was ~15 µs/step
+on 20 lumps, so 16 enclosures stay ≪1 ms per 0.1 s step and far
+inside the 5 ms worst-tick budget; no tick caller exists yet).
+
+### Measured and rejected
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Virgin sealed pile, uniform lit starts 350–450 °C, dry and wet (0.15–0.50 mdb) | Peak mean bed 617–793 °C at every start/moisture (one-node exotherm integral ≈ +300 K adiabatic tail as the last virgin burns in seconds; winMean in band only for starts ≥440 °C) | **Rejected rig for the sealed-band test.** The 450–550 °C hold is a front-spreading property in a real clamp; one-node lumps cannot hold it virgin. Sealed test therefore states the sealing-time charge (§7.1: smoke cleared, front passed) — charred 0.65 — where the remaining virgin's integral is ~60 K and the band holds with margin. Recorded as a limit below, not fitted away |
+| Lit-core sealed pile (centre lumps 450 °C, rest cold) ± lump↔lump cavity radiation links (projected-solid-angle areas, pairwise-conserving) | Front does not spread: 16.0/18.0 kg virgin left after 12 h (gas link stagnant-sealed ~0.03 W/K/lump; cavity ~73 W/pair too weak vs the neighbour's 250 kJ ignition debt). Cavity links also homogenised the sweep (40 % brands 7.19 → 0.00 kg, char monotonicity broke) | **Rejected and deleted** (links removed from hearth+registry same branch, LAWS 12). Front spread needs internal gas circulation / lump contact conduction at log-face areas — future work (below) |
+| Dome cover (centre over pile) for the sweep | 40 % uncovered quenches the whole pile (leak inlet area huge → draft inflow ~10⁴ L/min cold sink in the one-parcel model): brands 97 %, burned 0.000 kg | **Rejected geometry.** Shell-below cover (banked sides, top opens first) keeps inlet series-limited by the stated vents: the §5.5 leak split by mid-height is what makes the sweep physical in this lumping |
+| Wet sweep charge (moisture 0.20–0.30) | Burned-to-ash at 40 % falls to 0.05–0.08 kg (drying buffer eats the oxidising window) | **Rejected for the sweep rig** (oven-dry stated there; air-dry moisture is stated in the sealed rig, where it belongs to the §2.8.3 charge) |
+| Carbon ledger at dt 1 s over the 12 h sealed cooling | Drift 4.1e-8 rel at dt 1 s, 8.2e-11 at dt 5 s, 1.0e-9 at dt 20 s (per-solve element tolerance ~1e-12 accumulating over near-static warm-started solves) | **Rejected dt for long rigs;** dt 5 s stated in the sealed test. A solver-tolerance row goes to future-improvements |
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- No server hook: rebuild consumes stated lumps; the tick caller,
+  state-preserving rebuild (lumps back out of hearths into the next
+  spec), and grit enthalpy booking belong to the sites/scene step.
+  Vents are stated per rebuild (shared by all components if several
+  form — one enclosure per rig in this slice); one bed material per
+  enclosure; draft is rebuild-time stale until the next rebuild.
+- One-node lumps, one parcel: no front-spreading sealed virgin hold
+  (measured above), no bed-throughflow heat staging — the step-3
+  over-blown cold-sink limit stands and here bites as the 40 %
+  dome-cover quench.
+- Coverage at rig scale: sphere cover pieces and hemisphere stack
+  surface; the server hook substitutes cell/Bulk geometry (§7.2).
+- `creeer_chem`/`creeer_thermal` untouched (thermal constant reused,
+  not edited).
+
+### Cost
+
+No tick work added (no caller). Registry step measured above:
+0.118 ms per 0.1 s step for 16 four-lump enclosures — two orders
+inside the 5 ms tick budget with the step-3 parcel cost structure.
+Rebuild is O(samples × cover); ports/draft fixed between rebuilds.
