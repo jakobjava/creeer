@@ -162,6 +162,33 @@ impl FuelLump {
                 self.retarget();
             }
         }
+        // 4. Secondary loss on reaction-heat peak rises (step-3 review
+        // fix): the pyrolysis sub-step charges rises arriving through the
+        // bath (peak to t1), but heat released by pyrolysis/oxidation in
+        // this step raises temp_k after that charge. Charge it here,
+        // telescopically — converted*(y(peak)-y(now)) of char reclassifies
+        // to volatile carbon elements, departing at the peak enthalpy, no
+        // second reaction heat — so char from pyrolysis tracks
+        // converted*y(peak) whatever heated the lump. The peak is recorded
+        // before the departure retarget (the mass leaves at the peak).
+        if self.temp_k > self.peak_k && self.converted_kg > 0.0 && self.char_kg > 0.0 {
+            let y_old = reaction.yield_at(self.peak_k);
+            let y_new = reaction.yield_at(self.temp_k);
+            let loss = (self.converted_kg * (y_old - y_new)).min(self.char_kg);
+            if loss > 0.0 {
+                let peak_now = self.temp_k;
+                let h_now = self.enthalpy.at(peak_now);
+                out.volatile_elements.carbon += loss;
+                out.departing_sensible_j += loss * h_now;
+                out.char_delta_kg -= loss;
+                self.heat_j -= loss * h_now;
+                self.char_kg -= loss;
+                self.char_ref_kg = (self.char_ref_kg - loss).max(self.char_kg);
+                self.pyro_produced_kg = (self.pyro_produced_kg - loss).max(0.0);
+                self.peak_k = peak_now;
+                self.retarget();
+            }
+        }
         self.peak_k = self.peak_k.max(self.temp_k);
         out.temperature_k = self.temp_k;
         out.peak_k = self.peak_k;
