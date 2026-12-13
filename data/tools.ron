@@ -70,8 +70,10 @@
     // historic), kerf 2.8 mm with tooth set (research §1.5).
     (name: "frame_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.1, head: 0.4, length: 1.05, grip: 0.08, radius: 0.018, carry: 0.187, carry_radius: 0.018, gyration: 0.507, strike: 0.98, tip: 0.0005, teeth: Some((0.0028, 0.006, 0.9))),
     // A pit-saw blade: 1.5 m, rip pitch 7 mm, kerf 3.2 mm (research L0);
-    // two-man work reads as one blade here until two-grip holding lands.
-    (name: "pit_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.2, head: 1.9, length: 1.7, grip: 0.10, radius: 0.020, carry: 0.962, carry_radius: 0.019, gyration: 1.287, strike: 1.62, tip: 0.0005, teeth: Some((0.0032, 0.007, 1.5))),
+    // the blade itself is 1.5 m x 70 mm x 2 mm of steel, about 1.65 kg,
+    // with handles making up the rest. Two-man work reads as one blade
+    // here until two-grip holding lands.
+    (name: "pit_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.9, head: 1.7, length: 1.7, grip: 0.10, radius: 0.020, carry: 0.950, carry_radius: 0.019, gyration: 1.280, strike: 1.62, tip: 0.0005, teeth: Some((0.0032, 0.007, 1.5))),
     // A two-man crosscut saw: 1.2 m blade, crosscut pitch 4 mm (6-8 TPI),
     // kerf 2.5 mm (research §1.5).
     (name: "crosscut_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 1.6, length: 1.45, grip: 0.10, radius: 0.019, carry: 0.635, carry_radius: 0.018, gyration: 0.975, strike: 1.35, tip: 0.0005, teeth: Some((0.0025, 0.004, 1.2))),
