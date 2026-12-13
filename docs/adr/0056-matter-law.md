@@ -413,9 +413,11 @@ reader's gate literal moved), so no fixture renewed this round.
     the host returns the host bit-identical at zero removed. Cost is
     O(host × pattern cells) once per cavity, never per tick.
     `cavity_is_open(host, pattern)` states the vented geometry: any
-    pattern vertex outside every host cell (pre-subtraction) means the
-    cavity reaches the surface (sprue/vent hole cut by hand); wholly
-    inside is sealed. Vertex-based proxy, limits below.
+    pattern vertex not strictly inside the host solid (outside every
+    host cell, or on a cell face within 1e-9 m of its plane,
+    pre-subtraction) means the cavity reaches the surface
+    (sprue/vent hole cut by hand, flush caps included — fix round 1);
+    wholly inside is sealed. Vertex-based proxy, limits below.
   - **Lumped drain.** `items::pour::drain(source, receptacle, table,
     params) -> kg moved` (`items/pour.rs`): per step
     `ṁ = ρ·C_d·A_lip·√(2·g·h)` with `ρ` the source pool's bulk density
@@ -445,7 +447,12 @@ reader's gate literal moved), so no fixture renewed this round.
     melting/never-melting pool: the never-melting half is bit-held
     while the metal is above a tenth of the pool, first moves in the
     step whose pre-step melting content is at the tail, and mass +
-    enthalpy close over the full drain (above).
+    enthalpy close over the full drain (above). **Resolved by the
+    track lead (fix round 1, 2026-12-13):** this stateless reading is
+    accepted as implemented — the open question raised in the S5
+    report is closed with no behaviour change, the initial-mass
+    reading deadlocking and needing the stored bookkeeping the brief
+    forbade.
   - **Gas lock (v1).** Vented-ness is the caller's geometry
     (`cavity_is_open`), not a saved flag: a vented cavity fills to its
     full volume; a sealed one fills only to `sealed_fill_fraction` of
@@ -460,7 +467,7 @@ reader's gate literal moved), so no fixture renewed this round.
 |---|---|---|
 | Persisted `SolidBase::Prism` (recipe tag 3, save 28, literal-gated decode, fixture renewal) | A builder-born prism solid already persists exactly as cells (round-trip tested) and subtraction reads cells regardless of origin; the variant would buy bytes and a recipe identity nothing consumes yet, at a save-number collision risk with parallel branches | Builder-only (`cell_prism`); revisit only if a born-pattern recipe identity is actually needed |
 | Research §1.8's "~2–5 s" fill band read as the Torricelli prediction for the brief's numbers (0.5 kg, 0.3 m head, 8 mm lip, `C_d` 0.8) | Integrating the shrinking head at those numbers gives 1.17 s (measured 1.164 s); even at a constant 0.5 m head Torricelli gives ≈0.45 s/kg-half. The 2–5 s practice figure is a hand-held, intermittently-tipped pour | Test asserts the integrated 1.17 s (±3 %); the practice band is recorded as pour-handling, not exit physics |
-| Slag tail measured on the pot's initial mass ("last 10 %") | Stateless steps cannot know the pour's starting mass, and the reading deadlocks its own brief test: a 50/50 pool's metal drains to 0.5 kg of pure retained matter at 50 % of the start mass, which could then never move | Tail measured on the pool's melting content (the stateless reading); slag pours with the dregs once the metal is into its last tenth — stated plainly here and in `pour.rs` |
+| Slag tail measured on the pot's initial mass ("last 10 %") | Stateless steps cannot know the pour's starting mass, and the reading deadlocks its own brief test: a 50/50 pool's metal drains to 0.5 kg of pure retained matter at 50 % of the start mass, which could then never move | Tail measured on the pool's melting content (the stateless reading); slag pours with the dregs once the metal is into its last tenth — stated plainly here and in `pour.rs`; **accepted as implemented by the track lead, fix round 1 (2026-12-13)** |
 | A new mould-pool entity/item kind, or slag/gas state on the cavity solid | The mould pool is a `LiquidPool` value the caller holds (S6's home, S2's wiring); vented-ness derives from cells | One representation per kind of matter (LAWS 1); no new persisted state |
 
 ### Validation
@@ -492,8 +499,18 @@ reader's gate literal moved), so no fixture renewed this round.
 - **Sealed-fill fraction is a parameter until a gas law exists:** no
   gas pressure/compression is simulated; `cavity_is_open` is a
   vertex-containment proxy (an edge exiting and re-entering between
-  vertices is unseen), and `cell_prism`'s axis is local Z — arbitrary
-  pattern poses arrive with S2's placement.
+  vertices is unseen; a vertex on an internal shared face reads open —
+  the false-open errs vented; on-surface vertices count open since fix
+  round 1, flush caps included), and `cell_prism`'s axis is local Z —
+  arbitrary pattern poses arrive with S2's placement.
+- **Fix round 1 (2026-12-13, REVIEW.md):** a source that is not partly
+  molten (stored phase 1) refuses to drain, and the skewed-split
+  remainder re-reads its sensible heat/phase from its new alloy curve
+  like the moved part (red-measured staleness before the fix: cp 1030
+  vs curve 1600 J/(kg·K), phase 0 vs 1, on a pure-spruce remainder);
+  an end-to-end geometry→gas-lock test (enclosed pattern stops at the
+  sealed fraction, flush pattern fills full, invented stone) joins the
+  suite. No behaviour change to the retained tail (above).
 - **Enthalpy inside a melting interval:** the skewed split conserves
   enthalpy exactly above every constituent's liquidus (the tested
   regime — you pour liquid); inside the weighted interval the alloy
