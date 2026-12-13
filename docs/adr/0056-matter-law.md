@@ -365,3 +365,142 @@ item 1 (see its note):
 
 Save-fixture shape is unchanged (v27 phase bytes identical; only the
 reader's gate literal moved), so no fixture renewed this round.
+
+## Addendum (2026-12-13): G3.2 metal S5 — mould cavities and the lumped drain
+
+- **Status:** Accepted as sim-level machinery (branch
+  `agent/g3-metal-moulds`, step S5 of `docs/research/g3-metal-casting.md`
+  §4). No save change (save 27 and protocol 52 stand), no new entity,
+  item kind or `MechKind`, and nothing pours in play yet: tests drive
+  the whole pot→mould path. Solidification to a born casting is S6 and
+  hot-site tick wiring is S2; neither is touched here.
+- **Prior work:** research §1.7 (mould families — the piece/clay mould
+  is pattern subtraction, the Boolean the engine already makes),
+  §1.8 (pouring: Torricelli exit velocity with `C_d` ≈ 0.6–0.9 by lip
+  shape, mass flow `ṁ = ρ·v·A_lip`, the stream itself not simulated),
+  §2 (lumped mass/enthalpy transfer in place of a free-surface stream;
+  Vintage Story's GUI/nugget/timer forms rejected as before), §3.4
+  (generality checklist: no branch on a material id; the invented
+  alloy pours and fills with zero code change) and §4 S5 verbatim.
+  The equal-area polygon convention is this engine's own
+  (`solid/shapes.rs` `cell_frustum`, H8).
+- **Decision:**
+  - **Prism pattern geometry is a builder, not a persisted variant.**
+    `shapes::cell_prism(center, radius, length, sides, surface)` builds a
+    regular n-gon prism along local Z on `cell_frustum`'s equal-area
+    scale (circumradius scaled so the polygon area is exactly
+    `π·radius²`): the cell volume is `π·radius²·length` at every side
+    count (measured relative error ≤ 4e-16 at n = 6, 36, 3). A solid
+    born from it (`SolidBody::from_cells`) persists as tagged cells in
+    the existing spec codec (SOLI current shapes since save v18; the
+    round-trip is tested), and cavity subtraction reads cells whatever
+    their origin — so no `SolidBase::Prism` recipe tag, no save 28 and
+    no fixture renewal are spent. If a later step needs a *born*
+    disc/rod recipe identity (a pattern recognised untouched), that is
+    the moment to add the variant (save 28, literal-gated decode).
+  - **Cavity operation.** `SolidBody::subtract_cells(pattern_cells,
+    cut_surface) -> (host, removed_mass_kg)`: each pattern cell is the
+    intersection of its face half-spaces, subtracted from every host
+    cell by the existing `subtract_k` (dust-culled pieces booked as
+    removed, slivers settled into the same volume delta — the one
+    accounting `apply` uses). Removed mass is the host density ×
+    `(volume_before − volume_after)`, so `host_before == host_after +
+    removed` closes to rounding (asserted < 1e-12 relative) and the
+    caller books the removed clay as loose bulk of that mass. Measured
+    against the pattern volumes: an enclosed hex prism's removed volume
+    matches the prism volume to 5.8e-15 relative; a prism centred on
+    the host face removes half its volume to 1.7e-14. A pattern missing
+    the host returns the host bit-identical at zero removed. Cost is
+    O(host × pattern cells) once per cavity, never per tick.
+    `cavity_is_open(host, pattern)` states the vented geometry: any
+    pattern vertex outside every host cell (pre-subtraction) means the
+    cavity reaches the surface (sprue/vent hole cut by hand); wholly
+    inside is sealed. Vertex-based proxy, limits below.
+  - **Lumped drain.** `items::pour::drain(source, receptacle, table,
+    params) -> kg moved` (`items/pour.rs`): per step
+    `ṁ = ρ·C_d·A_lip·√(2·g·h)` with `ρ` the source pool's bulk density
+    (a one-material pool's row density), capped by source mass and by
+    the receptacle's free capacity (cavity volume at the source
+    density). `C_d`, `A_lip`, `g`, `h`, `dt`, capacity and both v1 rule
+    parameters are caller data (LAWS 2; S2/S3 read them from container
+    and site geometry). Zero head/tilt and any invalid parameter move
+    nothing, pools bit-unchanged. Measured: a fixed-head step equals
+    the Torricelli value at ρ = 8750 kg/m³ (bronze row) to 0 relative
+    error; 0.5 kg of bronze standing 0.3 m over an 8 mm lip
+    (`C_d` 0.8, constant-section pot) empties in 1.164 s measured
+    against 1.172 s from integrating the shrinking head
+    (`t = 2√h₀ / ((C_d·A_lip/A_pot)·√(2g))`), 0.65 % apart — the
+    derived band, not a fitted number (see Measured and rejected).
+    Enthalpy travels with mass by skewed `Bulk` split +
+    `LiquidPool::merge`: partial-drain mass and enthalpy residuals
+    measured 0 relative; full retained-tail drain 3.0e-15; asserted
+    bounds stay 1e-9.
+  - **Retained tail (slag, v1 accepted).** Constituents whose row has
+    no `Melting` entry transfer only once the source pool's *melting
+    content* is at or below the retained fraction (caller parameter;
+    tests 0.10) of the pool mass: above the tail the step draws
+    pro-rata from melting constituents alone, at/below it the whole
+    pool drains pro-rata, slag last as dregs (a pool with no melting
+    constituent is always at its tail). Tested on a 50/50
+    melting/never-melting pool: the never-melting half is bit-held
+    while the metal is above a tenth of the pool, first moves in the
+    step whose pre-step melting content is at the tail, and mass +
+    enthalpy close over the full drain (above).
+  - **Gas lock (v1).** Vented-ness is the caller's geometry
+    (`cavity_is_open`), not a saved flag: a vented cavity fills to its
+    full volume; a sealed one fills only to `sealed_fill_fraction` of
+    it (caller parameter, tests 0.9 → 0.7875 kg into a 100 cm³ bronze
+    cavity, rel. residual 4.2e-16), then refuses with zero transfer.
+    No gas-pressure simulation exists yet; the fraction is a parameter
+    until one does (Limits).
+
+### Measured and rejected
+
+| What | Measured | Why not |
+|---|---|---|
+| Persisted `SolidBase::Prism` (recipe tag 3, save 28, literal-gated decode, fixture renewal) | A builder-born prism solid already persists exactly as cells (round-trip tested) and subtraction reads cells regardless of origin; the variant would buy bytes and a recipe identity nothing consumes yet, at a save-number collision risk with parallel branches | Builder-only (`cell_prism`); revisit only if a born-pattern recipe identity is actually needed |
+| Research §1.8's "~2–5 s" fill band read as the Torricelli prediction for the brief's numbers (0.5 kg, 0.3 m head, 8 mm lip, `C_d` 0.8) | Integrating the shrinking head at those numbers gives 1.17 s (measured 1.164 s); even at a constant 0.5 m head Torricelli gives ≈0.45 s/kg-half. The 2–5 s practice figure is a hand-held, intermittently-tipped pour | Test asserts the integrated 1.17 s (±3 %); the practice band is recorded as pour-handling, not exit physics |
+| Slag tail measured on the pot's initial mass ("last 10 %") | Stateless steps cannot know the pour's starting mass, and the reading deadlocks its own brief test: a 50/50 pool's metal drains to 0.5 kg of pure retained matter at 50 % of the start mass, which could then never move | Tail measured on the pool's melting content (the stateless reading); slag pours with the dregs once the metal is into its last tenth — stated plainly here and in `pour.rs` |
+| A new mould-pool entity/item kind, or slag/gas state on the cavity solid | The mould pool is a `LiquidPool` value the caller holds (S6's home, S2's wiring); vented-ness derives from cells | One representation per kind of matter (LAWS 1); no new persisted state |
+
+### Validation
+
+- New suites `solid/cavity_tests.rs` and `items/pour_tests.rs` (prism
+  volumes, enclosed/surface/missing subtraction with mass closure,
+  vented geometry, below-spill bit-for-bit, fixed-head Torricelli,
+  integrated shrinking-head drain, mass/enthalpy closure, retained
+  tail, sealed/vented gas lock, and the invented law-2 stone filling a
+  subtracted cavity at its row density to 9.4e-16 relative — zero code
+  change, no constituent named in `pour.rs`).
+- Measured residuals worth keeping: prism ≤ 4e-16 rel.; cavity volumes
+  5.8e-15 / 1.7e-14 rel.; drain mass/enthalpy 0 (partial) and 3.0e-15
+  (skewed full drain); shrinking-head time 0.65 % off the integral.
+- `cargo xtask fast` result in `AGENT_REPORT.md`.
+
+### Limits
+
+- **Pattern placement, not hand-pressing (v1):** the pattern solid is
+  placed intersecting the clay host and its cells subtracted; pressing
+  wet clay around a pattern by carry contacts — and withdrawing the
+  pattern, sprue/vent cutting by hand — is S2's wiring over this same
+  subtraction (future-improvements, Heat).
+- **Mould-pool home and tick wiring deferred:** the mould pool is a
+  caller-held `LiquidPool`; no hot site calls `drain` in play (S2),
+  and freezing it into a born casting is S6. The pour step is
+  O(#constituents) and subtraction one-off, so the 5 ms worst-tick
+  budget is untouched (no tick work in this slice).
+- **Sealed-fill fraction is a parameter until a gas law exists:** no
+  gas pressure/compression is simulated; `cavity_is_open` is a
+  vertex-containment proxy (an edge exiting and re-entering between
+  vertices is unseen), and `cell_prism`'s axis is local Z — arbitrary
+  pattern poses arrive with S2's placement.
+- **Enthalpy inside a melting interval:** the skewed split conserves
+  enthalpy exactly above every constituent's liquidus (the tested
+  regime — you pour liquid); inside the weighted interval the alloy
+  interval itself moves with composition, which is the S1 v1
+  simplification inherited, not new bookkeeping.
+- **Density for capacity/Torricelli** is the source pool's bulk
+  density; a skewed tail changes the transferred density (recomputed
+  per part for the pools' own books), but the capacity cap converts
+  volume at the source density — centimetre-scale moulds will not
+  notice; a stratified pool model would.

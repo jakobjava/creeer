@@ -388,6 +388,7 @@ mod assembly;
 mod codec;
 mod contact;
 pub mod pool;
+pub mod pour;
 pub use assembly::{Assembly, Part, Swinging};
 pub use contact::{ContactProfile, WorkingEnd};
 pub mod kit;
