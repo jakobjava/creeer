@@ -30,6 +30,11 @@ mod drive_tests;
 pub mod electrochem;
 #[cfg(test)]
 mod electrochem_tests;
+pub mod fuel;
+#[cfg(test)]
+mod fuel_tests;
+#[cfg(test)]
+mod fuel_tests2;
 pub mod heat;
 pub mod heat_state;
 #[cfg(test)]

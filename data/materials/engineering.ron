@@ -1090,8 +1090,17 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. 
             heat_of_pyrolysis: "0 MJ/kg",
             pyrolysis_onset: "400 °C", ignition_surface: "450 °C",
             yield_char: [("300 °C", 0.88), ("500 °C", 0.84), ("700 °C", 0.80), ("1000 °C", 0.72)],
-            oxidation: (3.5e6, 0.0, "180 kJ/mol"),
-            ash_diffusivity: "2e-6 m^2/s",
+            // Char oxidation fitted in G3.2 step 2 (was the step-0 placeholder
+            // shared with the woods): Ea 150 kJ/mol in the global char
+            // combustion band, beta 0, A = 2.3e6 m/s set so the surface
+            // velocity crosses a forced-draft film coefficient (~0.02 m/s)
+            // near 950 K — reaction-controlled smoulder below, film/layer
+            // controlled in a blasted bed (research 2.6). Ash diffusivity
+            // 1e-4 m2/s is the effective O2 diffusivity through a cracked
+            // porous ash/char layer near 1200 K (molecular ~2.2e-4 there,
+            // porosity/tortuosity ~0.45). See ADR-0065 step-2 addendum.
+            oxidation: (2.3e6, 0.0, "150 kJ/mol"),
+            ash_diffusivity: "1e-4 m^2/s",
             volatiles: (co: 0.505, co2: 0.207, h2o: 0.103, h2: 0.130, ch4: 0.040, n2: 0.015),
             born_moisture: 0.10, born_char: 0.84,
         )),
@@ -1106,7 +1115,7 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. 
             hardness: "15 MPa", u_saw: "5 MJ/m^3", u_bore: "5 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.05,
         ),
-        sources: "FAO Forestry Paper 41 (Simple technologies for charcoal making): ch. 4 Table 4, ch. 6 lump density, ch. 10 Tables 4/7 and 10.1 (fixed carbon, HHV, stored moisture); mechanical/thermal estimates flagged, fitted in G3.2 step 2",
+        sources: "FAO Forestry Paper 41 (Simple technologies for charcoal making): ch. 4 Table 4, ch. 6 lump density, ch. 10 Tables 4/7 and 10.1 (fixed carbon, HHV, stored moisture); char oxidation fitted in G3.2 step 2 (ADR-0065 addendum); mechanical/thermal estimates flagged",
     ),
     (
         // Unfired clay / earth (G3.2 step 0): clamp covers, pit walls, daub.
