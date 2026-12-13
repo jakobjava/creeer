@@ -111,13 +111,17 @@ impl MechWorld {
         );
         let mut active_islands: Vec<bool> = Vec::with_capacity(self.islands.len());
         for island in &mut self.islands {
-            // An island whose every host is absent (parked with its island) is frozen, not
-            // stepped blind: its shafts keep the speeds they parked with (mech #1).
+            // An island with any host absent is frozen whole, not stepped blind:
+            // time does not pass at an absent frame (audit M2, generalising the
+            // all-absent rule of mech #1). Stepping a mixed island would drive
+            // the parked axle at its stale pose and emit its housing reaction
+            // nowhere; freezing the present shafts too is the honest price —
+            // the belt between them cannot turn one side only.
             let active = island
                 .axle_node
                 .keys()
                 .chain(island.slider_node.keys())
-                .any(|id| match self.parts[id].host {
+                .all(|id| match self.parts[id].host {
                     MountHost::World => true,
                     MountHost::Entity(e, node) => host_pose(e, node).is_some(),
                 });

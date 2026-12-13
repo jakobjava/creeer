@@ -78,25 +78,41 @@ pub(super) struct Island {
 /// Whether any member axle's pose has drifted from the island's rebuild stamp by more
 /// than the mesh tolerances care about (1 mm, or an axis turned by ~0.08°).
 pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -> bool {
-    let Some((&anchor, &(anchor_built, _))) = island.stamp.first_key_value() else {
+    let Some((&anchor, &(anchor_built, anchor_axis_built))) = island.stamp.first_key_value()
+    else {
         return false;
     };
-    let Some(anchor_now) = parts.get(&anchor).map(|p| p.world_pos) else {
+    let Some(anchor_part) = parts.get(&anchor) else {
         return true;
     };
+    let (anchor_now, anchor_axis_now) = (anchor_part.world_pos, anchor_part.world_axis);
     for (&id, &(built, axis)) in &island.stamp {
         let Some(p) = parts.get(&id) else {
             return true;
         };
-        // Multi-axle: drift relative to the anchor mate (a rigid island carried
-        // together is not stale). Lone axle: absolute move (it may have slid into
-        // mesh with a neighbouring island).
-        let drift = if island.stamp.len() == 1 {
-            p.world_pos - built
-        } else {
-            (p.world_pos - anchor_now) - (built - anchor_built)
-        };
-        if drift.length_squared() > 1e-6 || p.world_axis.dot(axis) < 0.999_999 {
+        if island.stamp.len() == 1 {
+            // Lone axle: absolute move/turn (it may have slid into mesh with a
+            // neighbouring island).
+            let drift = p.world_pos - built;
+            if drift.length_squared() > 1e-6 || p.world_axis.dot(axis) < 0.999_999 {
+                return true;
+            }
+            continue;
+        }
+        // Multi-axle: rigid-motion invariants relative to the anchor mate
+        // (audit m1). A rigid island carried *and turned* together keeps every
+        // mate's distance to the anchor and every projection of the relative
+        // vector/axes onto the anchor's and the mate's own axes — while the
+        // plain relative vector rotates with the island, which is what made
+        // a yawing machine rebuild every tick. Any relative motion between
+        // mates (hosts separating, a frame bending) breaks an invariant.
+        let rel_now = p.world_pos - anchor_now;
+        let rel_built = built - anchor_built;
+        let stale = (rel_now.length() - rel_built.length()).abs() > 1e-3
+            || (rel_now.dot(anchor_axis_now) - rel_built.dot(anchor_axis_built)).abs() > 1e-3
+            || (rel_now.dot(p.world_axis) - rel_built.dot(axis)).abs() > 1e-3
+            || (p.world_axis.dot(anchor_axis_now) - axis.dot(anchor_axis_built)).abs() > 1e-6;
+        if stale {
             return true;
         }
     }
