@@ -263,8 +263,10 @@ data-carrying types every later wave row (W3-2 bonds, W3-4 tools) reads.
     element kilograms from the composition, and enthalpy ↔ temperature
     through an alloy `creeer_thermal::Enthalpy` built from the
     composition-weighted rows — specific heats mass-weighted over the union
-    of breakpoints; solidus/liquidus/latent mass-weighted over the rows
-    that melt. One named material therefore carries exactly its row's
+    of breakpoints; solidus/liquidus mass-weighted over the rows that
+    melt, latent mass-weighted over *all* rows (never renormalised: a
+    never-melting fraction carries no latent share). One named material
+    therefore carries exactly its row's
     interval (copper sharp over the thermal model's 1 K pure spread, the
     reference bronze wide over 830–1000 °C); a mixture of pure rows gets
     the weighted interval. `Enthalpy::fraction_solid(specific enthalpy)`

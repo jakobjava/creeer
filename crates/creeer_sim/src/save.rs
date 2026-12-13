@@ -3,9 +3,10 @@
 //! **Version 27** (G3.2 metal S1, `agent/g3-metal-pool`): as 26, plus each
 //! `Bulk` in the item codec trails its solid fraction
 //! (`phase_fraction_solid`, 0 liquid to 1 solid; protocol 52). Older bulks
-//! read all solid: nothing before the pool was ever molten. (This branch
-//! takes 27 above g3's 26; the lead renumbers at merge if another branch
-//! took it meanwhile, and the codec reads the field at `>= VERSION`.)
+//! read all solid: nothing before the pool was ever molten. (Merged as
+//! 27 above g3's 26, protocol 52; the codec gates on the literal
+//! `>= 27`, not the current `VERSION`, so the next bump keeps reading
+//! v27 saves.)
 //! **Version 26** (G3.2 steps 0-1, `agent/g3-heat`): as 25, plus each `SOLI`
 //! spec trails its heat state (surface/core temperature K, moisture kg/kg dry,
 //! charred fraction; spec codec, protocol 51). Older specs decode cold/dry —
