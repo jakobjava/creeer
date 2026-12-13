@@ -97,6 +97,43 @@ pub(super) fn elem_keys_for(comp: &[MechId], edges: &[Edge]) -> Vec<ElemKey> {
     keys
 }
 
+/// The gear ratios `build_island` bakes for this component/edge set, by axle
+/// pair. `ElemKey::Gear` is pair-only, so a same-radius gear replaced with
+/// different teeth would reuse the stale ratio without this part of the
+/// stamp (round-1 item 6). First edge per pair wins, as in `build_island`.
+pub(super) fn gear_ratios_for(
+    comp: &[MechId],
+    edges: &[Edge],
+) -> BTreeMap<(MechId, MechId), f64> {
+    let comp_set: BTreeSet<MechId> = comp.iter().copied().collect();
+    let mut seen_pair: BTreeSet<(MechId, MechId)> = BTreeSet::new();
+    let mut ratios = BTreeMap::new();
+    for e in edges {
+        let (a, b) = e.endpoints();
+        if !comp_set.contains(&a) || !comp_set.contains(&b) {
+            continue;
+        }
+        let pair = (a.min(b), a.max(b));
+        match *e {
+            Edge::Coaxial { sign, .. } => {
+                if seen_pair.insert(pair) && sign <= 0.0 {
+                    ratios.insert(pair, -1.0);
+                }
+            }
+            Edge::Gear { ratio, .. } => {
+                if seen_pair.insert(pair) {
+                    ratios.insert(pair, ratio);
+                }
+            }
+            Edge::Belt { .. } => {}
+            Edge::CrankSlider { axle, slider, .. } => {
+                seen_pair.insert((axle.min(slider), axle.max(slider)));
+            }
+        }
+    }
+    ratios
+}
+
 pub(super) fn build_island(
     parts: &BTreeMap<MechId, MechPart>,
     comp: &[MechId],
@@ -296,5 +333,6 @@ pub(super) fn build_island(
         elem_keys,
         stamp,
         inertia,
+        gear_ratios: gear_ratios_for(comp, edges),
     }
 }

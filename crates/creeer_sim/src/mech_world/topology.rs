@@ -4,7 +4,7 @@
 //! preserving shaft angular speeds and handling jammed cyclic gear meshes safely without
 //! singular constraints.
 
-use super::topology_build::{build_island, elem_keys_for};
+use super::topology_build::{build_island, elem_keys_for, gear_ratios_for};
 use super::topology_edges::collect_edges;
 use super::types::{BeltLink, ElemKey, ElemState, MechId, MechKind, MechPart, MountHost};
 use creeer_math::glam::DVec3;
@@ -77,6 +77,11 @@ pub(super) struct Island {
     /// an edit requires it unchanged: attaching a part to an axle changes its
     /// inertia without changing any element key (audit M3).
     pub(super) inertia: BTreeMap<MechId, f64>,
+    /// Gear ratios baked at build, by axle pair. Reuse requires them too:
+    /// `ElemKey::Gear` is pair-only, so replacing a gear with different teeth
+    /// at the same radius would otherwise reuse the stale ratio (round-1
+    /// item 6).
+    pub(super) gear_ratios: BTreeMap<(MechId, MechId), f64>,
 }
 
 /// Whether any member axle's pose has drifted from the island's rebuild stamp by more
@@ -103,12 +108,13 @@ pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -
             continue;
         }
         // Multi-axle: rigid-motion invariants relative to the anchor mate
-        // (audit m1). A rigid island carried *and turned* together keeps every
-        // mate's distance to the anchor and every projection of the relative
-        // vector/axes onto the anchor's and the mate's own axes — while the
-        // plain relative vector rotates with the island, which is what made
-        // a yawing machine rebuild every tick. Any relative motion between
-        // mates (hosts separating, a frame bending) breaks an invariant.
+        // (audit m1), plus pairwise mate distances (round-1 item 3). A rigid
+        // island carried *and turned* together keeps every mate distance and
+        // projection — while the plain relative vector rotates with the
+        // island, which is what made a yawing machine rebuild every tick.
+        // Anchor-only invariants miss a mate orbiting the anchor at constant
+        // radius (swing arm pivoted at the anchor axle): pairwise distances
+        // to the other mates change there, so they are stamped too.
         let rel_now = p.world_pos - anchor_now;
         let rel_built = built - anchor_built;
         let stale = (rel_now.length() - rel_built.length()).abs() > 1e-3
@@ -117,6 +123,27 @@ pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -
             || (p.world_axis.dot(anchor_axis_now) - axis.dot(anchor_axis_built)).abs() > 1e-6;
         if stale {
             return true;
+        }
+    }
+    // Pairwise mate distances (round-1 item 3): preserved by any rigid
+    // carrying/turning of the whole island, broken by any mate moving
+    // relative to another — including orbiting the anchor at constant
+    // radius, which the anchor invariants above cannot see.
+    let stamped: Vec<(DVec3, DVec3)> = island
+        .stamp
+        .iter()
+        .map(|(&id, &(built, _))| {
+            let now = parts.get(&id).map_or(DVec3::ZERO, |p| p.world_pos);
+            (built, now)
+        })
+        .collect();
+    for i in 0..stamped.len() {
+        for j in (i + 1)..stamped.len() {
+            let (bi, ni) = stamped[i];
+            let (bj, nj) = stamped[j];
+            if ((ni - nj).length() - (bi - bj).length()).abs() > 1e-3 {
+                return true;
+            }
         }
     }
     false
@@ -221,6 +248,7 @@ pub(super) fn rebuild_islands(
             && by_axles.get(&comp).is_some_and(|prev| {
                 !poses_stale(prev, parts)
                     && prev.inertia == comp_inertia
+                    && prev.gear_ratios == gear_ratios_for(&comp, &edges)
                     && prev.elem_keys == elem_keys_for(&comp, &edges)
             }))
         .then(|| by_axles.remove(&comp).expect("checked present"));
