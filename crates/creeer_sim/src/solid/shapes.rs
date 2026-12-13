@@ -122,6 +122,37 @@ pub fn cell_frustum(
     ConvexCell::from_mesh(vertices, faces)
 }
 
+/// Builds a regular n-gon prism cell along local `Z`, centred at `center`
+/// with cap planes `length` (m) apart and both caps perpendicular to `Z`:
+/// the disc, rod and gear-blank pattern shape (G3.2 S5). `radius` is the
+/// **area-equivalent radius** (m), exactly as in [`cell_frustum`]: the ring
+/// polygon is scaled so its area is `pi * radius^2`, so the cell volume is
+/// `pi * radius^2 * length` and a chunk pressed from it neither gains nor
+/// loses matter (LAWS 3). This is a construction-time builder only: a solid
+/// born as `SolidBody::from_cells(vec![cell_prism(..)])` persists as tagged
+/// cells (the SOLI current-shape encoding since save v18), so no
+/// `SolidBase::Prism` recipe variant and no save version are spent on it
+/// (ADR-0056 addendum, G3.2 S5). The axis is local `Z`, as for the frustum;
+/// the caller places the cell (translation/rotation into the host frame is
+/// the caller's pose data until S2 wires hot sites).
+pub fn cell_prism(
+    center: DVec3,
+    radius: f64,
+    length: f64,
+    sides: u8,
+    surface: FaceSurface,
+) -> Option<ConvexCell> {
+    if !(radius > 0.0 && length > 0.0 && radius.is_finite() && length.is_finite()) {
+        return None;
+    }
+    let half = DVec3::new(0.0, 0.0, length * 0.5);
+    let mut cell = cell_frustum(center - half, radius, center + half, radius, sides, false)?;
+    for face in &mut cell.faces {
+        face.surface = surface;
+    }
+    Some(cell)
+}
+
 /// The bevel of a lump cell: the share whose cell volume is the
 /// ellipsoid's. In half-extent units the cell is the unit cube cut by
 /// `|u.x|+|u.y|+|u.z| <= s`, `s = 3·bevel` (aspect-free, so one `s`
