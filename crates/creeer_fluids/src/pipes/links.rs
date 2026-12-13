@@ -79,7 +79,17 @@ fn loss(kind: &LinkKind, liquid: &Liquid, g: f64, q: f64, hint: &mut Hint) -> (f
                     -speed * swirl / g,
                 )
             };
-            (euler + loss * q * q.abs(), slope + 2.0 * loss * q.abs())
+            // Backwards the signed law's true slope is negative (Euler's term
+            // falls as reverse flow grows): the global-gradient system needs a
+            // positive conductance, and the flat clamp would turn that into a
+            // converged infinite flow. Take the slope's magnitude instead: the
+            // linearisation's fixed point is unchanged where a root exists and
+            // friction dominates (shipped loss, at rest), and where no root
+            // exists the iteration leaves the branch and reports
+            // non-converged with a finite flow — never converged at infinity.
+            let total = slope + 2.0 * loss * q.abs();
+            let total = if q >= 0.0 { total } else { total.abs() };
+            (euler + loss * q * q.abs(), total)
         }
     }
 }
