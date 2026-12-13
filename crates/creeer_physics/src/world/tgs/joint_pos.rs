@@ -247,9 +247,8 @@ impl TgsJoint {
             (arm_a, arm_b, tb[a].pos + arm_a, pb)
         };
         let (mut arm_a, mut arm_b, mut pa, mut pb) = locate(tb);
-        let (mut qa, mut qb) = self.frames(tb);
-        let (mut ax_a, mut ref_a) = (qa * DVec3::X, qa * DVec3::Y);
-        let (mut ax_b, mut ref_b) = (qb * DVec3::X, qb * DVec3::Y);
+        let (qa, _) = self.frames(tb);
+        let (ax_a, _) = (qa * DVec3::X, qa * DVec3::Y);
         let prismatic = matches!(self.joint.kind, Kind::Prismatic { .. });
         // A prismatic joint's points are held across its axis only (along is free).
         let diff = pa - pb;
@@ -278,9 +277,9 @@ impl TgsJoint {
         // The point impulse rotated the bodies: every correction below acts on the
         // frames and points as they now stand, not as they stood before it.
         (arm_a, arm_b, pa, pb) = locate(tb);
-        (qa, qb) = self.frames(tb);
-        (ax_a, ref_a) = (qa * DVec3::X, qa * DVec3::Y);
-        (ax_b, ref_b) = (qb * DVec3::X, qb * DVec3::Y);
+        let (qa, qb) = self.frames(tb);
+        let (ax_a, ref_a) = (qa * DVec3::X, qa * DVec3::Y);
+        let (ax_b, ref_b) = (qb * DVec3::X, qb * DVec3::Y);
         if let Kind::Hinge { range } = self.joint.kind {
             let mis = ax_a.cross(ax_b);
             if mis.length_squared() > 1e-12 {
