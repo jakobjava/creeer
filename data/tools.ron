@@ -77,4 +77,17 @@
     // A two-man crosscut saw: 1.2 m blade, crosscut pitch 4 mm (6-8 TPI),
     // kerf 2.5 mm (research §1.5).
     (name: "crosscut_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 1.6, length: 1.45, grip: 0.10, radius: 0.019, carry: 0.635, carry_radius: 0.018, gyration: 0.975, strike: 1.35, tip: 0.0005, teeth: Some((0.0025, 0.004, 1.2))),
+    // Bore tools (fix round 1; research g3-shafts S0/S4): a brace crank
+    // (offset handle about 130-150 mm radius in life; modelled hafted like
+    // the drawknife row) fitted with the 25 mm bit, and the bits alone.
+    // Pitch is the lead screw's feed per turn (3-6 mm/rev typical); the
+    // spoon bit has no lead screw and feeds by push, so it carries the
+    // largest pitch. Masses are estimates in the research bands (a brace
+    // about 1 kg, bits a few hundred grams); carry/gyration are the built
+    // items' as above.
+    (name: "brace", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.2, head: 0.7, length: 0.35, grip: 0.05, radius: 0.020, carry: 0.24, carry_radius: 0.018, gyration: 0.255, strike: 0.32, tip: 0.0005, auger: Some((0.0125, 0.004))),
+    (name: "auger_10", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.4, head: 0.3, length: 0.25, grip: 0.04, radius: 0.015, carry: 0.18, carry_radius: 0.014, gyration: 0.187, strike: 0.226, tip: 0.0005, auger: Some((0.005, 0.003))),
+    (name: "auger_16", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.5, head: 0.38, length: 0.27, grip: 0.04, radius: 0.015, carry: 0.20, carry_radius: 0.014, gyration: 0.208, strike: 0.250, tip: 0.0005, auger: Some((0.008, 0.004))),
+    (name: "auger_25", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.65, head: 0.5, length: 0.30, grip: 0.05, radius: 0.016, carry: 0.22, carry_radius: 0.015, gyration: 0.228, strike: 0.274, tip: 0.0005, auger: Some((0.0125, 0.005))),
+    (name: "spoon_20", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.45, head: 0.34, length: 0.26, grip: 0.04, radius: 0.015, carry: 0.19, carry_radius: 0.014, gyration: 0.197, strike: 0.238, tip: 0.0005, auger: Some((0.010, 0.006))),
 ]

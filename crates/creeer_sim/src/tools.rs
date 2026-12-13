@@ -44,6 +44,11 @@ pub struct Recipe {
     /// Its toothed blade, if it is a saw (`ADR-0046`): kerf (m), pitch (m), blade length (m).
     #[serde(default)]
     pub teeth: Option<(f64, f64, f64)>,
+    /// Its rotary bore bit, if it bores: bore radius (m) and helical pitch
+    /// (m per turn, a lead screw's feed). Edge, teeth and auger are mutually
+    /// exclusive (checked in [`problems`]); all absent is a blunt head.
+    #[serde(default)]
+    pub auger: Option<(f64, f64)>,
     /// The radius of what strikes (m), for digging (G1.5) and its edge: a forged
     /// pick's point 3 mm, a shovel's blade 1 mm, a ground axe edge 10 µm, a saw's
     /// teeth 0.5 mm. Its head's hardness is its material law's, never this row's.
@@ -59,8 +64,8 @@ impl Recipe {
     /// A blunt head's thinnest dimension is twice its `tip` radius and it carries that
     /// radius as a [`WorkingEnd::Point`](crate::items::WorkingEnd::Point), so its
     /// digging tip is both its geometry's and its stated working end's (LAWS 4: the
-    /// face you see is the face that strikes); an edged or toothed head carries its
-    /// radius in its edge/teeth instead. A hafted head's centre sits where the
+    /// face you see is the face that strikes); an edged, toothed or bored
+    /// head carries its working radius in its edge/teeth/bit instead. A hafted head's centre sits where the
     /// recipe's `carry` (its balance from the handle's end) puts the two pieces'
     /// centre of mass; a toothed blade's frame sits at the grip with the blade at
     /// its `strike` (the measured bow-saw balance: see the equivalence test).
@@ -107,7 +112,7 @@ impl Recipe {
         // A blunt head's thin dimension is its striking face's diameter (2 x tip), its
         // other sides at the 1.6:1 block aspect an edged head keeps; an edged/toothed
         // head is that compact block, its tip radius carried by the edge or teeth.
-        let size = if self.edge.is_none() && self.teeth.is_none() {
+        let size = if self.edge.is_none() && self.teeth.is_none() && self.auger.is_none() {
             if self.tip <= 0.0 {
                 return Err(format!("{}: a blunt head with no tip radius", self.name));
             }
@@ -134,7 +139,10 @@ impl Recipe {
                 tip: self.tip,
             });
         }
-        if self.edge.is_none() && self.teeth.is_none() {
+        if let Some((radius, pitch)) = self.auger {
+            head.working = Some(WorkingEnd::Auger { radius, pitch });
+        }
+        if self.edge.is_none() && self.teeth.is_none() && self.auger.is_none() {
             head.working = Some(WorkingEnd::Point { tip: self.tip });
         }
         // Where the pieces sit: a hafted head's centre from the recipe's balance
@@ -219,6 +227,21 @@ pub fn problems(
         }
         if t.tip < 0.0 {
             out.push(format!("tool {at}: tip {} m", t.tip));
+        }
+        // One working end per head: an edge, teeth or a bore bit, never two.
+        let ends = [t.edge.is_some(), t.teeth.is_some(), t.auger.is_some()]
+            .iter()
+            .filter(|b| **b)
+            .count();
+        if ends > 1 {
+            out.push(format!("tool {at}: edge, teeth and auger stated together"));
+        }
+        if let Some((radius, pitch)) = t.auger
+            && !(radius > 0.0 && pitch > 0.0)
+        {
+            out.push(format!(
+                "tool {at}: auger radius {radius} m, pitch {pitch} m"
+            ));
         }
         if let Some(d) = densities {
             if d.of(&t.haft_material).is_none() || d.of(&t.head_material).is_none() {

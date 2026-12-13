@@ -12,9 +12,9 @@ fn the_catalogue_tools_are_catalogue_tools_with_their_models() {
     );
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     // The first four keep their indices (play scenes name them by index);
-    // the G3 hand-work rows append after them (16 rows in all).
+    // the G3 hand-work rows append after them (21 rows in all).
     assert_eq!(names[..4], ["pickaxe", "shovel", "axe", "bow_saw"]);
-    assert_eq!(names.len(), 16, "{names:?}");
+    assert_eq!(names.len(), 21, "{names:?}");
     // The 5 lb pick mattock's head.
     let pick = &tools[0];
     assert!((pick.head - 5.0 * 0.453_592_37).abs() < 0.01);
@@ -38,6 +38,7 @@ fn a_tool_without_its_model_is_a_problem() {
         strike: 0.3,
         edge: None,
         teeth: None,
+        auger: None,
         tip: -1.0,
     };
     assert_eq!(problems(&[bad], &[], None).len(), 8);
@@ -117,13 +118,13 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
     // face at its tip diameter, an axe's wedge edge, a saw's teeth.
     for tool in &tools {
         let head = head_of(tool);
-        let stated = match (tool.edge, tool.teeth) {
-            (Some((deg, len)), None) => head.edge.is_some_and(|e| {
+        let stated = match (tool.edge, tool.teeth, tool.auger) {
+            (Some((deg, len)), None, None) => head.edge.is_some_and(|e| {
                 (e.angle - deg.to_radians()).abs() < 1e-12
                     && (e.length - len).abs() < 1e-12
                     && (e.radius - tool.tip.max(1e-5)).abs() < 1e-12
             }),
-            (None, Some((kerf, pitch, length))) => matches!(
+            (None, Some((kerf, pitch, length)), None) => matches!(
                 head.working,
                 Some(crate::items::WorkingEnd::Toothed { kerf: k, pitch: p, length: l, tip })
                 if (k - kerf).abs() < 1e-12
@@ -131,7 +132,12 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
                     && (l - length).abs() < 1e-12
                     && (tip - tool.tip).abs() < 1e-12
             ),
-            (None, None) => {
+            (None, None, Some((radius, pitch))) => matches!(
+                head.working,
+                Some(crate::items::WorkingEnd::Auger { radius: r, pitch: p })
+                if (r - radius).abs() < 1e-12 && (p - pitch).abs() < 1e-12
+            ),
+            (None, None, None) => {
                 head.edge.is_none()
                     && matches!(
                         head.working,
@@ -142,7 +148,7 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
                         crate::items::Form::Block { size } if (size.z - 2.0 * tool.tip).abs() < 1e-12
                     )
             }
-            (Some(_), Some(_)) => false,
+            _ => false,
         };
         assert!(stated, "{}: working end", tool.name);
     }
