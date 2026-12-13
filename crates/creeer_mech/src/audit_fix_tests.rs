@@ -276,6 +276,7 @@ fn restored_wrong_kind_grip_is_reset() {
     let output = d.part(0.04, DVec3::Z);
     let belt = belt(&mut d, input, output, 2.0, 0.95, 1000.0);
     d.set_speed(input, 6.0);
+    d.set_torque(input, 2.0);
     d.set_grip(belt, Grip::Free);
     for _ in 0..120 {
         d.step(1e-3, DVec3::ZERO);

@@ -3,14 +3,14 @@
 
 /// Factorises the symmetric positive definite `n`×`n` row-major `a` in place into its
 /// Cholesky factor L (lower triangle; the upper is left as it was). False if it is not
-/// positive definite.
+/// positive definite — a non-finite pivot included (a NaN would slip past `d <= 0`).
 pub fn cholesky(a: &mut [f64], n: usize) -> bool {
     for j in 0..n {
         let mut d = a[j * n + j];
         for k in 0..j {
             d -= a[j * n + k] * a[j * n + k];
         }
-        if d <= 0.0 {
+        if !d.is_finite() || d <= 0.0 {
             return false;
         }
         let d = d.sqrt();

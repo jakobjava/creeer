@@ -163,24 +163,15 @@ impl Drivetrain {
     /// Adds an element.
     ///
     /// # Panics
-    /// For a crank-slider whose pitman is no longer than its crank radius, with
-    /// non-finite or non-positive geometry, or joining the wrong kinds of part
-    /// (its crank must be rotary, its slider prismatic, neither the housing).
+    /// For a degenerate element — a zero or non-finite ratio, an efficiency outside
+    /// (0, 1], a negative or non-finite capacity, backlash, friction, stiffness or
+    /// damping, fewer than one planetary tooth, or a crank-slider whose pitman is no
+    /// longer than its crank radius (each named in its message, see
+    /// `crate::elements::validate`) — or for a crank-slider joining the wrong kinds of
+    /// part (its crank must be rotary, its slider prismatic, neither the housing).
     pub fn add(&mut self, element: Element) -> usize {
-        if let Element::CrankSlider {
-            a,
-            b,
-            crank_radius,
-            pitman_len,
-        } = element
-        {
-            assert!(
-                crank_radius > 0.0
-                    && pitman_len > crank_radius
-                    && crank_radius.is_finite()
-                    && pitman_len.is_finite(),
-                "a crank-slider needs a pitman longer than its crank radius"
-            );
+        crate::elements::validate(&element);
+        if let Element::CrankSlider { a, b, .. } = element {
             assert!(
                 a != HOUSING
                     && b != HOUSING
@@ -237,8 +228,16 @@ impl Drivetrain {
     /// A clutch's or a brake's capacity (N·m).
     /// Released (0), it slips from now on: a response asked before the next step (a
     /// machine's) sees it free, not held as it was.
+    ///
+    /// # Panics
+    /// If `newton_metres` is negative or non-finite: a negative capacity would push
+    /// along the slip instead of against it.
     pub fn set_capacity(&mut self, element: usize, newton_metres: f64) {
         if let Element::Clutch { a, b, capacity } = &mut self.elements[element] {
+            assert!(
+                newton_metres.is_finite() && newton_metres >= 0.0,
+                "a clutch capacity is a finite non-negative torque (N·m)"
+            );
             *capacity = newton_metres;
             // Slipping (or let go), it slips the way it now slips: released, it kept whichever
             // way it was let go (it carried nothing), applied it must pull against the slip.
@@ -269,8 +268,12 @@ impl Drivetrain {
         self.twist[element] = twist;
     }
 
-    /// Sets a friction element's grip, as it is rebuilt from kept state.
+    /// Sets a friction element's grip, as it is rebuilt from kept state. A grip the
+    /// element's kind can never reach (a belt restored `Free`, a brake restored
+    /// `Meshed`) resets to the grip a fresh element of that kind starts in; a legal
+    /// grip passes unchanged. See `crate::grip::legal_grip` for the table.
     pub fn set_grip(&mut self, element: usize, grip: Grip) {
+        let grip = crate::grip::legal_grip(&self.elements[element], grip);
         self.grip[element] = grip;
     }
 

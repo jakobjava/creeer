@@ -50,6 +50,91 @@ pub fn belt_capacity(tension: f64, radius: f64, wrap: f64, mu: f64) -> f64 {
     2.0 * tension * (e - 1.0) / (e + 1.0) * radius
 }
 
+/// Refuses an element whose numbers cannot mean what the solver takes them for: a ratio
+/// of zero reaches `through/ratio` as an infinity, an efficiency outside (0, 1] makes a
+/// transmission amplify the power through it, and a negative capacity, backlash,
+/// friction, stiffness or damping pushes along the slip or makes the mass matrix
+/// indefinite instead of dissipating. Every number must also be finite; the legitimate
+/// zeros (a released clutch or belt, a gear without play, a frictionless bearing, an
+/// undamped shaft) stay legal. Units are each field's own (N·m/rad stiffness, rad
+/// backlash, N·m capacity, and so on).
+///
+/// # Panics
+/// On any degenerate value above, named in the message.
+pub(crate) fn validate(e: &Element) {
+    match *e {
+        Element::Shaft {
+            stiffness, damping, ..
+        } => assert!(
+            stiffness.is_finite() && stiffness > 0.0 && damping.is_finite() && damping >= 0.0,
+            "a shaft needs finite stiffness > 0 (N·m/rad) and finite damping >= 0 (N·m·s/rad)"
+        ),
+        Element::Gear {
+            ratio,
+            efficiency,
+            backlash,
+            ..
+        } => assert!(
+            ratio.is_finite()
+                && ratio.abs() > 0.0
+                && efficiency.is_finite()
+                && efficiency > 0.0
+                && efficiency <= 1.0
+                && backlash.is_finite()
+                && backlash >= 0.0,
+            "a gear needs a finite non-zero ratio, an efficiency in (0, 1] and finite \
+             backlash >= 0 (rad)"
+        ),
+        Element::Planetary {
+            teeth, efficiency, ..
+        } => assert!(
+            teeth.is_finite()
+                && teeth >= 1.0
+                && efficiency.is_finite()
+                && efficiency > 0.0
+                && efficiency <= 1.0,
+            "a planetary set needs finite teeth >= 1 and an efficiency in (0, 1]"
+        ),
+        Element::Belt {
+            ratio,
+            efficiency,
+            capacity,
+            ..
+        } => assert!(
+            ratio.is_finite()
+                && ratio.abs() > 0.0
+                && efficiency.is_finite()
+                && efficiency > 0.0
+                && efficiency <= 1.0
+                && capacity.is_finite()
+                && capacity >= 0.0,
+            "a belt needs a finite non-zero ratio, an efficiency in (0, 1] and finite \
+             capacity >= 0 (N·m)"
+        ),
+        Element::Clutch { capacity, .. } => assert!(
+            capacity.is_finite() && capacity >= 0.0,
+            "a clutch needs a finite capacity >= 0 (N·m)"
+        ),
+        Element::Bearing {
+            viscous, coulomb, ..
+        } => assert!(
+            viscous.is_finite() && viscous >= 0.0 && coulomb.is_finite() && coulomb >= 0.0,
+            "a bearing needs finite viscous and Coulomb friction >= 0 (N·m·s/rad, N·m)"
+        ),
+        Element::CrankSlider {
+            crank_radius,
+            pitman_len,
+            ..
+        } => assert!(
+            crank_radius.is_finite()
+                && crank_radius > 0.0
+                && pitman_len.is_finite()
+                && pitman_len > crank_radius,
+            "a crank-slider needs a pitman longer than its crank radius"
+        ),
+    }
+}
+
 /// Whether element `e` is held rigid by a multiplier in grip state `grip`.
 pub(crate) fn is_rigid(e: &Element, grip: Grip) -> bool {
     match *e {

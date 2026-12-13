@@ -44,7 +44,7 @@ impl Drivetrain {
     /// A rotating part of `inertia` kg·m² about `axis`, at rest.
     ///
     /// # Panics
-    /// If its inertia is not positive.
+    /// If its inertia is not finite and positive.
     pub fn part(&mut self, inertia: f64, axis: DVec3) -> Node {
         self.add_part(inertia, axis, PartKind::Rotary)
     }
@@ -52,13 +52,16 @@ impl Drivetrain {
     /// A sliding part of `mass` kg along `axis`, at rest.
     ///
     /// # Panics
-    /// If its mass is not positive.
+    /// If its mass is not finite and positive.
     pub fn slider(&mut self, mass: f64, axis: DVec3) -> Node {
         self.add_part(mass, axis, PartKind::Prismatic)
     }
 
     fn add_part(&mut self, inertia: f64, axis: DVec3, kind: PartKind) -> Node {
-        assert!(inertia > 0.0, "a part has inertia");
+        assert!(
+            inertia.is_finite() && inertia > 0.0,
+            "a part has finite positive inertia (kg·m² rotary, kg prismatic)"
+        );
         self.version += 1;
         self.parts.push(Part {
             inertia,
