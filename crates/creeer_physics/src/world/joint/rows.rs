@@ -254,6 +254,16 @@ mod tests {
             },
             ..joint.clone()
         };
+        let prismatic = Joint {
+            kind: Kind::Prismatic {
+                range: Some((-0.1, 0.25)),
+            },
+            ..joint.clone()
+        };
+        let fixed = Joint {
+            kind: Kind::Fixed,
+            ..joint.clone()
+        };
         let x = [DVec3::new(0.1, 0.2, 0.3), DVec3::new(0.5, -0.1, 0.0)];
         let q = [
             DQuat::from_rotation_x(0.3) * DQuat::from_rotation_y(-0.2),
@@ -267,7 +277,7 @@ mod tests {
             v.extend(at.drive.iter().flatten().flatten());
             v
         };
-        for joint in [joint, ball] {
+        for joint in [joint, ball, prismatic, fixed] {
             let states = |x: &[DVec3; 2], q: &[DQuat; 2]| {
                 let at = joint.at(&[
                     MemberState {
