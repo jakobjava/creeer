@@ -140,12 +140,7 @@ impl ServerWorld {
         let gravity = (self.world.planet.as_ref()).map_or(DVec3::new(0.0, -9.806_65, 0.0), |g| {
             g.acceleration(sample_at)
         });
-        let (wind, air_density) = (self.surroundings.sky.as_ref())
-            .map_or((DVec3::ZERO, 1.225), |sky| {
-                (sky.wind, sky.air(sample_at).density)
-            });
-        let sea_radius = (self.terrain.planet().ocean)
-            .map_or(0.0, |_| self.terrain.planet().datum.radius(sample_at));
+        let rotor_flow = self.rotor_flow_samples();
         let cranks = self
             .mech
             .cranks
@@ -155,9 +150,7 @@ impl ServerWorld {
         let ctx = StepContext {
             dt: DT,
             gravity,
-            wind,
-            air_density,
-            sea_radius,
+            rotor_flow,
             cranks,
             bodies,
         };

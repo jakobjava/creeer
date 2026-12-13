@@ -5,6 +5,7 @@
 
 mod edit;
 mod persist;
+mod rotor;
 mod solver;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,8 @@ mod tests_more;
 #[cfg(test)]
 mod tests_persist;
 #[cfg(test)]
+mod tests_rotor;
+#[cfg(test)]
 mod tests_saw;
 mod topology;
 mod topology_build;
@@ -22,10 +25,12 @@ mod types;
 mod validate;
 mod work;
 
+pub use rotor::{float_wheel_torque, flume_flow_sample, pocket_wheel_torque};
 pub use solver::MechWorld;
 pub use types::{
     BeltLink, BodyProbe, CamStrike, ElemKey, ElemState, HostPose, MechId, MechKind, MechPart,
-    MechReaction, MountHost, SawHit, StepContext, StepOutput, belt_loop_length,
+    MechReaction, MountHost, RotorFlow, RotorGeom, SawHit, StepContext, StepOutput,
+    belt_loop_length,
 };
 pub use work::{
     CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, cam_phase, crank_torque,

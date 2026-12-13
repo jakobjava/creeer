@@ -2,7 +2,12 @@
 //! (`crate::mech_world`): every part and belt link, each part's host, mounting and live spin
 //! state, and the next ids to hand out. Without it (an earlier version, or no section) every
 //! machine vanishes on load and only the abstract powerhouse of `MACH` remains. Player crank
-//! engagements are input, not world state, and are not kept.
+//! engagements are input, not world state, and are not kept. From version 28 each
+//! `Blades` kind trails its rotor geometry (sail, float, or pocket count/volume/
+//! spill): older rotors were all sails and read as such.
+
+#[path = "mech_rotor.rs"]
+mod rotor;
 
 use super::SaveError;
 use crate::mech_world::{BeltLink, ElemKey, ElemState, MechKind, MechPart, MountHost};
@@ -64,12 +69,14 @@ fn put_kind(w: &mut Writer, kind: &MechKind) {
             length,
             chord,
             pitch,
+            rotor,
         } => {
             w.u8(4);
             w.u8(count);
             w.f64(length);
             w.f64(chord);
             w.f64(pitch);
+            rotor::put(w, rotor);
         }
         MechKind::Winch { radius, max_rope } => {
             w.u8(5);
@@ -94,7 +101,7 @@ fn put_kind(w: &mut Writer, kind: &MechKind) {
     }
 }
 
-fn get_kind(r: &mut Reader<'_>) -> Result<MechKind, DecodeError> {
+fn get_kind(r: &mut Reader<'_>, version: u32) -> Result<MechKind, DecodeError> {
     Ok(match r.u8()? {
         0 => MechKind::Axle {
             radius: r.finite()?,
@@ -110,12 +117,20 @@ fn get_kind(r: &mut Reader<'_>) -> Result<MechKind, DecodeError> {
         3 => MechKind::Crank {
             arm_radius: r.finite()?,
         },
-        4 => MechKind::Blades {
-            count: r.u8()?,
-            length: r.finite()?,
-            chord: r.finite()?,
-            pitch: r.finite()?,
-        },
+        4 => {
+            let count = r.u8()?;
+            let length = r.finite()?;
+            let chord = r.finite()?;
+            let pitch = r.finite()?;
+            let rotor = rotor::get(r, version)?;
+            MechKind::Blades {
+                count,
+                length,
+                chord,
+                pitch,
+                rotor,
+            }
+        }
         5 => MechKind::Winch {
             radius: r.finite()?,
             max_rope: r.finite()?,
@@ -161,7 +176,7 @@ fn put_part(w: &mut Writer, p: &MechPart) {
 
 fn get_part(r: &mut Reader<'_>, version: u32) -> Result<MechPart, DecodeError> {
     let id = r.u32()?;
-    let kind = get_kind(r)?;
+    let kind = get_kind(r, version)?;
     // The mount node rides the host from version 25 (mech #4); older saves bolt to
     // node 0, as every mount then did. (25, not this branch's first 22/24: g3's
     // 22/23/24 saves carry the old no-node MECH record.)

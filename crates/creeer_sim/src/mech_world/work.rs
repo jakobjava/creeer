@@ -164,7 +164,7 @@ pub(super) fn gather_work(
     axle_brake_cap: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     out: &mut super::types::StepOutput,
 ) {
-    use super::types::{CamStrike, MechKind, MechReaction, MountHost, SawHit};
+    use super::types::{CamStrike, MechKind, MechReaction, MountHost, RotorGeom, SawHit};
     let g = ctx.gravity.length().max(1e-6);
     let down = ctx.gravity.normalize_or(DVec3::NEG_Y);
     let ids: Vec<_> = parts.keys().copied().collect();
@@ -192,21 +192,55 @@ pub(super) fn gather_work(
                 length,
                 chord,
                 pitch,
+                rotor,
             } => {
                 if p.brake {
                     continue;
                 }
-                let sub = ctx.sea_radius > 0.0 && p.world_pos.length() < ctx.sea_radius;
-                let (rho, flow) = if sub {
-                    (1000.0, ctx.wind * 0.25)
-                } else {
-                    (ctx.air_density, ctx.wind)
+                // The flow at this rotor, sampled by the provider for this
+                // tick: wind in air, still water in the sea, a flume's
+                // discharge and head, a surveyed stream. No sample (or a
+                // nonsense one) means still fluid — never a sea-radius guess.
+                let sample = ctx.rotor_flow.iter().find(|s| {
+                    s.part == id
+                        && s.velocity.is_finite()
+                        && s.density.is_finite()
+                        && s.density > 0.0
+                        && s.discharge.is_finite()
+                        && s.head.is_finite()
+                        && s.immersion.is_finite()
+                });
+                let (tau, thrust) = match (rotor, sample) {
+                    (RotorGeom::Sail, Some(s)) => blade_aerodynamics(
+                        (count, length, chord, pitch),
+                        (p.world_axis, p.speed),
+                        (s.velocity, s.density),
+                    ),
+                    (RotorGeom::Float, Some(s)) => (
+                        super::rotor::float_wheel_torque(
+                            (count, length, chord, pitch),
+                            (p.world_axis, p.angle, p.speed, ctx.gravity),
+                            (s.velocity, s.density, s.immersion),
+                        ),
+                        0.0,
+                    ),
+                    (
+                        RotorGeom::Pocket {
+                            pockets,
+                            pocket_volume,
+                            spill_angle,
+                        },
+                        Some(s),
+                    ) => (
+                        super::rotor::pocket_wheel_torque(
+                            (pockets, pocket_volume, spill_angle, length, chord),
+                            (p.world_axis, p.angle, p.speed, ctx.gravity),
+                            (s.discharge, s.head, s.immersion, s.density),
+                        ),
+                        0.0,
+                    ),
+                    _ => (0.0, 0.0),
                 };
-                let (tau, thrust) = blade_aerodynamics(
-                    (count, length, chord, pitch),
-                    (p.world_axis, p.speed),
-                    (flow, rho),
-                );
                 *axle_load.entry(axle_id).or_default() += tau;
                 if let MountHost::Entity(e, _) = p.host
                     && thrust.abs() > 1e-4

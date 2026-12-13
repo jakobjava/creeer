@@ -1,5 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 28** (g3-rotor-flow): as 27, plus each `MECH` `Blades` kind trails
+//! its rotor geometry (sail / float / pocket count, pocket volume and spill
+//! angle; `save/mech_rotor.rs`). Older rotors were all sails and read as such.
+//! (The branch first took 27 above g3's 26; g3's metal pool took 27 meanwhile,
+//! so this change is renumbered 28 at merge and the rotor gate is `>= 28`;
+//! the pool gate stays `>= 27`.)
 //! **Version 27** (G3.2 metal S1, `agent/g3-metal-pool`): as 26, plus each
 //! `Bulk` in the item codec trails its solid fraction
 //! (`phase_fraction_solid`, 0 liquid to 1 solid; protocol 52). Older bulks
@@ -94,8 +100,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (27: bulk phase fraction on g3's 26; see header).
-pub const VERSION: u32 = 27;
+/// The version this game writes (28: MECH rotor geometry on 27; see header).
+pub const VERSION: u32 = 28;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
