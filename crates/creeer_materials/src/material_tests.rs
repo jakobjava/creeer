@@ -186,10 +186,9 @@ fn bad_data_is_refused() {
     assert!(Curve::new(vec![(300.0, 1.0), (300.0, 2.0)]).is_err());
 }
 
-/// One flora species row, only what the bark equality check reads
-/// (`data/flora/trees.ron` `growth` is (ring width, sapwood, bark) in m),
-/// scanned from the text: the species rows carry forms this crate does not
-/// model, and the equality needs only the wood id and the growth triple.
+/// One flora species row, scanned from the text (`growth` is the
+/// (ring width, sapwood, bark) triple in m): the equality needs only the
+/// wood id and that triple, not the forms this crate does not model.
 fn flora_wood_and_bark(text: &str) -> Vec<(String, f64)> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -211,13 +210,10 @@ fn flora_wood_and_bark(text: &str) -> Vec<(String, f64)> {
     out
 }
 
-/// G3 hand-work packs (docs/plans/g3-trees-later.md `g3-packs-hand-tools`,
-/// research `g3-hand-lumber.md` L0): each green wood's law states the species
-/// bark thickness (the flora row's value, one source checked against the
-/// other), a positive cambium separation energy, and the species bast
-/// material the peeled strip is laid as. The thickness is a surface layer:
-/// at most 50 mm, below the smallest stem radius the flora grows (birch
-/// dbh 140 mm), so a unit slip cannot pose as bark.
+/// G3 hand-work packs (research `g3-hand-lumber.md` L0): each green wood's
+/// law states the flora thickness, a positive separation energy and its
+/// bast id. Thickness is a surface layer: at most 50 mm, below the
+/// smallest flora stem radius (birch dbh 140 mm).
 #[test]
 fn bark_law_matches_the_flora_rows() {
     let table = MaterialTable::reference();
@@ -231,18 +227,13 @@ fn bark_law_matches_the_flora_rows() {
             .law
             .bark_thickness
             .unwrap_or_else(|| panic!("{wood}: no bark thickness in its law"));
-        assert!(
-            (thickness - flora_bark).abs() < 1e-12,
-            "{wood}: law bark {thickness} m vs flora {flora_bark} m"
-        );
-        assert!(
-            (0.0..=0.05).contains(&thickness),
-            "{wood}: bark {thickness} m outside (0, 50 mm]"
-        );
         let separation = m.law.bark_separation.expect("separation stated");
         assert!(
-            separation > 0.0 && separation <= 1000.0,
-            "{wood}: separation {separation} J/m^2 outside (0, 1000]"
+            (thickness - flora_bark).abs() < 1e-12
+                && (0.0..=0.05).contains(&thickness)
+                && separation > 0.0
+                && separation <= 1000.0,
+            "{wood}: bark {thickness} m (flora {flora_bark} m), separation {separation} J/m^2"
         );
         let bast_id = m.bark_material.as_deref().expect("bast id stated");
         let bast = table
@@ -261,41 +252,52 @@ fn bark_law_matches_the_flora_rows() {
     }
 }
 
-/// The bark ranges refuse unit slips and half-stated bark (the validator half
-/// of the law check): a thickness of metres, a zero separation, or a
-/// separation with no thickness each fail the row.
+/// The bark ranges refuse unit slips and half-stated bark: a thickness of
+/// metres, a zero separation, or a separation with no thickness.
 #[test]
 fn bark_range_checks_refuse_bad_rows() {
     let good = include_str!("../../../data/materials/engineering.ron");
-    let metres = good.replacen(
-        "bark_thickness: Some(\"8 mm\")",
-        "bark_thickness: Some(\"8 m\")",
-        1,
-    );
-    assert!(
-        MaterialTable::parse(&metres).unwrap_err().contains("bark"),
-        "8 m of bark accepted"
-    );
-    let zero = good.replacen(
-        "bark_separation: Some(\"4 J/m^2\")",
-        "bark_separation: Some(\"0 J/m^2\")",
-        1,
-    );
-    assert!(
-        MaterialTable::parse(&zero).unwrap_err().contains("bark"),
-        "zero separation accepted"
-    );
-    let half = good.replacen("bark_thickness: Some(\"8 mm\"), ", "", 1);
-    assert!(
-        MaterialTable::parse(&half).unwrap_err().contains("bark"),
-        "separation without thickness accepted"
-    );
+    for (from, to) in [
+        (
+            "bark_thickness: Some(\"8 mm\")",
+            "bark_thickness: Some(\"8 m\")",
+        ),
+        (
+            "bark_separation: Some(\"4 J/m^2\")",
+            "bark_separation: Some(\"0 J/m^2\")",
+        ),
+        ("bark_thickness: Some(\"8 mm\"), ", ""),
+    ] {
+        let bad = good.replacen(from, to, 1);
+        assert!(
+            MaterialTable::parse(&bad).unwrap_err().contains("bark"),
+            "{from} accepted"
+        );
+    }
 }
 
-/// LAWS law 2 pattern: an invented wood with invented bark values carries its
-/// bark law with no code change (the row reads the stated numbers). The
-/// invented row is the shipped spruce row renamed with its bark values
-/// changed, parsed as a whole table.
+/// A stated bast id must name a row that exists and is a Wood: a typo
+/// (`pine_bbark`) or a non-wood row (`tallow`) is refused at load, naming
+/// the wood and the bad id, never left dangling to peel time.
+#[test]
+fn bark_material_must_name_a_wood_row() {
+    let good = include_str!("../../../data/materials/engineering.ron");
+    for (wood, from, to) in [
+        ("pine_green", "pine_bast", "pine_bbark"),
+        ("birch_green", "birch_bast", "tallow"),
+    ] {
+        let bad = good.replacen(
+            &format!("bark_material: Some(\"{from}\")"),
+            &format!("bark_material: Some(\"{to}\")"),
+            1,
+        );
+        let err = MaterialTable::parse(&bad).unwrap_err();
+        assert!(err.contains(wood) && err.contains(to), "{wood}/{to}: {err}");
+    }
+}
+
+/// LAWS law 2 pattern: an invented wood (the shipped spruce row renamed,
+/// bark values changed, its bast renamed with it) parsed as a whole table.
 #[test]
 fn an_invented_wood_carries_its_own_bark_law() {
     let good = include_str!("../../../data/materials/engineering.ron");
@@ -324,11 +326,8 @@ fn an_invented_wood_carries_its_own_bark_law() {
     assert_eq!(m.bark_material.as_deref(), Some("testwood_bast"));
 }
 
-/// The G3 hand-work material rows (research `g3-hand-lumber.md` L0,
-/// `g3-shafts-and-gears.md` S0): the three species bast strips beside
-/// spruce_bast, and rendered tallow (rho ~910 kg/m^3, melting through the
-/// hand-to-bearing-warmth band 40-50 °C). Estimates are flagged in the rows'
-/// sources; these pins keep a dropped or revalued row visible.
+/// The G3 hand-work rows (research L0/S0): the species bast strips and
+/// tallow (910 kg/m^3, melting 40-50 °C), estimates flagged in-row.
 #[test]
 fn the_hand_work_material_rows() {
     let table = MaterialTable::reference();
@@ -350,9 +349,8 @@ fn the_hand_work_material_rows() {
     assert!(!tallow.sources.is_empty(), "tallow cites no source");
 }
 
-/// Greased wood runs at the tallow film's coefficient (0.12, research
-/// `g3-shafts-and-gears.md` S0 band 0.10-0.18), and every new hand-work
-/// material carries its self pair (the validator's rule).
+/// Greased wood runs at the tallow film's 0.12 (S0 band 0.10-0.18); every
+/// new hand-work material carries its self pair.
 #[test]
 fn greased_pairs_read_the_tallow_band() {
     let friction =
