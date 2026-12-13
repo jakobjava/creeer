@@ -43,7 +43,15 @@ pub fn cam_phase(angle: f64) -> (f64, f64) {
 /// strike would be paid twice) and lands at the fall's end, striking with the energy
 /// of the height it was lifted to (`peak`), which the shaft demonstrably paid.
 /// `angle` is the wrapped shaft angle at this tick's start `[0, 2π)`; `speed`/`dt`
-/// reconstruct where it stood last tick to detect the forward fall-end crossing.
+/// give the tick's anticipated shaft travel `speed·dt`.
+///
+/// Sampling is interval-exact (round-1 item 5): the torque is the contact
+/// lift change over the tick's whole anticipated interval divided by its
+/// angle, segmented at the flank boundaries. Tick-start sampling leaked
+/// on adversarial walks (a forward jump sampled where dlift/dθ≈0 charged
+/// nothing for the potential gained). Over any prescribed angle path the
+/// contact segments telescope exactly: Στ·Δθ = −m·g·h·(contact Δlift).
+#[allow(clippy::too_many_arguments)] // one law's inputs, kept together
 pub fn cam_step(
     peak: f64,
     angle: f64,
@@ -54,28 +62,84 @@ pub fn cam_step(
     g: f64,
 ) -> (f64, f64, f64, Option<(f64, f64)>) {
     let wrapped = angle.rem_euclid(TAU);
-    let phase = wrapped / TAU;
     let (lift, dlift_dtheta) = cam_phase(wrapped);
-    let on_fall = phase >= CAM_DROP_AT;
     let forward = speed > 0.0;
-    // Peak hammer height since the last drop. Lowering the hammer backwards
-    // down the rise returns its potential to the shaft, so the peak follows
-    // it down; every other traverse can only raise the height (or hold it
-    // while the hammer falls free along the flank).
-    let mut peak = if speed < 0.0 && !on_fall {
-        lift
-    } else {
-        peak.max(lift)
+    let dtheta = speed * dt;
+    if dtheta == 0.0 {
+        // At rest the flank holds the hammer statically (conservative load
+        // at this angle); the peak can only be where the hammer is.
+        return (
+            lift,
+            peak.max(lift),
+            -hammer_mass * g * lift_m * dlift_dtheta,
+            None,
+        );
+    }
+    // Walk the anticipated interval [wrapped, wrapped+dtheta], splitting at
+    // the flank boundaries (multiples of TAU and of the drop point): contact
+    // lift changes telescope per segment; the forward fall segment is free.
+    let drop_tau = CAM_DROP_AT * TAU;
+    let end = wrapped + dtheta;
+    let dist_to = |from: f64, target: f64| -> f64 {
+        // Distance from `from` to the next angle ≡ target (mod TAU) in the
+        // direction of travel; a full turn if already there.
+        let d = if forward {
+            (target - from).rem_euclid(TAU)
+        } else {
+            (from - target).rem_euclid(TAU)
+        };
+        if d == 0.0 { TAU } else { d }
     };
-    let load_torque = if on_fall && forward {
-        0.0
+    let (mut dl_contact, mut peak_cand, mut crossed_wrap) = (0.0f64, peak, false);
+    let mut crossed_boundary = false;
+    let mut cur = wrapped;
+    loop {
+        let d_wrap = dist_to(cur, 0.0);
+        let d_drop = dist_to(cur, drop_tau);
+        let (dist, at_wrap) = if d_wrap <= d_drop {
+            (d_wrap, true)
+        } else {
+            (d_drop, false)
+        };
+        let seg_end = if forward {
+            let e = cur + dist;
+            if e >= end { end } else { e }
+        } else {
+            let e = cur - dist;
+            if e <= end { end } else { e }
+        };
+        if seg_end != end {
+            crossed_boundary = true;
+            if at_wrap && forward {
+                crossed_wrap = true;
+            }
+        }
+        let (l_cur, _) = cam_phase(cur);
+        let (l_end, _) = cam_phase(seg_end);
+        peak_cand = peak_cand.max(l_cur).max(l_end);
+        let mid_phase = (cur + (seg_end - cur) * 0.5).rem_euclid(TAU) / TAU;
+        let free_fall = forward && mid_phase >= CAM_DROP_AT;
+        if !free_fall {
+            dl_contact += l_end - l_cur;
+        }
+        if seg_end == end {
+            break;
+        }
+        cur = seg_end;
+    }
+    // Lowering the hammer backwards down the rise (whole interval on the
+    // rise, going backwards) returns its potential to the shaft, so the
+    // peak follows it down to the interval's end height.
+    let start_phase = wrapped / TAU;
+    let mut peak = if !forward && !crossed_boundary && start_phase < CAM_DROP_AT {
+        cam_phase(end).0
     } else {
-        -hammer_mass * g * lift_m * dlift_dtheta
+        peak_cand
     };
+    let load_torque = -hammer_mass * g * lift_m * dl_contact / dtheta;
     // Forward crossing of the fall's end (the wrap at angle 0): the hammer,
     // falling free since the flank left it, meets the anvil.
-    let crossed_fall_end = forward && wrapped - speed * dt < 0.0;
-    let strike = if crossed_fall_end && peak > 1e-9 {
+    let strike = if (crossed_wrap || (forward && end >= TAU)) && peak > 1e-9 {
         let h = peak * lift_m;
         let energy = hammer_mass * g * h;
         let v_hit = (2.0 * g * h).max(0.0).sqrt();
