@@ -131,6 +131,36 @@ fn an_occluded_window_does_not_build_frames() {
     assert_eq!(builds, 0, "occluded: zero frames built");
 }
 
+/// m13 (audit-client): a wheel choice that opens an overlay releases the held
+/// keys/buttons like the key paths (fly keys via the screen flag the app
+/// frame acts on; `holding.fine` is the public tell of the turn-key release).
+#[test]
+fn wheel_opened_overlays_release_held_keys_like_the_key_paths() {
+    use crate::action_wheel::WheelChoice;
+    let mut view = crate::planet_view::PlanetView::singleplayer(true).expect("a game");
+    view.holding.key(Action::Turn, true);
+    view.holding.key(Action::Fine, true);
+    view.shift = true;
+    view.swing_held = true;
+    view.mech.left_held = true;
+    view.mech.open = true;
+    let mut screen = crate::menu::Screen::default();
+    crate::hud::apply_wheel(WheelChoice::DraftPaper, &mut view, &mut screen);
+    assert!(
+        view.draft.pad.open && !view.mech.open,
+        "pad opened, mech closed"
+    );
+    assert!(!view.holding.fine, "turn keys let go");
+    assert!(
+        !view.shift && !view.swing_held && !view.mech.left_held,
+        "all let go"
+    );
+    assert!(
+        screen.wheel_release_keys,
+        "fly keys released by the app frame"
+    );
+}
+
 /// m11 (audit-client): toggling walk to fly mid-crank queues the crank stop
 /// before the first fly frame and clears the turning crank.
 #[test]
