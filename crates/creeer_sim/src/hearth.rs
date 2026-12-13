@@ -38,10 +38,7 @@ pub fn orifice_flow_m3_s(port: &Port, dp_pa: f64, rho_kg_m3: f64) -> f64 {
         port.area_m2 >= 0.0 && port.discharge_coeff >= 0.0 && rho_kg_m3 > 0.0,
         "a port needs an area, a coefficient and a density"
     );
-    port.discharge_coeff
-        * port.area_m2
-        * dp_pa.signum()
-        * (2.0 * dp_pa.abs() / rho_kg_m3).sqrt()
+    port.discharge_coeff * port.area_m2 * dp_pa.signum() * (2.0 * dp_pa.abs() / rho_kg_m3).sqrt()
 }
 
 /// One well-mixed gas parcel (research 5.3): moles of the hearth species
@@ -85,11 +82,7 @@ pub fn carbon_moles(sys: &System, moles: &[f64]) -> f64 {
     let Some(row) = sys.elements.iter().position(|&z| z == 6) else {
         return 0.0;
     };
-    sys.atoms[row]
-        .iter()
-        .zip(moles)
-        .map(|(a, n)| a * n)
-        .sum()
+    sys.atoms[row].iter().zip(moles).map(|(a, n)| a * n).sum()
 }
 
 /// Stated rig inputs for one hearth (research 5.1/5.3/5.5): every number a
@@ -264,7 +257,11 @@ impl Hearth {
     /// Mean temperature of the fuel lumps now (K).
     pub fn bed_temperature_k(&self) -> f64 {
         let n = self.lumps.len() as f64;
-        self.lumps.iter().map(|h| h.lump.temperature_k()).sum::<f64>() / n
+        self.lumps
+            .iter()
+            .map(|h| h.lump.temperature_k())
+            .sum::<f64>()
+            / n
     }
 
     /// Char carbon held in the solids now (mol of carbon; born char is
@@ -273,9 +270,7 @@ impl Hearth {
         let m_c = creeer_materials::elements::atomic_weight(6) * 1e-3;
         self.lumps
             .iter()
-            .map(|h| {
-                (h.lump.char_kg() + h.lump.virgin_kg() * self.reaction.elements.carbon) / m_c
-            })
+            .map(|h| (h.lump.char_kg() + h.lump.virgin_kg() * self.reaction.elements.carbon) / m_c)
             .sum()
     }
 
@@ -286,8 +281,7 @@ impl Hearth {
 
     /// Gas enthalpy now (J, chem curve from the elements at 298.15 K).
     pub fn gas_enthalpy_j(&self) -> f64 {
-        self.sys
-            .enthalpy(&self.gas.moles, self.gas.temperature_k)
+        self.sys.enthalpy(&self.gas.moles, self.gas.temperature_k)
     }
 }
 

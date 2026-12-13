@@ -35,12 +35,12 @@ pub mod fuel;
 mod fuel_tests;
 #[cfg(test)]
 mod fuel_tests2;
-pub mod heat;
 pub mod hearth;
 #[cfg(test)]
 mod hearth_tests;
 #[cfg(test)]
 mod hearth_tests2;
+pub mod heat;
 pub mod heat_state;
 #[cfg(test)]
 mod heat_state_collapse_tests;

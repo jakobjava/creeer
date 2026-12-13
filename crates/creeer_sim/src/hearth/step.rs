@@ -185,8 +185,10 @@ impl Hearth {
         let mut volatile = 0.0;
         for hl in &mut self.lumps {
             let tb = hl.lump.temperature_k();
-            let q_rad_w =
-                self.emissivity * STEFAN_BOLTZMANN * a_rad_i * (det::pow(tb, 4.0) - det::pow(cfg.ambient_k, 4.0));
+            let q_rad_w = self.emissivity
+                * STEFAN_BOLTZMANN
+                * a_rad_i
+                * (det::pow(tb, 4.0) - det::pow(cfg.ambient_k, 4.0));
             let kc = film_coeff_m_s(v_super, 2.0 * hl.radius_m, tg_mix);
             // Heat/mass analogy (Lewis number ~1 for gases, stated):
             // h = kc * rho * cp; link over the particle surface.
@@ -236,8 +238,7 @@ impl Hearth {
             }
             moles[i_o2] -= debit;
             h_feed += parcel_h - debit_h - bath_j;
-            correction_j += out.reaction_heat_j() - out.latent_heat_j
-                - out.departing_sensible_j
+            correction_j += out.reaction_heat_j() - out.latent_heat_j - out.departing_sensible_j
                 + (parcel_h - debit_h);
             oxidised += n_co2;
             steam += n_steam;
@@ -265,20 +266,14 @@ impl Hearth {
         let eq = equilibrate(
             &self.sys,
             &front.moles,
-            Fixed::Hp {
-                h: front.h_feed,
-                p,
-            },
+            Fixed::Hp { h: front.h_feed, p },
             self.warm.as_ref().map(|(m, t)| (m.as_slice(), *t)),
         )
         .or_else(|_| {
             equilibrate(
                 &self.sys,
                 &front.moles,
-                Fixed::Hp {
-                    h: front.h_feed,
-                    p,
-                },
+                Fixed::Hp { h: front.h_feed, p },
                 None,
             )
         })

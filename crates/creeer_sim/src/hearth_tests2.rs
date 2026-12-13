@@ -114,8 +114,8 @@ fn a_second_lump_sharing_the_gas_oxidises_slower() {
         min900 = arm900.min_o2_fraction
     );
     let shared_slower = per24 < 0.9 * per12;
-    let o2_depleted = arm300.min_o2_fraction < 0.10
-        && arm100.min_o2_fraction < arm900.min_o2_fraction;
+    let o2_depleted =
+        arm300.min_o2_fraction < 0.10 && arm100.min_o2_fraction < arm900.min_o2_fraction;
     assert!(
         shared_slower || o2_depleted,
         "depletion not felt: per-lump burn {per12:.5} (12) vs {per24:.5} (24) kg; \
@@ -125,4 +125,3 @@ fn a_second_lump_sharing_the_gas_oxidises_slower() {
         arm900.min_o2_fraction
     );
 }
-
