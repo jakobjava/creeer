@@ -3,7 +3,7 @@
 //! the recovery temperature; the dashpot's slope.
 
 use super::coefficients::{
-    Section, lift_drag, skin_friction, sphere_drag, stagnation_cp, wing_slope,
+    GAMMA, Section, lift_drag, skin_friction, sphere_drag, stagnation_cp, wing_slope,
 };
 use super::eigen::positive_part;
 use super::{Shape, Surface};
@@ -18,6 +18,8 @@ const AIR: Air = Air {
     density: 1.225,
     viscosity: 1.789e-5,
     sound: 340.294,
+    gamma: GAMMA,
+    cp: 340.294 * 340.294 / (0.4 * 288.15),
 };
 
 /// The standard drag curve of a sphere (Schlichting, Boundary-Layer Theory, fig. 1.21; White,
@@ -68,15 +70,15 @@ fn a_flat_plate_lifts_and_stalls() {
     let plate = Section::PLATE;
     let a = wing_slope(2.0 * PI, 6.0);
     let alpha = 3.0 * PI / 180.0;
-    let (cl, cd) = lift_drag(&plate, 6.0, 0.9, alpha, 0.0);
+    let (cl, cd) = lift_drag(&plate, 6.0, 0.9, alpha, 0.0, GAMMA);
     assert!((cl / (a * alpha) - 1.0).abs() < 1e-12, "{cl}");
     assert!((cd - cl * cl / (PI * 0.9 * 6.0)).abs() < 1e-15);
-    let (_, broadside) = lift_drag(&plate, 1.0, 0.9, 0.5 * PI, 0.0);
+    let (_, broadside) = lift_drag(&plate, 1.0, 0.9, 0.5 * PI, 0.0, GAMMA);
     assert!((broadside / 1.17 - 1.0).abs() < 0.05, "{broadside}");
-    let peak = lift_drag(&plate, 6.0, 0.9, 8.0 * PI / 180.0, 0.0).0;
-    let stalled = lift_drag(&plate, 6.0, 0.9, 14.0 * PI / 180.0, 0.0).0;
+    let peak = lift_drag(&plate, 6.0, 0.9, 8.0 * PI / 180.0, 0.0, GAMMA).0;
+    let stalled = lift_drag(&plate, 6.0, 0.9, 14.0 * PI / 180.0, 0.0, GAMMA).0;
     assert!(stalled < peak, "{stalled} past the stall, {peak} at it");
-    let back = lift_drag(&plate, 6.0, 0.9, PI - alpha, 0.0);
+    let back = lift_drag(&plate, 6.0, 0.9, PI - alpha, 0.0, GAMMA);
     assert!(
         (back.0 + cl).abs() < 1e-12 && (back.1 - cd).abs() < 1e-12,
         "{back:?}"
@@ -89,17 +91,17 @@ fn a_flat_plate_lifts_and_stalls() {
 #[test]
 fn compressibility_follows_its_theories() {
     let alpha = 2.0 * PI / 180.0;
-    let (cl, _) = lift_drag(&Section::PLATE, 1e6, 1.0, alpha, 2.0);
+    let (cl, _) = lift_drag(&Section::PLATE, 1e6, 1.0, alpha, 2.0, GAMMA);
     let ackeret = 4.0 * alpha / 3f64.sqrt();
     assert!((cl / ackeret - 1.0).abs() < 1e-3, "{cl} against {ackeret}");
     assert!(
-        (stagnation_cp(2.0) - 1.657).abs() < 2e-3,
+        (stagnation_cp(2.0, GAMMA) - 1.657).abs() < 2e-3,
         "{}",
-        stagnation_cp(2.0)
+        stagnation_cp(2.0, GAMMA)
     );
-    assert!((stagnation_cp(1e4) - 1.839).abs() < 1e-3);
-    let (low, _) = lift_drag(&Section::PLATE, 1e9, 1.0, alpha, 0.0);
-    let (fast, _) = lift_drag(&Section::PLATE, 1e9, 1.0, alpha, 0.6);
+    assert!((stagnation_cp(1e4, GAMMA) - 1.839).abs() < 1e-3);
+    let (low, _) = lift_drag(&Section::PLATE, 1e9, 1.0, alpha, 0.0, GAMMA);
+    let (fast, _) = lift_drag(&Section::PLATE, 1e9, 1.0, alpha, 0.6, GAMMA);
     assert!((fast / low - 1.25).abs() < 1e-6, "{}", fast / low);
 }
 
@@ -141,7 +143,7 @@ fn a_panel_force_resolves_to_lift_and_drag() {
     let v = DVec3::new(cos, -sin, 0.0) * 50.0;
     let f = panel.force(DMat3::IDENTITY, v, &AIR);
     let q = 0.5 * AIR.density * 2500.0;
-    let (cl, cd) = lift_drag(&Section::PLATE, 4.0, 0.9, alpha, 50.0 / AIR.sound);
+    let (cl, cd) = lift_drag(&Section::PLATE, 4.0, 0.9, alpha, 50.0 / AIR.sound, GAMMA);
     let along = -v.normalize();
     let lift = along.cross(DVec3::Z).normalize();
     assert!(lift.y > 0.0);
@@ -344,6 +346,7 @@ fn the_panel_slope_is_its_forces() {
             section: &section,
             n: turn * normal,
             c: turn * chord,
+            gamma: AIR.gamma,
         };
         let (force, j) = super::slope::slope(&p, -v, AIR.density, frozen.0, frozen.1);
         assert!(

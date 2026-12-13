@@ -53,30 +53,44 @@ impl AtmosphereDef {
             }
             layers.push((top, lapse));
         }
+        let surface_pressure = field(
+            "surface_pressure",
+            &self.surface_pressure,
+            Dimension::PRESSURE,
+        )?;
+        let surface_temperature = field(
+            "surface_temperature",
+            &self.surface_temperature,
+            Dimension::TEMPERATURE,
+        )?;
+        if surface_pressure <= 0.0 || surface_temperature <= 0.0 || layers.is_empty() {
+            return Err(DataError(
+                "atmosphere: surface pressure and temperature positive, a layer at least".into(),
+            ));
+        }
+        // No layer's top may reach 0 K: below it the pressure law's fractional power
+        // of a negative temperature ratio is NaN, and with it every density and sound
+        // speed in the air. Temperature is linear in a layer, so its tops decide.
+        let (mut base, mut t) = (0.0, surface_temperature);
+        for (k, &(top, lapse)) in layers.iter().enumerate() {
+            let t_top = t + lapse * (top - base);
+            if !(t_top > 0.0) {
+                return Err(DataError(format!(
+                    "atmosphere.layers[{k}]: temperature at its top ({top} m) is {t_top} K, not above 0 K"
+                )));
+            }
+            (base, t) = (top, t_top);
+        }
         let data = AtmosphereData {
             composition: self
                 .composition
                 .iter()
                 .map(|(n, x)| (n.clone(), x / total))
                 .collect(),
-            surface_pressure: field(
-                "surface_pressure",
-                &self.surface_pressure,
-                Dimension::PRESSURE,
-            )?,
-            surface_temperature: field(
-                "surface_temperature",
-                &self.surface_temperature,
-                Dimension::TEMPERATURE,
-            )?,
+            surface_pressure,
+            surface_temperature,
             layers,
         };
-        if data.surface_pressure <= 0.0 || data.surface_temperature <= 0.0 || data.layers.is_empty()
-        {
-            return Err(DataError(
-                "atmosphere: surface pressure and temperature positive, a layer at least".into(),
-            ));
-        }
         Ok(data)
     }
 }
@@ -95,7 +109,9 @@ mod tests {
             surface_temperature: "288.15 K".into(),
             layers: vec![("20 km".into(), "-20 K/km".into())],
         };
-        let err = def.build().expect_err("288.15 K falling 400 K must be refused");
+        let err = def
+            .build()
+            .expect_err("288.15 K falling 400 K must be refused");
         assert!(err.0.contains("layers[0]"), "{}", err.0);
     }
 }

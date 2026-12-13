@@ -32,6 +32,8 @@ pub(super) struct Panel<'a> {
     pub section: &'a Section,
     pub n: DVec3,
     pub c: DVec3,
+    /// The medium's ratio of specific heats (its supersonic coefficients).
+    pub gamma: f64,
 }
 
 /// The force F and dF/du at `u` (≠ 0) in air of `density`, Mach number `mach` and friction
@@ -40,10 +42,17 @@ pub(super) fn slope(p: &Panel<'_>, u: DVec3, density: f64, mach: f64, cf: f64) -
     let s = u.length();
     let (un, uc) = (u.dot(p.n), u.dot(p.c));
     let alpha = creeer_math::det::atan2(un, -uc);
-    let (cl, cd) = lift_drag(p.section, p.aspect, p.efficiency, alpha, mach);
+    let (cl, cd) = lift_drag(p.section, p.aspect, p.efficiency, alpha, mach, p.gamma);
     // The coefficients' slopes by α (one-sided: 10⁻⁷ of a radian, its error as small).
     let delta = 1e-7;
-    let above = lift_drag(p.section, p.aspect, p.efficiency, alpha + delta, mach);
+    let above = lift_drag(
+        p.section,
+        p.aspect,
+        p.efficiency,
+        alpha + delta,
+        mach,
+        p.gamma,
+    );
     let (dcl, dcd) = ((above.0 - cl) / delta, (above.1 - cd) / delta);
     let plane = un * un + uc * uc;
     let grad = if plane > 0.0 {

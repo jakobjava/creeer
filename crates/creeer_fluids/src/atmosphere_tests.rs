@@ -78,7 +78,7 @@ fn the_standard_atmosphere_on_an_earth_sized_planet() {
 fn atmosphere_layers_stay_above_zero_kelvin() {
     let table = SpeciesTable::reference();
     let crossing = AtmosphereData {
-        composition: vec![("N2".into(), 0.78084), ("O2".into(), 0.21946)],
+        composition: vec![("N2".into(), 0.78084), ("O2".into(), 0.21916)],
         surface_pressure: 101_325.0,
         surface_temperature: 288.15,
         layers: vec![(20_000.0, -0.02)],
