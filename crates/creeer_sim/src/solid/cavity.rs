@@ -87,18 +87,21 @@ impl SolidBody {
 }
 
 /// Whether the cavity `pattern` would cut in `host` reaches the host's
-/// outer surface (G3.2 S5 gas lock, v1 geometry proxy): a pattern with
-/// any vertex outside the host solid (outside every host cell, taken
-/// before the subtraction) pokes through the surface — a sprue or vent
-/// hole cut by hand, so the cavity is open and air can leave ahead of
-/// the metal front. A pattern wholly inside the host cuts a fully
+/// surface (G3.2 S5 gas lock, v1 geometry proxy): a pattern with any
+/// vertex not strictly inside the host solid (outside every host cell,
+/// or on a cell face within 1e-9 m of its plane, taken before the
+/// subtraction) reaches the surface — a sprue or vent hole cut by hand,
+/// flush caps included — so the cavity is open and air can leave ahead
+/// of the metal front. A pattern wholly inside the host cuts a fully
 /// enclosed cavity: sealed.
 ///
 /// Meaningful when the pattern intersects the host. The test is
 /// vertex-based (a convex pattern against a possibly compound host):
-/// an edge could in principle exit and re-enter between vertices, which
-/// this v1 proxy does not see — recorded in the ADR's Limits until S2
-/// needs a fuller containment test.
+/// an edge could in principle exit and re-enter between vertices, and
+/// a vertex exactly on an internal shared face reads open (the
+/// false-open errs vented), which this v1 proxy does not refine —
+/// recorded in the ADR's Limits until S2 needs a fuller containment
+/// test.
 pub fn cavity_is_open(host: &SolidBody, pattern: &[ConvexCell]) -> bool {
     let cells = host.cells();
     pattern
@@ -108,7 +111,7 @@ pub fn cavity_is_open(host: &SolidBody, pattern: &[ConvexCell]) -> bool {
             !cells.iter().any(|cell| {
                 cell.faces
                     .iter()
-                    .all(|face| face.normal.dot(point) <= face.offset + 1e-7)
+                    .all(|face| face.normal.dot(point) < face.offset - 1e-9)
             })
         })
 }

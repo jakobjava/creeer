@@ -103,9 +103,11 @@ impl DrainParams {
 }
 
 /// Drains `source` into `receptacle` for one step (§module), returning
-/// the mass moved (kg). The receptacle is a [`LiquidPool`] value the
-/// caller holds (S6's home): an empty one (zero mass) simply adopts the
-/// transferred matter; a filled one merges by [`LiquidPool::merge`].
+/// the mass moved (kg). A source that is not partly molten (stored
+/// solid fraction 1) moves nothing: solid matter does not pour. The
+/// receptacle is a [`LiquidPool`] value the caller holds (S6's home):
+/// an empty one (zero mass) simply adopts the transferred matter; a
+/// filled one merges by [`LiquidPool::merge`].
 pub fn drain(
     source: &mut LiquidPool,
     receptacle: &mut LiquidPool,
@@ -118,6 +120,12 @@ pub fn drain(
         || params.discharge <= 0.0
         || params.lip_area_m2 <= 0.0
     {
+        return 0.0;
+    }
+    // A fully solid pool is not a liquid: it cannot drain over a lip.
+    // The stored phase fraction is the S1 pool state (no new
+    // bookkeeping); partly molten matter (fraction below 1) drains.
+    if !source.partly_molten() {
         return 0.0;
     }
     let src = source.bulk().clone();
@@ -214,6 +222,13 @@ pub fn drain(
     // the source values, as a `LiquidPool` merge would).
     let mut moved_pool = LiquidPool::from_bulk(moved_bulk);
     let _ = moved_pool.set_temperature_k(table, src.temperature);
+    // The remainder re-reads its sensible heat and phase from *its* new
+    // alloy curve the same way: after a skewed split its composition
+    // (hence curve) changed, and the stored source values would be
+    // stale for every later reader of the bulk.
+    if rest_kg > 0.0 {
+        let _ = source.set_temperature_k(table, src.temperature);
+    }
     if receptacle.mass() <= 0.0 {
         *receptacle.bulk_mut() = moved_pool.into_bulk();
     } else {
