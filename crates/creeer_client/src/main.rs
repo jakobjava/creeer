@@ -149,6 +149,7 @@ mod solid_end_grain;
 mod solid_foliage;
 mod solid_meshes;
 mod solid_paint;
+mod solid_pieces;
 mod solid_shared;
 mod solid_view;
 mod sound_render;

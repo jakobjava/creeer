@@ -156,7 +156,7 @@ fn a_first_aim_at_a_long_solid_hits_across_its_whole_length() {
                 colour: None,
             },
             foliage_seed: None,
-        pieces: Vec::new(),
+            pieces: Vec::new(),
         }),
     );
     // From 5 m along the trunk off its centre, looking along +Z at its far-from-centre span:

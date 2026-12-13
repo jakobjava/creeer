@@ -2,93 +2,15 @@
 //! ledger helper, the notch-survives-the-fall test, and the mid-branch blow test.
 
 use super::trees_tests::{
-    axehand, cut_is_down, push_stem_down, put, stand, strike_until, tree_is_down, wait,
+    axehand, cut_is_down, push_stem_down, stand, strike_until, tree_is_down, wait,
 };
+use super::trees_tests_d::{laid_mass, surface_point, tree_ledger};
 use super::*;
 use creeer_net::message::Target;
 use creeer_sim::trees::Tree;
 
 /// The mass ledger of a tree in this world (kg): the stump solid and every solid body's
 /// wood, the foliage still riding node bonds, and everything laid loose (chips).
-pub(super) fn tree_ledger(w: &ServerWorld, tree_id: u64) -> f64 {
-    let stump = w.solids.standing.get(&tree_id).map_or(0.0, |s| s.mass());
-    let bodies: f64 = w.solids.bodies.values().map(|s| s.mass()).sum();
-    let foliage: f64 = w.solids.bonds.iter().map(|b| b.foliage_kg).sum();
-    let laid: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-    stump + bodies + foliage + laid
-}
-
-/// Everything laid loose in the world (kg of items on the ground).
-pub(super) fn laid_mass(w: &ServerWorld) -> f64 {
-    w.items.laid.values().map(|(item, ..)| item.mass()).sum()
-}
-
-/// The world surface point of `id`'s solid cast from `outside` (a world point 0.5 m out
-/// from `axis_point` along `outward`) towards the solid: where a player's aim lands.
-pub(super) fn surface_point(
-    w: &ServerWorld,
-    id: EntityId,
-    axis_point: DVec3,
-    outward: DVec3,
-) -> DVec3 {
-    // `id` is a piece solid id: its world pose is its compound root's body
-    // pose composed with its pose in the root frame.
-    let (pos, turn) = w.piece_world_pose(id).expect("a piece pose");
-    let solid = w.solids.bodies.get(&id).expect("a solid");
-    let inv = turn.conjugate();
-    let origin = inv * (axis_point + outward * 0.5 - pos);
-    let dir = (inv * -outward).normalize_or(DVec3::NEG_X);
-    solid
-        .raycast(origin, dir, 2.0)
-        .map_or(axis_point, |h| pos + turn * h.point)
-}
-
-/// Strikes `id` at world `at` with ada's axe (re-taking it if a blow tore it loose),
-/// standing on the ground `off` m out from the point towards where ada already stands.
-/// Returns true when the strike command was accepted.
-#[allow(dead_code)]
-pub(super) fn strike_at(
-    w: &mut ServerWorld,
-    ada: EntityId,
-    axe: EntityId,
-    id: EntityId,
-    at: DVec3,
-    off: f64,
-) -> bool {
-    let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-    let side = (me - at).reject_from(at.normalize()).normalize_or(DVec3::X);
-    let feet = w.ground_under(at + side * off);
-    put(w, ada, feet);
-    wait(w, ada, 10);
-    if w.carried(ada) != Some(axe)
-        && let Some(item) = w.remove_item(axe)
-    {
-        w.put_in_hands(ada, item).ok();
-        wait(w, ada, 30);
-    }
-    #[allow(clippy::cast_precision_loss)]
-    let now = w.tick as f64;
-    let res = w.apply(
-        &Command::Strike {
-            target: Target {
-                body: Some(id),
-                at,
-                seen: now,
-            },
-            started: now,
-        },
-        Some(ada),
-    );
-    if let Err(e) = &res {
-        eprintln!("STRIKEDBG rejected: {e}");
-    }
-    res.is_ok()
-}
-
-/// Cut-face vertices of `solid` (tree frame: `solid` cells plus `shift`) that lie in the
-/// notch band (within 0.4 m vertically of `z`), off the stem axis by more than
-/// `min_radial`, on the `side` half (unit in tree frame): the played notch's own faces,
-/// not the sever plane's.
 fn notch_face_points(
     solid: &creeer_sim::solid::SolidBody,
     tree: &Tree,
@@ -291,7 +213,11 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
                 .solids
                 .compound_cache
                 .get(&bond.stem)
-                .and_then(|c| c.pieces.iter().find(|(id, _, _, _, _, _, _)| *id == bond.branch))
+                .and_then(|c| {
+                    c.pieces
+                        .iter()
+                        .find(|(id, _, _, _, _, _, _)| *id == bond.branch)
+                })
                 .is_some_and(|p| p.6);
             (best < f64::INFINITY).then_some((bond.branch, bond.stem, along, best, supported))
         })

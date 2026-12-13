@@ -57,7 +57,11 @@ fn shape_bounds(shape: &Shape, pose: &Pose) -> (DVec3, DVec3) {
 fn static_bounds(fixed: &StaticShape) -> Option<(DVec3, DVec3)> {
     match fixed {
         StaticShape::Plane { .. } => None,
-        StaticShape::Box { center, rotation, half } => {
+        StaticShape::Box {
+            center,
+            rotation,
+            half,
+        } => {
             let e = creeer_math::glam::DMat3::from_quat(*rotation).abs() * *half;
             Some((*center - e, *center + e))
         }

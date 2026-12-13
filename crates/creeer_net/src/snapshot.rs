@@ -98,10 +98,7 @@ impl Sender {
         // without a state they have no pose at all (an invisible entity
         // until the budget reaches them, however near they are).
         changed.sort_by(|a, b| {
-            let (na, nb) = (
-                self.ever_sent.contains(&a.0),
-                self.ever_sent.contains(&b.0),
-            );
+            let (na, nb) = (self.ever_sent.contains(&a.0), self.ever_sent.contains(&b.0));
             na.cmp(&nb).then_with(|| {
                 let (pa, pb) = (self.priority[&a.0], self.priority[&b.0]);
                 pb.total_cmp(&pa).then(a.0.cmp(&b.0))

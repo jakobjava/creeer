@@ -41,7 +41,9 @@ pub struct TreeView {
     /// Decoded felled branch solids for foliage, by (entity, piece id) with
     /// the spec bytes they were decoded from: a spec change re-decodes once,
     /// not every frame.
-    branch_solids: std::cell::RefCell<BTreeMap<(u32, u32), (Vec<u8>, Option<Arc<creeer_sim::solid::SolidBody>>)>>,
+    branch_solids: std::cell::RefCell<
+        BTreeMap<(u32, u32), (Vec<u8>, Option<Arc<creeer_sim::solid::SolidBody>>)>,
+    >,
     eye: DVec3,
     /// Last `(avatar_pos, felled_count)` at which static trunk collision boxes were pushed.
     trunks_at: (DVec3, usize),
@@ -169,12 +171,11 @@ impl TreeView {
                     continue;
                 };
                 let species = &self.forest.species[species_idx];
-                let mass =
-                    if species.crown.outline == creeer_sim::trees::species::Outline::Cone {
-                        Mass::Tier
-                    } else {
-                        Mass::Clump
-                    };
+                let mass = if species.crown.outline == creeer_sim::trees::species::Outline::Cone {
+                    Mass::Tier
+                } else {
+                    Mass::Clump
+                };
                 crate::solid_foliage::emit_branch_foliage(
                     out,
                     pose.position + pose.orientation * local_pos,

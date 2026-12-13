@@ -112,6 +112,7 @@ pub(super) struct Solids {
 mod build;
 mod commit;
 mod commit_compound;
+mod commit_root;
 mod compound;
 mod hinge;
 mod load;
@@ -168,7 +169,13 @@ impl ServerWorld {
             .and_then(|d| d.colour(&solid.material));
         let foliage_seed = self.solids.foliage.get(&id).copied();
         let pieces = self.compound_drawn_pieces(id);
-        Some((encode_solid(solid), solid.revision, colour, foliage_seed, pieces))
+        Some((
+            encode_solid(solid),
+            solid.revision,
+            colour,
+            foliage_seed,
+            pieces,
+        ))
     }
 
     /// `id`'s solid pith axis points (body-local), if it is a solid body.

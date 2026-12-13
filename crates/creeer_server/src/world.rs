@@ -349,6 +349,7 @@ mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
 mod trees_collision_tests;
+mod trees_save;
 mod trees_sever;
 #[cfg(test)]
 mod trees_tests;
@@ -362,6 +363,8 @@ mod trees_tests_c;
 mod trees_tests_d;
 #[cfg(test)]
 mod trees_tests_e;
+#[cfg(test)]
+mod trees_tests_f;
 mod twist;
 mod unbuilding;
 pub use {ageing::Ages, regions::Tag, spawn::spawn_point};

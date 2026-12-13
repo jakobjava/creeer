@@ -119,8 +119,7 @@ impl ServerWorld {
             let Some((_, body)) = branch_bodies.get(pid) else {
                 continue;
             };
-            let rel_pos = root_pose.1.conjugate()
-                * (body.structure.position[0] - root_pose.0);
+            let rel_pos = root_pose.1.conjugate() * (body.structure.position[0] - root_pose.0);
             let rel_turn = (root_pose.1.conjugate() * body.structure.orientation[0]).normalize();
             self.solids
                 .piece_pose
@@ -130,8 +129,7 @@ impl ServerWorld {
         // linear momentum at the compound centre and angular momentum about
         // it, pieces' inertias turned to the world.
         let pieces_now = compound_pieces(&self.solids, root);
-        let Some((_, centre_root, inertia_root)) =
-            compound_mass(&self.solids, root, &pieces_now)
+        let Some((_, centre_root, inertia_root)) = compound_mass(&self.solids, root, &pieces_now)
         else {
             return;
         };
@@ -154,14 +152,13 @@ impl ServerWorld {
                 .bodies
                 .get(&root)
                 .map_or((0.0, DVec3::ZERO, DMat3::ZERO), |s| s.mass_properties());
-            let com =
-                root_body.structure.position[0] + root_body.structure.orientation[0] * cen;
+            let com = root_body.structure.position[0] + root_body.structure.orientation[0] * cen;
             let vel = root_body.structure.velocity[0]
-                + root_body.structure.angular_velocity[0].cross(com - root_body.structure.position[0]);
+                + root_body.structure.angular_velocity[0]
+                    .cross(com - root_body.structure.position[0]);
             momentum += vel * mass;
             let r_world = DMat3::from_quat(root_body.structure.orientation[0]);
-            let inertia_world =
-                r_world * root_body.structure.inertia_of(0) * r_world.transpose();
+            let inertia_world = r_world * root_body.structure.inertia_of(0) * r_world.transpose();
             angular += (com - centre_world).cross(vel * mass)
                 + inertia_world * root_body.structure.angular_velocity[0];
         }
@@ -202,11 +199,11 @@ impl ServerWorld {
         };
         let total = merged.structure.total_mass();
         merged.structure.velocity[0] = momentum / total;
-        let inertia_world_root =
-            DMat3::from_quat(root_pose.1) * inertia_root * DMat3::from_quat(root_pose.1).transpose();
+        let inertia_world_root = DMat3::from_quat(root_pose.1)
+            * inertia_root
+            * DMat3::from_quat(root_pose.1).transpose();
         if inertia_world_root.determinant().abs() > 1e-18 {
-            merged.structure.angular_velocity[0] =
-                inertia_world_root.inverse() * angular;
+            merged.structure.angular_velocity[0] = inertia_world_root.inverse() * angular;
         }
         merged.sleep.asleep = all_asleep;
         // Remove the branch bodies wherever they were (the root's stays, its
@@ -244,9 +241,13 @@ impl ServerWorld {
         };
         let turn = old.structure.orientation[0];
         let origin = old.structure.position[0] - turn * centre;
-        let Some((mut body, _)) =
-            body_for_compound(&self.solids, root, origin, turn, self.items.densities.as_ref())
-        else {
+        let Some((mut body, _)) = body_for_compound(
+            &self.solids,
+            root,
+            origin,
+            turn,
+            self.items.densities.as_ref(),
+        ) else {
             return;
         };
         body.structure.velocity[0] = old.structure.velocity[0];
@@ -283,13 +284,7 @@ impl ServerWorld {
         if let Some(solid) = self.solids.bodies.remove(&pid) {
             self.lay_chips(&solid.material, solid.density, solid.mass(), at);
         }
-        if let Some(bond) = self
-            .solids
-            .bonds
-            .iter()
-            .find(|b| b.branch == pid)
-            .cloned()
-        {
+        if let Some(bond) = self.solids.bonds.iter().find(|b| b.branch == pid).cloned() {
             let (material, density) = self
                 .solids
                 .bodies
@@ -305,15 +300,10 @@ impl ServerWorld {
     /// Removes the bodies of `ids` from the world, the returning queue and
     /// the parked islands (their entities leave the world's rolls).
     fn remove_loaded_bodies(&mut self, ids: &BTreeSet<EntityId>) {
-        let mut world_ids: Vec<usize> = ids
-            .iter()
-            .filter_map(|id| self.index(*id))
-            .collect();
+        let mut world_ids: Vec<usize> = ids.iter().filter_map(|id| self.index(*id)).collect();
         world_ids.sort_unstable();
         if !world_ids.is_empty() {
-            let map = self
-                .world
-                .retain_bodies(|i, _| !world_ids.contains(&i));
+            let map = self.world.retain_bodies(|i, _| !world_ids.contains(&i));
             self.surroundings.retain(&map);
             (self.ids, self.players) = (kept(&map, &self.ids), kept(&map, &self.players));
             self.reindex();

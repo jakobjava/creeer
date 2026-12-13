@@ -94,7 +94,9 @@ pub(in crate::world) fn compound_mass(
     let centre = terms.iter().map(|(m, c, _)| *c * *m).sum::<DVec3>() / total;
     let inertia = terms.iter().fold(DMat3::ZERO, |acc, (m, c, own)| {
         let u = *c - centre;
-        acc + *own + (DMat3::IDENTITY * u.length_squared() - DMat3::from_cols(u * u.x, u * u.y, u * u.z)) * *m
+        acc + *own
+            + (DMat3::IDENTITY * u.length_squared() - DMat3::from_cols(u * u.x, u * u.y, u * u.z))
+                * *m
     });
     Some((total, centre, inertia))
 }
@@ -102,19 +104,16 @@ pub(in crate::world) fn compound_mass(
 /// One piece's collision hulls in the compound body frame (origin at the
 /// compound's centre of mass): its cells turned by its root-frame pose, merged
 /// least-bloat to `cap` hulls as single solids merge theirs.
-fn piece_hulls(
-    solid: &SolidBody,
-    pos: DVec3,
-    turn: DQuat,
-    centre: DVec3,
-    cap: usize,
-) -> Vec<Hull> {
+fn piece_hulls(solid: &SolidBody, pos: DVec3, turn: DQuat, centre: DVec3, cap: usize) -> Vec<Hull> {
     let mut groups: Vec<(Vec<DVec3>, f64)> = solid
         .cells()
         .iter()
         .map(|c| {
             (
-                c.vertices.iter().map(|v| turn * *v + pos - centre).collect(),
+                c.vertices
+                    .iter()
+                    .map(|v| turn * *v + pos - centre)
+                    .collect(),
                 c.volume,
             )
         })
@@ -124,14 +123,10 @@ fn piece_hulls(
         let mut best_bloat = f64::INFINITY;
         for i in 0..groups.len() {
             for j in (i + 1)..groups.len() {
-                let (lo, hi) = groups[i]
-                    .0
-                    .iter()
-                    .chain(&groups[j].0)
-                    .fold(
-                        (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
-                        |(lo, hi), p| (lo.min(*p), hi.max(*p)),
-                    );
+                let (lo, hi) = groups[i].0.iter().chain(&groups[j].0).fold(
+                    (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+                    |(lo, hi), p| (lo.min(*p), hi.max(*p)),
+                );
                 let s = (hi - lo).max(DVec3::ZERO);
                 let bloat = s.x * s.y * s.z - (groups[i].1 + groups[j].1);
                 if bloat < best_bloat {
@@ -170,7 +165,11 @@ pub(in crate::world) fn body_for_compound(
     let mut hulls: Vec<Hull> = Vec::new();
     for (i, (pid, pos, turn)) in pieces.iter().enumerate() {
         let solid = solids.bodies.get(pid)?;
-        let cap = if i == 0 { MAX_PHYSICS_HULLS } else { BRANCH_HULLS };
+        let cap = if i == 0 {
+            MAX_PHYSICS_HULLS
+        } else {
+            BRANCH_HULLS
+        };
         hulls.extend(piece_hulls(solid, *pos, *turn, centre, cap));
     }
     let mut iter = hulls.into_iter();

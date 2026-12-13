@@ -82,6 +82,88 @@ impl ServerWorld {
         }
         Some((area, i_axis / c_max, law.f_m_par))
     }
+    /// Parts on their hinge that have leant past the notch's opening, or whose
+    /// hinge wood tears under load: the notch closed on them, and the hinge
+    /// tore (ADR-0031 decision 6). The angle rule is the upper bound (a hinge
+    /// certainly gone once the stem has leant through the notch's opening);
+    /// the load rule is the physics: as the notch closes the butt rests on
+    /// the stump's notch face and the remaining hinge fibres carry the
+    /// overturning moment net of that contact — past their section strength
+    /// they tear, and the tree goes over (a hinge held by angle alone hangs
+    /// forever at the closing angle, joint and contacts fighting).
+    pub(in crate::world) fn release_hinges(&mut self) {
+        let hinged: Vec<EntityId> = self.trees.hinged.iter().copied().collect();
+        for id in hinged {
+            let Some(i) = self.index(id) else {
+                self.trees.hinged.remove(&id);
+                self.trees.hinged_pivots.remove(&id);
+                self.trees.hinged_strength.remove(&id);
+                continue;
+            };
+            let s = &self.world.bodies[i].structure;
+            let along = s.orientation[0] * DVec3::Z;
+            let up = character::plumb(&self.world, s.position[0]);
+            let past_angle =
+                along.dot(up) <= creeer_math::det::cos(creeer_sim::trees::chop::OPENING);
+            let torn = !past_angle
+                && self
+                    .trees
+                    .hinged_strength
+                    .get(&id)
+                    .is_some_and(|&(area, wmod, sig)| {
+                        self.hinge_overloaded(id, i, area, wmod, sig)
+                    });
+            if !past_angle && !torn {
+                continue;
+            }
+            let joint = (self.world.joints().iter()).position(|j| j.a.0 == i && j.b.is_none());
+            if let Some(k) = joint {
+                self.world.remove_joint(k);
+            }
+            self.trees.hinged.remove(&id);
+            self.trees.hinged_pivots.remove(&id);
+            self.trees.hinged_strength.remove(&id);
+        }
+    }
+
+    /// Whether hinged stem `id`'s hinge wood is overloaded: fibre stress
+    /// `|M|/W + |F|/A` over the remaining section measured at the sever,
+    /// against its break stress. `M` is the moment about the hinge axis the
+    /// hinge connection must react — the overturning moment of the stem's
+    /// weight about the hinge line (the joint's reaction moment: as the
+    /// notch closes and the tree leans further, the weight levers against
+    /// the fibres through exactly this moment, butt-face contact or not);
+    /// `F` is the hinge joint's reaction force.
+    fn hinge_overloaded(&self, id: EntityId, idx: usize, area: f64, wmod: f64, sig: f64) -> bool {
+        let Some(&(pivot_root, across_root)) = self.trees.hinged_pivots.get(&id) else {
+            return false;
+        };
+        let s = &self.world.bodies[idx].structure;
+        let (pos, turn) = (s.position[0], s.orientation[0]);
+        let (total, centre_root) = if self.compound_cache_fresh(id) {
+            let cache = &self.solids.compound_cache[&id];
+            (cache.total_mass, cache.centre_root)
+        } else {
+            let pieces = super::solids::compound_pieces(&self.solids, id);
+            match super::solids::compound_mass(&self.solids, id, &pieces) {
+                Some((t, c, _)) => (t, c),
+                None => return false,
+            }
+        };
+        let axis = turn * across_root;
+        let pivot_world = pos + turn * (pivot_root - centre_root);
+        let gravity = self
+            .world
+            .planet
+            .as_ref()
+            .map_or(DVec3::ZERO, |p| p.acceleration(pos));
+        let m_over = (pos - pivot_world).cross(gravity * total).dot(axis);
+        let joint_force = (self.world.joints().iter())
+            .find(|j| j.a.0 == idx && j.b.is_none())
+            .map_or(0.0, |j| j.force().length());
+        let stress = m_over.abs() / wmod + joint_force / area;
+        stress > sig
+    }
 }
 
 /// Signed area and centroid ((u, v)) of a polygon (Green's theorem).
@@ -111,12 +193,10 @@ fn polygon_second(poly: &[DVec2], centroid: DVec2) -> (f64, f64, f64) {
         let q = poly[(i + 1) % poly.len()];
         let cross = p.x * q.y - q.x * p.y;
         suu += cross
-            * (p.y * p.y + p.y * q.y + q.y * q.y
-                - 3.0 * centroid.y * (p.y + q.y)
+            * (p.y * p.y + p.y * q.y + q.y * q.y - 3.0 * centroid.y * (p.y + q.y)
                 + 6.0 * centroid.y * centroid.y);
         svv += cross
-            * (p.x * p.x + p.x * q.x + q.x * q.x
-                - 3.0 * centroid.x * (p.x + q.x)
+            * (p.x * p.x + p.x * q.x + q.x * q.x - 3.0 * centroid.x * (p.x + q.x)
                 + 6.0 * centroid.x * centroid.x);
         suv += cross
             * (2.0 * p.x * q.y + p.x * p.y + 2.0 * q.x * p.y + q.x * q.y

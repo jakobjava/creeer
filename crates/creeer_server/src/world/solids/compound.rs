@@ -152,8 +152,7 @@ impl ServerWorld {
                     && pts.iter().any(|q| {
                         let rel = *q - com_b;
                         let along = rel.dot(up_root);
-                        (-0.4..=-0.03).contains(&along)
-                            && (rel - up_root * along).length() < 0.4
+                        (-0.4..=-0.03).contains(&along) && (rel - up_root * along).length() < 0.4
                     })
             });
             cached[bi].6 = supported;
@@ -187,14 +186,17 @@ impl ServerWorld {
         }
         let pieces = compound_pieces(&self.solids, root);
         pieces.len() == cache.pieces.len()
-            && pieces.iter().zip(&cache.pieces).all(|((pid, _, _), (cid, rev, _, _, _, _, _))| {
-                *pid == *cid
-                    && self
-                        .solids
-                        .bodies
-                        .get(pid)
-                        .is_some_and(|s| s.revision == *rev)
-            })
+            && pieces
+                .iter()
+                .zip(&cache.pieces)
+                .all(|((pid, _, _), (cid, rev, _, _, _, _, _))| {
+                    *pid == *cid
+                        && self
+                            .solids
+                            .bodies
+                            .get(pid)
+                            .is_some_and(|s| s.revision == *rev)
+                })
     }
 
     /// Rebuilds compound `root`'s body in place from its pieces as they now
@@ -231,16 +233,12 @@ impl ServerWorld {
         body.structure.angular_velocity[0] = spin;
         body.sleep.asleep = asleep;
         self.world.bodies[idx] = body;
-        self.solids.prev_motion.insert(
-            root,
-            (
-                self.world.bodies[idx].structure.velocity[0],
-                spin,
-            ),
-        );
+        self.solids
+            .prev_motion
+            .insert(root, (self.world.bodies[idx].structure.velocity[0], spin));
         if let Some(&(pivot, _)) = self.trees.hinged_pivots.get(&root)
-            && let Some(k) = (self.world.joints().iter())
-                .position(|j| j.a.0 == idx && j.b.is_none())
+            && let Some(k) =
+                (self.world.joints().iter()).position(|j| j.a.0 == idx && j.b.is_none())
         {
             self.world.joint_mut(k).at_a = pivot - centre;
         }
@@ -248,5 +246,4 @@ impl ServerWorld {
         self.refresh_compound_cache(root);
         true
     }
-
 }

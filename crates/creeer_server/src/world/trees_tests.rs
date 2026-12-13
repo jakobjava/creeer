@@ -3,7 +3,7 @@
 //! trunk is limbed and bucked, its mass kept; a save keeps what was done.
 
 use super::tests::world;
-use super::trees_tests_b::{laid_mass, tree_ledger};
+use super::trees_tests_d::{laid_mass, tree_ledger};
 use super::*;
 use creeer_sim::trees::{Standing, Tree};
 
@@ -175,50 +175,7 @@ fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter(
     // A spruce with a clear fall corridor to its east: the subject is the
     // notch, hinge and ledger, not a crown hung up on a neighbour (a real
     // fall onto a neighbouring trunk drapes and hangs there — measured).
-    let (mut w, ada, t, tree, east) = {
-        let mut w = super::tests::world();
-        let ada = w.avatar_of("ada");
-        super::tools_items_tests::steel_axe(&mut w, ada);
-        let forest = std::sync::Arc::clone(w.forest().expect("the packs have trees"));
-        let spawn = w.spawn();
-        let mut pool: Vec<creeer_sim::trees::Standing> = forest
-            .cells_near(spawn, 60.0)
-            .into_iter()
-            .flat_map(|c| forest.in_cell(&w.terrain, c))
-            .collect();
-        pool.sort_by(|a, b| {
-            (a.base - spawn)
-                .length()
-                .total_cmp(&(b.base - spawn).length())
-                .then(a.id.cmp(&b.id))
-        });
-        let pick = pool.iter().find(|cand| {
-            if cand.species != 0 || !(0.20..0.28).contains(&cand.dbh) {
-                return false;
-            }
-            let grown = forest.grow(cand);
-            let (east0, _) =
-                creeer_terrain::geology::deposits::tangent_frame(cand.base.normalize());
-            let (mut s, mut ok) = (0.0, true);
-            while s < grown.height {
-                let p = cand.base + east0 * s;
-                if s >= 2.0
-                    && pool
-                        .iter()
-                        .any(|u| u.id != cand.id && (u.base - p).length() < 3.0)
-                {
-                    ok = false;
-                    break;
-                }
-                s += 2.0;
-            }
-            ok
-        });
-        let t = *pick.expect("a spruce with a clear eastern fall corridor");
-        let tree = forest.grow(&t);
-        let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
-        (w, ada, t, tree, east)
-    };
+    let (mut w, ada, t, tree, east) = super::trees_tests_d::corridor_tree(false);
     let r = tree.radius(0.7);
     // The notch, from the east, half through.
     stand(&mut w, ada, &t, east, r + 0.6);

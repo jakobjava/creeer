@@ -70,14 +70,6 @@ struct SolidPieceAim {
     local_turn: creeer_math::glam::DQuat,
 }
 
-/// A decoded editable solid for aiming: its exact body, and the bounding sphere about its
-/// pose origin (m) that its local bounds lie within — the cull before its raycast.
-#[derive(Debug)]
-struct SolidAim {
-    body: creeer_sim::solid::SolidBody,
-    radius: f64,
-}
-
 /// A solid spec's cache key: its revision and spec byte length (O(1) — hashing the whole
 /// spec on every aim kept per-aim cost O(spec bytes), review finding 2). Sound because a
 /// solid's bytes for one entity only change two ways, both covered: a cut arrives as a
@@ -86,23 +78,6 @@ struct SolidAim {
 fn solid_key(sol: &SolidEntity) -> (u32, usize) {
     let total: usize = sol.spec.len() + sol.pieces.iter().map(|p| p.spec.len()).sum::<usize>();
     (sol.revision, total)
-}
-
-/// A decoded solid from its spec bytes, with the bounding sphere about its origin (m).
-fn decode_solid(spec: &[u8]) -> Option<SolidAim> {
-    let spec: creeer_sim::solid::codec::SolidSpec =
-        creeer_math::codec::Reader::new(spec).get().ok()?;
-    let body = creeer_sim::solid::SolidBody::from_spec(spec);
-    let (lo, hi) = body.bounds()?;
-    let mut radius = 0.0_f64;
-    for x in [lo.x, hi.x] {
-        for y in [lo.y, hi.y] {
-            for z in [lo.z, hi.z] {
-                radius = radius.max(DVec3::new(x, y, z).length());
-            }
-        }
-    }
-    Some(SolidAim { body, radius })
 }
 
 impl Connection {
@@ -411,7 +386,7 @@ mod strike_cmd;
 
 #[path = "aim_rays.rs"]
 mod rays;
-use rays::{member_ray, solid_ray};
+use rays::{SolidAim, decode_solid, member_ray, solid_ray};
 
 #[cfg(test)]
 #[path = "aim_tests.rs"]

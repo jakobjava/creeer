@@ -70,8 +70,7 @@ impl ServerWorld {
     pub(super) fn sever_overloaded_bonds(&mut self) {
         const OVER_TICKS: u32 = 30;
         let roots: Vec<EntityId> = {
-            let mut roots: Vec<EntityId> =
-                self.solids.bonds.iter().map(|b| b.stem).collect();
+            let mut roots: Vec<EntityId> = self.solids.bonds.iter().map(|b| b.stem).collect();
             roots.dedup();
             roots
         };
@@ -196,7 +195,9 @@ impl ServerWorld {
                 continue;
             }
             let com = centre_of(pid);
-            let e = contact_loads.entry(pid).or_insert((DVec3::ZERO, DVec3::ZERO));
+            let e = contact_loads
+                .entry(pid)
+                .or_insert((DVec3::ZERO, DVec3::ZERO));
             e.0 += force;
             e.1 += (sup.point - com).cross(force);
         }

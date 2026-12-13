@@ -2,10 +2,10 @@
 //! strength under load, and a crown cut piece by piece.
 
 use super::trees_tests::{axehand, push_stem_down, stand, strike_until, tree_is_down, wait};
-use super::trees_tests_b::{laid_mass, surface_point, tree_ledger};
 use super::trees_tests_d::{
     hands_dist, ledger_parts, print_ledger, retake_axe, stage_at, wait_for_rest,
 };
+use super::trees_tests_d::{laid_mass, surface_point, tree_ledger};
 use super::*;
 use creeer_net::message::Target;
 
@@ -127,55 +127,7 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     // A tree with a clear fall corridor to the east (no neighbour trunk within 3 m of
     // its fall line), so it lies flat instead of hanging in the stand: the subject is
     // cutting the down crown apart, not stagecraft around a hung-up tree.
-    let (mut w, ada, t, tree, east) = {
-        let mut w = super::tests::world();
-        let ada = w.avatar_of("ada");
-        super::tools_items_tests::steel_axe(&mut w, ada);
-        let forest = std::sync::Arc::clone(w.forest().expect("the packs have trees"));
-        let spawn = w.spawn();
-        let (east0, _) = creeer_terrain::geology::deposits::tangent_frame(spawn.normalize());
-        let mut pool: Vec<creeer_sim::trees::Standing> = forest
-            .cells_near(spawn, 60.0)
-            .into_iter()
-            .flat_map(|c| forest.in_cell(&w.terrain, c))
-            .collect();
-        pool.sort_by(|a, b| {
-            (a.base - spawn)
-                .length()
-                .total_cmp(&(b.base - spawn).length())
-                .then(a.id.cmp(&b.id))
-        });
-        let pick = pool.iter().find(|cand| {
-            if cand.species != 0 || !(0.20..0.28).contains(&cand.dbh) {
-                return false;
-            }
-            let grown = forest.grow(cand);
-            // Flat-ish ground along the fall line too: on a slope the landed
-            // bonded crown creeps and rolls for tens of metres when struck
-            // (measured), so no fixed staging can cut it — the subject here is
-            // cutting a down crown apart, not chasing a rolling one.
-            let (mut lo, mut hi, mut s) = (f64::INFINITY, f64::NEG_INFINITY, 0.0);
-            while s < grown.height {
-                let p = cand.base + east0 * s;
-                if s >= 2.0
-                    && pool
-                        .iter()
-                        .any(|u| u.id != cand.id && (u.base - p).length() < 3.0)
-                {
-                    return false;
-                }
-                let h = w.ground_under(p).dot(p.normalize());
-                lo = lo.min(h);
-                hi = hi.max(h);
-                s += 2.0;
-            }
-            hi - lo < 1.5
-        });
-        let t = *pick.expect("a spruce with a clear, flat fall corridor");
-        let tree = forest.grow(&t);
-        let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
-        (w, ada, t, tree, east)
-    };
+    let (mut w, ada, t, tree, east) = super::trees_tests_d::corridor_tree(true);
     let mut axe = w.carried(ada).expect("the axe in hand");
     let r = tree.radius(0.7);
     // Notch, then back cut (as in the branch test: a one-sided notch can hang in the
