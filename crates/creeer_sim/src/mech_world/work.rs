@@ -115,6 +115,7 @@ pub fn winch_rope_force(
 
 /// Computes external torques (cranks, blades, winch rope tension, cam lift, saw drag) and
 /// emits reactions, cam drop impulses, and saw cuts into `out`.
+#[allow(clippy::too_many_arguments)] // one gather needs all of the step's state
 pub(super) fn gather_work(
     parts: &mut std::collections::BTreeMap<super::types::MechId, super::types::MechPart>,
     ctx: &super::types::StepContext,

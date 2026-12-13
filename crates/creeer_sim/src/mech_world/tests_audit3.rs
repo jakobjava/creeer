@@ -276,7 +276,7 @@ fn cam_walking_slew_mints_no_energy() {
     let mgh = mass * g * lift_m;
     let dt = 1.0 / 60.0;
     let (mut peak, mut load_work, mut strike_e) = (0.0f64, 0.0f64, 0.0f64);
-    let mut advance = |theta: f64, dtheta: f64, peak: &mut f64, work: &mut f64, se: &mut f64| {
+    let advance = |theta: f64, dtheta: f64, peak: &mut f64, work: &mut f64, se: &mut f64| {
         let (_lift, p, tau, strike) = cam_step(*peak, theta, dtheta / dt, dt, lift_m, mass, g);
         *peak = p;
         *work += tau * dtheta;

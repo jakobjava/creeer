@@ -51,7 +51,7 @@ pub fn cam_phase(angle: f64) -> (f64, f64) {
 /// on adversarial walks (a forward jump sampled where dlift/dθ≈0 charged
 /// nothing for the potential gained). Over any prescribed angle path the
 /// contact segments telescope exactly: Στ·Δθ = −m·g·h·(contact Δlift).
-#[allow(clippy::too_many_arguments)] // one law's inputs, kept together
+#[allow(clippy::float_cmp)] // segment ends are either `end` itself or a boundary constant
 pub fn cam_step(
     peak: f64,
     angle: f64,
