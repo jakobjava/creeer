@@ -1,0 +1,96 @@
+//! The hot-site support geometry (G3.2 S2): a body seated on a solid in
+//! the solid's tangent frame — centre over the footprint, bottom on the
+//! top within the resting-contact band. Split from
+//! `hot_site_discover.rs` for the 400-line limit; the rule itself is
+//! stated in that file's module docs.
+
+use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_sim::items::Bulk;
+
+/// Resting-contact band (m) for the support rule: solver-settled bodies
+/// rest within millimetres; the AABB/heap approximations add centimetres.
+/// A stated measurement tolerance at the scale of the shapes modelled.
+const CONTACT_BAND_M: f64 = 0.03;
+/// Angle of repose (rad) a loose heap stands at — the same stated value
+/// `item_bodies::heap` builds bulk bodies with (0.61 rad, dry sand/gravel).
+const REPOSE_RAD: f64 = 0.61;
+
+/// A body seated on a solid, in the solid's tangent frame: the solid's
+/// projected AABB range and the body's centre/offset range in that frame
+/// (x east, y north, z radial up — `frame`'s order), all relative to the
+/// solid's centre.
+pub(super) struct Seat {
+    pub(super) solid_lo: DVec3,
+    pub(super) solid_hi: DVec3,
+    pub(super) rel_centre: DVec3,
+    /// The body's own projected range about its centre (only the bottom
+    /// offset, `lo.z`, enters the rule).
+    pub(super) lo: DVec3,
+}
+
+impl Seat {
+    /// The support rule: centre over the footprint, bottom on the top.
+    pub(super) fn seated(&self) -> bool {
+        let c = self.rel_centre;
+        let gap = (c.z + self.lo.z) - self.solid_hi.z;
+        c.x >= self.solid_lo.x
+            && c.x <= self.solid_hi.x
+            && c.y >= self.solid_lo.y
+            && c.y <= self.solid_hi.y
+            && (-CONTACT_BAND_M..=CONTACT_BAND_M).contains(&gap)
+    }
+}
+
+/// The tangent frame at `centre`: `(east, north, up)`, up radial (the
+/// planet's own plumb, as everywhere in the world).
+pub(super) fn frame(centre: DVec3) -> Option<(DVec3, DVec3, DVec3)> {
+    let up = centre.normalize();
+    if !up.is_finite() || up.length_squared() == 0.0 {
+        return None;
+    }
+    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
+    Some((east, north, up))
+}
+
+/// A local box's world corners projected on `basis`, relative to `centre`:
+/// the lo/hi range of the eight corners (an AABB of the rotated box in the
+/// tangent frame — the stated v1 shape approximation).
+pub(super) fn projected(
+    centre: DVec3,
+    turn: DQuat,
+    half: DVec3,
+    basis: (DVec3, DVec3, DVec3),
+) -> (DVec3, DVec3) {
+    let rot = DMat3::from_quat(turn);
+    let (mut lo, mut hi) = (DVec3::MAX, DVec3::MIN);
+    for sx in [-1.0, 1.0] {
+        for sy in [-1.0, 1.0] {
+            for sz in [-1.0, 1.0] {
+                let p = centre + rot * DVec3::new(sx * half.x, sy * half.y, sz * half.z);
+                let rel = p - centre;
+                let v = DVec3::new(rel.dot(basis.0), rel.dot(basis.1), rel.dot(basis.2));
+                lo = lo.min(v);
+                hi = hi.max(v);
+            }
+        }
+    }
+    (lo, hi)
+}
+
+/// Dominant constituent of a bulk by mass share (the bed material rule;
+/// shares sum to 1, so the max share is the bulk's material).
+pub(super) fn dominant(bulk: &Bulk) -> Option<&str> {
+    bulk.composition
+        .iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(name, _)| name.as_str())
+}
+
+/// A heap bulk's bounding half extents (its body is the repose cone of
+/// `item_bodies::heap`): cone radius from the volume at the repose angle.
+pub(super) fn heap_half(bulk: &Bulk) -> DVec3 {
+    let v = bulk.volume().max(0.0);
+    let tan = creeer_math::det::tan(REPOSE_RAD);
+    let r = creeer_math::det::cbrt(3.0 * v / (std::f64::consts::PI * tan));
+    DVec3::new(r, 0.5 * r * tan, r)
+}

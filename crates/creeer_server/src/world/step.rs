@@ -31,6 +31,14 @@ impl ServerWorld {
         self.surroundings.settle(&mut self.world, DT);
         drop(scope);
         self.tick += 1;
+        // Hot sites step at 10 Hz beside the tick (ADR-0016 multi-rate:
+        // every sixth 60 Hz tick, the same 0.1 s island the research
+        // budgets). Cold sites return at once (sleep rule in hot_site.rs).
+        if self.tick.is_multiple_of(6) {
+            let scope = profile::scope("hot sites");
+            self.hot_sites_step(hot_site::HOT_DT_S);
+            drop(scope);
+        }
         let scope = profile::scope("history");
         self.remember();
         drop(scope);

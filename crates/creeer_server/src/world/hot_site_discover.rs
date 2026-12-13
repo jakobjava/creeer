@@ -1,0 +1,329 @@
+//! Hot-site discovery, registry and tick stepping (G3.2 S2, ADR-0056
+//! addendum): a site is derived from matter, never declared (LAWS 7 — no
+//! "furnace" flag anywhere). The rule, stated precisely (v1):
+//!
+//! - **Containment:** a crucible candidate is an item body holding a hollow
+//!   piece (`Piece::inside` — a wall with an inside, a geometric property)
+//!   whose held items include a bulk of positive mass (the charge).
+//! - **Support:** the candidate's body is seated on a built solid: in the
+//!   solid's tangent frame (radial up at the solid's centre, the planet
+//!   frame the world itself uses), the body's centre projects inside the
+//!   solid's footprint (its world AABB projected on the tangent plane) and
+//!   its bottom rests within the contact band (hot_site_seat.rs) of
+//!   the solid's top. The band is a measurement tolerance for resting,
+//!   solver-settled bodies
+//!   and the v1 AABB shapes (a heap's cone, a piece's box), labelled as
+//!   such — geometry, not a gameplay threshold.
+//! - **Bed:** a bulk item body seated on the same solid whose dominant
+//!   constituent (by mass share) names a material row carrying reaction
+//!   data (a fuel the hearth parcel can burn). One bed and one crucible
+//!   per solid in v1 (first in entity order — `BTreeMap` order is the
+//!   world's own deterministic order); a second crucible on one hearth
+//!   waits for the shared-bed refinement (future-improvements).
+//!
+//! The registry caches the evolving parcel per site key so the gas/lump
+//! history survives between calls; matter is the truth — if a bulk's mass
+//! or temperature changes under a cached site (a player pours or feeds),
+//! the site is rebuilt from the matter (the parcel history is the stated
+//! v1 loss, like a lump's). Charges are written back (temperature, phase,
+//! heat capacity) and bed bulks (mass, temperature) every awake step, so
+//! a save holds the heated matter and sites rebuild on load from it. The
+//! hearth solid's own heat state is untouched in v1 (wall nodes are the
+//! fire step-7 refinement); the discovered airflow is 0 until an air
+//! mover is discovered (the bellows branch feeds `airflow_m3_s`).
+
+use super::hot_site::HotSite;
+use super::hot_site_seat::{Seat, dominant, frame, heap_half, projected};
+use super::*;
+use creeer_math::glam::{DQuat, DVec3};
+use creeer_net::entity::EntityId;
+use creeer_sim::heat_state::{min_thickness, surface_area};
+use creeer_sim::items::{Bulk, Form, Item, Piece};
+
+/// One discovered site's matter, cloned out of the world for building and
+/// sync checks (bulks and the crucible piece; the solid contributes its
+/// measured geometry numbers).
+pub(super) struct Discovered {
+    pub(super) crucible: EntityId,
+    pub(super) solid: EntityId,
+    pub(super) bed: EntityId,
+    pub(super) charge: Bulk,
+    pub(super) bed_bulk: Bulk,
+    pub(super) piece: Piece,
+    pub(super) bed_row: String,
+    pub(super) solid_row: String,
+    pub(super) top_area_m2: f64,
+    pub(super) solid_volume_m3: f64,
+    pub(super) surface_area_m2: f64,
+    pub(super) thickness_m: f64,
+}
+
+impl Discovered {
+    fn key(&self) -> (EntityId, EntityId, EntityId) {
+        (self.crucible, self.solid, self.bed)
+    }
+}
+
+/// A cached site and the bed row its write-back heat capacity reads.
+#[derive(Debug)]
+struct Entry {
+    crucible: EntityId,
+    solid: EntityId,
+    bed: EntityId,
+    bed_row: String,
+    site: HotSite,
+}
+
+impl Entry {
+    fn key(&self) -> (EntityId, EntityId, EntityId) {
+        (self.crucible, self.solid, self.bed)
+    }
+
+    /// Whether the matter moved under this site (a pour, a feeding, a
+    /// burning correction from outside): exact compares, because the
+    /// write-back copies these values bit for bit — any difference at all
+    /// is external matter moving, by construction.
+    #[allow(clippy::float_cmp)] // bit-exact sync compares, see above
+    fn stale(&self, d: &Discovered) -> bool {
+        d.charge.mass != self.site.charge_bulk().mass
+            || d.charge.temperature != self.site.charge_temperature_k()
+            || d.bed_bulk.mass != self.site.bed_mass_kg()
+            || d.bed_bulk.temperature != self.site.bed_temperature_k()
+    }
+}
+
+/// The world's hot sites: derived each call, cached between calls.
+#[derive(Debug, Default)]
+pub(super) struct HotSites {
+    entries: Vec<Entry>,
+}
+
+impl ServerWorld {
+    /// Whether `id` is matter of a live or currently discoverable hot site
+    /// (a crucible or its bed): such bodies are never laid as scenery
+    /// while the site lives (see `laid.rs`).
+    pub(super) fn hot_site_member(&self, id: EntityId) -> bool {
+        self.hot
+            .entries
+            .iter()
+            .any(|e| e.crucible == id || e.bed == id)
+            || self
+                .discover_hot_sites()
+                .iter()
+                .any(|d| d.crucible == id || d.bed == id)
+    }
+
+    fn pose(&self, id: EntityId) -> Option<(DVec3, DQuat)> {
+        let i = self.index(id)?;
+        let s = &self.world.bodies[i].structure;
+        Some((s.position[0], s.orientation[0]))
+    }
+
+    /// The seat of body `id` (local box `half`) on solid `sid` at `scentre`
+    /// with projected range `(slo, shi)` in `basis`.
+    fn seat_of(
+        &self,
+        id: EntityId,
+        half: DVec3,
+        scentre: DVec3,
+        slo: DVec3,
+        shi: DVec3,
+        basis: (DVec3, DVec3, DVec3),
+    ) -> Option<Seat> {
+        let (centre, turn) = self.pose(id)?;
+        let (lo, _) = projected(centre, turn, half, basis);
+        let rel = centre - scentre;
+        let rel_centre = DVec3::new(rel.dot(basis.0), rel.dot(basis.1), rel.dot(basis.2));
+        Some(Seat {
+            solid_lo: slo,
+            solid_hi: shi,
+            rel_centre,
+            lo,
+        })
+    }
+
+    /// Discovers hot sites from the matter now (see the module docs).
+    fn discover_hot_sites(&self) -> Vec<Discovered> {
+        let Some(densities) = self.items.densities.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (sid, solid) in &self.solids.bodies {
+            if densities.material(&solid.material).is_none() {
+                continue;
+            }
+            let Some((scentre, sturn)) = self.pose(*sid) else {
+                continue;
+            };
+            let Some(basis) = frame(scentre) else {
+                continue;
+            };
+            let Some((blo, bhi)) = solid.bounds() else {
+                continue;
+            };
+            let shalf = (bhi - blo) * 0.5;
+            let scentre_local = (blo + bhi) * 0.5;
+            let (slo, shi) = {
+                // Project the solid's own corners about its body centre,
+                // then shift by the bounds centre's offset in the frame.
+                let (lo, hi) = projected(scentre, sturn, shalf, basis);
+                let off = sturn * scentre_local;
+                let o = DVec3::new(off.dot(basis.0), off.dot(basis.1), off.dot(basis.2));
+                (lo + o, hi + o)
+            };
+            let top_area = (shi.x - slo.x) * (shi.y - slo.y);
+            let volume = (shi.x - slo.x) * (shi.y - slo.y) * (shi.z - slo.z);
+            let surface = surface_area(solid);
+            let thickness = min_thickness(solid);
+            if !(top_area > 0.0 && volume > 0.0 && surface > 0.0 && thickness > 0.0) {
+                continue;
+            }
+            // Bed: first seated fuel bulk in entity order.
+            let mut bed_found: Option<(EntityId, Bulk, String)> = None;
+            for (bid, item) in &self.items.bodies {
+                let Item::Bulk(b) = item else { continue };
+                let Some(name) = dominant(b) else { continue };
+                let Some(row) = densities.material(name) else {
+                    continue;
+                };
+                if row.reaction.is_none() || b.mass <= 0.0 {
+                    continue;
+                }
+                let Some(seat) = self.seat_of(*bid, heap_half(b), scentre, slo, shi, basis) else {
+                    continue;
+                };
+                if seat.seated() {
+                    bed_found = Some((*bid, b.clone(), name.to_owned()));
+                    break;
+                }
+            }
+            // Crucible: first seated hollow piece holding a bulk charge.
+            let mut crucible_found: Option<(EntityId, Piece, Bulk)> = None;
+            for (cid, item) in &self.items.bodies {
+                let Item::Piece(p, inside) = item else {
+                    continue;
+                };
+                if p.inside().is_none() || densities.material(&p.material).is_none() {
+                    continue;
+                }
+                let Some(charge) = inside.iter().find_map(|i| match i {
+                    Item::Bulk(b) if b.mass > 0.0 => Some(b.clone()),
+                    _ => None,
+                }) else {
+                    continue;
+                };
+                let Form::Block { size } = p.form else {
+                    continue;
+                };
+                let Some(seat) = self.seat_of(*cid, size * 0.5, scentre, slo, shi, basis) else {
+                    continue;
+                };
+                if seat.seated() {
+                    crucible_found = Some((*cid, p.clone(), charge));
+                    break;
+                }
+            }
+            if let (Some((bed, bed_bulk, bed_row)), Some((crucible, piece, charge))) =
+                (bed_found, crucible_found)
+            {
+                out.push(Discovered {
+                    crucible,
+                    solid: *sid,
+                    bed,
+                    charge,
+                    bed_bulk,
+                    piece,
+                    bed_row,
+                    solid_row: solid.material.clone(),
+                    top_area_m2: top_area,
+                    solid_volume_m3: volume,
+                    surface_area_m2: surface,
+                    thickness_m: thickness,
+                });
+            }
+        }
+        out
+    }
+
+    /// One 10 Hz hot-site step beside the tick (ADR-0016's schedule): sync
+    /// the registry to the discovered matter, step each awake site, write
+    /// the heated matter back. Asleep sites write nothing (bit-identical).
+    pub(super) fn hot_sites_step(&mut self, dt: f64) {
+        let discs = self.discover_hot_sites();
+        let Some(densities) = self.items.densities.as_ref() else {
+            return;
+        };
+        let table = densities.materials();
+        self.hot
+            .entries
+            .retain(|e| discs.iter().any(|d| d.key() == e.key()));
+        for d in &discs {
+            match self.hot.entries.iter().position(|e| e.key() == d.key()) {
+                Some(i) => {
+                    if self.hot.entries[i].stale(d)
+                        && let Some(site) =
+                            super::hot_site_build::build_hot_site(d, densities, table)
+                    {
+                        self.hot.entries[i].site = site;
+                        self.hot.entries[i].bed_row = d.bed_row.clone();
+                    }
+                }
+                None => {
+                    if let Some(site) = super::hot_site_build::build_hot_site(d, densities, table) {
+                        self.hot.entries.push(Entry {
+                            crucible: d.crucible,
+                            solid: d.solid,
+                            bed: d.bed,
+                            bed_row: d.bed_row.clone(),
+                            site,
+                        });
+                    }
+                }
+            }
+        }
+        // Step, collecting write-backs first (the items borrow then ends
+        // before the world items are mutated below).
+        struct Done {
+            crucible: EntityId,
+            bed: EntityId,
+            charge: Bulk,
+            bed_mass: f64,
+            bed_temp: f64,
+            bed_row: String,
+        }
+        let mut done: Vec<Done> = Vec::new();
+        for e in &mut self.hot.entries {
+            let out = e.site.step(dt, table);
+            if !out.asleep {
+                done.push(Done {
+                    crucible: e.crucible,
+                    bed: e.bed,
+                    charge: e.site.charge_bulk().clone(),
+                    bed_mass: e.site.bed_mass_kg(),
+                    bed_temp: e.site.bed_temperature_k(),
+                    bed_row: e.bed_row.clone(),
+                });
+            }
+        }
+        for w in done {
+            if let Some(Item::Piece(_, inside)) = self.items.bodies.get_mut(&w.crucible)
+                && let Some(Item::Bulk(b)) = inside.iter_mut().find(|i| matches!(i, Item::Bulk(_)))
+            {
+                b.temperature = w.charge.temperature;
+                b.specific_heat = w.charge.specific_heat;
+                b.phase_fraction_solid = w.charge.phase_fraction_solid;
+            }
+            if let Some(Item::Bulk(b)) = self.items.bodies.get_mut(&w.bed)
+                && let Some(row) = densities.material(&w.bed_row)
+            {
+                b.mass = w.bed_mass;
+                b.temperature = w.bed_temp;
+                b.specific_heat = row.specific_heat.at(w.bed_temp);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "hot_site_discover_tests.rs"]
+mod tests;

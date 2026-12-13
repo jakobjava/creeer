@@ -103,6 +103,10 @@ pub struct ServerWorld {
     /// A creative (or test) server: its players may drop crates, frames and machines and dig
     /// and fill anywhere within 500 m ([`REACH`]); on others, only what they reach (G1.4d).
     pub creative: bool,
+    /// Its hot sites (G3.2 S2, `hot_site.rs`): crucible charges heating in
+    /// built hearths, derived from the matter and stepped at 10 Hz beside
+    /// the tick. Derived state only — a save holds the matter it reads.
+    hot: hot_site_discover::HotSites,
 }
 
 impl ServerWorld {
@@ -283,6 +287,10 @@ mod grip_told;
 mod grip_told_tests;
 mod hands;
 mod holes;
+mod hot_site;
+mod hot_site_build;
+mod hot_site_discover;
+mod hot_site_seat;
 pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
