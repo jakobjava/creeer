@@ -246,7 +246,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_four_tools_are_catalogue_tools_with_their_models() {
+    fn the_catalogue_tools_are_catalogue_tools_with_their_models() {
         let data = Data::base();
         let tools = Recipe::all(&data).expect("tools");
         let models = Entry::all(&data).expect("models");
@@ -256,7 +256,10 @@ mod tests {
             problems(&tools, &models, None)
         );
         let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["pickaxe", "shovel", "axe", "bow_saw"]);
+        // The first four keep their indices (play scenes name them by index);
+        // the G3 hand-work rows append after them (16 rows in all).
+        assert_eq!(names[..4], ["pickaxe", "shovel", "axe", "bow_saw"]);
+        assert_eq!(names.len(), 16, "{names:?}");
         // The 5 lb pick mattock's head.
         let pick = &tools[0];
         assert!((pick.head - 5.0 * 0.453_592_37).abs() < 0.01);
@@ -355,25 +358,34 @@ mod tests {
                 .expect("head")
                 .clone()
         };
-        // Pick: no edge; its point working end states its tip radius, and its
-        // thinnest size is that point's diameter.
-        let pick = head_of(&tools[0]);
-        assert!(pick.edge.is_none());
-        assert!(matches!(
-            pick.working,
-            Some(crate::items::WorkingEnd::Point { tip }) if (tip - tools[0].tip).abs() < 1e-12
-        ));
-        assert!((pick.form.extents()[2] - 2.0 * tools[0].tip).abs() < 1e-12);
-        // Axe: the wedge edge at its ground radius.
-        let axe = head_of(&tools[2]);
-        let edge = axe.edge.expect("edge");
-        assert!((edge.radius - tools[2].tip).abs() < 1e-12);
-        // Saw: teeth at their kerf.
-        let saw = head_of(&tools[3]);
-        assert!(matches!(
-            saw.working,
-            Some(crate::items::WorkingEnd::Toothed { kerf, .. }) if (kerf - 0.0022).abs() < 1e-12
-        ));
+        // Every recipe builds the working end its row states: a pick's blunt
+        // face at its tip diameter, an axe's wedge edge, a saw's teeth.
+        for tool in &tools {
+            let head = head_of(tool);
+            let stated = match (tool.edge, tool.teeth) {
+                (Some((deg, len)), None) => head.edge.is_some_and(|e| {
+                    (e.angle - deg.to_radians()).abs() < 1e-12
+                        && (e.length - len).abs() < 1e-12
+                        && (e.radius - tool.tip.max(1e-5)).abs() < 1e-12
+                }),
+                (None, Some((kerf, pitch, length))) => matches!(
+                    head.working,
+                    Some(crate::items::WorkingEnd::Toothed { kerf: k, pitch: p, length: l, tip })
+                    if k == kerf && p == pitch && l == length && tip == tool.tip
+                ),
+                (None, None) => {
+                    matches!(
+                        head.working,
+                        Some(crate::items::WorkingEnd::Point { tip }) if tip == tool.tip
+                    ) && matches!(
+                        head.form,
+                        crate::items::Form::Block { size } if size.z == 2.0 * tool.tip
+                    )
+                }
+                (Some(_), Some(_)) => false,
+            };
+            assert!(stated, "{}: working end", tool.name);
+        }
         let mut bad = tools[2].clone();
         bad.head_material = "unobtainium".into();
         assert!(bad.item(&densities).is_err());

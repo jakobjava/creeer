@@ -56,7 +56,7 @@ fn a_player_takes_a_tool_in_hand_and_is_seen_with_it() {
     w.apply(&Command::Drop, Some(ada)).expect("put down");
     assert_eq!(held(&w), None);
     assert!(w.index(axe).is_some(), "the axe lies in the world");
-    // No such tool; not a player.
-    assert!(w.apply(&Command::HandTool { tool: 4 }, Some(ada)).is_err());
+    // No such tool (indices 0-15 are the catalogue rows); not a player.
+    assert!(w.apply(&Command::HandTool { tool: 16 }, Some(ada)).is_err());
     assert!(w.apply(&Command::HandTool { tool: 0 }, None).is_err());
 }
