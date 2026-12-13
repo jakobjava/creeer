@@ -88,11 +88,8 @@ fn a_pure_pool_freezes_and_thaws_back_to_its_temperature() {
     // fraction off the curve: monotone 0 to 1, half solid at the melting
     // point 1084.6 °C = 1357.75 K (enthalpy midpoint ≈ that temperature to
     // within the spread).
-    let drop = pool.enthalpy_j(&t).unwrap() - 1.0 * creeer_thermal::Enthalpy::new(
-        &copper.specific_heat,
-        copper.melting,
-    )
-    .at(1200.0);
+    let drop = pool.enthalpy_j(&t).unwrap()
+        - 1.0 * creeer_thermal::Enthalpy::new(&copper.specific_heat, copper.melting).at(1200.0);
     let steps = 40;
     let per = drop / f64::from(steps);
     let mut prev = 0.0;
@@ -108,7 +105,8 @@ fn a_pure_pool_freezes_and_thaws_back_to_its_temperature() {
         prev = f;
     }
     assert_eq!(
-        prev, 1.0,
+        prev,
+        1.0,
         "fully solid at 1200 K (T={}, stored phase {})",
         pool.temperature_k(),
         pool.fraction_solid()

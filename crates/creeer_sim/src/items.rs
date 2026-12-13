@@ -173,8 +173,7 @@ impl Bulk {
             specific_heat: material.specific_heat.at(temperature_k),
             grain: 0.0,
             bulk_density: material.density,
-            phase_fraction_solid: enthalpy
-                .fraction_solid(enthalpy.at(temperature_k)),
+            phase_fraction_solid: enthalpy.fraction_solid(enthalpy.at(temperature_k)),
         }
     }
 

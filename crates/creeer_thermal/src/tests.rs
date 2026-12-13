@@ -360,12 +360,11 @@ fn linear_island_one_solve() {
 /// enthalpy through it; a material that never melts stays solid.
 #[test]
 fn fraction_solid_is_linear_through_the_melting_interval() {
-    let melting =
-        creeer_materials::Melting {
-            solidus: 1103.15,
-            liquidus: 1273.15,
-            latent_heat: 170_000.0,
-        };
+    let melting = creeer_materials::Melting {
+        solidus: 1103.15,
+        liquidus: 1273.15,
+        latent_heat: 170_000.0,
+    };
     let h = Enthalpy::new(&const_cp_curve(385.0), Some(melting));
     let (lo, hi) = h.melting().expect("it melts");
     assert_eq!(h.fraction_solid(h.at(lo - 50.0)), 1.0);
