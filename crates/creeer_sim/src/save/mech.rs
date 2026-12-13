@@ -6,8 +6,11 @@
 //! `Blades` kind trails its rotor geometry (sail, float, or pocket count/volume/
 //! spill): older rotors were all sails and read as such.
 
+#[path = "mech_rotor.rs"]
+mod rotor;
+
 use super::SaveError;
-use crate::mech_world::{BeltLink, ElemKey, ElemState, MechKind, MechPart, MountHost, RotorGeom};
+use crate::mech_world::{BeltLink, ElemKey, ElemState, MechKind, MechPart, MountHost};
 use creeer_math::codec::{DecodeError, Reader, Writer};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Flow, Grip};
@@ -73,20 +76,7 @@ fn put_kind(w: &mut Writer, kind: &MechKind) {
             w.f64(length);
             w.f64(chord);
             w.f64(pitch);
-            match rotor {
-                RotorGeom::Sail => w.u8(0),
-                RotorGeom::Float => w.u8(1),
-                RotorGeom::Pocket {
-                    pockets,
-                    pocket_volume,
-                    spill_angle,
-                } => {
-                    w.u8(2);
-                    w.u16(pockets);
-                    w.f64(pocket_volume);
-                    w.f64(spill_angle);
-                }
-            }
+            rotor::put(w, rotor);
         }
         MechKind::Winch { radius, max_rope } => {
             w.u8(5);
@@ -132,21 +122,7 @@ fn get_kind(r: &mut Reader<'_>, version: u32) -> Result<MechKind, DecodeError> {
             let length = r.finite()?;
             let chord = r.finite()?;
             let pitch = r.finite()?;
-            // Rotor geometry trails from version 27; older rotors were sails.
-            let rotor = if version >= 27 {
-                match r.u8()? {
-                    0 => RotorGeom::Sail,
-                    1 => RotorGeom::Float,
-                    2 => RotorGeom::Pocket {
-                        pockets: r.u16()?,
-                        pocket_volume: r.finite()?,
-                        spill_angle: r.finite()?,
-                    },
-                    _ => return Err(r.error("unknown rotor geometry")),
-                }
-            } else {
-                RotorGeom::Sail
-            };
+            let rotor = rotor::get(r, version)?;
             MechKind::Blades {
                 count,
                 length,
