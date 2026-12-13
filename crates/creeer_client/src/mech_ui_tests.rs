@@ -17,6 +17,9 @@ fn clicking_a_wheel_sector_does_not_use_the_tool() {
         placer.click(&camera, &c),
         "a wheel-open click is handled by the wheel, not the crosshair"
     );
-    assert!(placer.queue.is_empty(), "no mech command from a wheel click");
+    assert!(
+        placer.queue.is_empty(),
+        "no mech command from a wheel click"
+    );
     assert!(!placer.left_held, "a wheel click does not hold the button");
 }

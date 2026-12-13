@@ -35,7 +35,11 @@ fn each_tick_comes_at_its_moment_within_its_frame() {
 fn catch_up_cap_defers_ticks_instead_of_dropping_them() {
     let tick = 1.0 / 60.0;
     let (to_each, after, next) = frame_ticks(3.0 * tick, 0.0);
-    assert_eq!(to_each.len(), 3, "the three owed ticks are due: {to_each:?}");
+    assert_eq!(
+        to_each.len(),
+        3,
+        "the three owed ticks are due: {to_each:?}"
+    );
     assert!(
         to_each.iter().all(|t| t.is_finite() && *t >= 0.0),
         "no negative step: {to_each:?}"
@@ -44,7 +48,11 @@ fn catch_up_cap_defers_ticks_instead_of_dropping_them() {
     // And the debt stays bounded: a quarter second owed plus a quarter second
     // of new frame is half a second of ticks, never more.
     let (many, _, _) = frame_ticks(10.0, 1.0);
-    assert!(many.len() <= 31, "bounded debt, not unbounded: {}", many.len());
+    assert!(
+        many.len() <= 31,
+        "bounded debt, not unbounded: {}",
+        many.len()
+    );
 }
 
 /// M1 (audit-client): when the server end goes away the client says so and stops
@@ -54,11 +62,14 @@ fn a_closed_connection_is_told_and_stops_sending_inputs() {
     use super::PlanetSession;
     let (mut session, _terrain) = PlanetSession::singleplayer(false).expect("a game");
     let zero = (DVec3::ZERO, false, DVec3::ZERO);
-    for _ in 0..1200 {
-        session.update(1.0 / 60.0, zero);
-        if session.connection.status() == &Status::Joined {
-            break;
-        }
+    let joined = std::time::Instant::now();
+    while session.connection.status() != &Status::Joined {
+        assert!(
+            joined.elapsed() < std::time::Duration::from_secs(15),
+            "never joined"
+        );
+        session.update(0.01, zero);
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(session.connection.status(), &Status::Joined, "joined first");
     // The hosted server thread stops: its end of the memory link goes away.

@@ -43,6 +43,7 @@ impl ProfilerWindow {
 
     /// The GPU pass times taken in so far (name, smoothed ms): what the GPU
     /// section shows once the planet frame feeds them (m7).
+    #[cfg(test)]
     pub fn gpu(&self) -> &[(&'static str, f32)] {
         &self.gpu
     }

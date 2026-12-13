@@ -80,16 +80,6 @@ impl Running {
         }
     }
 
-    /// Writes the settings file (if the environment names a place for it).
-    pub(super) fn save_settings(&mut self) {
-        self.screen.dirty = false;
-        let _ = crate::settings::GameSettings::save_when_dirty(
-            &self.game,
-            true,
-            self.game_file.as_deref(),
-        );
-    }
-
     /// The window was asked to close (m6): settings changed in the still-open
     /// menu are saved before the app exits.
     pub(super) fn window_closing(&mut self) {

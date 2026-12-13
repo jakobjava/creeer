@@ -237,7 +237,10 @@ pub(crate) fn zoom_clamped(value: f64, factor: f64, min: f64, max: f64) -> f64 {
 /// A follow offset zoomed by `factor`: its length clamped to the fly bounds,
 /// its direction kept; a spent (zero/non-finite) offset returns at the
 /// nearest length along +X rather than vanishing.
-pub(crate) fn zoom_offset(offset: creeer_math::glam::DVec3, factor: f64) -> creeer_math::glam::DVec3 {
+pub(crate) fn zoom_offset(
+    offset: creeer_math::glam::DVec3,
+    factor: f64,
+) -> creeer_math::glam::DVec3 {
     use creeer_math::glam::DVec3;
     let next = offset * factor;
     let len = next.length();
@@ -252,7 +255,9 @@ pub(crate) fn zoom_offset(offset: creeer_math::glam::DVec3, factor: f64) -> cree
 
 #[cfg(test)]
 mod zoom_tests {
-    use super::{FOLLOW_MAX, FOLLOW_MIN, MAP_MAX_DISTANCE, MAP_MIN_DISTANCE, zoom_clamped, zoom_offset};
+    use super::{
+        FOLLOW_MAX, FOLLOW_MIN, MAP_MAX_DISTANCE, MAP_MIN_DISTANCE, zoom_clamped, zoom_offset,
+    };
     use creeer_math::glam::DVec3;
 
     /// m8 (audit-client): extreme scroll both ways stays finite and in range.
@@ -260,12 +265,22 @@ mod zoom_tests {
     fn map_zoom_stays_finite_and_in_range() {
         let mut distance = 3.0e7;
         for _ in 0..100 {
-            distance = zoom_clamped(distance, 0.8_f64.powi(-100), MAP_MIN_DISTANCE, MAP_MAX_DISTANCE);
+            distance = zoom_clamped(
+                distance,
+                0.8_f64.powi(-100),
+                MAP_MIN_DISTANCE,
+                MAP_MAX_DISTANCE,
+            );
             assert!(distance.is_finite());
             assert!((MAP_MIN_DISTANCE..=MAP_MAX_DISTANCE).contains(&distance));
         }
         for _ in 0..100 {
-            distance = zoom_clamped(distance, 0.8_f64.powi(100), MAP_MIN_DISTANCE, MAP_MAX_DISTANCE);
+            distance = zoom_clamped(
+                distance,
+                0.8_f64.powi(100),
+                MAP_MIN_DISTANCE,
+                MAP_MAX_DISTANCE,
+            );
             assert!(distance.is_finite());
             assert!((MAP_MIN_DISTANCE..=MAP_MAX_DISTANCE).contains(&distance));
         }

@@ -142,8 +142,7 @@ impl PlanetSession {
         }
         self.disconnected.is_some()
     }
-    /// Client ticks due in `dt` (s): catch-up defers past the cap (m1); a gone
-    /// connection steps nothing and sends no Inputs (M1).
+    /// Client ticks due in `dt` (s): catch-up defers (m1); gone = nothing steps (M1).
     pub fn update(&mut self, dt: f64, (walk, jump, thrust): (DVec3, bool, DVec3)) {
         if self.note_disconnect() {
             return;
@@ -153,7 +152,7 @@ impl PlanetSession {
         let mut deferred = false;
         for (k, to) in to_each.iter().enumerate() {
             if k > 0 && started.elapsed() > Duration::from_millis(33) {
-                behind = deferred_behind(to_each, k, after);
+                behind = deferred_behind(&to_each, k, after);
                 deferred = true;
                 break;
             }
@@ -172,7 +171,9 @@ impl PlanetSession {
 
     /// Asks the world for something (nothing, once the connection is gone).
     pub fn command(&mut self, command: Command) {
-        let _ = self.disconnected.is_none().then(|| self.connection.command(command));
+        if self.disconnected.is_none() {
+            self.connection.command(command);
+        }
     }
 
     /// Asks for a terrain edit.
@@ -375,8 +376,7 @@ fn fallen_bones(id: EntityId, pelvis: (DVec3, DQuat), c: &Connection) -> Option<
     Some(bones::fallen_bones(&at?))
 }
 
-/// A frame of `dt` seconds, `behind` after the last tick: time to each due tick, the time
-/// after the last, and progress to the next. Deferred ticks (`behind` past a tick) are due at once (m1).
+/// Ticks due in `dt` given `behind`: to each, after, towards next; deferred ticks due at once (m1).
 fn frame_ticks(behind: f64, dt: f64) -> (Vec<f64>, f64, f64) {
     let tick = 1.0 / f64::from(TICK_RATE);
     let mut left = dt.clamp(0.0, 0.25);

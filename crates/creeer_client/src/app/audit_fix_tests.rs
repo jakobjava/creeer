@@ -13,9 +13,18 @@ use creeer_math::glam::DVec3;
 #[test]
 fn clicking_a_wheel_sector_does_not_use_the_tool() {
     assert!(wheel_blocks(Action::Use, true), "no strike/dig/brake");
-    assert!(wheel_blocks(Action::Look, true), "no look-capture click either");
-    assert!(!wheel_blocks(Action::Use, false), "closed wheel: normal use");
-    assert!(!wheel_blocks(Action::Forward, true), "other keys unaffected");
+    assert!(
+        wheel_blocks(Action::Look, true),
+        "no look-capture click either"
+    );
+    assert!(
+        !wheel_blocks(Action::Use, false),
+        "closed wheel: normal use"
+    );
+    assert!(
+        !wheel_blocks(Action::Forward, true),
+        "other keys unaffected"
+    );
 }
 
 /// M2 (audit-client): focus loss (via `release_keys`, the one path) lets go
@@ -36,10 +45,10 @@ fn focus_loss_releases_the_crank_the_swing_and_shift() {
     assert!(!view.mech.left_held, "the crank button let go");
     assert_eq!(view.mech.active_crank, None, "no crank left turning");
     assert!(
-        view.mech.queue.iter().any(|c| matches!(
-            c,
-            Command::Mech(MechCommand::Crank { crank: 0, dir: 0 })
-        )),
+        view.mech
+            .queue
+            .iter()
+            .any(|c| matches!(c, Command::Mech(MechCommand::Crank { crank: 0, dir: 0 }))),
         "the crank stop is queued: {:?}",
         view.mech.queue
     );
@@ -59,7 +68,10 @@ fn wheel_input_is_ignored_while_the_menu_is_open() {
     if wheel_allowed(false) {
         fly.scroll(1.0);
     }
-    assert!((fly.speed - before * 1.25).abs() < 1e-12, "menu shut: it zooms");
+    assert!(
+        (fly.speed - before * 1.25).abs() < 1e-12,
+        "menu shut: it zooms"
+    );
 }
 
 /// m3 (audit-client): a menu-widget click while rebinding cancels the rebind
@@ -70,7 +82,10 @@ fn clicking_a_menu_button_cancels_rebinding_instead_of_binding_it() {
     let mut screen = crate::menu::Screen::default();
     screen.rebinding = Some(Action::Forward);
     let before: Vec<_> = game.bindings.of(Action::Forward).to_vec();
-    assert!(rebind_click_cancels(true, true, true), "consumed press cancels");
+    assert!(
+        rebind_click_cancels(true, true, true),
+        "consumed press cancels"
+    );
     screen.rebinding = None;
     assert_eq!(
         before.as_slice(),
@@ -82,7 +97,10 @@ fn clicking_a_menu_button_cancels_rebinding_instead_of_binding_it() {
         !rebind_click_cancels(true, true, false),
         "a press on nothing still binds (mouse buttons included)"
     );
-    assert!(!rebind_click_cancels(true, false, true), "releases never cancel");
+    assert!(
+        !rebind_click_cancels(true, false, true),
+        "releases never cancel"
+    );
 }
 
 /// m4 (audit-client): planet/system frames step none of the demo benches;
@@ -129,10 +147,10 @@ fn toggling_to_fly_stops_the_crank() {
     assert_eq!(view.mech.active_crank, None, "the crank is stopped");
     assert!(!view.mech.left_held, "the button is let go");
     assert!(
-        view.mech.queue.iter().any(|c| matches!(
-            c,
-            Command::Mech(MechCommand::Crank { crank: 0, dir: 0 })
-        )),
+        view.mech
+            .queue
+            .iter()
+            .any(|c| matches!(c, Command::Mech(MechCommand::Crank { crank: 0, dir: 0 }))),
         "Crank{{0,0}} queued: {:?}",
         view.mech.queue
     );

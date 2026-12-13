@@ -49,13 +49,9 @@ impl Running {
         // fly-mode sandbox dig included); the button never even goes held.
         if wheel_blocks(
             action,
-            self.planet
-                .as_ref()
-                .is_some_and(|p| p.mech.wheel.open),
+            self.planet.as_ref().is_some_and(|p| p.mech.wheel.open),
         ) {
-            if !pressed
-                && let Some(planet) = &mut self.planet
-            {
+            if !pressed && let Some(planet) = &mut self.planet {
                 planet.mech.left_held = false;
                 planet.swing_held = false;
             }

@@ -254,12 +254,7 @@ fn joined_view() -> PlanetView {
 }
 
 fn at_bench(view: &mut PlanetView) {
-    let centre = view
-        .session
-        .connection
-        .avatar()
-        .expect("avatar")
-        .position;
+    let centre = view.session.connection.avatar().expect("avatar").position;
     view.bench.top = Some(top());
     view.bench.body = Some(EntityId(3));
     view.bench.fade = 1.0;

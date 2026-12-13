@@ -35,7 +35,10 @@ pub(crate) fn game_screen(
     // (Not over the menu, as the rest of the HUD: the legend's window was drawn over the dimmed
     // world and beside the menu, G2.11 Q.)
     if screen.menu.is_none() {
-        if let Some(scale) = planet.stress.heatmap_when(planet.session.inspection_available()) {
+        if let Some(scale) = planet
+            .stress
+            .heatmap_when(planet.session.inspection_available())
+        {
             legend(ctx, &scale);
         }
         crate::stress_view::hud(ctx, camera, seen, tick);

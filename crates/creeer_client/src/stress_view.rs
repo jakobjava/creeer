@@ -318,7 +318,9 @@ mod tests {
             "the scale on a creative server, as before"
         );
         let mut snapshot = crate::physics_sandbox::PhysicsSnapshot::default();
-        snapshot.beams.push((DVec3::ZERO, DVec3::X, 0.1, 0.0, false));
+        snapshot
+            .beams
+            .push((DVec3::ZERO, DVec3::X, 0.1, 0.0, false));
         view.leave_out_when(&mut snapshot, false);
         assert_eq!(snapshot.beams.len(), 1, "members survive in survival");
         view.leave_out_when(&mut snapshot, true);

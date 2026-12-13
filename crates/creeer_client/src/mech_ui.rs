@@ -64,7 +64,7 @@ pub struct MechPlacer {
     pub winch_radius: f64,
     pub hammer_mass: f64,
     pub saw_radius: f64,
-    pub(crate)     pending: Option<u32>,
+    pub(crate) pending: Option<u32>,
     pub(crate) active_crank: Option<(u32, i8)>,
     pub(crate) queue: Vec<Command>,
     pub(crate) meshes: crate::mech_meshes::MechMeshes,
