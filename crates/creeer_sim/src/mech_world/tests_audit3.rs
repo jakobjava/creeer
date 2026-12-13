@@ -105,12 +105,11 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     // Bodies are re-placed each tick from the parts' current poses: the
     // hooked load hangs taut (0.05 m stretch) below the drum, the timber
     // sits in the saw's reach. Run until every effect is witnessed live.
-    let (mut n_react, mut n_saw, mut n_strike) = (0usize, 0usize, 0usize);
-    for _ in 0..600 {
+    let bodies = |mw: &MechWorld| {
         let drum = mw.part(winch).unwrap().world_pos;
         let rope = mw.part(winch).unwrap().rope_out;
         let saw_pos = mw.part(saw).unwrap().world_pos;
-        c.bodies = vec![
+        vec![
             BodyProbe {
                 entity: 99,
                 node: 0,
@@ -129,7 +128,11 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
                 radius: 0.12,
                 is_timber: true,
             },
-        ];
+        ]
+    };
+    let (mut n_react, mut n_saw, mut n_strike) = (0usize, 0usize, 0usize);
+    for _ in 0..600 {
+        c.bodies = bodies(&mw);
         let out = mw.step(&c, poses_up);
         n_react += out.reactions.iter().filter(|r| r.entity == 99).count();
         n_saw += out.saw_hits.len();
@@ -155,29 +158,7 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     let poses_parked = |_: u32, _: u32| None::<HostPose>;
     let (mut p_react, mut p_saw, mut p_strike) = (0usize, 0usize, 0usize);
     for _ in 0..120 {
-        let drum = mw.part(winch).unwrap().world_pos;
-        let rope = mw.part(winch).unwrap().rope_out;
-        let saw_pos = mw.part(saw).unwrap().world_pos;
-        c.bodies = vec![
-            BodyProbe {
-                entity: 99,
-                node: 0,
-                position: drum + DVec3::new(0.0, -(rope + 0.05), 0.0),
-                velocity: DVec3::ZERO,
-                mass: 50.0,
-                radius: 0.2,
-                is_timber: false,
-            },
-            BodyProbe {
-                entity: 55,
-                node: 0,
-                position: saw_pos + DVec3::new(0.25, 0.0, 0.0),
-                velocity: DVec3::ZERO,
-                mass: 10.0,
-                radius: 0.12,
-                is_timber: true,
-            },
-        ];
+        c.bodies = bodies(&mw);
         let out = mw.step(&c, poses_parked);
         p_react += out.reactions.len();
         p_saw += out.saw_hits.len();
@@ -301,6 +282,47 @@ fn cam_walking_slew_mints_no_energy() {
         load_work + strike_e <= 0.01 * mgh,
         "walking minted energy: load work {load_work:.3} J + strikes {strike_e:.3} J \
          (m·g·h = {mgh:.2} J)"
+    );
+}
+
+/// Round-1 item 5 sequel (round-2 item 1): the reviewer's wrap-crossing
+/// cycle `[+0.5, −0.5, +0.45, −0.5, +0.05]` rad at slew ≤0.5 rad/tick. The
+/// backward wrap-crossing tick kept a stale peak (0.0187 while lift fell
+/// to 0.0048), and the next forward tick struck it: +0.572 J/cycle. Peak
+/// must follow the end lift down on every backward contact tick, so each
+/// cycle returns to θ=0 with peak 0 and nets ~0.
+#[test]
+fn cam_wrap_crossing_cycle_mints_no_energy() {
+    const TAU: f64 = std::f64::consts::TAU;
+    let (lift_m, mass, g) = (0.35, 12.0, 9.806_65);
+    let mgh = mass * g * lift_m;
+    let dt = 1.0 / 60.0;
+    let cycle = [
+        (0.0, 0.5),
+        (0.5, -0.5),
+        (0.0, 0.45),
+        (0.45, -0.5),
+        (TAU - 0.05, 0.05),
+    ];
+    let (mut peak, mut load_work, mut strike_e) = (0.0f64, 0.0f64, 0.0f64);
+    for _ in 0..20 {
+        for &(theta, dtheta) in &cycle {
+            let (_l, p, tau, strike) = cam_step(peak, theta, dtheta / dt, dt, lift_m, mass, g);
+            peak = p;
+            load_work += tau * dtheta;
+            if let Some((energy, _)) = strike {
+                strike_e += energy;
+            }
+        }
+        assert!(
+            peak.abs() < 1e-12,
+            "peak {peak} not returned to 0 at θ=0 after cycle"
+        );
+    }
+    assert!(
+        load_work + strike_e <= 0.01 * mgh,
+        "wrap-crossing cycles minted energy: load {load_work:.3} J + strikes \
+         {strike_e:.3} J over 20 cycles (m·g·h = {mgh:.2} J)"
     );
 }
 
