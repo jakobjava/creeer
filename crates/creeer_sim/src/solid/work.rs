@@ -91,9 +91,6 @@ mod tests4;
 #[path = "work_tests5.rs"]
 mod tests5;
 
-/// Bark thickness shaved in a local peel pass (m).
-pub const BARK_PEEL_DEPTH: f64 = 0.004;
-
 /// One contact on one solid (ARCHITECTURE §2 steps 3–4): size the cut from
 /// the workpiece's law and the contact, apply it to the solid's cells, and
 /// charge the head its Archard wear (the former server-side formula,

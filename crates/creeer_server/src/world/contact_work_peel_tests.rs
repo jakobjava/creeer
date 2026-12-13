@@ -54,7 +54,7 @@ fn peeled_strip_material_matches_the_stem_species() {
     // `add_body` may lift the stem clear of the ground: strike from where
     // the body actually lies.
     let pos = w.world.bodies[w.index(id).unwrap()].structure.position[0];
-    // A steel spud face (20 mm tip radius, as the pack row) driven
+    // A steel spud face (20 mm tip radius, as the pack row) pushed along
     // tangentially along the stem: mostly along the grain, banking into
     // the bark side it meets.
     let spud = super::locked_head::LockedHead {

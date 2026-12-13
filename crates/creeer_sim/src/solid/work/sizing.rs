@@ -5,7 +5,6 @@
 //! decide, with numbers from the workpiece's `MatterLaw` and the pair friction
 //! the caller resolved into the contact.
 
-use super::BARK_PEEL_DEPTH;
 use super::VecFallback;
 use super::calibration::*;
 use super::patch::*;
@@ -151,7 +150,39 @@ pub(super) fn plan(
         ));
     }
 
-    // 4. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.
+    // 4. Tangential work on bark lifts it (spud push, drawknife pull,
+    // grazing edge): the grazing seam `|aim · normal| < 0.42`, for a wedge
+    // edge and a blunt face alike — what travels along the surface pays
+    // the cambium shear, whatever profile travels. Depth is the workpiece
+    // law's bark thickness (the species' own layer, pack data), never a
+    // fixed depth; a law stating none never peels here and the contact
+    // falls through to the ordinary rules below (a square blunt blow
+    // still only bruises at the wedge gate).
+    if hit.surface == FaceSurface::Bark
+        && aim.dot(hit.normal).abs() < 0.42
+        && let Some(thickness) = law.bark_thickness
+        && thickness > 0.0
+        && thickness.is_finite()
+    {
+        // Patch radius from the working face's width (an edge's length, a
+        // blunt face's diameter), bounded as the former wedge peel's was.
+        let width = match c.profile {
+            ContactProfile::Wedge(w) => w.length,
+            ContactProfile::Blunt { tip_radius } => 2.0 * tip_radius,
+            ContactProfile::Toothed { .. } | ContactProfile::Auger { .. } => 0.0,
+        };
+        let radius = (width * 1.6).clamp(0.10, 0.28);
+        return Ok((
+            super::WorkKind::Peel,
+            SolidCut::Peel {
+                point: hit.point,
+                radius,
+                depth: thickness,
+            },
+        ));
+    }
+
+    // 5. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.
     let ContactProfile::Wedge(wedge) = c.profile else {
         return Err("it only bruised the bark: nothing sharp");
     };
@@ -173,18 +204,6 @@ pub(super) fn plan(
         .is_some_and(|g| aim.dot(g).abs() > 0.75 && hit.normal.dot(g).abs() > 0.75);
     let cleave_orientation = grain_align > 0.72 || end_grain_strike;
 
-    // Grazing on bark peels it, in every orientation (`|aim · normal| < 0.42`).
-    if hit.surface == FaceSurface::Bark && aim.dot(hit.normal).abs() < 0.42 {
-        let radius = (wedge.length * 1.6).clamp(0.10, 0.28);
-        return Ok((
-            super::WorkKind::Peel,
-            SolidCut::Peel {
-                point: hit.point,
-                radius,
-                depth: BARK_PEEL_DEPTH,
-            },
-        ));
-    }
     // Glance-off on fresh surfaces, every orientation: the blade skates
     // when tanθ > μ + bite/m_r. Inside a notch the walls guide the wedge.
     if fresh {

@@ -246,7 +246,9 @@ impl ServerWorld {
                     removed_mass * 1000.0
                 )
             }));
-        } else if removed_mass > 1e-4 {
+        } else if removed_mass > 0.0 {
+            // Any removal lays its matter whole, however small: the solid
+            // has lost the volume either way (LAWS 3).
             self.lay_bulk(
                 &material_name,
                 density,
@@ -320,22 +322,32 @@ impl ServerWorld {
         );
     }
 
-    /// Lays a real mass-conserving bark strip peeled from wood at `at`.
-    pub(super) fn lay_bark_strip(&mut self, _wood: &str, mass: f64, at: DVec3) {
-        let bast_name = "spruce_bast";
-        let rho = self
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.of(bast_name))
-            .unwrap_or(450.0);
-        let vol = (mass / rho).max(1e-5);
+    /// Lays a real mass-conserving bark strip peeled from wood `wood` at
+    /// `at`: the stem species' own bast (the wood row's `bark_material`),
+    /// sized so the strip's mass is the removed mass whole — no clamped
+    /// length inventing or destroying matter. A wood whose row states no
+    /// bast lays its removed mass as bulk chips instead, never another
+    /// species' bark.
+    pub(super) fn lay_bark_strip(&mut self, wood: &str, mass: f64, at: DVec3) {
+        if !(mass > 0.0) {
+            return;
+        }
+        let bast = self.items.densities.as_ref().and_then(|d| {
+            let bast = d.material(wood)?.bark_material.as_deref()?;
+            Some((bast.to_owned(), d.of(bast)?))
+        });
+        let Some((bast_name, rho)) = bast else {
+            if let Some(rho) = self.items.densities.as_ref().and_then(|d| d.of(wood)) {
+                self.lay_wood_chips(wood, rho, mass, at);
+            }
+            return;
+        };
         let width = 0.07;
         let thick = creeer_sim::making::BARK;
-        let length = (vol / (width * thick)).clamp(0.25, 1.10);
+        let length = mass / rho / (width * thick);
         let strip = Item::Piece(
             Piece::solid(
-                bast_name,
+                &bast_name,
                 rho,
                 Form::Block {
                     size: DVec3::new(length, width, thick),

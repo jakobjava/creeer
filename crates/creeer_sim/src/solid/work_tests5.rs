@@ -217,7 +217,7 @@ fn a_square_blunt_blow_on_bark_only_bruises() {
 
 #[test]
 fn zero_energy_peels_nothing() {
-    // The zero-energy pin on the law-driven peel: no energy, no peel, in
+    // The zero-energy pin on the law-set peel: no energy, no peel, in
     // either bark law and either peeling profile — and a wood whose law
     // states no bark thickness (seasoned spruce) never peels at all: the
     // grazing contact falls through to the ordinary rules.
