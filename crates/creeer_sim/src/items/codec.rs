@@ -188,9 +188,16 @@ impl Decode for Item {
                 };
                 // Save 27: the trailing solid fraction (older saves have
                 // none: all solid). Protocol readers run at the latest
-                // version and always read it.
-                if r.version() >= crate::save::VERSION {
-                    bulk.phase_fraction_solid = r.finite()?.clamp(0.0, 1.0);
+                // version and always read it. The gate is the literal 27
+                // (the `spec_codec` >= 26 precedent), never the live
+                // VERSION const: a future bump to 28 must still read the
+                // field in v27 saves.
+                if r.version() >= 27 {
+                    let phase = r.finite()?;
+                    if !(0.0..=1.0).contains(&phase) {
+                        return Err(r.error("phase fraction out of range"));
+                    }
+                    bulk.phase_fraction_solid = phase;
                 }
                 Self::Bulk(bulk)
             }

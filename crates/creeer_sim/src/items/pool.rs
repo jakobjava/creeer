@@ -7,16 +7,20 @@
 //! fraction that curve implies, and enthalpy-exact temperature changes.
 //!
 //! The alloy curve (v1): each constituent's specific-heat curve mass-weights
-//! into one curve, and the melting interval mass-weights likewise over the
-//! constituents that melt. A pool of one named material therefore carries
-//! exactly that row's melting (copper sharp at its melting point, the
-//! reference bronze wide over its interval); a pool mixed from pure rows
-//! gets the weighted interval — a sharp-ish melt at the weighted
-//! temperature, where the real alloy freezes over a wide mush. The wide
-//! alloy interval from composition is the casting step's curve data (S6);
-//! until then melting a bronze pool means starting it from the bronze row
-//! itself. No constituent is named here: any composition whose names are
-//! material rows (shipped or invented) forms a pool.
+//! into one curve, the solidus/liquidus temperatures mass-weight over the
+//! constituents that melt, and the latent heat mass-weights over all of
+//! them (never renormalised — that would invent fusion energy). A pool of
+//! one named material therefore carries exactly that row's melting (copper
+//! sharp at its melting point, the reference bronze wide over its
+//! interval); a pool mixed from pure rows gets the weighted interval — a
+//! sharp-ish melt at the weighted temperature, where the real alloy
+//! freezes over a wide mush. That mixed-row interval is a deliberate v1
+//! simplification, accepted for deferral to S6 (the lead's decision, fix
+//! round 1): the wide alloy interval from composition (a bronze Sn%
+//! curve) is the casting step's curve data, and until it lands melting a
+//! bronze pool means starting it from the bronze row itself. No
+//! constituent is named here: any composition whose names are material
+//! rows (shipped or invented) forms a pool.
 
 use super::Bulk;
 use creeer_materials::{Curve, Material, MaterialTable, Melting};
@@ -51,6 +55,11 @@ impl LiquidPool {
         temperature_k: f64,
         table: &MaterialTable,
     ) -> Option<Self> {
+        // Negative (or non-finite) constituent matter is no pool at all,
+        // whatever the total: the composition shares must stay fractions.
+        if elements.iter().any(|(_, kg)| !kg.is_finite() || *kg < 0.0) {
+            return None;
+        }
         let mass: f64 = elements.iter().map(|(_, kg)| kg).sum();
         if mass <= 0.0 {
             return None;
@@ -182,25 +191,29 @@ impl LiquidPool {
     /// cannot be built; the bulks have still merged (heat-capacity weighted,
     /// as any bulks merge) in that case.
     pub fn merge(&mut self, other: &LiquidPool, table: &MaterialTable) -> Option<()> {
-        let before = (self.enthalpy_j(table)?, other.enthalpy_j(table)?);
+        // Capture both enthalpies first (each on its own curve), then merge
+        // unconditionally: a pool with no buildable curve still pours and
+        // mixes; only the enthalpy-exact landing is skipped.
+        let before = (self.enthalpy_j(table), other.enthalpy_j(table));
         self.bulk.merge(&other.bulk);
+        let (Some(first), Some(second)) = before else {
+            return None;
+        };
         let alloy = self.alloy_enthalpy(table)?;
-        let temperature = temperature_at_enthalpy(
-            &alloy,
-            (before.0 + before.1) / self.bulk.mass,
-            self.bulk.temperature,
-        );
+        let temperature =
+            temperature_at_enthalpy(&alloy, (first + second) / self.bulk.mass, self.bulk.temperature);
         Self::set_on(&mut self.bulk, &alloy, temperature);
         Some(())
     }
 
     /// Books a temperature on a bulk from an alloy curve: the temperature
-    /// itself, the curve's capacity there as its specific heat (the melting
-    /// slope included while melting, the sensible heat elsewhere), and the
-    /// solid fraction the curve implies there.
+    /// itself, the curve's *sensible* specific heat there as the bulk's
+    /// specific heat (the one meaning that field has everywhere — latent
+    /// heat lives in the curve and the phase fraction, never in it), and
+    /// the solid fraction the curve implies there.
     fn set_on(bulk: &mut Bulk, alloy: &Enthalpy, temperature_k: f64) {
         bulk.temperature = temperature_k;
-        bulk.specific_heat = alloy.capacity(temperature_k);
+        bulk.specific_heat = alloy.sensible_specific_heat(temperature_k);
         bulk.phase_fraction_solid = alloy.fraction_solid(alloy.at(temperature_k));
     }
 }
@@ -249,10 +262,11 @@ fn temperature_at_enthalpy(alloy: &Enthalpy, specific_enthalpy: f64, guess: f64)
 }
 
 /// The alloy curve of mass-weighted rows: the specific heats
-/// mass-weight point by point over the union of their breakpoints, and the
-/// melting (solidus, liquidus, latent heat) mass-weights over the rows that
-/// melt, renormalised to their share. Rows that never melt contribute their
-/// sensible heat only.
+/// mass-weight point by point over the union of their breakpoints; the
+/// solidus/liquidus temperatures mass-weight over the rows that melt,
+/// renormalised to their share; the latent heat mass-weights over *all*
+/// rows (a never-melting row contributes 0) — renormalising it would
+/// invent fusion energy per kg of alloy (LAWS 3).
 fn alloy_enthalpy_of(rows: &[(f64, &Material)]) -> Enthalpy {
     let mut breaks: Vec<f64> = rows
         .iter()
@@ -291,7 +305,10 @@ fn alloy_enthalpy_of(rows: &[(f64, &Material)]) -> Enthalpy {
             Melting {
                 solidus: mean(|m| m.solidus),
                 liquidus: mean(|m| m.liquidus),
-                latent_heat: mean(|m| m.latent_heat),
+                latent_heat: rows
+                    .iter()
+                    .map(|(share, row)| share * row.melting.map_or(0.0, |m| m.latent_heat))
+                    .sum(),
             }
         })
     };

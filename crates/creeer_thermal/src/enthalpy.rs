@@ -109,6 +109,14 @@ impl Enthalpy {
         self.specific_heat(t) + latent
     }
 
+    /// The sensible specific heat at `t` (J/(kg·K)): the heat capacity
+    /// without the melting slope. A bulk's stored `specific_heat` means this
+    /// and only this (as `Bulk::of` stores it); the latent heat of melting
+    /// lives in the enthalpy curve and the phase fraction, never there.
+    pub fn sensible_specific_heat(&self, t: f64) -> f64 {
+        self.specific_heat(t)
+    }
+
     /// [`Self::at`] and [`Self::capacity`] at once, from one search of the breakpoints.
     pub fn state(&self, t: f64) -> (f64, f64) {
         let p = &self.points;

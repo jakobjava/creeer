@@ -389,3 +389,20 @@ fn fraction_solid_is_linear_through_the_melting_interval() {
 fn const_cp_curve(cp: f64) -> creeer_materials::Curve {
     creeer_materials::Curve::constant(cp)
 }
+
+/// The sensible specific heat excludes the melting slope (G3.2 S1 fix
+/// round): at mid-interval the capacity carries the latent heat over the
+/// interval's width (170 kJ/kg over 170 K = 1000 J/(kg·K) here), the
+/// sensible heat does not.
+#[test]
+fn sensible_specific_heat_excludes_the_melting_slope() {
+    let melting = creeer_materials::Melting {
+        solidus: 1103.15,
+        liquidus: 1273.15,
+        latent_heat: 170_000.0,
+    };
+    let h = Enthalpy::new(&const_cp_curve(385.0), Some(melting));
+    assert_eq!(h.sensible_specific_heat(2000.0), 385.0);
+    assert_eq!(h.sensible_specific_heat(1188.15), 385.0);
+    assert!((h.capacity(1188.15) - 1385.0).abs() < 1e-9);
+}

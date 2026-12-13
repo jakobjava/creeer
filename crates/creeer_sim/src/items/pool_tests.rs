@@ -128,6 +128,10 @@ fn a_made_up_alloy_forms_a_pool_off_the_pure_rows() {
     // No shipped row is this mixture: 90 % copper row + 10 % tin row by mass.
     // (Zinc has species but no engineering row — no specific-heat curve to
     // weight — so the made-up alloy here is copper/tin; see AGENT_REPORT.)
+    // The sharp share-weighted melt asserted below is the deliberate v1
+    // simplification (lead decision, fix round 1): a bronze Sn% curve from
+    // data is S6's inheritance, recorded in docs/future-improvements.md —
+    // not a silent deviation, and not claimed as the real Cu–Sn interval.
     let t = table();
     let mut pool = LiquidPool::from_element_masses(
         &[
@@ -250,4 +254,158 @@ fn bytes_written_without_the_field_read_all_solid() {
     // At version 27 those bytes are short: refused, not misread.
     let mut r = Reader::versioned(&bytes, crate::save::VERSION);
     assert!(r.get::<Item>().is_err());
+}
+
+// --- Fix round 1 (REVIEW.md blockers/minors) ---
+
+#[test]
+fn merging_with_an_unresolvable_pool_still_merges() {
+    let t = table();
+    let mut a = LiquidPool::new(row(&t, "copper_c11000"), 1.0, 1500.0);
+    // A species-named constituent: no material row resolves it, so no alloy
+    // curve can be built — but pouring must still pour.
+    let b = LiquidPool::from_bulk(Bulk {
+        mass: 0.5,
+        composition: vec![("Cu2O(cr)".to_owned(), 1.0)],
+        temperature: 900.0,
+        specific_heat: 500.0,
+        grain: 0.0,
+        bulk_density: 6000.0,
+        phase_fraction_solid: 1.0,
+    });
+    assert!(a.merge(&b, &t).is_none(), "no curve: None, after merging");
+    assert!((a.mass() - 1.5).abs() < 1e-15, "mass merged: {}", a.mass());
+    let elems = a.elements_kg();
+    assert!(elems.iter().any(|(n, _)| n == "copper_c11000"));
+    assert!(elems.iter().any(|(n, _)| n == "Cu2O(cr)"));
+}
+
+#[test]
+fn alloy_latent_is_not_renormalised_over_melting_rows() {
+    let t = table();
+    // 50 % copper (latent 205 kJ/kg) + 50 % spruce (never melts): the alloy's
+    // latent heat per kg of alloy is 102.5 kJ/kg, not 205 (LAWS 3).
+    let pool = LiquidPool::from_element_masses(
+        &[
+            ("copper_c11000".to_owned(), 0.5),
+            ("spruce_c24".to_owned(), 0.5),
+        ],
+        1400.0,
+        &t,
+    )
+    .expect("both rows resolve");
+    let alloy = pool.alloy_enthalpy(&t).unwrap();
+    let (lo, hi) = alloy.melting().unwrap();
+    let sensible = 0.5 * row(&t, "copper_c11000").specific_heat.integral(lo, hi)
+        + 0.5 * row(&t, "spruce_c24").specific_heat.integral(lo, hi);
+    let latent = alloy.at(hi) - alloy.at(lo) - sensible;
+    assert!(rel(latent, 102_500.0) < 1e-9, "alloy latent {latent}");
+    // A pure copper pool is unchanged at 205 kJ/kg.
+    let pure = LiquidPool::new(row(&t, "copper_c11000"), 1.0, 1500.0);
+    let alloy = pure.alloy_enthalpy(&t).unwrap();
+    let (lo, hi) = alloy.melting().unwrap();
+    let latent = alloy.at(hi) - alloy.at(lo)
+        - row(&t, "copper_c11000").specific_heat.integral(lo, hi);
+    assert!(rel(latent, 205_000.0) < 1e-9, "pure latent {latent}");
+}
+
+#[test]
+fn bulk_specific_heat_is_the_sensible_heat_only() {
+    let t = table();
+    let copper = row(&t, "copper_c11000");
+    let mushy_t = 1357.75; // pure copper's melting point, mid-spread
+    let mut pool = LiquidPool::new(copper, 1.0, 1500.0);
+    pool.set_temperature_k(&t, mushy_t).unwrap();
+    let f = pool.fraction_solid();
+    assert!((0.4..0.6).contains(&f), "mushy copper: {f}");
+    // (a) The bulk's specific heat is the row's sensible heat at T, exactly
+    // as Bulk::of stores it — the latent slope lives in the curve/phase.
+    let of = Bulk::of(copper, 1.0, mushy_t);
+    assert!(
+        (pool.bulk().specific_heat - of.specific_heat).abs() < 1e-9 * of.specific_heat,
+        "pool cp {} vs Bulk::of cp {}",
+        pool.bulk().specific_heat,
+        of.specific_heat
+    );
+    // (b) An ordinary bulk merge with an equal-mass sensible bulk then lands
+    // on the sensible-capacity-weighted temperature, not pinned to mushy.
+    let cold = Bulk::of(copper, 1.0, 1000.0);
+    let want = (of.specific_heat * mushy_t + cold.specific_heat * 1000.0)
+        / (of.specific_heat + cold.specific_heat);
+    let mut mushy = pool.into_bulk();
+    mushy.merge(&cold);
+    assert!(
+        rel(mushy.temperature, want) < 1e-12,
+        "merged T {} vs sensible-weighted {want}",
+        mushy.temperature
+    );
+}
+
+#[test]
+fn element_masses_reject_a_negative_constituent() {
+    let t = table();
+    // Positive total (1.0 kg) but one constituent is negative matter: refused.
+    let pool = LiquidPool::from_element_masses(
+        &[
+            ("copper_c11000".to_owned(), 1.5),
+            ("tin_white".to_owned(), -0.5),
+        ],
+        800.0,
+        &t,
+    );
+    assert!(pool.is_none());
+}
+
+#[test]
+fn an_out_of_range_phase_is_a_decode_error() {
+    for phase in [1.5, -0.25] {
+        let mut w = Writer::new();
+        w.u8(1);
+        w.f64(1.0);
+        w.varint(1);
+        w.bytes_with_length(b"quartz");
+        w.f64(1.0);
+        w.f64(288.15);
+        w.f64(830.0);
+        w.f64(0.0005);
+        w.f64(1600.0);
+        w.f64(phase);
+        let bytes = w.finish();
+        let mut r = Reader::versioned(&bytes, 27);
+        assert!(r.get::<Item>().is_err(), "phase {phase} must refuse");
+    }
+}
+
+#[test]
+fn the_phase_field_is_gated_at_literal_version_27() {
+    // Bytes WITH the trailing field, read at the literal version 27 (not via
+    // the save::VERSION const): the phase is kept. (At VERSION = 27 this
+    // passes already — the pin bites at the next version bump, when a
+    // const-relative gate would silently skip the field in v27 saves.)
+    let mut w = Writer::new();
+    w.u8(1);
+    w.f64(2.5);
+    w.varint(1);
+    w.bytes_with_length(b"quartz");
+    w.f64(0.9);
+    w.f64(288.15);
+    w.f64(830.0);
+    w.f64(0.0005);
+    w.f64(1600.0);
+    w.f64(0.37);
+    let bytes = w.finish();
+    let mut r = Reader::versioned(&bytes, 27);
+    let Item::Bulk(b) = r.get::<Item>().unwrap() else {
+        panic!("a bulk");
+    };
+    r.end().unwrap();
+    assert_eq!(b.phase_fraction_solid, 0.37);
+    // The same field written by today's encoder, read at literal 26, is not
+    // consumed (the pre-27 layout ends at bulk_density).
+    let mut r = Reader::versioned(&bytes, 26);
+    let Item::Bulk(b) = r.get::<Item>().unwrap() else {
+        panic!("a bulk");
+    };
+    assert_eq!(b.phase_fraction_solid, 1.0);
+    assert!(r.end().is_err(), "the v27 field is left unread at version 26");
 }
