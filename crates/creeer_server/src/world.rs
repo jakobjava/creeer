@@ -311,6 +311,7 @@ mod mech;
 mod mech_cam_tests;
 #[cfg(test)]
 mod mech_powered_tests;
+mod mech_samples;
 mod mech_saw;
 #[cfg(test)]
 mod mech_saw_tests;

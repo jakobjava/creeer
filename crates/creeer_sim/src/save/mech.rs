@@ -6,14 +6,17 @@
 //! `Blades` kind trails its rotor geometry (sail, float, or pocket count/volume/
 //! spill): older rotors were all sails and read as such.
 
+#[path = "mech_codes.rs"]
+mod codes;
 #[path = "mech_rotor.rs"]
 mod rotor;
+
+use codes::{flow_code, flow_from, grip_code, grip_from};
 
 use super::SaveError;
 use crate::mech_world::{BeltLink, ElemKey, ElemState, MechKind, MechPart, MountHost};
 use creeer_math::codec::{DecodeError, Reader, Writer};
 use creeer_math::glam::DVec3;
-use creeer_mech::{Flow, Grip};
 
 /// The mechanical world of a save, as [`crate::mech_world::MechWorld::snapshot`] gives it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -238,44 +241,6 @@ fn get_part(r: &mut Reader<'_>, version: u32) -> Result<MechPart, DecodeError> {
         tension,
         cam_lift,
     })
-}
-
-fn grip_code(g: Grip) -> u8 {
-    match g {
-        Grip::Stuck => 0,
-        Grip::Slipping(1) => 1,
-        Grip::Slipping(_) => 2,
-        Grip::Meshed(1) => 3,
-        Grip::Meshed(_) => 4,
-        Grip::Free => 5,
-    }
-}
-
-fn grip_from(code: u8) -> Grip {
-    match code {
-        1 => Grip::Slipping(1),
-        2 => Grip::Slipping(-1),
-        3 => Grip::Meshed(1),
-        4 => Grip::Meshed(-1),
-        5 => Grip::Free,
-        _ => Grip::Stuck,
-    }
-}
-
-fn flow_code(f: Flow) -> u8 {
-    match f {
-        Flow::Forward => 0,
-        Flow::Backward => 1,
-        Flow::Neutral => 2,
-    }
-}
-
-fn flow_from(code: u8) -> Flow {
-    match code {
-        1 => Flow::Backward,
-        2 => Flow::Neutral,
-        _ => Flow::Forward,
-    }
 }
 
 /// The mech section's bytes.
