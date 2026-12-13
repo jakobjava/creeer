@@ -2,13 +2,15 @@
 //! -> tick -> write-back against real world matter (a fired-clay slab
 //! solid, a hollow crucible piece holding a bronze bulk, a charcoal bulk
 //! bed — all seated by dropping them and letting them settle, as placed
-//! matter does).
+//! matter does). `stage` is the shared staging for the fix-round tests
+//! (`hot_site_fix_tests.rs`).
 
 use super::super::hot_site_seat::Seat;
 use super::super::item_bodies::body_of;
 use super::super::solids::body_for_solid;
 use super::super::tests::world;
 use super::*;
+use creeer_sim::items::kit::Densities;
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::{FaceSurface, SolidBody, shapes};
 
@@ -34,11 +36,15 @@ fn seated_rule_centre_over_top_within_the_band() {
     assert!(!seat(DVec3::new(0.0, 0.0, 0.03), -0.03).seated());
 }
 
-/// A fired-clay slab solid, a seated crucible with a cold bronze charge
-/// and a hot charcoal bed on it: after the world steps, the site is
-/// discovered and the charge has gained heat through the wall book.
-#[test]
-fn seated_matter_forms_a_site_and_the_charge_heats() {
+/// One staged world: slab solid, crucible item and bed bulk seated on it
+/// and settled 60 ticks (several 10 Hz hot passes included).
+pub(super) struct Staged {
+    pub(super) solid_id: EntityId,
+    pub(super) crucible_id: EntityId,
+    pub(super) bed_id: EntityId,
+}
+
+pub(super) fn stage(crucible_item: Item, bed: Bulk) -> (ServerWorld, Staged) {
     let mut w = world();
     let spawn = w.spawn();
     let up = spawn.normalize();
@@ -84,10 +90,38 @@ fn seated_matter_forms_a_site_and_the_charge_heats() {
     let (blo, bhi) = w.solids.bodies[&solid_id].bounds().expect("slab bounds");
     let top_centre = spos + sturn * DVec3::new(0.5 * (blo.x + bhi.x), bhi.y, 0.5 * (blo.z + bhi.z));
     let up2 = spos.normalize();
-    let densities = w.items.densities.as_ref().expect("packs load").clone();
-    let bronze = densities.material("bronze_sn10_cast").expect("bronze row");
-    let charcoal = densities.material("charcoal_wood").expect("charcoal row");
-    // The crucible: a hollow fired-clay cube holding a cold bronze charge.
+    let densities = w.items.densities.clone();
+    let crucible_body = body_of(&crucible_item, top_centre + up2 * 0.05, densities.as_ref());
+    let crucible_id = w.add_unlifted(crucible_body);
+    w.items.bodies.insert(crucible_id, crucible_item);
+    let bed_item = Item::Bulk(bed);
+    let bed_body = body_of(
+        &bed_item,
+        top_centre + east * 0.15 + up2 * 0.08,
+        densities.as_ref(),
+    );
+    let bed_id = w.add_unlifted(bed_body);
+    w.items.bodies.insert(bed_id, bed_item);
+    for _ in 0..60 {
+        w.step();
+    }
+    (
+        w,
+        Staged {
+            solid_id,
+            crucible_id,
+            bed_id,
+        },
+    )
+}
+
+/// Rows for staging bulks/pieces (the core tests' precedent).
+pub(super) fn densities() -> Densities {
+    Densities::from_data(&creeer_data::Data::base()).expect("packs load")
+}
+
+/// A hollow fired-clay cube crucible (0.06 m, 5 mm wall) holding `inside`.
+pub(super) fn crucible(inside: Vec<Item>) -> Item {
     let mut piece = Piece::solid(
         "fired_clay",
         1900.0,
@@ -96,35 +130,34 @@ fn seated_matter_forms_a_site_and_the_charge_heats() {
         },
     );
     piece.wall = 0.005;
-    let crucible_item = Item::Piece(piece, vec![Item::Bulk(Bulk::of(bronze, 0.05, 293.15))]);
-    let crucible_body = body_of(&crucible_item, top_centre + up2 * 0.05, Some(&densities));
-    let crucible_id = w.add_unlifted(crucible_body);
-    w.items.bodies.insert(crucible_id, crucible_item);
-    // The bed: a hot charcoal bulk heap beside the crucible on the slab.
+    Item::Piece(piece, inside)
+}
+
+/// A fired-clay slab solid, a seated crucible with a cold bronze charge
+/// and a hot charcoal bed on it: after the world steps, the site is
+/// discovered and the charge has gained heat through the wall book.
+#[test]
+fn seated_matter_forms_a_site_and_the_charge_heats() {
+    let d = densities();
+    let bronze = d.material("bronze_sn10_cast").expect("bronze row");
+    let charcoal = d.material("charcoal_wood").expect("charcoal row");
     let mut bed = Bulk::of(charcoal, 0.2, 950.0);
     bed.grain = 0.03;
-    let bed_item = Item::Bulk(bed);
-    let bed_body = body_of(
-        &bed_item,
-        top_centre + east * 0.15 + up2 * 0.08,
-        Some(&densities),
+    let (mut w, staged) = stage(
+        crucible(vec![Item::Bulk(Bulk::of(bronze, 0.05, 293.15))]),
+        bed,
     );
-    let bed_id = w.add_unlifted(bed_body);
-    w.items.bodies.insert(bed_id, bed_item);
-    for _ in 0..60 {
-        w.step();
-    }
     assert_eq!(
         w.hot.entries.len(),
         1,
         "seated crucible + charge + bed on a solid forms one site"
     );
-    assert_eq!(w.hot.entries[0].crucible, crucible_id);
-    assert_eq!(w.hot.entries[0].solid, solid_id);
-    assert_eq!(w.hot.entries[0].bed, bed_id);
+    assert_eq!(w.hot.entries[0].crucible, staged.crucible_id);
+    assert_eq!(w.hot.entries[0].solid, staged.solid_id);
+    assert_eq!(w.hot.entries[0].bed, staged.bed_id);
     // Six more seconds beside the tick (airflow 0: no mover discovered):
     // the stored bed heat must reach the charge through the exchange.
-    let charge_temp = |w: &ServerWorld| match &w.items.bodies[&crucible_id] {
+    let charge_temp = |w: &ServerWorld| match &w.items.bodies[&staged.crucible_id] {
         Item::Piece(_, inside) => match &inside[0] {
             Item::Bulk(b) => b.temperature,
             other => panic!("charge bulk expected, got {other:?}"),

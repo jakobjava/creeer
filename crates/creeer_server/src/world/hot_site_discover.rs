@@ -96,6 +96,11 @@ impl Entry {
 #[derive(Debug, Default)]
 pub(super) struct HotSites {
     entries: Vec<Entry>,
+    /// Test-only discovery counter (fix round 1, item 1): incremented by
+    /// every `discover_hot_sites` run so tests can prove the per-tick
+    /// path runs none. No production behaviour reads it.
+    #[cfg(test)]
+    discoveries: std::cell::Cell<u64>,
 }
 
 impl ServerWorld {
@@ -144,6 +149,8 @@ impl ServerWorld {
 
     /// Discovers hot sites from the matter now (see the module docs).
     fn discover_hot_sites(&self) -> Vec<Discovered> {
+        #[cfg(test)]
+        self.hot.discoveries.set(self.hot.discoveries.get() + 1);
         let Some(densities) = self.items.densities.as_ref() else {
             return Vec::new();
         };
@@ -324,6 +331,9 @@ impl ServerWorld {
     }
 }
 
+#[cfg(test)]
+#[path = "hot_site_fix_tests.rs"]
+mod fix_tests;
 #[cfg(test)]
 #[path = "hot_site_discover_tests.rs"]
 mod tests;
