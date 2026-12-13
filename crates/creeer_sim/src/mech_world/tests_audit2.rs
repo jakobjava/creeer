@@ -153,7 +153,7 @@ fn distant_machine_uses_local_gravity() {
 
 /// A gear chain of `n` world axles in one island (12T/12T at 0.24 m centres),
 /// cranked at its head, stepped to steady state.
-fn gear_chain(n: usize) -> (MechWorld, MechId) {
+pub(super) fn gear_chain(n: usize) -> (MechWorld, MechId) {
     let mut mw = MechWorld::new();
     let mut first = None;
     for i in 0..n {
