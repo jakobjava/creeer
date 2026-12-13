@@ -70,12 +70,12 @@ fn write_v10_fixture() {
     std::fs::write(path, items_scene().to_bytes()).unwrap();
 }
 
-/// An `ITEM` section whose one body is a `Piece` nested `depth` levels deep (each level
-/// holds the next in its `inside` list), built byte by byte from the outside in: tag, a
-/// minimal piece (about 36 bytes), and a count of one -- about 38 bytes a level. The
-/// innermost piece holds nothing. Built without ever building the nested `Item` value,
-/// so making the bytes cannot itself recurse.
-fn nested_items_section(depth: usize) -> Vec<u8> {
+/// The bytes of one `Item::Piece` nested `depth` levels deep (each level holds the next
+/// in its `inside` list), built byte by byte from the outside in: tag, a minimal piece
+/// (about 36 bytes), and a count of one -- about 38 bytes a level. The innermost piece
+/// holds nothing. Built without ever building the nested `Item` value, so making the
+/// bytes cannot itself recurse. Wrapped in an `ITEM` section by `nested_items_section`.
+fn nested_item_bytes(depth: usize) -> Vec<u8> {
     let piece = Piece::solid("x", 1.0, Form::Ball { radius: 1.0 });
     let mut pw = Writer::new();
     pw.put(&piece);
@@ -89,6 +89,11 @@ fn nested_items_section(depth: usize) -> Vec<u8> {
     item.push(0);
     item.extend_from_slice(&piece_bytes);
     item.push(0);
+    item
+}
+
+fn nested_items_section(depth: usize) -> Vec<u8> {
+    let item = nested_item_bytes(depth);
     let mut w = Writer::new();
     w.varint(1);
     w.u32(1);
@@ -117,6 +122,29 @@ fn a_deeply_nested_item_is_damaged_not_a_crash() {
     assert!(
         matches!(joined, Err(SaveError::Damaged(_))),
         "3000 deep must be Damaged, got {joined:?}"
+    );
+}
+
+#[test]
+fn a_deeply_nested_built_item_is_damaged_not_a_crash() {
+    // The second entry point named in the audit (`save::built::built_from`, the `BILT`
+    // section): its items reach the same `Item` decode, so the one bound covers it too.
+    let mut w = Writer::new();
+    w.varint(1);
+    w.u32(7);
+    w.varint(1);
+    w.raw(&nested_item_bytes(3000));
+    w.varint(0);
+    let crafted = w.finish();
+    let joined = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || crate::save::built::built_from(&crafted))
+        .expect("spawn the decode thread")
+        .join()
+        .expect("the decode thread returns");
+    assert!(
+        matches!(joined, Err(SaveError::Damaged(_))),
+        "3000 deep in BILT must be Damaged, got {joined:?}"
     );
 }
 

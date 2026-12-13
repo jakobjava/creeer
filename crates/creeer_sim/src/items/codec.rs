@@ -168,60 +168,92 @@ impl Encode for Item {
     }
 }
 
+/// The deepest an item may nest inside another (levels of `Item`). A container in honest
+/// play holds a stone or a smaller crate (audit-save-net M6: load crate, then crate, then
+/// its contents -- two piece levels; the kit's two walled containers cannot nest deeper:
+/// a crate's inside, 0.464 m on its longest side, refuses another crate outright). Sixty-four
+/// is more than thirty times that, and far below the roughly 3000 levels (~38 bytes each)
+/// that overflowed a 2 MiB-stack thread. Past it the bytes are damaged, never a crash:
+/// decode bounds its stack and its worst-case work (cap times the per-level cost, breadth
+/// still bounded by the bytes left) before it reads anything more.
+const MAX_ITEM_DEPTH: usize = 64;
+
+/// Items at one inside level: a count, then that many items at `depth`, exactly as a
+/// `Vec<Item>` is written (so honest bytes read bit for bit as before).
+fn decode_items(r: &mut Reader<'_>, depth: usize) -> Result<Vec<Item>, DecodeError> {
+    let n = r.count(1)?;
+    let mut items = Vec::with_capacity(n);
+    for _ in 0..n {
+        items.push(decode_item(r, depth)?);
+    }
+    Ok(items)
+}
+
+fn decode_item(r: &mut Reader<'_>, depth: usize) -> Result<Item, DecodeError> {
+    if depth >= MAX_ITEM_DEPTH {
+        return Err(r.error("an item nested too deeply"));
+    }
+    Ok(match r.u8()? {
+        0 => {
+            let piece = r.get()?;
+            let inside = decode_items(r, depth + 1)?;
+            Item::Piece(piece, inside)
+        }
+        1 => {
+            let mass = r.finite()?;
+            let composition = (0..r.count(9)?)
+                .map(|_| Ok((read_text(r)?, r.finite()?)))
+                .collect::<Result<_, DecodeError>>()?;
+            let mut bulk = Bulk {
+                mass,
+                composition,
+                temperature: r.finite()?,
+                specific_heat: r.finite()?,
+                grain: r.finite()?,
+                bulk_density: r.finite()?,
+                phase_fraction_solid: 1.0,
+            };
+            // Save 27: the trailing solid fraction (older saves have
+            // none: all solid). Protocol readers run at the latest
+            // version and always read it. The gate is the literal 27
+            // (the `spec_codec` >= 26 precedent), never the live
+            // VERSION const: a future bump to 28 must still read the
+            // field in v27 saves.
+            if r.version() >= 27 {
+                let phase = r.finite()?;
+                if !(0.0..=1.0).contains(&phase) {
+                    return Err(r.error("phase fraction out of range"));
+                }
+                bulk.phase_fraction_solid = phase;
+            }
+            Item::Bulk(bulk)
+        }
+        2 => {
+            let parts = (0..r.count(40)?)
+                .map(|_| {
+                    Ok(Part {
+                        piece: r.get()?,
+                        at: r.get()?,
+                        turn: r.get()?,
+                    })
+                })
+                .collect::<Result<_, DecodeError>>()?;
+            let bindings = r.get()?;
+            // (The most a joint holds may be unbounded: a single piece's.)
+            let hold = r.f64()?;
+            Item::Made(Box::new(Assembly {
+                parts,
+                bindings,
+                hold,
+            }))
+        }
+        _ => return Err(r.error("unknown item")),
+    })
+}
+
 impl Decode for Item {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        Ok(match r.u8()? {
-            0 => Self::Piece(r.get()?, r.get()?),
-            1 => {
-                let mass = r.finite()?;
-                let composition = (0..r.count(9)?)
-                    .map(|_| Ok((read_text(r)?, r.finite()?)))
-                    .collect::<Result<_, DecodeError>>()?;
-                let mut bulk = Bulk {
-                    mass,
-                    composition,
-                    temperature: r.finite()?,
-                    specific_heat: r.finite()?,
-                    grain: r.finite()?,
-                    bulk_density: r.finite()?,
-                    phase_fraction_solid: 1.0,
-                };
-                // Save 27: the trailing solid fraction (older saves have
-                // none: all solid). Protocol readers run at the latest
-                // version and always read it. The gate is the literal 27
-                // (the `spec_codec` >= 26 precedent), never the live
-                // VERSION const: a future bump to 28 must still read the
-                // field in v27 saves.
-                if r.version() >= 27 {
-                    let phase = r.finite()?;
-                    if !(0.0..=1.0).contains(&phase) {
-                        return Err(r.error("phase fraction out of range"));
-                    }
-                    bulk.phase_fraction_solid = phase;
-                }
-                Self::Bulk(bulk)
-            }
-            2 => {
-                let parts = (0..r.count(40)?)
-                    .map(|_| {
-                        Ok(Part {
-                            piece: r.get()?,
-                            at: r.get()?,
-                            turn: r.get()?,
-                        })
-                    })
-                    .collect::<Result<_, DecodeError>>()?;
-                let bindings = r.get()?;
-                // (The most a joint holds may be unbounded: a single piece's.)
-                let hold = r.f64()?;
-                Self::Made(Box::new(Assembly {
-                    parts,
-                    bindings,
-                    hold,
-                }))
-            }
-            _ => return Err(r.error("unknown item")),
-        })
+        decode_item(r, 0)
     }
 }
 
@@ -238,7 +270,7 @@ impl Decode for Store {
         Ok(Self {
             name: read_text(r)?,
             size: r.get()?,
-            items: r.get()?,
+            items: decode_items(r, 0)?,
         })
     }
 }
