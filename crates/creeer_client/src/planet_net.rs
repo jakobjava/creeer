@@ -35,6 +35,8 @@ pub struct PlanetSession {
     host: Option<Host>,
     /// Client time not yet ticked (s).
     behind: f64,
+    disconnected: Option<String>,
+    hosted_creative: bool,
 }
 
 impl std::fmt::Debug for PlanetSession {
@@ -63,7 +65,7 @@ impl PlanetSession {
     /// # Errors
     /// If the planet cannot be loaded.
     pub fn hosting(world: ServerWorld) -> Result<(Self, Arc<Terrain>), String> {
-        let data = Arc::clone(&world.data);
+        let (data, creative) = (Arc::clone(&world.data), world.creative);
         let mut server = Server::new(world);
         let end = server.connect_memory();
         let mut connection = Connection::memory(end, PLAYER, data.hash());
@@ -75,6 +77,8 @@ impl PlanetSession {
                 connection,
                 host,
                 behind: 0.0,
+                disconnected: None,
+                hosted_creative: creative,
             },
             terrain,
         ))
@@ -114,6 +118,8 @@ impl PlanetSession {
             connection,
             host: None,
             behind: 0.0,
+            disconnected: None,
+            hosted_creative: false,
         };
         Ok((session, terrain))
     }
@@ -122,27 +128,51 @@ impl PlanetSession {
     pub fn hosted(&self) -> bool {
         self.host.is_some()
     }
-
-    /// Runs client ticks due in `dt` seconds, capping multi-tick catch-up wall time.
+    pub fn disconnected(&self) -> Option<&str> {
+        self.disconnected.as_deref()
+    }
+    pub fn inspection_available(&self) -> bool {
+        self.hosted_creative
+    }
+    fn note_disconnect(&mut self) -> bool {
+        if self.disconnected.is_none()
+            && let Status::Closed(why) | Status::Refused(why) = self.connection.status()
+        {
+            self.disconnected = Some(why.clone());
+        }
+        self.disconnected.is_some()
+    }
+    /// Client ticks due in `dt` (s): catch-up defers past the cap (m1); a gone
+    /// connection steps nothing and sends no Inputs (M1).
     pub fn update(&mut self, dt: f64, (walk, jump, thrust): (DVec3, bool, DVec3)) {
+        if self.note_disconnect() {
+            return;
+        }
         let (to_each, after, mut behind) = frame_ticks(self.behind, dt);
         let started = Instant::now();
-        for (k, to) in to_each.into_iter().enumerate() {
+        let mut deferred = false;
+        for (k, to) in to_each.iter().enumerate() {
             if k > 0 && started.elapsed() > Duration::from_millis(33) {
-                behind = 0.0;
+                behind = deferred_behind(to_each, k, after);
+                deferred = true;
                 break;
             }
-            self.connection.update(Duration::from_secs_f64(to));
+            self.connection.update(Duration::from_secs_f64(*to));
+            if self.note_disconnect() {
+                break;
+            }
             self.connection.input(walk, jump, thrust);
             self.connection.flush();
         }
-        self.connection.update(Duration::from_secs_f64(after));
+        if !deferred && self.disconnected.is_none() {
+            self.connection.update(Duration::from_secs_f64(after));
+        }
         self.behind = behind;
     }
 
-    /// Asks the world for something.
+    /// Asks the world for something (nothing, once the connection is gone).
     pub fn command(&mut self, command: Command) {
-        self.connection.command(command);
+        let _ = self.disconnected.is_none().then(|| self.connection.command(command));
     }
 
     /// Asks for a terrain edit.
@@ -345,25 +375,24 @@ fn fallen_bones(id: EntityId, pelvis: (DVec3, DQuat), c: &Connection) -> Option<
     Some(bones::fallen_bones(&at?))
 }
 
-/// A frame of `dt` seconds, `behind` seconds after the last tick: the time to each tick that
-/// falls due in it (from the frame's start, then from the tick before), the time after the
-/// last, and how far behind the next tick it ends. Each tick must come at its moment: ticked
-/// at the frame's start and drawn from there, the avatar hung back by the time past the tick
-/// for a frame each tick, a stutter the planted feet hide and the trunk shows (fixed after
-/// G1.10). A frame of a slow machine catches up at most a quarter of a second.
+/// A frame of `dt` seconds, `behind` after the last tick: time to each due tick, the time
+/// after the last, and progress to the next. Deferred ticks (`behind` past a tick) are due at once (m1).
 fn frame_ticks(behind: f64, dt: f64) -> (Vec<f64>, f64, f64) {
     let tick = 1.0 / f64::from(TICK_RATE);
     let mut left = dt.clamp(0.0, 0.25);
-    let mut behind = behind;
+    let mut behind = behind.clamp(0.0, 0.25);
     let mut to_each = Vec::new();
     // (A tick due within rounding of the frame's end is due.)
     while behind + left >= tick - 1e-12 {
-        let to = (tick - behind).min(left);
+        let to = (tick - behind).clamp(0.0, left);
         to_each.push(to);
         left -= to;
-        behind = 0.0;
+        behind = (behind + to - tick).max(0.0);
     }
     (to_each, left, behind + left)
+}
+fn deferred_behind(to_each: &[f64], executed: usize, after: f64) -> f64 {
+    (to_each[executed..].iter().sum::<f64>() + after).min(0.25)
 }
 
 #[cfg(test)]

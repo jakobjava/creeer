@@ -1,7 +1,6 @@
 use super::frame_ticks;
 use creeer_math::glam::DVec3;
 use creeer_server::client::Status;
-use std::time::Duration;
 
 /// At 144 frames a second against 60 ticks: every tick comes once at its moment, and the
 /// time passed adds up to the frames'.
@@ -42,9 +41,10 @@ fn catch_up_cap_defers_ticks_instead_of_dropping_them() {
         "no negative step: {to_each:?}"
     );
     assert!(after.is_finite() && next.is_finite());
-    // And the debt stays bounded at the quarter-second frame_ticks already allows.
+    // And the debt stays bounded: a quarter second owed plus a quarter second
+    // of new frame is half a second of ticks, never more.
     let (many, _, _) = frame_ticks(10.0, 1.0);
-    assert!(many.len() <= 16, "bounded debt, not unbounded: {}", many.len());
+    assert!(many.len() <= 31, "bounded debt, not unbounded: {}", many.len());
 }
 
 /// M1 (audit-client): when the server end goes away the client says so and stops
@@ -82,10 +82,14 @@ fn a_closed_connection_is_told_and_stops_sending_inputs() {
         session.update(1.0 / 60.0, (walk, false, DVec3::ZERO));
     }
     let after = session.connection.avatar().expect("avatar");
+    assert!(
+        session.disconnected().is_some_and(|why| !why.is_empty()),
+        "the disconnect is told (HUD state): {:?}",
+        session.disconnected()
+    );
     assert_eq!(
         after.position, still.position,
         "no further prediction steps on a closed connection"
     );
     assert_eq!(after.orientation, still.orientation);
-    let _ = Duration::from_millis(1);
 }
