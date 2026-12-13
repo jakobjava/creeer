@@ -81,7 +81,12 @@ pub(super) fn step(
     }
 
     // Exact 2nd-order symplectic RATTLE path for pure jointed mechanisms (pendulums, chains).
-    if cm.is_empty() && struts.is_empty() && grips.is_empty() && !jts.is_empty() {
+    if cm.is_empty()
+        && struts.is_empty()
+        && grips.is_empty()
+        && !jts.is_empty()
+        && joints::rattle_eligible(&jts)
+    {
         let j_sub = SUBSTEPS * 2;
         #[allow(clippy::cast_precision_loss)]
         let hj = dt / j_sub as f64;
