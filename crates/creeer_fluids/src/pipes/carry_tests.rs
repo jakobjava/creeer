@@ -2,12 +2,19 @@
 //! carried down a pipe at the temperature their enthalpies give; a reactor's gas through a
 //! pipeline's line pack; the books.
 
-use super::gas::{Gas, GasKind, GasNetwork};
-use super::{LinkKind, Liquid, Network, NodeKind, of_mixture, temperature};
+use super::gas::{GasKind, GasNetwork};
+use super::{FluidPresets, LinkKind, Liquid, Network, NodeKind, of_mixture, temperature};
 use creeer_chem::System;
 use creeer_materials::species::SpeciesTable;
 
 const G: f64 = 9.80665;
+
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 fn pipe(length: f64, diameter: f64) -> LinkKind {
     LinkKind::Pipe {
@@ -29,7 +36,7 @@ fn hot_and_cold_mix_and_arrive_at_their_temperature() {
     let sys = System::new(&table, &["H2O(L)"]).unwrap();
     let hot = of_mixture(&sys, &[1.0], 353.15);
     let cold = of_mixture(&sys, &[1.0], 293.15);
-    let mut net = Network::new(Liquid::WATER_20C, G);
+    let mut net = Network::new(water(), G);
     let (h, c) = (
         net.node(0.0, NodeKind::Reservoir, 10.0),
         net.node(0.0, NodeKind::Reservoir, 10.0),
@@ -84,8 +91,8 @@ fn hot_and_cold_mix_and_arrive_at_their_temperature() {
 /// and the downstream source booked the full pre-cut dye.
 #[test]
 fn carry_after_a_dry_cut_moves_only_the_water_that_left() {
-    let rho = Liquid::WATER_20C.density;
-    let mut net = Network::new(Liquid::WATER_20C, G);
+    let rho = water().density;
+    let mut net = Network::new(water(), G);
     let tank = net.node(
         0.0,
         NodeKind::Tank {
@@ -136,7 +143,9 @@ fn a_pipeline_delivers_what_the_reactor_made() {
     let sys = System::new(&table, &["CH4", "H2", "H2O"]).unwrap();
     let methane = of_mixture(&sys, &[1.0, 0.0, 0.0], 288.15);
     let made = of_mixture(&sys, &[0.0, 1.0, 1.0], 900.0);
-    let gas = Gas::METHANE_15C;
+    let gas = FluidPresets::reference()
+        .gas("methane_15c")
+        .expect("the shipped methane preset");
     let mut net = GasNetwork::new(gas);
     let (d, l, sections) = (0.3, 20_000.0, 10);
     let volume = 0.25 * std::f64::consts::PI * d * d * l / f64::from(sections);

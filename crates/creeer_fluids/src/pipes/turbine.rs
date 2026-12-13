@@ -71,14 +71,21 @@ impl Network {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Liquid, NodeKind};
+    use super::super::{FluidPresets, Liquid, NodeKind};
     use super::*;
 
     const G: f64 = 9.806_65;
 
+    /// The shipped water preset, from `data/fluids/presets.ron`.
+    fn water() -> Liquid {
+        FluidPresets::reference()
+            .liquid("water_20c")
+            .expect("the shipped water preset")
+    }
+
     /// A turbine between two reservoirs 20 m apart, its runner held at `omega`.
     fn plant(omega: f64) -> (Network, usize) {
-        let mut net = Network::new(Liquid::WATER_20C, G);
+        let mut net = Network::new(water(), G);
         let upper = net.node(20.0, NodeKind::Reservoir, 20.0);
         let lower = net.node(0.0, NodeKind::Reservoir, 0.0);
         let t = net.link(
@@ -123,7 +130,7 @@ mod tests {
     /// slope are ≤ 0, so torque at any forward speed is ≤ 0.
     #[test]
     fn a_turbine_under_reverse_flow_makes_no_forward_torque() {
-        let mut net = Network::new(Liquid::WATER_20C, G);
+        let mut net = Network::new(water(), G);
         let low = net.node(0.0, NodeKind::Reservoir, 0.0);
         let high = net.node(20.0, NodeKind::Reservoir, 20.0);
         let t = net.link(
@@ -157,7 +164,7 @@ mod tests {
     #[test]
     fn a_spinning_turbine_under_reverse_lift_has_finite_flow() {
         for omega in [10.0, 50.0] {
-            let mut net = Network::new(Liquid::WATER_20C, G);
+            let mut net = Network::new(water(), G);
             let low = net.node(0.0, NodeKind::Reservoir, 0.0);
             let high = net.node(20.0, NodeKind::Reservoir, 20.0);
             let t = net.link(
@@ -178,7 +185,7 @@ mod tests {
                 report.converged
             );
         }
-        let mut net = Network::new(Liquid::WATER_20C, G);
+        let mut net = Network::new(water(), G);
         let low = net.node(0.0, NodeKind::Reservoir, 0.0);
         let high = net.node(20.0, NodeKind::Reservoir, 20.0);
         let t = net.link(

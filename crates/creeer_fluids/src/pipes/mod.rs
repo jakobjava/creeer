@@ -12,8 +12,10 @@ mod carry;
 pub mod content;
 pub mod friction;
 pub mod gas;
+pub mod presets;
 
 pub use carry::{of_mixture, temperature};
+pub use presets::FluidPresets;
 #[cfg(test)]
 mod audit_tests;
 #[cfg(test)]
@@ -25,6 +27,8 @@ mod dry_tests;
 mod gas_tests;
 mod links;
 mod liquid;
+#[cfg(test)]
+mod preset_tests;
 pub mod schedule;
 #[cfg(test)]
 mod schedule_tests;
@@ -35,19 +39,16 @@ mod turbine;
 
 use creeer_network::Ledger;
 
-/// A liquid's density (kg/m³) and dynamic viscosity (Pa·s).
+/// A liquid's density (kg/m³), dynamic viscosity (Pa·s) and the temperature (K)
+/// at which those two hold. The solvers take density and viscosity as the liquid's
+/// constants, as they always have; temperature states the condition they were
+/// measured at. Stated per fluid in `data/fluids/presets.ron`
+/// ([`presets::FluidPresets`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Liquid {
     pub density: f64,
     pub viscosity: f64,
-}
-
-impl Liquid {
-    /// Water at 20 °C (IAPWS: 998.21 kg/m³, 1.0016 mPa·s).
-    pub const WATER_20C: Self = Self {
-        density: 998.21,
-        viscosity: 1.0016e-3,
-    };
+    pub temperature: f64,
 }
 
 /// What a node is.

@@ -13,6 +13,8 @@ creeer_math.workspace = true
 creeer_network.workspace = true
 creeer_terrain.workspace = true
 rayon.workspace = true
+ron.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

@@ -11,21 +11,13 @@ use creeer_materials::species::R;
 use creeer_math::sparse::{Assembly, Lu};
 use creeer_network::Ledger;
 
-/// A gas: molar mass (kg/mol), viscosity (Pa·s), temperature (K).
+/// A gas: molar mass (kg/mol), viscosity (Pa·s), temperature (K). Stated per fluid
+/// in `data/fluids/presets.ron` ([`super::presets::FluidPresets`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gas {
     pub molar_mass: f64,
     pub viscosity: f64,
     pub temperature: f64,
-}
-
-impl Gas {
-    /// Pipeline natural gas as methane at 15 °C (μ 11.0 µPa·s).
-    pub const METHANE_15C: Self = Self {
-        molar_mass: 0.016_043,
-        viscosity: 1.10e-5,
-        temperature: 288.15,
-    };
 }
 
 /// What a gas node is.

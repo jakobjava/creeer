@@ -2,13 +2,20 @@
 //! its supply and a wheel, and the PI script each starts with.
 
 use creeer_electric::{Circuit, DeviceTable, GROUND};
-use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
+use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element, Node};
 use creeer_sim::drive::MachineLink;
 
 /// The tank's floor (m above the pump).
 pub const FLOOR: f64 = 20.0;
+
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 /// The script a rig starts with: a PI controller, its integral in `memory`.
 const PI: &str = "-- input[1]: measured, input[2]: setpoint; output[1]: setting
@@ -48,7 +55,7 @@ pub fn pi(kp: f64, ki: f64, (low, high): (f64, f64), start: f64) -> String {
 }
 
 pub fn tank() -> (Machine, usize) {
-    let mut pipes = Pipes::new(Liquid::WATER_20C, 9.806_65);
+    let mut pipes = Pipes::new(water(), 9.806_65);
     let well = pipes.node(-5.0, NodeKind::Reservoir, -5.0);
     let riser = pipes.node(0.0, NodeKind::Junction { demand: 0.0 }, 0.0);
     let tank = pipes.node(

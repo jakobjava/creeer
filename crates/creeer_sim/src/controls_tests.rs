@@ -4,12 +4,19 @@
 use crate::controls::{Controls, Plant, Probe, Setting, pi_script as pi};
 use crate::drive::{self, MachineLink};
 use creeer_electric::{Circuit, DeviceTable, GROUND};
-use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
+use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_logic::{Kind, Limits, Network, Script, Signal};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element};
 
 const DT: f64 = 1.0 / 60.0;
+
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 /// A network of a microcontroller running `source` on a measurement and a setpoint, and an
 /// actuator on its output: (network, measurement's sensor, actuator).
@@ -34,7 +41,7 @@ fn controller(
 /// centimetre.
 #[test]
 fn a_script_holds_a_tanks_level() {
-    let mut pipes = Pipes::new(Liquid::WATER_20C, 9.806_65);
+    let mut pipes = Pipes::new(water(), 9.806_65);
     let well = pipes.node(-5.0, NodeKind::Reservoir, -5.0);
     let riser = pipes.node(0.0, NodeKind::Junction { demand: 0.0 }, 0.0);
     let tank = pipes.node(

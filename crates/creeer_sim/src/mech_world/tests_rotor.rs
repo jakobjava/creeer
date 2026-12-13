@@ -300,8 +300,8 @@ fn undershot_float_wheel_matches_flat_paddle_drag() {
 /// and a pocket wheel fed by that sample stays inside ρgQH.
 #[test]
 fn flume_link_samples_discharge_head_and_density() {
-    use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
-    let mut pipes = Pipes::new(Liquid::WATER_20C, G);
+    use creeer_fluids::pipes::{FluidPresets as Presets, LinkKind, Network as Pipes, NodeKind};
+    let mut pipes = Pipes::new(Presets::reference().liquid("water_20c").expect("water"), G);
     let upper = pipes.node(HEAD, NodeKind::Reservoir, HEAD);
     let lower = pipes.node(0.0, NodeKind::Reservoir, 0.0);
     let link = pipes.link(
@@ -330,10 +330,10 @@ fn flume_link_samples_discharge_head_and_density() {
         sample.head
     );
     assert!(
-        (sample.density - Liquid::WATER_20C.density).abs() < 1e-9,
+        (sample.density - pipes.liquid.density).abs() < 1e-9,
         "sample density {} vs liquid {}",
         sample.density,
-        Liquid::WATER_20C.density
+        pipes.liquid.density
     );
     assert!(sample.discharge > 0.0, "the flume runs");
     let rho = sample.density;
