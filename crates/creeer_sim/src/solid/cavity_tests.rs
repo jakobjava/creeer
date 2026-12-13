@@ -131,6 +131,37 @@ fn a_pattern_poking_through_the_surface_opens_the_cavity() {
 }
 
 #[test]
+fn a_flush_cap_reads_open() {
+    // Fix round 1, item 4: a pattern whose cap lies exactly on the
+    // host's top face (z = +0.06) reaches the surface — on-surface
+    // vertices count as open, not sealed. The subtraction itself
+    // removes the whole prism (it lies inside, flush).
+    let host = host_box();
+    let pattern = cell_prism(
+        DVec3::new(0.0, 0.0, 0.04),
+        0.04,
+        0.04,
+        6,
+        FaceSurface::Natural,
+    )
+    .unwrap();
+    assert!(
+        cavity_is_open(&host, std::slice::from_ref(&pattern)),
+        "flush with the surface reads open"
+    );
+    let (holed, removed_kg) =
+        host.subtract_cells(std::slice::from_ref(&pattern), FaceSurface::Natural);
+    let removed_volume = host.volume() - holed.volume();
+    let err = rel(removed_volume, pattern.volume);
+    eprintln!(
+        "flush cavity: removed {removed_volume} vs pattern {} (rel {err:e})",
+        pattern.volume
+    );
+    assert!(err < 1e-6, "clip tolerance: {err:e}");
+    assert!(removed_kg > 0.0);
+}
+
+#[test]
 fn a_pattern_missing_the_host_changes_nothing() {
     let host = host_box();
     let pattern = cell_prism(
