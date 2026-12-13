@@ -1,4 +1,4 @@
-# ADR-00XX — `creeer_mech` boundary guards: degenerate parameters refused, restored grips normalised
+# ADR-0067 — `creeer_mech` boundary guards: degenerate parameters refused, restored grips normalised
 
 Status: accepted (mechanism-audit fix slice; the lead renumbers this file at merge).
 Closes audit items m7 and m2 of `docs/audits/audit-mech.md` inside `crates/creeer_mech`
