@@ -4,7 +4,7 @@ use super::*;
 
 mod content_reload;
 mod input;
-mod menu;
+pub(crate) mod menu;
 mod planet;
 mod planet_act;
 mod sandbox_ui;
@@ -80,7 +80,6 @@ struct Running {
     watcher: creeer_data::Watcher,
     content: content_reload::ContentStatus,
 }
-
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.running.is_some() {
@@ -100,7 +99,6 @@ impl ApplicationHandler for App {
             }
         }
     }
-
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(app) = &mut self.running else {
             return;
@@ -155,13 +153,11 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
-
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         if let (Some(app), DeviceEvent::MouseMotion { delta }) = (&mut self.running, event) {
             app.mouse_moved(delta);
         }
     }
-
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(app) = &self.running {
             if app.quit {
@@ -269,8 +265,9 @@ impl Running {
 
     fn frame(&mut self) {
         // m5: occluded/minimized, no frame is built at all (the surface is
-        // never presented); the loop still wakes, but builds nothing.
-        if frame_blocked(self.occluded) {
+        // never presented); the loop still wakes, and occluded_tick re-bases
+        // the clock each wake so un-occluding passes no hidden span as dt.
+        if occluded_tick(&mut self.last_frame, self.occluded) {
             return;
         }
         self.watch_content();
@@ -279,14 +276,19 @@ impl Running {
         let dt = now - self.last_frame;
         self.last_frame = now;
         // m4: the F6 demo benches step only in the demo, never unseen.
-        if demo_benches_step(self.planet.is_some(), self.system.is_some()) {
-            self.circuit.advance(dt.as_secs_f64());
-            self.drive.advance(dt.as_secs_f64());
-            self.lab.advance(dt.as_secs_f64());
-            self.water.advance(dt.as_secs_f64());
-            self.controls.advance(dt.as_secs_f64());
-            self.powerhouse.advance(dt.as_secs_f64());
-        }
+        step_demo_benches(
+            self.planet.is_some(),
+            self.system.is_some(),
+            dt.as_secs_f64(),
+            |d| {
+                self.circuit.advance(d);
+                self.drive.advance(d);
+                self.lab.advance(d);
+                self.water.advance(d);
+                self.controls.advance(d);
+                self.powerhouse.advance(d);
+            },
+        );
         self.frame_times.push(dt);
         if self.planet.is_some() {
             self.planet_frame(dt);
@@ -297,7 +299,6 @@ impl Running {
             return;
         }
         self.fly.update(&mut self.camera, dt.as_secs_f64());
-
         let published = self.sim.latest();
         self.sim_speed.record(now, published.current.time);
         let origin = self.scene_origin();
@@ -382,17 +383,18 @@ impl Running {
     }
 }
 
-/// m5: whether no frame may be built: the window is occluded/minimized and
-/// its surface is never presented, so building only burns a core.
-pub(crate) fn frame_blocked(occluded: bool) -> bool {
+/// m5 round 1: occluded blocks the frame and re-bases the clock, so the
+/// hidden span never lands as one dt on un-occluding. Returns blocked.
+pub(crate) fn occluded_tick(last: &mut Instant, occluded: bool) -> bool {
+    let _ = occluded.then(|| *last = Instant::now());
     occluded
 }
-
-/// m4: the demo benches step only with neither the planet nor the system open.
-pub(crate) fn demo_benches_step(planet_present: bool, system_present: bool) -> bool {
-    !planet_present && !system_present
+/// m4 round 1: steps the demo benches once, only in the demo (never unseen).
+pub(crate) fn step_demo_benches(planet: bool, system: bool, dt: f64, mut step: impl FnMut(f64)) {
+    if !planet && !system {
+        step(dt);
+    }
 }
-
 #[cfg(test)]
 #[path = "audit_fix_tests.rs"]
 mod audit_fix_tests;

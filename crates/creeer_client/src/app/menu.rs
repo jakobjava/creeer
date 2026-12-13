@@ -51,6 +51,9 @@ impl Running {
     /// down: the fly keys, Q/Ctrl, Shift, the held swing and the crank button
     /// (M2; a turning crank's stop is queued).
     pub(super) fn release_keys(&mut self) {
+        // Any release satisfies a pending wheel release (round 1/item 6):
+        // the input path already released after apply_wheel set the flag.
+        self.screen.wheel_release_keys = false;
         self.fly.release_all();
         if let Some(p) = &mut self.planet {
             release_planet_keys(p);

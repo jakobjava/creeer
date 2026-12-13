@@ -155,10 +155,8 @@ pub(crate) fn apply_wheel(
     // m13: overlay choices release held keys/buttons as the key paths do;
     // the fly keys follow via `screen.wheel_release_keys` in the app frame.
     let release = |planet: &mut PlanetView, screen: &mut Screen| {
-        planet.holding.release_turn_keys();
-        planet.shift = false;
-        planet.swing_held = false;
-        planet.mech.stop_crank();
+        // Round 1/item 6: the one shared planet-side release path.
+        crate::app::menu::release_planet_keys(planet);
         screen.wheel_release_keys = true;
     };
     match choice {

@@ -14,6 +14,15 @@ pub(crate) fn wheel_allowed(menu_open: bool) -> bool {
     !menu_open
 }
 
+/// m2 round 1: the wheel's fly fallback itself — menu open, nothing; else the
+/// flying speed scrolls (`Running::wheel` calls this last, its early menu
+/// return above covers the planet branches).
+pub(crate) fn wheel_scroll(fly: &mut crate::fly_camera::FlyCamera, menu_open: bool, notches: f64) {
+    if wheel_allowed(menu_open) {
+        fly.scroll(notches);
+    }
+}
+
 impl Running {
     /// A key or button went down (`pressed`) or up: done by the first action bound to it that
     /// applies now (those of every context first, then holding a part's, then the rest).
@@ -194,7 +203,7 @@ impl Running {
         }
         let held = self.holding().is_some_and(|h| h.wheel(notches));
         if !held && !self.system_scroll(notches) {
-            self.fly.scroll(notches);
+            wheel_scroll(&mut self.fly, self.screen.menu.is_some(), notches);
         }
     }
 
