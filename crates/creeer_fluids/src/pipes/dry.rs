@@ -3,7 +3,8 @@
 //! floor is *dry*, and its links carry water only into it (each a check valve towards it,
 //! opening again when the head beyond would fill it). A step in which a tank would run dry
 //! is cut where it does: stepped to that moment (found by the secant method), then on, dry,
-//! for the rest. No tank holds less than nothing, and the books close as in every step.
+//! for the rest — cut again where a second tank crosses later in the same step. No tank
+//! holds less than nothing, and the books close as in every step.
 
 use super::{Link, LinkKind, Network, NodeKind, PipeReport};
 
@@ -80,47 +81,87 @@ impl Network {
             .map(|(i, _)| i)
     }
 
+    /// Records the piece of a cut step just solved (its length, flows and actual
+    /// draws), for `carry` to replay (`carry.rs`).
+    fn record_segment(&mut self, dt: f64) {
+        let flows: Vec<f64> = self
+            .links
+            .iter()
+            .map(|l| if l.open { l.flow } else { 0.0 })
+            .collect();
+        let demands = if self.last_demands.len() == self.nodes.len() {
+            self.last_demands.clone()
+        } else {
+            self.nodes
+                .iter()
+                .map(|n| match n.kind {
+                    NodeKind::Junction { demand } => demand,
+                    _ => 0.0,
+                })
+                .collect()
+        };
+        self.segments.push((dt, flows, demands));
+    }
+
     /// Advances the network by `dt` seconds: its flows to the heads now, its tanks filling
-    /// or emptying (and running dry: the step cut where one does). Returns how Newton went.
+    /// or emptying (and running dry: the step cut where one does, then cut again where a
+    /// second does within the same step). Every accepted piece of a cut step is recorded
+    /// for `carry`. Returns how Newton went on its last piece.
     ///
     /// # Panics
     /// If its system is not positive definite (impossible: every law's slope is positive).
     pub fn step(&mut self, dt: f64) -> PipeReport {
-        let dry = self.dry();
-        let (nodes, links, ledger) = (self.nodes.clone(), self.links.clone(), self.ledger);
-        let report = self.step_once(dt, &dry);
-        let old: Vec<f64> = nodes.iter().map(|n| n.head).collect();
-        let Some(tank) = self.ran_dry(&old, &dry) else {
-            return report;
-        };
-        let NodeKind::Tank { floor, .. } = self.nodes[tank].kind else {
-            unreachable!("a tank")
-        };
-        // The moment it runs dry: where its level reaches its floor (secant on the fraction
-        // of the step, from the full step's level).
-        let restore = |net: &mut Self| {
-            net.nodes.clone_from(&nodes);
-            net.links.clone_from(&links);
-            net.ledger = ledger;
-        };
-        let (mut f0, mut e0) = (0.0, old[tank] - floor);
-        let (mut f1, mut e1) = (1.0, self.nodes[tank].head - floor);
-        for _ in 0..SECANT {
-            let f = (f1 - e1 * (f1 - f0) / (e1 - e0)).clamp(0.0, 1.0);
-            restore(self);
-            self.step_once(f * dt, &dry);
-            let e = self.nodes[tank].head - floor;
-            (f0, e0, f1, e1) = (f1, e1, f, e);
-            if e.abs() <= DRY * floor.abs().max(1.0) * 0.5 {
+        self.segments.clear();
+        let mut remaining = dt;
+        let mut report = PipeReport::default();
+        let mut cut = false;
+        // At most one cut per tank, plus the final piece: each cut leaves its tank
+        // dry, so the next piece (dry set refound) cannot cross the same floor again
+        // until it has filled — and a cycle of those spends the step's length.
+        for _ in 0..=self.nodes.len() {
+            if remaining <= 0.0 {
                 break;
             }
+            let (nodes, links, ledger) = (self.nodes.clone(), self.links.clone(), self.ledger);
+            let dry = self.dry();
+            report = self.step_once(remaining, &dry);
+            let old: Vec<f64> = nodes.iter().map(|n| n.head).collect();
+            let Some(tank) = self.ran_dry(&old, &dry) else {
+                if cut {
+                    self.record_segment(remaining);
+                }
+                break;
+            };
+            let NodeKind::Tank { floor, .. } = self.nodes[tank].kind else {
+                unreachable!("a tank")
+            };
+            // The moment it runs dry: where its level reaches its floor (secant on the
+            // fraction of this piece, from the piece's full level).
+            let restore = |net: &mut Self| {
+                net.nodes.clone_from(&nodes);
+                net.links.clone_from(&links);
+                net.ledger = ledger;
+            };
+            let (mut f0, mut e0) = (0.0, old[tank] - floor);
+            let (mut f1, mut e1) = (1.0, self.nodes[tank].head - floor);
+            for _ in 0..SECANT {
+                let f = (f1 - e1 * (f1 - f0) / (e1 - e0)).clamp(0.0, 1.0);
+                restore(self);
+                self.step_once(f * remaining, &dry);
+                let e = self.nodes[tank].head - floor;
+                (f0, e0, f1, e1) = (f1, e1, f, e);
+                if e.abs() <= DRY * floor.abs().max(1.0) * 0.5 {
+                    break;
+                }
+            }
+            // The state now is the secant's last trial, at the cut: that piece stands.
+            let piece = f1 * remaining;
+            if piece > 0.0 {
+                self.record_segment(piece);
+                cut = true;
+            }
+            remaining = (1.0 - f1) * remaining;
         }
-        let rest = (1.0 - f1) * dt;
-        let dry = self.dry();
-        if rest > 0.0 {
-            self.step_once(rest, &dry)
-        } else {
-            report
-        }
+        report
     }
 }

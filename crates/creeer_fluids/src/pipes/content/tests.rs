@@ -184,7 +184,10 @@ fn a_pump_loop_carries_content_around() {
     t.step(&[1.0, 1.0, 1.0], &[0.0; 2], 10.0);
     assert!((t.mass(tank) - 90.0).abs() < 1e-9, "{}", t.mass(tank));
     let held = t.held();
-    assert!((held[0] - 150.0).abs() < 1e-9, "held {} kg", held[0]);
+    // Tank 90 kg + pipe 50 kg (its draw to the source and its feed from the tank
+    // cancel); 10 kg imported from the source, 20 kg exported to it (the pipe's
+    // draw and the deferred pump loop).
+    assert!((held[0] - 140.0).abs() < 1e-9, "held {} kg", held[0]);
     for q in 0..2 {
         let off = t.ledger(q).relative_imbalance(held[q]);
         assert!(off < 1e-9, "quantity {q}: {off}");
