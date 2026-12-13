@@ -91,7 +91,6 @@ pub fn cam_step(
         if d == 0.0 { TAU } else { d }
     };
     let (mut dl_contact, mut peak_cand, mut crossed_wrap) = (0.0f64, peak, false);
-    let mut crossed_boundary = false;
     let mut cur = wrapped;
     loop {
         let d_wrap = dist_to(cur, 0.0);
@@ -108,11 +107,8 @@ pub fn cam_step(
             let e = cur - dist;
             if e <= end { end } else { e }
         };
-        if seg_end != end {
-            crossed_boundary = true;
-            if at_wrap && forward {
-                crossed_wrap = true;
-            }
+        if seg_end != end && at_wrap && forward {
+            crossed_wrap = true;
         }
         let (l_cur, _) = cam_phase(cur);
         let (l_end, _) = cam_phase(seg_end);
@@ -127,11 +123,14 @@ pub fn cam_step(
         }
         cur = seg_end;
     }
-    // Lowering the hammer backwards down the rise (whole interval on the
-    // rise, going backwards) returns its potential to the shaft, so the
-    // peak follows it down to the interval's end height.
-    let start_phase = wrapped / TAU;
-    let mut peak = if !forward && !crossed_boundary && start_phase < CAM_DROP_AT {
+    // Backward traversal is always contact (free-fall is forward-only), and
+    // the lift profile is continuous at both boundaries, so on any backward
+    // tick the net potential the shaft has paid for is the end-of-tick lift:
+    // the peak follows the lift down to it — wrap-crossing ticks included
+    // (round-2 item 1: keeping the traversed peak there struck stale
+    // potential on the next forward tick). Forward ticks keep the
+    // interval-maximum candidate.
+    let mut peak = if !forward {
         cam_phase(end).0
     } else {
         peak_cand
