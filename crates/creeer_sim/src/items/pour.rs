@@ -122,7 +122,7 @@ pub fn drain(
     }
     let src = source.bulk().clone();
     let rho = src.bulk_density;
-    if !(src.mass > 0.0) || !(rho > 0.0) || !rho.is_finite() {
+    if !src.mass.is_finite() || src.mass <= 0.0 || !rho.is_finite() || rho <= 0.0 {
         return 0.0;
     }
     // Torricelli: inherit the head just above the lip.
@@ -143,7 +143,7 @@ pub fn drain(
     };
     let free_kg = ((capacity_m3 - receptive_m3).max(0.0)) * rho;
     let step = wanted.min(src.mass).min(free_kg);
-    if !(step > 0.0) {
+    if step.is_nan() || step <= 0.0 {
         return 0.0;
     }
     // Retained tail: while melting content is above the tail, only
@@ -165,7 +165,7 @@ pub fn drain(
     } else {
         elements.iter().map(|(_, kg)| kg).sum()
     };
-    if !(eligible_kg > 0.0) {
+    if eligible_kg.is_nan() || eligible_kg <= 0.0 {
         return 0.0;
     }
     let moving = step.min(eligible_kg);
@@ -186,7 +186,7 @@ pub fn drain(
         }
     }
     let moved_kg: f64 = moved.iter().map(|(_, kg)| kg).sum();
-    if !(moved_kg > 0.0) {
+    if moved_kg.is_nan() || moved_kg <= 0.0 {
         return 0.0;
     }
     // The skewed split: both parts keep the source temperature (one

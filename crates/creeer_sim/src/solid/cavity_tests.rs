@@ -117,7 +117,8 @@ fn a_pattern_poking_through_the_surface_opens_the_cavity() {
         FaceSurface::Natural,
     )
     .unwrap();
-    let (holed, removed_kg) = host.subtract_cells(&[pattern.clone()], FaceSurface::Natural);
+    let (holed, removed_kg) =
+        host.subtract_cells(std::slice::from_ref(&pattern), FaceSurface::Natural);
     let removed_volume = host.volume() - holed.volume();
     let err = rel(removed_volume, 0.5 * pattern.volume);
     eprintln!(
