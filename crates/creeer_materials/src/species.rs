@@ -138,7 +138,8 @@ impl RealDef {
 
 /// Ranges/stated-together rules for real-gas data. # Errors: first broken rule.
 fn check_real(name: &str, s: &Species) -> Result<(), String> {
-    let ranged: [(&str, Option<f64>, fn(f64) -> bool); 9] = [
+    type Ranged<'a> = (&'a str, Option<f64>, fn(f64) -> bool);
+    let ranged: [Ranged; 9] = [
         ("critical_t", s.critical_t, |x| x > 0.0 && x.is_finite()),
         ("critical_p", s.critical_p, |x| x > 0.0 && x.is_finite()),
         ("rackett_z", s.rackett_z, |x| x > 0.0 && x <= 1.0),
@@ -175,7 +176,7 @@ fn check_real(name: &str, s: &Species) -> Result<(), String> {
             || points
                 .iter()
                 .any(|(t, d)| !(t.is_finite() && *d > 0.0 && d.is_finite()))
-            || points.windows(2).any(|w| !(w[1].0 > w[0].0));
+            || points.windows(2).any(|w| w[1].0 <= w[0].0);
         if bad {
             return Err(format!("{name}: density points rise in T, densities > 0"));
         }
