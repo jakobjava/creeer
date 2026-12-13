@@ -190,8 +190,8 @@ fn a_pipe_flushed_into_a_mix_keeps_its_dye() {
     let held = t.held();
     assert!((held[0] - holdup).abs() < 1e-9, "held {} kg", held[0]);
     assert!((held[1] - holdup).abs() < 1e-9, "held dye {}", held[1]);
-    for q in 0..2 {
-        let off = t.ledger(q).relative_imbalance(held[q]);
+    for (q, &h) in held.iter().enumerate().take(2) {
+        let off = t.ledger(q).relative_imbalance(h);
         assert!(off < 1e-9, "quantity {q}: {off}");
     }
     let (_, _, exported, _) = t.ledger(0).totals();
@@ -224,8 +224,8 @@ fn a_pump_loop_deferred_into_a_mix_keeps_its_dye() {
     let held = t.held();
     assert!((held[0] - 100.0).abs() < 1e-9, "held {} kg", held[0]);
     assert!((held[1] - 28.0).abs() < 1e-9, "held dye {}", held[1]);
-    for q in 0..2 {
-        let off = t.ledger(q).relative_imbalance(held[q]);
+    for (q, &h) in held.iter().enumerate().take(2) {
+        let off = t.ledger(q).relative_imbalance(h);
         assert!(off < 1e-9, "quantity {q}: {off}");
     }
     assert_eq!(t.content(mix), vec![1.0]);

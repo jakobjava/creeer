@@ -199,7 +199,7 @@ impl Tracer {
         let mut passes = 0;
         loop {
             let mut any = false;
-            for i in 0..self.points.len() {
+            for (i, &demand) in draws.iter().enumerate().take(self.points.len()) {
                 if s.inflow[i * n] <= 0.0 {
                     continue;
                 }
@@ -225,8 +225,8 @@ impl Tracer {
                         self.points[i].content.copy_from_slice(&ratio);
                         // kind: 0 draw, 1 passing link, 2 feed (its line index)
                         let mut wants: Vec<(u8, usize, f64)> = Vec::new();
-                        if draws[i] > 0.0 {
-                            wants.push((0, 0, draws[i] * tau));
+                        if demand > 0.0 {
+                            wants.push((0, 0, demand * tau));
                         }
                         wants.extend(
                             s.passing[s.starts[i]..s.starts[i + 1]]
