@@ -16,6 +16,12 @@ impl Densities {
         self.materials.get(material)
     }
 
+    /// The whole engineering table, for facades that resolve a composition
+    /// by name (the liquid pool's alloy curve, G3.2 S1/S2).
+    pub fn materials(&self) -> &creeer_materials::MaterialTable {
+        &self.materials
+    }
+
     /// The material law of `material` (an engineering id or a rock name), if the
     /// packs carry one: a full row's `law` verbatim (one source per field; where
     /// a rock shares the id, the validator holds the two tables' fracture

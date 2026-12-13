@@ -366,6 +366,7 @@ item 1 (see its note):
 Save-fixture shape is unchanged (v27 phase bytes identical; only the
 reader's gate literal moved), so no fixture renewed this round.
 
+
 ## Addendum (2026-12-13): G3.2 metal S5 — mould cavities and the lumped drain
 
 - **Status:** Accepted as sim-level machinery (branch
@@ -521,3 +522,168 @@ reader's gate literal moved), so no fixture renewed this round.
   per part for the pools' own books), but the capacity cap converts
   volume at the source density — centimetre-scale moulds will not
   notice; a stratified pool model would.
+
+## Addendum (2026-12-13): G3.2 metal S2 — hot sites in the player loop
+
+- **Status:** Accepted as built (branch `agent/g3-metal-sites`, step S2 of
+  `docs/research/g3-metal-casting.md` §4, adapted per the binding brief).
+  Save 27 / protocol 52 unchanged: a site is derived (like bonds) — saves
+  hold the pieces, bulks and solids with their temperatures, and sites
+  rebuild on load. No new save section, no protocol change.
+- **Parcel adaptation (binding):** research S2 specified a
+  `creeer_chem::Reactor` island. The fire step-3 spike (ADR-0065) measured
+  parcel equilibrium against Reactor on the identical rig: curves within
+  15 K at every flow, parcel ~15 vs ~25 µs/step — parcel shipped, Reactor
+  deleted. S2 therefore builds on the sim `Hearth` parcel API
+  (`Hearth`/`HearthConfig`/`HearthOutput` consumed, not forked); wherever
+  S2 said "Reactor", read "sim hearth step". The `airflow_m3_s` interface
+  stands as the one field a future air mover will drive.
+- **Prior work:** research §4/S2 + §4 perf budget (10 Hz islands,
+  ≤0.3 ms/site, ≤1.2 ms for four, sleep below 200 °C); ADR-0016 multi-rate
+  schedule (slow domain steps beside the tick, fixed ticks, deterministic);
+  ADR-0065 step-3 rig and ledgers; S1's pool facade. Radiation exchange
+  uses Incropera's small-object-in-a-large-enclosure rule
+  (q = εσA(T_sur⁴ − T_obj⁴)) — the textbook form, no fitted view factor.
+- **Decision:**
+  - **Site composition** (`world/hot_site.rs`): one `Hearth` parcel (bed
+    lumps + gas) heating one charge `LiquidPool` through a stated exchange
+    area (crucible outer surface from the piece geometry: all but one
+    horizontal face) at the crucible material row's emissivity. Airflow is
+    one stated `f64` per site (rig-stated in tests; discovered sites start
+    at 0 — no air mover is discovered in v1, and no bellows-shaped hole
+    exists beyond the field).
+  - **Discovery rule** (`hot_site_discover.rs` + `hot_site_seat.rs`,
+    precise form in their module docs): containment (a hollow piece —
+    `Piece::inside`, a geometric property — holding a positive-mass bulk),
+    support (body centre over the solid's tangent-frame footprint, bottom
+    within a stated 0.03 m resting-contact band of its top; shapes are
+    v1 AABBs — the piece's box, the heap's repose cone), and bed (a seated
+    bulk whose dominant constituent names a row with reaction data). One
+    crucible and one bed per solid (first in entity order). No kind flag
+    is read anywhere (LAWS 7).
+  - **Hearth config from geometry** (`hot_site_build.rs`): gas volume =
+    the solid's projected bounding volume; bed cross-section and exposed
+    radiation = its tangent-plane top area (exposed less the crucible
+    footprint); wall conductance k·A/L with the solid row's conductivity
+    at the bed temperature over its measured surface and smallest
+    thickness; bed lumps = equal masses from the bulk at its grain sphere
+    mass (512-lump modelling cap; 50 g step-3 discretisation when the
+    bulk carries no grain). Universal air (293.15 K, 101325 Pa, 0.21 O₂)
+    is the step-3 rig's stated constants.
+  - **Charge↔bed book:** per 0.1 s step and operator-split (hearth first,
+    exchange at post-step bed / step-start charge), net radiation over the
+    exchange area. Positive exchange is intercepted booked radiation —
+    that share of `HearthOutput.radiation_j` heats the charge instead of
+    escaping, capped at the booked joules, bed lumps not charged twice.
+    Negative exchange (hot charge into a cooler bed) is refunded into the
+    lumps' sensible enthalpy (`FuelLump::add_sensible_j`, the one new sim
+    accessor; `Densities::materials()` is the other, for pool curves).
+    Ledger identity (tested to 1e-6; measured rel. residual 1.2e-11 over
+    10 min): ΔH_solid + ΔH_gas + ΔH_charge = air − exhaust − radiation −
+    wall + correction + Σexchange⁺, all HearthOutput terms summed.
+  - **Sleep:** both bed mean and charge below 200 °C (473.15 K) — the site
+    steps nothing, state bit-identical (tested over 100 steps).
+  - **Tick hook:** one call in `ServerWorld::step` — every sixth 60 Hz
+    tick, `hot_sites_step(0.1)` under its own profile scope (ADR-0016's
+    schedule pattern; the tick is otherwise untouched). Write-back per
+    awake step: charge temperature/phase/sensible cp into its bulk, bed
+    mass/temperature into its bulk — so saves hold heated matter and a
+    reload rebuilds hot. Matter moving under a cached site (a pour, a
+    feeding: mass/temperature exact-compare) rebuilds it; the parcel
+    history reset on rebuild is the stated v1 loss.
+  - **Laying:** hot-site member bodies are excepted from `lay_resting`
+    (the held/aimed precedent): a laid crucible would leave the bodies
+    the site steps, and laying clamps to the terrain in any case.
+- **Measured** (release, this branch; rig = step-3 bed + stated 6 cm
+  fired-clay cube crucible, ε = 0.9 row, A = 0.018 m², 0.3 kg bronze):
+
+  | Arm | Peak bed | Final charge | Note |
+  |---|---|---|---|
+  | 300 L/min blown | 1135 °C (band 1050–1350) | 1005 °C | 1000 K crossing lag 54 s (τ ≈ 18 s analytic at 1200 K); max charge-over-bed excess 5.4 K on the cooling limb |
+  | 0 / 10 L/min char | 677 / 691 °C (< 700) | — | smoulder band |
+  | Virgin wood 10 vs 300 L/min | — | exhaust CO frac 0.145 vs 0.042; gas CO 0.126 vs ~0 | CO clause below |
+  | Ledger 10 min | rel. residual 1.2e-11 (bound 1e-6) | ΔH_charge +164.8 kJ | |
+  | 4 sites × 0.1 s step | 0.080 ms total (budget 1.2 ms) | | parcel ~15 µs/site as ADR-0065 |
+  | World integration | charge 323 K → 390 K in 6 s from a 950 K bed at zero discovered airflow | | seated-by-dropping matter |
+
+- **Measured and rejected**
+
+  | What | Measured | Why not |
+  |---|---|---|
+  | Deducting the full radiation exchange from bed lumps on top of the hearth's radiation book | At a 0.018 m² exchange area the cold-charge sink is ~3.6 kW against ~8.8 kW chemical at 300 L/min; the bed peak sags ~100 K+ and the step-3 band is missed early in the climb | The intercepted-radiation book (shipped): the crucible intercepts a share of radiation the bed already booked leaving — same first law, no double count, bed path identical to the measured rig. The immersed-contact channel beyond the booked top radiation is deferred (future-improvements), not capped away silently: the cap is stated in code and here |
+  | Asserting "starved ⇒ CO rises" on the born-char bed (the brief's literal single-arm test) | Exhaust CO fraction ~1e-16 at 10 L/min rising to ~5e-10 at 300 L/min — CO rises with temperature (Boudouard), not starvation; at smoulder the parcel is cold, at blast it is oxidising. A well-mixed parcel cannot be hot and reducing at once when oxidation is its only heat source (ADR-0065's one-parcel limit) | Physically false in this model at this scale. Shipped split (both asserted): char bed carries the <700 °C smoulder bound; virgin wood — whose pyrolysis volatiles are the real smoulder CO source — carries the CO clause (0.145 vs 0.042, gas CO 0.126 vs ~0). A stratified parcel/Boudouard kinetics for char-bed CO is future work, recorded below |
+  | Exactly-zero-flow exhaust CO fraction | Exhaust parcel is identically zero at zero inflow (open-volume displacement, ADR-0065) — the fraction is 0/0 | CO comparisons run at 10 L/min vs 300; zero flow asserts the bed bound only. Stated in the test |
+  | Discovering laid items as site matter | Small resting bodies are laid out of `bodies` (and bulk bodies never lay — `extents` is None), and `lay()` clamps the centre to the terrain surface, so a crucible laid on a 0.1 m slab would sit 0.1 m into it — outside any honest contact band | v1 keeps hot matter a body while its site lives (held/aimed precedent in `lay_resting`); laid-matter discovery waits for laying to respect support solids (future-improvements) |
+
+- **Validation:** 8 new tests (`hot_site_tests.rs`,
+  `hot_site_discover_tests.rs`), fail-first discipline per repo rules
+  (bands pinned from the analytic estimates in the test header, then
+  measured: peak bed 1135 °C in band, lag 54 s, ledger 1.2e-11, sleep
+  bit-identical over 100 steps, 4-site step 0.080 ms). `cargo xtask fast`
+  result and any base-commit failures are in `AGENT_REPORT.md` (not
+  committed). Two sim accessors added, smallest possible:
+  `FuelLump::add_sensible_j` (fuel/step.rs) and `Densities::materials()`
+  (kit_law.rs). Sim hearth/fuel internals otherwise untouched; no
+  `creeer_chem` Reactor code.
+- **What S3 inherits / needs:** the site steps charge pools through
+  enthalpy only — S3's reduction needs (a) species-named charge bulks
+  (ore) to form/heat as sites: today discovery requires a buildable pool
+  curve (material-row constituents), so ore charges form no site until
+  S3 maps reaction species to rows or extends the curve (S1's deferred
+  species→row mapping); (b) a charge-side reaction heat/element book
+  beside `SiteOutput.exchange_j` (the ledger identity gains S3's terms
+  the same way); (c) bed feed during a burn (mass changes rebuild the
+  site and reset the parcel — acceptable for S3's batch crucible, named
+  here so S4's continuous feed designs against it); (d) the canonical
+  charcoal grade: only `charcoal_wood` carries a reaction row today, so
+  plain `charcoal`-row bulks form no bed (lead's grade call, ADR-0065).
+- **Limits (also in docs/future-improvements.md, Heat):** radiation-only
+  exchange (gas convection to the crucible and contact conduction through
+  the bed deferred; the positive cap at booked top radiation is the
+  lump model's budget, stated above); one crucible + one bed per solid;
+  bodies only (laid matter not discovered); hearth solid's own heat state
+  untouched (wall nodes are fire step 7); discovered airflow 0 until the
+  bellows branch; exchange area excludes immersion depth (all-but-one-face
+  rule); bed write-back carries mass/temperature only — moisture/char
+  fractions rebuild born from the row.
+
+### Fix round 1 (2026-12-13, REVIEW items 1-3; item 4 lead decision, no code)
+
+Review verdict FIX FIRST (gate PASS, semantics wrong on three items).
+Each item was written as a test first and confirmed red on `7282a809`
+before its fix; the S2 numbers above are unchanged by this round.
+
+1. **Membership is cache-only.** `hot_site_member` re-ran full discovery
+   per resting candidate per tick (60×/s for an unbuildable site — e.g. a
+   species-named ore charge with no alloy curve never enters `entries`).
+   Now `HotSites.members` (crucible/bed ids of the last 10 Hz discovery
+   pass, buildable and unbuildable alike) is the only membership source;
+   the exemption begins at the first pass after seating (≤0.1 s — a
+   stated bound; no body sleeps that fast in practice). Measured with a
+   test-only discovery counter (`#[cfg(test)]` Cell in `HotSites`, no
+   production reader): in 12 ticks over a resting unbuildable crucible,
+   discoveries fell from 6 (2 passes + 4 per-tick rescans) to exactly 2
+   (the 10 Hz passes alone) — zero outside the pass. Live-site exemption
+   identical (integration test unchanged).
+2. **One charge pick.** Discovery took the first positive-mass bulk;
+   write-back took the first bulk of any mass — a zero-mass bulk ahead
+   of the charge stole the heat and `stale()` rebuilt the site every
+   step (red measured: charge stuck at 293.1 K, zero bulk at 293.7 K).
+   Both sides now use `charge_bulk`/`charge_bulk_mut` — the same
+   positive-mass predicate in one place. Post-fix: charge 389.5 K
+   (identical to the no-zero-bulk integration path), zero bulk untouched
+   at 293.15 K, no rebuild loop.
+3. **Bed solver mass follows the burn.** Bed write-back set the bulk
+   mass only; the physics body kept colliding at its unburnt mass.
+   Write-back now applies the `change_container` invariant's own lines
+   (`body.solver.set_mass` with the item's mass — the bulk-body instance
+   of that one path, no second mechanism). Measured over a 600 s
+   rig-scale burn through the production build path: bulk 1.0000 →
+   0.7428 kg (25.7% burnt), solver mass 0.7428 kg (rel. diff 0, bound
+   1e-9), asserted immediately after write-back.
+
+Item 4 (charcoal-rig CO) is untouched this round by lead decision: the
+split test and measured numbers above stand; accept-the-split vs
+stratified-parcel is escalated, not decided here. Perf re-run after the
+fixes: 4-site 0.1 s step 0.054 ms (budget 1.2 ms; pre-fix run 0.072–
+0.080 ms — same order, machine load). No save/protocol change.
