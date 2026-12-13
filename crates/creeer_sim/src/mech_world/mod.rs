@@ -10,6 +10,10 @@ mod solver;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_audit;
+#[cfg(test)]
+mod tests_audit2;
+#[cfg(test)]
 mod tests_gate;
 #[cfg(test)]
 mod tests_hosts;
