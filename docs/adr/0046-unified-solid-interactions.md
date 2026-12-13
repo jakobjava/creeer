@@ -402,3 +402,82 @@ lumberjack scene aims bucking blows from the player's eye scanning the nearest p
 points (the old from-above aim lands 4.9 m from the hands and is rightly refused;
 7 blows on trunks now). Made-axe felled-stem test: 128.1 s (baseline ~104 s; the tick
 cost is the same awake rolling crown as the bench).
+
+## Addendum: compound one-body crowns, bond loads from rigid motion, hinge by load (2026-12-13, W3-7 continuation)
+
+**Context.** The review of the joint-based crown (156 rigid bodies + Ball locks per
+tree) measured p50 24.8 ms, worst 98 ms, 0/156 asleep against the 5 ms budget, and
+the plan's perf gate (§5/§6) prescribed the compound one-body fallback if blown. It
+was blown; the fallback is now taken. Prior work: the plan
+(`docs/plans/W3-7-crowned-solid.md` §5 step 2, §6), ADR-0059 (external bonds),
+ADR-0047 (plastic block), and the lead's compound design (one rigid body per bonded
+component; bonds stay stored truth; load from rigid motion + contacts; sever by
+split; hinge wood measured at the sever).
+
+**Decision.** A felled tree's bonded pieces (stem solid + branch solids) are ONE
+rigid body: the stem piece is the root (its solid id is the entity id), branch
+pieces sit in its frame (`Solids.piece_pose`), mass/centre/inertia summed exactly
+from the solids (+ bonded foliage as point masses), hulls = every piece's cells
+merged per piece (stem 8, branches 2). No Ball joints, no sibling pass-through —
+pieces of one body never collide. Bonds stay in the `Solids` registry; each tick a
+bond's load is its branch's free-body force `m·(a−g) − F_contacts` (a from the body's
+Δv/Δω at the branch centre, angular terms included; contacts from
+`World::supports` attributed by cached AABB/nearest-cell), moment about the base
+vs `f_m_par` section — over for 30 ticks severs: the compound splits under the same
+rigid motion (momentum exact for wood; severed foliage is laid loose as before).
+A severance cache (mass/centre/AABBs/support flags, fingerprinted by piece
+revisions, refreshed on ~20° body turn) makes the tick arithmetic-only. The stump
+hinge tears by load: its strength is the standing solid's horizontal section
+through the pivot measured before the sever (area A, modulus W about the hinge
+axis through the pivot, `f_m_par`); per tick `|M|/W + |F|/A` with M the overturning
+moment about the hinge line and F the joint reaction — past break stress the joint
+is removed (the 45° rule remains as an upper bound). Save v25 adds piece poses,
+hinge pivots and strengths, stem tags. Wire protocol 49: `Kind::Solid` carries
+non-root pieces (spec + local pose); compounds are never client-predicted.
+
+**Measured and rejected.**
+
+| Experiment | Measured | Verdict |
+|---|---|---|
+| Joint crown (previous agent, reviewer numbers) | p50 24.8 ms, worst 98 ms, 0/156 asleep | Rejected (plan gate): compound one-body taken |
+| Severance tick re-measuring solids (clone + mass_properties + cell scans per bond) | "trees" scope 212.8 ms/tick on a resting crown | Rejected: per-compound cache (0.18–0.21 ms/tick after) |
+| 8 hulls per branch piece (~1000 hulls/crown) | detect mean 72.6 ms/tick awake | Rejected: 2 hulls/branch + AABB midphase in detect (0.47 ms/tick mean) |
+| Hinge held by angle rule alone (45°) | Tree hangs at notch closure (~31°), creeping 0.011 m/s forever, never sleeps | Rejected: hinge tears by load (stress crosses 41 MPa at 9.7° on the scripted notch, tree lies at 92°) |
+| Hinge section from butt/stump face overlap after the sever | Strip is in neither solid post-sever (joint stands for it); overlap measured the full diagonal section (A 0.071 m², never tears) | Rejected: measure the standing solid's section through the pivot before severing (A 0.0052 m², W 1.96e-4 m³ on the scripted notch) |
+| TGS rigid-lock velocity fix (previous agent) | Generic two-body rigid-lock test passes with and without it; its only production user was the crown Ball joints (now deleted) | Reverted per brief; test kept as lock-semantics spec. Physics suite green (241) without it |
+| Bark strip at nominal density with clamped length | Ledger drift +0.002 kg over piece-by-piece (grams created per peel) | Rejected: strip density sized so its mass is exactly the peeled mass |
+
+**Validation.** Crown bench (`crown_rest_measure`, release): before (joint crown,
+this branch): p50 35.9 ms, p99 61.0, worst 115.9, 0/156 asleep. After cache+hulls
+(hinge still angle-held): p50 1.16 ms, worst 3.30 ms (hanging creep, never asleep).
+After hinge-by-load: p50 3.5 ms, worst 339 ms — the bench crown now lands hard,
+sheds branches in a landing cascade (24 bodies churning, never asleep in 1200
+ticks): open, see Limits. Piece-by-piece test green with ledger exact to 1e-9
+(721.545540 kg throughout; the earlier −0.512 kg loss was the bark clamp, now
+exact). Branch-blow, bond-strength (airborne centre load, calibrated from the
+bond's section), notch (lies 92–99°), hinge monotonicity (thick tears later and
+further than thin), cache equality/invalidation, save migration (Part.cut honoured,
+hinge pivots survive, loaded crown one body) all green. Made-axe felled-stem:
+106 s release (baseline ~104 s). `cargo xtask fast`: file-length, banned-words
+(allowlist 85→67), deps, fmt, clippy green; release tests green except
+`the_lumberjacks_fell_their_trees_and_buck_them` (241 passed, 1 failed).
+
+**Limits.** (1) Bench crown landing cascade: with the hinge tearing at ~10° the
+crown drops unguided instead of pivoting to closure; landing bonds sever
+progressively (rigid pile loads concentrate through propped branches; no flex),
+pieces roll on the bench slope, and the crown does not sleep within the bench
+window. Worst tick 339 ms is the churning pile, not the resting compound
+(resting compound: p50 ~1.1 ms, detect 0.47 ms/tick, trees 0.18 ms/tick).
+(2) Lumberjack drawn-stems: a compound stem's kind (~42 KB of piece specs) goes
+into pacer debt; its pose then lags the felled TreeCut by seconds of ticks
+(sender sends it every round from tick 1500, receiver inserts it, yet
+`poses()` never contains it in 165+ ticks — mechanism unresolved in
+playback/sample; snapshots stop for all clients around tick 1626 in the
+debug runs). The snapshot never-sent priority fix is in; the remaining lag
+is open. (3) Severance contact attribution uses nearest-cell violation —
+pile crowding can misattribute relief between neighbours. (4) Friction
+forces are not in `supports` (normal component only), so sideways bond loads
+are under-read. (5) Branch hulls at 2/piece deviate from drawn bends by the
+bend sagitta (stated tolerance; aims judge against the solid itself).
+(6) Hinge strength is carried across commits (not re-measured when a blow
+carves a falling stem). Recorded in `docs/future-improvements.md`.
