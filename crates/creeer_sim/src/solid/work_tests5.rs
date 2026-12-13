@@ -177,8 +177,15 @@ fn a_tangential_blunt_contact_peels_bark() {
     let log = stem("spruce_green", 800.0);
     let hit = side_hit(&log);
     let law = wood_law("spruce_green");
-    let blunt = contact_cut(&log, &law, hit, tangential(), DVec3::Y, spud("spruce_green", 50.0))
-        .expect("tangential blunt contact peels");
+    let blunt = contact_cut(
+        &log,
+        &law,
+        hit,
+        tangential(),
+        DVec3::Y,
+        spud("spruce_green", 50.0),
+    )
+    .expect("tangential blunt contact peels");
     assert_eq!(blunt.kind, WorkKind::Peel);
     assert!((peel_depth(&blunt) - 0.008).abs() <= 1e-12);
     assert!(blunt.removed_m3 > 0.0);
@@ -203,8 +210,15 @@ fn a_square_blunt_blow_on_bark_only_bruises() {
     let log = stem("oak_green", 1000.0);
     let hit = side_hit(&log);
     let law = wood_law("oak_green");
-    let err = contact_cut(&log, &law, hit, DVec3::NEG_X, DVec3::Y, spud("oak_green", 50.0))
-        .expect_err("a square blunt blow on bark must not peel");
+    let err = contact_cut(
+        &log,
+        &law,
+        hit,
+        DVec3::NEG_X,
+        DVec3::Y,
+        spud("oak_green", 50.0),
+    )
+    .expect_err("a square blunt blow on bark must not peel");
     assert!(err.contains("bruised"), "{err}");
     let mut struck = log.clone();
     let square = Contact {
@@ -235,12 +249,29 @@ fn zero_energy_peels_nothing() {
     let log = stem("spruce_green", 800.0);
     let hit = side_hit(&log);
     let seasoned = wood_law("spruce_c24");
-    assert_eq!(seasoned.bark_thickness, None, "seasoned timber states no bark");
-    match contact_cut(&log, &seasoned, hit, tangential(), DVec3::Y, steel("spruce_green", 241.0)) {
+    assert_eq!(
+        seasoned.bark_thickness, None,
+        "seasoned timber states no bark"
+    );
+    match contact_cut(
+        &log,
+        &seasoned,
+        hit,
+        tangential(),
+        DVec3::Y,
+        steel("spruce_green", 241.0),
+    ) {
         Ok(out) => assert_ne!(out.kind, WorkKind::Peel, "no bark in the law, no peel"),
         Err(_) => {}
     }
-    match contact_cut(&log, &seasoned, hit, tangential(), DVec3::Y, spud("spruce_green", 50.0)) {
+    match contact_cut(
+        &log,
+        &seasoned,
+        hit,
+        tangential(),
+        DVec3::Y,
+        spud("spruce_green", 50.0),
+    ) {
         Ok(out) => assert_ne!(out.kind, WorkKind::Peel, "no bark in the law, no peel"),
         Err(_) => {}
     }
