@@ -151,14 +151,21 @@ pub(super) fn plan(
     }
 
     // 4. Tangential work on bark lifts it (spud push, drawknife pull,
-    // grazing edge): the grazing seam `|aim · normal| < 0.42`, for a wedge
-    // edge and a blunt face alike — what travels along the surface pays
-    // the cambium shear, whatever profile travels. Depth is the workpiece
-    // law's bark thickness (the species' own layer, pack data), never a
-    // fixed depth; a law stating none never peels here and the contact
-    // falls through to the ordinary rules below (a square blunt blow
-    // still only bruises at the wedge gate).
-    if hit.surface == FaceSurface::Bark
+    // grazing edge): the grazing seam `|aim · normal| < 0.42` with a real
+    // travel direction, for a wedge edge and a blunt face alike — what
+    // travels along the surface pays the cambium shear, whatever profile
+    // travels. Depth is the workpiece law's bark thickness (the species'
+    // own layer, pack data) scaled by what the tangential work pays
+    // toward separating that layer over the patch: fraction =
+    // clamp(W_tangential / (bark_separation x pi r^2), 0, 1), W_tangential
+    // the tangential share E(1-(aim.normal)^2) of the stroke (the
+    // complement of the wedge branch's E cos^2 bite below). A law stating
+    // no bark thickness never peels here and the contact falls through to
+    // the ordinary rules (a square blunt blow still only bruises at the
+    // wedge gate); a directionless contact (zero aim) likewise falls
+    // through — with nothing travelling tangentially, nothing shears.
+    if aim != DVec3::ZERO
+        && hit.surface == FaceSurface::Bark
         && aim.dot(hit.normal).abs() < 0.42
         && let Some(thickness) = law.bark_thickness
         && thickness > 0.0
@@ -172,12 +179,24 @@ pub(super) fn plan(
             ContactProfile::Toothed { .. } | ContactProfile::Auger { .. } => 0.0,
         };
         let radius = (width * 1.6).clamp(0.10, 0.28);
+        // Fraction of the layer this stroke's tangential work separates
+        // (LAWS 3: energy pays for separation; a pat cannot take the
+        // whole layer). No stated separation: the pass pays its way.
+        let fraction = match law.bark_separation {
+            Some(g) if g > 0.0 && g.is_finite() => {
+                let cos = aim.dot(hit.normal);
+                let w_tangential = c.energy_j * (1.0 - cos * cos).clamp(0.0, 1.0);
+                let area = std::f64::consts::PI * radius * radius;
+                (w_tangential / (g * area)).clamp(0.0, 1.0)
+            }
+            _ => 1.0,
+        };
         return Ok((
             super::WorkKind::Peel,
             SolidCut::Peel {
                 point: hit.point,
                 radius,
-                depth: thickness,
+                depth: thickness * fraction,
             },
         ));
     }
