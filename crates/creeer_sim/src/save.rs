@@ -1,5 +1,12 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 29** (g3-gate-mount): as 28, plus `MECH` gains the crank-slider
+//! mounting datum — `CrankPin` (kind tag 8) and `Slider` (tag 9) part kinds
+//! and the trailing crank-slider element state (tag 5). Older `MECH`
+//! sections carry neither (their kinds never reach those tags). (The
+//! branch first took 27 above g3's 26; the metal pool took 27 and rotor
+//! flow 28 meanwhile, so renumbered 29 at merge: the datum reads by its
+//! tags, the pool gate stays `>= 27` and the rotor gate `>= 28`.)
 //! **Version 28** (g3-rotor-flow): as 27, plus each `MECH` `Blades` kind trails
 //! its rotor geometry (sail / float / pocket count, pocket volume and spill
 //! angle; `save/mech_rotor.rs`). Older rotors were all sails and read as such.
@@ -100,8 +107,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (28: MECH rotor geometry on 27; see header).
-pub const VERSION: u32 = 28;
+/// The version this game writes (29: mech crank-slider datum on 28; see header).
+pub const VERSION: u32 = 29;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -372,3 +379,5 @@ mod v24_tests;
 mod v25_tests;
 #[cfg(test)]
 mod v26_tests;
+#[cfg(test)]
+mod v29_tests;

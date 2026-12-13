@@ -34,5 +34,9 @@ pub use renet;
 /// 51, G3.2 steps 0-1 (g3-heat, renumbered from the branch's 47 at merge): a
 /// drawn solid's spec trails its heat state (temperature/moisture/char), save v26.
 /// 52, G3.2 metal S1 (g3-metal-pool): a bulk in the item codec trails its
-/// solid fraction (the liquid pool), save v27.)
-pub const PROTOCOL_VERSION: u32 = 52;
+/// solid fraction (the liquid pool), save v27.
+/// 53, g3-gate-mount (entered as protocol 52 / save v27 on the branch,
+/// renumbered at merge above the pool's 52 and save v28): `MechSpec::CrankPin`/
+/// `Slider`, `MechCommand::MountSlider` and replicated crank-slider pitman
+/// pairs, save v29.)
+pub const PROTOCOL_VERSION: u32 = 53;

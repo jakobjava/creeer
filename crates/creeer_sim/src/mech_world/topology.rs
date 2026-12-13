@@ -4,8 +4,9 @@
 //! preserving shaft angular speeds and handling jammed cyclic gear meshes safely without
 //! singular constraints.
 
-use super::topology_build::{build_island, collect_edges, elem_keys_for};
-use super::types::{BeltLink, ElemKey, ElemState, MechId, MechPart, MountHost};
+use super::topology_build::{build_island, elem_keys_for};
+use super::topology_edges::collect_edges;
+use super::types::{BeltLink, ElemKey, ElemState, MechId, MechKind, MechPart, MountHost};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Node};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,13 +32,38 @@ pub(super) const GEAR_BACKLASH: f64 = 0.01;
 /// A belt link's forward efficiency: the driven pulley receives this share
 /// of the driving pulley's (capacity-limited) torque; the rest is slip heat.
 pub(super) const BELT_EFFICIENCY: f64 = 0.94;
+/// Datum tolerance (m) for crank-slider discovery (g3-gate-mount, research
+/// g3-sawmill S2): the slider datum point must sit within this of the pin's
+/// plane, the guide line within this of the crank centre, and its distance
+/// from the centre along the guide within this of the pitman datum — loose
+/// like a gear mesh's centre tolerance, tight enough that an eye-slotted
+/// pitman timber is the honest picture.
+pub(super) const CRANK_DATUM_TOL: f64 = 0.08;
+/// Guide-to-shaft perpendicularity for crank-slider discovery: |guide ·
+/// shaft| must not exceed this (the guide lies in the pin's plane).
+pub(super) const CRANK_GUIDE_PERP_DOT: f64 = 0.1;
+
+/// One discovered crank-slider drive: crank pin part on `axle`, driving the
+/// slider part (its key in `Island::drives`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CrankDrive {
+    pub(super) pin: MechId,
+    pub(super) axle: MechId,
+    pub(super) crank_radius: f64,
+    pub(super) pitman_len: f64,
+}
 
 /// One solved connected component of shafts.
 #[derive(Clone, Debug)]
 pub(super) struct Island {
     pub(super) drivetrain: Drivetrain,
     pub(super) axle_node: BTreeMap<MechId, Node>,
-    pub(super) axle_brake: BTreeMap<MechId, usize>,
+    /// Prismatic (slider) nodes by slider part id.
+    pub(super) slider_node: BTreeMap<MechId, Node>,
+    /// Discovered crank-slider drives, by slider part id.
+    pub(super) drives: BTreeMap<MechId, CrankDrive>,
+    /// Brake element by owning part id (axle or slider).
+    pub(super) node_brake: BTreeMap<MechId, usize>,
     pub(super) belt_elem: BTreeMap<u32, usize>,
     pub(super) host: MountHost,
     /// Stable key of each drivetrain element, by element index: rebuilds and saves
@@ -193,4 +219,115 @@ pub(super) fn rebuild_islands(
         }
     }
     (islands, built)
+}
+
+/// Pins within `range` cells of `pos` from a bucketed grid (crank discovery:
+/// the reach is the slider's pitman datum, so the range follows it).
+fn neighbours_in(
+    grid: &BTreeMap<(i32, i32, i32), Vec<MechId>>,
+    pos: DVec3,
+    range: i32,
+) -> Vec<MechId> {
+    let (x, y, z) = super::topology_edges::cell_of(pos);
+    let mut out = Vec::new();
+    for dx in -range..=range {
+        for dy in -range..=range {
+            for dz in -range..=range {
+                if let Some(ids) = grid.get(&(x + dx, y + dy, z + dz)) {
+                    out.extend(ids.iter().copied());
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Whether crank pin `pin` (part, on its shaft) sits within datum tolerance
+/// of slider `slider`'s frame (g3-gate-mount discovery, like gear mesh):
+/// guide ⊥ shaft, datum point within [`CRANK_DATUM_TOL`] of the pin plane,
+/// guide line within tolerance of the crank centre, and the centre-to-datum
+/// distance along the guide within tolerance of the pitman datum.
+fn pin_fits_slider(pin: &MechPart, slider: &MechPart) -> bool {
+    let (MechKind::CrankPin { offset: r }, MechKind::Slider { pitman_len, .. }) =
+        (pin.kind, slider.kind)
+    else {
+        return false;
+    };
+    if !(r > 0.0 && pitman_len > r) {
+        return false;
+    }
+    let (a, s) = (pin.world_axis, slider.world_axis);
+    if s.dot(a).abs() > CRANK_GUIDE_PERP_DOT {
+        return false;
+    }
+    // Datum point D (slider pin at mid-stroke) to pin station C (on the shaft).
+    let dc = slider.world_pos - pin.world_pos;
+    if dc.dot(a).abs() > CRANK_DATUM_TOL {
+        return false;
+    }
+    if (dc.dot(s) - pitman_len).abs() > CRANK_DATUM_TOL {
+        return false;
+    }
+    // Guide line through D along s: the crank centre C must lie on it.
+    let lateral = dc - s * dc.dot(s) - a * dc.dot(a);
+    lateral.length() <= CRANK_DATUM_TOL
+}
+
+/// Discovers crank-slider drives (part 4 of edge collection): pins from the
+/// grid, a slider drives only when exactly one pin fits its datum.
+pub(super) fn discover_crank_edges(
+    parts: &BTreeMap<MechId, MechPart>,
+    compared: &mut usize,
+) -> Vec<super::topology_build::Edge> {
+    use super::topology_build::Edge;
+    let pins: Vec<&MechPart> = parts
+        .values()
+        .filter(|p| matches!(p.kind, MechKind::CrankPin { .. }))
+        .collect();
+    if pins.is_empty() {
+        return Vec::new();
+    }
+    let mut pin_grid: BTreeMap<(i32, i32, i32), Vec<MechId>> = BTreeMap::new();
+    for pin in &pins {
+        pin_grid
+            .entry(super::topology_edges::cell_of(pin.world_pos))
+            .or_default()
+            .push(pin.id);
+    }
+    let mut out = Vec::new();
+    for slider in parts
+        .values()
+        .filter(|p| matches!(p.kind, MechKind::Slider { .. }))
+    {
+        let MechKind::Slider { pitman_len, .. } = slider.kind else {
+            continue;
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let range = ((pitman_len / super::topology_edges::CELL).ceil() as i32 + 1).max(1);
+        let mut fits: Vec<Edge> = Vec::new();
+        for pid in neighbours_in(&pin_grid, slider.world_pos, range) {
+            *compared += 1;
+            let (Some(pin), Some(axle)) = (parts.get(&pid), parts[&pid].axle) else {
+                continue;
+            };
+            if pin_fits_slider(pin, slider) {
+                let MechKind::CrankPin { offset } = pin.kind else {
+                    continue;
+                };
+                fits.push(Edge::CrankSlider {
+                    pin: pin.id,
+                    axle,
+                    slider: slider.id,
+                    crank_radius: offset,
+                    pitman_len,
+                });
+            }
+        }
+        if fits.len() == 1 {
+            out.push(fits[0]);
+        }
+    }
+    out
 }

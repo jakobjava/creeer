@@ -3,7 +3,7 @@
 
 use crate::demo::DemoMeshes;
 use crate::mech_meshes::MechMeshes;
-use crate::mech_view_parts::{draw_belt, draw_blades, draw_cam, draw_winch};
+use crate::mech_view_parts::{draw_belt, draw_blades, draw_cam, draw_pitman, draw_winch};
 use crate::physics_view::add_box;
 use creeer_math::glam::{DMat3, DQuat, DVec3, Vec3};
 use creeer_math::{Frame64, det};
@@ -119,8 +119,35 @@ pub(crate) fn draw(
         .mech_at
         .map_or(0.0, |t| t.elapsed().as_secs_f64().min(0.15));
     let poses = c.poses();
+    // Extrapolated place: a spin angle wraps; a slider's `angle` is a
+    // translation (m) and must not.
+    let extrapolated = |p: &MechPartView| {
+        if matches!(p.spec, MechSpec::Slider { .. }) {
+            p.angle + p.speed * dt_since
+        } else {
+            (p.angle + p.speed * dt_since).rem_euclid(TAU)
+        }
+    };
+    let paired_slider: std::collections::BTreeSet<u32> =
+        c.mech.pitmans.iter().map(|w| w.slider).collect();
     for p in &c.mech.parts {
-        let angle = (p.angle + p.speed * dt_since).rem_euclid(TAU);
+        // A paired slider's eye is drawn by its pitman (below, from the pin).
+        if paired_slider.contains(&p.id) {
+            continue;
+        }
+        if let Some(w) = c.mech.pitmans.iter().find(|w| w.pin == p.id)
+            && let Some(slider) = c.mech.parts.iter().find(|x| x.id == w.slider)
+        {
+            draw_pitman(
+                scene,
+                meshes,
+                p,
+                extrapolated(p),
+                slider,
+                extrapolated(slider),
+            );
+            continue;
+        }
         draw_part(
             scene,
             lines,
@@ -128,7 +155,7 @@ pub(crate) fn draw(
             mech_meshes,
             arena,
             p,
-            angle,
+            extrapolated(p),
             None,
             &poses,
         );
@@ -220,6 +247,40 @@ fn draw_part(
                 0.034,
                 IRON,
             );
+        }
+        // An unpaired crank pin (no frame in datum reach): web and pin
+        // spinning with the shaft, drawn from the replicated angle.
+        MechSpec::CrankPin { offset } => {
+            bx(
+                scene,
+                meshes,
+                p.pos + u * (0.5 * offset),
+                q,
+                DVec3::new(0.5 * offset, 0.02, 0.026),
+                IRON,
+            );
+            cyl(
+                scene,
+                meshes,
+                p.pos + u * offset + w * 0.05,
+                q,
+                0.024,
+                0.22,
+                STEEL,
+            );
+        }
+        // An unpaired slider: its guide shoe at the datum point and the pin
+        // eye at datum + guide·u (`angle` here is the translation).
+        MechSpec::Slider { .. } => {
+            bx(
+                scene,
+                meshes,
+                p.pos,
+                q,
+                DVec3::new(0.09, 0.05, 0.09),
+                DARK_WOOD,
+            );
+            cyl(scene, meshes, p.pos + w * angle, q, 0.05, 0.12, IRON);
         }
     }
 }

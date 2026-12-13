@@ -9,19 +9,19 @@ use creeer_math::glam::DVec3;
 
 /// Analytic slider position (m) at crank angle θ (rad), written out here from
 /// the research formula so the solver is checked against it, not against itself.
-fn analytic_x(theta: f64, r: f64, l: f64) -> f64 {
+pub(crate) fn analytic_x(theta: f64, r: f64, l: f64) -> f64 {
     let (s, c) = det::sin_cos(theta);
     r * c + (l * l - r * r * s * s).sqrt()
 }
 
 /// Analytic dx/dθ (m/rad): differentiate analytic_x term by term.
-fn analytic_j(theta: f64, r: f64, l: f64) -> f64 {
+pub(crate) fn analytic_j(theta: f64, r: f64, l: f64) -> f64 {
     let (s, c) = det::sin_cos(theta);
     let d = (l * l - r * r * s * s).sqrt();
     -r * s * (1.0 + r * c / d)
 }
 
-fn closes(d: &Drivetrain) -> f64 {
+pub(crate) fn closes(d: &Drivetrain) -> f64 {
     d.ledger().relative_imbalance(d.stored())
 }
 

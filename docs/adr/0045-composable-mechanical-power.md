@@ -256,6 +256,79 @@ later" — the sea-radius hack is gone.
   sails (the only kind that existed). Fixture references renewed after
   verifying every fixture and its reference decode to identical saves
   under the new code.
+## Addendum 2026-12-13: crank pin + built frame as mounted matter (`g3-gate-mount`)
+
+Branch `agent/g3-gate-mount` (plan `docs/plans/g3-trees-later.md` §3
+`g3-gate-mount`, research `docs/research/g3-sawmill.md` S2/§3.3A, open
+question Q5). The crank-slider element above is now mounted matter:
+a crank pin on a shaft reciprocates a built frame on its prismatic node,
+and the edge exists only while the mounting datum fits. Save **v29**,
+protocol **53** (entered as v27/protocol 52 on the branch — one bump there:
+`MechKind` tags 8/9 in `MECH`, renumbered at merge above the pool's v27/
+protocol 52 and rotor flow's v28;
+element tag 5, `MechSpec::CrankPin`/`Slider`, `MechCommand::MountSlider`,
+replicated `MechPitmanView` pairs; fixtures renewed — every older
+decoded reference changed by the version-stamp byte only, verified).
+
+- **`MechKind::CrankPin { offset }`** (m): a pin point on a shaft, pure
+  geometry (its inertia is a steel pin + web at the offset). Attaches via
+  the existing `attach_to_axle` path.
+- **`MechKind::Slider { mass, pitman_len }`**: the prismatic node, mounted
+  on a host frame by the new `mount_slider` (`MechCommand::MountSlider`):
+  `local_pos` is the slider pin's datum point at mid-stroke, `local_axis`
+  the guide direction, `mass` (kg) the riding frame, `pitman_len` (m) the
+  built pitman's pin-to-pin datum. It defines its own drivetrain node
+  (`dt.slider`) like an axle defines a rotary one, with the usual bearing
+  (guide friction) and brake elements. The frame itself stays ordinary
+  built matter — there is no gate kind (ADR-0046).
+- **Discovery** (topology rebuild only — mount/edit/host-move dirty
+  pattern, steady tick does no search): a pin + slider pair becomes
+  `Element::CrankSlider{a: crank axle, b: slider, r: pin offset, L:
+  pitman datum}` when the guide is perpendicular to the shaft
+  (|s·a| ≤ 0.1), the datum point lies within 0.08 m of the pin plane, the
+  guide line passes within 0.08 m of the crank centre, and the
+  centre-to-datum distance along the guide matches the pitman datum
+  within 0.08 m (research S2's ±0.08 m, gear-mesh-like). **At most one
+  drive per slider**: two pins in reach refuse the slider entirely
+  (carried crank-slider review minor — no silent last-wins projection).
+  Hosts are stamped per island as before, so carrying the frame out of
+  tolerance re-discovers on the next tick and the edge dissolves that
+  tick: no ghost drive through air (`pin_out_of_reach_stops_the_gate`).
+- **State**: the crank angle is saved state (`MechPart.angle`, wrapped to
+  [0, 2π) in the drivetrain itself at write-back — the unwrapped-`coord`
+  deferral above, answered); the slider's translation is derived,
+  `u = x(θ) − L`, re-seeded from the saved angle on every rebuild.
+  A slider saved mid-stroke therefore restores bit-for-bit
+  (`mid_stroke_save_round_trip_is_bit_exact`: angle/speed/torque bits
+  equal for 240 ticks after restore). A free slider (no edge) keeps its
+  saved translation and speed and decays under guide friction alone.
+- **Client**: pitmans are replicated as `(pin, slider)` pairs and drawn
+  pin-to-pin from the solved pin points (`pitman_points`: pin at
+  centre + r·(cosθ·s + sinθ·(a×s)), eye at datum + s·u) — the measured
+  pin-to-pin distance is the datum length at every angle (tested).
+  The pair vanishes with the edge; unpaired pins/sliders draw their own
+  web/eye from their replicated angle/translation.
+- **Carried minors from the crank-slider merge**, each pinned in-tree:
+  production-tick (h = 1/60) energy/latch leg (`production_tick_...`:
+  10 s, rated machine, no energy gain in any step, element heat at
+  rounding level — the latch never fires on smooth motion at the game
+  tick); direct slider-speed = dx/dθ·ω in motion
+  (`slider_speed_is_jacobian...`: worst midpoint error 2.0e-3 m/s,
+  worst end-speed error 2.4e-2 m/s at h = 1/60); discovery ≤1
+  CrankSlider per slider (above).
+
+### Prior work
+
+- Slider-crank kinematics, the Ledyard mill numbers (r = 0.22 m, L = 1.2 m,
+  100 spm, 45 kg gate) and the belt-length precedent (a loop fixed at
+  link time drives nothing once its span no longer fits — the same
+  "datum or nothing" shape): `docs/research/g3-sawmill.md` §1.5–1.6, §3.3A, S2.
+- Gear-mesh discovery in this crate (centre distance ± tolerance, rebuild
+  on host move, neighbour bucketing): the datum check mirrors it exactly,
+  including its 27-cell grid (crank reach follows each slider's pitman).
+- Games survey (Create auto-mesh discovery, Besiege/KSP mountable rotors):
+  research §2. Taken: composed power paths discovered from placed
+  geometry. Refused: any placed "gate" block or pitman recipe item.
 
 ### Measured and rejected
 
@@ -266,6 +339,10 @@ later" — the sea-radius hack is gone.
 | No exit loss, no centrifugal terms (first draft) | Unloaded pocket wheel settled at ω=3.68 rad/s (rim 7.4 m/s, ~5× design) measured in the mounted test — torque-balance runaway far past any real overshot wheel's. Added, in order: exit kinetic-energy flux `½ṁu²` (water leaves at rim speed), centrifugal drain time `√(2h/(g−ω²R))`, and Froude capture at the lip falling to zero at `ω²R=g`. Settled runaway now at the spill-limited boundary (~2.2 rad/s for the Ø4 m example). |
 | Undershot flutter example against the research's η≈0.35 (330 W) | Flat radial paddles cannot reach it: flat-plate drag theory caps a bottom paddle at `½ρCdA(v−u)²u`, ≈176 W instantaneous at u=v/3 for the §1.7 patch, and arc-averaging over immersion brings the mean to the low hundreds of watts (measured in band 40 W–kinetic-flux in tests). 330 W assumes Poncelet-curved floats; recorded as the model's honest number for the built shape (flat floats), not chased by inflating Cd. |
 
+| Physical pitman body + pin joints instead of the reduced element (research §3.3A/Q5 spike) | **Not spiked as a physics body in this branch**: the task's file scope is the mounting/protocol slice (physics joint work lives outside it), so the spike gate could not be run honestly here. The reduced element ships (as the crank-slider addendum above already anticipated): measured at the production tick it gains no energy, latches only on genuine nonsmooth events (guide stick at dead centres, ≤0.18 m/s identity error for a few steps), steps bit-exactly across save/restore, and costs nothing measurable in the steady tick (worst 1.9 µs on the gate rig, zero island rebuilds in 600 steady ticks). The pitman is drawn pin-to-pin from solved points either way (LAWS 4). Recorded as a deferral below, not prejudged. |
+| End-speed identity v = J(θ)·ω asserted at MechWorld level | Rejected as a mounted-level pin: through each dead-centre crossing the guide bearing's stick/slip takes the BACKWARD-Euler latch for ~6 steps (0.13–0.18 m/s identity error vs a 0.12 m/s smooth bound; ≤0.06 m/s outside |J| < 0.2). The identity is pinned where it is exact — creeer_mech's friction-free rig (worst midpoint 2.0e-3 m/s). The place identity u = x(θ) − L is exact on every MechWorld step including latched ones (deviation 0.0 measured), and is the mounted pin instead. |
+| Deriving pitman length from placed geometry at discovery (no datum field) | Rejected: the pin-to-datum distance varies with θ by ±r through a revolution, so no rotation-invariant datum exists to read; the built pitman's length is mounting data on the slider, checked against placement within tolerance — the belt loop's shape. |
+| Two pins in reach driving one slider (first candidate wins) | Rejected: the solver's place projection is last-wins per element order, so "first" would be an accident of build order. Discovery refuses ambiguous sliders outright (tested: shaft turns, frame never moves, `crank_drives` empty). |
 ### Limits (deferred, stated)
 
 - **Open-stream velocity**: no river/stream flow field exists in terrain or
@@ -285,7 +362,8 @@ later" — the sea-radius hack is gone.
   turbine/pocket samples joule-exactly; open-stream velocity/catchment
   from a terrain channel survey."
 - **Wire/UI**: `MechSpec` is unchanged this branch (protocol unchanged by
-  this branch; 52 on g3 from the pool at merge);
+  this branch; 52 on g3 from the pool at merge, 53 after the
+  g3-gate-mount seam below);
   the palette mounts sails and float/pocket geometry rides the
   face-mesh-bump fold the plan allows. Pocket wheels are sim-proven and
   save-carried but not yet palette-placeable or drawn as pockets
@@ -293,3 +371,23 @@ later" — the sea-radius hack is gone.
 - **Capture linearisation**: lip capture falls linearly to zero at Froude
   1; the threshold is first-principles (`ω²R=g` at the mouth), the linear
   form is a stated model, not a measurement.
+
+### Limits (deferrals proposed for `docs/future-improvements.md`)
+
+- Physical pitman body with pin joints (eye play, timber flexure, a
+  pitman that can break) — spike deferred per the table above; the
+  reduced element's grip is perfect until its datum leaves tolerance.
+- Guide side-force reaction on the frame host is not reported: the
+  crank-side housing torque is (existing `reaction_on` path for rotary
+  nodes); the pitman force λ·sinφ into the gate frame awaits the
+  prismatic housing-force home noted in the crank-slider addendum.
+- A free slider has no travel end-stops: carried off its guides it keeps
+  its momentum under bearing friction alone (its datum point is its
+  host's; only the solver translation grows).
+- No client palette entry mounts a pin/slider yet (server command +
+  `MountSlider` exist; the mech panel wiring is a follow-up beside
+  `g3-bench-mill`'s folio).
+- Re-engagement onto a turning shaft snaps the slider's place onto
+  x(θ) at rebuild (its speed is kept as saved; the solver's latch books
+  the engagement impact) — a pitman eye being slipped onto a moving pin
+  is, in truth, also an impact.

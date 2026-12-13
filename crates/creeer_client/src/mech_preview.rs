@@ -92,6 +92,8 @@ impl MechPlacer {
                         MechSpec::Blades { length, .. } => length,
                         MechSpec::Cam { .. } => 0.18,
                         MechSpec::Axle { radius, .. } => radius,
+                        MechSpec::CrankPin { offset } => offset,
+                        MechSpec::Slider { .. } => 0.18,
                     };
                     let meshed = matches!(spec, MechSpec::Gear { .. })
                         && meshes_with(c, axle.id, pos, axle.axis, r).is_some();

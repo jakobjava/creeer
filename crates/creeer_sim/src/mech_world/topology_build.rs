@@ -1,15 +1,14 @@
-//! Island assembly: discovering couplings between axles (coaxial, gear mesh, belt
-//! span) by grid neighbours, and building one [`creeer_mech::Drivetrain`] per island.
+//! Island assembly: the coupling edges between axles (discovered in
+//! `topology_edges`) and building one [`creeer_mech::Drivetrain`] per island.
 
 use super::topology::{
-    BEARING_COULOMB, BEARING_VISCOUS, BELT_EFFICIENCY, COAXIAL_GAP_TOL, GEAR_AXIAL_TOL,
-    GEAR_BACKLASH, GEAR_MESH_TOL, Island, PARALLEL_DOT, SHAFT_DAMPING, SHAFT_STIFFNESS,
+    BEARING_COULOMB, BEARING_VISCOUS, BELT_EFFICIENCY, CrankDrive, GEAR_BACKLASH, Island,
+    SHAFT_DAMPING, SHAFT_STIFFNESS,
 };
-use super::types::{BeltLink, ElemKey, ElemState, MechId, MechKind, MechPart, MountHost};
+use super::types::{ElemKey, ElemState, MechId, MechKind, MechPart, MountHost};
 use creeer_math::glam::DVec3;
-use creeer_mech::{Drivetrain, Element, HOUSING, belt_capacity};
+use creeer_mech::{Drivetrain, Element, HOUSING};
 use std::collections::{BTreeMap, BTreeSet};
-use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Edge {
@@ -30,6 +29,16 @@ pub(super) enum Edge {
         ratio: f64,
         capacity: f64,
     },
+    /// Crank-slider pitman: crank pin part `pin` on shaft `axle` driving the
+    /// prismatic `slider` part. Geometry (pin offset r, pitman datum L) is
+    /// the mounting datum, checked against placed poses at discovery.
+    CrankSlider {
+        pin: MechId,
+        axle: MechId,
+        slider: MechId,
+        crank_radius: f64,
+        pitman_len: f64,
+    },
 }
 
 impl Edge {
@@ -38,198 +47,9 @@ impl Edge {
             Self::Coaxial { a, b, .. } | Self::Gear { a, b, .. } | Self::Belt { a, b, .. } => {
                 (a, b)
             }
+            Self::CrankSlider { axle, slider, .. } => (axle, slider),
         }
     }
-}
-
-/// Grid cell (m) for neighbour bucketing in [`collect_edges`]: larger than any
-/// coupling's reach — coaxial centres at most ½(4+4)+0.1 = 4.1 m apart (axle lengths
-/// validate to ≤ 4 m), gear centres at most (1+1)+0.135 m — so 27 neighbouring cells
-/// always contain every candidate pair (mech #14).
-const CELL: f64 = 4.2;
-
-// World positions sit within a planet radius (~6.4e6 m), so cell indices stay
-// under ~2e6 — far inside i32; the cast cannot truncate at any reachable pose.
-#[allow(clippy::cast_possible_truncation)]
-fn cell_of(p: DVec3) -> (i32, i32, i32) {
-    (
-        (p.x / CELL).floor() as i32,
-        (p.y / CELL).floor() as i32,
-        (p.z / CELL).floor() as i32,
-    )
-}
-
-/// Candidate ids near `pos` from a bucketed grid: ids greater than `after`, sorted.
-fn neighbours(
-    grid: &BTreeMap<(i32, i32, i32), Vec<MechId>>,
-    pos: DVec3,
-    after: MechId,
-) -> Vec<MechId> {
-    let (x, y, z) = cell_of(pos);
-    let mut out = Vec::new();
-    for dx in -1..=1 {
-        for dy in -1..=1 {
-            for dz in -1..=1 {
-                if let Some(ids) = grid.get(&(x + dx, y + dy, z + dz)) {
-                    out.extend(ids.iter().copied().filter(|&id| id > after));
-                }
-            }
-        }
-    }
-    out.sort_unstable();
-    out.dedup();
-    out
-}
-
-/// Discovers coaxial couplings, gear meshes and belt spans. Returns the edges and how
-/// many candidate pairs were actually compared (neighbour-bucketed, not all pairs).
-pub(super) fn collect_edges(
-    parts: &BTreeMap<MechId, MechPart>,
-    belts: &BTreeMap<u32, BeltLink>,
-    axles: &[MechId],
-) -> (Vec<Edge>, usize) {
-    let mut edges = Vec::new();
-    let mut compared = 0usize;
-    // 1) Coaxial axle couplings, axle against its grid neighbours only.
-    let mut axle_grid: BTreeMap<(i32, i32, i32), Vec<MechId>> = BTreeMap::new();
-    for &id in axles {
-        axle_grid
-            .entry(cell_of(parts[&id].world_pos))
-            .or_default()
-            .push(id);
-    }
-    for &a in axles {
-        let pa = &parts[&a];
-        for b in neighbours(&axle_grid, pa.world_pos, a) {
-            compared += 1;
-            let pb = &parts[&b];
-            let (MechKind::Axle { length: la, .. }, MechKind::Axle { length: lb, .. }) =
-                (pa.kind, pb.kind)
-            else {
-                continue;
-            };
-            if !(la > 0.0 && lb > 0.0) {
-                continue;
-            }
-            let dot = pa.world_axis.dot(pb.world_axis);
-            if dot.abs() < PARALLEL_DOT {
-                continue;
-            }
-            let diff = pb.world_pos - pa.world_pos;
-            let along = diff.dot(pa.world_axis);
-            let radial = (diff - pa.world_axis * along).length();
-            let gap = along.abs() - 0.5 * (la + lb);
-            if radial < 0.04 && gap.abs() <= COAXIAL_GAP_TOL {
-                edges.push(Edge::Coaxial {
-                    a: pa.id,
-                    b: pb.id,
-                    sign: dot.signum(),
-                });
-            }
-        }
-    }
-    // 2) Parallel auto-meshing spur gears, gear against its grid neighbours only.
-    let gears: Vec<&MechPart> = parts
-        .values()
-        .filter(|p| matches!(p.kind, MechKind::Gear { .. }))
-        .collect();
-    let mut gear_grid: BTreeMap<(i32, i32, i32), Vec<MechId>> = BTreeMap::new();
-    for g in &gears {
-        gear_grid
-            .entry(cell_of(g.world_pos))
-            .or_default()
-            .push(g.id);
-    }
-    for ga in &gears {
-        for bid in neighbours(&gear_grid, ga.world_pos, ga.id) {
-            compared += 1;
-            let gb = &parts[&bid];
-            let (Some(aa), Some(ab)) = (ga.axle, gb.axle) else {
-                continue;
-            };
-            if aa == ab {
-                continue;
-            }
-            let (
-                MechKind::Gear {
-                    radius: ra,
-                    teeth: ta,
-                },
-                MechKind::Gear {
-                    radius: rb,
-                    teeth: tb,
-                },
-            ) = (ga.kind, gb.kind)
-            else {
-                continue;
-            };
-            // A zero-tooth or negative-radius gear has no mesh ratio (mech #2).
-            if ta == 0 || tb == 0 || !(ra > 0.0 && rb > 0.0) {
-                continue;
-            }
-            let dot = ga.world_axis.dot(gb.world_axis);
-            if dot.abs() < PARALLEL_DOT {
-                continue;
-            }
-            let diff = gb.world_pos - ga.world_pos;
-            let axial = diff.dot(ga.world_axis).abs();
-            let radial = (diff - ga.world_axis * diff.dot(ga.world_axis)).length();
-            if axial <= GEAR_AXIAL_TOL && (radial - (ra + rb)).abs() <= GEAR_MESH_TOL {
-                let ratio = -dot.signum() * f64::from(ta) / f64::from(tb);
-                edges.push(Edge::Gear {
-                    a: aa,
-                    b: ab,
-                    ratio,
-                });
-            }
-        }
-    }
-    // 3) Explicit belt links between pulleys.
-    for belt in belts.values() {
-        let (Some(pa), Some(pb)) = (parts.get(&belt.a), parts.get(&belt.b)) else {
-            continue;
-        };
-        let (Some(aa), Some(ab), MechKind::Pulley { radius: ra }, MechKind::Pulley { radius: rb }) =
-            (pa.axle, pb.axle, pa.kind, pb.kind)
-        else {
-            continue;
-        };
-        if aa == ab
-            || !(ra > 0.0 && rb > 0.0)
-            || !belt.pretension.is_finite()
-            || !belt.mu.is_finite()
-        {
-            continue;
-        }
-        // No belt loop exists between non-parallel pulleys (hosts may have turned since
-        // the link was made); skip it rather than invent a ratio about crossed axes.
-        if pa.world_axis.dot(pb.world_axis).abs() < PARALLEL_DOT {
-            continue;
-        }
-        // The belt is a loop of fixed length: if the hosts have moved so its span no
-        // longer fits (carried apart, or shoved together slack), it drives nothing
-        // until the span fits again (mech #3).
-        let needed = super::types::belt_loop_length((pb.world_pos - pa.world_pos).length(), ra, rb);
-        if !belt.length.is_finite() || (needed - belt.length).abs() > 0.05 {
-            continue;
-        }
-        let sign = if pa.world_axis.dot(pb.world_axis) >= 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-        // The capstan torque limit acts on node `a` (the first-clicked pulley), so it is
-        // ΔT·r_a: ΔT itself is radius-independent given the pretension (mech #6).
-        let cap = belt_capacity(belt.pretension, ra, PI, belt.mu);
-        edges.push(Edge::Belt {
-            belt_id: belt.id,
-            a: aa,
-            b: ab,
-            ratio: sign * (ra / rb.max(1e-4)),
-            capacity: cap,
-        });
-    }
-    (edges, compared)
 }
 
 /// The element keys `build_island` assigns for this component/edge set, in
@@ -266,6 +86,12 @@ pub(super) fn elem_keys_for(comp: &[MechId], edges: &[Edge]) -> Vec<ElemKey> {
                 }
             }
             Edge::Belt { belt_id, .. } => keys.push(ElemKey::Belt(belt_id)),
+            Edge::CrankSlider { axle, slider, .. } => {
+                if !seen_pair.insert((axle.min(slider), axle.max(slider))) {
+                    continue;
+                }
+                keys.push(ElemKey::CrankSlider(axle, slider));
+            }
         }
     }
     keys
@@ -280,7 +106,9 @@ pub(super) fn build_island(
 ) -> Island {
     let mut dt = Drivetrain::new();
     let mut axle_node = BTreeMap::new();
-    let mut axle_brake = BTreeMap::new();
+    let mut slider_node = BTreeMap::new();
+    let mut drives: BTreeMap<MechId, CrankDrive> = BTreeMap::new();
+    let mut node_brake = BTreeMap::new();
     let mut belt_elem = BTreeMap::new();
     let elem_keys = elem_keys_for(comp, edges);
     let comp_set: BTreeSet<MechId> = comp.iter().copied().collect();
@@ -289,10 +117,59 @@ pub(super) fn build_island(
         .map(|id| parts[id].host)
         .find(|h| matches!(h, MountHost::Entity(..)))
         .unwrap_or(MountHost::World);
+    // Crank drives in this component, by slider: the slider node's place
+    // derives from its crank's saved angle (translation is derived state).
+    for e in edges {
+        if let Edge::CrankSlider {
+            pin,
+            axle,
+            slider,
+            crank_radius,
+            pitman_len,
+        } = *e
+            && comp_set.contains(&axle)
+            && comp_set.contains(&slider)
+        {
+            drives.insert(
+                slider,
+                CrankDrive {
+                    pin,
+                    axle,
+                    crank_radius,
+                    pitman_len,
+                },
+            );
+        }
+    }
     for &id in comp {
         let p = &parts[&id];
-        let j = inertia.get(&id).copied().unwrap_or(0.05).max(0.01);
-        let node = dt.part(j, p.world_axis);
+        let node = if let MechKind::Slider { mass, pitman_len } = p.kind {
+            let node = dt.slider(mass.max(0.01), p.world_axis);
+            // Driven: place on x(θ) of the crank's saved angle, speed as
+            // saved (a fresh mount onto a turning shaft is an engagement
+            // impact the solver's latch books, not a silent snap). Free:
+            // place is the datum plus the saved translation.
+            let coord = match drives.get(&id) {
+                Some(drive) => creeer_mech::crank_slider_x(
+                    parts[&drive.axle].angle,
+                    drive.crank_radius,
+                    drive.pitman_len,
+                ),
+                None => pitman_len + p.angle,
+            };
+            dt.set_coord(node, coord);
+            slider_node.insert(id, node);
+            node
+        } else {
+            let j = inertia.get(&id).copied().unwrap_or(0.05).max(0.01);
+            let node = dt.part(j, p.world_axis);
+            // The part's saved angle is its place: a crank-slider's Jacobian
+            // and slider place derive from it on the first step, wrapped to
+            // [0, 2π) exactly as write-back leaves it (bit-exact restore).
+            dt.set_coord(node, p.angle);
+            axle_node.insert(id, node);
+            node
+        };
         dt.set_speed(node, p.speed);
         dt.add(Element::Bearing {
             a: node,
@@ -304,13 +181,31 @@ pub(super) fn build_island(
             b: HOUSING,
             capacity: 0.0,
         });
-        axle_node.insert(id, node);
-        axle_brake.insert(id, brake_idx);
+        node_brake.insert(id, brake_idx);
     }
     let mut seen_pair: BTreeSet<(MechId, MechId)> = BTreeSet::new();
     for e in edges {
         let (a, b) = e.endpoints();
         if !comp_set.contains(&a) || !comp_set.contains(&b) {
+            continue;
+        }
+        if let Edge::CrankSlider {
+            pin: _,
+            axle,
+            slider,
+            crank_radius,
+            pitman_len,
+        } = *e
+        {
+            if !seen_pair.insert((axle.min(slider), axle.max(slider))) {
+                continue;
+            }
+            dt.add(Element::CrankSlider {
+                a: axle_node[&axle],
+                b: slider_node[&slider],
+                crank_radius,
+                pitman_len,
+            });
             continue;
         }
         let (na, nb) = (axle_node[&a], axle_node[&b]);
@@ -367,6 +262,7 @@ pub(super) fn build_island(
                 });
                 belt_elem.insert(belt_id, elem);
             }
+            Edge::CrankSlider { .. } => unreachable!("handled above"),
         }
     }
     // Carry each kept element's twist/grip/carried/flow into its rebuilt element.
@@ -388,7 +284,9 @@ pub(super) fn build_island(
     Island {
         drivetrain: dt,
         axle_node,
-        axle_brake,
+        slider_node,
+        drives,
+        node_brake,
         belt_elem,
         host,
         elem_keys,

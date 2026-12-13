@@ -10,6 +10,8 @@ mod solver;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_gate;
+#[cfg(test)]
 mod tests_hosts;
 #[cfg(test)]
 mod tests_more;
@@ -21,6 +23,7 @@ mod tests_rotor;
 mod tests_saw;
 mod topology;
 mod topology_build;
+mod topology_edges;
 mod types;
 mod validate;
 mod work;

@@ -113,10 +113,14 @@ impl MechWorld {
         for island in &mut self.islands {
             // An island whose every host is absent (parked with its island) is frozen, not
             // stepped blind: its shafts keep the speeds they parked with (mech #1).
-            let active = island.axle_node.keys().any(|id| match self.parts[id].host {
-                MountHost::World => true,
-                MountHost::Entity(e, node) => host_pose(e, node).is_some(),
-            });
+            let active = island
+                .axle_node
+                .keys()
+                .chain(island.slider_node.keys())
+                .any(|id| match self.parts[id].host {
+                    MountHost::World => true,
+                    MountHost::Entity(e, node) => host_pose(e, node).is_some(),
+                });
             active_islands.push(active);
             if !active {
                 continue;
@@ -128,8 +132,22 @@ impl MechWorld {
                 island
                     .drivetrain
                     .set_load(node, axle_load.get(&axle_id).copied().unwrap_or(0.0));
-                if let Some(&brake_elem) = island.axle_brake.get(&axle_id) {
+                if let Some(&brake_elem) = island.node_brake.get(&axle_id) {
                     let cap = axle_brake_cap.get(&axle_id).copied().unwrap_or(0.0);
+                    island.drivetrain.set_capacity(brake_elem, cap);
+                }
+            }
+            // A slider node's only housing inputs are its guide friction
+            // (bearing element) and its brake lock.
+            for &slider_id in island.slider_node.keys() {
+                island
+                    .drivetrain
+                    .set_torque(island.slider_node[&slider_id], 0.0);
+                island
+                    .drivetrain
+                    .set_load(island.slider_node[&slider_id], 0.0);
+                if let Some(&brake_elem) = island.node_brake.get(&slider_id) {
+                    let cap = axle_brake_cap.get(&slider_id).copied().unwrap_or(0.0);
                     island.drivetrain.set_capacity(brake_elem, cap);
                 }
             }
@@ -209,22 +227,63 @@ impl MechWorld {
         active_islands: &[bool],
     ) {
         let mut speeds: BTreeMap<MechId, (f64, f64, f64)> = BTreeMap::new();
+        // Slider parts written directly by id: (speed m/s, translation m).
+        let mut slider_state: BTreeMap<MechId, (f64, f64)> = BTreeMap::new();
         // A parked island's angles and speeds stay where they parked: advancing them by
-        // the frozen speeds would wind its winches and spin its shafts unseen (mech #1).
-        for (island, &active) in self.islands.iter().zip(active_islands) {
+        // the frozen speeds would wind its rotors and spin its shafts unseen (mech #1).
+        for (island, &active) in self.islands.iter_mut().zip(active_islands) {
             if !active {
                 continue;
             }
+            // A driven crank's place wraps to [0, 2π) in the drivetrain
+            // itself, and its slider's place re-derives from the wrapped
+            // angle: the saved angle is then the exact place a rebuild
+            // seeds, so a restored world steps bit-for-bit (g3-gate-mount).
+            for (slider_id, drive) in &island.drives {
+                let crank_node = island.axle_node[&drive.axle];
+                let wrapped = island.drivetrain.coord(crank_node).rem_euclid(TAU);
+                island.drivetrain.set_coord(crank_node, wrapped);
+                let x = creeer_mech::crank_slider_x(wrapped, drive.crank_radius, drive.pitman_len);
+                island
+                    .drivetrain
+                    .set_coord(island.slider_node[slider_id], x);
+            }
             for (&axle_id, &node) in &island.axle_node {
                 let speed = island.drivetrain.speed(node);
-                let prev_angle = self.parts.get(&axle_id).map_or(0.0, |p| p.angle);
-                let angle = (prev_angle + speed * dt).rem_euclid(TAU);
+                // A crank with sliders takes its angle from its drivetrain
+                // place (just wrapped); other axles advance by speed·dt.
+                let is_crank = island.drives.values().any(|d| d.axle == axle_id);
+                let angle = if is_crank {
+                    island.drivetrain.coord(node)
+                } else {
+                    let prev_angle = self.parts.get(&axle_id).map_or(0.0, |p| p.angle);
+                    (prev_angle + speed * dt).rem_euclid(TAU)
+                };
                 let net_tau = axle_torque.get(&axle_id).copied().unwrap_or(0.0)
                     + axle_load.get(&axle_id).copied().unwrap_or(0.0);
                 speeds.insert(axle_id, (speed, angle, net_tau));
             }
+            for (&slider_id, &node) in &island.slider_node {
+                let pitman_len = match self.parts[&slider_id].kind {
+                    super::types::MechKind::Slider { pitman_len, .. } => pitman_len,
+                    _ => 0.0,
+                };
+                slider_state.insert(
+                    slider_id,
+                    (
+                        island.drivetrain.speed(node),
+                        island.drivetrain.coord(node) - pitman_len,
+                    ),
+                );
+            }
         }
         for p in self.parts.values_mut() {
+            if let Some(&(speed, translation)) = slider_state.get(&p.id) {
+                p.speed = speed;
+                p.angle = translation;
+                p.torque = 0.0;
+                continue;
+            }
             let key = p.axle.unwrap_or(p.id);
             if let Some(&(speed, angle, tau)) = speeds.get(&key) {
                 p.speed = speed;
@@ -232,5 +291,23 @@ impl MechWorld {
                 p.torque = tau;
             }
         }
+    }
+
+    /// The discovered crank-slider drives as `(crank pin part, slider part)`
+    /// pairs, in slider id order: what a pitman may be drawn between, and
+    /// what stops existing the tick a datum leaves tolerance.
+    pub fn crank_drives(&self) -> Vec<(MechId, MechId)> {
+        let mut out: Vec<(MechId, MechId)> = self
+            .islands
+            .iter()
+            .flat_map(|i| {
+                i.drives
+                    .iter()
+                    .map(|(&slider, d)| (d.pin, slider))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        out.sort_by_key(|&(_, slider)| slider);
+        out
     }
 }

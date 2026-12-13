@@ -98,6 +98,15 @@ fn put_kind(w: &mut Writer, kind: &MechKind) {
             w.f64(radius);
             w.f64(kerf);
         }
+        MechKind::CrankPin { offset } => {
+            w.u8(8);
+            w.f64(offset);
+        }
+        MechKind::Slider { mass, pitman_len } => {
+            w.u8(9);
+            w.f64(mass);
+            w.f64(pitman_len);
+        }
     }
 }
 
@@ -143,6 +152,13 @@ fn get_kind(r: &mut Reader<'_>, version: u32) -> Result<MechKind, DecodeError> {
         7 => MechKind::Saw {
             radius: r.finite()?,
             kerf: r.finite()?,
+        },
+        8 => MechKind::CrankPin {
+            offset: r.finite()?,
+        },
+        9 => MechKind::Slider {
+            mass: r.finite()?,
+            pitman_len: r.finite()?,
         },
         _ => return Err(r.error("unknown mech kind")),
     })
@@ -293,6 +309,7 @@ pub(super) fn mech_bytes(m: &SavedMech) -> Vec<u8> {
             ElemKey::Belt(id) => (2, id, 0),
             ElemKey::Bearing(id) => (3, id, 0),
             ElemKey::Brake(id) => (4, id, 0),
+            ElemKey::CrankSlider(a, b) => (5, a, b),
         };
         w.u8(tag);
         w.u32(a);
@@ -361,6 +378,7 @@ pub(super) fn mech_from(bytes: &[u8], version: u32) -> Result<SavedMech, SaveErr
                 1 => ElemKey::Gear(a, b),
                 2 => ElemKey::Belt(a),
                 3 => ElemKey::Bearing(a),
+                5 => ElemKey::CrankSlider(a, b),
                 _ => ElemKey::Brake(a),
             };
             let twist = r.f64()?;
