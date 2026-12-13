@@ -304,8 +304,8 @@ fn alloy_latent_is_not_renormalised_over_melting_rows() {
     let pure = LiquidPool::new(row(&t, "copper_c11000"), 1.0, 1500.0);
     let alloy = pure.alloy_enthalpy(&t).unwrap();
     let (lo, hi) = alloy.melting().unwrap();
-    let latent = alloy.at(hi) - alloy.at(lo)
-        - row(&t, "copper_c11000").specific_heat.integral(lo, hi);
+    let latent =
+        alloy.at(hi) - alloy.at(lo) - row(&t, "copper_c11000").specific_heat.integral(lo, hi);
     assert!(rel(latent, 205_000.0) < 1e-9, "pure latent {latent}");
 }
 
@@ -407,5 +407,8 @@ fn the_phase_field_is_gated_at_literal_version_27() {
         panic!("a bulk");
     };
     assert_eq!(b.phase_fraction_solid, 1.0);
-    assert!(r.end().is_err(), "the v27 field is left unread at version 26");
+    assert!(
+        r.end().is_err(),
+        "the v27 field is left unread at version 26"
+    );
 }

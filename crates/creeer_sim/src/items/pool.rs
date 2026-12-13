@@ -200,8 +200,11 @@ impl LiquidPool {
             return None;
         };
         let alloy = self.alloy_enthalpy(table)?;
-        let temperature =
-            temperature_at_enthalpy(&alloy, (first + second) / self.bulk.mass, self.bulk.temperature);
+        let temperature = temperature_at_enthalpy(
+            &alloy,
+            (first + second) / self.bulk.mass,
+            self.bulk.temperature,
+        );
         Self::set_on(&mut self.bulk, &alloy, temperature);
         Some(())
     }
