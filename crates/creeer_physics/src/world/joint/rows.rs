@@ -37,7 +37,8 @@ fn row(translation: DVec3, turn: DVec3) -> Row {
 pub(crate) struct At {
     /// The gap between its two points, by world axis (m).
     pub point: [Scalar; 3],
-    /// A hinge's axes' misalignment, A's axis × B's (by world axis).
+    /// A hinge's axes' misalignment, A's axis × B's (by world axis); for a fixed or
+    /// prismatic joint, the frames' relative rotation error (below).
     pub axis: Option<[Scalar; 3]>,
     /// Its limits' reach (≤ 0 within them; rad, about), as `Multipliers::limits`.
     pub limits: [Option<Scalar>; 3],
@@ -98,6 +99,31 @@ fn angle_about(axis: DVec3, r_a: DVec3, r_b: DVec3) -> Option<(f64, DVec3, DVec3
         (ds_a * c - dc_a * s) / norm,
         (ds_b * c - dc_b * s) / norm,
     ))
+}
+
+/// The rotation error of B's frame from A's (fa, fb their world orientations): twice the
+/// vector part of fb·fa⁻¹, by world axis (rad, near identity the relative rotation vector).
+/// Zero exactly when the frames coincide. Its rows: a turn of A by ω moves the relative
+/// quaternion to (fb·fa⁻¹)·(1, −ω/2) and a turn of B to (1, ω/2)·(fb·fa⁻¹), which gives, for
+/// relative quaternion (w, v) and world axis e, ∂e_j/∂ωa = −w·e − e×v, ∂e_j/∂ωb = w·e − e×v.
+fn rotation_scalars(fa: DQuat, fb: DQuat, rows: bool) -> [Scalar; 3] {
+    let rel = (fb * fa.conjugate()).normalize();
+    let (w, v) = (rel.w, DVec3::new(rel.x, rel.y, rel.z));
+    std::array::from_fn(|j| {
+        let e = AXES[j];
+        if rows {
+            Scalar {
+                value: 2.0 * v[j],
+                a: row(DVec3::ZERO, -(e * w + e.cross(v))),
+                b: row(DVec3::ZERO, e * w - e.cross(v)),
+            }
+        } else {
+            Scalar {
+                value: 2.0 * v[j],
+                ..Scalar::default()
+            }
+        }
+    })
 }
 
 /// A limit's reach `g` (≤ 0 within it) with its turns' derivatives.
@@ -204,6 +230,61 @@ impl Joint {
                     at.limits[2] = Some(hi);
                 }
             }
+            Kind::Fixed => {
+                at.axis = Some(rotation_scalars(qa * self.frame_a, qb * self.frame_b, rows));
+            }
+            Kind::Prismatic { range } => {
+                // Point scalars become the gap across A's axis (along is free): g = d −
+                // (d·a)·a, d = A's point less B's; s = −d·a carries the travel stops.
+                let d = DVec3::new(at.point[0].value, at.point[1].value, at.point[2].value);
+                let along_d = d.dot(axis_a);
+                let s = -along_d;
+                let (mut ga, mut gb, mut ta, mut tb) =
+                    ([[0.0; 6]; 3], [[0.0; 6]; 3], [0.0; 6], [0.0; 6]);
+                if rows {
+                    let orig = at.point;
+                    for k in 0..6 {
+                        let dax = AXES[k % 3].cross(axis_a) * if k >= 3 { 1.0 } else { 0.0 };
+                        for is_a in [true, false] {
+                            let dd = DVec3::from_array(std::array::from_fn(|j| {
+                                if is_a { orig[j].a[k] } else { orig[j].b[k] }
+                            }));
+                            let dax = if is_a { dax } else { DVec3::ZERO };
+                            let ds = -(axis_a.dot(dd) + d.dot(dax));
+                            let dg = dd + axis_a * ds - dax * along_d;
+                            let (grow, trow) = if is_a {
+                                (&mut ga, &mut ta)
+                            } else {
+                                (&mut gb, &mut tb)
+                            };
+                            trow[k] = ds;
+                            for j in 0..3 {
+                                grow[j][k] = dg[j];
+                            }
+                        }
+                    }
+                }
+                let perp = d - axis_a * along_d;
+                for j in 0..3 {
+                    at.point[j].value = perp[j];
+                    at.point[j].a = ga[j];
+                    at.point[j].b = gb[j];
+                }
+                at.axis = Some(rotation_scalars(qa * self.frame_a, qb * self.frame_b, rows));
+                if let Some((lo, hi)) = range {
+                    let neg = |r: Row| r.map(|x| -x);
+                    at.limits[0] = Some(Scalar {
+                        value: lo - s,
+                        a: neg(ta),
+                        b: neg(tb),
+                    });
+                    at.limits[1] = Some(Scalar {
+                        value: s - hi,
+                        a: ta,
+                        b: tb,
+                    });
+                }
+            }
         }
         if self.friction > 0.0
             && let Some(anchor) = self.anchor
@@ -254,6 +335,16 @@ mod tests {
             },
             ..joint.clone()
         };
+        let prismatic = Joint {
+            kind: Kind::Prismatic {
+                range: Some((-0.1, 0.25)),
+            },
+            ..joint.clone()
+        };
+        let fixed = Joint {
+            kind: Kind::Fixed,
+            ..joint.clone()
+        };
         let x = [DVec3::new(0.1, 0.2, 0.3), DVec3::new(0.5, -0.1, 0.0)];
         let q = [
             DQuat::from_rotation_x(0.3) * DQuat::from_rotation_y(-0.2),
@@ -267,7 +358,7 @@ mod tests {
             v.extend(at.drive.iter().flatten().flatten());
             v
         };
-        for joint in [joint, ball] {
+        for joint in [joint, ball, prismatic, fixed] {
             let states = |x: &[DVec3; 2], q: &[DQuat; 2]| {
                 let at = joint.at(&[
                     MemberState {

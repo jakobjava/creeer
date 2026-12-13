@@ -9,6 +9,7 @@ use crate::world::{Body, World};
 use creeer_math::glam::DVec3;
 
 mod motion;
+mod prismatic;
 
 pub(super) const DT: f64 = 1.0 / 60.0;
 pub(super) const G: f64 = 9.806_65;
