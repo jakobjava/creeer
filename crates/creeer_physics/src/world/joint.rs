@@ -1,6 +1,6 @@
 //! Joints between bodies, or between a body and the world (G1.1, ADR-0022): a ball joint
-//! (three rotations free) or a hinge (one), with limits on their angles, damping, friction
-//! and a drive towards a target angle with a strength limit.
+//! (three rotations free), a hinge (one), a prismatic slider (one translation free, along
+//! its axis) or a fixed joint (none), with limits, damping, friction and a drive.
 //!
 //! A joint is an exact constraint of the step's minimisation, not a spring tuned to look
 //! right: an augmented Lagrangian, its penalty the step's own stiffness (the lighter side's
@@ -57,6 +57,12 @@ pub enum Kind {
     /// One rotation free, about the axis: its angle (B's reference from A's, about A's axis)
     /// within `range` (rad).
     Hinge { range: Option<(f64, f64)> },
+    /// One translation free, along the axis: the gap's component along A's axis (m, centre_b
+    /// less centre_a along it) within `range` if given (m); the frames may not turn relative
+    /// to each other, nor the centres move across the axis.
+    Prismatic { range: Option<(f64, f64)> },
+    /// Nothing free: the centres coincide as joined and the frames may not turn.
+    Fixed,
 }
 
 /// A drive: B's frame turned towards `target` (relative to A's frame), with `stiffness`
@@ -78,8 +84,9 @@ pub struct Multipliers {
     pub point: DVec3,
     /// What holds a hinge's axes together (N·m, along A's axis × B's).
     pub axis: DVec3,
-    /// Its limits' torques (N·m): a hinge's low and high stop, or a ball's cone, low and high
-    /// twist.
+    /// Its limits' forces: a hinge's low and high stop torques (N·m), a ball's cone, low and
+    /// high twist torques (N·m), or a prismatic joint's low and high travel-stop forces
+    /// (N, along its axis, in slots 0 and 1).
     pub limits: [f64; 3],
 }
 
@@ -103,7 +110,8 @@ impl Joint {
         -self.applied.0
     }
 
-    /// The torque of limit `k` over the last step (N·m; order as `Multipliers::limits`).
+    /// The force of limit `k` over the last step (N·m for a ball's or hinge's angular stop,
+    /// N along the axis for a prismatic travel stop; order as `Multipliers::limits`).
     pub fn stop_torque(&self, k: usize) -> f64 {
         self.multipliers.limits[k]
     }
@@ -120,8 +128,8 @@ pub struct Joint {
     pub at_a: DVec3,
     /// Where it joins, in B's node frame (in the world, for the world).
     pub at_b: DVec3,
-    /// Its frame in A's node frame: x its axis (the hinge's; the ball's twist axis), y the
-    /// reference its angles are measured from.
+    /// Its frame in A's node frame: x its axis (the hinge's and prismatic joint's; the ball's
+    /// twist axis), y the reference its angles are measured from.
     pub frame_a: DQuat,
     /// Its frame in B's node frame (in the world, for the world).
     pub frame_b: DQuat,

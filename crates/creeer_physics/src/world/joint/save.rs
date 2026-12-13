@@ -38,6 +38,13 @@ impl Encode for Joint {
                 w.u8(1);
                 put_range(w, range);
             }
+            Kind::Prismatic { range } => {
+                w.u8(2);
+                put_range(w, range);
+            }
+            Kind::Fixed => {
+                w.u8(3);
+            }
         }
         w.f64(self.damping);
         w.f64(self.friction);
@@ -79,6 +86,10 @@ impl Decode for Joint {
             1 => Kind::Hinge {
                 range: get_range(r)?,
             },
+            2 => Kind::Prismatic {
+                range: get_range(r)?,
+            },
+            3 => Kind::Fixed,
             _ => return Err(r.error("an unknown joint")),
         };
         let (damping, friction) = (r.finite()?, r.finite()?);

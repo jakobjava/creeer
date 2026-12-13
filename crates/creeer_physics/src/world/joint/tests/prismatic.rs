@@ -19,7 +19,12 @@ fn join(
     reference: DVec3,
     kind: Kind,
 ) -> usize {
-    let joint = Joint::new(world, ((a, 0), b.map(|b| (b, 0))), (at, axis, reference), kind);
+    let joint = Joint::new(
+        world,
+        ((a, 0), b.map(|b| (b, 0))),
+        (at, axis, reference),
+        kind,
+    );
     world.join(joint)
 }
 
@@ -93,7 +98,10 @@ fn a_prismatic_falls_along_its_axis_like_a_free_body() {
     // Energy never rises: the rise allowed is 1% of the fall's final kinetic energy
     // (1/2 * m * (g * t)^2 at t = 1 s, m = 1 kg), the initial energy being near zero.
     let allowed = start_energy + 0.01 * 0.5 * G * G;
-    assert!(highest <= allowed, "energy rose to {highest} J from {start_energy} J");
+    assert!(
+        highest <= allowed,
+        "energy rose to {highest} J from {start_energy} J"
+    );
 }
 
 #[test]
@@ -151,7 +159,10 @@ fn a_prismatic_travel_stop_holds_without_gaining_energy() {
         kinetic_max = kinetic_max.max(kinetic(&world));
     }
     assert!(hi <= 0.1 + 1e-3, "travelled to {hi} m past its +0.1 m stop");
-    assert!(lo >= -0.1 - 1e-3, "travelled to {lo} m past its -0.1 m stop");
+    assert!(
+        lo >= -0.1 - 1e-3,
+        "travelled to {lo} m past its -0.1 m stop"
+    );
     assert!(perp_max <= 1e-3, "sideways {perp_max} m");
     assert!(
         kinetic_max <= 1.01 * start_kinetic,
@@ -202,8 +213,8 @@ fn a_fixed_joint_holds_a_drifting_pair_rigid() {
 /// A stiff steel beam (two nodes, one member) as a deformable body: a group holding it
 /// takes the implicit solver, so these joints are stepped by `joint/rows.rs` there.
 fn beam_world() -> (World, usize) {
-    use crate::structure::{Section, StructureBuilder};
     use crate::structure::section::STEEL_S235;
+    use crate::structure::{Section, StructureBuilder};
     let mut b = StructureBuilder::new();
     let front = b.node(DVec3::ZERO);
     let rear = b.node(DVec3::new(0.6, 0.0, 0.0));
@@ -223,7 +234,15 @@ fn a_fixed_joint_holds_on_the_implicit_solver_too() {
     world.bodies[bob].structure.gravity = DVec3::ZERO;
     world.bodies[bob].structure.velocity[0] = DVec3::new(0.0, 0.8, 0.0);
     world.bodies[bob].structure.angular_velocity[0] = DVec3::new(0.0, 0.0, 1.0);
-    let j = join(&mut world, bob, Some(beam), DVec3::ZERO, DVec3::Z, DVec3::X, Kind::Fixed);
+    let j = join(
+        &mut world,
+        bob,
+        Some(beam),
+        DVec3::ZERO,
+        DVec3::Z,
+        DVec3::X,
+        Kind::Fixed,
+    );
     let (mut gap_max, mut turn_max) = (0.0f64, 0.0f64);
     for _ in 0..60 {
         world.step();
