@@ -15,20 +15,30 @@
 // hardened carbon tool steel, HRC 52–58, about 6 GPa) and the radius of what strikes, its `tip`
 // (m: a forged pick's point 3 mm, a shovel's blade 1 mm, a ground axe edge 10 µm, a saw's teeth
 // 0.5 mm).
+// Row 40 (ADR 00XX): every row also states `hold_n` (N: the force its haft-to-head
+// joint holds before the head works loose -- the eye/frame shear capacity against
+// the head material; a pack stating another eye or head states its own) and
+// `head_dims` (m: its head block's length/width/thickness, the block spawned --
+// its head mass is the head material's density times this volume, checked in
+// `tools::problems` within 5 %). Shipped rows carry `hold_n: 50000.0`, the constant
+// the code held before row 40, and head blocks transcribed from the blocks that
+// code built (blunt: the 2.56-aspect block on a 2 x tip thickness; edged/toothed/
+// bored: the 1.6 : 1 : 0.625 block), so shipped masses are unchanged; see the ADR
+// for the per-row derivation against data/models/models.ron's bounds.
 [
     // A pick mattock, 5 lb on a 36 in hickory handle: Garant's and Kent's listings 3.4 kg in
     // all; the head 2.27 kg (Collins, Channellock, Ames).
-    (name: "pickaxe", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 2.27, length: 0.915, grip: 0.07, radius: 0.018, carry: 0.771, carry_radius: 0.0195, gyration: 0.807, strike: 0.910, tip: 0.003),
+    (name: "pickaxe", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 2.27, length: 0.915, grip: 0.07, radius: 0.018, carry: 0.771, carry_radius: 0.0195, gyration: 0.807, strike: 0.910, tip: 0.003, hold_n: 50000.0, head_dims: (0.3512549536488347, 0.13720896626907605, 0.006)),
     // A round point shovel with a long handle: Asaka's Long-R, 1485 mm, 2.2 kg, its blade
     // 220 × 300 mm; its head (blade and socket) from the model's volumes, 0.93 + 0.45 kg.
-    (name: "shovel", model: "shovel", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.2, head: 1.38, length: 1.485, grip: 0.10, radius: 0.019, carry: 0.964, carry_radius: 0.0185, gyration: 1.047, strike: 1.479, tip: 0.001),
+    (name: "shovel", model: "shovel", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.2, head: 1.38, length: 1.485, grip: 0.10, radius: 0.019, carry: 0.964, carry_radius: 0.0185, gyration: 1.047, strike: 1.479, tip: 0.001, hold_n: 50000.0, head_dims: (0.47436179049355853, 0.1852975744115463, 0.002)),
     // A felling axe: Gränsfors Bruk's American felling axe, 81 cm, 2.1 kg in all (Highland
     // Woodworking); its head 1.6 kg here, the listings disagreeing (1.8–2.4). Its edge (G1.7): 9 cm,
     // ground to 25° (an estimate: no measured felling axe's angle was found; ADR-0031).
-    (name: "axe", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.1, head: 1.6, length: 0.80, grip: 0.06, radius: 0.016, carry: 0.685, carry_radius: 0.014, gyration: 0.711, strike: 0.812, tip: 0.00001, edge: Some((25.0, 0.09))),
+    (name: "axe", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.1, head: 1.6, length: 0.80, grip: 0.06, radius: 0.016, carry: 0.685, carry_radius: 0.014, gyration: 0.711, strike: 0.812, tip: 0.00001, edge: Some((25.0, 0.09)), hold_n: 50000.0, head_dims: (0.09416078951283996, 0.05885049344552497, 0.0367815584034531)),
     // A 24 in bow saw: Bahco's 10-24-51, a 607 mm blade, 743 g; its blade from the model's volume.
     // Toothed blade: 2.2 mm kerf, 8 mm tooth pitch, 607 mm blade length (ADR-0046).
-    (name: "bow_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.743, head: 0.116, length: 0.62, grip: 0.055, radius: 0.017, carry: 0.092, carry_radius: 0.0175, gyration: 0.330, strike: 0.615, tip: 0.0005, teeth: Some((0.0022, 0.008, 0.607))),
+    (name: "bow_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.743, head: 0.116, length: 0.62, grip: 0.055, radius: 0.017, carry: 0.092, carry_radius: 0.0175, gyration: 0.330, strike: 0.615, tip: 0.0005, teeth: Some((0.0022, 0.008, 0.607)), hold_n: 50000.0, head_dims: (0.03926293491884183, 0.02453933432427614, 0.015337083952672588)),
     // G3 hand-work tools (docs/plans/g3-trees-later.md g3-packs-hand-tools;
     // research g3-hand-lumber L0, g3-shafts-and-gears S0): real dimensions
     // from the craft literature there, flagged per row. `model` names the
@@ -39,44 +49,44 @@
     // in Recipe::item), as the bow saw's row records its actuals.
     // A broad axe for hewing a face true: head 1.5-2.5 kg, edge 200-250 mm,
     // single bevel about 25-30 deg included (research §1.2).
-    (name: "broad_axe", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.4, head: 1.9, length: 0.85, grip: 0.06, radius: 0.017, carry: 0.66, carry_radius: 0.015, gyration: 0.681, strike: 0.77, tip: 0.00001, edge: Some((28.0, 0.21))),
+    (name: "broad_axe", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.4, head: 1.9, length: 0.85, grip: 0.06, radius: 0.017, carry: 0.66, carry_radius: 0.015, gyration: 0.681, strike: 0.77, tip: 0.00001, edge: Some((28.0, 0.21)), hold_n: 50000.0, head_dims: (0.09971212323263706, 0.062320077020398164, 0.038950048137748855)),
     // A wooden drive maul: 2-4 kg head on a hickory-length handle (research
     // §1.3); head of oak here (the pack's hard wood), striking face 60 mm
     // across (tip radius 30 mm).
-    (name: "maul", model: "pickaxe", haft_material: "birch_green", head_material: "oak_green", mass: 3.4, head: 2.6, length: 0.90, grip: 0.07, radius: 0.019, carry: 0.68, carry_radius: 0.018, gyration: 0.709, strike: 0.92, tip: 0.03),
+    (name: "maul", model: "pickaxe", haft_material: "birch_green", head_material: "oak_green", mass: 3.4, head: 2.6, length: 0.90, grip: 0.07, radius: 0.019, carry: 0.68, carry_radius: 0.018, gyration: 0.709, strike: 0.92, tip: 0.03, hold_n: 50000.0, head_dims: (0.33306655991458123, 0.1301041249666333, 0.06)),
     // A froe: L-blade 20-30 cm (edge 0.25 m here) on its long handle, its
     // edge ground blunter than an axe's (tip 0.5 mm).
-    (name: "froe", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.3, head: 0.85, length: 0.55, grip: 0.05, radius: 0.016, carry: 0.42, carry_radius: 0.015, gyration: 0.444, strike: 0.535, tip: 0.0005, edge: Some((30.0, 0.25))),
+    (name: "froe", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.3, head: 0.85, length: 0.55, grip: 0.05, radius: 0.016, carry: 0.42, carry_radius: 0.015, gyration: 0.444, strike: 0.535, tip: 0.0005, edge: Some((30.0, 0.25)), hold_n: 50000.0, head_dims: (0.07626110123085035, 0.04766318826928147, 0.029789492668300915)),
     // A scaling (splitting) wedge: blunt iron wedge, 40 deg included, edge
     // rolled to about 1 mm; driven by the maul, held here by a short grip.
-    (name: "scaling_wedge", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.4, head: 1.15, length: 0.32, grip: 0.05, radius: 0.018, carry: 0.24, carry_radius: 0.016, gyration: 0.247, strike: 0.301, tip: 0.001, edge: Some((40.0, 0.045))),
+    (name: "scaling_wedge", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.4, head: 1.15, length: 0.32, grip: 0.05, radius: 0.018, carry: 0.24, carry_radius: 0.016, gyration: 0.247, strike: 0.301, tip: 0.001, edge: Some((40.0, 0.045)), hold_n: 50000.0, head_dims: (0.08434565409929046, 0.05271603381205653, 0.03294752113253533)),
     // A glut: the wooden wedge of a riving row, oak here, blunt (2 mm edge).
-    (name: "glut", model: "axe", haft_material: "birch_green", head_material: "oak_green", mass: 0.9, head: 0.6, length: 0.38, grip: 0.04, radius: 0.018, carry: 0.28, carry_radius: 0.017, gyration: 0.296, strike: 0.395, tip: 0.002, edge: Some((35.0, 0.05))),
+    (name: "glut", model: "axe", haft_material: "birch_green", head_material: "oak_green", mass: 0.9, head: 0.6, length: 0.38, grip: 0.04, radius: 0.018, carry: 0.28, carry_radius: 0.017, gyration: 0.296, strike: 0.395, tip: 0.002, edge: Some((35.0, 0.05)), hold_n: 50000.0, head_dims: (0.13494922644827986, 0.08434326653017492, 0.052714541581359325)),
     // A bark spud: flat blade 30-50 mm wide pushed under bark (research
     // §1.1); the blunt face here is 40 mm across (tip radius 20 mm), its
     // work coming from pushing, not swinging.
-    (name: "bark_spud", model: "shovel", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.85, head: 0.4, length: 0.50, grip: 0.06, radius: 0.017, carry: 0.36, carry_radius: 0.016, gyration: 0.393, strike: 0.512, tip: 0.02),
+    (name: "bark_spud", model: "shovel", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.85, head: 0.4, length: 0.50, grip: 0.06, radius: 0.017, carry: 0.36, carry_radius: 0.016, gyration: 0.393, strike: 0.512, tip: 0.02, hold_n: 50000.0, head_dims: (0.05710644881985997, 0.0223072065702578, 0.04)),
     // A drawknife: blade 200-300 mm, bevel about 20-25 deg (research
     // g3-shafts §1.1); modelled hafted (its two end handles read as the
     // rod here) until two-grip holding lands with the hand-work tasks.
-    (name: "drawknife", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.15, head: 0.75, length: 0.38, grip: 0.10, radius: 0.017, carry: 0.26, carry_radius: 0.016, gyration: 0.274, strike: 0.335, tip: 0.00002, edge: Some((22.0, 0.25))),
+    (name: "drawknife", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.15, head: 0.75, length: 0.38, grip: 0.10, radius: 0.017, carry: 0.26, carry_radius: 0.016, gyration: 0.274, strike: 0.335, tip: 0.00002, edge: Some((22.0, 0.25)), hold_n: 50000.0, head_dims: (0.07314486649014387, 0.04571554155633992, 0.028572213472712448)),
     // A spokeshave: blade 50-65 mm in its sole, bevel about 25-30 deg,
     // honed finer than the drawknife (tip 15 µm).
-    (name: "spokeshave", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.5, head: 0.34, length: 0.26, grip: 0.08, radius: 0.015, carry: 0.17, carry_radius: 0.014, gyration: 0.178, strike: 0.218, tip: 0.000015, edge: Some((28.0, 0.055))),
+    (name: "spokeshave", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.5, head: 0.34, length: 0.26, grip: 0.08, radius: 0.015, carry: 0.17, carry_radius: 0.014, gyration: 0.178, strike: 0.218, tip: 0.000015, edge: Some((28.0, 0.055)), hold_n: 50000.0, head_dims: (0.05618965981109117, 0.03511853738193198, 0.021949085863707488)),
     // An adze: head 0.8-1.5 kg, edge across the swing; the curved edge is
     // carried straight here (90 mm, 35 deg; research g3-shafts S0).
-    (name: "adze", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.9, head: 1.25, length: 0.85, grip: 0.06, radius: 0.017, carry: 0.64, carry_radius: 0.015, gyration: 0.674, strike: 0.796, tip: 0.00002, edge: Some((35.0, 0.09))),
+    (name: "adze", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.9, head: 1.25, length: 0.85, grip: 0.06, radius: 0.017, carry: 0.64, carry_radius: 0.015, gyration: 0.674, strike: 0.796, tip: 0.00002, edge: Some((35.0, 0.09)), hold_n: 50000.0, head_dims: (0.08672282862553743, 0.05420176789096089, 0.03387610493185056)),
     // A frame saw: 0.9 m blade in a wooden frame, rip pitch 6 mm (4-5 TPI
     // historic), kerf 2.8 mm with tooth set (research §1.5).
-    (name: "frame_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.1, head: 0.4, length: 1.05, grip: 0.08, radius: 0.018, carry: 0.187, carry_radius: 0.018, gyration: 0.507, strike: 0.98, tip: 0.0005, teeth: Some((0.0028, 0.006, 0.9))),
+    (name: "frame_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.1, head: 0.4, length: 1.05, grip: 0.08, radius: 0.018, carry: 0.187, carry_radius: 0.018, gyration: 0.507, strike: 0.98, tip: 0.0005, teeth: Some((0.0028, 0.006, 0.9)), hold_n: 50000.0, head_dims: (0.059317580390973734, 0.037073487744358584, 0.023170929840224116)),
     // A pit-saw blade: 1.5 m, rip pitch 7 mm, kerf 3.2 mm (research L0);
     // the blade itself is 1.5 m x 70 mm x 2 mm of steel, about 1.65 kg,
     // with handles making up the rest. Two-man work reads as one blade
     // here until two-grip holding lands.
-    (name: "pit_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.9, head: 1.7, length: 1.7, grip: 0.10, radius: 0.020, carry: 0.950, carry_radius: 0.019, gyration: 1.280, strike: 1.62, tip: 0.0005, teeth: Some((0.0032, 0.007, 1.5))),
+    (name: "pit_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.9, head: 1.7, length: 1.7, grip: 0.10, radius: 0.020, carry: 0.950, carry_radius: 0.019, gyration: 1.280, strike: 1.62, tip: 0.0005, teeth: Some((0.0032, 0.007, 1.5)), hold_n: 50000.0, head_dims: (0.09608296672891217, 0.060051854205570104, 0.03753240887848132)),
     // A two-man crosscut saw: 1.2 m blade, crosscut pitch 4 mm (6-8 TPI),
     // kerf 2.5 mm (research §1.5).
-    (name: "crosscut_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 1.6, length: 1.45, grip: 0.10, radius: 0.019, carry: 0.635, carry_radius: 0.018, gyration: 0.975, strike: 1.35, tip: 0.0005, teeth: Some((0.0025, 0.004, 1.2))),
+    (name: "crosscut_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 1.6, length: 1.45, grip: 0.10, radius: 0.019, carry: 0.635, carry_radius: 0.018, gyration: 0.975, strike: 1.35, tip: 0.0005, teeth: Some((0.0025, 0.004, 1.2)), hold_n: 50000.0, head_dims: (0.09416078951283996, 0.05885049344552497, 0.0367815584034531)),
     // Bore tools (fix round 1; research g3-shafts S0/S4): a brace crank
     // (offset handle about 130-150 mm radius in life; modelled hafted like
     // the drawknife row) fitted with the 25 mm bit, and the bits alone.
@@ -85,9 +95,9 @@
     // largest pitch. Masses are estimates in the research bands (a brace
     // about 1 kg, bits a few hundred grams); carry/gyration are the built
     // items' as above.
-    (name: "brace", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.2, head: 0.7, length: 0.35, grip: 0.05, radius: 0.020, carry: 0.24, carry_radius: 0.018, gyration: 0.255, strike: 0.32, tip: 0.0005, auger: Some((0.0125, 0.004))),
-    (name: "auger_10", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.4, head: 0.3, length: 0.25, grip: 0.04, radius: 0.015, carry: 0.18, carry_radius: 0.014, gyration: 0.187, strike: 0.226, tip: 0.0005, auger: Some((0.005, 0.003))),
-    (name: "auger_16", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.5, head: 0.38, length: 0.27, grip: 0.04, radius: 0.015, carry: 0.20, carry_radius: 0.014, gyration: 0.208, strike: 0.250, tip: 0.0005, auger: Some((0.008, 0.004))),
-    (name: "auger_25", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.65, head: 0.5, length: 0.30, grip: 0.05, radius: 0.016, carry: 0.22, carry_radius: 0.015, gyration: 0.228, strike: 0.274, tip: 0.0005, auger: Some((0.0125, 0.005))),
-    (name: "spoon_20", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.45, head: 0.34, length: 0.26, grip: 0.04, radius: 0.015, carry: 0.19, carry_radius: 0.014, gyration: 0.197, strike: 0.238, tip: 0.0005, auger: Some((0.010, 0.006))),
+    (name: "brace", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.2, head: 0.7, length: 0.35, grip: 0.05, radius: 0.020, carry: 0.24, carry_radius: 0.018, gyration: 0.255, strike: 0.32, tip: 0.0005, auger: Some((0.0125, 0.004)), hold_n: 50000.0, head_dims: (0.07148190375444884, 0.04467618984653052, 0.027922618654081573)),
+    (name: "auger_10", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.4, head: 0.3, length: 0.25, grip: 0.04, radius: 0.015, carry: 0.18, carry_radius: 0.014, gyration: 0.187, strike: 0.226, tip: 0.0005, auger: Some((0.005, 0.003)), hold_n: 50000.0, head_dims: (0.05389359842270715, 0.033683499014191966, 0.021052186883869978)),
+    (name: "auger_16", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.5, head: 0.38, length: 0.27, grip: 0.04, radius: 0.015, carry: 0.20, carry_radius: 0.014, gyration: 0.208, strike: 0.250, tip: 0.0005, auger: Some((0.008, 0.004)), hold_n: 50000.0, head_dims: (0.058312003409419604, 0.03644500213088725, 0.02277812633180453)),
+    (name: "auger_25", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.65, head: 0.5, length: 0.30, grip: 0.05, radius: 0.016, carry: 0.22, carry_radius: 0.015, gyration: 0.228, strike: 0.274, tip: 0.0005, auger: Some((0.0125, 0.005)), hold_n: 50000.0, head_dims: (0.06389792646153442, 0.03993620403845901, 0.024960127524036882)),
+    (name: "spoon_20", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.45, head: 0.34, length: 0.26, grip: 0.04, radius: 0.015, carry: 0.19, carry_radius: 0.014, gyration: 0.197, strike: 0.238, tip: 0.0005, auger: Some((0.010, 0.006)), hold_n: 50000.0, head_dims: (0.05618965981109117, 0.03511853738193198, 0.021949085863707488)),
 ]

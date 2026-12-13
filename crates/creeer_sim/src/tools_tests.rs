@@ -40,6 +40,8 @@ fn a_tool_without_its_model_is_a_problem() {
         teeth: None,
         auger: None,
         tip: -1.0,
+        hold_n: 50_000.0,
+        head_dims: (0.1, 0.1, 0.1),
     };
     assert_eq!(problems(&[bad], &[], None).len(), 8);
 }
@@ -115,7 +117,8 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
             .clone()
     };
     // Every recipe builds the working end its row states: a pick's blunt
-    // face at its tip diameter, an axe's wedge edge, a saw's teeth.
+    // face at its tip diameter (its head block's thinnest side, in its row's
+    // `head_dims`), an axe's wedge edge, a saw's teeth.
     for tool in &tools {
         let head = head_of(tool);
         let stated = match (tool.edge, tool.teeth, tool.auger) {
@@ -145,7 +148,7 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
                     )
                     && matches!(
                         head.form,
-                        crate::items::Form::Block { size } if (size.z - 2.0 * tool.tip).abs() < 1e-12
+                        crate::items::Form::Block { size } if size == creeer_math::glam::DVec3::new(tool.head_dims.0, tool.head_dims.1, tool.head_dims.2)
                     )
             }
             _ => false,
@@ -176,4 +179,159 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
     let mut bad = tools[2].clone();
     bad.head_material = "unobtainium".into();
     assert!(bad.item(&densities).is_err());
+}
+
+/// Row 40 parity (ADR 00XX): the shipped rows' `head_dims` are today's code
+/// blocks transcribed into pack data, so every shipped tool still spawns at
+/// its catalogue mass (the derivation produces exactly the recipe mass; the
+/// 1e-6 kg band here is far inside the validator's stated tolerance) and
+/// every shipped joint still holds at today's 50_000 N.
+#[test]
+fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
+    let data = Data::base();
+    let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
+    // (name, catalogue mass kg): the numbers the derivation produces.
+    let want: [(&str, f64); 21] = [
+        ("pickaxe", 3.4),
+        ("shovel", 2.2),
+        ("axe", 2.1),
+        ("bow_saw", 0.743),
+        ("broad_axe", 2.4),
+        ("maul", 3.4),
+        ("froe", 1.3),
+        ("scaling_wedge", 1.4),
+        ("glut", 0.9),
+        ("bark_spud", 0.85),
+        ("drawknife", 1.15),
+        ("spokeshave", 0.5),
+        ("adze", 1.9),
+        ("frame_saw", 2.1),
+        ("pit_saw", 2.9),
+        ("crosscut_saw", 3.4),
+        ("brace", 1.2),
+        ("auger_10", 0.4),
+        ("auger_16", 0.5),
+        ("auger_25", 0.65),
+        ("spoon_20", 0.45),
+    ];
+    let tools = Recipe::all(&data).expect("tools");
+    assert_eq!(tools.len(), want.len());
+    for (tool, (name, mass)) in tools.iter().zip(want) {
+        assert_eq!(tool.name, name);
+        assert!((tool.mass - mass).abs() < 1e-12, "{name}: catalogue mass");
+        assert!((tool.hold_n - 50_000.0).abs() < 1e-9, "{name}: hold");
+        let item = tool.item(&densities).expect("item");
+        let crate::items::Item::Made(made) = &item else {
+            panic!("{name}: a made tool");
+        };
+        assert!(
+            (made.hold - tool.hold_n).abs() < 1e-9,
+            "{name}: the joint holds its row's hold_n"
+        );
+        assert!(
+            (item.mass() - mass).abs() < 1e-6,
+            "{name}: spawned {} kg, catalogue {mass} kg",
+            item.mass()
+        );
+        // The head block is the row's stated block, on the blunt and the
+        // edged/toothed/bored paths alike.
+        let head = item.head().expect("head");
+        assert!(
+            matches!(
+                head.form,
+                crate::items::Form::Block { size }
+                    if size == creeer_math::glam::DVec3::new(tool.head_dims.0, tool.head_dims.1, tool.head_dims.2)
+            ),
+            "{name}: head block from head_dims"
+        );
+        // Density x head volume is the row's head mass, inside the stated
+        // tolerance (in fact exact for the shipped rows).
+        let rho = densities.of(&tool.head_material).expect("head density");
+        let implied = rho * tool.head_dims.0 * tool.head_dims.1 * tool.head_dims.2;
+        assert!(
+            (implied - tool.head).abs() <= HEAD_MASS_TOLERANCE * tool.head,
+            "{name}: implied head {implied} kg, stated {} kg",
+            tool.head
+        );
+    }
+}
+
+/// Row 40 retention: two recipes differing only in `hold_n` retain
+/// differently under the same blow (the made-tools pattern of
+/// `world::binding_bears`: the binding bears the blow's force times
+/// `binding_share`, and gives only when that exceeds the joint's hold).
+#[test]
+fn recipes_differing_only_in_hold_retain_differently_under_load() {
+    let data = Data::base();
+    let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
+    let axe = Recipe::all(&data)
+        .expect("tools")
+        .into_iter()
+        .find(|t| t.name == "axe")
+        .expect("axe");
+    let mut weak = axe.clone();
+    weak.hold_n = 1.0;
+    let strong = axe.clone();
+    assert!((strong.hold_n - 50_000.0).abs() < 1e-9);
+    let build = |r: &Recipe| match r.item(&densities).expect("item") {
+        crate::items::Item::Made(m) => *m,
+        _ => panic!("a made tool"),
+    };
+    let (weak_made, strong_made) = (build(&weak), build(&strong));
+    // Only the hold differs: mass, balance and swing reach are the same tool.
+    assert!((weak_made.mass() - strong_made.mass()).abs() < 1e-12);
+    assert!((weak_made.swinging().carry - strong_made.swinging().carry).abs() < 1e-12);
+    assert!((weak_made.hold - weak.hold_n).abs() < 1e-12);
+    assert!((strong_made.hold - strong.hold_n).abs() < 1e-12);
+    // One blow of 20 kN on the head: what reaches the binding is its share.
+    let blow = 20_000.0;
+    let borne = blow * crate::making::binding_share(&strong_made);
+    println!("20 kN blow, {borne:.0} N on the binding");
+    assert!(borne <= strong_made.hold, "the strong joint retains");
+    assert!(borne > weak_made.hold, "the weak joint gives");
+}
+
+/// Row 40 validator: shipped recipes pass against their densities, and a
+/// recipe whose `head_dims` imply a head mass off by more than twice the
+/// stated tolerance is rejected.
+#[test]
+fn a_recipe_whose_head_dims_disagree_with_its_head_mass_is_rejected() {
+    let data = Data::base();
+    let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
+    let models = Entry::all(&data).expect("models");
+    let tools = Recipe::all(&data).expect("tools");
+    assert!(
+        problems(&tools, &models, Some(&densities)).is_empty(),
+        "{:?}",
+        problems(&tools, &models, Some(&densities))
+    );
+    let axe = tools.iter().find(|t| t.name == "axe").expect("axe");
+    // 1.2x on every side: implied mass 1.728x the stated head, far more
+    // than twice the 5% tolerance.
+    let mut fat = axe.clone();
+    fat.head_dims = (
+        fat.head_dims.0 * 1.2,
+        fat.head_dims.1 * 1.2,
+        fat.head_dims.2 * 1.2,
+    );
+    let said = problems(&[fat], &models, Some(&densities));
+    assert!(
+        said.iter().any(|s| s.contains("head_dims")),
+        "expected a head_dims rejection, got {said:?}"
+    );
+    // A non-positive side or hold is a problem even before densities speak.
+    let mut flat = axe.clone();
+    flat.head_dims.2 = 0.0;
+    assert!(
+        problems(&[flat], &models, None)
+            .iter()
+            .any(|s| s.contains("head_dims"))
+    );
+    let mut loose = axe.clone();
+    loose.hold_n = 0.0;
+    assert!(
+        problems(&[loose], &models, None)
+            .iter()
+            .any(|s| s.contains("hold_n"))
+    );
 }
