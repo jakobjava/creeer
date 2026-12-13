@@ -1,5 +1,8 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 27** (g3-rotor-flow): as 26, plus each `MECH` `Blades` kind trails
+//! its rotor geometry (sail / float / pocket count, pocket volume and spill
+//! angle; `save/mech.rs`). Older rotors were all sails and read as such.
 //! **Version 26** (G3.2 steps 0-1, `agent/g3-heat`): as 25, plus each `SOLI`
 //! spec trails its heat state (surface/core temperature K, moisture kg/kg dry,
 //! charred fraction; spec codec, protocol 51). Older specs decode cold/dry —
@@ -87,8 +90,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (26: spec heat state on g3's 25; see header).
-pub const VERSION: u32 = 26;
+/// The version this game writes (27: MECH rotor geometry on 26; see header).
+pub const VERSION: u32 = 27;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

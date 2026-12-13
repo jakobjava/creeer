@@ -2,7 +2,7 @@
 
 use super::tests::parked_scene;
 use super::*;
-use crate::mech_world::{MechKind, MechPart, MountHost};
+use crate::mech_world::{MechKind, MechPart, MountHost, RotorGeom};
 use creeer_math::glam::DVec3;
 
 const V16: &[u8] = include_bytes!("fixtures/v16_g3_world.bin");
@@ -87,6 +87,7 @@ fn mech_scene() -> Save {
             length: 1.55,
             chord: 0.32,
             pitch: 0.42,
+            rotor: RotorGeom::Sail,
         },
     );
     blades.axle = Some(1);
@@ -260,4 +261,36 @@ fn the_version_20_fixture_keeps_its_external_bonds() {
     for cut in [V20.len() - 1, V20.len() - 60] {
         assert!(Save::from_bytes(&V20[..cut]).is_err(), "cut at {cut}");
     }
+}
+
+/// Version 27 (g3-rotor-flow): a pocket wheel's rotor geometry survives the
+/// MECH section byte for byte, and a version 26 section (no rotor field)
+/// reads its rotors as sails, as every rotor then was.
+#[test]
+fn pocket_rotor_geometry_round_trips_from_version_27() {
+    let pocket = part(
+        2,
+        MechKind::Blades {
+            count: 4,
+            length: 2.0,
+            chord: 0.6,
+            pitch: 0.0,
+            rotor: RotorGeom::Pocket {
+                pockets: 24,
+                pocket_volume: 0.12,
+                spill_angle: 0.45,
+            },
+        },
+    );
+    let saved = SavedMech {
+        parts: vec![pocket.clone()],
+        ..SavedMech::default()
+    };
+    let bytes = super::mech::mech_bytes(&saved);
+    let read = super::mech::mech_from(&bytes, 27).expect("the v27 section loads");
+    assert_eq!(read, saved, "pocket geometry kept exactly at v27");
+    assert!(
+        super::mech::mech_from(&bytes, 26).is_err(),
+        "a v26 reader refuses the longer record rather than misreading it"
+    );
 }
