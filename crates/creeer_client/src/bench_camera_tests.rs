@@ -239,3 +239,62 @@ fn the_own_body_hides_only_once_the_bench_camera_has_arrived() {
     assert!(arrived(0.6), "mostly the bench camera now");
     assert!(arrived(1.0), "at the bench");
 }
+
+fn joined_view() -> PlanetView {
+    use std::time::{Duration, Instant};
+    let mut view = PlanetView::singleplayer(true).expect("a singleplayer game");
+    view.walking = true;
+    let joined = Instant::now();
+    while view.session.connection.status() != &creeer_server::client::Status::Joined {
+        assert!(joined.elapsed() < Duration::from_secs(15), "never joined");
+        view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    view
+}
+
+fn at_bench(view: &mut PlanetView) {
+    let centre = view
+        .session
+        .connection
+        .avatar()
+        .expect("avatar")
+        .position;
+    view.bench.top = Some(top());
+    view.bench.body = Some(EntityId(3));
+    view.bench.fade = 1.0;
+    view.bench.stance_centre = centre;
+}
+
+/// m9 (audit-client): toggling walk to fly leaves the bench view at once, so
+/// toggling back cannot snap back to a stale bench pose.
+#[test]
+fn toggling_to_fly_leaves_the_bench_view() {
+    use crate::bindings::Action;
+    let mut view = joined_view();
+    at_bench(&mut view);
+    let camera = Camera::new(view.bench.stance_centre);
+    assert!(view.act(Action::WalkOrFly, &camera));
+    assert!(!view.walking, "now flying");
+    assert!(!view.bench.is_active(), "the bench view is left");
+    assert!(view.act(Action::WalkOrFly, &camera));
+    assert!(view.walking, "walking again");
+    assert!(!view.bench.is_active(), "and the bench does not snap back");
+}
+
+/// m10 (audit-client): a fallen player never enters the bench view, and
+/// falling while at the bench leaves it.
+#[test]
+fn a_fallen_player_never_enters_or_stays_in_the_bench_view() {
+    let mut view = joined_view();
+    at_bench(&mut view);
+    view.session.connection.fallen = true;
+    let mut camera = Camera::new(view.bench.stance_centre);
+    assert!(
+        !view.try_enter_bench(&camera),
+        "down: no predicted entry (the server refuses it too)"
+    );
+    let live = (camera.position, DVec3::NEG_Z);
+    let _ = view.follow_bench(&mut camera, 0.016, live);
+    assert!(view.bench.exiting(), "falling leaves the bench view");
+}

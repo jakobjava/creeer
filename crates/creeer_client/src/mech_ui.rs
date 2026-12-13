@@ -277,3 +277,7 @@ impl MechPlacer {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "mech_ui_tests.rs"]
+mod tests;

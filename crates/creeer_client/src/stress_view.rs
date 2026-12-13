@@ -266,4 +266,22 @@ mod tests {
         assert_eq!(words, [("later", 1), ("first", 3)]);
         assert!(super::told(&seen, 100 + SHOWN + 1000).is_empty());
     }
+
+    /// m12 (audit-client): with no inspection data behind it (survival), the
+    /// stress toggle draws nothing: no legend scale, no member removal.
+    #[test]
+    fn the_stress_overlay_does_not_draw_in_survival() {
+        let view = StressView { on: true };
+        assert!(view.heatmap().is_none(), "no legend scale in survival");
+        let mut snapshot = crate::physics_sandbox::PhysicsSnapshot::default();
+        snapshot.beams.push((
+            DVec3::ZERO,
+            DVec3::X,
+            0.1,
+            0.0,
+            false,
+        ));
+        view.leave_out(&mut snapshot);
+        assert_eq!(snapshot.beams.len(), 1, "members survive in survival");
+    }
 }

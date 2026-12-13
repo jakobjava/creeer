@@ -364,3 +364,64 @@ fn compact_handheld_max_distance_clamps_wheel_within_arm_reach() {
     }
     assert!((h.distance() - 0.72).abs() < 1e-12);
 }
+
+/// M4 (audit-client): opening the inventory while Q-turning a held part lets the
+/// turn keys go, so mouse travel over the inventory window cannot rotate it.
+#[test]
+fn mouse_motion_over_the_inventory_does_not_turn_the_held_part() {
+    use crate::bindings::Action;
+    use crate::planet_view::PlanetView;
+    use std::time::{Duration, Instant};
+
+    let mut view = PlanetView::singleplayer(true).expect("a singleplayer game");
+    view.walking = true;
+    let joined = Instant::now();
+    while view.session.connection.status() != &creeer_server::client::Status::Joined {
+        assert!(joined.elapsed() < Duration::from_secs(15), "never joined");
+        view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    view.holding.load = Some(EntityId(5));
+    assert!(view.holding.key(Action::Turn, true));
+    assert!(view.holding.key(Action::Fine, true));
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let camera = crate::planet_view::place(
+        avatar.position + avatar.position.normalize() * 1.0,
+        DVec3::NEG_Z,
+    );
+    assert!(view.act(Action::Inventory, &camera), "inventory toggles");
+    assert!(view.inventory, "the inventory is open");
+    assert!(!view.holding.turning, "opening it let Q go");
+    assert!(!view.holding.fine, "and Ctrl with it");
+    let (turned, _) = view.holding.mouse((100.0, 50.0));
+    assert!(!turned, "mouse over the inventory is not a turn");
+    assert_eq!(view.holding.pending_yaw, 0.0);
+    assert_eq!(view.holding.pending_pitch, 0.0);
+}
+
+/// m13 (audit-client): a wheel choice that opens an overlay releases the held
+/// keys and buttons exactly as the key path to the same overlay does.
+#[test]
+fn wheel_opened_overlays_release_held_keys_like_the_key_paths() {
+    use crate::action_wheel::WheelChoice;
+    use crate::bindings::Action;
+    use crate::planet_view::PlanetView;
+
+    let mut view = PlanetView::singleplayer(true).expect("a singleplayer game");
+    view.holding.load = Some(EntityId(5));
+    assert!(view.holding.key(Action::Turn, true));
+    assert!(view.holding.key(Action::Fine, true));
+    view.shift = true;
+    view.swing_held = true;
+    view.mech.left_held = true;
+    view.mech.open = true;
+    let mut screen = crate::menu::Screen::default();
+    crate::hud::apply_wheel(WheelChoice::DraftPaper, &mut view, &mut screen);
+    assert!(view.draft.pad.open, "the pad opened");
+    assert!(!view.mech.open, "and the mech palette closed (one path)");
+    assert!(!view.holding.turning, "Q let go");
+    assert!(!view.holding.fine, "Ctrl let go");
+    assert!(!view.shift, "Shift let go");
+    assert!(!view.swing_held, "the held swing let go");
+    assert!(!view.mech.left_held, "the crank button let go");
+}

@@ -367,32 +367,5 @@ fn frame_ticks(behind: f64, dt: f64) -> (Vec<f64>, f64, f64) {
 }
 
 #[cfg(test)]
-mod frame_tests {
-    use super::frame_ticks;
-
-    /// At 144 frames a second against 60 ticks: every tick comes once at its moment, and the
-    /// time passed adds up to the frames'.
-    #[test]
-    fn each_tick_comes_at_its_moment_within_its_frame() {
-        let (dt, tick) = (1.0 / 144.0, 1.0 / 60.0);
-        let (mut behind, mut clock, mut ticks) = (0.0, 0.0, Vec::new());
-        for _ in 0..1440 {
-            let (to_each, after, next) = frame_ticks(behind, dt);
-            for to in to_each {
-                clock += to;
-                ticks.push(clock);
-            }
-            clock += after;
-            behind = next;
-        }
-        assert!((clock - 10.0).abs() < 1e-9, "{clock}");
-        assert_eq!(ticks.len(), 600);
-        for (k, t) in ticks.iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let due = (k + 1) as f64 * tick;
-            assert!((t - due).abs() < 1e-9, "tick {k} at {t}, due {due}");
-        }
-        // A slow frame catches up at most a quarter of a second.
-        assert_eq!(frame_ticks(0.0, 2.0).0.len(), 15);
-    }
-}
+#[path = "planet_net_tests.rs"]
+mod frame_tests;
