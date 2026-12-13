@@ -279,7 +279,7 @@ fn compound_cache_matches_recomputed_mass_and_centre() {
         cache.centre_root
     );
     // Per piece: cached mass (with foliage) and centre recompute identically.
-    for (pid, _rev, mass, centre_i, lo, hi) in &cache.pieces {
+    for (pid, _rev, mass, centre_i, lo, hi, _supported) in &cache.pieces {
         let (pos, turn) = if *pid == root {
             (DVec3::ZERO, DQuat::IDENTITY)
         } else {
@@ -304,6 +304,120 @@ fn compound_cache_matches_recomputed_mass_and_centre() {
         );
         assert!((hi - lo).length() > 0.0, "piece {pid:?} has an AABB");
     }
+}
+
+#[test]
+fn a_thick_hinge_holds_longer_than_a_thin_one() {
+    // The same tree felled twice over, differing only in how much wood the
+    // notch took out (the hinge strip left between notch and back cut): the
+    // thin hinge's section modulus is far smaller, so its fibres tear a few
+    // degrees into the lean; the thick hinge holds until well through the
+    // fall. Both trees are on a clear eastern corridor (no neighbour to
+    // drape on), felled toward the east.
+    fn run(depth_frac: f64) -> (f64, u64, u64) {
+        let (mut w, ada, t, tree, east) = {
+            let mut w = super::tests::world();
+            let ada = w.avatar_of("ada");
+            super::tools_items_tests::steel_axe(&mut w, ada);
+            let forest = std::sync::Arc::clone(w.forest().expect("the packs have trees"));
+            let spawn = w.spawn();
+            let mut pool: Vec<creeer_sim::trees::Standing> = forest
+                .cells_near(spawn, 60.0)
+                .into_iter()
+                .flat_map(|c| forest.in_cell(&w.terrain, c))
+                .collect();
+            pool.sort_by(|a, b| {
+                (a.base - spawn)
+                    .length()
+                    .total_cmp(&(b.base - spawn).length())
+                    .then(a.id.cmp(&b.id))
+            });
+            let pick = pool.iter().find(|cand| {
+                if cand.species != 0 || !(0.20..0.28).contains(&cand.dbh) {
+                    return false;
+                }
+                let grown = forest.grow(cand);
+                let (east0, _) =
+                    creeer_terrain::geology::deposits::tangent_frame(cand.base.normalize());
+                let (mut s, mut ok) = (0.0, true);
+                while s < grown.height {
+                    let p = cand.base + east0 * s;
+                    if s >= 2.0
+                        && pool
+                            .iter()
+                            .any(|u| u.id != cand.id && (u.base - p).length() < 3.0)
+                    {
+                        ok = false;
+                        break;
+                    }
+                    s += 2.0;
+                }
+                ok
+            });
+            let t = *pick.expect("a spruce with a clear eastern fall corridor");
+            let tree = forest.grow(&t);
+            let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
+            (w, ada, t, tree, east)
+        };
+        let r = tree.radius(0.7);
+        let vol = creeer_sim::trees::chop::notch_volume(r, depth_frac * r);
+        let cut = Cut {
+            z: 0.7,
+            notches: vec![(0.0, vol)],
+        };
+        let forest = w.forest().expect("the packs have trees").clone();
+        let species = &forest.species[usize::from(t.species)];
+        let wood = species.wood.clone();
+        let solid = super::spawn::standing_stem_solid(&tree, &wood, cut.z, Some(&cut));
+        let pivot = tree.centreline_at(cut.z);
+        let area = solid
+            .slice_section(pivot, DVec3::Z)
+            .map_or(0.0, |sec| sec.area);
+        w.solids.standing.insert(t.id, solid);
+        let leaned = creeer_sim::trees::spine::leaned_stem_turn(
+            t.turn,
+            t.seed,
+            species.form.trunk_curve,
+        );
+        let toward_local = leaned.conjugate() * east;
+        let toward2 = DVec2::new(toward_local.x, toward_local.y).normalize();
+        let pivot2 = pivot.truncate() + toward2 * (r * 0.3);
+        w.fell(t.id, (&t, &tree), &cut, Some((pivot2, toward2)));
+        let stem = w.tree_parts()[0];
+        let angle = |w: &ServerWorld| -> f64 {
+            let i = w.index(stem).expect("stem body");
+            let s = &w.world.bodies[i].structure;
+            (s.orientation[0] * DVec3::Z)
+                .angle_between(s.position[0].normalize())
+                .to_degrees()
+        };
+        let (mut released, mut flat) = (u64::MAX, u64::MAX);
+        for tick in 1..=2400u64 {
+            wait(&mut w, ada, 1);
+            if released == u64::MAX && !w.hinged_part(stem) {
+                released = tick;
+            }
+            if angle(&w) > 80.0 {
+                flat = tick;
+                break;
+            }
+        }
+        (area, released, flat)
+    }
+    let (area_thin, rel_thin, flat_thin) = run(1.7);
+    let (area_thick, rel_thick, flat_thick) = run(0.8);
+    assert!(
+        area_thin < area_thick,
+        "thin notch left {area_thin} m2, thick {area_thick} m2"
+    );
+    assert!(
+        rel_thin < rel_thick,
+        "thin hinge tore at tick {rel_thin}, thick at {rel_thick} (areas {area_thin} vs {area_thick})"
+    );
+    assert!(
+        flat_thin < flat_thick,
+        "thin hinge flat at tick {flat_thin}, thick at {flat_thick}"
+    );
 }
 
 #[test]

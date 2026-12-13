@@ -37,40 +37,56 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
         "spruce law gives a break stress"
     );
     let root_idx = w.index(bond.stem).expect("the crown a body");
-    // A force hung on the branch tip, applied as impulses at the tip each
-    // tick (a bonded branch has no body of its own to load any more): the
-    // junction moment is the force times the tip's lever about the base, so
-    // the force for a target junction stress comes from the bond's own
-    // section (A = πr², W = πr³/4) and break stress. The branch's own weight
-    // (a few MPa at this section) is far below both targets.
-    let tip_local = *w.solids.bodies[&bond.branch]
-        .pith
-        .last()
-        .expect("branch pith");
+    // The load a weight hung on the branch puts on its junction, staged as a
+    // downward force at the compound's centre with the crown airborne: a
+    // bonded branch has no body of its own to load, and severance judges the
+    // bond by the acceleration the load produces (a − g = load/total, the
+    // branch's share m_branch·(a − g) is the bond force). The force for a
+    // target junction stress comes from the bond's own section
+    // (σ = F·(1/A + lever/W), A = πr², W = πr³/4) and break stress; the
+    // branch's own weight (a few MPa at this section) is far below both
+    // targets. Airborne, so the ground cannot soak the load up.
+    let branch_wood = w.solids.bodies[&bond.branch].mass();
+    let m_branch = branch_wood + bond.foliage_kg;
+    let total = w.world.bodies[root_idx].structure.total_mass();
     let (root_origin, root_turn) = w.root_world_pose(bond.stem).expect("root pose");
     let base = root_origin + root_turn * bond.stem_local;
     let (piece_origin, piece_turn) = w.piece_world_pose(bond.branch).expect("branch pose");
-    let tip0 = piece_origin + piece_turn * tip_local;
-    let up0 = tip0.normalize();
-    let lever = (tip0 - base).reject_from(up0).length();
+    let cen = w.solids.bodies[&bond.branch].mass_properties().1;
+    let com = piece_origin + piece_turn * cen;
+    let up = com.normalize();
+    let lever = (com - base).reject_from(up).length();
     let r_base = bond.base_radius;
-    let section = std::f64::consts::PI * r_base * r_base * r_base / 4.0;
-    let force_for = |target: f64| target * section / lever;
-    let hang = |w: &mut ServerWorld, ada: EntityId, force: f64, ticks: u64| {
+    let area = std::f64::consts::PI * r_base * r_base;
+    let section = area * r_base / 4.0;
+    let force_for = |target: f64| target * total / (m_branch * (1.0 / area + lever / section));
+    {
+        let body = &mut w.world.bodies[root_idx];
+        body.structure.position[0] += up * 150.0;
+        body.structure.velocity[0] = DVec3::ZERO;
+        body.structure.angular_velocity[0] = DVec3::ZERO;
+        body.solver.reset_history(&body.structure);
+        body.sleep.asleep = false;
+    }
+    w.solids
+        .prev_motion
+        .insert(bond.stem, (DVec3::ZERO, DVec3::ZERO));
+    let laid_before = laid_mass(&w);
+    // Hang `force` at the centre for `ticks` (re-applied each tick: a
+    // severance rebuild replaces the body and its load with it).
+    let hang = |w: &mut ServerWorld, force: f64, ticks: u64| {
         for _ in 0..ticks {
-            let (o, t) = w.piece_world_pose(bond.branch).expect("branch pose");
-            let tip = o + t * tip_local;
-            let up = tip.normalize();
-            w.world.apply_impulse(root_idx, 0, up * (force * DT), tip);
+            if let Some(i) = w.index(bond.stem) {
+                w.world.bodies[i].structure.load[0] = -up * force;
+            }
             wait(w, ada, 1);
         }
     };
-    let laid_before = laid_mass(&w);
-    // A third of break stress hung on the tip: the junction should hold.
-    hang(&mut w, ada, force_for(0.3 * bond.break_stress), 120);
+    // A third of break stress in the junction: the bond holds.
+    hang(&mut w, force_for(0.3 * bond.break_stress), 120);
     assert!(
         w.solids.bonds.iter().any(|b| b.branch == bond.branch),
-        "the bond severed under a third of its break stress hung on the tip"
+        "the bond severed under a third of its break stress"
     );
     // Twice break stress (sustained, in half a second of ticks it tears),
     // laying the branch's foliage where it hangs.
@@ -81,14 +97,14 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
         .map(|b| (b.branch, b.foliage_kg))
         .collect();
     for _ in 0..20 {
-        hang(&mut w, ada, force_for(2.0 * bond.break_stress), 30);
+        hang(&mut w, force_for(2.0 * bond.break_stress), 30);
         if !w.solids.bonds.iter().any(|b| b.branch == bond.branch) {
             break;
         }
     }
     assert!(
         !w.solids.bonds.iter().any(|b| b.branch == bond.branch),
-        "the bond held under twice its break stress hung on the tip"
+        "the bond held under twice its break stress"
     );
     let laid_kg = laid_mass(&w) - laid_before;
     // The 200x load tears through the stem: a neighbour bond may go with the
@@ -237,6 +253,7 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     };
     let branch_keys_before: std::collections::BTreeSet<EntityId> =
         w.solids.bodies.keys().copied().collect();
+    let orig_branch_mass = w.solids.bodies[&branch_id].mass();
     print_ledger("before branch blows", &w, t.id);
     // Stage her ONCE for this target (see `stage_at`): fixed side, 1.0 m out
     // from the aimed surface point, never re-derived from her body per blow.
@@ -290,12 +307,16 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             print_ledger(&format!("branch blow {} DRIFT", blow + 1), &w, t.id);
             eprintln!("CUTDBG branch notes {notes:?}");
         }
-        // Parted where aimed: the outer piece is a new solid (the stub keeps
-        // the branch's solid id and its bond).
-        if w.solids
-            .bodies
-            .keys()
-            .any(|id| !branch_keys_before.contains(id))
+        // Parted where aimed: the stub has lost the outer wood and a new
+        // solid (the outer piece) exists. The stub keeps the branch's solid
+        // id and its bond; the ledger assert below closes over the whole
+        // tree regardless of what else the landing shed.
+        let stub_mass = w.solids.bodies.get(&branch_id).map_or(0.0, |s| s.mass());
+        if stub_mass < 0.85 * orig_branch_mass
+            && w.solids
+                .bodies
+                .keys()
+                .any(|id| !branch_keys_before.contains(id))
         {
             parted = true;
             break;

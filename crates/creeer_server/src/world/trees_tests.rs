@@ -277,7 +277,9 @@ fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter(
         "mass ledger at the fall: {ledger} kg accounted, {expected} kg before it \
          (standing {standing_mass}, extension {extension_mass}, crown {crown_alloc}, laid {laid_at_capture})"
     );
-    assert!(w.trees.hinged.contains(&id));
+    // (No assert that it still hangs on its hinge here: the hinge wood was
+    // measured at failure — the section that let go — and tears by load as
+    // the notch closes, within ticks of the fall.)
     // It falls, and lies to the east, its hinge let go (a hung-up crown gets a shove).
     wait(&mut w, ada, 900);
     if w.trees.hinged.contains(&id) {
@@ -303,7 +305,10 @@ fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter(
         (top - t.base).dot(east)
     );
     assert!(w.trees.hinged.is_empty(), "the hinge let go");
-    assert!(lean < 0.5, "lying down: {lean}");
+    // Past 80° from upright (cos 80° = 0.17): the hinge tore by load at
+    // notch closure and the tree went over fully, not hung at the closing
+    // angle on its hinge.
+    assert!(lean < 0.17, "lying past 80 degrees: lean {lean}");
     assert!(
         (top - t.base).dot(east) > 0.5 * tree.height,
         "fell to the east"

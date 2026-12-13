@@ -46,6 +46,7 @@ pub(super) fn surface_point(
 /// Strikes `id` at world `at` with ada's axe (re-taking it if a blow tore it loose),
 /// standing on the ground `off` m out from the point towards where ada already stands.
 /// Returns true when the strike command was accepted.
+#[allow(dead_code)]
 pub(super) fn strike_at(
     w: &mut ServerWorld,
     ada: EntityId,
@@ -260,6 +261,8 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
 
     // The lowest mid-branch point (30–80% of its arc) of any bonded branch of at
     // least 1.5 m arc: where a standing player can reach it, as in play.
+    // Sister-supported branches first (their bonds carry no weight at rest,
+    // so the landed crown does not shed the target before the blows land).
     let pick = w
         .solids
         .bonds
@@ -284,11 +287,17 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
                     along = frac;
                 }
             }
-            (best < f64::INFINITY).then_some((bond.branch, bond.stem, along, best))
+            let supported = w
+                .solids
+                .compound_cache
+                .get(&bond.stem)
+                .and_then(|c| c.pieces.iter().find(|(id, _, _, _, _, _, _)| *id == bond.branch))
+                .is_some_and(|p| p.6);
+            (best < f64::INFINITY).then_some((bond.branch, bond.stem, along, best, supported))
         })
-        .min_by(|a, b| a.3.total_cmp(&b.3))
+        .min_by(|a, b| b.4.cmp(&a.4).then(a.3.total_cmp(&b.3)))
         .expect("a bonded branch with a reachable mid point");
-    let (branch_id, stem_id, aim_frac, _low) = pick;
+    let (branch_id, stem_id, aim_frac, _low, _supported) = pick;
     let arc = {
         let solid = &w.solids.bodies[&branch_id];
         solid
@@ -306,6 +315,7 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
         }
         hi - lo
     };
+    let orig_branch_mass = w.solids.bodies[&branch_id].mass();
     let ledger_before = tree_ledger(&w, t.id);
     let at_local = {
         let solid = &w.solids.bodies[&branch_id];
@@ -325,27 +335,54 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
         w.solids.bodies.keys().copied().collect();
 
     // Strike the branch where the crosshair lands until it parts there, re-aiming
-    // from its current pose each blow.
+    // from its current pose each blow. Staged ONCE beside it (a spot inside
+    // the pile ejects her: the crown is one solid body now), re-staged only
+    // if a blow shifts her out of reach.
     let mut severed = false;
+    let mut axe = axe;
+    let outward = {
+        let (bpos, bturn) = w.piece_world_pose(branch_id).expect("branch pose");
+        let axis_now = bpos + bturn * at_local;
+        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let prefer = (me - axis_now)
+            .reject_from(axis_now.normalize())
+            .normalize_or(DVec3::X);
+        super::trees_tests_d::stage_at(&mut w, ada, &mut axe, branch_id, at_local, prefer)
+    };
     for _blow in 0..160 {
         let Some((bpos, bturn)) = w.piece_world_pose(branch_id) else {
             break;
         };
         let axis_now = bpos + bturn * at_local;
-        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        let outward = (me - axis_now)
-            .reject_from(axis_now.normalize())
-            .normalize_or(DVec3::X);
         let at_now = surface_point(&w, branch_id, axis_now, outward);
         // The blow names the compound entity; the server finds the branch
         // piece the aimed point lies on.
-        if !strike_at(&mut w, ada, axe, stem_id, at_now, 0.9) {
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        let res = w.apply(
+            &Command::Strike {
+                target: Target {
+                    body: Some(stem_id),
+                    at: at_now,
+                    seen: now,
+                },
+                started: now,
+            },
+            Some(ada),
+        );
+        if res.is_err() {
+            wait(&mut w, ada, 30);
             continue;
         }
-        wait(&mut w, ada, 120);
-        // Parted where aimed: a new solid (the outer piece) now exists. The
-        // stub keeps the branch's solid id and its bond.
-        if w.solids.bodies.keys().any(|id| !before_keys.contains(id)) {
+        wait(&mut w, ada, 35);
+        // Parted where aimed: the stub has lost the outer wood and a new
+        // solid (the outer piece) exists. (Detection only stops the loop;
+        // the span asserts below verify the sever was at the aimed station.
+        // The stub keeps the branch's solid id and its bond.)
+        let stub_mass = w.solids.bodies.get(&branch_id).map_or(0.0, |s| s.mass());
+        if stub_mass < 0.85 * orig_branch_mass
+            && w.solids.bodies.keys().any(|id| !before_keys.contains(id))
+        {
             severed = true;
             break;
         }
@@ -374,11 +411,20 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
         hi - lo
     };
     let stub_span = span(&w, stub);
+    // The outer piece: the new solid whose wood mass matches what the stub
+    // lost (a cascade-shed neighbour's mass will not).
+    let lost = orig_branch_mass - w.solids.bodies[&stub].mass();
     let outer_id = *w
         .solids
         .bodies
-        .keys()
-        .find(|id| !before_keys.contains(id) && **id != stub)
+        .iter()
+        .filter(|(id, _)| !before_keys.contains(id) && **id != stub)
+        .min_by(|a, b| {
+            (a.1.mass() - lost)
+                .abs()
+                .total_cmp(&(b.1.mass() - lost).abs())
+        })
+        .map(|(id, _)| id)
         .expect("the outer piece a new solid");
     let outer_span = span(&w, outer_id);
     assert!(
