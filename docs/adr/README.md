@@ -93,3 +93,4 @@ Status is the ADR's own header, shortened. "Partly superseded" means one decisio
 | [0063](0063-stone-chip.md) | Stone chips through the generic contact path, mass conserved (W3-5) | Accepted |
 | [0064](0064-bench-view.md) | The dedicated bench view (a stance at a measured surface) | Accepted | Interact at a bench: server stance pose plus a client bench camera; same aim path and server-judged contacts as anywhere else. |
 | [0065](0065-g3-2-heat-state.md) | Reaction data, and heat state on solids (G3.2 steps 0-1) | Accepted | Temperature/moisture/char trail each solid spec (save v26); reaction/refractory pack data; nothing heats yet. |
+| [0066](0066-bench-holding.md) | The bench, the hook and the holdfast as made things | Accepted | Nailed bench, hook batten and forged holdfast from kit stock; blank held 287 N east / 131 N lift within 2 mm, 102 kg proof unbroken. |

@@ -1,4 +1,4 @@
-# ADR-00XX: The bench, the hook and the holdfast as made things
+# ADR-0066: The bench, the hook and the holdfast as made things
 
 - **Status:** Accepted (G3.1 phase 2 step 3, 2026-12-12; research
   `docs/research/g3-drafting-jig.md` §1.5, §3.4, §4 step 3). The number is
