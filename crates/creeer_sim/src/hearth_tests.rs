@@ -65,6 +65,13 @@ pub(crate) fn flow_m3_s(litres_per_min: f64) -> f64 {
     litres_per_min * 1e-3 / 60.0
 }
 
+/// Whole steps in `duration_s` at `dt`: the rigs pass exact multiples
+/// (600 s at 0.05/0.1/0.2 s), so the rounded quotient is the exact count.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn steps_for(duration_s: f64, dt: f64) -> usize {
+    (duration_s / dt).round() as usize
+}
+
 pub(crate) struct Arm {
     pub peak_bed_k: f64,
     pub peak_gas_k: f64,
@@ -80,7 +87,7 @@ pub(crate) struct Arm {
 /// the spike numbers live in ADR-0065).
 pub(crate) fn run_arm(flow_l_min: f64, dt: f64, duration_s: f64, n_lumps: usize) -> (Arm, Hearth) {
     let mut hearth = build_hearth(n_lumps);
-    let steps = (duration_s / dt).round() as usize;
+    let steps = steps_for(duration_s, dt);
     let q = flow_m3_s(flow_l_min);
     let mut peak_bed = hearth.bed_temperature_k();
     let mut peak_gas = hearth.gas.temperature_k;

@@ -3,7 +3,7 @@
 //! proof the lumps no longer see an infinite stream. Split from
 //! `hearth_tests` for the 400-line limit.
 
-use crate::hearth_tests::{DT, DURATION_S, flow_m3_s, run_arm};
+use crate::hearth_tests::{DT, DURATION_S, flow_m3_s, run_arm, steps_for};
 
 #[test]
 fn carbon_ledger_closes_every_step_of_a_sweep_arm() {
@@ -14,7 +14,7 @@ fn carbon_ledger_closes_every_step_of_a_sweep_arm() {
     let initial = hearth.solid_carbon_mol() + hearth.gas.carbon_moles(&hearth.sys);
     let q = flow_m3_s(300.0);
     let mut exhaust_c = 0.0;
-    let steps = (DURATION_S / DT).round() as usize;
+    let steps = steps_for(DURATION_S, DT);
     for i in 0..steps {
         let out = hearth.step(DT, q);
         exhaust_c += out.exhaust_carbon_mol;
@@ -48,7 +48,7 @@ fn energy_ledger_closes_with_named_terms_only() {
     let h_gas0 = hearth.gas_enthalpy_j();
     let q = flow_m3_s(300.0);
     let (mut air, mut exh, mut rad, mut wall, mut corr) = (0.0, 0.0, 0.0, 0.0, 0.0);
-    let steps = (DURATION_S / DT).round() as usize;
+    let steps = steps_for(DURATION_S, DT);
     for _ in 0..steps {
         let out = hearth.step(DT, q);
         air += out.air_enthalpy_j;
