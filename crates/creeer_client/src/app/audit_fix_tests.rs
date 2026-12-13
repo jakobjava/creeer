@@ -79,8 +79,10 @@ fn wheel_input_is_ignored_while_the_menu_is_open() {
 #[test]
 fn clicking_a_menu_button_cancels_rebinding_instead_of_binding_it() {
     let game = crate::settings::GameSettings::default();
-    let mut screen = crate::menu::Screen::default();
-    screen.rebinding = Some(Action::Forward);
+    let mut screen = crate::menu::Screen {
+        rebinding: Some(Action::Forward),
+        ..crate::menu::Screen::default()
+    };
     let before: Vec<_> = game.bindings.of(Action::Forward).to_vec();
     assert!(
         rebind_click_cancels(true, true, true),

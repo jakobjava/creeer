@@ -267,7 +267,7 @@ mod zoom_tests {
         for _ in 0..100 {
             distance = zoom_clamped(
                 distance,
-                0.8_f64.powi(-100),
+                creeer_math::det::pow(0.8, -100.0),
                 MAP_MIN_DISTANCE,
                 MAP_MAX_DISTANCE,
             );
@@ -277,7 +277,7 @@ mod zoom_tests {
         for _ in 0..100 {
             distance = zoom_clamped(
                 distance,
-                0.8_f64.powi(100),
+                creeer_math::det::pow(0.8, 100.0),
                 MAP_MIN_DISTANCE,
                 MAP_MAX_DISTANCE,
             );
@@ -287,12 +287,12 @@ mod zoom_tests {
         assert_eq!(distance, MAP_MIN_DISTANCE, "zoomed to the near bound");
         let mut offset = DVec3::new(3.0, 4.0, 0.0);
         for _ in 0..100 {
-            offset = zoom_offset(offset, 0.85_f64.powi(-200));
+            offset = zoom_offset(offset, creeer_math::det::pow(0.85, -200.0));
             assert!(offset.is_finite());
             assert!((FOLLOW_MIN..=FOLLOW_MAX).contains(&offset.length()));
         }
         for _ in 0..100 {
-            offset = zoom_offset(offset, 0.85_f64.powi(200));
+            offset = zoom_offset(offset, creeer_math::det::pow(0.85, 200.0));
             assert!(offset.is_finite());
             assert!((FOLLOW_MIN..=FOLLOW_MAX).contains(&offset.length()));
         }
