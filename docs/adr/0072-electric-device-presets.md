@@ -1,4 +1,4 @@
-# ADR-00XX: Electric device presets as pack data
+# ADR-0072: Electric device presets as pack data
 
 - **Status:** Accepted (agent/mat-electric-presets, Group C task T18)
 - **Context:** Audit row 57 (`docs/audits/audit-special-cases.md`), Group C plan row 57
