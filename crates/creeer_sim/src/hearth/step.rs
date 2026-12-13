@@ -11,9 +11,9 @@
 //! the consumed O2 debited — parcels entering at the lump's end-of-step
 //! temperature, the bath transfer deducted from the gas; oxidation heat
 //! itself stays in the solid and is never booked twice; (4) gas chemistry
-//! on the parcel at its assembled enthalpy (parcel equilibrium, or the
-//! spike `Reactor`); (5) wall loss deducted, the final gas temperature
-//! solved from the target enthalpy at the reacted composition.
+//! by parcel equilibrium at the assembled enthalpy; (5) wall loss deducted,
+//! the final gas temperature solved from the target enthalpy at the reacted
+//! composition.
 
 use super::{Hearth, HearthOutput, STEFAN_BOLTZMANN, carbon_moles};
 use crate::fuel::FuelEnvironment;
@@ -75,7 +75,7 @@ fn temp_from_enthalpy(sys: &System, moles: &[f64], h_target: f64, t_guess: f64) 
     t
 }
 
-/// The shared front half of a step (identical for both spike methods):
+/// The front half of a step, before the parcel reaction:
 /// everything before the gas reaction itself.
 struct Front {
     moles: Vec<f64>,
@@ -103,10 +103,7 @@ impl Hearth {
             "a hearth step needs a duration and a nonnegative inflow"
         );
         let front = self.front(dt, air_flow_m3_s);
-        match self.method {
-            super::GasMethod::Parcel => self.finish_parcel(front, dt),
-            super::GasMethod::Reactor => self.finish_reactor(front, dt),
-        }
+        self.finish_parcel(front, dt)
     }
 
     fn front(&mut self, dt: f64, air_flow_m3_s: f64) -> Front {
@@ -295,59 +292,6 @@ impl Hearth {
         self.gas.temperature_k = tg;
         self.warm = Some((eq.moles, tg));
         self.output(&front, q_wall, dt)
-    }
-
-    fn finish_reactor(&mut self, front: Front, dt: f64) -> HearthOutput {
-        // Spike only: the same parcels into a constant-pressure BDF2
-        // reactor with fast global gas reactions (research 5.2 item 4,
-        // sub-second above ~900 C, 5.3), wall+bath through its power, a
-        // backward-Euler restart each step (the parcel jump resets its
-        // BDF2 history). Booked joules mirror the parcel path's output.
-        self.ensure_spike_reactor();
-        let q_wall = self.cfg.wall_conductance_w_per_k * (front.tg_mix - self.cfg.ambient_k) * dt;
-        let r = self.spike_reactor.as_mut().expect("spike reactor built");
-        r.moles = front.moles.clone();
-        r.t = front.tg_mix;
-        r.power = (-front.bath_j - q_wall) / dt;
-        r.restart();
-        r.step(&self.sys, dt);
-        self.gas.moles = r.moles.clone();
-        self.gas.temperature_k = r.t;
-        self.warm = None;
-        self.output(&front, q_wall, dt)
-    }
-
-    fn ensure_spike_reactor(&mut self) {
-        if self.spike_reactor.is_some() {
-            return;
-        }
-        let mk = |reactants: &[(&str, f64)], products: &[(&str, f64)], a: f64, ea: f64| {
-            creeer_chem::kinetics::Reaction::new(&self.sys, reactants, products, a, 0.0, ea)
-                .expect("spike gas reaction balances")
-        };
-        let reactions = vec![
-            mk(&[("CO", 1.0), ("O2", 0.5)], &[("CO2", 1.0)], 5e9, 150_000.0),
-            mk(&[("H2", 1.0), ("O2", 0.5)], &[("H2O", 1.0)], 5e9, 120_000.0),
-            mk(
-                &[("CH4", 1.0), ("O2", 2.0)],
-                &[("CO2", 1.0), ("H2O", 2.0)],
-                1e10,
-                180_000.0,
-            ),
-            mk(
-                &[("CO", 1.0), ("H2O", 1.0)],
-                &[("CO2", 1.0), ("H2", 1.0)],
-                1e8,
-                100_000.0,
-            ),
-        ];
-        self.spike_reactor = Some(creeer_chem::reactor::Reactor::new(
-            &self.sys,
-            self.gas.moles.clone(),
-            self.gas.temperature_k,
-            creeer_chem::reactor::Holding::Pressure(self.cfg.pressure_pa),
-            reactions,
-        ));
     }
 
     fn output(&self, front: &Front, q_wall: f64, dt: f64) -> HearthOutput {

@@ -13,13 +13,13 @@
 
 use crate::fuel::{FuelLump, equiv_radius};
 use crate::fuel_tests::mat;
-use crate::hearth::{GasMethod, Hearth, HearthConfig, HearthLump, Port, orifice_flow_m3_s};
+use crate::hearth::{Hearth, HearthConfig, HearthLump, Port, orifice_flow_m3_s};
 use crate::heat_state::SolidHeat;
 use std::time::Instant;
 
 pub(crate) const AMBIENT_K: f64 = 293.15;
 pub(crate) const LUMP_MASS_KG: f64 = 0.05;
-pub(crate) const N_LUMPS: usize = 12;
+pub(crate) const N_LUMPS: usize = 20;
 /// Ignited-bed start temperature (K): the kindling phase is not modelled,
 /// the rig starts from a lit bed (research 2.2 glowing pockets ~1000 °C
 /// where air reaches; the row's ignition surface is 450 °C). 950 K sits
@@ -42,7 +42,7 @@ pub(crate) fn rig_config() -> HearthConfig {
     }
 }
 
-pub(crate) fn build_hearth(n_lumps: usize, method: GasMethod) -> Hearth {
+pub(crate) fn build_hearth(n_lumps: usize) -> Hearth {
     let material = mat("charcoal_wood");
     let reaction = material.reaction.clone().expect("charcoal reacts");
     let heat = SolidHeat {
@@ -58,9 +58,7 @@ pub(crate) fn build_hearth(n_lumps: usize, method: GasMethod) -> Hearth {
             radius_m: radius,
         })
         .collect();
-    let mut hearth = Hearth::new(rig_config(), lumps, reaction, material.emissivity);
-    hearth.method = method;
-    hearth
+    Hearth::new(rig_config(), lumps, reaction, material.emissivity)
 }
 
 pub(crate) fn flow_m3_s(litres_per_min: f64) -> f64 {
@@ -73,28 +71,27 @@ pub(crate) struct Arm {
     pub final_bed_k: f64,
     pub char_left_kg: f64,
     pub us_per_step: f64,
+    /// Lowest gas O2 mole fraction reached during the arm.
+    pub min_o2_fraction: f64,
 }
 
 /// Runs one sweep arm, recording peak bed/gas temperatures and the mean
 /// wall-clock cost per step (printed by the sweep test; no timing assert —
 /// the spike numbers live in ADR-0065).
-pub(crate) fn run_arm(
-    flow_l_min: f64,
-    method: GasMethod,
-    dt: f64,
-    duration_s: f64,
-    n_lumps: usize,
-) -> (Arm, Hearth) {
-    let mut hearth = build_hearth(n_lumps, method);
+pub(crate) fn run_arm(flow_l_min: f64, dt: f64, duration_s: f64, n_lumps: usize) -> (Arm, Hearth) {
+    let mut hearth = build_hearth(n_lumps);
     let steps = (duration_s / dt).round() as usize;
     let q = flow_m3_s(flow_l_min);
     let mut peak_bed = hearth.bed_temperature_k();
     let mut peak_gas = hearth.gas.temperature_k;
+    let i_o2 = hearth.sys.index("O2").expect("o2");
+    let mut min_o2 = hearth.gas.mole_fraction(&hearth.sys, i_o2);
     let start = Instant::now();
     for _ in 0..steps {
         let out = hearth.step(dt, q);
         peak_bed = peak_bed.max(out.bed_temperature_k);
         peak_gas = peak_gas.max(out.gas_temperature_k);
+        min_o2 = min_o2.min(hearth.gas.mole_fraction(&hearth.sys, i_o2));
     }
     let elapsed = start.elapsed().as_secs_f64();
     let arm = Arm {
@@ -102,7 +99,12 @@ pub(crate) fn run_arm(
         peak_gas_k: peak_gas,
         final_bed_k: hearth.bed_temperature_k(),
         char_left_kg: hearth.lumps.iter().map(|h| h.lump.char_kg()).sum(),
-        us_per_step: elapsed * 1e6 / steps as f64,
+        us_per_step: if steps > 0 {
+            elapsed * 1e6 / steps as f64
+        } else {
+            0.0
+        },
+        min_o2_fraction: min_o2,
     };
     (arm, hearth)
 }
@@ -116,7 +118,7 @@ fn airflow_sweep_matches_the_research_curve_shape() {
     let flows = [0.0, 100.0, 300.0, 600.0, 900.0];
     let mut peaks_c: Vec<f64> = Vec::new();
     for &flow in &flows {
-        let (arm, _) = run_arm(flow, GasMethod::Parcel, DT, DURATION_S, N_LUMPS);
+        let (arm, _) = run_arm(flow, DT, DURATION_S, N_LUMPS);
         peaks_c.push(arm.peak_bed_k - 273.15);
         println!(
             "flow {flow:4.0} L/min: peak bed {:.0} C, peak gas {:.0} C, \

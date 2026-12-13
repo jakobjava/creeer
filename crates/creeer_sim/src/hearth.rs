@@ -21,18 +21,6 @@ pub const HEARTH_SPECIES: [&str; 8] = ["O2", "N2", "CO", "CO2", "H2O", "H2", "CH
 /// Stefan-Boltzmann constant (W/(m2 K4)), the exact SI value (research 2.7).
 pub const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
 
-/// Which gas-chemistry method a step used (the step-3 spike, research 5.3).
-/// The `Hearth::step` interface (rates in, joules booked) is identical for
-/// both; only the parcel reaction inside differs. Temporary spike surface:
-/// the loser is deleted once the ADR records the choice (LAWS 12).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GasMethod {
-    /// `equilibrate(Fixed::Hp)` on the assembled parcel (research 5.3).
-    Parcel,
-    /// `creeer_chem::Reactor` (BDF2, constant pressure) on the same parcels.
-    Reactor,
-}
-
 /// A port: an opening of stated area and discharge coefficient (research
 /// 5.5). Step 4 measures areas from geometry; here they are rig inputs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,8 +125,8 @@ pub struct HearthLump {
     pub radius_m: f64,
 }
 
-/// One hearth step's book (research 5.3's interface: rates in, joules booked,
-/// with the method hidden). Every joule that moved is a named field; the
+/// One hearth step's book (research 5.3's interface: rates in, joules booked).
+/// Every joule that moved is a named field; the
 /// step's energy ledger is
 /// `dH_solid + dH_gas = air_enthalpy - exhaust_enthalpy - radiation
 /// - wall_loss + transfer_correction`
@@ -180,9 +168,9 @@ pub struct HearthOutput {
     pub transfer_correction_j: f64,
 }
 
-/// The hearth: one gas lump, its fuel lumps, and the stated config. The gas
-/// chemistry method is a spike switch (see `GasMethod`); `step` books joules
-/// identically either way.
+/// The hearth: one gas lump, its fuel lumps, and the stated config. Gas
+/// chemistry is the parcel equilibrium (`equilibrate(Fixed::Hp)`, research
+/// 5.3) chosen by the step-3 spike recorded in ADR-0065.
 pub struct Hearth {
     pub cfg: HearthConfig,
     pub sys: System,
@@ -190,7 +178,6 @@ pub struct Hearth {
     pub lumps: Vec<HearthLump>,
     pub reaction: Reaction,
     pub emissivity: f64,
-    pub method: GasMethod,
     idx_o2: usize,
     idx_n2: usize,
     idx_co: usize,
@@ -199,7 +186,6 @@ pub struct Hearth {
     idx_h2: usize,
     idx_ch4: usize,
     warm: Option<(Vec<f64>, f64)>,
-    spike_reactor: Option<creeer_chem::reactor::Reactor>,
 }
 
 impl Hearth {
@@ -251,7 +237,6 @@ impl Hearth {
             lumps,
             reaction,
             emissivity,
-            method: GasMethod::Parcel,
             idx_o2: i_o2,
             idx_n2: i_n2,
             idx_co: i_co,
@@ -260,7 +245,6 @@ impl Hearth {
             idx_h2: i_h2,
             idx_ch4: i_ch4,
             warm: None,
-            spike_reactor: None,
         }
     }
 
