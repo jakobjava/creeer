@@ -23,7 +23,8 @@
 //!   melting constituents alone. Once the melting content falls to that
 //!   tail the whole pool drains pro-rata, slag included — the dregs a
 //!   smith pours last. (A pool with no melting constituent at all is
-//!   always in its tail and drains pro-rata.) See the ADR for why the
+//! always in its tail, and at pour heat it is wholly solid, so the
+//! phase guard refuses it and nothing drains.) See the ADR for why the
 //!   tail is measured on the melting content.
 //! - **Gas lock.** `vented` is geometry the caller derived (a cavity
 //!   reaching the host surface is open (`solid::cavity_is_open` — the
