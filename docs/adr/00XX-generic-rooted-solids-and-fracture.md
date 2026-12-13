@@ -1,0 +1,546 @@
+# ADR-00XX: Generic rooted solids and one contact/fracture chain (audit groups A+B)
+
+- **Status:** Proposed (design only, 2026-12-13; no code in this change).
+  Builds the plan for `docs/audits/audit-special-cases.md` (branch
+  `agent/audit-special-cases`, commit `29134dfb`) Groups A and B. The lead
+  assigns the number at merge (parallel ADRs).
+- **Authority:** `LAWS.md` laws 1, 2, 4, 5, 6, 7, 10, 11, 12; `plan.md`
+  Phase B principle 14; ADR-0046 (unified solids), ADR-0047 (plastic block),
+  ADR-0048 (tool-work sizing), ADR-0056 (matter law), ADR-0057 (shape is the
+  truth), ADR-0059 (bond graph), ADR-0062 (powered contact), ADR-0063 (stone
+  chip). ARCHITECTURE.md §§1–5 is the target these rows were already mapped
+  to; this ADR settles the remaining design choices ARCHITECTURE left open
+  (compound representation, root/hinge/branch bond mechanics, tick gating,
+  wire/save shapes) against what the code and the unmerged W3-7 experiment
+  actually measured.
+- **Evidence:** code at `c24d1d54` (current `g3` tip); audit rows and Groups
+  A/B in `docs/audits/audit-special-cases.md`; prior plans
+  `docs/plans/W3-7-crowned-solid.md`, `W3-8-legacy-delete.md`,
+  `W3-9-rooted-tree.md`, `W3-10-beam-cut.md` (superseded in sequence by
+  `docs/plans/generic-solids-tasks.md`, which re-baselines them on today's
+  tree); branch `agent/w3-crowned-solid` (36 commits past merge-base
+  `57290238`, read-only via `git show`) and its ADR-0046 addendum there.
+
+## Context
+
+LAWS law 1: a tree is a wooden body bonded to the ground by its roots — one
+kind of matter. Law 5: every change goes through one chain, contact →
+forces → material response → bonds/gravity. Groups A+B of the audit are the
+system that breaks both laws today (`LAWS.md:167` known breach, laws 1/7):
+
+- A standing tree is scenery (`Standing` recipe, `trees.rs:81` in sim;
+  `lay_trunks` static boxes), struck only through `Aim::Tree` →
+  `contact_standing_tree` (`world/contact_standing.rs:18`), which lazily
+  promotes the **lower stem only** to a solid (`Solids.standing`,
+  `solids.rs:18`, filled at `contact_standing.rs:49`) and mirrors every blow
+  into a legacy `trees::Cut` volume summary (`contact_standing.rs:148-186`)
+  that saves and wire replay forever.
+- The fall is decided at blow time by that handler's section check, then
+  `fell()` (`world/felling.rs:80`) invents a strength-free world hinge
+  released past a fixed 45° (`chop::OPENING`, `trees.rs:194`).
+- A felled crown is an analytic `Part` recipe (`sim/trees/felled.rs:34`)
+  with branch mass but no branch shape; hand blows pre-empt the generic
+  path through `try_limb_or_buck_crowned` (`felling.rs:167`, second sizing
+  law, prescribed branch order, 2 %/2 cm constants).
+- Built members already went through the generic cut (W3-10, ADR-0046
+  addendum) but keep a separate hand-only strike path
+  (`strike_built_member`, `world/unbuilding.rs:99`) with its own raycast,
+  edge choice and chip laying; machine blows skip it entirely.
+- The outcome enum `WorkKind` (`sim/solid/work.rs:41`) drives chip release
+  and bark laying; the per-player `blade_turned` flag
+  (`world/solids.rs:20`, `Command::TurnBlade`) chooses notch-vs-cleave
+  instead of the held edge's orientation; sizing flips cleave at a fixed
+  grain-angle threshold (`work/sizing.rs:174`); two wear laws exist
+  (`work.rs:115` vs `sim/dig.rs:119`).
+
+### What already exists and stays (verified at `c24d1d54`)
+
+| Piece | Where | State |
+|---|---|---|
+| Compound-convex `SolidBody`, `Shape::{Recipe,Cells}`, face tags, sliver rule | `sim/src/solid/mod.rs:161-193` | Truth (ADR-0057). Untouched = recipe; cells derived/droppable (rule d). |
+| `SolidCut` messages incl. `Sever{a,b}` | `sim/src/solid/mod.rs:96-137` | Change messages applied identically server/client (rule e). |
+| Internal cohesive bonds derived from shared faces; `Bond`/`BondEnd::{Cell,Body,Ground,Node}`; scatter CoV 0.25 seeded by bond id | `sim/src/solid/bonds.rs` (ADR-0059) | `t_peak` = `MatterLaw::tensile_at` × scatter; `g_c` lerps `g_split→g_cross` by `(n·g)²`. External bonds stored in `SolidSpec.external`, **empty in production**. |
+| Structural tick (pure fn): sections at bond-row stations, ADR-0047 plastic block, tension-side-first severance, returns only a splitting set | `sim/src/solid/bonds_tick.rs:40` `structural_severances` | **Unwired**: server helper `commit_structural_severances` (`world/solids_sever.rs:18`) is `#[allow(dead_code)]`, test-only. |
+| `components_with_law` (bonds with `damage<1`) | `sim/src/solid/bonds.rs:200` | Used by `commit_solid` (`world/solids.rs:310`) and built-member severance. |
+| `slice_section` → exact polygons/A/I; `CrossSection::utilisation` (plastic block) and `hinge()` | `sim/src/solid/section.rs`, `plastic.rs` | The one section rule for trees, solids, beams (ADR-0047). |
+| `apply_contact(solid, law, hit, contact)` sizing (ADR-0048 integrals, law data since ADR-0056) | `sim/src/solid/work.rs:102`, `work/sizing.rs` | One cut planner; hand, powered saw/cam (ADR-0062) and built members (W3-10) already call it. |
+| `MatterLaw` complete pack data | `creeer_materials/src/law.rs:17` | Density, orthotropic moduli/strengths, Hankinson, `g_split/g_cross/g_shear`, Atkins `r/tau`, hardness, `u_saw/u_bore`, bark fields. |
+| Skeleton generator (one shape) | `sim/src/trees/skeleton.rs`, `grow.rs`, `stem_profile.rs` | `stem_solid_rings`, `surface_radius`, `centreline_at`; branch records with allocated wood/foliage kg. |
+| Built part solids + FEA re-slicing | `world/building_part_solid.rs`, `building_section.rs`, `building_cut.rs` | Member truth = part solid (W3-10); sever by `crosswise_gap`/`cut_at`. |
+| Save `SOLI` (v18+, external bonds v20, pith v21, part solids v24, heat v26) | `sim/src/save/solids.rs`; `VERSION = 27` | Current shapes saved; poses in `WRLD`. |
+| Net `Kind::Solid(SolidEntity{spec, revision, matter})`; `SolidCut` revisions; `WantSolid` resync | `creeer_net/src/entity.rs:115-131` | Rule-(e) replication exists for single solids. |
+| Unmerged W3-7 experiment | branch `agent/w3-crowned-solid` | See "The crowned-solid experiment" below — concepts and measurements salvaged, code **not** merged wholesale (its base predates W3-10, powered contact, stone chip, bench/stances and save v25–27/protocol 45–52). |
+
+### The crowned-solid experiment (branch `agent/w3-crowned-solid`, measured)
+
+Read read-only at its tip `b8c82795`. What it proved and disproved:
+
+- **Proved:** a fall can sever the *played* standing solid itself (2 µm
+  plane slab at the hinge line) into stump + butt with the notch intact on
+  both faces and the mass ledger exact to 1e-9 (rebuilding from the `Cut`
+  summary measured +2.42 kg on a 615 kg tree — rejected).
+  `Tree::stem_solid`/`branch_solid` constructors (skeleton rings ≤0.6 m;
+  branch radii solved by one factor so volume·ρ = allocated wood, factor
+  0.63–1.72 by species) carry analytic mass exactly. A hinge released by
+  measured ligament stress `|M|/W + |F|/A` vs law `f_m_par` tears at 9.7°
+  where the fixed 45° rule hung forever at 31° (measured: 5.7 MPa at the
+  fall rising to 41 MPa, `M` 889 → 7 947 N·m; tip commit `b8c82795`).
+- **Disproved:** one physics body + rigid ball joint per branch. A
+  ~156-body locked crown ran p50 25–27 ms/tick, worst >1 s on landing, and
+  never slept (phantom spin at zero cone angle root-caused in TGS, fixed,
+  then the whole approach replaced). The branch's own fallback — **one
+  compound body**: stem + branch pieces as solids posed in the root
+  piece's frame, one physics body with summed mass/inertia and every
+  piece's hulls — is the surviving shape. Severance caching took its
+  `trees` scope from 212.8 → 0.2 ms/tick (commit `2614cf0b`); 2 hulls per
+  branch piece + an AABB midphase cull (`e757aceb`) bounded detection.
+- **Still open on that branch** (status.md): worst tick 29 ms when the
+  crown lands (budget 5 ms); one piece-by-piece test staging failure
+  (rolling crown leaves reach — a staging problem, assertions unchanged).
+  This ADR does not claim those solved; the tasks gate on them.
+
+## Prior work
+
+Survey sources: `docs/research/unified-matter-prior-work.md` (fetched
+source-by-source, 2026-12-10) and ADR-0047's timber survey, re-verified
+against primary docs for Blast/Teardown/BeamNG on 2026-12-13.
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| **NVIDIA Blast ExtStress** (PhysX docs, fetched 2026-12-13) | Support graph over pre-fractured chunks; iterative force spreading over bonds with **independent tension/compression/shear limits**; needs a zero-mass (fixed) node; cost linearly ∝ `maxSolverIterationsPerFrame`; impact damage by adding impulse to nearest node — "breaking in a weak place instead of the place of contact". | **Taken (shape).** Our compound pieces + bonds are the same graph with runtime CSG cells instead of pre-fracture, cohesive `t_peak/g_c` instead of chunk health, and the implicit FEA/plastic block instead of relaxation where a section rule exists. Fixed iteration/order discipline is our determinism knob. |
+| **Teardown** (modding docs, fetched 2026-12-13) | True voxels; face-adjacency connectivity ("touching only at edges/corners will fall apart"); material hardness tiers × tool table decides what breaks. | **Adapted connectivity only.** Island-split on severed bonds is the same idea at cell-face precision. Voxels and tier tables rejected (ADR-0046: 3 mm kerfs, 18 mm planks; LAWS 2/5). |
+| **Noita** | 2-D falling-sand pixels + Box2D bodies; per-pixel HP consumed by explosion energy, durability gate per material; static matter has no collapse rule. | **Rejected.** HP counters are exactly the fake LAWS 5 forbids; random fire direction is non-deterministic. |
+| **Besiege** | Player-built block machines; joined rigid parts break at assembly joints. | **Concept only** (research doc: thresholds unverified). "Joined rigid parts" is our compound; breakage must come from bond law data, not per-block constants. |
+| **BeamNG.drive JBeam** (docs fetched 2026-12-13) | Node-beam soft body; `beamDeform` = force for permanent set, `beamStrength` = force to break; core at 2000 updates/s; vendor warns stiff beams explode; deterministic mode admitted incomplete. | **Taken semantics** (two thresholds = cohesive peak then softening, already ADR-0059's shape). Runtime rejected for server solids; Creëer's implicit FEA already covers slender members deterministically (ADR-0004). |
+| **Structural-FEA bridge games** (Poly Bridge class) and **Space Engineers/KSP-class joint breaking** | Members sized/coloured by solver stress, break past a limit; Unity-style `Joint.breakForce/breakTorque` breaks on solver joint force. | **Class surveyed, nothing imported.** Confirms the shape the in-tree FEA already implements (stress → yield/break). Per-joint reaction breaking is the minimal form of our hinge/branch bond release. |
+| **Peridynamics** (Silling & Askari 2005) | Nonlocal bonds in horizon δ break at critical stretch `s₀ ∝ √(G_c/(Eδ))`; bond-based form fixes ν = 1/4 in 3-D. | **Rejected as runtime** (research §3.5: wood `c≈5.1 km/s`, 5 cm points ⇒ ~1700 substeps per 16.7 ms tick `[derived]`; ν-locking fights anisotropy). Offline calibration only. |
+| **Bonded-particle DEM** (Potyondy & Cundall 2004) | Parallel bonds break in tension/shear; macro {E, UCS, tensile, ν} by iterative micro-calibration. | **Rejected as runtime** (same CFL wall, µs steps at cm resolution; micro-state replication unaffordable). Calibration reference for `t_peak/g_c` data. |
+| **Real-time tet-FEM fracture** (Parker & O'Brien 2009) | Corotational tet-FEM, macro-element splitting for detail. | **Rejected** (research §3.7: f32 stiffness, random-order fracture, splitting disabled, ~2400 tets on a 2009 quad-core). |
+| **Cohesive-zone fracture** (Needleman 1987; Anderson, *Fracture Mechanics*; Benzeggagh–Kenane mixed-mode) | Traction rises to peak `t⁰`, softens; `G_c = ∫t dδ`; process zone `E·G_c/(t⁰)²` must span the discretisation. | **Taken.** `Bond{t_peak, g_c}` is this pair per face (ADR-0059); law validator already bounds the process zone to cell scale. |
+| **Wood orthotropy** (Wood Handbook FPL-GTR-282 §5; EN 338/Eurocode 5) | Hankinson strength at grain angle; tension ⊥/∥ ≈ 1/28, E₉₀/E₀ ≈ 1/30 (C24); CoV 16–34 %. | **Taken** (ADR-0056 laws; per-bond scatter CoV 0.25 in ADR-0059). |
+| **Timber hinge engineering** (Foderi et al. 2026, *Forests*; Lyons, Sessions & Wimer 2012; Gullberg; Nagao & Yamada — via ADR-0047) | Hinge width ≈ D/10 governs holding moment, back-cut height governs flexibility; hinge yields then flows, guiding the fall; asymmetric hinge deflects the fall. | **Taken as validation anchors** (ADR-0047: hinge ~D/10 at 2° lean crosses 8.3 %). Post-yield rotation/creak remains deferred (`docs/future-improvements.md`, ADR-0047 Limits). |
+| **Root anchorage / windthrow** (Lundström et al. 2007; Peltola 1996; Gardiner et al., ForestGALES — via ADR-0047) | Trees fail by stem breakage *or* by rotating the root-soil plate; resistive moment of the plate vs overturning moment about the basal edge. | **Adapted viewpoint.** Base-station utilisation is the same balance with wood-law resistance at the stem foot; soil-plate resistance is **not** modelled (no soil data) — recorded as a limit below, with a test invariant that the stem section governs first for shipped species. |
+| **Leonardo/Eloy area preservation; pipe model** (Eloy 2011; Shinozaki et al. 1964) | Stem section below a fork = sum above; foliage ∝ sapwood area feeding it. | **Kept** — already the skeleton generator's branch allocation (ADR-0031), now also the branch-solid mass solve basis. |
+| **Sutherland–Hodgman half-space clipping** (1974; Ericson, *RTCD* §8.3) | Exact convex clip in O(V+E), deterministic f64. | **Kept** — the cell engine; severance planes are clips of the played solid (branch experiment), never rebuilds from summaries. |
+
+## Decision
+
+### D1. One representation: a compound of solid pieces, bonded
+
+A physical thing that moves rigidly until a bond severs is a **compound**:
+one root entity, one physics body, and N pieces. Each piece is an ordinary
+`SolidBody` (own cells, material, grain, revision, heat) posed in the root
+piece's frame. A single solid is a compound of one piece — every existing
+solid, built part solid and loose piece is already that. No new matter
+kind appears.
+
+```rust
+// server registry (persisted/replicated shapes stay sim-owned)
+Solids {
+    bodies: BTreeMap<EntityId, SolidBody>,        // every piece, root or not
+    piece_pose: BTreeMap<EntityId, (EntityId /*root*/, DVec3, DQuat)>,
+    bonds: Vec<CompoundBond>,                      // bonds between pieces / to ground
+    ...
+}
+struct CompoundBond { bond: Bond,        // sim Bond, Body ends = piece entity ids
+                      joint: Option<usize> } // physics joint mirroring it (hinge bonds)
+```
+
+- **Physics body per compound.** Mass, centre and inertia are the exact
+  sum over pieces (`mass_properties` per piece + parallel axis) plus
+  carried foliage point masses on bonds. Shapes are every piece's hulls
+  transformed into the body frame, budgeted **per piece** (≤2 hulls/piece
+  at birth — the branch's measured bound — merged by the existing
+  minimum-bloat rule within a piece, never across pieces). One body means
+  one sleep island: bonded pieces cannot phantom-spin apart because there
+  are no joints between them (the branch's disproved design).
+- **Pose truth.** A piece's pose in the root frame is stored truth
+  (save/net, D6): the same relative pose on client and server, composed
+  with the root body's world pose. Recentring a piece (commit) rewrites
+  its pose and its cells together, as `recenter` already does for singles.
+- **Bonds between pieces are sim `Bond`s** with `BondEnd::Body(piece_id)`,
+  stored on the root's record (server registry in play, save section on
+  disk). `Bond` gains, trailing in the codec (version-gated, save+1):
+  `a_at: DVec3, b_at: DVec3` (anchor point at each end, in that end's
+  solid-local frame, m — internal bonds use their centroid), `carried_kg:
+  f64` (mass riding the bond, e.g. foliage on a branch bond; laid as
+  `Bulk` of the bond's material at sever, split by wood mass when a piece
+  severs mid-piece), `drag_area: f64` (m² of aerodynamic reference area
+  carried, for wind load; foliage share from species crown data at
+  materialise). Internal (cell–cell) bonds derive the new fields as
+  centroid/0/0.
+- **Root bonds** (`Body(stem) – Ground`): one per root-ring cell face at
+  the base, area = that face's area (Σ = base disc area), normal along
+  grain, `t_peak/g_c` from the law at that angle. Enforced by anchoring
+  the compound body (clamped support at its node; hulls collide and are
+  aimed at like any body). The base station is priced by the structural
+  tick like every other station (D3); severing the root ring unanchors
+  the compound (it tips as one piece — soil-plate resistance not
+  modelled, Limits).
+- **Node bonds** (`Body(stem cell) – Body(branch piece)`): area = branch
+  base disc (π·r_base², r from the branch solid's base slice), anchors at
+  the branch base centre and the stem surface point. Foliage kg and drag
+  area ride the bond.
+- **Hinge bond** (created at severance, D3): one bond between the stump
+  piece cell above the sever plane and the upper piece's cell below it:
+  area = remaining ligament area at the failing section (from
+  `slice_section` polygons at the sever), centroid = hinge pivot from
+  `CrossSection::hinge`, normal = grain. While intact it is mirrored by
+  exactly one physics `Hinge` joint at the pivot (axis across the fall
+  way); the joint *is* the bond's physics enforcement, and bond severity
+  is measured on the ligament section (D3), never on joint reaction
+  forces alone.
+- **Internal bonds** keep deriving from shared faces (ADR-0059), now also
+  across a sever plane's two faces when a compound splits: fragments own
+  their cells and their slice of external bonds (the bond follows the
+  fragment containing its anchor cell — the commit remap the branch
+  proved for node bonds).
+
+A tree is then: stem piece (born from skeleton rings, full height) +
+one branch piece per primary branch + root bonds + node bonds, in one
+compound, anchored. The stump after severance is the lower fragment of
+the stem piece, still in the rooted compound. Nothing anywhere asks
+whether a piece is a stem, branch or part (LAWS 7); names in code are
+poses, stations and bonds.
+
+### D2. One contact chain for every blow and every matter
+
+`strikes::blow` ends in one server handler for every target; powered
+contacts emit the same `Contact` into the same handler. Dispatch is by
+**registry membership only** (which stored record the struck entity has),
+never by material, tool or activity:
+
+```
+strike on entity ──► resolve piece (root/piece/part-solid/plain solid)
+                 ──► Contact{profile, hardness, friction, aim_dir, edge_dir, energy, impulse}
+                 ──► apply_contact(piece_solid, law, hit, contact)   // sim, one planner
+                 ──► post-commit hooks, driven by the cut geometry:
+                       · removed matter laid (chips/flake/grit/bark by
+                         what the cut removed and its surfaces)
+                       · wear charged (one Archard law, D2d)
+                       · binding load from removed volume
+                       · built part: re-slice FEA sections, sever spent element
+                       · compound: remap bonds, drop grips on severed holders,
+                         split compound at severed bonds (D1)
+                       · rooted piece: mark dirty for the structural tick (D3)
+```
+
+Specific deletions folded into this chain:
+
+- **(a) Outcome labels.** `WorkKind` is deleted from `WorkOutcome`.
+  Sizing returns the `SolidCut` (a swept tool volume — geometry, not an
+  activity); hooks key on the cut variant, the hit surface and the
+  removed cells. Chip splitting-off (`chip_out`) runs on **any** wedge
+  groove whose fracture budget (`law.g_split`) pays for the split, not
+  only when sizing labelled the outcome `Notch`. Notes to the player
+  describe what is seen (pieces lay, a strip came off) from the geometry.
+- **(b) Edge orientation from the held thing.** `LockedHead` keeps
+  identity locked at swing start (entity, profile, hardness, material —
+  ADR-0055/W3-4) and gains the head piece's edge axis **in the piece
+  frame**. At the blow, `edge_dir` is that axis under the locked entity's
+  pose then — the same "follow the body" rule `Aim::Body` already applies
+  to the aim point. Rolling the held tool (existing Roll action, Z /
+  Q+wheel) therefore turns the edge physically. `blade_turned` map,
+  `Command::TurnBlade`, its save field (`save/people.rs`) and the client
+  toggle are deleted (protocol +1). Fallback when the head has no edge
+  (blunt/point/toothed): edge across the drive, as today on groove walls.
+- **(c) Continuous grain response.** Sizing no longer flips cleave at
+  `grain_align > 0.72`. Bite resistance interpolates between
+  across/with-grain by `(edge·grain)²`; the wedge-vs-split choice compares
+  energies from the law (wedge crushing `σ(θ)` by Hankinson at the drive
+  angle vs split advance `G_split` per new area) and takes the cheaper
+  failure mode the energy actually pays for. A 44° and a 46° blow remove
+  smoothly near-equal matter (test). ADR-0048 depth pins for spruce/steel
+  are preserved where crushing governs (calibration constants stay in
+  `work/calibration.rs`, labelled process fits).
+- **(d) One wear law.** `apply_contact`'s inline wear and `sim::dig`'s
+  wear become one function (`energy × K / hardness`, K stated once as a
+  process constant, dig's abrasive factor folded in as the caller's
+  documented multiplier where ground abrasion genuinely differs). One
+  head striking wood or ground wears by one law.
+- **(e) Built members are a hook, not a pre-emption.** `strike_built_member`
+  is deleted as a strike path; its re-slice/sever work becomes the
+  post-commit hook for part solids (sections from `slice_section`,
+  sever at zero ligament by the existing `crosswise_gap` + `cut_at`
+  machinery). Machine blows on built structures therefore work for the
+  first time (today `ensure_solid` refuses anchored structures, so a saw
+  on a built beam does nothing). The spent-ligament ε stays only as the
+  shared sliver-volume rule (ARCH §1.1g, `MIN_CELL_VOL`-derived), not a
+  strength: material failure under load is the FEA utilisation on the
+  shrunk section, as W3-10 established.
+- **(f) Powered = hand.** `mech_saw::powered_contact` routes through the
+  same handler (no hand-only `by` gate): saw/cam emit `Contact`s from
+  blade power / hammer impulse, crowned compounds included (the
+  `has_kept_branches` refusal dies). Head material and tooth pitch come
+  from the mech part's spec data (new `MechKind::Saw` fields; the
+  `HEAD_STEEL` constant and `pitch: 0.0` die). The cam head is the hammer
+  part's own solid/sections, not a spherical assumption.
+- **(g) Peel and bind are contacts.** `Command::Strip` (bare, no
+  geometry) dies: peeling the held piece is a `Strike` aimed at the held
+  piece along its length — the existing graze-on-bark sizing peels it,
+  the strip laid from the hit surface's material (`bark_material` from
+  the law row, already validated at load since the packs addendum).
+  `Command::Bind`/`BindLying` die as outcome commands: binding is the
+  existing timed joining queue parameterised by a contact (point,
+  direction, bast taken from a pocket by mass) — compatibility from the
+  two solids' laws and geometry overlap, as fastening already does.
+  (Queue mechanics/wait times stay W3-14's; this change removes the
+  *protocol* split and the form/material-class gates in `making.rs`.)
+
+### D3. Gravity and bonds decide: the structural tick, wired
+
+Every tick, after blows fall, each **dirty** rooted compound runs the
+structural tick. Pure pricing stays in sim (`structural_severances`,
+mechanism unchanged); the server supplies loads computed from the actual
+pieces — this is what replaces `Tree::load_at`'s analytic integrals:
+
+- **Stem stations.** Weight above a station = Σ stem-piece cell masses
+  above the plane + branch pieces whose anchor is above it + their
+  `carried_kg`. Line of action = the same mass-weighted centre, in
+  stem-piece coordinates, with gravity turned into that frame by the
+  body's pose (lean/bow are in the geometry, not added terms). Wind:
+  per branch bond, `F = ½·ρ_air·drag_area·|v|v` at the branch centre;
+  moments about the station shift the line of action (the algebra
+  `load_at` used, with piece data instead of species tables).
+- **Severance.** Utilisation ≥ 1 at a station severs that ring's bonds
+  tension-side first (existing order: traction/`t_peak` desc, bond id).
+  The handler then severs the *played stem solid* at that station (plane
+  slab through the failing section, inclined toward the fall way — the
+  branch's measured mechanism, notch preserved on both faces), creates
+  the hinge bond + joint (D1), splits the compound into stump compound
+  (rooted) and upper compound (free, on the hinge), and re-parents each
+  branch piece to the fragment containing its anchor. No blow is
+  involved: a pre-cut stem severs in the tick (test), wind alone severs
+  (ADR-0047 cases re-pointed), a carried/fastened load severs.
+- **Hinge release by load.** Each tick a hinged pair is priced: the
+  ligament section is the stump piece's slice at the sever plane
+  (revision-cached); utilisation is the plastic block under the upper
+  compound's weight acting at its centre of mass (plus wind on its
+  bonds, plus any fastened load). ≥ 1 severs the hinge bond and removes
+  the joint; the upper compound falls free from the pose the joint held.
+  There is no angle constant: rotation is bounded by butt/stump contact
+  geometry while the bond holds, and by the load balance when it tears.
+- **Branch junctions.** A node bond's load is its piece's free-body
+  balance: `m·(a − g)` less contact forces on the piece's own hulls
+  (`world` supports), moment about the anchor; stress
+  `σ = |F|/A + |M|/W` at the base slice (`A`, `W` from `slice_section`
+  at the anchor plane) against law `f_m_par`. Because rigid pieces do
+  not flex, an impact spike reads as sustained fibre load for one tick;
+  severance therefore needs the overload **sustained** (damage ticker:
+  ticks over stress, threshold stated in the bond record as a process
+  constant with its measurement — the branch measured instant severance
+  tearing 98 % of bonds on landing; sustained severance is the recorded
+  compromise until branch flex exists, Limits).
+- **Dirty gating (the budget).** A compound ticks only when: a blow
+  landed on it, a bond severed, a fastening changed, its revision moved,
+  or wind changed by more than a stated ε since its last tick. Untouched
+  rooted compounds never tick. A virgin-capacity pre-check (per-station
+  resisting moments computed once at materialise from the recipe slice)
+  skips slicing when the applied moment cannot reach the weakest
+  station's virgin resistance. Far trees windfall-deferred: recipes
+  beyond materialisation range are not ticked (recorded limit, as
+  ADR-0059 already notes).
+
+### D4. Materialisation: recipes until touched, one transform everywhere
+
+Standing trees stay recipes (cell records, paced 4/tick as today) until a
+player or awake body comes within the existing neighbourhoods (12 m
+player / 4 m awake, `trees.rs:20-21`). Materialising builds the compound
+(D1) from the skeleton at the **`leaned_stem_turn` pose as the root pose**
+— the one transform render, aim, collision and strike already share, so
+the lean law-4 mismatch (audit row 13) dies by construction. Trunk
+statics (`lay_trunks`, `trunk_shapes`, `world.statics` tail) are deleted;
+collision is the compound body's hulls. Dematerialising an untouched
+compound (revision 0, all bonds intact, nothing fastened, beyond range)
+returns it to its recipe and drops caches (rule d) — the `Standing`
+record survives only as generator input/cache, never as a second truth.
+Terrain edits under a base re-pose untouched compounds (existing
+`remake_edited_cells` timing), as statics were re-laid.
+
+### D5. Wire and save
+
+- **Network (protocol +1 per deleting task; lead renumbers clashes).**
+  `Kind::Solid` gains the piece list: `SolidEntity{ spec, pieces:
+  Vec<SolidPiece{spec, pose, revision}>, matter }` where `spec` is the
+  root piece's. `SolidCut` messages gain a piece id. A revision gap on
+  any piece → whole compound resend (`WantSolid(root)` already exists).
+  `Target` is unchanged (root id + world point; the server resolves the
+  piece by raycast — the client never addresses pieces). `Strike` gains
+  `look: DVec3` for **every** target (today only the tree command carries
+  it; the rooted cast needs the drive azimuth, body blows keep their
+  shoulder-plane way). Deleted: `Kind::Tree`/`TreePart`, `TreeCut` +
+  `ServerMessage::Trees`, `Command::StrikeTree`/`StrikeLoose` (loose
+  scatter lays born solids at spawn, so a blow lands directly),
+  `Command::TurnBlade`, `Command::Strip`, `Command::Bind`/`BindLying`.
+  A standing tree replicates as its anchored compound; far-forest
+  instancing stays a render optimisation over recipe data, suppressed
+  per tree by a forest key (`key: u64` trailing on `SolidSpec`,
+  version-gated; 0 = none) so client and server agree which trees are
+  materialised. Materialisation payload (measured in the task bench):
+  stem rings + ≤~120 branch recipes ≈ tens of KB once per tree, near a
+  player only; per-cut messages ~10² B.
+- **Save (save +1 per format task).** `SOLI` gains compounds: root spec
+  (with `key`), piece specs + poses, compound bonds (sim `Bond` codec).
+  `TREE` loses `cuts`/`bucks`/`limbing` fields at the legacy-delete task;
+  `felled`/`parts`/`hinged` become migration inputs only (below).
+  Built part solids (v24) and heat (v26) layouts are untouched.
+- **Migration lives in one place** (LAWS 12): `sim/src/save/solids.rs`
+  (+ server `persist` restore calling it). Pre-change saves load as:
+  carved stems from their `SOLI` standing specs become stem pieces
+  (rooted compound, branches born from the grown tree at the saved pose);
+  pre-`SOLI` saves replay their `TREE` cut summary **once, at load**, into
+  wedges on the skeleton stem at the played depth (the pinned replay in
+  `save/solids.rs:164`, moved not rewritten — ADR-0048 pin: ~240 mm
+  played must not replay as ~33 mm); felled `Part` bodies become born
+  compounds from their saved pose (`kept()` branches only — branches
+  already off were laid as items in their day); saved hinges recreate
+  hinge bond + joint with pivot at the cut-plane centre (documented
+  approximation); in-progress buck/limb counters had no geometry and are
+  dropped (documented loss — their volume was never removed from any
+  saved solid). Orphan `WRLD` hull bodies with no record anywhere keep
+  today's documented loss; geometry is never fabricated. Every fixture
+  version loads (v1–current), with a new fixture in the bump commit.
+
+### D6. Performance budget (worst server tick 5 ms; crowns sleep)
+
+| Path | Budget mechanism |
+|---|---|
+| Untouched forest | Recipes only: 0 bodies, 0 ticks. Materialisation paced (`CELLS_PER_TICK = 4`, existing neighbourhoods). |
+| Compound in play | 1 physics body per compound (no joint groups between pieces); ≤2 hulls/piece; severance cache keyed by piece revisions (branch measured trees scope 212.8 → 0.2 ms/tick with cache). AABB cull in detect only if the GS-6 bench shows the need (branch added one; salvage requires its own physics tests). |
+| Structural tick | Dirty-gated + virgin-capacity pre-check (D3). Reference cost (ADR-0059): full sweep 0.08–0.2 ms per stem, ×48-cell bonds+tick 0.45 ms worst measured — per dirty compound per blow, not per tree per tick. |
+| Sleep | Compound = one body sleeps whole; hinged pair = 2-body joint group. Anchor: crown-rest bench (branch pattern) asleep ≤2 s after rest. |
+| Gates | `--play-bench fell` worst tick ≤5 ms (dev machine, plan.md §Phase B.4), lumberjack scene green, 200-tree stand step test within budget. The branch's open 29 ms landing tick is a GS-7 gate, not a claim. |
+
+Numbers above are budgets to measure in the tasks, not results. Any task
+that misses its gate stops and records the measurement in its ADR
+addendum; the gate does not move (plan.md principle 4).
+
+### D7. Made-up-material acceptance (LAWS 2)
+
+The law-2 test pack (`tests/packs/law2/invented`: invented wood, stone,
+species) must, with **no code change**: grow a rooted compound that
+stands, is struck, severs in the tick under its own eccentric load alone,
+hinges and falls toward the load; lose a branch piece by a blow at its
+base with foliage laid; carry a built member of the invented wood that
+re-slices and fails by utilisation; peel its stated bast material; and be
+cut by the powered saw. Plus one grainless invented solid bonded to the
+ground severs under an eccentric carried load (no wood branch anywhere).
+Existing law-2 tests (`sim/src/law2_tests{,2}.rs`) are extended, not
+weakened.
+
+### Deletion list (audit rows → symbols, all in the tasks file)
+
+Groups A+B union rows: **1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 17,
+19 (hinge part), 21 (hand/machine split), 34, 44**, plus the enablers the
+audit names (7, 8, 49). Every symbol below must be **gone**, with its
+banned-words allowlist line, by the task named in
+`docs/plans/generic-solids-tasks.md`:
+
+- Standing scenery path: `Standing` as runtime truth, `lay_trunks{,_now}`,
+  `trunk_shapes`, `Tree::trunk_collision`, `Solids.standing`,
+  `spawn::standing_stem_solid` (runtime copy), `struck_stem_top`,
+  `clear_of_trunks` (row 49), `Aim::Tree`, `strike_tree`,
+  `contact_standing_tree`, `Trees.{cuts,felled,log,hinged,trunks}` ledgers.
+- Fall invention: `fell()` hinge creation, `release_hinges`,
+  `chop::OPENING` (migration keeps its own pinned literal in
+  `save/solids.rs`), `JointKind::Hinge{range:None}` world anchor.
+- Crowned silo: `try_limb_or_buck_crowned`, `crown_kerf`,
+  `replace_tree_part`, `part_body`, `Trees.{parts,bucks,limbing}`,
+  `sim::trees::Part` runtime, `part_hull`/`notched_hull`, `cut_order`
+  prescribed order, `has_kept_branches`, saw crown refusal.
+- Legacy cut model: `trees::Cut`, `trees::chop::{chopped,notch_volume,
+  depth_of,angle_between}` runtime sizing, `trees::section::{Section,
+  Notch}` as decision path, `Tree::{load_at,at_cut,self_weight,
+  wind_on_crown,bow_factor}` as decision paths, analytic mass integrals
+  as decision paths (`stem_exact`/`above` survive only as generator and
+  test oracles), `spawn::notch_tree` Cut fabrication (staging re-done by
+  real `SolidCut::Wedge` blows), server copy of the stem replay.
+- Wire/save splits: `Kind::Tree`, `TreePart`, `TreeCut`, `ServerMessage::
+  Trees`, `Command::StrikeTree`, `Command::StrikeLoose`,
+  `Command::TurnBlade`, `Command::Strip`, `Command::Bind`,
+  `Command::BindLying`, `blade_turned` (map, save field, client toggle).
+- Contact splits: `WorkKind`, hand-only pre-emptions in `work_body`,
+  `strike_built_member` as a path, `ensure_solid` promotion (born-solid
+  everywhere: scatter, take-out and pieces carry solids from birth),
+  grainless⇒stone sizing proxy where it classifies behaviour (audit row
+  18 is Group C; only the compound/handler-facing part is in scope here —
+  brittle-vs-ductile from law fields is GS-4's energy comparison), second
+  wear law, `HEAD_STEEL`/`pitch: 0.0` powered inventions, `making::strip`
+  form gates.
+- Fastening-to-world: `Structure::fix_to` tree path in `tree_joints.rs`,
+  fixed 0.3 m tree side, `let_go_of_tree` height rule (replaced by bond
+  following at severance).
+
+Out of scope (named so the deletion claim is honest): audit **row 35**
+(wedge-angle clamps — Group C neighbour; the sizing task keeps ADR-0048
+pins), rows 10/18/20/22–33/36–43/45–48/50–61 except where listed above
+(Groups C/D/E own them; banned-word burn-down beyond the symbols above is
+Group E, GS-14 only verifies this ADR's lines are gone).
+
+## Measured and rejected
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| One physics body + rigid ball joint per branch (W3-7 original) | Branch: 156-body locked crown p50 25–27 ms/tick, worst >1 s landing, never asleep; phantom spin at zero cone angle (TGS velocity constraint degenerates), fix then reverted when compound replaced joints. | **Rejected** — compound one-body (D1) instead. |
+| Sever the fall by rebuilding stump/butt from the `Cut` summary | Branch: ledger +2.42 kg on a 615 kg tree (replayed wedges ≠ played grooves). | **Rejected** — sever the played solid at the failing section (D3). |
+| Branch junction strength = axial Hankinson tension πr²·t(θ) | Branch: 151 of 155 bonds tore on landing. A junction is a cantilever in bending. | **Rejected** — junction priced in bending at its base slice (D3). |
+| Instantaneous junction severance on impact spike | Branch: ~98 % of bonds tore on the landing spike. | **Rejected for junctions** — sustained-overload ticker (recorded compromise, D3). Stem sections keep instantaneous plastic-block severance (ADR-0047 validated). |
+| Hinge released past fixed `OPENING` (45°) | Branch: notch closing at 31° hung hinge+butt contact forever, creeping 0.011 m/s, never sleeping; load-based release tore at 9.7° (5.7→41 MPa). | **Rejected** — hinge bond priced by ligament utilisation (D3). |
+| Peridynamics / bonded-particle runtime matter | CFL ~1700 substeps/tick at 5 cm wood `[derived, research §3.5]`; ν-locking; micro-state replication fatal at 256 kbit/s. | **Rejected** (offline calibration only). |
+| Voxel/SDF discrete solids; tet-FEM runtime fracture | ADR-0046/research §4: Nyquist vs 3 mm kerfs; f32/random-order/disabled splitting (Parker & O'Brien). | **Rejected** (already ADR-0046; restated for completeness). |
+| HP counters / tier tables / support scalars (Noita, Teardown tiers, Valheim) | Counters, not stress (research §2); Valheim's own docs disclaim realism. | **Rejected as laws.** |
+| Tick every rooted solid every tick | ADR-0059: 200 stems × 0.08–0.2 ms = 16–39 ms/tick. | **Rejected** — dirty-gated + virgin pre-check (D3/D6). |
+| Lowering TGS iteration caps for a heavy crown (branch experiment) | Bought speed by loosening convergence. | **Rejected** (LAWS 11; branch recorded the same). |
+
+## Validation (acceptance gates for the tasks; this ADR claims no results)
+
+Each task in `docs/plans/generic-solids-tasks.md` names its tests; the
+row-level proofs are: mass ledgers to 1e-9 kg (solids+chips+foliage =
+tree mass) at every severance; section utilisation numbers unchanged
+from ADR-0047 pins on the same seeds (8.3 % hinge at 2° lean, 10 m/s wind
+backwards, steel-axe blow counts in ADR-0048 bands); sever-in-tick with
+no blow (pre-cut stem, wind-only, back-lean); hinge tears by load before
+45°; branch severance lays exactly its `carried_kg`; built-member
+utilisation failure under proof load (W3-10 test, re-pointed through the
+one handler); save migration identity (played depth replays to 1e-9 m;
+all fixture versions load); made-up-material suite (D7); determinism
+(same inputs → identical save bytes; client/server cells bit-identical
+after 200 blows); benches `fell`/`knap`/bridge + crown-rest sleep bench
+within D6 budgets. `cargo xtask fast` green at each task's end (or the
+identical pre-existing reds, proven on the base — never loosened).
+
+## Cost
+
+Design-stage estimate, to be replaced by task measurements: net deletion
+of the silos above is roughly −2 500 production lines against +1 800 for
+the compound registry, tick wiring, bond codec/save fields and hooks
+(the branch's W3-7 alone measured +334 production with its registry —
+most of which this design reuses in re-based form). Runtime cost is
+budgeted in D6; the only new per-tick work is dirty-compound ticks
+(≈0.1 ms each) and one body per rooted tree in place of static shapes.
+
+## Limits
+
+Each also lands in `docs/future-improvements.md` under its area:
+
+- **Uprooting soil plate not modelled.** Root bonds carry wood-law
+  strength at the stem foot; real windthrow often fails the root-soil
+  plate first (Lundström). Shipped species keep a test invariant that
+  the stem section governs before the base station; soil data is future
+  work (ADR-0047 already records this).
+- **Hinge post-yield life** (creak, lean-in, tear-out along the grain;
+  Foderi's back-cut-height flexibility) — ADR-0047 limit, unchanged. The
+  hinge bond is binary (intact/severed) as in ADR-0059; cohesive
+  softening (`damage` between 0 and 1) is future work.
+- **Branches are rigid.** No flex, no crown drag dynamics beyond the
+  bond drag area; junction severance uses the sustained-overload ticker
+  (D3) precisely because flex is absent.
+- **Far windfall deferred.** Unmaterialised recipes are not ticked;
+  a far tree weakened by wind stands until approached (D3/D4).
+- **Foliage has no individual collision** (mass + drag on bonds only) —
+  accepted ARCHITECTURE §6 Q3; branch *wood* now collides (row 14 dies).
+- **Chunky/slender FEA boundary unchanged** (ARCH §1.5/§6 Q1); compounds
+  are rigid-body assemblies, built structures stay FEA with part solids.
+- **Audit rows outside A+B remain** (notably row 35 wedge clamps, row 18
+  grainless proxy beyond GS-4's handler part, Group C/D/E items). The
+  known-breach table in `LAWS.md` is updated by the lead as rows land.
