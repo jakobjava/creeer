@@ -47,7 +47,7 @@ fn put_part_v24(w: &mut creeer_math::codec::Writer, p: &MechPart) {
         w.f64(v);
     }
     w.put(&p.brake);
-    w.u32(p.hooked.unwrap_or(0));
+    w.u32(p.hooked.map(|(e, _)| e).unwrap_or(0));
 }
 
 /// REVIEW-2 item 1: a g3 v24 save and this branch's v25 mech format both
@@ -157,14 +157,16 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
         revision: 41,
         elem_state: vec![state],
     };
-    let read25 = super::mech::mech_from(&super::mech::mech_bytes(&saved25), 25)
-        .expect("the v25 section loads");
-    assert_eq!(read25, saved25, "v25 keeps node, belt length and state");
+    // Written at today's version (30 since audit-mech; the v25 additions
+    // themselves are mount node, belt length and trailing state).
+    let read25 = super::mech::mech_from(&super::mech::mech_bytes(&saved25), super::VERSION)
+        .expect("the section loads");
+    assert_eq!(read25, saved25, "keeps node, belt length and state");
     // Past the mech version (25), heat-state (26), bulk-phase (27) and rotor
-    // geometry (28): this game writes 29 (MECH crank-slider datum trailing).
+    // geometry (28): this game writes 30 (MECH hooked node + cam peak trailing).
     assert_eq!(
         super::VERSION,
-        29,
+        30,
         "this game writes past the mech versions"
     );
 }

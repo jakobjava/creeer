@@ -30,6 +30,7 @@ fn saw_hit_carries_blade_power() {
     let mut c = ctx(1.0 / 60.0);
     let probe = |position| BodyProbe {
         entity: 55,
+        node: 0,
         position,
         velocity: DVec3::ZERO,
         mass: 5.0,

@@ -200,8 +200,10 @@ pub struct MechPart {
     pub brake: bool,
     /// For `Winch`: currently paid-out rope length (m).
     pub rope_out: f64,
-    /// For `Winch`: entity id hooked to the rope end, if any.
-    pub hooked: Option<u32>,
+    /// For `Winch`: `(entity, structure node)` hooked to the rope end, if
+    /// any. The node is the joint the rope actually ties to (audit m4) —
+    /// a multi-joint load is hoisted by the hooked joint, not joint 0.
+    pub hooked: Option<(u32, u32)>,
     /// For `Winch`: last computed rope tension (N).
     pub tension: f64,
     /// For `Cam`: current hammer lift (0..1) for animation and strike edge detection.
@@ -277,10 +279,13 @@ pub struct ElemState {
     pub flow: creeer_mech::Flow,
 }
 
-/// Live world pose and velocity of a rigid body hooked to a winch or beneath a cam/saw.
+/// Live world pose and velocity of one joint of a rigid body hooked to a
+/// winch (the hooked node) or beneath a cam/saw (node 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BodyProbe {
     pub entity: u32,
+    /// Structure node this probe answers for (the hooked joint for winches).
+    pub node: u32,
     pub position: DVec3,
     pub velocity: DVec3,
     pub mass: f64,

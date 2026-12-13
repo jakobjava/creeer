@@ -4,7 +4,10 @@
 //! machine vanishes on load and only the abstract powerhouse of `MACH` remains. Player crank
 //! engagements are input, not world state, and are not kept. From version 28 each
 //! `Blades` kind trails its rotor geometry (sail, float, or pocket count/volume/
-//! spill): older rotors were all sails and read as such.
+//! spill): older rotors were all sails and read as such. From version 30 each
+//! part trails its winch's hooked structure node and its cam's peak lift
+//! (audit m4/M1): older hooks meant joint 0 and read as such, and an older
+//! cam rebuilds its peak by turning.
 
 #[path = "mech_codes.rs"]
 mod codes;
@@ -190,7 +193,13 @@ fn put_part(w: &mut Writer, p: &MechPart) {
         w.f64(v);
     }
     w.put(&p.brake);
-    w.u32(p.hooked.unwrap_or(0));
+    // Version 30 trails the hooked joint and the cam peak after the hooked
+    // entity (audit m4/M1): readers of older saves default node 0 (the only
+    // joint a pre-30 hook could mean) and peak 0.
+    let (hooked_entity, hooked_node) = p.hooked.unwrap_or((0, 0));
+    w.u32(hooked_entity);
+    w.u32(hooked_node);
+    w.f64(p.cam_peak);
 }
 
 fn get_part(r: &mut Reader<'_>, version: u32) -> Result<MechPart, DecodeError> {
@@ -221,7 +230,13 @@ fn get_part(r: &mut Reader<'_>, version: u32) -> Result<MechPart, DecodeError> {
     let tension = r.finite()?;
     let cam_lift = r.finite()?;
     let brake = r.get()?;
-    let hooked = Some(r.u32()?).filter(|&e| e != 0);
+    let hooked_entity = r.u32()?;
+    let (hooked_node, cam_peak) = if version >= 30 {
+        (r.u32()?, r.finite()?)
+    } else {
+        (0, 0.0)
+    };
+    let hooked = (hooked_entity != 0).then_some((hooked_entity, hooked_node));
     Ok(MechPart {
         id,
         kind,
@@ -240,10 +255,7 @@ fn get_part(r: &mut Reader<'_>, version: u32) -> Result<MechPart, DecodeError> {
         hooked,
         tension,
         cam_lift,
-        // The cam peak rides the save from version 30 (see the version-30
-        // note at `put_part`); older saves rebuild it as the shaft turns,
-        // which can only understate a first strike, never invent one.
-        cam_peak: 0.0,
+        cam_peak,
     })
 }
 

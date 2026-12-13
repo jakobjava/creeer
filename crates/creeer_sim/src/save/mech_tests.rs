@@ -49,7 +49,7 @@ fn mech_scene() -> Save {
     winch.axle = Some(6);
     winch.along = 0.2;
     winch.rope_out = 2.75;
-    winch.hooked = Some(1);
+    winch.hooked = Some((1, 0));
     winch.tension = 340.0;
     let mut saw = part(
         10,
@@ -289,8 +289,11 @@ fn pocket_rotor_geometry_round_trips_from_version_28() {
         ..SavedMech::default()
     };
     let bytes = super::mech::mech_bytes(&saved);
-    let read = super::mech::mech_from(&bytes, 28).expect("the v28 section loads");
-    assert_eq!(read, saved, "pocket geometry kept exactly at v28");
+    // Written at today's version (30 since audit-mech; the pocket geometry
+    // itself entered at 28): reads back exactly, and a v26 reader refuses
+    // the longer record rather than misreading it.
+    let read = super::mech::mech_from(&bytes, super::VERSION).expect("the section loads");
+    assert_eq!(read, saved, "pocket geometry kept exactly");
     assert!(
         super::mech::mech_from(&bytes, 26).is_err(),
         "a v26 reader refuses the longer record rather than misreading it"

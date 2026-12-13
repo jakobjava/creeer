@@ -307,8 +307,11 @@ pub(super) fn gather_work(
                 // A hooked load with no probe (parked, destroyed-so-far-seen, or out of the
                 // probe set) holds the rope fast: the drum neither winds blind nor draws
                 // tension, so nothing jumps when the load comes back (mech #12).
-                let load_absent =
-                    p.hooked.is_some() && !ctx.bodies.iter().any(|b| Some(b.entity) == p.hooked);
+                let load_absent = p.hooked.is_some()
+                    && !ctx
+                        .bodies
+                        .iter()
+                        .any(|b| Some((b.entity, b.node)) == p.hooked);
                 let next_out = if load_absent {
                     p.rope_out
                 } else {
@@ -321,8 +324,11 @@ pub(super) fn gather_work(
                     MountHost::World => DVec3::ZERO,
                 };
                 let mut tension = 0.0;
-                if let Some(hooked) = p.hooked
-                    && let Some(body) = ctx.bodies.iter().find(|b| b.entity == hooked)
+                if let Some(hooked @ (entity, node)) = p.hooked
+                    && let Some(body) = ctx
+                        .bodies
+                        .iter()
+                        .find(|b| (b.entity, b.node) == (entity, node))
                 {
                     let (t, force_load, tau) = winch_rope_force(
                         (p.world_pos, drum_vel),
@@ -333,7 +339,7 @@ pub(super) fn gather_work(
                     if t > 0.0 {
                         *axle_load.entry(axle_id).or_default() += tau;
                         out.reactions.push(MechReaction {
-                            entity: hooked,
+                            entity,
                             force: force_load,
                             torque: DVec3::ZERO,
                             at: body.position,

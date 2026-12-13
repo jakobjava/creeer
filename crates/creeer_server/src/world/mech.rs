@@ -202,6 +202,7 @@ impl ServerWorld {
                     .ok_or("select two pulleys on different axles for a belt")?;
             }
             MechCommand::HookWinch { winch, target } => {
+                self.refresh_mech_poses();
                 let target_pos = match target {
                     Some(id) => {
                         let i = self.index(*id).ok_or("load is gone")?;
@@ -210,11 +211,35 @@ impl ServerWorld {
                         if self.players[i].is_some() {
                             return Err("a rope cannot hook a person".into());
                         }
-                        Some((id.0, self.world.bodies[i].structure.position[0]))
+                        // The wire carries the load entity only (no aim point), so
+                        // the rope ties to the load joint nearest the drum — the
+                        // joint this rope can actually reach and hoist by (audit
+                        // m4), never blindly joint 0 of a multi-joint frame.
+                        let drum = self
+                            .mech
+                            .world
+                            .part(*winch)
+                            .map(|p| p.world_pos)
+                            .unwrap_or(self.world.bodies[i].structure.position[0]);
+                        let s = &self.world.bodies[i].structure;
+                        let node = s
+                            .position
+                            .iter()
+                            .enumerate()
+                            .min_by(|(_, a), (_, b)| {
+                                (**a - drum)
+                                    .length_squared()
+                                    .total_cmp(&(**b - drum).length_squared())
+                            })
+                            .map_or(0, |(n, _)| n);
+                        Some((
+                            id.0,
+                            u32::try_from(node).unwrap_or(u32::MAX),
+                            s.position[node.min(s.position.len() - 1)],
+                        ))
                     }
                     None => None,
                 };
-                self.refresh_mech_poses();
                 if !self.mech.world.hook_winch(*winch, target_pos) {
                     return Err("winch rope could not reach that load".into());
                 }
@@ -339,7 +364,7 @@ impl ServerWorld {
                 torque: p.torque,
                 brake: p.brake,
                 rope_out: p.rope_out,
-                hooked: p.hooked.map(EntityId),
+                hooked: p.hooked.map(|(e, _node)| EntityId(e)),
                 tension: p.tension,
                 cam_lift: p.cam_lift,
             })

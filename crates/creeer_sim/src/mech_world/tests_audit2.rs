@@ -7,8 +7,8 @@ use std::time::Instant;
 
 /// m4 (sim level; see the ADR for why not the server harness): a winch hooked
 /// to a beam's far joint measures rope_out to that joint and pulls there, not
-/// at node 0. Today the hook stores only the entity and the probe answers at
-/// node 0's position, so the reaction lands at the wrong end of the beam.
+/// at node 0. The hook carries `(entity, node)` and the probe answers for
+/// that node, so the reaction lands at the hooked end of the beam.
 #[test]
 fn winch_hook_uses_hooked_joint_not_node0() {
     let mut mw = MechWorld::new();
@@ -28,7 +28,7 @@ fn winch_hook_uses_hooked_joint_not_node0() {
     // Far joint of a 6 m beam (entity 55), drum 2 m above it.
     let far = DVec3::new(6.0, 0.0, 0.0);
     assert!(
-        mw.hook_winch(winch, Some((55, far))),
+        mw.hook_winch(winch, Some((55, 4, far))),
         "hook at the far joint reaches"
     );
     let want_rope = (far - drum).length();
@@ -37,15 +37,13 @@ fn winch_hook_uses_hooked_joint_not_node0() {
         (rope_out - want_rope).abs() < 0.05,
         "rope_out {rope_out:.3} m should be drum→far-joint {want_rope:.3} m"
     );
-    // The server's probe today answers at node 0 (the beam's near end at the
-    // origin), pulled taut the same 0.4 m past rope_out: tension then acts at
-    // node 0, whatever was hooked. The fix carries the hooked node through
-    // hook → probe → rope, so the probe answers at the far joint instead.
-    let node0 = DVec3::ZERO;
-    let far_now = drum + (node0 - drum).normalize() * (want_rope + 0.4);
+    // The far joint gives a little: the probe answers for node 4, 0.4 m
+    // farther along the rope, so the rope goes taut at the hooked joint.
+    let far_now = far + (far - drum).normalize() * 0.4;
     let mut c = ctx(1.0 / 60.0);
     c.bodies.push(BodyProbe {
         entity: 55,
+        node: 4,
         position: far_now,
         velocity: DVec3::ZERO,
         mass: 80.0,
@@ -59,8 +57,8 @@ fn winch_hook_uses_hooked_joint_not_node0() {
         .find(|r| r.entity == 55)
         .expect("rope tension reacts on the hooked load");
     assert!(
-        (reaction.at - far).length() < 0.01,
-        "tension acts at the hooked joint {far}, got {}",
+        (reaction.at - far_now).length() < 0.01,
+        "tension acts at the hooked joint {far_now}, got {}",
         reaction.at
     );
     assert!(
@@ -116,6 +114,7 @@ fn distant_machine_uses_local_gravity() {
     for (i, x) in [0.0f64, 10.0].into_iter().enumerate() {
         c.bodies.push(BodyProbe {
             entity: 90 + i as u32,
+            node: 0,
             position: DVec3::new(x, 0.3, 0.0),
             velocity: DVec3::ZERO,
             mass: 10.0,

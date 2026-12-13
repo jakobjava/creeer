@@ -77,7 +77,12 @@ impl ServerWorld {
             .retain_hosts(|e| present.get(&e).copied().unwrap_or(false));
         // A hooked load that exists nowhere (not live, not parked) is let go: no ghost
         // rope drawn to it, and the drum stops holding against an absent end (mech #12).
-        let hooked_now: Vec<u32> = self.mech.world.parts().filter_map(|p| p.hooked).collect();
+        let hooked_now: Vec<u32> = self
+            .mech
+            .world
+            .parts()
+            .filter_map(|p| p.hooked.map(|(e, _)| e))
+            .collect();
         let hooked_present: std::collections::HashMap<u32, bool> = hooked_now
             .into_iter()
             .map(|e| {
@@ -102,35 +107,56 @@ impl ServerWorld {
             })
             .map(|p| p.world_pos)
             .collect();
-        let hooked: std::collections::HashSet<u32> =
-            self.mech.world.parts().filter_map(|p| p.hooked).collect();
-        let bodies: Vec<BodyProbe> = self
+        // Probes answer per joint (audit m4): one probe for the joint a winch
+        // actually hooked, plus the node-0 probe a cam/saw target search
+        // uses. A body can carry both (hooked far joint near a cam).
+        let hooked_nodes: std::collections::HashMap<u32, Vec<u32>> = self
+            .mech
             .world
-            .bodies
-            .iter()
-            .enumerate()
-            .filter(|&(i, b)| {
-                self.players[i].is_none()
-                    && (hooked.contains(&self.ids[i].0)
-                        || active
-                            .iter()
-                            .any(|&p| (b.structure.position[0] - p).length_squared() < 9.0))
-            })
-            .map(|(i, b)| BodyProbe {
-                entity: self.ids[i].0,
-                position: b.structure.position[0],
-                velocity: b.structure.velocity[0],
-                // The body's whole mass (mech #10): joint 0's share would stiffen a
-                // winch rope against a fraction of the load it must lift.
-                mass: b.structure.total_mass(),
-                radius: b
-                    .shapes
-                    .iter()
-                    .map(|(_, s)| s.bounding_radius())
-                    .fold(0.1, f64::max),
-                is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
-            })
-            .collect();
+            .parts()
+            .filter_map(|p| p.hooked)
+            .fold(std::collections::HashMap::new(), |mut m, (e, n)| {
+                m.entry(e).or_default().push(n);
+                m
+            });
+        let mut bodies: Vec<BodyProbe> = Vec::new();
+        for (i, b) in self.world.bodies.iter().enumerate() {
+            if self.players[i].is_some() || b.structure.position.is_empty() {
+                continue;
+            }
+            let near_active = active
+                .iter()
+                .any(|&p| (b.structure.position[0] - p).length_squared() < 9.0);
+            let mut nodes: Vec<u32> = Vec::new();
+            if near_active {
+                nodes.push(0);
+            }
+            if let Some(hooked) = hooked_nodes.get(&self.ids[i].0) {
+                for &n in hooked {
+                    if !nodes.contains(&n) {
+                        nodes.push(n);
+                    }
+                }
+            }
+            for n in nodes {
+                let node = (n as usize).min(b.structure.position.len() - 1);
+                bodies.push(BodyProbe {
+                    entity: self.ids[i].0,
+                    node: n,
+                    position: b.structure.position[node],
+                    velocity: b.structure.velocity[node],
+                    // The body's whole mass (mech #10): joint 0's share would stiffen a
+                    // winch rope against a fraction of the load it must lift.
+                    mass: b.structure.total_mass(),
+                    radius: b
+                        .shapes
+                        .iter()
+                        .map(|(_, s)| s.bounding_radius())
+                        .fold(0.1, f64::max),
+                    is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
+                });
+            }
+        }
         let sample_at = self
             .mech
             .world

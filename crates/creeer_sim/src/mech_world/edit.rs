@@ -272,8 +272,11 @@ impl MechWorld {
         Some(id)
     }
 
-    /// Hooks or unhooks a winch drum's rope onto `entity`.
-    pub fn hook_winch(&mut self, winch_id: MechId, target: Option<(u32, DVec3)>) -> bool {
+    /// Hooks or unhooks a winch drum's rope onto one joint of `entity`:
+    /// `target` is `(entity, node, node_world_pos)` — the joint the rope
+    /// ties to and where it sits now, so `rope_out` starts at the true
+    /// drum→joint distance (audit m4).
+    pub fn hook_winch(&mut self, winch_id: MechId, target: Option<(u32, u32, DVec3)>) -> bool {
         let Some(p) = self.parts.get_mut(&winch_id) else {
             return false;
         };
@@ -281,7 +284,7 @@ impl MechWorld {
             return false;
         };
         match target {
-            Some((entity, body_pos)) => {
+            Some((entity, node, body_pos)) => {
                 if !body_pos.is_finite() || !p.world_pos.is_finite() {
                     return false;
                 }
@@ -289,7 +292,7 @@ impl MechWorld {
                 if !dist.is_finite() || dist > max_rope {
                     return false;
                 }
-                p.hooked = Some(entity);
+                p.hooked = Some((entity, node));
                 p.rope_out = dist.clamp(0.15, max_rope);
             }
             None => {
@@ -348,7 +351,7 @@ impl MechWorld {
     /// load keeps its hook and its paid-out rope; a gone one must not be drawn to).
     pub fn retain_hooks(&mut self, exists: impl Fn(u32) -> bool) {
         for p in self.parts.values_mut() {
-            if let Some(hooked) = p.hooked
+            if let Some((hooked, _node)) = p.hooked
                 && !exists(hooked)
             {
                 p.hooked = None;

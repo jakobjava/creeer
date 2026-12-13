@@ -173,7 +173,7 @@ pub(super) fn sanitize_parts(parts: Vec<MechPart>) -> Vec<MechPart> {
         } else {
             0.0
         };
-        if p.hooked == Some(0) {
+        if p.hooked.is_some_and(|(e, _)| e == 0) {
             p.hooked = None;
         }
         by_id.insert(p.id, p);
