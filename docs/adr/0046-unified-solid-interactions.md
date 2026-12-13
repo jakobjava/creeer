@@ -600,3 +600,69 @@ in the branch report).
 term (table above, rows in `docs/future-improvements.md`). The
 zero-`aim` degenerate contact keeps the seam's historical reading
 (server contacts always carry a real aim).
+
+## Addendum round 1: bounded strips, energy-metered peel (2026-12-13, review FIX FIRST)
+
+**Context.** Review of the addendum above (items 1–5): uncapped strip
+length laid a 10.2 m ribbon from a 0.10 m patch; peel took the full law
+thickness at any positive energy (`bark_separation` unread); a
+zero-aim blunt contact peeled square; the T1 bands needed an
+independent leg; the bast fallback could drop mass.
+
+**Decision.**
+- *Energy coupling (sizing).* Peel depth = `bark_thickness ×
+  clamp(W_tangential / (bark_separation × π·radius²), 0, 1)`, where
+  `W_tangential = E·(1−(aim·normal)²)` is the tangential share of the
+  stroke — the complement of the wedge branch's fresh-surface
+  `E·cos²θ` bite (same cosine transfer, other component): the normal
+  share drives the blade in, the tangential share shears the cambium
+  Mode-II at the law's separation energy over the patch the cut will
+  take. A law stating no separation keeps the full-depth behaviour
+  (validator pairs the two bark fields; stated either way). Depth
+  tends to 0 with energy, like every other plan in sizing.
+- *Zero aim.* The peel branch requires a real travel direction
+  (`aim != ZERO`, as the `into` fallback already tests): directionless
+  contacts fall through to the ordinary rules (blunt bruises; wedge
+  glances/notches as before — its ordinary paths unchanged).
+- *Bounded strips (server).* `work_body`'s peel call site plumbs the
+  cut's patch radius into `lay_bark_strips`: strips at bark thickness,
+  each ≤ patch diameter (2×radius), laid in a row at successive
+  offsets, summing to the removed mass to float rounding. Legacy
+  callers without the cut keep the old signature bounded by the sizing
+  clamp's floor patch (0.10 m ⇒ ≤0.20 m strips).
+- *Never-drop fallback.* With no bast row or no density data the peel
+  lays its mass as bulk chips of the wood itself at the workpiece
+  density (`lay_bulk`'s contract: mass verbatim, density only packs
+  volume) — the mass lays in every case `lay_bulk` would lay it.
+
+**Prior work.** Round-0 addendum above (law thickness, species strip);
+hand-lumber §1.1 (cambium shear 1–20 J/m² slipping band);
+ADR-0048's cosine-squared useful-energy transfer.
+
+**Measured and rejected.**
+
+| Proposal | Verdict | Measurement / reason |
+|---|---|---|
+| Full depth at any E > 0 (round 0) | Rejected (this round) | A 0.01 J pat removed the full 20 mm oak layer (7.49e-4 m³ at 50 J equally at 0.01 J on the red run). Metered: same pat now plans 0.065 mm (0.01·(1−cos²θ)/(12·π·0.28²) of 20 mm). |
+| One strip, length solved (round 0) | Rejected (this round) | Oak pass laid one 10.19 m block from a 0.10 m patch. Bounded: 51 strips ≤0.20 m, Σmass drift ≤1e-9 kg (server test). |
+| Zero-aim reading of the seam (round 0) | Rejected (this round) | Directionless blunt peeled full depth on the red run; now bruises, solid unchanged. |
+
+**Validation.** Sim (`work_tests6`): pat pin exact from the formula
+(0.065 mm at r = 0.28 m, <1 mm), strong pass still exactly 20.00 mm,
+walked 0.05 J pats strip a band (max inset 2.6 mm, never past the law
+layer); directionless blunt removes nothing. Control (item 4):
+fixed patch/stance/energy, invented thicknesses 5 mm vs 12.5 mm ⇒
+insets 5.2 mm vs 12.9 mm, ratio 2.48 ≈ 2.5 — depth follows
+`bark_thickness`, independent of the T1 patch geometry. Server:
+bounded strips (every strip ≤0.20 m, Σ drift ≤1e-9 kg), ghost-wood
+fallback lays 0.25 kg whole. All pre-existing peel blows pay full
+price at their energies (95–242 J vs ≤0.6 J separation cost over
+their patches), so no existing expectation moved.
+
+**Cost.** Contact-time only: one multiply/divide per peel candidate;
+no new per-tick work. Play-bench in the branch report.
+
+**Limits.** The grain-parallel seam term remains deferred
+(`docs/future-improvements.md`); the energy-metered row is removed
+there (shipped here). Sustained per-stroke hand energies
+(`g3-hand-work`) will feed this same gate with metered travel.
