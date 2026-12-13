@@ -1,7 +1,6 @@
-# ADR-00XX: Real-gas behaviour as pack data (audit row 26, task T16)
+# ADR-0075: Real-gas behaviour as pack data (audit row 26, task T16)
 
-- **Status:** Implemented on `agent/mat-chem-data` (base `f99f8baf`); the lead
-  assigns the number at merge (parallel ADRs).
+- **Status:** Accepted (material-data T16, audit-special-cases row 26).
 - **Authority:** `LAWS.md` laws 2 (behaviour comes only from data), 7 (logic never
   branches on names), 12 (one path, old path deleted in the same branch);
   `docs/plans/material-data-tasks.md` Row 26 (part) and its schema patterns;
