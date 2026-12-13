@@ -56,19 +56,6 @@ fn pyrolyse_then_oxidise(pyro_dt: f64) -> (FuelLump, Totals, f64, f64) {
         totals.add(&lump.step(&reaction, &pyro_env, pyro_dt));
     }
     let yield_phase1 = lump.char_kg();
-    let probe = lump.oxidation_particle(&reaction, OXIDISE_K, 0.02);
-    println!(
-        "phase2 start: density {:.1} mol/m3, radius {:.5} m, conversion {:.6}, \
-         temperature {:.1} K, surface {:.4} m/s, time_to(0.0496) {:.0} s, \
-         time_to(0.0475) {:.0} s",
-        probe.density,
-        probe.radius,
-        lump.char_conversion(),
-        lump.temperature_k(),
-        probe.surface,
-        probe.time_to(0.0496, 101_325.0 / (R * OXIDISE_K)),
-        probe.time_to(0.0475, 101_325.0 / (R * OXIDISE_K))
-    );
     let env = oxidise_env();
     for _ in 0..6000 {
         totals.add(&lump.step(&reaction, &env, 0.1));
@@ -264,6 +251,93 @@ fn char_oxidation_in_a_reaction_controlled_regime() {
     println!(
         "reaction regime stepped conversion {stepped:.4} vs closed {closed:.4} (rel {rel:.3})"
     );
+}
+
+#[test]
+fn reaction_heat_peak_rises_charge_the_secondary_loss() {
+    // Telescoping invariant (step-2 review item 6): char made by pyrolysis
+    // tracks converted * y(peak) — a rising peak reclassifies already-made
+    // char to volatiles. External (bath) rises charge inside the pyrolysis
+    // sub-step; a rise from reaction heat itself must charge too, or a
+    // self-heated lump keeps char its own peak severity already forbids.
+    // Two inert arms reach full conversion at the same measured peak: arm S
+    // self-heats adiabatically on its pyrolysis exotherm (the row heat
+    // scaled x10 — the flipped-row precedent in fuel_tests — so the
+    // reaction-heat rise dominates; yield and onset are the shipped row's),
+    // arm E is ramped externally to arm S's peak on the shipped row. Both
+    // must leave converted * y(peak) of char, and the step energy ledger
+    // must still close.
+    let material = mat("spruce_c24");
+    let reaction = material.reaction.clone().expect("spruce reacts");
+    let mut hot_side = material.clone();
+    hot_side
+        .reaction
+        .as_mut()
+        .expect("spruce reacts")
+        .heat_of_pyrolysis *= 10.0;
+    let hot_reaction = hot_side.reaction.clone().expect("spruce reacts");
+
+    let env_s = FuelEnvironment {
+        bath_k: BATH_500C,
+        conductance_w_per_k: 0.0,
+        imposed_heat_w: 0.0,
+        oxygen_conc_mol_m3: 0.0,
+        film_m_s: f64::INFINITY,
+    };
+    let mut s = lump(1.0, &SolidHeat::uniform(BATH_500C), &hot_side);
+    let h0s = s.sensible_joules();
+    let mut totals_s = Totals::default();
+    for _ in 0..20_000 {
+        totals_s.add(&s.step(&hot_reaction, &env_s, 0.1));
+        if s.virgin_kg() < 1e-4 {
+            break;
+        }
+    }
+    let peak_s = s.peak_k();
+    let conv_s = 1.0 - s.virgin_kg();
+    let char_s = s.char_kg();
+
+    let env_e = FuelEnvironment::inert_bath(peak_s, 30.0);
+    let mut e = lump(1.0, &SolidHeat::uniform(AMBIENT), &material);
+    let h0e = e.sensible_joules();
+    let mut totals_e = Totals::default();
+    for _ in 0..20_000 {
+        totals_e.add(&e.step(&reaction, &env_e, 0.1));
+        if e.virgin_kg() < 1e-3 {
+            break;
+        }
+    }
+    let peak_e = e.peak_k();
+    let conv_e = 1.0 - e.virgin_kg();
+    let char_e = e.char_kg();
+
+    let expect_s = conv_s * reaction.yield_at(peak_s);
+    let expect_e = conv_e * reaction.yield_at(peak_e);
+    println!(
+        "telescoping: self-heated peak {peak_s:.0} K, converted {conv_s:.4}, \
+         char {char_s:.4} vs converted*y(peak) {expect_s:.4}; external peak \
+         {peak_e:.0} K, converted {conv_e:.4}, char {char_e:.4} vs {expect_e:.4}"
+    );
+    assert!(s.virgin_kg() < 1e-3, "self-heated arm pyrolysed fully");
+    assert!(e.virgin_kg() < 1e-2, "external arm pyrolysed fully");
+    assert!(
+        (peak_s - peak_e).abs() <= 100.0,
+        "arms peaked together: {peak_s:.0} K vs {peak_e:.0} K"
+    );
+    let rel_s = (char_s - expect_s).abs() / expect_s;
+    let rel_e = (char_e - expect_e).abs() / expect_e;
+    assert!(
+        rel_s <= 1e-6,
+        "self-heated char {char_s:.4} vs converted*y(peak) {expect_s:.4} (rel {rel_s:e})"
+    );
+    assert!(
+        rel_e <= 1e-6,
+        "external char {char_e:.4} vs converted*y(peak) {expect_e:.4} (rel {rel_e:e})"
+    );
+    let imb_s = totals_s.energy_imbalance(&s, h0s);
+    let imb_e = totals_e.energy_imbalance(&e, h0e);
+    assert!(imb_s <= 1e-9, "self-heated energy ledger {imb_s:e}");
+    assert!(imb_e <= 1e-9, "external energy ledger {imb_e:e}");
 }
 
 #[test]
