@@ -14,6 +14,8 @@ mod book;
 mod crank;
 #[cfg(test)]
 mod crank_tests;
+#[cfg(test)]
+mod crank_tick_tests;
 mod dense;
 mod drivetrain;
 mod elements;
