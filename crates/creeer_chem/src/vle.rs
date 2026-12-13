@@ -10,7 +10,7 @@
 //! the vapours' cross virial coefficients in a mixture, and the third virial term near the
 //! critical point.
 
-use crate::real::{Critical, critical};
+use crate::real::{liquid_volume, second_virial};
 use creeer_materials::species::{R, STANDARD_PRESSURE, Species};
 use creeer_math::det;
 
@@ -19,28 +19,22 @@ use creeer_math::det;
 pub struct Volatile<'a> {
     pub gas: &'a Species,
     pub liquid: &'a Species,
-    /// Its constants, where known (`real::SUBSTANCES`).
-    pub fluid: Option<&'static Critical>,
 }
 
 impl<'a> Volatile<'a> {
-    /// The substance of `gas` and `liquid`, with its constants if known.
+    /// The substance of `gas` and `liquid` (their real-gas constants are the gas
+    /// species' stated fields, read in [`Volatile::vapour_pressure`]).
     pub fn new(gas: &'a Species, liquid: &'a Species) -> Self {
-        Self {
-            gas,
-            liquid,
-            fluid: critical(&gas.name),
-        }
+        Self { gas, liquid }
     }
 
     /// Its vapour pressure at `t` (Pa).
     pub fn vapour_pressure(&self, t: f64) -> f64 {
         let ideal = STANDARD_PRESSURE * det::exp(self.liquid.g_rt(t) - self.gas.g_rt(t));
-        let Some(fluid) = self.fluid else {
-            return ideal;
-        };
-        let b = fluid.second_virial(t).unwrap_or(0.0);
-        let v = fluid.liquid_volume(t, self.gas.molar_mass).unwrap_or(0.0);
+        // No stated constants: both corrections are 0 and the fixed point below is
+        // exactly the ideal pressure, as a species with no row has always behaved.
+        let b = second_virial(self.gas, t).unwrap_or(0.0);
+        let v = liquid_volume(self.gas, t).unwrap_or(0.0);
         // p = ideal·exp((V_L·(p − P°) − B·p)/RT): the corrections are small, a fixed point.
         let mut p = ideal;
         for _ in 0..30 {

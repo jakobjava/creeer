@@ -86,7 +86,10 @@ fn invented_table() -> SpeciesTable {
         (name: "Secondium", lj_sigma_angstrom: Some(4.0), lj_epsilon_k: Some(50.0)),
     ]"#;
     let data = Data::from_packs(
-        pack([("chemistry/species.ron", species), ("chemistry/real.ron", real)]),
+        pack([
+            ("chemistry/species.ron", species),
+            ("chemistry/real.ron", real),
+        ]),
         Vec::new(),
     )
     .unwrap();
@@ -127,7 +130,11 @@ fn invented_species_get_their_nonideal_behaviour_from_their_pack_rows() {
     assert!((v375 / (m / 800.0) - 1.0).abs() < 1e-12, "V(375 K) {v375}");
     let v250 = liquid_volume(&sys.species[a], 250.0).unwrap();
     assert!((v250 / (m / 900.0) - 1.0).abs() < 1e-12, "V(250 K) {v250}");
-    assert_eq!(liquid_volume(&sys.species[a], 500.0), None, "at Tc: no liquid");
+    assert_eq!(
+        liquid_volume(&sys.species[a], 500.0),
+        None,
+        "at Tc: no liquid"
+    );
     let (eta_b, _) = pure(&sys, b, 300.0).unwrap();
     assert!(
         (eta_b / 1.450_513_551_223_359e-5 - 1.0).abs() < 1e-9,
