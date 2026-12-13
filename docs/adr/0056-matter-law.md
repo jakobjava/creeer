@@ -301,3 +301,65 @@ data-carrying types every later wave row (W3-2 bonds, W3-4 tools) reads.
   slag-retention rule, solution thermodynamics and zonal composition stay
   deferred as the research records. Pool operations are O(#constituents);
   this slice adds no tick-path work.
+
+### Fix round 1 (2026-12-13, review blockers)
+
+Review FIX FIRST (gate PASS, semantics wrong). Each item below was written
+as a test first and confirmed red on the S1 tip before its fix, except
+item 1 (see its note):
+
+1. **Literal version gate.** The codec gated the trailing phase on
+   `r.version() >= crate::save::VERSION`: at a future VERSION = 28, v27
+   saves would skip 8 bytes per bulk and desync. Now the literal `>= 27`
+   (the `spec_codec >= 26` precedent). *Honesty note:* at VERSION = 27 the
+   const equals the literal, so no red state was observable for this
+   item — the new test pins explicit reader versions 27 (field kept) and
+   26 (field unread, phase 1.0) independent of the const; the pin bites at
+   the next bump.
+2. **Merge merges before giving up.** `LiquidPool::merge` early-returned
+   `None` on an unbuildable curve *before* `bulk.merge`, contradicting its
+   own doc. Red measured: merging a pool with a species-named constituent
+   (`Cu2O(cr)`, no row) left mass at 1.0 kg. Now both enthalpies are
+   captured as an Option pair, the bulks always merge, and `None` is
+   returned after merging when either curve is unbuildable (cp-weighted
+   landing, the ordinary bulk rule). Resolvable merges keep the
+   element/enthalpy conservation below.
+3. **Latent heat does not renormalise.** The alloy latent heat was divided
+   by the melting rows' share: red measured 205,000 J/kg for a 50 % copper
+   + 50 % never-melting alloy (exactly 2× the true 102,500 — invented
+   fusion energy, LAWS 3). Now latent mass-weights over *all* rows
+   (never-melting contributes 0); solidus/liquidus temperatures keep
+   renormalising over melting rows only. Pure-copper pool unchanged at
+   205 kJ/kg (tested).
+4. **`Bulk.specific_heat` is sensible-only, everywhere.** `set_on` stored
+   `alloy.capacity(T)` (sensible + latent slope): red measured 205,460
+   J/(kg·K) on mushy copper where `Bulk::of` stores 460 — ordinary
+   `Bulk::merge` heat-weighting then pinned merged temperatures to the
+   mushy pool's T. Added `Enthalpy::sensible_specific_heat(T)` (the
+   private sensible-cp search, exposed next to `capacity`); `set_on`
+   stores it, so the field has the one meaning `Bulk::of` gives it. A
+   mushy pool merged with an equal-mass sensible bulk now lands on the
+   sensible-capacity-weighted temperature (tested).
+5. **Bronze Sn% curve: deferral to S6 accepted by the lead.** No curve
+   implemented this round. The sharp share-weighted mixed-row melt
+   (1272 K test, assertions unchanged) is annotated in `pool.rs`, its
+   test and here as a deliberate S6 inheritance, with a
+   future-improvements row.
+6. **Corrupt-input edges.** An out-of-range phase fraction (< 0 or > 1)
+   is now a decode *error* (`r.error`), not the previous silent clamp;
+   `from_element_masses` rejects any negative (or non-finite) constituent
+   kg with `None` even at positive total. Both red-first.
+7. **Measured residuals (actuals, from the test runs).** Pool merge
+   (Cu 1 kg @1500 K + Sn 0.5 kg @600 K): enthalpy relative residual
+   2.9e-16, elements exact to the same order. Freeze/thaw (pure Cu,
+   40 enthalpy steps 1500→1200 K and back): ΔT achieved 8.0e-10 K. These
+   replace the earlier bounds-only wording; the tests still assert the
+   looser 1e-9 / 1e-3 K bounds so a platform's rounding drift fails
+   visibly rather than silently.
+8. **future-improvements:** rows added for the mixed-row alloy interval /
+   bronze Sn% curve (S6), `Enthalpy::temperature`'s Newton overshoot
+   across the melting interval (pool-side bisection workaround), and the
+   species→row mapping for unresolvable constituents.
+
+Save-fixture shape is unchanged (v27 phase bytes identical; only the
+reader's gate literal moved), so no fixture renewed this round.
