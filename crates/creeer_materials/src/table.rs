@@ -1,6 +1,6 @@
 //! The table of engineering materials, from the packs' `materials/*.ron`.
 
-use crate::engineering::{Material, MaterialDef};
+use crate::engineering::{Kind, Material, MaterialDef};
 use creeer_data::Data;
 use creeer_data::merge::ron_list;
 
@@ -45,6 +45,7 @@ impl MaterialTable {
                 .map_err(|e| format!("{origin}: material {id}: {e}"))?;
             table.materials.push(material);
         }
+        table.check_bark()?;
         Ok(table)
     }
 
@@ -55,7 +56,33 @@ impl MaterialTable {
             let material = def.build().map_err(|e| format!("material {id}: {e}"))?;
             table.materials.push(material);
         }
+        table.check_bark()?;
         Ok(table)
+    }
+
+    /// Every stated bast id names a row in this table, and that row is a
+    /// Wood: checked over the complete table, so a pack typo is refused at
+    /// load instead of failing when a strip is laid.
+    fn check_bark(&self) -> Result<(), String> {
+        for m in &self.materials {
+            let Some(id) = &m.bark_material else { continue };
+            match self.get(id) {
+                None => {
+                    return Err(format!(
+                        "material {}: bark_material {id:?} names no material row",
+                        m.id
+                    ));
+                }
+                Some(bast) if bast.kind != Kind::Wood => {
+                    return Err(format!(
+                        "material {}: bark_material {id:?} is not a Wood row",
+                        m.id
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(())
     }
 
     /// The materials the game ships with.

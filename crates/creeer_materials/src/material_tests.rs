@@ -8,12 +8,14 @@ const C: f64 = 273.15;
 #[test]
 fn the_shipped_materials_load() {
     let table = MaterialTable::reference();
-    // 26: 16 (oak_green, hand, steel_hardened) plus the six G3.2 S0 rows
+    // 30: 26 plus the four G3 hand-work rows (pine_bast, birch_bast, oak_bast,
+    // tallow) pinned in the_hand_work_material_rows below. The 26 were: 16
+    // (oak_green, hand, steel_hardened) plus the six G3.2 S0 rows
     // (tin_white, bronze_sn10_cast, iron_bloom, charcoal, fired_clay,
     // slag_fayalite) pinned in the_g32_metal_rows below, and the four G3.2
     // steps 0-1 rows (charcoal_wood, clay_unfired, clay_fired, fireclay),
     // kept distinct from the S0 charcoal/fired_clay at merge (engineering.ron).
-    assert_eq!(table.all().len(), 26);
+    assert_eq!(table.all().len(), 30);
     for id in [
         "steel_s235",
         "aluminium_6061_t6",
@@ -182,6 +184,193 @@ fn bad_data_is_refused() {
             .contains("ultimate")
     );
     assert!(Curve::new(vec![(300.0, 1.0), (300.0, 2.0)]).is_err());
+}
+
+/// One flora species row, scanned from the text (`growth` is the
+/// (ring width, sapwood, bark) triple in m): the equality needs only the
+/// wood id and that triple, not the forms this crate does not model.
+fn flora_wood_and_bark(text: &str) -> Vec<(String, f64)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("wood: \"") {
+        let after = &rest[at + "wood: \"".len()..];
+        let wood = after[..after.find('"').expect("wood id closes")].to_owned();
+        let growth_at = after.find("growth: (").expect("growth stated");
+        let triple = &after[growth_at + "growth: (".len()..];
+        let triple = &triple[..triple.find(')').expect("growth closes")];
+        let bark: f64 = triple
+            .split_whitespace()
+            .last()
+            .expect("bark stated")
+            .parse()
+            .expect("bark is a number");
+        out.push((wood, bark));
+        rest = after;
+    }
+    out
+}
+
+/// G3 hand-work packs (research `g3-hand-lumber.md` L0): each green wood's
+/// law states the flora thickness, a positive separation energy and its
+/// bast id. Thickness is a surface layer: at most 50 mm, below the
+/// smallest flora stem radius (birch dbh 140 mm).
+#[test]
+fn bark_law_matches_the_flora_rows() {
+    let table = MaterialTable::reference();
+    let flora = flora_wood_and_bark(include_str!("../../../data/flora/trees.ron"));
+    assert_eq!(flora.len(), 4, "spruce, pine, birch, oak");
+    for (wood, flora_bark) in &flora {
+        let m = table
+            .get(wood)
+            .unwrap_or_else(|| panic!("{wood}: wood row missing"));
+        let thickness = m
+            .law
+            .bark_thickness
+            .unwrap_or_else(|| panic!("{wood}: no bark thickness in its law"));
+        let separation = m.law.bark_separation.expect("separation stated");
+        assert!(
+            (thickness - flora_bark).abs() < 1e-12
+                && (0.0..=0.05).contains(&thickness)
+                && separation > 0.0
+                && separation <= 1000.0,
+            "{wood}: bark {thickness} m (flora {flora_bark} m), separation {separation} J/m^2"
+        );
+        let bast_id = m.bark_material.as_deref().expect("bast id stated");
+        let bast = table
+            .get(bast_id)
+            .unwrap_or_else(|| panic!("{wood}: bast {bast_id} missing"));
+        assert_eq!(bast.kind, Kind::Wood, "{wood}: bast is not a wood row");
+    }
+    // A sawn timber and a bast strip itself carry no bark law.
+    for id in ["spruce_c24", "spruce_bast"] {
+        let m = table.get(id).expect(id);
+        assert!(
+            m.law.bark_thickness.is_none() && m.law.bark_separation.is_none(),
+            "{id}: bark stated"
+        );
+        assert!(m.bark_material.is_none(), "{id}: bast id stated");
+    }
+}
+
+/// The bark ranges refuse unit slips and half-stated bark: a thickness of
+/// metres, a zero separation, or a separation with no thickness.
+#[test]
+fn bark_range_checks_refuse_bad_rows() {
+    let good = include_str!("../../../data/materials/engineering.ron");
+    for (from, to) in [
+        (
+            "bark_thickness: Some(\"8 mm\")",
+            "bark_thickness: Some(\"8 m\")",
+        ),
+        (
+            "bark_separation: Some(\"4 J/m^2\")",
+            "bark_separation: Some(\"0 J/m^2\")",
+        ),
+        ("bark_thickness: Some(\"8 mm\"), ", ""),
+    ] {
+        let bad = good.replacen(from, to, 1);
+        assert!(
+            MaterialTable::parse(&bad).unwrap_err().contains("bark"),
+            "{from} accepted"
+        );
+    }
+}
+
+/// A stated bast id must name a row that exists and is a Wood: a typo
+/// (`pine_bbark`) or a non-wood row (`tallow`) is refused at load, naming
+/// the wood and the bad id, never left dangling to peel time.
+#[test]
+fn bark_material_must_name_a_wood_row() {
+    let good = include_str!("../../../data/materials/engineering.ron");
+    for (wood, from, to) in [
+        ("pine_green", "pine_bast", "pine_bbark"),
+        ("birch_green", "birch_bast", "tallow"),
+    ] {
+        let bad = good.replacen(
+            &format!("bark_material: Some(\"{from}\")"),
+            &format!("bark_material: Some(\"{to}\")"),
+            1,
+        );
+        let err = MaterialTable::parse(&bad).unwrap_err();
+        assert!(err.contains(wood) && err.contains(to), "{wood}/{to}: {err}");
+    }
+}
+
+/// LAWS law 2 pattern: an invented wood (the shipped spruce row renamed,
+/// bark values changed, its bast renamed with it) parsed as a whole table.
+#[test]
+fn an_invented_wood_carries_its_own_bark_law() {
+    let good = include_str!("../../../data/materials/engineering.ron");
+    let mut invented = good.to_owned();
+    for (from, to) in [
+        ("id: \"spruce_green\"", "id: \"testwood_green\""),
+        ("id: \"spruce_bast\"", "id: \"testwood_bast\""),
+        (
+            "bark_thickness: Some(\"8 mm\")",
+            "bark_thickness: Some(\"11 mm\")",
+        ),
+        (
+            "bark_separation: Some(\"4 J/m^2\")",
+            "bark_separation: Some(\"7 J/m^2\")",
+        ),
+        (
+            "bark_material: Some(\"spruce_bast\")",
+            "bark_material: Some(\"testwood_bast\")",
+        ),
+    ] {
+        invented = invented.replacen(from, to, 1);
+    }
+    let table = MaterialTable::parse(&invented).expect("invented wood table parses");
+    let m = table.get("testwood_green").expect("invented wood present");
+    assert_eq!(m.law.bark_thickness, Some(0.011));
+    assert_eq!(m.law.bark_separation, Some(7.0));
+    assert_eq!(m.bark_material.as_deref(), Some("testwood_bast"));
+}
+
+/// The G3 hand-work rows (research L0/S0): the species bast strips and
+/// tallow (910 kg/m^3, melting 40-50 °C), estimates flagged in-row.
+#[test]
+fn the_hand_work_material_rows() {
+    let table = MaterialTable::reference();
+    for (id, rho) in [
+        ("pine_bast", 600.0),
+        ("birch_bast", 620.0),
+        ("oak_bast", 700.0),
+    ] {
+        let m = table.get(id).unwrap_or_else(|| panic!("{id} missing"));
+        assert!((m.density - rho).abs() < 1e-9, "{id}: density");
+        assert_eq!(m.kind, Kind::Wood, "{id}");
+        assert!(!m.sources.is_empty(), "{id} cites no source");
+    }
+    let tallow = table.get("tallow").expect("tallow missing");
+    assert!((tallow.density - 910.0).abs() < 1e-9, "tallow density");
+    let melt = tallow.melting.expect("tallow melts");
+    assert!((melt.solidus - (40.0 + C)).abs() < 1e-9, "tallow solidus");
+    assert!((melt.liquidus - (50.0 + C)).abs() < 1e-9, "tallow liquidus");
+    assert!(!tallow.sources.is_empty(), "tallow cites no source");
+}
+
+/// Greased wood runs at the tallow film's 0.12 (S0 band 0.10-0.18); every
+/// new hand-work material carries its self pair.
+#[test]
+fn greased_pairs_read_the_tallow_band() {
+    let friction =
+        crate::FrictionTable::parse(include_str!("../../../data/friction.ron")).expect("pairs");
+    for wood in [
+        "spruce_green",
+        "pine_green",
+        "birch_green",
+        "oak_green",
+        "spruce_c24",
+    ] {
+        let mu = friction
+            .pair(wood, "tallow")
+            .unwrap_or_else(|| panic!("{wood}/tallow pair missing"));
+        assert!((mu - 0.12).abs() < 1e-12, "{wood}/tallow {mu}");
+    }
+    for id in ["pine_bast", "birch_bast", "oak_bast", "tallow"] {
+        assert!(friction.self_mu(id).is_some(), "{id} has no self pair");
+    }
 }
 
 #[test]

@@ -119,6 +119,10 @@ pub struct Material {
     /// Its one material law (ARCHITECTURE §1.2): the row's `law` block with its
     /// density and room-temperature curves folded in.
     pub law: MatterLaw,
+    /// A bark-bearing wood's inner-bark (bast) material id, as its peeled
+    /// bark is laid; `None` where the law states no bark (sawn timber,
+    /// non-woods). Identity lives on the row, the bark numbers in the law.
+    pub bark_material: Option<String>,
 }
 
 /// A material's strength properties at one temperature, as the structure solver takes them.
@@ -211,6 +215,9 @@ pub(crate) struct MaterialDef {
     reaction: Option<ReactionDef>,
     #[serde(default)]
     refractory: Option<RefractoryDef>,
+    /// A bark-bearing wood's bast material id (see `Material::bark_material`).
+    #[serde(default)]
+    bark_material: Option<String>,
     sources: String,
     /// The row's damage/cutting/contact law (required: every material has one).
     law: LawDef,
@@ -311,6 +318,7 @@ impl MaterialDef {
             kind: self.kind,
             sources: self.sources,
             law,
+            bark_material: self.bark_material,
         };
         check(&m)?;
         Ok(m)
@@ -367,6 +375,16 @@ fn check(m: &Material) -> Result<(), String> {
     m.law
         .check()
         .map_err(|e| format!("material {}: {e}", m.id))?;
+    // Bark joins up: the law's bark pair and this row's bast id are stated
+    // together or not at all, and a stated id is not empty.
+    let bark_joined = m.law.bark_thickness.is_some() == m.bark_material.is_some()
+        && m.bark_material.as_deref().is_none_or(|id| !id.is_empty());
+    if !bark_joined {
+        return Err(format!(
+            "material {}: bark thickness/separation in the law and a bast material id on the row, together or not at all",
+            m.id
+        ));
+    }
     if let Some(reaction) = &m.reaction {
         reaction
             .check(m.refractory.map(|r| r.service_limit))

@@ -18,6 +18,22 @@
     (a: "ice", b: "ice", mu: 0.05),
     (a: "granite", b: "granite", mu: 0.7),
     (a: "spruce_bast", b: "spruce_bast", mu: 0.5),
+    // Species bast against itself (G3 hand-work packs): rough fresh inner
+    // bark, in spruce bast's band.
+    (a: "pine_bast", b: "pine_bast", mu: 0.5),
+    (a: "birch_bast", b: "birch_bast", mu: 0.5),
+    (a: "oak_bast", b: "oak_bast", mu: 0.5),
+    // Rendered tallow against itself (a fat film on fat): the greasy band.
+    (a: "tallow", b: "tallow", mu: 0.15),
+    // Wood on a tallow film (G3 hand-work packs): a journal or mesh cheek
+    // sliding on the rubbed film body between them reads this pair at each
+    // wood/film face. Greased wood/wood runs 0.10-0.18 (research
+    // g3-shafts-and-gears §1.5); 0.12 is the band's middle, an estimate.
+    (a: "spruce_green", b: "tallow", mu: 0.12),
+    (a: "pine_green", b: "tallow", mu: 0.12),
+    (a: "birch_green", b: "tallow", mu: 0.12),
+    (a: "oak_green", b: "tallow", mu: 0.12),
+    (a: "spruce_c24", b: "tallow", mu: 0.12),
     // Skin on skin/wood order (a bare hand's edge friction; estimate).
     (a: "hand", b: "hand", mu: 0.5),
     // Woods against themselves: wood on wood runs 0.3-0.5 dry (less green/wet).
