@@ -1,12 +1,10 @@
-//! Single fuel-lump chemistry (G3.2 step 2, research 5.2 rates 1-3, 5): one
-//! lump dries, pyrolyses and oxidises against an explicit environment, ledgers
-//! closing every step. No enclosure/gas lump/tick wiring here (steps 3+): the
-//! caller states bath, conductance, imposed power, oxygen and film. Temperature
-//! is matter state (LAWS 7): sensible enthalpy collapsed to one node as
-//! `heat_state::Lump` collapses a thin solid; syncs back through [`SolidHeat`].
-//! Units: kg, J, K, s, mol/m3 oxygen. Material data from the passed reaction
-//! row (LAWS 2); code constants are universal chemistry (labelled) plus two
-//! fitted pyrolysis process constants (the row has no Arrhenius pair for it).
+//! Single fuel-lump chemistry (G3.2 step 2, research 5.2 rates 1-3, 5): one lump
+//! dries, pyrolyses and oxidises against an explicit environment, ledgers closing
+//! every step. No enclosure/gas lump/tick wiring here (steps 3+). Temperature is
+//! matter state (LAWS 7) on the row's enthalpy curve, one node as `heat_state::Lump`;
+//! syncs back through [`SolidHeat`]. Units kg, J, K, s, mol/m3. Material data from
+//! the passed row (LAWS 2); code constants are universal chemistry (labelled) plus
+//! two fitted pyrolysis process constants (rows carry no Arrhenius pair for it).
 
 use crate::heat_state::SolidHeat;
 use crate::solid::SolidBody;
@@ -207,9 +205,6 @@ pub struct FuelLump {
     /// Equivalent outer radius (m) of the char particle (geometry input:
     /// step 3 derives it from the solid's cells; here it is stated).
     radius_m: f64,
-    /// Carbon molar density of the particle (mol/m3), set from the born
-    /// char inventory and radius; 0 until char exists to define it.
-    molar_density: f64,
     enthalpy: Arc<Enthalpy>,
 }
 
@@ -258,11 +253,6 @@ impl FuelLump {
         let temp_k = heat.enthalpy_mean_k(material);
         let enthalpy = Arc::new(Enthalpy::new(&material.specific_heat, material.melting));
         let heat_j = mass_kg * enthalpy.at(temp_k);
-        let molar_density = if char > 0.0 {
-            (char / carbon_molar_kg()) / sphere_volume(radius_m)
-        } else {
-            0.0
-        };
         Self {
             virgin_kg: virgin,
             water_kg: water,
@@ -276,7 +266,6 @@ impl FuelLump {
             pyro_oxidised_kg: 0.0,
             char_ref_kg: char,
             radius_m,
-            molar_density,
             enthalpy,
         }
     }
@@ -360,16 +349,37 @@ impl FuelLump {
         solid.heat = self.heat_state();
     }
 
+    /// Carbon molar density of the char particle (mol/m3) *now*: the char
+    /// inventory (`char_ref_kg`) over the particle volume, computed per call
+    /// and never frozen at first formation (fix round 1; a born-char lump's
+    /// inventory is constant under oxidation, so its density is unchanged).
+    fn molar_density_now(&self) -> f64 {
+        if self.char_ref_kg > 0.0 {
+            (self.char_ref_kg / carbon_molar_kg()) / sphere_volume(self.radius_m)
+        } else {
+            0.0
+        }
+    }
+
     /// The shrinking-core particle of this lump's char under `reaction` at
     /// `temp_k` with gas film `film_m_s`: surface velocity from the row's
     /// Arrhenius triple, product-layer diffusivity the row's ash value,
-    /// one mole of carbon per mole of oxygen (b = 1). The adapter over
+    /// one mole of carbon per mole of oxygen (b = 1), molar density as
+    /// [`molar_density_now`](Self::molar_density_now). The adapter over
     /// `creeer_chem::shrinking::Particle` (sim-side; chem is reused, not
     /// edited).
+    ///
+    /// # Panics
+    /// If the lump has no char inventory: a zero-density particle would convert
+    /// to 1.0 from nothing in chem's closed form, so the adapter refuses.
     pub fn oxidation_particle(&self, reaction: &Reaction, temp_k: f64, film_m_s: f64) -> Particle {
+        assert!(
+            self.char_ref_kg > 0.0,
+            "no char to oxidise: oxidation_particle needs a char inventory"
+        );
         Particle {
             radius: self.radius_m,
-            density: self.molar_density,
+            density: self.molar_density_now(),
             b: 1.0,
             film: film_m_s,
             diffusivity: reaction.ash_diffusivity,
@@ -382,13 +392,6 @@ impl FuelLump {
         if mass > 0.0 {
             let specific = self.heat_j / mass;
             self.temp_k = self.enthalpy.temperature(specific, self.temp_k);
-        }
-    }
-
-    fn ensure_molar_density(&mut self) {
-        if self.molar_density <= 0.0 && self.char_ref_kg > 0.0 {
-            self.molar_density =
-                (self.char_ref_kg / carbon_molar_kg()) / sphere_volume(self.radius_m);
         }
     }
 }

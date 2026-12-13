@@ -139,7 +139,6 @@ impl FuelLump {
         // lump depletes it), so the solid loses only the carbon's mass.
         let t2 = self.temp_k;
         if self.char_kg > 0.0 && env.oxygen_conc_mol_m3 > 0.0 {
-            self.ensure_molar_density();
             let particle = self.oxidation_particle(reaction, t2, env.film_m_s);
             let x = self.char_conversion();
             let dx = (shrinking_rate(&particle, x, env.oxygen_conc_mol_m3) * dt).min(1.0 - x);

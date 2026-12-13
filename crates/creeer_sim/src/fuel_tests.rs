@@ -13,37 +13,37 @@ use creeer_materials::species::R;
 const AMBIENT: f64 = 293.15;
 const BATH_500C: f64 = 500.0 + 273.15;
 
-fn mat(id: &str) -> creeer_materials::Material {
+pub(crate) fn mat(id: &str) -> creeer_materials::Material {
     MaterialTable::reference()
         .get(id)
         .expect("shipped row")
         .clone()
 }
 
-fn lump(mass: f64, heat: &SolidHeat, material: &creeer_materials::Material) -> FuelLump {
+pub(crate) fn lump(mass: f64, heat: &SolidHeat, material: &creeer_materials::Material) -> FuelLump {
     FuelLump::new(mass, heat, material, equiv_radius(mass, material.density))
 }
 
 #[derive(Default)]
-struct Totals {
-    water: f64,
-    latent: f64,
-    dry_pyrolysed: f64,
-    vol_c: f64,
-    vol_h: f64,
-    vol_o: f64,
-    vol_n: f64,
-    co2: f64,
-    oxygen: f64,
-    carbon_oxidised: f64,
-    pyro_heat: f64,
-    ox_heat: f64,
-    external: f64,
-    departing: f64,
+pub(crate) struct Totals {
+    pub(crate) water: f64,
+    pub(crate) latent: f64,
+    pub(crate) dry_pyrolysed: f64,
+    pub(crate) vol_c: f64,
+    pub(crate) vol_h: f64,
+    pub(crate) vol_o: f64,
+    pub(crate) vol_n: f64,
+    pub(crate) co2: f64,
+    pub(crate) oxygen: f64,
+    pub(crate) carbon_oxidised: f64,
+    pub(crate) pyro_heat: f64,
+    pub(crate) ox_heat: f64,
+    pub(crate) external: f64,
+    pub(crate) departing: f64,
 }
 
 impl Totals {
-    fn add(&mut self, o: &StepOutput) {
+    pub(crate) fn add(&mut self, o: &StepOutput) {
         self.water += o.water_kg;
         self.latent += o.latent_heat_j;
         self.dry_pyrolysed += o.dry_pyrolysed_kg;
@@ -62,7 +62,7 @@ impl Totals {
 
     /// The step ledger of `StepOutput`: dH = external + reaction heats
     /// - latent - departing sensible, against the lump's own enthalpy.
-    fn energy_imbalance(&self, lump: &FuelLump, h_initial: f64) -> f64 {
+    pub(crate) fn energy_imbalance(&self, lump: &FuelLump, h_initial: f64) -> f64 {
         let booked = self.external + self.pyro_heat + self.ox_heat - self.latent - self.departing;
         let actual = lump.sensible_joules() - h_initial;
         (actual - booked).abs() / actual.abs().max(1.0)
