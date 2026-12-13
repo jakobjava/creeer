@@ -76,7 +76,10 @@ fn deferred_ticks_keep_their_durations() {
     let debt = deferred_behind(&to_each, 10, after);
     let (owed, owed_after, _) = frame_ticks(debt, 0.0);
     let want: f64 = to_each[10..].iter().sum::<f64>() + after;
-    assert!(owed.iter().all(|t| *t > 0.0), "owed entries positive: {owed:?}");
+    assert!(
+        owed.iter().all(|t| *t > 0.0),
+        "owed entries positive: {owed:?}"
+    );
     assert!(
         (owed.iter().sum::<f64>() + owed_after - want).abs() < 1e-12,
         "conserved: {} vs {want}",

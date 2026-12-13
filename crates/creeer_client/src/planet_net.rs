@@ -142,7 +142,6 @@ impl PlanetSession {
         }
         self.disconnected.is_some()
     }
-    /// Client ticks due in `dt` (s): catch-up defers (m1); gone = nothing steps (M1).
     pub fn update(&mut self, dt: f64, (walk, jump, thrust): (DVec3, bool, DVec3)) {
         if self.note_disconnect() {
             return;
@@ -168,10 +167,8 @@ impl PlanetSession {
         }
         self.behind = behind;
     }
-
-    /// Asks the world for something (nothing, once the connection is gone).
     pub fn command(&mut self, command: Command) {
-        if self.disconnected.is_none() {
+        if !self.note_disconnect() {
             self.connection.command(command);
         }
     }
@@ -375,14 +372,18 @@ fn fallen_bones(id: EntityId, pelvis: (DVec3, DQuat), c: &Connection) -> Option<
     let at: Option<Vec<(DVec3, DQuat)>> = at.into_iter().collect();
     Some(bones::fallen_bones(&at?))
 }
-
-/// Ticks due in `dt` given `behind`: to each, after, towards next; deferred ticks due at once (m1).
 fn frame_ticks(behind: f64, dt: f64) -> (Vec<f64>, f64, f64) {
     let tick = 1.0 / f64::from(TICK_RATE);
     let mut left = dt.clamp(0.0, 0.25);
     let mut behind = behind.clamp(0.0, 0.25);
     let mut to_each = Vec::new();
-    // (A tick due within rounding of the frame's end is due.)
+    // Owed ticks first, at full length (round 1/item 2: a deferred tick runs
+    // its real duration, never zero); then the partial-tick loop as before.
+    while behind >= tick {
+        to_each.push(tick);
+        behind -= tick;
+    }
+    behind = if behind < 1e-12 { 0.0 } else { behind };
     while behind + left >= tick - 1e-12 {
         let to = (tick - behind).clamp(0.0, left);
         to_each.push(to);
@@ -394,7 +395,6 @@ fn frame_ticks(behind: f64, dt: f64) -> (Vec<f64>, f64, f64) {
 fn deferred_behind(to_each: &[f64], executed: usize, after: f64) -> f64 {
     (to_each[executed..].iter().sum::<f64>() + after).min(0.25)
 }
-
 #[cfg(test)]
 #[path = "planet_net_tests.rs"]
 mod frame_tests;

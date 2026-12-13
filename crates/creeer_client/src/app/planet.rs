@@ -138,9 +138,9 @@ impl Running {
             {
                 planet.use_tool(&self.camera);
             }
-            for cmd in planet.mech.queue.drain(..) {
+            drain_mech_queue(&mut planet.mech.queue, |cmd| {
                 planet.session.command(cmd);
-            }
+            });
             planet.holding.update_with_draft(
                 &self.camera,
                 &mut planet.session.connection,
@@ -162,6 +162,12 @@ impl Running {
             planet
                 .draft
                 .update(&self.camera, &planet.session.connection);
+            // Round 1/item 1: the fly branch drains too — a crank stop queued
+            // by the walk->fly toggle (or focus loss) reaches the server now,
+            // not when walking resumes.
+            drain_mech_queue(&mut planet.mech.queue, |cmd| {
+                planet.session.command(cmd);
+            });
             planet.session.update(dt, (DVec3::ZERO, false, DVec3::ZERO));
             planet.constrain_camera(&mut self.camera);
         }
@@ -339,5 +345,17 @@ impl Running {
             }
         }
         self.menu_asked(asked);
+    }
+}
+
+/// Sends everything the mech queue holds, in order, through `send` (round
+/// 1/item 1: the ONE drain both the walking and fly branches call, so a
+/// crank stop queued by a toggle reaches the server in the first fly frame).
+pub(super) fn drain_mech_queue(
+    queue: &mut Vec<creeer_net::message::Command>,
+    mut send: impl FnMut(creeer_net::message::Command),
+) {
+    for cmd in queue.drain(..) {
+        send(cmd);
     }
 }
