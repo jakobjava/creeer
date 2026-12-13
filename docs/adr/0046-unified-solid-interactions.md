@@ -414,3 +414,76 @@ element: after one 100 J blow on the 1 m board element the FEA mass fell
 along-grain split's strips share one FEA element (union section), and fragment cells
 freed by a cut stay in the part solid. Both rows are in
 `docs/future-improvements.md`.
+
+## Addendum: bark in the law, species bast and tallow, hand-tool recipes (2026-12-13, `g3-packs-hand-tools`)
+
+Task: `docs/plans/g3-trees-later.md` §3 `g3-packs-hand-tools` (data only, no
+behaviour change; sources `docs/research/g3-hand-lumber.md` L0 and
+`g3-shafts-and-gears.md` S0). This addendum records the data decisions the
+later sizing tasks (`g3-peel-species`, `g3-saw-angle`, `g3-hand-work`) build on.
+
+**Prior work.** Bark thickness per species was already in the flora tables
+(`data/flora/trees.ron` `growth` triple: spruce 8 mm, pine 18 mm, birch 6 mm,
+oak 20 mm) but sizing read none of it (fixed 4 mm peel). The research bands:
+fresh slipping cambium separation 1–20 J/m² (estimate, hand-lumber §1.1),
+greased wood-on-wood μ 0.10–0.18 and journal practice (shafts §1.5), tool
+dimensions from craft sources (§1.1–1.5 of both research docs). Bast fibre
+strengths follow `spruce_bast`'s existing estimate band (G1.6d).
+
+**Decision.**
+- `MatterLaw` gains `bark_thickness` (m) and `bark_separation` (J/m²); the
+  four green woods state both plus a row-level `bark_material` id on the
+  `Material` row (identity on the row, numbers in the law — a law stays
+  `Copy`). Thickness equals the flora row's bark (held equal by test:
+  moving the number out of the flora would touch the tree-drawing code,
+  outside this task's files, for no gain while the test holds one number
+  checked twice). Separation: spruce 4, pine 6, birch 3, oak 12 J/m² —
+  estimates inside the slipping band, ordered by how readily each bark
+  slips (birch sheets easiest, thick oak bark last). Validator: thickness
+  in (0, 50 mm] (below the smallest flora stem radius, birch dbh 140 mm, so
+  a unit slip cannot pose as bark), separation in (0, 1000] J/m² (admits
+  frozen bark, refuses mis-scaling), pair + bast id stated together.
+- New materials `pine_bast` (600 kg/m³), `birch_bast` (620), `oak_bast`
+  (700) beside `spruce_bast`, strengths flagged estimates in their sources;
+  and `tallow` (rendered beef tallow: 910 kg/m³, melting 40–50 °C, kind
+  Ice for want of a fat kind — the kind drives no behaviour). Friction:
+  bast self-pairs 0.5; wood-on-tallow-film pairs 0.12 for the four green
+  woods and spruce C24; tallow self 0.15. Tallow is a material body to be
+  rubbed on (later tasks), never a flag.
+- Tool recipes appended in `data/tools.ron` (indices 0–3 unchanged):
+  `broad_axe` (edge 28°, 0.21 m), `maul`, `froe` (edge 0.25 m),
+  `scaling_wedge`, `glut`, `bark_spud` (blunt face, tip radius 20 mm),
+  `drawknife` (22°, 0.25 m), `spokeshave` (28°, 0.055 m), `adze` (35°,
+  0.09 m), `frame_saw` (kerf 2.8 mm, pitch 6 mm, blade 0.9 m), `pit_saw`
+  (3.2 mm, 7 mm, 1.5 m), `crosscut_saw` (2.5 mm, 4 mm, 1.2 m). Each row's
+  carry/gyration is its built item's (rod haft + head block) balance, as
+  the bow saw's row already records actuals. `model` names the nearest
+  catalogue tool: held tools draw as their made parts (W3-4), so the model
+  entry is the validator's datum until art entries exist.
+
+**Measured and rejected.**
+
+| Proposal | Verdict | Measurement / reason |
+|---|---|---|
+| Bast id as a field of `MatterLaw` | Rejected | A `String` field ends `Copy`; compile failed at two solids test sites outside this task's files (`bonds_tests.rs:264`, `bonds_tests2.rs:40`). The id moved to the `Material` row; laws stay `Copy`. |
+| Move bark thickness out of `flora/trees.ron` into the law only | Rejected for now | The flora value also draws end-grain rings (sim tree code, outside scope). Equality is held by `bark_law_matches_the_flora_rows` instead — one number, checked twice. |
+| Brace + auger/spoon bits and calipers as recipes now | Deferred | `Recipe` (`crates/creeer_sim/src/tools.rs`, outside scope) has no auger field and builds one haft + one head; a bore bit needs `WorkingEnd::Auger` at spawn and calipers need a hinged two-leg assembly (`g3-shaft-measure`). Rows would lie about their working ends. |
+| New tool models (`.glb`) for the new rows | Rejected | Art authoring is outside this data task; W3-4 draws held tools as parts. Placeholder model names recorded in `tools.ron`. |
+
+**Evidence.** `cargo test -p creeer_materials --release`: 28 passed,
+including the five new bark/tallow tests (flora equality, range refusals,
+invented-wood law, hand-work rows, greased pairs) and the material count
+26 → 30. `cargo test -p creeer_sim --release tools::`: 4 passed — all 16
+recipes build items at exact row mass, carry/gyration inside the harness
+bands (3 cm / 5 %, teeth 13 %), and every row's working end (edge angle,
+length, tip; teeth kerf/pitch/length; blunt face diameter) matches its row.
+`cargo test -p creeer_server --release a_player_takes_a_tool_in_hand_and_is_seen_with_it`:
+passed (index 16 refused, 0–15 valid).
+
+**Limits / deferred (proposed for `docs/future-improvements.md` at merge).**
+Brace, auger bits (Ø10/16/25) and spoon bit recipes wait on a `Recipe`
+auger field; calipers wait on the hinged-assembly item work. Tool model
+entries/art for the twelve new rows. Bark separation is the fresh-slipping
+value only (no season/frozen factor in data). Bast and tallow strengths
+are flagged estimates pending tests. Two-grip tools (drawknife, pit and
+crosscut saws) are modelled hafted until hand-work holding lands.
