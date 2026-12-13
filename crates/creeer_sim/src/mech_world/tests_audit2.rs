@@ -177,7 +177,9 @@ fn gear_chain(n: usize) -> (MechWorld, MechId) {
         .unwrap();
     let mut c = ctx(1.0 / 60.0);
     c.cranks.push((crank, 1.0));
-    for _ in 0..120 {
+    // Spin up and settle: during spin-up the active set keeps flipping grips
+    // (and refactorising); the budget cases below measure the settled machine.
+    for _ in 0..360 {
         mw.step(&c, |_, _| None::<HostPose>);
     }
     (mw, crank)
@@ -197,7 +199,11 @@ fn large_island_rebuild_stays_in_tick_budget() {
     c.cranks.push((crank, 1.0));
     mw.step(&c, |_, _| None::<HostPose>);
     let mut samples = Vec::new();
-    for k in 0..3 {
+    // Five mounts: a mount tick that coincides with a grip-flip refactor of
+    // the big island pays case (b)'s cost, not the mount's — the builds
+    // assert below pins the mount's own cost deterministically, and the
+    // timing assert takes the best tick (the mount without a flip).
+    for k in 0..5 {
         mw.mount_axle(
             MountHost::World,
             DVec3::new(500.0 + 50.0 * k as f64, 500.0, 0.0),
@@ -205,12 +211,19 @@ fn large_island_rebuild_stays_in_tick_budget() {
             0.04,
             0.8,
         );
+        let builds_before = mw.island_builds;
         let started = Instant::now();
         mw.step(&c, |_, _| None::<HostPose>);
         samples.push(started.elapsed().as_secs_f64() * 1e3);
+        assert!(
+            mw.island_builds - builds_before <= 1,
+            "M3 (a): unrelated mount built {} islands (want ≤1: only its own, \
+             the 200-axle island reused)",
+            mw.island_builds - builds_before
+        );
     }
     let best_a = samples.iter().copied().reduce(f64::min).unwrap();
-    eprintln!("M3 (a) unrelated-mount step ms over 200-axle island: {samples:?}");
+    eprintln!("M3 (a) unrelated-mount step ms over 200-axle island: {samples:?} builds-delta≤1 each");
     assert!(
         best_a < 5.0,
         "M3 (a): unrelated mount step took {best_a:.2} ms (samples {samples:?}), budget 5 ms"

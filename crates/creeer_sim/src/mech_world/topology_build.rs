@@ -281,6 +281,10 @@ pub(super) fn build_island(
             (id, (p.world_pos, p.world_axis))
         })
         .collect();
+    let inertia: BTreeMap<MechId, f64> = comp
+        .iter()
+        .map(|&id| (id, inertia.get(&id).copied().unwrap_or(0.0)))
+        .collect();
     Island {
         drivetrain: dt,
         axle_node,
@@ -291,5 +295,6 @@ pub(super) fn build_island(
         host,
         elem_keys,
         stamp,
+        inertia,
     }
 }

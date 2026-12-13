@@ -73,6 +73,10 @@ pub(super) struct Island {
     /// to its mates (or, for a lone axle, anywhere at all) changes these and forces a
     /// rebuild, so belts/gears follow the hosts instead of poses at some past edit (#3).
     pub(super) stamp: BTreeMap<MechId, (DVec3, DVec3)>,
+    /// Per-axle inertia baked into the drivetrain nodes at build. Reuse after
+    /// an edit requires it unchanged: attaching a part to an axle changes its
+    /// inertia without changing any element key (audit M3).
+    pub(super) inertia: BTreeMap<MechId, f64>,
 }
 
 /// Whether any member axle's pose has drifted from the island's rebuild stamp by more
@@ -144,7 +148,6 @@ pub(super) fn rebuild_islands(
     belts: &BTreeMap<u32, BeltLink>,
     old: Vec<Island>,
     pending: &[ElemState],
-    reuse_unchanged: bool,
 ) -> (Vec<Island>, usize) {
     // Previous islands by their (sorted) axle set, for reuse below: a
     // component whose axles, elements and poses are unchanged keeps its
@@ -203,16 +206,23 @@ pub(super) fn rebuild_islands(
             }
         }
         comp.sort_unstable();
-        // Reuse the previous island when this rebuild was triggered only by
-        // a moved host (never by an edit, and never with restored state
-        // pending) and this component's axles, elements and poses are
-        // unchanged: the drivetrain inside is already the rebuilt one,
-        // state and speeds included. Anything else builds fresh, carrying
-        // twist/grip state over by key as before (REVIEW-2 #4).
-        let reused = (reuse_unchanged
-            && pending.is_empty()
+        // Reuse the previous island whenever this component's axles,
+        // elements, poses and baked inertia are unchanged — including on an
+        // edit-triggered rebuild (audit M3): an edit elsewhere (mounting an
+        // unrelated axle) must not refactor every island in the world. The
+        // drivetrain inside is already the rebuilt one, state and speeds
+        // included. Anything else builds fresh, carrying twist/grip state
+        // over by key as before (REVIEW-2 #4). Restored state pending always
+        // builds fresh so it lands by key.
+        let comp_inertia: BTreeMap<MechId, f64> = comp
+            .iter()
+            .map(|&id| (id, inertia.get(&id).copied().unwrap_or(0.0)))
+            .collect();
+        let reused = (pending.is_empty()
             && by_axles.get(&comp).is_some_and(|prev| {
-                !poses_stale(prev, parts) && prev.elem_keys == elem_keys_for(&comp, &edges)
+                !poses_stale(prev, parts)
+                    && prev.inertia == comp_inertia
+                    && prev.elem_keys == elem_keys_for(&comp, &edges)
             }))
         .then(|| by_axles.remove(&comp).expect("checked present"));
         match reused {

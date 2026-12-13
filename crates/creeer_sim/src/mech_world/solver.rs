@@ -64,22 +64,16 @@ impl MechWorld {
         self.update_world_poses(&host_pose);
         // Hosts that moved since the rebuild (toppled, carried, slid into mesh) change
         // the island's geometry: rediscover it this tick, twist/grip carried over.
-        // A rebuild triggered only by motion reuses every island whose axles,
-        // elements and poses are unchanged (REVIEW-2 #4); an edit-triggered
-        // rebuild (mount/attach/link/remove/restore set `dirty`) builds fresh.
-        let edit_dirty = self.dirty;
-        if !edit_dirty && self.islands.iter().any(|i| poses_stale(i, &self.parts)) {
+        // Rebuilds — motion- or edit-triggered — reuse every island whose
+        // axles, elements, poses and inertia are unchanged (REVIEW-2 #4,
+        // audit M3); only the affected component(s) build fresh.
+        if !self.dirty && self.islands.iter().any(|i| poses_stale(i, &self.parts)) {
             self.dirty = true;
         }
         if self.dirty {
             let old = std::mem::take(&mut self.islands);
-            let (islands, _built) = rebuild_islands(
-                &self.parts,
-                &self.belts,
-                old,
-                &self.pending_elem,
-                !edit_dirty,
-            );
+            let (islands, _built) =
+                rebuild_islands(&self.parts, &self.belts, old, &self.pending_elem);
             self.islands = islands;
             #[cfg(test)]
             {
