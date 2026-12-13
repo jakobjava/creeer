@@ -248,3 +248,122 @@ fn notch_vol(radius: f64, depth: f64) -> f64 {
     creeer_math::det::tan(std::f64::consts::FRAC_PI_4)
         * (2.0 / 3.0 * chord * chord * chord - a * segment)
 }
+
+#[test]
+fn an_aim_on_drawn_branch_wood_reaches_the_branch() {
+    // The server aim fallback judges any compound piece (root stem with its
+    // compound-centre offset, or any branch piece in its own local frame)
+    // against its true solid surface, even when merged hulls stand away from
+    // that point — and still refuses points off every piece.
+    let (mut w, ada, t, tree, _east) = axehand();
+    let root = down_directly(&mut w, &t, &tree);
+    wait(&mut w, ada, 360);
+    let mut axe = w.carried(ada).expect("the axe in hand");
+    let (branch, at_local) = w
+        .solids
+        .bonds
+        .iter()
+        .filter_map(|bond| {
+            let solid = w.solids.bodies.get(&bond.branch)?;
+            let mid = solid.pith[solid.pith.len() / 2];
+            let (pos, turn) = w.piece_world_pose(bond.branch)?;
+            let world = pos + turn * mid;
+            let height = (world - w.ground_under(world)).dot(world.normalize());
+            Some((bond.branch, mid, height))
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(b, p, _)| (b, p))
+        .expect("a reachable bonded branch");
+    let (bpos, bturn) = w.piece_world_pose(branch).expect("branch pose");
+    let axis_pt = bpos + bturn * at_local;
+    let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let prefer = (me - axis_pt)
+        .reject_from(axis_pt.normalize())
+        .normalize_or(DVec3::X);
+    super::trees_tests_d::stage_at(&mut w, ada, &mut axe, branch, at_local, prefer);
+    let (bpos, bturn) = w.piece_world_pose(branch).expect("branch pose");
+    let axis_pt = bpos + bturn * at_local;
+    let at_branch = super::trees_tests_d::surface_point(&w, branch, axis_pt, axis_pt.normalize());
+    let sidx = w.index(root).expect("compound body");
+    let (c, q) = (
+        w.world.bodies[sidx].structure.position[0],
+        w.world.bodies[sidx].structure.orientation[0],
+    );
+    // Direct fallback proof on both root stem (shifted by compound centre)
+    // and branch piece, plus rejection off every piece.
+    let root_pith = w.solids.bodies[&root].pith.clone();
+    let (rpos, rturn) = w.root_world_pose(root).expect("root pose");
+    let root_axis = rpos + rturn * root_pith[root_pith.len() / 2];
+    let at_root = super::trees_tests_d::surface_point(&w, root, root_axis, root_axis.normalize());
+    assert!(
+        w.on_compound_surface(root, c, q, at_root, 0.05),
+        "compound fallback missed the root stem surface"
+    );
+    assert!(
+        w.on_compound_surface(root, c, q, at_branch, 0.05),
+        "compound fallback missed the branch piece surface"
+    );
+    let off = at_branch + at_branch.normalize() * 0.5;
+    assert!(
+        !w.on_compound_surface(root, c, q, off, 0.05),
+        "compound fallback accepted a point off every piece"
+    );
+    // End-to-end `reached()` on the branch surface even when only the root
+    // hull sits on the body (forcing the fallback path past the hull check).
+    w.world.bodies[sidx].shapes.truncate(1);
+    #[allow(clippy::cast_precision_loss)]
+    let now = w.tick as f64;
+    let reached = w.reached(ada, Some(root), at_branch, now);
+    assert!(
+        reached.is_ok(),
+        "honest aim on drawn branch wood refused via fallback: {reached:?}"
+    );
+    assert!(
+        w.reached(ada, Some(root), off, now).is_err(),
+        "aim off the wood reached"
+    );
+}
+
+#[test]
+fn a_restood_compound_shows_no_velocity_kick() {
+    // Rebuilding a compound's body (severance, load) re-stands it with the
+    // rigid motion transferred and the solver history reset after the
+    // velocity is set: in free flight (physics step alone, no wind) the next
+    // tick's velocity change is gravity's alone, with no phantom-past kick.
+    let (mut w, ada, t, tree, _east) = axehand();
+    let root = down_directly(&mut w, &t, &tree);
+    wait(&mut w, ada, 30);
+    let idx = w.index(root).expect("compound body");
+    if let Some(k) = (w.world.joints().iter()).position(|j| j.a.0 == idx && j.b.is_none()) {
+        w.world.remove_joint(k);
+    }
+    w.trees.hinged.remove(&root);
+    w.trees.hinged_pivots.remove(&root);
+    w.trees.hinged_strength.remove(&root);
+    let up = w.world.bodies[idx].structure.position[0].normalize();
+    {
+        let body = &mut w.world.bodies[idx];
+        body.structure.position[0] += up * 150.0;
+        body.structure.velocity[0] = up * 2.0;
+        body.structure.angular_velocity[0] = up * 0.3;
+        body.solver.reset_history(&body.structure);
+        body.sleep.asleep = false;
+    }
+    let snap = w.compound_snapshot(root).expect("snapshot");
+    assert!(w.rebuild_compound_body(root, snap), "rebuild stands");
+    let v0 = w.world.bodies[idx].structure.velocity[0];
+    let spin0 = w.world.bodies[idx].structure.angular_velocity[0];
+    w.world.step();
+    let s = &w.world.bodies[idx].structure;
+    let g = w
+        .world
+        .planet
+        .as_ref()
+        .map_or(DVec3::ZERO, |p| p.acceleration(s.position[0]));
+    let dv = s.velocity[0] - v0 - g * DT;
+    let dspin = s.angular_velocity[0] - spin0;
+    assert!(
+        dv.length() < 1e-4 && dspin.length() < 1e-4,
+        "rebuild kicked the body: dv {dv:?} dspin {dspin:?} (v0 {v0:?})"
+    );
+}

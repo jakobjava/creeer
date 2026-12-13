@@ -205,6 +205,7 @@ impl ServerWorld {
         if inertia_world_root.determinant().abs() > 1e-18 {
             merged.structure.angular_velocity[0] = inertia_world_root.inverse() * angular;
         }
+        self.world.prepare(&mut merged);
         merged.sleep.asleep = all_asleep;
         // Remove the branch bodies wherever they were (the root's stays, its
         // slot is replaced by the merged body below — or re-parked with it).
@@ -215,7 +216,7 @@ impl ServerWorld {
                 if let Some(idx) = self.index(root) {
                     let vel = merged.structure.velocity[0];
                     let spin = merged.structure.angular_velocity[0];
-                    self.world.bodies[idx] = merged;
+                    self.world.replace(idx, merged);
                     self.solids.prev_motion.insert(root, (vel, spin));
                 }
             }
@@ -252,13 +253,14 @@ impl ServerWorld {
         };
         body.structure.velocity[0] = old.structure.velocity[0];
         body.structure.angular_velocity[0] = old.structure.angular_velocity[0];
+        self.world.prepare(&mut body);
         body.sleep.asleep = old.sleep.asleep;
         match loc {
             Loc::World => {
                 if let Some(idx) = self.index(root) {
                     let vel = body.structure.velocity[0];
                     let spin = body.structure.angular_velocity[0];
-                    self.world.bodies[idx] = body;
+                    self.world.replace(idx, body);
                     self.solids.prev_motion.insert(root, (vel, spin));
                 }
             }

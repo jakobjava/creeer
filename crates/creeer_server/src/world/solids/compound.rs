@@ -231,7 +231,11 @@ impl ServerWorld {
         body.structure.velocity[0] = vel + spin.cross(body.structure.position[0] - old_pos);
         body.structure.angular_velocity[0] = spin;
         body.sleep.asleep = asleep;
-        self.world.bodies[idx] = body;
+        // Replace via `World::replace` so planet gravity, rest-frame shift, and
+        // solver history are all bound to the world and the carried velocity
+        // (direct slot assignment dropped planet gravity back to uniform -Y and
+        // left stale history, kicking rebuilt compounds sideways across the terrain).
+        self.world.replace(idx, body);
         self.solids
             .prev_motion
             .insert(root, (self.world.bodies[idx].structure.velocity[0], spin));

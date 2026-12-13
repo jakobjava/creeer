@@ -7,6 +7,7 @@
 
 use super::history::{KEPT, Nodes};
 use super::*;
+use creeer_math::glam::DQuat;
 use creeer_net::predict::MOST_BUFFER;
 use creeer_sim::reach::{self, HISTORY, REACH};
 
@@ -137,7 +138,7 @@ impl ServerWorld {
             .min_by(|a, b| {
                 let d = |(n, sh): &(usize, creeer_physics::world::shape::Shape)| {
                     then.get(*n)
-                        .map_or(f64::INFINITY, |(c, q)| sh.distance(*c, *q, at))
+                        .map_or(f64::INFINITY, |(c, q)| sh.distance(*c, *q, at).abs())
                 };
                 d(a).total_cmp(&d(b))
             })
@@ -152,27 +153,66 @@ impl ServerWorld {
             * (ahead + 1.0)
             * DT;
         let dist = shape.distance(c, q, at);
-        // A solid's physics hulls are merged cells (≤8 per body): on a long bowed stem
-        // the drawn cell surface stands centimetres proud of the merged hull chords,
-        // and a player aims at the drawn surface. Judge a solid aim against the solid
-        // itself (cast from just outside the point to the solid's centroid), so a
-        // resting stem does not refuse honest aims the jitter allowance used to pass.
-        let on_solid_surface = self.solids.bodies.get(&id).is_some_and(|solid| {
-            let local = q.conjugate() * (at - c);
-            let (_, cen, _) = solid.mass_properties();
-            let dir = (cen - local).normalize_or(DVec3::X);
-            let back = ON + gone + 0.02;
-            solid
-                .raycast(local - dir * back, dir, back + ON + gone)
-                .is_some_and(|h| (h.distance - back).abs() <= ON + gone)
-        });
-        if dist.abs() > ON + gone && !on_solid_surface {
+        let tol = ON + gone;
+        if dist.abs() > tol && !self.on_compound_surface(id, c, q, at, tol) {
             return Err("not on the body as it was".into());
         }
         let local = q.conjugate() * (at - c);
         Ok(Reached {
             body: Some((index, *node)),
             point: s.position[*node] + s.orientation[*node] * local,
+        })
+    }
+
+    /// Whether world point `at` lies within `tol` (m) of any piece solid's surface
+    /// in compound `id` (single solid or multi-piece crown) when the body node stood
+    /// at `(c, q)`: lifts the body-frame point by the compound centre into the root
+    /// frame, then into each piece's own frame, and checks cells whose bounds reach it.
+    /// Needed because merged physics hulls (≤8 stem, ≤2 branch) can stand centimetres
+    /// off drawn curved wood.
+    pub(in crate::world) fn on_compound_surface(
+        &self,
+        id: EntityId,
+        c: DVec3,
+        q: DQuat,
+        at: DVec3,
+        tol: f64,
+    ) -> bool {
+        if !self.solids.bodies.contains_key(&id) {
+            return false;
+        }
+        let local = q.conjugate() * (at - c);
+        let pieces = super::solids::compound_pieces(&self.solids, id);
+        let centre_root = if self.compound_cache_fresh(id) {
+            self.solids.compound_cache[&id].centre_root
+        } else {
+            super::solids::compound_mass(&self.solids, id, &pieces)
+                .map_or(DVec3::ZERO, |(_, centre, _)| centre)
+        };
+        let in_root = local + centre_root;
+        let pad = DVec3::splat(tol);
+        let back = tol + 0.02;
+        pieces.iter().any(|(pid, pos, turn)| {
+            let Some(solid) = self.solids.bodies.get(pid) else {
+                return false;
+            };
+            let piece_local = turn.conjugate() * (in_root - *pos);
+            if let Some((lo, hi)) = solid.bounds()
+                && (piece_local.cmplt(lo - pad).any() || piece_local.cmpgt(hi + pad).any())
+            {
+                return false;
+            }
+            solid.cells().iter().any(|cell| {
+                if piece_local.cmplt(cell.bounds.0 - pad).any()
+                    || piece_local.cmpgt(cell.bounds.1 + pad).any()
+                {
+                    return false;
+                }
+                let dir = (cell.centroid - piece_local).normalize_or(DVec3::X);
+                solid
+                    .raycast(piece_local - dir * back, dir, back + tol)
+                    .is_some_and(|h| (h.distance - back).abs() <= tol)
+            })
         })
     }
 }

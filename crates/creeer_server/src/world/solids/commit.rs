@@ -98,8 +98,7 @@ impl ServerWorld {
             {
                 body.structure.velocity[0] = vel + spin.cross(new_pos - pos);
                 body.structure.angular_velocity[0] = spin;
-                body.solver.reset_history(&body.structure);
-                self.world.bodies[idx] = body;
+                self.world.replace(idx, body);
                 match cut {
                     Some(c) if was_solid => {
                         let revision = single.revision;
