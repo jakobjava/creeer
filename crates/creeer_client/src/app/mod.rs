@@ -61,6 +61,7 @@ struct Running {
     camera: Camera,
     fly: FlyCamera,
     looking: bool,
+    occluded: bool,
     frame_times: TimingStats,
     scene_build_times: TimingStats,
     sim_speed: RateMeter,
@@ -106,8 +107,12 @@ impl ApplicationHandler for App {
         };
         let response = app.egui_state.on_window_event(&app.window, &event);
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                app.window_closing();
+                event_loop.exit();
+            }
             WindowEvent::Resized(size) => app.renderer.resize(size.width, size.height),
+            WindowEvent::Occluded(occluded) => app.occluded = occluded,
             WindowEvent::Focused(false) => app.focus_lost(),
             // Keys and buttons, through the controls' table (`input.rs`).
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
@@ -128,7 +133,15 @@ impl ApplicationHandler for App {
                 let on_ui = !app.captured
                     && app.screen.rebinding.is_none()
                     && (response.consumed || app.egui_ctx.egui_wants_pointer_input());
-                if !(pressed && on_ui) {
+                // m3: a consumed click while rebinding cancels it instead of
+                // binding the click; the button under it still presses.
+                if self::menu::rebind_click_cancels(
+                    app.screen.rebinding.is_some(),
+                    pressed,
+                    response.consumed,
+                ) {
+                    app.screen.rebinding = None;
+                } else if !(pressed && on_ui) {
                     app.input(crate::bindings::Input::Mouse(button), pressed);
                 }
             }
@@ -236,6 +249,7 @@ impl Running {
             camera,
             fly: FlyCamera::default(),
             looking: false,
+            occluded: false,
             frame_times: TimingStats::new(300),
             scene_build_times: TimingStats::new(300),
             sim_speed: RateMeter::new(Duration::from_secs(1)),
@@ -253,54 +267,26 @@ impl Running {
         })
     }
 
-    /// Recomputes object lighting from the atmosphere when the camera height or the sun has
-    /// changed noticeably (the hemisphere integration is too costly to repeat every frame).
-    fn update_lighting(&mut self, sky: &creeer_render::Sky) {
-        let (height, _) = sky.height_and_up(self.camera.position);
-        let sun = self.settings.sun_elevation;
-        let stale = self.lighting_key.is_none_or(|(h, s)| {
-            (height - h).abs() > (0.02 * h.abs()).max(1.0) || (sun - s).abs() > 0.05
-        });
-        if stale {
-            self.lighting = sky.lighting(
-                self.camera.position,
-                demo::sun_direction(sun),
-                &Lighting::default(),
-            );
-            self.lighting_key = Some((height, sun));
-        }
-    }
-
-    /// Mouse look: hide and capture the cursor while the right button is held.
-    fn set_looking(&mut self, looking: bool) {
-        if self.looking == looking {
+    fn frame(&mut self) {
+        // m5: occluded/minimized, no frame is built at all (the surface is
+        // never presented); the loop still wakes, but builds nothing.
+        if frame_blocked(self.occluded) {
             return;
         }
-        self.looking = looking;
-        if looking {
-            // Not every platform supports both grab modes; fall back gracefully.
-            let _ = self
-                .window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| self.window.set_cursor_grab(CursorGrabMode::Confined));
-        } else {
-            let _ = self.window.set_cursor_grab(CursorGrabMode::None);
-        }
-        self.window.set_cursor_visible(!looking);
-    }
-
-    fn frame(&mut self) {
         self.watch_content();
         self.apply_settings();
         let now = Instant::now();
         let dt = now - self.last_frame;
         self.last_frame = now;
-        self.circuit.advance(dt.as_secs_f64());
-        self.drive.advance(dt.as_secs_f64());
-        self.lab.advance(dt.as_secs_f64());
-        self.water.advance(dt.as_secs_f64());
-        self.controls.advance(dt.as_secs_f64());
-        self.powerhouse.advance(dt.as_secs_f64());
+        // m4: the F6 demo benches step only in the demo, never unseen.
+        if demo_benches_step(self.planet.is_some(), self.system.is_some()) {
+            self.circuit.advance(dt.as_secs_f64());
+            self.drive.advance(dt.as_secs_f64());
+            self.lab.advance(dt.as_secs_f64());
+            self.water.advance(dt.as_secs_f64());
+            self.controls.advance(dt.as_secs_f64());
+            self.powerhouse.advance(dt.as_secs_f64());
+        }
         self.frame_times.push(dt);
         if self.planet.is_some() {
             self.planet_frame(dt);
@@ -395,3 +381,18 @@ impl Running {
         });
     }
 }
+
+/// m5: whether no frame may be built: the window is occluded/minimized and
+/// its surface is never presented, so building only burns a core.
+pub(crate) fn frame_blocked(occluded: bool) -> bool {
+    occluded
+}
+
+/// m4: the demo benches step only with neither the planet nor the system open.
+pub(crate) fn demo_benches_step(planet_present: bool, system_present: bool) -> bool {
+    !planet_present && !system_present
+}
+
+#[cfg(test)]
+#[path = "audit_fix_tests.rs"]
+mod audit_fix_tests;

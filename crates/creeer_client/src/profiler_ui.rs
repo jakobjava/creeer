@@ -41,6 +41,12 @@ impl ProfilerWindow {
         self.open = !self.open;
     }
 
+    /// The GPU pass times taken in so far (name, smoothed ms): what the GPU
+    /// section shows once the planet frame feeds them (m7).
+    pub fn gpu(&self) -> &[(&'static str, f32)] {
+        &self.gpu
+    }
+
     /// Takes in the GPU's pass times of the latest frame it finished.
     pub fn set_gpu(&mut self, times: &[GpuTime]) {
         /// Weight of a new frame: about half a second's mean at 60 FPS.
