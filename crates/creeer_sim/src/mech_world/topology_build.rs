@@ -101,10 +101,7 @@ pub(super) fn elem_keys_for(comp: &[MechId], edges: &[Edge]) -> Vec<ElemKey> {
 /// pair. `ElemKey::Gear` is pair-only, so a same-radius gear replaced with
 /// different teeth would reuse the stale ratio without this part of the
 /// stamp (round-1 item 6). First edge per pair wins, as in `build_island`.
-pub(super) fn gear_ratios_for(
-    comp: &[MechId],
-    edges: &[Edge],
-) -> BTreeMap<(MechId, MechId), f64> {
+pub(super) fn gear_ratios_for(comp: &[MechId], edges: &[Edge]) -> BTreeMap<(MechId, MechId), f64> {
     let comp_set: BTreeSet<MechId> = comp.iter().copied().collect();
     let mut seen_pair: BTreeSet<(MechId, MechId)> = BTreeSet::new();
     let mut ratios = BTreeMap::new();

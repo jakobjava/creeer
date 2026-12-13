@@ -24,7 +24,13 @@ fn pose_at(origin: DVec3) -> HostPose {
 #[test]
 fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     let mut mw = MechWorld::new();
-    let a = mw.mount_axle(MountHost::World, DVec3::new(0.0, 2.0, 0.0), DVec3::Z, 0.04, 0.6);
+    let a = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(0.0, 2.0, 0.0),
+        DVec3::Z,
+        0.04,
+        0.6,
+    );
     let b = mw.mount_axle(
         MountHost::Entity(77, 0),
         DVec3::new(1.5, 2.0, 0.0),
@@ -32,7 +38,13 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
         0.04,
         0.6,
     );
-    let c_axle = mw.mount_axle(MountHost::World, DVec3::new(3.0, 2.0, 0.0), DVec3::Z, 0.04, 0.6);
+    let c_axle = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(3.0, 2.0, 0.0),
+        DVec3::Z,
+        0.04,
+        0.6,
+    );
     let pa = mw
         .attach_to_axle(a, MechKind::Pulley { radius: 0.2 }, 0.0)
         .unwrap();
@@ -172,7 +184,11 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
         p_strike += out.strikes.len();
     }
     assert_eq!(bits(&mw, a), a_bits, "world axle bit-frozen while parked");
-    assert_eq!(bits(&mw, c_axle), c_bits, "saw axle bit-frozen while parked");
+    assert_eq!(
+        bits(&mw, c_axle),
+        c_bits,
+        "saw axle bit-frozen while parked"
+    );
     assert_eq!(
         (
             mw.part(winch).unwrap().rope_out.to_bits(),
@@ -272,7 +288,13 @@ fn cam_walking_slew_mints_no_energy() {
         // Forward jump of 0.5 rad in one tick, then walk back in 0.05 steps.
         advance(0.0, 0.5, &mut peak, &mut load_work, &mut strike_e);
         for i in (0..10).rev() {
-            advance(i as f64 * 0.05, -0.05, &mut peak, &mut load_work, &mut strike_e);
+            advance(
+                i as f64 * 0.05,
+                -0.05,
+                &mut peak,
+                &mut load_work,
+                &mut strike_e,
+            );
         }
     }
     assert!(
@@ -324,7 +346,10 @@ fn gear_replace_same_radius_new_teeth_rebuilds_with_new_ratio() {
         mw.step(&c, |_, _| None::<HostPose>);
     }
     let (w1, w2) = (mw.part(a).unwrap().speed, mw.part(b).unwrap().speed);
-    assert!(w1 > 1.0 && (w2 + w1).abs() < 0.2, "12T/12T at −1: {w1}, {w2}");
+    assert!(
+        w1 > 1.0 && (w2 + w1).abs() < 0.2,
+        "12T/12T at −1: {w1}, {w2}"
+    );
     // Same-tick remove + replace: 12T → 24T at the same pitch radius.
     assert!(mw.remove_part(gear_b));
     mw.attach_to_axle(

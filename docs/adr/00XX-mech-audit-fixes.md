@@ -85,14 +85,86 @@
 - **Rendered cam lobe** (`creeer_render::extrude_shapes::cam_lobe_contour`)
   still draws the old instant drop; the sim flank is now a smooth fall over
   `[0.82, 1)`. One-line contour update in the render crate (outside this
-  branch's whitelist) should follow.
+  branch's whitelist) should follow. (Round-1 item 7, record-only: no
+  render code changed; LAWS 4 follow-up stands.)
+- **m4 wire/render residual** (round-1 item 4, record-only): the server
+  picks the hooked joint nearest the drum, not the aimed joint (the wire
+  carries no aim point), and the client view carries the hooked entity
+  only — so a rope can *render* to joint 0 while its tension acts at the
+  far joint (LAWS 4). Pinned in the original brief as no-protocol-change;
+  fixing it needs an aim point on the wire (protocol bump) and a client
+  view field, both outside this branch's whitelist. Recorded, not changed.
 - Gyroscopic share still uses the island's first host spin (pre-existing,
   `docs/future-improvements.md`).
 
+## Round-1 addendum (2026-12-13 review fixes, items 1–8)
+
+Review gate on round-0 HEAD `b0dc91a2` failed only via items 1–2 below
+(server suite 271 passed there). Red-first commit `4ffa60be`; fixes in
+`c47c969d` (item 1), `4e669953` (items 3+6), `405a028e` (item 5),
+`d3088e44` (item 2). No save/protocol change this round (save 30,
+protocol 53 already carried).
+
+- **Item 1 (blocker, mixed-island gather).** Round-0's M2 freeze gated the
+  drivetrain step but not external work: `gather_work` ran first and skipped
+  only own-absent-host parts, so a world-host winch/saw/cam belted through a
+  parked entity axle wound rope, cut and struck at frozen speed/angle, and
+  the server applied it. Fix: island-active is computed before gather and
+  frozen islands' member ids are passed in; `gather_work` skips every part
+  they own. No `StepOutput`/protocol shape added — frozen islands simply
+  emit nothing. Measured red: winch `rope_out` bits changed while parked;
+  green: bit-unchanged with zero reactions/saw hits/strikes (winch + saw +
+  cam preconditions all witnessed live before parking).
+- **Item 2 (blocker, M3 test).** The round-0 wall-clock asserts flaked:
+  full-suite ratio 8.08 (fail) vs 5.06 solo, and best-of-5 mount sampling
+  masked worst ticks of 18.5 ms. Replaced per the review prescription with
+  deterministic count pins (prescribed exception to no-weakening): mounts
+  build ≤1 island at 200 axles; grip flips build 0 islands at 100 and 200.
+  Timings are now *reported* (eprintln), never asserted: worst-of-5 mount
+  ticks `[12.99, 12.95, 0.69, 0.69, 12.94]` ms — profiled with builds
+  delta = 1 throughout, i.e. the ~13 ms ticks are big-island grip-flip
+  dense refactors (case (b) residual), not rebuilds; the mount's own cost
+  is the count pin. Grip-flip step reported 7.9 ms @100, 53.7 ms @200
+  (ratio 6.76). **The M3(b) residual stands STOPped** as before; the
+  worst mount tick exceeding 5 ms is that same residual, recorded here
+  rather than masked by sampling choice.
+- **Item 3 (m1 orbit hole).** Anchor-only invariants missed a mate orbiting
+  the anchor at constant radius/axial offset (swing arm pivoted at the
+  anchor axle): its mesh to a non-anchor mate breaks with every anchor
+  invariant preserved (red: 0 rebuilds over 40 ticks of swing while C–B
+  passed mesh tolerance). `poses_stale` now also stamps pairwise mate
+  distances; the false "any relative motion breaks an invariant" comment
+  is corrected. Rigid-carry test stays at 0 rebuilds.
+- **Item 5 (cam sampling leak).** Tick-start sampling minted energy on
+  adversarial walks (red: +17.108 J load work over 20 forward-jump/
+  backward-walk cycles at slew ≤0.5 rad/tick, mgh = 41.19 J; the reviewer's
+  single-walk measurement was ~+1.8 J). `cam_step` is now interval-exact:
+  contact lift change over the tick's anticipated interval, segmented at
+  flank boundaries (forward fall segment remains free; strike peak
+  includes boundary candidates). Prescribed-path walks telescope exactly
+  (test asserts ≤1% of mgh); honest strikes and rocking unchanged.
+  **Remaining slew bound:** in the drivetrain the interval uses the
+  start-of-tick speed, so anticipated travel differs from actual travel
+  by the tick's speed change — a second-order residual, not a first-order
+  leak; no hard slew bound is claimed beyond that.
+- **Item 6 (gear-ratio stamp).** `ElemKey::Gear` is pair-only and gear
+  inertia ignores teeth, so same-tick remove+replace at the same radius
+  reused the stale ratio (red: ratio stayed −1.0 exactly after 12T→24T).
+  `Island` now stamps baked gear ratios by axle pair; reuse requires them
+  unchanged (green: −0.5).
+- **Items 4, 7 (record-only):** see Residual bullets above; ADR text
+  verified/added, no code changed.
+- **Item 8 (this ADR's Validation).** Corrected below to the measured
+  gate state.
+
 ## Validation
 
-- `cargo xtask fast` green apart from g3's known server failures (see
-  AGENT_REPORT for the exact list and the base-commit comparison).
+- `cargo xtask fast` passes all steps (file length, banned words,
+  dependency direction, fmt, clippy −D warnings, release workspace lib
+  tests including the server suite) at round-0 HEAD `b0dc91a2`
+  (AGENT_REPORT round-0; reviewer run: server 271 passed, gate red only
+  via the flaky M3 timing test, replaced by round-1 item 2 above).
+  Round-1 gate result is recorded in AGENT_REPORT's round-1 section.
 - New tests: `crank_rocking_across_cam_drop_creates_no_energy`,
   `honest_forward_cam_drop_pays_full_strike_energy`,
   `cam_closed_loop_load_work_plus_strikes_never_positive`,
@@ -102,4 +174,8 @@
   `winch_hook_uses_hooked_joint_not_node0`,
   `distant_machine_uses_local_gravity`,
   `large_island_rebuild_stays_in_tick_budget`,
-  `the_version_30_fixture_keeps_its_hooked_joint_and_cam_peak`.
+  `the_version_30_fixture_keeps_its_hooked_joint_and_cam_peak`,
+  `mixed_island_gathers_no_work_when_a_host_is_parked` (round-1),
+  `swing_arm_orbiting_anchor_rebuilds_island` (round-1),
+  `cam_walking_slew_mints_no_energy` (round-1),
+  `gear_replace_same_radius_new_teeth_rebuilds_with_new_ratio` (round-1).
