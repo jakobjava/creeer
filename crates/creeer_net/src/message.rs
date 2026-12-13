@@ -158,7 +158,7 @@ mod inventory;
 mod laid;
 pub use laid::{ItemLook, Laid, Part, SwingParams};
 mod mech;
-pub use mech::{MechBeltView, MechCommand, MechNetState, MechPartView, MechSpec};
+pub use mech::{MechBeltView, MechCommand, MechNetState, MechPartView, MechPitmanView, MechSpec};
 pub(crate) mod plastic;
 pub(crate) mod profile;
 mod server;

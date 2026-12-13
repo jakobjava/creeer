@@ -46,11 +46,32 @@ pub enum MechSpec {
         /// The blade's kerf width (m): the material its tooth set removes.
         kerf: f64,
     },
+    /// Crank pin on a shaft: pin centre `offset` (m, the crank radius) from
+    /// the shaft axis (g3-gate-mount).
+    CrankPin {
+        offset: f64,
+    },
+    /// Prismatic slider node on a frame: riding `mass` (kg) and built
+    /// pitman datum `pitman_len` (m, pin to pin).
+    Slider {
+        mass: f64,
+        pitman_len: f64,
+    },
 }
 
 /// Mechanical commands sent from client to server (`Command::Mech`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum MechCommand {
+    /// Mount a prismatic slider node: pin datum point `at`, guide `axis`,
+    /// riding `mass` (kg) and pitman datum `pitman_len` (m) onto `host`
+    /// (None: world ground) (g3-gate-mount).
+    MountSlider {
+        host: Option<EntityId>,
+        at: DVec3,
+        axis: DVec3,
+        mass: f64,
+        pitman_len: f64,
+    },
     /// Mount a bearing/axle at world point `at` with unit `axis` onto `host` (None: world ground).
     MountAxle {
         host: Option<EntityId>,
@@ -90,6 +111,7 @@ pub struct MechPartView {
     pub axle: Option<u32>,
     pub pos: DVec3,
     pub axis: DVec3,
+    /// Spin angle (rad); for a `Slider` spec, pin translation from datum (m).
     pub angle: f64,
     pub speed: f64,
     pub torque: f64,
@@ -114,10 +136,21 @@ pub struct MechBeltView {
     pub slipping: bool,
 }
 
+/// One discovered crank-slider pitman as replicated to clients (g3-gate-mount):
+/// crank pin part `pin` drives slider part `slider`; the pitman is drawn
+/// pin-to-pin between their solved pin points, and vanishes the tick the
+/// server's discovery drops the edge — there is no ghost pitman.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MechPitmanView {
+    pub pin: u32,
+    pub slider: u32,
+}
+
 /// Full replicated mechanical snapshot (sent when parts exist or just cleared).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MechNetState {
     pub parts: Vec<MechPartView>,
     pub belts: Vec<MechBeltView>,
     pub wind: DVec3,
+    pub pitmans: Vec<MechPitmanView>,
 }

@@ -1,6 +1,6 @@
 //! Binary codec for [`super::MechSpec`], [`super::MechCommand`], and [`super::MechNetState`].
 
-use super::{MechBeltView, MechCommand, MechNetState, MechPartView, MechSpec};
+use super::{MechBeltView, MechCommand, MechNetState, MechPartView, MechPitmanView, MechSpec};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 
 fn put_f64s(w: &mut Writer, xs: &[f64]) {
@@ -55,6 +55,14 @@ impl Encode for MechSpec {
                 w.u8(7);
                 put_f64s(w, &[radius, kerf]);
             }
+            Self::CrankPin { offset } => {
+                w.u8(8);
+                w.f64(offset);
+            }
+            Self::Slider { mass, pitman_len } => {
+                w.u8(9);
+                put_f64s(w, &[mass, pitman_len]);
+            }
         }
     }
 }
@@ -94,6 +102,13 @@ impl Decode for MechSpec {
             7 => Self::Saw {
                 radius: r.finite()?,
                 kerf: r.finite()?,
+            },
+            8 => Self::CrankPin {
+                offset: r.finite()?,
+            },
+            9 => Self::Slider {
+                mass: r.finite()?,
+                pitman_len: r.finite()?,
             },
             _ => return Err(r.error("unknown mech spec")),
         })
@@ -151,6 +166,19 @@ impl Encode for MechCommand {
                 w.u8(7);
                 w.put(wind);
             }
+            Self::MountSlider {
+                host,
+                at,
+                axis,
+                mass,
+                pitman_len,
+            } => {
+                w.u8(8);
+                w.put(host);
+                w.put(at);
+                w.put(axis);
+                put_f64s(w, &[*mass, *pitman_len]);
+            }
         }
     }
 }
@@ -189,6 +217,13 @@ impl Decode for MechCommand {
                 is_belt: r.get()?,
             },
             7 => Self::SetWind(r.get()?),
+            8 => Self::MountSlider {
+                host: r.get()?,
+                at: r.get()?,
+                axis: r.get()?,
+                mass: r.finite()?,
+                pitman_len: r.finite()?,
+            },
             _ => return Err(r.error("unknown mech command")),
         })
     }
@@ -269,11 +304,28 @@ impl Decode for MechBeltView {
     }
 }
 
+impl Encode for MechPitmanView {
+    fn encode(&self, w: &mut Writer) {
+        w.u32(self.pin);
+        w.u32(self.slider);
+    }
+}
+
+impl Decode for MechPitmanView {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            pin: r.u32()?,
+            slider: r.u32()?,
+        })
+    }
+}
+
 impl Encode for MechNetState {
     fn encode(&self, w: &mut Writer) {
         w.put(&self.parts);
         w.put(&self.belts);
         w.put(&self.wind);
+        w.put(&self.pitmans);
     }
 }
 
@@ -283,6 +335,7 @@ impl Decode for MechNetState {
             parts: r.get()?,
             belts: r.get()?,
             wind: r.get()?,
+            pitmans: r.get()?,
         })
     }
 }

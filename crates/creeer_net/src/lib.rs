@@ -32,5 +32,7 @@ pub use renet;
 /// `ServerMessage::Stance` (the server-judged work stance and its measured top).
 /// Numbers 47-49 are claimed by parallel branches; the lead renumbers at merge.
 /// 51, G3.2 steps 0-1 (g3-heat, renumbered from the branch's 47 at merge): a
-/// drawn solid's spec trails its heat state (temperature/moisture/char), save v26.)
-pub const PROTOCOL_VERSION: u32 = 51;
+/// drawn solid's spec trails its heat state (temperature/moisture/char), save v26.
+/// 52, g3-gate-mount: `MechSpec::CrankPin`/`Slider`, `MechCommand::MountSlider`
+/// and replicated crank-slider pitman pairs, save v27.)
+pub const PROTOCOL_VERSION: u32 = 52;

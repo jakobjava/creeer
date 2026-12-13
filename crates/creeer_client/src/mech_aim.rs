@@ -199,6 +199,15 @@ pub(crate) fn describe(hit: MechHit) -> String {
                     };
                     format!("Circular Saw · {rpm:+.0} rpm ({state})")
                 }
+                MechSpec::CrankPin { offset } => {
+                    format!("Crank Pin ({:.2} m throw)", 2.0 * offset)
+                }
+                MechSpec::Slider { mass, pitman_len } => {
+                    format!(
+                        "Slider Frame ({mass:.0} kg, pitman {pitman_len:.2} m) · {:.2} m/s",
+                        part.speed
+                    )
+                }
             }
         }
     }
@@ -214,6 +223,8 @@ fn hit_radius(spec: MechSpec) -> f64 {
         MechSpec::Blades { .. } => 0.32,
         MechSpec::Winch { radius, .. } => (radius + 0.14).max(0.24),
         MechSpec::Cam { .. } => 0.24,
+        MechSpec::CrankPin { offset } => (offset + 0.08).max(0.2),
+        MechSpec::Slider { pitman_len, .. } => (0.5 * pitman_len).max(0.2),
     }
 }
 

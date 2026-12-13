@@ -5,7 +5,9 @@
 use super::ServerWorld;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
-use creeer_net::message::{MechBeltView, MechCommand, MechNetState, MechPartView, MechSpec};
+use creeer_net::message::{
+    MechBeltView, MechCommand, MechNetState, MechPartView, MechPitmanView, MechSpec,
+};
 use creeer_sim::mech_world::{MechKind, MechWorld, MountHost};
 use std::collections::BTreeMap;
 
@@ -56,6 +58,8 @@ fn spec_to_kind(spec: MechSpec) -> MechKind {
             arm_len,
         },
         MechSpec::Saw { radius, kerf } => MechKind::Saw { radius, kerf },
+        MechSpec::CrankPin { offset } => MechKind::CrankPin { offset },
+        MechSpec::Slider { mass, pitman_len } => MechKind::Slider { mass, pitman_len },
     }
 }
 
@@ -87,10 +91,47 @@ fn kind_to_spec(kind: MechKind) -> MechSpec {
             arm_len,
         },
         MechKind::Saw { radius, kerf } => MechSpec::Saw { radius, kerf },
+        MechKind::CrankPin { offset } => MechSpec::CrankPin { offset },
+        MechKind::Slider { mass, pitman_len } => MechSpec::Slider { mass, pitman_len },
     }
 }
 
 impl ServerWorld {
+    /// Resolves a mount (`host` entity or world ground) at world point `at`
+    /// with direction `axis` to the mech world's host-local form: bolted to
+    /// the structure joint nearest the point, tracking it as the structure
+    /// bends (mech #4), not to joint 0's frame.
+    fn resolve_mount(
+        &self,
+        host: &Option<EntityId>,
+        at: DVec3,
+        axis: DVec3,
+    ) -> Result<(MountHost, DVec3, DVec3), String> {
+        Ok(match host {
+            Some(id) => {
+                let i = self.index(*id).ok_or("host part is gone")?;
+                let s = &self.world.bodies[i].structure;
+                let node = s
+                    .position
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, a), (_, b)| {
+                        (**a - at)
+                            .length_squared()
+                            .total_cmp(&(**b - at).length_squared())
+                    })
+                    .map_or(0, |(i, _)| i);
+                let inv = s.orientation[node].conjugate();
+                (
+                    MountHost::Entity(id.0, u32::try_from(node).unwrap_or(u32::MAX)),
+                    inv * (at - s.position[node]),
+                    (inv * axis).normalize_or(DVec3::X),
+                )
+            }
+            None => (MountHost::World, at, axis.normalize_or(DVec3::X)),
+        })
+    }
+
     /// Applies a player's mechanical command (`Command::Mech`).
     pub(super) fn apply_mech(
         &mut self,
@@ -108,34 +149,28 @@ impl ServerWorld {
                 if !at.is_finite() || !axis.is_finite() || axis.length_squared() < 1e-8 {
                     return Err("invalid axle position or axis".into());
                 }
-                let (mount_host, local_pos, local_axis) = match host {
-                    Some(id) => {
-                        let i = self.index(*id).ok_or("host part is gone")?;
-                        let s = &self.world.bodies[i].structure;
-                        // Bolt to the joint nearest the mount point, and track it as
-                        // the structure bends (mech #4), not to joint 0's frame.
-                        let node = s
-                            .position
-                            .iter()
-                            .enumerate()
-                            .min_by(|(_, a), (_, b)| {
-                                (**a - *at)
-                                    .length_squared()
-                                    .total_cmp(&(**b - *at).length_squared())
-                            })
-                            .map_or(0, |(i, _)| i);
-                        let inv = s.orientation[node].conjugate();
-                        (
-                            MountHost::Entity(id.0, u32::try_from(node).unwrap_or(u32::MAX)),
-                            inv * (*at - s.position[node]),
-                            (inv * *axis).normalize_or(DVec3::X),
-                        )
-                    }
-                    None => (MountHost::World, *at, axis.normalize_or(DVec3::X)),
-                };
+                let (mount_host, local_pos, local_axis) = self.resolve_mount(host, *at, *axis)?;
                 self.mech
                     .world
                     .mount_axle(mount_host, local_pos, local_axis, *radius, *length);
+            }
+            MechCommand::MountSlider {
+                host,
+                at,
+                axis,
+                mass,
+                pitman_len,
+            } => {
+                if !at.is_finite() || !axis.is_finite() || axis.length_squared() < 1e-8 {
+                    return Err("invalid slider position or axis".into());
+                }
+                if !mass.is_finite() || !pitman_len.is_finite() {
+                    return Err("invalid slider mass or pitman length".into());
+                }
+                let (mount_host, local_pos, local_axis) = self.resolve_mount(host, *at, *axis)?;
+                self.mech
+                    .world
+                    .mount_slider(mount_host, local_pos, local_axis, *mass, *pitman_len);
             }
             MechCommand::Attach { axle, spec, along } => {
                 if !along.is_finite() {
@@ -320,11 +355,23 @@ impl ServerWorld {
                 })
             })
             .collect();
+        let pitmans: Vec<MechPitmanView> = self
+            .mech
+            .world
+            .crank_drives()
+            .into_iter()
+            .map(|(pin, slider)| MechPitmanView { pin, slider })
+            .collect();
         let wind = self
             .surroundings
             .sky
             .as_ref()
             .map_or(DVec3::ZERO, |s| s.wind);
-        MechNetState { parts, belts, wind }
+        MechNetState {
+            parts,
+            belts,
+            wind,
+            pitmans,
+        }
     }
 }
