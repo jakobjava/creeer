@@ -329,7 +329,7 @@ impl ServerWorld {
     /// bast lays its removed mass as bulk chips instead, never another
     /// species' bark.
     pub(super) fn lay_bark_strip(&mut self, wood: &str, mass: f64, at: DVec3) {
-        if !(mass > 0.0) {
+        if mass.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
             return;
         }
         let bast = self.items.densities.as_ref().and_then(|d| {
