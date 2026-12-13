@@ -1,0 +1,77 @@
+// Electric device presets (LAWS law 2, audit row 57: the catalogue is data, not code).
+// Every number is bare SI, as `data/tools.ron` writes its rows; the units of each field
+// are stated here and in `crates/creeer_electric/src/devices.rs`. All fields are required:
+// a missing field is a load error, never a code default. A pack states new rows in the
+// same shape and the shipped rows behave exactly as their published models did in code.
+//
+// Diodes (Shockley's law with series resistance; `Diode` in devices.rs):
+//   saturation (A), emission (dimensionless n), series (ohm), light (dimensionless share
+//   of the power given off as light; 0 for a plain diode).
+// Batteries (kinetic-battery charge model plus Thevenin voltage; `Battery`):
+//   ocv: (state of charge 0-1, open-circuit voltage V) points, charge increasing;
+//   capacity (coulomb: ampere-hours x 3600), r0 (ohm), r1 (ohm), c1 (farad),
+//   available (dimensionless share of the charge in the available well),
+//   rate (1/s between the wells), cutoff (V, protection disconnect).
+// Solar modules (single-diode model; `SolarModule`):
+//   cells (dimensionless count in series), short_circuit (A at STC), open_circuit (V at
+//   STC), current_coefficient (A/K), voltage_coefficient (V/K), ideality (dimensionless),
+//   series (ohm), parallel (ohm), area (m^2). STC is 1000 W/m^2 at 298.15 K.
+// DC machines (`DcMachine`):
+//   constant (V*s/rad = N*m/A), resistance (ohm), inductance (H),
+//   inertia (kg*m^2), friction (N*m*s/rad).
+(
+    diodes: [
+        // The 1N4148 small-signal diode (its SPICE model as Fairchild/onsemi publish it:
+        // IS = 2.682 nA, N = 1.836, RS = 0.5664 ohm).
+        (name: "N4148", saturation: 2.682e-9, emission: 1.836, series: 0.5664, light: 0.0),
+        // The 1N4007 rectifier (its common SPICE model: IS = 7.03 nA, N = 1.8, RS = 34 mohm).
+        (name: "N4007", saturation: 7.03e-9, emission: 1.8, series: 0.034, light: 0.0),
+        // A 5 mm red LED: 1.9 V at 20 mA, 2.0 V at 30 mA (I_s and n fitted to those), a fifth
+        // of its power as light (red AlInGaP).
+        (name: "RED_LED", saturation: 1.0e-18, emission: 1.95, series: 2.0, light: 0.2),
+    ],
+    batteries: [
+        // A 3.2 Ah lithium-ion 18650 cell (NCA chemistry, as the Panasonic NCR18650B): OCV
+        // from 4.19 V full to 3.0 V near empty, plunging as the electrodes' surface empties
+        // (the available well's last percent: that collapse is what ends a discharge),
+        // 45 mohm in series, an RC pair of 20 mohm and 1 kF (tau = 20 s), cut off at 2.5 V.
+        // Capacity: 3.2 Ah x 3600 s/h = 11520 C.
+        (
+            name: "li_ion_18650",
+            ocv: [
+                (0.0, 2.50), (0.01, 3.00), (0.03, 3.25), (0.06, 3.40), (0.10, 3.47),
+                (0.20, 3.56), (0.30, 3.62), (0.40, 3.68), (0.50, 3.74), (0.60, 3.82),
+                (0.70, 3.90), (0.80, 3.98), (0.90, 4.07), (1.00, 4.19),
+            ],
+            capacity: 11520.0, r0: 0.045, r1: 0.020, c1: 1000.0,
+            available: 0.9, rate: 2.0e-4, cutoff: 2.5,
+        ),
+        // A 12 V 100 Ah flooded lead-acid battery: OCV 11.8 V empty to 12.7 V full, 5 mohm, a
+        // third of its charge available at once (lead-acid's strong rate effect: C/20 gives
+        // its rating, C/1 about 60 % of it), cut off at 10.5 V.
+        // Capacity: 100 Ah x 3600 s/h = 360000 C.
+        (
+            name: "lead_acid_12v_100ah",
+            ocv: [(0.0, 10.50), (0.02, 11.80), (0.5, 12.25), (1.0, 12.70)],
+            capacity: 360000.0, r0: 0.005, r1: 0.004, c1: 50000.0,
+            available: 0.35, rate: 2.7e-4, cutoff: 10.5,
+        ),
+    ],
+    solar_modules: [
+        // The Kyocera KC200GT (200 W, 54 cells), Villalva et al.'s Table II parameters.
+        // Area: 1.425 m x 0.990 m = 1.41075 m^2.
+        (
+            name: "KC200GT", cells: 54.0, short_circuit: 8.21, open_circuit: 32.9,
+            current_coefficient: 0.0032, voltage_coefficient: -0.1230, ideality: 1.3,
+            series: 0.221, parallel: 415.405, area: 1.41075,
+        ),
+    ],
+    machines: [
+        // A 24 V, 250 W brushed motor (an e-bike or scooter's): no-load 3000 rpm,
+        // k = 0.074 V*s/rad, R_a = 0.25 ohm, L_a = 0.4 mH.
+        (
+            name: "SCOOTER_24V", constant: 0.074, resistance: 0.25, inductance: 4.0e-4,
+            inertia: 4.0e-4, friction: 2.0e-5,
+        ),
+    ],
+)

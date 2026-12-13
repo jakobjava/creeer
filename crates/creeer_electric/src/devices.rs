@@ -1,5 +1,8 @@
 //! The nonlinear and stateful devices: diodes and LEDs, batteries, solar modules, DC
-//! machines. Each gives its parameters with its sources.
+//! machines. Each is a parameter set; the shipped parameter sets are pack data
+//! (`data/electric/devices.ron`, loaded as [`crate::DeviceTable`]), so a pack can state a new
+//! device with no code change (LAWS law 2). The stepping equations are here; the numbers
+//! are not.
 
 use creeer_materials::Curve;
 use creeer_math::det;
@@ -22,30 +25,6 @@ pub struct Diode {
 }
 
 impl Diode {
-    /// The 1N4148 small-signal diode (its SPICE model as Fairchild/onsemi publish it:
-    /// IS = 2.682 nA, N = 1.836, RS = 0.5664 Ω).
-    pub const N4148: Self = Self {
-        saturation: 2.682e-9,
-        emission: 1.836,
-        series: 0.5664,
-        light: 0.0,
-    };
-    /// The 1N4007 rectifier (its common SPICE model: IS = 7.03 nA, N = 1.8, RS = 34 mΩ).
-    pub const N4007: Self = Self {
-        saturation: 7.03e-9,
-        emission: 1.8,
-        series: 0.034,
-        light: 0.0,
-    };
-    /// A 5 mm red LED: 1.9 V at 20 mA, 2.0 V at 30 mA (I_s and n fitted to those), a fifth of
-    /// its power as light (red AlInGaP).
-    pub const RED_LED: Self = Self {
-        saturation: 1.0e-18,
-        emission: 1.95,
-        series: 2.0,
-        light: 0.2,
-    };
-
     /// The junction's current (A) and its slope (S) at junction voltage `v` and temperature
     /// `t` (K).
     pub fn junction(&self, v: f64, t: f64) -> (f64, f64) {
@@ -105,64 +84,6 @@ pub struct Battery {
 }
 
 impl Battery {
-    /// A 3.2 Ah lithium-ion 18650 cell (NCA chemistry, as the Panasonic NCR18650B): OCV from
-    /// 4.19 V full to 3.0 V near empty, plunging as the electrodes' surface empties (the
-    /// available well's last percent: that collapse is what ends a discharge), 45 mΩ in
-    /// series, an RC pair of 20 mΩ and 1 kF (τ = 20 s),
-    /// cut off at 2.5 V.
-    pub fn li_ion_18650() -> Self {
-        let points = [
-            (0.0, 2.50),
-            (0.01, 3.00),
-            (0.03, 3.25),
-            (0.06, 3.40),
-            (0.10, 3.47),
-            (0.20, 3.56),
-            (0.30, 3.62),
-            (0.40, 3.68),
-            (0.50, 3.74),
-            (0.60, 3.82),
-            (0.70, 3.90),
-            (0.80, 3.98),
-            (0.90, 4.07),
-            (1.00, 4.19),
-        ];
-        Self {
-            ocv: Arc::new(Curve::new(points.to_vec()).expect("increasing")),
-            capacity: 3.2 * 3600.0,
-            r0: 0.045,
-            r1: 0.020,
-            c1: 1000.0,
-            available: 0.9,
-            rate: 2.0e-4,
-            cutoff: 2.5,
-        }
-    }
-
-    /// A 12 V 100 Ah flooded lead-acid battery: OCV 11.8 V empty to 12.7 V full, 5 mΩ, a
-    /// third of its charge available at once (lead-acid's strong rate effect: C/20 gives its
-    /// rating, C/1 about 60 % of it), cut off at 10.5 V.
-    pub fn lead_acid_12v_100ah() -> Self {
-        Self {
-            ocv: Arc::new(
-                Curve::new(vec![
-                    (0.0, 10.50),
-                    (0.02, 11.80),
-                    (0.5, 12.25),
-                    (1.0, 12.70),
-                ])
-                .expect("increasing"),
-            ),
-            capacity: 100.0 * 3600.0,
-            r0: 0.005,
-            r1: 0.004,
-            c1: 50_000.0,
-            available: 0.35,
-            rate: 2.7e-4,
-            cutoff: 10.5,
-        }
-    }
-
     /// The open-circuit voltage at the available well's level `h1` (0–1).
     pub fn open_circuit(&self, h1: f64) -> f64 {
         self.ocv.at(h1.clamp(0.0, 1.0))
@@ -200,19 +121,6 @@ pub struct SolarModule {
 pub const STC: (f64, f64) = (1000.0, 298.15);
 
 impl SolarModule {
-    /// The Kyocera KC200GT (200 W, 54 cells), Villalva et al.'s Table II parameters.
-    pub const KC200GT: Self = Self {
-        cells: 54.0,
-        short_circuit: 8.21,
-        open_circuit: 32.9,
-        current_coefficient: 0.0032,
-        voltage_coefficient: -0.1230,
-        ideality: 1.3,
-        series: 0.221,
-        parallel: 415.405,
-        area: 1.425 * 0.990,
-    };
-
     /// I_pv (A) and I₀ (A) at irradiance `g` (W/m²) and cell temperature `t` (K)
     /// (Villalva's eqs. 4 and 7; I_pv,n ≈ I_sc,n·(R_p + R_s)/R_p).
     pub fn sources(&self, g: f64, t: f64) -> (f64, f64) {
@@ -245,16 +153,4 @@ pub struct DcMachine {
     /// Rotor inertia (kg·m²) and viscous friction (N·m·s/rad).
     pub inertia: f64,
     pub friction: f64,
-}
-
-impl DcMachine {
-    /// A 24 V, 250 W brushed motor (an e-bike or scooter's): no-load 3000 rpm, k = 0.074,
-    /// R_a = 0.25 Ω, L_a = 0.4 mH.
-    pub const SCOOTER_24V: Self = Self {
-        constant: 0.074,
-        resistance: 0.25,
-        inductance: 4.0e-4,
-        inertia: 4.0e-4,
-        friction: 2.0e-5,
-    };
 }
