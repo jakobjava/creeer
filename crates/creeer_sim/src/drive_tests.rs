@@ -3,7 +3,7 @@
 //! joules on both sides.
 
 use crate::drive::{self, MachineLink};
-use creeer_electric::{Circuit, DcMachine, GROUND};
+use creeer_electric::{Circuit, DcMachine, DeviceTable, GROUND};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element, Grip, HOUSING};
 
@@ -30,10 +30,13 @@ impl Books {
 /// the gearbox.
 #[test]
 fn a_motor_stalls_against_a_brake_on_both_sides_at_once() {
+    let scooter = DeviceTable::reference()
+        .machine("SCOOTER_24V")
+        .expect("the shipped SCOOTER_24V row");
     let m = DcMachine {
         inertia: 0.0,
         friction: 0.0,
-        ..DcMachine::SCOOTER_24V
+        ..scooter
     };
     let mut c = Circuit::new();
     let plus = c.node();
@@ -41,7 +44,7 @@ fn a_motor_stalls_against_a_brake_on_both_sides_at_once() {
     let machine = c.machine(plus, GROUND, m);
     let (ratio, eta, b_motor, c_wheel) = (-0.1, 0.95, 2.0e-5, 0.05);
     let mut d = Drivetrain::new();
-    let rotor = d.part(DcMachine::SCOOTER_24V.inertia, DVec3::Z);
+    let rotor = d.part(scooter.inertia, DVec3::Z);
     let wheel = d.part(0.5, DVec3::Z);
     d.add(Element::Bearing {
         a: rotor,
@@ -148,10 +151,13 @@ fn a_motor_stalls_against_a_brake_on_both_sides_at_once() {
 /// less the bearing's; the circuit's exported work negative (it imports it).
 #[test]
 fn a_turbine_drives_a_generator() {
+    let scooter = DeviceTable::reference()
+        .machine("SCOOTER_24V")
+        .expect("the shipped SCOOTER_24V row");
     let m = DcMachine {
         inertia: 0.0,
         friction: 0.0,
-        ..DcMachine::SCOOTER_24V
+        ..scooter
     };
     let mut c = Circuit::new();
     let a = c.node();
