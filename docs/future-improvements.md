@@ -283,6 +283,7 @@ Limits that later work already lifted are not listed. Examples: members that cou
 | **Swirl carried out of a turbine** into its tailrace: the casing takes the runner's reaction, as if the water left without swirl | The water's angular momentum is not a state of a pipe network | R | Small | ADR-0016 |
 | **Two-phase pipe flow** (steam lines) | Planned for G4/G5 | R, G | Large | `docs/milestones/done/f6-plan.md` (Decisions) |
 | **The sea in the solar-system view** (only the planet view draws it) | The system view's body frames need its axis | G | Small | `system_view.rs` |
+| **Pack fluid presets**: a pack's own `fluids/presets.ron` rows add to or replace the shipped water/methane (`FluidPresets::from_data` through `creeer_data`, table `fluids`) | v1 loads the shipped reference text compiled in (`FluidPresets::reference`, the `MaterialTable::reference` pattern); no pack carries its own fluids yet | G | Small | ADR-00XX (fluid presets); `crates/creeer_fluids/src/pipes/presets.rs` |
 
 ## Chemistry
 
