@@ -10,6 +10,9 @@ pub mod engineering;
 pub mod formula;
 pub mod friction;
 pub mod law;
+pub mod membrane;
+#[cfg(test)]
+mod membrane_tests;
 #[cfg(test)]
 mod material_tests;
 pub mod reaction;
@@ -27,5 +30,6 @@ pub use engineering::{Kind, Material, Melting, RateLaw, Structural};
 pub use formula::{Formula, FormulaError};
 pub use friction::FrictionTable;
 pub use law::{MatterLaw, RockLaw};
+pub use membrane::Membrane;
 pub use reaction::{Elements, Reaction, Refractory, Volatiles};
 pub use table::MaterialTable;

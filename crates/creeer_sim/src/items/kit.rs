@@ -144,6 +144,7 @@ impl Densities {
             Kind::Concrete | Kind::Rock => "concrete",
             Kind::Glass => "glass",
             Kind::Ice => "ice",
+            Kind::Hide => "leather",
         };
         Some(self.palette.token(token)?.shade.fixed()?.0)
     }

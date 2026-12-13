@@ -11,6 +11,7 @@
 
 use crate::curve::{Curve, CurveDef};
 use crate::law::{LawBase, LawDef, MatterLaw, ROOM};
+use crate::membrane::{Membrane, MembraneDef};
 use crate::reaction::{Reaction, ReactionDef, Refractory, RefractoryDef};
 use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
@@ -30,6 +31,8 @@ pub enum Kind {
     Rock,
     /// Water ice.
     Ice,
+    /// Hide/leather: a collagen sheet (bags, straps), soft and tearable.
+    Hide,
 }
 
 /// How a material melts.
@@ -114,6 +117,9 @@ pub struct Material {
     pub reaction: Option<Reaction>,
     /// How hot it may get as an enclosure wall (G3.2 step 0), if it is one.
     pub refractory: Option<Refractory>,
+    /// How much air its seams leak when stitched into a bag (G3.2 step 5),
+    /// if it is a membrane skin.
+    pub membrane: Option<Membrane>,
     /// Where its values come from.
     pub sources: String,
     /// Its one material law (ARCHITECTURE §1.2): the row's `law` block with its
@@ -125,48 +131,10 @@ pub struct Material {
     pub bark_material: Option<String>,
 }
 
-/// A material's strength properties at one temperature, as the structure solver takes them.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Structural {
-    /// Young's modulus (Pa).
-    pub youngs_modulus: f64,
-    /// Shear modulus (Pa).
-    pub shear_modulus: f64,
-    /// Density (kg/m³).
-    pub density: f64,
-    /// Yield strength (Pa).
-    pub yield_strength: f64,
-    /// Ultimate strength (Pa).
-    pub ultimate_strength: f64,
-    /// Damping.
-    pub damping: f64,
-    /// Plastic strain at break.
-    pub elongation: f64,
-    /// Plastic strain where hardening starts.
-    pub hardening_start: f64,
-    /// Plastic strain at the ultimate strength.
-    pub uniform_elongation: f64,
-    /// Strain-rate law.
-    pub rate: Option<RateLaw>,
-}
+mod structural;
+pub use structural::Structural;
 
 impl Material {
-    /// Its strength properties at temperature `t` (K).
-    pub fn structural(&self, t: f64) -> Structural {
-        Structural {
-            youngs_modulus: self.youngs_modulus.at(t),
-            shear_modulus: self.shear_modulus.at(t),
-            density: self.density,
-            yield_strength: self.yield_strength.at(t),
-            ultimate_strength: self.ultimate_strength.at(t),
-            damping: self.damping,
-            elongation: self.elongation,
-            hardening_start: self.hardening_start,
-            uniform_elongation: self.uniform_elongation,
-            rate: self.rate,
-        }
-    }
-
     /// Volumetric heat capacity at `t` (J/(m³·K)).
     pub fn heat_capacity(&self, t: f64) -> f64 {
         self.density * self.specific_heat.at(t)
@@ -215,6 +183,8 @@ pub(crate) struct MaterialDef {
     reaction: Option<ReactionDef>,
     #[serde(default)]
     refractory: Option<RefractoryDef>,
+    #[serde(default)]
+    membrane: Option<MembraneDef>,
     /// A bark-bearing wood's bast material id (see `Material::bark_material`).
     #[serde(default)]
     bark_material: Option<String>,
@@ -313,6 +283,7 @@ impl MaterialDef {
                 .transpose()?,
             reaction: self.reaction.map(ReactionDef::build).transpose()?,
             refractory: self.refractory.map(RefractoryDef::build).transpose()?,
+            membrane: self.membrane.map(MembraneDef::build).transpose()?,
             id: self.id,
             name: self.name,
             kind: self.kind,
@@ -392,6 +363,11 @@ fn check(m: &Material) -> Result<(), String> {
     }
     if let Some(refractory) = &m.refractory {
         refractory
+            .check()
+            .map_err(|e| format!("material {}: {e}", m.id))?;
+    }
+    if let Some(membrane) = &m.membrane {
+        membrane
             .check()
             .map_err(|e| format!("material {}: {e}", m.id))?;
     }
