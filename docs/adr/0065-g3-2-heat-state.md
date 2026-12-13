@@ -899,3 +899,162 @@ No tick work added (no caller). Registry step measured above:
 0.118 ms per 0.1 s step for 16 four-lump enclosures — two orders
 inside the 5 ms tick budget with the step-3 parcel cost structure.
 Rebuild is O(samples × cover); ports/draft fixed between rebuilds.
+
+## Addendum — Step 3b: stratified parcel (2026-12-13, agent/g3-heat-strata)
+
+Fire step 3 shipped one well-mixed parcel per volume (above);
+ADR-0056's S2 addendum measured its limit: on a born-char bed the
+exhaust CO fraction rises with temperature (∼1e-16 at 10 L/min →
+∼5e-10 at 300 L/min), never with starvation, because a well-mixed
+parcel whose only heat source is oxidation cannot be hot and
+reducing at once. This addendum stratifies the parcel along the gas
+path. It supersedes nothing in steps 0–4: the same parcel
+equilibrium, the same lump chemistry, the same booking and the
+same ledgers run per layer; the one-parcel model above is the
+1-layer case of it. No save/protocol change (layer state is derived
+runtime state, like today's `GasLump`; hearth persistence is
+step 9) and no server call-site change (the layer count defaults
+to the shipped 1).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Research `g3-fire-and-heat.md` §5.2.3, §5.3, §5.6 | Char oxidation at the surface; `C + CO₂ ⇌ 2CO` "handled by gas equilibrium (§5.3) at bed T — the solid loses carbon at the equilibrium-dictated rate when CO₂ is plentiful and hot"; parcel equilibrium `equilibrate(Fixed::Hp)`; §5.6 states the one-parcel lumping this addendum lifts for beds | **Taken.** Per layer, the shipped equilibrium and booking run unchanged; the Boudouard exchange below is §5.2.3's equilibrium-dictated gasification, discretised so its rate is residence-consistent (decision 4) |
+| Research `g3-metal-casting.md` §1.4.1–1.4.2, §4 S4 | Shaft-furnace zones (combustion at the tuyère, reduction above it, slag zone) are "emergent, not coded zones"; S4 stacks node groups sharing one gas flow | **Taken as the outcome proof.** One generic cell law along the path; zones must fall out of profile measurements, never be named in code (LAWS 7) |
+| Tanks-in-series / plug-flow reactor theory (Levenspiel, *Chemical Reaction Engineering*) | N well-mixed cells in series discretise plug flow; conversion factor `(1 + Da/N)^-N` tends to `exp(-Da)` as N grows, beating one CSTR's `1/(1+Da)` at the same total rate | **Taken as the discretisation.** The inventory split and the equal-moles cascade are that construction; the layer count is its N (decision 2) |
+| ADR-0013 / step-3 spike (above) | Parcel equilibrium beat the `Reactor` path on curve and cost; no Reactor revival | **Stands.** No kinetics solver is added; the Boudouard extent is read from an equilibrium solve (decision 4) |
+
+### Decision
+
+**1. State.** `Hearth` holds an ordered list of layer gas lumps
+(`layers`, each a `GasLump` with its own moles/temperature/volume
+share) along the gas path, plus the existing aggregate `gas`
+(sum of the layers; bit-identical to layer 0 when there is one
+layer, so every shipped caller and test sees today's parcel).
+`Hearth::new/step/step_ports`, `HearthConfig`, `HearthLump` and
+`HearthOutput` keep their signatures; `HearthOutput` gains layer
+gas temperatures and layer CO/O₂ mole fractions additively.
+
+**2. How many layers (a data/config value, never kind names).**
+The count is caller-stated config (`with_layer_count`, default 1 =
+the shipped parcel), because the hearth carries no bed geometry to
+derive it from (measured: `HearthLump` states lump, radius,
+radiation area and velocity scale only; `HearthConfig` states
+volume, ambient, pressure, inflow composition, bed cross-section
+and wall conductance). The derivation the caller is offered, and
+the one the rig uses: the film Damköhler number of the reference
+rig is Da ≈ 2–3 (from the shipped sweep itself: at 300 L/min the
+single parcel's O₂ fraction falls 0.21 → 0.072 minimum, i.e.
+`1/(1+Da) ≈ 0.34`), so `(1+Da/N)^-N` reaches 85 % of the plug-flow
+conversion at N = 4 and 92 % at N = 8 (Da = 2.6), at linear cost in
+equilibria. A future registry derives N from bed path length over
+about two lump diameters, clamped to 1–8 (a labelled resolution
+choice, like step 1's 0.08 m two-node split); the reference rig
+states N = 4 (5 lumps/layer) and the tests measure N = 2/4/8
+profiles so the plateau claim is evidenced, not asserted.
+
+**3. Which layer a lump belongs to (its fraction along the path).**
+Each lump carries a stored fraction along the gas path (default:
+index bands `(i+0.5)/n`, so today's rigs need no positions);
+`set_lump_path_fraction(index, f)` states the projection a caller
+computed from geometry — `(centre − inlet)·axis / |outlet −
+inlet|²` between inlet and outlet port centroids (the brief's v1
+candidate). The projection itself stays at the caller:
+`Enclosure` already holds lump centres (and vent centres), the
+server hot site holds none, and neither `Port` nor `HearthLump`
+carries a centroid — plumbing centroids into `Hearth` would change
+`HearthLump` and break the merged callers this brief forbids
+touching. The strata store only the resulting scalar and map
+`layer = min(floor(f · N), N−1)`. A charge/workpiece exchanges
+with its layer through the per-position query
+`gas_at(fraction_along_path) -> LayerGas { index, temperature_k,
+pressure_pa, moles }` (the additive API metal S3 consumes; sites
+does not have to).
+
+**4. The step (one path, generalised — the old step is deleted,
+not kept beside it).** Operator split, stated in code, the
+step-3 order per layer: (1) ports cascade — air enters layer 0,
+an equal number of moles is displaced layer to layer at each
+layer's start-of-step composition/enthalpy, the last layer
+exhausts (the step-4 port/orifice law above sets the through-flow;
+unchanged); (2) each fuel lump steps against its own layer's
+post-port gas only (same `FuelLump` step, same Wakao film law,
+same minor-3 sequential booking, inside its layer); (3)
+Boudouard exchange (below); (4) parcel equilibrium per layer
+(`equilibrate(Fixed::Hp)`, warm-started per layer) and wall loss
+(the stated conductance split equally over the equal volume
+shares). At N = 1 every sub-step is the shipped arithmetic in the
+shipped order, so the degenerate regression is exact by
+construction, not tuned.
+
+*Boudouard exchange.* Per layer, the net CO-forming extent is read
+from a subset equilibrium `{CO, CO₂, O₂, N₂, C(gr)}` at fixed Tp
+(layer post-port temperature, pressure scaled by the subset's
+share of the layer gas so partial pressures match the layer),
+fed the layer's full char carbon as the condensed phase and the
+*through-flow sub-parcel* (the moles that traversed the layer this
+step, at layer composition). The booked extent is
+`ξ = clamp((CO_eq − CO_in)/2, 0, CO₂_in)` of that sub-parcel:
+CO₂ the subset equilibrium can keep as CO beyond the parcel's own
+oxygen. Booked exactly like an oxidation parcel (products at lump
+temperature, CO₂ debited at gas temperature, endothermic reaction
+heat `2h_CO − h_CO₂ − h_C(gr)` from the chem species enthalpies
+charged to the layer's lumps, solid carbon leaving at its row
+sensible enthalpy — one new `FuelLump::gasify` removal, the
+lump-side half of the exchange). Two stated limits of this form:
+the through-flow scaling (an inventory-wide equilibrium extent
+every 0.1 s step would gasify at a rate ∝ 1/dt — the physics would
+depend on the step size, refuted by the dt test; the sub-parcel
+extent relaxes the traversing gas toward equilibrium over its
+residence, rate finite as dt → 0), and deposition clamping at 0
+(CO disproportionation onto solids is future work — below). In an
+oxygen-rich layer (always, at N = 1 on the shipped rig: parcel O₂
+fraction never below 0.05) the subset equilibrium keeps no net CO,
+ξ = 0, and the degenerate case is the shipped model *exactly* —
+the gasification channel opens only where oxygen is already
+spent, which is the raceway/reduction structure of §1.4.1 falling
+out of the split, not a coded zone. Zero airflow displaces no
+sub-parcel, so ξ = 0 and no stratification chemistry appears.
+
+**5. Bands revised from first principles (brief test 1).** The
+brief's literal "inlet layer O₂ < 0.02" is unattainable at this
+rig by the tanks-in-series arithmetic above: layer 0's outlet is
+`0.21/(1+Da/N)` ≈ 0.13–0.17 for any N ≥ 2 (Da ≈ 2–3 total, five
+lumps in the first cell at N = 4) — the inlet cell cannot consume
+90 % of the oxygen on a fifth of the bed's surface. What the
+physics does promise, and what the tests assert from measurement:
+O₂ strictly decreasing along the path with the top layer below
+0.02 (cumulative `(1+Da/N)^-N` plus the gasification-coupled burn
+in mid layers), CO non-decreasing along the path and ≥ 0.10 in
+the top layer at 200–400 L/min sustained. The inlet-layer clause
+is recorded here as measured-and-rejected below, with the Da
+derivation, per the brief's own widening rule.
+
+### Measured and rejected (step 3b)
+
+_Filled from the bench runs of this branch before its final
+commit: layer profiles vs the rig sweep, convergence in N, the
+rejected alternatives (inventory-wide Boudouard extent;
+inlet-layer band; deposition booking) with their numbers._
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- Axial dispersion within a layer (recirculation, channelling)
+  and 2-D flow are not modelled: cells are well-mixed slabs, the
+  stated tanks-in-series approximation; a measured profile that
+  channelled gas would need the dispersion term.
+- Boudouard deposition (ξ < 0: CO → CO₂ + C on solids) is clamped
+  out; soot/carbon laydown in cold reducing zones waits for a
+  booking with a stated fate for the deposited carbon.
+- A charge exchanging with its layer's gas (consuming the CO it
+  sits in, heating from the layer parcel) is metal S3's step, not
+  this one's: `gas_at` is read-only here and the probe test proves
+  only that the two layers present genuinely different gases to a
+  lump placed in them.
+- Layer state is derived runtime state (no save number taken):
+  a hearth rebuilt mid-burn restarts its layers as still air,
+  exactly as today's parcel restarts (persistence is step 9).
+- The wall conductance splits equally over layers (equal volume
+  shares); a hood whose wall area travelled with the gas path
+  would state per-layer shares — future registry work.
