@@ -4,14 +4,13 @@
 //! their sources) carrying one stated charge: a 6 cm fired-clay cube
 //! crucible (exchange area = all but its top face, 5 x 0.06^2 = 0.018 m2;
 //! emissivity 0.9 from the `fired_clay` row) holding bronze. Airflow is
-//! rig-stated input data, as in step 3. Charge lag, analytic: at a
-//! 1400 K bed and a cold charge the exchange is
-//! eps*sigma*A*(T_bed^4 - T_ch^4) ~ 0.9 x 223 kW/m2 x 0.018 m2 ~ 3.6 kW,
-//! near the bed's whole booked top radiation (~3.7 kW at that temperature,
-//! hence the cap binds only at the peak); linearised about 1200 K the
-//! charge time constant is m*cp / (4 eps sigma A T^3) ~ 115 J/K / 6.4 W/K
-//! ~ 18 s, so the charge tracks the bed's own minutes-long climb with a
-//! lag of tens of seconds, never leading it.
+//! rig-stated input data, as in step 3. Charge lag, analytic: at a 1400 K
+//! bed and a cold charge the exchange is eps*sigma*A*(T_bed^4 - T_ch^4)
+//! ~ 0.9 x 223 kW/m2 x 0.018 m2 ~ 3.6 kW, near the bed's whole booked top
+//! radiation (~3.7 kW at that temperature, hence the cap binds only at
+//! the peak); linearised about 1200 K the charge time constant is
+//! m*cp / (4 eps sigma A T^3) ~ 115 J/K / 6.4 W/K ~ 18 s, so the charge
+//! tracks the bed's own minutes-long climb with a lag of tens of seconds.
 
 use super::{HotSite, SLEEP_K};
 use creeer_sim::fuel::{FuelLump, equiv_radius};
@@ -220,13 +219,11 @@ fn starved_air_smoulders_and_co_rises() {
     //   hot and reducing at once on char alone, because oxidation is its
     //   only heat source (ADR-0065's stated one-parcel limit).
     // - a virgin wood bed: pyrolysis volatiles carry CO into the parcel;
-    //   starved of oxygen they leave unburnt — measured cumulative
-    //   exhaust CO fraction 0.145 at 10 L/min vs 0.042 at 300 L/min, and
-    //   the gas parcel ends CO-rich starved (0.13) vs burnt-out blown
-    //   (~0). This is the smouldering-fire CO a player sees.
-    // Exactly zero flow books no exhaust parcel (the open-volume parcel
-    // displaces inflow moles only, ADR-0065), so flow comparisons run at
-    // 10 L/min against the blown 300.
+    //   starved of oxygen they leave unburnt — measured cumulative exhaust
+    //   CO fraction 0.145 at 10 L/min vs 0.042 at 300 L/min, gas CO 0.13
+    //   vs ~0. This is the smouldering-fire CO a player sees. Zero flow
+    //   books no exhaust parcel (ADR-0065 displacement), so comparisons
+    //   run at 10 L/min against the blown 300.
     let zero = run_arm(0.0);
     let starved_char = run_arm(10.0);
     let virgin_starved = run_arm_bed("spruce_c24", 0.0, 10.0);
