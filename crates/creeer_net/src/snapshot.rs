@@ -52,6 +52,10 @@ pub struct Sender {
     sent: VecDeque<Snapshot>,
     acked: u32,
     priority: HashMap<EntityId, f64>,
+    /// Bodies whose state has been sent at least once: a body never sent yet
+    /// has a kind on the client but no pose, so it jumps the budget queue
+    /// (once) ahead of bodies merely waiting their turn since the last ack.
+    ever_sent: std::collections::HashSet<EntityId>,
 }
 
 impl Sender {
@@ -90,9 +94,18 @@ impl Sender {
         for (id, _, importance) in &changed {
             *self.priority.entry(*id).or_default() += importance.max(1e-9);
         }
+        // Never-yet-sent bodies first: their kind may already be drawn, but
+        // without a state they have no pose at all (an invisible entity
+        // until the budget reaches them, however near they are).
         changed.sort_by(|a, b| {
-            let (pa, pb) = (self.priority[&a.0], self.priority[&b.0]);
-            pb.total_cmp(&pa).then(a.0.cmp(&b.0))
+            let (na, nb) = (
+                self.ever_sent.contains(&a.0),
+                self.ever_sent.contains(&b.0),
+            );
+            na.cmp(&nb).then_with(|| {
+                let (pa, pb) = (self.priority[&a.0], self.priority[&b.0]);
+                pb.total_cmp(&pa).then(a.0.cmp(&b.0))
+            })
         });
         // The bodies near the client that changed may be listed as stale: their room is kept
         // (few: `predict::NEARBY`).
@@ -111,6 +124,7 @@ impl Sender {
             size += cost;
             entries.push((id, Some(state)));
             has.insert(id, state);
+            self.ever_sent.insert(id);
             self.priority.remove(&id);
         }
         self.priority.retain(|id, _| seen.contains(id));

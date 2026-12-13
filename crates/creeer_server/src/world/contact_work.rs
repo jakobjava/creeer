@@ -247,6 +247,11 @@ impl ServerWorld {
         let width = 0.07;
         let thick = creeer_sim::making::BARK;
         let length = (vol / (width * thick)).clamp(0.25, 1.10);
+        // The clamped length changes the block volume: size the strip's
+        // density so its mass is exactly the peeled mass (LAWS 3 — the
+        // clamp alone created/destroyed grams per peel, measured on the
+        // piece-by-piece ledger).
+        let rho = mass / (length * width * thick);
         let strip = Item::Piece(
             Piece::solid(
                 bast_name,

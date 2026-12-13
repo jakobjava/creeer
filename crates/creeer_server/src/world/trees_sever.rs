@@ -140,10 +140,14 @@ impl ServerWorld {
         for sup in self.world.supports(idx) {
             let force = sup.normal * sup.force;
             let in_root = turn.conjugate() * (sup.point - pos) + cache.centre_root;
+            // AABB slack: a branch's two merged hulls deviate from its cells
+            // by its bend's sagitta (centimetres), so contacts on the hull
+            // surface sit outside the cells; attribute by nearest cell
+            // violation among AABB candidates, not by containment.
             let inside = |piece: &(EntityId, u32, f64, DVec3, DVec3, DVec3, bool)| {
-                (in_root.x > piece.4.x - 0.02 && in_root.x < piece.5.x + 0.02)
-                    && (in_root.y > piece.4.y - 0.02 && in_root.y < piece.5.y + 0.02)
-                    && (in_root.z > piece.4.z - 0.02 && in_root.z < piece.5.z + 0.02)
+                (in_root.x > piece.4.x - 0.5 && in_root.x < piece.5.x + 0.5)
+                    && (in_root.y > piece.4.y - 0.5 && in_root.y < piece.5.y + 0.5)
+                    && (in_root.z > piece.4.z - 0.5 && in_root.z < piece.5.z + 0.5)
             };
             let mut candidates: Vec<EntityId> = cache
                 .pieces
@@ -152,25 +156,36 @@ impl ServerWorld {
                 .filter(|p| inside(p))
                 .map(|p| p.0)
                 .collect();
-            if candidates.iter().any(|id| *id != root)
-                && candidates.len() > 1
-            {
-                // Tie: the exact cell test decides (branches in order).
-                let exact = candidates.iter().copied().find(|pid| {
-                    let Some(rel) = self.solids.piece_pose.get(pid) else {
-                        return false;
+            if candidates.len() > 1 {
+                // Tie: the piece whose cells come nearest the point (hp:
+                // hull-surface contacts sit a few cm outside their cells).
+                let violation = |pid: EntityId| -> f64 {
+                    let Some(rel) = self.solids.piece_pose.get(&pid) else {
+                        return f64::INFINITY;
                     };
-                    let Some(solid) = self.solids.bodies.get(pid) else {
-                        return false;
+                    let Some(solid) = self.solids.bodies.get(&pid) else {
+                        return f64::INFINITY;
                     };
                     let local = rel.2.conjugate() * (in_root - rel.1);
-                    solid.cells().iter().any(|cell| {
-                        cell.faces
-                            .iter()
-                            .all(|f| f.normal.dot(local) <= f.offset + 0.02)
-                    })
-                });
-                if let Some(pid) = exact {
+                    solid
+                        .cells()
+                        .iter()
+                        .map(|cell| {
+                            cell.faces
+                                .iter()
+                                .map(|f| f.normal.dot(local) - f.offset)
+                                .fold(f64::NEG_INFINITY, f64::max)
+                        })
+                        .fold(f64::INFINITY, f64::min)
+                };
+                let mut best: Option<(f64, EntityId)> = None;
+                for pid in &candidates {
+                    let v = violation(*pid);
+                    if best.is_none_or(|(bv, _)| v < bv) {
+                        best = Some((v, *pid));
+                    }
+                }
+                if let Some((_, pid)) = best {
                     candidates = vec![pid];
                 }
             }
