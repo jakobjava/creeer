@@ -47,6 +47,20 @@ pub enum MechKind {
     /// material the tooth set removes: for steel circular blades it runs about 2.2–3.2 mm on a
     /// 254 mm table-saw blade (plate ~2.2 mm, tooth set ~1.4x), up to ~6 mm on large mill blades.
     Saw { radius: f64, kerf: f64 },
+    /// Crank pin mounted on a shaft (g3-gate-mount, research g3-sawmill S2):
+    /// a pin point `offset` (m, the crank radius r) from the shaft axis. Pure
+    /// geometry on the shaft — reciprocation exists only when topology
+    /// discovery finds a [`MechKind::Slider`] frame whose datum distance to
+    /// this pin fits a pitman (`Element::CrankSlider` in the drivetrain).
+    CrankPin { offset: f64 },
+    /// Prismatic node mounted on a host frame (g3-gate-mount): the frame's
+    /// guide axis is the part's axis, `local_pos` its pin datum point at
+    /// mid-stroke (`x = pitman_len` from a crank centre on the guide line),
+    /// `mass` (kg) the riding frame's mass and `pitman_len` (m) the built
+    /// pitman's pin-to-pin datum length. Defines its own drivetrain node
+    /// like an axle defines a rotary one; the frame itself stays ordinary
+    /// built matter (there is no gate kind, ADR-0046).
+    Slider { mass: f64, pitman_len: f64 },
 }
 
 impl MechKind {
@@ -87,12 +101,21 @@ impl MechKind {
                 let mass = PI * radius * radius * 0.004 * 7850.0;
                 (0.5 * mass * radius * radius).max(0.02)
             }
+            Self::CrankPin { offset } => {
+                // A steel pin (~50 mm dia × 180 mm incl. its crank web) at
+                // `offset` (m): inertia is its mass times offset².
+                let mass = PI * 0.025 * 0.025 * 0.18 * 7850.0;
+                (mass * offset * offset).max(0.005)
+            }
+            // A prismatic node's generalised inertia is its mass (kg).
+            Self::Slider { mass, .. } => mass.max(0.1),
         }
     }
 
-    /// Whether this primitive defines its own shaft (rather than riding on a parent axle).
+    /// Whether this primitive defines its own drivetrain node (a rotary shaft
+    /// or a prismatic slider) rather than riding on a parent axle.
     pub fn is_axle(self) -> bool {
-        matches!(self, Self::Axle { .. })
+        matches!(self, Self::Axle { .. } | Self::Slider { .. })
     }
 
     /// Representative visual/bounding radius for aiming and placement checks (m).
@@ -106,6 +129,8 @@ impl MechKind {
             Self::Blades { length, .. } => length,
             Self::Winch { radius, .. } => radius,
             Self::Cam { arm_len, .. } => arm_len.max(0.25),
+            Self::CrankPin { offset } => offset.max(0.05),
+            Self::Slider { pitman_len, .. } => (0.5 * pitman_len).max(0.1),
         }
     }
 }
@@ -129,7 +154,9 @@ pub struct MechPart {
     pub world_pos: DVec3,
     /// Current world-space unit spin axis (updated each tick from host pose).
     pub world_axis: DVec3,
-    /// Current spin angle (rad, `[0, 2π)`).
+    /// Current spin angle (rad, `[0, 2π)`); for a [`MechKind::Slider`], the
+    /// pin's translation from its datum point along the guide axis (m,
+    /// `x(θ) − pitman_len` while driven — derived from the crank angle).
     pub angle: f64,
     /// Current angular speed (rad/s) about `world_axis`.
     pub speed: f64,
@@ -196,6 +223,8 @@ pub enum ElemKey {
     Bearing(u32),
     /// Brake clutch of axle.
     Brake(u32),
+    /// Crank-slider pitman between crank axle and slider part (g3-gate-mount).
+    CrankSlider(u32, u32),
 }
 
 /// One element's live drivetrain state, kept across rebuilds and save/load (mech #5).

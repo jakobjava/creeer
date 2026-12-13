@@ -38,7 +38,10 @@ fn clamp_restored(mut s: ElemState, belt_capacity: impl Fn(u32) -> f64) -> ElemS
             let cap = belt_capacity(id);
             s.carried = s.carried.clamp(-cap, cap);
         }
-        ElemKey::Bearing(_) | ElemKey::Brake(_) => {
+        ElemKey::Bearing(_) | ElemKey::Brake(_) | ElemKey::CrankSlider(..) => {
+            // A crank-slider's twist is never integrated (its Jacobian is
+            // recomputed from the crank angle each step); its carried crank
+            // torque is bounded like every holding element's.
             s.twist = 0.0;
             s.carried = s.carried.clamp(-held, held);
         }

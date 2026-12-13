@@ -220,7 +220,10 @@ fn crafted_save_element_state_is_clamped_to_physical_ranges() {
                 s.twist.abs() <= 0.01,
                 "gear twist within its backlash play: {s:?}"
             ),
-            ElemKey::Belt(_) | ElemKey::Bearing(_) | ElemKey::Brake(_) => {
+            ElemKey::Belt(_)
+            | ElemKey::Bearing(_)
+            | ElemKey::Brake(_)
+            | ElemKey::CrankSlider(..) => {
                 assert_eq!(s.twist, 0.0, "twist has no meaning for this element: {s:?}")
             }
         }

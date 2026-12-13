@@ -78,6 +78,13 @@ pub(super) fn validated_kind(kind: MechKind) -> Option<MechKind> {
             hammer_mass: in_range(hammer_mass, 0.1, 1000.0)?,
             arm_len: in_range(arm_len, 0.05, 5.0)?,
         },
+        MechKind::CrankPin { offset } => MechKind::CrankPin {
+            offset: in_range(offset, 0.01, 2.0)?,
+        },
+        MechKind::Slider { mass, pitman_len } => MechKind::Slider {
+            mass: in_range(mass, 0.1, 1000.0)?,
+            pitman_len: in_range(pitman_len, 0.05, 5.0)?,
+        },
         MechKind::Saw { radius, kerf } => MechKind::Saw {
             radius: in_range(radius, 0.01, 1.0)?,
             // A kerf is a width: any finite positive one clamps into the steel range.
@@ -111,8 +118,14 @@ pub(super) fn sanitize_parts(parts: Vec<MechPart>) -> Vec<MechPart> {
         p.local_axis = p.local_axis.normalize();
         p.world_axis = p.world_axis.normalize();
         p.along = if p.along.is_finite() { p.along } else { 0.0 };
+        // A slider's `angle` is a translation (m, may be negative): kept as
+        // saved when finite; a rotary angle wraps to `[0, 2π)`.
         p.angle = if p.angle.is_finite() {
-            p.angle.rem_euclid(TAU)
+            if matches!(p.kind, MechKind::Slider { .. }) {
+                p.angle
+            } else {
+                p.angle.rem_euclid(TAU)
+            }
         } else {
             0.0
         };

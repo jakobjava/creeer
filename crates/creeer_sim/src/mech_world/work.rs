@@ -343,7 +343,13 @@ pub(super) fn gather_work(
                     }
                 }
             }
-            MechKind::Axle { .. } | MechKind::Gear { .. } | MechKind::Pulley { .. } => {}
+            // A crank pin is geometry on its shaft; a slider's guide friction
+            // and brake are drivetrain elements, not external work.
+            MechKind::Axle { .. }
+            | MechKind::Gear { .. }
+            | MechKind::Pulley { .. }
+            | MechKind::CrankPin { .. }
+            | MechKind::Slider { .. } => {}
         }
     }
 }

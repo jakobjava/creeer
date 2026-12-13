@@ -56,6 +56,56 @@ impl MechWorld {
         id
     }
 
+    /// Mounts a prismatic node on `host` at `(local_pos, local_axis)`:
+    /// `local_pos` is the slider pin's datum point (mid-stroke), `local_axis`
+    /// the guide direction, `mass` (kg) the riding frame and
+    /// `pitman_len` (m) the built pitman's pin-to-pin datum (g3-gate-mount).
+    pub fn mount_slider(
+        &mut self,
+        host: MountHost,
+        local_pos: DVec3,
+        local_axis: DVec3,
+        mass: f64,
+        pitman_len: f64,
+    ) -> MechId {
+        let id = self.next_id;
+        self.next_id += 1;
+        let axis = local_axis.normalize_or(DVec3::Y);
+        let local_pos = if local_pos.is_finite() {
+            local_pos
+        } else {
+            DVec3::ZERO
+        };
+        self.parts.insert(
+            id,
+            MechPart {
+                id,
+                kind: MechKind::Slider {
+                    mass: finite_or_clamp(mass, 0.1, 1000.0, 45.0),
+                    pitman_len: finite_or_clamp(pitman_len, 0.05, 5.0, 1.2),
+                },
+                host,
+                axle: None,
+                local_pos,
+                local_axis: axis,
+                along: 0.0,
+                world_pos: local_pos,
+                world_axis: axis,
+                angle: 0.0,
+                speed: 0.0,
+                torque: 0.0,
+                brake: false,
+                rope_out: 0.0,
+                hooked: None,
+                tension: 0.0,
+                cam_lift: 0.0,
+            },
+        );
+        self.dirty = true;
+        self.revision += 1;
+        id
+    }
+
     /// Attaches a gear, pulley, crank, blades, winch, cam, or saw onto an existing `axle_id` at
     /// axial offset `along` (m). Returns `None` if `axle_id` is not an axle or `kind` is an axle.
     pub fn attach_to_axle(
