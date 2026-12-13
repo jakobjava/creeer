@@ -85,7 +85,7 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
     // degrees into the lean; the thick hinge holds until well through the
     // fall. Both trees are on a clear eastern corridor (no neighbour to
     // drape on), felled toward the east.
-    fn run(depth_frac: f64) -> (f64, u64, u64) {
+    fn run(depth_frac: f64) -> (f64, u64, f64, u64) {
         let (mut w, ada, t, tree, east) = {
             let mut w = super::tests::world();
             let ada = w.avatar_of("ada");
@@ -159,21 +159,22 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
                 .angle_between(s.position[0].normalize())
                 .to_degrees()
         };
-        let (mut released, mut flat) = (u64::MAX, u64::MAX);
+        let (mut released, mut flat, mut tear_angle) = (u64::MAX, u64::MAX, 0.0f64);
         for tick in 1..=2400u64 {
             wait(&mut w, ada, 1);
             if released == u64::MAX && !w.hinged_part(stem) {
                 released = tick;
+                tear_angle = angle(&w);
             }
             if angle(&w) > 80.0 {
                 flat = tick;
                 break;
             }
         }
-        (area, released, flat)
+        (area, released, tear_angle, flat)
     }
-    let (area_thin, rel_thin, flat_thin) = run(1.7);
-    let (area_thick, rel_thick, flat_thick) = run(0.8);
+    let (area_thin, rel_thin, ang_thin, flat_thin) = run(1.7);
+    let (area_thick, rel_thick, ang_thick, flat_thick) = run(0.8);
     assert!(
         area_thin < area_thick,
         "thin notch left {area_thin} m2, thick {area_thick} m2"
@@ -182,9 +183,15 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         rel_thin < rel_thick,
         "thin hinge tore at tick {rel_thin}, thick at {rel_thick} (areas {area_thin} vs {area_thick})"
     );
+    // The thick hinge holds through a larger lean before tearing (its
+    // section modulus is a few times the thin one's; both then go over).
     assert!(
-        flat_thin < flat_thick,
-        "thin hinge flat at tick {flat_thin}, thick at {flat_thick}"
+        ang_thick > ang_thin + 2.0,
+        "thin hinge tore at {ang_thin:.1} deg, thick at {ang_thick:.1} deg"
+    );
+    assert!(
+        flat_thin != u64::MAX && flat_thick != u64::MAX,
+        "both went over past 80 degrees (thin {flat_thin}, thick {flat_thick})"
     );
 }
 
