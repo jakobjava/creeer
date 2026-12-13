@@ -80,7 +80,6 @@ fn temp_from_enthalpy(sys: &System, moles: &[f64], h_target: f64, t_guess: f64) 
 struct Front {
     moles: Vec<f64>,
     h_feed: f64,
-    tg_mix: f64,
     bath_j: f64,
     radiation_j: f64,
     correction_j: f64,
@@ -123,8 +122,8 @@ impl Hearth {
             0.0
         };
         let mut exh = vec![0.0; sys.species.len()];
-        for j in 0..sys.gases {
-            exh[j] = self.gas.moles[j] * frac;
+        for (j, e) in exh.iter_mut().enumerate().take(sys.gases) {
+            *e = self.gas.moles[j] * frac;
         }
         let h_exh = sys.enthalpy(&exh, tg0);
         let mut moles: Vec<f64> = self
@@ -138,8 +137,8 @@ impl Hearth {
         air[i_o2] = n_air * cfg.oxygen_mole_fraction;
         air[i_n2] = n_air * (1.0 - cfg.oxygen_mole_fraction);
         let h_air = sys.enthalpy(&air, cfg.ambient_k);
-        for j in 0..sys.species.len() {
-            moles[j] += air[j];
+        for (m, a) in moles.iter_mut().zip(&air) {
+            *m += *a;
         }
         let mut h_feed = h0 - h_exh + h_air;
         let tg_mix = temp_from_enthalpy(sys, &moles, h_feed, tg0);
@@ -233,8 +232,8 @@ impl Hearth {
             let debit = (out.oxygen_consumed_kg / m_o2).min(moles[i_o2].max(0.0));
             let parcel_h = sys.enthalpy(&parcel, t_entry);
             let debit_h = debit * sys.species[i_o2].h(tg_mix);
-            for j in 0..n_sp {
-                moles[j] += parcel[j];
+            for (m, p) in moles.iter_mut().zip(&parcel) {
+                *m += *p;
             }
             moles[i_o2] -= debit;
             h_feed += parcel_h - debit_h - bath_j;
@@ -247,7 +246,6 @@ impl Hearth {
         Front {
             moles,
             h_feed,
-            tg_mix,
             bath_j: bath_total,
             radiation_j,
             correction_j,
@@ -290,8 +288,7 @@ impl Hearth {
     }
 
     fn output(&self, front: &Front, q_wall: f64, dt: f64) -> HearthOutput {
-        let (i_o2, _, i_co, i_co2, _, i_h2, i_ch4) = self.indices();
-        let _ = i_o2;
+        let (_, _, i_co, i_co2, _, i_h2, i_ch4) = self.indices();
         let bed: Vec<f64> = self.lumps.iter().map(|h| h.lump.temperature_k()).collect();
         let mean = bed.iter().sum::<f64>() / bed.len() as f64;
         let unburned = front.exh[i_co] + front.exh[i_ch4] + front.exh[i_h2];

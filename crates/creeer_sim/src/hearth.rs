@@ -113,6 +113,7 @@ pub struct HearthConfig {
 /// One fuel lump in the hearth, with the char-particle radius its oxidation
 /// was built at (the lump carries it internally too; the hearth needs it for
 /// film and convection areas, so the rig states it once here).
+#[derive(Debug)]
 pub struct HearthLump {
     pub lump: FuelLump,
     pub radius_m: f64,
@@ -164,6 +165,7 @@ pub struct HearthOutput {
 /// The hearth: one gas lump, its fuel lumps, and the stated config. Gas
 /// chemistry is the parcel equilibrium (`equilibrate(Fixed::Hp)`, research
 /// 5.3) chosen by the step-3 spike recorded in ADR-0065.
+#[derive(Debug)]
 pub struct Hearth {
     pub cfg: HearthConfig,
     pub sys: System,
