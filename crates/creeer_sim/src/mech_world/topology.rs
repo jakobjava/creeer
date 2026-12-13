@@ -129,19 +129,25 @@ pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -
     // carrying/turning of the whole island, broken by any mate moving
     // relative to another — including orbiting the anchor at constant
     // radius, which the anchor invariants above cannot see.
-    let stamped: Vec<(DVec3, DVec3)> = island
-        .stamp
-        .iter()
-        .map(|(&id, &(built, _))| {
-            let now = parts.get(&id).map_or(DVec3::ZERO, |p| p.world_pos);
-            (built, now)
-        })
-        .collect();
-    for i in 0..stamped.len() {
-        for j in (i + 1)..stamped.len() {
-            let (bi, ni) = stamped[i];
-            let (bj, nj) = stamped[j];
-            if ((ni - nj).length() - (bi - bj).length()).abs() > 1e-3 {
+    // Bound (round-2 item 2): O(n²) in island mate count per check, no
+    // allocation (the stamp is iterated directly, early return on the
+    // first mismatch); measured 0.72 ms at 200 axles (reviewer,
+    // 2026-12-13) against the 5 ms worst-tick budget. This is the
+    // accepted cost of the orbit catch — anchor invariants alone are
+    // O(n) but miss it.
+    for (&id_i, &(bi, _)) in &island.stamp {
+        let Some(pi) = parts.get(&id_i) else {
+            return true;
+        };
+        let after_i = (
+            std::ops::Bound::Excluded(id_i),
+            std::ops::Bound::Unbounded,
+        );
+        for (&id_j, &(bj, _)) in island.stamp.range(after_i) {
+            let Some(pj) = parts.get(&id_j) else {
+                return true;
+            };
+            if ((pi.world_pos - pj.world_pos).length() - (bi - bj).length()).abs() > 1e-3 {
                 return true;
             }
         }
