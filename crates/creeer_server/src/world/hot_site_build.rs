@@ -70,6 +70,10 @@ pub(super) fn build_hot_site(
     let count = ((d.bed_bulk.mass / lump_kg).ceil() as usize).clamp(1, MAX_LUMPS);
     #[allow(clippy::cast_precision_loss)]
     let per_lump = d.bed_bulk.mass / count as f64;
+    // Step 4 moved the exposed area onto each lump: the bed's total
+    // exposed area split equally (the pre-step-4 per-lump share).
+    #[allow(clippy::cast_precision_loss)]
+    let radiation_area_m2 = exposed / count as f64;
     let radius = equiv_radius(per_lump, bed_row.density);
     let mut heat = SolidHeat::born(Some(bed_row));
     heat.surface_k = d.bed_bulk.temperature;
@@ -81,6 +85,8 @@ pub(super) fn build_hot_site(
         .map(|_| HearthLump {
             lump: FuelLump::new(per_lump, &heat, bed_row, radius),
             radius_m: radius,
+            radiation_area_m2,
+            velocity_scale: 1.0,
         })
         .collect();
     // Wall link: conduction through the hearth solid, k·A/L with the
@@ -98,7 +104,6 @@ pub(super) fn build_hot_site(
         pressure_pa: AMBIENT_PA,
         oxygen_mole_fraction: OXYGEN_FRACTION,
         bed_cross_section_m2: d.top_area_m2,
-        exposed_radiation_area_m2: exposed,
         wall_conductance_w_per_k: wall,
     };
     let hearth = Hearth::new(cfg, lumps, reaction, bed_row.emissivity);

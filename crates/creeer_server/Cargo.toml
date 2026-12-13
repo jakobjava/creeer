@@ -17,6 +17,7 @@ rayon.workspace = true
 creeer_physics.workspace = true
 creeer_sim.workspace = true
 creeer_terrain.workspace = true
+creeer_thermal.workspace = true
 renet.workspace = true
 renet_netcode.workspace = true
 

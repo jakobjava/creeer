@@ -34,9 +34,10 @@
 
 use creeer_materials::MaterialTable;
 use creeer_math::det;
-use creeer_sim::hearth::{Hearth, HearthOutput, STEFAN_BOLTZMANN};
+use creeer_sim::hearth::{Hearth, HearthOutput};
 use creeer_sim::items::Bulk;
 use creeer_sim::items::pool::LiquidPool;
+use creeer_thermal::STEFAN_BOLTZMANN;
 
 /// The hot-site step (s): a 10 Hz thermal island beside the 60 Hz tick
 /// (ADR-0016 multi-rate coupling; research section 4's perf budget). The

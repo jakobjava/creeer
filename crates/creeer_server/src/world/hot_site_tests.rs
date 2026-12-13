@@ -43,7 +43,6 @@ fn rig_config() -> HearthConfig {
         pressure_pa: 101_325.0,
         oxygen_mole_fraction: 0.21,
         bed_cross_section_m2: top,
-        exposed_radiation_area_m2: top,
         wall_conductance_w_per_k: 1.0,
     }
 }
@@ -81,10 +80,15 @@ fn rig_bed(
         charred,
     };
     let radius = equiv_radius(0.05, charcoal.density);
+    // The rig's top area split equally over its 20 lumps (step 4 moved
+    // the exposed area from the config onto each lump).
+    let radiation_area_m2 = std::f64::consts::PI * 0.075 * 0.075 / 20.0;
     let lumps: Vec<HearthLump> = (0..20)
         .map(|_| HearthLump {
             lump: FuelLump::new(0.05, &heat, charcoal, radius),
             radius_m: radius,
+            radiation_area_m2,
+            velocity_scale: 1.0,
         })
         .collect();
     let hearth = Hearth::new(rig_config(), lumps, reaction, charcoal.emissivity);
