@@ -1,12 +1,11 @@
 //! Round-1 review fixes (2026-12-13): item 1 mixed-island gather gate,
 //! item 3 orbit-around-anchor stamps, item 5 cam interval sampling,
-//! item 6 gear-ratio reuse stamp, item 2 worst-tick evidence.
+//! item 6 gear-ratio reuse stamp. (Item 2's deterministic pins live in
+//! `tests_audit2::large_island_rebuild_stays_in_tick_budget`.)
 use super::tests::ctx;
-use super::tests_audit2::gear_chain;
 use super::work_cam::cam_step;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
-use std::time::Instant;
 
 fn pose_at(origin: DVec3) -> HostPose {
     HostPose {
@@ -345,43 +344,5 @@ fn gear_replace_same_radius_new_teeth_rebuilds_with_new_ratio() {
     assert!(
         (w2 + 0.5 * w1).abs() < 0.2,
         "new 12T/24T ratio −0.5 after replace: w1={w1}, w2={w2} (stale stamp would keep −1)"
-    );
-}
-
-/// Item 2 evidence (round-1 red): worst-of-5 unrelated-mount tick over a
-/// settled 200-axle island, with builds deltas recorded. Round-0's
-/// best-of-5 masked ~18 ms worst ticks; the reviewer measured full-suite
-/// ratio 8.08 vs 5.06 solo. This test is replaced by deterministic count
-/// pins in the fix (see ADR round-1 addendum).
-#[test]
-fn unrelated_mount_worst_tick_and_builds_are_recorded() {
-    let (mut mw, crank) = gear_chain(200);
-    let mut c = ctx(1.0 / 60.0);
-    c.cranks.push((crank, 1.0));
-    mw.step(&c, |_, _| None::<HostPose>);
-    let mut samples = Vec::new();
-    for k in 0..5 {
-        mw.mount_axle(
-            MountHost::World,
-            DVec3::new(500.0 + 50.0 * k as f64, 500.0, 0.0),
-            DVec3::Z,
-            0.04,
-            0.8,
-        );
-        let builds_before = mw.island_builds;
-        let started = Instant::now();
-        mw.step(&c, |_, _| None::<HostPose>);
-        samples.push(started.elapsed().as_secs_f64() * 1e3);
-        assert!(
-            mw.island_builds - builds_before <= 1,
-            "mount built {} islands (want ≤1)",
-            mw.island_builds - builds_before
-        );
-    }
-    let worst = samples.iter().copied().reduce(f64::max).unwrap();
-    eprintln!("item2 worst-of-5 unrelated-mount ms: {samples:?} worst={worst:.2}");
-    assert!(
-        worst < 5.0,
-        "worst unrelated-mount tick {worst:.2} ms exceeds 5 ms budget (samples {samples:?})"
     );
 }
