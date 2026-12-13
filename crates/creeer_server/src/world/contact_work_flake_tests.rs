@@ -91,7 +91,7 @@ fn a_flake_severed_from_a_hot_solid_carries_its_heat() {
     let mass_after = parent.mass() + flake.mass();
     let mass_rel = (mass_after - mass_before).abs() / mass_before;
     assert!(
-        mass_rel <= 1e-6,
+        mass_rel <= 1e-9,
         "mass ledger: {mass_before} -> {mass_after} (rel {mass_rel:e})"
     );
     let before = creeer_sim::heat_state::enthalpy_joules(&reference, mass_before, &hot);
@@ -106,7 +106,7 @@ fn a_flake_severed_from_a_hot_solid_carries_its_heat() {
         flake.heat
     );
     assert!(
-        rel <= 1e-6,
+        rel <= 1e-9,
         "enthalpy ledger: {before} -> {after} (rel {rel:e}); \
          flake {} kg at {:?}, parent {} kg",
         flake.mass(),
