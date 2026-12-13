@@ -253,7 +253,7 @@ fn zero_energy_peels_nothing() {
         seasoned.bark_thickness, None,
         "seasoned timber states no bark"
     );
-    match contact_cut(
+    if let Ok(out) = contact_cut(
         &log,
         &seasoned,
         hit,
@@ -261,10 +261,9 @@ fn zero_energy_peels_nothing() {
         DVec3::Y,
         steel("spruce_green", 241.0),
     ) {
-        Ok(out) => assert_ne!(out.kind, WorkKind::Peel, "no bark in the law, no peel"),
-        Err(_) => {}
+        assert_ne!(out.kind, WorkKind::Peel, "no bark in the law, no peel");
     }
-    match contact_cut(
+    if let Ok(out) = contact_cut(
         &log,
         &seasoned,
         hit,
@@ -272,7 +271,6 @@ fn zero_energy_peels_nothing() {
         DVec3::Y,
         spud("spruce_green", 50.0),
     ) {
-        Ok(out) => assert_ne!(out.kind, WorkKind::Peel, "no bark in the law, no peel"),
-        Err(_) => {}
+        assert_ne!(out.kind, WorkKind::Peel, "no bark in the law, no peel");
     }
 }
