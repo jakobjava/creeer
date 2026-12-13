@@ -285,5 +285,8 @@ fn mixed_density(entries: &[(String, f64)], table: &MaterialTable, fallback: f64
 }
 
 #[cfg(test)]
+#[path = "pour_fix_tests.rs"]
+mod pour_fix_tests;
+#[cfg(test)]
 #[path = "pour_tests.rs"]
 mod pour_tests;
