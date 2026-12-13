@@ -40,6 +40,12 @@ pub struct Rock {
     pub breaks: Option<Breaks>,
     /// How hard it is to dig (G1.5).
     pub strength: Strength,
+    /// The surface's own Young's modulus (Pa): how stiff the ground itself is when
+    /// something presses on it (Hertz contact stiffness, T05a). Required data on
+    /// every row — a rock that is ground must state how it springs.
+    pub surface_modulus: f64,
+    /// The surface's Poisson's ratio ν (dimensionless, 0 < ν < 0.5).
+    pub surface_poisson: f64,
     /// The minerals its deposit's grade scales (indices into its `minerals`; none for most).
     pub graded: Vec<usize>,
 }
@@ -100,6 +106,10 @@ struct RockDef {
     cohesion: Option<String>,
     #[serde(default)]
     friction: Option<f64>,
+    // Required on every row (T05a): no default — a missing surface modulus or
+    // Poisson's ratio is a load error, never a code constant (LAWS law 2).
+    surface_modulus: String,
+    surface_poisson: f64,
     #[serde(default)]
     graded: Vec<String>,
 }
@@ -223,6 +233,17 @@ impl RockTable {
             {
                 return Err(context(format!("strength {v} Pa")));
             }
+            let surface_modulus = parse_as(&r.surface_modulus, Dimension::PRESSURE)
+                .map_err(|e| context(e.to_string()))?;
+            if !(surface_modulus > 0.0 && surface_modulus.is_finite()) {
+                return Err(context("surface modulus must be positive".into()));
+            }
+            if !(r.surface_poisson > 0.0 && r.surface_poisson < 0.5) {
+                return Err(context(format!(
+                    "surface Poisson's ratio {} must be in (0, 0.5)",
+                    r.surface_poisson
+                )));
+            }
             let mut graded = Vec::with_capacity(r.graded.len());
             for name in &r.graded {
                 let k = (minerals.iter())
@@ -232,6 +253,8 @@ impl RockTable {
             }
             table.rocks.push(Rock {
                 strength,
+                surface_modulus,
+                surface_poisson: r.surface_poisson,
                 graded,
                 breaks,
                 color: parse_color(&r.color).ok_or_else(|| context("bad colour".into()))?,
@@ -326,4 +349,44 @@ fn parse_color(text: &str) -> Option<[u8; 3]> {
 /// Entries with no origin (a file read on its own).
 fn plain<T>(defs: Vec<T>) -> Vec<(T, String)> {
     defs.into_iter().map(|d| (d, String::new())).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINERALS: &str =
+        r#"[(name: "quartz", formula: "SiO2", density: "2650 kg/m^3", hardness: "11.5 GPa")]"#;
+
+    fn rock(surface: &str) -> String {
+        format!(
+            r##"[(name: "test rock", color: "#888888", porosity: 0.01, strength: Some("100 MPa"), {surface} minerals: [("quartz", 1.0)])]"##
+        )
+    }
+
+    #[test]
+    fn surface_fields_are_required_and_checked() {
+        let good = rock(r#"surface_modulus: "40 GPa", surface_poisson: 0.27,"#);
+        let table = RockTable::parse(MINERALS, &good).expect("the row states its surface");
+        let parsed = &table.rocks[0];
+        assert!((parsed.surface_modulus - 40.0e9).abs() < 1.0);
+        assert!((parsed.surface_poisson - 0.27).abs() < 1e-12);
+        // Missing either field is a load error, never a default (LAWS law 2).
+        for row in [
+            rock(""),
+            rock(r#"surface_modulus: "40 GPa","#),
+            rock(r#"surface_poisson: 0.27,"#),
+        ] {
+            assert!(RockTable::parse(MINERALS, &row).is_err(), "{row}");
+        }
+        // Values outside the physical range are refused.
+        for bad in [
+            r#"surface_modulus: "0 Pa", surface_poisson: 0.27,"#,
+            r#"surface_modulus: "40 GPa", surface_poisson: 0.5,"#,
+            r#"surface_modulus: "40 GPa", surface_poisson: 0.0,"#,
+            r#"surface_modulus: "40 GPa", surface_poisson: -0.1,"#,
+        ] {
+            assert!(RockTable::parse(MINERALS, &rock(bad)).is_err(), "{bad}");
+        }
+    }
 }
