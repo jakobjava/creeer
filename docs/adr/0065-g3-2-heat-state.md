@@ -463,3 +463,93 @@ step 3's carbon balance (§8 step 3 test) starts from a closed input.
 Canonical charcoal grade (S0 `charcoal` vs `charcoal_wood`) stays the
 lead's call at the step-2/S1 merge — recommendation recorded in the
 branch report, rows untouched here.
+
+## Addendum — Fix round 1 (2026-12-13, REVIEW.md verdict FIX FIRST)
+
+Items 1, 2, 4 (blocker + minors) fixed; item 3 (flake tolerance) tightened;
+minors 3, 4, 6 dispositioned below without expanding the slice. No
+save/protocol change, no tick wiring. Tests for items 1 and 4 were written
+first and run red on the pre-fix HEAD (`c65334c3`); the red numbers are in
+the measured-and-rejected row and the branch report.
+
+**Item 1 (blocker) — char molar density is now computed from the current
+char state every step, never frozen.** `FuelLump::molar_density_now` =
+`char_ref_kg / M_C / V_sphere(radius)`, evaluated inside
+`oxidation_particle` on each oxidation step (arithmetic only; the stored
+field and `ensure_molar_density` are deleted). Why this definition: in the
+shrinking-core derivation `density` is moles of solid reactant per particle
+volume, and the particle's carbon inventory is exactly `char_ref_kg` (born
+char + pyrolysis production − secondary loss) — so a fully pyrolysed lump and
+a born-char lump at the same char mass and radius carry the same density by
+construction, at any step size. The born-char path is unchanged where it
+matters: a pure born-char lump's `char_ref_kg` is constant under oxidation
+(oxidation draws down present char, not the reference), so its density and
+its measured result are identical to the pre-fix code (existing test:
+stepped 0.3735 vs closed form 0.3726, rel 0.25 %, before and after).
+New `fuel_tests2` sequence tests (500 °C phase with air-strength oxygen
+present while char forms — at the correct density its layer time is ~1e6 s,
+so pyrolysis is inert for ledger purposes, but it is the step-3 hearth path
+where char and oxygen coexist): phase-1 yield 32.0 % (band 30-36 %);
+pyrolysed-char conversion at 600 s **0.0496** vs born-char twin at the same
+char mass/radius **0.0475 (4.4 % relative**, band ±30 %, absolute band
+0.02-0.09); dt pair (pyrolysis dt 0.1 s vs 1.0 s, oxidation dt fixed) yields
+0.3199/0.3213 kg, conversions **0.0496/0.0493 (0.6 % relative**, band 5 %);
+mass/element/energy ledgers ≤1e-9 throughout. Twin construction note: the
+twin is a fully charred lump of mass equal to the achieved char mass at the
+same radius (the same-char-mass invariant above). A 1 kg twin with
+`charred = yield` was measured first at 31.2 % apart — its 0.68 kg of virgin
+fuel pyrolyses during the oxidation phase and it ends with ~1.9x the carbon
+inventory (plus the pyrolysed lump's peak-severity secondary loss on heat-up
+to 1000 °C), i.e. a genuinely different particle, not a density difference.
+
+**Item 2 — reaction-controlled regime added; no refit needed.** At 650 °C
+with a 0.2 m/s film (pure O2, 1 atm), the fitted row's surface velocity is
+0.0075 m/s against resistance times film/layer/reaction =
+71/2980/5672 s: the cumulative reaction-time share at the check conversion
+is **0.86**. Stepped conversion at 600 s **0.2558** vs Levenspiel closed
+form **0.2478 (3.2 % relative**, band ±30 %; absolute band 0.12-0.45 on the
+closed form), energy ledger ≤1e-9. A/Ea errors now move this number order-
+for-order (a 10x A error puts the closed form outside its band), where at
+the 1000 °C reference the reaction share is 0.9 %. The shipped
+`charcoal_wood` row passes both regimes, so no refit was made.
+
+**Item 4 — adapter contract:** `oxidation_particle` panics with
+"no char to oxidise" when the lump has no char inventory, instead of
+handing chem a zero-density particle that converts to 1.0 from nothing.
+All callers grepped: the internal step (guarded by its char check) and the
+tests; the virgin-lump test is `#[should_panic]` and was red on HEAD
+("test did not panic as expected").
+
+**Item 3 — flake tolerance tightened** from 1e-6 to the 1e-9 house pattern
+(measured relative mass and enthalpy both 0). No behaviour change in
+`contact_work.rs`.
+
+### Measured and rejected (fix round 1)
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Frozen molar density (pre-fix HEAD): set once from `char_ref` at the first oxygen-bearing step | Pyrolyse-then-oxidise test red: phase-1 char yield **0.0000 kg** (all char burnt as formed), conversion **1.0000** at 600 s in both dt arms (saturation masked the relative dt diff; the absolute 0.02-0.09 band fails both arms). First char in an ambient-start heat-up forms at ~3e-8 kg, so the frozen density was orders below the born-char value | **Rejected and deleted** (field + `ensure_molar_density` gone); density is recomputed from current char state per step |
+| Literal 1 kg twin with `charred = achieved yield` for the born-char comparison | **31.2 %** apart at 600 s under the correct density: twin's virgin fraction pyrolyses in-phase (inventory 0.49 kg vs pyrolysed lump's ~0.28 kg after peak-severity secondary loss) | **Rejected as the twin construction**; twin built at the same char mass/radius per the invariant (4.4 % apart) |
+| Density from present char (`char_kg`) instead of the reference inventory | Born twin's density would still ramp as its virgin pyrolyses, and a partly oxidised lump's density would fall as it burns — but the shrinking core's outer particle does not shrink with conversion (that is the ash shell's volume) | **Rejected**: `char_ref_kg` (inventory ever present, less secondary) is the particle's carbon density; present char falling is the conversion, not the density |
+
+### Deferred minors (tracked, not fixed here)
+
+- **Minor 3** (pyrolysis A/Ea as labelled code constants vs LAWS 2): accepted
+  tracked debt. The future-improvements fuel-kinetics row states it
+  accurately ("per-species pyrolysis Arrhenius (labelled code process
+  constants until rows carry them)" + "source … per-species pyrolysis pairs
+  as row fields"); verified this round, no edit needed. Row fields are later
+  schema work, not this slice.
+- **Minor 4** (crumbled grit/`Bulk` laid cold at 288.15 K by `lay_bulk` in
+  `contact_work.rs`, regardless of parent heat): out of this slice (the flake
+  solid was item 3's scope). Step 3 inherits it: when the hearth path lays
+  grit from a hot solid, that enthalpy must be booked or the ledger opens.
+- **Minor 6** (drying disclosed limits): the latent constant 2.44 MJ/kg is
+  the room-temperature value used also above boiling (~8 % over the
+  2.26 MJ/kg at 100 °C), and drying is paid only from the step's external
+  heat, so reaction-heat drying lags a step and an adiabatic wet lump never
+  dries. Deferred to step-3/drying-row work; existing drying bands unchanged.
+
+Tests live in `fuel_tests2.rs` (split from `fuel_tests.rs` for the 400-line
+limit; shared helpers now `pub(crate)`). `creeer_chem` remains untouched —
+the adapter stays sim-side.
