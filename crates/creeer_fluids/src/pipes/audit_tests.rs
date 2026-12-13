@@ -19,6 +19,8 @@ fn air_at(viscosity: f64) -> Air {
         density: 1.225,
         viscosity,
         sound: 340.294,
+        gamma: 1.4,
+        cp: 1004.7,
     }
 }
 
@@ -42,7 +44,11 @@ fn a_cut_off_demand_is_unmet_not_a_billion_metres() {
     assert!(net.step(1.0).converged);
     let head = net.nodes[tap].head;
     assert!(head.is_finite() && head > -1.0, "dry tap head {head} m");
-    assert!(net.pressure(tap) > -1e-9, "dry tap pressure {}", net.pressure(tap));
+    assert!(
+        net.pressure(tap) > -1e-9,
+        "dry tap pressure {}",
+        net.pressure(tap)
+    );
     let (_, _, exported, _) = net.ledger().totals();
     assert!(exported >= -1e-9, "exported {exported} J");
     assert!(net.ledger().relative_imbalance(net.stored()) < 1e-9);
@@ -69,7 +75,11 @@ fn a_cut_off_demand_is_unmet_not_a_billion_metres() {
         let head = net.nodes[n].head;
         assert!(head.is_finite() && head.abs() < 1.0, "dry head {head} m");
     }
-    assert!(net.links[pipe].flow.abs() < 1e-12, "{}", net.links[pipe].flow);
+    assert!(
+        net.links[pipe].flow.abs() < 1e-12,
+        "{}",
+        net.links[pipe].flow
+    );
     let (_, _, exported, _) = net.ledger().totals();
     assert!(exported >= -1e-9, "exported {exported} J");
     assert!(net.ledger().relative_imbalance(net.stored()) < 1e-9);
@@ -90,7 +100,11 @@ fn a_link_free_network_steps() {
         1.5,
     );
     assert!(net.step(1.0).converged);
-    assert!((net.nodes[tank].head - 1.5).abs() < 1e-12, "{}", net.nodes[tank].head);
+    assert!(
+        (net.nodes[tank].head - 1.5).abs() < 1e-12,
+        "{}",
+        net.nodes[tank].head
+    );
     assert!(net.ledger().relative_imbalance(net.stored()) < 1e-9);
 
     let mut net = Network::new(WATER, G);
@@ -183,5 +197,9 @@ fn degenerate_fluid_inputs_are_refused_or_finite() {
     let thin = air_at(0.0);
     let f = ball.force(DMat3::IDENTITY, DVec3::new(10.0, 0.0, 0.0), &thin);
     assert!(f.to_array().iter().all(|x| x.is_finite()), "{f}");
-    assert!(f.length() > 0.01, "zero-viscosity sphere drag {}", f.length());
+    assert!(
+        f.length() > 0.01,
+        "zero-viscosity sphere drag {}",
+        f.length()
+    );
 }

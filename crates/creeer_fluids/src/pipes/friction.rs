@@ -38,6 +38,15 @@ pub struct Hint {
 /// rounding, against four from Swamee and Jain's estimate, which costs three powers
 /// besides); `hint` is left at this solve.
 pub fn colebrook_from(re: f64, rr: f64, hint: &mut Hint) -> (f64, f64) {
+    // At no (or a backwards, or an infinite) Reynolds number Colebrook's turbulent
+    // equation has no meaning: answer with the laminar law at the least Re, finite
+    // as `darcy` does there, rather than a NaN root.
+    if !(re > 0.0) {
+        let re = re.max(1e-12);
+        return (64.0 / re, -64.0 / (re * re));
+    }
+    let re = re.min(1e12);
+    let rr = if rr > 0.0 { rr } else { 0.0 };
     let ln10 = std::f64::consts::LN_10;
     let mut x = hint.x + hint.slope * (re - hint.re);
     if hint.x <= 0.0 || x <= 0.0 {

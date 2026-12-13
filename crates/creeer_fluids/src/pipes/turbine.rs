@@ -6,7 +6,9 @@
 //! (c_u2 = ω·r₂ − Q·cot β₂/A₂), T = ρ·Q·(a·Q − r₂²·ω), a = r₁·cot α₁/A₁ + r₂·cot β₂/A₂. The head it
 //! takes for that work is T·ω/(ρ·g·Q) = ω·(a·Q − r₂²·ω)/g; friction in its passages takes
 //! k·Q|Q| more. Held still (ω = 0) it is a nozzle with the stall torque ρ·a·Q²; let run free,
-//! it turns at ω = a·Q/r₂² (runaway), its torque gone.
+//! it turns at ω = a·Q/r₂² (runaway), its torque gone. In reverse flow the torque law is
+//! signed (ρ·a·Q·|Q| − ρ·|Q|·r₂²·ω, the head law likewise): backing water brakes a forward
+//! shaft or runs it backwards, never drives it forwards.
 //!
 //! **Its books.** A step dissipates the water's whole drop across the turbine, as it does a
 //! pipe's; the work its shaft takes each tick ([`Network::turbine_work`], what the drivetrain
@@ -31,7 +33,10 @@ impl Network {
 
     /// Turbine `link`'s torque on its shaft (N·m) at the flow its network last found, as a
     /// linear function of the shaft's speed ω: (its torque at rest, its slope by ω), T = T₀ +
-    /// dT/dω·ω = ρ·a·Q² − ρ·Q·r²·ω.
+    /// dT/dω·ω = ρ·a·Q·|Q| − ρ·|Q|·r²·ω. The signed law: torque follows the flow's sign,
+    /// so water backing through the runner (Q < 0) drives it backwards or brakes it —
+    /// never forwards with a slope that grows in ω. Forward (Q ≥ 0) it is Euler's
+    /// equation unchanged, stall ρ·a·Q² and runaway at ω = a·Q/r².
     ///
     /// # Panics
     /// If the link is no turbine.
@@ -41,7 +46,7 @@ impl Network {
             panic!("link {link} is no turbine");
         };
         let (rho, q) = (self.liquid.density, if l.open { l.flow } else { 0.0 });
-        (rho * swirl * q * q, -rho * q * radius * radius)
+        (rho * swirl * q * q.abs(), -rho * q.abs() * radius * radius)
     }
 
     /// Turbine `link`'s torque on a shaft turning at `omega` (N·m).
@@ -134,7 +139,10 @@ mod tests {
         net.step(1.0 / 60.0);
         assert!(net.links[t].flow < 0.0, "flow {}", net.links[t].flow);
         let (at_rest, slope) = net.turbine_curve(t);
-        assert!(at_rest <= 0.0, "stall torque {at_rest} N·m under reverse flow");
+        assert!(
+            at_rest <= 0.0,
+            "stall torque {at_rest} N·m under reverse flow"
+        );
         assert!(slope <= 0.0, "torque slope {slope} under reverse flow");
         assert!(net.turbine_torque(t, 100.0) <= 0.0);
         assert!(net.turbine_torque(t, 0.0) <= 0.0);

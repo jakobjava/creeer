@@ -142,7 +142,7 @@ fn unmet_gas_demand_is_not_booked() {
             "imbalance {}",
             net.ledger().relative_imbalance(net.stored())
         );
-        let (supplied, _, drawn, _) = net.ledger().totals();
+        let (_, _, drawn, supplied) = net.ledger().totals();
         assert!(
             drawn <= supplied + initial + 1e-6,
             "drawn {drawn} kg beyond supplied {supplied} + initial pack {initial}"

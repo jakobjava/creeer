@@ -65,10 +65,22 @@ fn loss(kind: &LinkKind, liquid: &Liquid, g: f64, q: f64, hint: &mut Hint) -> (f
             radius,
             loss,
             speed,
-        } => (
-            speed * (swirl * q - radius * radius * speed) / g + loss * q * q.abs(),
-            speed * swirl / g + 2.0 * loss * q.abs(),
-        ),
+        } => {
+            // Euler's head, signed with the flow (`turbine.rs`): forward it is
+            // ω·(a·Q − r²·ω)/g as ever; backwards, T·ω/(ρ·g·Q) of the signed law.
+            let (euler, slope) = if q >= 0.0 {
+                (
+                    speed * (swirl * q - radius * radius * speed) / g,
+                    speed * swirl / g,
+                )
+            } else {
+                (
+                    speed * (swirl * q.abs() + radius * radius * speed) / g,
+                    -speed * swirl / g,
+                )
+            };
+            (euler + loss * q * q.abs(), slope + 2.0 * loss * q.abs())
+        }
     }
 }
 

@@ -39,10 +39,12 @@ struct Works {
     valve: usize,
 }
 
-/// The gas line: its network, its supply and its city gate.
+/// The gas line: its network, its supply and its city gate, and whether its last
+/// step's demand went unmet (the line cannot carry it).
 struct Line {
     net: GasNetwork,
     gate: usize,
+    unmet: bool,
 }
 
 /// The bench.
@@ -145,7 +147,11 @@ fn line() -> Line {
         net.pipe(last, store, l / f64::from(sections), d, 2e-5, None);
         (last, gate) = (store, store);
     }
-    Line { net, gate }
+    Line {
+        net,
+        gate,
+        unmet: false,
+    }
 }
 
 impl WaterBench {
@@ -238,7 +244,7 @@ impl WaterBench {
                 demand: self.demand,
             };
         }
-        l.net.step(TICK);
+        l.unmet = !l.net.step(TICK);
         vec![
             l.net.pipes[0].flow,
             self.demand,
@@ -321,8 +327,13 @@ impl WaterBench {
             Rig::GasLine => {
                 let n = &self.line.net;
                 let (_, _, drawn, supplied) = n.ledger().totals();
+                let unmet = if self.line.unmet {
+                    " · demand not met: the line cannot carry it"
+                } else {
+                    ""
+                };
                 format!(
-                    "t = {:.0} s · supplied {:.1} t, drawn {:.1} t, line pack {:.1} t · unaccounted {:.1e}",
+                    "t = {:.0} s · supplied {:.1} t, drawn {:.1} t, line pack {:.1} t · unaccounted {:.1e}{unmet}",
                     self.time,
                     supplied * 1e-3,
                     drawn * 1e-3,
