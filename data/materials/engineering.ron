@@ -497,6 +497,147 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
         ),
         sources: "Bark and bast-fibre strength: estimates (G1.6d), to be replaced by tests",
     ),
+    // Species bast strips (G3 hand-work packs, research g3-hand-lumber L0): the
+    // inner bark peeled from each green wood above, laid as that species' own
+    // material. Same shape as spruce_bast: along-fibre values are estimates
+    // between the bark-fibre/cordage bands, to be refined; densities are fresh
+    // wet inner bark (the outer bark differs and is not what peels).
+    (
+        id: "pine_bast",
+        name: "Pine inner bark (bast), fresh, along its fibres",
+        kind: Wood,
+        density: "600 kg/m^3",
+        youngs_modulus: "1.2 GPa",
+        shear_modulus: "0.08 GPa",
+        yield_strength: "15 MPa",
+        ultimate_strength: "15 MPa",
+        compressive_strength: None,
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 2.0e-4,
+        conductivity: "0.2 W/(m·K)",
+        specific_heat: "2000 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e9 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.7,
+        decomposes: Some("300 °C"),
+        law: (
+            e_perp: Some("0.12 GPa"),
+            f_t_par: "15 MPa", f_t_perp: "1.5 MPa", f_c_par: "15 MPa", f_c_perp: "0.8 MPa",
+            f_m_par: "15 MPa", f_v: "1.5 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "80 J/m^2", g_cross: "400 J/m^2", g_shear: "80 J/m^2",
+            r_par: "80 J/m^2", r_perp: "400 J/m^2", tau_par: "1.5 MPa", tau_perp: "1.5 MPa",
+            hardness: "25 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
+        sources: "Bark and bast-fibre strength: estimates (G3 hand-work packs, spruce_bast's band), to be replaced by tests",
+    ),
+    (
+        id: "birch_bast",
+        name: "Birch inner bark (bast), fresh, along its fibres",
+        kind: Wood,
+        density: "620 kg/m^3",
+        youngs_modulus: "1.8 GPa",
+        shear_modulus: "0.12 GPa",
+        yield_strength: "25 MPa",
+        ultimate_strength: "25 MPa",
+        compressive_strength: None,
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 2.0e-4,
+        conductivity: "0.2 W/(m·K)",
+        specific_heat: "2000 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e9 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.7,
+        decomposes: Some("300 °C"),
+        law: (
+            e_perp: Some("0.18 GPa"),
+            f_t_par: "25 MPa", f_t_perp: "2.5 MPa", f_c_par: "25 MPa", f_c_perp: "1.2 MPa",
+            f_m_par: "25 MPa", f_v: "2.5 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "120 J/m^2", g_cross: "600 J/m^2", g_shear: "120 J/m^2",
+            r_par: "120 J/m^2", r_perp: "600 J/m^2", tau_par: "2.5 MPa", tau_perp: "2.5 MPa",
+            hardness: "35 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
+        sources: "Bark and bast-fibre strength: estimates (G3 hand-work packs, spruce_bast's band), to be replaced by tests",
+    ),
+    (
+        id: "oak_bast",
+        name: "Oak inner bark (bast), fresh, along its fibres",
+        kind: Wood,
+        density: "700 kg/m^3",
+        youngs_modulus: "1.0 GPa",
+        shear_modulus: "0.07 GPa",
+        yield_strength: "18 MPa",
+        ultimate_strength: "18 MPa",
+        compressive_strength: None,
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 2.0e-4,
+        conductivity: "0.2 W/(m·K)",
+        specific_heat: "2000 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e9 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.7,
+        decomposes: Some("300 °C"),
+        law: (
+            e_perp: Some("0.1 GPa"),
+            f_t_par: "18 MPa", f_t_perp: "1.8 MPa", f_c_par: "18 MPa", f_c_perp: "1 MPa",
+            f_m_par: "18 MPa", f_v: "1.8 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "90 J/m^2", g_cross: "450 J/m^2", g_shear: "90 J/m^2",
+            r_par: "90 J/m^2", r_perp: "450 J/m^2", tau_par: "1.8 MPa", tau_perp: "1.8 MPa",
+            hardness: "30 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
+        sources: "Bark and bast-fibre strength: estimates (G3 hand-work packs, spruce_bast's band), to be replaced by tests",
+    ),
+    (
+        // Rendered beef tallow (G3 hand-work packs, research g3-shafts-and-gears
+        // S0): the miller's journal and mesh grease, rubbed on as a thin film
+        // body between wooden cheeks (never a state flag). Kind Ice only
+        // because no fat kind exists: it is the soft-melting kind, and the
+        // kind drives no behaviour here. Density 900-950 kg/m^3 for rendered
+        // beef fat; melting through 40-50 °C (hand warmth to a warm bearing);
+        // moduli and strengths are flagged estimates for a soft solid fat
+        // (tens of MPa stiff, a few MPa strong, fingernail-soft).
+        id: "tallow",
+        name: "Beef tallow, rendered",
+        kind: Ice,
+        density: "910 kg/m^3",
+        youngs_modulus: "0.13 GPa",
+        shear_modulus: "0.05 GPa",
+        yield_strength: "2 MPa",
+        ultimate_strength: "2 MPa",
+        compressive_strength: None,
+        elongation: 0.1,
+        hardening_start: 0.0,
+        uniform_elongation: 0.05,
+        damping: 0.01,
+        conductivity: "0.17 W/(m·K)",
+        specific_heat: "2100 J/(kg·K)",
+        expansion: "1.8e-4 K^-1",
+        resistivity: "1e11 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.6,
+        melting: Some(("40 °C", "50 °C", "170 kJ/kg")),
+        law: (
+            e_perp: Some("0.13 GPa"),
+            f_t_par: "2 MPa", f_t_perp: "2 MPa", f_c_par: "2 MPa", f_c_perp: "2 MPa",
+            f_m_par: "2 MPa", f_v: "1 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "200 J/m^2", g_cross: "200 J/m^2", g_shear: "200 J/m^2",
+            r_par: "200 J/m^2", r_perp: "200 J/m^2", tau_par: "1 MPa", tau_perp: "1 MPa",
+            hardness: "5 MPa", u_saw: "5 MJ/m^3", u_bore: "5 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
+        sources: "Rendered beef tallow: density and melting band from fat references (900-950 kg/m^3, melts 40-54 °C); moduli, strengths and latent heat flagged estimates, to be replaced by tests",
+    ),
     // Green (living, fresh-felled) woods (G1.7, trees): small clear specimens, green, from the
     // Wood Handbook (FPL-GTR-282, 2021, Table 5-3a), its nearest North American species standing
     // in for the European (red spruce for Norway spruce, red pine for Scots pine, paper birch for
@@ -555,7 +696,13 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
             r_par: "30 J/m^2", r_perp: "1500 J/m^2", tau_par: "10 MPa", tau_perp: "18 MPa",
             hardness: "24 MPa", u_saw: "60 MJ/m^3", u_bore: "15 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
+            // Bark (G3 hand-work packs): thickness is the flora row's bark
+            // (data/flora/trees.ron growth.2, held equal by test); separation
+            // is fresh slipping cambium, an estimate in the 1-20 J/m^2 band
+            // (research g3-hand-lumber §1.1), spruce slipping readily.
+            bark_thickness: Some("8 mm"), bark_separation: Some("4 J/m^2"),
         ),
+        bark_material: Some("spruce_bast"),
                 // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
         // softwood band, volatile proxy fitted to close the elements at 500 degC
         // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.
@@ -610,7 +757,11 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red spruce, green); Swedi
             r_par: "40 J/m^2", r_perp: "2000 J/m^2", tau_par: "10 MPa", tau_perp: "18 MPa",
             hardness: "24 MPa", u_saw: "60 MJ/m^3", u_bore: "15 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
+            // Bark: flora thickness (18 mm); separation an estimate in the
+            // slipping band, a little above spruce's (thicker, rougher bark).
+            bark_thickness: Some("18 mm"), bark_separation: Some("6 J/m^2"),
         ),
+        bark_material: Some("pine_bast"),
                 // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
         // softwood band, volatile proxy fitted to close the elements at 500 degC
         // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.
@@ -664,7 +815,11 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red pine, green); Swedish
             r_par: "36 J/m^2", r_perp: "1800 J/m^2", tau_par: "12 MPa", tau_perp: "20 MPa",
             hardness: "40 MPa", u_saw: "63 MJ/m^3", u_bore: "16 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
+            // Bark: flora thickness (6 mm, the thinnest here); separation an
+            // estimate at the easy end of the band (birch bark slips in sheets).
+            bark_thickness: Some("6 mm"), bark_separation: Some("3 J/m^2"),
         ),
+        bark_material: Some("birch_bast"),
                 // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
         // softwood band, volatile proxy fitted to close the elements at 500 degC
         // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.
@@ -728,7 +883,12 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); mois
             r_par: "44 J/m^2", r_perp: "2200 J/m^2", tau_par: "14 MPa", tau_perp: "22 MPa",
             hardness: "60 MPa", u_saw: "113 MJ/m^3", u_bore: "28 MJ/m^3",
             saw_rip_factor: 0.65, restitution: 0.1,
+            // Bark: flora thickness (20 mm, the thickest here); separation an
+            // estimate at the adherent end of the band (thick fissured bark
+            // holds on longest of the four).
+            bark_thickness: Some("20 mm"), bark_separation: Some("12 J/m^2"),
         ),
+        bark_material: Some("oak_bast"),
                 // Reaction data (G3.2 step 0): FAO ch. 4 Table 4 char yields, HHV/LHV dry
         // softwood band, volatile proxy fitted to close the elements at 500 degC
         // (char as pure C, research Q4); oxidation kinetics fitted in G3.2 step 2.

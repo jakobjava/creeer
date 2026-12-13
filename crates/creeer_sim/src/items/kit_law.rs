@@ -77,6 +77,9 @@ impl Densities {
             ultimate: tensile,
             elongation: 0.0,
             grain_size: Some(breaks.grain),
+            // A rock grows no bark.
+            bark_thickness: None,
+            bark_separation: None,
         })
     }
 

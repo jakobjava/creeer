@@ -76,6 +76,18 @@ pub struct MatterLaw {
     pub elongation: f64,
     /// Crystal grain size (m) where the material has grains (a rock's `Breaks`).
     pub grain_size: Option<f64>,
+    /// Bark thickness (m) where this wood grows bark (a green wood's layer
+    /// outside its sapwood); `None` on sawn timber and every non-wood. The
+    /// flora tables state the same thickness per species; the materials
+    /// tests hold the two equal (one number, checked twice).
+    pub bark_thickness: Option<f64>,
+    /// Work to separate bark from sapwood along the cambium (J/m²), a fresh
+    /// slipping stem; frozen bark costs an order more (season is not
+    /// simulated, research `g3-hand-lumber.md` §1.1).
+    pub bark_separation: Option<f64>,
+    // The bast material this wood's bark is laid as lives on the `Material`
+    // row (`Material::bark_material`), not here: a law stays `Copy` handing
+    // out of its row for every contact, and an id is identity, not a number.
 }
 
 impl MatterLaw {
@@ -124,6 +136,13 @@ pub(crate) struct LawDef {
     u_bore: String,
     saw_rip_factor: f64,
     restitution: f64,
+    /// Bark thickness (m as a length string) and separation energy (J/m²);
+    /// a wood states both or none (the bast id is the row's, in
+    /// `engineering::MaterialDef`).
+    #[serde(default)]
+    bark_thickness: Option<String>,
+    #[serde(default)]
+    bark_separation: Option<String>,
 }
 
 /// A row's curve-derived values its law is completed with (density, the
@@ -197,6 +216,11 @@ impl LawDef {
             ultimate,
             elongation,
             grain_size: None,
+            bark_thickness: self
+                .bark_thickness
+                .map(|s| parse_as(&s, Dimension::LENGTH).map_err(|e| format!("{s:?}: {e}")))
+                .transpose()?,
+            bark_separation: self.bark_separation.map(|s| fracture(&s)).transpose()?,
         })
     }
 }
@@ -247,6 +271,31 @@ impl MatterLaw {
         }
         if !(self.saw_rip_factor > 0.0 && self.saw_rip_factor <= 1.0) {
             return Err("law: saw rip factor outside (0, 1]".into());
+        }
+        // Bark: thickness and separation stated together or not at all (the
+        // row's bast id joins them in `engineering::check`). The thickness ceiling (50 mm) is more than double the thickest
+        // pack row (oak, 20 mm) and still below the smallest stem radius the
+        // flora grows (birch, dbh 140 mm): a larger value is a unit slip,
+        // not bark. Separation is fresh slipping cambium (1-20 J/m^2 in the
+        // research band); 1000 J/m^2 admits frozen bark with room to spare
+        // and still refuses a mis-scaled energy.
+        match (self.bark_thickness, self.bark_separation) {
+            (None, None) => {}
+            (Some(t), Some(g)) => {
+                if !(t > 0.0 && t <= 0.05 && t.is_finite()) {
+                    return Err(format!("law: bark thickness {t} m outside (0, 0.05] m"));
+                }
+                if !(g > 0.0 && g <= 1000.0 && g.is_finite()) {
+                    return Err(format!(
+                        "law: bark separation {g} J/m^2 outside (0, 1000] J/m^2"
+                    ));
+                }
+            }
+            _ => {
+                return Err(
+                    "law: bark thickness and separation stated together or not at all".into(),
+                );
+            }
         }
         // Process zone (research §3.2): at cell scale (cm–dm) it must neither
         // vanish (a bond would snap mesh-dependently) nor span metres.
