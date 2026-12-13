@@ -98,3 +98,30 @@
 - A fixed joint to a body turned ~180° from its joined pose: the rotation
   error's Jacobian degenerates at π (as every 3-scalar rotation error's
   does); the position solve still turns it the short way home.
+
+## Round-1 fix (post-review, FIX FIRST round 1)
+
+1. **Post-impulse frames in the TGS position solve (blocker).** Round 0 read
+   the joint frames and points once, before the point position impulse, so
+   every angular correction in the sweep acted on pre-impulse geometry (the
+   impulse itself rotates offset-armed bodies), including the last sweep of
+   the last substep. `solve_pos` now recomputes arms, points and frames
+   immediately after the point impulse, before the hinge/ball/fixed-prismatic
+   corrections — restoring g3's read order for Ball/Hinge and making the new
+   kinds' corrections act on current geometry. Test
+   `a_fixed_joint_settles_in_the_position_sweeps_it_is_measured_in`
+   (0.21 m arms, 0.3 rad misalignment, one tick at stepping's own sweep
+   count): stale version left 1.75e-3 rad, fixed version 5.3e-5 rad, band
+   1e-3 rad/m as derived in the test.
+2. **Skeleton JSON (minor).** The prismatic arm of the bones table now emits
+   exactly `"kind": "prismatic"` with no `range`, as its comment always said
+   (unreachable for today's all-Ball/Hinge skeleton, so committed output is
+   unchanged; pinned by a unit test on the extracted `kind_json` helper).
+3. **Implicit travel-stop test (minor).** Added end-to-end (beam group):
+   prismatic `range = (−0.1, 0.1)` at 1 m/s holds `lo = −0.100000000` m with
+   kinetic energy never above its start (0.5 J + 3e-15 relative) — passed
+   unmodified, so the round-0 `kt` penalty wiring needed no fix.
+4. **`force()` solver difference (minor, record-only).** Now a row in
+   `docs/future-improvements.md` (Joints table): implicit `force()` is the
+   point force only, TGS books travel impulses into it. Unify-or-document is
+   deferred to the lead; semantics deliberately not changed this round.
