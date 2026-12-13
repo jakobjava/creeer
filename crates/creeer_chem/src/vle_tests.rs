@@ -2,7 +2,7 @@
 //! IAPWS-95's saturation line (W. Wagner and A. Pruß, J. Phys. Chem. Ref. Data 31, 2002),
 //! organic liquids against their measured boiling points and densities (CRC Handbook).
 
-use crate::real::critical;
+use crate::real::liquid_volume;
 use crate::vle::{Volatile, bubble_point, flash};
 use creeer_materials::species::SpeciesTable;
 use creeer_math::det;
@@ -130,7 +130,7 @@ fn liquid_densities_follow_their_references() {
         ("C2H5OH", 351.44, 737.0, 0.025),
     ] {
         let m = table.get(gas).unwrap().molar_mass;
-        let rho = m / critical(gas).unwrap().liquid_volume(t, m).unwrap();
+        let rho = m / liquid_volume(table.get(gas).unwrap(), t).unwrap();
         assert!(
             (rho / measured - 1.0).abs() < within,
             "{gas} at {t} K: {rho} kg/m³, measured {measured}"
