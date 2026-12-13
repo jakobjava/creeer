@@ -185,8 +185,13 @@ pub struct HearthOutput {
     /// (booked as CO2 up to the O2 the parcel holds, then CO, then
     /// graphite — step-4 minor 3, so the oxygen debit never exceeds the
     /// inventory), steam made, volatiles fed after the exact-element
-    /// booking of minor 1.
+    /// booking of minor 1. Boudouard-gasified carbon (step 3b, mol C
+    /// leaving the solids as CO) is booked separately in
+    /// `gasified_carbon_mol` below; the two sum to the carbon the
+    /// solids lost to the gas by reaction.
     pub oxidised_carbon_mol: f64,
+    /// Char carbon gasified by CO2 this step (mol C, step 3b).
+    pub gasified_carbon_mol: f64,
     pub steam_mol: f64,
     pub volatile_mol: f64,
     /// Volatile burn rate (mol/s this step, minor 6): the volatile moles
@@ -208,16 +213,30 @@ pub struct HearthOutput {
     pub exhaust_enthalpy_j: f64,
     pub bath_transfer_j: f64,
     pub transfer_correction_j: f64,
+    /// Per-layer gas temperatures after the step (K, path order;
+    /// one entry, the parcel temperature, for the 1-layer case).
+    pub layer_gas_temperatures_k: Vec<f64>,
+    /// Per-layer CO mole fractions after the step (path order).
+    pub layer_co_mole_fraction: Vec<f64>,
+    /// Per-layer O2 mole fractions after the step (path order).
+    pub layer_o2_mole_fraction: Vec<f64>,
 }
 
-/// The hearth: one gas lump, its fuel lumps, and the stated config. Gas
-/// chemistry is the parcel equilibrium (`equilibrate(Fixed::Hp)`, research
-/// 5.3) chosen by the step-3 spike recorded in ADR-0065.
+/// The hearth: ordered gas layers along the path (the step-3b
+/// stratified parcel; one layer is the shipped single parcel,
+/// bit-for-bit the same aggregate `gas`), its fuel lumps, and the
+/// stated config. Gas chemistry is the parcel equilibrium
+/// (`equilibrate(Fixed::Hp)`, research 5.3) chosen by the step-3
+/// spike recorded in ADR-0065, run per layer.
 #[derive(Debug)]
 pub struct Hearth {
     pub cfg: HearthConfig,
     pub sys: System,
+    /// Aggregate gas parcel (sum of `layers`; layer 0 itself when
+    /// there is one layer) — what shipped callers read.
     pub gas: GasLump,
+    /// Layer gas lumps along the path (inlet first).
+    pub layers: Vec<GasLump>,
     pub lumps: Vec<HearthLump>,
     pub reaction: Reaction,
     pub emissivity: f64,
@@ -229,7 +248,14 @@ pub struct Hearth {
     idx_h2: usize,
     idx_ch4: usize,
     idx_cgr: usize,
-    warm: Option<(Vec<f64>, f64)>,
+    /// Each lump's fraction along the gas path (0 inlet, 1 outlet).
+    lump_fractions: Vec<f64>,
+    /// Boudouard subset system {CO, CO2, N2, C(gr)} (step 3b; no O2 —
+    /// the inlet parcel's oxygen is accounted separately, see finish).
+    sys_boud: System,
+    boud_idx: (usize, usize, usize, usize),
+    warm_layers: Vec<Option<(Vec<f64>, f64)>>,
+    warm_boud: Vec<Option<Vec<f64>>>,
 }
 
 impl Hearth {
@@ -276,13 +302,23 @@ impl Hearth {
         let total = cfg.pressure_pa * cfg.volume_m3 / (R * cfg.ambient_k);
         moles[i_o2] = total * cfg.oxygen_mole_fraction;
         moles[i_n2] = total * (1.0 - cfg.oxygen_mole_fraction);
+        // Boudouard subset (step 3b): CO/CO2/N2 over condensed carbon.
+        let sys_boud = System::new(&SpeciesTable::reference(), &["CO", "CO2", "N2", "C(gr)"])
+            .expect("the Boudouard subset is in the table");
+        let bidx = |name: &str| sys_boud.index(name).expect("subset species");
+        let boud_idx = (bidx("CO"), bidx("CO2"), bidx("N2"), bidx("C(gr)"));
+        // Default path fractions: equal index bands (today's rigs).
+        let n = lumps.len() as f64;
+        let lump_fractions: Vec<f64> = (0..lumps.len()).map(|i| (i as f64 + 0.5) / n).collect();
+        let gas = GasLump {
+            moles,
+            temperature_k: cfg.ambient_k,
+            pressure_pa: cfg.pressure_pa,
+            volume_m3: cfg.volume_m3,
+        };
         Self {
-            gas: GasLump {
-                moles,
-                temperature_k: cfg.ambient_k,
-                pressure_pa: cfg.pressure_pa,
-                volume_m3: cfg.volume_m3,
-            },
+            layers: vec![gas.clone()],
+            gas,
             cfg,
             sys,
             lumps,
@@ -296,7 +332,11 @@ impl Hearth {
             idx_h2: i_h2,
             idx_ch4: i_ch4,
             idx_cgr: i_cgr,
-            warm: None,
+            lump_fractions,
+            sys_boud,
+            boud_idx,
+            warm_layers: vec![None],
+            warm_boud: vec![None],
         }
     }
 
@@ -345,4 +385,8 @@ impl Hearth {
 }
 
 mod booking;
+mod finish;
 mod step;
+mod strata;
+
+pub use strata::LayerGas;

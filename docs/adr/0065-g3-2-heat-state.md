@@ -988,34 +988,39 @@ shares). At N = 1 every sub-step is the shipped arithmetic in the
 shipped order, so the degenerate regression is exact by
 construction, not tuned.
 
-*Boudouard exchange.* Per layer, the net CO-forming extent is read
-from a subset equilibrium `{CO, CO₂, O₂, N₂, C(gr)}` at fixed Tp
+*Boudouard exchange.* Per layer, the CO-forming extent is read
+from a subset equilibrium `{CO, CO₂, N₂, C(gr)}` at fixed Tp
 (layer post-port temperature, pressure scaled by the subset's
 share of the layer gas so partial pressures match the layer),
 fed the layer's full char carbon as the condensed phase and the
 *through-flow sub-parcel* (the moles that traversed the layer this
-step, at layer composition). The booked extent is
-`ξ = clamp((CO_eq − CO_in)/2, 0, CO₂_in)` of that sub-parcel:
-CO₂ the subset equilibrium can keep as CO beyond the parcel's own
-oxygen. Booked exactly like an oxidation parcel (products at lump
-temperature, CO₂ debited at gas temperature, endothermic reaction
-heat `2h_CO − h_CO₂ − h_C(gr)` from the chem species enthalpies
-charged to the layer's lumps, solid carbon leaving at its row
+step, at layer composition). The booked extent is that extent net
+of the layer's own remaining oxygen (post-booking O₂ at sub-parcel
+scale, clamped at 0 and at the sub-parcel's CO₂): the modes share
+oxygen in the stated priority order (research §2.6) — direct char
+oxidation booked first by the lump step, and the oxygen the layer
+still holds would burn this CO back in the layer parcel. Booked
+exactly like an oxidation parcel (products at lump temperature,
+CO₂ debited at gas temperature, solid carbon leaving at its row
 sensible enthalpy — one new `FuelLump::gasify` removal, the
-lump-side half of the exchange). Two stated limits of this form:
-the through-flow scaling (an inventory-wide equilibrium extent
-every 0.1 s step would gasify at a rate ∝ 1/dt — the physics would
-depend on the step size, refuted by the dt test; the sub-parcel
-extent relaxes the traversing gas toward equilibrium over its
-residence, rate finite as dt → 0), and deposition clamping at 0
-(CO disproportionation onto solids is future work — below). In an
-oxygen-rich layer (always, at N = 1 on the shipped rig: parcel O₂
-fraction never below 0.05) the subset equilibrium keeps no net CO,
-ξ = 0, and the degenerate case is the shipped model *exactly* —
-the gasification channel opens only where oxygen is already
-spent, which is the raceway/reduction structure of §1.4.1 falling
-out of the split, not a coded zone. Zero airflow displaces no
-sub-parcel, so ξ = 0 and no stratification chemistry appears.
+lump-side half of the exchange), with the endothermic reaction
+heat `2h_CO − h_CO₂ − h_C(gr)` (chem species enthalpies,
+lump-weighted) charged to the layer *gas* parcel: solution loss in
+a static bed is paid by the sensible stream carrying the CO₂ in,
+and the lumps lose only the departing carbon's sensible enthalpy.
+Two stated limits of this form: the through-flow scaling (an
+inventory-wide equilibrium extent every 0.1 s step would gasify at
+a rate ∝ 1/dt — the physics would depend on the step size, refuted
+by the dt test; the sub-parcel extent relaxes the traversing gas
+toward equilibrium over its residence, rate finite as dt → 0), and
+deposition clamping at 0 (CO disproportionation onto solids is
+future work — below). Zero airflow displaces no sub-parcel, so
+ξ = 0 and no stratification chemistry appears. At N = 1 the
+channel opens only near peak oxygen depletion (parcel O₂ below
+the subset extent), where its CO burns in the parcel and reheats
+the bed through the bath link — the measured degenerate cost,
+recorded below with the alternatives that were rejected to find
+this form.
 
 **5. Bands revised from first principles (brief test 1).** The
 brief's literal "inlet layer O₂ < 0.02" is unattainable at this
@@ -1031,12 +1036,91 @@ the top layer at 200–400 L/min sustained. The inlet-layer clause
 is recorded here as measured-and-rejected below, with the Da
 derivation, per the brief's own widening rule.
 
+### Measured (step 3b, this branch's bench)
+
+Reference rig (step-3 charcoal rig, 20×50 g born-char lumps lit at
+950 K), N = 4 cells, profile at the peak-bed instant (by 600 s the
+bed is spent and fresh air passes again — measured inlet O₂ back
+at the 0.21 inflow):
+
+| Flow | Peak bed | Layer O₂ fractions (inlet→top) | Layer CO fractions |
+|---|---|---|---|
+| 300 L/min | 1175 °C | 0.166 / 0.130 / 0.000 / 0.000 | 0.000 / 0.000 / 0.069 / 0.214 |
+
+Layer gas temperatures at that instant: 506 / 798 / 1640 / 1124 °C
+(combustion completing in layer 2, the raceway structure of metal
+research §1.4.1 falling out of the split). The inlet cell's 0.166
+matches the decision-5 Da estimate (0.13–0.17) — the brief's
+literal inlet-<0.02 band is rejected on that arithmetic, recorded
+in decision 5. Convergence in N (top-cell CO at peak bed): N = 2
+0.064, N = 4 0.214, N = 8 0.326 — monotone with diminishing
+increments (0.151, then 0.112), the plateau the N = 4 choice rests
+on; top-cell O₂ < 0.02 at every N. Cost: 33–55 µs/step at N = 4
+(measured mean across arms; budget 0.5 ms), 138 µs at N = 8 — two
+equilibria per layer (subset + parcel) plus the polish below.
+
+Ledgers (N = 4, 600 steps at 10 Hz, every step sampled): carbon
+worst relative 1.1e-12 (300 L/min) / 1.8e-12 (0); energy 7e-13 /
+2e-13. Oxygen against its bare gas inventory (0.17 mol, born char
+carries no solid oxygen) read 6.6e-9 unpolished — 2400 equilibrium
+solves' per-solve element residuals bias-accumulating, the step-4
+record's phenomenon at 4× the solves. The finish now polishes:
+when a solve's element imbalance is measurable (>1e-12 scaled), one
+warm restart from the solution is attempted and kept only if it
+tightens the imbalance. Polished worst oxygen: 2.4e-10 (300) /
+3.4e-10 (0) against the inventory — under the brief's 1e-9 on both
+arms, bought with the restart computes above. dt check: per-layer
+peak gas temperatures dt 0.05 vs 0.1 s within 3.5 % (band 5 %).
+
+Degenerate 1-layer sweep vs the shipped table: 0 L/min 676.9 °C
+and 900 L/min 676.9 °C (shipped 677 both — the channel is shut:
+no through-flow, quench-cold extent zero); 300 L/min 1178 °C vs
+shipped 1135 (+43 K, tolerance 50 K in the test): the channel
+opens near peak depletion, its CO burns in the parcel, and the
+bath link returns that heat to the bed. The shipped sweep bands
+(step-3 test: <700 °C at zero, 1050–1350 °C peak, ≥80 K fall)
+still pass unchanged.
+
+Position probe (the S3 usability proof): the same 50 g char probe
+at path fraction 0.95 vs 0.05, 300 L/min, snapshots at peak bed —
+inlet-cell O₂ 0.162, top-cell O₂ 0.000, top-cell CO 0.214. The
+inlet probe loses 0.0123 kg of char and peaks at 1538 K (its own
+oxidation heat, +588 K over its start); the top probe loses
+0.0234 kg (Boudouard, gas-paid) and peaks at 1348 K. Same carbon
+exchange, opposite heat sign — a charge seated in the upper bed
+sits in genuinely reducing gas while the bed burns beneath it.
+
+Enclosure sweep re-measured (the channel active at N = 1 on the
+step-4 rig; the test's burned book now sums oxidised + gasified
+carbon, the additive `gasified_carbon_mol` output):
+
+| Uncovered | Char yield | Brands | Burned (ox+gasif) | Peak bed |
+|---|---|---|---|---|
+| 0.000 | 5.223 kg (29.0 %) | 0.000 kg | 0.000 kg | 759 °C |
+| 0.099 | 2.703 kg (15.0 %) | 0.000 kg | 2.147 kg | 781 °C |
+| 0.401 | 0.252 kg (1.4 %) | 7.050 kg (39.2 %) | 2.707 kg | 700 °C |
+
+The sealed arm is bit-identical to step 4 (no through-flow, no
+channel); the leaky arms' extra carbon now leaves predominantly
+by gasification (shipped direct-oxidation-only book read 0.121 /
+0.185 kg). Monotonicity claims of the step-4 test hold on the
+widened book; char yields at leak fall further than shipped,
+which is the channel working, recorded here rather than fitted
+away. Its rate is equilibrium-of-the-traversing-parcel (research
+§5.2.3's stated model); a kinetic cap for char–CO₂ gasification
+at 700–850 °C is future work (below).
+
 ### Measured and rejected (step 3b)
 
-_Filled from the bench runs of this branch before its final
-commit: layer profiles vs the rig sweep, convergence in N, the
-rejected alternatives (inventory-wide Boudouard extent;
-inlet-layer band; deposition booking) with their numbers._
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Brief's inlet-layer O₂ < 0.02 band | Da ≈ 2–3 total (shipped min-O₂ 0.072 ⇒ `1/(1+Da)`); first cell outlet `0.21/(1+Da/N)` ≈ 0.13–0.17 for any N ≥ 2; measured 0.166 at N = 4 | **Rejected on the arithmetic** (decision 5); asserted instead: O₂ strictly decreasing, top < 0.02, CO top ≥ 0.10 |
+| Boudouard subset *with* O₂ fed all layer char | Excess solid carbon burns the subset's oxygen directly, so its CO survives spuriously: degenerate 300 L/min peak 1244 °C (+109 K), enclosure leaky char nearly annihilated by the same bypass | **Rejected**; subset is {CO, CO₂, N₂, C(gr)} and the layer's remaining oxygen nets the extent (decision 4) |
+| Netting the *inlet parcel's* oxygen | Degenerate exact (1178→1135 °C restored) but stratification strangled: top CO 0.0045 at peak (band 0.10), top O₂ only 0.12 final — upstream O₂ is spent by the layer's own lump booking before gasification's turn | **Rejected**; netting post-booking residual oxygen keeps both (top CO 0.214, degenerate +43 K) |
+| Endothermic heat charged to the lumps | At N = 8 the lump-charged variant drove lump enthalpies negative (retarget garbage, `gasify` finite-assert panic): gasification cooling ∝ equilibrium extent outruns the weak bath link | **Rejected**; heat charged to the gas parcel (decision 4), lumps lose departing sensible only |
+| Inventory-wide Boudouard extent (no through-flow scaling) | Rate ∝ 1/dt by construction — contradicts the dt-invariance requirement before any run | **Rejected on paper** (decision 4); only the traversing sub-parcel equilibrates, so the rate is residence-bound and dt-finite |
+| Unpolished equilibria for the O ledger | 6.6e-9 vs inventory over 2400 solves (300 L/min), 5.8e-8 at zero flow — per-solve residuals bias-accumulating (step-4 record) | **Rejected as shipped**; warm-restart polish in `finish` (kept only when it tightens) brings both arms ≤3.4e-10 |
+| Parcel equilibrium failure at N = 8 (no convergence in 80 iterations, thin-layer feeds) | Warm and cold Hp both refuse on the extreme feed | **Fallback ladder** (shipped warm path untouched): Tp at mix temperature, Hp warm from it, else the Tp composition with the enthalpy pinned by the temperature solve below it — the step-5 pattern |
 
 ### Limits (also in docs/future-improvements.md, Heat)
 
