@@ -304,6 +304,7 @@ fn an_invented_wood_carries_its_own_bark_law() {
     let mut invented = good.to_owned();
     for (from, to) in [
         ("id: \"spruce_green\"", "id: \"testwood_green\""),
+        ("id: \"spruce_bast\"", "id: \"testwood_bast\""),
         (
             "bark_thickness: Some(\"8 mm\")",
             "bark_thickness: Some(\"11 mm\")",
