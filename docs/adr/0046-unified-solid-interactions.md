@@ -467,7 +467,7 @@ strengths follow `spruce_bast`'s existing estimate band (G1.6d).
 |---|---|---|
 | Bast id as a field of `MatterLaw` | Rejected | A `String` field ends `Copy`; compile failed at two solids test sites outside this task's files (`bonds_tests.rs:264`, `bonds_tests2.rs:40`). The id moved to the `Material` row; laws stay `Copy`. |
 | Move bark thickness out of `flora/trees.ron` into the law only | Rejected for now | The flora value also draws end-grain rings (sim tree code, outside scope). Equality is held by `bark_law_matches_the_flora_rows` instead — one number, checked twice. |
-| Brace + auger/spoon bits and calipers as recipes now | Deferred | `Recipe` (`crates/creeer_sim/src/tools.rs`, outside scope) has no auger field and builds one haft + one head; a bore bit needs `WorkingEnd::Auger` at spawn and calipers need a hinged two-leg assembly (`g3-shaft-measure`). Rows would lie about their working ends. |
+| Brace + auger/spoon bits and calipers as recipes now | Deferred, then shipped for the bits in fix round 1 (below) | `Recipe` then had no auger field; the fix round adds it. Calipers still need a hinged two-leg assembly (`g3-shaft-measure`). Rows would lie about their working ends. |
 | New tool models (`.glb`) for the new rows | Rejected | Art authoring is outside this data task; W3-4 draws held tools as parts. Placeholder model names recorded in `tools.ron`. |
 
 **Evidence.** `cargo test -p creeer_materials --release`: 28 passed,
@@ -487,3 +487,37 @@ entries/art for the twelve new rows. Bark separation is the fresh-slipping
 value only (no season/frozen factor in data). Bast and tallow strengths
 are flagged estimates pending tests. Two-grip tools (drawknife, pit and
 crosscut saws) are modelled hafted until hand-work holding lands.
+
+### Fix round 1 (2026-12-13, review VERDICT: FIX FIRST)
+
+The two blockers in `REVIEW.md` (2026-12-13 02:28) are closed; the
+deferral above for the bore tools is superseded as follows.
+
+- **Bore tools shipped.** `Recipe` gains `auger: Option<(radius, pitch)>`
+  mirroring `teeth` (spawn-time only, `#[serde(default)]`, no save or
+  protocol change). `Recipe::item` sets `WorkingEnd::Auger` exactly;
+  `problems()` refuses a row stating more than one of edge/teeth/auger
+  and non-positive bit values. Rows appended (indices 0–15 untouched,
+  catalogue now 21): `brace` (crank modelled hafted, fitted with the
+  Ø25 bit: radius 12.5 mm, pitch 4 mm/rev), `auger_10` (5 mm, 3 mm/rev),
+  `auger_16` (8 mm, 4), `auger_25` (12.5 mm, 5), `spoon_20` (10 mm, 6 —
+  no lead screw, fed by push, so the largest pitch). The harness looks
+  each up by name and asserts its spawned `WorkingEnd::Auger` at exactly
+  its row radius/pitch, and the blunt arm again requires no edge.
+  A brace spawns as a real made item boring at 0.0125 m radius, 4 mm/turn.
+- **Bast ids validated at load.** `MaterialTable::parse`/`from_data` run a
+  post-parse check over the complete table: every stated `bark_material`
+  must name an existing Wood row, else the load is refused naming the
+  wood and the bad id (a `pine_bbark` typo no longer reaches peel time).
+  The invented-wood test renames the bast row with the wood, so its table
+  parses for real (asserts unchanged).
+- **Calipers remain deferred, now precisely**: the hinged two-leg item
+  (legs + hinge bond holding its setting) belongs to `g3-shaft-measure`,
+  which owns the hinge state (`docs/plans/g3-trees-later.md`); recorded in
+  `docs/future-improvements.md`. A packs row today would lie about its
+  working end.
+- **Limits added**: tallow's `Kind::Ice` draws with the ice palette token
+  (cream fat vs pale blue, LAWS law 4) until a fat kind/token exists —
+  `docs/future-improvements.md` row; the flora-equality test's text scan
+  of `trees.ron` fails opaquely on a formatting change — row there too.
+  Perf: none (pack/validate path only; worst server tick unchanged).
