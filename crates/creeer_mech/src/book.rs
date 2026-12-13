@@ -32,7 +32,7 @@ fn torques(
             let t = stiffness * (d.twist[k] + h * rate) + damping * rate;
             [(*a, -t), (*b, t), (HOUSING, 0.0)]
         }
-        (_, Some(c)) => elements::rigid(e, forward[k])
+        (_, Some(c)) => elements::rigid(e, forward[k], d.jac[k])
             .1
             .map(|(node, t)| (node, t * x[c])),
         (_, None) => elements::sliding(e, grip[k], forward[k]),
@@ -116,7 +116,9 @@ pub(crate) fn finish(
             _ => false,
         };
         for (node, t) in terms {
-            if node != HOUSING {
+            // A prismatic node's effort is a force along its axis, not a torque:
+            // it does not enter the housing torque (or its mount's share).
+            if node != HOUSING && d.parts[node].kind == crate::parts::PartKind::Rotary {
                 reaction -= d.parts[node].axis * t;
                 if to_housing {
                     d.reaction_on[node] -= d.parts[node].axis * t;
@@ -128,6 +130,9 @@ pub(crate) fn finish(
     for (i, p) in d.parts.iter_mut().enumerate().skip(1) {
         // Each torque's work on its own: a motor's is what its circuit exported.
         let mid = 0.5 * (p.speed + x[i - 1]);
+        // Its place advances by the trapezoid on its speeds: exact for a steady
+        // speed, second-order otherwise (the same midpoint the books use).
+        p.coord += mid * h;
         p.speed = x[i - 1];
         for work in [p.torque * mid * h, p.load * mid * h] {
             if work >= 0.0 {
@@ -138,14 +143,34 @@ pub(crate) fn finish(
         }
         // A torque from the housing (a motor's): its stator takes the opposite. A load's
         // reaction is on whatever applied it (the ground under a wheel), not the housing.
-        reaction -= p.axis * p.torque;
-        d.reaction_on[i] -= p.axis * p.torque;
+        // A prismatic part's housing effort is a force, not a torque: absent here.
+        if p.kind == crate::parts::PartKind::Rotary {
+            reaction -= p.axis * p.torque;
+            d.reaction_on[i] -= p.axis * p.torque;
+        }
+    }
+    // A crank-slider's slider sits exactly on the curve of its crank's new angle
+    // (its own trapezoid place differs by the midpoint rule's O(h³) per step):
+    // what is placed is what the constraint solves.
+    for e in &d.elements {
+        if let Element::CrankSlider {
+            a,
+            b,
+            crank_radius,
+            pitman_len,
+        } = *e
+        {
+            let theta = d.parts[a].coord;
+            d.parts[b].coord = crate::crank::crank_slider_x(theta, crank_radius, pitman_len);
+        }
     }
     // The parts' angular momentum is carried round as the housing turns: the housing turns it.
     reaction -= spin.cross(d.momentum());
     for (i, p) in d.parts.iter().enumerate().skip(1) {
-        let share = spin.cross(p.axis * (p.inertia * p.speed));
-        d.reaction_on[i] -= share;
+        if p.kind == crate::parts::PartKind::Rotary {
+            let share = spin.cross(p.axis * (p.inertia * p.speed));
+            d.reaction_on[i] -= share;
+        }
     }
     d.reaction = reaction;
     // Each booked on its own: the ledger's closure checks the solve (step.rs's identity).

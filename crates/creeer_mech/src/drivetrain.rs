@@ -1,10 +1,12 @@
-//! A drivetrain: shaft nodes (each a rotating part with its inertia, about its axis) joined by
-//! elements, held in a housing.
+//! A drivetrain: nodes (each a part with its generalised inertia, turning about its axis
+//! or sliding along it) joined by elements, held in a housing.
 //!
 //! Node 0 is the housing itself (at rest in the drivetrain's frame: brakes and bearings act
-//! against it). Torques are about each node's axis, positive by its right-hand rule.
+//! against it). Torques are about each node's axis, positive by its right-hand rule; a
+//! prismatic node's efforts are forces along its axis.
 
 use crate::elements::Flow;
+use crate::parts::{Part, PartKind};
 use creeer_math::glam::DVec3;
 use creeer_network::{Ledger, Sum};
 
@@ -74,45 +76,26 @@ pub enum Element {
     /// A clutch (or, to the housing, a brake): Coulomb friction of `capacity` N·m between
     /// two nodes, stuck or slipping. Its capacity is set from outside (pedal, actuator).
     Clutch { a: Node, b: Node, capacity: f64 },
-    /// A bearing: viscous friction `viscous` (N·m·s/rad) and Coulomb friction `coulomb`
-    /// (N·m) of a node against the housing.
+    /// A bearing: viscous friction `viscous` (N·m·s/rad, or N·s/m prismatic) and Coulomb
+    /// friction `coulomb` (N·m, or N) of a node against the housing.
     Bearing { a: Node, viscous: f64, coulomb: f64 },
+    /// A slider-crank: a rigid pitman of pin-to-pin length `pitman_len` (m, longer than
+    /// `crank_radius`) joining a crank pin at `crank_radius` (m) on rotary node `a` to
+    /// prismatic node `b`, whose place is then x(θ) = r·cosθ + √(L² − r²sin²θ) of the
+    /// crank's angle (see `crank`). Its constraint row is (dx/dθ, −1) on (a, b) —
+    /// regular at the dead centres, where dx/dθ = 0 — and its torques are by virtual
+    /// work: the pitman force λ (N, on the slider) turns the crank by −λ·dx/dθ. What
+    /// `carried` reports is that crank torque (N·m), the opposite of its torque on
+    /// `a`; the pitman force itself is carried/(dx/dθ) away from a dead centre.
+    CrankSlider {
+        a: Node,
+        b: Node,
+        crank_radius: f64,
+        pitman_len: f64,
+    },
 }
 
-/// The largest torque (N·m) a belt of pretension `tension` (N) carries over a pulley of
-/// radius `radius` (m) it wraps by `wrap` rad with friction μ: (T₁ − T₂)·r with
-/// T₁/T₂ = e^(μθ) (Euler–Eytelwein) and T₁ + T₂ = 2·T₀.
-pub fn belt_capacity(tension: f64, radius: f64, wrap: f64, mu: f64) -> f64 {
-    // No pretension, no pulley, or no friction carries nothing — and nothing here may
-    // be negative or non-finite, or the "capacity" would push along the slip (mech #2).
-    if ![tension, radius, wrap, mu]
-        .iter()
-        .all(|v| v.is_finite() && *v >= 0.0)
-    {
-        return 0.0;
-    }
-    let x = mu * wrap;
-    if x > 50.0 {
-        // (e^x − 1)/(e^x + 1) saturates at 1 long before exp overflows.
-        return 2.0 * tension * radius;
-    }
-    let e = creeer_math::det::exp(x);
-    2.0 * tension * (e - 1.0) / (e + 1.0) * radius
-}
-
-/// A rotating part.
-#[derive(Clone, Copy, Debug)]
-pub struct Part {
-    /// Its inertia about its axis (kg·m²).
-    pub inertia: f64,
-    /// Its axis in the housing's frame (unit).
-    pub axis: DVec3,
-    /// Its speed (rad/s); the torque on it from the housing (N·m: a motor's, whose stator
-    /// takes the opposite) and from outside (a wheel's from the ground: not on the housing).
-    pub speed: f64,
-    pub torque: f64,
-    pub load: f64,
-}
+// (Part and its constructors live in `parts`: rotary and prismatic alike.)
 
 /// A drivetrain.
 #[derive(Clone, Debug)]
@@ -124,6 +107,10 @@ pub struct Drivetrain {
     pub(crate) twist: Vec<f64>,
     pub(crate) grip: Vec<Grip>,
     pub(crate) carried: Vec<f64>,
+    /// Each crank-slider element's Jacobian dx/dθ (m/rad) its last step was solved
+    /// with (0 for other elements): recomputed from its crank's place and speed at
+    /// every step (`step`), then kept here for the books.
+    pub(crate) jac: Vec<f64>,
     /// Which way power flows through each transmission (kept from step to step).
     pub(crate) flow: Vec<Flow>,
     /// What its steps work in (buffers kept: no allocation in a step), and how many times it
@@ -152,6 +139,8 @@ impl Drivetrain {
             parts: vec![Part {
                 inertia: 0.0,
                 axis: DVec3::Z,
+                kind: PartKind::Rotary,
+                coord: 0.0,
                 speed: 0.0,
                 torque: 0.0,
                 load: 0.0,
@@ -160,6 +149,7 @@ impl Drivetrain {
             twist: Vec::new(),
             grip: Vec::new(),
             carried: Vec::new(),
+            jac: Vec::new(),
             flow: Vec::new(),
             work: crate::step::Work::default(),
             version: 0,
@@ -170,26 +160,35 @@ impl Drivetrain {
         }
     }
 
-    /// A rotating part of `inertia` kg·m² about `axis`, at rest.
+    /// Adds an element.
     ///
     /// # Panics
-    /// If its inertia is not positive.
-    pub fn part(&mut self, inertia: f64, axis: DVec3) -> Node {
-        assert!(inertia > 0.0, "a part has inertia");
-        self.version += 1;
-        self.parts.push(Part {
-            inertia,
-            axis: axis.normalize(),
-            speed: 0.0,
-            torque: 0.0,
-            load: 0.0,
-        });
-        self.reaction_on.push(DVec3::ZERO);
-        self.parts.len() - 1
-    }
-
-    /// Adds an element.
+    /// For a crank-slider whose pitman is no longer than its crank radius, with
+    /// non-finite or non-positive geometry, or joining the wrong kinds of part
+    /// (its crank must be rotary, its slider prismatic, neither the housing).
     pub fn add(&mut self, element: Element) -> usize {
+        if let Element::CrankSlider {
+            a,
+            b,
+            crank_radius,
+            pitman_len,
+        } = element
+        {
+            assert!(
+                crank_radius > 0.0
+                    && pitman_len > crank_radius
+                    && crank_radius.is_finite()
+                    && pitman_len.is_finite(),
+                "a crank-slider needs a pitman longer than its crank radius"
+            );
+            assert!(
+                a != HOUSING
+                    && b != HOUSING
+                    && self.parts[a].kind == PartKind::Rotary
+                    && self.parts[b].kind == PartKind::Prismatic,
+                "a crank-slider joins a rotary crank to a prismatic slider"
+            );
+        }
         self.version += 1;
         self.twist.push(0.0);
         // A gear with backlash starts in the middle of its play, a released clutch slipping.
@@ -200,12 +199,13 @@ impl Drivetrain {
         });
         self.elements.push(element);
         self.carried.push(0.0);
+        self.jac.push(0.0);
         self.flow.push(Flow::Forward);
         self.heat.push(Sum::default());
         self.elements.len() - 1
     }
 
-    /// A part's speed (rad/s).
+    /// A part's generalised speed (rad/s rotary, m/s prismatic).
     pub fn speed(&self, node: Node) -> f64 {
         self.parts[node].speed
     }
@@ -217,18 +217,19 @@ impl Drivetrain {
         self.ledger.joined(self.stored() - held);
     }
 
-    /// The torque on a part from the housing (N·m).
+    /// The generalised effort on a part from the housing (N·m rotary, N prismatic).
     pub fn torque(&self, node: Node) -> f64 {
         self.parts[node].torque
     }
 
-    /// The torque on a part from the housing (N·m: a motor's; held until changed).
+    /// The generalised effort on a part from the housing (a motor's; held until changed).
     pub fn set_torque(&mut self, node: Node, torque: f64) {
         self.parts[node].torque = torque;
     }
 
-    /// The torque on a part from outside the drivetrain (N·m: a wheel's from the ground, a
-    /// propeller's from the air; held until changed). Its reaction is not the housing's.
+    /// The generalised effort on a part from outside the drivetrain (a wheel's from the
+    /// ground, a propeller's from the air, a gate's from the wood; held until changed).
+    /// Its reaction is not the housing's.
     pub fn set_load(&mut self, node: Node, torque: f64) {
         self.parts[node].load = torque;
     }
@@ -289,14 +290,17 @@ impl Drivetrain {
     }
 
     /// The torque an element carried last step (N·m): what its first node drove it with (the
-    /// opposite of its torque on that node), for a gear, belt, clutch, brake, bearing or shaft.
+    /// opposite of its torque on that node), for a gear, belt, clutch, brake, bearing, shaft
+    /// or crank-slider (there, the crank torque: pitman force × dx/dθ).
     pub fn carried(&self, element: usize) -> f64 {
         self.carried[element]
     }
 
     /// The torque the parts put on the housing last step (N·m, in its frame): Newton's
     /// third law for every element between a part and the housing, and for the gears'
-    /// couples (their axes apart).
+    /// couples (their axes apart). A prismatic part's housing force is a force, not a
+    /// torque, and stays out of this vector: it is the crank-slider's pitman force
+    /// (see `Element::CrankSlider`) acting along the slider's axis.
     pub fn reaction(&self) -> DVec3 {
         self.reaction
     }
@@ -312,10 +316,12 @@ impl Drivetrain {
         self.reaction_on[node]
     }
 
-    /// The parts' angular momentum (kg·m²/s, in the housing's frame).
+    /// The rotary parts' angular momentum (kg·m²/s, in the housing's frame;
+    /// prismatic parts carry linear momentum, not this vector, and are absent).
     pub fn momentum(&self) -> DVec3 {
         self.parts
             .iter()
+            .filter(|p| p.kind == PartKind::Rotary)
             .map(|p| p.axis * (p.inertia * p.speed))
             .sum()
     }

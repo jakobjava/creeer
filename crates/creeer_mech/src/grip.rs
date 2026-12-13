@@ -72,7 +72,9 @@ pub(crate) fn update(
     for (k, e) in d.elements.iter().enumerate() {
         let lambda = column[k].map(|c| x[c]);
         let next = match *e {
-            Element::Shaft { .. } | Element::Planetary { .. } => grip[k],
+            Element::Shaft { .. } | Element::Planetary { .. } | Element::CrankSlider { .. } => {
+                grip[k]
+            }
             Element::Gear {
                 a,
                 b,

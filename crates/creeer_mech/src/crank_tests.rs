@@ -94,7 +94,7 @@ fn crank_slider_matches_the_analytic_displacement() {
 #[test]
 fn force_reflects_by_the_jacobian() {
     let (r, l) = (0.22, 1.2);
-    for deg in [30.0, 90.0, 150.0] {
+    for deg in [30.0_f64, 90.0, 150.0] {
         let theta = deg.to_radians();
         let mut d = Drivetrain::new();
         let crank = d.part(0.5, DVec3::Z);
@@ -120,8 +120,12 @@ fn force_reflects_by_the_jacobian() {
         for _ in 0..10 {
             d.step(1e-3, DVec3::ZERO);
         }
-        assert_eq!(d.speed(crank), 0.0, "deg {deg}: the brake holds");
-        assert_eq!(d.speed(slider), 0.0, "deg {deg}: the slider cannot move");
+        // Held at rest to the solve's rounding (measured ≤ 1e-30 here).
+        assert!(d.speed(crank).abs() < 1e-12, "deg {deg}: the brake holds");
+        assert!(
+            d.speed(slider).abs() < 1e-12,
+            "deg {deg}: the slider cannot move"
+        );
         let expected = force * analytic_j(theta, r, l);
         let carried = d.carried(elem);
         assert!(
@@ -161,7 +165,11 @@ fn force_reflects_by_the_jacobian() {
         "dead centre carries {} N·m",
         d.carried(elem)
     );
-    assert_eq!(d.speed(slider), 0.0);
+    assert!(
+        d.speed(slider).abs() < 1e-12,
+        "slider speed {}",
+        d.speed(slider)
+    );
 }
 
 /// Ten seconds of free reciprocation through both dead centres twice per
@@ -189,7 +197,7 @@ fn dead_centre_crossing_gains_no_energy() {
     let ke0 = d.stored();
     let h = 1e-3;
     let mut prev_sector = d.coord(crank) / std::f64::consts::PI;
-    let mut crossings = 0;
+    let mut crossings = 0.0;
     for i in 0..10_000 {
         let report = d.step(h, DVec3::ZERO);
         assert!(report.settled, "step {i}: {report:?}");
@@ -201,13 +209,13 @@ fn dead_centre_crossing_gains_no_energy() {
         assert!(now.is_finite() && d.speed(crank).is_finite());
         let sector = d.coord(crank) / std::f64::consts::PI;
         if sector.floor() > prev_sector.floor() {
-            crossings += (sector.floor() - prev_sector.floor()) as usize;
+            crossings += sector.floor() - prev_sector.floor();
             prev_sector = sector;
         }
     }
     // 10 s at ≈100 rpm is ≈16 revolutions ≈ 32 dead-centre crossings; the
     // count proves the run really crossed them (not stalled at the first).
-    assert!(crossings >= 30, "crossings {crossings}");
+    assert!(crossings >= 30.0, "crossings {crossings}");
     assert!(
         (d.stored() / ke0 - 1.0).abs() < 1e-6,
         "kinetic {} of {}",
@@ -249,13 +257,22 @@ fn locked_rotor_blocks_the_slider() {
     d.set_speed(slider, 3.0); // m/s into a locked crank: inconsistent on purpose
     let h = 1e-3;
     d.step(h, DVec3::ZERO);
-    assert_eq!(d.speed(crank), 0.0);
+    assert!(
+        d.speed(crank).abs() < 1e-12,
+        "crank speed {}",
+        d.speed(crank)
+    );
     assert!(
         d.speed(slider).abs() < 1e-12,
         "slider speed {}",
         d.speed(slider)
     );
-    assert_eq!(d.coord(crank), theta);
+    // The crank never turns (its angle moves only by the solve's rounding).
+    assert!(
+        (d.coord(crank) - theta).abs() < 1e-12,
+        "crank coord {}",
+        d.coord(crank)
+    );
     assert!(
         (d.coord(slider) - analytic_x(theta, r, l)).abs() < 1e-12,
         "slider coord {}",
@@ -270,8 +287,12 @@ fn locked_rotor_blocks_the_slider() {
     );
     for _ in 0..100 {
         d.step(h, DVec3::ZERO);
-        assert_eq!(d.speed(slider), 0.0);
-        assert_eq!(d.coord(crank), theta);
+        assert!(
+            d.speed(slider).abs() < 1e-12,
+            "slider speed {}",
+            d.speed(slider)
+        );
+        assert!((d.coord(crank) - theta).abs() < 1e-12);
     }
     assert!(closes(&d) < 1e-10, "ledger {}", closes(&d));
 }
@@ -283,14 +304,24 @@ fn a_free_slider_translates_along_its_axis() {
     let mut d = Drivetrain::new();
     let slider = d.slider(2.0, DVec3::X);
     assert_eq!(d.kind(slider), PartKind::Prismatic);
-    assert_eq!(d.kind(d.part(1.0, DVec3::Z)), PartKind::Rotary);
+    let rotor = d.part(1.0, DVec3::Z);
+    assert_eq!(d.kind(rotor), PartKind::Rotary);
     d.set_coord(slider, 0.5);
     d.set_speed(slider, 1.0);
     for _ in 0..100 {
         d.step(0.01, DVec3::ZERO);
     }
-    assert_eq!(d.speed(slider), 1.0);
-    assert!((d.coord(slider) - 1.5).abs() < 1e-12, "coord {}", d.coord(slider));
+    // Steady to the solve's rounding over 100 steps (measured 3e-16).
+    assert!(
+        (d.speed(slider) - 1.0).abs() < 1e-12,
+        "speed {}",
+        d.speed(slider)
+    );
+    assert!(
+        (d.coord(slider) - 1.5).abs() < 1e-12,
+        "coord {}",
+        d.coord(slider)
+    );
     assert!(closes(&d) < 1e-12, "ledger {}", closes(&d));
 }
 
