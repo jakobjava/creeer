@@ -208,8 +208,8 @@ impl Hearth {
             let frac = if n_tot > 0.0 { out_count / n_tot } else { 0.0 };
             let upto = if i + 1 == n_layers { sys.gases } else { n_sp };
             let mut parcel_out = vec![0.0; n_sp];
-            for j in 0..upto {
-                parcel_out[j] = layer.moles[j] * frac;
+            for (j, p) in parcel_out.iter_mut().enumerate().take(upto) {
+                *p = layer.moles[j] * frac;
             }
             let h_out = sys.enthalpy(&parcel_out, tg0);
             let mut moles: Vec<f64> = layer
@@ -258,8 +258,7 @@ impl Hearth {
             .collect();
         let m_c = atomic_weight(6) * 1e-3;
         let reaction: &Reaction = &self.reaction;
-        for li in 0..n_layers {
-            let front = &mut fronts[li];
+        for (li, front) in fronts.iter_mut().enumerate() {
             let tg_mix = front.tg_mix;
             let gas_total: f64 = front.moles[..sys.gases].iter().sum();
             let x_o2 = if gas_total > 0.0 {
