@@ -309,6 +309,7 @@ impl ServerWorld {
             specific_heat,
             grain,
             bulk_density: pack * density,
+            phase_fraction_solid: 1.0,
         });
         let up = character::plumb(&self.world, at);
         let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);

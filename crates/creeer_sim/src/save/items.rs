@@ -58,9 +58,10 @@ pub(super) fn items_bytes(items: &SavedItems) -> Vec<u8> {
     w.finish()
 }
 
-/// The items from the section.
-pub(super) fn items_from(bytes: &[u8]) -> Result<SavedItems, SaveError> {
-    let mut r = Reader::new(bytes);
+/// The items from the section, as written at save `version` (version 27
+/// onwards each bulk trails its solid fraction; older bulks read solid).
+pub(super) fn items_from(bytes: &[u8], version: u32) -> Result<SavedItems, SaveError> {
+    let mut r = Reader::versioned(bytes, version);
     let bodies = (0..r.count(5)?)
         .map(|_| Ok((r.u32()?, r.get()?)))
         .collect::<Result<Vec<_>, DecodeError>>()?;

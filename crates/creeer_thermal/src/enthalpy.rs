@@ -109,6 +109,14 @@ impl Enthalpy {
         self.specific_heat(t) + latent
     }
 
+    /// The sensible specific heat at `t` (J/(kg·K)): the heat capacity
+    /// without the melting slope. A bulk's stored `specific_heat` means this
+    /// and only this (as `Bulk::of` stores it); the latent heat of melting
+    /// lives in the enthalpy curve and the phase fraction, never there.
+    pub fn sensible_specific_heat(&self, t: f64) -> f64 {
+        self.specific_heat(t)
+    }
+
     /// [`Self::at`] and [`Self::capacity`] at once, from one search of the breakpoints.
     pub fn state(&self, t: f64) -> (f64, f64) {
         let p = &self.points;
@@ -153,5 +161,27 @@ impl Enthalpy {
     /// Where its melting starts and ends (K), if it melts.
     pub fn melting(&self) -> Option<(f64, f64)> {
         self.melt.map(|(lo, hi, _)| (lo, hi))
+    }
+
+    /// The solid fraction at a specific enthalpy (J/kg): 1 below the melting
+    /// interval, 0 above it, and linear in the enthalpy between the interval's
+    /// end enthalpies (the interval's sensible heat rides along, so the share
+    /// is of the whole enthalpy rise, not of the latent heat alone). A material
+    /// that never melts is solid at every enthalpy. This is the v1 shape: the
+    /// latent heat is spread evenly over the interval, as [`Self::at`] spreads
+    /// it; a dendrite-arm (Scheil/lever-rule) shape is a later refinement.
+    pub fn fraction_solid(&self, specific_enthalpy_j_per_kg: f64) -> f64 {
+        let Some((lo, hi, _)) = self.melt else {
+            return 1.0;
+        };
+        let (h_lo, h_hi) = (self.at(lo), self.at(hi));
+        if h_hi <= h_lo {
+            return if specific_enthalpy_j_per_kg < h_lo {
+                1.0
+            } else {
+                0.0
+            };
+        }
+        ((h_hi - specific_enthalpy_j_per_kg) / (h_hi - h_lo)).clamp(0.0, 1.0)
     }
 }
