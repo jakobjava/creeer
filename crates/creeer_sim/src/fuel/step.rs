@@ -194,4 +194,19 @@ impl FuelLump {
         out.peak_k = self.peak_k;
         out
     }
+
+    /// Adds `joules` of sensible heat (either sign) from outside the lump's
+    /// reaction book — a neighbouring lump or site settling heat with this
+    /// one (the hot-site bed's back-radiation refund, ADR-0056 addendum).
+    /// The temperature retargets on the row curve so the lump's held
+    /// sensible enthalpy changes by exactly `joules`; the yield-severity
+    /// peak is not recorded here, because external sensible exchange is
+    /// not reaction heat (the step path still records severity on its own
+    /// temperature rise, and a lump with no converted virgin — born char —
+    /// has no yield book for the peak to move). Lives here, not in
+    /// `fuel.rs`, for the 400-line limit (the fuel/step split pattern).
+    pub fn add_sensible_j(&mut self, joules: f64) {
+        self.heat_j += joules;
+        self.retarget();
+    }
 }
