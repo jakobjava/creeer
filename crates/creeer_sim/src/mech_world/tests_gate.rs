@@ -57,7 +57,7 @@ fn gate_rig() -> (MechWorld, MechId, MechId, MechId, MechId) {
 
 fn frame_pose(offset: DVec3) -> impl Fn(u32, u32) -> Option<HostPose> {
     move |e, _| {
-        (e == 42).then(|| HostPose {
+        (e == 42).then_some(HostPose {
             position: offset,
             orientation: creeer_math::glam::DQuat::IDENTITY,
             velocity: DVec3::ZERO,
