@@ -8,7 +8,7 @@ use super::types::{
 use super::work::gather_work;
 use creeer_math::glam::DVec3;
 use creeer_mech::Grip;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
 /// Authoritative container of all mounted mechanical primitives and belts in a world.
@@ -94,23 +94,18 @@ impl MechWorld {
                 axle_brake_cap.insert(p.axle.unwrap_or(p.id), BRAKE_CAPACITY);
             }
         }
-        gather_work(
-            &mut self.parts,
-            ctx,
-            &host_pose,
-            &mut axle_torque,
-            &mut axle_load,
-            &mut axle_brake_cap,
-            &mut out,
-        );
+        // An island with any host absent is frozen whole, not stepped blind:
+        // time does not pass at an absent frame (audit M2, generalising the
+        // all-absent rule of mech #1). Stepping a mixed island would drive
+        // the parked axle at its stale pose and emit its housing reaction
+        // nowhere; freezing the present shafts too is the honest price —
+        // the belt between them cannot turn one side only. The freeze gates
+        // external work too (round-1 item 1): gather runs before the island
+        // loop, and skipping only own-absent-host parts still wound ropes,
+        // cut with saws and struck cams on present hosts at frozen speeds.
         let mut active_islands: Vec<bool> = Vec::with_capacity(self.islands.len());
-        for island in &mut self.islands {
-            // An island with any host absent is frozen whole, not stepped blind:
-            // time does not pass at an absent frame (audit M2, generalising the
-            // all-absent rule of mech #1). Stepping a mixed island would drive
-            // the parked axle at its stale pose and emit its housing reaction
-            // nowhere; freezing the present shafts too is the honest price —
-            // the belt between them cannot turn one side only.
+        let mut frozen: BTreeSet<MechId> = BTreeSet::new();
+        for island in &self.islands {
             let active = island
                 .axle_node
                 .keys()
@@ -120,6 +115,22 @@ impl MechWorld {
                     MountHost::Entity(e, node) => host_pose(e, node).is_some(),
                 });
             active_islands.push(active);
+            if !active {
+                frozen.extend(island.axle_node.keys().copied());
+                frozen.extend(island.slider_node.keys().copied());
+            }
+        }
+        gather_work(
+            &mut self.parts,
+            ctx,
+            &host_pose,
+            &frozen,
+            &mut axle_torque,
+            &mut axle_load,
+            &mut axle_brake_cap,
+            &mut out,
+        );
+        for (island, &active) in self.islands.iter_mut().zip(&active_islands) {
             if !active {
                 continue;
             }

@@ -119,6 +119,7 @@ pub(super) fn gather_work(
     parts: &mut std::collections::BTreeMap<super::types::MechId, super::types::MechPart>,
     ctx: &super::types::StepContext,
     host_pose: &impl Fn(u32, u32) -> Option<super::types::HostPose>,
+    frozen: &std::collections::BTreeSet<super::types::MechId>,
     axle_torque: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     axle_load: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     axle_brake_cap: &mut std::collections::BTreeMap<super::types::MechId, f64>,
@@ -137,6 +138,13 @@ pub(super) fn gather_work(
     let ids: Vec<_> = parts.keys().copied().collect();
     for id in ids {
         let p = parts[&id].clone();
+        let axle_id = p.axle.unwrap_or(p.id);
+        // A part in a frozen island (any member host absent, round-1 item 1)
+        // gathers no work at all: no rope wound, no strike, no saw hit at
+        // frozen speed — time does not pass anywhere in the island.
+        if frozen.contains(&axle_id) {
+            continue;
+        }
         // A part on an absent (parked) host is frozen with its island: it winds no rope,
         // strikes nothing and pushes nothing while its frame is away (mech #1).
         if let MountHost::Entity(e, node) = p.host
@@ -144,7 +152,6 @@ pub(super) fn gather_work(
         {
             continue;
         }
-        let axle_id = p.axle.unwrap_or(p.id);
         match p.kind {
             MechKind::Crank { arm_radius } => {
                 for &(cid, dir) in &ctx.cranks {
