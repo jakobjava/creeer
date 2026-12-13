@@ -666,6 +666,7 @@ dependencies = [
 name = "creeer_chem"
 version = "0.0.1"
 dependencies = [
+ "creeer_data",
  "creeer_materials",
  "creeer_math",
  "creeer_network",

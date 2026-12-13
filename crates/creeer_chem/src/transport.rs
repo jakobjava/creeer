@@ -1,11 +1,13 @@
 //! Gases' viscosity and thermal conductivity, pure and mixed, at low pressure.
 //!
 //! - **Viscosity** by Chapman–Enskog with a Lennard-Jones potential: η = 26.69·√(M·T)/(σ²·Ω)
-//!   µP (M in g/mol, σ in Å), the collision integral Ω(2,2)* by Neufeld, Janzen and Aziz's fit
-//!   (J. Chem. Phys. 57, 1972, 1100). Parameters from GRI-Mech 3.0's transport data. Steam by
-//!   IAPWS's dilute-gas formula (2008): its polarity puts plain Lennard-Jones 30 % off.
+//!   µP (M in g/mol, σ in Å — the stated `lj_sigma_angstrom`, never metres), the collision
+//!   integral Ω(2,2)* by Neufeld, Janzen and Aziz's fit (J. Chem. Phys. 57, 1972, 1100).
+//!   Parameters from GRI-Mech 3.0's transport data, carried in pack data
+//!   (`data/chemistry/real.ron`). A species stating dilute-gas coefficients (IAPWS 2008)
+//!   is transported by those fits instead: its polarity puts plain Lennard-Jones 30 % off.
 //! - **Thermal conductivity** by the modified Eucken correction, λ = (η/M)·(1.32·c_v + 1.77·R)
-//!   (Poling, Prausnitz and O'Connell, §10-3); steam by IAPWS's dilute-gas formula (2011).
+//!   (Poling, Prausnitz and O'Connell, §10-3); a dilute-stating species by IAPWS's 2011 fit.
 //!   Measured against reference data: viscosities within 2.5 %; conductivities of monatomic
 //!   gases, hydrogen and steam within 1 %, of N₂, O₂, CO₂ and CH₄ 4–8 % high (the modified
 //!   Eucken form's known bias for polyatomic gases; Eucken's own is as much low).
@@ -16,24 +18,6 @@ use crate::system::System;
 use creeer_materials::species::R;
 use creeer_math::det;
 
-/// Lennard-Jones σ (Å) and ε/k (K) by gas, GRI-Mech 3.0 (gri30_tran.dat).
-pub const LENNARD_JONES: [(&str, f64, f64); 14] = [
-    ("H2", 2.920, 38.0),
-    ("O2", 3.458, 107.4),
-    ("N2", 3.621, 97.53),
-    ("CO", 3.650, 98.1),
-    ("CO2", 3.763, 244.0),
-    ("CH4", 3.746, 141.4),
-    ("Ar", 3.330, 136.5),
-    ("He", 2.576, 10.2),
-    ("NH3", 2.920, 481.0),
-    ("NO", 3.621, 97.53),
-    ("OH", 2.750, 80.0),
-    ("H", 2.050, 145.0),
-    ("O", 2.750, 80.0),
-    ("H2O", 2.605, 572.4),
-];
-
 /// Neufeld et al.'s Ω(2,2)* at reduced temperature `t` (T·k/ε), 0.3 ≤ T* ≤ 100 to 0.1 %.
 fn omega22(t: f64) -> f64 {
     1.161_45 * det::pow(t, -0.148_74)
@@ -41,46 +25,39 @@ fn omega22(t: f64) -> f64 {
         + 2.161_78 * det::exp(-2.437_87 * t)
 }
 
-/// Steam's dilute-gas viscosity (Pa·s), IAPWS 2008: η₀ = 100·√T̄ / Σ Hᵢ/T̄ⁱ µPa·s.
-fn steam_viscosity(t: f64) -> f64 {
-    let tr = t / 647.096;
-    let h = [1.677_52, 2.204_62, 0.636_656_4, -0.241_605];
-    let sum: f64 = h
+/// A dilute-gas fit's denominator Σ cᵢ/T̄ⁱ at reduced temperature T̄ = t/tc.
+fn dilute_sum(coeffs: &[f64], t: f64, tc: f64) -> f64 {
+    let tr = t / tc;
+    coeffs
         .iter()
         .enumerate()
-        .map(|(i, hi)| hi / det::pow(tr, i as f64))
-        .sum();
-    100.0 * tr.sqrt() / sum * 1e-6
+        .map(|(i, c)| c / det::pow(tr, i as f64))
+        .sum()
 }
 
-/// Steam's dilute-gas thermal conductivity (W/(m·K)), IAPWS 2011: λ₀ = √T̄ / Σ Lᵢ/T̄ⁱ mW/(m·K).
-fn steam_conductivity(t: f64) -> f64 {
-    let tr = t / 647.096;
-    let l = [
-        2.443_221e-3,
-        1.323_095e-2,
-        6.770_357e-3,
-        -3.454_586e-3,
-        4.096_266e-4,
-    ];
-    let sum: f64 = l
-        .iter()
-        .enumerate()
-        .map(|(i, li)| li / det::pow(tr, i as f64))
-        .sum();
-    tr.sqrt() / sum * 1e-3
+/// Dilute-gas viscosity (Pa·s) from stated IAPWS η₀ coefficients: 100·√T̄/Σ Hᵢ/T̄ⁱ µPa·s.
+fn dilute_viscosity(h: &[f64], t: f64, tc: f64) -> f64 {
+    100.0 * (t / tc).sqrt() / dilute_sum(h, t, tc) * 1e-6
+}
+
+/// Dilute-gas thermal conductivity (W/(m·K)) from stated IAPWS λ₀ coefficients:
+/// √T̄/Σ Lᵢ/T̄ⁱ mW/(m·K).
+fn dilute_conductivity(l: &[f64], t: f64, tc: f64) -> f64 {
+    (t / tc).sqrt() / dilute_sum(l, t, tc) * 1e-3
 }
 
 /// Gas `j` of `sys`'s viscosity (Pa·s) and thermal conductivity (W/(m·K)) at `t`, if its
-/// parameters are known.
+/// parameters are known: its stated dilute-gas fits where it states them (at T over its
+/// own `critical_t`), else Chapman–Enskog from its stated Lennard-Jones σ (Å) and ε/k.
 pub fn pure(sys: &System, j: usize, t: f64) -> Option<(f64, f64)> {
     let s = &sys.species[j];
     let m = s.molar_mass;
     let cv = s.cp(t) - R;
-    if s.name == "H2O" {
-        return Some((steam_viscosity(t), steam_conductivity(t)));
+    if let Some((h, l)) = &s.steam_dilute {
+        let tc = s.critical_t?;
+        return Some((dilute_viscosity(h, t, tc), dilute_conductivity(l, t, tc)));
     }
-    let &(_, sigma, epsilon) = LENNARD_JONES.iter().find(|p| p.0 == s.name)?;
+    let (sigma, epsilon) = (s.lj_sigma_angstrom?, s.lj_epsilon_k?);
     let eta = 26.69 * (m * 1e3 * t).sqrt() / (sigma * sigma * omega22(t / epsilon)) * 1e-7;
     Some((eta, eta / m * (1.32 * cv + 1.77 * R)))
 }
