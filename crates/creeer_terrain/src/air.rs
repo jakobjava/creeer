@@ -80,3 +80,22 @@ impl AtmosphereDef {
         Ok(data)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::AtmosphereDef;
+
+    /// M4 (pack loader): a layer whose top temperature is not above 0 K is a load-time
+    /// error naming the layer, however lawful its tops and fractions otherwise are.
+    #[test]
+    fn a_pack_whose_temperature_crosses_zero_kelvin_is_rejected() {
+        let def = AtmosphereDef {
+            composition: vec![("N2".into(), 1.0)],
+            surface_pressure: "101325 Pa".into(),
+            surface_temperature: "288.15 K".into(),
+            layers: vec![("20 km".into(), "-20 K/km".into())],
+        };
+        let err = def.build().expect_err("288.15 K falling 400 K must be refused");
+        assert!(err.0.contains("layers[0]"), "{}", err.0);
+    }
+}

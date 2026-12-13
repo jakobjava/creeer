@@ -178,6 +178,48 @@ fn the_rate_is_the_structures_alone() {
     assert!(small.estimated_cost() > before);
 }
 
+/// m8 (pin): the house network under a swinging demand, a pump stopped and restarted
+/// and a tap slammed: no step's Newton iterations exceed the worst count the schedule
+/// estimate is built on. (The audit's dry-cut schedule-share timing test has no
+/// timing harness in the suite — `calibrate` below is ignored and print-only — so
+/// the count is pinned here and the estimate corrected to it.)
+#[test]
+fn newton_iterations_stay_inside_the_estimated_worst_case() {
+    let mut net = house();
+    let mut worst = 0usize;
+    for t in 0..600 {
+        let swing = 1.0 + 0.5 * creeer_math::det::sin(f64::from(t) * 0.1 * std::f64::consts::TAU / 60.0);
+        for node in &mut net.nodes {
+            if let NodeKind::Junction { demand } = &mut node.kind {
+                *demand = 5e-5 * swing;
+            }
+        }
+        if t == 200 {
+            if let LinkKind::Pump { speed, .. } = &mut net.links[0].kind {
+                *speed = 0.0;
+            }
+        }
+        if t == 300 {
+            if let LinkKind::Pump { speed, .. } = &mut net.links[0].kind {
+                *speed = 1.0;
+            }
+            if let NodeKind::Junction { demand } = &mut net.nodes[3].kind {
+                *demand = 0.01;
+            }
+        }
+        if t == 400 {
+            if let NodeKind::Junction { demand } = &mut net.nodes[3].kind {
+                *demand = 5e-5;
+            }
+        }
+        let report = net.step(0.1);
+        worst = worst.max(report.iterations);
+        assert!(report.converged, "step {t} did not converge");
+    }
+    eprintln!("worst Newton iterations over the swing: {worst}");
+    assert!(worst <= 14, "worst {worst} iterations past the estimated worst case");
+}
+
 #[test]
 #[ignore = "slow: calibration: prints measured step times against the structure's counts"]
 fn calibrate() {

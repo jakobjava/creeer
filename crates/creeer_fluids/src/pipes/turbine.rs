@@ -113,6 +113,33 @@ mod tests {
         assert!(net.turbine_torque(t, runaway).abs() < 1e-6 * stall);
     }
 
+    /// m5: water backing through the turbine (the downstream reservoir 20 m above the
+    /// upstream one) flows backwards and makes no forward torque: stall torque and
+    /// slope are ≤ 0, so torque at any forward speed is ≤ 0.
+    #[test]
+    fn a_turbine_under_reverse_flow_makes_no_forward_torque() {
+        let mut net = Network::new(Liquid::WATER_20C, G);
+        let low = net.node(0.0, NodeKind::Reservoir, 0.0);
+        let high = net.node(20.0, NodeKind::Reservoir, 20.0);
+        let t = net.link(
+            low,
+            high,
+            LinkKind::Turbine {
+                swirl: 400.0,
+                radius: 0.15,
+                loss: 2.0e4,
+                speed: 0.0,
+            },
+        );
+        net.step(1.0 / 60.0);
+        assert!(net.links[t].flow < 0.0, "flow {}", net.links[t].flow);
+        let (at_rest, slope) = net.turbine_curve(t);
+        assert!(at_rest <= 0.0, "stall torque {at_rest} N·m under reverse flow");
+        assert!(slope <= 0.0, "torque slope {slope} under reverse flow");
+        assert!(net.turbine_torque(t, 100.0) <= 0.0);
+        assert!(net.turbine_torque(t, 0.0) <= 0.0);
+    }
+
     /// In between, the shaft takes T·ω = ρ·g·Q·(the head it takes), and the books close with
     /// it exported.
     #[test]

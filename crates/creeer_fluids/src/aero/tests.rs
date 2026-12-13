@@ -256,6 +256,47 @@ fn the_positive_part_is_exact() {
     }
 }
 
+/// m6: heating uses the medium's own γ and cp. A pure-CO₂ atmosphere (γ ≈ 1.29 at
+/// 300 K from its heat capacity) at Mach 2: the panel's recovery temperature is
+/// T·(1 + Pr^⅓·(γ−1)/2·M²) ≈ 1.517·T, not the baked-in air value 1.714·T.
+#[test]
+fn heating_uses_the_mediums_own_gamma() {
+    use crate::atmosphere::Atmosphere;
+    use creeer_materials::species::SpeciesTable;
+    use creeer_terrain::AtmosphereData;
+    let (r0, g0) = (6_356_766.0, 9.806_65);
+    let co2 = AtmosphereData {
+        composition: vec![("CO2".into(), 1.0)],
+        surface_pressure: 101_325.0,
+        surface_temperature: 300.0,
+        layers: vec![(20_000.0, 0.0)],
+    };
+    let table = SpeciesTable::reference();
+    let medium = Atmosphere::new(&co2, r0, g0 * r0 * r0, &table).expect("CO2 air");
+    let air = medium.at(0.0);
+    let panel = Surface {
+        shape: Shape::Panel {
+            area: 1.0,
+            aspect: 1.0,
+            efficiency: 0.9,
+            section: Section::PLATE,
+            normal: DVec3::Y,
+            chord: DVec3::X,
+        },
+        offset: DVec3::ZERO,
+    };
+    let v = DVec3::new(2.0 * air.sound, 0.0, 0.0);
+    // Heating is linear in the wall temperature and zero at recovery: recover it
+    // from two evaluations.
+    let (h0, h1) = (panel.heating(v, &air, 300.0), panel.heating(v, &air, 310.0));
+    let recovery = 300.0 + h0 * 10.0 / (h0 - h1);
+    let ratio = recovery / 300.0;
+    assert!(
+        (ratio / 1.517 - 1.0).abs() < 0.01,
+        "CO2 recovery ratio {ratio} (air's baked-in gamma would give 1.714)"
+    );
+}
+
 /// The panel's analytic slope against finite differences of its force (coefficients held as
 /// the slope holds them), across attached, stalled, reversed and supersonic flow, sideslip
 /// included.

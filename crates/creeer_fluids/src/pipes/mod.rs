@@ -20,6 +20,8 @@ mod dry;
 #[cfg(test)]
 mod dry_tests;
 #[cfg(test)]
+mod audit_tests;
+#[cfg(test)]
 mod gas_tests;
 mod links;
 mod liquid;

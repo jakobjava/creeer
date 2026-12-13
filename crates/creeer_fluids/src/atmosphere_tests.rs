@@ -70,6 +70,34 @@ fn the_standard_atmosphere_on_an_earth_sized_planet() {
     );
 }
 
+/// M4: a profile whose temperature reaches 0 K inside a layer (288.15 K at the datum,
+/// −0.02 K/m to 20 km: T crosses 0 at 14.4 km) is refused at construction naming the
+/// layer — never a NaN atmosphere; and a programmatic composition not summing to 1
+/// is refused, not silently scaled.
+#[test]
+fn atmosphere_layers_stay_above_zero_kelvin() {
+    let table = SpeciesTable::reference();
+    let crossing = AtmosphereData {
+        composition: vec![("N2".into(), 0.78084), ("O2".into(), 0.21946)],
+        surface_pressure: 101_325.0,
+        surface_temperature: 288.15,
+        layers: vec![(20_000.0, -0.02)],
+    };
+    let err = Atmosphere::new(&crossing, R0, G0 * R0 * R0, &table)
+        .expect_err("a layer crossing 0 K must be refused");
+    assert!(err.contains("layer"), "{err}");
+
+    let partial = AtmosphereData {
+        composition: vec![("N2".into(), 0.5), ("O2".into(), 0.2)],
+        surface_pressure: 101_325.0,
+        surface_temperature: 288.15,
+        layers: vec![(11_000.0, -6.5e-3)],
+    };
+    let err = Atmosphere::new(&partial, R0, G0 * R0 * R0, &table)
+        .expect_err("a composition summing to 0.7 must be refused");
+    assert!(err.contains("composition"), "{err}");
+}
+
 /// On home (500 km, 9.81 m/s² at the datum) gravity weakens with height ten times faster
 /// than on Earth: the same pressure lies higher (half the sea level's at 5.6 km, Earth's
 /// 5.5 km) and the air thins slower.

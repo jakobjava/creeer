@@ -124,3 +124,69 @@ fn every_quantity_is_booked() {
     }
     assert!((t.mass(tank) - 450.0).abs() < 1e-9, "{}", t.mass(tank));
 }
+
+/// m3: a pipe holding 0.196 kg flushed 10³× and 10⁵× its holdup in one step (in =
+/// out): its parcels hold the holdup again at the end, downstream was delivered the
+/// full transported amount, at the part cap (4096) — the cap is not the fix.
+#[test]
+fn a_pipe_flushed_past_the_part_cap_still_conserves() {
+    for (flush, want_parts) in [(1e3_f64, 2000usize), (1e5, 4096)] {
+        let (holdup, flow) = (0.196, 2.0);
+        let dt = flush * holdup / flow;
+        let mut t = Tracer::new(1);
+        let (a, b) = (
+            t.node(Holding::Source, 0.0, &[1.0]),
+            t.node(Holding::Source, 0.0, &[0.0]),
+        );
+        t.link(a, b, holdup, &[0.0]);
+        let parts = t.step(&[flow], &[0.0; 2], dt);
+        assert_eq!(parts, want_parts, "flush {flush}");
+        let held = t.held();
+        assert!(
+            (held[0] - holdup).abs() < 1e-9,
+            "flush {flush}: held {} kg against holdup {holdup}",
+            held[0]
+        );
+        assert!(
+            (held[1] - holdup).abs() < 1e-9,
+            "flush {flush}: held quantity {} (the pipe ends full of a's fluid)",
+            held[1]
+        );
+        let (_, _, ei, si) = t.ledger(0).totals();
+        let transported = flow * dt;
+        assert!(
+            (ei / transported - 1.0).abs() < 1e-9,
+            "flush {flush}: downstream got {ei} kg against {transported}"
+        );
+        assert!((si / transported - 1.0).abs() < 1e-9, "flush {flush}: {si}");
+        for q in 0..2 {
+            assert!(
+                t.ledger(q).relative_imbalance(held[q]) < 1e-9,
+                "flush {flush}, quantity {q}"
+            );
+        }
+    }
+}
+
+/// m4: two zero-holdup links head-to-tail (a pump circulation loop through a node)
+/// plus a holdup pipe in the ring in parallel: the step completes and every
+/// quantity's books close.
+#[test]
+fn a_pump_loop_carries_content_around() {
+    let mut t = Tracer::new(1);
+    let (src, tank) = (
+        t.node(Holding::Source, 0.0, &[1.0]),
+        t.node(Holding::Store, 100.0, &[0.0]),
+    );
+    t.link(src, tank, 0.0, &[0.0]);
+    t.link(tank, src, 0.0, &[0.0]);
+    t.link(tank, src, 50.0, &[0.0]);
+    t.step(&[1.0, 1.0, 1.0], &[0.0; 2], 10.0);
+    assert!((t.mass(tank) - 90.0).abs() < 1e-9, "{}", t.mass(tank));
+    let held = t.held();
+    assert!((held[0] - 150.0).abs() < 1e-9, "held {} kg", held[0]);
+    for q in 0..2 {
+        let off = t.ledger(q).relative_imbalance(held[q]);
+        assert!(off < 1e-9, "quantity {q}: {off}");
+    }
+}

@@ -4,6 +4,7 @@
 //! every sixth (10 Hz, their step beside the ticks).
 
 use super::*;
+use crate::abstraction::Abstract;
 use creeer_chem::electrolysis::FARADAY;
 use creeer_fluids::pipes::LinkKind;
 
@@ -22,6 +23,28 @@ fn run(every: Option<u32>) -> (Powerhouse, f64, f64) {
         }
     }
     (house, worst, charge)
+}
+
+/// m7: snapshot a fresh powerhouse, restore it at different tank levels (10 m³ more
+/// in the upper tank, 5 m³ in the basin): the pipes ledger was rebaselined on
+/// restore, so it closes and `books()` accounts for nothing unaccounted — with no
+/// save-version change.
+#[test]
+fn a_restored_powerhouse_pipes_ledger_still_closes() {
+    let fresh = Abstract::new(Powerhouse::new());
+    let mut snap = fresh.snapshot();
+    snap.amounts[0] += 10.0;
+    snap.amounts[1] += 5.0;
+    let restored = Abstract::restore(Powerhouse::new(), &snap);
+    let house = &restored.machine;
+    let imbalance = house.pipes.ledger().relative_imbalance(house.pipes.stored());
+    assert!(imbalance < 1e-9, "pipes imbalance {imbalance}");
+    let (gave, went) = house.books();
+    let total: f64 = went.iter().sum();
+    assert!(
+        (gave - total).abs() < 1e-6,
+        "books: gave {gave} J against accounted {total} J ({went:?})"
+    );
 }
 
 #[test]
