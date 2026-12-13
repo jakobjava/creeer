@@ -82,6 +82,7 @@ impl ChamberGeom {
     /// the tip station, and virtual work then agrees (`F dh_grip = p dV`
     /// exactly, no fitted factor — the research's "~0.6 of board area"
     /// is this ratio for a grip near `0.83 L` on a pointed board).
+    #[allow(clippy::too_many_arguments)]
     pub fn wedge(
         stations: Vec<Station>,
         board_length_m: f64,
@@ -116,7 +117,7 @@ impl ChamberGeom {
             let d = s1 - s0;
             area += 0.5 * (w0 + w1) * d;
             moment += d * (s0 * (2.0 * w0 + w1) + s1 * (w0 + 2.0 * w1)) / 6.0;
-            seam += 2.0 * (d * d + (0.5 * (w1 - w0)).powi(2)).sqrt();
+            seam += 2.0 * (d * d + (0.5 * (w1 - w0)) * (0.5 * (w1 - w0))).sqrt();
         }
         seam += stations.last().expect("stations").width_m;
         assert!(area > 0.0 && moment > 0.0, "a wedge board has no area");

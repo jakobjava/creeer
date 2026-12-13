@@ -59,11 +59,11 @@ pub(crate) fn reference_geom() -> ChamberGeom {
         GRIP_LEVER,
         5e-4,
         Port {
-            area_m2: PI * (NOZZLE_D / 2.0).powi(2),
+            area_m2: PI * (NOZZLE_D / 2.0) * (NOZZLE_D / 2.0),
             discharge_coeff: 0.62,
         },
         Port {
-            area_m2: PI * (INLET_D / 2.0).powi(2),
+            area_m2: PI * (INLET_D / 2.0) * (INLET_D / 2.0),
             discharge_coeff: 0.62,
         },
         seam_per_m(),
@@ -89,7 +89,7 @@ pub(crate) fn hand_target(t: f64, cycle_s: f64, open_s: f64, u_open: f64) -> (f6
         } else {
             let s = x - (1.0 - RAMP);
             (
-                1.0 - 0.5 * v_peak * RAMP * (1.0 - s / RAMP).powi(2),
+                1.0 - 0.5 * v_peak * RAMP * (1.0 - s / RAMP) * (1.0 - s / RAMP),
                 v_peak * (1.0 - s / RAMP),
             )
         }
@@ -233,8 +233,8 @@ fn pressure_is_earned_by_the_nozzle_curve_never_minted() {
         if out.nozzle_flow_m3_s > 1e-6 {
             // The nozzle curve inverted: the pressure this flow needs.
             let q = out.nozzle_flow_m3_s;
-            let p_curve =
-                0.5 * rho * (q / (geom.nozzle.discharge_coeff * geom.nozzle.area_m2)).powi(2);
+            let v_nozzle = q / (geom.nozzle.discharge_coeff * geom.nozzle.area_m2);
+            let p_curve = 0.5 * rho * v_nozzle * v_nozzle;
             let rel = (out.pressure_pa - p_curve).abs() / p_curve.max(1.0);
             worst_rel = worst_rel.max(rel);
             assert!(
