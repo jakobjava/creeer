@@ -8,10 +8,15 @@ now in code becomes a pack-data field; a missing field is a load error, never a
 spruce/steel default; the made-up-material test (`crates/creeer_sim/src/law2_tests.rs`,
 pack `tests/packs/law2/`) covers it.
 
-Base for all line numbers: this branch's tip at planning time, `c24d1d54` on `g3`.
-Every constant below was re-grepped on that revision (the audit was written against an
-older base; where a row has partly landed since, that is stated). Docs only — no code
-changes in this plan.
+Base for all line numbers: **`origin/g3` tip `00eb3026`** (re-checked for this
+revision of the plan; the first revision was written against `c24d1d54`). Since then
+`g3-peel-species`, `g3-metal-moulds`, `g3-heat-clamp`, `g3-heat-hearth`,
+`g3-rotor-flow`, `g3-gate-mount`, `core-joints`, `fix-audit-fluids`,
+`fix-audit-save-net-codec` and `fix-audit-client` have merged — what changed for
+Group C is re-quoted in the branch table below and in rows 32/41. Only
+`agent/w3-crowned-solid` remains unmerged (`git merge-base --is-ancestor` on
+`origin/g3`: false). Every constant below was re-grepped on `00eb3026`. Docs only —
+no code changes in this plan.
 
 ## Schema patterns every task must reuse (do not invent new ones)
 
@@ -41,6 +46,12 @@ changes in this plan.
    `tests/packs/law2/` (invented wood/stone/species). Each task below names the test
    that must prove the invented material states the new field and behaves differently
    because of it. A test that only checks "loads" is not enough where behaviour is claimed.
+   **Required-field changes break the test packs loudly — they are in every affected
+   task's touch list:** `tests/packs/law2/invented/{materials,flora,geology,friction}.ron`
+   (three invented laws; `testpine` states no `growth`/`form` today) and
+   `tests/packs/example/` (`oak.ron` carries the deleted `across:` field and states
+   no `growth`/`form`). A task whose new field breaks a pack test without listing
+   that pack file is incomplete.
 
 Universal rules for every task: new fields are **required** (no `#[serde(default)]`)
 unless the row spec says otherwise; shipped packs gain the field in the same commit
@@ -72,12 +83,12 @@ Audit: `solid/work/sizing.rs:87`, `making.rs:32`, `heat_state.rs:242`.
 
 Exact constants/logic today (verified):
 
-- `crates/creeer_sim/src/solid/work/sizing.rs:87`:
-  `if solid.grain.is_none() {` → hardness gate `:88-90`
+- `crates/creeer_sim/src/solid/work/sizing.rs:86`:
+  `if solid.grain.is_none() {` → hardness gate `:87-89`
   (`CHIP_HARDNESS_RATIO`, `"too soft to chip this stone"`) and the conchoidal flake plan
-  `:98-121` (`FaceSurface::Flaked`). Auger branch also keys on it:
-  `sizing.rs:57` `if solid.grain.is_none() && c.hardness_pa < 0.75 * law.hardness`,
-  surface tag `:74-78` (`Split` vs `Natural`).
+  `:97-120` (`FaceSurface::Flaked`). Auger branch also keys on it:
+  `sizing.rs:56` `if solid.grain.is_none() && c.hardness_pa < 0.75 * law.hardness`,
+  surface tag `:73-77` (`Split` vs `Natural`).
 - `crates/creeer_sim/src/making.rs:32`: `if solid.grain.is_some() { return None; }`
   in `edge_of` — a grainless solid is assumed knappable stone.
 - `crates/creeer_sim/src/heat_state.rs:242-247`:
@@ -86,13 +97,22 @@ Exact constants/logic today (verified):
 
 Target data/fields: **no new pack field required** — the branch must read numbers the
 law already carries (`g_split`, `yield_strength`, `elongation`, `e_par`, `grain_size`).
-Ductile-vs-brittle criterion (Griffith, first principles): a crack runs before bulk
-yield when the fracture stress `σ_f ≈ sqrt(E·G_c / (π·a))` (a = `grain_size`, or a
-stated flaw scale where absent) is below `yield_strength`; yielding first means
-dent/flow. `elongation == 0` with `g_split > 0` is brittle by construction on shipped
-rows — the task must print this criterion on the shipped laws (chert/granite brittle,
-steels/copper ductile, woods fibrous) before coding it, and state what an invented
-isotropic ductile material (law2 pack) must do: dent, not flake.
+Ductile-vs-brittle criterion (Griffith, first principles), with an explicit branch
+for synthesised rocks where Griffith is undefined:
+- **Modulus present** (`e_par.is_some()`, every engineering row): a crack runs before
+  bulk yield when the fracture stress `σ_f ≈ sqrt(E·G_c / (π·a))` (a = `grain_size`,
+  or a stated flaw scale where absent) is below `yield_strength`; yielding first
+  means dent/flow. `elongation == 0` with `g_split > 0` is brittle by construction
+  on shipped rows — the task must print this criterion on the shipped laws
+  (chert/granite brittle, steels/copper ductile, woods fibrous) before coding it,
+  and state what an invented isotropic ductile material (law2 pack) must do: dent,
+  not flake.
+- **Modulus absent** (synthesised terrain rocks: `e_par: None` at
+  `crates/creeer_sim/src/items/kit_law.rs:54`): Griffith cannot be formed, and none
+  is invented — the verdict is the `elongation` rule alone. Every synthesised rock
+  carries `elongation: 0.0` (`kit_law.rs:78`), so synthesised rocks are brittle by
+  stated construction; a future rock modulus in `rocks.ron` would move them to the
+  Griffith branch without code change beyond reading the field.
 Convection shape: from slenderness (bounds aspect ratio: long thin → cylinder,
 compact → sphere), no material data involved.
 
@@ -117,14 +137,33 @@ Exact constants today (verified):
 - `crates/creeer_chem/src/transport.rs:20`:
   `pub const LENNARD_JONES: [(&str, f64, f64); 14]` (`:34` `("H2O", 2.605, 572.4)`);
   `transport.rs:80`: `if s.name == "H2O" { … }`; `:83` name lookup by `s.name`.
+- Steam's dilute-gas paths (also name-gated at `transport.rs:80-82`):
+  `transport.rs:45` `fn steam_viscosity` (IAPWS η₀ fit, coefficients
+  `h = [1.67752, 2.20462, 0.6366564, -0.241605]`, reduced temp `t / 647.096`) and
+  `transport.rs:57` `fn steam_conductivity` (IAPWS λ₀ fit, five `l` coefficients,
+  same reduced temperature). Both are code constants today; neither has a data field.
 
 Target data file: **new `data/chemistry/real.ron`** (sidecar; the generated NASA
 `species.ron` — 1798 rows, `creeer_materials/src/species.rs` `SpeciesDef` — is not
-hand-edited). Fields per species row: `critical_t` (K string), `critical_p` (Pa string),
-`acentric`, `polar_a`, `polar_b`, `virial: bool`, `rackett_z`, `density_298`
-(kg/m³), `lj_sigma` (m), `lj_epsilon_k` (K), `liquid_curve: Option<…>` for the water
-saturated-density/viscosity correlations (curve rows as data, replacing the
-`water_density`/`steam_viscosity` code paths).
+hand-edited). Fields per species row, with units stated exactly as the formulas take
+them: `critical_t` (K string), `critical_p` (Pa string), `acentric`, `polar_a`,
+`polar_b`, `virial: bool`, `rackett_z`, `density_298` (kg/m³),
+`lj_sigma_angstrom: f64` (**Ångström**, not metres — the Chapman–Enskog µP formula
+at `transport.rs:84` consumes σ in Å: `26.69·√(M·T)/(σ²·Ω)` µP ×1e-7; converting to
+metres in data would silently rescale every viscosity by 1e20),
+`lj_epsilon_k` (K, ε/k as tabulated), and two concrete-type options replacing the
+water special cases:
+- `steam_dilute: Option<(Vec<f64>, Vec<f64>)>` — (H coefficients, L coefficients)
+  for the IAPWS dilute-steam η₀/λ₀ fits above. The reduced temperature
+  `T̄ = T / critical_t` reads the row's own `critical_t` field (647.096 K for water),
+  so no critical-temperature literal survives in code.
+- `liquid_density_points: Option<Vec<(f64, f64)>>` — (T in K, saturated liquid
+  density in kg/m³) points for `real.rs:176` `water_density(t)` (called at
+  `real.rs:216`), interpolated linearly in T and held at the ends (the
+  `interpolate` convention of `creeer_thermal::fluid`). Rackett + `density_298`
+  remain the path for every species stating no points.
+An invented species states its own Å σ/ε, critical constants, and (if it needs
+non-ideal transport) its own dilute coefficients — no name comparison anywhere.
 
 Schema change: `creeer_materials::species::Species` gains the fields as `Option`s
 (most NASA species state none — `None` means ideal-gas/no-liquid, today's behaviour
@@ -140,24 +179,52 @@ non-ideal viscosity/virial with no code change; existing `transport_tests`/
 
 Audit: `creeer_thermal/src/fluid.rs:23`, tables `:63,93`.
 
-Exact constants today (verified):
+Exact constants today (verified at `origin/g3`):
 
-- `crates/creeer_thermal/src/fluid.rs:23-28`: `pub enum Medium { Air, Water }`.
-- `fluid.rs:63`: `const AIR: [(f64, f64, f64, f64); 19]` (Incropera A.4).
-- `fluid.rs:93`: `const WATER: [WaterRow; 22]` (Incropera A.6).
-- Module doc `fluid.rs:11-12` admits the species database does not exist yet.
+- `crates/creeer_thermal/src/fluid.rs:23-28`: `pub enum Medium { Air, Water }`
+  (module doc `:11-12` admits the species database does not exist yet).
+- `fluid.rs:63`: `const AIR: [(f64, f64, f64, f64); 19]` (Incropera A.4:
+  T K, μ·10⁷ Pa·s, k·10³ W/(m·K), cp J/(kg·K) — note the table's own scale factors).
+- `fluid.rs:86`: `const HOT_AIR_SPECIFIC_HEAT: [(f64, f64); 3]` =
+  `[(1000.0, 1141.0), (1500.0, 1210.0), (2000.0, 1250.0)]` (JANAF undissociated air
+  cp beyond the table — shipped physics the schema must keep).
+- `fluid.rs:93`: `const WATER: [WaterRow; 22]` (Incropera A.6: T, ρ, cp, μ·10⁶,
+  k·10³, β·10⁶ — again scaled columns).
+- Out-of-table air (`Fluid::air`, `fluid.rs:143-158`): Sutherland extrapolation
+  with S = 110.4 K for viscosity and S = 194.0 K for conductivity
+  (`fluid.rs:143,148` `sutherland(t, …, 110.4)` / `sutherland(t, …, 194.0)`, fn at
+  `:41`), table scale factors μ×1e-7 / k×1e-3 (`:153-154`), water scales
+  μ×1e-6 / k×1e-3 / β×1e-6 (`:178-180`). A schema carrying only the two tables
+  silently breaks air outside 100–1000 K while claiming parity — the fields below
+  exist precisely to prevent that.
 
-Target data file: **new `data/thermal/fluids.ron`**. Row shape (serde enum on `kind`):
-`gas: (molar_mass_kg_mol, table: [(T_K, mu_Pa_s, k_W_mK, cp_J_kgK)])` — density from
-ideal gas at state, as today — and `liquid: (table: [(T_K, rho, cp, mu, k, beta)])`,
-exactly today's two table shapes as data. A third fluid is a new row.
+Target data file: **new `data/thermal/fluids.ron`** (serde enum on `kind`, every
+shipped number and rule named):
+- `gas: (molar_mass_kg_mol: f64, points: [(T_K, mu_raw, k_raw, cp)], mu_scale: f64,
+  k_scale: f64, sutherland_mu_s_k: f64, sutherland_k_s_k: f64,
+  hot_cp_points: [(T_K, cp_J_kgK)])` — air row: scales 1e-7 / 1e-3, S = 110.4 / 194.0,
+  `hot_cp_points` = today's `HOT_AIR_SPECIFIC_HEAT`. Density from the ideal-gas law
+  with the row's molar mass, as today; beyond-table μ/k by Sutherland from the end
+  points, cp beyond the last point from `hot_cp_points` — all four rules in data.
+- `liquid: (points: [(T_K, rho, cp, mu_raw, k_raw, beta_raw)], mu_scale: f64,
+  k_scale: f64, beta_scale: f64)` — water row: scales 1e-6 / 1e-3 / 1e-6, held at
+  the table ends, as today.
+A third fluid is a new row stating all of the above; a gas row missing its hot-cp
+points or Sutherland S values is a load error, never a silent clamp.
 
 Schema change: `creeer_thermal` gains a `creeer_data` dependency (leaf crate; check
 no cycle — `creeer_data` depends on neither) and `FluidTable::from_data`;
 `Medium` becomes a table id (`String`/index into the loaded table); `Medium::at`
-looks the row up. Call sites (`heat_state.rs` still-air/water links) pass pack ids.
+looks the row up. **Complete `Medium::` call-site list at `origin/g3`** (the first
+revision missed `heat.rs`): `crates/creeer_sim/src/heat.rs:127` (`Medium::Air`),
+`crates/creeer_sim/src/heat_state.rs:250` (`Medium::Air`),
+`crates/creeer_client/src/physics_heat.rs:218,226` (`Medium::Air`, bench),
+`crates/creeer_thermal/src/validation.rs:40` (`Medium::Water`), plus thermal's own
+tests (`fluid_tests.rs`, `tests.rs`). T17's touch list includes all of them.
 Test: pack with a third invented fluid row convects with its stated properties;
-shipped air/water numbers bit-identical (existing thermal tests). Size: **M**.
+shipped air/water numbers bit-identical **including out-of-table air** — assert air
+at 50 K and 1500 K (Sutherland + hot-cp branches) against today's values, not only
+in-table points (existing thermal tests + two new boundary asserts). Size: **M**.
 
 ### Row 29 — silent steel/concrete surface defaults in physics
 
@@ -193,21 +260,46 @@ regolith 30 — material-data audit §11); the task cites or migrates those valu
 the geology rows so sound and contact stop carrying two truths (decider states which
 file wins in the commit; do not leave both populated).
 
-Schema/consumer change: `Body::new`/`rigid`/`rigid_with` require an explicit
-`Surface` (compile error = the untagged-body error, matching friction policy);
-`World::new(dt, static_surface)` likewise. Production tagging: `Densities::tag`
-extended to set `body.surface` from the material row; `apply_ground` extended to set
-`static_surface` from the ground row. The five surface consts and the two section
-consts are deleted from production code; tests/benches that used them construct
-`Surface::new(210.0e9, 0.3)` explicitly (test data, not a production default) or
-build from the reference pack. Mechanical churn: ~100 `World::new` test sites —
-budget for it, do not hide it in a "small" commit.
+Schema/consumer change — **split into three serialised tasks** (the first revision
+hid ~330 call sites inside one "M"; measured at `origin/g3` with
+`git grep -c "World::new("` = **193 lines in 79 files** and
+`git grep -c "Body::rigid("` = **140 lines in 66 files** — mechanical churn that no
+half-day task absorbs alongside logic):
+- **T05a (ground data, Wave A):** `rocks.ron` rows gain `surface_modulus` +
+  `surface_poisson`; terrain schema + validator require them for ground rocks;
+  `Densities::apply_ground`/`ground_surface` extended to stamp `static_surface`
+  from the ground row at world build. Constructors unchanged in this task (the
+  `CONCRETE` default remains reachable only until T05c — stated interim, production
+  worlds are tagged at build). Files: `data/geology/rocks.ron`,
+  `terrain/src/geology/rocks.rs`, `sim/src/items/kit_law.rs` (ground half),
+  `tests/packs/law2/invented/geology/rocks.ron` (invented rows state the fields).
+- **T05b (body surfaces, serialised after Wave A):** `Body::new`/`rigid`/
+  `rigid_with`/`structure` require an explicit `Surface` (compile error = the
+  untagged-body error, matching friction policy); `Densities::tag` sets
+  `body.surface` from the material row. The five `Surface::*` consts leave
+  production code (tests construct `Surface::new(210.0e9, 0.3)` explicitly — test
+  data, not a default); `STEEL_S235`/`ALUMINIUM_6061_T6` likewise leave production
+  (sim builds reference members from the pack; physics tests state literals).
+  ~140 `Body::rigid` call lines updated mechanically. Lands **after T06**
+  (`kit_law.rs` shared) and before T03 (kit_law chain order, §Tasks).
+- **T05c (world surface, serialised after T05b):** `World::new(dt, static_surface)`;
+  193 call lines in 79 files updated mechanically (one added argument, value from
+  the caller's pack ground row via T05a); `Surface::CONCRETE` default deleted.
 
-Test: untagged body/world cannot be built in production paths (compile-level);
-invented material's E/ν from its pack row drives its contact modulus (physics test
-with law2-style row); ground surface follows the pack's ground row (change row →
-contact stiffness changes). Size: **M** (churn-heavy, logic small). Disjoint from
-`agent/core-joints` (which touches `world/joint/*`, `world/tgs/*` only).
+**Known limitation (flagged, not solved here):** fixed geometry carries ONE
+`static_surface` for the whole world — `crates/creeer_physics/src/world/pass.rs:274`
+`b.map_or(self.static_surface, |(b, _)| self.bodies[b].surface)` applies it to every
+ground/static contact regardless of which rock is underfoot. T05a–c make that one
+value pack-stamped instead of a code constant; per-point ground surface (soil here,
+bedrock there) needs a ground-material query in the contact path and is future work
+— the executing agent records it in `docs/future-improvements.md` under physics
+when T05a lands, so the limitation is tracked, not hidden.
+
+Test: untagged body/world cannot be built in production paths (compile-level, T05b/c);
+invented material's E/ν from its pack row drives its contact modulus; ground surface
+follows the pack's ground row (change row → contact stiffness changes, T05a).
+`agent/core-joints` has since merged (prismatic/fixed joints, `world/joint/*` +
+`world/tgs/*` only) — no file overlap with T05a–c either way.
 
 ### Row 31 — four disagreeing friction literals (chop site skipped: Group A/B deletes it)
 
@@ -237,63 +329,74 @@ lashings agree — the 0.5-vs-0.4 contradiction in the material-data audit headl
 setup, consistent with `FrictionTable` geometric-mean fallback documented in
 `friction.rs:120-128`).
 
-Blocked sub-items (stated honestly, not silently dropped): BOOTS and ragdoll friction
-have no material ids to pair against (no rubber/cloth engineering rows exist;
-`docs/future-improvements.md:55`). Task T01 covers `making.rs` only; character/ragdoll
-stay `#[allow]`-documented debt until a wearables-materials data task creates sole/
-garment rows (prerequisite noted in T01, not hidden).
+Character/ragdoll sub-items are **tasked, not deferred** (the first revision left
+`BOOTS` 0.9 / ragdoll 0.8 as permanent literals — Group C's goal for this row):
+- **T01** (this task, Wave A): `making.rs` bind pair only, above. Size **S**.
+- **T01b (wearables friction, Wave B — after T01):** BOOTS/ragdoll have no material
+  ids to pair against today (no sole/garment rows; `docs/future-improvements.md:55`).
+  Create them: engineering rows `boot_sole_rubber` + `garment_cloth` in
+  `data/materials/engineering.ron` (full law rows — the `Kind` for non-metal/wood/
+  stone rows is a stated decider question interacting with T12/row 53: either two
+  new `Kind` variants or classification by stated anisotropy; pick one in the commit
+  and note it), self pairs + pairs against soil/rock/wood in `data/friction.ron`
+  (sole-on-rock 0.9-class dry rubber, cloth-on-cloth 0.8-class — values researched
+  and sourced in-file, starting at today's literals). Threading:
+  `character::body()` (`character.rs:114-123`) and the walking cap (`:277`,
+  already `BOOTS.min(ground)`) take the sole pair value from a `Densities`-sourced
+  parameter at their server construct sites; ragdoll segment bodies
+  (`ragdoll.rs:226`) take the garment pair the same way. Both literals deleted.
+  Test packs: `tests/packs/law2/invented/friction.ron` gains invented pairs (the
+  law2 character-friction assert reads them). Files: `data/materials/engineering.ron`,
+  `data/friction.ron`, `sim/src/character.rs`, `sim/src/character/ragdoll.rs`,
+  server character construct sites, law2 friction pack. Size **M**.
 
-Test: hand-bound hold strength changes when the pack pair changes (making test with
-two friction packs); validator still requires self pairs. Size: **S** (making only).
+Test (T01): hand-bound hold strength changes when the pack pair changes (making test
+with two friction packs); validator still requires self pairs.
 
-### Row 32 — bark peel ignores the bark law that already exists
+### Row 32 — bark peel: law landed (`g3-peel-species` merged); three remainders only
 
 Audit: `solid/work.rs:92`, `sizing.rs:177`, `making.rs:92`, `contact_work.rs:325`.
 
-Exact constants today (verified):
+**What has landed since the first revision** (merged at `00eb3026`, commits
+`d1f212d9` + `b377187f`, ADR-0046 round-1 addendum): sizing peels to
+`law.bark_thickness` for wedge **and** blunt profiles, energy-metered by
+`bark_separation` (`depth = thickness × clamp(W_tang/(g·πr²), 0, 1)`);
+`BARK_PEEL_DEPTH` is deleted (zero hits at `origin/g3`); laid strips are the stem
+species' `bark_material`, bounded, mass-exact to 1e-9 kg
+(`contact_work_peel_tests`, `work_tests5`, law2 invented-bark assert all green).
+**T02 as originally written would re-do landed work — its scope is only the three
+remainders below.** Do not rewrite the peel tests to pass; they pin landed behaviour.
 
-- `crates/creeer_sim/src/solid/work.rs:92`:
-  `pub const BARK_PEEL_DEPTH: f64 = 0.004;`
-- `crates/creeer_sim/src/solid/work/sizing.rs:177`:
-  `if hit.surface == FaceSurface::Bark && aim.dot(hit.normal).abs() < 0.42 {`
-  `:178`: `let radius = (wedge.length * 1.6).clamp(0.10, 0.28);` `:184`:
-  `depth: BARK_PEEL_DEPTH`. Peel is wedge-only (`:155-157` blunt profile refuses:
-  `"it only bruised the bark: nothing sharp"`).
-- Law data exists but is dead in sim: `crates/creeer_materials/src/law.rs:83`
-  `bark_thickness: Option<f64>`, `:87` `bark_separation: Option<f64>`, validated
-  `:282-299`; row id `Material::bark_material`
-  (`crates/creeer_materials/src/engineering.rs:125`), joined check `:380-387`,
-  table check `crates/creeer_materials/src/table.rs:66-86`. Shipped rows state all
-  (`engineering.ron` spruce/pine/birch/oak `bark_material: Some(…)` at `:705,764,822,891`).
-  No sim consumer reads `bark_thickness`/`bark_separation` (grep: tests only).
-- `crates/creeer_sim/src/making.rs:92`: `pub const BARK: f64 = 0.0015;`
-  (hand-strip thickness in `strip()`, `:99-120`).
-- `crates/creeer_server/src/world/contact_work.rs:324-335` `lay_bark_strip`:
-  bast name hard-coded `let bast_name = "spruce_bast";` (`:325`, `_wood` param
-  ignored), density fallback `.unwrap_or(450.0)` (`:331`), `let width = 0.07;`
-  (`:333`), thickness from `making::BARK` (`:334`).
+Exact remainders today (verified at `origin/g3`):
 
-Target data: **no new fields** — consume `law.bark_thickness` (peel depth),
-`law.bark_separation` (peel when tangential work per area exceeds it; the 0.42 angle
-trigger becomes the work test), `Material::bark_material` (laid strip species, via
-the solid's material row). Hand strip (`making::strip`) takes thickness from the
-branch material's law (signature gains the law/value; server caller passes it).
-Strip width from removed volume ÷ (length × thickness) geometry, not 0.07.
+1. **The 0.42 seam still gates entry.** `crates/creeer_sim/src/solid/work/sizing.rs:169`:
+   `&& aim.dot(hit.normal).abs() < 0.42` admits the peel branch before the work
+   fraction is computed (`:185-195`). A purely work-driven entry (fraction > 0
+   decides; a square-on blow has W_tang ≈ 0 hence fraction 0 hence bruise) replaces
+   the fixed angle — the seam becomes a consequence, not a constant. Patch radius
+   bound `(width * 1.6).clamp(0.10, 0.28)` stays (landed, `d1f212d9` kept it).
+2. **Strip width/thickness still global.** `crates/creeer_server/src/world/contact_work.rs:365`:
+   `let width = 0.07;` and `:366` `let thick = creeer_sim::making::BARK;` — every
+   species' strips lay 0.07 m wide × 1.5 mm thick regardless of the bark law that
+   sized the peel (spruce removes 8 mm, strips lie 1.5 mm). Width derives from the
+   patch geometry (`SolidCut::Peel` radius at the call site, as length already
+   does); thickness is the wood law's `bark_thickness`. Same hunk: the bast-less
+   fallback density `.unwrap_or(450.0)` (`contact_work.rs:359`) becomes an error
+   upstream (missing densities is a load bug, not a density).
+3. **Hand strip still global.** `crates/creeer_sim/src/making.rs:92`:
+   `pub const BARK: f64 = 0.0015;` in `strip()` (`:99-120`). Thickness comes from
+   the branch material's law (signature gains the value; server caller passes it
+   from `Densities::law`), and `making::BARK` is deleted.
 
-Schema change: none. Consumer change: `sizing.rs` peel branch (incl. tangential
-blunt peel — blunt profile on bark peels when the work test passes; square-on blow
-still only bruises), `work.rs` (delete `BARK_PEEL_DEPTH`), `making.rs` `strip()`,
-`contact_work.rs` `lay_bark_strip` (species from row, density error if row missing —
-delete the 450.0 fallback).
-
-Test: **the red tests on `agent/g3-peel-species` are the contract** — do not rewrite
-them to pass: `crates/creeer_sim/src/solid/work_tests5.rs` (spruce 8 mm vs oak 20 mm
-peel depth, tangential blunt peels, square blunt bruises, no-law peels nothing) and
-`crates/creeer_server/src/world/contact_work_peel_tests.rs` (strip is the stem
-species' bast, mass-exact to 1e-9 kg). Plus law2: invented wood's bark thickness
-drives its peel depth. Size: **M**. **After `agent/g3-peel-species` merges** (it owns
-the red tests; implementing against them on this base is the task) **and after
-`agent/w3-crowned-solid`** (`contact_work.rs` heavily changed there).
+Target data: **no new fields** (law pair + `bark_material` all landed and consumed).
+Schema change: none. Consumer change: `sizing.rs` entry condition only,
+`contact_work.rs` `lay_bark_strips` width/thick lines, `making.rs` `strip()`.
+Test: existing peel tests stay green (spruce 8 mm vs oak 20 mm depth, tangential
+blunt peels, square blunt bruises, invented-bark law2 assert); new asserts: a
+below-seam but work-paying graze peels partially (fraction < 1, no 0.42 cliff), and
+laid strip thickness equals the stem law's `bark_thickness` for spruce and oak.
+Size: **S**. After `agent/w3-crowned-solid` only (server `contact_work.rs` hunk;
+the sizing hunk alone could land sooner but the task is one slice).
 
 ### Row 33 — directional bite resistance as code constants
 
@@ -497,8 +600,9 @@ Exact constants today (verified):
 
 - `crates/creeer_sim/src/fuel.rs:28`: `const PYROLYSIS_A: f64 = 2.9e10;`
   `:29`: `const PYROLYSIS_EA: f64 = 180_000.0;` Header `:20-27` admits rows carry no
-  Arrhenius pair (fitted so k(773 K)=0.02/s). Consumer:
-  `crates/creeer_sim/src/fuel/step.rs:90`
+  Arrhenius pair (fitted so k(773 K)=0.02/s). Consumer (re-quoted at `origin/g3`;
+  `g3-heat-clamp`'s `beaa156a` rewrote this file's booking):
+  `crates/creeer_sim/src/fuel/step.rs:97`
   `let k = PYROLYSIS_A * det::exp(-PYROLYSIS_EA / (R * t1));`
   Contrast oxidation, already per-material: `Reaction.oxidation_a/beta/activation`
   (`crates/creeer_materials/src/reaction.rs:65-69`, def `:331-332`).
@@ -522,10 +626,13 @@ state per-species values with sources.
 Test: invented reaction row (law2 pack) pyrolyses at its own rate distinct from
 spruce at equal temperature (fuel test pattern); species load rejects missing/out-of-range
 drag (negative RON test); wind load on two species differs only by drag.
-Sizes: **S + S** (two tasks T10/T11 — disjoint files except the shared
-`engineering.ron` flora/materials boundary is clean: reaction rows vs flora file).
-T10 **after `agent/g3-heat-hearth`** (it edits `crates/creeer_sim/src/fuel/step.rs`,
-the consumer). T11 **after `agent/w3-crowned-solid`**.
+Sizes: **S + S** (two tasks T10/T11). Gates re-checked at `origin/g3`:
+`g3-heat-hearth` **and** `g3-heat-clamp` have both merged (hearth step 3 + enclosure
+step 4; clamp's `beaa156a` touched `fuel/step.rs` booking) — T10's gate is lifted,
+its consumer re-quoted above (`step.rs:97`). T10 still joins the `engineering.ron`
+total order (T06 → T03 → T07 → **T10** → T14 → T01b, §Tasks) — no longer parallel
+with any of them on that file. T11 stays **after `agent/w3-crowned-solid`**
+(unmerged; rewrites `trees.rs`).
 
 ### Row 45 — one bite depth for every tool and ground (*unsure* in audit; smallest task)
 
@@ -576,14 +683,43 @@ Target: shipped `data/flora/trees.ron` states `growth` and every `form` field fo
 every species (first commit fills values **equal to today's defaults where omitted**
 — behaviour-preserving, verified by existing grow tests). Then: remove all
 `#[serde(default)]` on `SpeciesDef.growth/form` and `TreeForm` fields, delete
-`Growth::default`, `TreeForm::default`, the thirteen fns. New required field
-`TreeForm.leader_count: u8` (range-checked in `load()`; generator uses it directly —
-`crown_split < 0.94` gate becomes `leader_count > 1` derived in the grower, stated
-explicitly). Law2 testpack `testpine` species must state all fields (update pack).
+`Growth::default`, `TreeForm::default`, the thirteen fns.
+
+**Leader counts — designed to meet the bit-identical test** (a single
+`leader_count: u8` cannot: the count today depends on girth band). Current logic,
+all of it must survive verbatim in outcome:
+- Early return: `skeleton_grow.rs:244` `if trunk_top_u >= 0.96` (reached when
+  `crown_split >= 0.94` sets `trunk_top_u = 1.0`, `:47-51`) pushes 3 trunk anchors
+  and returns **no leaders** — spruce's path (`crown_split: 1.0`, gnarl 0.18).
+- Split path count (`skeleton_grow.rs:259-263`):
+  `3 if gnarl > 0.5 || band_of(species, dbh) >= 1 else 2`, where
+  `band_of` (`skeleton.rs:127-137`) bands by `u = (dbh-dbh.0)/span`:
+  band 0 iff `u < 0.30`. Birch (`gnarl 0.35`, `crown_split 0.64`, dbh 0.14–0.56 m)
+  therefore grows **2 leaders below dbh 0.266 m** (= 0.14 + 0.30×0.42) and **3 above**;
+  pine (gnarl 0.55) and oak (0.80) always 3 on the split path.
+New required field: **`TreeForm.leader_count: (u8, u8)`** — (count in band 0, count
+in band ≥1), following the `Branching.per_node: (u8, u8)` tuple precedent
+(`species.rs:90`). Flora values encoding today's behaviour exactly: spruce (0, 0)
+with comment "unused: single-leader early return above", pine (3, 3), birch (2, 3),
+oak (3, 3). Generator: early-return branch unchanged (keyed on `trunk_top_u` as
+today, **not** on the counts); split path reads
+`count = if band_of(...) >= 1 { leader_count.1 } else { leader_count.0 }` and the
+`gnarl > 0.5` disjunct is deleted (pine/oak encode it as band-0 count 3; `gnarl`
+itself stays — it still drives trunk wiggle). Equal counts ⇒ equal RNG draws ⇒
+bit-identical skeletons. Range-checked in `load()` (each ∈ 0..=4; (0,0) only with
+`crown_split >= 0.94` — decider states the exact validator rule in the commit).
+
+Test packs are in the touch list (required fields break them loudly — that is the
+test working): `tests/packs/example/flora/oak.ron` (states neither `growth` nor
+`form` today) and `tests/packs/law2/invented/flora/invented.ron` (`testpine`, same
+omissions) gain full `growth`/`form`/`leader_count` values in T13.
 
 Test: species load rejects a species missing `growth`/`form`/`leader_count`
-(negative RON tests in species tests); grown shipped archetypes bit-identical
-(existing skeleton tests). Size: **M**. After T06 (`species.rs` shared: across read).
+(negative RON tests); **bit-identical leader asserts**: birch skeleton at dbh
+0.20 m has 2 `leader_azimuths`, at 0.40 m has 3 (straddling the 0.266 m band
+threshold), pine has 3 at both sizes, spruce takes the early return (0 leaders,
+3 trunk anchors) at every size; existing skeleton tests green. Size: **M**.
+After T06 (`species.rs` shared: across read).
 
 ### Row 53 — validator gates on the closed `Kind` enum
 
@@ -623,7 +759,8 @@ Exact constants today (verified):
   `:42` `RED_LED`, `:113` `pub fn li_ion_18650()` (13-point OCV table in code),
   `:145` `pub fn lead_acid_12v_100ah()`, `:204` `pub const KC200GT`,
   `:253` `pub const SCOOTER_24V`. All pub-constructible structs (defaults, not gates).
-- `crates/creeer_fluids/src/pipes/mod.rs:45-48`:
+- `crates/creeer_fluids/src/pipes/mod.rs:47-48` (re-quoted at `origin/g3` after
+  `fix-audit-fluids` merged):
   `pub const Liquid::WATER_20C` (998.21 kg/m³, 1.0016e-3 Pa·s);
   `crates/creeer_fluids/src/pipes/gas.rs:24`: `pub const Gas::METHANE_15C`.
 
@@ -637,58 +774,80 @@ Code consts deleted; benches/tests load the same RON (values identical).
 
 Test: existing validation numbers unchanged (`crates/creeer_electric/src/validation.rs`
 1N4148/KC200GT cases, fluids bench cases); invented device/fluid row loads and steps.
-Sizes: **S** (electric) + **S** (fluids). Fluids half **after `agent/fix-audit-fluids`**
-(rewrites `pipes/*`); electric half disjoint from every flagged branch.
+Sizes: **S** (electric) + **S** (fluids). Gate lifted: `fix-audit-fluids` merged at
+`origin/g3` (`114a5be3`, pipes rewritten) — T19 touches the post-fix `pipes/mod.rs`/
+`gas.rs` directly, no ordering constraint remains. Electric half disjoint from
+every flagged branch.
 
 ### Row 61 — client paint falls back to spruce growth numbers
 
 Audit: `crates/creeer_client/src/solid_view.rs:313`, `solid_paint.rs:116`.
 
-Exact constants today (verified):
+Exact constants today (verified at `origin/g3`):
 
-- `crates/creeer_client/src/solid_view.rs:313-315`:
-  `ring_width_m: 0.0018, sapwood_m: 0.09, bark_m: 0.008` (nameless-solid arm);
-  species arm `:254-256` reads `species.growth.*`.
-- `crates/creeer_client/src/solid_shared.rs:59-61`: same three literals.
+- `crates/creeer_client/src/solid_view.rs:313-315` (**production** nameless-solid arm):
+  `ring_width_m: 0.0018, sapwood_m: 0.09, bark_m: 0.008`; species arm `:254-256`
+  reads `species.growth.*`. One production fallback site, not two.
+- `crates/creeer_client/src/solid_shared.rs:59-61`: same three literals — but inside
+  `#[cfg(test)] mod tests` (`solid_shared.rs:45`): a **test-fixture builder**, not a
+  production fallback. The first revision mislabelled it; test-fixture numbers are
+  test data and stay (relabelled as fixture values in the task, sourced from a
+  fixture species/law where trivial).
 - `crates/creeer_client/src/solid_paint.rs:116` doc: "a spruce-like default when the
   solid has no species"; `:140,143,146` fallback roughness 0.92 / 0.78 / 0.86.
 
-Target: growth numbers get one pack home on the **law** (pattern 1): new
-`LawDef` fields `ring_width: Option<String>`, `sapwood: Option<String>` (metres,
-unit strings), required exactly when `bark_thickness` is stated (extend the
-both-or-none match at `law.rs:282-299` to the triple; `engineering.ron` wood rows
-take the flora values). Flora `Growth.bark` is then deleted (law is the single
-source; `species::load` fills `Species.growth.bark` from the wood's law — loader
-already resolves the wood row, `species.rs:228-231`); `ring_width`/`sapwood` in
-flora likewise deleted, filled from law. Client: server stamps the growth triple
-into the solid paint payload from the material's law at spawn (wire field on the
-matter/solid entity — decider names the exact struct after re-grep); fallbacks in
-`solid_view.rs`/`solid_shared.rs` deleted (missing growth = plain paints branch on
-`None`, no invented numbers). Roughness/colour literals (0.92/0.78/0.86) are
-display-only art constants: **explicitly deferred** (art-style governed, not material
-behaviour) — say so in the task commit, do not silently keep them as "data".
+Target — **client pack lookup, no wire stamp, no protocol bump** (the first revision
+preferred an undecided wire field; the client already has the precedent):
+`crates/creeer_client/src/solid_view.rs:353` `species_for_material(material)` resolves
+a solid's material id to its `Species` from the client's own pack load
+(`content::data()` behind a `OnceLock`). T14 extends that same lookup: when the
+material names a species ("the species whose living wood a solid's material names",
+`:350-352`), paint growth reads `species.growth` — which the sim loader fills from
+the wood's **law** (below). No species ⇒ `None` growth ⇒ existing plain-paints
+branch, spruce literals deleted. Nothing crosses the wire that does not already.
+(Law2 invented wood resolves the same way: `testpine.wood == "invented_wood"`.)
 
-Test: invented material solid paints with invented ring width (client test,
-`solid_view_tests.rs` pattern); validator rejects bark-without-ring/sapwood rows.
-Size: **M**. After T06+T12 (law/flora chain), **after `agent/w3-crowned-solid`**
-(`solid_view.rs`/`tree_view.rs` changed there) and after
-`agent/fix-audit-save-net-codec` if the wire struct lands in its codec files.
+Law half (unchanged from first revision, still required so the loader has one
+source): new `LawDef` fields `ring_width: Option<String>`, `sapwood: Option<String>`
+(metres, unit strings), required exactly when `bark_thickness` is stated (extend
+the both-or-none match at `law.rs:282-299` to the triple; `engineering.ron` wood
+rows take the flora values; `tests/packs/law2/invented/materials/invented.ron` and
+`tests/packs/example/materials/oak.ron` state them too — required-field touch list).
+Flora `Growth.bark`/`ring_width`/`sapwood` deleted; `species::load` fills
+`Species.growth` from the wood's law (loader already resolves the wood row,
+`species.rs:228-231`). Roughness/colour literals (0.92/0.78/0.86) are display-only
+art constants: **explicitly deferred** (art-style governed, not material behaviour)
+— say so in the task commit, do not silently keep them as "data".
+
+Test: invented material solid paints with invented ring width via the
+`species_for_material` lookup (client `solid_view_tests.rs` pattern + sim loader
+assert that law2 growth resolves from the invented law); validator rejects
+bark-without-ring/sapwood rows; production spruce literals gone (grep).
+Size: **M**. After T06+T13 (law/flora chain) and **after `agent/w3-crowned-solid`**
+(`solid_view.rs`/`tree_view.rs` changed there). `fix-audit-save-net-codec` merged —
+irrelevant now: no wire/codec files touched by this design.
 
 ---
 
-## Branch-overlap evidence (checked 2026-12-13, `git diff --stat g3...<branch>`)
+## Branch-overlap evidence (re-checked at `origin/g3` `00eb3026`)
 
-| Branch | Changed files (summary) | Consequence for Group C |
+Method: `git fetch`, merge log `c24d1d54..origin/g3`, per-merge commit stats, and
+`git grep` at `origin/g3`. **Every flagged branch except w3-crowned-solid has now
+merged** — gates lift, lanes re-quoted:
+
+| Branch | Status at `00eb3026` | What changed for Group C |
 |---|---|---|
-| `agent/w3-crowned-solid` | 86 files: server `trees*.rs`, `felling.rs`, `solids/*`, `contact_work.rs`, `trees.rs`; sim `trees/felled.rs`, `save/trees.rs`; physics `world/detect.rs`, `tgs/*`; net `entity_codec.rs`; client `tree_view.rs`, `solid_view.rs` | Tasks touching `contact_work.rs`, `trees.rs`, `solid_view.rs`, `entity_codec.rs` are **after w3-crowned-solid**: T02, T07, T11, T14 |
-| `agent/g3-heat-hearth` | sim `fuel/step.rs`, `fuel_tests*.rs`, new `hearth*.rs` | T10 (pyrolysis consumer is `fuel/step.rs:90`) **after g3-heat-hearth** |
-| `agent/g3-peel-species` | sim `solid/work.rs` (+test mod only), `work_tests5.rs` (new, red); server `contact_work_peel_tests.rs` (new, red), `world.rs` | T02 **after g3-peel-species** — its red tests are the contract; do not edit them |
-| `agent/g3-metal-moulds` | no commits beyond the merge-base (`bc504864`, ancestor of HEAD) — `git log HEAD..<branch>` empty | No evidence of overlap **today**; re-run the diff at task start. Flagged pending, not cleared |
-| `agent/g3-rotor-flow` | sim `mech_world/{types,work,rotor,validate}.rs`, server `mech*.rs`, `save/mech*.rs` | No Group C file overlap (`mech_world` untouched by all tasks below) — clear |
-| `agent/g3-gate-mount` | no commits beyond the merge-base (`6fea3e0f`, ancestor of HEAD) | Same as metal-moulds: re-check at task start |
-| `agent/core-joints` | physics `world/joint/*`, `world/tgs/{joints,joint_pos}.rs` | T05 touches `world/body.rs`/`surface.rs`/`mod.rs` + `section.rs` — disjoint files, clear (coordinate only if both land same week) |
-| `agent/fix-audit-fluids` | fluids `pipes/*`, `aero/*`, sim `aero.rs`/`sea/*` | T19 (fluid presets) **after fix-audit-fluids**; T17 thermal is a different crate — clear |
-| `agent/fix-audit-save-net-codec` | sim `items/codec.rs`, `save/items_tests.rs` | T14 only if its wire field lands in item/codec files — check at start; default design (matter/solid entity payload) avoids it |
+| `agent/w3-crowned-solid` | **Unmerged** (`merge-base --is-ancestor origin/g3`: false). 86 files: server `trees*.rs`, `felling.rs`, `solids/*`, `contact_work.rs`, `trees.rs`; sim `trees/felled.rs`, `save/trees.rs`; physics `world/detect.rs`, `tgs/*`; net `entity_codec.rs`; client `tree_view.rs`, `solid_view.rs` | Still gates every task touching those files: T02 (server hunk), T07, T11, T13 (`trees.rs` neighbours — re-check at start), T14 |
+| `agent/g3-peel-species` | **Merged** (`00eb3026`; `d1f212d9` law-depth peel + `b377187f` energy-metered bounded strips) | Row 32 mostly landed — T02 rewritten to the three remainders (row 32 §). No gate remains; peel tests are green pins, not a contract to implement against |
+| `agent/g3-metal-moulds` | **Merged** (`01ec99a1`; `fe81b6ea` solid prism/cavity builder, `9b90e5ed` lumped drain pour) — the first revision's "no commits" claim was wrong | Touches `sim/src/solid/{cavity,shapes,ops,mod}.rs`, `items/pour.rs` — **disjoint** from all Group C tasks (no sizing/work/tools files). Clear, with the correction on record |
+| `agent/g3-heat-clamp` | **Merged** (`45c9dc65`; `90e039d1` enclosure registry, `beaa156a` fuel/hearth step-3 minors incl. `fuel/step.rs` booking) | T10 gate lifted (hearth + clamp both in); consumer re-quoted at `fuel/step.rs:97`. T10 joins the `engineering.ron` total order instead |
+| `agent/g3-heat-hearth` | **Merged** (`b6c6a211`) | Same lane as clamp — no remaining gate |
+| `agent/core-joints` | **Merged** (`825ca96a`; `world/joint/*`, `world/tgs/{joints,joint_pos}.rs`) | Disjoint from T05a–c (`body.rs`/`surface.rs`/`mod.rs`/`section.rs`) — clear |
+| `agent/g3-rotor-flow` | **Merged** (`af1dafc1`; `mech_world/{types,work,rotor,validate}.rs`, `save/mech*`) | No Group C file overlap — clear |
+| `agent/g3-gate-mount` | **Merged** (`f855c57a`; crank/slider mount, `mech_world` + save renumber) | No Group C file overlap — clear |
+| `agent/fix-audit-fluids` | **Merged** (`114a5be3`; `pipes/*` rewritten, `gas.rs`/`mod.rs` presets still code consts at `:24`/`:47`) | T19 gate lifted; T19 edits post-fix pipes directly |
+| `agent/fix-audit-save-net-codec` | **Merged** (`242fd82e`; `items/codec.rs` decode bound) | Irrelevant to T14's final design (client pack lookup, no codec files) |
+| `agent/fix-audit-client` | **Merged** (`fa13d698`; client app/input/hud) | No Group C overlap identified (`solid_view.rs` untouched by it — verify at T14 start) |
 
 ## Agent tasks (each ≤ half a day; parallel waves disjoint; chains sequential)
 
@@ -698,46 +857,60 @@ M ≈ half day.
 
 | Task | Rows | Files touched | After | Size |
 |---|---|---|---|---|
-| **T01** bind friction from pack | 31 (making only) | `sim/src/making.rs`, `data/friction.ron`, sim making tests, server making call site | — (before T02/T04 which share `making.rs`) | S |
-| **T02** bark peel from law | 32 | `sim/src/solid/work.rs`, `sim/src/solid/work/sizing.rs`, `sim/src/making.rs`, `server/src/world/contact_work.rs` (+ peel tests already landed by peel-species) | g3-peel-species, w3-crowned-solid, T01 | M |
-| **T03** bite + flake law fields | 33, 36 | `materials/src/law.rs`, `data/materials/engineering.ron`, `data/rocklaw.ron`, `sim/src/items/kit_law.rs`, `sim/src/solid/work/sizing.rs`, `sim/src/solid/work/calibration.rs` | T02, T06, T12 (law chain) | M |
+| **T01** bind friction from pack | 31 (making only) | `sim/src/making.rs`, `data/friction.ron`, sim making tests, server making call site | — (Wave A; before T02/T04 which share `making.rs`) | S |
+| **T01b** wearables sole/garment friction | 31 (character/ragdoll) | `data/materials/engineering.ron`, `data/friction.ron`, `sim/src/character.rs`, `sim/src/character/ragdoll.rs`, server character construct sites, `tests/packs/law2/invented/friction.ron` | T01 (`friction.ron`); `engineering.ron` total order last (below) | M |
+| **T02** bark peel remainders (0.42 seam, strip width/thick, hand strip) | 32 | `sim/src/solid/work/sizing.rs`, `sim/src/making.rs`, `server/src/world/contact_work.rs` (peel tests stay green pins) | w3-crowned-solid (server hunk), T01 | S |
+| **T03** bite + flake law fields | 33, 36 | `materials/src/law.rs`, `data/materials/engineering.ron`, `data/rocklaw.ron`, `sim/src/items/kit_law.rs`, `sim/src/solid/work/sizing.rs`, `sim/src/solid/work/calibration.rs`, `tests/packs/law2/invented/materials/invented.ron` | T02, T06, T12 (law chain) | M |
 | **T04** brittle-vs-ductile branch | 18 | `sim/src/solid/work/sizing.rs`, `sim/src/making.rs`, `sim/src/heat_state.rs` (+ tests) | T03 (sizing), T02 (making) | M |
-| **T05** surface defaults from pack | 29 | `physics/src/world/{body,surface,mod}.rs`, `physics/src/structure/section.rs`, `sim/src/items/kit_law.rs` (tag/apply_ground), `data/geology/rocks.ron` ground fields (+ `terrain` rock schema), `World::new`/`Body` test call sites (mechanical) | — (Wave A; sequential with T06 on `kit_law.rs` — run T05 **before** T06 or accept rebase) | M |
-| **T06** delete `across`; rock ratios to pack | 37 | `materials/src/{engineering,law}.rs`, `data/materials/engineering.ron`, `data/rocklaw.ron`, `sim/src/items/kit_law.rs`, `sim/src/items/kit.rs`, `sim/src/trees/species.rs`, `sim/src/law2_tests.rs` | — (head of law chain) | M |
-| **T07** bulk pack/c_p/repose/swell from law | 38 | `materials/src/law.rs`, `data/materials/engineering.ron`, `data/rocklaw.ron`, `sim/src/items/kit_law.rs`, `server/src/world/{contact_work,mech_saw,item_bodies,digging}.rs` | T02, T06 | M |
-| **T08** soil slip/damping/interaction data | 39 | `building/src/soil.rs`, `physics/src/structure/fastened.rs`, `data/geology/rocks.ron`, `terrain/src/geology/rocks.rs`, `server/src/world/posts.rs` | — (Wave A) | S/M |
+| **T05a** ground surface data + stamp | 29 (ground) | `data/geology/rocks.ron`, `terrain/src/geology/rocks.rs`, `sim/src/items/kit_law.rs` (ground half only), `tests/packs/law2/invented/geology/rocks.ron` | — (Wave A) | S |
+| **T05b** body surface constructors | 29 (bodies) | `physics/src/world/{body,surface}.rs`, `physics/src/structure/section.rs`, `sim/src/items/kit_law.rs` (tag half), ~140 `Body::rigid` sites (66 files, mechanical, measured at `origin/g3`) | T06 (`kit_law.rs`); serialised behind Wave A | M |
+| **T05c** world surface constructor | 29 (world) | `physics/src/world/mod.rs`, 193 `World::new` sites (79 files, mechanical, measured at `origin/g3`) | T05b | S/M |
+| **T06** delete `across`; rock ratios to pack | 37 | `materials/src/{engineering,law}.rs`, `data/materials/engineering.ron`, `data/rocklaw.ron`, `sim/src/items/kit_law.rs`, `sim/src/items/kit.rs`, `sim/src/trees/species.rs`, `sim/src/law2_tests.rs`, `tests/packs/example/materials/oak.ron`, `tests/packs/law2/invented/materials/invented.ron` | — (head of law/engineering orders) | M |
+| **T07** bulk pack/c_p/repose/swell from law | 38 | `materials/src/law.rs`, `data/materials/engineering.ron`, `data/rocklaw.ron`, `sim/src/items/kit_law.rs`, `server/src/world/{contact_work,mech_saw,item_bodies,digging}.rs`, `tests/packs/law2/invented/materials/invented.ron` | T02, T06, T12, T03 (law total order below) | M |
+| **T08** soil slip/damping/interaction data | 39 | `building/src/soil.rs`, `physics/src/structure/fastened.rs`, `data/geology/rocks.ron`, `terrain/src/geology/rocks.rs`, `server/src/world/posts.rs` | T05a (`rocks.ron` + terrain schema shared — **not** Wave A) | S/M |
 | **T09** tool hold + head dims from recipe | 40 | `sim/src/tools.rs`, `data/tools.ron`, sim tools tests | — (Wave A) | S |
-| **T10** pyrolysis pair on Reaction | 41a | `materials/src/reaction.rs`, `data/materials/engineering.ron`, `sim/src/fuel.rs`, `sim/src/fuel/step.rs`, law2 pack + fuel tests | g3-heat-hearth | S |
+| **T10** pyrolysis pair on Reaction | 41a | `materials/src/reaction.rs`, `data/materials/engineering.ron`, `sim/src/fuel.rs`, `sim/src/fuel/step.rs`, `tests/packs/law2/invented/materials/invented.ron` + fuel tests | `engineering.ron` total order (below); heat-hearth/clamp merged — no branch gate | S |
 | **T11** crown drag on Crown | 41b | `sim/src/trees/species.rs`, `data/flora/trees.ron`, `sim/src/trees.rs` | w3-crowned-solid; after T06 (`species.rs`) | S |
 | **T12** validator Kind gates from claims | 53 | `materials/src/law.rs`, `materials/src/table.rs`, `materials/src/material_tests.rs` | T06 (law chain) | S |
-| **T13** flora growth/form required | 52 | `sim/src/trees/species.rs`, `sim/src/trees/form.rs`, `sim/src/trees/skeleton_grow.rs`, `data/flora/trees.ron`, law2 pack flora | T06 (`species.rs`) | M |
-| **T14** growth triple on law → client paint | 61 | `materials/src/law.rs`, `data/materials/engineering.ron`, `sim/src/trees/species.rs`, net matter/solid payload, `client/src/{solid_view,solid_shared,solid_paint}.rs` | T06, T13, w3-crowned-solid (+ codec branch if wire struct overlaps) | M |
-| **T15** dig bite from head; hands from character | 45 | `sim/src/dig.rs`, `server/src/world/digging.rs`, `sim/src/character.rs` | T07 (`digging.rs`); `character.rs` is touched by no other task | S |
+| **T13** flora growth/form required; leader counts | 52 | `sim/src/trees/species.rs`, `sim/src/trees/form.rs`, `sim/src/trees/skeleton_grow.rs`, `data/flora/trees.ron`, `tests/packs/law2/invented/flora/invented.ron`, `tests/packs/example/flora/oak.ron` | T06 (`species.rs`) | M |
+| **T14** growth triple on law → client lookup | 61 | `materials/src/law.rs`, `data/materials/engineering.ron`, `sim/src/trees/species.rs`, `client/src/{solid_view,solid_paint}.rs` (+ `solid_shared.rs` test-fixture relabel), `tests/packs/law2/invented/materials/invented.ron`, `tests/packs/example/materials/oak.ron` | T06, T13, w3-crowned-solid; law total order last | M |
+| **T15** dig bite from head; hands from character | 45 | `sim/src/dig.rs`, `server/src/world/digging.rs`, `sim/src/character.rs` | T07 (`digging.rs`), T01b (`character.rs`) | S |
 | **T16** chem real-gas/LJ data fields | 26p | `materials/src/species.rs`, `data/chemistry/real.ron` (new), `chem/src/{real,transport}.rs` (+ tests) | — (Wave A) | M |
-| **T17** thermal medium as data table | 27p | `thermal/src/fluid.rs`, `data/thermal/fluids.ron` (new), `thermal/Cargo.toml`, `sim/src/heat_state.rs` medium call sites | T04 (`heat_state.rs` — sequential, or merge shape change there) | M |
+| **T17** thermal medium as data table | 27p | `thermal/src/fluid.rs`, `data/thermal/fluids.ron` (new), `thermal/Cargo.toml`, `sim/src/heat_state.rs`, `sim/src/heat.rs`, `client/src/physics_heat.rs`, `thermal/src/{validation,fluid_tests,tests}.rs` (Medium sites) | T04 (`heat_state.rs`/`heat.rs` neighbours — sequential) | M |
 | **T18** electric device presets as data | 57p | `electric/src/devices.rs`, `data/electric/devices.ron` (new) | — (Wave A) | S |
-| **T19** fluid presets as data | 57p | `fluids/src/pipes/{mod,gas}.rs`, `data/fluids/presets.ron` (new) | fix-audit-fluids | S |
+| **T19** fluid presets as data | 57p | `fluids/src/pipes/{mod,gas}.rs`, `data/fluids/presets.ron` (new) | — (fluids fixes merged; no gate) | S |
 
 ### Execution order
 
-- **Wave A (parallel-safe today):** T01, T05, T08, T09, T16, T18.
-  (T05 before T06 only because both touch `kit_law.rs`; if T06 runs first, T05 rebases.)
-- **Law chain (strictly sequential):** T06 → T12 → T03 → T14-law-half;
-  T06 → T13 → T14; T06 → T07/T11. `law.rs` is touched by T03/T06/T07/T12/T14 —
-  never in parallel.
-- **Sizing chain (sequential):** T01 → T02 → T03 → T04 → T17 (heat_state tail).
-- **Gated:** T02 (peel + w3), T07 (after T02+T06), T10 (hearth), T11 (w3),
-  T14 (w3), T19 (fluids fix), T15 (after T07). T05 re-checks metal-moulds/gate-mount
-  diffs at start (currently empty branches).
+- **Wave A (parallel-safe — file sets pairwise disjoint, verified against the
+  table above):** T01 (`making.rs`, `friction.ron`), T05a (`rocks.ron`, terrain
+  `rocks.rs`, `kit_law.rs` ground half, law2 geology), T09 (`tools.rs`/`tools.ron`),
+  T16 (`materials/src/species.rs`, chem `real.rs`/`transport.rs`, new `real.ron`),
+  T18 (`electric/devices.rs`, new `devices.ron`). No shared file between any pair;
+  T08 is **not** in Wave A (shares `rocks.ron` + terrain schema with T05a).
+- **`law.rs` total order (never parallel):** T06 → T12 → T03 → T07 → T14.
+  (`kit_law.rs` editors in the same order, with T05b between T06 and T03:
+  T06 → T05b → T03 → T07.) T07 is therefore after T12 and T03, not only T02/T06.
+- **`engineering.ron` total order (never parallel):** T06 → T03 → T07 → T10 →
+  T14 → T01b. T10's reaction rows land after T07's law rows on this file; T01b's
+  appended wearables rows land last (append-only, but still serialised).
+- **Sizing chain (sequential):** T01 → T02 → T03 → T04 → T17 (heat_state/heat tail).
+- **Flora chain (sequential):** T06 → T13 → T14; T11 after T06 + w3-crowned-solid.
+- **Serialised behind Wave A:** T05b → T05c (constructor churn), T08 (after T05a),
+  T01b (after T01), T15 (after T07 + T01b).
+- **Gated only by w3-crowned-solid now:** T02 (server hunk), T07, T11, T13
+  (re-check `trees.rs` neighbours at start), T14. Peel/hearth/clamp/fluids/joints/
+  moulds/rotor/gate/codec gates are all lifted (merged — see branch table).
 
 ## What this plan deliberately does not do
 
 - No inventory of *values* (researching real bite/flake/repose numbers per material
   is each task's due diligence, recorded in the pack file `sources` and, where the
   physics changes, an ADR-0046 addendum with a Prior work section).
-- No save/wire version bumps are pre-decided: T14's stamp and T05's constructor
-  changes may force protocol/save revisions — the executing agent raises them per
-  the one-place migration rule (`LAWS.md` law 12) and does not improvise.
+- No save/wire version bumps are pre-decided: T05b/T05c's constructor changes may
+  force save revisions (world/body construction at load) — the executing agent
+  raises them per the one-place migration rule (`LAWS.md` law 12) and does not
+  improvise. (T14 needs no wire change: client pack lookup.)
 - Rows marked *unsure* in the audit (18's judgement, 36, 45) keep their task but
   T15 (45) is explicitly deferrable whole; T03/T04 state their criteria on shipped
   rows before coding.
