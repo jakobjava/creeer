@@ -113,6 +113,11 @@ pub fn json() -> String {
                 )
             }
             Kind::Hinge { range } => format!("\"kind\": \"hinge\", \"range\": {}", pair(*range)),
+            // No skeleton joint is a slider or fixed: recorded by name, with no limits.
+            Kind::Prismatic { range } => {
+                format!("\"kind\": \"prismatic\", \"range\": {}", pair(*range))
+            }
+            Kind::Fixed => "\"kind\": \"fixed\"".to_string(),
         };
         out += &format!(
             "    {{\"name\": \"{}\", \"child\": \"{}\", \"parent\": \"{}\", \"at\": {}, \"axis\": {}, {limits}}}{comma}\n",
@@ -219,7 +224,7 @@ pub fn joints() -> [(usize, usize, DVec3); 14] {
 pub fn joint_twist(joint: usize) -> Option<(f64, f64)> {
     match LINKS.get(joint)?.4 {
         Kind::Ball { twist, .. } => twist,
-        Kind::Hinge { .. } => None,
+        Kind::Hinge { .. } | Kind::Prismatic { .. } | Kind::Fixed => None,
     }
 }
 
