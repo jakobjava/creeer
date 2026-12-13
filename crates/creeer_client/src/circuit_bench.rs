@@ -3,8 +3,7 @@
 //! charging a battery through a day, a transformer feeding a load and an induction motor.
 
 use creeer_electric::{
-    Battery, Branch, Circuit, ComponentId, DcMachine, Diode, GROUND, Grid, InductionMotor, Kind,
-    SolarModule,
+    Branch, Circuit, ComponentId, DeviceTable, GROUND, Grid, InductionMotor, Kind,
 };
 use creeer_math::sparse::Complex;
 use creeer_thermal::environment::{EARTH_CLEAR_SKY, SOLAR_CONSTANT, direct_sunlight};
@@ -83,6 +82,7 @@ impl CircuitBench {
     }
 
     fn build(bench: Bench) -> Self {
+        let devices = DeviceTable::reference();
         let (rig, lapse, names, load): (Rig, f64, &[&'static str], f64) = match bench {
             Bench::Capacitor => {
                 // 12 V through 1 kΩ into 1 mF (τ = 1 s); the switch sends it to the source or
@@ -106,10 +106,19 @@ impl CircuitBench {
             Bench::Motor => {
                 let mut c = Circuit::new();
                 let (mid, top, fed) = (c.node(), c.node(), c.node());
-                c.battery(mid, GROUND, Battery::lead_acid_12v_100ah());
-                c.battery(top, mid, Battery::lead_acid_12v_100ah());
+                let lead = devices
+                    .battery("lead_acid_12v_100ah")
+                    .expect("the shipped lead_acid_12v_100ah row");
+                c.battery(mid, GROUND, lead.clone());
+                c.battery(top, mid, lead);
                 let switch = c.add(Kind::Switch, top, fed);
-                let motor = c.machine(fed, GROUND, DcMachine::SCOOTER_24V);
+                let motor = c.machine(
+                    fed,
+                    GROUND,
+                    devices
+                        .machine("SCOOTER_24V")
+                        .expect("the shipped SCOOTER_24V row"),
+                );
                 let rig = Rig::Dc {
                     circuit: Box::new(c),
                     parts: vec![switch, motor],
@@ -125,10 +134,21 @@ impl CircuitBench {
             Bench::Solar => {
                 let mut c = Circuit::new();
                 let (panel, bank, mid) = (c.node(), c.node(), c.node());
-                let module = c.solar(panel, GROUND, SolarModule::KC200GT);
-                c.diode(panel, bank, Diode::N4007);
-                c.battery(mid, GROUND, Battery::lead_acid_12v_100ah());
-                let upper = c.battery(bank, mid, Battery::lead_acid_12v_100ah());
+                let module = c.solar(
+                    panel,
+                    GROUND,
+                    devices.solar("KC200GT").expect("the shipped KC200GT row"),
+                );
+                c.diode(
+                    panel,
+                    bank,
+                    devices.diode("N4007").expect("the shipped N4007 row"),
+                );
+                let lead = devices
+                    .battery("lead_acid_12v_100ah")
+                    .expect("the shipped lead_acid_12v_100ah row");
+                c.battery(mid, GROUND, lead.clone());
+                let upper = c.battery(bank, mid, lead);
                 // A small load: 20 W through the day and the night.
                 c.resistor(bank, GROUND, 28.0);
                 let rig = Rig::Dc {

@@ -10,7 +10,9 @@ const TICK: f64 = 1.0 / 60.0;
 /// solved independently by bisection: V = I·(R + R_s) + n·V_T·ln(1 + I/I_s).
 #[test]
 fn diode_i_v() {
-    let d = Diode::N4148;
+    let d = DeviceTable::reference()
+        .diode("N4148")
+        .expect("the shipped 1N4148 row");
     let mut c = Circuit::new();
     let (top, mid) = (c.node(), c.node());
     c.voltage_source(top, GROUND, 5.0);
@@ -49,7 +51,10 @@ fn led() {
     let (top, mid) = (c.node(), c.node());
     c.voltage_source(top, GROUND, 5.0);
     c.resistor(top, mid, 150.0);
-    let led = c.diode(mid, GROUND, Diode::RED_LED);
+    let red = DeviceTable::reference()
+        .diode("RED_LED")
+        .expect("the shipped RED_LED row");
+    let led = c.diode(mid, GROUND, red);
     for _ in 0..10 {
         c.step(TICK);
     }
@@ -82,24 +87,61 @@ fn discharge(model: Battery, amps: f64, dt: f64) -> f64 {
 /// discharge closes (chemical energy out = electrical + heat).
 #[test]
 fn battery_discharge() {
-    let slow = discharge(Battery::li_ion_18650(), 0.64, 1.0);
-    let one = discharge(Battery::li_ion_18650(), 3.2, 1.0);
-    let two = discharge(Battery::li_ion_18650(), 6.4, 1.0);
+    let devices = DeviceTable::reference();
+    let slow = discharge(
+        devices
+            .battery("li_ion_18650")
+            .expect("the shipped li_ion_18650 row"),
+        0.64,
+        1.0,
+    );
+    let one = discharge(
+        devices
+            .battery("li_ion_18650")
+            .expect("the shipped li_ion_18650 row"),
+        3.2,
+        1.0,
+    );
+    let two = discharge(
+        devices
+            .battery("li_ion_18650")
+            .expect("the shipped li_ion_18650 row"),
+        6.4,
+        1.0,
+    );
     assert!((3.0..3.25).contains(&slow), "0.2C: {slow} Ah");
     assert!(
         one < slow && two < one && two > 2.6,
         "1C {one} Ah, 2C {two} Ah"
     );
     // A lead-acid battery's rate effect is far stronger: at C/1 about 55–70 % of its C/20.
-    let c20 = discharge(Battery::lead_acid_12v_100ah(), 5.0, 10.0);
-    let c1 = discharge(Battery::lead_acid_12v_100ah(), 100.0, 1.0);
+    let c20 = discharge(
+        devices
+            .battery("lead_acid_12v_100ah")
+            .expect("the shipped lead_acid_12v_100ah row"),
+        5.0,
+        10.0,
+    );
+    let c1 = discharge(
+        devices
+            .battery("lead_acid_12v_100ah")
+            .expect("the shipped lead_acid_12v_100ah row"),
+        100.0,
+        1.0,
+    );
     assert!(
         (92.0..101.0).contains(&c20) && (0.55..0.72).contains(&(c1 / c20)),
         "C/20 {c20} Ah, C/1 {c1} Ah"
     );
     let mut c = Circuit::new();
     let plus = c.node();
-    c.battery(plus, GROUND, Battery::li_ion_18650());
+    c.battery(
+        plus,
+        GROUND,
+        devices
+            .battery("li_ion_18650")
+            .expect("the shipped li_ion_18650 row"),
+    );
     c.resistor(plus, GROUND, 2.0);
     for _ in 0..3600 {
         c.step(1.0);
@@ -113,7 +155,14 @@ fn battery_discharge() {
 fn a_rested_battery_recovers() {
     let mut c = Circuit::new();
     let plus = c.node();
-    let cell = c.battery(plus, GROUND, Battery::lead_acid_12v_100ah());
+    let devices = DeviceTable::reference();
+    let cell = c.battery(
+        plus,
+        GROUND,
+        devices
+            .battery("lead_acid_12v_100ah")
+            .expect("the shipped lead_acid_12v_100ah row"),
+    );
     let mid = c.node();
     let load = c.add(Kind::Switch, plus, mid);
     c.resistor(mid, GROUND, 0.12);
@@ -138,10 +187,13 @@ fn a_rested_battery_recovers() {
 /// 200 W at 26.3 V and 7.61 A (Villalva et al.'s fit reproduces them to 1 %).
 #[test]
 fn solar_module_i_v() {
+    let kc = DeviceTable::reference()
+        .solar("KC200GT")
+        .expect("the shipped KC200GT row");
     let at = |volts: f64, irradiance: f64, kelvin: f64| {
         let mut c = Circuit::new();
         let plus = c.node();
-        let m = c.solar(plus, GROUND, SolarModule::KC200GT);
+        let m = c.solar(plus, GROUND, kc);
         c.set_irradiance(m, irradiance);
         c.set_temperature(m, kelvin);
         c.voltage_source(plus, GROUND, volts);
@@ -180,7 +232,9 @@ fn solar_module_i_v() {
 /// ω = (V − R·T/k)/(k + R·b/k), from 3100 rpm at no load.
 #[test]
 fn dc_motor_speed_torque() {
-    let m = DcMachine::SCOOTER_24V;
+    let m = DeviceTable::reference()
+        .machine("SCOOTER_24V")
+        .expect("the shipped SCOOTER_24V row");
     for load in [0.0, 1.0, 2.0, 4.0] {
         let mut c = Circuit::new();
         let plus = c.node();
@@ -267,20 +321,41 @@ fn fuses_and_breakers() {
 /// then: supplied = dissipated + passed on + held, to Newton's tolerance.
 #[test]
 fn power_balance() {
+    let devices = DeviceTable::reference();
     let mut c = Circuit::new();
     let (bus, a, b, l) = (c.node(), c.node(), c.node(), c.node());
-    c.battery(bus, GROUND, Battery::lead_acid_12v_100ah());
-    let sun = c.solar(bus, GROUND, SolarModule::KC200GT);
+    c.battery(
+        bus,
+        GROUND,
+        devices
+            .battery("lead_acid_12v_100ah")
+            .expect("the shipped lead_acid_12v_100ah row"),
+    );
+    let sun = c.solar(
+        bus,
+        GROUND,
+        devices.solar("KC200GT").expect("the shipped KC200GT row"),
+    );
     c.set_irradiance(sun, 300.0);
     c.add(Kind::Fuse { melting: 1e6 }, bus, a);
     c.capacitor(a, GROUND, 4.7e-3);
     c.inductor(a, l, 1e-3);
-    let motor = c.machine(l, GROUND, DcMachine::SCOOTER_24V);
+    let motor = c.machine(
+        l,
+        GROUND,
+        devices
+            .machine("SCOOTER_24V")
+            .expect("the shipped SCOOTER_24V row"),
+    );
     c.set_load(motor, 0.5);
     let switch = c.add(Kind::Switch, a, b);
     let lamp = c.node();
     c.resistor(b, lamp, 560.0);
-    c.diode(lamp, GROUND, Diode::RED_LED);
+    c.diode(
+        lamp,
+        GROUND,
+        devices.diode("RED_LED").expect("the shipped RED_LED row"),
+    );
     for k in 0..600 {
         if k % 97 == 0 {
             c.set_closed(switch, k % 194 == 0);

@@ -727,6 +727,8 @@ dependencies = [
  "creeer_math",
  "creeer_network",
  "rayon",
+ "ron",
+ "serde",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 //! The control panel's rigs (`control_panel.rs`): a tank on a pump and the taps, a motor on
 //! its supply and a wheel, and the PI script each starts with.
 
-use creeer_electric::{Circuit, DcMachine, GROUND};
+use creeer_electric::{Circuit, DeviceTable, GROUND};
 use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element, Node};
@@ -104,9 +104,12 @@ pub fn motor() -> (Machine, creeer_electric::ComponentId) {
     let mut circuit = Circuit::new();
     let plus = circuit.node();
     let supply = circuit.voltage_source(plus, GROUND, 0.0);
-    let machine = circuit.machine(plus, GROUND, DcMachine::SCOOTER_24V);
+    let scooter = DeviceTable::reference()
+        .machine("SCOOTER_24V")
+        .expect("the shipped SCOOTER_24V row");
+    let machine = circuit.machine(plus, GROUND, scooter);
     let mut d = Drivetrain::new();
-    let rotor = d.part(DcMachine::SCOOTER_24V.inertia, DVec3::Z);
+    let rotor = d.part(scooter.inertia, DVec3::Z);
     let wheel = d.part(0.5, DVec3::Z);
     d.add(Element::Gear {
         a: rotor,

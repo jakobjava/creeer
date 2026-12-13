@@ -3,7 +3,7 @@
 
 use crate::controls::{Controls, Plant, Probe, Setting, pi_script as pi};
 use crate::drive::{self, MachineLink};
-use creeer_electric::{Circuit, DcMachine, GROUND};
+use creeer_electric::{Circuit, DeviceTable, GROUND};
 use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_logic::{Kind, Limits, Network, Script, Signal};
 use creeer_math::glam::DVec3;
@@ -118,9 +118,12 @@ fn a_script_holds_a_motors_speed() {
     let mut c = Circuit::new();
     let plus = c.node();
     let supply = c.voltage_source(plus, GROUND, 0.0);
-    let machine = c.machine(plus, GROUND, DcMachine::SCOOTER_24V);
+    let scooter = DeviceTable::reference()
+        .machine("SCOOTER_24V")
+        .expect("the shipped SCOOTER_24V row");
+    let machine = c.machine(plus, GROUND, scooter);
     let mut d = Drivetrain::new();
-    let rotor = d.part(DcMachine::SCOOTER_24V.inertia, DVec3::Z);
+    let rotor = d.part(scooter.inertia, DVec3::Z);
     let wheel = d.part(0.5, DVec3::Z);
     d.add(Element::Gear {
         a: rotor,
