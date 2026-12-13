@@ -371,15 +371,18 @@ mod tests {
                 (None, Some((kerf, pitch, length))) => matches!(
                     head.working,
                     Some(crate::items::WorkingEnd::Toothed { kerf: k, pitch: p, length: l, tip })
-                    if k == kerf && p == pitch && l == length && tip == tool.tip
+                    if (k - kerf).abs() < 1e-12
+                        && (p - pitch).abs() < 1e-12
+                        && (l - length).abs() < 1e-12
+                        && (tip - tool.tip).abs() < 1e-12
                 ),
                 (None, None) => {
                     matches!(
                         head.working,
-                        Some(crate::items::WorkingEnd::Point { tip }) if tip == tool.tip
+                        Some(crate::items::WorkingEnd::Point { tip }) if (tip - tool.tip).abs() < 1e-12
                     ) && matches!(
                         head.form,
-                        crate::items::Form::Block { size } if size.z == 2.0 * tool.tip
+                        crate::items::Form::Block { size } if (size.z - 2.0 * tool.tip).abs() < 1e-12
                     )
                 }
                 (Some(_), Some(_)) => false,
