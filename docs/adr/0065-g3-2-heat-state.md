@@ -553,3 +553,173 @@ tests; the virgin-lump test is `#[should_panic]` and was red on HEAD
 Tests live in `fuel_tests2.rs` (split from `fuel_tests.rs` for the 400-line
 limit; shared helpers now `pub(crate)`). `creeer_chem` remains untouched —
 the adapter stays sim-side.
+
+## Addendum — Step 3 spike: gas lump + airflow sweep (2026-12-13, agent/g3-heat-hearth)
+
+Step 2 gave one fuel lump stepping against a stated environment; step 3
+closes the loop headless: `hearth::Hearth` steps fuel lumps against one
+well-mixed gas parcel (§5.3) — air in through stated ports, oxygen depleted
+by the bed, steam/volatiles/oxidation booked into the gas without double
+counting (oxidation heat stays in the solid), parcel reaction, then
+radiation/wall losses out. No tick caller, registry, bellows or save number
+(this slice); the rig is the sim tests, like step 2. Prior work is the
+research survey (`docs/research/g3-fire-and-heat.md` §3/§5.3, NASA CEA
+parcel method after Gordon & McBride RP-1311); the packed-bed film law is
+Wakao–Kaguei via Incropera (below). Superseded note (item 8): the step-2
+Limits line "the molar density freezes at construction" is superseded by
+the fix-round addendum above (density recomputed from current char state).
+
+**Rig (all stated in `hearth_tests.rs`, sources pinned there):** 20 born-char
+`charcoal_wood` lumps × 50 g by the step-2 construction (`charred = 1`,
+moisture 0, equivalent-sphere radius 0.0421 m at the row density 160 kg/m3),
+1.0 kg bed lit at a stated 950 K start (kindling phase not modelled; below
+the zero-flow 700 °C bound so that arm must earn its smoulder by cooling);
+Ø0.15 m forge hearth (research §2.2 scale) — bed cross-section for the
+superficial velocity and exposed radiating surface both that Ø0.15 m top,
+ε = 0.95 from the row; wall conductance 1.0 W/K (clay k·A/L, §2.4/B.3); gas
+volume 0.02 m3 (cavity + hood/flue base) at 101325 Pa, ambient 293.15 K,
+air O2 mole fraction 0.21 (rest N2, Ar lumped). Airflow is stated
+volumetrically at ambient conditions in the rig (the `Port`/orifice law of
+§5.5 is implemented and tested against B.4; step 4 drives it from geometry).
+Film and bed↔gas convection come from one stated correlation set, not fitted
+constants: Wakao–Kaguei packed-bed `Sh = 2 + 1.1 Re^0.6 Sc^(1/3)` on
+superficial velocity and particle diameter (air ν(T), D_O2(T) from their
+293 K Incropera values scaled T^1.7/T^1.75), heat/mass analogy (Le ≈ 1,
+stated) for the bed link. Losses are booked joules per step: bed radiation
+`εσA_exp(T^4 − T_amb^4)` (carried into the lump step as imposed heat), the
+bed↔gas link, and gas wall loss `U(T_gas − T_amb)`.
+
+**Measured sweep (shipped parcel path, 600 s at dt 0.1 s, release):**
+
+| Airflow | Peak bed | Peak gas | Final bed | Char left | Cost |
+|---|---|---|---|---|---|
+| 0 L/min | 677 °C | 217 °C | 434 °C | 0.998 kg | 14.7 µs/step |
+| 100 L/min | 938 °C | 742 °C | 935 °C | 0.923 kg | 16.1 µs/step |
+| 300 L/min | 1135 °C | 865 °C | 997 °C | 0.838 kg | 15.9 µs/step |
+| 600 L/min | 677 °C | 453 °C | 35 °C | 0.993 kg | 11.2 µs/step |
+| 900 L/min | 677 °C | 427 °C | 23 °C | 0.997 kg | 10.8 µs/step |
+
+Binding shape (§2.6/§8 step 3) holds: <700 °C at zero flow, peak 1135 °C in
+the 1050–1350 °C band at 300 L/min (the sampled flow in the 200–400 window),
+≥80 K fall by 900 L/min. Honest qualification for the lead: the 600/900 arms
+**quench without igniting** (peak = the 950 K start) rather than cooling
+gradually from a lit peak as the §2.6 table sketches — at high flow the
+well-mixed parcel's cold inflow makes the bed↔gas link a stronger sink than
+oxidation heat at the stated start, before thermal feedback engages. The
+binding asserts pass (the fall is real, emergent, and larger than 80 K), but
+the cliff between 300 and 600 is a threshold property of the one-parcel
+mixing (§5.6's stated lumping), not a measured gradual over-blown curve; a
+lit-bed start above the zero-flow bound is rigged out by the <700 °C arm.
+Recorded here rather than tuned away: no constant was fitted to any band.
+
+Ledgers on the 300 L/min arm (600 s): carbon closes every checked step
+(initial 83.257 mol = solid 69.750 + gas 0.074 + exhaust 13.433 mol, rel
+≤1e-9); energy closes at rel 9e-13 (≤1e-6) over named terms only — air in,
+exhaust out, bed radiation, wall loss, and the transfer correction. The
+correction is defined, not a residual: per lump it is
+`(pyrolysis+oxidation heat − latent − departing sensible)` from the solid's
+own book plus the chem-enthalpy parcel net (CO2/steam/volatiles in at lump
+temperature, O2 debited at gas temperature) — the enthalpy-basis difference
+between the row curve (sensible only) and the chem species enthalpies
+(formation included), computed from both sides independently. dt check:
+peak beds 1407.2 K (dt 0.05) vs 1410.7 K (dt 0.2) at 300 L/min, 0.25 % (band
+5 %). Depletion: per-lump burn over 600 s at 300 L/min falls from 0.00979 kg
+(12 lumps) to 0.00745 kg (24 lumps on the same parcel, −24 %); minimum gas
+O2 mole fraction 0.072 at 300 L/min, 0.050 at 100, 0.185 at 900 (inflow
+0.21) — the lump no longer sees an infinite stream.
+
+**Spike decision (research §5.3 rule: curve first, cost second).** Both
+methods ran the identical rig (300 s arms; Reactor: constant-pressure BDF2,
+restarted each step, CO/H2/CH4 oxidation + water-gas-shift global rates
+sub-second above ~900 °C per §5.2 item 4/§5.3):
+
+| Flow | Parcel peak bed | Reactor peak bed | Parcel µs/step | Reactor µs/step |
+|---|---|---|---|---|
+| 0 | 677 °C | 677 °C | 15.8 | 24.5 |
+| 100 | 916 °C | 906 °C | 17.6 | 28.3 |
+| 300 | 1135 °C | 1120 °C | 17.9 | 22.0 |
+| 600 | 677 °C | 677 °C | 17.5 | 21.9 |
+| 900 | 677 °C | 677 °C | 17.0 | 21.9 |
+
+Curves match within 15 K at the peak and identically elsewhere; parcel is
+~1.4× cheaper and its Hp enthalpy is pinned exactly by the post-reaction
+temperature solve (the Reactor path had to inject parcels by hand around its
+ledger). **Winner: parcel equilibrium** (`equilibrate(Fixed::Hp)` warm-started
+per hearth). The Reactor path, the spike switch and the bench test were
+deleted in the same branch (LAWS 12); the `Hearth::step` interface never
+leaked the method. Shipped cost: mean ~15 µs/step for the 20-lump rig
+(max 17.9 µs measured across arms); four hearths step in ~0.07 ms of a 10 Hz
+budget, far inside the 5 ms tick — the §5.6 perf claim holds with two orders
+of magnitude to spare at this rig size.
+
+**Item 6 (secondary-loss telescoping) — decided (a): charge on reaction-heat
+rises.** Failing test first (`fuel_tests2::reaction_heat_peak_rises_charge_the_secondary_loss`,
+red on pre-fix code): adiabatic self-heated arm (row heat ×10, yield/onset
+unchanged; shipped-row external arm as control) left char **0.2805 kg vs
+converted·y(peak) 0.2500** at peak 5186 K, and the external arm 0.2939 vs
+0.2500 at 1282 K — every reaction-heat rise was recorded in `peak_k` but
+never charged, exactly the review's ~1028 K arithmetic (0.3201 vs 0.2909).
+Fix (`fuel/step.rs` sub-step 4): at end of step, if temperature rose past
+the pyrolysis-charged peak, book `converted·(y(peak)−y(now))` as volatile
+carbon departing at the peak enthalpy (no second reaction heat), peak
+recorded before the departure retarget. Post-fix both arms read **0.2500 vs
+0.2500** (rel ≤1e-6), ledgers ≤1e-9. Physics consequence, recorded per
+LAWS 12: the 500 °C oven rig's lump self-heats on the row's exotherm to a
+~1036 K peak, so its yield legitimately moves **0.3201 → 0.2895 kg**
+(= y(peak), not the isothermal FAO 0.33 at a held 500 °C) — the oven and
+pyrolyse-then-oxidise tests now assert the peak-relative invariant plus a
+0.27–0.32 band with this reason stated in-code, and the flipped-row test
+asserts the ledger-consistent gap (its shipped arm now also departs
+secondary sensible). No band was widened silently; each changed expectation
+derives from y(peak) at the measured peak.
+
+### Measured and rejected (step 3)
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| `Reactor` gas chemistry (spike) | Same §2.6 shape as parcel (peak 1120 vs 1135 °C at 300 L/min, quench at 600/900 both), 21.9–28.3 vs 15.8–17.9 µs/step; manual parcel injection bypasses its internal ledger | **Rejected and deleted** (path + bench test gone; numbers above) |
+| Ø0.20 m rig, 950 K start | Quenches at dt 0.1/0.2 s (peak = start at every flow); ignites only at dt 0.05 s (1202 K) — rig sits on the ignition separatrix, dt check meaningless | **Rejected rig**; Ø0.15 m geometry (both arms then agree to 0.25 %) |
+| 900 K lit start, Ø0.20 m | No flow ignites (peak 627 °C everywhere, char 0.599/0.600 kg) | **Rejected**; 950 K start adopted (still <700 °C, zero-flow arm cools from it) |
+| Uncharged reaction-heat peak rises (pre-fix telescoping) | Self-heated char 0.2805 vs 0.2500 expected; oven rig 0.3201 vs y(peak) 0.2909 | **Rejected**; charged at end of step (above) |
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- One well-mixed parcel per volume (§5.6 lumping): inflow thermalises
+  instantly, so the high-flow cold sink is overstated vs a bed with depth —
+  the 600/900 quench cliff above is this limit made visible. Step 4's
+  registry may want the bed's own gas pass-through split; not fitted here.
+- Rig lumps are pure born char: the volatile-proxy booking (row fractions,
+  validator-rounded) is implemented for virgin-bearing lumps, but exact
+  1e-9 carbon closure is only claimed where the proxy is exact (pure char +
+  steam + oxidation CO2); a virgin lump's carbon ledger closes to the
+  proxy's rounding, as step 2 already documented for `volatile_species`.
+- Operator split stated in `hearth/step.rs`: ports → lumps (one shared
+  start-of-step environment, Jacobi) → booking → reaction → wall loss. The
+  O2 debit clamps at what the parcel holds (seen only as it empties); the
+  lump saw the start-of-step concentration. Exhaust displaces an equal
+  number of moles (open volume, constant pressure); graphite never exhausts.
+- Film/convection share one Wakao correlation with Le ≈ 1 analogy and
+  T-scaled air properties; natural convection at zero flow is the Sh = 2
+  stagnant limit only. Bed radiation uses the stated exposed top area
+  (cavity approximation, §5.4) via imposed heat per lump.
+- No registry, tick caller, bellows, wall nodes or save state (steps 4–9);
+  drying stays heat-flux-capped with the labelled 2.44 MJ/kg (lead decision,
+  tracked in future-improvements); crumbled-grit cold-born stays deferred
+  to step 4. `creeer_chem`/`creeer_thermal` untouched.
+
+### Cost
+
+Parcel step at the rig: ~11–18 µs/step measured (20 fuel lumps + one
+equilibrium + two enthalpy temperature solves), dominated by the equilibrium
+Newton solve. Four hearths ≈ 0.07 ms per 10 Hz step ≪ 5 ms tick (§5.6
+target met without threads/async). No tick work added (no caller yet).
+
+### What step 4 inherits
+
+`Hearth` + `HearthConfig` + `GasLump` + `Port`/orifice law: the registry
+forms hearths from contact, measures port areas and exposed/bed areas from
+geometry (replacing the rig's stated Ø0.15 m top), steps hearths beside the
+tick, and books grit enthalpy from parent solids when it lays them. Wall
+nodes (§5.4 links, step 7) replace the single stated wall conductance and
+the cavity radiation shortcut; the transfer-correction bookkeeping carries
+over unchanged, since it is defined against any solid-side row curve.
