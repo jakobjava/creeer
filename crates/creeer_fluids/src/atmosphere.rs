@@ -90,13 +90,13 @@ impl Atmosphere {
                 "atmosphere.composition: mole fractions sum to {total}, not 1"
             ));
         }
-        if !(data.surface_temperature > 0.0) {
+        if data.surface_temperature <= 0.0 || data.surface_temperature.is_nan() {
             return Err(format!(
                 "atmosphere: surface temperature {} K is not above 0 K",
                 data.surface_temperature
             ));
         }
-        if !(data.surface_pressure > 0.0) {
+        if data.surface_pressure <= 0.0 || data.surface_pressure.is_nan() {
             return Err(format!(
                 "atmosphere: surface pressure {} Pa is not positive",
                 data.surface_pressure
@@ -116,7 +116,7 @@ impl Atmosphere {
             let t_top = t + lapse * (top - base);
             // At or below 0 K the pressure law's (t_top/t)^fraction is NaN: refuse
             // the profile here, naming the layer, instead of baking NaNs in.
-            if !(t_top > 0.0) {
+            if t_top <= 0.0 || t_top.is_nan() {
                 return Err(format!(
                     "atmosphere layer {k}: temperature at its top ({top} m) is {t_top} K, not above 0 K"
                 ));

@@ -159,9 +159,9 @@ fn a_pipe_flushed_past_the_part_cap_still_conserves() {
             "flush {flush}: downstream got {ei} kg against {transported}"
         );
         assert!((si / transported - 1.0).abs() < 1e-9, "flush {flush}: {si}");
-        for q in 0..2 {
+        for (q, &h) in held.iter().enumerate().take(2) {
             assert!(
-                t.ledger(q).relative_imbalance(held[q]) < 1e-9,
+                t.ledger(q).relative_imbalance(h) < 1e-9,
                 "flush {flush}, quantity {q}"
             );
         }
@@ -188,8 +188,8 @@ fn a_pump_loop_carries_content_around() {
     // cancel); 10 kg imported from the source, 20 kg exported to it (the pipe's
     // draw and the deferred pump loop).
     assert!((held[0] - 140.0).abs() < 1e-9, "held {} kg", held[0]);
-    for q in 0..2 {
-        let off = t.ledger(q).relative_imbalance(held[q]);
+    for (q, &h) in held.iter().enumerate().take(2) {
+        let off = t.ledger(q).relative_imbalance(h);
         assert!(off < 1e-9, "quantity {q}: {off}");
     }
 }

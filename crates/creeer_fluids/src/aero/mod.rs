@@ -95,7 +95,7 @@ impl Surface {
             } => {
                 // A degenerate panel (no aspect ratio, a backwards area) has no
                 // force to give: finite nought, never NaN from its chord length.
-                if !(aspect > 0.0) || !(area >= 0.0) || !aspect.is_finite() || !area.is_finite() {
+                if aspect <= 0.0 || area < 0.0 || !aspect.is_finite() || !area.is_finite() {
                     return (DVec3::ZERO, frozen.unwrap_or((0.0, 0.0)));
                 }
                 let (mach, cf) = frozen.unwrap_or_else(|| {
@@ -142,7 +142,7 @@ impl Surface {
             chord,
         } = self.shape
         {
-            if !(aspect > 0.0) || !(area >= 0.0) || !aspect.is_finite() || !area.is_finite() {
+            if aspect <= 0.0 || area < 0.0 || !aspect.is_finite() || !area.is_finite() {
                 return (DVec3::ZERO, DMat3::ZERO);
             }
             let speed = velocity.length();
@@ -194,7 +194,11 @@ impl Surface {
         let cp = air.cp;
         let rise = 0.5 * speed * speed / (cp * air.t);
         match self.shape {
-            Shape::Panel { area, aspect, .. } if !(aspect > 0.0) || !(area >= 0.0) => 0.0,
+            Shape::Panel { area, aspect, .. }
+                if aspect <= 0.0 || aspect.is_nan() || area < 0.0 || area.is_nan() =>
+            {
+                0.0
+            }
             Shape::Panel { area, aspect, .. } => {
                 // Turbulent recovery r = Pr^⅓; St = C_f/2·Pr^−⅔ (Reynolds–Colburn).
                 let recovery = air.t * (1.0 + det::cbrt(PRANDTL) * rise);

@@ -160,7 +160,7 @@ impl Network {
                 self.record_segment(piece);
                 cut = true;
             }
-            remaining = (1.0 - f1) * remaining;
+            remaining *= 1.0 - f1;
         }
         report
     }

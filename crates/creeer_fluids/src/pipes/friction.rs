@@ -41,7 +41,7 @@ pub fn colebrook_from(re: f64, rr: f64, hint: &mut Hint) -> (f64, f64) {
     // At no (or a backwards, or an infinite) Reynolds number Colebrook's turbulent
     // equation has no meaning: answer with the laminar law at the least Re, finite
     // as `darcy` does there, rather than a NaN root.
-    if !(re > 0.0) {
+    if re <= 0.0 || re.is_nan() {
         let re = re.max(1e-12);
         return (64.0 / re, -64.0 / (re * re));
     }

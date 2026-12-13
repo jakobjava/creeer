@@ -197,10 +197,10 @@ fn newton_iterations_stay_inside_the_estimated_worst_case() {
                 *demand = 5e-5 * swing;
             }
         }
-        if t == 200 {
-            if let LinkKind::Pump { speed, .. } = &mut net.links[0].kind {
-                *speed = 0.0;
-            }
+        if t == 200
+            && let LinkKind::Pump { speed, .. } = &mut net.links[0].kind
+        {
+            *speed = 0.0;
         }
         if t == 300 {
             if let LinkKind::Pump { speed, .. } = &mut net.links[0].kind {
@@ -210,19 +210,19 @@ fn newton_iterations_stay_inside_the_estimated_worst_case() {
                 *demand = 0.01;
             }
         }
-        if t == 400 {
-            if let NodeKind::Junction { demand } = &mut net.nodes[3].kind {
-                *demand = 5e-5;
-            }
+        if t == 400
+            && let NodeKind::Junction { demand } = &mut net.nodes[3].kind
+        {
+            *demand = 5e-5;
         }
         let report = net.step(0.1);
         worst = worst.max(report.iterations);
         assert!(report.converged, "step {t} did not converge");
     }
     eprintln!("worst Newton iterations over the swing: {worst}");
-    #[allow(clippy::cast_precision_loss)] // counts far below 2^52
+    assert_eq!(WORST_ITERATIONS, 19.0, "the measured worst this pin found");
     assert!(
-        worst as f64 <= WORST_ITERATIONS,
+        worst <= 19,
         "worst {worst} iterations past the estimated worst case {WORST_ITERATIONS}"
     );
 }

@@ -74,7 +74,7 @@ impl AtmosphereDef {
         let (mut base, mut t) = (0.0, surface_temperature);
         for (k, &(top, lapse)) in layers.iter().enumerate() {
             let t_top = t + lapse * (top - base);
-            if !(t_top > 0.0) {
+            if t_top <= 0.0 || t_top.is_nan() {
                 return Err(DataError(format!(
                     "atmosphere.layers[{k}]: temperature at its top ({top} m) is {t_top} K, not above 0 K"
                 )));

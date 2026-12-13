@@ -64,7 +64,7 @@ impl Section {
 pub fn wing_slope(a0: f64, aspect: f64) -> f64 {
     // A surface of no (or a NaN) aspect ratio has no span to lift with: slope
     // nought, finite, never ∞/∞.
-    if !(aspect > 0.0) {
+    if aspect <= 0.0 || aspect.is_nan() {
         return 0.0;
     }
     let k = a0 / (PI * aspect);
@@ -80,7 +80,7 @@ fn smooth_step(x: f64) -> f64 {
 /// medium of ratio of specific heats `gamma` (Rayleigh): 1.657 at Mach 2 and the
 /// 1.839 hypersonic limit for air's γ = 1.4.
 pub fn stagnation_cp(m: f64, gamma: f64) -> f64 {
-    if !(gamma > 1.0) {
+    if gamma <= 1.0 || gamma.is_nan() {
         // No heat-capacity ratio: the Newtonian hypersonic limit.
         return 1.839;
     }
@@ -106,7 +106,7 @@ pub fn lift_drag(
     mach: f64,
     gamma: f64,
 ) -> (f64, f64) {
-    if !(aspect > 0.0) || !(efficiency > 0.0) {
+    if aspect <= 0.0 || aspect.is_nan() || efficiency <= 0.0 || efficiency.is_nan() {
         return (0.0, section.form_drag);
     }
     // A symmetric section flown backwards is the same section turned round: its angle is
