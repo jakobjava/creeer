@@ -139,10 +139,7 @@ pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -
         let Some(pi) = parts.get(&id_i) else {
             return true;
         };
-        let after_i = (
-            std::ops::Bound::Excluded(id_i),
-            std::ops::Bound::Unbounded,
-        );
+        let after_i = (std::ops::Bound::Excluded(id_i), std::ops::Bound::Unbounded);
         for (&id_j, &(bj, _)) in island.stamp.range(after_i) {
             let Some(pj) = parts.get(&id_j) else {
                 return true;

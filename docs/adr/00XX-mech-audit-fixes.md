@@ -141,12 +141,19 @@ protocol 53 already carried).
   single-walk measurement was ~+1.8 J). `cam_step` is now interval-exact:
   contact lift change over the tick's anticipated interval, segmented at
   flank boundaries (forward fall segment remains free; strike peak
-  includes boundary candidates). Prescribed-path walks telescope exactly
-  (test asserts ≤1% of mgh); honest strikes and rocking unchanged.
-  **Remaining slew bound:** in the drivetrain the interval uses the
-  start-of-tick speed, so anticipated travel differs from actual travel
-  by the tick's speed change — a second-order residual, not a first-order
-  leak; no hard slew bound is claimed beyond that.
+  includes boundary candidates). Contact segments telescope over a
+  prescribed angle path, and the peak follows the end-of-tick lift down
+  on every backward contact tick — wrap-crossing ticks included
+  (round-2 item 1 below; round-1's first version kept a stale peak
+  there). Tests assert ≤1% of mgh at slew ≤0.5 rad/tick (walking net
+  +17.1 J → ~0; wrap-crossing cycle +0.572 J/cycle → 0.0 over 20
+  cycles); honest strikes and rocking unchanged. **Remaining slew
+  bound (honest):** exactness above is for prescribed paths. In the
+  drivetrain the interval anticipates travel from the start-of-tick
+  speed, so actual-vs-anticipated travel differs by the tick's speed
+  change (second-order). Strikes are also capped at one per tick, so
+  slews above one revolution per tick understate strike energy (safe
+  direction: no creation). No unbounded-slew exactness is claimed.
 - **Item 6 (gear-ratio stamp).** `ElemKey::Gear` is pair-only and gear
   inertia ignores teeth, so same-tick remove+replace at the same radius
   reused the stale ratio (red: ratio stayed −1.0 exactly after 12T→24T).
@@ -156,6 +163,40 @@ protocol 53 already carried).
   verified/added, no code changed.
 - **Item 8 (this ADR's Validation).** Corrected below to the measured
   gate state.
+
+## Round-2 addendum (2026-12-13 review fixes, items 1–2)
+
+Review gate on round-1 HEAD `312ac021` was EXIT=0 with items 1–2 below
+open. Red-first commit `bf38eb7a`; fixes `f20172ef` (item 1),
+`1811a138` (item 2). No save/protocol change.
+
+- **Item 1 (blocker, cam peak stale on backward wrap-crossing).** The
+  round-1 peak-follows-down rule applied only when a backward tick
+  crossed no boundary, so a backward wrap-crossing tick kept the
+  traversed peak (0.0187) after lift fell (to 0.0048) and the next
+  forward tick struck the stale height: the reviewer's continuous
+  cycle `[+0.5, −0.5, +0.45, −0.5, +0.05]` rad at slew ≤0.5 rad/tick
+  netted **+0.572 J per cycle** (+11.442 J over 20 cycles, unbounded
+  on repeat). This falsified the round-1 text above ("walks telescope
+  exactly / second-order residual only"), now corrected. Fix: on any
+  backward tick `peak = lift(end)` — backward is always contact and
+  the profile is continuous at both boundaries, so end lift is the net
+  paid potential (backward across the wrap into the fall end: end lift
+  is the interval maximum; backward up over the drop point and down
+  the rise: recovered potential was returned to the shaft, so end lift,
+  not the traversed peak). Measured after fix: **0.0 J net over 20
+  cycles** (floating-point residue ~1e-15 J), peak back at 0 after
+  every cycle; walking (≤1% mgh), honest-strike and rocking pins
+  unchanged and green. Slew bound as corrected above.
+- **Item 2 (minor, `poses_stale` pairwise cost).** The pairwise scan
+  allocated a whole-stamp `Vec` per call. It now iterates the stamp
+  directly (range after each mate, early return on first mismatch),
+  no allocation. Bound stated at the site: O(n²) in island mate count
+  per check, measured 0.72 ms at 200 axles (reviewer, 2026-12-13)
+  against the 5 ms worst-tick budget. This is the accepted cost of the
+  round-1 item-3 orbit catch — anchor invariants alone are O(n) but
+  miss a mate orbiting the anchor. No behaviour change: rigid-motion
+  (0 rebuilds) and orbit-rebuild pins unchanged and green.
 
 ## Validation
 
@@ -178,4 +219,5 @@ protocol 53 already carried).
   `mixed_island_gathers_no_work_when_a_host_is_parked` (round-1),
   `swing_arm_orbiting_anchor_rebuilds_island` (round-1),
   `cam_walking_slew_mints_no_energy` (round-1),
-  `gear_replace_same_radius_new_teeth_rebuilds_with_new_ratio` (round-1).
+  `gear_replace_same_radius_new_teeth_rebuilds_with_new_ratio` (round-1),
+  `cam_wrap_crossing_cycle_mints_no_energy` (round-2).
