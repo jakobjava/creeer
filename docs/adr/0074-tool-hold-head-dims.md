@@ -1,4 +1,4 @@
-# ADR-00XX: Tool recipes state their joint hold and head block; the code invents neither
+# ADR-0074: Tool recipes state their joint hold and head block; the code invents neither
 
 - **Status:** Accepted (material-data T09, audit-special-cases row 40).
 - **Context:** `Recipe::item` in `crates/creeer_sim/src/tools.rs` used to give every
