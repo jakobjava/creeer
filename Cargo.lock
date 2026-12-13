@@ -860,6 +860,7 @@ dependencies = [
  "creeer_physics",
  "creeer_sim",
  "creeer_terrain",
+ "creeer_thermal",
  "rayon",
  "renet",
  "renet_netcode",

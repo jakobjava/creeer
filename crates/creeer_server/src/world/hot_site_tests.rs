@@ -27,6 +27,7 @@ const BED_K0: f64 = 950.0;
 const AMBIENT_K: f64 = 293.15;
 /// Crucible exchange area (m2): a stated 0.06 m cube, all but its top face.
 const EXCHANGE_M2: f64 = 5.0 * 0.06 * 0.06;
+const TOP_M2: f64 = std::f64::consts::PI * 0.075 * 0.075;
 const CHARGE_KG: f64 = 0.3;
 
 fn densities() -> Densities {
@@ -36,13 +37,12 @@ fn densities() -> Densities {
 }
 
 fn rig_config() -> HearthConfig {
-    let top = std::f64::consts::PI * 0.075 * 0.075;
     HearthConfig {
         volume_m3: 0.02,
         ambient_k: AMBIENT_K,
         pressure_pa: 101_325.0,
         oxygen_mole_fraction: 0.21,
-        bed_cross_section_m2: top,
+        bed_cross_section_m2: TOP_M2,
         wall_conductance_w_per_k: 1.0,
     }
 }
@@ -80,14 +80,11 @@ fn rig_bed(
         charred,
     };
     let radius = equiv_radius(0.05, charcoal.density);
-    // The rig's top area split equally over its 20 lumps (step 4 moved
-    // the exposed area from the config onto each lump).
-    let radiation_area_m2 = std::f64::consts::PI * 0.075 * 0.075 / 20.0;
     let lumps: Vec<HearthLump> = (0..20)
         .map(|_| HearthLump {
             lump: FuelLump::new(0.05, &heat, charcoal, radius),
             radius_m: radius,
-            radiation_area_m2,
+            radiation_area_m2: TOP_M2 / 20.0,
             velocity_scale: 1.0,
         })
         .collect();
