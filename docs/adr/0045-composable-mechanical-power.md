@@ -103,3 +103,105 @@ when edited" and the save limits; everything else stands.
 | Fake 4000 N·m cycle brake (pre-fix) as a jam proof: `three_gear_loop_jams` at ~12000 N·m input with the brake patch restored | Test still passed — a stuck clutch reads as jammed through the redundant multipliers, so the triangle test cannot discriminate. Kept as the jam-outcome test; `four_gear_loop_rotates` at the same input is the discriminator (locks solid, speeds ~1e-13, with the brake patch; rotates with real gears). |
 | Per-node reaction charging *all* element terms to each node's frame | Both frames of a belted pair netted to zero (belt torque and crank-stator torque cancelling on one side, brake torque on the other) — physically the mount-load path. Restricted shares to housing-mounted elements (bearing, brake, motor, gyro). |
 | Winch test with a fixed probe load | Drum stalls at torque equilibrium (rope stretch vs crank stall), winding only 4 cm — the probe must ride the rope (hoisted load) for a wind-in precondition; test fixed accordingly, assertions unchanged in spirit. |
+
+## Addendum 2026-12-13: prismatic parts and the crank-slider element (`g3-crank-slider`, solver only)
+
+Branch `agent/g3-crank-slider` (plan `docs/plans/g3-trees-later.md` §3
+`g3-crank-slider`, research `docs/research/g3-sawmill.md` §1.5/§3.3A/S1).
+Solver-internal only: no mounting, save or protocol change (those are
+`g3-gate-mount`). What landed in `creeer_mech`:
+
+- **Generalised parts.** A part is rotary (angle rad, ω rad/s, N·m, kg·m²)
+  or prismatic (`PartKind::Prismatic`: translation m along its axis, m/s, N,
+  kg), with one generalised place `coord` integrated every step (trapezoid
+  on speeds — every part now tracks its place; before, only speeds existed).
+  Housing torque/momentum exclude prismatic parts: their housing effort is a
+  force, not a torque, and stays out of `reaction()` (see Limits).
+- **`Element::CrankSlider { a, b, crank_radius, pitman_len }`** (`crank.rs`
+  formulas): slider place x(θ) = r·cosθ + √(L² − r²sin²θ) (m from the crank
+  centre), θ from the top-dead-centre line; dx/dθ =
+  −r·sinθ·(1 + r·cosθ/√(L² − r²sin²θ)) (m/rad), zero at both dead centres.
+  `add()` refuses pitman ≤ crank radius and wrong part kinds. The slider's
+  `coord` is projected onto x(θ_new) each step, so what is placed is what
+  the constraint solves (research §3.3A, LAWS 4).
+- **The row.** −(dx/dθ)·ω_a + v_b, torques (−λ·dx/dθ on the crank, +λ on
+  the slider; λ = pitman force in N) — virtual work, dead centres regular
+  (no division by dx/dθ anywhere). Evaluated as a *midpoint* velocity row
+  −J·ω_new + v_new = J·ω_old − v_old with J at the predicted midpoint angle
+  θ_old + ½h·ω_old, so the midpoint speeds satisfy v = J·ω exactly and the
+  pair books no work (the existing midpoint booking, `step.rs`/`book.rs`).
+  A step whose midpoint solution leaves the slider off the end-of-step
+  curve by more than the midpoint rule's O(h²) endpoint error (a locked or
+  just-braked crank meeting a moving slider — where the midpoint row would
+  bounce the slider back through the crank) latches that element onto the
+  plain backward-Euler row for the rest of the step: the slider stops, its
+  kinetic energy booked as the element's loss/heat. Places advance by the
+  same trapezoid. `carried()` reports the crank torque λ·dx/dθ (0 at a dead
+  centre, where the pitman force itself is finite — it is
+  carried/(dx/dθ) away from dead centre).
+
+Tests (`crank_tests.rs`, all against closed forms written out in the test):
+displacement to 1e-12 m over a revolution landing exactly on both dead
+centres, stroke exactly 2r at L/r = 5.5, 5, 4/3; force reflection
+τ = F·dx/dθ to 1e-9 relative at 30°/90°/150° and 0 at dead centre; 10 s of
+free reciprocation (45 kg gate, 11 kg·m² flywheel, 100 rpm, ≈32 dead-centre
+crossings) gains no energy in any step and conserves kinetic energy to
+<1e-6 relative; a locked rotor stops a 3 m/s slider in one step, booking its
+202.5 J as heat. All 19 `creeer_mech` tests pass (13 pre-existing unchanged).
+
+### Prior work
+
+- Slider-crank kinematics and the mill numbers (r = 0.22 m, L = 1.2 m, 100 rpm,
+  45 kg gate, ≈11 kg·m² flywheel for δ ≈ 0.1): `docs/research/g3-sawmill.md`
+  §1.5 from the Ledyard operating mill; the element is its §3.3A reduced form.
+- The F6 drivetrain's own pattern: rigid constraints as multipliers, losses
+  booked at midpoint speeds (`step.rs`/`book.rs` header identities). The
+  midpoint row is that booking taken seriously for a nonlinear constraint:
+  for the linear elements the endpoint and midpoint rows coincide, which is
+  why no other element needed the right-hand side.
+- Games survey (Create's shaft networks, Besiege/KSP mountable rotors,
+  Stormworks pistons): `docs/research/g3-sawmill.md` §2. Taken: composable
+  power paths and mountable matter. Refused: stress-unit/RPM abstractions
+  and rate-based conversion — this element converts rotation to translation
+  by constraint alone, with no rate setting anywhere.
+- Index-1 DAE practice (midpoint/trapezoid with a backward-Euler impact
+  step): symmetric schemes conserve energy but reflect impacts; the latch
+  below is that standard split, sized from the scheme's own O(h²) error
+  bound (`step.rs::latch_fallback`), not a tuned threshold.
+
+### Measured and rejected
+
+All drift numbers from a standalone 1-DOF elimination prototype of the same
+equations (crank I, slider m, r = 0.22 m, L = 1.2 m, ω₀ = 10.5 rad/s, 10 s),
+cross-checked by the Rust tests above. "BE" = endpoint velocity row
+v_new = J·ω_new; "midpoint" = the shipped row.
+
+| Experiment | Outcome |
+|---|---|
+| BE row, J at step start / predicted midpoint / fully implicit J(θ_new) / secant Δx/Δθ (four placements) | Never gains energy (per-step KE ratio ≤ 1 by Cauchy–Schwarz) in any placement — but dissipates secularly: I = 11 kg·m², m = 45 kg loses 62% of KE in 10 s at the 60 Hz tick, 8.8% at h = 1e-3 (I = 2: 84–90% / 24–35%). Placements differ by <0.1% of KE end-value: J placement is not the lever, the rectangle place update is. Rejected as the primary row (≈37 W of phantom load at the rated machine); kept only as the impact fallback, where its dissipation is the physics. |
+| Pure midpoint row, no fallback | KE drift ≈1e-11 J over 10 s at h = 1/60, 1e-3, 1e-4 (exact, as derived) and endpoint curve error ≤1e-2 m/s at 60 Hz falling ∝h². But a locked crank bounces the slider: v = +3 → −3 → +3 m/s step after step, position frozen — and a brake engaging mid-stroke would bounce the gate instead of stopping it. Rejected alone; ships with the BE latch (3 m/s impact stops in one step, 202.5 J booked as heat, `locked_rotor_blocks_the_slider`). |
+| Fully implicit J (fixed-point iteration on ω_new within the step) | No measurable gain over the explicit midpoint predictor: the midpoint row books no work for *any* J (row and torques share it), and the predictor's angle is O(h²) from the true midpoint (θ_end over 10 s agrees to 3e-2 rad at 60 Hz, 4e-4 at 1e-3, between the two). Rejected: extra refactorisations per round for nothing. |
+| Physical pitman body + pin joints instead of a reduced element (research §3.3A spike) | Not spiked in this branch: the plan's task boundary is the solver element (S1); the spike belongs to `g3-gate-mount`, where the pitman is first drawn pin-to-pin. Recorded as that branch's decision (open question Q5 there), not prejudged here. |
+
+### Limits (deferrals proposed for `docs/future-improvements.md`)
+
+- `reaction()` stays torque-only: a crank drive's guide/pitman force on the
+  housing is not reported (readable today only as carried/(dx/dθ), singular
+  at dead centres). `g3-gate-mount` must give prismatic housing forces a
+  home (force vector beside the torque) before a gate frame can feel them.
+- A crank island refactorises every step (its Jacobian turns with θ, and the
+  factorisation key now includes it). Island matrices are small (a handful
+  of parts), so this is O(1) elements at a constant factor — but a scene
+  with many crank islands at 60 Hz has not been measured; `g3-gate-mount`'s
+  bench must.
+- Impacts slower than the latch tolerance (16× the O(h²) bound; ≈0.11 m/s
+  for the rated gate at 60 Hz) bounce elastically instead of stopping:
+  ≤0.3 J for a 45 kg gate, and the next consistent step absorbs the state.
+- `coord` is unwrapped: a crank at 100 rpm accumulates ≈5e8 rad/year, where
+  f64 place resolution reaches ≈1e-7 rad. Wrap on rebuild (with the saved
+  angle, in `g3-gate-mount`'s persist) if a forever-running mill matters.
+- Two crank elements on one slider: the later projection wins silently.
+  Discovery (`g3-gate-mount`) must emit at most one per slider.
+- `response()` predicts with the midpoint row: on a crank part its
+  end-speed semantics differ from a pure-BE machine's. No electric machine
+  drives a crank part today; revisit if one does.
