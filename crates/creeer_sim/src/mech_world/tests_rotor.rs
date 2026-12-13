@@ -265,7 +265,7 @@ fn undershot_float_wheel_matches_flat_paddle_drag() {
             best = (omega, power);
         }
     }
-    let flux = 0.5 * DENSITY * (width * 0.35) * 2.2_f64.powi(3);
+    let flux = 0.5 * DENSITY * (width * 0.35) * 2.2 * 2.2 * 2.2;
     assert!(
         best.1 > 40.0 && best.1 < flux,
         "flutter power {} W outside (40, kinetic flux {flux:.0})",

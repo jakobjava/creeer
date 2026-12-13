@@ -77,13 +77,20 @@ pub fn pocket_wheel_torque(
     (discharge, head, immersion, density): (f64, f64, f64, f64),
 ) -> f64 {
     if pockets == 0
-        || !(pocket_volume > 0.0)
-        || !(radius > 0.0)
-        || !(width > 0.0)
-        || !(spill_angle > 0.0)
-        || !(discharge > 0.0)
-        || !(head > 0.0)
-        || !(density > 0.0)
+        || !pocket_volume.is_finite()
+        || pocket_volume <= 0.0
+        || !radius.is_finite()
+        || radius <= 0.0
+        || !width.is_finite()
+        || width <= 0.0
+        || !spill_angle.is_finite()
+        || spill_angle <= 0.0
+        || !discharge.is_finite()
+        || discharge <= 0.0
+        || !head.is_finite()
+        || head <= 0.0
+        || !density.is_finite()
+        || density <= 0.0
         || !omega.is_finite()
         || !angle.is_finite()
     {
@@ -195,10 +202,14 @@ pub fn float_wheel_torque(
     (flow, density, immersion): (DVec3, f64, f64),
 ) -> f64 {
     if count == 0
-        || !(length > 0.05)
-        || !(chord > 0.01)
-        || !(density > 0.0)
-        || !(immersion > 0.0)
+        || !length.is_finite()
+        || length <= 0.05
+        || !chord.is_finite()
+        || chord <= 0.01
+        || !density.is_finite()
+        || density <= 0.0
+        || !immersion.is_finite()
+        || immersion <= 0.0
         || !omega.is_finite()
         || !angle.is_finite()
         || pitch.is_nan()
