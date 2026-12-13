@@ -96,6 +96,12 @@ impl Entry {
 #[derive(Debug, Default)]
 pub(super) struct HotSites {
     entries: Vec<Entry>,
+    /// Crucible/bed ids of the last 10 Hz discovery pass (built entries
+    /// and discoverable-but-unbuildable matter alike): the membership
+    /// cache `hot_site_member` answers from, so the per-tick laying path
+    /// never re-runs discovery (fix round 1, item 1; LAWS 11 worst tick).
+    /// Refreshed only inside `hot_sites_step`; at most one island stale.
+    members: std::collections::BTreeSet<EntityId>,
     /// Test-only discovery counter (fix round 1, item 1): incremented by
     /// every `discover_hot_sites` run so tests can prove the per-tick
     /// path runs none. No production behaviour reads it.
@@ -103,19 +109,33 @@ pub(super) struct HotSites {
     discoveries: std::cell::Cell<u64>,
 }
 
+/// The charge bulk discovery picks inside a crucible: the first
+/// positive-mass bulk. Write-back uses the same predicate (fix round 1,
+/// item 2) — one definition, so heat can never land on a different bulk
+/// than the site was built from.
+fn charge_bulk(items: &[Item]) -> Option<&Bulk> {
+    items.iter().find_map(|i| match i {
+        Item::Bulk(b) if b.mass > 0.0 => Some(b),
+        _ => None,
+    })
+}
+
+/// [`charge_bulk`], mutably (the write-back side of the same pick).
+fn charge_bulk_mut(items: &mut [Item]) -> Option<&mut Bulk> {
+    items.iter_mut().find_map(|i| match i {
+        Item::Bulk(b) if b.mass > 0.0 => Some(b),
+        _ => None,
+    })
+}
+
 impl ServerWorld {
-    /// Whether `id` is matter of a live or currently discoverable hot site
-    /// (a crucible or its bed): such bodies are never laid as scenery
-    /// while the site lives (see `laid.rs`).
+    /// Whether `id` is a crucible or bed of the last 10 Hz discovery
+    /// pass: such bodies are never laid as scenery while their site
+    /// matter is discovered (see `laid.rs`). Cache-only — this runs per
+    /// resting candidate per tick and must never re-run discovery; an
+    /// unbuildable site (no entry ever) is covered by the cache alike.
     pub(super) fn hot_site_member(&self, id: EntityId) -> bool {
-        self.hot
-            .entries
-            .iter()
-            .any(|e| e.crucible == id || e.bed == id)
-            || self
-                .discover_hot_sites()
-                .iter()
-                .any(|d| d.crucible == id || d.bed == id)
+        self.hot.members.contains(&id)
     }
 
     fn pose(&self, id: EntityId) -> Option<(DVec3, DQuat)> {
@@ -213,10 +233,7 @@ impl ServerWorld {
                 if p.inside().is_none() || densities.material(&p.material).is_none() {
                     continue;
                 }
-                let Some(charge) = inside.iter().find_map(|i| match i {
-                    Item::Bulk(b) if b.mass > 0.0 => Some(b.clone()),
-                    _ => None,
-                }) else {
+                let Some(charge) = charge_bulk(inside).cloned() else {
                     continue;
                 };
                 let Form::Block { size } = p.form else {
@@ -257,6 +274,7 @@ impl ServerWorld {
     /// the heated matter back. Asleep sites write nothing (bit-identical).
     pub(super) fn hot_sites_step(&mut self, dt: f64) {
         let discs = self.discover_hot_sites();
+        self.hot.members = discs.iter().flat_map(|d| [d.crucible, d.bed]).collect();
         let Some(densities) = self.items.densities.as_ref() else {
             return;
         };
@@ -314,7 +332,7 @@ impl ServerWorld {
         }
         for w in done {
             if let Some(Item::Piece(_, inside)) = self.items.bodies.get_mut(&w.crucible)
-                && let Some(Item::Bulk(b)) = inside.iter_mut().find(|i| matches!(i, Item::Bulk(_)))
+                && let Some(b) = charge_bulk_mut(inside)
             {
                 b.temperature = w.charge.temperature;
                 b.specific_heat = w.charge.specific_heat;
@@ -326,6 +344,15 @@ impl ServerWorld {
                 b.mass = w.bed_mass;
                 b.temperature = w.bed_temp;
                 b.specific_heat = row.specific_heat.at(w.bed_temp);
+            }
+            // The bed's burnt mass must reach its physics body in the
+            // same step (fix round 1, item 3): the `change_container`
+            // invariant (items.rs) — solver mass follows item mass, one
+            // path, here the bulk-body instance of it.
+            if let Some(i) = self.index(w.bed) {
+                let mass = self.items.bodies[&w.bed].mass();
+                let body = &mut self.world.bodies[i];
+                body.solver.set_mass(&mut body.structure, 0, mass);
             }
         }
     }
