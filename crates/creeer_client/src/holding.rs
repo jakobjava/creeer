@@ -173,6 +173,14 @@ impl Holding {
         self.holding()
     }
 
+    /// Every turn key let go (a menu or overlay opened, focus lost): Q and Ctrl
+    /// up, and rotation they queued thrown away instead of applied later.
+    pub fn release_turn_keys(&mut self) {
+        self.turning = false;
+        self.fine = false;
+        self.clear_pending();
+    }
+
     /// Scroll wheel: moves the held part closer or farther (or rolls it smoothly while `Q` is
     /// held). Returns whether it consumed the scroll.
     pub fn wheel(&mut self, notches: f64) -> bool {
