@@ -103,8 +103,7 @@ impl ServerWorld {
             let s = &self.world.bodies[i].structure;
             let along = s.orientation[0] * DVec3::Z;
             let up = character::plumb(&self.world, s.position[0]);
-            let past_angle =
-                along.dot(up) <= creeer_math::det::cos(std::f64::consts::FRAC_PI_4);
+            let past_angle = along.dot(up) <= creeer_math::det::cos(std::f64::consts::FRAC_PI_4);
             let torn = !past_angle
                 && self
                     .trees
