@@ -145,9 +145,9 @@ impl ServerWorld {
                 false,
             ));
         }
-        for bi in 1..cached.len() {
-            let com_b = cached[bi].3;
-            let supported = cell_points.iter().enumerate().any(|(oi, pts)| {
+        for (bi, entry) in cached.iter_mut().enumerate().skip(1) {
+            let com_b = entry.3;
+            entry.6 = cell_points.iter().enumerate().any(|(oi, pts)| {
                 oi != bi
                     && pts.iter().any(|q| {
                         let rel = *q - com_b;
@@ -155,7 +155,6 @@ impl ServerWorld {
                         (-0.4..=-0.03).contains(&along) && (rel - up_root * along).length() < 0.4
                     })
             });
-            cached[bi].6 = supported;
         }
         self.solids.compound_cache.insert(
             root,

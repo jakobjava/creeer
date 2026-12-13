@@ -18,6 +18,10 @@ fn trees_scene() -> Save {
     save.trees = SavedTrees {
         cuts: vec![((1 << 62) | 5, cut.clone())],
         down: vec![((1 << 62) | 9, 0.55)],
+        pieces: Vec::new(),
+        hinge_pivots: Vec::new(),
+        stems: Vec::new(),
+        hinge_strengths: Vec::new(),
         parts: vec![(
             first,
             Part {

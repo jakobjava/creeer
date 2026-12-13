@@ -222,11 +222,6 @@ pub(super) fn strike_at(
     res.is_ok()
 }
 
-/// Cut-face vertices of `solid` (tree frame: `solid` cells plus `shift`) that lie in the
-/// notch band (within 0.4 m vertically of `z`), off the stem axis by more than
-/// `min_radial`, on the `side` half (unit in tree frame): the played notch's own faces,
-/// not the sever plane's.
-
 /// Fells the axehand tree by real blows (notch, back cut, a push if it hangs).
 pub(super) fn down_by_blows(
     w: &mut ServerWorld,
