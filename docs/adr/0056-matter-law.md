@@ -489,3 +489,44 @@ reader's gate literal moved), so no fixture renewed this round.
   bellows branch; exchange area excludes immersion depth (all-but-one-face
   rule); bed write-back carries mass/temperature only — moisture/char
   fractions rebuild born from the row.
+
+### Fix round 1 (2026-12-13, REVIEW items 1-3; item 4 lead decision, no code)
+
+Review verdict FIX FIRST (gate PASS, semantics wrong on three items).
+Each item was written as a test first and confirmed red on `7282a809`
+before its fix; the S2 numbers above are unchanged by this round.
+
+1. **Membership is cache-only.** `hot_site_member` re-ran full discovery
+   per resting candidate per tick (60×/s for an unbuildable site — e.g. a
+   species-named ore charge with no alloy curve never enters `entries`).
+   Now `HotSites.members` (crucible/bed ids of the last 10 Hz discovery
+   pass, buildable and unbuildable alike) is the only membership source;
+   the exemption begins at the first pass after seating (≤0.1 s — a
+   stated bound; no body sleeps that fast in practice). Measured with a
+   test-only discovery counter (`#[cfg(test)]` Cell in `HotSites`, no
+   production reader): in 12 ticks over a resting unbuildable crucible,
+   discoveries fell from 6 (2 passes + 4 per-tick rescans) to exactly 2
+   (the 10 Hz passes alone) — zero outside the pass. Live-site exemption
+   identical (integration test unchanged).
+2. **One charge pick.** Discovery took the first positive-mass bulk;
+   write-back took the first bulk of any mass — a zero-mass bulk ahead
+   of the charge stole the heat and `stale()` rebuilt the site every
+   step (red measured: charge stuck at 293.1 K, zero bulk at 293.7 K).
+   Both sides now use `charge_bulk`/`charge_bulk_mut` — the same
+   positive-mass predicate in one place. Post-fix: charge 389.5 K
+   (identical to the no-zero-bulk integration path), zero bulk untouched
+   at 293.15 K, no rebuild loop.
+3. **Bed solver mass follows the burn.** Bed write-back set the bulk
+   mass only; the physics body kept colliding at its unburnt mass.
+   Write-back now applies the `change_container` invariant's own lines
+   (`body.solver.set_mass` with the item's mass — the bulk-body instance
+   of that one path, no second mechanism). Measured over a 600 s
+   rig-scale burn through the production build path: bulk 1.0000 →
+   0.7428 kg (25.7% burnt), solver mass 0.7428 kg (rel. diff 0, bound
+   1e-9), asserted immediately after write-back.
+
+Item 4 (charcoal-rig CO) is untouched this round by lead decision: the
+split test and measured numbers above stand; accept-the-split vs
+stratified-parcel is escalated, not decided here. Perf re-run after the
+fixes: 4-site 0.1 s step 0.054 ms (budget 1.2 ms; pre-fix run 0.072–
+0.080 ms — same order, machine load). No save/protocol change.
