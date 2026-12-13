@@ -97,9 +97,7 @@ fn kind_json(kind: &Kind) -> String {
         }
         Kind::Hinge { range } => format!("\"kind\": \"hinge\", \"range\": {}", pair(*range)),
         // No skeleton joint is a slider or fixed: recorded by name, with no limits.
-        Kind::Prismatic { range } => {
-            format!("\"kind\": \"prismatic\", \"range\": {}", pair(*range))
-        }
+        Kind::Prismatic { .. } => "\"kind\": \"prismatic\"".to_string(),
         Kind::Fixed => "\"kind\": \"fixed\"".to_string(),
     }
 }
