@@ -354,6 +354,26 @@ fn a_client_is_told_each_crates_age_and_its_wear_when_it_changes() {
     );
 }
 
+#[test]
+fn a_refreshed_entity_keeps_its_pose_every_tick() {
+    let mut game = Game::new(crate::world::tests::world());
+    game.join("ada", None);
+    game.join("bob", None);
+    game.run(60, still);
+    let ada = game.server.world.avatar_of("ada");
+    assert!(game.clients[1].0.poses().contains_key(&ada));
+    for step in 0..30u8 {
+        if step % 3 == 0 {
+            game.server.world.set_look("ada", step % 4, step % 3);
+        }
+        game.run(1, still);
+        assert!(
+            game.clients[1].0.poses().contains_key(&ada),
+            "tick {step}: refreshed entity vanished from client poses"
+        );
+    }
+}
+
 #[path = "steered_tests.rs"]
 mod steered;
 

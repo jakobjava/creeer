@@ -63,6 +63,7 @@ impl Connection {
                     self.captured_swings.insert(id, c);
                 }
                 self.broken.remove(&id);
+                self.items.remove(&id);
                 self.aim_shapes.forget(id);
                 // Seed the solid cache whole (rule e): later changes to
                 // this solid arrive as `SolidCut` messages on top of it.

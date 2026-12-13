@@ -85,6 +85,7 @@ impl Sender {
         for id in base_states.keys().filter(|id| !seen.contains(id)) {
             entries.push((*id, None));
             has.remove(id);
+            self.ever_sent.remove(id);
         }
         // What changed, most waited for first.
         let mut changed: Vec<&(EntityId, BodyState, f64)> = view
