@@ -1,6 +1,7 @@
 //! G3.2 step 2 (research section 8): one lump dries, pyrolyses and
 //! oxidises. Bands verbatim from the research: 500 degC inert bath char
-//! yield 30-36 % of dry mass; a 100 % mdb wet lump delays pyrolysis onset
+//! yield at the lump's measured peak (the lump self-heats past the bath;
+//! see the oven test); a 100 % mdb wet lump delays pyrolysis onset
 //! (time to 5 % of the dry mass pyrolysed) at least 2x at the same imposed
 //! heat power; char oxidation within 30 % of the Levenspiel closed form.
 //! Ledgers close to 1e-9 relative (the heat_state tests' tolerance).
@@ -80,11 +81,26 @@ fn oven_dry_spruce_in_a_500c_inert_bath_leaves_a_third_char() {
     for _ in 0..6000 {
         totals.add(&lump.step(&reaction, &env, 0.1));
     }
-    // FAO Table 4 at 500 degC: 33 % (band 30-36 % of the dry mass).
+    // Yield is peak-relative (row `yield_at(peak)`, telescoping): FAO's
+    // 33 % at 500 °C is the isothermal value, but this lump self-heats on
+    // the row's pyrolysis exotherm (+0.3 MJ/kg) well above the 773 K bath
+    // (measured peak ~1036 K), so the honest expectation here is
+    // converted*y(peak) ~= 0.29, not the isothermal 0.33. (Step-3 review
+    // item 6: pre-fix code left the reaction-heat rise uncharged and read
+    // 0.3201; ADR-0065 step-3 addendum records the change.)
     let yield_char = lump.char_kg();
+    let converted = 1.0 - lump.virgin_kg();
+    let expect_char = converted * reaction.yield_at(lump.peak_k());
+    let rel = (yield_char - expect_char).abs() / expect_char;
     assert!(
-        (0.30..=0.36).contains(&yield_char),
-        "char yield {yield_char:.4} kg of 1 kg dry"
+        rel <= 1e-6,
+        "char {yield_char:.4} vs converted*y(peak {:.0} K) {expect_char:.4} (rel {rel:e})",
+        lump.peak_k()
+    );
+    assert!(
+        (0.27..=0.32).contains(&yield_char),
+        "char yield {yield_char:.4} kg of 1 kg dry (self-heated peak {:.0} K)",
+        lump.peak_k()
     );
     assert!(lump.virgin_kg() < 0.01, "virgin left {}", lump.virgin_kg());
     assert_eq!(
@@ -300,10 +316,16 @@ fn flipping_the_rows_heat_of_pyrolysis_flips_the_heats_book() {
     let rel =
         (out_a.pyrolysis_heat_j + out_b.pyrolysis_heat_j).abs() / out_a.pyrolysis_heat_j.abs();
     assert!(rel <= 1e-9, "reaction heats {rel:e} from opposite");
+    // Sensible gap = heat spread less the departing-sensible difference:
+    // the shipped (exothermic) arm's temperature rises on its own heat, so
+    // it also charges the secondary char loss (item 6) and departs more
+    // sensible enthalpy than the flipped arm. Each arm's own ledger
+    // (dH = reaction heat - departing, no external heat here) must close.
     let gap = (a.sensible_joules() - h0a) - (b.sensible_joules() - h0b);
-    let spread = out_a.pyrolysis_heat_j - out_b.pyrolysis_heat_j;
+    let spread = (out_a.pyrolysis_heat_j - out_a.departing_sensible_j)
+        - (out_b.pyrolysis_heat_j - out_b.departing_sensible_j);
     let rel = (gap - spread).abs() / spread.abs();
-    assert!(rel <= 1e-9, "sensible gap {rel:e} from the heat spread");
+    assert!(rel <= 1e-9, "sensible gap {rel:e} from the booked heats");
     assert_eq!(out_a.dry_pyrolysed_kg, out_b.dry_pyrolysed_kg);
 }
 

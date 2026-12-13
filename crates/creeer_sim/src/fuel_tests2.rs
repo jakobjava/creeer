@@ -34,8 +34,8 @@ fn oxidise_env() -> FuelEnvironment {
 /// oxygen is present while char forms — the step-3 hearth path, and the
 /// path that froze the molar density at first formation on the old code.
 /// Returns (lump, totals over both phases, char yield at phase 1 end,
-/// initial sensible enthalpy).
-fn pyrolyse_then_oxidise(pyro_dt: f64) -> (FuelLump, Totals, f64, f64) {
+/// initial sensible enthalpy, peak temperature at phase 1 end).
+fn pyrolyse_then_oxidise(pyro_dt: f64) -> (FuelLump, Totals, f64, f64, f64) {
     let material = mat("spruce_c24");
     let reaction = material.reaction.clone().expect("spruce reacts");
     let mut lump = lump(1.0, &SolidHeat::uniform(AMBIENT), &material);
@@ -56,16 +56,17 @@ fn pyrolyse_then_oxidise(pyro_dt: f64) -> (FuelLump, Totals, f64, f64) {
         totals.add(&lump.step(&reaction, &pyro_env, pyro_dt));
     }
     let yield_phase1 = lump.char_kg();
+    let peak_phase1 = lump.peak_k();
     let env = oxidise_env();
     for _ in 0..6000 {
         totals.add(&lump.step(&reaction, &env, 0.1));
     }
-    (lump, totals, yield_phase1, h_initial)
+    (lump, totals, yield_phase1, h_initial, peak_phase1)
 }
 
 #[test]
 fn pyrolysed_char_oxidises_like_born_char_at_the_same_state() {
-    let (lump, totals, yield_phase1, h_initial) = pyrolyse_then_oxidise(0.1);
+    let (lump, totals, yield_phase1, h_initial, peak_phase1) = pyrolyse_then_oxidise(0.1);
     println!(
         "pyrolyse-then-oxidise: phase-1 char yield {:.4} kg, conversion after 600 s {:.4}, \
          virgin left {:.5} kg, temperature {:.0} K",
@@ -74,9 +75,22 @@ fn pyrolysed_char_oxidises_like_born_char_at_the_same_state() {
         lump.virgin_kg(),
         lump.temperature_k()
     );
+    // Phase-1 yield is peak-relative (item 6): the lump self-heats past
+    // the 500 °C bath on its pyrolysis exotherm, so the expectation is
+    // converted*y(peak) at the measured peak (~0.29), not the isothermal
+    // FAO 0.33. Converted is within 0.1 % of 1 kg (virgin < 0.001 break),
+    // hence the 2e-3 tolerance. See fuel_tests' oven test + ADR-0065.
+    let material0 = mat("spruce_c24");
+    let reaction0 = material0.reaction.clone().expect("spruce reacts");
+    let expect_yield = reaction0.yield_at(peak_phase1);
+    let rel_yield = (yield_phase1 - expect_yield).abs() / expect_yield;
     assert!(
-        (0.30..=0.36).contains(&yield_phase1),
-        "char yield {yield_phase1:.4} of 1 kg dry (band 30-36 %)"
+        rel_yield <= 2e-3,
+        "phase-1 yield {yield_phase1:.4} vs y(peak {peak_phase1:.0} K) {expect_yield:.4} (rel {rel_yield:e})"
+    );
+    assert!(
+        (0.27..=0.32).contains(&yield_phase1),
+        "char yield {yield_phase1:.4} of 1 kg dry (self-heated peak {peak_phase1:.0} K)"
     );
     // Absolute band at the check time (600 s of oxidation): with the
     // spruce row's layer time the right conversion is a few percent.
@@ -156,8 +170,8 @@ fn pyrolysed_char_oxidises_like_born_char_at_the_same_state() {
 
 #[test]
 fn pyrolyse_then_oxidise_does_not_depend_on_the_pyrolysis_step_size() {
-    let (fast, _, yield_fast, _) = pyrolyse_then_oxidise(0.1);
-    let (slow, _, yield_slow, _) = pyrolyse_then_oxidise(1.0);
+    let (fast, _, yield_fast, _, _) = pyrolyse_then_oxidise(0.1);
+    let (slow, _, yield_slow, _, _) = pyrolyse_then_oxidise(1.0);
     let (x_fast, x_slow) = (fast.char_conversion(), slow.char_conversion());
     println!(
         "dt pair: pyrolysis dt 0.1 s -> yield {yield_fast:.4}, conversion {x_fast:.4}; \
