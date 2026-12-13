@@ -168,6 +168,69 @@ fn a_pipe_flushed_past_the_part_cap_still_conserves() {
     }
 }
 
+/// Round 1 (review blocker 1): a pipe flushed 10⁵× its holdup into a Mix junction
+/// (then on through a zero-holdup link to a sink source): the last slug must be
+/// forwarded and booked — dye and mass ledgers both close (red on the round-0
+/// tree: dye relative imbalance 2.34e-4, mass closing by a phantom first-part
+/// forward), and the sink was delivered the full transported amount.
+#[test]
+fn a_pipe_flushed_into_a_mix_keeps_its_dye() {
+    let (holdup, flow) = (0.196, 2.0);
+    let dt = 1e5 * holdup / flow;
+    let mut t = Tracer::new(1);
+    let (src, mix, sink) = (
+        t.node(Holding::Source, 0.0, &[1.0]),
+        t.node(Holding::Mix, 0.0, &[0.0]),
+        t.node(Holding::Source, 0.0, &[0.0]),
+    );
+    t.link(src, mix, holdup, &[0.0]);
+    t.link(mix, sink, 0.0, &[0.0]);
+    let parts = t.step(&[flow, flow], &[0.0; 3], dt);
+    assert_eq!(parts, 4096);
+    let held = t.held();
+    assert!((held[0] - holdup).abs() < 1e-9, "held {} kg", held[0]);
+    assert!((held[1] - holdup).abs() < 1e-9, "held dye {}", held[1]);
+    for q in 0..2 {
+        let off = t.ledger(q).relative_imbalance(held[q]);
+        assert!(off < 1e-9, "quantity {q}: {off}");
+    }
+    let (_, _, exported, _) = t.ledger(0).totals();
+    assert!(
+        (exported / (flow * dt) - 1.0).abs() < 1e-9,
+        "sink delivered {exported} kg against {}",
+        flow * dt
+    );
+    assert_eq!(t.content(mix), vec![1.0]);
+}
+
+/// Round 1 (review blocker 1): a balanced pump loop (Mix → tank → source → Mix,
+/// all zero-holdup, one part) whose deferred slug lands in the Mix: the slug is
+/// forwarded to the tank and booked — both ledgers close (red: dye relative
+/// imbalance 0.5 on the round-0 tree, mass closing).
+#[test]
+fn a_pump_loop_deferred_into_a_mix_keeps_its_dye() {
+    let mut t = Tracer::new(1);
+    let (mix, src, tank) = (
+        t.node(Holding::Mix, 0.0, &[0.0]),
+        t.node(Holding::Source, 0.0, &[1.0]),
+        t.node(Holding::Store, 100.0, &[0.2]),
+    );
+    t.link(src, mix, 0.0, &[0.0]);
+    t.link(mix, tank, 0.0, &[0.0]);
+    t.link(tank, src, 0.0, &[0.0]);
+    let parts = t.step(&[1.0, 1.0, 1.0], &[0.0; 3], 10.0);
+    assert_eq!(parts, 1);
+    assert!((t.mass(tank) - 100.0).abs() < 1e-9, "{}", t.mass(tank));
+    let held = t.held();
+    assert!((held[0] - 100.0).abs() < 1e-9, "held {} kg", held[0]);
+    assert!((held[1] - 28.0).abs() < 1e-9, "held dye {}", held[1]);
+    for q in 0..2 {
+        let off = t.ledger(q).relative_imbalance(held[q]);
+        assert!(off < 1e-9, "quantity {q}: {off}");
+    }
+    assert_eq!(t.content(mix), vec![1.0]);
+}
+
 /// m4: two zero-holdup links head-to-tail (a pump circulation loop through a node)
 /// plus a holdup pipe in the ring in parallel: the step completes and every
 /// quantity's books close.

@@ -148,6 +148,58 @@ mod tests {
         assert!(net.turbine_torque(t, 0.0) <= 0.0);
     }
 
+    /// Round 1 (review minor 2): a spinning runner (ω = 10 and 50 rad/s) with no
+    /// passage loss under a reverse lift (20 m) has no steady flow — the signed
+    /// reverse head law is decreasing there — but the step must never report
+    /// converged with an infinite flow (red on the round-0 tree:
+    /// converged = true, flow = −inf through the FLATTEST clamp). The shipped
+    /// loss (10⁴) at rest still converges finite.
+    #[test]
+    fn a_spinning_turbine_under_reverse_lift_has_finite_flow() {
+        for omega in [10.0, 50.0] {
+            let mut net = Network::new(Liquid::WATER_20C, G);
+            let low = net.node(0.0, NodeKind::Reservoir, 0.0);
+            let high = net.node(20.0, NodeKind::Reservoir, 20.0);
+            let t = net.link(
+                low,
+                high,
+                LinkKind::Turbine {
+                    swirl: 400.0,
+                    radius: 0.15,
+                    loss: 0.0,
+                    speed: omega,
+                },
+            );
+            let report = net.step(1.0 / 60.0);
+            let flow = net.links[t].flow;
+            assert!(
+                flow.is_finite(),
+                "ω {omega}: flow {flow} (converged {})",
+                report.converged
+            );
+        }
+        let mut net = Network::new(Liquid::WATER_20C, G);
+        let low = net.node(0.0, NodeKind::Reservoir, 0.0);
+        let high = net.node(20.0, NodeKind::Reservoir, 20.0);
+        let t = net.link(
+            low,
+            high,
+            LinkKind::Turbine {
+                swirl: 400.0,
+                radius: 0.15,
+                loss: 1.0e4,
+                speed: 0.0,
+            },
+        );
+        let report = net.step(1.0 / 60.0);
+        assert!(report.converged, "shipped-loss reverse case must converge");
+        assert!(
+            net.links[t].flow.is_finite() && net.links[t].flow < 0.0,
+            "{}",
+            net.links[t].flow
+        );
+    }
+
     /// In between, the shaft takes T·ω = ρ·g·Q·(the head it takes), and the books close with
     /// it exported.
     #[test]
