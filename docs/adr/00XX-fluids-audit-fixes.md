@@ -140,3 +140,29 @@ converged-with-NaN at zero gravity, stall torque +399.28 N·m (m5), CO₂
 recovery 1.714 (m6), NaN layer pressure baked in (M4). Green: fluids 46
 passed; terrain pack test, powerhouse restore, surroundings submerged and
 water-heating tests pass; `cargo xtask fast` status in `AGENT_REPORT.md`.
+
+## Round 1 addendum (review `REVIEW.md` 12:24, FIX FIRST)
+
+- **Item 1 (blocker) — a Mix's final slug.** Round 0's final credit set a Mix
+  recipient's content ratios but neither forwarded nor booked the arriving
+  slug (Source/Store recipients were exact, which is all the round-0 tests
+  exercised). Measured red at `aefc949c` (test commit `3c731642`): flush
+  10⁵ into a Mix, dye relative imbalance 2.34e-4 with mass closing by a
+  phantom first-part forward; a one-part pump loop deferred into a Mix, dye
+  imbalance 0.5 (held dye 18.18 kg against 28). Fix (`content/step.rs`): a
+  Mix forwards at most what reached it in a part (draws, passing links and
+  feeds capped at its inflow — it holds nothing, so forwarding more is mass
+  from nothing), its unforwarded rest is deferred credit, and after the last
+  part an extra settle forwards the final slug in proportion to its
+  outflows' last amounts at the slug's content (Source/Store final credit
+  unchanged). Green: both probes <1e-9 on mass and dye, sink/store delivered
+  in full; round-0 m3/m4 tests unchanged and green. The extra settle runs
+  only when pending/deferred fluid remains.
+- **Item 2 (minor) — reverse turbine slope.** The signed reverse head law's
+  true slope is negative where Euler dominates, and past shutoff no root
+  exists (the law jumps at Q=0); the FLATTEST clamp made Newton report
+  `converged=true` at flow = −inf (ω=10 probe, `links.rs`). Fix: in reverse
+  flow the linearisation takes the slope's magnitude — the fixed point is
+  unchanged where friction dominates (shipped loss 10⁴ at rest converges
+  finite, asserted), and where no root exists the step reports
+  non-converged with finite flow. Forward branch untouched.
