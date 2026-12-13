@@ -103,3 +103,88 @@ when edited" and the save limits; everything else stands.
 | Fake 4000 N·m cycle brake (pre-fix) as a jam proof: `three_gear_loop_jams` at ~12000 N·m input with the brake patch restored | Test still passed — a stuck clutch reads as jammed through the redundant multipliers, so the triangle test cannot discriminate. Kept as the jam-outcome test; `four_gear_loop_rotates` at the same input is the discriminator (locks solid, speeds ~1e-13, with the brake patch; rotates with real gears). |
 | Per-node reaction charging *all* element terms to each node's frame | Both frames of a belted pair netted to zero (belt torque and crank-stator torque cancelling on one side, brake torque on the other) — physically the mount-load path. Restricted shares to housing-mounted elements (bearing, brake, motor, gyro). |
 | Winch test with a fixed probe load | Drum stalls at torque equilibrium (rope stretch vs crank stall), winding only 4 cm — the probe must ride the rope (hoisted load) for a wind-in precondition; test fixed accordingly, assertions unchanged in spirit. |
+
+## Addendum 2026-12-13: rotor flow samples, float and pocket laws (g3-rotor-flow)
+
+Source: `docs/research/g3-sawmill.md` §3.3C/S4 and `docs/plans/g3-trees-later.md`
+(`g3-rotor-flow`, open question Q4 answered with the plan's recommendation:
+provider interface + flume link sample + surveyed-stream slot, catchment
+discharge deferred). This addendum amends Decision §1.5 ("Wind / Water
+Blades") and deletes the Limits bullet "Water-wheel current uses ocean
+immersion depth; flowing rivers/channels arrive with terrain hydrology
+later" — the sea-radius hack is gone.
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Overshot-wheel theory (Reynolds 1979/1983; Nuernbergk 2025, via the sawmill research §1.7/§2) | Bucket torque from retained-water weight with spill/friction losses; η to ≈0.85 for a good wheel, optimum near rim speed 1–1.5 m/s at this size | Taken as the model shape: fill/spill gravity torque `τ(θ)=Σ mᵢ·g·armᵢ` so efficiency emerges from pocket geometry, discharge and head — never an assumed η |
+| Poncelet undershot theory (research §1.7) | Flat-float power peaks at float speed ≈ stream/3; plain floats are drag paddles | Taken: float law is flat-plate drag (`½ρCdA|vₙ|vₙ`, Cd≈1.28) on immersed paddles, swept in tests against the flutter-wheel example |
+| This repo's pipe turbines (F6.8, ADR-0016; `creeer_fluids::pipes::turbine_curve`, `sim::hydro`) | Euler runner torque `T=ρQ(aQ−r²ω)`, joule-exact against the drivetrain ledger | Taken for the enclosed-runner path, which already exists outside `mech_world`. A flume feeding a pocket wheel samples the same link's discharge/head/density (`flume_flow_sample`); the joule-exact Euler hookup into a `MechWorld` island is deferred (Limits) |
+| This repo's blade-element sails (ADR-0045 §1.5) | 3-station flat-plate Cl/Cd, natural runaway | Unchanged for sails; now fed per-rotor sampled `(velocity, density)` instead of global wind × sea hack |
+
+### Decision
+
+- **Flow is a per-rotor sample, supplied each tick.** `StepContext` loses
+  `wind`/`air_density`/`sea_radius` and gains `rotor_flow: Vec<RotorFlow>`
+  (`part, velocity m/s, density kg/m³, discharge m³/s, head m, immersion m`).
+  A rotor with no sample (or a non-finite one) is in still fluid: no torque.
+  The server builder (`world/mech.rs::rotor_flow_samples`) samples the sky
+  wind/air density at each rotor in air, and still ocean water (zero
+  velocity, ocean density, depth over the wheel) below the sea surface.
+- **`Blades` gains `rotor: RotorGeom::{Sail, Float, Pocket{…}}`** (built
+  geometry data; pocket count, per-pocket volume m³, spill arc rad).
+  Sails keep the blade-element law on the sampled flow; floats take drag on
+  immersed radial paddles (stream across the wheel, immersion = stream
+  depth at the wheel).
+- **Pocket (overshot) law is stateless fill/spill gravity torque**
+  (`mech_world/rotor.rs::pocket_wheel_torque`): delivery at the headrace
+  level crossing on the descending side, fill over one pocket spacing
+  capturing `min(Q·2π/(N|ω|), Vp)` at Froude-scaled capture (below), retained
+  until the tailwater, draining over `max(spill, |ω|·t)` with
+  `t=√(2·depth/(g−ω²R))`, weighted by the emerged fraction below the
+  tailwater, minus the exit kinetic-energy flux `½ṁ(ωR)²` spent in the
+  tailrace. Captured discharge never exceeds the delivered `Q` and each
+  kilogramme falls at most the head, so mean shaft power at any speed is
+  at most `ρgQH` (swept in tests; the bound is a revolution mean — the
+  instantaneous torque ripples as pockets pass).
+- **Save v27**: each `MECH` `Blades` kind trails its rotor geometry; older
+  rotors decode as sails (the only kind that existed). Fixture references
+  renewed after verifying every fixture and its reference decode to
+  identical saves under the new code.
+
+### Measured and rejected
+
+| Experiment | Outcome |
+|---|---|
+| Mean-power bound asserted at a single shaft angle (flume test, first draft) | Spurious 0.3% "violation" (21.6 kW vs 21.5 kW bound at ω=3.4): the ρgQH bound is a revolution mean; instantaneous pocket torque ripples above it. Test fixed to angle-average; law unchanged. |
+| Fill ramp *before* the delivery point (first draft) | Water appeared in pockets above the headrace surface, breaking the ρgQH bound by 4 W in 8826 W at ω=3.7 (measured). Rejected: pockets fill over the spacing *after* the delivery crossing, so no parcel appears above the headrace level. |
+| No exit loss, no centrifugal terms (first draft) | Unloaded pocket wheel settled at ω=3.68 rad/s (rim 7.4 m/s, ~5× design) measured in the mounted test — torque-balance runaway far past any real overshot wheel's. Added, in order: exit kinetic-energy flux `½ṁu²` (water leaves at rim speed), centrifugal drain time `√(2h/(g−ω²R))`, and Froude capture at the lip falling to zero at `ω²R=g`. Settled runaway now at the spill-limited boundary (~2.2 rad/s for the Ø4 m example). |
+| Undershot flutter example against the research's η≈0.35 (330 W) | Flat radial paddles cannot reach it: flat-plate drag theory caps a bottom paddle at `½ρCdA(v−u)²u`, ≈176 W instantaneous at u=v/3 for the §1.7 patch, and arc-averaging over immersion brings the mean to the low hundreds of watts (measured in band 40 W–kinetic-flux in tests). 330 W assumes Poncelet-curved floats; recorded as the model's honest number for the built shape (flat floats), not chased by inflating Cd. |
+
+### Limits (deferred, stated)
+
+- **Open-stream velocity**: no river/stream flow field exists in terrain or
+  sea to survey (verified by grep: no river, stream or current model), so
+  the server builder supplies wind and still-sea samples only. The
+  `RotorFlow` slot (velocity/discharge/head/immersion) is the interface a
+  future channel survey fills; catchment discharge stays deferred per Q4.
+  No velocity is invented.
+- **Flume joule-exactness**: no pipe network is stepped in the player loop
+  (verified: no `creeer_fluids` pipes in `creeer_server`), and `MechWorld`
+  islands expose no drivetrain nodes for `hydro::prepare/finish` to couple
+  to. `flume_flow_sample` derives an honest `(Q, H, ρ)` sample from a
+  stepped link today; joule-for-joule closure against `turbine_work`
+  lands with the leat-as-built-matter work. Proposed
+  `docs/future-improvements.md` row (copied by the lead at merge): "Flume
+  link into MechWorld: step a pipe network in the server loop and couple
+  turbine/pocket samples joule-exactly; open-stream velocity/catchment
+  from a terrain channel survey."
+- **Wire/UI**: `MechSpec` is unchanged this branch (protocol stays 51);
+  the palette mounts sails and float/pocket geometry rides the
+  face-mesh-bump fold the plan allows. Pocket wheels are sim-proven and
+  save-carried but not yet palette-placeable or drawn as pockets
+  (client draw is the gear-draw/face-mesh tasks' files).
+- **Capture linearisation**: lip capture falls linearly to zero at Froude
+  1; the threshold is first-principles (`ω²R=g` at the mouth), the linear
+  form is a stated model, not a measurement.
