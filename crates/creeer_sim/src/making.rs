@@ -192,6 +192,58 @@ pub fn bind_split(
     })
 }
 
+/// Three steel bars bent and forged into one hooked bar (G3.1 phase 2,
+/// research §1.5): the `shank` (a rod through the bench's dog hole, its
+/// length along the assembly's `+x` from the bend, a stub past the bend the
+/// other way), the `jaw` (a rod along `+y` from the bend, over the work)
+/// and the `tip` (a short rod along `+x` at the jaw's far end, down onto
+/// the work's edge). One piece of bent steel: no binding about it, so what
+/// the bend holds is `strength` (Pa, the steel's shear strength from its
+/// law) over the shank's section — a forged bend, not a lashing. The caller
+/// sizes the bars from their material's density, as [`bind_split`] takes
+/// its pieces.
+///
+/// # Errors
+/// If any bar is no rod.
+pub fn hook_bar(shank: Piece, jaw: Piece, tip: Piece, strength: f64) -> Result<Assembly, String> {
+    let (
+        Form::Rod {
+            radius: sr,
+            length: sl,
+        },
+        Form::Rod { length: jl, .. },
+        Form::Rod { length: tl, .. },
+    ) = (shank.form, jaw.form, tip.form)
+    else {
+        return Err("a hooked bar is bars: shank, jaw and tip are rods".into());
+    };
+    // The shank passes the bend: most of it below the jaw (through the dog
+    // hole), a stub above it to tap. Its centre sits past the bend by a
+    // quarter of its length, so the stub is a quarter long.
+    let hold = strength * PI * sr * sr;
+    Ok(Assembly {
+        parts: vec![
+            Part {
+                piece: shank,
+                at: DVec3::new(0.25 * sl, 0.0, 0.0),
+                turn: DQuat::IDENTITY,
+            },
+            Part {
+                piece: jaw,
+                at: DVec3::new(0.0, 0.5 * jl, 0.0),
+                turn: DQuat::from_rotation_z(0.5 * PI),
+            },
+            Part {
+                piece: tip,
+                at: DVec3::new(0.5 * tl, jl, 0.0),
+                turn: DQuat::IDENTITY,
+            },
+        ],
+        bindings: Vec::new(),
+        hold,
+    })
+}
+
 /// The share of a blow's force on `made`'s striking head that its binding bears. What it
 /// strikes stops the head; the binding only stops the rest of the tool behind it. The head
 /// taken as its mass at the striking point and the rest as its own effective mass there, the

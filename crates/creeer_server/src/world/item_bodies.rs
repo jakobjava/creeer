@@ -110,7 +110,7 @@ pub(super) fn piece_half(form: Form) -> DVec3 {
 
 /// A made thing as the hull about its parts' boxes (a tool's haft and head as one body), and
 /// where its centre (the hull's centroid) is in the thing's frame.
-pub(super) fn made_hull(a: &creeer_sim::items::Assembly) -> (Hull, DVec3) {
+pub(crate) fn made_hull(a: &creeer_sim::items::Assembly) -> (Hull, DVec3) {
     let mut points = Vec::new();
     for p in &a.parts {
         let half = piece_half(p.piece.form);

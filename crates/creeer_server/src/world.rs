@@ -250,6 +250,10 @@ mod bench_stance;
 #[cfg(test)]
 #[path = "world/bench_tests.rs"]
 mod bench_tests;
+#[cfg(test)]
+mod bench_contract_tests;
+#[cfg(test)]
+mod bench_holding_tests;
 mod boot;
 mod building;
 mod building_cut;
@@ -277,7 +281,7 @@ mod grip_told;
 mod grip_told_tests;
 mod hands;
 mod holes;
-mod item_bodies;
+pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
 mod items_tests;
