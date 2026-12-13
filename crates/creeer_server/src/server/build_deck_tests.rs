@@ -64,8 +64,19 @@ fn deck(link: Option<Conditions>, boards: usize) -> Built {
         b.align_long_to(across);
         // Push out directly over the gully centre and lower cleanly onto both banks!
         let banks_mid = 0.5 * (at(&b, OUT - 1.35, y) + at(&b, OUT + 1.35, y));
-        b.hold_centre(banks_mid + up * 0.35, DVec3::ZERO, 90);
-        b.hold_centre(banks_mid + up * 0.06, DVec3::ZERO, 120);
+        // Each hold stops once the stringer is there and across (the counts are the old fixed
+        // ones, as caps; the angle is far inside the asserted 10° edge error).
+        let aligned = |b: &Builder, at: DVec3, tol: f64| {
+            let w = &b.game.server.world;
+            let q = w.world.bodies[w.index(*id).expect("there")]
+                .structure
+                .orientation[0];
+            b.settled_at(*id, at, tol) && (q * DVec3::X).dot(across).abs() > 0.998
+        };
+        let held = banks_mid + up * 0.35;
+        b.hold_centre_until(held, DVec3::ZERO, 90, |b| aligned(b, held, 0.03));
+        let lowered = banks_mid + up * 0.06;
+        b.hold_centre_until(lowered, DVec3::ZERO, 120, |b| aligned(b, lowered, 0.02));
         b.game.clients[0].0.command(Command::Drop);
         b.game.run(120, super::still);
         told.push(format!("{:?}", b.told()));
@@ -116,8 +127,21 @@ fn deck(link: Option<Conditions>, boards: usize) -> Built {
         };
         let target_mid = top(lines[0], x);
         // Hover gently above the stringers, then lower straight onto them (contact-compliant!).
-        b.hold_centre(target_mid + up * 0.2, DVec3::ZERO, 60);
-        b.hold_centre(target_mid + up * 0.02, DVec3::ZERO, 120);
+        // Each hold stops once the board is there, flat and along (the counts are the old
+        // fixed ones, as caps).
+        let placed = |b: &Builder, at: DVec3, tol: f64| {
+            let w = &b.game.server.world;
+            let q = w.world.bodies[w.index(id).expect("there")]
+                .structure
+                .orientation[0];
+            b.settled_at(id, at, tol)
+                && (q * DVec3::X).dot(site.along).abs() > 0.998
+                && (q * DVec3::Y).dot(up).abs() > 0.998
+        };
+        let hovered = target_mid + up * 0.2;
+        b.hold_centre_until(hovered, DVec3::ZERO, 60, |b| placed(b, hovered, 0.02));
+        let lowered = target_mid + up * 0.02;
+        b.hold_centre_until(lowered, DVec3::ZERO, 120, |b| placed(b, lowered, 0.015));
         for c in &lines {
             for along in [0.0, BESIDE] {
                 let at = top(*c, x + along) + up * BOARD;

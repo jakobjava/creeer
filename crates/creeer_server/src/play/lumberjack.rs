@@ -197,15 +197,18 @@ mod tests {
     use crate::play::scenes::{scene, terrain};
 
     /// The stems of `trees` player `k` draws now (m): each standing tree's up to its cut if
-    /// felled, and the felled parts in view.
-    fn drawn_stems(play: &Play, k: usize, trees: &[Standing]) -> f64 {
+    /// felled, and the felled parts in view. `heights` is each tree's grown height, grown
+    /// once by the caller: a standing tree's height never changes, and growing it here, per
+    /// tree per tick per client, rebuilt the same skeleton thousands of times.
+    fn drawn_stems(play: &Play, k: usize, trees: &[Standing], heights: &[f64]) -> f64 {
         let c = play.client(k);
-        let forest = play.server.world.forest().expect("a forest");
-        let standing: f64 = (trees.iter())
-            .map(|t| match c.trees.get(&t.id).filter(|cut| cut.felled) {
-                Some(cut) => cut.z,
-                None => forest.grow(t).height,
-            })
+        let standing: f64 = (trees.iter().zip(heights))
+            .map(
+                |(t, height)| match c.trees.get(&t.id).filter(|cut| cut.felled) {
+                    Some(cut) => cut.z,
+                    None => *height,
+                },
+            )
             .sum();
         let poses = c.poses();
         let parts: f64 = (c.kinds.iter())
@@ -228,7 +231,13 @@ mod tests {
         let mut play = Play::new((s.build)(terrain()), s.name, s.players, &terrain());
         let chosen = trees(&play.server.world);
         assert_eq!(chosen.len(), 4, "four trees to fell");
-        let whole: Vec<f64> = (0..4).map(|k| drawn_stems(&play, k, &chosen)).collect();
+        let heights: Vec<f64> = {
+            let forest = play.server.world.forest().expect("a forest");
+            chosen.iter().map(|t| forest.grow(t).height).collect()
+        };
+        let whole: Vec<f64> = (0..4)
+            .map(|k| drawn_stems(&play, k, &chosen, &heights))
+            .collect();
         let (mut asked, mut fell, mut on_trunks) = (0, 0, 0);
         for t in 0..s.ticks.0 {
             let acts = (s.script)(t, &play);
@@ -236,7 +245,7 @@ mod tests {
             play.tick(&acts);
             // (Less only the kerfs, a few centimetres each.)
             for (k, whole) in whole.iter().enumerate() {
-                let drawn = drawn_stems(&play, k, &chosen);
+                let drawn = drawn_stems(&play, k, &chosen, &heights);
                 assert!(
                     drawn > whole - 0.3,
                     "tick {t}: player {k} draws {drawn:.2} m of the stems' {whole:.2} m"
