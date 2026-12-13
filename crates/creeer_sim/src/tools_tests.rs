@@ -322,12 +322,16 @@ fn a_recipe_whose_head_dims_disagree_with_its_head_mass_is_rejected() {
     // A non-positive side or hold is a problem even before densities speak.
     let mut flat = axe.clone();
     flat.head_dims.2 = 0.0;
-    assert!(problems(&[flat], &models, None)
-        .iter()
-        .any(|s| s.contains("head_dims")));
+    assert!(
+        problems(&[flat], &models, None)
+            .iter()
+            .any(|s| s.contains("head_dims"))
+    );
     let mut loose = axe.clone();
     loose.hold_n = 0.0;
-    assert!(problems(&[loose], &models, None)
-        .iter()
-        .any(|s| s.contains("hold_n")));
+    assert!(
+        problems(&[loose], &models, None)
+            .iter()
+            .any(|s| s.contains("hold_n"))
+    );
 }
