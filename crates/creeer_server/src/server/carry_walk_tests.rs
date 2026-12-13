@@ -63,7 +63,11 @@ fn holding_a_post_through_its_backfilling_its_holder_stays_put() {
     b.hold_centre(mouth + up * 0.25, DVec3::ZERO, 120);
     let before = b.game.avatar(0);
     b.command(post, mouth, creeer_net::message::Command::SetPost);
-    b.hold_centre(mouth + up * 0.25, DVec3::ZERO, 9 * 60);
+    // Held through the 8 s backfill: it lets go of its own accord when the ground is in, and
+    // `slid` below is measured over exactly that holding (the 9*60 was its fixed allowance).
+    b.hold_centre_until(mouth + up * 0.25, DVec3::ZERO, 9 * 60, |b| {
+        b.game.server.world.carried(b.ada).is_none()
+    });
     let slid = (b.game.avatar(0) - before).reject_from(b.up).length();
     assert!(
         b.game.server.world.carried(b.ada).is_none(),

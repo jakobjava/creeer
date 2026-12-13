@@ -29,6 +29,10 @@ fn two_posts_set_in_their_holes_and_a_beam_nailed_across_their_tops() {
     // and set (P) while held.
     for (post, mouth) in posts.into_iter().zip(holes) {
         b.take(post);
+        // Fixed counts, deliberately not early exits: the seat each post is set from fixes
+        // its top's height, and the beam below must touch both tops to be nailed to both;
+        // stopping holds on first arrival left the tops differing by enough for it to hover
+        // over the far one ("nothing touches it there to fasten to", measured).
         b.hold_centre(mouth + up * 1.1, DVec3::ZERO, 60);
         b.stand_or_lay(looking(east, up));
         b.hold_centre(mouth + up * 0.9, DVec3::ZERO, 90);
@@ -67,7 +71,10 @@ fn two_posts_set_in_their_holes_and_a_beam_nailed_across_their_tops() {
     b.step_towards(mid, 1.2);
     b.take(beam);
     b.align_long_to(tops[1] - tops[0]);
-    // Bring just above both tops, then lower gently onto them (beam radius = 3 cm).
+    // Bring just above both tops, then lower gently onto them (beam radius = 3 cm). These
+    // stay fixed counts: the beam must settle onto both tops (they differ by the posts'
+    // settling), and arriving by centre alone left it hovering over the far top, where the
+    // second nail found nothing to fasten to.
     b.hold_centre(mid + up * 0.25, DVec3::ZERO, 90);
     b.hold_centre(mid + up * 0.03, DVec3::ZERO, 120);
     b.nail_at(tops[0] + up * 0.03, &[beam, posts[0]]);
@@ -259,11 +266,32 @@ fn a_heavy_pole_stood_up_and_set_in_its_hole() {
     let pole = b.lay(pole(3.0, 0.06), b.ground(0.0, -1.3), east);
     b.game.run(60, super::still);
     b.take(pole);
-    // Lift clear of the ground, stand upright (R), and lower into the 0.7 m hole.
-    b.hold_centre(mouth + up * 1.75, DVec3::ZERO, 90);
+    // Lift clear of the ground, stand upright (R), and lower into the 0.7 m hole. Each hold
+    // stops once its part is there (the counts below are the old fixed ones, kept as caps).
+    let lifted = mouth + up * 1.75;
+    b.hold_centre_until(lifted, DVec3::ZERO, 90, |b| {
+        b.settled_at(pole, lifted, 0.04)
+    });
     b.stand_or_lay(looking(east, up));
-    b.hold_centre(mouth + up * 1.65, DVec3::ZERO, 90);
-    b.hold_centre(mouth + up * 0.85, DVec3::ZERO, 120);
+    let stood = mouth + up * 1.65;
+    b.hold_centre_until(stood, DVec3::ZERO, 90, |b| {
+        // At the height, still, and upright (R commanded the turn: arriving by centre alone
+        // would leave the pole still rotating as it lowers, which its assertions catch).
+        let w = &b.game.server.world;
+        let q = w.world.bodies[w.index(pole).expect("there")]
+            .structure
+            .orientation[0];
+        b.settled_at(pole, stood, 0.04) && (q * DVec3::X).dot(up).abs() > 0.95
+    });
+    b.hold_centre_until(mouth + up * 0.85, DVec3::ZERO, 120, |b| {
+        let w = &b.game.server.world;
+        let q = w.world.bodies[w.index(pole).expect("there")]
+            .structure
+            .orientation[0];
+        let upright = (q * DVec3::X).dot(up).abs();
+        let deep = (mouth - (b.centre(pole) - up * 1.5)).dot(up);
+        b.settled_at(pole, mouth + up * 0.85, 0.1) && upright > 0.95 && deep > 0.55
+    });
     let w = &b.game.server.world;
     let q = w.world.bodies[w.index(pole).expect("there")]
         .structure
@@ -277,7 +305,10 @@ fn a_heavy_pole_stood_up_and_set_in_its_hole() {
     let deep = (mouth - (b.centre(pole) - up * 1.5)).dot(up);
     assert!(deep > 0.55, "its foot {deep:.2} m down");
     b.command(pole, mouth - east * 0.06, Command::SetPost);
-    b.hold_centre(mouth + up * 0.85, DVec3::ZERO, 9 * 60);
+    // The 8 s backfill lets go of its own accord (see posts.rs: BACKFILLING): hold until then.
+    b.hold_centre_until(mouth + up * 0.85, DVec3::ZERO, 9 * 60, |b| {
+        b.game.server.world.carried(b.ada).is_none()
+    });
     assert!(
         b.game.server.world.carried(b.ada).is_none(),
         "set, let go: {:?}",

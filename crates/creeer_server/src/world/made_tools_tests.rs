@@ -72,7 +72,19 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
     chop(&mut w, ada, &t, 600, felled);
-    wait(&mut w, ada, 900);
+    // The crown settles out (the old fixed 900 ticks, kept as the cap): step until its parts
+    // sleep, so the blows below aim at a stem that has stopped moving. A part still awake at
+    // the cap is exactly the old fixed wait's end state.
+    for _ in 0..900 {
+        wait(&mut w, ada, 1);
+        let resting = w.trees.parts.keys().all(|id| {
+            let b = &w.world.bodies[w.index(*id).expect("there")];
+            b.sleep.asleep
+        });
+        if resting {
+            break;
+        }
+    }
     let mut made = Some(made_axe());
     let along = tree.crown_base + 1.0;
     // Branches still on the felled part(s): the made axe's progress, counted physically.

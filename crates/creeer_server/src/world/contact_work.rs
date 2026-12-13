@@ -193,7 +193,7 @@ impl ServerWorld {
             let mut note = None;
             if !crumbles {
                 let half = DVec3::new(flake_len * 0.5, flake_len * 0.4, flake_len * 0.1);
-                let flake = SolidBody::from_base(
+                let mut flake = SolidBody::from_base(
                     SolidBase::Lump {
                         half,
                         surface: FaceSurface::Natural,
@@ -202,6 +202,13 @@ impl ServerWorld {
                     density,
                     None,
                 );
+                // The flake is the parent's own matter severed (the cut
+                // above already removed its mass from the parent): heat
+                // state is intensive, so inheriting it unchanged scales
+                // the carried enthalpy by the flake's mass share exactly
+                // as `heat_state::enthalpy_joules` books severed matter
+                // (G3.2 step 2; a cold-born flake invented the removal).
+                flake.heat = solid.heat;
                 let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
                 let fturn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(e_w, a_w, n_w))
                     .normalize();

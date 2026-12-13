@@ -10,6 +10,7 @@
 
 pub mod bridge_demo;
 mod builders;
+pub mod cog;
 mod log_bridge;
 mod lumberjack;
 mod quarry;

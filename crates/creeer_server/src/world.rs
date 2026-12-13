@@ -246,6 +246,10 @@ mod ageing;
 #[cfg(test)]
 mod ageing_tests;
 mod apart;
+#[cfg(test)]
+mod bench_contract_tests;
+#[cfg(test)]
+mod bench_holding_tests;
 mod bench_stance;
 #[cfg(test)]
 #[path = "world/bench_tests.rs"]
@@ -268,6 +272,8 @@ mod commands;
 mod contact_standing;
 mod contact_work;
 #[cfg(test)]
+mod contact_work_flake_tests;
+#[cfg(test)]
 mod contact_work_tests;
 mod courses;
 mod digging;
@@ -277,7 +283,7 @@ mod grip_told;
 mod grip_told_tests;
 mod hands;
 mod holes;
-mod item_bodies;
+pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
 mod items_tests;
