@@ -10,8 +10,7 @@
 
 use crate::elements::atomic_number;
 use crate::formula::Formula;
-use creeer_math::units::Dimension::{self, PRESSURE, TEMPERATURE};
-use creeer_math::units::parse_as;
+use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -114,7 +113,7 @@ struct RealDef {
 }
 
 /// An optional temperature/pressure unit string as a plain SI number (K, Pa).
-fn opt_unit(n: &str, w: &str, s: &Option<String>, d: Dimension) -> Result<Option<f64>, String> {
+fn unit(n: &str, w: &str, s: &Option<String>, d: Dimension) -> Result<Option<f64>, String> {
     s.as_ref()
         .map(|v| parse_as(v, d).map_err(|e| format!("{n}: {w} {v:?}: {e}")))
         .transpose()
@@ -122,8 +121,10 @@ fn opt_unit(n: &str, w: &str, s: &Option<String>, d: Dimension) -> Result<Option
 impl RealDef {
     /// Writes this row's whole statement onto `species`, checked by [`check_real`].
     fn apply(&self, s: &mut Species) -> Result<(), String> {
-        s.critical_t = opt_unit(&self.name, "critical_t", &self.critical_t, TEMPERATURE)?;
-        s.critical_p = opt_unit(&self.name, "critical_p", &self.critical_p, PRESSURE)?;
+        const TEMP: Dimension = Dimension::TEMPERATURE;
+        const PRES: Dimension = Dimension::PRESSURE;
+        s.critical_t = unit(&self.name, "critical_t", &self.critical_t, TEMP)?;
+        s.critical_p = unit(&self.name, "critical_p", &self.critical_p, PRES)?;
         (s.acentric, s.polar_a, s.polar_b, s.virial) =
             (self.acentric, self.polar_a, self.polar_b, self.virial);
         (s.rackett_z, s.density_298) = (self.rackett_z, self.density_298);
@@ -203,8 +204,8 @@ impl Species {
         let formula = Formula { atoms };
         let name = def.name.clone();
         let species = Self {
-            critical_t: opt_unit(&name, "critical_t", &def.critical_t, TEMPERATURE)?,
-            critical_p: opt_unit(&name, "critical_p", &def.critical_p, PRESSURE)?,
+            critical_t: unit(&name, "critical_t", &def.critical_t, Dimension::TEMPERATURE)?,
+            critical_p: unit(&name, "critical_p", &def.critical_p, Dimension::PRESSURE)?,
             acentric: def.acentric,
             polar_a: def.polar_a,
             polar_b: def.polar_b,
@@ -294,8 +295,6 @@ impl Species {
         R * t * self.g_rt(t)
     }
 }
-
-/// Every species, by name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpeciesTable {
     species: Vec<Species>,
