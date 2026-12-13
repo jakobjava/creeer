@@ -142,7 +142,7 @@ boiling points and air mixture values as before). A scripted comparison of
 12 critical rows, 14 Lennard-Jones rows and both dilute coefficient sets
 verbatim. Runtime cost: none measurable — lookups move from const tables to
 fields on already-loaded `Species` rows (same arithmetic); the sidecar parses
-once at load (19 rows, ~0.2 KB of points).
+once at load (19 rows).
 
 ## Consequences and limits
 
