@@ -87,6 +87,9 @@ mod tests3;
 #[cfg(test)]
 #[path = "work_tests4.rs"]
 mod tests4;
+#[cfg(test)]
+#[path = "work_tests5.rs"]
+mod tests5;
 
 /// Bark thickness shaved in a local peel pass (m).
 pub const BARK_PEEL_DEPTH: f64 = 0.004;
