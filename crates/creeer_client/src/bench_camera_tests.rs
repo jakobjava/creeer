@@ -277,18 +277,150 @@ fn toggling_to_fly_leaves_the_bench_view() {
     assert!(!view.bench.is_active(), "and the bench does not snap back");
 }
 
-/// m10 (audit-client): a fallen player never enters the bench view, and
-/// falling while at the bench leaves it.
+/// m10 entry (round 1/item 5d): down never enters — proven non-vacuously by
+/// the identical standing setup entering (control). The setup is a real
+/// grabbed kit board carried low as the steered load (its pose is the one
+/// `try_enter_bench` measures), with a slab solid inserted for its id and
+/// the aim cache seeded to that body, so every guard but `fallen` passes.
 #[test]
-fn a_fallen_player_never_enters_or_stays_in_the_bench_view() {
+fn a_fallen_player_never_enters_the_bench_view() {
+    use creeer_net::message::Command;
+    use creeer_server::client::Aimed;
+    use std::time::{Duration, Instant};
+    fn run(view: &mut PlanetView, secs: f64) {
+        let end = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < end {
+            view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let mut view = joined_view();
+    let terrain = std::sync::Arc::clone(&view.terrain);
+    let ground =
+        |p: DVec3| p.normalize() * (terrain.planet().datum.radius(p) + terrain.surface_height(p));
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let up0 = avatar.position.normalize();
+    let north = creeer_terrain::geology::deposits::tangent_frame(up0).1;
+    let kit = creeer_sim::items::kit::kit(&creeer_data::Data::base()).expect("the kit");
+    let board = u8::try_from(
+        kit.iter()
+            .position(|k| k.name == "deck board")
+            .expect("a deck board"),
+    )
+    .expect("kit index fits");
+    let drop_at = ground(avatar.position + north * 0.8) + up0 * 0.2;
+    view.send(Command::Kit {
+        item: board,
+        at: drop_at,
+    });
+    run(&mut view, 1.5);
+    let own = view.session.connection.welcome.as_ref().expect("joined").avatar;
+    let part = view
+        .session
+        .connection
+        .poses()
+        .into_iter()
+        .filter(|(id, _)| *id != own)
+        .min_by(|a, b| {
+            (a.1.position - drop_at)
+                .length()
+                .total_cmp(&(b.1.position - drop_at).length())
+        })
+        .map(|(id, _)| id)
+        .expect("the board is there");
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let up = avatar.position.normalize();
+    let eye = reach::eye(avatar.position, up);
+    let at = view
+        .session
+        .connection
+        .poses()
+        .get(&part)
+        .expect("board pose")
+        .position;
+    let camera = crate::planet_view::place(eye, (at - eye).normalize());
+    view.grab_or_drop(&camera);
+    run(&mut view, 0.5);
+    assert_eq!(view.session.connection.own_load(), Some(part), "board taken");
+    // Carry it low and ahead, flat: the steered pose `try_enter_bench` measures.
+    view.holding.set_distance(1.3);
+    let heading = (at - avatar.position).reject_from(up).normalize_or(DVec3::X);
+    let down = crate::planet_view::place(eye, (heading * 0.42 - up * 0.91).normalize());
+    // Let the hands' plan carry the load down to the pitched target (it lags
+    // a heavy board by seconds of simulated time).
+    for _ in 0..300 {
+        view.holding.update(&down, &mut view.session.connection);
+        view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let up = avatar.position.normalize();
+    let pose = view
+        .session
+        .connection
+        .poses()
+        .get(&part)
+        .copied()
+        .expect("load pose");
+    let slab = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(0.4, 0.05, 0.25),
+            surface: FaceSurface::CutWood,
+        },
+        "spruce_c24",
+        500.0,
+        Some(DVec3::X),
+    );
+    view.session.connection.solids.insert(part, slab);
+    let solid = view.session.connection.solids.get(&part).expect("slab");
+    let feet = avatar.position - up * creeer_sim::character::heights().0;
+    let shoulders = reach::shoulders(avatar.position, up);
+    let aim_point = pose.position + up * 0.05;
+    assert!(
+        bench_top(solid, pose.position, pose.orientation, aim_point, feet, shoulders).is_some(),
+        "setup measures as a bench top (pose {pose:?}, height {:.2}, level {:.3})",
+        (aim_point - feet).dot(up),
+        (pose.orientation * DVec3::Y).dot(up)
+    );
+    let target = crate::planet_aim::Target {
+        aimed: Aimed {
+            body: Some(part),
+            point: aim_point,
+            distance: (down.position - aim_point).length(),
+            seen: view.session.connection.drawn_at(),
+        },
+        what: "worked timber".into(),
+        from_hands: (aim_point - reach::hands(avatar.position, up)).length(),
+        in_reach: true,
+        loose: None,
+        tree: None,
+        mass: None,
+    };
+    *view.aim_cache.borrow_mut() = Some((
+        down.position,
+        down.forward(),
+        view.session.connection.drawn_at().to_bits(),
+        Some(target),
+    ));
+    assert!(!view.bench.is_active(), "inactive before any entry attempt");
+    view.session.connection.fallen = true;
+    assert!(!view.try_enter_bench(&down), "down: no predicted entry");
+    assert!(!view.bench.is_active(), "still inactive while down");
+    view.session.connection.fallen = false;
+    assert!(
+        view.try_enter_bench(&down),
+        "standing, identical setup: entry (the control)"
+    );
+    assert!(view.bench.is_active(), "the control entered");
+}
+
+/// m10 stay (round 1/item 5d): falling while at the bench leaves it.
+#[test]
+fn a_fallen_player_does_not_stay_in_the_bench_view() {
     let mut view = joined_view();
     at_bench(&mut view);
     view.session.connection.fallen = true;
     let mut camera = Camera::new(view.bench.stance_centre);
-    assert!(
-        !view.try_enter_bench(&camera),
-        "down: no predicted entry (the server refuses it too)"
-    );
     let live = (camera.position, DVec3::NEG_Z);
     let _ = view.follow_bench(&mut camera, 0.016, live);
     assert!(view.bench.exiting(), "falling leaves the bench view");

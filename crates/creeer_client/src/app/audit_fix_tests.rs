@@ -139,12 +139,15 @@ fn an_occluded_window_does_not_build_frames() {
 #[test]
 fn wheel_opened_overlays_release_held_keys_like_the_key_paths() {
     use crate::action_wheel::WheelChoice;
+    use creeer_net::message::{Command, MechCommand};
+    let stop = Command::Mech(MechCommand::Crank { crank: 0, dir: 0 });
     let mut view = crate::planet_view::PlanetView::singleplayer(true).expect("a game");
     view.holding.key(Action::Turn, true);
     view.holding.key(Action::Fine, true);
     view.shift = true;
     view.swing_held = true;
     view.mech.left_held = true;
+    view.mech.active_crank = Some((7, 1));
     view.mech.open = true;
     let mut screen = crate::menu::Screen::default();
     crate::hud::apply_wheel(WheelChoice::DraftPaper, &mut view, &mut screen);
@@ -161,6 +164,11 @@ fn wheel_opened_overlays_release_held_keys_like_the_key_paths() {
         screen.wheel_release_keys,
         "fly keys released by the app frame"
     );
+    // Item 6: exactly one crank stop from the wheel release, and the shared
+    // release again (the frame-end path) does not queue a second.
+    assert_eq!(view.mech.queue, [stop], "one crank stop queued");
+    release_planet_keys(&mut view);
+    assert_eq!(view.mech.queue.len(), 1, "second release is idempotent");
 }
 
 /// m11 (audit-client): toggling walk to fly mid-crank queues the crank stop
