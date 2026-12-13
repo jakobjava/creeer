@@ -8,7 +8,7 @@
 use crate::spikes::{Better, MIN_SPEC_CORE_FACTOR, Report, p, time_ticks};
 use creeer_fluids::aero::{Section, Shape, Surface};
 use creeer_fluids::atmosphere::Atmosphere;
-use creeer_fluids::pipes::{LinkKind, Liquid, Network, NodeKind};
+use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network, NodeKind};
 use creeer_materials::species::SpeciesTable;
 use creeer_math::glam::DVec3;
 use creeer_physics::world::shape::Shape as Collider;
@@ -24,6 +24,13 @@ const PIPES_MS: f64 = 1.0;
 const PANELS_MS: f64 = 0.2;
 const FLOATING_MS: f64 = 0.2;
 
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
+
 /// Runs the fluids benchmark.
 pub fn run(report: &mut Report) {
     println!("F6.6 fluids (ms per 60 Hz tick, p50 / p99)");
@@ -35,7 +42,7 @@ pub fn run(report: &mut Report) {
 }
 
 pub(crate) fn mains() -> (Network, Vec<usize>) {
-    let mut net = Network::new(Liquid::WATER_20C, 9.806_65);
+    let mut net = Network::new(water(), 9.806_65);
     let n = 50;
     let junctions: Vec<usize> = (0..n * n)
         .map(|k| {
@@ -292,7 +299,7 @@ fn floating(report: &mut Report) {
 
 /// A house's water: the mains, a pump up to a roof tank, twenty taps on a branching line.
 fn house() -> Network {
-    let mut net = Network::new(Liquid::WATER_20C, 9.806_65);
+    let mut net = Network::new(water(), 9.806_65);
     let mains = net.node(0.0, NodeKind::Reservoir, 30.0);
     let tank = net.node(
         12.0,

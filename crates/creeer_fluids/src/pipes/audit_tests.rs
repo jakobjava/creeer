@@ -3,13 +3,18 @@
 //! or finite.
 
 use super::friction::{colebrook, colebrook_slope};
-use super::{LinkKind, Liquid, Network, NodeKind};
+use super::{FluidPresets, LinkKind, Liquid, Network, NodeKind};
 use crate::aero::{Section, Shape, Surface};
 use crate::atmosphere::Air;
 use creeer_math::glam::{DMat3, DVec3};
 
 const G: f64 = 9.806_65;
-const WATER: Liquid = Liquid::WATER_20C;
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 /// Air for the degenerate aero cases (sea-level values; viscosity overridden per case).
 fn air_at(viscosity: f64) -> Air {
@@ -29,7 +34,7 @@ fn air_at(viscosity: f64) -> Air {
 /// case: a demand junction in a component with links but no reservoir or tank.
 #[test]
 fn a_cut_off_demand_is_unmet_not_a_billion_metres() {
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let res = net.node(0.0, NodeKind::Reservoir, 5.0);
     let tap = net.node(0.0, NodeKind::Junction { demand: 0.002 }, 0.0);
     net.link(
@@ -54,7 +59,7 @@ fn a_cut_off_demand_is_unmet_not_a_billion_metres() {
     assert!(net.ledger().relative_imbalance(net.stored()) < 1e-9);
 
     // No reservoir or tank anywhere, but an internal link: still dry, still finite.
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let (a, b) = (
         net.node(0.0, NodeKind::Junction { demand: 0.0 }, 0.0),
         net.node(0.0, NodeKind::Junction { demand: 0.002 }, 0.0),
@@ -90,7 +95,7 @@ fn a_cut_off_demand_is_unmet_not_a_billion_metres() {
 /// agrees.
 #[test]
 fn a_link_free_network_steps() {
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let tank = net.node(
         0.0,
         NodeKind::Tank {
@@ -107,7 +112,7 @@ fn a_link_free_network_steps() {
     );
     assert!(net.ledger().relative_imbalance(net.stored()) < 1e-9);
 
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let tap = net.node(0.0, NodeKind::Junction { demand: 0.002 }, 0.0);
     assert!(net.step(1.0).converged);
     assert!(net.nodes[tap].head.abs() < 1e-12, "{}", net.nodes[tap].head);
@@ -128,7 +133,7 @@ fn a_link_free_network_steps() {
 fn degenerate_fluid_inputs_are_refused_or_finite() {
     // Zero gravity.
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let mut net = Network::new(WATER, 0.0);
+        let mut net = Network::new(water(), 0.0);
         let (a, b) = (
             net.node(0.0, NodeKind::Reservoir, 1.0),
             net.node(0.0, NodeKind::Reservoir, 0.0),

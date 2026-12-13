@@ -2,13 +2,19 @@
 //! the isothermal flow equation with Weymouth's friction factor f = 0.032/D^(1/3) (D in
 //! inches); the same line in ten sections that store gas, run to its steady state.
 
+use super::FluidPresets;
 use super::gas::{Gas, GasKind, GasNetwork};
 use creeer_materials::species::R;
 use creeer_math::det;
 use std::f64::consts::PI;
 
 const BAR: f64 = 1e5;
-const GAS: Gas = Gas::METHANE_15C;
+/// The shipped methane preset, from `data/fluids/presets.ron`.
+fn gas() -> Gas {
+    FluidPresets::reference()
+        .gas("methane_15c")
+        .expect("the shipped methane preset")
+}
 
 fn weymouth(diameter: f64) -> f64 {
     0.032 / det::cbrt(diameter / 0.0254)
@@ -16,14 +22,14 @@ fn weymouth(diameter: f64) -> f64 {
 
 fn exact_flow(diameter: f64, length: f64, p1: f64, p2: f64) -> f64 {
     let area = 0.25 * std::f64::consts::PI * diameter * diameter;
-    area * ((p1 * p1 - p2 * p2) * diameter * GAS.molar_mass
-        / (weymouth(diameter) * length * R * GAS.temperature))
+    area * ((p1 * p1 - p2 * p2) * diameter * gas().molar_mass
+        / (weymouth(diameter) * length * R * gas().temperature))
         .sqrt()
 }
 
 #[test]
 fn a_pipeline_carries_what_weymouth_says() {
-    let mut net = GasNetwork::new(GAS);
+    let mut net = GasNetwork::new(gas());
     let (a, b) = (
         net.node(GasKind::Supply, 70.0 * BAR),
         net.node(GasKind::Supply, 50.0 * BAR),
@@ -43,7 +49,7 @@ fn a_pipeline_carries_what_weymouth_says() {
 #[test]
 fn a_sectioned_pipeline_settles_to_weymouth() {
     let (d, l, sections) = (0.5, 100_000.0, 10);
-    let mut net = GasNetwork::new(GAS);
+    let mut net = GasNetwork::new(gas());
     let inlet = net.node(GasKind::Supply, 70.0 * BAR);
     let volume = 0.25 * std::f64::consts::PI * d * d * l / sections as f64;
     let stores: Vec<usize> = (1..sections)
@@ -98,7 +104,7 @@ fn a_sectioned_pipeline_settles_to_weymouth() {
 #[test]
 fn unmet_gas_demand_is_not_booked() {
     let (d, l, sections) = (0.3, 50_000.0, 10);
-    let mut net = GasNetwork::new(GAS);
+    let mut net = GasNetwork::new(gas());
     let volume = 0.25 * PI * d * d * l / f64::from(sections);
     let mut last = net.node(GasKind::Supply, 60.0 * BAR);
     let mut gate = last;

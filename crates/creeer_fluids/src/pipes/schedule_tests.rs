@@ -2,10 +2,17 @@
 //! slower rate that keeps it within its budget; the choice is the structure's alone.
 
 use super::schedule::{BUDGET_NS, RATES, WORST_ITERATIONS};
-use super::{LinkKind, Liquid, Network, NodeKind};
+use super::{FluidPresets, LinkKind, Liquid, Network, NodeKind};
 
 const G: f64 = 9.80665;
 const DT: f64 = 1.0 / 60.0;
+
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 fn pipe(length: f64, diameter: f64) -> LinkKind {
     LinkKind::Pipe {
@@ -19,7 +26,7 @@ fn pipe(length: f64, diameter: f64) -> LinkKind {
 
 /// A house's water: the mains, a pump up to a roof tank, twenty taps on a branching line.
 fn house() -> Network {
-    let mut net = Network::new(Liquid::WATER_20C, G);
+    let mut net = Network::new(water(), G);
     let mains = net.node(0.0, NodeKind::Reservoir, 30.0);
     let tank = net.node(
         12.0,
@@ -53,7 +60,7 @@ fn house() -> Network {
 /// A town's mains: a 50 × 50 grid of junctions, 4,900 pipes, fed by two pumped reservoirs and
 /// a tank (as the fluids bench has it).
 pub(super) fn town() -> Network {
-    let mut net = Network::new(Liquid::WATER_20C, G);
+    let mut net = Network::new(water(), G);
     let n = 50;
     let junctions: Vec<usize> = (0..n * n)
         .map(|k| {

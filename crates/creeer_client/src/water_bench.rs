@@ -5,7 +5,7 @@
 
 use creeer_fluids::pipes::content::Tracer;
 use creeer_fluids::pipes::gas::{Gas, GasKind, GasNetwork};
-use creeer_fluids::pipes::{LinkKind, Liquid, Network, NodeKind};
+use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network, NodeKind};
 use creeer_ui::egui;
 use std::collections::VecDeque;
 
@@ -13,6 +13,20 @@ const TICK: f64 = 1.0 / 60.0;
 /// Seconds of trace kept.
 const WINDOW: f64 = 120.0;
 const BAR: f64 = 1e5;
+
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
+
+/// The shipped methane preset, from `data/fluids/presets.ron`.
+fn methane() -> Gas {
+    FluidPresets::reference()
+        .gas("methane_15c")
+        .expect("the shipped methane preset")
+}
 
 /// The rigs on offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +96,7 @@ fn pipe(length: f64, diameter: f64) -> LinkKind {
 }
 
 fn works() -> Works {
-    let mut net = Network::new(Liquid::WATER_20C, 9.806_65);
+    let mut net = Network::new(water(), 9.806_65);
     let well = net.node(-5.0, NodeKind::Reservoir, -5.0);
     let riser = net.node(0.0, NodeKind::Junction { demand: 0.0 }, 0.0);
     let tank = net.node(
@@ -130,7 +144,7 @@ fn works() -> Works {
 }
 
 fn line() -> Line {
-    let mut net = GasNetwork::new(Gas::METHANE_15C);
+    let mut net = GasNetwork::new(methane());
     let (d, l, sections) = (0.3, 50_000.0, 10);
     let volume = 0.25 * std::f64::consts::PI * d * d * l / f64::from(sections);
     let mut last = net.node(GasKind::Supply, 60.0 * BAR);

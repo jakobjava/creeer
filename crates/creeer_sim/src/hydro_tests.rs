@@ -3,7 +3,7 @@
 //! the stall torque; the joules the water gives are the joules the shaft takes, every tick.
 
 use crate::hydro::{self, TurbineLink};
-use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
+use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element, HOUSING, Node};
 
@@ -17,10 +17,17 @@ const LOSS: f64 = 2.0e4;
 /// The bearing's viscous friction (N·m·s/rad).
 const BEARING: f64 = 1.0;
 
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
+
 /// A turbine between two reservoirs `DROP` apart, its runner a 2 kg·m² flywheel on a viscous
 /// bearing (and, with `brake`, a brake of that capacity to the housing).
 fn plant(brake: f64) -> (Pipes, Vec<Drivetrain>, [TurbineLink; 1], Node) {
-    let mut pipes = Pipes::new(Liquid::WATER_20C, G);
+    let mut pipes = Pipes::new(water(), G);
     let upper = pipes.node(DROP, NodeKind::Reservoir, DROP);
     let lower = pipes.node(0.0, NodeKind::Reservoir, 0.0);
     let turbine = pipes.link(
