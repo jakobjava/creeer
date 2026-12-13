@@ -2,7 +2,7 @@
 //! standing trees render as 100% data-driven procedural whole-tree GPU instances (continuous
 //! fluted trunks, surface roots, multi-level curved branches, and alpha-cutout botanical
 //! leaf-spray cards) with silky-smooth complementary Bayer 4×4 dithered LOD cross-fades.
-//! Felled stumps, actively notched stems, and felled/debarked logs render seamlessly in place.
+//! Felled stumps, actively notched stems, and down/debarked logs render seamlessly in place.
 
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::tree_aim::{aim_points, segment_hit};
@@ -38,7 +38,7 @@ pub struct TreeView {
     centre: DVec3,
     edits: (u64, usize),
     grown: BTreeMap<u64, Tree>,
-    /// Decoded felled branch solids for foliage, by (entity, piece id) with
+    /// Decoded down branch solids for foliage, by (entity, piece id) with
     /// the spec bytes they were decoded from: a spec change re-decodes once,
     /// not every frame.
     branch_solids: std::cell::RefCell<
@@ -98,8 +98,8 @@ impl TreeView {
         }
     }
 
-    /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/felled
-    /// stems and felled log parts.
+    /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/down
+    /// stems and down log parts.
     #[allow(clippy::cast_possible_truncation)] // colour variation to the instance word
     pub fn draw(&self, out: &mut PhysicsSnapshot, c: &creeer_server::Connection) {
         let eye = self.eye;
@@ -110,9 +110,9 @@ impl TreeView {
             }
             let species = &self.forest.species[usize::from(t.species)];
             let cut_info = c.trees.get(&t.id);
-            let felled = cut_info.filter(|cut| cut.felled).map(|cut| cut.z);
-            let has_solid_notch = cut_info.is_some_and(|cut| !cut.felled && !cut.solid.is_empty());
-            if felled.is_none() && !has_solid_notch {
+            let down = cut_info.filter(|cut| cut.down).map(|cut| cut.z);
+            let has_solid_notch = cut_info.is_some_and(|cut| !cut.down && !cut.solid.is_empty());
+            if down.is_none() && !has_solid_notch {
                 emit_standing_tree(out, t, species, d);
                 continue;
             }
@@ -127,7 +127,7 @@ impl TreeView {
             // Felled: the stump is its severed solid, drawn by `SolidView` from the
             // `TreeCut.solid` bytes (notch faces and all); the falling stem and branches
             // are solids of their own. No rod span is drawn here any more.
-            let _ = felled;
+            let _ = down;
         }
         // Foliage on born branch solids: clusters hang on the branch's own pith,
         // posed with its body, in its tree's leaf material (its seed rides the
@@ -229,9 +229,9 @@ impl TreeView {
                 continue;
             }
             let species = &self.forest.species[usize::from(t.species)];
-            // A felled tree's stump offers no strike: the server refuses it, so it is
+            // A down tree's stump offers no strike: the server refuses it, so it is
             // never named here (the stump itself is drawn, and aimed at as ground).
-            if c.trees.get(&t.id).is_some_and(|cut| cut.felled) {
+            if c.trees.get(&t.id).is_some_and(|cut| cut.down) {
                 continue;
             }
             // Only the grown tree (cached within GROW_NEAR of the camera, far beyond
@@ -294,10 +294,10 @@ impl TreeView {
         format!("tree, {:.0} cm thick", t.dbh * 100.0)
     }
 
-    /// The trunks within `radius` of `p` as boxes, the felled ones' stumps.
+    /// The trunks within `radius` of `p` as boxes, the down ones' stumps.
     pub fn trunks(&self, c: &creeer_server::Connection, p: DVec3, radius: f64) -> Vec<StaticShape> {
-        let felled: BTreeMap<u64, f64> = (c.trees.values())
-            .filter(|t| t.felled)
+        let down: BTreeMap<u64, f64> = (c.trees.values())
+            .filter(|t| t.down)
             .map(|t| (t.id, t.z))
             .collect();
         let near: BTreeMap<u64, &Standing> = (self.forest.cells_near(p, radius).iter())
@@ -306,7 +306,7 @@ impl TreeView {
             .filter(|t| (t.base - p).length() <= radius + 1.0)
             .map(|t| (t.id, t))
             .collect();
-        creeer_server::world::trees::trunk_shapes(&self.forest, near.into_values(), &felled)
+        creeer_server::world::trees::trunk_shapes(&self.forest, near.into_values(), &down)
     }
 }
 
@@ -374,7 +374,7 @@ impl crate::planet_view::PlanetView {
             (c.edits_generation, c.edits.log().len()),
         );
         if let Some(avatar) = c.avatar() {
-            let felled_count = c.trees.values().filter(|t| t.felled).count();
+            let felled_count = c.trees.values().filter(|t| t.down).count();
             let moved = (avatar.position - trees.trunks_at.0).length_squared() > 4.0;
             if !trees.trunks_at.0.is_finite() || moved || trees.trunks_at.1 != felled_count {
                 let near = creeer_server::world::trees::TRUNKS_NEAR_PLAYER;

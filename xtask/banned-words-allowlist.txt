@@ -15,7 +15,6 @@ crates/creeer_server/src/play.rs:quarry
 crates/creeer_server/src/play/client_probe.rs:knapping_one_player
 crates/creeer_server/src/play/lumberjack.rs:bucking
 crates/creeer_server/src/play/lumberjack.rs:fell
-crates/creeer_server/src/play/lumberjack.rs:felled
 crates/creeer_server/src/play/lumberjack.rs:felled_parts_rest
 crates/creeer_server/src/play/lumberjack.rs:felling
 crates/creeer_server/src/play/lumberjack.rs:lumber_world
@@ -39,10 +38,7 @@ crates/creeer_server/src/play/walking_tests.rs:fell
 crates/creeer_server/src/world.rs:felling
 crates/creeer_server/src/world/carry_tests.rs:fell
 crates/creeer_server/src/world/contact_standing.rs:chop
-crates/creeer_server/src/world/contact_standing.rs:fell
 crates/creeer_server/src/world/felling.rs:chop
-crates/creeer_server/src/world/felling.rs:fell
-crates/creeer_server/src/world/felling.rs:felled
 crates/creeer_server/src/world/lod_tests.rs:fell
 crates/creeer_server/src/world/loose_tests.rs:knapping_stones_lying_about_costs_the_world_next_to_nothing
 crates/creeer_server/src/world/made_tools_tests.rs:a_made_axe_cuts_a_felled_stem_through_and_holds_together
@@ -52,15 +48,6 @@ crates/creeer_server/src/world/making_tests.rs:a_hammerstones_blow_knaps_a_chert
 crates/creeer_server/src/world/mech_showcase.rs:lay_lumber_demo
 crates/creeer_server/src/world/reach_tests.rs:fell
 crates/creeer_server/src/world/spawn.rs:chop
-crates/creeer_server/src/world/spawn.rs:felled
-crates/creeer_server/src/world/tree_joints.rs:felled
-crates/creeer_server/src/world/tree_joints_tests.rs:fell
-crates/creeer_server/src/world/tree_joints_tests.rs:felling_the_tree_lets_the_pole_go_and_it_falls
-crates/creeer_server/src/world/trees.rs:bucks
-crates/creeer_server/src/world/trees.rs:chop
-crates/creeer_server/src/world/trees.rs:felled
-crates/creeer_server/src/world/trees.rs:limbing
-crates/creeer_server/src/world/trees_tests.rs:felled
 crates/creeer_server/src/world/unbuilding.rs:chop
 crates/creeer_server/src/world/unbuilding.rs:chopped
 crates/creeer_sim/src/character/injury.rs:Limb
@@ -70,13 +57,7 @@ crates/creeer_sim/src/making/tests.rs:a_hard_blow_knaps_chert_to_a_sharp_flake_a
 crates/creeer_sim/src/making/tests.rs:chop
 crates/creeer_sim/src/making/tests.rs:chopped
 crates/creeer_sim/src/making/tests.rs:knap
-crates/creeer_sim/src/save/trees.rs:bucks
-crates/creeer_sim/src/save/trees.rs:felled
-crates/creeer_sim/src/save/trees.rs:limbing
-crates/creeer_sim/src/save/trees_tests.rs:bucks
 crates/creeer_sim/src/save/trees_tests.rs:chop
-crates/creeer_sim/src/save/trees_tests.rs:felled
-crates/creeer_sim/src/save/trees_tests.rs:limbing
 crates/creeer_sim/src/solid/tests.rs:raycast_hits_carved_wedge_interior_as_cut_wood
 crates/creeer_sim/src/trees.rs:chop
 crates/creeer_sim/src/trees.rs:felled
@@ -93,3 +74,4 @@ crates/creeer_sim/src/trees/tests_cut.rs:limbed
 crates/creeer_sim/src/trees/tests_hinge.rs:chop
 crates/creeer_sim/src/trees/tests_hinge.rs:chopped
 crates/creeer_sim/src/solid/work_tests.rs:blows_to_fell_a_30cm_spruce_are_in_the_measured_ballpark
+crates/creeer_server/src/world/tree_joints_tests.rs:felling_the_tree_lets_the_pole_go_and_it_falls

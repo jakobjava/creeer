@@ -6,7 +6,7 @@
 //!
 //! So nothing about it is kept beyond the structure: a node held fast on a tree's axis is a
 //! joint to that tree, through saves, pieces falling apart and nodes put in. When the tree is
-//! felled its joints above the cut let go, and what they held falls.
+//! down its joints above the cut let go, and what they held falls.
 
 use super::building::{NEAR, TOUCHING};
 use super::*;
@@ -78,7 +78,7 @@ fn on_axis(forest: &Forest, t: &Standing, p: DVec3) -> Option<f64> {
 }
 
 impl ServerWorld {
-    /// The trees (standing or felled to their stumps) whose cells lie about `p`.
+    /// The trees (standing or down to their stumps) whose cells lie about `p`.
     fn trees_about(&self, p: DVec3) -> Vec<Standing> {
         let Some(forest) = self.trees.forest.as_ref() else {
             return Vec::new();
@@ -99,7 +99,7 @@ impl ServerWorld {
     pub(super) fn trunk_at(&self, p: DVec3) -> Option<(Standing, Tree)> {
         let forest = self.trees.forest.as_ref()?;
         (self.trees_about(p).into_iter())
-            .filter(|t| !self.trees.felled.contains_key(&t.id))
+            .filter(|t| !self.trees.down.contains_key(&t.id))
             .filter_map(|t| {
                 let stem = forest.grow(&t);
                 let local = t.turn.conjugate() * (p - t.base);
@@ -254,7 +254,7 @@ impl ServerWorld {
         point: DVec3,
         fastener: &Fastener,
     ) -> Result<(usize, DVec3, creeer_physics::structure::JointLaw), String> {
-        let (standing, stem) = self.standing(tree).ok_or("that tree is felled")?;
+        let (standing, stem) = self.standing(tree).ok_or("that tree is down")?;
         let forest = Arc::clone(self.trees.forest.as_ref().ok_or("no trees")?);
         let species = &forest.species[usize::from(standing.species)];
         self.make_built(part)?;
@@ -314,7 +314,7 @@ impl ServerWorld {
             .ok_or_else(|| "nothing is fastened to the tree there".into())
     }
 
-    /// Tree `t` felled at `cut` (m up its stem): the joints fixed to it above the cut let go
+    /// Tree `t` down at `cut` (m up its stem): the joints fixed to it above the cut let go
     /// (what they held falls; those below hold to its stump).
     pub(super) fn let_go_of_tree(&mut self, t: &Standing, cut: f64) {
         let Some(forest) = self.trees.forest.clone() else {

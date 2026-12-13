@@ -79,7 +79,7 @@ impl ServerWorld {
     /// the blows left them — the stem above the promoted top is born from the skeleton, and
     /// every kept branch is born a solid bonded at its node. A blow on any of it afterwards
     /// is ordinary contact work on an ordinary solid.
-    pub(super) fn fell(
+    pub(super) fn go_over(
         &mut self,
         tree: u64,
         (standing, grown): (&creeer_sim::trees::Standing, &Tree),
@@ -167,7 +167,7 @@ impl ServerWorld {
         // point — the hinge line at `cut.z` — so the flat-topped cylinders never poke
         // through the inclined sever face and hold the butt up. (The drawn stump's
         // front edge stands above that flat top by the ramp's rise; recorded limit.)
-        self.trees.felled.insert(tree, cut.z);
+        self.trees.down.insert(tree, cut.z);
         let mut stump =
             SolidBody::from_cells(stump_cells, wood_id.clone(), density, Some(DVec3::Z));
         stump.pith = parent_pith.clone();

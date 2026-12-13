@@ -228,7 +228,7 @@ pub(super) fn strike_at(
 /// not the sever plane's.
 
 /// Fells the axehand tree by real blows (notch, back cut, a push if it hangs).
-pub(super) fn fell_by_blows(
+pub(super) fn down_by_blows(
     w: &mut ServerWorld,
     ada: EntityId,
     t: &creeer_sim::trees::Standing,
@@ -256,7 +256,7 @@ pub(super) fn fell_by_blows(
 }
 
 /// Fells the axehand tree directly (no blows): its compound stands ready.
-pub(super) fn fell_direct(
+pub(super) fn down_directly(
     w: &mut ServerWorld,
     t: &creeer_sim::trees::Standing,
     tree: &creeer_sim::trees::Tree,
@@ -270,7 +270,7 @@ pub(super) fn fell_direct(
     let solid = super::spawn::standing_stem_solid(tree, &wood, cut.z, Some(&cut));
     w.solids.standing.insert(t.id, solid);
     let pivot2 = tree.centreline_at(cut.z).truncate();
-    w.fell(t.id, (t, tree), &cut, Some((pivot2, DVec2::X)));
+    w.go_over(t.id, (t, tree), &cut, Some((pivot2, DVec2::X)));
     w.tree_parts()[0]
 }
 

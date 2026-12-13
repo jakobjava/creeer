@@ -85,9 +85,9 @@ impl SolidView {
             let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
             if stale && let Some(solid) = decode_solid(&cut.solid) {
                 let mut paint = standing_paint(species, &standing, &solid);
-                // A felled stump's top is its sever face (cut wood, drawn); only a
+                // A down stump's top is its sever face (cut wood, drawn); only a
                 // standing stem's top continues into the trunk above (hidden cap).
-                if cut.felled {
+                if cut.down {
                     paint.open_top = false;
                 }
                 let old = self.standing.get(&tree_id);
@@ -175,7 +175,7 @@ fn put_mesh(arena: &mut MeshArena, old: Option<MeshId>, mesh: &MeshData) -> Opti
     }
 }
 
-/// Frees every mesh a cached solid holds (it left view, or its stem was felled).
+/// Frees every mesh a cached solid holds (it left view, or its stem was down).
 pub(crate) fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
     for id in [cached.bark, cached.cut, cached.natural]
         .into_iter()
@@ -228,7 +228,7 @@ pub(crate) fn standing_paint(
     }
 }
 
-/// A replicated solid entity's paint. A felled log promoted to a solid keeps its species'
+/// A replicated solid entity's paint. A down log promoted to a solid keeps its species'
 /// bark token and its log rod's tone and pattern seed (the key `tree_view` draws it by,
 /// `entity << 20`, bark span salt 32 in `tree_draw::felled_stem`), so bucking or limbing it
 /// does not repaint it; a nameless wooden piece keeps the plain bark colour and gains the
@@ -313,7 +313,7 @@ fn token_index(name: &str) -> Option<u16> {
     tokens.get(name).copied()
 }
 
-/// The species whose living wood a solid's material names (a promoted felled log's material
+/// The species whose living wood a solid's material names (a promoted down log's material
 /// is its tree's `species.wood`, `world::solids::ensure_solid`), if any.
 fn species_for_material(material: &str) -> Option<&'static Species> {
     static SPECIES: OnceLock<Vec<Species>> = OnceLock::new();

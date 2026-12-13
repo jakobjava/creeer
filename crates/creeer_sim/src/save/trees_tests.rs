@@ -7,7 +7,7 @@ use crate::trees::{Cut, Part};
 
 const V11: &[u8] = include_bytes!("fixtures/v11_g1_world.bin");
 
-/// The fixtures' scene with a tree cut into, one felled, its part the scene's first body (on its
+/// The fixtures' scene with a tree cut into, one down, its part the scene's first body (on its
 /// hinge, its second node's branches limbed), and a cut across it begun.
 fn trees_scene() -> Save {
     let mut save = scene();
@@ -17,7 +17,7 @@ fn trees_scene() -> Save {
     cut.chop(2.9, 0.0005);
     save.trees = SavedTrees {
         cuts: vec![((1 << 62) | 5, cut.clone())],
-        felled: vec![((1 << 62) | 9, 0.55)],
+        down: vec![((1 << 62) | 9, 0.55)],
         parts: vec![(
             first,
             Part {
@@ -31,8 +31,8 @@ fn trees_scene() -> Save {
         )],
         hinged: vec![first],
         trunks: 0,
-        bucks: vec![(first, cut)],
-        limbing: vec![(first, 3, 1.5e-5)],
+        cut_counters: vec![(first, cut)],
+        node_counters: vec![(first, 3, 1.5e-5)],
         cells: vec![0x1234_5678, 0x2_0000_0005],
         pending: vec![0x77],
         edits: 2,

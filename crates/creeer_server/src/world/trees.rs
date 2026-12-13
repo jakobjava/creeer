@@ -1,5 +1,5 @@
-//! Trees (G1.7, ADR-0031): standing trees are scenery until struck; cuts, felled stumps, and
-//! felled parts live on the server, with nearby trunks laid as fixed physics shapes.
+//! Trees (G1.7, ADR-0031): standing trees are scenery until struck; cuts, down stumps, and
+//! down parts live on the server, with nearby trunks laid as fixed physics shapes.
 
 use super::*;
 use creeer_net::message::TreeCut;
@@ -27,7 +27,7 @@ pub(crate) struct Trees {
     /// Standing trees cut into, by id.
     pub(super) cuts: BTreeMap<u64, Cut>,
     /// Felled trees: the height they were cut at (their stumps stand to it).
-    pub(super) felled: BTreeMap<u64, f64>,
+    pub(super) down: BTreeMap<u64, f64>,
     /// The trees that changed, in order: clients are told from it.
     pub(super) log: Vec<u64>,
     /// Stems still on their hinge (a hinge joint to the world where the cut went over),
@@ -68,9 +68,9 @@ impl ServerWorld {
         self.trees.forest.as_ref()
     }
 
-    /// Tree `id`, if it stands (not felled), and grown.
+    /// Tree `id`, if it stands (not down), and grown.
     pub(super) fn standing(&self, id: u64) -> Option<(Standing, Tree)> {
-        if self.trees.felled.contains_key(&id) {
+        if self.trees.down.contains_key(&id) {
             return None;
         }
         let forest = self.trees.forest.as_ref()?;
@@ -91,7 +91,7 @@ impl ServerWorld {
     }
 
     /// The trunks about the players and every body awake, as boxes in the fixed geometry (the
-    /// felled ones' stumps), in place of the last: of the cells made; those not yet are waiting.
+    /// down ones' stumps), in place of the last: of the cells made; those not yet are waiting.
     pub(super) fn lay_trunks(&mut self) {
         let kept = self.world.statics.len() - self.trees.trunks;
         self.world.statics.truncate(kept);
@@ -128,14 +128,14 @@ impl ServerWorld {
         }
         self.trees.cells.retain(|c, _| used.contains(c));
         self.trees.pending.retain(|c| used.contains(c));
-        let shapes = trunk_shapes(&forest, near.values(), &self.trees.felled);
+        let shapes = trunk_shapes(&forest, near.values(), &self.trees.down);
         self.trees.trunks = shapes.len();
         self.world.statics.extend(shapes);
     }
 
     /// Tree `id`'s cut as clients are told it.
     fn tree_cut(&self, id: u64) -> Option<TreeCut> {
-        if let Some(&z) = self.trees.felled.get(&id) {
+        if let Some(&z) = self.trees.down.get(&id) {
             // The stump is the severed standing solid, notch and all: told with its
             // bytes so the client draws the very faces the blows made.
             let solid = self
@@ -148,7 +148,7 @@ impl ServerWorld {
                 id,
                 z,
                 notches: Vec::new(),
-                felled: true,
+                down: true,
                 solid,
             });
         }
@@ -165,7 +165,7 @@ impl ServerWorld {
             id,
             z: cut.z,
             notches: notches.iter().map(|n| (n.azimuth, n.depth)).collect(),
-            felled: false,
+            down: false,
             solid,
         })
     }
@@ -173,18 +173,18 @@ impl ServerWorld {
 
 /// The trunks of `trees` as round segments on their skeleton centrelines — the trunk the
 /// render draws, within the tolerance stated at `Tree::trunk_collision`: whole where they
-/// stand, to their cut where `felled`.
+/// stand, to their cut where `down`.
 pub fn trunk_shapes<'a>(
     forest: &Forest,
     trees: impl Iterator<Item = &'a Standing>,
-    felled: &BTreeMap<u64, f64>,
+    down: &BTreeMap<u64, f64>,
 ) -> Vec<StaticShape> {
     let mut out = Vec::new();
     for t in trees {
         // The grown tree: its round segments stand on the skeleton centreline the player
         // sees (bow and flare included), not on a straight reference stem (LAWS law 4).
         let stem = forest.grow(t);
-        let up_to = felled.get(&t.id).copied().unwrap_or(stem.height);
+        let up_to = down.get(&t.id).copied().unwrap_or(stem.height);
         out.extend(stem.trunk_collision(t.base, t.turn, up_to));
     }
     out
@@ -211,7 +211,7 @@ impl ServerWorld {
                 // measured from its centreline at that height (bow included).
                 let stem = forest.grow(t);
                 let local = t.turn.conjugate() * (at - t.base);
-                let top = self.trees.felled.get(&t.id).copied().unwrap_or(stem.height);
+                let top = self.trees.down.get(&t.id).copied().unwrap_or(stem.height);
                 let across = (local - stem.centreline_at(local.z)).length();
                 let r = stem.surface_radius(local.z.clamp(0.0, top));
                 if local.z > -radius && local.z < top + radius && across < r + radius {

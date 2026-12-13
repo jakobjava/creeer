@@ -1,6 +1,6 @@
 //! Trees save/restore and legacy-part migration (split from `trees.rs` for
 //! the 400-line rule): what was done to the trees as a save keeps it, and
-//! pre-v24 felled parts migrated to born compound solids at load.
+//! pre-v24 down parts migrated to born compound solids at load.
 
 use super::*;
 use creeer_math::glam::DQuat;
@@ -9,7 +9,7 @@ use creeer_sim::trees::Part;
 
 impl ServerWorld {
     /// What was done to the trees, as a save keeps it. The legacy part/counter fields are
-    /// written empty (byte-compatible; W3-8 deletes them): a felled tree now saves as its
+    /// written empty (byte-compatible; W3-8 deletes them): a down tree now saves as its
     /// born solids (`SOLI`), its node bonds (below), and its stump solid.
     pub(super) fn saved_trees(&self) -> creeer_sim::save::SavedTrees {
         let t = &self.trees;
@@ -38,12 +38,12 @@ impl ServerWorld {
             .collect();
         creeer_sim::save::SavedTrees {
             cuts: t.cuts.iter().map(|(id, c)| (*id, c.clone())).collect(),
-            felled: t.felled.iter().map(|(id, z)| (*id, *z)).collect(),
+            down: t.down.iter().map(|(id, z)| (*id, *z)).collect(),
             parts: Vec::new(),
             hinged: t.hinged.iter().map(|id| id.0).collect(),
             trunks: t.trunks as u64,
-            bucks: Vec::new(),
-            limbing: Vec::new(),
+            cut_counters: Vec::new(),
+            node_counters: Vec::new(),
             cells: t.cells.keys().map(|c| c.key()).collect(),
             pending: t.pending.iter().map(|c| c.key()).collect(),
             edits: t.edits as u64,
@@ -66,7 +66,7 @@ impl ServerWorld {
     pub(super) fn restore_trees(&mut self, saved: creeer_sim::save::SavedTrees) {
         let t = &mut self.trees;
         t.cuts = saved.cuts.into_iter().collect();
-        t.felled = saved.felled.into_iter().collect();
+        t.down = saved.down.into_iter().collect();
         t.hinged = saved.hinged.into_iter().map(EntityId).collect();
         #[allow(clippy::cast_possible_truncation)] // as many as were laid
         let trunks = saved.trunks as usize;
@@ -97,7 +97,7 @@ impl ServerWorld {
             .iter()
             .map(|(id, tree)| (EntityId(*id), *tree))
             .collect();
-        t.log = t.cuts.keys().chain(t.felled.keys()).copied().collect();
+        t.log = t.cuts.keys().chain(t.down.keys()).copied().collect();
         t.pending = saved.pending.into_iter().map(Cell::from_key).collect();
         // (Legacy parts migrate in `migrate_saved_parts`, called by `persist`.)
         #[allow(clippy::cast_possible_truncation)] // as many as there were
@@ -113,7 +113,7 @@ impl ServerWorld {
         }
     }
 
-    /// Migrates pre-v24 felled parts to born compound solids at their saved
+    /// Migrates pre-v24 down parts to born compound solids at their saved
     /// poses (the one migration place): stem span + the part's still-kept
     /// branches (its span and cut list honoured: branches already off in its
     /// day stay off) as one compound body; a hinged part gets its hinge at
@@ -142,7 +142,7 @@ impl ServerWorld {
             let at = origin + turn * shift;
             let stem_id = self.alloc_id();
             self.solids.bodies.insert(stem_id, stem);
-            let down = self.trees.felled.iter().find(|(tid, z)| {
+            let down = self.trees.down.iter().find(|(tid, z)| {
                 (*z - part.from).abs() < 1e-9 && !self.solids.stems.values().any(|v| v == *tid)
             });
             if let Some((tree_id, _)) = down.map(|(tid, z)| (*tid, *z)) {

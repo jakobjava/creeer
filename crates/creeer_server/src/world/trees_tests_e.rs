@@ -3,7 +3,7 @@
 //! rebuilt as one compound body with its bonds.
 
 use super::trees_tests::{axehand, wait};
-use super::trees_tests_d::{fell_by_blows, tree_ledger};
+use super::trees_tests_d::{down_by_blows, tree_ledger};
 use super::*;
 use creeer_math::glam::DVec2;
 use creeer_sim::trees::{Cut, Part};
@@ -22,9 +22,9 @@ fn crown_bodies(w: &ServerWorld) -> usize {
 #[test]
 fn a_loaded_crown_is_one_body_with_its_bonds() {
     let (mut w, ada, t, tree, east) = axehand();
-    fell_by_blows(&mut w, ada, &t, &tree, east);
+    down_by_blows(&mut w, ada, &t, &tree, east);
     let bonds_before = w.solids.bonds.len();
-    assert!(bonds_before > 10, "the crown fell bonded ({bonds_before})");
+    assert!(bonds_before > 10, "the crown down bonded ({bonds_before})");
     assert_eq!(
         crown_bodies(&w),
         1,
@@ -94,8 +94,8 @@ fn hinge_pivots_survive_a_save_round_trip() {
     let solid = super::spawn::standing_stem_solid(&tree, &wood, cut.z, Some(&cut));
     w.solids.standing.insert(t.id, solid);
     let pivot2 = tree.centreline_at(cut.z).truncate();
-    w.fell(t.id, (&t, &tree), &cut, Some((pivot2, DVec2::X)));
-    let stem = w.tree_parts().into_iter().next().expect("the felled stem");
+    w.go_over(t.id, (&t, &tree), &cut, Some((pivot2, DVec2::X)));
+    let stem = w.tree_parts().into_iter().next().expect("the down stem");
     assert!(w.hinged_part(stem), "the stem hangs on its hinge");
     let pivot = w.trees.hinged_pivots[&stem];
     assert!(pivot.0.is_finite(), "the pivot is kept before the save");
@@ -167,7 +167,7 @@ fn a_migrated_part_keeps_only_its_still_kept_branches() {
     )
     .expect("the part span is a body");
     let id = w.add_unlifted(body);
-    w.trees.felled.insert(t.id, part.from);
+    w.trees.down.insert(t.id, part.from);
     w.migrate_saved_parts(vec![(id.0, part.clone())], vec![]);
 
     assert_eq!(

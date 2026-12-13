@@ -1,7 +1,7 @@
 //! The `TREE` section (version 11, G1.7): what was done to the trees (`crate::trees`): cuts into
-//! standing trees, the trees felled and the height they were cut at, the bodies that are felled
+//! standing trees, the trees down and the height they were cut at, the bodies that are down
 //! trees' parts (by their entity ids) and which of them are still on their hinge, how many of
-//! the world's fixed shapes are trunks, and the cuts and limbing in progress on parts. Without it
+//! the world's fixed shapes are trunks, and the cuts and node_counters in progress on parts. Without it
 //! (an earlier version), every tree stands whole.
 
 use super::SaveError;
@@ -13,13 +13,13 @@ use creeer_math::glam::{DQuat, DVec3};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedTrees {
     pub cuts: Vec<(u64, Cut)>,
-    pub felled: Vec<(u64, f64)>,
+    pub down: Vec<(u64, f64)>,
     pub parts: Vec<(u32, Part)>,
     pub hinged: Vec<u32>,
     pub trunks: u64,
-    pub bucks: Vec<(u32, Cut)>,
+    pub cut_counters: Vec<(u32, Cut)>,
     /// A part's node being limbed, and the wood taken out of its branches so far (m³).
-    pub limbing: Vec<(u32, u64, f64)>,
+    pub node_counters: Vec<(u32, u64, f64)>,
     /// The cells whose trees are made (their keys: the trees are made again from them), those
     /// waiting, and how many of the terrain's edits they have seen.
     pub cells: Vec<u64>,
@@ -55,7 +55,7 @@ impl SavedTrees {
     /// Whether there is nothing to keep.
     pub fn is_empty(&self) -> bool {
         self.cuts.is_empty()
-            && self.felled.is_empty()
+            && self.down.is_empty()
             && self.parts.is_empty()
             && self.trunks == 0
             && self.cells.is_empty()
@@ -94,8 +94,8 @@ pub(super) fn trees_bytes(t: &SavedTrees) -> Vec<u8> {
         w.u64(*id);
         put_cut(&mut w, cut);
     }
-    w.varint(t.felled.len() as u64);
-    for (id, z) in &t.felled {
+    w.varint(t.down.len() as u64);
+    for (id, z) in &t.down {
         w.u64(*id);
         w.f64(*z);
     }
@@ -114,13 +114,13 @@ pub(super) fn trees_bytes(t: &SavedTrees) -> Vec<u8> {
         w.u32(*id);
     }
     w.u64(t.trunks);
-    w.varint(t.bucks.len() as u64);
-    for (id, cut) in &t.bucks {
+    w.varint(t.cut_counters.len() as u64);
+    for (id, cut) in &t.cut_counters {
         w.u32(*id);
         put_cut(&mut w, cut);
     }
-    w.varint(t.limbing.len() as u64);
-    for (id, node, volume) in &t.limbing {
+    w.varint(t.node_counters.len() as u64);
+    for (id, node, volume) in &t.node_counters {
         w.u32(*id);
         w.u64(*node);
         w.f64(*volume);
@@ -197,7 +197,7 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
     let cuts = (0..r.count(9)?)
         .map(|_| Ok((r.u64()?, get_cut(&mut r)?)))
         .collect::<Result<_, DecodeError>>()?;
-    let felled = (0..r.count(16)?)
+    let down = (0..r.count(16)?)
         .map(|_| Ok((r.u64()?, r.finite()?)))
         .collect::<Result<_, DecodeError>>()?;
     let parts = (0..r.count(38)?)
@@ -220,10 +220,10 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
         .map(|_| r.u32())
         .collect::<Result<_, _>>()?;
     let trunks = r.u64()?;
-    let bucks = (0..r.count(13)?)
+    let cut_counters = (0..r.count(13)?)
         .map(|_| Ok((r.u32()?, get_cut(&mut r)?)))
         .collect::<Result<_, DecodeError>>()?;
-    let limbing = (0..r.count(20)?)
+    let node_counters = (0..r.count(20)?)
         .map(|_| Ok((r.u32()?, r.u64()?, r.finite()?)))
         .collect::<Result<_, DecodeError>>()?;
     let cells = (0..r.count(8)?)
@@ -318,12 +318,12 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
     r.end()?;
     Ok(SavedTrees {
         cuts,
-        felled,
+        down,
         parts,
         hinged,
         trunks,
-        bucks,
-        limbing,
+        cut_counters,
+        node_counters,
         cells,
         pending,
         edits,

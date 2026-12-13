@@ -170,7 +170,7 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     }
     let before = tree_ledger(&w, t.id);
     let bonds_before = w.solids.bonds.len();
-    assert!(bonds_before > 0, "the crown fell with its branches bonded");
+    assert!(bonds_before > 0, "the crown down with its branches bonded");
 
     // Cut one branch off where it stands: the lowest reachable mid point (30–80% of
     // arc) of any bonded branch, re-aimed each blow from its current pose. Success is

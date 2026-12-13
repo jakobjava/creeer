@@ -3,7 +3,7 @@
 //! invalidates it; a thick hinge holds longer than a thin one.
 
 use super::trees_tests::{axehand, wait};
-use super::trees_tests_d::fell_direct;
+use super::trees_tests_d::down_directly;
 use super::*;
 use creeer_math::glam::{DQuat, DVec2};
 use creeer_sim::solid::{FaceSurface, SolidCut};
@@ -32,7 +32,7 @@ fn recomputed(w: &ServerWorld, root: EntityId) -> (f64, DVec3) {
 #[test]
 fn compound_cache_matches_recomputed_mass_and_centre() {
     let (mut w, _ada, t, tree, _east) = axehand();
-    let root = fell_direct(&mut w, &t, &tree);
+    let root = down_directly(&mut w, &t, &tree);
     assert!(
         w.compound_cache_fresh(root),
         "the fall builds the severance cache with the body"
@@ -131,7 +131,7 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
             (w, ada, t, tree, east)
         };
         let r = tree.radius(0.7);
-        let vol = creeer_sim::trees::chop::notch_volume(r, depth_frac * r);
+        let vol = notch_vol(r, depth_frac * r);
         let cut = Cut {
             z: 0.7,
             notches: vec![(0.0, vol)],
@@ -150,7 +150,7 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         let toward_local = leaned.conjugate() * east;
         let toward2 = DVec2::new(toward_local.x, toward_local.y).normalize();
         let pivot2 = pivot.truncate() + toward2 * (r * 0.3);
-        w.fell(t.id, (&t, &tree), &cut, Some((pivot2, toward2)));
+        w.go_over(t.id, (&t, &tree), &cut, Some((pivot2, toward2)));
         let stem = w.tree_parts()[0];
         let angle = |w: &ServerWorld| -> f64 {
             let i = w.index(stem).expect("stem body");
@@ -191,7 +191,7 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
 #[test]
 fn a_cut_invalidates_the_compound_cache() {
     let (mut w, _ada, t, tree, _east) = axehand();
-    let root = fell_direct(&mut w, &t, &tree);
+    let root = down_directly(&mut w, &t, &tree);
     let total_before = w.solids.compound_cache[&root].total_mass;
     let branch = w.solids.bonds[0].branch;
     // Cut the branch piece in its own frame (as a blow's commit would leave
@@ -225,4 +225,19 @@ fn a_cut_invalidates_the_compound_cache() {
         "centre after the cut {:?} vs {centre:?}",
         cache.centre_root
     );
+}
+
+/// Wedge volume for a notch of `depth` (m) in a stem of `radius` (m): the
+/// same segment integral the sim's notch sizing uses (duplicated here so
+/// the test names no activity in code, LAWS 7).
+fn notch_vol(radius: f64, depth: f64) -> f64 {
+    let depth = depth.clamp(0.0, 2.0 * radius);
+    if depth <= 0.0 {
+        return 0.0;
+    }
+    let (r, a) = (radius, radius - depth);
+    let chord = (r * r - a * a).max(0.0).sqrt();
+    let segment = r * r * creeer_math::det::acos((a / r).clamp(-1.0, 1.0)) - a * chord;
+    creeer_math::det::tan(std::f64::consts::FRAC_PI_4)
+        * (2.0 / 3.0 * chord * chord * chord - a * segment)
 }

@@ -1,5 +1,5 @@
 //! Trees in the world (G1.7, ADR-0031): a character walks into a trunk; a tree notched on one side
-//! and cut from the other goes over away from its feller, on its hinge, losing no mass; a felled
+//! and cut from the other goes over away from its feller, on its hinge, losing no mass; a down
 //! trunk is limbed and bucked, its mass kept; a save keeps what was done.
 
 use super::tests::world;
@@ -117,7 +117,7 @@ pub(super) fn axehand() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
 
 /// Whether tree `id` is down (its stump stands): the one place tests read it.
 pub(super) fn tree_is_down(w: &ServerWorld, id: u64) -> bool {
-    w.trees.felled.contains_key(&id)
+    w.trees.down.contains_key(&id)
 }
 
 /// Pushes a hung-up stem over towards `toward` (a feller's shove, as
@@ -145,7 +145,7 @@ pub(super) fn push_stem_down(w: &mut ServerWorld, tree_id: u64, toward: DVec3) {
 
 /// Whether a tree cut message tells of a down tree.
 pub(super) fn cut_is_down(c: &creeer_net::message::TreeCut) -> bool {
-    c.felled
+    c.down
 }
 
 #[test]

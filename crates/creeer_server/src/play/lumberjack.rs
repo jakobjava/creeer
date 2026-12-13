@@ -81,10 +81,10 @@ pub fn lumberjack(tick: u32, play: &Play) -> Vec<Act> {
                 act.commands.push(Command::HandTool { tool: 2 });
                 return act;
             }
-            if !w.felled(t.id) {
+            if !w.down(t.id) {
                 return felling(play, k, t, me, mine);
             }
-            // The felled part nearest it (its own tree's trunk or another's, whichever it
+            // The down part nearest it (its own tree's trunk or another's, whichever it
             // stands by: the k-th part by creation is across the clearing as often as not,
             // behind standing trunks it cannot walk through).
             let part = parts
@@ -127,7 +127,7 @@ fn felling(play: &Play, k: usize, t: &Standing, me: DVec3, mine: bool) -> Act {
     act
 }
 
-/// To the felled trunk `id`, and a blow on its middle every cycle.
+/// To the down trunk `id`, and a blow on its middle every cycle.
 fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, mine: bool) -> Act {
     // The trunk's pith points nearest the player first: walking to mid-span ends
     // against the trunk's side metres short (the prediction walks through where
@@ -190,12 +190,12 @@ mod tests {
     use crate::play::scenes::{scene, terrain};
 
     /// The stems of `trees` player `k` draws now (m): each standing tree's up to its cut if
-    /// felled, and the felled parts in view.
+    /// down, and the down parts in view.
     fn drawn_stems(play: &Play, k: usize, trees: &[Standing]) -> f64 {
         let c = play.client(k);
         let forest = play.server.world.forest().expect("a forest");
         let standing: f64 = (trees.iter())
-            .map(|t| match c.trees.get(&t.id).filter(|cut| cut.felled) {
+            .map(|t| match c.trees.get(&t.id).filter(|cut| cut.down) {
                 Some(cut) => cut.z,
                 None => forest.grow(t).height,
             })
@@ -247,7 +247,7 @@ mod tests {
                     "tick {t}: player {k} draws {drawn:.2} m of the stems' {whole:.2} m"
                 );
             }
-            // Aimed at along every felled part, twice: the second builds no shape (2026-10-28:
+            // Aimed at along every down part, twice: the second builds no shape (2026-10-28:
             // every part's hull was built at every aim, 0.7 ms each, twice a frame).
             if t % 60 == 0 {
                 let c = play.client(0);
@@ -281,9 +281,9 @@ mod tests {
             fell += blows.len();
         }
         let w = &play.server.world;
-        let felled = chosen.iter().filter(|t| w.felled(t.id)).count();
-        println!("{asked} asked, {fell} blows, {on_trunks} on trunks; {felled} felled");
-        assert_eq!(felled, 4, "every tree went over");
+        let down = chosen.iter().filter(|t| w.down(t.id)).count();
+        println!("{asked} asked, {fell} blows, {on_trunks} on trunks; {down} down");
+        assert_eq!(down, 4, "every tree went over");
         assert!(on_trunks >= 4, "blows on the trunks where they lie");
     }
 }
@@ -293,7 +293,7 @@ mod probe {
     use crate::play::scenes::{scene, terrain};
 
     #[test]
-    #[ignore = "slow: prints whether the felled parts come to rest"]
+    #[ignore = "slow: prints whether the down parts come to rest"]
     fn felled_parts_rest() {
         let s = scene("lumberjack").unwrap();
         let mut play = crate::play::Play::new((s.build)(terrain()), s.name, s.players, &terrain());

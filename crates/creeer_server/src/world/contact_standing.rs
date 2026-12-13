@@ -227,9 +227,9 @@ impl ServerWorld {
                         .normalize_or(w2);
                     (p3.truncate(), w3)
                 });
-                // The played solid goes to `fell` itself: it severs it into stump and
+                // The played solid goes to `down` itself: it severs it into stump and
                 // butt, notch faces and all (no rebuild from the summary).
-                self.fell(tree, (&standing, &grown), &cut_snap, hinge);
+                self.go_over(tree, (&standing, &grown), &cut_snap, hinge);
                 self.note(by, "it goes over".into());
             }
         }
