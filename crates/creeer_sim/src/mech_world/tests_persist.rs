@@ -5,9 +5,7 @@ fn ctx(dt: f64) -> StepContext {
     StepContext {
         dt,
         gravity: DVec3::new(0.0, -9.806_65, 0.0),
-        wind: DVec3::ZERO,
-        air_density: 1.225,
-        sea_radius: 0.0,
+        rotor_flow: Vec::new(),
         cranks: Vec::new(),
         bodies: Vec::new(),
     }

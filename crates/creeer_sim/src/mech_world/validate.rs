@@ -5,7 +5,7 @@
 //! also arrive from a crafted save, so restore sanitises through the same checks and drops
 //! what fails, rather than refusing the whole load.
 
-use super::types::{BeltLink, MechKind, MechPart};
+use super::types::{BeltLink, MechKind, MechPart, RotorGeom};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
@@ -47,22 +47,43 @@ pub(super) fn validated_kind(kind: MechKind) -> Option<MechKind> {
             length,
             chord,
             pitch,
+            rotor,
         } => {
             if !(1..=64).contains(&count) || !pitch.is_finite() {
                 return None;
             }
             // Pitch is an angle: keep its equivalent in (−π, π].
-            let pitch = pitch.rem_euclid(TAU);
-            let pitch = if pitch > std::f64::consts::PI {
-                pitch - TAU
-            } else {
-                pitch
+            let norm = |a: f64| {
+                let a = a.rem_euclid(TAU);
+                if a > std::f64::consts::PI { a - TAU } else { a }
+            };
+            // Pocket geometry: 1–64 pockets (a rim more crowded than that is
+            // a fairy tale), 1 litre to 2 m³ a pocket, and a spill arc of at
+            // most a quarter turn — an arc past that empties nothing sanely.
+            let rotor = match rotor {
+                RotorGeom::Sail => RotorGeom::Sail,
+                RotorGeom::Float => RotorGeom::Float,
+                RotorGeom::Pocket {
+                    pockets,
+                    pocket_volume,
+                    spill_angle,
+                } => {
+                    if !(1..=64).contains(&pockets) || !spill_angle.is_finite() {
+                        return None;
+                    }
+                    RotorGeom::Pocket {
+                        pockets,
+                        pocket_volume: in_range(pocket_volume, 0.001, 2.0)?,
+                        spill_angle: in_range(norm(spill_angle), 0.01, std::f64::consts::PI / 2.0)?,
+                    }
+                }
             };
             MechKind::Blades {
                 count,
                 length: in_range(length, 0.05, 5.0)?,
                 chord: in_range(chord, 0.01, 2.0)?,
-                pitch,
+                pitch: norm(pitch),
+                rotor,
             }
         }
         MechKind::Winch { radius, max_rope } => MechKind::Winch {

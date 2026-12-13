@@ -7,19 +7,28 @@ fn wind_blades_spin_up_self_limit_and_push_host_structure() {
     let mut mw = MechWorld::new();
     let host = MountHost::Entity(42, 0);
     let axle = mw.mount_axle(host, DVec3::new(0.0, 3.0, 0.0), DVec3::X, 0.06, 0.8);
-    mw.attach_to_axle(
-        axle,
-        MechKind::Blades {
-            count: 4,
-            length: 1.6,
-            chord: 0.32,
-            pitch: 0.35,
-        },
-        0.3,
-    )
-    .unwrap();
+    let rotor = mw
+        .attach_to_axle(
+            axle,
+            MechKind::Blades {
+                count: 4,
+                length: 1.6,
+                chord: 0.32,
+                pitch: 0.35,
+                rotor: RotorGeom::Sail,
+            },
+            0.3,
+        )
+        .unwrap();
     let mut c = ctx(1.0 / 60.0);
-    c.wind = DVec3::new(8.0, 0.0, 0.0);
+    c.rotor_flow.push(RotorFlow {
+        part: rotor,
+        velocity: DVec3::new(8.0, 0.0, 0.0),
+        density: 1.225,
+        discharge: 0.0,
+        head: 0.0,
+        immersion: 0.0,
+    });
     let mut saw_thrust = false;
     for _ in 0..300 {
         let out = mw.step(&c, |_, _| Some(HostPose::default()));

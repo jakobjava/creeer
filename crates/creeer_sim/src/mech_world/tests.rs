@@ -5,9 +5,7 @@ pub(super) fn ctx(dt: f64) -> StepContext {
     StepContext {
         dt,
         gravity: DVec3::new(0.0, -9.806_65, 0.0),
-        wind: DVec3::ZERO,
-        air_density: 1.225,
-        sea_radius: 0.0,
+        rotor_flow: Vec::new(),
         cranks: Vec::new(),
         bodies: Vec::new(),
     }
@@ -281,12 +279,14 @@ fn degenerate_mech_specs_are_refused() {
             length: 1.0,
             chord: 0.3,
             pitch: 0.3,
+            rotor: RotorGeom::Sail,
         },
         MechKind::Blades {
             count: 4,
             length: -1.0,
             chord: 0.3,
             pitch: 0.3,
+            rotor: RotorGeom::Sail,
         },
         MechKind::Winch {
             radius: 0.1,

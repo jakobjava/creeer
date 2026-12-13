@@ -27,13 +27,17 @@ pub enum MechKind {
     Pulley { radius: f64 },
     /// Hand crank mounted on a shaft: lever `arm_radius` (m).
     Crank { arm_radius: f64 },
-    /// Radial wind / water blades on a shaft hub (`count` blades, `length` & `chord` in m,
-    /// blade `pitch` angle in rad).
+    /// Radial rotor on a shaft hub: `count` vanes of `length` (m, hub to tip) and
+    /// `chord` (m; sail width, or the wheel's axial width for a pocket wheel) at
+    /// `pitch` (rad). `rotor` says what the vanes are: cloth sails and flat
+    /// floats take their torque from the sampled flow's push on the vanes,
+    /// pockets from the weight of the water they retain (see [`RotorGeom`]).
     Blades {
         count: u8,
         length: f64,
         chord: f64,
         pitch: f64,
+        rotor: RotorGeom,
     },
     /// Winch drum mounted on a shaft: drum `radius` and total `max_rope` length (m).
     Winch { radius: f64, max_rope: f64 },
@@ -47,6 +51,29 @@ pub enum MechKind {
     /// material the tooth set removes: for steel circular blades it runs about 2.2–3.2 mm on a
     /// 254 mm table-saw blade (plate ~2.2 mm, tooth set ~1.4x), up to ~6 mm on large mill blades.
     Saw { radius: f64, kerf: f64 },
+}
+
+/// What a [`MechKind::Blades`] rotor's vanes are, built geometry only (the flow
+/// it works in arrives per tick as a [`RotorFlow`] sample).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RotorGeom {
+    /// Cloth sails: pitched flat vanes in an axial stream (wind), torque by the
+    /// blade-element law on the sampled flow.
+    Sail,
+    /// Flat radial floats: paddles dipped in a stream flowing across the wheel
+    /// (an undershot wheel), driven by drag on the immersed paddles.
+    Float,
+    /// Pockets around the rim (an overshot wheel): each pocket retains the
+    /// water delivered to it at the top of its fall and discharges it near the
+    /// bottom, so the torque is the retained water's weight on its horizontal
+    /// arm. `pockets` is the count around the rim, `pocket_volume` one pocket's
+    /// capacity (m³), and `spill_angle` (rad) the arc over which a pocket
+    /// empties as its lip reaches the tailwater.
+    Pocket {
+        pockets: u16,
+        pocket_volume: f64,
+        spill_angle: f64,
+    },
 }
 
 impl MechKind {
@@ -72,11 +99,18 @@ impl MechKind {
                 count,
                 length,
                 chord,
+                rotor,
                 ..
             } => {
-                // Each sail arm + cloth: ~1.8 kg/m² of blade area + spar.
+                // Each sail arm + cloth: ~1.8 kg/m² of blade area + spar. A
+                // pocket wheel's rim and pocket floors weigh about the same per
+                // vane, so the pocket count takes the vane count's place.
+                let vanes = match rotor {
+                    RotorGeom::Pocket { pockets, .. } => f64::from(pockets.max(1)),
+                    _ => f64::from(count.max(1)),
+                };
                 let each = length * chord * 3.0 + length * 0.6;
-                (f64::from(count.max(1)) * each * length * length / 3.0).max(0.1)
+                (vanes * each * length * length / 3.0).max(0.1)
             }
             Self::Winch { radius, .. } => {
                 let mass = PI * radius * radius * 0.28 * 700.0;
@@ -221,6 +255,32 @@ pub struct BodyProbe {
     pub is_timber: bool,
 }
 
+/// The flow sampled at one rotor for one tick: what is actually moving past
+/// the vanes, measured by the provider (the server: sky wind in air, still
+/// water in the sea, a flume link's discharge and fall, a surveyed channel).
+/// A rotor with no sample is in still fluid and takes no torque — the sea's
+/// radius never decides anything here.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RotorFlow {
+    /// The `Blades` part this sample belongs to.
+    pub part: MechId,
+    /// Fluid velocity at the rotor (m/s, world frame): wind for sails, the
+    /// stream for floats. Pocket wheels are gravity-driven and ignore it.
+    pub velocity: DVec3,
+    /// Fluid density (kg/m³): air ≈1.225, water ≈1000.
+    pub density: f64,
+    /// Discharge delivered to the rotor (m³/s; pocket wheels): the water
+    /// falling through the pockets each second. Zero for wind and still water.
+    pub discharge: f64,
+    /// Available fall (m; pocket wheels): headrace surface over tailwater
+    /// surface. A captured kilogramme can gain at most this drop of work.
+    pub head: f64,
+    /// Fluid depth at the wheel (m above the wheel's lowest point): the stream
+    /// depth soaking float paddles, the tailwater depth a pocket wheel
+    /// discharges into. Zero in air.
+    pub immersion: f64,
+}
+
 /// Context passed into [`super::MechWorld::step`] each tick.
 #[derive(Clone, Debug, Default)]
 pub struct StepContext {
@@ -228,12 +288,8 @@ pub struct StepContext {
     pub dt: f64,
     /// Local gravity vector (m/s², pointing down).
     pub gravity: DVec3,
-    /// Ambient wind velocity in world frame (m/s).
-    pub wind: DVec3,
-    /// Ambient air density (kg/m³; ~1.225 at sea level).
-    pub air_density: f64,
-    /// Ocean surface radius (0 if no ocean, for water-wheel immersion).
-    pub sea_radius: f64,
+    /// Per-rotor flow samples (one per driven rotor the provider reached).
+    pub rotor_flow: Vec<RotorFlow>,
     /// Active player hand-cranking requests: `(crank_part_id, direction ∈ {-1.0, +1.0})`.
     pub cranks: Vec<(MechId, f64)>,
     /// Nearby loose rigid bodies (for winch ropes, cam strikes, and saw cutting).
