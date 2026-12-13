@@ -31,6 +31,7 @@ mod topology_edges;
 mod types;
 mod validate;
 mod work;
+mod work_cam;
 
 pub use rotor::{float_wheel_torque, flume_flow_sample, pocket_wheel_torque};
 pub use solver::MechWorld;
@@ -40,6 +41,6 @@ pub use types::{
     belt_loop_length,
 };
 pub use work::{
-    CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, cam_phase, crank_torque,
-    winch_rope_force,
+    CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, crank_torque, winch_rope_force,
 };
+pub use work_cam::cam_phase;

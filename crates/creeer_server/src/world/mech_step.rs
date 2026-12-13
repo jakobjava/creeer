@@ -24,7 +24,39 @@ use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_sim::mech_world::{BodyProbe, HostPose, MechKind, MountHost, StepContext};
 
+/// The joint of a structure nearest `point` (by squared distance; 0 if empty).
+pub(super) fn nearest_joint(positions: &[DVec3], point: DVec3) -> usize {
+    positions
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            (**a - point)
+                .length_squared()
+                .total_cmp(&(**b - point).length_squared())
+        })
+        .map_or(0, |(n, _)| n)
+}
+
 impl ServerWorld {
+    /// The `(node, position)` of the joint of body `body` a winch rope ties
+    /// to: the joint nearest the drum (audit m4). The wire hook command
+    /// carries the load entity only, no aim point, so the rope ties to the
+    /// joint it can actually reach and hoist by — never blindly joint 0.
+    pub(super) fn mech_hook_target(&self, winch: u32, body: usize) -> (u32, DVec3) {
+        let s = &self.world.bodies[body].structure;
+        let drum = self
+            .mech
+            .world
+            .part(winch)
+            .map(|p| p.world_pos)
+            .unwrap_or(s.position[0]);
+        let node = nearest_joint(&s.position, drum);
+        (
+            u32::try_from(node).unwrap_or(u32::MAX),
+            s.position[node.min(s.position.len() - 1)],
+        )
+    }
+
     /// Refreshes mech part world poses from the bodies as they are now, for
     /// command-time checks (belt parallelism/length, crank reach, winch distance):
     /// poses otherwise only move at the mech step, so a same-tick mount on a turned
@@ -110,15 +142,14 @@ impl ServerWorld {
         // Probes answer per joint (audit m4): one probe for the joint a winch
         // actually hooked, plus the node-0 probe a cam/saw target search
         // uses. A body can carry both (hooked far joint near a cam).
-        let hooked_nodes: std::collections::HashMap<u32, Vec<u32>> = self
-            .mech
-            .world
-            .parts()
-            .filter_map(|p| p.hooked)
-            .fold(std::collections::HashMap::new(), |mut m, (e, n)| {
-                m.entry(e).or_default().push(n);
-                m
-            });
+        let hooked_nodes: std::collections::HashMap<u32, Vec<u32>> =
+            self.mech.world.parts().filter_map(|p| p.hooked).fold(
+                std::collections::HashMap::new(),
+                |mut m, (e, n)| {
+                    m.entry(e).or_default().push(n);
+                    m
+                },
+            );
         let mut bodies: Vec<BodyProbe> = Vec::new();
         for (i, b) in self.world.bodies.iter().enumerate() {
             if self.players[i].is_some() || b.structure.position.is_empty() {
@@ -174,9 +205,11 @@ impl ServerWorld {
             .world
             .parts()
             .map(|p| {
-                let grav = self.world.planet.as_ref().map_or(gravity, |pl| {
-                    pl.acceleration(p.world_pos)
-                });
+                let grav = self
+                    .world
+                    .planet
+                    .as_ref()
+                    .map_or(gravity, |pl| pl.acceleration(p.world_pos));
                 (p.id, grav)
             })
             .collect();

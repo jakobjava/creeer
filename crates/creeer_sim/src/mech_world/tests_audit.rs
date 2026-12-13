@@ -1,7 +1,7 @@
 //! Audit-mech findings (docs/audits/audit-mech.md): M1 cam energy, M2 mixed-island
 //! parking, m1 rigid-rotation rebuilds, m3 duplicate gear mesh.
 use super::tests::ctx;
-use super::work::cam_step;
+use super::work_cam::cam_step;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use std::cell::Cell;
@@ -19,7 +19,13 @@ fn pose_at(origin: DVec3) -> HostPose {
 /// One cam axle with a hand crank (lift 0.35 m, hammer 12 kg, arm 0.7 m: the
 /// audit's M1 numbers, `m·g·h` ≈ 41.2 J).
 fn cam_rig(mw: &mut MechWorld) -> (MechId, MechId, MechId) {
-    let axle = mw.mount_axle(MountHost::World, DVec3::new(0.0, 1.0, 0.0), DVec3::Z, 0.05, 0.6);
+    let axle = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(0.0, 1.0, 0.0),
+        DVec3::Z,
+        0.05,
+        0.6,
+    );
     let cam = mw
         .attach_to_axle(
             axle,
@@ -85,7 +91,8 @@ fn crank_rocking_across_cam_drop_creates_no_energy() {
         }
     }
     assert!(crossings >= 20, "rocking completed {crossings} crossings");
-    let ke_final = 0.5 * inertia * mw.part(axle).unwrap().speed.powi(2);
+    let omega = mw.part(axle).unwrap().speed;
+    let ke_final = 0.5 * inertia * omega * omega;
     assert!(
         strike_total <= work_in - ke_final + 1e-6 * strike_total,
         "M1: rocking minted energy: strikes {strike_total:.2} J > shaft work in {:.2} J \
@@ -222,7 +229,11 @@ fn belt_does_not_drive_parked_axle_in_mixed_island() {
         let out = mw.step(&c, poses_parked);
         reactions77 += out.reactions.iter().filter(|r| r.entity == 77).count();
     }
-    assert_eq!(mw.part(a1).unwrap().speed.to_bits(), s1, "world axle frozen too");
+    assert_eq!(
+        mw.part(a1).unwrap().speed.to_bits(),
+        s1,
+        "world axle frozen too"
+    );
     assert_eq!(mw.part(a1).unwrap().angle.to_bits(), ang1);
     assert_eq!(
         mw.part(a2).unwrap().speed.to_bits(),
@@ -257,10 +268,7 @@ fn rigidly_rotating_island_is_not_stale() {
     let poses = |e: u32, _n: u32| {
         (e == 77).then(|| HostPose {
             position: DVec3::ZERO,
-            orientation: DQuat::from_axis_angle(
-                DVec3::Y,
-                (0.2 * tick.get() as f64).to_radians(),
-            ),
+            orientation: DQuat::from_axis_angle(DVec3::Y, (0.2 * tick.get() as f64).to_radians()),
             velocity: DVec3::ZERO,
             angular_velocity: DVec3::ZERO,
         })

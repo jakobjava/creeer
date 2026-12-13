@@ -12,7 +12,13 @@ use std::time::Instant;
 #[test]
 fn winch_hook_uses_hooked_joint_not_node0() {
     let mut mw = MechWorld::new();
-    let axle = mw.mount_axle(MountHost::World, DVec3::new(0.0, 2.0, 0.0), DVec3::Z, 0.04, 0.6);
+    let axle = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(0.0, 2.0, 0.0),
+        DVec3::Z,
+        0.04,
+        0.6,
+    );
     let winch = mw
         .attach_to_axle(
             axle,
@@ -111,9 +117,9 @@ fn distant_machine_uses_local_gravity() {
     ];
     // Bodies under both anvils (generous radius: the strike is emitted either
     // way; the direction is what is pinned).
-    for (i, x) in [0.0f64, 10.0].into_iter().enumerate() {
+    for (entity, x) in [(90u32, 0.0f64), (91, 10.0)] {
         c.bodies.push(BodyProbe {
-            entity: 90 + i as u32,
+            entity,
             node: 0,
             position: DVec3::new(x, 0.3, 0.0),
             velocity: DVec3::ZERO,
@@ -223,7 +229,9 @@ fn large_island_rebuild_stays_in_tick_budget() {
         );
     }
     let best_a = samples.iter().copied().reduce(f64::min).unwrap();
-    eprintln!("M3 (a) unrelated-mount step ms over 200-axle island: {samples:?} builds-delta≤1 each");
+    eprintln!(
+        "M3 (a) unrelated-mount step ms over 200-axle island: {samples:?} builds-delta≤1 each"
+    );
     assert!(
         best_a < 5.0,
         "M3 (a): unrelated mount step took {best_a:.2} ms (samples {samples:?}), budget 5 ms"
@@ -249,7 +257,9 @@ fn large_island_rebuild_stays_in_tick_budget() {
     let t100 = flip_ms(100);
     let t200 = flip_ms(200);
     let ratio = t200 / t100;
-    eprintln!("M3 (b) grip-flip step: 100 axles {t100:.3} ms, 200 axles {t200:.3} ms, ratio {ratio:.2}");
+    eprintln!(
+        "M3 (b) grip-flip step: 100 axles {t100:.3} ms, 200 axles {t200:.3} ms, ratio {ratio:.2}"
+    );
     assert!(
         ratio < 8.0,
         "M3 (b): step(200)/step(100) = {ratio:.2} reaches the cubic prediction 8"

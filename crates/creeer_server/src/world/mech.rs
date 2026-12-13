@@ -211,32 +211,8 @@ impl ServerWorld {
                         if self.players[i].is_some() {
                             return Err("a rope cannot hook a person".into());
                         }
-                        // The wire carries the load entity only (no aim point), so
-                        // the rope ties to the load joint nearest the drum — the
-                        // joint this rope can actually reach and hoist by (audit
-                        // m4), never blindly joint 0 of a multi-joint frame.
-                        let drum = self
-                            .mech
-                            .world
-                            .part(*winch)
-                            .map(|p| p.world_pos)
-                            .unwrap_or(self.world.bodies[i].structure.position[0]);
-                        let s = &self.world.bodies[i].structure;
-                        let node = s
-                            .position
-                            .iter()
-                            .enumerate()
-                            .min_by(|(_, a), (_, b)| {
-                                (**a - drum)
-                                    .length_squared()
-                                    .total_cmp(&(**b - drum).length_squared())
-                            })
-                            .map_or(0, |(n, _)| n);
-                        Some((
-                            id.0,
-                            u32::try_from(node).unwrap_or(u32::MAX),
-                            s.position[node.min(s.position.len() - 1)],
-                        ))
+                        let (node, pos) = self.mech_hook_target(*winch, i);
+                        Some((id.0, node, pos))
                     }
                     None => None,
                 };

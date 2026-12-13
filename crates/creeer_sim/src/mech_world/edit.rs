@@ -147,7 +147,7 @@ impl MechWorld {
                 else {
                     return false;
                 };
-                if to == 0 || !(ro > 0.0) {
+                if to == 0 || !ro.is_finite() || ro <= 0.0 {
                     return false;
                 }
                 let dot = axis.dot(other.world_axis);
@@ -164,9 +164,7 @@ impl MechWorld {
                 let Some(other_axle) = other.axle else {
                     continue;
                 };
-                if other_axle == axle_id
-                    || !meshes(cand_pos, parent.world_axis, radius, other)
-                {
+                if other_axle == axle_id || !meshes(cand_pos, parent.world_axis, radius, other) {
                     continue;
                 }
                 // Candidate meshes with `other_axle`; refused if this axle

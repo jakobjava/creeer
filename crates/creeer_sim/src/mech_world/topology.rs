@@ -82,8 +82,7 @@ pub(super) struct Island {
 /// Whether any member axle's pose has drifted from the island's rebuild stamp by more
 /// than the mesh tolerances care about (1 mm, or an axis turned by ~0.08°).
 pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -> bool {
-    let Some((&anchor, &(anchor_built, anchor_axis_built))) = island.stamp.first_key_value()
-    else {
+    let Some((&anchor, &(anchor_built, anchor_axis_built))) = island.stamp.first_key_value() else {
         return false;
     };
     let Some(anchor_part) = parts.get(&anchor) else {
