@@ -1,4 +1,4 @@
-# ADR-00XX: Generic rooted solids and one contact/fracture chain (audit groups A+B)
+# ADR-0071: Generic rooted solids and one contact/fracture chain (audit groups A+B)
 
 - **Status:** Proposed (design only, 2026-12-13; no code in this change).
   Builds the plan for `docs/audits/audit-special-cases.md` (branch
