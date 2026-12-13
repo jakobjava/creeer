@@ -3,6 +3,7 @@
 //! velocity.
 
 use crate::planet_gravity;
+use crate::sea::{Floater, push as sea_push};
 use crate::surroundings::Surroundings;
 use creeer_materials::species::SpeciesTable;
 use creeer_math::glam::DVec3;
@@ -81,5 +82,51 @@ fn the_home_planets_air_and_sea_act_on_its_bodies() {
         "the box falls at {} m/s, terminal {}",
         falling.0,
         falling.1
+    );
+}
+
+/// m9: a box sunk 1 m under the sea moving at 2 m/s along the surface: on the server
+/// (Surroundings) path its total drag is the floater's water drag alone — no air-density
+/// aero frame booked on top of it.
+#[test]
+fn a_submerged_shape_gets_no_air_drag_on_the_server_path() {
+    let (terrain, mut around) = home();
+    let planet = terrain.planet();
+    let deep = creeer_terrain::elevation::fibonacci_sphere(4000)
+        .find(|&d| terrain.surface_height(d) < -200.0)
+        .expect("an ocean");
+    let level = planet.datum.radius(deep);
+    let side = deep.any_orthonormal_vector();
+    let half = DVec3::new(0.6, 0.25, 0.6);
+    let sunken = |world: &mut World| {
+        let mut body = Body::rigid(Shape::Box { half }, 300.0, deep * (level - 1.0), DT);
+        body.structure.orientation[0] = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Y, deep);
+        body.structure.velocity[0] = side * 2.0;
+        world.add(body)
+    };
+
+    let mut world = World::new(DT);
+    world.planet = Some(planet_gravity(planet));
+    let index = sunken(&mut world);
+    around.push(&mut world);
+    let total = around.pressed_at(index).dot(side);
+
+    // The floater alone, on an identical world.
+    let mut reference_world = World::new(DT);
+    reference_world.planet = Some(planet_gravity(planet));
+    sunken(&mut reference_world);
+    let sea = around.sea.expect("home has a sea");
+    let mut floater = Floater::new(0, 0, Shape::Box { half }, 1.0);
+    sea_push(
+        &sea,
+        &mut reference_world,
+        std::slice::from_mut(&mut floater),
+    );
+    let floater_drag = reference_world.bodies[0].structure.load[0].dot(side);
+
+    assert!(floater_drag < -1.0, "floater drag {floater_drag} N");
+    assert!(
+        (total - floater_drag).abs() <= 1e-6 * floater_drag.abs(),
+        "total drag {total} N against floater alone {floater_drag} N"
     );
 }

@@ -270,3 +270,27 @@ fn a_holed_hull_floods_and_sinks() {
     assert!(floating > 0.3, "it floated high first: {floating}");
     assert!(y < -2.0, "it sank: {y} m, {} m³ inside", flood.water);
 }
+
+/// m6 (water): the sea's medium carries water's own cp (4186 J/kg·K), not air's baked-in
+/// γ=1.4 value (≈19,700 J/kg·K at this sound speed): a 1 m sphere at 2 m/s in it takes
+/// Whitaker-correlation heat within a factor of two of the hand calculation
+/// (Re ≈ 1.68×10⁶, Nu ≈ 1.2×10³, k = μ·cp/Pr ≈ 7.2 W/m·K, h·A·ΔT ≈ 2.7×10⁵ W here).
+#[test]
+fn water_heating_uses_waters_own_heat_capacity() {
+    use creeer_fluids::aero::{Shape as AeroShape, Surface};
+    let medium = SEA.medium(DVec3::new(0.0, -1.0, 0.0), G);
+    let ball = Surface {
+        shape: AeroShape::Sphere { diameter: 1.0 },
+        offset: DVec3::ZERO,
+    };
+    let wall = medium.t - 10.0;
+    let heat = ball.heating(DVec3::new(2.0, 0.0, 0.0), &medium, wall);
+    assert!(heat.is_finite(), "{heat}");
+    let re = medium.density * 2.0 / medium.viscosity;
+    let nu = 2.0 + (0.4 * re.sqrt() + 0.06 * det::pow(re, 2.0 / 3.0)) * det::pow(0.71, 0.4);
+    let hand = nu * (medium.viscosity * 4186.0 / 0.71) * PI * 10.0;
+    assert!(
+        heat > 0.5 * hand && heat < 2.0 * hand,
+        "water heating {heat} W against Whitaker hand calculation {hand} W"
+    );
+}

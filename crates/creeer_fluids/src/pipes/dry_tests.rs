@@ -66,6 +66,35 @@ fn a_tank_runs_dry_at_its_floor_when_torricelli_says_and_stays_dry() {
     assert!(net.stored() < start);
 }
 
+/// m1: two tanks (1 m² and 3 m², 1 m each) over a −3 m reservoir in one 300 s step
+/// cross their floors at different moments: both stop at their floors, none below.
+#[test]
+fn two_tanks_running_dry_in_one_step_stop_at_their_floors() {
+    let mut net = Network::new(WATER, G);
+    let low = net.node(-3.0, NodeKind::Reservoir, -3.0);
+    let mut tanks = Vec::new();
+    for area in [1.0, 3.0] {
+        let tank = net.node(0.0, NodeKind::Tank { area, floor: 0.0 }, 1.0);
+        net.link(
+            tank,
+            low,
+            LinkKind::Valve {
+                diameter: 0.05,
+                open: 1.0,
+                opening: 1.0,
+            },
+        );
+        tanks.push(tank);
+    }
+    net.step(300.0);
+    for &tank in &tanks {
+        let head = net.nodes[tank].head;
+        assert!(head >= -1e-9, "tank head {head} m below its floor");
+        assert!(head <= 1e-6, "tank head {head} m still holds water");
+    }
+    assert!(net.ledger().relative_imbalance(net.stored()) < 1e-9);
+}
+
 #[test]
 fn a_dry_tank_fills_again_when_the_head_beyond_rises() {
     let (mut net, tank, low, _) = tank_over_a_drop();

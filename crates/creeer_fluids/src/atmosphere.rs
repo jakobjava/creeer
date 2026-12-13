@@ -15,7 +15,9 @@ use creeer_materials::species::{R, SpeciesTable};
 use creeer_math::det;
 use creeer_terrain::AtmosphereData;
 
-/// The air at one place.
+/// The air at one place — any medium's state, a planet's air or the sea's water
+/// (`creeer_sim::sea`), each carrying its own ratio of specific heats and heat
+/// capacity: aero heating and its supersonic laws are the medium's, not air's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Air {
     /// Temperature (K), pressure (Pa), density (kg/m³).
@@ -25,6 +27,10 @@ pub struct Air {
     /// Dynamic viscosity (Pa·s), speed of sound (m/s).
     pub viscosity: f64,
     pub sound: f64,
+    /// Ratio of specific heats γ = cp/cv (dimensionless), and specific heat at
+    /// constant pressure cp (J/kg·K), of this medium at this temperature.
+    pub gamma: f64,
+    pub cp: f64,
 }
 
 /// A layer: its base (geopotential altitude, m), the temperature (K) and pressure (Pa) there,
@@ -69,15 +75,52 @@ impl Atmosphere {
         let sys = System::new(table, &names)?;
         let mut moles = vec![0.0; sys.species.len()];
         for (name, x) in &data.composition {
+            if !x.is_finite() || *x < 0.0 {
+                return Err(format!(
+                    "atmosphere.composition: {name}'s mole fraction {x} is not a share"
+                ));
+            }
             moles[sys.index(name).ok_or(format!("no gas {name}"))?] = *x;
+        }
+        // A programmatic composition must sum to 1 itself: scaling it silently
+        // would change the mixture the caller asked for.
+        let total: f64 = moles.iter().sum();
+        if !total.is_finite() || (total - 1.0).abs() > 1e-9 {
+            return Err(format!(
+                "atmosphere.composition: mole fractions sum to {total}, not 1"
+            ));
+        }
+        if data.surface_temperature <= 0.0 || data.surface_temperature.is_nan() {
+            return Err(format!(
+                "atmosphere: surface temperature {} K is not above 0 K",
+                data.surface_temperature
+            ));
+        }
+        if data.surface_pressure <= 0.0 || data.surface_pressure.is_nan() {
+            return Err(format!(
+                "atmosphere: surface pressure {} Pa is not positive",
+                data.surface_pressure
+            ));
         }
         let molar_mass = sys.mass(&moles);
         let g0 = mu / (radius * radius);
         let mut layers = Vec::with_capacity(data.layers.len() + 1);
         let (mut base, mut t, mut p) = (0.0, data.surface_temperature, data.surface_pressure);
-        for &(top, lapse) in &data.layers {
+        for (k, &(top, lapse)) in data.layers.iter().enumerate() {
+            if !top.is_finite() || !lapse.is_finite() || top <= base {
+                return Err(format!(
+                    "atmosphere layer {k}: tops must rise ({top} m after {base} m)"
+                ));
+            }
             layers.push(Layer { base, t, p, lapse });
             let t_top = t + lapse * (top - base);
+            // At or below 0 K the pressure law's (t_top/t)^fraction is NaN: refuse
+            // the profile here, naming the layer, instead of baking NaNs in.
+            if t_top <= 0.0 || t_top.is_nan() {
+                return Err(format!(
+                    "atmosphere layer {k}: temperature at its top ({top} m) is {t_top} K, not above 0 K"
+                ));
+            }
             p = pressure(p, t, t_top, lapse, top - base, g0, molar_mass);
             (base, t) = (top, t_top);
         }
@@ -130,12 +173,16 @@ impl Atmosphere {
             self.molar_mass,
         );
         let (viscosity, gamma) = self.tabulated(t);
+        // cp per kilogram from γ and the gas constant per kilogram: γ = cp/(cp − R/M).
+        let cp = gamma * R / (self.molar_mass * (gamma - 1.0));
         Air {
             t,
             p,
             density: p * self.molar_mass / (R * t),
             viscosity,
             sound: (gamma * R * t / self.molar_mass).sqrt(),
+            gamma,
+            cp,
         }
     }
 

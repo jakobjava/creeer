@@ -167,8 +167,10 @@ impl Surroundings {
         self.before
             .extend(world.bodies.iter().map(|b| b.structure.load[0]));
         if let Some(sky) = &self.sky {
-            // (Air only: under water the sea's floaters drag the hull.)
-            aero::push(sky, None, world, &mut self.frames);
+            // Sea-aware, as the client bench is: under water a panel takes the
+            // water as its medium, and a hull shape books nothing here — the
+            // sea's floaters carry its drag.
+            aero::push(sky, self.sea.as_ref(), world, &mut self.frames);
         }
         if let Some(sea) = &self.sea {
             sea::push(sea, world, &mut self.floaters);

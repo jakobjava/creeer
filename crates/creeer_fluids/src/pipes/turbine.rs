@@ -6,7 +6,9 @@
 //! (c_u2 = ω·r₂ − Q·cot β₂/A₂), T = ρ·Q·(a·Q − r₂²·ω), a = r₁·cot α₁/A₁ + r₂·cot β₂/A₂. The head it
 //! takes for that work is T·ω/(ρ·g·Q) = ω·(a·Q − r₂²·ω)/g; friction in its passages takes
 //! k·Q|Q| more. Held still (ω = 0) it is a nozzle with the stall torque ρ·a·Q²; let run free,
-//! it turns at ω = a·Q/r₂² (runaway), its torque gone.
+//! it turns at ω = a·Q/r₂² (runaway), its torque gone. In reverse flow the torque law is
+//! signed (ρ·a·Q·|Q| − ρ·|Q|·r₂²·ω, the head law likewise): backing water brakes a forward
+//! shaft or runs it backwards, never drives it forwards.
 //!
 //! **Its books.** A step dissipates the water's whole drop across the turbine, as it does a
 //! pipe's; the work its shaft takes each tick ([`Network::turbine_work`], what the drivetrain
@@ -31,7 +33,10 @@ impl Network {
 
     /// Turbine `link`'s torque on its shaft (N·m) at the flow its network last found, as a
     /// linear function of the shaft's speed ω: (its torque at rest, its slope by ω), T = T₀ +
-    /// dT/dω·ω = ρ·a·Q² − ρ·Q·r²·ω.
+    /// dT/dω·ω = ρ·a·Q·|Q| − ρ·|Q|·r²·ω. The signed law: torque follows the flow's sign,
+    /// so water backing through the runner (Q < 0) drives it backwards or brakes it —
+    /// never forwards with a slope that grows in ω. Forward (Q ≥ 0) it is Euler's
+    /// equation unchanged, stall ρ·a·Q² and runaway at ω = a·Q/r².
     ///
     /// # Panics
     /// If the link is no turbine.
@@ -41,7 +46,7 @@ impl Network {
             panic!("link {link} is no turbine");
         };
         let (rho, q) = (self.liquid.density, if l.open { l.flow } else { 0.0 });
-        (rho * swirl * q * q, -rho * q * radius * radius)
+        (rho * swirl * q * q.abs(), -rho * q.abs() * radius * radius)
     }
 
     /// Turbine `link`'s torque on a shaft turning at `omega` (N·m).
@@ -111,6 +116,88 @@ mod tests {
         let (net, t) = plant(runaway);
         assert!((net.links[t].flow / q - 1.0).abs() < 1e-6);
         assert!(net.turbine_torque(t, runaway).abs() < 1e-6 * stall);
+    }
+
+    /// m5: water backing through the turbine (the downstream reservoir 20 m above the
+    /// upstream one) flows backwards and makes no forward torque: stall torque and
+    /// slope are ≤ 0, so torque at any forward speed is ≤ 0.
+    #[test]
+    fn a_turbine_under_reverse_flow_makes_no_forward_torque() {
+        let mut net = Network::new(Liquid::WATER_20C, G);
+        let low = net.node(0.0, NodeKind::Reservoir, 0.0);
+        let high = net.node(20.0, NodeKind::Reservoir, 20.0);
+        let t = net.link(
+            low,
+            high,
+            LinkKind::Turbine {
+                swirl: 400.0,
+                radius: 0.15,
+                loss: 2.0e4,
+                speed: 0.0,
+            },
+        );
+        net.step(1.0 / 60.0);
+        assert!(net.links[t].flow < 0.0, "flow {}", net.links[t].flow);
+        let (at_rest, slope) = net.turbine_curve(t);
+        assert!(
+            at_rest <= 0.0,
+            "stall torque {at_rest} N·m under reverse flow"
+        );
+        assert!(slope <= 0.0, "torque slope {slope} under reverse flow");
+        assert!(net.turbine_torque(t, 100.0) <= 0.0);
+        assert!(net.turbine_torque(t, 0.0) <= 0.0);
+    }
+
+    /// Round 1 (review minor 2): a spinning runner (ω = 10 and 50 rad/s) with no
+    /// passage loss under a reverse lift (20 m) has no steady flow — the signed
+    /// reverse head law is decreasing there — but the step must never report
+    /// converged with an infinite flow (red on the round-0 tree:
+    /// converged = true, flow = −inf through the FLATTEST clamp). The shipped
+    /// loss (10⁴) at rest still converges finite.
+    #[test]
+    fn a_spinning_turbine_under_reverse_lift_has_finite_flow() {
+        for omega in [10.0, 50.0] {
+            let mut net = Network::new(Liquid::WATER_20C, G);
+            let low = net.node(0.0, NodeKind::Reservoir, 0.0);
+            let high = net.node(20.0, NodeKind::Reservoir, 20.0);
+            let t = net.link(
+                low,
+                high,
+                LinkKind::Turbine {
+                    swirl: 400.0,
+                    radius: 0.15,
+                    loss: 0.0,
+                    speed: omega,
+                },
+            );
+            let report = net.step(1.0 / 60.0);
+            let flow = net.links[t].flow;
+            assert!(
+                flow.is_finite(),
+                "ω {omega}: flow {flow} (converged {})",
+                report.converged
+            );
+        }
+        let mut net = Network::new(Liquid::WATER_20C, G);
+        let low = net.node(0.0, NodeKind::Reservoir, 0.0);
+        let high = net.node(20.0, NodeKind::Reservoir, 20.0);
+        let t = net.link(
+            low,
+            high,
+            LinkKind::Turbine {
+                swirl: 400.0,
+                radius: 0.15,
+                loss: 1.0e4,
+                speed: 0.0,
+            },
+        );
+        let report = net.step(1.0 / 60.0);
+        assert!(report.converged, "shipped-loss reverse case must converge");
+        assert!(
+            net.links[t].flow.is_finite() && net.links[t].flow < 0.0,
+            "{}",
+            net.links[t].flow
+        );
     }
 
     /// In between, the shaft takes T·ω = ρ·g·Q·(the head it takes), and the books close with
