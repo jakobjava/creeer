@@ -85,6 +85,25 @@ fn pair(x: Option<(f64, f64)>) -> String {
     x.map_or_else(|| "null".into(), |(a, b)| format!("[{a}, {b}]"))
 }
 
+/// One joint kind as the table records it, with its limits if it has them.
+fn kind_json(kind: &Kind) -> String {
+    match kind {
+        Kind::Ball { cone, twist } => {
+            format!(
+                "\"kind\": \"ball\", \"cone\": {}, \"twist\": {}",
+                maybe(*cone),
+                pair(*twist)
+            )
+        }
+        Kind::Hinge { range } => format!("\"kind\": \"hinge\", \"range\": {}", pair(*range)),
+        // No skeleton joint is a slider or fixed: recorded by name, with no limits.
+        Kind::Prismatic { range } => {
+            format!("\"kind\": \"prismatic\", \"range\": {}", pair(*range))
+        }
+        Kind::Fixed => "\"kind\": \"fixed\"".to_string(),
+    }
+}
+
 /// The table as JSON: each segment's box (centre and half extents, standing) and share of the
 /// mass; each joint's segments, place, axis and limits (rad).
 pub fn json() -> String {
@@ -104,21 +123,7 @@ pub fn json() -> String {
     out += "  ],\n  \"joints\": [\n";
     for (k, (child, parent, at, axis, kind)) in LINKS.iter().enumerate() {
         let comma = if k + 1 < LINKS.len() { "," } else { "" };
-        let limits = match kind {
-            Kind::Ball { cone, twist } => {
-                format!(
-                    "\"kind\": \"ball\", \"cone\": {}, \"twist\": {}",
-                    maybe(*cone),
-                    pair(*twist)
-                )
-            }
-            Kind::Hinge { range } => format!("\"kind\": \"hinge\", \"range\": {}", pair(*range)),
-            // No skeleton joint is a slider or fixed: recorded by name, with no limits.
-            Kind::Prismatic { range } => {
-                format!("\"kind\": \"prismatic\", \"range\": {}", pair(*range))
-            }
-            Kind::Fixed => "\"kind\": \"fixed\"".to_string(),
-        };
+        let limits = kind_json(kind);
         out += &format!(
             "    {{\"name\": \"{}\", \"child\": \"{}\", \"parent\": \"{}\", \"at\": {}, \"axis\": {}, {limits}}}{comma}\n",
             JOINT_NAMES[k],
@@ -293,6 +298,17 @@ mod tests {
             committed.replace("\r\n", "\n") == json(),
             "{PATH} differs from the ragdoll: run `cargo run -p creeer_tools -- bones`"
         );
+    }
+
+    #[test]
+    fn a_prismatic_skeleton_kind_carries_no_range() {
+        // No skeleton joint is a slider or fixed; both record their kind name only.
+        let arm = kind_json(&Kind::Prismatic {
+            range: Some((0.0, 1.0)),
+        });
+        assert!(!arm.contains("range"), "{arm}");
+        assert_eq!(arm, "\"kind\": \"prismatic\"");
+        assert_eq!(kind_json(&Kind::Fixed), "\"kind\": \"fixed\"");
     }
 
     #[test]

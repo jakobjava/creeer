@@ -337,3 +337,88 @@ fn prismatic_and_fixed_joints_round_trip_through_a_save() {
         ]
     );
 }
+
+#[test]
+fn a_fixed_joint_settles_in_the_position_sweeps_it_is_measured_in() {
+    // The TGS position solve reads the joint's frames and points, applies the point
+    // impulse (which itself rotates offset-armed bodies), then applies the angular
+    // correction. The correction must act on the post-impulse geometry (as g3 did):
+    // here the joint point sits 0.21 m from each centre, so every point impulse turns
+    // both bodies measurably while a 0.3 rad misalignment gives the angular
+    // correction plenty to fire on. One tick is stepping's own sweep count
+    // (4 substeps x (6 + 16) position sweeps); the band is this file's joint-hold
+    // band, 1e-3 rad and 1e-3 m. Measured on the stale-frame version this left
+    // 1.75e-3 rad after one tick (the mirror geometry settles to 2.2e-5 either way,
+    // which is why the offset's sign matters here).
+    let mut world = World::new(DT);
+    let a = ball(&mut world, DVec3::ZERO, 1.0);
+    let b = ball(&mut world, DVec3::new(0.3, 0.0, 0.0), 1.0);
+    for x in [a, b] {
+        world.bodies[x].structure.gravity = DVec3::ZERO;
+    }
+    let j = join(
+        &mut world,
+        b,
+        Some(a),
+        DVec3::new(0.15, 0.15, 0.0),
+        DVec3::X,
+        DVec3::Y,
+        Kind::Fixed,
+    );
+    world.bodies[b].structure.orientation[0] = DQuat::from_rotation_z(0.3);
+    let (initial_turn, _, _) = measured(&world, j);
+    assert!(initial_turn > 0.1, "setup misaligned by only {initial_turn} rad");
+    world.step();
+    let (pa, pb, _, _) = points_frames(&world, j);
+    let (turn, _, _) = measured(&world, j);
+    assert!(turn <= 1e-3, "turn residual {turn} rad after one tick");
+    assert!(
+        (pb - pa).length() <= 1e-3,
+        "point gap {} m after one tick",
+        (pb - pa).length()
+    );
+}
+
+#[test]
+fn a_prismatic_travel_stop_holds_on_the_implicit_solver_too() {
+    let (mut world, beam) = beam_world();
+    let bob = ball(&mut world, DVec3::ZERO, 1.0);
+    world.bodies[bob].structure.gravity = DVec3::ZERO;
+    world.bodies[bob].structure.velocity[0] = DVec3::X;
+    let j = join(
+        &mut world,
+        bob,
+        Some(beam),
+        DVec3::ZERO,
+        DVec3::X,
+        DVec3::Y,
+        Kind::Prismatic {
+            range: Some((-0.1, 0.1)),
+        },
+    );
+    let kinetic = |world: &World| {
+        world
+            .bodies
+            .iter()
+            .map(|b| b.structure.node_energy().0)
+            .sum::<f64>()
+    };
+    let start = kinetic(&world);
+    let (mut lo, mut hi, mut perp_max, mut kinetic_max) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for _ in 0..120 {
+        world.step();
+        let (turn, perp, s) = measured(&world, j);
+        let _ = turn;
+        lo = lo.min(s);
+        hi = hi.max(s);
+        perp_max = perp_max.max(perp);
+        kinetic_max = kinetic_max.max(kinetic(&world));
+    }
+    assert!(hi <= 0.1 + 1e-3, "along coordinate reached {hi} m past its +0.1 m stop");
+    assert!(lo >= -0.1 - 1e-3, "along coordinate reached {lo} m past its -0.1 m stop");
+    assert!(perp_max <= 1e-3, "sideways {perp_max} m");
+    assert!(
+        kinetic_max <= 1.01 * start,
+        "kinetic energy {kinetic_max} J against {start} J at the start"
+    );
+}
