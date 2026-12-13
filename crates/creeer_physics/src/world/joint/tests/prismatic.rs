@@ -87,11 +87,11 @@ fn a_prismatic_falls_along_its_axis_like_a_free_body() {
         highest = highest.max(world.energy());
     }
     // One second of free fall along the axis: 1/2 * g * t^2 with g = 9.80665 m/s^2.
-    let fell = -world.bodies[bob].structure.position[0].y;
+    let fall = -world.bodies[bob].structure.position[0].y;
     let analytic = 0.5 * G;
     assert!(
-        (fell / analytic - 1.0).abs() < 0.10,
-        "fell {fell} m against {analytic} m"
+        (fall / analytic - 1.0).abs() < 0.10,
+        "dropped {fall} m against {analytic} m"
     );
     assert!(perp_max <= 1e-3, "sideways {perp_max} m");
     assert!(turn_max <= 1e-3, "turned {turn_max} rad");
