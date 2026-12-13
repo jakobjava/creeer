@@ -46,6 +46,8 @@ pub mod hearth;
 #[cfg(test)]
 mod hearth_tests;
 #[cfg(test)]
+mod hearth_strata_tests;
+#[cfg(test)]
 mod hearth_tests2;
 pub mod heat;
 pub mod heat_state;
