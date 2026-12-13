@@ -1,4 +1,4 @@
-# ADR-00XX: Fluids audit fixes (M1–M5, m1–m9)
+# ADR-0070: Fluids audit fixes (M1–M5, m1–m9)
 
 - **Status:** Proposed (branch `fix-audit-fluids`; lead assigns the number at
   merge). Implements the confirmed findings of `docs/audits/audit-fluids.md`
