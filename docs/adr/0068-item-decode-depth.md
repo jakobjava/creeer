@@ -1,6 +1,6 @@
-# ADR-00XX: Item decode is depth-bounded at 64 levels
+# ADR-0068: Item decode is depth-bounded at 64 levels
 
-- **Status:** Accepted (audit-save-net M6 fix; number assigned at merge).
+- **Status:** Accepted (audit-save-net M6 fix).
 - **Context:** `Item::Piece(piece, inside)` decodes its `inside: Vec<Item>` recursively.
   On the audit base this was `crates/creeer_sim/src/items/codec.rs:170`; on this base
   (save v27/protocol 52, after the g3-metal-pool phase gating in the same file) the
