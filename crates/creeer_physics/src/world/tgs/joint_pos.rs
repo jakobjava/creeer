@@ -60,8 +60,8 @@ pub(super) fn pivot_ang_mat(
     )
 }
 
-/// The point inverse mass restricted to the plane across unit `axis`: with P the
-/// projection across it and aa = axis⊗axis, (PKP + aa)⁻¹ − aa. Zero where singular.
+/// The point inverse mass restricted across unit `axis`: (PKP + aa)⁻¹ − aa with P the
+/// across projection and aa = axis⊗axis. Zero where the plane block is singular.
 pub(super) fn perp_inv_mass(k_mat: DMat3, axis: DVec3) -> DMat3 {
     let aa = DMat3::from_cols(axis * axis.x, axis * axis.y, axis * axis.z);
     let p = DMat3::IDENTITY - aa;
@@ -238,18 +238,18 @@ impl TgsJoint {
     pub fn solve_pos(&self, tb: &mut [TgsBody]) {
         let a = self.joint.a.0;
         let b = self.joint.b.map(|(bi, _)| bi);
-        let arm_a = tb[a].rot * self.joint.at_a;
-        let pa = tb[a].pos + arm_a;
-        let (pb, arm_b) = match b {
-            Some(bi) => {
-                let ab = tb[bi].rot * self.joint.at_b;
-                (tb[bi].pos + ab, ab)
-            }
-            None => (self.joint.at_b, DVec3::ZERO),
+        // The joint points and frames as the bodies stand now; recomputed after the
+        // point impulse below, which itself rotates the bodies.
+        let locate = |tb: &[TgsBody]| {
+            let arm_a = tb[a].rot * self.joint.at_a;
+            let arm_b = b.map_or(DVec3::ZERO, |bi| tb[bi].rot * self.joint.at_b);
+            let pb = b.map_or(self.joint.at_b, |bi| tb[bi].pos + arm_b);
+            (arm_a, arm_b, tb[a].pos + arm_a, pb)
         };
-        let (qa, qb) = self.frames(tb);
-        let (ax_a, ref_a) = (qa * DVec3::X, qa * DVec3::Y);
-        let (ax_b, ref_b) = (qb * DVec3::X, qb * DVec3::Y);
+        let (mut arm_a, mut arm_b, mut pa, mut pb) = locate(tb);
+        let (mut qa, mut qb) = self.frames(tb);
+        let (mut ax_a, mut ref_a) = (qa * DVec3::X, qa * DVec3::Y);
+        let (mut ax_b, mut ref_b) = (qb * DVec3::X, qb * DVec3::Y);
         let prismatic = matches!(self.joint.kind, Kind::Prismatic { .. });
         // A prismatic joint's points are held across its axis only (along is free).
         let diff = pa - pb;
@@ -275,6 +275,12 @@ impl TgsJoint {
                 }
             }
         }
+        // The point impulse rotated the bodies: every correction below acts on the
+        // frames and points as they now stand, not as they stood before it.
+        (arm_a, arm_b, pa, pb) = locate(tb);
+        (qa, qb) = self.frames(tb);
+        (ax_a, ref_a) = (qa * DVec3::X, qa * DVec3::Y);
+        (ax_b, ref_b) = (qb * DVec3::X, qb * DVec3::Y);
         if let Kind::Hinge { range } = self.joint.kind {
             let mis = ax_a.cross(ax_b);
             if mis.length_squared() > 1e-12 {
@@ -348,9 +354,8 @@ impl TgsJoint {
                 }
             }
         } else if matches!(self.joint.kind, Kind::Fixed | Kind::Prismatic { .. }) {
-            // The frames coincide: turn A towards B's frame and B towards A's about the
-            // relative rotation's axis (world), split by their inverse inertias as the
-            // hinge axes' correction above splits its angle.
+            // The frames coincide: turn A and B together about the relative rotation's
+            // axis (world), split by inverse inertias as the hinge correction splits its.
             let err = crate::so3::log(qb * qa.conjugate());
             let ang = err.length();
             if ang > 1e-9 {
@@ -368,8 +373,7 @@ impl TgsJoint {
                 range: Some((lo, hi)),
             } = self.joint.kind
             {
-                // The travel stops: the along coordinate s (centre_b less centre_a along
-                // A's axis, m) back within [lo, hi], by 9/10 of its excess each sweep.
+                // Travel stops: s (centre_b less centre_a along A's axis, m) back in range.
                 let s = ax_a.dot(pb - pa);
                 let corr = if s < lo {
                     lo - s
