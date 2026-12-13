@@ -103,7 +103,7 @@ fn felling(view: &PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3, Blow)
         return (DVec3::ZERO, me, Blow::None);
     };
     if p.tree.is_none() {
-        let notched = (c.trees.values()).filter(|t| !t.felled).filter_map(|t| {
+        let notched = (c.trees.values()).filter(|t| !t.down).filter_map(|t| {
             let (s, _) = trees.standing(t.id)?;
             Some((t.id, (s.base - me).length()))
         });
@@ -112,8 +112,8 @@ fn felling(view: &PlanetView, p: &mut Player, me: DVec3) -> (DVec3, DVec3, Blow)
     let Some((standing, forest)) = p.tree.and_then(|id| trees.standing(id)) else {
         return (DVec3::ZERO, me, Blow::None);
     };
-    let felled = c.trees.get(&standing.id).is_some_and(|t| t.felled);
-    if !felled {
+    let down = c.trees.get(&standing.id).is_some_and(|t| t.down);
+    if !down {
         let grown = forest.grow(&standing);
         let r = grown.radius(0.7);
         let stand = standing.base + standing.turn * (DVec3::NEG_X * (r + 0.6));
