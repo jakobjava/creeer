@@ -1,4 +1,4 @@
-# ADR-00XX: Prismatic and fixed joint kinds beside ball and hinge
+# ADR-0069: Prismatic and fixed joint kinds beside ball and hinge
 
 - **Status:** Proposed (core-joints slice; number assigned by the lead at merge).
   Builds on ADR-0022 (joints as exact constraints), ADR-0024 (TGS solver), and
