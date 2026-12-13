@@ -10,6 +10,8 @@
 //!   how that changes with its torque ([`Drivetrain::response`]): its circuit and its shaft
 //!   are solved jointly.
 
+#[cfg(test)]
+mod audit_fix_tests;
 mod book;
 mod crank;
 #[cfg(test)]
