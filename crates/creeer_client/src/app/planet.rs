@@ -129,16 +129,18 @@ impl Running {
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
-            // Left click held on a swing: the next blow as soon as the last one is done.
+            // Left click held on a swing: the next blow as soon as the last one is done
+            // (never under the open wheel, B1).
             if planet.swing_held
                 && planet.mech.left_held
+                && !planet.mech.wheel.open
                 && planet.session.connection.ready_to_swing()
             {
                 planet.use_tool(&self.camera);
             }
-            for cmd in planet.mech.queue.drain(..) {
+            drain_mech_queue(&mut planet.mech.queue, |cmd| {
                 planet.session.command(cmd);
-            }
+            });
             planet.holding.update_with_draft(
                 &self.camera,
                 &mut planet.session.connection,
@@ -160,6 +162,12 @@ impl Running {
             planet
                 .draft
                 .update(&self.camera, &planet.session.connection);
+            // Round 1/item 1: the fly branch drains too — a crank stop queued
+            // by the walk->fly toggle (or focus loss) reaches the server now,
+            // not when walking resumes.
+            drain_mech_queue(&mut planet.mech.queue, |cmd| {
+                planet.session.command(cmd);
+            });
             planet.session.update(dt, (DVec3::ZERO, false, DVec3::ZERO));
             planet.constrain_camera(&mut self.camera);
         }
@@ -176,7 +184,10 @@ impl Running {
         let seen = planet.session.inspection(stress.on);
         self.screen.creative = seen.is_some();
         let seen = seen.unwrap_or_default();
-        stress.leave_out(&mut snapshot);
+        // m12: every stress drawing decision keys on the same inspection
+        // availability that gates the data, never the local toggle alone.
+        let available = planet.session.inspection_available();
+        stress.leave_out_when(&mut snapshot, available);
         physics_view::draw(
             &mut self.scene,
             &self.meshes,
@@ -185,7 +196,7 @@ impl Running {
             Overlay::Off,
         );
         let c = &planet.session.connection;
-        stress.draw(&mut self.scene, &self.meshes, c, &seen);
+        stress.draw_when(&mut self.scene, &self.meshes, c, &seen, available);
         if planet.walking {
             crate::crossings::draw_crossings(&mut self.lines, &self.camera, c);
         }
@@ -273,6 +284,9 @@ impl Running {
         let mut request = Request::None;
         let mut asked = crate::menu::Asked::default();
         let mut output = ctx.run_ui(raw_input, |ui| {
+            // m7: the profiler's GPU times are fed on the planet too, as in
+            // the demo and system frames.
+            self.profiler.set_gpu(self.renderer.gpu_times());
             let perf = PerfInfo {
                 frame_times: &self.frame_times,
                 tick_times: &tick_times,
@@ -307,7 +321,7 @@ impl Running {
             terrain_frames: &[],
             lighting: &self.lighting,
             sky: Some(&sky),
-            heatmap: stress.heatmap().as_ref(),
+            heatmap: stress.heatmap_when(available).as_ref(),
             lines: &self.lines,
             overlay: Some(OverlayFrame {
                 primitives: &primitives,
@@ -316,6 +330,11 @@ impl Running {
             }),
             clear_color: BACKGROUND,
         });
+        // m13: a wheel-opened overlay releases held keys like the key paths.
+        if self.screen.wheel_release_keys {
+            self.screen.wheel_release_keys = false;
+            self.release_keys();
+        }
         match request {
             Request::None => {}
             Request::Leave => self.leave_planet(),
@@ -326,5 +345,17 @@ impl Running {
             }
         }
         self.menu_asked(asked);
+    }
+}
+
+/// Sends everything the mech queue holds, in order, through `send` (round
+/// 1/item 1: the ONE drain both the walking and fly branches call, so a
+/// crank stop queued by a toggle reaches the server in the first fly frame).
+pub(super) fn drain_mech_queue(
+    queue: &mut Vec<creeer_net::message::Command>,
+    mut send: impl FnMut(creeer_net::message::Command),
+) {
+    for cmd in queue.drain(..) {
+        send(cmd);
     }
 }

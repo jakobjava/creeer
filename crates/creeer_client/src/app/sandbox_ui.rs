@@ -130,4 +130,40 @@ impl Running {
             DVec3::ZERO
         }
     }
+
+    /// Recomputes object lighting from the atmosphere when the camera height or the sun has
+    /// changed noticeably (the hemisphere integration is too costly to repeat every frame).
+    pub(super) fn update_lighting(&mut self, sky: &creeer_render::Sky) {
+        let (height, _) = sky.height_and_up(self.camera.position);
+        let sun = self.settings.sun_elevation;
+        let stale = self.lighting_key.is_none_or(|(h, s)| {
+            (height - h).abs() > (0.02 * h.abs()).max(1.0) || (sun - s).abs() > 0.05
+        });
+        if stale {
+            self.lighting = sky.lighting(
+                self.camera.position,
+                crate::demo::sun_direction(sun),
+                &creeer_render::Lighting::default(),
+            );
+            self.lighting_key = Some((height, sun));
+        }
+    }
+
+    /// Mouse look: hide and capture the cursor while the right button is held.
+    pub(super) fn set_looking(&mut self, looking: bool) {
+        if self.looking == looking {
+            return;
+        }
+        self.looking = looking;
+        if looking {
+            // Not every platform supports both grab modes; fall back gracefully.
+            let _ = self
+                .window
+                .set_cursor_grab(CursorGrabMode::Locked)
+                .or_else(|_| self.window.set_cursor_grab(CursorGrabMode::Confined));
+        } else {
+            let _ = self.window.set_cursor_grab(CursorGrabMode::None);
+        }
+        self.window.set_cursor_visible(!looking);
+    }
 }

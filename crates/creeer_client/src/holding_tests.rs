@@ -364,3 +364,27 @@ fn compact_handheld_max_distance_clamps_wheel_within_arm_reach() {
     }
     assert!((h.distance() - 0.72).abs() < 1e-12);
 }
+
+/// M4 (audit-client): opening the inventory while Q-turning lets the turn keys go.
+#[test]
+fn mouse_motion_over_the_inventory_does_not_turn_the_held_part() {
+    use crate::bindings::Action;
+    use crate::planet_view::PlanetView;
+    let mut view = PlanetView::singleplayer(true).expect("a singleplayer game");
+    view.holding.load = Some(EntityId(5));
+    assert!(view.holding.key(Action::Turn, true));
+    assert!(view.holding.key(Action::Fine, true));
+    let camera = creeer_render::Camera::new(DVec3::ZERO);
+    assert!(view.act(Action::Inventory, &camera), "inventory toggles");
+    assert!(view.inventory, "the inventory is open");
+    assert!(
+        !view.holding.turning && !view.holding.fine,
+        "turn keys let go"
+    );
+    let (turned, _) = view.holding.mouse((100.0, 50.0));
+    assert!(!turned, "mouse over the inventory is not a turn");
+    assert_eq!(
+        (view.holding.pending_yaw, view.holding.pending_pitch),
+        (0.0, 0.0)
+    );
+}

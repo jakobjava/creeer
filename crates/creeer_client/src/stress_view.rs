@@ -44,14 +44,40 @@ pub struct StressView {
 }
 
 impl StressView {
-    /// The overlay's scale, while it is on.
+    /// The overlay's scale, while it is on. The plain form is the shot tools'
+    /// deliberate creative view (`build_play_shot`, `planet_shot_bridge` mirror
+    /// a creative game); the game itself uses [`Self::heatmap_when`], keyed on
+    /// whether inspection data exists (m12: no debug view in survival, LAWS 8).
     pub fn heatmap(self) -> Option<Heatmap> {
-        self.on.then_some(SCALE)
+        self.heatmap_when(true)
+    }
+
+    /// The overlay's scale, while it is on and inspection data is available.
+    pub fn heatmap_when(self, available: bool) -> Option<Heatmap> {
+        (self.on && available).then_some(SCALE)
     }
 
     /// While on, every structure (the caller leaves them out of its own drawing: `leave_out`),
-    /// the built ones coloured; and the failures' marks.
+    /// the built ones coloured; and the failures' marks. The plain form is the
+    /// shot tools' (see [`Self::heatmap`]); the game uses
+    /// [`Self::draw_when`] with its inspection availability (m12).
     pub fn draw(self, scene: &mut Scene, meshes: &DemoMeshes, c: &Connection, seen: &Inspection) {
+        self.draw_when(scene, meshes, c, seen, true);
+    }
+
+    /// [`Self::draw`], drawing nothing (and sampling no poses) when inspection
+    /// data is unavailable, as in survival (m12).
+    pub fn draw_when(
+        self,
+        scene: &mut Scene,
+        meshes: &DemoMeshes,
+        c: &Connection,
+        seen: &Inspection,
+        available: bool,
+    ) {
+        if !available {
+            return;
+        }
         let poses = c.poses();
         for (id, kind) in c.kinds.iter().filter(|_| self.on) {
             let (Kind::Structure(frame), Some(pose)) = (kind, poses.get(id)) else {
@@ -85,8 +111,19 @@ impl StressView {
     /// Leaves out of `snapshot` what the overlay draws itself while it is on: the structures'
     /// members, as beams (a planet's snapshot has no other beams) and as timber (drawn in the
     /// same place, the two showed through each other in stripes along every member: G2.11 L2).
+    /// The plain form is the shot tools' (see [`Self::heatmap`]).
     pub fn leave_out(self, snapshot: &mut crate::physics_sandbox::PhysicsSnapshot) {
-        if self.on {
+        self.leave_out_when(snapshot, true);
+    }
+
+    /// [`Self::leave_out`], leaving the snapshot whole when inspection data is
+    /// unavailable, as in survival (m12).
+    pub fn leave_out_when(
+        self,
+        snapshot: &mut crate::physics_sandbox::PhysicsSnapshot,
+        available: bool,
+    ) {
+        if self.on && available {
             snapshot.beams.clear();
             let member = |t: &crate::part_view::Thing| t.made == crate::part_view::Made::Member;
             snapshot.things.retain(|t| !member(t));
@@ -265,5 +302,28 @@ mod tests {
         let words: Vec<(&str, usize)> = told.iter().map(|(f, n)| (f.words.as_str(), *n)).collect();
         assert_eq!(words, [("later", 1), ("first", 3)]);
         assert!(super::told(&seen, 100 + SHOWN + 1000).is_empty());
+    }
+
+    /// m12 (audit-client): with no inspection data behind it (survival), the
+    /// stress toggle draws nothing: no legend scale, no member removal.
+    #[test]
+    fn the_stress_overlay_does_not_draw_in_survival() {
+        let view = StressView { on: true };
+        assert!(
+            view.heatmap_when(false).is_none(),
+            "no legend scale in survival"
+        );
+        assert!(
+            view.heatmap_when(true).is_some(),
+            "the scale on a creative server, as before"
+        );
+        let mut snapshot = crate::physics_sandbox::PhysicsSnapshot::default();
+        snapshot
+            .beams
+            .push((DVec3::ZERO, DVec3::X, 0.1, 0.0, false));
+        view.leave_out_when(&mut snapshot, false);
+        assert_eq!(snapshot.beams.len(), 1, "members survive in survival");
+        view.leave_out_when(&mut snapshot, true);
+        assert_eq!(snapshot.beams.len(), 0, "removed only where it draws");
     }
 }

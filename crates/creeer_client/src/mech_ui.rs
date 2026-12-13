@@ -65,7 +65,7 @@ pub struct MechPlacer {
     pub hammer_mass: f64,
     pub saw_radius: f64,
     pub(crate) pending: Option<u32>,
-    active_crank: Option<(u32, i8)>,
+    pub(crate) active_crank: Option<(u32, i8)>,
     pub(crate) queue: Vec<Command>,
     pub(crate) meshes: crate::mech_meshes::MechMeshes,
     pub wheel: crate::action_wheel::ActionWheel,
@@ -144,9 +144,24 @@ impl MechPlacer {
         }
     }
 
+    /// Ends hand-cranking now (focus lost, a mode toggle, an overlay opened):
+    /// the button is let go and, if a crank was turning, its stop is queued.
+    pub fn stop_crank(&mut self) {
+        self.left_held = false;
+        if self.active_crank.take().is_some() {
+            self.queue
+                .push(Command::Mech(MechCommand::Crank { crank: 0, dir: 0 }));
+        }
+    }
+
     /// Handles Left Click in walking mode: mounts/links active primitive, or toggles brake/feather
     /// when clicking a winch/blades bare-handed. Returns `true` if handled.
     pub fn click(&mut self, camera: &Camera, c: &Connection) -> bool {
+        // B1: while the Tab wheel is open a click only chooses from it; it
+        // never also brakes, mounts or links at the crosshair.
+        if self.wheel.open {
+            return true;
+        }
         if !self.active() {
             if let Some(MechHit::Part { part, .. }) = aim_mech(camera, c) {
                 match part.spec {
@@ -277,3 +292,7 @@ impl MechPlacer {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "mech_ui_tests.rs"]
+mod tests;

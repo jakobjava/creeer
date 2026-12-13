@@ -35,6 +35,8 @@ pub struct PlanetSession {
     host: Option<Host>,
     /// Client time not yet ticked (s).
     behind: f64,
+    disconnected: Option<String>,
+    hosted_creative: bool,
 }
 
 impl std::fmt::Debug for PlanetSession {
@@ -63,7 +65,7 @@ impl PlanetSession {
     /// # Errors
     /// If the planet cannot be loaded.
     pub fn hosting(world: ServerWorld) -> Result<(Self, Arc<Terrain>), String> {
-        let data = Arc::clone(&world.data);
+        let (data, creative) = (Arc::clone(&world.data), world.creative);
         let mut server = Server::new(world);
         let end = server.connect_memory();
         let mut connection = Connection::memory(end, PLAYER, data.hash());
@@ -75,6 +77,8 @@ impl PlanetSession {
                 connection,
                 host,
                 behind: 0.0,
+                disconnected: None,
+                hosted_creative: creative,
             },
             terrain,
         ))
@@ -114,6 +118,8 @@ impl PlanetSession {
             connection,
             host: None,
             behind: 0.0,
+            disconnected: None,
+            hosted_creative: false,
         };
         Ok((session, terrain))
     }
@@ -122,27 +128,49 @@ impl PlanetSession {
     pub fn hosted(&self) -> bool {
         self.host.is_some()
     }
-
-    /// Runs client ticks due in `dt` seconds, capping multi-tick catch-up wall time.
+    pub fn disconnected(&self) -> Option<&str> {
+        self.disconnected.as_deref()
+    }
+    pub fn inspection_available(&self) -> bool {
+        self.hosted_creative
+    }
+    fn note_disconnect(&mut self) -> bool {
+        if self.disconnected.is_none()
+            && let Status::Closed(why) | Status::Refused(why) = self.connection.status()
+        {
+            self.disconnected = Some(why.clone());
+        }
+        self.disconnected.is_some()
+    }
     pub fn update(&mut self, dt: f64, (walk, jump, thrust): (DVec3, bool, DVec3)) {
+        if self.note_disconnect() {
+            return;
+        }
         let (to_each, after, mut behind) = frame_ticks(self.behind, dt);
         let started = Instant::now();
-        for (k, to) in to_each.into_iter().enumerate() {
+        let mut deferred = false;
+        for (k, to) in to_each.iter().enumerate() {
             if k > 0 && started.elapsed() > Duration::from_millis(33) {
-                behind = 0.0;
+                behind = deferred_behind(&to_each, k, after);
+                deferred = true;
                 break;
             }
-            self.connection.update(Duration::from_secs_f64(to));
+            self.connection.update(Duration::from_secs_f64(*to));
+            if self.note_disconnect() {
+                break;
+            }
             self.connection.input(walk, jump, thrust);
             self.connection.flush();
         }
-        self.connection.update(Duration::from_secs_f64(after));
+        if !deferred && self.disconnected.is_none() {
+            self.connection.update(Duration::from_secs_f64(after));
+        }
         self.behind = behind;
     }
-
-    /// Asks the world for something.
     pub fn command(&mut self, command: Command) {
-        self.connection.command(command);
+        if !self.note_disconnect() {
+            self.connection.command(command);
+        }
     }
 
     /// Asks for a terrain edit.
@@ -344,55 +372,29 @@ fn fallen_bones(id: EntityId, pelvis: (DVec3, DQuat), c: &Connection) -> Option<
     let at: Option<Vec<(DVec3, DQuat)>> = at.into_iter().collect();
     Some(bones::fallen_bones(&at?))
 }
-
-/// A frame of `dt` seconds, `behind` seconds after the last tick: the time to each tick that
-/// falls due in it (from the frame's start, then from the tick before), the time after the
-/// last, and how far behind the next tick it ends. Each tick must come at its moment: ticked
-/// at the frame's start and drawn from there, the avatar hung back by the time past the tick
-/// for a frame each tick, a stutter the planted feet hide and the trunk shows (fixed after
-/// G1.10). A frame of a slow machine catches up at most a quarter of a second.
 fn frame_ticks(behind: f64, dt: f64) -> (Vec<f64>, f64, f64) {
     let tick = 1.0 / f64::from(TICK_RATE);
     let mut left = dt.clamp(0.0, 0.25);
-    let mut behind = behind;
+    let mut behind = behind.clamp(0.0, 0.25);
     let mut to_each = Vec::new();
-    // (A tick due within rounding of the frame's end is due.)
+    // Owed ticks first, at full length (round 1/item 2: a deferred tick runs
+    // its real duration, never zero); then the partial-tick loop as before.
+    while behind >= tick {
+        to_each.push(tick);
+        behind -= tick;
+    }
+    behind = if behind < 1e-12 { 0.0 } else { behind };
     while behind + left >= tick - 1e-12 {
-        let to = (tick - behind).min(left);
+        let to = (tick - behind).clamp(0.0, left);
         to_each.push(to);
         left -= to;
-        behind = 0.0;
+        behind = (behind + to - tick).max(0.0);
     }
     (to_each, left, behind + left)
 }
-
-#[cfg(test)]
-mod frame_tests {
-    use super::frame_ticks;
-
-    /// At 144 frames a second against 60 ticks: every tick comes once at its moment, and the
-    /// time passed adds up to the frames'.
-    #[test]
-    fn each_tick_comes_at_its_moment_within_its_frame() {
-        let (dt, tick) = (1.0 / 144.0, 1.0 / 60.0);
-        let (mut behind, mut clock, mut ticks) = (0.0, 0.0, Vec::new());
-        for _ in 0..1440 {
-            let (to_each, after, next) = frame_ticks(behind, dt);
-            for to in to_each {
-                clock += to;
-                ticks.push(clock);
-            }
-            clock += after;
-            behind = next;
-        }
-        assert!((clock - 10.0).abs() < 1e-9, "{clock}");
-        assert_eq!(ticks.len(), 600);
-        for (k, t) in ticks.iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let due = (k + 1) as f64 * tick;
-            assert!((t - due).abs() < 1e-9, "tick {k} at {t}, due {due}");
-        }
-        // A slow frame catches up at most a quarter of a second.
-        assert_eq!(frame_ticks(0.0, 2.0).0.len(), 15);
-    }
+fn deferred_behind(to_each: &[f64], executed: usize, after: f64) -> f64 {
+    (to_each[executed..].iter().sum::<f64>() + after).min(0.25)
 }
+#[cfg(test)]
+#[path = "planet_net_tests.rs"]
+mod frame_tests;

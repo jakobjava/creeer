@@ -165,7 +165,9 @@ impl PlanetView {
     /// [`Stance`]: creeer_net::message::ServerMessage::Stance
     pub fn try_enter_bench(&mut self, camera: &Camera) -> bool {
         use creeer_net::message::{Command, Target as NetTarget};
-        if !self.walking || self.bench.is_active() {
+        // Down, no predicted entry (m10): the server refuses it too, and the
+        // round trip would only rise and fall back.
+        if !self.walking || self.bench.is_active() || self.session.connection.fallen {
             return false;
         }
         let Some(target) = self.aimed_now(camera) else {
@@ -251,6 +253,23 @@ impl PlanetView {
         }
     }
 
+    /// Leaves at once, with no blend (m9): walking itself ended, so there is
+    /// no live walking pose to blend back to in the fly frame; the stance is
+    /// given up and the bench state cleared, that returning to walk cannot
+    /// snap back to a stale bench pose.
+    pub fn leave_bench_now(&mut self, camera: &Camera) {
+        if !self.bench.is_active() {
+            return;
+        }
+        if !self.bench.exiting {
+            self.leave_bench(camera);
+        }
+        self.bench = BenchCam {
+            seq_seen: self.bench.seq_seen,
+            ..BenchCam::default()
+        };
+    }
+
     /// The wheel at the bench: slides the anchor along the top.
     pub fn bench_wheel(&mut self, notches: f64) -> bool {
         self.bench.wheel(notches)
@@ -296,6 +315,11 @@ impl PlanetView {
         }
         let avatar = self.session.connection.avatar()?;
         let centre = avatar.position;
+        // Knocked down at the bench: leave (m10), blending down with the
+        // player rather than holding the leaning pose over the top.
+        if !self.bench.exiting && self.session.connection.fallen {
+            self.leave_bench(camera);
+        }
         // Drifted (or pushed) away from where the stance was taken: leave.
         if !self.bench.exiting && (centre - self.bench.stance_centre).length() > AWAY {
             self.leave_bench(camera);
