@@ -12,8 +12,8 @@
 //! shape behind B.4's `V = (1/3) W L h`).
 
 use super::chamber::{Chamber, ChamberDrive, ChamberGeom, Station};
-use crate::hearth::{Hearth, Port};
 use crate::carry;
+use crate::hearth::{Hearth, Port};
 use crate::hearth_tests::build_hearth;
 use creeer_materials::MaterialTable;
 use creeer_materials::species::R;
@@ -384,4 +384,3 @@ fn sustained_pumping_at_300_litres_a_minute_heats_the_forge() {
         at_stop - sagged
     );
 }
-

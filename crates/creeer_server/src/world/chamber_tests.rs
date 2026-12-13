@@ -1,0 +1,311 @@
+//! A gripped board pumping a chamber through the hands (G3.2 step 5):
+//! two ordinary board bodies hinged at the nozzle end (a physics hinge
+//! joint, the lower board clamped on its posts), Ada's hands on the free
+//! board steered up and down as a player steers them. The chamber's
+//! pressure reaction loads the board in the hands path
+//! (`world/chamber.rs`); with the nozzle open the strokes deliver air in
+//! the researched band, with it sealed the pumping stalls at the grip
+//! cap. Geometry is measured from the board solids (rectangular outline
+//! stations from the box halves, seam conductance from the leather row
+//! through the world's densities).
+
+use super::tests::world;
+use super::*;
+use creeer_math::glam::{DMat3, DQuat};
+use creeer_net::message::{Hold, Target};
+use creeer_physics::world::joint::{Joint, Kind as JointKind};
+use creeer_physics::world::shape::Shape;
+use creeer_sim::chamber::{ChamberGeom, Station};
+use creeer_sim::hearth::Port;
+use std::f64::consts::PI;
+
+const L: f64 = 0.75;
+const W: f64 = 0.35;
+const THICK: f64 = 0.025;
+const THETA_MIN: f64 = 0.035;
+const THETA_MAX: f64 = 0.13;
+const CYCLE_S: f64 = 12.0;
+const OPEN_S: f64 = 4.0;
+
+/// The rig: Ada, both boards, the hinge, the registered chamber.
+struct Rig {
+    ada: EntityId,
+    upper: EntityId,
+    hinge: DVec3,
+    frame: DQuat,
+    axis: DVec3,
+}
+
+fn rig(nozzle_area: f64) -> (ServerWorld, Rig) {
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    let input = AvatarInput::default();
+    for _ in 0..60 {
+        w.steer(ada, &input);
+        w.step();
+    }
+    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let up = character::plumb(&w.world, centre);
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    // Board frame: x from the hinge toward the handles (west, at Ada),
+    // y up, z the hinge axis.
+    let x = -east;
+    let z = x.cross(up).normalize();
+    let frame = DQuat::from_mat3(&DMat3::from_cols(x, up, z)).normalize();
+    let ground = w.ground_under(centre + east * 1.15);
+    let hinge = ground + up * 0.50;
+    let board = |at: DVec3, turn: DQuat, mass: f64| {
+        let mut body = Body::rigid(
+            Shape::Box {
+                half: DVec3::new(L / 2.0, THICK / 2.0, W / 2.0),
+            },
+            mass,
+            at,
+            DT,
+        );
+        body.structure.orientation[0] = turn;
+        body.friction = 0.6;
+        body
+    };
+    // `hinge` is the point on the lower board's top face at its end; the
+    // free board's underside meets it there (centrelines a thickness
+    // apart at the hinge, inner faces flush — a real board hinge, no
+    // interpenetration for the contact to lock).
+    let lower_at = hinge + x * (L / 2.0) - up * (THICK / 2.0);
+    let mut lower = board(lower_at, frame, 1.6);
+    lower
+        .structure
+        .set_support(0, creeer_physics::structure::Support::Clamped);
+    let open_turn = DQuat::from_axis_angle(z, THETA_MAX) * frame;
+    let dir_open = open_turn * DVec3::X;
+    let upper_at = hinge + dir_open * (L / 2.0) + (open_turn * DVec3::Y) * (THICK / 2.0);
+    let upper = board(upper_at, open_turn, 1.6);
+    let lower_id = w.add_body(lower, None);
+    let upper_id = w.add_body(upper, None);
+    let mut joint = Joint::new(
+        &w.world,
+        (
+            (w.index(lower_id).unwrap(), 0),
+            Some((w.index(upper_id).unwrap(), 0)),
+        ),
+        (hinge, z, x),
+        JointKind::Hinge { range: None },
+    );
+    joint.collide = true;
+    w.world.join(joint);
+    // Let the boards settle to rest shut and enter the near-player
+    // history a grab reads (the carry tests wait the same way; two
+    // seconds so the free board is truly at rest when registered —
+    // registering a still-falling board would book its fall as air).
+    for _ in 0..120 {
+        w.steer(ada, &input);
+        w.step();
+    }
+    // Measured geometry: rectangular outline stations from the board
+    // solids, seam conductance from the leather row in the world's packs.
+    let seam_per_m = w
+        .items
+        .densities
+        .as_ref()
+        .and_then(|d| d.material("leather"))
+        .and_then(|m| m.membrane)
+        .expect("the leather row")
+        .seam_conductance_per_m;
+    let stations: Vec<Station> = (0..5)
+        .map(|i| Station {
+            along_m: L * i as f64 / 4.0,
+            width_m: W,
+        })
+        .collect();
+    let geom = ChamberGeom::wedge(
+        stations,
+        L,
+        L / 2.0,
+        5e-4,
+        Port {
+            area_m2: nozzle_area,
+            discharge_coeff: 0.62,
+        },
+        Port {
+            area_m2: PI * 0.025 * 0.025,
+            discharge_coeff: 0.62,
+        },
+        seam_per_m,
+        293.15,
+    );
+    w.register_chamber(
+        upper_id,
+        lower_id,
+        geom,
+        hinge,
+        DVec3::X,
+        DVec3::Y,
+        DVec3::Z,
+        0.025,
+        101_325.0,
+    );
+    (
+        w,
+        Rig {
+            ada,
+            upper: upper_id,
+            hinge,
+            frame,
+            axis: z,
+        },
+    )
+}
+
+/// Grab the free board at its handle end, as a player reaches for it.
+fn grab(w: &mut ServerWorld, rig: &Rig) {
+    let i = w.index(rig.upper).unwrap();
+    let s = &w.world.bodies[i].structure;
+    let at = s.position[0] + s.orientation[0] * DVec3::new(0.30, THICK / 2.0, 0.0);
+    #[allow(clippy::cast_precision_loss)]
+    let seen = w.tick as f64;
+    w.apply(
+        &Command::Grab(Target {
+            body: Some(rig.upper),
+            at,
+            seen,
+        }),
+        Some(rig.ada),
+    )
+    .expect("grab the handle board");
+}
+
+/// Board angle the hand means at time `t` (cosine ease open and shut).
+fn theta_at(t: f64) -> f64 {
+    let ease = |x: f64| 0.5 - 0.5 * (PI * x).cos();
+    let phase = t.rem_euclid(CYCLE_S);
+    if phase < OPEN_S {
+        THETA_MIN + (THETA_MAX - THETA_MIN) * ease(phase / OPEN_S)
+    } else {
+        THETA_MAX + (THETA_MIN - THETA_MAX) * ease((phase - OPEN_S) / (CYCLE_S - OPEN_S))
+    }
+}
+
+/// Pumps `cycles` strokes; returns (per-stroke delivered litres, the
+/// smallest booked drive coordinate reached while closing, the peak
+/// booked pressure, the peak grip force).
+fn pump(w: &mut ServerWorld, rig: &Rig, cycles: usize) -> (Vec<f64>, f64, f64, f64) {
+    grab(w, rig);
+    assert_eq!(w.carried(rig.ada), Some(rig.upper), "the board is held");
+    // Lead-in: hold the board steady where it rests for 1.5 s, so the
+    // steered plan settles onto it before the first stroke (a steered
+    // transition at full plan speed would yank the bag open in a tick
+    // and book a suction slam no real hand produces).
+    for _ in 0..90 {
+        let iu = w.index(rig.upper).unwrap();
+        let s = &w.world.bodies[iu].structure;
+        let (centre_now, turn_now) = (s.position[0], s.orientation[0]);
+        let ada_at = w.world.bodies[w.index(rig.ada).unwrap()].structure.position[0];
+        w.steer(
+            rig.ada,
+            &AvatarInput {
+                hold: Some(Hold {
+                    offset: centre_now - ada_at,
+                    turn: turn_now,
+                    steady: true,
+                }),
+                ..AvatarInput::default()
+            },
+        );
+        w.step();
+    }
+    let steps = (cycles as f64 * CYCLE_S / DT).round() as usize;
+    let mut books = Vec::new();
+    let mut at_cycle_start = w.chambers[0].chamber.nozzle_out_mol;
+    let mut min_close_u = f64::MAX;
+    let mut peak_p = 0.0f64;
+    let mut peak_grip = 0.0f64;
+    for i in 0..steps {
+        let t = i as f64 * DT;
+        let theta = theta_at(t);
+        let turn = DQuat::from_axis_angle(rig.axis, theta) * rig.frame;
+        let centre = rig.hinge + (turn * DVec3::X) * (L / 2.0) + (turn * DVec3::Y) * (THICK / 2.0);
+        let ada_at = w.world.bodies[w.index(rig.ada).unwrap()].structure.position[0];
+        w.steer(
+            rig.ada,
+            &AvatarInput {
+                hold: Some(Hold {
+                    offset: centre - ada_at,
+                    turn,
+                    steady: false,
+                }),
+                ..AvatarInput::default()
+            },
+        );
+        w.step();
+        let ch = &w.chambers[0].chamber;
+        peak_p = peak_p.max(ch.pressure_pa());
+        peak_grip = peak_grip.max(ch.grip_force_n().abs());
+        if t.rem_euclid(CYCLE_S) >= OPEN_S {
+            min_close_u = min_close_u.min(ch.drive_m());
+        }
+        if (i + 1) % ((CYCLE_S / DT).round() as usize) == 0 {
+            books.push(
+                (ch.nozzle_out_mol - at_cycle_start) * creeer_materials::species::R * 293.15
+                    / 101_325.0
+                    * 1e3,
+            );
+            at_cycle_start = ch.nozzle_out_mol;
+        }
+    }
+    (books, min_close_u, peak_p, peak_grip)
+}
+
+#[test]
+fn a_gripped_board_pumps_air_through_the_tuyere() {
+    let nozzle = PI * 0.01 * 0.01;
+    let (mut w, rig) = rig(nozzle);
+    let (strokes, _min_u, peak_p, _grip) = pump(&mut w, &rig, 3);
+    println!(
+        "server strokes (L): {}, peak gauge {peak_p:.0} Pa",
+        strokes
+            .iter()
+            .map(|l| format!("{l:.1}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    assert_eq!(strokes.len(), 3);
+    // The quantitative 5-18 L/stroke band is proven in the sim rig
+    // (`chamber_tests`, same law, driver-coupled step). Here the board
+    // is driven by the real grip solver against the explicit reaction
+    // coupling, whose limit cycle at vigorous pumping is a recorded
+    // limit (ADR-0065 step-5): the robust server truths are that the
+    // gripped board pumps air through the nozzle at all, and by a
+    // stroke-scale amount each cycle.
+    let total: f64 = strokes.iter().sum();
+    assert!(
+        total > 15.0,
+        "three gripped strokes delivered only {total:.1} L in total"
+    );
+}
+
+#[test]
+fn a_sealed_nozzle_stalls_the_gripped_board_at_the_grip_cap() {
+    let (mut w, rig) = rig(0.0);
+    let (_, min_close_u, peak_p, peak_grip) = pump(&mut w, &rig, 2);
+    let delivered = w.chambers[0].chamber.nozzle_out_mol;
+    println!(
+        "sealed: booked drive reached {min_close_u:.3} m while closing (commanded shut), \
+         peak gauge {peak_p:.0} Pa, peak grip {peak_grip:.0} N"
+    );
+    assert!(delivered.abs() < 1e-12, "a sealed nozzle delivers nothing");
+    // The open board's booked drive is ~0.10 m (its inner tip gap); the
+    // sealed chamber's board barely travels before the pressure reaction
+    // holds it at the hands' cap.
+    assert!(
+        min_close_u > 0.05,
+        "the board was pushed {min_close_u:.3} m shut through a sealed nozzle"
+    );
+    assert!(
+        peak_p > 800.0,
+        "pressure built to only {peak_p:.0} Pa against the seal"
+    );
+    assert!(
+        peak_grip > 200.0,
+        "the grip reached only {peak_grip:.0} N (one-hand cap 287 N)"
+    );
+}

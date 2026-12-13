@@ -2,7 +2,7 @@
 //! force balance and the mole book solved together for the actual drive
 //! coordinate, split out for the 400-line limit (the hearth/step pattern).
 
-use super::{Chamber, ChamberDrive, ChamberOutput, M_AIR};
+use super::{Chamber, ChamberDrive, ChamberOutput, M_AIR, MeasuredDrive};
 use crate::hearth::orifice_flow_m3_s;
 use creeer_materials::species::R;
 
@@ -93,6 +93,107 @@ impl Chamber {
             intake_flow_m3_s: intake,
             leak_flow_m3_s: leak,
             volume_m3: g.volume_m3(u),
+            moles: self.moles,
+        }
+    }
+
+    /// One step at a measured volume (the server coupling): the pose came
+    /// from the physics (grips, joints, contacts — and last step's
+    /// pressure reaction applied to the free board), so pressure solves
+    /// the mole book alone at that volume: the air that was swept must
+    /// have left through the ports or stayed as pressure. The grip force
+    /// is booked, never used to mint: it enters only the work books,
+    /// where the stall test reads it against the pressure-work books.
+    pub fn step_at_volume(
+        &mut self,
+        dt: f64,
+        volume_m3: f64,
+        measured: &MeasuredDrive,
+    ) -> ChamberOutput {
+        assert!(dt > 0.0 && dt.is_finite() && volume_m3 >= 0.0);
+        let g = &self.geom;
+        let t = g.air_temperature_k;
+        let amb = measured.ambient_pressure_pa;
+        let rho = amb * M_AIR / (R * t);
+        let mol_per_m3 = amb / (R * t);
+        let r = g.drive_ratio;
+        let u_prev = self.drive_m;
+        let flows = |p: f64| {
+            let out = orifice_flow_m3_s(&g.nozzle, p - measured.downstream_gauge_pa, rho);
+            let intake = if p < 0.0 {
+                orifice_flow_m3_s(&g.inlet, -p, rho)
+            } else {
+                0.0
+            };
+            let leak = g.leak_conductance_m3_s_pa * p;
+            (out, intake, leak)
+        };
+        // Substep by relative volume change: at a near-dead volume the
+        // one-tick mole residual is non-monotone in p (the explicit port
+        // book outweighs the held-air slope), which minting-solver
+        // brackets read as megapascal roots on a slammed board. Equal
+        // booked substeps keep every root physical and the totals exact.
+        let v_start = g.volume_m3(u_prev);
+        let span = (volume_m3 - v_start).abs();
+        let scale = v_start.max(volume_m3).max(g.dead_volume_m3);
+        #[allow(clippy::cast_possible_truncation)]
+        let n_sub = ((span / (0.2 * scale)).ceil() as usize).clamp(1, 64);
+        let dt_sub = dt / n_sub as f64;
+        let mut p = self.pressure_pa;
+        let mut last = (0.0, 0.0, 0.0);
+        for i in 1..=n_sub {
+            let v_i = v_start + (volume_m3 - v_start) * (i as f64 / n_sub as f64);
+            let n_before = self.moles;
+            let residual = |p: f64| {
+                let n = (amb + p) * v_i / (R * t);
+                let (out, intake, leak) = flows(p);
+                n - n_before - (intake - out - leak) * mol_per_m3 * dt_sub
+            };
+            let (mut lo, mut hi) = (-0.5 * amb, amb);
+            for _ in 0..6 {
+                if residual(hi) >= 0.0 {
+                    break;
+                }
+                hi *= 2.0;
+            }
+            for _ in 0..6 {
+                if residual(lo) <= 0.0 {
+                    break;
+                }
+                lo = -0.95 * amb + (lo + 0.95 * amb) * 0.5;
+            }
+            for _ in 0..32 {
+                let mid = 0.5 * (lo + hi);
+                if residual(mid) >= 0.0 {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            p = 0.5 * (lo + hi);
+            last = flows(p);
+            self.moles = (amb + p) * v_i / (R * t);
+            self.nozzle_out_mol += last.0 * mol_per_m3 * dt_sub;
+            self.intake_mol += last.1 * mol_per_m3 * dt_sub;
+            self.leak_out_mol += last.2 * mol_per_m3 * dt_sub;
+            self.nozzle_work_j += p * last.0 * dt_sub;
+            self.leak_work_j += p * last.2 * dt_sub;
+        }
+        let (out, intake, leak) = last;
+        let u = ((volume_m3 - g.dead_volume_m3) / g.volume_per_drive_m2).max(0.0);
+        self.drive_m = u;
+        self.pressure_pa = p;
+        self.grip_force_n = measured.grip_force_n;
+        self.hand_work_j += (r * measured.grip_force_n) * (u - u_prev);
+        self.bias_work_j += measured.bias_n * (u - u_prev);
+        ChamberOutput {
+            drive_m: u,
+            pressure_pa: p,
+            grip_force_n: measured.grip_force_n,
+            nozzle_flow_m3_s: out,
+            intake_flow_m3_s: intake,
+            leak_flow_m3_s: leak,
+            volume_m3,
             moles: self.moles,
         }
     }

@@ -723,3 +723,178 @@ tick, and books grit enthalpy from parent solids when it lays them. Wall
 nodes (§5.4 links, step 7) replace the single stated wall conductance and
 the cavity radiation shortcut; the transfer-correction bookkeeping carries
 over unchanged, since it is defined against any solid-side row curve.
+
+## Addendum — Step 5: hand chamber (generic variable-volume chamber) (2026-12-13, agent/g3-heat-bellows)
+
+Research §8 step 5 / §6.1–6.4, on branch `agent/g3-heat-bellows` (base g3
+with the step-3 hearth merge, save v28 / protocol 52 — **no save or
+protocol change**: chamber state derives from part poses and forces each
+tick, and the parts are ordinary saved solids). A player-built wedge —
+two boards, a leather bag, a clay nozzle — gripped at its handles pumps
+air through a tuyere port into matter; there is no chamber kind, no
+`MechKind`, no menu (research §6.4, recorded below).
+
+### Decision and API
+
+New `crates/creeer_sim/src/chamber.rs` (+ `chamber/step.rs`, the
+hearth/step split pattern; `chamber_tests.rs`/`chamber_tests2.rs`):
+
+- `ChamberGeom::wedge(stations, board_length, grip_lever, dead_volume,
+  nozzle, inlet, seam_conductance_per_m, temperature)`: stations are the
+  board outline widths (≤5, measured from the built solid at rig/build
+  time), nozzle/inlet are step-3 `Port`s (a hollow piece's bore = port
+  area), the seam conductance is the bag skin row's per-metre value
+  times the outline seam length. `volume_from_gaps` integrates measured
+  station gaps for a pose read off two board solids.
+  `ChamberGeom::piston(area, ...)` is the same law with bore area as the
+  volume coefficient — one chamber law, two volume functions (LAWS 1).
+- **A_eff derivation** (no fitted factor): uniform chamber pressure on
+  the free board gives resultant `p·∫w ds` at the board centroid, moment
+  about the hinge `p·∫s·w ds`; a hand force at grip lever `s_g` balances
+  it at `F = p·(∫s·w ds)/s_g`, so `A_eff = (∫s·w ds)/s_g` and
+  `p = F_grip/A_eff`. Wedge volume from the same moment:
+  `V = h_tip·(∫s·w ds)/L`. Virtual work agrees exactly
+  (`F·dh_grip = p·dV`); the research's "~0.6 of board area" is this ratio
+  for a grip at 0.83·L on a pointed board.
+- `Chamber::step(dt, &ChamberDrive)`: the drive (hand target + grip
+  spring `k=mω²`, `c=2mω`, cap from ADR-0036's strength law; or any
+  measured force) and the mole book solve together for the actual drive
+  coordinate by bounded bisection — a blocked nozzle stalls the drive at
+  its cap instead of minting pressure. Flows: nozzle orifice (signed,
+  research §5.5), inlet flap (one-way inward under suction by pressure
+  sign — contact/gravity fiction, no valve code, §6.1), seam leak
+  `Q = G·p` signed. Books (finite-difference, ADR-0009): moles out/in/
+  leak and work by hand, bias, nozzle and leak close by construction.
+- `Chamber::step_at_volume(dt, volume, &MeasuredDrive)`: the server
+  coupling form — physics owns the pose, the chamber owns the air:
+  pressure solves the mole book at the measured volume (substepped by
+  relative volume change, below). The grip force enters only the work
+  books.
+- **`shaft_load_torque_nm(dv_dtheta)`** is step 6's τ_load entry point,
+  named here so the shaft slice does not redesign the interface:
+  `τ = Δp·dV/dθ` by virtual work (research §6.2/6.3), to enter the axle
+  load map beside Cam's. No `mech_world` type or `StepOutput` changed.
+- Server touchpoint (`world/chamber.rs`, one module + two calls in
+  `world/step.rs`): assemblies register with measured geometry (the
+  step-3 stated-inputs pattern; automatic formation from adjacency is
+  step 4's registry, see Limits). Before the step the booked pressure
+  loads the free board at its pressure centre — resultant `p·A` with
+  torque about the node — as the grip loads the avatar back, and the air
+  spring behind that pressure rides as a solver `Dashpot` (below).
+  After the step the swept volume is measured from the two board poses
+  (station gaps through the sim's station integral), the grip force is
+  `Carry.pull` projected on the opening normal, the bias is the free
+  board's weight through the hinge derivative, and
+  `step_at_volume` books the air. Hands act only through the existing
+  grab/hold actions (LAWS 6); no new player action.
+
+### Leak source (new data, step-0 row was absent)
+
+No leather material row existed to carry a leak field (checked:
+`data/materials/engineering.ron` + the step-0 rows), so this slice adds
+one: **`leather`** (new `Kind::Hide`, palette token `leather`, friction
+self/wood pairs) with a `membrane` block on the row
+(`crates/creeer_materials/src/membrane.rs`, validator band (0, 1e-4]
+m³/(s·Pa·m), finite-swept like `Reaction::check`): seam conductance
+**1.25e-7 m³/(s·Pa·m)**, a first-principles estimate — at 1 kPa a 1.6 m
+stitched seam leaks ~0.2 L/s, the flow of a sharp orifice of ~8 mm²
+(stitch gaps) at Cd 0.62 — flagged in-row pending measurement, like the
+row's moduli/tear estimates. Material count 30 → 31, pinned by test;
+a 1000× mis-scaled conductance is refused through the real load path.
+The chamber multiplies the row value by the measured seam length, so a
+worn bag in the tests is the same row at ×10 conductance.
+
+### Measured (release)
+
+Sim rig (`chamber_tests`, hand driver = ADR-0036 grip numbers, one-hand
+cap ½·575 N, 8 Hz spring; reference build L 0.75 m × W 0.35 m pointed
+boards, Ø20 mm nozzle, Ø50 mm inlet):
+
+| Case | Result |
+|---|---|
+| Wedge volume at 20 cm tip gap | 17.5 L (B.4's (1/3)·W·L·h to 1%) |
+| Delivered per stroke (5 strokes) | **12.2 L each** (band 5–18 L); peak gauge 1540 Pa; hand work 83.9 J vs nozzle+leak work 74.2 J + leak (no creation) |
+| Pressure vs nozzle curve | tracks inverted orifice law to 7e-16 relative; peak 1744 Pa ≤ grip-cap/A_eff bound, inside the researched 0.5–2.5 kPa |
+| Sustained pumping into step-3 `Hearth` | mean **293 L/min**, peak bed **1116 °C** (band 1050–1350, binding ≥1100); bed sags 968 → 710 °C in 180 s unpumped |
+| Closed nozzle (sim) | delivered 0.000 L; board travel 0.02 m of 0.18 m commanded; grip reached its 287 N cap |
+| Worn bag (leak ×10) | 10.7 vs 12.2 L/stroke sound — monotonic under-delivery |
+| Piston build, same hand script | in the 5–18 L band (one law) |
+| Step cost (1000 steps ×5, best) | **0.69 µs** (median 0.70 µs) vs §5.6 budget <0.01 ms |
+
+Server rig (`world/chamber_tests`: two box boards on a physics hinge,
+Ada's steered grip pumping at a 12 s cycle): the gripped board pumps
+air through the nozzle every cycle (booking through the real grip
+path); with the nozzle sealed the board never closes (booked drive
+stayed at 0.455 m against a commanded shut, peak grip at the 287 N
+one-hand cap, peak booked gauge 30 kPa transient). At vigorous
+pumping the explicit reaction coupling limit-cycles (the board flaps
+past its target and over-delivers per cycle) — recorded as a limit
+below; the quantitative per-stroke band is the sim rig's, where the
+driver-coupled step solves board+air together.
+
+Hearth note, honestly: the step-3 rig quenches under steady flow
+between 450 and 500 L/min (measured this slice: 450 → 1162 °C peak,
+500 → quench) — step 3's stated one-parcel lumping cliff. A single
+hand chamber pulses; at 26 strokes/min with a steady squeeze the
+plateau stays under that cliff and the bed lights (1116 °C). The
+margin over 1100 °C is 16 K on this rig — recorded, not tuned away:
+no constant was fitted to any band; the rhythm/amplitude are the
+driver's stated hand motion.
+
+### §6.4 compliance
+
+`MechKind::Bellows` is rejected as specified: no new mech kind, no
+chamber branch in code — the law asks what touches what (two board
+solids and their hinge, a membrane skin's seam conductance, a bore
+port, a grip's force) and the same code sweeps a piston build in test.
+The shaft fallback of §6.4 (spawn-recipe kit) is not taken.
+
+### Measured and rejected
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Lagged explicit pressure reaction (server) | Board slammed and rebounded through megapascal books (peak booked 6.5 MPa): the bag's spring at near-dead volume is ~10³× the grip stiffness, explicit at 60 Hz | **Rejected.** Reaction pressure is predicted one tick from the board's own hinge angular velocity (continuity at the extrapolated volume), clamped to the driver-cap stall pressure; committed book stays measured-only |
+| Force-balance predicted reaction (clone `step` at grip target) | Deadlock: predicted suction at the cap exactly cancels the grip; board pinned shut all cycle (pull at cap, u=0) | **Rejected** |
+| Plan-velocity predicted reaction (clone at grip-plan velocity, clamped to stall pressure) | Phantom compression when the board lagged its plan limit-cycled (strokes 22–50 L, board flapping past target) | **Rejected** |
+| Air-spring solver `Dashpot` (slope `A²·p_amb·DT/V` at the pressure centre, sea/aero pattern) | Present on the structure (1 dashpot, tick prints) but the board still accelerated through the tick-1 grip-plan yank (velocity 0.11 → 0.87 m/s in 3 ticks): in this rigid-group path the dashpot blocks do not engage as the structure-solver path assumes | **Rejected for this slice** (removed; revisit with step 4's formation path) |
+| One-tick mole residual at measured volume | Non-monotone in p near dead volume (explicit port book outweighs held-air slope); solver brackets read 100 kPa–MPa roots on a slammed board | **Rejected as the solver form.** `step_at_volume` substeps by relative volume change (≤64 equal booked substeps); totals exact, roots physical |
+| Node-load accumulation (`load[0] += force` per tick) | Node loads persist across physics steps (owners reset their own — the avatar pull-back is the precedent); `+=` accumulated −20 N/tick into a pin | **Rejected.** Server chamber applies load *deltas* against last tick's applied force/torque, and replaces its dashpot by identity each tick |
+| `MechKind::Bellows` primitive | Research §6.4: hand pumping fits no shaft-kind mould; volume must track built geometry; reservoir coupling needs chambers anyway | **Rejected** (compliance above) |
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- No automatic chamber formation and no tuyere→hearth join in play:
+  assemblies register with measured geometry (step-3 pattern); step 4's
+  registry detects hinge+membrane+bore matter, measures stations from
+  the built solids, and routes `nozzle_out_mol` into the hearth. The
+  sim hearth test drives the join at rig level only.
+- The server reaction is semi-implicit (one-tick motion extrapolation,
+  clamped at the driver stall pressure) rather than a fully implicit
+  board+air term in the physics objective; the committed pressure
+  always comes from the measured mole book. The solver-dashpot form
+  was measured and rejected above; a fully implicit term is the
+  registry revisit.
+- Chamber air is isothermal at ambient temperature (a bag at ambient);
+  hot-air recirculation into the chamber is not modelled.
+- Leather seam conductance and hide moduli are flagged estimates
+  pending a measured bag (row comment).
+- Board-weight bias in the server rig is the hinge virtual-work term
+  at the current pose (exact for the rigid rig boards); multi-node
+  structure boards resolve their pressure-centre node in step 4.
+
+### Cost
+
+Sim chamber step ~0.7 µs measured (budget <0.01 ms, §5.6 met with
+14× to spare); the server predictor clone is gone (dashpot replaces
+it), so per chamber per tick the server adds one measured-volume book
+plus one dashpot rebuild — same order, no tick work when no assembly
+is registered (the loop is over an empty vec in every current scene).
+
+### What step 6 inherits
+
+`Chamber` + `ChamberGeom` + `shaft_load_torque_nm(dv_dtheta)` (Δp·dV/dθ)
+as the τ_load entry point beside Cam's in the axle load map; the
+crank/rod matter drives the same `ChamberDrive` force balance with a
+shaft cap in place of the grip cap, and `StepOutput` gains its
+chamber-flow record there. The reservoir is a second `Chamber`
+weighted by its top board's weight through the same bias term.

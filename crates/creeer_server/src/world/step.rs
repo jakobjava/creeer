@@ -14,6 +14,7 @@ impl ServerWorld {
         drop(scope);
         self.people_before();
         self.carry_before();
+        self.chambers_before();
         self.mech_before();
         self.world.step();
         // (Elements the step appended by splitting a compressed member take their wood
@@ -24,6 +25,7 @@ impl ServerWorld {
         character::release(&mut self.world, &mut self.reactions);
         self.mech_after();
         self.carry_after();
+        self.chambers_after();
         let scope = profile::scope("people");
         self.people_after(&pushes);
         drop(scope);

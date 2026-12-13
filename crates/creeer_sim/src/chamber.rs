@@ -102,7 +102,9 @@ impl ChamberGeom {
                 && seam_conductance_per_m >= 0.0
                 && air_temperature_k > 0.0
                 && stations.windows(2).all(|w| w[1].along_m > w[0].along_m)
-                && stations.iter().all(|s| s.width_m >= 0.0 && s.along_m >= 0.0)
+                && stations
+                    .iter()
+                    .all(|s| s.width_m >= 0.0 && s.along_m >= 0.0)
                 && stations.last().is_some_and(|s| s.along_m <= board_length_m),
             "a wedge chamber needs 2-5 rising stations on its board"
         );
@@ -162,6 +164,11 @@ impl ChamberGeom {
             board_area_m2: area_m2,
             seam_length_m: 0.0,
         }
+    }
+
+    /// Grip-point travel per unit drive travel (dimensionless).
+    pub fn drive_ratio(&self) -> f64 {
+        self.drive_ratio
     }
 
     /// dV/d(drive) (m2).
@@ -229,6 +236,23 @@ pub struct ChamberDrive {
     pub grip_force_cap_n: f64,
     /// Other generalized forces in +drive (N): top-board weight referred
     /// to the drive coordinate, a stone resting on the board, and the like.
+    pub bias_n: f64,
+    /// Downstream (gas-lump side) pressure, gauge (Pa).
+    pub downstream_gauge_pa: f64,
+    /// Ambient absolute pressure (Pa).
+    pub ambient_pressure_pa: f64,
+}
+
+/// What a measured-pose step is told (the server hands path): the volume
+/// the built parts actually swept to, the grip force actually applied
+/// (the booked pull, projected at the grip point, +opening), and the
+/// other generalized force in the drive coordinate. Physics owns the
+/// pose; the chamber owns the air.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeasuredDrive {
+    /// Grip force at the grip point (N, +opening).
+    pub grip_force_n: f64,
+    /// Other generalized forces in +drive (N).
     pub bias_n: f64,
     /// Downstream (gas-lump side) pressure, gauge (Pa).
     pub downstream_gauge_pa: f64,
@@ -342,5 +366,4 @@ impl Chamber {
     pub fn shaft_load_torque_nm(&self, dv_dtheta_m3_per_rad: f64) -> f64 {
         self.pressure_pa * dv_dtheta_m3_per_rad
     }
-
 }

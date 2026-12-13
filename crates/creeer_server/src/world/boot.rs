@@ -64,6 +64,7 @@ impl ServerWorld {
             building,
             mech: mech::MechState::new(),
             watch: site::Watch::default(),
+            chambers: Vec::new(),
             creative: false,
         }
     }

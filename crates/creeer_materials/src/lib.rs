@@ -10,11 +10,11 @@ pub mod engineering;
 pub mod formula;
 pub mod friction;
 pub mod law;
+#[cfg(test)]
+mod material_tests;
 pub mod membrane;
 #[cfg(test)]
 mod membrane_tests;
-#[cfg(test)]
-mod material_tests;
 pub mod reaction;
 #[cfg(test)]
 mod reaction_tests;

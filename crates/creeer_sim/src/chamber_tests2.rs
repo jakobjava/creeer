@@ -81,9 +81,7 @@ fn the_chamber_step_meets_its_perf_budget() {
     samples.sort_by(|a, b| a.total_cmp(b));
     println!(
         "chamber step us: min {:.2}, median {:.2}, max {:.2}",
-        samples[0],
-        samples[2],
-        samples[4]
+        samples[0], samples[2], samples[4]
     );
     assert!(
         best < 10.0,

@@ -18,8 +18,11 @@ pub struct Membrane {
     pub seam_conductance_per_m: f64,
 }
 
-const CONDUCTANCE_PER_M: Dimension =
-    Dimension::VOLUME.div(Dimension::TIME.mul(Dimension::PRESSURE).mul(Dimension::LENGTH));
+const CONDUCTANCE_PER_M: Dimension = Dimension::VOLUME.div(
+    Dimension::TIME
+        .mul(Dimension::PRESSURE)
+        .mul(Dimension::LENGTH),
+);
 
 /// The most a stitched seam may leak per metre (m3/(s Pa m)): at 1 kPa a
 /// metre of seam at this ceiling passes 0.1 m3/s, a grossly open seam;

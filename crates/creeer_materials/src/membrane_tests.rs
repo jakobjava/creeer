@@ -49,4 +49,3 @@ fn the_leather_row_carries_its_seam_conductance() {
     let err = bad.expect_err("a 100x conductance must be refused");
     assert!(err.contains("membrane"), "{err}");
 }
-
