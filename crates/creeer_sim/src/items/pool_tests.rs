@@ -1,8 +1,5 @@
-//! The liquid pool (G3.2 S1): merging conserves elements and enthalpy, a
-//! pure pool freezes and thaws back to its temperature, a made-up alloy and
-//! an invented material form pools with no code change, and the phase
-//! fraction rides the item codec (present at save 27, absent — all solid —
-//! before it).
+//! The liquid pool (G3.2 S1): merge conservation, freeze/thaw, made-up and
+//! invented pools, and the phase fraction in the item codec (save 27).
 
 use super::LiquidPool;
 use crate::items::{Bulk, Form, Item, Piece};
@@ -17,11 +14,9 @@ fn repo_path(path: &str) -> PathBuf {
         .join("../..")
         .join(path)
 }
-
 fn table() -> MaterialTable {
     MaterialTable::reference()
 }
-
 fn row<'a>(table: &'a MaterialTable, id: &str) -> &'a creeer_materials::Material {
     table.get(id).expect("shipped row")
 }
@@ -84,10 +79,8 @@ fn a_pure_pool_freezes_and_thaws_back_to_its_temperature() {
     let copper = row(&t, "copper_c11000");
     let mut pool = LiquidPool::new(copper, 1.0, 1500.0);
     let h0 = pool.enthalpy_j(&t).unwrap();
-    // Cool by enthalpy through the (1 K) melting spread, reading the solid
-    // fraction off the curve: monotone 0 to 1, half solid at the melting
-    // point 1084.6 °C = 1357.75 K (enthalpy midpoint ≈ that temperature to
-    // within the spread).
+    // Cool by enthalpy through the (1 K) spread: fraction monotone 0→1,
+    // half solid at the melting point 1357.75 K (within the spread).
     let drop = pool.enthalpy_j(&t).unwrap()
         - 1.0 * creeer_thermal::Enthalpy::new(&copper.specific_heat, copper.melting).at(1200.0);
     let steps = 40;
@@ -113,9 +106,8 @@ fn a_pure_pool_freezes_and_thaws_back_to_its_temperature() {
     );
     let half_t = half_at.expect("half solid somewhere");
     assert!((half_t - 1357.75).abs() < 2.0, "half solid at {half_t} K");
-    // Reheat by the same enthalpy: the temperature returns. The curve's own
-    // tolerance is the solver's: enthalpy lands to ~1e-12 relative, which at
-    // this heat capacity is far under a millikelvin; assert 1e-3 K.
+    // Reheat by the same enthalpy: T returns (solver lands enthalpy to
+    // ~1e-12 relative; assert the looser 1e-3 K bound — measured 8e-10 K).
     pool.add_enthalpy_j(&t, drop).unwrap();
     let dt = (pool.temperature_k() - 1500.0).abs();
     assert!(dt < 1e-3, "round trip off by {dt} K");
@@ -125,13 +117,10 @@ fn a_pure_pool_freezes_and_thaws_back_to_its_temperature() {
 
 #[test]
 fn a_made_up_alloy_forms_a_pool_off_the_pure_rows() {
-    // No shipped row is this mixture: 90 % copper row + 10 % tin row by mass.
-    // (Zinc has species but no engineering row — no specific-heat curve to
-    // weight — so the made-up alloy here is copper/tin; see AGENT_REPORT.)
-    // The sharp share-weighted melt asserted below is the deliberate v1
-    // simplification (lead decision, fix round 1): a bronze Sn% curve from
-    // data is S6's inheritance, recorded in docs/future-improvements.md —
-    // not a silent deviation, and not claimed as the real Cu–Sn interval.
+    // No shipped row is this mixture (90 % copper row + 10 % tin row; zinc
+    // has species but no row to weight). The sharp share-weighted melt below
+    // is the deliberate v1 simplification — bronze Sn% curve is S6's (see
+    // docs/future-improvements.md), not claimed as the real Cu–Sn interval.
     let t = table();
     let mut pool = LiquidPool::from_element_masses(
         &[
@@ -283,8 +272,7 @@ fn merging_with_an_unresolvable_pool_still_merges() {
 #[test]
 fn alloy_latent_is_not_renormalised_over_melting_rows() {
     let t = table();
-    // 50 % copper (latent 205 kJ/kg) + 50 % spruce (never melts): the alloy's
-    // latent heat per kg of alloy is 102.5 kJ/kg, not 205 (LAWS 3).
+    // 50 % Cu (205 kJ/kg) + 50 % never-melting spruce: alloy latent 102.5.
     let pool = LiquidPool::from_element_masses(
         &[
             ("copper_c11000".to_owned(), 0.5),
@@ -378,10 +366,8 @@ fn an_out_of_range_phase_is_a_decode_error() {
 
 #[test]
 fn the_phase_field_is_gated_at_literal_version_27() {
-    // Bytes WITH the trailing field, read at the literal version 27 (not via
-    // the save::VERSION const): the phase is kept. (At VERSION = 27 this
-    // passes already — the pin bites at the next version bump, when a
-    // const-relative gate would silently skip the field in v27 saves.)
+    // WITH-field bytes at literal 27 (not via save::VERSION): phase kept.
+    // (Green already at VERSION = 27; the pin bites at the next bump.)
     let mut w = Writer::new();
     w.u8(1);
     w.f64(2.5);
