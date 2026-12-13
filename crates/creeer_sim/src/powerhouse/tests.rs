@@ -37,7 +37,10 @@ fn a_restored_powerhouse_pipes_ledger_still_closes() {
     snap.amounts[1] += 5.0;
     let restored = Abstract::restore(Powerhouse::new(), &snap);
     let house = &restored.machine;
-    let imbalance = house.pipes.ledger().relative_imbalance(house.pipes.stored());
+    let imbalance = house
+        .pipes
+        .ledger()
+        .relative_imbalance(house.pipes.stored());
     assert!(imbalance < 1e-9, "pipes imbalance {imbalance}");
     let (gave, went) = house.books();
     let total: f64 = went.iter().sum();

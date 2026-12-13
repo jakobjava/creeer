@@ -72,6 +72,11 @@ impl Machine for Powerhouse {
             let (area, floor) = self.tank(node);
             self.pipes.nodes[node].head = floor + volume / area;
         }
+        // The levels were written in, not flowed to: rebaseline the pipes books and
+        // the water store `books()` counts from, so a restore (or an abstract
+        // stretch's amounts) leaves no phantom energy in either.
+        self.pipes.rebaseline();
+        self.start.water = self.pipes.stored();
         let mut changed = self.reactor.t.to_bits() != amounts[9].to_bits();
         for (s, &moles) in SPECIES.iter().zip(&amounts[2..5]) {
             if let Some(j) = self.sys.index(s) {

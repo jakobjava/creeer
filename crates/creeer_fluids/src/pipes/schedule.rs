@@ -3,12 +3,13 @@
 //! networks are the ones that slow: their factorisation's work grows faster than their pipes.
 //!
 //! The rate comes from an estimate of a step's cost on the minimum-spec CPU made from the
-//! network's structure alone: a step's fixed cost; its links (two Newton iterations' laws, in
-//! parallel from 256 links, and its content carried); its factor's size (one factorisation and
-//! about five solves with it: the first iteration's, the second's preconditioned conjugate
-//! gradients). Never from a measured time: the same network picks the same rate on every
-//! machine and every run. It is worked out again only when the network's structure changes
-//! (a node or link added).
+//! network's structure alone: a step's fixed cost; its links ([`WORST_ITERATIONS`] Newton
+//! iterations' laws — the measured worst, not a typical step's two, in parallel from 256
+//! links — and its content carried); its factor's size (one factorisation, the first
+//! iteration's, and about two preconditioned solves with it per later iteration). Never
+//! from a measured time: the same network picks the same rate on every machine and every
+//! run. It is worked out again only when the network's structure changes (a node or link
+//! added).
 //!
 //! The constants are this machine's measurements, doubled for the minimum-spec CPU's half
 //! speed (as the benches project): a 21-link house, 2.4 µs a step with its content; the fluids
@@ -30,6 +31,13 @@ pub const LEAST_SHARE: f64 = 50.0;
 
 /// Ticks a step may take: 60, 20 or 10 Hz.
 pub const RATES: [u32; 3] = [1, 3, 6];
+
+/// Newton iterations a step is costed at: the measured worst, from the pin test in
+/// `schedule_tests` (a house network under a swinging demand, a pump stopped and
+/// restarted and a tap slammed peaks at 19; the audit's scratch hunt saw 14 on the
+/// same house). A typical step takes about two (`calibrate`: town 99 iterations in
+/// 50 steps) — costing those would spend the headroom silently on every transient.
+pub(crate) const WORST_ITERATIONS: f64 = 19.0;
 
 /// Minimum-spec nanoseconds: a step's fixed cost; a link's law (sequential, and in parallel
 /// from `PARALLEL` links) and its content carried; a factorisation's multiply-add; an entry of
@@ -58,7 +66,14 @@ impl Network {
         } else {
             LAW_NS
         };
-        FIXED_NS + links * (2.0 * law + CARRY_NS) + flops * FLOP_NS + 5.0 * nnz * SOLVE_NS
+        // One law per link per iteration; one factorisation (the first iteration's:
+        // later refactorisations are counted in the solves — frequent only on the
+        // small networks whose factors are tiny); solves: the first iteration's
+        // direct one, then preconditioned gradients' two (for x and for z) a piece.
+        FIXED_NS
+            + links * (WORST_ITERATIONS * law + CARRY_NS)
+            + flops * FLOP_NS
+            + (2.0 * WORST_ITERATIONS - 1.0) * nnz * SOLVE_NS
     }
 
     /// Its share of the pipes' budget a tick (ns): its links' part of the budget's segments,
@@ -125,6 +140,8 @@ impl Network {
             gravity: self.gravity,
             ledger: Ledger::new(0.0),
             solver: self.solver.take(),
+            segments: Vec::new(),
+            last_demands: Vec::new(),
             ticks: self.ticks,
             rate: self.rate,
             held: self.held,
@@ -153,6 +170,8 @@ impl Network {
             (link.flow, link.open) = (solved.flow, solved.open);
         }
         self.solver = job.solver;
+        self.segments = job.segments;
+        self.last_demands = job.last_demands;
         let (supplied, dissipated, exported, imported) = job.ledger.totals();
         self.ledger.supply(supplied);
         self.ledger.dissipate(dissipated);

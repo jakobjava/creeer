@@ -99,14 +99,8 @@ fn a_submerged_shape_gets_no_air_drag_on_the_server_path() {
     let side = deep.any_orthonormal_vector();
     let half = DVec3::new(0.6, 0.25, 0.6);
     let sunken = |world: &mut World| {
-        let mut body = Body::rigid(
-            Shape::Box { half },
-            300.0,
-            deep * (level - 1.0),
-            DT,
-        );
-        body.structure.orientation[0] =
-            creeer_math::glam::DQuat::from_rotation_arc(DVec3::Y, deep);
+        let mut body = Body::rigid(Shape::Box { half }, 300.0, deep * (level - 1.0), DT);
+        body.structure.orientation[0] = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Y, deep);
         body.structure.velocity[0] = side * 2.0;
         world.add(body)
     };
@@ -123,7 +117,11 @@ fn a_submerged_shape_gets_no_air_drag_on_the_server_path() {
     sunken(&mut reference_world);
     let sea = around.sea.expect("home has a sea");
     let mut floater = Floater::new(0, 0, Shape::Box { half }, 1.0);
-    sea_push(&sea, &mut reference_world, std::slice::from_mut(&mut floater));
+    sea_push(
+        &sea,
+        &mut reference_world,
+        std::slice::from_mut(&mut floater),
+    );
     let floater_drag = reference_world.bodies[0].structure.load[0].dot(side);
 
     assert!(floater_drag < -1.0, "floater drag {floater_drag} N");
