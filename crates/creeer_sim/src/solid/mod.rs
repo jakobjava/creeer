@@ -8,6 +8,9 @@ mod bonds_tests;
 #[cfg(test)]
 mod bonds_tests2;
 mod bonds_tick;
+mod cavity;
+#[cfg(test)]
+mod cavity_tests;
 pub mod clip;
 pub mod codec;
 pub(crate) mod hulls;
@@ -35,6 +38,7 @@ pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
 pub use bonds_tick::Severance;
+pub use cavity::cavity_is_open;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;
 pub use section::CrossSection;

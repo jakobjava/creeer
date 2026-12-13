@@ -252,7 +252,7 @@ fn apply_peel(cells: &mut Vec<ConvexCell>, point: DVec3, radius: f64, depth: f64
 /// Rule (g): cells under [`SLIVER_VOL`] merge into a convex face-neighbour
 /// (first in index order, deterministic) or leave as dust. Dropped volume
 /// is inside the caller's removed accounting, so mass is conserved.
-fn settle_slivers(cells: &mut Vec<ConvexCell>) {
+pub(super) fn settle_slivers(cells: &mut Vec<ConvexCell>) {
     if cells.len() <= 1 {
         return;
     }
