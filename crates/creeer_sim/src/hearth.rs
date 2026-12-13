@@ -18,9 +18,6 @@ use creeer_materials::species::{R, SpeciesTable};
 /// equilibrium may form. `CH4` stands for the volatile hydrocarbon proxy.
 pub const HEARTH_SPECIES: [&str; 8] = ["O2", "N2", "CO", "CO2", "H2O", "H2", "CH4", "C(gr)"];
 
-/// Stefan-Boltzmann constant (W/(m2 K4)), the exact SI value (research 2.7).
-pub const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
-
 /// A port: an opening of stated area and discharge coefficient (research
 /// 5.5). Step 4 measures areas from geometry; here they are rig inputs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,11 +38,34 @@ pub fn orifice_flow_m3_s(port: &Port, dp_pa: f64, rho_kg_m3: f64) -> f64 {
     port.discharge_coeff * port.area_m2 * dp_pa.signum() * (2.0 * dp_pa.abs() / rho_kg_m3).sqrt()
 }
 
+/// Natural-draft loop flow (m3/s) through an inlet and an outlet orifice
+/// in series under a buoyancy pressure `draft_pa` (Pa, research 5.5):
+/// the draft is spent across both restrictions,
+/// `dp = (rho_in / (Cd_in A_in)^2 + rho_out / (Cd_out A_out)^2) Q^2 / 2`.
+/// Densities are the upstream values on each side (ambient air in, hot
+/// gas out). No loop when the draft or either effective area is zero.
+pub fn series_port_flow_m3_s(
+    inlet: &Port,
+    outlet: &Port,
+    draft_pa: f64,
+    rho_in_kg_m3: f64,
+    rho_out_kg_m3: f64,
+) -> f64 {
+    let eff_in = inlet.discharge_coeff * inlet.area_m2;
+    let eff_out = outlet.discharge_coeff * outlet.area_m2;
+    if draft_pa <= 0.0 || eff_in <= 0.0 || eff_out <= 0.0 {
+        return 0.0;
+    }
+    let denom = rho_in_kg_m3 / (eff_in * eff_in) + rho_out_kg_m3 / (eff_out * eff_out);
+    (2.0 * draft_pa / denom).sqrt()
+}
+
 /// One well-mixed gas parcel (research 5.3): moles of the hearth species
 /// subset (aligned with the owning hearth's `System`), its temperature, and
 /// the open-volume pressure (ambient plus a stated draft only; a hearth is
 /// never a sealed vessel, research 5.1). Volume is stated for the initial
-/// inventory; the parcel breathes at constant pressure thereafter.
+/// inventory and recomputed from `n R T / p` after every step as the
+/// parcel breathes at constant pressure (step-4 minor 5).
 #[derive(Clone, Debug)]
 pub struct GasLump {
     pub moles: Vec<f64>,
@@ -85,6 +105,15 @@ pub fn carbon_moles(sys: &System, moles: &[f64]) -> f64 {
     sys.atoms[row].iter().zip(moles).map(|(a, n)| a * n).sum()
 }
 
+/// Oxygen atoms (mol of O atoms) in a mole vector of `sys` (the oxygen
+/// row of `atoms`), for the oxygen ledger (step-4 minor 3).
+pub fn oxygen_moles(sys: &System, moles: &[f64]) -> f64 {
+    let Some(row) = sys.elements.iter().position(|&z| z == 8) else {
+        return 0.0;
+    };
+    sys.atoms[row].iter().zip(moles).map(|(a, n)| a * n).sum()
+}
+
 /// Stated rig inputs for one hearth (research 5.1/5.3/5.5): every number a
 /// caller must state, with its source in the test that pins it. Nothing here
 /// is a fitted curve constant; step 4 derives open-area terms from geometry.
@@ -102,9 +131,6 @@ pub struct HearthConfig {
     /// Bed cross-section normal to the through-flow (m2), for the
     /// superficial gas velocity behind the film correlation.
     pub bed_cross_section_m2: f64,
-    /// Exposed bed area radiating to the surroundings (m2): the heap's
-    /// upper surface; interior lumps see each other (cavity, research 5.4).
-    pub exposed_radiation_area_m2: f64,
     /// Gas-to-ambient wall conductance (W/K): conduction through the hood
     /// walls (k A / L with stated k, A, L folded into this one link).
     pub wall_conductance_w_per_k: f64,
@@ -117,6 +143,16 @@ pub struct HearthConfig {
 pub struct HearthLump {
     pub lump: FuelLump,
     pub radius_m: f64,
+    /// Surface area of this lump radiating to the surroundings (m2): its
+    /// uncovered (or otherwise exposed) area — step 4's registry measures
+    /// it per lump from cover geometry (research 5.4 cavity links);
+    /// interior lumps see each other, so covered area radiates ~0 here.
+    pub radiation_area_m2: f64,
+    /// Local through-flow velocity at this lump as a multiple of the bed
+    /// superficial velocity (dimensionless, >= 0): 1.0 is the uniform-bed
+    /// rig; step 4's registry scales it by each lump's inlet spreading
+    /// geometry (research 5.4 local gas velocity).
+    pub velocity_scale: f64,
 }
 
 /// One hearth step's book (research 5.3's interface: rates in, joules booked).
@@ -136,18 +172,30 @@ pub struct HearthOutput {
     pub bed_temperature_k: f64,
     /// Gas temperature after the step (K).
     pub gas_temperature_k: f64,
-    /// Exhaust parcel this step (mol): total, CO2, CO and their carbon.
+    /// Exhaust parcel this step (mol): total, CO2, CO, their carbon and
+    /// the parcel's oxygen atoms (mol of O atoms, for the O ledger).
     pub exhaust_total_mol: f64,
     pub exhaust_co2_mol: f64,
     pub exhaust_co_mol: f64,
     pub exhaust_carbon_mol: f64,
+    pub exhaust_oxygen_mol: f64,
     /// Air parcel in this step (mol, at ambient conditions).
     pub air_in_mol: f64,
-    /// Fuel booking into the gas this step (mol): char oxidised to CO2,
-    /// steam made, proxy volatiles fed.
+    /// Fuel booking into the gas this step (mol): char carbon oxidised
+    /// (booked as CO2 up to the O2 the parcel holds, then CO, then
+    /// graphite — step-4 minor 3, so the oxygen debit never exceeds the
+    /// inventory), steam made, volatiles fed after the exact-element
+    /// booking of minor 1.
     pub oxidised_carbon_mol: f64,
     pub steam_mol: f64,
     pub volatile_mol: f64,
+    /// Volatile burn rate (mol/s this step, minor 6): the volatile moles
+    /// fed into the parcel this step, consumed by the parcel equilibrium
+    /// — the burn model of research 5.3 (fed species do not accumulate;
+    /// equilibrium CO/H2/CH4 remainders are counted in the smoke
+    /// proxy's unburned fraction). Flame presentation rides on this
+    /// rate (research 5.7).
+    pub volatile_burn_mol_s: f64,
     /// Smoke proxy rate (mol/s): exhaust parcel plus its unburned fuel
     /// fraction (CO + CH4 + H2 in the exhaust parcel), research 5.3.
     pub smoke_proxy_mol_s: f64,
@@ -180,6 +228,7 @@ pub struct Hearth {
     idx_h2o: usize,
     idx_h2: usize,
     idx_ch4: usize,
+    idx_cgr: usize,
     warm: Option<(Vec<f64>, f64)>,
 }
 
@@ -199,15 +248,21 @@ impl Hearth {
                 && cfg.pressure_pa > 0.0
                 && (0.0..=1.0).contains(&cfg.oxygen_mole_fraction)
                 && cfg.bed_cross_section_m2 > 0.0
-                && cfg.exposed_radiation_area_m2 > 0.0
                 && cfg.wall_conductance_w_per_k >= 0.0
-                && !lumps.is_empty(),
+                && !lumps.is_empty()
+                && lumps.iter().all(|h| {
+                    h.radius_m > 0.0
+                        && h.radiation_area_m2 >= 0.0
+                        && h.radiation_area_m2.is_finite()
+                        && h.velocity_scale >= 0.0
+                        && h.velocity_scale.is_finite()
+                }),
             "a hearth needs a volume, an ambient, a bed and stated links"
         );
         let sys = System::new(&SpeciesTable::reference(), &HEARTH_SPECIES)
             .expect("the hearth species subset is in the table");
         let idx = |name: &str| sys.index(name).expect("subset species");
-        let (i_o2, i_n2, i_co, i_co2, i_h2o, i_h2, i_ch4) = (
+        let (i_o2, i_n2, i_co, i_co2, i_h2o, i_h2, i_ch4, i_cgr) = (
             idx("O2"),
             idx("N2"),
             idx("CO"),
@@ -215,6 +270,7 @@ impl Hearth {
             idx("H2O"),
             idx("H2"),
             idx("CH4"),
+            idx("C(gr)"),
         );
         let mut moles = vec![0.0; sys.species.len()];
         let total = cfg.pressure_pa * cfg.volume_m3 / (R * cfg.ambient_k);
@@ -239,6 +295,7 @@ impl Hearth {
             idx_h2o: i_h2o,
             idx_h2: i_h2,
             idx_ch4: i_ch4,
+            idx_cgr: i_cgr,
             warm: None,
         }
     }
@@ -287,4 +344,5 @@ impl Hearth {
     }
 }
 
+mod booking;
 mod step;

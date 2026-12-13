@@ -37,7 +37,6 @@ pub(crate) fn rig_config() -> HearthConfig {
         pressure_pa: 101_325.0,
         oxygen_mole_fraction: 0.21,
         bed_cross_section_m2: top,
-        exposed_radiation_area_m2: top,
         wall_conductance_w_per_k: 1.0,
     }
 }
@@ -52,9 +51,14 @@ pub(crate) fn build_hearth(n_lumps: usize) -> Hearth {
         charred: 1.0,
     };
     let radius = equiv_radius(LUMP_MASS_KG, material.density);
+    // The rig's exposed top (Ø0.15 m) is shared equally per lump; the
+    // uniform bed sees the superficial velocity everywhere (scale 1).
+    let top = std::f64::consts::PI * 0.075 * 0.075;
     let lumps: Vec<HearthLump> = (0..n_lumps)
         .map(|_| HearthLump {
             lump: FuelLump::new(LUMP_MASS_KG, &heat, &material, radius),
+            radiation_area_m2: top / n_lumps as f64,
+            velocity_scale: 1.0,
             radius_m: radius,
         })
         .collect();
