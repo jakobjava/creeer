@@ -171,8 +171,6 @@ impl TreeView {
             .retain(|(entity, _), _| c.kinds.contains_key(&creeer_net::entity::EntityId(*entity)));
     }
 
-    /// Hangs one piece's foliage clusters at its composed pose (entity pose
-
     /// The standing tree the ray from `origin` along unit `dir` meets first within `length`
     /// (m): its id, the height up its stem and how far along the ray.
     pub fn aim(

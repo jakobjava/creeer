@@ -58,7 +58,7 @@ impl TreeView {
 
     /// Hangs one piece's foliage clusters at its composed pose (entity pose
     /// with the piece's local pose), in its tree's leaf material.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::cast_possible_truncation)]
     pub(super) fn emit_piece_foliage(
         &self,
         out: &mut crate::physics_sandbox::PhysicsSnapshot,
