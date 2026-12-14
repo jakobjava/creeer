@@ -276,6 +276,8 @@ mod carry;
 mod chamber;
 #[cfg(test)]
 mod chamber_tests;
+#[cfg(test)]
+mod chamber_tests2;
 mod commands;
 mod contact_standing;
 mod contact_work;

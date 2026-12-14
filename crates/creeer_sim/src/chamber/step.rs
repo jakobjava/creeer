@@ -140,7 +140,9 @@ impl Chamber {
         let n_sub = ((span / (0.2 * scale)).ceil() as usize).clamp(1, 64);
         let dt_sub = dt / n_sub as f64;
         let mut p = self.pressure_pa;
-        let mut last = (0.0, 0.0, 0.0);
+        // Booked-average flows (Σ flow·dt_sub / dt), matching the mole
+        // books accumulated below — never the last substep's rates.
+        let mut avg = (0.0, 0.0, 0.0);
         for i in 1..=n_sub {
             let v_i = v_start + (volume_m3 - v_start) * (i as f64 / n_sub as f64);
             let n_before = self.moles;
@@ -171,15 +173,18 @@ impl Chamber {
                 }
             }
             p = 0.5 * (lo + hi);
-            last = flows(p);
+            let f = flows(p);
             self.moles = (amb + p) * v_i / (R * t);
-            self.nozzle_out_mol += last.0 * mol_per_m3 * dt_sub;
-            self.intake_mol += last.1 * mol_per_m3 * dt_sub;
-            self.leak_out_mol += last.2 * mol_per_m3 * dt_sub;
-            self.nozzle_work_j += p * last.0 * dt_sub;
-            self.leak_work_j += p * last.2 * dt_sub;
+            self.nozzle_out_mol += f.0 * mol_per_m3 * dt_sub;
+            self.intake_mol += f.1 * mol_per_m3 * dt_sub;
+            self.leak_out_mol += f.2 * mol_per_m3 * dt_sub;
+            self.nozzle_work_j += p * f.0 * dt_sub;
+            self.leak_work_j += p * f.2 * dt_sub;
+            avg.0 += f.0 * dt_sub;
+            avg.1 += f.1 * dt_sub;
+            avg.2 += f.2 * dt_sub;
         }
-        let (out, intake, leak) = last;
+        let (out, intake, leak) = (avg.0 / dt, avg.1 / dt, avg.2 / dt);
         let u = ((volume_m3 - g.dead_volume_m3) / g.volume_per_drive_m2).max(0.0);
         self.drive_m = u;
         self.pressure_pa = p;

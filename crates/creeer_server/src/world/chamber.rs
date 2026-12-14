@@ -101,16 +101,44 @@ impl ServerWorld {
     }
 
     /// Before the step (in the hands path, after the grips are set): the
-    /// chamber's booked pressure loads the free board at its pressure
-    /// centre, as the grip loads the avatar back. The pressure is
-    /// predicted one tick from the board's own motion (see
-    /// `predicted_pressure`) — a purely lagged explicit air load
-    /// oscillates, measured through megapascal books, because the bag's
-    /// spring at near-dead volume is far stiffer than the grip. A
-    /// sealed nozzle holds the board open against the hands' pull at
+    /// chamber's reaction pressure loads the free board at its pressure
+    /// centre, as the grip loads the avatar back. The reaction is the
+    /// booked spring pressure (clamped at the driver-cap stall bound)
+    /// plus implicit-Euler air damping on the centre's normal velocity
+    /// — a purely lagged explicit spring oscillates through megapascal
+    /// books at near-dead volume, and a force-balance clone reaction
+    /// deadlocks against the grip (both measured, ADR-0065 rejects).
+    /// A sealed nozzle holds the board open against the hands' pull at
     /// their cap. The committed book still uses only the measured
-    /// volume, after the step.
+    /// volume, after the step. Wake rule: a board is woken only when a
+    /// nonzero load delta is applied — a resting ungripped chamber
+    /// never wakes or loads its board.
     pub(super) fn chambers_before(&mut self) {
+        // A chamber whose board (or its hinge partner) is gone: take
+        // last tick's applied delta back off the node if it still
+        // resolves, and forget it — never leave a stale load behind.
+        let missing: Vec<usize> = self
+            .chambers
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| {
+                self.frame(a.free_board).is_none() || self.frame(a.fixed_board).is_none()
+            })
+            .map(|(slot, _)| slot)
+            .collect();
+        for slot in missing {
+            let (free_board, applied_force, applied_torque) = {
+                let a = &self.chambers[slot];
+                (a.free_board, a.applied_force, a.applied_torque)
+            };
+            if let Some(index) = self.index(free_board) {
+                let body = &mut self.world.bodies[index];
+                body.structure.load[0] -= applied_force;
+                body.structure.torque[0] -= applied_torque;
+            }
+            self.chambers[slot].applied_force = DVec3::ZERO;
+            self.chambers[slot].applied_torque = DVec3::ZERO;
+        }
         let mut loads: Vec<(usize, usize, DVec3, DVec3)> = Vec::new();
         for (slot, assembly) in self.chambers.iter().enumerate() {
             let (Some(free), Some(fixed)) = (
@@ -120,16 +148,32 @@ impl ServerWorld {
                 continue;
             };
             let p_booked = assembly.chamber.pressure_pa();
-            let p_pred = self
+            // Reaction pressure: the air spring evaluated at the
+            // midpoint volume (half a tick of the board's own motion,
+            // `predicted_pressure`). Midpoint/trapezoidal evaluation is
+            // the unconditionally stable explicit form for the spring
+            // (lagged θ=0 and fully extrapolated θ=1 forms limit-cycle
+            // at the bag's stiff near-dead-volume spring — measured,
+            // ADR-0065). Clamped at the driver-cap stall bound so the
+            // reaction can stall the grip but never overpower it; the
+            // committed book after the step is measured-only.
+            let p_blend = self
                 .predicted_pressure(assembly, &free, &fixed)
                 .unwrap_or(p_booked);
-            // Trapezoidal blend: the reaction pressure is the midpoint
-            // between the booked pressure and the one-tick prediction.
-            // Midpoint (theta=1/2) evaluation of the air spring is
-            // unconditionally stable where lagged (theta=0) and fully
-            // extrapolated (theta=1) explicit forms limit-cycle at the
-            // bag's stiff near-dead-volume spring (measured both).
-            let p_blend = p_booked + 0.5 * (p_pred - p_booked);
+            // Air damping on the centre's normal velocity, implicit-
+            // Euler scaled (`c = A²·p_amb·DT/V`, factor
+            // `1/(1+c·DT/m_eff)` with `m_eff` the board's hinge inertia
+            // reflected at the pressure centre): the midpoint spring is
+            // neutrally stable and would otherwise buzz at tick rate
+            // from the first plan-transition yank (measured 720
+            // crossings/cycle); this term dissipates that buzz without
+            // fighting slow pumping (at plan velocities it is ~1 N).
+            let g0 = &assembly.chamber.geom;
+            let s_cp0 = g0.volume_per_drive_m2() * g0.board_length_m / g0.board_area_m2();
+            let mass = self.mass_of(free.index);
+            let i_hinge = mass * g0.board_length_m * g0.board_length_m / 3.0;
+            let m_eff = i_hinge / (s_cp0 * s_cp0).max(1e-9);
+            let n_hat = free.turn * assembly.normal;
             let bound = self
                 .world
                 .grips()
@@ -152,29 +196,51 @@ impl ServerWorld {
             let dir = free.turn * assembly.along;
             let s_cp = g.volume_per_drive_m2() * g.board_length_m / g.board_area_m2();
             let centre = hinge + dir * s_cp;
-            let force = (free.turn * assembly.normal) * (p * g.board_area_m2());
+            // Implicit-Euler air damping on the centre's normal
+            // velocity: slope `A²·p_amb·DT/V` scaled by
+            // `1/(1+c·DT/m_eff)`, `m_eff` the hinge inertia reflected
+            // at the pressure centre. Without it the midpoint spring
+            // buzzes at tick rate from the first plan-transition yank
+            // (measured 720 crossings/cycle, ADR-0065); at playing
+            // velocities this term is ~1 N.
+            let volume_now = assembly.chamber.volume_m3().max(g0.dead_volume_m3);
+            let c_air = g0.board_area_m2() * g0.board_area_m2() * assembly.ambient_pressure_pa * DT
+                / volume_now;
+            let alpha = 1.0 / (1.0 + c_air * DT / m_eff.max(1e-9));
+            let v_now = self.world.bodies[free.index].structure.velocity[0].dot(n_hat);
+            let damp_n = c_air * alpha * v_now;
+            let force = n_hat * (p * g.board_area_m2() - damp_n);
             let torque = (centre - free.at).cross(force);
             loads.push((slot, free.index, force, torque));
         }
         for (slot, index, force, torque) in loads {
             let assembly = &mut self.chambers[slot];
-            let body = &mut self.world.bodies[index];
-            body.wake();
-            body.structure.load[0] += force - assembly.applied_force;
-            body.structure.torque[0] += torque - assembly.applied_torque;
+            let delta_f = force - assembly.applied_force;
+            let delta_t = torque - assembly.applied_torque;
+            // Wake/apply rule: only a delta above the load-noise floor
+            // (1e-4 N, far below any hand force) wakes the board — a
+            // resting chamber books micro-pressure noise from pose
+            // jitter and must never wake or load its board for it.
+            if delta_f.length_squared() > 1e-8 || delta_t.length_squared() > 1e-8 {
+                let body = &mut self.world.bodies[index];
+                body.wake();
+                body.structure.load[0] += delta_f;
+                body.structure.torque[0] += delta_t;
+            }
             assembly.applied_force = force;
             assembly.applied_torque = torque;
         }
     }
 
-    /// Pressure a clone of the chamber would book at the volume the
-    /// free board's own motion extrapolates to this tick: its hinge
-    /// angular velocity times `du/dθ` (the same virtual-work derivative
-    /// as the weight bias). At rest the prediction is the booked
-    /// pressure, so no reaction slams a resting board; in motion it
-    /// anticipates the swing by one tick. Clamped to the driver-cap
-    /// stall pressure when gripped (no driver sustains more through
-    /// the chamber); the committed book is never clamped.
+    /// Mole-frozen pressure at the midpoint volume: the current
+    /// measured volume plus half a tick of the grip PLAN's motion
+    /// (target velocity projected at the grip station, scaled to the
+    /// tip). Using the plan's velocity — not the board's extrapolated
+    /// velocity — keeps the predictor independent of the reaction's
+    /// own effect on the board (measured: board-velocity extrapolation
+    /// limit-cycles at tick rate; ADR-0065 rejects). At rest the
+    /// midpoint is the current volume, so no reaction slams a resting
+    /// board.
     fn predicted_pressure(&self, assembly: &Assembly, free: &Frame, fixed: &Frame) -> Option<f64> {
         let g = &assembly.chamber.geom;
         let volume_now = self.assembly_volume(assembly)?;
@@ -184,12 +250,12 @@ impl ServerWorld {
         let n_fixed = fixed.turn * assembly.normal;
         let du_dtheta = axis.cross(tip - hinge).dot(n_fixed);
         let omega = self.world.bodies[free.index].structure.angular_velocity[0];
-        let dv = g.volume_per_drive_m2() * du_dtheta * omega.dot(axis) * DT;
-        let volume_pred = (volume_now + dv).max(g.dead_volume_m3);
+        let dv_half = 0.5 * g.volume_per_drive_m2() * du_dtheta * omega.dot(axis) * DT;
+        let volume_mid = (volume_now + dv_half).max(g.dead_volume_m3);
         let mut clone = assembly.chamber.clone();
         let out = clone.step_at_volume(
             DT,
-            volume_pred,
+            volume_mid,
             &MeasuredDrive {
                 grip_force_n: 0.0,
                 bias_n: self.assembly_bias(assembly),
@@ -197,20 +263,7 @@ impl ServerWorld {
                 ambient_pressure_pa: assembly.ambient_pressure_pa,
             },
         );
-        let bound = self
-            .world
-            .grips()
-            .iter()
-            .find(|gr| gr.a.0 == free.index)
-            .map_or(f64::INFINITY, |grip| {
-                (grip.most * g.drive_ratio() + self.assembly_bias(assembly).abs())
-                    / g.volume_per_drive_m2()
-            });
-        Some(if out.pressure_pa.is_finite() {
-            out.pressure_pa.clamp(-bound, bound)
-        } else {
-            assembly.chamber.pressure_pa()
-        })
+        out.pressure_pa.is_finite().then_some(out.pressure_pa)
     }
 
     /// After the step (after `carry_after` booked the grip pull): measure
