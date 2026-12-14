@@ -7,7 +7,7 @@ impl ServerWorld {
     /// Board angle whose wedge volume equals the booked moles'
     /// equilibrium volume at ambient pressure (bisection on the
     /// station-gap volume, monotone in angle).
-    fn equilibrium_theta(&self, assembly: &Assembly) -> f64 {
+    pub(super) fn equilibrium_theta(&self, assembly: &Assembly) -> f64 {
         let g = &assembly.chamber.geom;
         let v_eq = assembly.chamber.moles() * creeer_materials::species::R * g.air_temperature_k
             / assembly.ambient_pressure_pa;
