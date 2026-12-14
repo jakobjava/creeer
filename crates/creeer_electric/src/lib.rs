@@ -28,6 +28,8 @@ mod grid_tests;
 pub mod induction;
 mod mna;
 mod nonlinear;
+#[cfg(test)]
+mod review_tests;
 mod solve;
 mod step;
 #[cfg(test)]
