@@ -2,7 +2,7 @@
 
 use crate::draft::{
     Folio, Guide, MAX_COORD, MAX_GUIDES_PER_SHEET, MAX_MEMBER_LENGTH, MAX_MEMBERS_PER_SHEET,
-    MAX_SECTION, MAX_SHEETS, finite_in, positive_in,
+    MAX_NAME_LEN, MAX_OUTLINES_PER_SHEET, MAX_SECTION, MAX_SHEETS, finite_in, positive_in,
 };
 
 impl Folio {
@@ -19,6 +19,19 @@ impl Folio {
             ));
         }
         for sheet in &self.sheets {
+            if sheet.name.len() > MAX_NAME_LEN {
+                return Err(format!(
+                    "a sheet name is {} bytes (most {MAX_NAME_LEN})",
+                    sheet.name.len()
+                ));
+            }
+            if sheet.outlines.len() > MAX_OUTLINES_PER_SHEET {
+                return Err(format!(
+                    "sheet {:?} has {} outlines (most {MAX_OUTLINES_PER_SHEET})",
+                    sheet.name,
+                    sheet.outlines.len()
+                ));
+            }
             if sheet.members.len() > MAX_MEMBERS_PER_SHEET {
                 return Err(format!(
                     "sheet {:?} has {} members (most {MAX_MEMBERS_PER_SHEET})",
@@ -40,6 +53,15 @@ impl Folio {
                 ));
             }
             for m in &sheet.members {
+                if let Some(name) = &m.part_name
+                    && name.len() > MAX_NAME_LEN
+                {
+                    return Err(format!(
+                        "sheet {:?} has a member name of {} bytes (most {MAX_NAME_LEN})",
+                        sheet.name,
+                        name.len()
+                    ));
+                }
                 if !m
                     .start
                     .iter()

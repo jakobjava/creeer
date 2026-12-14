@@ -232,7 +232,8 @@ fn a_post_in_a_near_vertical_friction_soil_is_refused() {
             }),
         ),
     ] {
-        let msg = msg.unwrap_or_else(|| panic!("{what} at 89.9 degrees of friction did not refuse"));
+        let msg =
+            msg.unwrap_or_else(|| panic!("{what} at 89.9 degrees of friction did not refuse"));
         assert!(msg.contains("friction"), "{what}: {msg}");
     }
     // The admitted extreme (54 degrees) bears a large but finite force: with the

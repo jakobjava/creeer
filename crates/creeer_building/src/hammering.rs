@@ -43,15 +43,32 @@ impl Hammering {
     /// The blows driving a nail of `diameter` and `length` (m) through `a` into `b` takes: at
     /// least one.
     // (A nail of reason takes a few blows: validated under a thousand.)
+    // Total as a backstop (audit M7; the load filter keeps degenerate entries
+    // out of play): a non-finite work, or a blow*share that is non-finite or
+    // not positive, fails slow at the same thousand-blow ceiling the clamp
+    // already applies — never the audited instant zero.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn blows(&self, (diameter, length): (f64, f64), (a, b): (&Side, &Side)) -> u32 {
         let work = driving_work((diameter, length), (a, b));
-        (work / (self.blow * self.share)).ceil().clamp(1.0, 1000.0) as u32
+        let delivered = self.blow * self.share;
+        if !work.is_finite() || !delivered.is_finite() || delivered <= 0.0 {
+            return 1000;
+        }
+        (work / delivered).ceil().clamp(1.0, 1000.0) as u32
     }
 
     /// How long `blows` take (s).
+    // Total as a backstop (audit M7): the quotient when it is finite under a
+    // finite positive rate; otherwise one day (3600*24 s) — a finite fail-slow
+    // bound, never infinite or NaN, never instant.
     pub fn seconds(&self, blows: u32) -> f64 {
-        f64::from(blows) / self.rate
+        if self.rate.is_finite() && self.rate > 0.0 {
+            let seconds = f64::from(blows) / self.rate;
+            if seconds.is_finite() {
+                return seconds;
+            }
+        }
+        3600.0 * 24.0
     }
 }
 
@@ -64,6 +81,22 @@ pub fn driving_work((diameter, length): (f64, f64), (a, b): (&Side, &Side)) -> f
     let into = length - through;
     diameter
         * (grip(a) * (through * length - 0.5 * through * through) + grip(b) * 0.5 * into * into)
+}
+
+/// The first entry of `all` a player may use (audit M7): entries failing
+/// [`problems`] are dropped with a word on stderr (naming each), as the server
+/// already drops condemned fasteners at load; `None` if none survive — the
+/// no-hammering-table path callers already handle.
+pub fn first_usable(all: Vec<Hammering>) -> Option<Hammering> {
+    all.into_iter()
+        .filter(|h| {
+            let wrong = problems(std::slice::from_ref(h));
+            if !wrong.is_empty() {
+                eprintln!("hammering: dropped {}", wrong.join("; "));
+            }
+            wrong.is_empty()
+        })
+        .next()
 }
 
 /// What is wrong with the entries: energies, shares and rates out of reason.
@@ -169,5 +202,29 @@ mod tests {
                 h.name
             );
         }
+    }
+
+    /// Audit M7 (the load half, debuting with `first_usable`): a table whose
+    /// first entry is out of reason selects the next sound one, and a table
+    /// with no sound entry selects none.
+    #[test]
+    fn a_hammering_table_whose_first_entry_is_out_of_reason_selects_the_next_sound_one() {
+        let bad = Hammering {
+            name: "bad".into(),
+            blow: 20.0,
+            share: 0.5,
+            rate: 0.0,
+        };
+        let good = Hammering {
+            name: "good".into(),
+            blow: 20.0,
+            share: 0.5,
+            rate: 2.0,
+        };
+        assert_eq!(
+            first_usable(vec![bad.clone(), good.clone()]),
+            Some(good.clone())
+        );
+        assert_eq!(first_usable(vec![bad]), None);
     }
 }

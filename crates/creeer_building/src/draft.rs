@@ -23,6 +23,13 @@ pub const MAX_SHEETS: usize = 64;
 pub const MAX_MEMBERS_PER_SHEET: usize = 4096;
 /// Most construction guides one sheet may hold (see [`MAX_MEMBERS_PER_SHEET`]).
 pub const MAX_GUIDES_PER_SHEET: usize = 4096;
+/// Most radial-pattern outlines one sheet may hold (see [`MAX_MEMBERS_PER_SHEET`]):
+/// a hand drawing holds a handful of patterns; past this the file is the corrupt
+/// or hostile dump the sheet caps exist to refuse (audit m5).
+pub const MAX_OUTLINES_PER_SHEET: usize = 4096;
+/// Longest sheet or member name a loaded folio may hold (bytes): a name the pad
+/// shows is a word or two; past this the file is not a hand drawing (audit m5).
+pub const MAX_NAME_LEN: usize = 128;
 
 pub(crate) fn finite_in(v: f64, max: f64) -> bool {
     v.is_finite() && v.abs() <= max
