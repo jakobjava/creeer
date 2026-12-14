@@ -321,7 +321,10 @@ fn a_deep_tunnel_is_drawn_by_the_streamer() {
         b: ground - up * 120.0,
         radius: 0.15,
     }));
-    assert!(terrain.density(mid) > 0.0, "the shaft is air you collide in");
+    assert!(
+        terrain.density(mid) > 0.0,
+        "the shaft is air you collide in"
+    );
     // The level-3 ancestor (32 m chunk, 1 m cells) cannot resolve the brush but overlaps
     // it: it must count as mixed so the streamer descends.
     assert_eq!(
@@ -365,7 +368,10 @@ fn a_floating_fill_is_drawn_by_the_streamer() {
         },
         granite,
     ));
-    assert!(terrain.density(center) < 0.0, "the fill is rock you collide with");
+    assert!(
+        terrain.density(center) < 0.0,
+        "the fill is rock you collide with"
+    );
     assert_eq!(
         terrain.occupancy(ChunkKey::containing(center, 3)),
         Occupancy::Mixed,

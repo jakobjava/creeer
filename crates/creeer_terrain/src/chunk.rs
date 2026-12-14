@@ -12,7 +12,7 @@
 //! builds every quad reaching into its box without its neighbours, and clips them at the box
 //! (`surface_nets.rs`), so neighbouring chunks of one level join without gaps.
 
-use crate::edits::{Edit, FINEST_CELL};
+use crate::edits::{Edit, FINEST_CELL, round};
 use crate::terrain::{Terrain, generated};
 use creeer_math::glam::{DVec3, IVec3};
 
@@ -95,15 +95,24 @@ impl ChunkKey {
         })
     }
 
-    /// A unique 64-bit id (level and position packed), e.g. to name GPU resources.
+    /// A 64-bit id naming the chunk, e.g. for GPU resources (the client and render stores
+    /// key terrain by it alone). Hash of level and position (boost `hash_combine`, then the
+    /// murmur3 fmix64 finalizer): a bit packing cannot hold ±7,000 km at level 0 in 64 bits
+    /// (5 bits of level leave 19–20 per coordinate, wrapping at ±1,049 km and silently
+    /// aliasing two chunks onto one GPU slot, audit M6), while a 64-bit mix collides only
+    /// with probability ~n²/2⁶⁵ over the chunks a planet can show.
     pub fn id(&self) -> u64 {
-        // 5 bits of level; 19 bits per coordinate hold ±262,144 chunks: ±1,048 km at level 0
-        // (planets up to about 1,000 km across their radius).
-        let pack = |v: i32| u64::from(v.cast_unsigned() & 0x7_ffff);
-        (u64::from(self.level) << 57)
-            | (pack(self.pos.x) << 38)
-            | (pack(self.pos.y) << 19)
-            | pack(self.pos.z)
+        let mut h = u64::from(self.level).wrapping_add(0x9e37_79b9_7f4a_7c15);
+        for v in [self.pos.x, self.pos.y, self.pos.z] {
+            h ^= u64::from(v.cast_unsigned())
+                .wrapping_add(0x9e37_79b9_7f4a_7c15 + (h << 6) + (h >> 2));
+        }
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        h ^= h >> 33;
+        h
     }
 
     /// Whether `other` lies inside this chunk (or is this chunk).
@@ -226,7 +235,20 @@ impl Terrain {
     /// Whether a chunk can hold surface, from the height range of the tiles under it (no
     /// sampling). Conservative: `Mixed` whenever in doubt.
     pub fn occupancy(&self, key: ChunkKey) -> Occupancy {
-        if !self.chunk_edits(key).is_empty() {
+        // Any overlapping edit makes the chunk mixed, even one this level cannot resolve
+        // (a 0.15 m shaft brush in a level-3 chunk): the streamer must descend to a level
+        // that resolves it, or the edit is collidable but never drawn (audit B1). The
+        // chunk's own mesh still leaves out brushes it cannot resolve (`chunk_edits`).
+        let cell = key.cell_size();
+        let reach = round(cell);
+        let (qlo, qhi) = (
+            key.origin() - DVec3::splat(cell),
+            key.origin() + DVec3::splat(key.size() + cell),
+        );
+        if self.edit_window(key).iter().any(|e| {
+            let (blo, bhi) = e.brush().bounds();
+            (blo - reach).cmple(qhi).all() && (bhi + reach).cmpge(qlo).all()
+        }) {
             return Occupancy::Mixed;
         }
         let (near, far) = key.radial_range();
@@ -275,18 +297,39 @@ impl Terrain {
         let mut sampler = self.heights().sampler(key.cell_size());
         let datum = self.planet().datum;
         let mut samples = ChunkSamples::from_fn(key, |p| generated(&datum, &mut sampler, p));
-        for edit in &self.chunk_edits(key) {
+        let edits = self.chunk_edits(key);
+        for edit in &edits {
             samples.apply(edit);
         }
         samples
     }
 
-    /// The edits a chunk resolves, in order (`Edits::affecting`).
+    /// The edits a chunk resolves, in order (`Edits::affecting`): filtered from the chunk's
+    /// memoised edit window, the one index query a whole chunk build shares (audit M5b).
     pub fn chunk_edits(&self, key: ChunkKey) -> Vec<Edit> {
-        let (lo, hi) = (key.origin(), key.origin() + DVec3::splat(key.size()));
-        let cell = key.cell_size();
-        self.edits().affecting(lo - cell, hi + cell, cell)
+        window_edits(&self.edit_window(key), key, key.cell_size())
     }
+}
+
+/// The edits of a chunk's edit window that a grid of `cell_use` metres resolves, in log
+/// order: exactly `Edits::affecting` over the chunk box widened by one such cell,
+/// brush-radius filtered — the sample/own-level/bands/sky-gate view at the chunk's cell,
+/// the coarser level's at twice it.
+pub(crate) fn window_edits(raw: &[Edit], key: ChunkKey, cell_use: f64) -> Vec<Edit> {
+    let (lo, hi) = (
+        key.origin() - DVec3::splat(cell_use),
+        key.origin() + DVec3::splat(key.size() + cell_use),
+    );
+    let reach = round(cell_use);
+    raw.iter()
+        .copied()
+        .filter(|e| {
+            let (blo, bhi) = e.brush().bounds();
+            e.brush().radius() >= 0.5 * cell_use
+                && (blo - reach).cmple(hi).all()
+                && (bhi + reach).cmpge(lo).all()
+        })
+        .collect()
 }
 
 /// A fast hasher for chunk keys (the default SipHash is several times slower, and chunk

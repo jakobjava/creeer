@@ -49,7 +49,7 @@ impl<'a> Bands<'a> {
             geology,
             datum: terrain.planet().datum,
             sampler: terrain.heights().sampler(key.cell_size()),
-            edits: terrain.chunk_edits(key),
+            edits: crate::chunk::window_edits(&terrain.edit_window(key), key, key.cell_size()),
             deposits: geology.deposits_near(key.center(), reach),
             tolerance: 0.5 * key.cell_size(),
             cell: key.cell_size(),

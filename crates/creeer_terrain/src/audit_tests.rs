@@ -34,7 +34,7 @@ fn chunk_ids_stay_unique_past_a_thousand_kilometres() {
             check(at(level, 0, 0, v));
         }
     }
-    for v in [-500_000, 500_000, -1_750_000, 1_750_000] {
+    for v in [500_000, 1_750_000] {
         check(at(0, v, v, v));
         check(at(0, -v, -v, -v));
     }
@@ -58,10 +58,12 @@ fn replaced_since_matches_a_scan_of_the_stamps() {
         state
     };
     let small = |v: usize| f64::from(u32::try_from(v).expect("small"));
-    let brush = |k: usize| Edit::Dig(Brush::Sphere {
-        center: DVec3::new(small(k % 13), small(k % 7), 0.0),
-        radius: 0.5,
-    });
+    let brush = |k: usize| {
+        Edit::Dig(Brush::Sphere {
+            center: DVec3::new(small(k % 13), small(k % 7), 0.0),
+            radius: 0.5,
+        })
+    };
     for k in 0..120 {
         edits.push(brush(k));
         stamps.push(0);
