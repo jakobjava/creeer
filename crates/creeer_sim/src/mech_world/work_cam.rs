@@ -91,6 +91,10 @@ pub fn cam_step(
         if d == 0.0 { TAU } else { d }
     };
     let (mut dl_contact, mut peak_cand, mut crossed_wrap) = (0.0f64, peak, false);
+    // Peak over the pre-wrap part of the tick only: a strike pays that, and
+    // the post-wrap end lift becomes the new peak instead (round-3 item 1 —
+    // including post-wrap lift in the strike paid it twice).
+    let (mut peak_pre_wrap, mut past_wrap) = (peak, false);
     let mut cur = wrapped;
     loop {
         let d_wrap = dist_to(cur, 0.0);
@@ -107,12 +111,16 @@ pub fn cam_step(
             let e = cur - dist;
             if e <= end { end } else { e }
         };
-        if seg_end != end && at_wrap && forward {
+        let crosses_here = seg_end != end && at_wrap && forward;
+        if crosses_here {
             crossed_wrap = true;
         }
         let (l_cur, _) = cam_phase(cur);
         let (l_end, _) = cam_phase(seg_end);
         peak_cand = peak_cand.max(l_cur).max(l_end);
+        if !past_wrap {
+            peak_pre_wrap = peak_pre_wrap.max(l_cur).max(l_end);
+        }
         let mid_phase = (cur + (seg_end - cur) * 0.5).rem_euclid(TAU) / TAU;
         let free_fall = forward && mid_phase >= CAM_DROP_AT;
         if !free_fall {
@@ -120,6 +128,9 @@ pub fn cam_step(
         }
         if seg_end == end {
             break;
+        }
+        if crosses_here {
+            past_wrap = true;
         }
         cur = seg_end;
     }
@@ -137,12 +148,16 @@ pub fn cam_step(
     };
     let load_torque = -hammer_mass * g * lift_m * dl_contact / dtheta;
     // Forward crossing of the fall's end (the wrap at angle 0): the hammer,
-    // falling free since the flank left it, meets the anvil.
-    let strike = if (crossed_wrap || (forward && end >= TAU)) && peak > 1e-9 {
-        let h = peak * lift_m;
+    // falling free since the flank left it, meets the anvil. The strike
+    // pays the pre-wrap peak only; lift gained past the wrap this tick was
+    // paid for by contact work this tick and becomes the new peak, not
+    // strike energy (round-3 item 1). Landing exactly at the wrap leaves
+    // peak 0, as before.
+    let strike = if forward && (crossed_wrap || end >= TAU) && peak_pre_wrap > 1e-9 {
+        let h = peak_pre_wrap * lift_m;
         let energy = hammer_mass * g * h;
         let v_hit = (2.0 * g * h).max(0.0).sqrt();
-        peak = 0.0;
+        peak = cam_phase(end).0;
         Some((energy, hammer_mass * v_hit))
     } else {
         None

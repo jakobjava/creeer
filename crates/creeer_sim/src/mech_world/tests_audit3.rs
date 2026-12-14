@@ -24,7 +24,7 @@ fn pose_at(origin: DVec3) -> HostPose {
 #[test]
 fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     let mut mw = MechWorld::new();
-    let mount =
+    let mut mount =
         |host: MountHost, x: f64| mw.mount_axle(host, DVec3::new(x, 2.0, 0.0), DVec3::Z, 0.04, 0.6);
     let a = mount(MountHost::World, 0.0);
     let b = mount(MountHost::Entity(77, 0), 1.5);
