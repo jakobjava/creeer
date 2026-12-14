@@ -1,4 +1,4 @@
-# ADR-00XX: The ground's contact surface comes from pack data (T05a)
+# ADR-0076: The ground's contact surface comes from pack data (T05a)
 
 - **Status:** Implemented on `agent/mat-ground-surface` (2026-12-13). The lead
   assigns the number at merge (parallel ADRs use the literal `00XX` name).
