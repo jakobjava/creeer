@@ -67,8 +67,7 @@ impl Material {
         )
     }
 
-    /// A procedural tree's per-instance tone (`0..=1`), Bayer LOD cross-fade (`1.0` solid,
-    /// `0.0..0.5` fading out, `0.5..1.0` fading in), and color variation amplitude.
+    /// A tree's tone, Bayer LOD fade (1 solid, <1 fading) and variation amplitude.
     pub fn tree(tone: f32, fade: f32, variation: f32) -> Self {
         Self::dielectric(
             [tone, fade, variation].map(|x| linear_to_srgb(x.clamp(0.0, 1.0))),
@@ -95,22 +94,17 @@ pub struct Instance {
     pub scale: Vec3,
     /// Surface.
     pub material: Material,
-    /// Measured value shown by an engineering overlay ([`crate::Heatmap`]), if any; or
-    /// [`SURROUNDINGS`].
+    /// Measured overlay value ([`crate::Heatmap`]), if any; or [`SURROUNDINGS`].
     pub heat: Option<f32>,
 }
 
 /// Marks "no overlay value" on the GPU (below any real measurement).
 pub(crate) const NO_HEAT: f32 = -3.0e38;
 
-/// The overlay value of what surrounds the parts an engineering overlay is about: trees, people,
-/// the ground's cover (G2.11 L2). The overlay leaves it as it is, so the player still sees where
-/// they are; only parts without data recede to dim grey (`art-style.md` §3.7). Above any real
-/// measurement.
+/// Surroundings' overlay value (trees, cover; G2.11 L2): left as drawn (§3.7).
 pub const SURROUNDINGS: f32 = f32::MAX;
 
-/// Instance data as uploaded to the GPU (64 bytes: one is copied for the camera and each shadow
-/// cascade it reaches; 16 bytes more cost 0.08 ms of a frame of 10,000 parts, ADR-0026).
+/// Instance data as uploaded (64 bytes, copied per pass reached; ADR-0026).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub(crate) struct InstanceRaw {
@@ -120,8 +114,7 @@ pub(crate) struct InstanceRaw {
     pub position: [f32; 3],
     pub metalness: f32,
     pub scale: [f32; 3],
-    /// Its surface: roughness (bits 0–7) and wear from use (8–15), both 0–1, and the years it
-    /// has weathered (16–31, a half float).
+    /// Surface packed: roughness 0–7, wear 8–15, weathered years 16–31 (half float).
     pub surface: u32,
     /// Linear base colour; alpha carries the overlay value (or [`NO_HEAT`]).
     pub color: [f32; 4],
@@ -162,17 +155,14 @@ impl Default for Lighting {
     }
 }
 
-/// A skinned character to draw (G1.3e, ADR-0026 decision 6): a model in an outfit, posed by its
-/// bones.
+/// A skinned character (G1.3e): a model in an outfit, posed by its bones.
 #[derive(Clone, Debug)]
 pub struct Character {
     /// What it wears (`Renderer::add_outfit`).
     pub outfit: crate::skin::OutfitId,
-    /// Each bone's motion from the model at rest to the world: a point x of the model at rest is
-    /// drawn at `rotation·x + position` (simulation space).
+    /// Each bone's rest-to-world motion: `x` drawn at `rotation·x + position`.
     pub bones: Vec<Frame64>,
-    /// The linear colours of its per-player tokens: the jacket's (the player's colour as laid
-    /// on), its skin's and its hair's.
+    /// Its per-player token colours: jacket's, skin's, hair's (linear).
     pub colours: [[f32; 3]; 3],
     /// Its surface's age and wear (its colour and roughness are its tokens').
     pub material: Material,
@@ -188,10 +178,12 @@ pub struct Preview {
     pub alpha: f32,
 }
 
-/// Everything to draw this frame, grouped by mesh.
+/// Everything to draw this frame, grouped by mesh slot and the generation added under.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
     pub(crate) batches: Vec<Vec<Instance>>,
+    /// The generation each batch was added under (a dead tenant's batch draws nothing).
+    pub(crate) batch_generations: Vec<u32>,
     /// The skinned characters.
     pub characters: Vec<Character>,
     /// Translucent placement previews.
@@ -213,11 +205,16 @@ impl Scene {
         self.previews.push(preview);
     }
 
-    /// Adds one instance of `mesh`.
+    /// Adds one instance of `mesh` (dropping a dead generation's pending batch first).
     pub fn add(&mut self, mesh: MeshId, instance: Instance) {
         let index = mesh.slot as usize;
         if self.batches.len() <= index {
             self.batches.resize_with(index + 1, Vec::new);
+            self.batch_generations.resize(index + 1, mesh.generation);
+        }
+        if self.batch_generations[index] != mesh.generation {
+            self.batches[index].clear();
+            self.batch_generations[index] = mesh.generation;
         }
         self.batches[index].push(instance);
     }
@@ -227,10 +224,13 @@ impl Scene {
         self.batches.iter().map(Vec::len).sum()
     }
 
-    /// The instances of `mesh`.
+    /// The instances of `mesh` (none for a stale generation of its slot).
     pub fn instances_of(&self, mesh: MeshId) -> &[Instance] {
         let index = mesh.slot as usize;
-        self.batches.get(index).map_or(&[], Vec::as_slice)
+        match (self.batches.get(index), self.batch_generations.get(index)) {
+            (Some(batch), Some(&generation)) if generation == mesh.generation => batch,
+            _ => &[],
+        }
     }
 }
 
@@ -272,23 +272,20 @@ impl InstanceRaw {
     }
 }
 
-/// Packs an instance's roughness and wear (0–1, 8 bits each, as textures store them) and the
-/// years it has weathered (a half float: 0.05 % steps, capped at 65,000 years).
+/// Packs roughness/wear (8 bits each) and weathered years (half float, capped 65,000).
 pub(crate) fn pack_surface(roughness: f32, wear: f32, years: f32) -> u32 {
     let years = crate::half::f16_bits(years.clamp(0.0, 65_000.0));
     quantise(roughness, 8) | quantise(wear, 8) << 8 | u32::from(years) << 16
 }
 
-/// View frustum planes for culling in camera-relative space. With an infinite projection
-/// there is no far plane.
+/// View frustum planes (camera-relative; infinite projection, so no far plane).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Frustum {
     planes: [Vec4; 5],
 }
 
 impl Frustum {
-    /// Extracts the planes from a view-projection matrix (Gribb–Hartmann). For wgpu's [0, 1]
-    /// depth range with reversed-Z, the near plane is `row3 − row2` (depth ≤ 1).
+    /// Planes from view-projection (Gribb–Hartmann; near is `row3 − row2`, reversed-Z).
     pub fn from_view_projection(m: Mat4) -> Self {
         let (r0, r1, r2, r3) = (m.row(0), m.row(1), m.row(2), m.row(3));
         let normalize = |p: Vec4| p / p.truncate().length();

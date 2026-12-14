@@ -140,8 +140,7 @@ fn ratio(i: u32, n: u32) -> f32 {
     r
 }
 
-/// Handle to a mesh registered in a [`MeshArena`]: its slot and registration generation,
-/// so a stale id (slot reused) is ignored by `remove`/`replace`, not freeing the tenant.
+/// Handle to a mesh: slot + generation, so a stale id (slot reused) is ignored, not freed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MeshId {
     pub(crate) slot: u32,
@@ -168,6 +167,8 @@ pub(crate) struct MeshRange {
     pub error: f32,
 }
 
+pub(crate) const MAX_LEVELS: usize = 16; // the gather buckets' count
+
 /// One registered mesh: its levels of detail among the arena's ranges, coarsest first.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Levels {
@@ -186,8 +187,7 @@ pub struct MeshArena {
     indices: Vec<u32>,
     pub(crate) ranges: Vec<MeshRange>,
     pub(crate) meshes: Vec<Levels>,
-    /// Freed mesh slots, reused by the next registration (removing a mesh must not grow
-    /// the arena forever: a solid rebuilt on every blow used to orphan three meshes a blow).
+    /// Freed slots, reused next registration (removal must not grow the arena forever).
     free: Vec<u32>,
     /// Live meshes (`len`).
     live: usize,
@@ -208,11 +208,13 @@ impl MeshArena {
         })
     }
 
-    /// Registers a round shape's levels of detail, coarsest first, each with its silhouette
-    /// error as a share of its radius (`crate::primitives`). Each instance is drawn with the
-    /// coarsest whose error projects under half a pixel.
+    /// A round shape's levels, coarsest first, each with its silhouette error share.
     pub fn add_levels(&mut self, levels: &[(MeshData, f32)], round: Round) -> MeshId {
         assert!(!levels.is_empty(), "a mesh has at least one level");
+        assert!(
+            levels.len() <= MAX_LEVELS,
+            "add_levels: at most 16 levels of detail"
+        );
         let first = self.ranges.len();
         for (mesh, error) in levels {
             self.push_range(mesh, *error);
@@ -226,18 +228,19 @@ impl MeshArena {
     }
 
     fn push_range(&mut self, mesh: &MeshData, error: f32) -> usize {
-        let mut cutout = false;
-        let mut two_sided = false;
+        // Bits 8–15 are a *grain* on token vertices, a *pattern* on plain ones, and the ids
+        // collide (10 = crystals/bark): only token vertices classify; plain are solid.
+        let (mut cutout, mut two_sided) = (false, false);
         for v in &mesh.vertices {
+            if v.material & 0xffff == u32::from(NO_TOKEN) {
+                continue;
+            }
+            #[allow(clippy::cast_possible_truncation)] // a byte of the packed detail
             let g = ((v.detail >> 8) & 0xff) as u8;
-            if crate::vertex::Grain::is_tree_cutout(g) {
-                cutout = true;
-                if crate::vertex::Grain::is_leaf_card(g) {
-                    two_sided = true;
-                }
-                if two_sided {
-                    break;
-                }
+            cutout |= crate::vertex::Grain::is_tree_cutout(g);
+            two_sided |= crate::vertex::Grain::is_leaf_card(g);
+            if cutout && two_sided {
+                break;
             }
         }
         self.ranges.push(MeshRange {
@@ -279,8 +282,7 @@ impl MeshArena {
         }
     }
 
-    /// Replaces the mesh behind `id`, keeping the id (a solid rebuilt on every cut): the
-    /// old ranges are freed for compaction instead of orphaned. A freed/stale id registers afresh.
+    /// Replaces `id`'s mesh keeping the id; a freed/stale id registers afresh.
     pub fn replace(&mut self, id: MeshId, mesh: &MeshData) -> MeshId {
         let Some(slot) = self.live_slot(id) else {
             return self.add(mesh);
@@ -298,8 +300,7 @@ impl MeshArena {
         id
     }
 
-    /// Frees `id`'s mesh: ranges stop drawing at once, slot reused by the next registration,
-    /// buffer space reclaimed by compaction. Removing a freed/stale id is a no-op.
+    /// Frees `id`'s mesh (ranges stop drawing at once); a freed/stale id is a no-op.
     pub fn remove(&mut self, id: MeshId) {
         let Some(slot) = self.live_slot(id) else {
             return;
@@ -330,8 +331,7 @@ impl MeshArena {
         self.dirty = true;
     }
 
-    /// Reclaims dead ranges once they outweigh the live meshes: buffers rebuilt without
-    /// them, live offsets remapped in place — ids and levels are untouched.
+    /// Reclaims dead ranges once they outweigh the live: offsets remapped, ids untouched.
     fn maybe_compact(&mut self) {
         const WORTH_IT: usize = 8192;
         if self.dead_vertices >= WORTH_IT && self.dead_vertices * 2 > self.vertices.len() {
@@ -342,8 +342,7 @@ impl MeshArena {
     fn compact(&mut self) {
         let mut vertices = Vec::with_capacity(self.vertices.len() - self.dead_vertices);
         let mut indices = Vec::with_capacity(self.indices.len());
-        // Ranges shrink too: live ranges renumbered, every mesh's `first` remapped, so
-        // tombstones do not accumulate (rescans stay proportional to live, not history).
+        // Ranges shrink too, so tombstones do not accumulate.
         let mut ranges = Vec::with_capacity(self.ranges.len());
         let mut remap: Vec<Option<usize>> = Vec::with_capacity(self.ranges.len());
         for range in &self.ranges {
