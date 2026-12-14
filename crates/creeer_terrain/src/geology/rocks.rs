@@ -232,11 +232,7 @@ impl RockTable {
                 (Some(s), None, None) => Strength::Solid {
                     compressive: pressure(s)?,
                 },
-                // Below 55 degrees (audit M3): every real soil/rock-fill lies
-                // below about 50 degrees (shipped rows reach 42), while the
-                // post-bearing factors (creeer_building::soil, whose
-                // MAX_FRICTION_RAD states this same bound) overflow toward
-                // 90 degrees. NaN fails the range and is refused here too.
+                // Below 55 degrees (audit M3): soils stay under ~50; bearing factors overflow toward 90.
                 (None, Some(c), Some(f)) if (0.0..55.0).contains(&f) => Strength::Loose {
                     cohesion: pressure(c)?,
                     friction: f.to_radians(),

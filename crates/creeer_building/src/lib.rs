@@ -4,6 +4,8 @@
 pub mod assembly;
 #[cfg(test)]
 mod assembly_tests;
+#[cfg(test)]
+mod audit_fix_tests;
 pub mod bench;
 pub mod draft;
 mod draft_cross;
