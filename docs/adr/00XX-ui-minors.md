@@ -81,4 +81,10 @@
   audited reasons above (grep evidence for m28 in that commit's message).
 - After fixes: `cargo test -p creeer_ui --release` 7 passed;
   `cargo clippy -p creeer_ui --all-targets -- -D warnings` clean.
-- `cargo xtask fast`: see `AGENT_REPORT.md` for the run on this branch.
+- `cargo xtask fast`: **all steps passed** on this branch (file length, banned
+  words, dependency direction, fmt, clippy −D warnings, release workspace
+  tests: 1618 passed, 0 failed, including the 5 new tests above). An earlier
+  gate run on the same tree stopped on the wall-clock
+  `tick_rate_matches_real_time_roughly` flake in `creeer_core` under full
+  machine load (44.4 measured ticks/s); that test passes alone and in the
+  final gate run, and this slice does not touch `creeer_core`.
