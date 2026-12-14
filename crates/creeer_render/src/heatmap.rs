@@ -139,10 +139,15 @@ mod tests {
     }
 
     /// The shader's normalisation, transcribed from `shaders/heatmap.wgsl` (`heatmap_color`):
-    /// the span is clamped below at 1e-6, so a reversed or degenerate range saturates.
+    /// one convention on both sides — the signed span, with a degenerate span in the middle
+    /// (the CPU `Heatmap::normalize` above, as written here for the GPU's numbers).
     fn wgsl_normalize(min: f32, max: f32, value: f32) -> f32 {
-        let span = (max - min).max(1e-6);
-        ((value - min) / span).clamp(0.0, 1.0)
+        let span = max - min;
+        if span.abs() < f32::EPSILON {
+            0.5
+        } else {
+            ((value - min) / span).clamp(0.0, 1.0)
+        }
     }
 
     /// Legend (CPU) and part colouring (GPU) must agree on reversed and degenerate ranges,

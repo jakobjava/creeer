@@ -241,10 +241,12 @@ fn level_errors_match_the_drawn_geometry() {
 }
 
 /// A tapered part's normal in instance space, transcribed from `parts.wgsl`'s `tapered`:
-/// one slope from the X side (`scale.x`) applied to both side axes.
+/// the across components recovered (`n.xz * scale.xz`) set the lean, so each side leans by
+/// its own slope.
 fn tapered_mirror(n: Vec3, scale: Vec3, taper: f32) -> Vec3 {
-    let slope = 0.5 * scale.x * (1.0 - taper) / scale.y.max(1e-6);
-    Vec3::new(n.x, n.y + Vec3::new(n.x, 0.0, n.z).length() * slope, n.z)
+    let across = Vec3::new(n.x * scale.x, 0.0, n.z * scale.z).length();
+    let lean = across * 0.5 * (1.0 - taper) / scale.y.max(1e-6);
+    Vec3::new(n.x, n.y + lean, n.z)
 }
 
 /// A tapered part's side leans by its own side's slope: the +Z side of a part scaled

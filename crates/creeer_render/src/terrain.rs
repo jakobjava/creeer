@@ -166,9 +166,13 @@ pub struct TerrainMeshData {
 }
 
 impl TerrainMeshData {
-    /// Its cap ranges, as stored for drawing: each range within the index count.
+    /// Its cap ranges, as stored for drawing: each range clamped to the index count, so a
+    /// malformed chunk can never record a draw past its index buffer (its surface range is
+    /// clamped the same way in the terrain pass).
     pub(crate) fn clamped_caps(&self) -> [(u32, u32); 6] {
+        let count = u32::try_from(self.indices.len()).expect("chunk mesh too large");
         self.caps
+            .map(|(start, end)| (start.min(count), end.min(count)))
     }
 
     /// A ball around the vertices: centre (relative to the chunk origin) and radius, for
