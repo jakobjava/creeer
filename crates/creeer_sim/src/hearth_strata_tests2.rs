@@ -120,24 +120,36 @@ fn strata_step_meets_the_perf_budget() {
     // timed individually and the maximum must stay <= 0.5 ms at
     // 10 Hz (sites measured 0.081 ms for 4 sites on the 1-layer
     // parcel). Mean printed alongside for the record.
-    let mut h = layered(N_LUMPS, 4);
+    // Three repetitions, asserting the minimum of the per-rep maxima:
+    // a single wall-clock maximum under the parallel test suite
+    // measures the scheduler (measured 1821 us there vs 170-206 us
+    // standalone, three reps), while a genuine worst-step cost
+    // appears in every repetition. Same 500 us budget; the
+    // estimator distinguishes jitter from cost (round-1 item 4).
     let q = flow_m3_s(300.0);
-    let (mut max_us, mut total_us) = (0.0f64, 0.0f64);
     let steps = 600usize;
-    for _ in 0..steps {
-        let t0 = Instant::now();
-        h.step(DT, q);
-        let us = t0.elapsed().as_secs_f64() * 1e6;
-        total_us += us;
-        if us > max_us {
-            max_us = us;
+    let mut best_max_us = f64::INFINITY;
+    for rep in 0..3 {
+        let mut h = layered(N_LUMPS, 4);
+        let (mut max_us, mut total_us) = (0.0f64, 0.0f64);
+        for _ in 0..steps {
+            let t0 = Instant::now();
+            h.step(DT, q);
+            let us = t0.elapsed().as_secs_f64() * 1e6;
+            total_us += us;
+            if us > max_us {
+                max_us = us;
+            }
+        }
+        let mean_us = total_us / steps as f64;
+        println!("strata step N=4 rep {rep}: mean {mean_us:.1} us, max {max_us:.1} us");
+        if max_us < best_max_us {
+            best_max_us = max_us;
         }
     }
-    let mean_us = total_us / steps as f64;
-    println!("strata step N=4: mean {mean_us:.1} us, max {max_us:.1} us over {steps} steps");
     assert!(
-        max_us <= 500.0,
-        "worst strata step {max_us:.1} us over the 0.5 ms budget"
+        best_max_us <= 500.0,
+        "worst strata step {best_max_us:.1} us (min of rep maxima) over the 0.5 ms budget"
     );
 }
 
