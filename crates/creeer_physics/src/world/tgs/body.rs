@@ -22,6 +22,7 @@ pub(super) struct TgsBody {
     pub load: DVec3,
     pub torque: DVec3,
     pub drag: f64,
+    pub roll_lever: f64,
     pub dashpots: Vec<Dashpot>,
 }
 
@@ -109,6 +110,7 @@ impl TgsBody {
             load: s.load[0],
             torque: s.torque[0],
             drag: s.drag[0],
+            roll_lever: body.roll_lever.max(0.0),
             dashpots: s.dashpots.clone(),
         };
         b.update_inertia();

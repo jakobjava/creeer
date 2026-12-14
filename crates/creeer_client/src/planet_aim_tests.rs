@@ -140,7 +140,7 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
         "the tree under the crosshair, got {got:?}"
     );
     assert!(got.in_reach, "and within reach");
-    // Once felled, the stump under the same crosshair offers no tree strike (the server
+    // Once down, the stump under the same crosshair offers no tree strike (the server
     // refuses one there): it is aimed at as whatever lies behind it, never as a tree.
     view.session.connection.trees.insert(
         t.id,
@@ -148,13 +148,13 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
             id: t.id,
             z: 0.8,
             notches: Vec::new(),
-            felled: true,
+            down: true,
             solid: Vec::new(),
         },
     );
     let on_stump = target(&view, &camera);
     assert!(
         on_stump.as_ref().is_none_or(|g| g.tree.is_none()),
-        "a felled stump offers no tree strike, got {on_stump:?}"
+        "a down stump offers no tree strike, got {on_stump:?}"
     );
 }

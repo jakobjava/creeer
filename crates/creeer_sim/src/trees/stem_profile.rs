@@ -79,10 +79,16 @@ impl Tree {
     /// of the radius). Stored on the solid at build and carried by every fragment, so both
     /// sides of a cut centre their rings on this same axis.
     pub fn stem_pith_points(&self, from: f64, to: f64, origin: DVec3) -> Vec<DVec3> {
+        self.pith_points_at(&self.stem_zs(from, to), origin)
+    }
+
+    /// The pith axis points at given heights `zs` (the same eccentricity law as
+    /// [`stem_pith_points`](Self::stem_pith_points)), shifted by `-origin`: for a stem
+    /// solid whose rings sample heights of the caller's choosing.
+    pub(crate) fn pith_points_at(&self, zs: &[f64], origin: DVec3) -> Vec<DVec3> {
         let lean = DVec3::new(self.tilt.x, self.tilt.y, 0.0);
-        self.stem_zs(from, to)
-            .into_iter()
-            .map(|z| {
+        zs.iter()
+            .map(|&z| {
                 let mut ecc = lean * (z * 0.3);
                 let cap = 0.35 * self.surface_radius(z);
                 let len = ecc.length();

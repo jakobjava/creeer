@@ -309,7 +309,6 @@ fn a_felled_part_is_its_stem_and_the_branches_still_on_it() {
         .sum();
     assert!((tree.part_mass(&limbed).0 - (mass - gone)).abs() < 1e-9 * mass);
     assert_eq!(tree.kept(&limbed).len(), tree.kept(&whole).len() - 2);
-    // The hull holds the stem: rings at least every 3 m.
-    let hull = tree.part_hull(&whole);
-    assert!(hull.len() >= 12 * 8, "{}", hull.len());
+    // (The analytic stem hull this pinned was deleted with W3-7: a felled stem is born
+    // a solid from `stem_solid`, whose rings `felled_tests` pins instead.)
 }

@@ -27,7 +27,7 @@ pub use renet;
 /// `Command::Wield` becomes `HandTool`, `Kind::Character` drops its catalogue
 /// `wields` index, and a drawn `Part` carries its mass. 46, fix-aim 2026-12-11:
 /// `Command::StrikeTree` carries the aimed point and look direction, locked with
-/// the swing like `Strike`'s target.
+</// the swing like `Strike`'s target.
 /// 50, bench view 2026-12-12 (g3-bench-view): `Command::Stance` and
 /// `ServerMessage::Stance` (the server-judged work stance and its measured top).
 /// Numbers 47-49 are claimed by parallel branches; the lead renumbers at merge.
@@ -39,4 +39,10 @@ pub use renet;
 /// renumbered at merge above the pool's 52 and save v28): `MechSpec::CrankPin`/
 /// `Slider`, `MechCommand::MountSlider` and replicated crank-slider pitman
 /// pairs, save v29.)
-pub const PROTOCOL_VERSION: u32 = 53;
+/// 54, W3-7 (entered as 47-49 on the branch, renumbered at merge above g3's
+/// 53; save v31): `Kind::Tree` and its `TreePart` payload are deleted; a
+/// felled tree's stem and branches replicate as ordinary `Kind::Solid`
+/// entities, a branch solid carries its tree's seed so the client hangs its
+/// foliage in its own material, and a felled crown is one compound body, so a
+/// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
+pub const PROTOCOL_VERSION: u32 = 54;

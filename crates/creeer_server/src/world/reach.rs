@@ -7,6 +7,7 @@
 
 use super::history::{KEPT, Nodes};
 use super::*;
+use creeer_math::glam::DQuat;
 use creeer_net::predict::MOST_BUFFER;
 use creeer_sim::reach::{self, HISTORY, REACH};
 
@@ -38,10 +39,17 @@ impl ServerWorld {
         if !avatars.is_empty() {
             for (body, id) in self.world.bodies.iter().zip(&self.ids) {
                 let s = &body.structure;
-                let close = (s.position.iter()).any(|p| {
+                // Near means a shape's surface is near, not only its origin: a
+                // long stem's far end is metres from its centre, and a player
+                // standing there with the end in reach must still have its
+                // poses kept (`reached` refuses otherwise, however honest the
+                // aim — measured on a felled stem, W3-7 piece-by-piece test).
+                let close = body.shapes.iter().any(|(node, shape)| {
+                    let p = s.position[*node];
+                    let keep = KEPT + shape.bounding_radius();
                     avatars
                         .iter()
-                        .any(|a| (*p - *a).length_squared() <= KEPT * KEPT)
+                        .any(|a| (*a - p).length_squared() <= keep * keep)
                 });
                 if close {
                     let nodes = s
@@ -126,11 +134,14 @@ impl ServerWorld {
         let index = self.index(id).ok_or("no such body")?;
         let then = self.then(id, seen).ok_or("not near a player when seen")?;
         let body = &self.world.bodies[index];
+        let single_node = body.structure.node_count() == 1;
         let (node, shape) = (body.shapes.iter())
             .min_by(|a, b| {
                 let d = |(n, sh): &(usize, creeer_physics::world::shape::Shape)| {
-                    then.get(*n)
-                        .map_or(f64::INFINITY, |(c, q)| sh.distance(*c, *q, at))
+                    then.get(*n).map_or(f64::INFINITY, |(c, q)| {
+                        let dist = sh.distance(*c, *q, at);
+                        if single_node { dist.abs() } else { dist }
+                    })
                 };
                 d(a).total_cmp(&d(b))
             })
@@ -145,14 +156,66 @@ impl ServerWorld {
             * (ahead + 1.0)
             * DT;
         let dist = shape.distance(c, q, at);
-        let on_solid_notch = self.solids.bodies.contains_key(&id) && dist <= ON + gone;
-        if dist.abs() > ON + gone && !on_solid_notch {
+        let tol = ON + gone;
+        if dist.abs() > tol && !self.on_compound_surface(id, c, q, at, tol) {
             return Err("not on the body as it was".into());
         }
         let local = q.conjugate() * (at - c);
         Ok(Reached {
             body: Some((index, *node)),
             point: s.position[*node] + s.orientation[*node] * local,
+        })
+    }
+
+    /// Whether world point `at` lies within `tol` (m) of any piece solid's surface
+    /// in compound `id` (single solid or multi-piece crown) when the body node stood
+    /// at `(c, q)`: lifts the body-frame point by the compound centre into the root
+    /// frame, then into each piece's own frame, and checks cells whose bounds reach it.
+    /// Needed because merged physics hulls (≤8 stem, ≤2 branch) can stand centimetres
+    /// off drawn curved wood.
+    pub(in crate::world) fn on_compound_surface(
+        &self,
+        id: EntityId,
+        c: DVec3,
+        q: DQuat,
+        at: DVec3,
+        tol: f64,
+    ) -> bool {
+        if !self.solids.bodies.contains_key(&id) {
+            return false;
+        }
+        let local = q.conjugate() * (at - c);
+        let pieces = super::solids::compound_pieces(&self.solids, id);
+        let centre_root = if self.compound_cache_fresh(id) {
+            self.solids.compound_cache[&id].centre_root
+        } else {
+            super::solids::compound_mass(&self.solids, id, &pieces)
+                .map_or(DVec3::ZERO, |(_, centre, _)| centre)
+        };
+        let in_root = local + centre_root;
+        let pad = DVec3::splat(tol);
+        let back = tol + 0.02;
+        pieces.iter().any(|(pid, pos, turn)| {
+            let Some(solid) = self.solids.bodies.get(pid) else {
+                return false;
+            };
+            let piece_local = turn.conjugate() * (in_root - *pos);
+            if let Some((lo, hi)) = solid.bounds()
+                && (piece_local.cmplt(lo - pad).any() || piece_local.cmpgt(hi + pad).any())
+            {
+                return false;
+            }
+            solid.cells().iter().any(|cell| {
+                if piece_local.cmplt(cell.bounds.0 - pad).any()
+                    || piece_local.cmpgt(cell.bounds.1 + pad).any()
+                {
+                    return false;
+                }
+                let dir = (cell.centroid - piece_local).normalize_or(DVec3::X);
+                solid
+                    .raycast(piece_local - dir * back, dir, back + tol)
+                    .is_some_and(|h| (h.distance - back).abs() <= tol)
+            })
         })
     }
 }

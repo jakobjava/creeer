@@ -48,6 +48,8 @@ fn solid_kind(half: f64, revision: u32) -> Kind {
             predicted: false,
             colour: None,
         },
+        foliage_seed: None,
+        pieces: Vec::new(),
     })
 }
 
@@ -153,6 +155,8 @@ fn a_first_aim_at_a_long_solid_hits_across_its_whole_length() {
                 predicted: false,
                 colour: None,
             },
+            foliage_seed: None,
+            pieces: Vec::new(),
         }),
     );
     // From 5 m along the trunk off its centre, looking along +Z at its far-from-centre span:

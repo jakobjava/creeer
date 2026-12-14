@@ -233,7 +233,7 @@ fn overloaded_the_nail_lets_go_and_the_pole_falls() {
     let up = (before - t.base).dot(t.turn * DVec3::Z);
     assert!(
         highest < up - 0.3,
-        "it fell: its top {highest:.2} m up, {up:.2} before"
+        "it down: its top {highest:.2} m up, {up:.2} before"
     );
 }
 
@@ -244,10 +244,10 @@ fn felling_the_tree_lets_the_pole_go_and_it_falls() {
     let height = (position(&w, id, top) - t.base).dot(up);
     let grown = w.trees.forest.as_ref().expect("trees").grow(&t);
     // Cut through at 0.5 m, nothing left to hinge on.
-    w.fell(t.id, (&t, &grown), &Cut::at(0.5), None);
+    w.go_over(t.id, (&t, &grown), &Cut::at(0.5), None);
     assert!(tree_joint(&w, id).is_none(), "let go at once");
     // It stood balanced on its stump: pushed off away from the pole, it goes over.
-    let (&trunk, _) = w.trees.parts.iter().next().expect("the trunk a body");
+    let trunk = w.tree_parts().into_iter().next().expect("the trunk a body");
     let i = w.index(trunk).expect("there");
     let body = &mut w.world.bodies[i];
     body.structure.velocity[0] = -(t.turn * DVec3::X) * 1.5;
@@ -260,7 +260,7 @@ fn felling_the_tree_lets_the_pole_go_and_it_falls() {
         .fold(f64::NEG_INFINITY, f64::max);
     assert!(
         highest < height - 0.5,
-        "it fell: {highest:.2} m, {height:.2} before"
+        "it down: {highest:.2} m, {height:.2} before"
     );
 }
 
@@ -353,7 +353,7 @@ fn in_survival_a_player_lashes_a_pole_to_a_tree_aiming_at_the_trunk() {
 /// +X face in survival (8 rad/s about its own axis, slip-free at the trunk contact),
 /// stands there: it does not roll around the trunk. On the +X face that spin grew
 /// (2 → 8.6 rad/s) before the cylinder-contact drilling fix, its top walked ~0.35 m
-/// around the trunk and it fell within ~1 s (REVIEW-3 blocker 1; the +X survival test
+/// around the trunk and it down within ~1 s (REVIEW-3 blocker 1; the +X survival test
 /// above is the regression test for that). The perpendicular face is the worst case for
 /// the bow slope: there it is purely azimuthal for a pole leaned on it.
 #[test]

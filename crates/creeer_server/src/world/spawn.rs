@@ -83,13 +83,14 @@ impl super::ServerWorld {
         true
     }
 
-    /// Whether tree `tree` was felled, and the felled trees' parts that are bodies.
-    pub fn felled(&self, tree: u64) -> bool {
-        self.trees.felled.contains_key(&tree)
+    /// Whether tree `tree` was down, and the down trees' parts that are bodies.
+    pub fn down(&self, tree: u64) -> bool {
+        self.trees.down.contains_key(&tree)
     }
 
+    /// The stem entities of down trees (born solids; fragments keep the tag).
     pub fn tree_parts(&self) -> Vec<creeer_net::entity::EntityId> {
-        self.trees.parts.keys().copied().collect()
+        self.solids.stems.keys().copied().collect()
     }
 
     /// `volume` m³ dug at `at` and not yet cut (as a while of digging there leaves it).
@@ -106,7 +107,7 @@ impl super::ServerWorld {
 
 #[cfg(test)]
 impl super::ServerWorld {
-    /// Whether felled part `id` still hangs on its hinge.
+    /// Whether down part `id` still hangs on its hinge.
     pub fn hinged_part(&self, id: creeer_net::entity::EntityId) -> bool {
         self.trees.hinged.contains(&id)
     }

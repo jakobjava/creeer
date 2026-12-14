@@ -164,8 +164,9 @@ impl World {
         self.dt
     }
 
-    /// Adds a body and returns its index.
-    pub fn add(&mut self, mut body: Body) -> usize {
+    /// Attaches the world's planet gravity, aligns rest positions for potential
+    /// precision, and resets the solver history to the body's current state.
+    pub fn prepare(&self, body: &mut Body) {
         if let Some(planet) = &self.planet {
             body.structure.gravity = DVec3::ZERO;
             body.structure.planet = Some(planet.clone());
@@ -184,9 +185,21 @@ impl World {
         }
         // The body may have been changed since its solver was made (velocity, gravity).
         body.solver.reset_history(&body.structure);
+    }
+
+    /// Adds a body and returns its index.
+    pub fn add(&mut self, mut body: Body) -> usize {
+        self.prepare(&mut body);
         body.born = true;
         self.bodies.push(body);
         self.bodies.len() - 1
+    }
+
+    /// Replaces body `index` in place with `body`, preserving planet gravity and
+    /// solver history consistency (as [`Self::add`] does, without marking it `born`).
+    pub fn replace(&mut self, index: usize, mut body: Body) {
+        self.prepare(&mut body);
+        self.bodies[index] = body;
     }
 
     /// Adds a copy of a body as it is in another world (a client's prediction of the server's

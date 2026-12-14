@@ -39,6 +39,10 @@ pub struct Body {
     /// of it become motion (`structure/group.rs`; a fallen man's head laid out 13 cm inside the
     /// crate that knocked him down held 222 MJ, and threw the crate off at 44 m/s, G2.11).
     pub born: bool,
+    /// Additional rolling-resistance lever (m, transient, not saved) from a
+    /// compound body's distributed elastic-foundation footprint (Tabor 1955),
+    /// combined with patch rolling resistance on ground contacts inside TGS.
+    pub roll_lever: f64,
 }
 
 impl Body {
@@ -98,6 +102,7 @@ impl Body {
             crushing: false,
             held: false,
             born: false,
+            roll_lever: 0.0,
         }
     }
 }

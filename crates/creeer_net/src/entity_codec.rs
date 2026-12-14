@@ -1,7 +1,7 @@
 //! Binary codec (`creeer_math::codec`) for [`crate::entity::Kind`].
 
 use crate::entity::{
-    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, TreePart, tenths,
+    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, SolidPiece, tenths,
 };
 use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
@@ -54,22 +54,21 @@ impl Encode for Kind {
                 }
                 crate::message::plastic::encode_boxes(w, &frame.boxes, frame.members.len());
             }
-            Self::Tree(t) => {
-                w.u8(6);
-                w.u16(t.species);
-                w.u64(t.seed);
-                for v in [t.dbh, t.from, t.to] {
-                    w.f64(v);
-                }
-                w.bytes_with_length(&t.cut);
-                w.put(&t.centre);
-                w.put(&t.hull);
-            }
             Self::Solid(s) => {
                 w.u8(7);
                 w.bytes_with_length(&s.spec);
                 w.u32(s.revision);
                 encode_matter(w, &s.matter);
+                encode_seed(w, s.foliage_seed);
+                w.varint(s.pieces.len() as u64);
+                for p in &s.pieces {
+                    w.u32(p.id);
+                    w.bytes_with_length(&p.spec);
+                    w.u32(p.revision);
+                    encode_seed(w, p.foliage_seed);
+                    w.put(&p.local_pos);
+                    w.put(&p.local_turn);
+                }
             }
         }
     }
@@ -130,23 +129,44 @@ impl Decode for Kind {
                     boxes,
                 })
             }
-            6 => Self::Tree(TreePart {
-                species: r.u16()?,
-                seed: r.u64()?,
-                dbh: r.finite()?,
-                from: r.finite()?,
-                to: r.finite()?,
-                cut: r.bytes_with_length()?.to_vec(),
-                centre: r.get()?,
-                hull: r.get()?,
-            }),
             7 => Self::Solid(SolidEntity {
                 spec: r.bytes_with_length()?.to_vec(),
                 revision: r.u32()?,
                 matter: matter(r)?,
+                foliage_seed: decode_seed(r)?,
+                pieces: (0..r.count(10)?)
+                    .map(|_| {
+                        Ok(SolidPiece {
+                            id: r.u32()?,
+                            spec: r.bytes_with_length()?.to_vec(),
+                            revision: r.u32()?,
+                            foliage_seed: decode_seed(r)?,
+                            local_pos: r.get()?,
+                            local_turn: r.get()?,
+                        })
+                    })
+                    .collect::<Result<_, DecodeError>>()?,
             }),
             _ => return Err(r.error("unknown kind of entity")),
         })
+    }
+}
+
+fn encode_seed(w: &mut Writer, seed: Option<u64>) {
+    match seed {
+        Some(seed) => {
+            w.u8(1);
+            w.u64(seed);
+        }
+        None => w.u8(0),
+    }
+}
+
+fn decode_seed(r: &mut Reader<'_>) -> Result<Option<u64>, DecodeError> {
+    match r.u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(r.u64()?)),
+        _ => Err(r.error("foliage seed flag is not a flag")),
     }
 }
 

@@ -1,11 +1,11 @@
-//! Trees (G1.7, ADR-0031): standing trees are scenery until struck; cuts, felled stumps, and
-//! felled parts live on the server, with nearby trunks laid as fixed physics shapes.
+//! Trees (G1.7, ADR-0031): standing trees are scenery until struck; cuts, down stumps, and
+//! down parts live on the server, with nearby trunks laid as fixed physics shapes.
 
 use super::*;
 use creeer_net::message::TreeCut;
 use creeer_physics::world::shape::StaticShape;
 use creeer_sim::scatter::Cell;
-use creeer_sim::trees::{Cut, Forest, Part, Standing, Tree, chop};
+use creeer_sim::trees::{Cut, Forest, Standing, Tree};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The clearing about the spawn, where no tree stands (m): a player starts in the open, and the
@@ -27,19 +27,23 @@ pub(crate) struct Trees {
     /// Standing trees cut into, by id.
     pub(super) cuts: BTreeMap<u64, Cut>,
     /// Felled trees: the height they were cut at (their stumps stand to it).
-    pub(super) felled: BTreeMap<u64, f64>,
+    pub(super) down: BTreeMap<u64, f64>,
     /// The trees that changed, in order: clients are told from it.
     pub(super) log: Vec<u64>,
-    /// Bodies that are felled trees' parts.
-    pub(super) parts: BTreeMap<EntityId, Part>,
-    /// Parts still on their hinge (a ball joint to the world where the cut went over).
+    /// Stems still on their hinge (a hinge joint to the world where the cut went over),
+    /// by body id; the pivot and its across axis in the stem solid's local frame ride in
+    /// `hinged_pivots` so a commit that recentres or parts the stem re-makes the hinge
+    /// on the right fragment.
     pub(super) hinged: BTreeSet<EntityId>,
+    pub(super) hinged_pivots: BTreeMap<EntityId, (DVec3, DVec3)>,
+    /// Hinge wood strength per hinged stem: (remaining section area (m²),
+    /// section modulus about the hinge axis (m³), break stress (Pa) from the
+    /// material law), measured from the played solid's section at the sever
+    /// (`hinge_strength`). The hinge tears by load when the fibre stress
+    /// `|M|/W + |F|/A` passes it (see `release_hinges`).
+    pub(super) hinged_strength: BTreeMap<EntityId, (f64, f64, f64)>,
     /// How many of the world's fixed shapes (at their end) are trunks.
     pub(super) trunks: usize,
-    /// A part's cut being chopped through (bucking), and the wood taken out of a node's
-    /// branches so far (limbing).
-    pub(super) bucks: BTreeMap<EntityId, Cut>,
-    pub(super) limbing: BTreeMap<EntityId, (usize, f64)>,
     /// The trees of the cells about what moves, as made; the cells waiting to be (a few a tick);
     /// and how many of the terrain's edits they have seen.
     pub(super) cells: BTreeMap<Cell, Vec<Standing>>,
@@ -64,9 +68,9 @@ impl ServerWorld {
         self.trees.forest.as_ref()
     }
 
-    /// Tree `id`, if it stands (not felled), and grown.
+    /// Tree `id`, if it stands (not down), and grown.
     pub(super) fn standing(&self, id: u64) -> Option<(Standing, Tree)> {
-        if self.trees.felled.contains_key(&id) {
+        if self.trees.down.contains_key(&id) {
             return None;
         }
         let forest = self.trees.forest.as_ref()?;
@@ -77,6 +81,7 @@ impl ServerWorld {
     /// After a step: hinges let go where the notch closed, cells near new edits made again, a
     /// few waiting cells made, and the trunks laid anew every few ticks.
     pub(super) fn trees_after_step(&mut self) {
+        self.sever_overloaded_bonds();
         self.release_hinges();
         self.remake_edited_cells();
         self.make_cells(CELLS_PER_TICK);
@@ -85,51 +90,8 @@ impl ServerWorld {
         }
     }
 
-    /// Up to `n` of the cells waiting, made (the first touch of new ground generates its
-    /// terrain: about 200 cells at once, when eight players' surroundings came into reach
-    /// together, took 9 ms).
-    pub(super) fn make_cells(&mut self, n: usize) {
-        let Some(forest) = self.trees.forest.clone() else {
-            return;
-        };
-        for _ in 0..n {
-            let Some(cell) = self.trees.pending.pop_first() else {
-                return;
-            };
-            let trees = forest.in_cell(&self.terrain, cell);
-            self.trees.cells.insert(cell, trees);
-        }
-    }
-
-    /// The cells near edits made since last seen, made again at once (their trees stand on the
-    /// ground, which may have moved).
-    fn remake_edited_cells(&mut self) {
-        let edits = self.terrain.edits();
-        if edits.len() == self.trees.edits {
-            return;
-        }
-        let new: Vec<(DVec3, DVec3)> = (edits.log().get(self.trees.edits..).unwrap_or_default())
-            .iter()
-            .map(|e| e.brush().bounds())
-            .collect();
-        self.trees.edits = edits.len();
-        let Some(forest) = self.trees.forest.clone() else {
-            return;
-        };
-        for (lo, hi) in new {
-            let centre = 0.5 * (lo + hi);
-            let reach = 0.5 * (hi - lo).length() + creeer_sim::trees::TREE_CELL;
-            for cell in forest.cells_near(centre, reach) {
-                if self.trees.cells.contains_key(&cell) {
-                    let trees = forest.in_cell(&self.terrain, cell);
-                    self.trees.cells.insert(cell, trees);
-                }
-            }
-        }
-    }
-
     /// The trunks about the players and every body awake, as boxes in the fixed geometry (the
-    /// felled ones' stumps), in place of the last: of the cells made; those not yet are waiting.
+    /// down ones' stumps), in place of the last: of the cells made; those not yet are waiting.
     pub(super) fn lay_trunks(&mut self) {
         let kept = self.world.statics.len() - self.trees.trunks;
         self.world.statics.truncate(kept);
@@ -166,62 +128,28 @@ impl ServerWorld {
         }
         self.trees.cells.retain(|c, _| used.contains(c));
         self.trees.pending.retain(|c| used.contains(c));
-        let shapes = trunk_shapes(&forest, near.values(), &self.trees.felled);
+        let shapes = trunk_shapes(&forest, near.values(), &self.trees.down);
         self.trees.trunks = shapes.len();
         self.world.statics.extend(shapes);
     }
 
-    /// The trunks laid with every cell they need made now (a test's world, set up).
-    #[cfg(test)]
-    pub(super) fn lay_trunks_now(&mut self) {
-        self.lay_trunks();
-        self.make_cells(usize::MAX);
-        self.lay_trunks();
-    }
-
-    /// Parts on their hinge that have leant past the notch's opening: the notch closed on
-    /// them, and the hinge tore (ADR-0031 decision 6).
-    fn release_hinges(&mut self) {
-        let hinged: Vec<EntityId> = self.trees.hinged.iter().copied().collect();
-        for id in hinged {
-            let Some(i) = self.index(id) else {
-                self.trees.hinged.remove(&id);
-                continue;
-            };
-            let s = &self.world.bodies[i].structure;
-            let along = s.orientation[0] * DVec3::Z;
-            let up = character::plumb(&self.world, s.position[0]);
-            if along.dot(up) > creeer_math::det::cos(chop::OPENING) {
-                continue;
-            }
-            let joint = (self.world.joints().iter()).position(|j| j.a.0 == i && j.b.is_none());
-            if let Some(k) = joint {
-                self.world.remove_joint(k);
-            }
-            self.trees.hinged.remove(&id);
-        }
-    }
-
-    /// The trees changed since the first `told` of the log, as clients are told them (each
-    /// once, as it is now), and how long the log is now.
-    pub fn trees_since(&self, told: usize) -> (Vec<TreeCut>, usize) {
-        let mut seen = BTreeSet::new();
-        let new = (self.trees.log.get(told..).unwrap_or_default().iter())
-            .filter(|id| seen.insert(**id))
-            .filter_map(|&id| self.tree_cut(id))
-            .collect();
-        (new, self.trees.log.len())
-    }
-
     /// Tree `id`'s cut as clients are told it.
     fn tree_cut(&self, id: u64) -> Option<TreeCut> {
-        if let Some(&z) = self.trees.felled.get(&id) {
+        if let Some(&z) = self.trees.down.get(&id) {
+            // The stump is the severed standing solid, notch and all: told with its
+            // bytes so the client draws the very faces the blows made.
+            let solid = self
+                .solids
+                .standing
+                .get(&id)
+                .map(super::solids::encode_solid)
+                .unwrap_or_default();
             return Some(TreeCut {
                 id,
                 z,
                 notches: Vec::new(),
-                felled: true,
-                solid: Vec::new(),
+                down: true,
+                solid,
             });
         }
         let cut = self.trees.cuts.get(&id)?;
@@ -237,125 +165,29 @@ impl ServerWorld {
             id,
             z: cut.z,
             notches: notches.iter().map(|n| (n.azimuth, n.depth)).collect(),
-            felled: false,
+            down: false,
             solid,
         })
-    }
-
-    /// Takes body `id` out of the world (a tree's part replaced by its pieces).
-    pub(super) fn remove_entity(&mut self, id: EntityId) -> Option<Body> {
-        let i = self.index(id)?;
-        let body = self.world.bodies[i].clone();
-        let map = self.world.retain_bodies(|k, _| k != i);
-        self.surroundings.retain(&map);
-        (self.ids, self.players) = (kept(&map, &self.ids), kept(&map, &self.players));
-        self.reindex();
-        self.ages.by_entity.remove(&id);
-        self.trees.parts.remove(&id);
-        self.trees.hinged.remove(&id);
-        self.trees.bucks.remove(&id);
-        self.trees.limbing.remove(&id);
-        self.solids.bodies.remove(&id);
-        self.world.wake_near(body.structure.position[0], 1.0);
-        Some(body)
     }
 }
 
 /// The trunks of `trees` as round segments on their skeleton centrelines — the trunk the
 /// render draws, within the tolerance stated at `Tree::trunk_collision`: whole where they
-/// stand, to their cut where `felled`.
+/// stand, to their cut where `down`.
 pub fn trunk_shapes<'a>(
     forest: &Forest,
     trees: impl Iterator<Item = &'a Standing>,
-    felled: &BTreeMap<u64, f64>,
+    down: &BTreeMap<u64, f64>,
 ) -> Vec<StaticShape> {
     let mut out = Vec::new();
     for t in trees {
         // The grown tree: its round segments stand on the skeleton centreline the player
         // sees (bow and flare included), not on a straight reference stem (LAWS law 4).
         let stem = forest.grow(t);
-        let up_to = felled.get(&t.id).copied().unwrap_or(stem.height);
+        let up_to = down.get(&t.id).copied().unwrap_or(stem.height);
         out.extend(stem.trunk_collision(t.base, t.turn, up_to));
     }
     out
-}
-
-impl ServerWorld {
-    /// Body `index` as a felled tree's part, as clients draw it: its tree, its span, its
-    /// branches off, its centre of mass in the tree's frame and its hull about that.
-    pub(super) fn tree_part(&self, index: usize) -> Option<creeer_net::entity::TreePart> {
-        let part = self.trees.parts.get(&self.ids[index])?;
-        let tree = self.trees.forest.as_ref()?.grow_part(part)?;
-        let (_, centre, _) = tree.part_mass(part);
-        let hull = match self.world.bodies[index].shapes.first() {
-            Some((_, Shape::Hull(h))) => h.vertices().to_vec(),
-            _ => Vec::new(),
-        };
-        Some(creeer_net::entity::TreePart {
-            species: part.species,
-            seed: part.seed,
-            dbh: part.dbh,
-            from: part.from,
-            to: part.to,
-            cut: part.cut.clone(),
-            centre,
-            hull,
-        })
-    }
-}
-
-impl ServerWorld {
-    /// What was done to the trees, as a save keeps it.
-    pub(super) fn saved_trees(&self) -> creeer_sim::save::SavedTrees {
-        let t = &self.trees;
-        creeer_sim::save::SavedTrees {
-            cuts: t.cuts.iter().map(|(id, c)| (*id, c.clone())).collect(),
-            felled: t.felled.iter().map(|(id, z)| (*id, *z)).collect(),
-            parts: t.parts.iter().map(|(id, p)| (id.0, p.clone())).collect(),
-            hinged: t.hinged.iter().map(|id| id.0).collect(),
-            trunks: t.trunks as u64,
-            bucks: t.bucks.iter().map(|(id, c)| (id.0, c.clone())).collect(),
-            limbing: (t.limbing.iter())
-                .map(|(id, (node, v))| (id.0, *node as u64, *v))
-                .collect(),
-            cells: t.cells.keys().map(|c| c.key()).collect(),
-            pending: t.pending.iter().map(|c| c.key()).collect(),
-            edits: t.edits as u64,
-        }
-    }
-
-    /// What a save kept of the trees.
-    pub(super) fn restore_trees(&mut self, saved: creeer_sim::save::SavedTrees) {
-        let t = &mut self.trees;
-        t.cuts = saved.cuts.into_iter().collect();
-        t.felled = saved.felled.into_iter().collect();
-        t.parts = (saved.parts.into_iter())
-            .map(|(id, p)| (EntityId(id), p))
-            .collect();
-        t.hinged = saved.hinged.into_iter().map(EntityId).collect();
-        #[allow(clippy::cast_possible_truncation)] // as many as were laid
-        let trunks = saved.trunks as usize;
-        t.trunks = trunks.min(self.world.statics.len());
-        t.bucks = (saved.bucks.into_iter())
-            .map(|(id, c)| (EntityId(id), c))
-            .collect();
-        t.limbing = (saved.limbing.into_iter())
-            .map(|(id, node, v)| (EntityId(id), (usize::try_from(node).unwrap_or(0), v)))
-            .collect();
-        t.log = t.cuts.keys().chain(t.felled.keys()).copied().collect();
-        t.pending = saved.pending.into_iter().map(Cell::from_key).collect();
-        #[allow(clippy::cast_possible_truncation)] // as many as there were
-        let edits = saved.edits as usize;
-        t.edits = edits;
-        // The cells made again: the same trees, from the same seed and ground.
-        if let Some(forest) = t.forest.clone() {
-            for key in saved.cells {
-                let cell = Cell::from_key(key);
-                let trees = forest.in_cell(&self.terrain, cell);
-                self.trees.cells.insert(cell, trees);
-            }
-        }
-    }
 }
 
 impl ServerWorld {
@@ -379,7 +211,7 @@ impl ServerWorld {
                 // measured from its centreline at that height (bow included).
                 let stem = forest.grow(t);
                 let local = t.turn.conjugate() * (at - t.base);
-                let top = self.trees.felled.get(&t.id).copied().unwrap_or(stem.height);
+                let top = self.trees.down.get(&t.id).copied().unwrap_or(stem.height);
                 let across = (local - stem.centreline_at(local.z)).length();
                 let r = stem.surface_radius(local.z.clamp(0.0, top));
                 if local.z > -radius && local.z < top + radius && across < r + radius {
@@ -388,5 +220,18 @@ impl ServerWorld {
             }
         }
         Ok(())
+    }
+}
+
+impl ServerWorld {
+    /// The trees changed since the first `told` of the log, as clients are told them (each
+    /// once, as it is now), and how long the log is now.
+    pub fn trees_since(&self, told: usize) -> (Vec<TreeCut>, usize) {
+        let mut seen = BTreeSet::new();
+        let new = (self.trees.log.get(told..).unwrap_or_default().iter())
+            .filter(|id| seen.insert(**id))
+            .filter_map(|&id| self.tree_cut(id))
+            .collect();
+        (new, self.trees.log.len())
     }
 }

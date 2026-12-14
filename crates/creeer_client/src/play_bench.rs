@@ -23,7 +23,7 @@
 //!   aim/poses/solid costs the other variants never switch on.
 //!
 //! It prints the frames over budget with their phases, each phase's p50 and worst, the hosted
-//! server's ticks, and the frames a felled part is drawn by none (a flash). `--gate` fails on
+//! server's ticks, and the frames a down part is drawn by none (a flash). `--gate` fails on
 //! a flash, or a frame whose own work (all but the render) passes [`OWN_GATE`]: on the
 //! development machine, otherwise idle (the render and the server share its cores).
 
@@ -208,7 +208,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         people.draw(&snapshot.people, dt, &ground, &mut scene);
         if what == "aim" {
             // The solids as the app draws them (`SolidView::draw_planet`): the notched
-            // stem's meshes rebuilt per blow, the felled parts' solids emitted per frame.
+            // stem's meshes rebuilt per blow, the down parts' solids emitted per frame.
             crate::solid_view::SolidView::draw_planet(&mut view, &mut renderer.meshes, &mut scene);
         }
         mark(4, &mut lap);
@@ -283,7 +283,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", gpu.report());
     println!("a frame's own work after the first {WARMING} s: worst {own:.2} ms");
     let c = &view.session.connection;
-    // Flakes laid, and flakes as solids (a chip's flake is a solid now;
+<    // Flakes laid, and flakes as solids (a chip's flake is a solid now;
     // at this station a flake is grams where a core is kilos).
     let flakes = c.laid.values().filter(|l| l.word == "flake").count()
         + c.kinds
@@ -292,14 +292,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 matches!(kind, creeer_net::entity::Kind::Solid(sol) if sol.matter.mass < 0.5)
             })
             .count();
-    let felled = c.trees.values().filter(|t| t.felled).count();
+    let down = c.trees.values().filter(|t| t.down).count();
     let solids = c
         .kinds
         .values()
         .filter(|k| matches!(k, Kind::Solid(_)))
         .count();
     println!(
-        "flakes lying {flakes}, trees felled {felled}, solids in view {solids}; \
+        "flakes lying {flakes}, trees down {down}, solids in view {solids}; \
          aim shapes built {}, pose samples {}; the builder {:?}; last note {:?}",
         c.aim_shapes_built(),
         c.pose_samples(),
@@ -322,7 +322,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // `--gate`: no flash, and every frame's own work within what the render leaves of 60 Hz.
     if args.iter().any(|a| a == "--gate") {
         if flashes > 0 {
-            return Err(format!("{flashes} felled parts drawn by none for a frame or more").into());
+            return Err(format!("{flashes} down parts drawn by none for a frame or more").into());
         }
         if own > OWN_GATE {
             return Err(format!("a frame's own work {own:.2} ms, over its gate {OWN_GATE}").into());
@@ -343,12 +343,13 @@ fn percentile(mut v: Vec<f64>, q: f64) -> f64 {
     v.get(i).copied().unwrap_or(0.0)
 }
 
-/// The rods of the felled trees' parts drawn this frame (their stems and branches).
+/// The solids of the down trees drawn this frame (their stems and branches are born
+/// solids now, told as `Kind::Solid`).
 fn felled_rods(view: &PlanetView) -> usize {
     let c = &view.session.connection;
     let poses = c.poses();
     (c.kinds.iter())
-        .filter(|(id, k)| matches!(k, Kind::Tree(_)) && poses.contains_key(id))
+        .filter(|(id, k)| matches!(k, Kind::Solid(_)) && poses.contains_key(id))
         .count()
 }
 
@@ -373,7 +374,7 @@ fn report(times: &[[f64; 7]], drawn: &[(f64, usize)]) -> usize {
         pct(total, 100.0),
         times.len()
     );
-    // A felled part drawn by none for a frame or more (fewer drawn, then as many again within
+    // A down part drawn by none for a frame or more (fewer drawn, then as many again within
     // a fifth of a second: one replaced by its pieces): when, and for how many frames.
     let mut flashes = Vec::new();
     for i in 1..drawn.len() {
@@ -385,6 +386,6 @@ fn report(times: &[[f64; 7]], drawn: &[(f64, usize)]) -> usize {
             flashes.push((drawn[i].0, j - i));
         }
     }
-    println!("felled parts drawn by none (s, frames): {flashes:.2?}");
+    println!("down parts drawn by none (s, frames): {flashes:.2?}");
     flashes.len()
 }

@@ -15,23 +15,17 @@ use creeer_server::Connection;
 use creeer_terrain::Terrain;
 use std::f64::consts::PI;
 
-/// What sounds need of the packs besides the sound data: each tree species' wood and each
-/// fastener's material and size. (A tool's swing and head come from the swing captured
-/// when it began, never from a catalogue, W3-4.)
+/// What sounds need of the packs besides the sound data: each fastener's material and size.
+/// (A tool's swing and head come from the swing captured when it began, never from a
+/// catalogue, W3-4; a solid's wood comes from its own spec, W3-7.)
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
-    woods: Vec<String>,
     fasteners: Vec<(String, String, f64, f64)>,
 }
 
 impl Extra {
     pub fn load(data: &creeer_data::Data) -> Self {
         use creeer_building::fasteners::{Fastener, Kind as F};
-        let woods = (creeer_sim::trees::species::load(data)
-            .unwrap_or_default()
-            .into_iter())
-        .map(|s| s.wood)
-        .collect();
         let fasteners = (Fastener::all(data).unwrap_or_default().into_iter())
             .filter_map(|f| match f.kind {
                 F::Nail {
@@ -41,7 +35,7 @@ impl Extra {
                 F::Lashing { .. } => None,
             })
             .collect();
-        Self { woods, fasteners }
+        Self { fasteners }
     }
 }
 
@@ -111,26 +105,6 @@ pub fn gone(old: &Frame, now: &Frame) -> Option<u32> {
         .and_then(|k| u32::try_from(k).ok())
 }
 
-/// A log lying along the longest side of a box (a felled part's hull about it).
-fn log<'l>(
-    m: &'l creeer_audio::library::Matter,
-    half: DVec3,
-    (centre, turn): (DVec3, DQuat),
-) -> Body<'l> {
-    let (shape, order) = Ringing::of_box(half.to_array());
-    let axis = turn * [DVec3::X, DVec3::Y, DVec3::Z][order[0]];
-    let length = match shape {
-        Ringing::Bar { length, .. } => length,
-        Ringing::Ball { radius } => 2.0 * radius,
-    };
-    let radius = 0.5 * (half[order[1]] + half[order[2]]);
-    Body::member(
-        m,
-        (centre - axis * 0.5 * length, centre + axis * 0.5 * length),
-        radius,
-    )
-}
-
 /// The box about a hull's corners: its centre and half extents.
 fn about(corners: &[DVec3]) -> (DVec3, DVec3) {
     let (lo, hi) = corners
@@ -142,7 +116,7 @@ fn about(corners: &[DVec3]) -> (DVec3, DVec3) {
 /// Entity `id` as it rings, posed at `(p, q)`; a structure as its member nearest `near`.
 pub fn sounding<'l>(
     lib: &'l Library,
-    extra: &Extra,
+    _extra: &Extra,
     c: &Connection,
     id: EntityId,
     near: DVec3,
@@ -161,18 +135,6 @@ pub fn sounding<'l>(
             };
             let m = lib.nearest(matter.surface[0], matter.mass / volume.max(1e-9));
             Some(Body::boxed(m, half, (centre, q), Some(matter.mass)))
-        }
-        Kind::Tree(part) => {
-            let wood = extra
-                .woods
-                .get(usize::from(part.species))
-                .and_then(|w| lib.matter(w));
-            let (middle, half) = about(&part.hull);
-            Some(log(
-                wood.unwrap_or(lib.structures()),
-                half,
-                (p + q * middle, q),
-            ))
         }
         Kind::Solid(sol) => {
             let spec: creeer_sim::solid::codec::SolidSpec =
@@ -252,10 +214,7 @@ pub fn nearest<'l>(
     let mut best: Option<(f64, Body<'l>)> = None;
     for (id, kind) in &c.kinds {
         if Some(*id) == except
-            || !matches!(
-                kind,
-                Kind::Structure(_) | Kind::Body(..) | Kind::Tree(_) | Kind::Solid(_)
-            )
+            || !matches!(kind, Kind::Structure(_) | Kind::Body(..) | Kind::Solid(_))
         {
             continue;
         }

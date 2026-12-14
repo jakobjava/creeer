@@ -35,10 +35,15 @@ pub fn hull_contacts(
         .enumerate()
         .min_by(|a, b| a.1.total_cmp(b.1))
         .expect("a hull has corners");
+    // Local radius around the hull's own centre (not `hull.bounding_radius()`,
+    // which is measured from the body origin and is metres wide on compounds).
+    let (lo, hi) = placed.vertices.iter().fold(
+        (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+        |(lo, hi), &v| (lo.min(v), hi.max(v)),
+    );
+    let local_radius = 0.5 * (hi - lo).length();
     // Only if the hull is close enough for the ground to reach it.
-    if deepest > margin + hull.bounding_radius()
-        || project(ground, placed.vertices[lowest]).is_none()
-    {
+    if deepest > margin + local_radius || project(ground, placed.vertices[lowest]).is_none() {
         return Vec::new();
     }
     // The faces that press as patches (`faces`), and other surface points where the ground

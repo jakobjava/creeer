@@ -14,6 +14,7 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
+use creeer_sim::solid::{SolidBody, SolidHit};
 
 impl ServerWorld {
     /// Pair friction of a head of material `head` on workpiece `workpiece` from
@@ -80,26 +81,21 @@ impl ServerWorld {
         (at, way): (DVec3, DVec3),
         (energy, impulse, locked): (f64, f64, &LockedHead),
     ) -> Option<f64> {
-        // Hand strikes only: a crowned felled part (limb/buck preserving
-        // crown biomass) and a built member (re-sliced) pre-empt the
-        // generic path; clean logs become solids below.
+        // Hand strikes only: a built FEA member pre-empts the generic path
+        // (re-sliced from its part solid, W3-10). A felled crown needs no
+        // pre-emption: its stem and branches are born solids, struck like
+        // any solid (W3-7).
         if let Some(by) = by {
-            if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, locked)) {
-                return Some(vol);
-            }
-            // A built FEA member: contact work on its part solid (its
-            // truth), sections re-sliced from there (W3-10).
             if let Some(vol) =
                 self.strike_built_member(by, id, (at, way), (energy, impulse, locked))
             {
                 return Some(vol);
             }
         }
-        // Workable matter (already a SolidBody, a felled part, or a
-        //    loose solid piece): any material. Containers (hollow
-        //    pieces) stay unworked.
+        // Workable matter (already a SolidBody - a felled stem or branch
+        // included - or a loose solid piece): any material. Containers
+        // (hollow pieces) stay unworked.
         let workable = self.solids.bodies.contains_key(&id)
-            || self.trees.parts.contains_key(&id)
             || self.items.bodies.get(&id).is_some_and(
                 |item| matches!(item, Item::Piece(p, inside) if inside.is_empty() && p.wall == 0.0),
             );
@@ -107,19 +103,62 @@ impl ServerWorld {
             return None;
         }
 
-        // Staged promotion (C6): transform with the effective orientation
-        // (`body * align`); nothing persists unless a changed cut commits.
-        let (mut solid, align) = self.ensure_solid(id)?;
-        let idx = self.index(id)?;
-        let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
-        let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
+        // The piece struck and its world pose. A compound crown is one entity
+        // of several solids: the piece is whichever solid's surface the aimed
+        // point lies on (its own cast, as the single solid's below), scored by
+        // how close its cast lands to the aimed point.
+        let (mut solid, piece_id, pos, turn, hit) = if self.is_compound(id) {
+            let mut best: Option<(f64, EntityId, SolidBody, DVec3, DQuat, SolidHit)> = None;
+            for (pid, _, _) in super::solids::compound_pieces(&self.solids, id) {
+                let (Some(sol), Some((ppos, pturn))) = (
+                    self.solids.bodies.get(&pid).cloned(),
+                    self.piece_world_pose(pid),
+                ) else {
+                    continue;
+                };
+                let pinv = pturn.conjugate();
+                let p_aim = (pinv * way).normalize_or(DVec3::NEG_Z);
+                let p_at = pinv * (at - ppos);
+                let Some(h) = sol
+                    .raycast(p_at - p_aim * 0.45, p_aim, 1.5)
+                    .or_else(|| sol.raycast(p_at - p_aim * 0.8, p_aim, 2.5))
+                else {
+                    continue;
+                };
+                let score = (ppos + pturn * h.point - at).length();
+                if best.as_ref().is_none_or(|(s, _, _, _, _, _)| score < *s) {
+                    best = Some((score, pid, sol, ppos, pturn, h));
+                }
+            }
+            let (_, pid, sol, ppos, pturn, h) = best?;
+            (sol, pid, ppos, pturn, h)
+        } else {
+            // Staged promotion (C6): transform with the effective orientation
+            // (`body * align`); nothing persists unless a changed cut commits.
+            let (sol, align) = self.ensure_solid(id)?;
+            let idx = self.index(id)?;
+            let s = &self.world.bodies[idx].structure;
+            let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
+            let inv = turn.conjugate();
+            let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
+            let at_local = inv * (at - pos);
+            let hit = sol
+                .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
+                .or_else(|| sol.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
+            (sol, id, pos, turn, hit)
+        };
+        // The struck body's velocity at the piece's origin (a flake split
+        // off below inherits its parent's motion there, LAWS 3).
+        let (vel, spin) = match self.index(id) {
+            Some(idx) => {
+                let s = &self.world.bodies[idx].structure;
+                let spin = s.angular_velocity[0];
+                (s.velocity[0] + spin.cross(pos - s.position[0]), spin)
+            }
+            None => (DVec3::ZERO, DVec3::ZERO),
+        };
         let inv = turn.conjugate();
         let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
-        let at_local = inv * (at - pos);
-        let hit = solid
-            .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-            .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
 
         let grain = solid.grain.unwrap_or(DVec3::Z);
         let turned = by.is_some_and(|b| self.blade_turned(b));
@@ -272,9 +311,10 @@ impl ServerWorld {
         }
 
         // A chip split off after the cut: told as the whole shape (one cut message follows one
-        // revision). A stone chip's own note (a flake/grit laid above) takes precedence.
+        // revision). A compound piece's commit re-tells its whole kind instead.
+        // A stone chip's own note (a flake/grit laid above) takes precedence.
         let told = outcome.chips.is_empty().then_some(cut_msg);
-        let count = self.commit_solid(id, solid, told);
+        let count = self.commit_solid(piece_id, solid, told);
         let msg = chip_note.unwrap_or_else(|| match (outcome.kind, count) {
             (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
             (WorkKind::Cleave, _) => "split deepening along grain".into(),

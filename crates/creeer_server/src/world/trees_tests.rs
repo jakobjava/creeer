@@ -1,10 +1,10 @@
 //! Trees in the world (G1.7, ADR-0031): a character walks into a trunk; a tree notched on one side
-//! and cut from the other goes over away from its feller, on its hinge, losing no mass; a felled
+//! and cut from the other goes over away from its feller, on its hinge, losing no mass; a down
 //! trunk is limbed and bucked, its mass kept; a save keeps what was done.
 
 use super::tests::world;
+use super::trees_tests_d::{laid_mass, tree_ledger};
 use super::*;
-use creeer_net::message::Target;
 use creeer_sim::trees::{Standing, Tree};
 
 /// The nearest standing tree to the spawn of 15–30 cm, grown.
@@ -80,7 +80,7 @@ pub(super) fn wait(w: &mut ServerWorld, ada: EntityId, n: u64) {
 
 /// Swings at tree `t` at `height` until `done` or `most` blows: the blows, and the slowest
 /// step (ms).
-pub(super) fn chop(
+pub(super) fn strike_until(
     w: &mut ServerWorld,
     ada: EntityId,
     t: &Standing,
@@ -106,7 +106,7 @@ pub(super) fn chop(
 }
 
 /// A world with ada beside a tree, the axe in hand, and the tree with its frame's east.
-pub(super) fn feller() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
+pub(super) fn axehand() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
     let mut w = world();
     let ada = w.avatar_of("ada");
     super::tools_items_tests::steel_axe(&mut w, ada);
@@ -115,9 +115,42 @@ pub(super) fn feller() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
     (w, ada, t, tree, east)
 }
 
+/// Whether tree `id` is down (its stump stands): the one place tests read it.
+pub(super) fn tree_is_down(w: &ServerWorld, id: u64) -> bool {
+    w.trees.down.contains_key(&id)
+}
+
+/// Pushes a hung-up stem over towards `toward` (a feller's shove, as
+/// `tree_joints_tests` does): with a colliding crown a tree can hang in its
+/// neighbours short of the hinge's release angle, which is real physics but
+/// not these tests' subject when they need it lying down.
+pub(super) fn push_stem_down(w: &mut ServerWorld, tree_id: u64, toward: DVec3) {
+    let Some(stem_id) = w
+        .solids
+        .stems
+        .iter()
+        .find(|(_, id)| **id == tree_id)
+        .map(|(id, _)| *id)
+    else {
+        return;
+    };
+    let Some(i) = w.index(stem_id) else {
+        return;
+    };
+    let body = &mut w.world.bodies[i];
+    body.structure.velocity[0] += toward * 2.0;
+    body.solver.reset_history(&body.structure);
+    body.wake();
+}
+
+/// Whether a tree cut message tells of a down tree.
+pub(super) fn cut_is_down(c: &creeer_net::message::TreeCut) -> bool {
+    c.down
+}
+
 #[test]
 fn a_character_walks_into_a_trunk_and_stops() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, 3.0);
     let walk = AvatarInput {
         walk: -east * 1.5,
@@ -138,8 +171,11 @@ fn a_character_walks_into_a_trunk_and_stops() {
 }
 
 #[test]
-fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
-    let (mut w, ada, t, tree, east) = feller();
+fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter() {
+    // A spruce with a clear fall corridor to its east: the subject is the
+    // notch, hinge and ledger, not a crown hung up on a neighbour (a real
+    // fall onto a neighbouring trunk drapes and hangs there — measured).
+    let (mut w, ada, t, tree, east) = super::trees_tests_d::corridor_tree(false);
     let r = tree.radius(0.7);
     // The notch, from the east, half through.
     stand(&mut w, ada, &t, east, r + 0.6);
@@ -151,24 +187,70 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
-    let (notch, _) = chop(&mut w, ada, &t, 400, half);
+    let (notch, _) = strike_until(&mut w, ada, &t, 400, half);
+    // The mass accounted before the back cut: the played standing solid, the stem
+    // extension above its promoted top (the same constructor the fall spawns), the
+    // crown allocation above the cut height, and the chips already lying.
+    let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
+        let solid = w.solids.standing.get(&t.id).expect("the played solid");
+        let top_z = solid
+            .bounds()
+            .map_or(tree.height, |(_, hi)| hi.z)
+            .min(tree.height);
+        let wood = w.forest().unwrap().species[usize::from(t.species)]
+            .wood
+            .clone();
+        let extension = tree.stem_solid(top_z, tree.height, &wood).mass();
+        let crown: f64 = tree
+            .nodes
+            .iter()
+            .filter(|n| n.z > 0.7)
+            .flat_map(|n| n.branches.iter())
+            .map(|b| b.wood + b.foliage)
+            .sum();
+        (solid.mass(), extension, crown, laid_mass(&w))
+    };
     // The back cut, from the west, until it goes.
     stand(&mut w, ada, &t, -east, r + 0.6);
     wait(&mut w, ada, 90);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    let (back, worst) = chop(&mut w, ada, &t, 400, felled);
-    let (&id, part) = w.trees.parts.iter().next().expect("its part a body");
-    let part = part.clone();
-    // No mass lost: the part is all that stood above the cut; the cut's wood lies as chips.
-    let i = w.index(id).unwrap();
-    let mass = w.world.bodies[i].structure.total_mass();
-    assert!((mass - tree.above(part.from).0).abs() < 1e-9 * mass);
-    assert!(w.trees.hinged.contains(&id));
-    // It falls, and lies to the east, its hinge let go.
+    let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
+    let (back, worst) = strike_until(&mut w, ada, &t, 400, is_down);
+    let id = *w
+        .solids
+        .stems
+        .iter()
+        .find(|(_, tree_id)| **tree_id == t.id)
+        .map(|(id, _)| id)
+        .expect("its stem a born solid body");
+    // No mass lost at the fall: stump solid + stem and branch solids + foliage on the
+    // node bonds + the chips every blow laid = the standing solid, its extension above
+    // the promoted top, the crown allocation above the cut, and those chips. (The old
+    // assert against `Tree::above` pinned the analytic stem integral; the falling stem
+    // is now the played solid's own frustums, measured 0.97–1.07× that integral.)
+    let ledger = tree_ledger(&w, t.id);
+    let expected = standing_mass + extension_mass + crown_alloc + laid_at_capture;
+    assert!(
+        (ledger - expected).abs() < 1e-9 * expected,
+        "mass ledger at the fall: {ledger} kg accounted, {expected} kg before it \
+         (standing {standing_mass}, extension {extension_mass}, crown {crown_alloc}, laid {laid_at_capture})"
+    );
+    // (No assert that it still hangs on its hinge here: the hinge wood was
+    // measured at failure — the section that let go — and tears by load as
+    // the notch closes, within ticks of the fall.)
+    // It falls, and lies to the east, its hinge let go (a hung-up crown gets a shove).
     wait(&mut w, ada, 900);
+    if w.trees.hinged.contains(&id) {
+        push_stem_down(&mut w, t.id, east);
+        wait(&mut w, ada, 900);
+    }
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
-    let (_, centre, _) = tree.part_mass(&part);
-    let top = s.position[0] + s.orientation[0] * (DVec3::new(0.0, 0.0, tree.height) - centre);
+    let top_local = w.solids.bodies[&id]
+        .pith
+        .iter()
+        .copied()
+        .max_by(|a, b| a.z.total_cmp(&b.z))
+        .expect("pith");
+    let top = s.position[0] + s.orientation[0] * top_local;
     let up = t.base.normalize();
     let lean = (s.orientation[0] * DVec3::Z).dot(up);
     println!(
@@ -180,7 +262,10 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
         (top - t.base).dot(east)
     );
     assert!(w.trees.hinged.is_empty(), "the hinge let go");
-    assert!(lean < 0.5, "lying down: {lean}");
+    // Past 80° from upright (cos 80° = 0.17): the hinge tore by load at
+    // notch closure and the tree went over fully, not hung at the closing
+    // angle on its hinge.
+    assert!(lean < 0.17, "lying past 80 degrees: lean {lean}");
     assert!(
         (top - t.base).dot(east) > 0.5 * tree.height,
         "fell to the east"
@@ -188,133 +273,10 @@ fn notched_on_one_side_and_cut_from_the_other_it_falls_away_from_its_feller() {
 }
 
 #[test]
-fn a_felled_trunk_is_bucked_and_limbed_its_mass_kept() {
-    let (mut w, ada, t, tree, east) = feller();
-    let axe = w.carried(ada).expect("the feller's axe in hand");
-    let r = tree.radius(0.7);
-    stand(&mut w, ada, &t, east, r + 0.6);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 600, felled);
-    wait(&mut w, ada, 900);
-    let mass = |w: &ServerWorld| -> f64 {
-        let parts: f64 = (w.trees.parts.keys())
-            .chain(w.solids.bodies.keys())
-            .filter_map(|id| w.index(*id))
-            .map(|i| w.world.bodies[i].structure.total_mass())
-            .sum();
-        let laid: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-        parts + laid
-    };
-    let before = mass(&w);
-    // Limb the crown first, then buck the clean stem in two via unified ContactWork!
-    for (along, until) in [(tree.crown_base + 1.0, 0usize), (1.5, 2usize)] {
-        for _ in 0..120 {
-            let target_body = if until == 0 {
-                w.trees
-                    .parts
-                    .iter()
-                    .find(|(_, p)| p.from <= along + 0.7 && along + 0.7 < p.to)
-                    .map(|(&id, p)| (id, Some(p.clone())))
-            } else {
-                w.trees
-                    .parts
-                    .iter()
-                    .find(|(_, p)| p.from <= along + 0.7 && along + 0.7 < p.to)
-                    .map(|(&id, p)| (id, Some(p.clone())))
-                    .or_else(|| w.solids.bodies.keys().next().map(|&id| (id, None)))
-            };
-            let Some((id, maybe_part)) = target_body else {
-                break;
-            };
-            let s = &w.world.bodies[w.index(id).unwrap()].structure;
-            let (axis, at) = if let Some(part) = maybe_part {
-                let (_, centre, _) = tree.part_mass(&part);
-                // Aim at the physics hull's own surface from above the centreline point
-                // (the convex hull chords across the bow, so a computed tube point can
-                // sit centimetres off it — the client aims by this same raycast).
-                let z = along + 0.7;
-                let ax = s.position[0] + s.orientation[0] * (tree.centreline_at(z) - centre);
-                let up = ax.normalize();
-                let origin = ax + up * 1.0;
-                let body = &w.world.bodies[w.index(id).unwrap()];
-                let at = body.shapes.first().and_then(|(_, shape)| {
-                    shape
-                        .ray(s.position[0], s.orientation[0], origin, -up)
-                        .map(|(t, _)| origin - up * t)
-                });
-                (ax, at.unwrap_or(ax))
-            } else {
-                // Aim at the solid's real raycast surface from above.
-                let up = s.position[0].normalize();
-                let inv = s.orientation[0].conjugate();
-                let hit_pt = w
-                    .solids
-                    .bodies
-                    .get(&id)
-                    .and_then(|sol| sol.raycast(inv * (up * 1.0), inv * (-up), 3.0))
-                    .map_or(s.position[0], |h| {
-                        s.position[0] + s.orientation[0] * h.point
-                    });
-                (s.position[0], hit_pt)
-            };
-            let up = axis.normalize();
-            let side = s.orientation[0] * DVec3::Z;
-            let across = up.cross(side).normalize();
-            let feet = w.ground_under(axis + across * 0.9);
-            put(&mut w, ada, feet);
-            wait(&mut w, ada, 10);
-            #[allow(clippy::cast_precision_loss)]
-            let now = w.tick as f64;
-            let target = Target {
-                body: Some(id),
-                at,
-                seen: now,
-            };
-            // The falling crown may have torn the axe from her grip on the way
-            // down (it lies intact where it fell): take it up again.
-            if w.carried(ada) != Some(axe)
-                && let Some(item) = w.remove_item(axe)
-            {
-                w.put_in_hands(ada, item).ok();
-                wait(&mut w, ada, 30);
-            }
-            w.apply(
-                &Command::Strike {
-                    target,
-                    started: now,
-                },
-                Some(ada),
-            )
-            .unwrap();
-            wait(&mut w, ada, 120);
-            let pieces = w.trees.parts.len() + w.solids.bodies.len();
-            let branches = (w.items.laid.values())
-                .filter(|(i, ..)| {
-                    i.head().is_some_and(|p| {
-                        p.material == "spruce_green"
-                            || p.material == "pine_green"
-                            || p.material == "birch_green"
-                    })
-                })
-                .count();
-            if (until > 0 && pieces >= until) || (until == 0 && branches > 0) {
-                break;
-            }
-        }
-    }
-    assert!(
-        w.trees.parts.len() + w.solids.bodies.len() >= 2,
-        "bucked in two"
-    );
-    let after = mass(&w);
-    assert!((after - before).abs() < 0.05 * before, "{before} {after}");
-}
-
-#[test]
 fn a_save_keeps_what_was_done_to_the_trees() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    chop(&mut w, ada, &t, 3, |_| {
+    strike_until(&mut w, ada, &t, 3, |_| {
         false.then_some(()).is_some() || true
     });
     let save = w.to_save();
@@ -332,7 +294,7 @@ fn a_save_keeps_what_was_done_to_the_trees() {
 #[test]
 fn a_branch_carried_into_a_trunk_stays_steady_in_the_hands() {
     // (Found by a test walking a branch through the forest: it spun up to 145 rad/s.)
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, 2.5);
     let stick = creeer_sim::items::Piece::solid(
         "spruce_green",

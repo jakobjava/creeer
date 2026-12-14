@@ -57,15 +57,17 @@ struct AimCached {
     reach: f64,
     spec_key: (u32, usize),
     shape: Option<Option<Shape>>,
-    solid: Option<Option<SolidAim>>,
+    solid: Option<Option<Vec<SolidPieceAim>>>,
 }
 
-/// A decoded editable solid for aiming: its exact body, and the bounding sphere about its
-/// pose origin (m) that its local bounds lie within — the cull before its raycast.
+/// One decoded piece of an editable solid for aiming: its exact body, the
+/// bounding sphere about its own origin that culls it, and where it sits in
+/// the entity's frame (identity for the root piece).
 #[derive(Debug)]
-struct SolidAim {
-    body: creeer_sim::solid::SolidBody,
-    radius: f64,
+struct SolidPieceAim {
+    aim: SolidAim,
+    local_pos: DVec3,
+    local_turn: creeer_math::glam::DQuat,
 }
 
 /// A solid spec's cache key: its revision and spec byte length (O(1) — hashing the whole
@@ -74,24 +76,8 @@ struct SolidAim {
 /// `SolidCut` that bumps the revision with the new bytes (`receive::solid_cut`), and a
 /// whole-shape (re)spawn forgets this entry first (`receive.rs` Spawn, `held.rs` Despawn).
 fn solid_key(sol: &SolidEntity) -> (u32, usize) {
-    (sol.revision, sol.spec.len())
-}
-
-/// A decoded solid from its spec bytes, with the bounding sphere about its origin (m).
-fn decode_solid(spec: &[u8]) -> Option<SolidAim> {
-    let spec: creeer_sim::solid::codec::SolidSpec =
-        creeer_math::codec::Reader::new(spec).get().ok()?;
-    let body = creeer_sim::solid::SolidBody::from_spec(spec);
-    let (lo, hi) = body.bounds()?;
-    let mut radius = 0.0_f64;
-    for x in [lo.x, hi.x] {
-        for y in [lo.y, hi.y] {
-            for z in [lo.z, hi.z] {
-                radius = radius.max(DVec3::new(x, y, z).length());
-            }
-        }
-    }
-    Some(SolidAim { body, radius })
+    let total: usize = sol.spec.len() + sol.pieces.iter().map(|p| p.spec.len()).sum::<usize>();
+    (sol.revision, total)
 }
 
 impl Connection {
@@ -131,8 +117,6 @@ fn reach_of(kind: &Kind) -> f64 {
         },
         Kind::Character { .. } => character::torso().length(),
         Kind::Structure(_) => 0.0,
-        // About the centre of mass, its corners as they are.
-        Kind::Tree(t) => t.hull.iter().map(|p| p.length()).fold(0.0, f64::max),
         // A solid's reach is its decoded bounds radius (set at decode); before that it is
         // not culled at all (see the aim loop) — any blind number here missed long solids.
         Kind::Solid(_) => 0.0,
@@ -151,11 +135,7 @@ fn shape(kind: &Kind) -> Option<Shape> {
         // A fallen character's pelvis is among its segments; structures' members are not
         // aimed at yet.
         Kind::Character { .. } | Kind::Structure(_) => return None,
-        // A felled tree's stem (G1.7): its hull about its centre of mass, as the server has it.
-        Kind::Tree(t) => {
-            let (hull, centroid) = Hull::new(&t.hull).ok()?;
-            return Some(Shape::Hull(Arc::new(hull.about(-centroid))));
-        }
+        // A felled stem is a born solid now, aimed cell-exact by `solid_ray` above.
         Kind::Solid(_) => return None,
     };
     Some(match net {
@@ -260,20 +240,48 @@ impl Connection {
                 continue;
             }
             if let Kind::Solid(sol) = kind {
-                let spec: &[u8] = &sol.spec;
                 let build = || {
                     self.aim_shapes.1.fetch_add(1, Ordering::Relaxed);
-                    decode_solid(spec)
+                    let root = decode_solid(&sol.spec)?;
+                    let mut pieces = vec![SolidPieceAim {
+                        aim: root,
+                        local_pos: DVec3::ZERO,
+                        local_turn: creeer_math::glam::DQuat::IDENTITY,
+                    }];
+                    for piece in &sol.pieces {
+                        if let Some(aim) = decode_solid(&piece.spec) {
+                            pieces.push(SolidPieceAim {
+                                aim,
+                                local_pos: piece.local_pos,
+                                local_turn: piece.local_turn,
+                            });
+                        }
+                    }
+                    Some(pieces)
                 };
                 let Some(cached) = entry.solid.get_or_insert_with(build).as_ref() else {
                     continue;
                 };
-                let radius = cached.radius;
-                let hit = (off <= radius && along <= length + radius)
-                    .then(|| solid_ray(&cached.body, pose, origin, direction, length))
-                    .flatten();
-                entry.reach = radius;
-                if let Some(d) = hit
+                let reach_all = cached
+                    .iter()
+                    .map(|p| p.local_pos.length() + p.aim.radius)
+                    .fold(0.0, f64::max);
+                let hit = (off <= reach_all && along <= length + reach_all).then(|| {
+                    cached
+                        .iter()
+                        .filter_map(|p| {
+                            let piece_pose = creeer_net::interp::Pose {
+                                position: pose.position + pose.orientation * p.local_pos,
+                                orientation: pose.orientation * p.local_turn,
+                            };
+                            solid_ray(&p.aim.body, piece_pose, origin, direction, length)
+                        })
+                        .fold(None, |best: Option<f64>, d| {
+                            Some(best.map_or(d, |b| b.min(d)))
+                        })
+                });
+                entry.reach = reach_all;
+                if let Some(Some(d)) = hit
                     && best.is_none_or(|b| d < b.distance)
                 {
                     best = Some(Aimed {
@@ -378,7 +386,7 @@ mod strike_cmd;
 
 #[path = "aim_rays.rs"]
 mod rays;
-use rays::{member_ray, solid_ray};
+use rays::{SolidAim, decode_solid, member_ray, solid_ray};
 
 #[cfg(test)]
 #[path = "aim_tests.rs"]

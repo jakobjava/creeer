@@ -7,7 +7,7 @@ use crate::trees::{Cut, Part};
 
 const V11: &[u8] = include_bytes!("fixtures/v11_g1_world.bin");
 
-/// The fixtures' scene with a tree cut into, one felled, its part the scene's first body (on its
+/// The fixtures' scene with a tree cut into, one down, its part the scene's first body (on its
 /// hinge, its second node's branches limbed), and a cut across it begun.
 fn trees_scene() -> Save {
     let mut save = scene();
@@ -17,7 +17,11 @@ fn trees_scene() -> Save {
     cut.chop(2.9, 0.0005);
     save.trees = SavedTrees {
         cuts: vec![((1 << 62) | 5, cut.clone())],
-        felled: vec![((1 << 62) | 9, 0.55)],
+        down: vec![((1 << 62) | 9, 0.55)],
+        pieces: Vec::new(),
+        hinge_pivots: Vec::new(),
+        stems: Vec::new(),
+        hinge_strengths: Vec::new(),
         parts: vec![(
             first,
             Part {
@@ -31,11 +35,13 @@ fn trees_scene() -> Save {
         )],
         hinged: vec![first],
         trunks: 0,
-        bucks: vec![(first, cut)],
-        limbing: vec![(first, 3, 1.5e-5)],
+        cut_counters: vec![(first, cut)],
+        node_counters: vec![(first, 3, 1.5e-5)],
         cells: vec![0x1234_5678, 0x2_0000_0005],
         pending: vec![0x77],
         edits: 2,
+        bonds: Vec::new(),
+        foliage: Vec::new(),
     };
     save
 }
@@ -48,6 +54,28 @@ fn write_v11_fixture() {
         "/src/save/fixtures/v11_g1_world.bin"
     );
     std::fs::write(path, trees_scene().to_bytes()).unwrap();
+}
+
+#[test]
+fn node_bonds_round_trip_and_old_saves_have_none() {
+    use creeer_math::glam::DVec3;
+    let mut save = scene();
+    let bond = (
+        7,
+        9,
+        1.25,
+        DVec3::new(0.1, -0.2, 3.0),
+        DVec3::new(0.0, 0.0, -0.05),
+        842.5,
+        0.031,
+    );
+    save.trees.bonds = vec![bond];
+    save.trees.foliage = vec![(9, 4242)];
+    let back = Save::from_bytes(&save.to_bytes()).unwrap();
+    assert_eq!(back.trees.bonds, vec![bond]);
+    assert_eq!(back.trees.foliage, vec![(9, 4242)]);
+    // A pre-v24 save (no trailing bonds) reads with none, as the v11 fixture does above.
+    assert!(trees_scene().trees.bonds.is_empty());
 }
 
 #[test]

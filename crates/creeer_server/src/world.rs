@@ -170,6 +170,26 @@ impl ServerWorld {
         self.add_unlifted_as(body, None)
     }
 
+    /// Hands out the next id without adding a body: compound pieces that are not
+    /// entities of their own (a crown's branch solids) still need ids from the
+    /// same counter, so every id in the world stays unique.
+    pub(super) fn alloc_id(&mut self) -> EntityId {
+        let id = EntityId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
+    /// Adds `body` where it is under the pre-allocated `id` (a compound piece
+    /// becoming the root of its own body keeps its solid id as its entity id).
+    pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
+        let idx = self.ids.len();
+        self.world.add(body);
+        self.index.insert(id, idx);
+        self.ids.push(id);
+        self.players.push(None);
+        id
+    }
+
     fn add_unlifted_as(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
@@ -375,8 +395,22 @@ mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
 mod trees_collision_tests;
+mod trees_save;
+mod trees_sever;
 #[cfg(test)]
 mod trees_tests;
+#[cfg(test)]
+mod trees_tests_b;
+#[cfg(test)]
+mod trees_tests_bench;
+#[cfg(test)]
+mod trees_tests_c;
+#[cfg(test)]
+mod trees_tests_d;
+#[cfg(test)]
+mod trees_tests_e;
+#[cfg(test)]
+mod trees_tests_f;
 mod twist;
 mod unbuilding;
 pub use {ageing::Ages, regions::Tag, spawn::spawn_point};

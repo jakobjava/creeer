@@ -88,8 +88,9 @@ impl ServerWorld {
             Command::Strip => self.strip(by.ok_or("only a player")?)?,
             Command::WantSolid(id) => {
                 // Rule-e resync: tell this solid whole again (the send
-                // round forgets and re-spawns it for everyone).
-                self.changed.push(*id);
+                // round forgets and re-spawns it for everyone). A compound
+                // piece is told through its root entity's kind.
+                self.changed.push(self.compound_root_of(*id));
             }
             Command::TurnBlade(turned) => {
                 let player = (by.and_then(|id| self.index(id)))

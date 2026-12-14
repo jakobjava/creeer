@@ -274,25 +274,6 @@ pub(crate) fn notched_tree_upper(
     branches(out, tree, &upper, &at, species, true, eye);
 }
 
-/// A felled stump: the stem from below ground to `to` on its centreline, so only the fresh
-/// cut top cap shows and the stump stands where the trunk stood.
-pub(crate) fn standing_cut_stem<F: Fn(DVec3) -> DVec3>(
-    out: &mut PhysicsSnapshot,
-    tree: &Tree,
-    to: f64,
-    at: &Placing<F>,
-) {
-    stem_things(
-        &mut out.things,
-        tree,
-        (-0.25, to),
-        at,
-        Made::Log(at.species),
-        0,
-        1.0,
-    );
-}
-
 /// Felled log stem, progressively revealing clean peeled sapwood (`Made::Built`) along
 /// `debarked` (`0.0..=1.0`). Uses one continuous rod per span so no spurious mid-log ring appears.
 pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(

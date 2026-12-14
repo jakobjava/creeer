@@ -16,7 +16,7 @@ use crate::tree_view::TreeView;
 use creeer_math::Frame64;
 use creeer_math::codec::Reader;
 use creeer_math::glam::{DQuat, Vec3};
-use creeer_net::entity::{EntityId, Kind};
+use creeer_net::entity::EntityId;
 use creeer_render::{Instance, Material, MeshArena, MeshData, MeshId, SURROUNDINGS, Scene};
 use creeer_server::client::Connection;
 use creeer_sim::solid::SolidBody;
@@ -27,20 +27,22 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 #[derive(Clone, Debug)]
-struct CachedSolid {
-    hash: u64,
-    paint: SolidPaint,
-    bark: Option<MeshId>,
-    cut: Option<MeshId>,
-    natural: Option<MeshId>,
+pub(crate) struct CachedSolid {
+    pub(crate) hash: u64,
+    pub(crate) paint: SolidPaint,
+    pub(crate) bark: Option<MeshId>,
+    pub(crate) cut: Option<MeshId>,
+    pub(crate) natural: Option<MeshId>,
     /// Canonical (grain-up) frame back to the solid's: composed into every instance frame.
-    to_mesh: DQuat,
+    pub(crate) to_mesh: DQuat,
 }
 
 /// Client-side GPU mesh cache and blade-orientation state for editable solids.
 #[derive(Debug, Default)]
 pub struct SolidView {
-    entities: BTreeMap<EntityId, CachedSolid>,
+    /// Per drawn piece: (entity, piece solid id) — a compound crown's root
+    /// piece keys by its entity id; its branch pieces by their solid ids.
+    pub(crate) entities: BTreeMap<(EntityId, u32), CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
     /// Player wrist orientation (`false`: across grain, `true`: along grain / cleave).
     /// The player turns what is held (LAWS.md law 6); the server reads it as the edge's
@@ -59,48 +61,6 @@ impl SolidView {
         }
     }
 
-    /// Emits GPU instances for all replicated `Kind::Solid` entities.
-    pub fn emit_entities(&mut self, conn: &Connection, arena: &mut MeshArena, scene: &mut Scene) {
-        let poses = conn.poses();
-        let mut live = Vec::new();
-        for (&id, kind) in &conn.kinds {
-            let Kind::Solid(sol) = kind else {
-                continue;
-            };
-            let Some(pose) = poses.get(&id).copied() else {
-                continue;
-            };
-            live.push(id);
-            let h = fnv64(&sol.spec);
-            // Rebuild only on a spec change: a solid's paint (its species, tokens) never
-            // changes under the same spec bytes, and the palette loads once.
-            let stale = self.entities.get(&id).is_none_or(|c| c.hash != h);
-            if stale && let Some(solid) = decode_solid(&sol.spec) {
-                let paint = entity_paint(id, &solid, sol.matter.colour);
-                let old = self.entities.get(&id);
-                let cached = build_cached(solid, paint, h, arena, old);
-                self.entities.insert(id, cached);
-            }
-            let Some(cached) = self.entities.get(&id) else {
-                continue;
-            };
-            let frame = Frame64::new(pose.position, pose.orientation * cached.to_mesh);
-            emit_paint(cached, frame, scene);
-        }
-        // Gone solids free their meshes (orphaned ids grew the arena without bound).
-        let dead: Vec<EntityId> = self
-            .entities
-            .keys()
-            .filter(|id| !live.contains(id))
-            .copied()
-            .collect();
-        for id in dead {
-            if let Some(cached) = self.entities.remove(&id) {
-                free_cached(arena, &cached);
-            }
-        }
-    }
-
     /// Emits carved standing-tree lower trunks (`TreeCut.solid`) in their exact leaned frame.
     pub fn emit_standing_notches(
         &mut self,
@@ -111,7 +71,7 @@ impl SolidView {
     ) {
         let mut live = Vec::new();
         for (&tree_id, cut) in &conn.trees {
-            if cut.felled || cut.solid.is_empty() {
+            if cut.solid.is_empty() {
                 continue;
             }
             // The standing tree alone (no grown `Tree`: this drew every frame beside a
@@ -124,7 +84,12 @@ impl SolidView {
             let species = &forest.species[usize::from(standing.species)];
             let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
             if stale && let Some(solid) = decode_solid(&cut.solid) {
-                let paint = standing_paint(species, &standing, &solid);
+                let mut paint = standing_paint(species, &standing, &solid);
+                // A down stump's top is its sever face (cut wood, drawn); only a
+                // standing stem's top continues into the trunk above (hidden cap).
+                if cut.down {
+                    paint.open_top = false;
+                }
                 let old = self.standing.get(&tree_id);
                 let cached = build_cached(solid, paint, h, arena, old);
                 self.standing.insert(tree_id, cached);
@@ -152,7 +117,7 @@ impl SolidView {
 }
 
 /// Adds one instance of each of a cached solid's meshes, in its paint's materials.
-fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene) {
+pub(crate) fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene) {
     let (paint, bark, cut, natural) = (&cached.paint, cached.bark, cached.cut, cached.natural);
     for (mesh, material, heat) in [
         (bark, paint.bark_material, paint.bark_heat),
@@ -176,7 +141,7 @@ fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene) {
 /// Builds a solid's meshes into the arena, reusing the previous build's mesh ids where
 /// they exist (a rebuild on every cut replaces in place instead of orphaning the old
 /// meshes in the append-only arena) and freeing any whose paint vanished.
-fn build_cached(
+pub(crate) fn build_cached(
     solid: SolidBody,
     paint: SolidPaint,
     hash: u64,
@@ -210,8 +175,8 @@ fn put_mesh(arena: &mut MeshArena, old: Option<MeshId>, mesh: &MeshData) -> Opti
     }
 }
 
-/// Frees every mesh a cached solid holds (it left view, or its stem was felled).
-fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
+/// Frees every mesh a cached solid holds (it left view, or its stem was down).
+pub(crate) fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
     for id in [cached.bark, cached.cut, cached.natural]
         .into_iter()
         .flatten()
@@ -220,7 +185,7 @@ fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
     }
 }
 
-fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
+pub(crate) fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
     let spec: SolidSpec = Reader::new(bytes).get().ok()?;
     Some(SolidBody::from_spec(spec))
 }
@@ -263,7 +228,7 @@ pub(crate) fn standing_paint(
     }
 }
 
-/// A replicated solid entity's paint. A felled log promoted to a solid keeps its species'
+/// A replicated solid entity's paint. A down log promoted to a solid keeps its species'
 /// bark token and its log rod's tone and pattern seed (the key `tree_view` draws it by,
 /// `entity << 20`, bark span salt 32 in `tree_draw::felled_stem`), so bucking or limbing it
 /// does not repaint it; a nameless wooden piece keeps the plain bark colour and gains the
@@ -348,7 +313,7 @@ fn token_index(name: &str) -> Option<u16> {
     tokens.get(name).copied()
 }
 
-/// The species whose living wood a solid's material names (a promoted felled log's material
+/// The species whose living wood a solid's material names (a promoted down log's material
 /// is its tree's `species.wood`, `world::solids::ensure_solid`), if any.
 fn species_for_material(material: &str) -> Option<&'static Species> {
     static SPECIES: OnceLock<Vec<Species>> = OnceLock::new();
@@ -360,7 +325,7 @@ fn species_for_material(material: &str) -> Option<&'static Species> {
         .find(|s| s.wood == material || s.name == material)
 }
 
-fn fnv64(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv64(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })

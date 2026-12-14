@@ -81,10 +81,10 @@ pub fn lumberjack(tick: u32, play: &Play) -> Vec<Act> {
                 act.commands.push(Command::HandTool { tool: 2 });
                 return act;
             }
-            if !w.felled(t.id) {
+            if !w.down(t.id) {
                 return felling(play, k, t, me, mine);
             }
-            // The felled part nearest it (its own tree's trunk or another's, whichever it
+            // The down part nearest it (its own tree's trunk or another's, whichever it
             // stands by: the k-th part by creation is across the clearing as often as not,
             // behind standing trunks it cannot walk through).
             let part = parts
@@ -127,36 +127,30 @@ fn felling(play: &Play, k: usize, t: &Standing, me: DVec3, mine: bool) -> Act {
     act
 }
 
-/// To the felled trunk `id`, and a blow on its middle every cycle.
+/// To the down trunk `id`, and a blow on its middle every cycle.
 fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, mine: bool) -> Act {
-    // Aim at the trunk's middle as drawn: its skeleton centreline at mid-span (the hull
-    // bows away from the straight axis a vertical ray through the body centre can miss).
-    let there = {
+    // The trunk's pith points nearest the player first: walking to mid-span ends
+    // against the trunk's side metres short (the prediction walks through where
+    // the server stops), and the nearest point may be the thin tip end, whose
+    // drawn radius the eye ray can miss while the trunk settles (measured).
+    let near: Vec<DVec3> = {
         let w = &play.server.world;
-        let Some(part) = w.part_record(id) else {
+        let Some((pos, turn)) = w.piece_world_pose(id) else {
             return Act::default();
         };
-        let Some(tree) = w.forest().and_then(|f| f.grow_part(&part)) else {
+        let Some(pith) = w.solid_pith(id) else {
             return Act::default();
         };
-        let Some(i) = w.index(id) else {
-            return Act::default();
-        };
-        let s = &w.world.bodies[i].structure;
-        let (_, centre, _) = tree.part_mass(&part);
-        // The centreline point nearest the player: walking to mid-span ends against the
-        // trunk's side metres short (the prediction walks through where the server stops).
-        let mut best: Option<(f64, DVec3)> = None;
-        let mut z = part.from;
-        while z <= part.to {
-            let p = s.position[0] + s.orientation[0] * (tree.centreline_at(z) - centre);
-            let d = (p - me).length_squared();
-            if best.is_none_or(|(bd, _)| d < bd) {
-                best = Some((d, p));
-            }
-            z += 0.5;
-        }
-        best.expect("span sampled").1
+        let mut pts: Vec<DVec3> = pith.iter().map(|p| pos + turn * *p).collect();
+        pts.sort_by(|a, b| {
+            (a - me)
+                .length_squared()
+                .total_cmp(&(b - me).length_squared())
+        });
+        pts
+    };
+    let Some(&there) = near.first() else {
+        return Act::default();
     };
     // Stand beside the trunk at its middle (walking at the axis point itself ends against
     // the trunk's side metres short, the prediction walking through where the server stops).
@@ -166,24 +160,23 @@ fn bucking(play: &Play, k: usize, id: creeer_net::entity::EntityId, me: DVec3, m
     let mut act = Act::walk(towards(me, there + side0 * 1.3, 0.25));
     if mine && apart(me, there) < 1.6 {
         let client = play.client(k);
-        // Aim horizontally at the centreline point from the avatar's side: a vertical ray
-        // runs along a trunk leaning on its stump, never meeting its side. Aimed from the
-        // server's place this can miss the drawn trunk outright while it settles (its
-        // interpolated pose lags by the snapshot buffer), so where that ray does not land
-        // on this part, aim from above the part as drawn, work.rs's way.
-        let side = (there - me)
-            .reject_from(me.normalize())
-            .normalize_or(DVec3::X);
-        let landed = client
-            .aim(there + side * 2.5, -side, 5.0)
-            .filter(|a| a.body == Some(id))
-            .or_else(|| {
-                let drawn = client.poses().get(&id).map(|p| p.position)?;
-                let up = drawn.normalize();
-                client
-                    .aim(drawn + up * 3.0, -up, 5.0)
-                    .filter(|a| a.body == Some(id))
-            });
+        // Aim from the player's eye at the trunk, scanning the nearest pith
+        // points as a player's crosshair would: the point lands beside her,
+        // inside reach. (Aiming from a point beyond the trunk, or down at its
+        // centre from above, lands metres along the stem where she cannot
+        // reach — measured refused at 4.9 m from the hands; and crown branches
+        // lying over the stem occlude a centre aim but not the surface facing
+        // her at some point along it.)
+        let up = me.normalize();
+        let eye = creeer_sim::reach::eye(me, up);
+        let landed = near
+            .iter()
+            .take(12)
+            .filter_map(|p| {
+                let dir = (*p - eye).normalize_or(DVec3::X);
+                client.aim(eye, dir, 5.0)
+            })
+            .find(|a| a.body == Some(id));
         if let Some(a) = landed {
             act.commands.push(client.strike_command(a));
         }
@@ -197,24 +190,36 @@ mod tests {
     use crate::play::scenes::{scene, terrain};
 
     /// The stems of `trees` player `k` draws now (m): each standing tree's up to its cut if
-    /// felled, and the felled parts in view. `heights` is each tree's grown height, grown
+    /// down, and the down parts in view. `heights` is each tree's grown height, grown
     /// once by the caller: a standing tree's height never changes, and growing it here, per
     /// tree per tick per client, rebuilt the same skeleton thousands of times.
     fn drawn_stems(play: &Play, k: usize, trees: &[Standing], heights: &[f64]) -> f64 {
         let c = play.client(k);
         let standing: f64 = (trees.iter().zip(heights))
             .map(
-                |(t, height)| match c.trees.get(&t.id).filter(|cut| cut.felled) {
+                |(t, height)| match c.trees.get(&t.id).filter(|cut| cut.down) {
                     Some(cut) => cut.z,
                     None => *height,
                 },
             )
             .sum();
         let poses = c.poses();
+        let stems: std::collections::BTreeSet<_> =
+            play.server.world.tree_parts().into_iter().collect();
         let parts: f64 = (c.kinds.iter())
-            .filter(|(id, _)| poses.contains_key(id))
+            .filter(|(id, _)| poses.contains_key(id) && stems.contains(id))
             .filter_map(|(_, kind)| match kind {
-                creeer_net::entity::Kind::Tree(p) => Some(p.to - p.from),
+                creeer_net::entity::Kind::Solid(sol) => {
+                    let spec: creeer_sim::solid::codec::SolidSpec =
+                        creeer_math::codec::Reader::new(&sol.spec).get().ok()?;
+                    let solid = creeer_sim::solid::SolidBody::from_spec(spec);
+                    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+                    for cell in solid.cells().iter() {
+                        lo = lo.min(cell.bounds.0.z);
+                        hi = hi.max(cell.bounds.1.z);
+                    }
+                    (hi > lo).then_some(hi - lo)
+                }
                 _ => None,
             })
             .sum();
@@ -251,7 +256,7 @@ mod tests {
                     "tick {t}: player {k} draws {drawn:.2} m of the stems' {whole:.2} m"
                 );
             }
-            // Aimed at along every felled part, twice: the second builds no shape (2026-10-28:
+            // Aimed at along every down part, twice: the second builds no shape (2026-10-28:
             // every part's hull was built at every aim, 0.7 ms each, twice a frame).
             if t % 60 == 0 {
                 let c = play.client(0);
@@ -259,8 +264,12 @@ mod tests {
                     .avatar()
                     .map_or(DVec3::ZERO, |a| a.position + a.position.normalize() * 1.6);
                 let poses = c.poses();
+                let stems: std::collections::BTreeSet<_> =
+                    play.server.world.tree_parts().into_iter().collect();
                 let rays: Vec<DVec3> = (c.kinds.iter())
-                    .filter(|(_, k)| matches!(k, creeer_net::entity::Kind::Tree(_)))
+                    .filter(|(id, k)| {
+                        stems.contains(id) && matches!(k, creeer_net::entity::Kind::Solid(_))
+                    })
                     .filter_map(|(id, _)| Some((poses.get(id)?.position - eye).normalize()))
                     .collect();
                 let mut built = Vec::new();
@@ -281,9 +290,9 @@ mod tests {
             fell += blows.len();
         }
         let w = &play.server.world;
-        let felled = chosen.iter().filter(|t| w.felled(t.id)).count();
-        println!("{asked} asked, {fell} blows, {on_trunks} on trunks; {felled} felled");
-        assert_eq!(felled, 4, "every tree went over");
+        let down = chosen.iter().filter(|t| w.down(t.id)).count();
+        println!("{asked} asked, {fell} blows, {on_trunks} on trunks; {down} down");
+        assert_eq!(down, 4, "every tree went over");
         assert!(on_trunks >= 4, "blows on the trunks where they lie");
     }
 }
@@ -293,7 +302,7 @@ mod probe {
     use crate::play::scenes::{scene, terrain};
 
     #[test]
-    #[ignore = "slow: prints whether the felled parts come to rest"]
+    #[ignore = "slow: prints whether the down parts come to rest"]
     fn felled_parts_rest() {
         let s = scene("lumberjack").unwrap();
         let mut play = crate::play::Play::new((s.build)(terrain()), s.name, s.players, &terrain());

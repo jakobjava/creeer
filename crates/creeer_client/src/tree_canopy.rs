@@ -81,6 +81,7 @@ fn tiered(species: &Species) -> bool {
 /// Branch bases sit on the skeleton centreline and, when the tree carries its skeleton, each
 /// branch is drawn as its skeleton branch's own curved segments (the standing tube, segment by
 /// segment) — branch bases keep their standing positions at the fall.
+#[allow(clippy::cast_possible_truncation)] // colour variation to the instance word
 pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,

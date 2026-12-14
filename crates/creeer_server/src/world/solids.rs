@@ -3,11 +3,79 @@
 
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_sim::items::{Form, Item};
+use creeer_physics::world::joint::{Joint, Kind as JointKind};
+use creeer_sim::items::{Bulk, Form, Item};
 use creeer_sim::solid::{
     FaceSurface, STEM_GEN, STEM_SIDES, SolidBase, SolidBody, SolidCut, StemRing,
 };
 use std::collections::BTreeMap;
+
+/// A node bond: a branch solid joined to its stem solid at the branch's base (the tree's
+/// own junction, Leonardo's rule in matter form). The branch's foliage rides here as mass
+/// (ARCHITECTURE §1.4): while bonded it is part of the branch body's mass, and when the
+/// bond severs it is laid as loose `Bulk` where the piece falls. Anchors are in each
+/// body's own solid-local frame, remapped by every commit that recentres them.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct NodeBond {
+    pub(super) stem: EntityId,
+    pub(super) branch: EntityId,
+    /// Foliage still riding this bond (kg).
+    pub(super) foliage_kg: f64,
+    /// The junction in the stem solid's local frame (m).
+    pub(super) stem_local: DVec3,
+    /// The junction in the branch solid's local frame (m).
+    pub(super) branch_local: DVec3,
+    /// Junction break stress (Pa): the branch wood's bending strength along its own
+    /// grain (`f_m_par` — a branch base is a cantilever that fails in bending, not by
+    /// axial pull at the stem angle; that sizing tore 97% of bonds on landing, measured
+    /// in the ADR-0046 addendum). Infinite where no material law is loaded (no invented
+    /// strength, LAWS 2). Judged as σ = |F|/A + |M|/W over the base section.
+    pub(super) break_stress: f64,
+    /// Consecutive ticks this bond's junction stress has exceeded `break_stress`
+    /// (runtime only, not saved): sustained overload tears fibres; a single-tick
+    /// rigid-body impact spike resets once load settles below strength.
+    pub(super) over_ticks: u32,
+    /// The branch base radius the section (A, W) is sized on (m).
+    pub(super) base_radius: f64,
+}
+
+/// A compound's cached measures for the severance tick (root frame):
+/// total mass (kg, wood + bonded foliage), centre of mass (m), and per piece
+/// (root first) its solid id and revision (the freshness fingerprint), its
+/// mass including any bonded foliage (kg), its centre (m), and its AABB
+/// (lo, hi; m) — rebuilt whenever a piece's revision moves.
+#[derive(Clone, Debug)]
+#[allow(dead_code)] // total_mass is read by the cache equality test
+pub(super) struct CompoundCache {
+    pub(super) total_mass: f64,
+    pub(super) centre_root: DVec3,
+    pub(super) inertia_root: creeer_math::glam::DMat3,
+    pub(super) pieces: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)>,
+}
+
+/// Cached merged collision hulls and exact local mass properties of one
+/// compound piece in its root frame.
+#[derive(Clone, Debug)]
+pub(super) struct CachedPieceHulls {
+    pub(super) revision: u32,
+    pub(super) pos: DVec3,
+    pub(super) turn: DQuat,
+    pub(super) cap: usize,
+    pub(super) mass: f64,
+    pub(super) centroid: DVec3,
+    pub(super) inertia: creeer_math::glam::DMat3,
+    pub(super) hulls: Vec<creeer_physics::world::hull::Hull>,
+}
+
+/// A solid as it is drawn: encoded spec bytes, revision, sRGB colour, foliage
+/// seed, and the compound's other pieces as clients are told them.
+pub(super) type DrawnSolid = (
+    Vec<u8>,
+    u32,
+    Option<[u8; 3]>,
+    Option<u64>,
+    Vec<creeer_net::entity::SolidPiece>,
+);
 
 /// Server-owned runtime state for editable compound-convex solids.
 #[derive(Debug, Default)]
@@ -16,6 +84,38 @@ pub(super) struct Solids {
     pub(super) bodies: BTreeMap<EntityId, SolidBody>,
     /// Actively carved standing tree lower trunks (`0..cut_top` m, in tree-leaned frame).
     pub(super) standing: BTreeMap<u64, SolidBody>,
+    /// Stem entities of felled trees, by the tree they fell from (their fragments inherit
+    /// the tag when a blow parts them).
+    pub(super) stems: BTreeMap<EntityId, u64>,
+    /// Node bonds joining branch solids to their stems, sorted by (stem, branch).
+    /// A bonded crown is one compound body: the stem piece is its root (its
+    /// solid id is the entity id) and each branch piece rides in the root's
+    /// frame at [`Solids::piece_pose`]; severing a bond splits the compound.
+    pub(super) bonds: Vec<NodeBond>,
+    /// Non-root compound pieces by solid id: (root solid id, piece origin in
+    /// the root piece's frame (m), piece turn from its own frame). Root pieces
+    /// (every single solid, and each compound's stem) have no entry: their
+    /// root is themselves. A piece's world pose is its root's composed with
+    /// this pose (`piece_world_pose`).
+    pub(super) piece_pose: BTreeMap<EntityId, (EntityId, DVec3, DQuat)>,
+    /// Each compound root's body velocity and spin at the last severance tick
+    /// (m/s, rad/s): the acceleration the bond loads are judged from is their
+    /// change over a tick. Runtime only, never saved.
+    pub(super) prev_motion: BTreeMap<EntityId, (DVec3, DVec3)>,
+    /// Per-compound caches for the severance tick, built when the compound's
+    /// body is built and refreshed whenever a piece's revision moved: sums
+    /// and per-piece centres/AABBs in the root frame, so a tick's bond loads
+    /// are arithmetic on numbers, never a re-measure of every solid.
+    pub(super) compound_cache: BTreeMap<EntityId, CompoundCache>,
+    /// Per-piece merged collision hulls cached in the compound's root frame
+    /// (`centre = 0`), keyed by `(revision, rel_pos, rel_turn, cap)`: compound
+    /// rebuilds after a cut or severance shift unchanged pieces' hulls via
+    /// `Hull::about(centre)` in microseconds instead of re-running Quickhull
+    /// over every piece. Runtime only, dropped when a piece leaves.
+    pub(super) piece_hulls: BTreeMap<EntityId, CachedPieceHulls>,
+    /// Branch solids' foliage: entity → the seed of the tree it grew from (its leaf
+    /// material's tone). Fragments of a split inherit it; stems never carry one.
+    pub(super) foliage: BTreeMap<EntityId, u64>,
     /// Per-player blade orientation (`false`: across grain, `true`: along grain / cleave).
     pub(super) blade_turned: BTreeMap<String, bool>,
     /// Staged promotions (C6): (solid, frame alignment) applied at commit.
@@ -31,7 +131,18 @@ pub(super) struct Solids {
 }
 
 mod build;
-pub(super) use build::{body_for_solid, encode_cut, encode_solid};
+mod commit;
+mod commit_compound;
+mod commit_root;
+mod compound;
+mod hinge;
+mod load;
+mod winkler;
+mod winkler_math;
+pub(super) use build::{
+    PIECE_HULLS, body_for_compound, body_for_solid, body_for_solid_capped, compound_mass,
+    compound_pieces, encode_cut, encode_solid,
+};
 
 impl Solids {
     /// Drops far solids' recipe-cells caches (rule d; rebuilds on touch).
@@ -72,44 +183,73 @@ impl ServerWorld {
             .unwrap_or(false)
     }
 
-    /// Encoded `SolidSpec`, revision and colour for body `id`, if a solid.
-    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<(Vec<u8>, u32, Option<[u8; 3]>)> {
+    /// Encoded `SolidSpec`, revision, colour and foliage seed for body `id`, if a solid.
+    pub(super) fn solid_drawn(&self, id: EntityId) -> Option<DrawnSolid> {
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
             .items
             .densities
             .as_ref()
             .and_then(|d| d.colour(&solid.material));
-        Some((encode_solid(solid), solid.revision, colour))
+        let foliage_seed = self.solids.foliage.get(&id).copied();
+        let pieces = self.compound_drawn_pieces(id);
+        Some((
+            encode_solid(solid),
+            solid.revision,
+            colour,
+            foliage_seed,
+            pieces,
+        ))
     }
 
-    /// Felled part `id`'s span record, if it still is one (promoted solids are not).
-    pub(crate) fn part_record(&self, id: EntityId) -> Option<creeer_sim::trees::Part> {
-        self.trees.parts.get(&id).cloned()
+    /// `id`'s solid pith axis points (body-local), if it is a solid body.
+    pub(crate) fn solid_pith(&self, id: EntityId) -> Option<Vec<DVec3>> {
+        self.solids.bodies.get(&id).map(|s| s.pith.clone())
     }
 
-    /// Whether felled part `id` still carries branches (promotion would delete the crown).
-    /// The hand path guards this (`try_limb_or_buck_crowned`); the powered saw must guard
-    /// it too, or promoting the part deletes the crown.
+    /// The compound pieces of root `id` as clients are told them: every
+    /// non-root piece's shape and its pose in the entity (body) frame —
+    /// origin at the compound centre of mass, axes the root piece's. Empty
+    /// for a single solid.
+    fn compound_drawn_pieces(&self, id: EntityId) -> Vec<creeer_net::entity::SolidPiece> {
+        let pieces = build::compound_pieces(&self.solids, id);
+        if pieces.len() < 2 {
+            return Vec::new();
+        }
+        let Some((_, centre, _)) = build::compound_mass(&self.solids, id, &pieces) else {
+            return Vec::new();
+        };
+        pieces
+            .iter()
+            .skip(1)
+            .filter_map(|(pid, pos, turn)| {
+                let solid = self.solids.bodies.get(pid)?;
+                Some(creeer_net::entity::SolidPiece {
+                    id: pid.0,
+                    spec: encode_solid(solid),
+                    revision: solid.revision,
+                    foliage_seed: self.solids.foliage.get(pid).copied(),
+                    local_pos: *pos - centre,
+                    local_turn: (*turn).normalize(),
+                })
+            })
+            .collect()
+    }
+
+    /// Whether stem `id` still carries bonded branches. The powered saw guards on this
+    /// (W3-6 will saw by contact instead): promoting or sawing a bonded stem must never
+    /// silently delete its crown.
     pub(super) fn has_kept_branches(&self, id: EntityId) -> bool {
-        let Some(part) = self.trees.parts.get(&id) else {
-            return false;
-        };
-        let Some(forest) = self.trees.forest.as_ref() else {
-            return false;
-        };
-        forest
-            .grow_part(part)
-            .is_some_and(|tree| !tree.kept(part).is_empty())
+        self.solids.bonds.iter().any(|b| b.stem == id)
     }
 
-    /// Whether `id` is sawable (a branch-carrying part is not; hand work first).
+    /// Whether `id` is sawable timber (a stem still joined to its branches is not).
     pub(super) fn is_sawable_timber(&self, id: EntityId) -> bool {
+        if self.has_kept_branches(id) {
+            return false;
+        }
         if let Some(solid) = self.solids.bodies.get(&id) {
             return solid.grain.is_some();
-        }
-        if self.trees.parts.contains_key(&id) {
-            return !self.has_kept_branches(id);
         }
         if let Some(Item::Piece(piece, inside)) = self.items.bodies.get(&id)
             && inside.is_empty()
@@ -127,9 +267,6 @@ impl ServerWorld {
 
     /// Removes registry entries promotion supersedes (commit only).
     fn finish_promotion(&mut self, id: EntityId) {
-        self.trees.parts.remove(&id);
-        self.trees.bucks.remove(&id);
-        self.trees.limbing.remove(&id);
         self.items.bodies.remove(&id);
     }
 
@@ -149,41 +286,9 @@ impl ServerWorld {
         if self.world.bodies[idx].structure.is_anchored() {
             return None;
         }
-        // Case 1: Felled tree log (`TreePart`).
-        if let Some(part) = self.trees.parts.get(&id).cloned() {
-            let forest = self.trees.forest.as_ref()?;
-            let tree = forest.grow_part(&part)?;
-            let species = &forest.species[usize::from(part.species)];
-            let (_, centre, _) = tree.part_mass(&part);
-            // The skeleton's centreline rings (bow/flare included), in the part body's frame:
-            // the promoted log is the stem as drawn, not a straightened chord of it. Ring
-            // spacing follows the skeleton's own nodes (≤ ~1 m on the trunk limb).
-            let rings = tree.stem_solid_rings(part.from, part.to.max(part.from + 0.05), centre);
-            let pith = tree.stem_pith_points(part.from, part.to.max(part.from + 0.05), centre);
-            let mut solid = SolidBody::from_base(
-                SolidBase::CurvedStem {
-                    rings,
-                    sides: STEM_SIDES,
-                    // Bark stays on: stripping is a peel cut, not a carried percentage.
-                    bark: true,
-                    r#gen: STEM_GEN,
-                },
-                species.wood.clone(),
-                tree.density,
-                Some(DVec3::Z),
-            );
-            solid.pith = pith;
-            if let Some(densities) = self.items.densities.as_ref()
-                && let Some(row) = densities.material(&species.wood)
-            {
-                solid.heat = creeer_sim::heat_state::SolidHeat::born(Some(row));
-            }
-            self.solids
-                .pending
-                .insert(id, (solid.clone(), DQuat::IDENTITY));
-            return Some((solid, DQuat::IDENTITY));
-        }
-        // Case 2: Loose `Item::Piece` (wooden block/rod or rock lump).
+        // Felled stems and branches are born solids (W3-7) and never reach promotion;
+        // what remains is the loose `Item::Piece` (wooden block/rod or rock lump), which
+        // W3-5/W3-6 still promote on first work — kept working here unchanged.
         let Item::Piece(piece, inside) = self.items.bodies.get(&id)? else {
             return None;
         };
@@ -275,100 +380,5 @@ impl ServerWorld {
     /// The per-cut messages queued since the last send round (rule e).
     pub fn take_cut_notes(&mut self) -> Vec<(EntityId, u32, Vec<u8>)> {
         std::mem::take(&mut self.solids.cut_notes)
-    }
-
-    /// Commits a mutated `SolidBody` in place or severed; applied `cut` told as one message (rule e).
-    pub(super) fn commit_solid(
-        &mut self,
-        id: EntityId,
-        solid: SolidBody,
-        cut: Option<SolidCut>,
-    ) -> usize {
-        let Some(idx) = self.index(id) else {
-            return 0;
-        };
-        let was_solid = self.solids.bodies.contains_key(&id);
-        // Commit makes a staged promotion real: apply its alignment about
-        // the body origin, drop superseded registry entries (C6).
-        let align = self
-            .solids
-            .pending
-            .remove(&id)
-            .map_or(DQuat::IDENTITY, |(_, align)| align);
-        self.finish_promotion(id);
-        let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
-        let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
-
-        // Components read bonds (ADR-0059); without pack data the same
-        // derivation runs topology-only (no invented strengths, LAWS 2).
-        let law = self
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.law(&solid.material));
-        let mut parts = solid.components_with_law(law.as_ref());
-        if parts.is_empty() {
-            self.remove_entity(id);
-            return 0;
-        }
-        if parts.len() == 1 {
-            let mut single = parts.pop().unwrap();
-            let shift = single.recenter();
-            let new_pos = pos + turn * shift;
-            if let Some(mut body) =
-                body_for_solid(&single, new_pos, turn, self.items.densities.as_ref())
-            {
-                body.structure.velocity[0] = vel + spin.cross(new_pos - pos);
-                body.structure.angular_velocity[0] = spin;
-                body.solver.reset_history(&body.structure);
-                self.world.bodies[idx] = body;
-                match cut {
-                    Some(c) if was_solid => {
-                        let revision = single.revision;
-                        self.solids.bodies.insert(id, single);
-                        self.solids.cut_notes.push((id, revision, encode_cut(&c)));
-                    }
-                    _ => {
-                        self.solids.bodies.insert(id, single);
-                        self.changed.push(id);
-                    }
-                }
-                self.world.wake_near(new_pos, 1.2);
-                return 1;
-            }
-            self.remove_entity(id);
-            return 0;
-        }
-
-        // Severed into >= 2 independent fragments!
-        let holders: Vec<EntityId> = self
-            .carrying
-            .iter()
-            .filter(|(_, c)| c.load == id)
-            .map(|(&av, _)| av)
-            .collect();
-        for av in holders {
-            self.let_go(av);
-        }
-        self.remove_entity(id);
-        let mut spawned = 0usize;
-        for mut frag in parts {
-            let shift = frag.recenter();
-            let frag_pos = pos + turn * shift;
-            let Some(mut body) =
-                body_for_solid(&frag, frag_pos, turn, self.items.densities.as_ref())
-            else {
-                continue;
-            };
-            body.structure.velocity[0] = vel + spin.cross(frag_pos - pos);
-            body.structure.angular_velocity[0] = spin;
-            body.solver.reset_history(&body.structure);
-            let new_id = self.add_unlifted(body);
-            self.solids.bodies.insert(new_id, frag);
-            spawned += 1;
-        }
-        self.world.wake_near(pos, 2.0);
-        spawned
     }
 }

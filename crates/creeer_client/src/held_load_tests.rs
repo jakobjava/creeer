@@ -66,6 +66,8 @@ fn a_solids_bounds_are_decoded_once() {
             predicted: false,
             colour: None,
         },
+        foliage_seed: None,
+        pieces: Vec::new(),
     });
     assert_eq!(solid_bounds_decodes(key), 0, "this spec was never decoded");
     for _ in 0..10 {
