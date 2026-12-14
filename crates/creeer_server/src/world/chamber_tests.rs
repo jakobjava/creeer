@@ -1,13 +1,8 @@
 //! A gripped board pumping a chamber through the hands (G3.2 step 5):
-//! two ordinary board bodies hinged at the nozzle end (a physics hinge
-//! joint, the lower board clamped on its posts), Ada's hands on the free
-//! board steered up and down as a player steers them. The chamber's
-//! pressure reaction loads the board in the hands path
-//! (`world/chamber.rs`); with the nozzle open the strokes deliver air in
-//! the researched band, with it sealed the pumping stalls at the grip
-//! cap. Geometry is measured from the board solids (rectangular outline
-//! stations from the box halves, seam conductance from the leather row
-//! through the world's densities).
+//! two board bodies hinged at the nozzle end, Ada's hands steered on the
+//! free board. Open nozzle: strokes deliver in the researched band;
+//! sealed: pumping stalls at the grip cap. Geometry from the board
+//! solids; seam conductance from the leather row via world densities.
 
 use super::tests::world;
 use super::*;
