@@ -1,4 +1,4 @@
-use crate::chunk::ChunkKey;
+use crate::chunk::{ChunkKey, Occupancy};
 use crate::edits::{Brush, Edit};
 use crate::elevation::fibonacci_sphere;
 use crate::stream::{StreamSettings, Streamer, Update};
@@ -298,4 +298,86 @@ fn level_borders_lie_where_the_blend_hides_them() {
         }
         assert!(borders > 10, "{label}: only {borders} level borders");
     }
+}
+
+/// B1 (audit-building-terrain): a thin shaft dug deep below the surface is collidable but
+/// must also be drawn. Its coarse ancestors lie wholly in generated rock, and a 0.15 m
+/// brush is below their resolution, so occupancy used to stop the descent there and no
+/// drawn chunk ever contained the shaft's mid-point.
+#[test]
+fn a_deep_tunnel_is_drawn_by_the_streamer() {
+    let terrain = terrain();
+    let up = DVec3::new(0.2, 0.9, -0.4).normalize();
+    let ground = up * (terrain.planet().datum.radius(up) + terrain.surface_height(up));
+    // A hand-dug shaft (two tool-length capsules), 120 m down; mid-point 60 m below.
+    let mid = ground - up * 60.0;
+    terrain.edit(Edit::Dig(Brush::Capsule {
+        a: ground,
+        b: mid,
+        radius: 0.15,
+    }));
+    terrain.edit(Edit::Dig(Brush::Capsule {
+        a: mid,
+        b: ground - up * 120.0,
+        radius: 0.15,
+    }));
+    assert!(terrain.density(mid) > 0.0, "the shaft is air you collide in");
+    // The level-3 ancestor (32 m chunk, 1 m cells) cannot resolve the brush but overlaps
+    // it: it must count as mixed so the streamer descends.
+    assert_eq!(
+        terrain.occupancy(ChunkKey::containing(mid, 3)),
+        Occupancy::Mixed,
+        "a chunk overlapping an unresolvable brush must still descend"
+    );
+    let mut s = streamer(&terrain);
+    let update = settle(&mut s, mid);
+    let drawn: Vec<ChunkKey> = update.draw.iter().map(|d| d.0).collect();
+    assert!(
+        drawn
+            .iter()
+            .any(|k| k.distance_to(mid) == 0.0 && k.level <= 1),
+        "no drawn chunk at a resolving level contains the shaft mid-point; drawn near: {:?}",
+        drawn
+            .iter()
+            .filter(|k| k.distance_to(mid) < 100.0)
+            .collect::<Vec<_>>()
+    );
+}
+
+/// B1, the floating-fill twin: a 0.4 m fill 100 m up sits inside coarse ancestors that are
+/// wholly generated air. It must be drawn where it collides, not just simulated.
+#[test]
+fn a_floating_fill_is_drawn_by_the_streamer() {
+    let terrain = terrain();
+    let up = DVec3::new(0.2, 0.9, -0.4).normalize();
+    let ground = up * (terrain.planet().datum.radius(up) + terrain.surface_height(up));
+    let center = ground + up * 100.0;
+    let granite = terrain
+        .planet()
+        .geology
+        .rocks
+        .rock("granite")
+        .expect("granite");
+    terrain.edit(Edit::Fill(
+        Brush::Sphere {
+            center,
+            radius: 0.4,
+        },
+        granite,
+    ));
+    assert!(terrain.density(center) < 0.0, "the fill is rock you collide with");
+    assert_eq!(
+        terrain.occupancy(ChunkKey::containing(center, 3)),
+        Occupancy::Mixed,
+        "a chunk overlapping an unresolvable fill must still descend"
+    );
+    let mut s = streamer(&terrain);
+    let update = settle(&mut s, center);
+    let drawn: Vec<ChunkKey> = update.draw.iter().map(|d| d.0).collect();
+    assert!(
+        drawn
+            .iter()
+            .any(|k| k.distance_to(center) == 0.0 && k.level <= 2),
+        "no drawn chunk at a resolving level contains the floating fill"
+    );
 }
