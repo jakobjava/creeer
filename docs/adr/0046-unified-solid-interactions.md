@@ -468,6 +468,62 @@ progressively (rigid pile loads concentrate through propped branches; no flex),
 pieces roll on the bench slope, and the crown does not sleep within the bench
 window. Worst tick 339 ms is the churning pile, not the resting compound
 (resting compound: p50 ~1.1 ms, detect 0.47 ms/tick, trees 0.18 ms/tick).
+
+## Final wrap-up addendum (2026-12-14): measured bench and gate at `701fc825`
+
+This addendum supersedes Limits (1) and (2) above and the failing-test note in
+Validation for the code at `701fc825` (Neon's blocker commits `3f5258db`,
+`49d56746`, `78755b08`, `803c89e1`, `6a54530d`, `6e2b47b0`, `701fc825`).
+It changes no physics; it records the re-run numbers. Save format on this
+branch is v25 and wire protocol is 49 (the lead renumbers both at merge
+against `g3`).
+
+**Crown bench** (`crown_rest_measure`, release, `--features
+creeer_physics/profile`, 1200 ticks; log `target/agent-tmp/crown-bench.log`):
+
+| Measure | Final (this run) | Earlier on this branch |
+|---|---|---|
+| p50 tick | 0.34 ms | 3.5 ms (hinge-by-load, cascade) |
+| p99 tick | 1.72 ms | 61.0 ms (joint crown) |
+| Worst tick | 2.30 ms (tick 332, 168 contacts, 2 awake) | 339 ms (landing cascade) |
+| Worst tick after landing | 2.30 ms (tick 332) — within the 5 ms budget | — |
+| Mean detect / pass (1200 ticks) | 0.218 / 0.048 ms per tick | detect 72.6 ms awake (8 hulls/branch) |
+| Bodies in bench world / bonds | 3 bodies, 155/155 bonds intact | cascade shed ~24 bodies |
+| Hinge section at sever | A = 0.005300 m², W_c = 1.519110e-5 m³, eccentricity 0.0169 m (`HINGE_INIT`) | A 0.071 m² full-diagonal measure (never tore) |
+| Hinge tear | tick 215, angle 30.65°, total support force printed by the bench 249421 N (`HINGE_TORN`) | tore ~10° unguided (contact-relief cancellation) |
+| First touch / landed flat | tick 305 at 75.4° (v 3.743 m/s); tick 332 at 99.4° (v 2.623 m/s, ω 0.864 rad/s, support 74378 N) | tree hung at notch closure ~31° when angle-held |
+| Asleep | tick 481 (8.02 s from bench start), i.e. 2.48 s after the bench's landed-flat tick (332) | never asleep in 1200 ticks |
+
+Honest note on sleep: on this run the crown is asleep 2.48 s after the
+bench's landed-flat definition (angle ≥ 95°, ≥24 contacts), which is above
+the ≤2 s post-landing target as defined here, even though the worst tick
+(2.30 ms) is well inside the 5 ms budget and no bonds shed. The 2 s target
+is therefore not claimed as met on this exact measurement; see
+`AGENT_REPORT.md` (open question for the lead/reviewer). The bench prints
+total support force at the tear tick; the hinge overload itself uses the
+joint reaction force, the notch-closure stop torque, and the eccentric
+axial term against `f_t_par`/`f_c_par`/`f_m_par`/`f_v`
+(`crates/creeer_server/src/world/solids/hinge.rs`, `hinge_overloaded`).
+
+**Gate.** `cargo xtask fast` at `701fc825` exits 0 (log
+`target/agent-tmp/xtask-fast.log`): file-length (≤400 lines), banned words
+(67 pre-existing allowlisted), dependency direction, fmt, clippy `-D
+warnings`, and release tests all pass, including
+`the_lumberjacks_fell_their_trees_and_buck_them`,
+`a_thick_hinge_holds_longer_than_a_thin_one`,
+`a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass`, and the
+made-axe felled-stem test. No code fix was needed for the gate in this
+wrap-up.
+
+**Measured and rejected (final wrap-up).**
+
+| Experiment | Measured | Verdict |
+|---|---|---|
+| Ball-joint crown bodies (156 bodies + Ball locks per tree) | p50 24.8 ms, worst 98 ms (reviewer numbers; 1028–1526 ms worst after the g3 merge), 0/156 asleep | Rejected (plan §5/§6 gate): compound one-body crown taken; see the 2026-12-13 table above |
+| Aspect-ratio rolling hack (patch resistance switched on by face aspect, e.g. >6) | Dropped during the `78755b08` development; the shipped physics keeps only the long-standing aspect >20 face-patch term in `tgs/manifold.rs` | Rejected as the crown's rolling answer: replaced by the elastic-bed `roll_lever` derived from the 3-DOF Winkler contacts (`tabor_roll_lever`, `solids/winkler.rs`), fed into TGS. Final bench worst tick 2.30 ms with the crown asleep at tick 481 |
+| Pure contact-relief hinge cancellation (overturning moment net of butt-on-stump contact) | Hinge tore at ~10° unguided; the crown dropped and shed branches in a landing cascade, never asleep in 1200 ticks, worst tick 339 ms | Rejected (`803c89e1`): hinge tears by the real joint reaction plus notch-closure stop torque against the measured section. Final bench: tear at 30.65° (tick 215), landed flat 99.4°, 155/155 bonds intact, worst tick 2.30 ms |
+| Un-tapered piece hulls at 8 hulls per branch (~1000 hulls/crown) | Detect mean 72.6 ms/tick awake; severance re-measurement 212.8 ms/tick ("trees" scope) | Rejected: tapered frustum piece hulls (`solids/build.rs`) + hull cache + per-compound severance cache. Final bench: detect mean 0.218 ms/tick, "trees" scope 0.084 ms/tick |
+| Hinge held by the 45° angle rule alone | Tree hangs at notch closure (~31°), creeping 0.011 m/s forever, never sleeps | Rejected: load rule above; the 45° rule remains only as the legacy fallback for sections saved without data (`hinge.rs:104`) |
 (2) Lumberjack drawn-stems: a compound stem's kind (~42 KB of piece specs) goes
 into pacer debt; its pose then lags the felled TreeCut by seconds of ticks
 (sender sends it every round from tick 1500, receiver inserts it, yet
