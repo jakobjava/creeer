@@ -171,6 +171,9 @@ pub(crate) fn cell_of_id(id: u64) -> Cell {
     }
 }
 
+/// Density tolerance (m): a point whose density is within this of zero is on the surface.
+const SURFACE_TOL: f64 = 1e-4;
+
 /// The ground along direction `d`: from the heights, then onto the terrain's density
 /// (edits included), Newton steps along the ray until on the surface. The usual three
 /// steps are kept exactly (converged placements feed deterministic generation — forest
@@ -179,6 +182,9 @@ pub(crate) fn cell_of_id(id: u64) -> Cell {
 /// still off the surface after them — down a dug shaft, whose density is the constant
 /// brush radius so each step advances only that far and three stopped floating
 /// mid-shaft — iterate on to convergence, bounded like `ground_under`'s walk.
+/// Past the 30-step cap (shafts deeper than 30 brush radii), a bracketed march
+/// ([`bracketed_surface`]) continues from the capped point; a draw the capped march
+/// converged on returns before it is consulted, bit-identical to the capped march alone.
 pub(crate) fn on_ground(terrain: &Terrain, d: DVec3) -> DVec3 {
     let mut p = d * (terrain.planet().radius + terrain.surface_height(d));
     for _ in 0..3 {
@@ -186,10 +192,106 @@ pub(crate) fn on_ground(terrain: &Terrain, d: DVec3) -> DVec3 {
     }
     for _ in 3..30 {
         let density = terrain.density(p);
-        if density.abs() < 1e-4 {
-            break;
+        if density.abs() < SURFACE_TOL {
+            return p;
         }
         p -= d * density;
     }
-    p
+    let density = terrain.density(p);
+    if density.abs() < SURFACE_TOL || !density.is_finite() {
+        return p;
+    }
+    // The longest search that can still meet the generated surface on this line: from
+    // the capped point to the centre, then out to the far side's largest possible
+    // radius (the datum's equator plus the tallest height the model can make).
+    let planet = terrain.planet();
+    let largest_radius = planet.datum.equatorial_radius() + planet.elevation.max_height();
+    let max_travel = p.dot(d).abs() + largest_radius;
+    bracketed_surface(|q| terrain.density(q), d, p, density, max_travel).unwrap_or(p)
+}
+
+/// Continues a march that stopped off the surface at `start` (density there
+/// `start_density`, still in air when positive or in rock when negative) to a
+/// surface crossing on the line through `start` along `d`, in the spirit of the
+/// physics crate's `ground_ray`: the sign change is bracketed by doubling steps from
+/// the density at `start` (the distance the Newton march was advancing per step, e.g.
+/// a dug shaft's brush radius), then bisected inside the bracket to
+/// [`SURFACE_TOL`]. The coordinate `s` is metres travelled inward from `start` (the
+/// point is `start - d * s`); density falls with `s` across a surface, from positive
+/// in air to negative in rock. `None` when no sign change is sampled within
+/// `max_travel` (m) of `start`, or a reading is not finite: the caller then keeps its
+/// own point. Density readings: at most one per doubling — at most
+/// `ceil(log2(max_travel / |start_density|)) + 1` — plus at most one per bisection,
+/// `ceil(log2(bracket / SURFACE_TOL))` of them (the bracket is at most the last
+/// doubling step, so at most `max_travel`), plus the closing midpoint reading.
+pub(crate) fn bracketed_surface(
+    density_at: impl Fn(DVec3) -> f64,
+    d: DVec3,
+    start: DVec3,
+    start_density: f64,
+    max_travel: f64,
+) -> Option<DVec3> {
+    if !start_density.is_finite()
+        || start_density == 0.0
+        || !max_travel.is_finite()
+        || max_travel <= 0.0
+    {
+        return None;
+    }
+    // In air the surface is inward; in rock it is back outward.
+    let inward = start_density > 0.0;
+    let sign = if inward { 1.0 } else { -1.0 };
+    let mut step = start_density.abs();
+    let mut travelled = 0.0;
+    let mut prev_s = 0.0;
+    let (mut lo, mut hi) = loop {
+        if travelled >= max_travel {
+            return None;
+        }
+        let increment = step.min(max_travel - travelled);
+        travelled += increment;
+        let s = sign * travelled;
+        let q = start - d * s;
+        let value = density_at(q);
+        if !value.is_finite() {
+            return None;
+        }
+        if value.abs() < SURFACE_TOL {
+            return Some(q);
+        }
+        if (inward && value <= 0.0) || (!inward && value >= 0.0) {
+            break if inward { (prev_s, s) } else { (s, prev_s) };
+        }
+        prev_s = s;
+        step *= 2.0;
+    };
+    // Bisection: `lo` reads in air (positive), `hi` in rock (negative). Halving the
+    // bracket once per reading reaches SURFACE_TOL width in the readings counted here.
+    let mut width = hi - lo;
+    let mut bisections = 0usize;
+    while width > SURFACE_TOL {
+        width *= 0.5;
+        bisections += 1;
+    }
+    for _ in 0..bisections {
+        let mid_s = lo + 0.5 * (hi - lo);
+        if mid_s <= lo || mid_s >= hi {
+            break;
+        }
+        let q = start - d * mid_s;
+        let value = density_at(q);
+        if !value.is_finite() {
+            return None;
+        }
+        if value.abs() < SURFACE_TOL {
+            return Some(q);
+        }
+        if value > 0.0 {
+            lo = mid_s;
+        } else {
+            hi = mid_s;
+        }
+    }
+    let q = start - d * (lo + 0.5 * (hi - lo));
+    density_at(q).is_finite().then_some(q)
 }
