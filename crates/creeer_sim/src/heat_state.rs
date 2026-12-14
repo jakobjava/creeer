@@ -247,7 +247,7 @@ impl Lump {
                 };
                 network.link(Link::Convection {
                     nodes: (surface, air),
-                    medium: Medium::Air,
+                    medium: Medium::air(),
                     area,
                     shape,
                     speed: 0.0,

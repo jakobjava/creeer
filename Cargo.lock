@@ -912,10 +912,13 @@ dependencies = [
 name = "creeer_thermal"
 version = "0.0.1"
 dependencies = [
+ "creeer_data",
  "creeer_materials",
  "creeer_math",
  "creeer_network",
  "rayon",
+ "ron",
+ "serde",
 ]
 
 [[package]]

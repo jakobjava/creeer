@@ -124,7 +124,7 @@ impl MemberHeat {
                 };
                 network.link(Link::Convection {
                     nodes: (k, air),
-                    medium: Medium::Air,
+                    medium: Medium::air(),
                     area,
                     shape,
                     speed: 0.0,
