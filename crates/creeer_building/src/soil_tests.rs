@@ -8,15 +8,21 @@ use creeer_physics::structure::{ImplicitSolver, Material, Scheme, Section, Struc
 
 const G: f64 = 9.81;
 
-/// A 150 mm timber post, `buried` m in sand (1,800 kg/m³, 30°) and `e` m above it, springs
-/// every 0.1 m below; ramped across at its head to `load` N over 8 s and held 2 s: its head's
-/// sideways travel at the end, and over its last second.
-fn post(buried: f64, e: f64, load: f64) -> (f64, f64) {
-    let sand = Soil {
+/// The shipped pack's sand row as a `Soil` (1,800 kg/m³, 30°, no cohesion; its spring
+/// numbers are the shipped loose rows': 0.1 / 0.02 / 2.0, T08).
+fn sand() -> Soil {
+    Soil {
         density: 1800.0,
         friction: 30f64.to_radians(),
         cohesion: 0.0,
-    };
+        ultimate_slip_share: 0.1,
+        soil_damping: 0.02,
+        soil_interaction: 2.0,
+    }
+}
+
+/// A post as [`post`], in the given soil.
+fn post_in(soil: Soil, buried: f64, e: f64, load: f64) -> (f64, f64) {
     let timber = Material {
         youngs_modulus: 11.0e9,
         shear_modulus: 0.69e9,
@@ -51,7 +57,7 @@ fn post(buried: f64, e: f64, load: f64) -> (f64, f64) {
         } else {
             span
         };
-        let law = sand.spring(d, z.max(0.01), share, G);
+        let law = soil.spring(d, z.max(0.01), share, G);
         s.anchor(node, DVec3::Y, &law);
     }
     let mut solver = ImplicitSolver::new(&s, Scheme::Newmark, 1.0 / 60.0, 1);
@@ -65,6 +71,13 @@ fn post(buried: f64, e: f64, load: f64) -> (f64, f64) {
         solver.step(&mut s);
     }
     (s.displacement(head).x, s.displacement(head).x - before)
+}
+
+/// A 150 mm timber post, `buried` m in sand and `e` m above it, springs every 0.1 m
+/// below; ramped across at its head to `load` N over 8 s and held 2 s: its head's
+/// sideways travel at the end, and over its last second.
+fn post(buried: f64, e: f64, load: f64) -> (f64, f64) {
+    post_in(sand(), buried, e, load)
 }
 
 /// The ultimate pressure's slope a = 3·K_p·γ·d (N/m²) in this sand.
@@ -111,4 +124,71 @@ fn a_short_post_in_sand_fails_at_its_limit() {
         "at 0.9 H_u ({h:.0} N) it leaned {holds:?} m"
     );
     assert!(fails.0 > 1.0, "at 1.1 H_u it leaned only {fails:?} m");
+}
+
+/// A spring's numbers are its soil row's (T08): at the shipped values the spring is
+/// today's (slip a tenth of the diameter, failure at a hundred times that, damping
+/// 0.02 s, interaction 2), its withdrawal is finite and symmetric — the Fellenius
+/// skin friction (N) over the node's span, bearing and withdrawal alike — and an
+/// invented row (the law-2 pack's: 0.03 / 0.09 / 1.0) springs by its own numbers.
+#[test]
+fn spring_numbers_come_from_the_soil_row() {
+    let (d, z, span) = (0.15, 0.4, 0.1);
+    let shipped = sand().spring(d, z, span, G);
+    assert_eq!(shipped.slip_at_peak, 0.1 * d);
+    assert_eq!(shipped.slip_at_failure, 100.0 * shipped.slip_at_peak);
+    assert_eq!(shipped.damping, 0.02);
+    assert_eq!(shipped.interaction, 2.0);
+    // Fellenius' β-method skin over this span, worked out here (N).
+    let phi = 30f64.to_radians();
+    let beta = (1.0 - creeer_math::det::sin(phi)) * creeer_math::det::tan(2.0 / 3.0 * phi);
+    let skin = (beta * 1800.0 * G * z) * std::f64::consts::PI * d * span;
+    assert!(shipped.withdrawal.is_finite(), "withdrawal is no sentinel");
+    assert!(
+        (shipped.withdrawal - skin).abs() < 1e-9 * skin,
+        "withdrawal {} N, skin {skin} N",
+        shipped.withdrawal
+    );
+    assert_eq!(shipped.bearing, shipped.withdrawal);
+
+    let invented = Soil {
+        ultimate_slip_share: 0.03,
+        soil_damping: 0.09,
+        soil_interaction: 1.0,
+        ..sand()
+    }
+    .spring(d, z, span, G);
+    assert_eq!(invented.slip_at_peak, 0.03 * d);
+    assert_eq!(invented.slip_at_failure, 100.0 * invented.slip_at_peak);
+    assert_eq!(invented.damping, 0.09);
+    assert_eq!(invented.interaction, 1.0);
+    // The row's density/friction/cohesion are unchanged, so its skin (and withdrawal)
+    // is the shipped sand's: only the stated spring numbers moved.
+    assert_eq!(invented.withdrawal, shipped.withdrawal);
+}
+
+/// The invented row answers differently in the ground (LAWS law 2): at a load the
+/// shipped sand just holds, a soil reaching its ultimate at 3 % of the diameter
+/// (its p–y curve steepened to the ultimate over that slip, above the subgrade
+/// stiffness) leans measurably less — and still holds.
+#[test]
+fn an_invented_soil_changes_how_a_post_answers() {
+    let (buried, e) = (0.8, 1.6);
+    let load = 0.9 * both_sides(buried, e);
+    let shipped = post(buried, e, load);
+    let invented = post_in(
+        Soil {
+            ultimate_slip_share: 0.03,
+            soil_damping: 0.09,
+            soil_interaction: 1.0,
+            ..sand()
+        },
+        buried,
+        e,
+        load,
+    );
+    assert!(
+        invented.0 < 0.3 && invented.0 < shipped.0,
+        "invented leaned {invented:?} m, shipped {shipped:?} m at {load:.0} N"
+    );
 }

@@ -25,6 +25,14 @@ pub struct Soil {
     pub density: f64,
     pub friction: f64,
     pub cohesion: f64,
+    /// Its spring numbers, from its geology row (T08, ADR-00XX): slip at the
+    /// ultimate pressure as a share of a post's diameter (dimensionless; p–y
+    /// curves reach their ultimate at about 3–10 % of d, Reese & Van Impe),
+    /// stiffness-proportional damping c (s) and the interaction exponent e
+    /// (dimensionless, EN 1995-1-1 §8.3.3's form).
+    pub ultimate_slip_share: f64,
+    pub soil_damping: f64,
+    pub soil_interaction: f64,
 }
 
 /// Terzaghi's n_h (N/m³) for a friction angle φ: loose sand (30°) 2.2 MN/m³ to dense (40°)
@@ -34,11 +42,6 @@ fn n_h(friction: f64) -> f64 {
     let t = ((degrees - 30.0) / 10.0).clamp(0.0, 1.0);
     2.2e6 + t * (7.0e6 - 2.2e6)
 }
-
-/// How far a node's soil spring slips at its ultimate pressure (m): a tenth of the post's
-/// diameter (p–y curves reach their ultimate at about 3–10 % of d; Reese & Van Impe), and
-/// soil never breaks: it flows on at it (the joint's last slip set far beyond).
-const ULTIMATE_SLIP: f64 = 0.1;
 
 impl Soil {
     /// The spring of a post of diameter `d` (m) at depth `z` (m), standing for `span` (m) of
@@ -58,13 +61,16 @@ impl Soil {
         let skin =
             ((beta * sigma + 0.5 * self.cohesion) * std::f64::consts::PI * d * span).max(1.0);
         // Along: as stiff as across (t–z springs reach their skin friction at about 1 % of d).
-        let slip = ULTIMATE_SLIP * d;
+        let slip = self.ultimate_slip_share * d;
         JointLaw {
             axial: (skin / (0.01 * d)).max(stiffness),
             bearing: skin,
-            // Soil does not snap: pulled, the post slides out at its skin friction (its axial
-            // capacity, plastic), never let go by the brittle withdrawal of fasteners.
-            withdrawal: f64::MAX,
+            // Pulled along its axis a post slides out against the same skin
+            // friction that bears it pressed (Fellenius' β-method, both
+            // ways): withdrawal (N) = bearing (N) = skin (N), finite. It
+            // lets go drawn by its last slip, `slip_at_failure` below (m) —
+            // soil's flow past the peak, not a fastener's brittle snap.
+            withdrawal: skin,
             lateral: stiffness.max(ultimate / slip),
             lateral_yield: ultimate,
             lateral_peak: ultimate,
@@ -72,8 +78,8 @@ impl Soil {
             slip_at_failure: 100.0 * slip,
             twist: skin * 0.5 * d / (0.01 * d) * 0.5 * d,
             twist_yield: skin * 0.5 * d,
-            interaction: 2.0,
-            damping: 0.02,
+            interaction: self.soil_interaction,
+            damping: self.soil_damping,
         }
     }
 
