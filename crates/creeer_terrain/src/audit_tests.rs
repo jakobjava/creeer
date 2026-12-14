@@ -70,7 +70,7 @@ fn replaced_since_matches_a_scan_of_the_stamps() {
     }
     // Interleave appends and replacements far past any retained journal window.
     for round in 0..40_000 {
-        let k = (next() as usize) % edits.len();
+        let k = usize::try_from(next() % edits.len() as u64).expect("below the log length");
         let grown = brush(k + round);
         edits.replace(k, grown);
         seq += 1;

@@ -21,12 +21,14 @@ const HEIGHT_TILES: usize = 4096;
 
 static NEXT_TERRAIN_ID: AtomicU64 = AtomicU64::new(1);
 
+type SnapCache = Option<(u64, u64, Weak<Edits>)>;
+type WinCache = Option<(u64, u64, ChunkKey, Arc<Vec<Edit>>)>;
+
 thread_local! {
     /// Weak edits-snapshot cache (lock-free reads; weak so share-on-write rarely clones, M5a).
-    static LOCAL_EDITS: RefCell<Option<(u64, u64, Weak<Edits>)>> = const { RefCell::new(None) };
+    static LOCAL_EDITS: RefCell<SnapCache> = const { RefCell::new(None) };
     /// Memoised raw edit window of one chunk build (M5b).
-    static EDIT_WINDOW: RefCell<Option<(u64, u64, ChunkKey, Arc<Vec<Edit>>)>> =
-        const { RefCell::new(None) };
+    static EDIT_WINDOW: RefCell<WinCache> = const { RefCell::new(None) };
 }
 
 /// Read guard over the shared edits snapshot, dereferencing to `Edits`.
