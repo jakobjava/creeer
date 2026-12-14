@@ -1,4 +1,4 @@
-# ADR-00XX: Render/audio audit fixes — crystal shadows, wood loss, pascal loudness, culled top, tombstones, finite guards
+# ADR-0080: Render/audio audit fixes — crystal shadows, wood loss, pascal loudness, culled top, tombstones, finite guards
 
 - **Status:** Proposed (fix-audit-render-audio branch; renumber at merge). Fixes majors
   M1–M6 of `docs/audits/audit-render-audio-ui.md` at merge base `1cf36060`. Minors
