@@ -250,10 +250,12 @@ fn planet_physics_is_bit_identical_across_platforms() {
     // (MuJoCo condim rolling dimensions, lever a²/R), fixed material points for sampled
     // ground patches in the TGS manifold, and round cylinder trunk statics: the same
     // settling bodies by a straighter path, after 0xd58d_fcd9_2406_08f4. Then for the
-    // sampled-patch manifold points (fixed grid plus deepest per quadrant, 2026-12-10),
-    // after 0x2284_9f89_1b91_516f.
+    // Then for the sampled-patch manifold points (fixed grid plus deepest per quadrant,
+    // 2026-12-10), after 0x2284_9f89_1b91_516f. Then for TGS convergence early-outs in
+    // velocity/position sweeps and AABB midphase culling in `detect` (W3-7, 2026-12-13),
+    // after 0x155d_45cd_cba0_4aca.
     assert_eq!(
-        hash, 0x155d_45cd_cba0_4aca,
+        hash, 0x5b65_e6d7_7e52_d3c9,
         "planet physics hash {hash:#018x}"
     );
 }
