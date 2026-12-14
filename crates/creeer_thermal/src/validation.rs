@@ -15,14 +15,17 @@ const G: f64 = 9.806_65;
 /// Water at 300 K against Incropera's Table A.6: ρ 997, μ 855e-6, k 0.613, Pr 5.83.
 #[test]
 fn water_properties() {
-    let w = Fluid::water(300.0);
+    let w = Medium::water().at(300.0, ATMOSPHERE);
     assert_eq!(
         (w.density, w.viscosity, w.conductivity),
         (997.0, 855e-6, 0.613)
     );
     assert!((w.prandtl() / 5.83 - 1.0).abs() < 2e-3, "{}", w.prandtl());
     // Densest at 4 °C: it expands as it cools below.
-    assert!(Fluid::water(275.0).expansion < 0.0 && Fluid::water(280.0).expansion > 0.0);
+    assert!(
+        Medium::water().at(275.0, ATMOSPHERE).expansion < 0.0
+            && Medium::water().at(280.0, ATMOSPHERE).expansion > 0.0
+    );
 }
 
 /// A warm 10 cm wall in still water (Ra 3·10⁸: laminar), against Ostrach's boundary-layer
@@ -31,13 +34,13 @@ fn water_properties() {
 #[test]
 fn convection_in_water() {
     let (l, ts, tf) = (0.1, 310.0, 300.0);
-    let w = Fluid::water(305.0);
+    let w = Medium::water().at(305.0, ATMOSPHERE);
     let (nu, alpha, pr) = (w.kinematic_viscosity(), w.diffusivity(), w.prandtl());
     let ra = G * w.expansion * (ts - tf) * l * l * l / (nu * alpha);
     let g_pr = 0.75 * pr.sqrt() / det::pow(0.609 + 1.221 * pr.sqrt() + 1.238 * pr, 0.25);
     let ostrach = 4.0 / 3.0 * det::pow(ra / pr / 4.0, 0.25) * g_pr * w.conductivity / l;
     let h = coefficient(
-        Medium::Water,
+        &Medium::water(),
         Shape::VerticalPlate(l),
         ts,
         tf,
@@ -47,7 +50,7 @@ fn convection_in_water() {
     );
     assert!((h / ostrach - 1.0).abs() < 0.03, "{h} vs {ostrach}");
     let air = coefficient(
-        Medium::Air,
+        &Medium::air(),
         Shape::VerticalPlate(l),
         ts,
         tf,
@@ -62,15 +65,16 @@ fn convection_in_water() {
 /// same difference): the fluid lies against both. Water below 4 °C turns that over.
 #[test]
 fn which_face_a_plate_shows() {
+    let (air, water) = (Medium::air(), Medium::water());
     let h = |shape, ts, tf, medium| coefficient(medium, shape, ts, tf, ATMOSPHERE, 0.0, G);
-    let cold_up = h(Shape::PlateUp(0.5), 280.0, 300.0, Medium::Air);
-    assert_eq!(cold_up, h(Shape::PlateDown(0.5), 300.0, 280.0, Medium::Air));
-    assert!(cold_up < h(Shape::PlateUp(0.5), 300.0, 280.0, Medium::Air));
+    let cold_up = h(Shape::PlateUp(0.5), 280.0, 300.0, &air);
+    assert_eq!(cold_up, h(Shape::PlateDown(0.5), 300.0, 280.0, &air));
+    assert!(cold_up < h(Shape::PlateUp(0.5), 300.0, 280.0, &air));
     // Water at 1–2 °C sinks as it warms: a warmer plate facing up holds it against itself,
     // as a colder one facing down does.
-    let up = h(Shape::PlateUp(0.5), 275.5, 274.0, Medium::Water);
-    assert_eq!(up, h(Shape::PlateDown(0.5), 274.0, 275.5, Medium::Water));
-    assert!(up < h(Shape::PlateUp(0.5), 274.0, 275.5, Medium::Water));
+    let up = h(Shape::PlateUp(0.5), 275.5, 274.0, &water);
+    assert_eq!(up, h(Shape::PlateDown(0.5), 274.0, 275.5, &water));
+    assert!(up < h(Shape::PlateUp(0.5), 274.0, 275.5, &water));
 }
 
 #[test]

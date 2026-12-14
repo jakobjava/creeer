@@ -9,7 +9,7 @@ const G: f64 = 9.806_65;
 /// Air at 300 K, 1 atm, against Incropera's Table A.4 (density against the ideal gas).
 #[test]
 fn air_properties() {
-    let air = Fluid::air(300.0, ATMOSPHERE);
+    let air = Medium::air().at(300.0, ATMOSPHERE);
     let near = |x: f64, y: f64, tol: f64| (x / y - 1.0).abs() < tol;
     assert!(near(air.density, 1.177, 1e-3), "{}", air.density);
     assert!(near(air.viscosity, 184.6e-7, 5e-3), "{}", air.viscosity);
@@ -20,12 +20,12 @@ fn air_properties() {
     );
     assert!(near(air.prandtl(), 0.707, 5e-3), "{}", air.prandtl());
     // 600 K: μ 305.8e-7, k 46.9e-3 (Table A.4).
-    let hot = Fluid::air(600.0, ATMOSPHERE);
+    let hot = Medium::air().at(600.0, ATMOSPHERE);
     assert!(near(hot.viscosity, 305.8e-7, 1e-9) && near(hot.conductivity, 46.9e-3, 1e-9));
     // Beyond the table, continuous with it.
     let (edge, past) = (
-        Fluid::air(1000.0, ATMOSPHERE),
-        Fluid::air(1000.0 + 1e-9, ATMOSPHERE),
+        Medium::air().at(1000.0, ATMOSPHERE),
+        Medium::air().at(1000.0 + 1e-9, ATMOSPHERE),
     );
     assert!(
         near(past.viscosity, edge.viscosity, 1e-9)
@@ -37,14 +37,14 @@ fn air_properties() {
 /// The correlations against independent ones, within the scatter they are quoted with.
 #[test]
 fn correlations() {
-    let film = Fluid::air(325.0, ATMOSPHERE);
+    let film = Medium::air().at(325.0, ATMOSPHERE);
     let (nu, alpha, pr, k) = (
         film.kinematic_viscosity(),
         film.diffusivity(),
         film.prandtl(),
         film.conductivity,
     );
-    let h = |shape, speed| coefficient(Medium::Air, shape, 350.0, 300.0, ATMOSPHERE, speed, G);
+    let h = |shape, speed| coefficient(&Medium::air(), shape, 350.0, 300.0, ATMOSPHERE, speed, G);
     // A vertical plate 0.5 m, laminar: Ostrach's similarity solution of the boundary layer,
     // Nu = (4/3)·(Gr/4)^¼·g(Pr) (Incropera eqs. 9.20–9.21).
     let l = 0.5;
@@ -77,11 +77,11 @@ fn correlations() {
     }
     // Wind 5 m/s along a 1 m plate 2 K above the air (Re 3·10⁵, laminar): Blasius's average,
     // natural convection negligible beside it (it adds 0.2 %).
-    let air = Fluid::air(300.0, ATMOSPHERE);
+    let air = Medium::air().at(300.0, ATMOSPHERE);
     let re = 5.0 * 1.0 / air.kinematic_viscosity();
     let blasius = 0.664 * re.sqrt() * det::cbrt(air.prandtl()) * air.conductivity;
     let windy = coefficient(
-        Medium::Air,
+        &Medium::air(),
         Shape::VerticalPlate(1.0),
         301.0,
         299.0,
@@ -95,7 +95,7 @@ fn correlations() {
     );
     // Past Re 5·10⁵ the boundary layer turns turbulent along the plate's end: more heat.
     let turbulent = coefficient(
-        Medium::Air,
+        &Medium::air(),
         Shape::VerticalPlate(4.0),
         301.0,
         299.0,
@@ -123,7 +123,7 @@ fn correlations() {
     assert!((sphere / ranz - 1.0).abs() < 0.2, "{sphere} vs {ranz}");
     // A sphere in still air at its own temperature conducts: Nu = 2.
     let still = coefficient(
-        Medium::Air,
+        &Medium::air(),
         Shape::Sphere(d),
         300.0,
         300.0,
@@ -131,12 +131,12 @@ fn correlations() {
         0.0,
         G,
     );
-    let k300 = Fluid::air(300.0, ATMOSPHERE).conductivity;
+    let k300 = Medium::air().at(300.0, ATMOSPHERE).conductivity;
     assert!((still - 2.0 * k300 / d).abs() < 1e-12, "{still}");
     // No gravity, no wind: only the sphere's conduction is left.
     assert_eq!(
         coefficient(
-            Medium::Air,
+            &Medium::air(),
             Shape::VerticalPlate(1.0),
             350.0,
             300.0,

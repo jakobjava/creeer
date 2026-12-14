@@ -243,7 +243,7 @@ fn ledger_closes() {
         ][k % 4];
         net.link(Link::Convection {
             nodes: (p, air),
-            medium: Medium::Air,
+            medium: Medium::air(),
             area: 0.1,
             shape,
             speed: (k % 3) as f64,
@@ -258,7 +258,7 @@ fn ledger_closes() {
     let lone = net.add_mass(3.0, h_steel, 290.0);
     net.link(Link::Convection {
         nodes: (lone, air),
-        medium: Medium::Air,
+        medium: Medium::air(),
         area: 0.2,
         shape: Shape::PlateDown(0.3),
         speed: 0.0,
@@ -295,7 +295,7 @@ fn deterministic() {
             });
             net.link(Link::Convection {
                 nodes: (b, air),
-                medium: Medium::Air,
+                medium: Medium::air(),
                 area: 0.1,
                 shape: Shape::Cylinder(0.1),
                 speed: 1.0,

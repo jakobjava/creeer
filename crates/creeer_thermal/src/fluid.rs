@@ -1,45 +1,309 @@
 //! The fluids parts exchange heat with by convection, and their properties against
-//! temperature (and, for gases, pressure):
+//! temperature (and, for gases, pressure). The properties are pack data
+//! (`data/thermal/fluids.ron`, loaded as a [`crate::FluidTable`]): a gas states its
+//! molar mass, a property table against temperature, the table's column scales and
+//! its beyond-the-table rules (Sutherland extrapolation for viscosity and
+//! conductivity, a hot specific-heat table beyond the last point); a liquid states
+//! its table and column scales, held at the table's ends. A new fluid is a new
+//! data row — see [`FluidDef::check`] for what a row must state to load.
 //!
-//! - **air:** density from the ideal-gas law; viscosity, conductivity and specific heat from
-//!   Incropera's Table A.4 (100–1000 K), beyond it viscosity and conductivity following
-//!   Sutherland's laws (White, *Viscous Fluid Flow*, ±2 % to 1900 K) and specific heat that
-//!   of undissociated air from the JANAF tables;
-//! - **water:** liquid at 1 atm, Incropera's Table A.6 (saturated water, 0–100 °C); below 4 °C
-//!   it expands as it cools (its expansion coefficient is negative), so buoyancy turns over.
-//!
-//! (The species database of F6.5 will compute any mixture's; these are enough for a part
-//! cooling in the wind or in the sea.)
+//! Shipped rows: dry air (density from the ideal-gas law; viscosity, conductivity
+//! and specific heat from Incropera's Table A.4, 100–1000 K; beyond it Sutherland's
+//! laws, White, *Viscous Fluid Flow*, ±2 % to 1900 K, and the specific heat of
+//! undissociated air from the JANAF tables) and liquid water at 1 atm
+//! (Incropera's Table A.6, saturated water): below 4 °C it expands as it cools
+//! (its expansion coefficient is negative in the data), so buoyancy turns over.
 
 use creeer_math::det;
+use serde::Deserialize;
+use std::sync::Arc;
 
-/// Molar mass of dry air (kg/mol).
-pub const MOLAR_MASS: f64 = 0.028_965;
 /// The gas constant (J/(mol·K)).
 pub const R: f64 = 8.314_462_618;
 
-/// The fluid around a surface.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Medium {
-    /// Dry air.
-    Air,
-    /// Liquid water.
-    Water,
+/// One fluid row: everything the convection correlations take from the fluid
+/// around a surface, in the units the file header states. The enum is the serde
+/// schema on a row's `kind` (`FluidTable` reads it); the same values drive
+/// [`FluidDef::at`], so an invented row convects with its stated numbers and no
+/// code change.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum FluidDef {
+    /// A gas: density from the ideal-gas law with `molar_mass_kg_mol`; `points`
+    /// are (T K, μ raw, k raw, cp J/(kg·K)) with μ = raw·`mu_scale` Pa·s and
+    /// k = raw·`k_scale` W/(m·K); beyond the points' ends μ and k follow
+    /// Sutherland's laws with the stated S constants (K), interpolated in the
+    /// table inside it; cp beyond the last point follows `hot_cp_points`
+    /// ((T K, cp J/(kg·K)), held at the ends), inside it the table's cp.
+    Gas {
+        /// Molar mass (kg/mol).
+        molar_mass_kg_mol: f64,
+        /// (T K, μ raw, k raw, cp J/(kg·K)), temperatures rising.
+        points: Vec<(f64, f64, f64, f64)>,
+        /// Pa·s per unit of the table's μ column.
+        mu_scale: f64,
+        /// W/(m·K) per unit of the table's k column.
+        k_scale: f64,
+        /// Sutherland's S for viscosity (K).
+        sutherland_mu_s_k: f64,
+        /// Sutherland's S for conductivity (K).
+        sutherland_k_s_k: f64,
+        /// (T K, cp J/(kg·K)) beyond the table, temperatures rising.
+        hot_cp_points: Vec<(f64, f64)>,
+    },
+    /// A liquid: `points` are (T K, ρ kg/m³, cp J/(kg·K), μ raw, k raw, β raw)
+    /// with μ = raw·`mu_scale` Pa·s, k = raw·`k_scale` W/(m·K) and the expansion
+    /// coefficient β = raw·`beta_scale` 1/K (negative below 4 °C for water);
+    /// held at the table's ends.
+    Liquid {
+        /// (T K, ρ kg/m³, cp J/(kg·K), μ raw, k raw, β raw), temperatures rising.
+        points: Vec<(f64, f64, f64, f64, f64, f64)>,
+        /// Pa·s per unit of the table's μ column.
+        mu_scale: f64,
+        /// W/(m·K) per unit of the table's k column.
+        k_scale: f64,
+        /// 1/K per unit of the table's β column.
+        beta_scale: f64,
+    },
 }
 
-impl Medium {
-    /// Its properties at temperature `t` (K) and pressure `p` (Pa).
-    pub fn at(self, t: f64, p: f64) -> Fluid {
+impl FluidDef {
+    /// Its properties at temperature `t` (K) and pressure `p` (Pa; liquids take
+    /// none — pressure is accepted so callers need not branch on kind).
+    ///
+    /// # Panics
+    /// If the definition was never validated ([`FluidDef::check`]) and states no
+    /// points. Definitions loaded through [`crate::FluidTable`] are checked.
+    pub fn at(&self, t: f64, p: f64) -> Fluid {
         match self {
-            Self::Air => Fluid::air(t, p),
-            Self::Water => Fluid::water(t),
+            Self::Gas {
+                molar_mass_kg_mol,
+                points,
+                mu_scale,
+                k_scale,
+                sutherland_mu_s_k,
+                sutherland_k_s_k,
+                hot_cp_points,
+            } => {
+                let (lo, hi) = (points[0], points[points.len() - 1]);
+                // Beyond the table, Sutherland's laws carry its end values on.
+                let (viscosity, conductivity) = if t < lo.0 {
+                    (
+                        lo.1 * mu_scale * sutherland(t, lo.0, *sutherland_mu_s_k),
+                        lo.2 * k_scale * sutherland(t, lo.0, *sutherland_k_s_k),
+                    )
+                } else if t > hi.0 {
+                    (
+                        hi.1 * mu_scale * sutherland(t, hi.0, *sutherland_mu_s_k),
+                        hi.2 * k_scale * sutherland(t, hi.0, *sutherland_k_s_k),
+                    )
+                } else {
+                    (
+                        interpolate(points, |r| r.0, |r| r.1, t) * mu_scale,
+                        interpolate(points, |r| r.0, |r| r.2, t) * k_scale,
+                    )
+                };
+                let specific_heat = if t > hi.0 {
+                    interpolate(hot_cp_points, |r| r.0, |r| r.1, t)
+                } else {
+                    interpolate(points, |r| r.0, |r| r.3, t)
+                };
+                Fluid {
+                    density: p * molar_mass_kg_mol / (R * t),
+                    viscosity,
+                    conductivity,
+                    specific_heat,
+                    expansion: 1.0 / t,
+                }
+            }
+            Self::Liquid {
+                points,
+                mu_scale,
+                k_scale,
+                beta_scale,
+            } => Fluid {
+                density: interpolate(points, |r| r.0, |r| r.1, t),
+                specific_heat: interpolate(points, |r| r.0, |r| r.2, t),
+                viscosity: interpolate(points, |r| r.0, |r| r.3, t) * mu_scale,
+                conductivity: interpolate(points, |r| r.0, |r| r.4, t) * k_scale,
+                expansion: interpolate(points, |r| r.0, |r| r.5, t) * beta_scale,
+            },
         }
     }
+
+    /// Whether this row states everything load requires: positive scales and
+    /// (for a gas) molar mass and Sutherland constants, non-empty points with
+    /// strictly rising positive temperatures, and — for a gas — non-empty hot
+    /// specific-heat points. A row missing any of it is a load error; nothing
+    /// is clamped or defaulted.
+    ///
+    /// # Errors
+    /// Names the fluid `id` and the offending field.
+    pub fn check(&self, id: &str) -> Result<(), String> {
+        match self {
+            Self::Gas {
+                molar_mass_kg_mol,
+                points,
+                mu_scale,
+                k_scale,
+                sutherland_mu_s_k,
+                sutherland_k_s_k,
+                hot_cp_points,
+            } => {
+                positive(id, "molar_mass_kg_mol", *molar_mass_kg_mol)?;
+                positive(id, "mu_scale", *mu_scale)?;
+                positive(id, "k_scale", *k_scale)?;
+                positive(id, "sutherland_mu_s_k", *sutherland_mu_s_k)?;
+                positive(id, "sutherland_k_s_k", *sutherland_k_s_k)?;
+                if points.is_empty() {
+                    return Err(format!("fluid {id}: a gas states no points"));
+                }
+                for row in points {
+                    positive(id, "point temperature (K)", row.0)?;
+                    positive(id, "point mu (Pa s, scaled)", row.1)?;
+                    positive(id, "point k (W/(m K), scaled)", row.2)?;
+                    positive(id, "point cp (J/(kg K))", row.3)?;
+                }
+                rising(id, "points", points.iter().map(|r| r.0))?;
+                if hot_cp_points.is_empty() {
+                    return Err(format!(
+                        "fluid {id}: a gas states no hot_cp_points; beyond-table \
+                         specific heat would be a silent clamp"
+                    ));
+                }
+                for row in hot_cp_points {
+                    positive(id, "hot_cp_points temperature (K)", row.0)?;
+                    positive(id, "hot_cp_points cp (J/(kg K))", row.1)?;
+                }
+                rising(id, "hot_cp_points", hot_cp_points.iter().map(|r| r.0))?;
+                Ok(())
+            }
+            Self::Liquid {
+                points,
+                mu_scale,
+                k_scale,
+                beta_scale,
+            } => {
+                positive(id, "mu_scale", *mu_scale)?;
+                positive(id, "k_scale", *k_scale)?;
+                positive(id, "beta_scale", *beta_scale)?;
+                if points.is_empty() {
+                    return Err(format!("fluid {id}: a liquid states no points"));
+                }
+                for row in points {
+                    positive(id, "point temperature (K)", row.0)?;
+                    positive(id, "point density (kg/m3)", row.1)?;
+                    positive(id, "point cp (J/(kg K))", row.2)?;
+                    positive(id, "point mu (Pa s, scaled)", row.3)?;
+                    positive(id, "point k (W/(m K), scaled)", row.4)?;
+                    finite(id, "point beta (1/K, scaled)", row.5)?;
+                }
+                rising(id, "points", points.iter().map(|r| r.0))?;
+                Ok(())
+            }
+        }
+    }
+}
+
+/// `value` must be positive and finite.
+fn positive(id: &str, field: &str, value: f64) -> Result<(), String> {
+    if value > 0.0 && value.is_finite() {
+        Ok(())
+    } else {
+        Err(format!(
+            "fluid {id}: {field} must be positive and finite, not {value}"
+        ))
+    }
+}
+
+/// `value` must be finite (a sign is physical data, as water's β is below 4 °C).
+fn finite(id: &str, field: &str, value: f64) -> Result<(), String> {
+    if value.is_finite() {
+        Ok(())
+    } else {
+        Err(format!("fluid {id}: {field} must be finite, not {value}"))
+    }
+}
+
+/// `temps` must strictly rise: equal or falling temperatures would divide by
+/// zero (or run backwards) in the interpolation.
+fn rising(id: &str, field: &str, temps: impl Iterator<Item = f64>) -> Result<(), String> {
+    let mut prev: Option<f64> = None;
+    for t in temps {
+        if prev.is_some_and(|p| t.partial_cmp(&p) != Some(std::cmp::Ordering::Greater)) {
+            return Err(format!(
+                "fluid {id}: {field} temperatures must strictly increase"
+            ));
+        }
+        prev = Some(t);
+    }
+    Ok(())
 }
 
 /// Sutherland's law, (T/T0)^(3/2)·(T0 + S)/(T + S).
 fn sutherland(t: f64, t0: f64, s: f64) -> f64 {
     det::pow(t / t0, 1.5) * (t0 + s) / (t + s)
+}
+
+/// Interpolates column `f` of rows `rows` at `t`, held at the ends.
+fn interpolate<R: Copy>(rows: &[R], key: impl Fn(R) -> f64, f: impl Fn(R) -> f64, t: f64) -> f64 {
+    let k = rows.partition_point(|&r| key(r) <= t);
+    match k {
+        0 => f(rows[0]),
+        k if k == rows.len() => f(rows[rows.len() - 1]),
+        k => {
+            let (a, b) = (rows[k - 1], rows[k]);
+            f(a) + (f(b) - f(a)) * (t - key(a)) / (key(b) - key(a))
+        }
+    }
+}
+
+/// The fluid around a surface: a row of a [`crate::FluidTable`] by id, holding
+/// the row's definition (shared, so a link clones a pointer, not a table).
+/// Obtained from the table that loaded the row — [`crate::FluidTable::medium`]
+/// for a pack's fluids, [`Medium::air`] / [`Medium::water`] for the shipped
+/// still-air and still-water rows every current caller convects into.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Medium {
+    id: String,
+    def: Arc<FluidDef>,
+}
+
+impl Medium {
+    pub(crate) fn new(id: String, def: Arc<FluidDef>) -> Self {
+        Self { id, def }
+    }
+
+    /// The shipped dry-air row (`"air"` in the reference table).
+    ///
+    /// # Panics
+    /// If the shipped data is broken (a test keeps it whole).
+    pub fn air() -> Self {
+        crate::fluid_table::reference_medium("air")
+    }
+
+    /// The shipped liquid-water row (`"water"` in the reference table).
+    ///
+    /// # Panics
+    /// If the shipped data is broken (a test keeps it whole).
+    pub fn water() -> Self {
+        crate::fluid_table::reference_medium("water")
+    }
+
+    /// This medium's pack id.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The row this medium carries.
+    pub fn definition(&self) -> &FluidDef {
+        &self.def
+    }
+
+    /// Its properties at temperature `t` (K) and pressure `p` (Pa).
+    pub fn at(&self, t: f64, p: f64) -> Fluid {
+        self.def.at(t, p)
+    }
 }
 
 /// A fluid's properties at one state.
@@ -58,129 +322,7 @@ pub struct Fluid {
     pub expansion: f64,
 }
 
-/// Incropera, *Fundamentals of Heat and Mass Transfer*, Table A.4 (air at 1 atm; viscosity
-/// and conductivity hardly depend on pressure): (T K, μ·10⁷ Pa·s, k·10³ W/(m·K), cp J/(kg·K)).
-const AIR: [(f64, f64, f64, f64); 19] = [
-    (100.0, 71.1, 9.34, 1032.0),
-    (150.0, 103.4, 13.8, 1012.0),
-    (200.0, 132.5, 18.1, 1007.0),
-    (250.0, 159.6, 22.3, 1006.0),
-    (300.0, 184.6, 26.3, 1007.0),
-    (350.0, 208.2, 30.0, 1009.0),
-    (400.0, 230.1, 33.8, 1014.0),
-    (450.0, 250.7, 37.3, 1021.0),
-    (500.0, 270.1, 40.7, 1030.0),
-    (550.0, 288.4, 43.9, 1040.0),
-    (600.0, 305.8, 46.9, 1051.0),
-    (650.0, 322.5, 49.7, 1063.0),
-    (700.0, 338.8, 52.4, 1075.0),
-    (750.0, 354.6, 54.9, 1087.0),
-    (800.0, 369.8, 57.3, 1099.0),
-    (850.0, 384.3, 59.6, 1110.0),
-    (900.0, 398.1, 62.0, 1121.0),
-    (950.0, 411.3, 64.3, 1131.0),
-    (1000.0, 424.4, 66.7, 1141.0),
-];
-
-/// Specific heat of undissociated air beyond the table, from the JANAF tables' N₂, O₂ and Ar.
-const HOT_AIR_SPECIFIC_HEAT: [(f64, f64); 3] =
-    [(1000.0, 1141.0), (1500.0, 1210.0), (2000.0, 1250.0)];
-
-/// Incropera Table A.6, saturated liquid water: (T K, ρ kg/m³, cp J/(kg·K), μ·10⁶ Pa·s,
-/// k·10³ W/(m·K), β·10⁶ 1/K).
-type WaterRow = (f64, f64, f64, f64, f64, f64);
-
-const WATER: [WaterRow; 22] = [
-    (273.15, 1000.0, 4217.0, 1750.0, 569.0, -68.05),
-    (275.0, 1000.0, 4211.0, 1652.0, 574.0, -32.74),
-    (280.0, 1000.0, 4198.0, 1422.0, 582.0, 46.04),
-    (285.0, 1000.0, 4189.0, 1225.0, 590.0, 114.1),
-    (290.0, 999.0, 4184.0, 1080.0, 598.0, 174.0),
-    (295.0, 998.0, 4181.0, 959.0, 606.0, 227.5),
-    (300.0, 997.0, 4179.0, 855.0, 613.0, 276.1),
-    (305.0, 995.0, 4178.0, 769.0, 620.0, 320.6),
-    (310.0, 993.0, 4178.0, 695.0, 628.0, 361.9),
-    (315.0, 991.0, 4179.0, 631.0, 634.0, 400.4),
-    (320.0, 989.0, 4180.0, 577.0, 640.0, 436.7),
-    (325.0, 987.0, 4182.0, 528.0, 645.0, 471.2),
-    (330.0, 984.0, 4184.0, 489.0, 650.0, 504.0),
-    (335.0, 982.0, 4186.0, 453.0, 656.0, 535.5),
-    (340.0, 979.0, 4188.0, 420.0, 660.0, 566.0),
-    (345.0, 977.0, 4191.0, 389.0, 664.0, 595.4),
-    (350.0, 974.0, 4195.0, 365.0, 668.0, 624.2),
-    (355.0, 971.0, 4199.0, 343.0, 671.0, 652.3),
-    (360.0, 967.0, 4203.0, 324.0, 674.0, 697.9),
-    (365.0, 963.0, 4209.0, 306.0, 677.0, 707.1),
-    (370.0, 961.0, 4214.0, 289.0, 679.0, 728.7),
-    (373.15, 958.0, 4217.0, 279.0, 680.0, 750.1),
-];
-
-/// Interpolates column `f` of rows `rows` at `t`, held at the ends.
-fn interpolate<const N: usize, R: Copy>(
-    rows: &[R; N],
-    key: impl Fn(R) -> f64,
-    f: impl Fn(R) -> f64,
-    t: f64,
-) -> f64 {
-    let k = rows.partition_point(|&r| key(r) <= t);
-    match k {
-        0 => f(rows[0]),
-        k if k == N => f(rows[N - 1]),
-        k => {
-            let (a, b) = (rows[k - 1], rows[k]);
-            f(a) + (f(b) - f(a)) * (t - key(a)) / (key(b) - key(a))
-        }
-    }
-}
-
 impl Fluid {
-    /// Dry air at temperature `t` (K) and pressure `p` (Pa).
-    pub fn air(t: f64, p: f64) -> Self {
-        let (lo, hi) = (AIR[0], AIR[AIR.len() - 1]);
-        // Beyond the table, Sutherland's laws carry its end values on.
-        let (viscosity, conductivity) = if t < lo.0 {
-            (
-                lo.1 * 1e-7 * sutherland(t, lo.0, 110.4),
-                lo.2 * 1e-3 * sutherland(t, lo.0, 194.0),
-            )
-        } else if t > hi.0 {
-            (
-                hi.1 * 1e-7 * sutherland(t, hi.0, 110.4),
-                hi.2 * 1e-3 * sutherland(t, hi.0, 194.0),
-            )
-        } else {
-            (
-                interpolate(&AIR, |r| r.0, |r| r.1, t) * 1e-7,
-                interpolate(&AIR, |r| r.0, |r| r.2, t) * 1e-3,
-            )
-        };
-        let specific_heat = if t > hi.0 {
-            interpolate(&HOT_AIR_SPECIFIC_HEAT, |r| r.0, |r| r.1, t)
-        } else {
-            interpolate(&AIR, |r| r.0, |r| r.3, t)
-        };
-        Self {
-            density: p * MOLAR_MASS / (R * t),
-            viscosity,
-            conductivity,
-            specific_heat,
-            expansion: 1.0 / t,
-        }
-    }
-
-    /// Liquid water at temperature `t` (K), held at the table's ends (ice and boiling are
-    /// other domains': melting in the network's enthalpies, boiling in F6.5's equilibria).
-    pub fn water(t: f64) -> Self {
-        let at = |f: fn(WaterRow) -> f64| interpolate(&WATER, |r| r.0, f, t);
-        Self {
-            density: at(|r| r.1),
-            specific_heat: at(|r| r.2),
-            viscosity: at(|r| r.3) * 1e-6,
-            conductivity: at(|r| r.4) * 1e-3,
-            expansion: at(|r| r.5) * 1e-6,
-        }
-    }
-
     /// Kinematic viscosity ν (m²/s).
     pub fn kinematic_viscosity(&self) -> f64 {
         self.viscosity / self.density
