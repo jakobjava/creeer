@@ -172,7 +172,11 @@ fn params_with(replacement: (&str, &str)) -> Result<Params, DefError> {
         .file("systems/default.ron")
         .expect("the shipped definition is in the base pack")
         .replace(replacement.0, replacement.1);
-    assert_ne!(text, base.file("systems/default.ron").expect("shipped definition"));
+    assert_ne!(
+        text,
+        base.file("systems/default.ron")
+            .expect("shipped definition")
+    );
     let mut pack = base.packs()[0].clone();
     pack.files.insert("systems/test-variant.ron".into(), text);
     let data = creeer_data::Data::from_packs(pack, Vec::new()).expect("an in-memory pack");
@@ -187,9 +191,21 @@ fn params_with(replacement: (&str, &str)) -> Result<Params, DefError> {
 #[test]
 fn a_non_expanding_spacing_is_refused_at_load() {
     for (from, to, field) in [
-        ("spacing: (1.35, 1.9)", "spacing: (0.5, 1.0)", "planets.spacing"),
-        ("spacing: (1.35, 1.9)", "spacing: (1.0, 1.0)", "planets.spacing"),
-        ("spacing: (1.4, 2.4)", "spacing: (0.5, 1.0)", "moons.spacing"),
+        (
+            "spacing: (1.35, 1.9)",
+            "spacing: (0.5, 1.0)",
+            "planets.spacing",
+        ),
+        (
+            "spacing: (1.35, 1.9)",
+            "spacing: (1.0, 1.0)",
+            "planets.spacing",
+        ),
+        (
+            "spacing: (1.4, 2.4)",
+            "spacing: (0.5, 1.0)",
+            "moons.spacing",
+        ),
         (
             "semi_major_axis: \"13.6 Gm\"",
             "semi_major_axis: \"0 Gm\"",
@@ -202,4 +218,14 @@ fn a_non_expanding_spacing_is_refused_at_load() {
             "error {err} must name {field}"
         );
     }
+}
+
+/// The same refusal from the other door: a `Params` mutated after a good load is checked
+/// again at generation, so the placement walk cannot be re-armed in code either.
+#[test]
+fn generation_refuses_a_spacing_mutated_after_load() {
+    let mut p = params();
+    p.spacing = (0.5, 1.0);
+    let err = generate(&p).expect_err("a non-expanding spacing must be refused");
+    assert!(err.to_string().contains("planets.spacing"), "{err}");
 }
