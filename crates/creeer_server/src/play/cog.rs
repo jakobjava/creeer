@@ -25,6 +25,10 @@ use creeer_terrain::Terrain;
 use creeer_terrain::geology::deposits::tangent_frame;
 use std::sync::Arc;
 
+#[path = "cog_jam.rs"]
+mod jam;
+pub use jam::jam_holdfast;
+
 /// Where the cog bench's things are (the bridge site's pattern).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CogSite {
@@ -98,41 +102,7 @@ fn drop_kit(w: &mut ServerWorld, name: &str, at: DVec3) -> EntityId {
         .unwrap_or_else(|| panic!("kit {name} made no body"))
 }
 
-const LEAN: f64 = 0.21; // shank from vertical (rad, ~12°: research §1.5's 10–15°)
-
-/// The holdfast's pieces (`made in cog_world`): the kit's steel bars
-/// (`holdfast shank`/`jaw`/`tip` in `data/kit.ron`, the single spec for
-/// their sizes — review #6), bent by `hook_bar` with the bend holding at
-/// the steel's shear strength over the shank's section.
-fn holdfast_item(w: &ServerWorld) -> creeer_sim::items::Item {
-    use creeer_sim::items::Item;
-    let densities = creeer_sim::items::kit::Densities::from_data(&w.data).expect("densities");
-    // Von Mises: shear is a hardened steel's tensile strength x 0.577 (its law's ratio).
-    let shear = densities
-        .strength("steel_hardened")
-        .expect("steel strength")
-        * 0.577;
-    let kit = creeer_sim::items::kit::kit(&w.data).expect("kit");
-    let bar = |name: &str| {
-        let entry = kit
-            .iter()
-            .find(|k| k.name == name)
-            .unwrap_or_else(|| panic!("no kit {name}"));
-        match densities.make(entry).expect("holdfast bar") {
-            Item::Piece(p, _) => p,
-            _ => unreachable!("a kit bar is a piece"),
-        }
-    };
-    creeer_sim::items::Item::Made(Box::new(
-        creeer_sim::making::hook_bar(
-            bar("holdfast shank"),
-            bar("holdfast jaw"),
-            bar("holdfast tip"),
-            shear,
-        )
-        .expect("bent bars"),
-    ))
-}
+// The holdfast's forging and jam live in `cog_jam.rs` (the 400-line limit).
 
 /// The cog bench's world: bench nailed, blank against the hook, holdfast
 /// jammed past it, settled (see the module).
@@ -140,7 +110,7 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     let mut w = world(terrain);
     let spawn = w.spawn();
     let up0 = spawn.normalize();
-    let (east, north) = tangent_frame(up0);
+    let (mut east, mut north) = tangent_frame(up0);
     // The flattest bench-sized patch near the spawn (the bench's feet must
     // all stand on the one ground plane its top height is measured from).
     let mut ground = w.ground_under(spawn + north * 1.8);
@@ -168,7 +138,49 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
             }
         }
     }
-    let up = ground.normalize();
+    let mut up = ground.normalize();
+    // The bench stands on a stone pad (T05a fixture): since the ground's
+    // contact surface became the pack soil's own (20 MPa, not concrete's
+    // 30 GPa), bare feet sink unevenly on the patch's remaining slope
+    // through the settle below — the bench racks until a bearer's end
+    // severs (measured: staged 48.3791 kg against the assembled 49.4327 kg,
+    // the 0.85 kg fragment lying east of the bench) and the holdfast jam
+    // works loose (measured: popped out of its slot during settling). A
+    // pad is what a workshop bench stands on. It is settled alone first
+    // and the bench frame below is taken from its settled top face, so the
+    // feet land exactly on the pad plane with no embedded corners to
+    // resolve; every bench-local placement and height is unchanged.
+    let pad_rho = creeer_sim::items::kit::Densities::from_data(&w.data)
+        .expect("densities")
+        .of("basalt")
+        .expect("basalt in the packs");
+    let pad_centre = ground - up * 0.03;
+    let pad = w.add_item(
+        creeer_sim::items::Item::Piece(
+            creeer_sim::items::Piece::solid(
+                "basalt",
+                pad_rho,
+                creeer_sim::items::Form::Block {
+                    size: DVec3::new(1.5, 0.06, 0.9),
+                },
+            ),
+            Vec::new(),
+        ),
+        pad_centre,
+        false,
+    );
+    place(&mut w, pad, pad_centre, east, up);
+    for _ in 0..150 {
+        w.step();
+    }
+    {
+        let pad_body = &w.world.bodies[w.index(pad).expect("pad")].structure;
+        let (pos, turn) = (pad_body.position[0], pad_body.orientation[0]);
+        up = turn * DVec3::Y;
+        ground = pos + up * 0.03;
+        east = turn * DVec3::X;
+        north = turn * DVec3::Z;
+    }
     let at = |x: f64, y: f64, z: f64| ground + east * x + up * y + north * z;
 
     // The bench's members and fastenings are the one geometry
@@ -346,40 +358,7 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     // stop) and the shank passes through the slot's middle at the bench top —
     // diagonal on the slot's west corner, shank wedged across the slot: the jam
     // (measured, ADR-00XX). Through solid top slab instead, the hull explodes.
-    let item = holdfast_item(&w);
-    // The made hull's centroid in the assembly frame: the body sits there
-    // (`item_bodies::made_hull`, the one implementation, review #7).
-    let centroid = match &item {
-        creeer_sim::items::Item::Made(a) => crate::world::item_bodies::made_hull(a).1,
-        _ => DVec3::ZERO,
-    };
-    let (sin, cos) = creeer_math::det::sin_cos(LEAN);
-    // Assembly axes in the world: +x down the shank (leaning west at the
-    // foot), +y along the jaw (west, rising a touch), +z north.
-    let ax = -east * sin - up * cos;
-    let ay = -east * cos + up * sin;
-    let az = ax.cross(ay);
-    let bend = {
-        let (jaw_len, tip_len) = (0.03, 0.08);
-        // The tip reaches down the blank's east face to the bench top:
-        // its west face is the east stop, flush with the blank's face.
-        let tip_y = bench::TOP_HEIGHT + 0.001;
-        // Tip end at the bench top: bend.y + jaw*sin - tip*cos = tip_y.
-        let by = tip_y - jaw_len * sin + tip_len * cos;
-        // Shank through the slot's middle at the bench top: t along ax
-        // from the bend to bench-top height, bend.x from there.
-        let t = (bench::TOP_HEIGHT - by) / -cos;
-        let bx = CogSite::SLOT_X - t * -sin;
-        DVec3::new(bx, by, CogSite::SLAB_Z)
-    };
-    let turn = DQuat::from_mat3(&DMat3::from_cols(ax, ay, az));
-    let placed_at = at(bend.x, bend.y, bend.z) + turn * centroid;
-    let hf = w.add_item(item, at(bend.x, bend.y, bend.z), false);
-    let i = w.index(hf).expect("holdfast body");
-    let hf_body = &mut w.world.bodies[i];
-    hf_body.structure.position[0] = placed_at;
-    hf_body.structure.orientation[0] = turn;
-    hf_body.solver.reset_history(&hf_body.structure);
+    let hf = jam_holdfast(&mut w, &sc);
 
     let site = CogSite {
         bench: bench_id,

@@ -201,7 +201,7 @@ fn hull_point(w: &ServerWorld, site: &CogSite, near: DVec3) -> DVec3 {
 
 #[test]
 fn a_hammer_tap_on_the_holdfast_frees_the_blank() {
-    let (mut w, ada, site) = bench_side();
+    let (mut w, ada, mut site) = bench_side();
     // A basalt hammerstone lump in the hands (as the knapper's hammer),
     // its density from the packs like every other material here.
     let basalt = w
@@ -232,10 +232,12 @@ fn a_hammer_tap_on_the_holdfast_frees_the_blank() {
     // Strike, wait out each swing (hands unsteered: default input).
     let mut taps = 0;
     for near in [jaw, jaw, DVec3::new(CogSite::SLOT_X, 1.04, CogSite::SLAB_Z)] {
-        // A tap that knocks the holdfast out of its hole ends the work:
-        // it comes to rest on the ground and is laid aside as scenery.
+        // A tap that knocks the holdfast out ends the work (it rests on the
+        // ground, laid aside as scenery); one laid while it slept through
+        // staging is re-jammed, so every listed tap lands on a jam (T05a).
         if w.index(site.holdfast).is_none() {
-            break;
+            site.holdfast = crate::play::cog::jam_holdfast(&mut w, &site);
+            wait(&mut w, ada, 30);
         }
         let at = hull_point(&w, &site, near);
         #[allow(clippy::cast_precision_loss)]

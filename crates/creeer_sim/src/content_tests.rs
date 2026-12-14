@@ -146,7 +146,7 @@ fn the_validator_catches_each_kind_of_broken_data() {
         errors[1]
     );
     // A rock of a mineral no pack has.
-    let rock = r##"[(name: "fakeite", color: "#000000", porosity: 0.0, minerals: [("unobtainium", 1.0)])]"##;
+    let rock = r##"[(name: "fakeite", color: "#000000", porosity: 0.0, surface_modulus: "10 GPa", surface_poisson: 0.3, minerals: [("unobtainium", 1.0)])]"##;
     one_error(
         &broken("mineral", &[("geology/rocks.ron", rock)]),
         &["fakeite", "unobtainium"],

@@ -246,7 +246,7 @@ mod tests {
     fn rocks() -> RockTable {
         RockTable::parse(
             r#"[(name: "quartz", formula: "SiO2", density: "2650 kg/m^3", hardness: "11.5 GPa")]"#,
-            r##"[(name: "granite", color: "#888888", porosity: 0.01, strength: Some("200 MPa"), minerals: [("quartz", 1.0)])]"##,
+            r##"[(name: "granite", color: "#888888", porosity: 0.01, strength: Some("200 MPa"), surface_modulus: "50 GPa", surface_poisson: 0.25, minerals: [("quartz", 1.0)])]"##,
         )
         .expect("the tiny table parses")
     }
@@ -344,7 +344,7 @@ mod tests {
     fn a_mineral_of_no_density_is_refused() {
         let result = RockTable::parse(
             r#"[(name: "quartz", formula: "SiO2", density: "0 kg/m^3", hardness: "11.5 GPa")]"#,
-            r##"[(name: "granite", color: "#888888", porosity: 0.01, strength: Some("200 MPa"), minerals: [("quartz", 1.0)])]"##,
+            r##"[(name: "granite", color: "#888888", porosity: 0.01, strength: Some("200 MPa"), surface_modulus: "50 GPa", surface_poisson: 0.25, minerals: [("quartz", 1.0)])]"##,
         );
         assert!(result.is_err(), "density 0 kg/m^3");
     }

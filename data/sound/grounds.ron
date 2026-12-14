@@ -1,6 +1,11 @@
 // How the ground sounds underfoot and when struck (ADR-0037): by the rock at the surface (its name
 // in geology/rocks.ron). A rock not listed sounds as `default`.
 //
+// `modulus` on a named row is that rock's `surface_modulus` in geology/rocks.ron, migrated
+// there by T05a (ADR-00XX): geology/rocks.ron is the one source of truth and wins on any
+// disagreement — keep the numbers below equal to it. The `default` row's modulus is sound's
+// own fallback for a rock with no row here, not any rock's value.
+//
 // HOW TO ADD ONE (data work; `cargo test -p creeer_audio` checks every entry):
 // - `rock`: a rock's name in geology/rocks.ron, or "default".
 // - `modulus`: the ground's Young's modulus at its surface (Pa): how long a heel or a dropped thing

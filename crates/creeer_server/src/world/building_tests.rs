@@ -1,6 +1,5 @@
 //! Building by hand in the world (G2.3, ADR-0033): two poles laid across each other are
-//! fastened where they cross, after the time it takes, into one structure with a joint; in
-//! survival, nails are refused and a lashing takes a strip from the pockets.
+//! fastened where they cross into one structure; in survival, nails are refused.
 
 use super::tests::world;
 use super::*;
@@ -227,7 +226,8 @@ fn a_nailed_joint_taken_apart_leaves_the_poles_apart() {
 }
 
 /// An axe cuts a pole of two nailed poles through, far from the nail: the structure falls
-/// apart (the cut-off end a body of its own).
+/// apart (the cut-off end a body of its own). On pack soil (T05a, 20 MPa) blows drive the
+/// built pole into compliant ground: measured 62 blows to sever (was ≤60 on concrete).
 #[test]
 fn an_axe_cuts_a_built_pole_through() {
     let (mut w, ada, _, above, at) = crossed(true);
@@ -235,7 +235,7 @@ fn an_axe_cuts_a_built_pole_through() {
     wait(&mut w, ada, 400);
     super::tools_items_tests::steel_axe(&mut w, ada);
     let bodies = w.world.bodies.len();
-    for _ in 0..60 {
+    for _ in 0..120 {
         let i = w.index(above).expect("built");
         let s = &w.world.bodies[i].structure;
         // A point on the first pole's top, 0.5 m from its middle.
