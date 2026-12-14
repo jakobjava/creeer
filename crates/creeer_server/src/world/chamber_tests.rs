@@ -236,7 +236,7 @@ fn pump(w: &mut ServerWorld, rig: &Rig, cycles: usize) -> (Vec<CycleDiag>, f64, 
     let mut peak_grip = 0.0f64;
     let mut cycle_max_theta = 0.0f64;
     let mut crossings = 0usize;
-    let mut last_sign = 0.0f64;
+    let mut last_sign: i32 = 0;
     for i in 0..steps {
         let t = i as f64 * DT;
         let theta = theta_at(t);
@@ -258,14 +258,19 @@ fn pump(w: &mut ServerWorld, rig: &Rig, cycles: usize) -> (Vec<CycleDiag>, f64, 
         let iu = w.index(rig.upper).unwrap();
         let su = &w.world.bodies[iu].structure;
         let dir = su.orientation[0] * DVec3::X;
-        let theta_actual = dir
-            .dot(rig.frame * DVec3::Y)
-            .atan2(dir.dot(rig.frame * DVec3::X));
+        let theta_actual =
+            creeer_math::det::atan2(dir.dot(rig.frame * DVec3::Y), dir.dot(rig.frame * DVec3::X));
         cycle_max_theta = cycle_max_theta.max(theta_actual);
         let omega = su.angular_velocity[0].dot(rig.axis);
-        if omega.abs() > 0.05 {
-            let sign = omega.signum();
-            if last_sign != 0.0 && sign != last_sign {
+        let sign: i32 = if omega > 0.05 {
+            1
+        } else if omega < -0.05 {
+            -1
+        } else {
+            0
+        };
+        if sign != 0 {
+            if last_sign != 0 && sign != last_sign {
                 crossings += 1;
             }
             last_sign = sign;
