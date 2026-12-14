@@ -25,6 +25,7 @@ pub mod edits;
 mod edits_codec;
 #[cfg(test)]
 mod edits_codec_tests;
+mod edits_query;
 #[cfg(test)]
 mod edits_tests;
 pub mod elevation;
