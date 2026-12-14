@@ -18,6 +18,15 @@
 // regolith from Carrier et al. 1991). Each rock has one or the other. An ore's `graded` minerals
 // are those its deposit's grade scales (the rest make up the remainder).
 //
+// A loose row's soil springs (T08, ADR-00XX): `ultimate_slip_share` (dimensionless share of a
+// post's diameter at which its soil pressure reaches ultimate; p–y curves reach it at 3–10 %
+// of d, Reese & Van Impe — these rows state today's 0.1), `soil_damping` (s,
+// stiffness-proportional) and `soil_interaction` (dimensionless exponent e of EN 1995-1-1
+// §8.3.3's interaction form); required on loose rows, absent on solid ones, refused when
+// missing or not positive. Shipped values are today's code constants (0.1 / 0.02 / 2.0), so
+// shipped behaviour is unchanged; a pack stating its own loose row (the law-2 invented
+// soil) springs differently with no code change.
+//
 // How stiff the surface itself is (T05a, ADR-00XX): every row states `surface_modulus`
 // (Pa, the ground's own Young's modulus where a heel or a body presses: loose ground's
 // contact stiffness, Bowles, Foundation Analysis and Design, table 2-8 bands — soil
@@ -30,11 +39,11 @@
 // class. A missing field is a load error (LAWS law 2), never a code constant.
 [
     // Surface materials
-    (name: "soil", color: "#6b4f35", porosity: 0.45, cohesion: Some("10 kPa"), friction: Some(30.0), surface_modulus: "20 MPa", surface_poisson: 0.30, minerals: [
+    (name: "soil", color: "#6b4f35", porosity: 0.45, cohesion: Some("10 kPa"), friction: Some(30.0), surface_modulus: "20 MPa", surface_poisson: 0.30, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [
         ("quartz", 0.50), ("kaolinite", 0.22), ("illite", 0.15), ("orthoclase", 0.08), ("goethite", 0.05)]),
-    (name: "gravel", color: "#8c8174", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), surface_modulus: "150 MPa", surface_poisson: 0.30, minerals: [
+    (name: "gravel", color: "#8c8174", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), surface_modulus: "150 MPa", surface_poisson: 0.30, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [
         ("quartz", 0.70), ("orthoclase", 0.18), ("plagioclase", 0.08), ("magnetite", 0.02), ("ilmenite", 0.02)]),
-    (name: "mud", color: "#5d625a", porosity: 0.55, cohesion: Some("8 kPa"), friction: Some(15.0), surface_modulus: "5 MPa", surface_poisson: 0.40, minerals: [
+    (name: "mud", color: "#5d625a", porosity: 0.55, cohesion: Some("8 kPa"), friction: Some(15.0), surface_modulus: "5 MPa", surface_poisson: 0.40, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [
         ("illite", 0.50), ("kaolinite", 0.20), ("calcite", 0.20), ("quartz", 0.10)]),
     // Igneous
     (name: "granite", color: "#c4a194", porosity: 0.01, strength: Some("200 MPa"), grain: Some("3 mm"), fracture_energy: Some("45 J/m^2"), surface_modulus: "50 GPa", surface_poisson: 0.25, minerals: [
@@ -67,7 +76,7 @@
         ("pyrite", 0.04), ("chalcopyrite", 0.012), ("bornite", 0.002), ("molybdenite", 0.0005)]),
     (name: "banded iron formation", color: "#80352b", porosity: 0.03, strength: Some("200 MPa"), grain: Some("0.05 mm"), fracture_energy: Some("50 J/m^2"), surface_modulus: "60 GPa", surface_poisson: 0.25, ore: true, graded: ["magnetite", "hematite"], minerals: [
         ("quartz", 0.45), ("magnetite", 0.25), ("hematite", 0.25), ("goethite", 0.05)]),
-    (name: "gold placer gravel", color: "#b49a52", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), surface_modulus: "150 MPa", surface_poisson: 0.30, ore: true, graded: ["gold"], minerals: [
+    (name: "gold placer gravel", color: "#b49a52", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), surface_modulus: "150 MPa", surface_poisson: 0.30, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), ore: true, graded: ["gold"], minerals: [
         ("quartz", 0.70), ("orthoclase", 0.18), ("plagioclase", 0.08), ("magnetite", 0.02),
         ("ilmenite", 0.0199998), ("gold", 0.0000002)]),
     // Grain and fracture energy (estimates: a weak pisolitic rock at 15 MPa UCS,
@@ -85,7 +94,7 @@
         ("quartz", 0.84), ("orthoclase", 0.10), ("kaolinite", 0.055), ("pyrite", 0.0045), ("uraninite", 0.0005)]),
     // Airless worlds (moons, asteroids): impact-gardened regolith over plagioclase-rich
     // highland crust and dark plains basalt, after the lunar samples.
-    (name: "regolith", color: "#8d8a86", porosity: 0.45, cohesion: Some("1 kPa"), friction: Some(42.0), surface_modulus: "30 MPa", surface_poisson: 0.30, minerals: [
+    (name: "regolith", color: "#8d8a86", porosity: 0.45, cohesion: Some("1 kPa"), friction: Some(42.0), surface_modulus: "30 MPa", surface_poisson: 0.30, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [
         ("plagioclase", 0.55), ("augite", 0.25), ("olivine", 0.12), ("ilmenite", 0.08)]),
     (name: "anorthosite", color: "#bdbab4", porosity: 0.02, strength: Some("180 MPa"), grain: Some("3 mm"), fracture_energy: Some("45 J/m^2"), surface_modulus: "70 GPa", surface_poisson: 0.25, minerals: [
         ("plagioclase", 0.92), ("augite", 0.06), ("olivine", 0.02)]),

@@ -46,6 +46,13 @@ pub struct Rock {
     pub surface_modulus: f64,
     /// The surface's Poisson's ratio ν (dimensionless, 0 < ν < 0.5).
     pub surface_poisson: f64,
+    /// A loose row's soil-spring numbers (T08, `creeer_building::soil::Soil`):
+    /// slip at ultimate as a share of a post's diameter (dimensionless), its
+    /// stiffness-proportional damping c (s) and its axial/lateral interaction
+    /// exponent e (dimensionless). `Some` exactly on loose rows (load-checked).
+    pub ultimate_slip_share: Option<f64>,
+    pub soil_damping: Option<f64>,
+    pub soil_interaction: Option<f64>,
     /// The minerals its deposit's grade scales (indices into its `minerals`; none for most).
     pub graded: Vec<usize>,
 }
@@ -110,6 +117,14 @@ struct RockDef {
     // Poisson's ratio is a load error, never a code constant (LAWS law 2).
     surface_modulus: String,
     surface_poisson: f64,
+    // Loose rows only (T08): required there, refused on a solid row — the
+    // `from_defs` kind check, never a default (LAWS law 2).
+    #[serde(default)]
+    ultimate_slip_share: Option<f64>,
+    #[serde(default)]
+    soil_damping: Option<f64>,
+    #[serde(default)]
+    soil_interaction: Option<f64>,
     #[serde(default)]
     graded: Vec<String>,
 }
@@ -244,6 +259,31 @@ impl RockTable {
                     r.surface_poisson
                 )));
             }
+            // A loose row's soil springs (T08): all three stated, positive and
+            // finite; a solid row states none (dead data is a load error).
+            let stated = |name: &str, v: Option<f64>| -> Result<f64, DataError> {
+                match v {
+                    Some(v) if v > 0.0 && v.is_finite() => Ok(v),
+                    Some(v) => Err(context(format!("{name} {v} must be positive"))),
+                    None => Err(context(format!("loose ground must state {name}"))),
+                }
+            };
+            let spring = match strength {
+                Strength::Loose { .. } => Some((
+                    stated("ultimate_slip_share", r.ultimate_slip_share)?,
+                    stated("soil_damping", r.soil_damping)?,
+                    stated("soil_interaction", r.soil_interaction)?,
+                )),
+                Strength::Solid { .. } => {
+                    if r.ultimate_slip_share.is_some()
+                        || r.soil_damping.is_some()
+                        || r.soil_interaction.is_some()
+                    {
+                        return Err(context("only loose ground states soil spring data".into()));
+                    }
+                    None
+                }
+            };
             let mut graded = Vec::with_capacity(r.graded.len());
             for name in &r.graded {
                 let k = (minerals.iter())
@@ -255,6 +295,9 @@ impl RockTable {
                 strength,
                 surface_modulus,
                 surface_poisson: r.surface_poisson,
+                ultimate_slip_share: spring.map(|s| s.0),
+                soil_damping: spring.map(|s| s.1),
+                soil_interaction: spring.map(|s| s.2),
                 graded,
                 breaks,
                 color: parse_color(&r.color).ok_or_else(|| context("bad colour".into()))?,
@@ -352,41 +395,5 @@ fn plain<T>(defs: Vec<T>) -> Vec<(T, String)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const MINERALS: &str =
-        r#"[(name: "quartz", formula: "SiO2", density: "2650 kg/m^3", hardness: "11.5 GPa")]"#;
-
-    fn rock(surface: &str) -> String {
-        format!(
-            r##"[(name: "test rock", color: "#888888", porosity: 0.01, strength: Some("100 MPa"), {surface} minerals: [("quartz", 1.0)])]"##
-        )
-    }
-
-    #[test]
-    fn surface_fields_are_required_and_checked() {
-        let good = rock(r#"surface_modulus: "40 GPa", surface_poisson: 0.27,"#);
-        let table = RockTable::parse(MINERALS, &good).expect("the row states its surface");
-        let parsed = &table.rocks[0];
-        assert!((parsed.surface_modulus - 40.0e9).abs() < 1.0);
-        assert!((parsed.surface_poisson - 0.27).abs() < 1e-12);
-        // Missing either field is a load error, never a default (LAWS law 2).
-        for row in [
-            rock(""),
-            rock(r#"surface_modulus: "40 GPa","#),
-            rock(r#"surface_poisson: 0.27,"#),
-        ] {
-            assert!(RockTable::parse(MINERALS, &row).is_err(), "{row}");
-        }
-        // Values outside the physical range are refused.
-        for bad in [
-            r#"surface_modulus: "0 Pa", surface_poisson: 0.27,"#,
-            r#"surface_modulus: "40 GPa", surface_poisson: 0.5,"#,
-            r#"surface_modulus: "40 GPa", surface_poisson: 0.0,"#,
-            r#"surface_modulus: "40 GPa", surface_poisson: -0.1,"#,
-        ] {
-            assert!(RockTable::parse(MINERALS, &rock(bad)).is_err(), "{bad}");
-        }
-    }
-}
+#[path = "rocks_tests.rs"]
+mod tests;
