@@ -49,12 +49,67 @@ impl Circuit {
     /// Adds a component of `kind` from `a` to `b`.
     ///
     /// # Panics
-    /// If a terminal is no node of the circuit, or both are the same.
+    /// If a terminal is no node of the circuit, or both are the same; or if `kind` states
+    /// a parameter the stepper divides by as zero (audit M3 — the catalogue refuses the
+    /// same zeros for its rows; this is the hand-built-struct path, named, not the LU's).
     pub fn add(&mut self, kind: Kind, a: Node, b: Node) -> ComponentId {
         assert!(
             a < self.nodes && b < self.nodes && a != b,
             "a component joins two nodes"
         );
+        let (pos, nonneg) = (
+            |x: &f64| x.is_finite() && *x > 0.0,
+            |x: &f64| x.is_finite() && *x >= 0.0,
+        );
+        match &kind {
+            Kind::Resistor(r) => assert!(
+                pos(r),
+                "a resistor needs resistance R > 0 Ω (got {r}); a short circuit is a \
+                 switch's contact, not a 0 Ω resistor"
+            ),
+            Kind::Inductor(l) => assert!(
+                pos(l),
+                "an inductor needs inductance L > 0 H (got {l}); the stepper stamps h/(a0·L)"
+            ),
+            Kind::Diode(d) => assert!(
+                pos(&d.saturation) && pos(&d.emission) && nonneg(&d.series),
+                "a diode needs saturation I_s > 0 A, emission n > 0 and series R_s >= 0 Ω \
+                 (got I_s {}, n {}, R_s {}); R_s = 0 is a lawful ideal junction",
+                d.saturation,
+                d.emission,
+                d.series
+            ),
+            Kind::Solar(m) => assert!(
+                pos(&m.series) && pos(&m.parallel) && pos(&m.cells) && pos(&m.ideality),
+                "a solar module needs series resistance R_s > 0 Ω, parallel resistance \
+                 R_p > 0 Ω, cells > 0 and ideality a > 0 (got R_s {} Ω, R_p {} Ω)",
+                m.series,
+                m.parallel
+            ),
+            Kind::Electrolyzer(cell) => assert!(
+                pos(&cell.ohmic) && pos(&cell.cells),
+                "an electrolyser needs ohmic resistance > 0 Ω and cells > 0 (got {} Ω)",
+                cell.ohmic
+            ),
+            Kind::Battery(b) => assert!(
+                pos(&b.capacity) && b.available > 0.0 && b.available <= 1.0 && nonneg(&b.rate),
+                "a battery needs capacity Q > 0 C, available share in (0, 1] and rate \
+                 k >= 0 1/s (got Q {}, share {}, k {})",
+                b.capacity,
+                b.available,
+                b.rate
+            ),
+            Kind::Machine(m) => assert!(
+                pos(&m.constant)
+                    && nonneg(&m.resistance)
+                    && nonneg(&m.inductance)
+                    && nonneg(&m.inertia)
+                    && nonneg(&m.friction),
+                "a machine needs constant k > 0, resistance/inductance/inertia/friction \
+                 >= 0 (inertia and friction both 0 is lawful only on a drivetrain shaft)"
+            ),
+            _ => {}
+        }
         let mut state = State {
             closed: true,
             temperature: 293.15,

@@ -11,6 +11,14 @@ use std::sync::Arc;
 /// Boltzmann's constant over the elementary charge (V/K): the thermal voltage per kelvin.
 pub const K_OVER_Q: f64 = 8.617_333_262e-5;
 
+/// The temperature (K) entering the exponential laws. At or below 0 K the thermal voltage
+/// is 0 and the laws' slopes are 0·inf = NaN (audit M3), so temperatures under 1 K are
+/// held at 1 K: a numerical floor far outside any operating range, where the laws stay
+/// finite and positive-sloped instead of undefined.
+fn kelvin(t: f64) -> f64 {
+    t.max(1.0)
+}
+
 /// A junction diode (Shockley's law with series resistance), or an LED.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Diode {
@@ -28,7 +36,7 @@ impl Diode {
     /// The junction's current (A) and its slope (S) at junction voltage `v` and temperature
     /// `t` (K).
     pub fn junction(&self, v: f64, t: f64) -> (f64, f64) {
-        let nvt = self.emission * K_OVER_Q * t;
+        let nvt = self.emission * K_OVER_Q * kelvin(t);
         let e = det::exp(v / nvt);
         (self.saturation * (e - 1.0), self.saturation * e / nvt)
     }
@@ -37,7 +45,7 @@ impl Diode {
     /// step up of more than 2·n·V_T is taken on the logarithm instead, so the exponential
     /// cannot overflow and Newton converges from any start.
     pub fn limit(&self, new: f64, old: f64, t: f64) -> f64 {
-        let nvt = self.emission * K_OVER_Q * t;
+        let nvt = self.emission * K_OVER_Q * kelvin(t);
         let critical = nvt * det::ln(nvt / (std::f64::consts::SQRT_2 * self.saturation));
         if new > critical && (new - old).abs() > 2.0 * nvt {
             if old > 0.0 {
@@ -123,21 +131,31 @@ pub const STC: (f64, f64) = (1000.0, 298.15);
 impl SolarModule {
     /// I_pv (A) and I₀ (A) at irradiance `g` (W/m²) and cell temperature `t` (K)
     /// (Villalva's eqs. 4 and 7; I_pv,n ≈ I_sc,n·(R_p + R_s)/R_p).
+    ///
+    /// The linear temperature fits are clamped where they leave their valid range, so
+    /// extreme temperatures cannot flip I₀'s sign (audit M3): the photocurrent and
+    /// short-circuit brackets are held at ≥ 0 A, V_oc(T) is held at ≥ one thermal
+    /// voltage (the KC200GT's fit crosses zero near 566 K; beyond it the module
+    /// degrades toward a low-voltage device instead of a negative-slope diode), and
+    /// the exponent V_oc/(a·N_s·V_T) is held at ≤ 50 (near 0 K the thermal voltage
+    /// vanishes, the exponent explodes, and I₀ would underflow to 0 and the law to
+    /// 0·inf = NaN). Inside the valid range none of the clamps engage and the values
+    /// are Villalva's exactly.
     pub fn sources(&self, g: f64, t: f64) -> (f64, f64) {
         let dt = t - STC.1;
         let ipv_n = self.short_circuit * (self.parallel + self.series) / self.parallel;
-        let ipv = (ipv_n + self.current_coefficient * dt) * g / STC.0;
-        let vt = self.cells * K_OVER_Q * t;
-        let i0 = (self.short_circuit + self.current_coefficient * dt)
-            / (det::exp(
-                (self.open_circuit + self.voltage_coefficient * dt) / (self.ideality * vt),
-            ) - 1.0);
+        let ipv = (ipv_n + self.current_coefficient * dt).max(0.0) * g / STC.0;
+        let avt = self.thermal_voltage(t);
+        let isc = (self.short_circuit + self.current_coefficient * dt).max(0.0);
+        let voc = (self.open_circuit + self.voltage_coefficient * dt).max(avt);
+        let x = (voc / avt).min(50.0);
+        let i0 = isc / (det::exp(x) - 1.0);
         (ipv, i0)
     }
 
     /// The diode's a·N_s·V_T at temperature `t` (V).
     pub fn thermal_voltage(&self, t: f64) -> f64 {
-        self.ideality * self.cells * K_OVER_Q * t
+        self.ideality * self.cells * K_OVER_Q * kelvin(t)
     }
 }
 

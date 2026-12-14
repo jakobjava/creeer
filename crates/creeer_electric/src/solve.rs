@@ -237,14 +237,19 @@ impl IslandSolver {
                 break;
             }
         }
+        if outcome.converged {
+            self.steps += 1;
+            self.h = h;
+        } else {
+            // Hold state (M2): discard the iterate; step books nothing here.
+            self.x.clone_from(&start);
+        }
         self.moved = self
             .x
             .iter()
             .zip(&start)
             .map(|(a, b)| (a - b).abs())
             .fold(0.0, f64::max);
-        self.steps += 1;
-        self.h = h;
         outcome
     }
 
@@ -319,42 +324,54 @@ impl IslandSolver {
         }
     }
 
-    /// Newton's junction voltages limited (`Diode::limit`): each nonlinear device's internal
-    /// node moved so its junction steps no further than the limit allows. Whether any was.
+    /// Newton's junction voltages limited (`Diode::limit`): each junction moved so its
+    /// voltage steps no further than allowed. Whether any was (series-less: terminals, M1).
     fn limit(&self, all: &[Component], y: &mut [f64]) -> bool {
         let mut limited = false;
         for &j in &self.dynamic_list {
             let (c, place) = (&all[self.components[j]], self.places[j]);
-            if !matches!(c.kind, Kind::Diode(d) if d.series > 0.0)
-                && !matches!(c.kind, Kind::Solar(_) | Kind::Electrolyzer(_))
-            {
-                continue;
-            }
             let below = |x: &[f64]| place.b.map_or(0.0, |i| x[i]);
-            let (new, old) = (
-                y[place.extra] - below(y),
-                self.x[place.extra] - below(&self.x),
-            );
             let t = c.state.temperature;
-            let held = match &c.kind {
-                Kind::Diode(d) => d.limit(new, old, t),
-                Kind::Solar(m) => {
-                    let (_, i0) = m.sources(c.state.extra[0], t);
-                    let diode = crate::devices::Diode {
-                        saturation: i0,
-                        emission: m.ideality * m.cells,
-                        series: 0.0,
-                        light: 0.0,
-                    };
-                    diode.limit(new, old, t)
+            let (new, held, terminal) = match &c.kind {
+                Kind::Diode(d) if d.series <= 0.0 => {
+                    let across = |x: &[f64]| mna::across(x, place.a, place.b);
+                    let (new, old) = (across(y), across(&self.x));
+                    (new, d.limit(new, old, t), true)
                 }
-                Kind::Electrolyzer(cell) => cell.limit(new, old, c.state.extra[0], t),
+                Kind::Diode(_) | Kind::Solar(_) | Kind::Electrolyzer(_) => {
+                    let junc = |x: &[f64]| x[place.extra] - below(x);
+                    let (new, old) = (junc(y), junc(&self.x));
+                    let held = match &c.kind {
+                        Kind::Diode(d) => d.limit(new, old, t),
+                        Kind::Solar(m) => {
+                            let (_, i0) = m.sources(c.state.extra[0], t);
+                            let diode = crate::devices::Diode {
+                                saturation: i0,
+                                emission: m.ideality * m.cells,
+                                series: 0.0,
+                                light: 0.0,
+                            };
+                            diode.limit(new, old, t)
+                        }
+                        Kind::Electrolyzer(cell) => cell.limit(new, old, c.state.extra[0], t),
+                        _ => continue,
+                    };
+                    (new, held, false)
+                }
                 _ => continue,
             };
             #[allow(clippy::float_cmp)] // whether it was moved at all
             let moved = held != new;
             limited |= moved;
-            y[place.extra] = below(y) + held;
+            if terminal {
+                if let Some(a) = place.a {
+                    y[a] = below(y) + held;
+                } else if let Some(b) = place.b {
+                    y[b] = -held; // anode on ground (0 V)
+                }
+            } else {
+                y[place.extra] = below(y) + held;
+            }
         }
         limited
     }
