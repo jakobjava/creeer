@@ -393,3 +393,7 @@ impl Voice {
 #[cfg(test)]
 #[path = "voice_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "voice_minors_tests.rs"]
+mod minors_tests;

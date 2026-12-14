@@ -95,6 +95,21 @@ mod tests {
         assert_eq!(soft_clip(f32::NEG_INFINITY), 0.0);
     }
 
+    /// m16: the look-ahead attack closed only 99.75% of the gain gap, so a 100 FS peak
+    /// reached ≈0.9985 instead of holding the 0.9 knee.
+    #[test]
+    fn limiter_holds_knee_on_huge_peak() {
+        let mut l = Limiter::new(48_000.0);
+        let mut most = 0.0f32;
+        for k in 0..48_000 {
+            let x = if k == 24_000 { 100.0 } else { 0.0 };
+            let y = l.run([x, 0.0]);
+            most = most.max(y[0].abs()).max(y[1].abs());
+        }
+        eprintln!("100 FS impulse through the limiter: peak {most:.4}");
+        assert!(most <= 0.95, "peak {most} overshoots the knee");
+    }
+
     #[test]
     fn nothing_comes_out_at_full_scale_whatever_goes_in() {
         let mut l = Limiter::new(48_000.0);

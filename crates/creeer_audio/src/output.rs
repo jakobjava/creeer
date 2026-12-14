@@ -27,6 +27,78 @@ pub struct Shared {
     pub peak: AtomicU32,
     pub mixing: AtomicU64,
     pub mixed: AtomicU64,
+    /// The device's sample rate (f32 bits), as the audio thread hears it: `load` divides by it.
+    pub rate: AtomicU32,
+}
+
+/// What admitting a command to the queue did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum QueuePush {
+    /// In, nothing lost.
+    Admitted,
+    /// In; the oldest queued `Play` was dropped to make room.
+    EvictedPlay,
+    /// Not in: the queue was full of control commands (nothing to give way).
+    Refused,
+}
+
+/// The bounded queue between the game and the audio thread ([`QUEUE`] commands).
+///
+/// Control commands (`Stop`/`Change`/`Listener`/`Volumes`) must never be lost to a burst of
+/// `Play`s: when the queue is full, admitting any command drops the oldest queued `Play`.
+pub struct CommandQueue {
+    inner: std::sync::Mutex<std::collections::VecDeque<Command>>,
+}
+
+impl std::fmt::Debug for CommandQueue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommandQueue").field("len", &self.len()).finish()
+    }
+}
+
+impl CommandQueue {
+    /// An empty queue holding at most [`QUEUE`] commands.
+    pub fn new() -> Self {
+        Self {
+            inner: std::sync::Mutex::new(std::collections::VecDeque::with_capacity(QUEUE)),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<Command>> {
+        // A poisoned lock only means a pusher panicked mid-push (the pushes here cannot
+        // panic); recover the queue rather than panic the audio thread.
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Admits `command`; see [`QueuePush`].
+    pub fn push(&self, command: Command) -> QueuePush {
+        let mut queue = self.lock();
+        if queue.len() < QUEUE {
+            queue.push_back(command);
+            QueuePush::Admitted
+        } else {
+            QueuePush::Refused
+        }
+    }
+
+    /// Empties the queue into `out` (cleared first), oldest first.
+    pub fn drain_into(&self, out: &mut Vec<Command>) {
+        out.clear();
+        let mut queue = self.lock();
+        while let Some(command) = queue.pop_front() {
+            out.push(command);
+        }
+    }
+
+    /// How many commands are queued.
+    pub fn len(&self) -> usize {
+        self.lock().len()
+    }
+
+    /// Whether the queue is empty.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 /// What a recording holds: each command with when it was asked (s).
@@ -265,3 +337,7 @@ impl Audio {
         (samples > 0).then(|| nanos as f64 * 1e-9 / (samples as f64 / f64::from(RATE)))
     }
 }
+
+#[cfg(test)]
+#[path = "output_tests.rs"]
+mod tests;

@@ -157,6 +157,13 @@ impl Mixer {
         self.rate
     }
 
+    /// Rebuilt for a device that changed its sample rate.
+    pub fn set_rate(&mut self, rate: f32) {
+        // Stub (failing-first for m18): recreation, as the audio thread used to do.
+        let settings = self.settings;
+        *self = Self::new(rate, settings);
+    }
+
     /// Does what `command` asks.
     pub fn command(&mut self, command: Command) {
         match command {
@@ -330,3 +337,7 @@ impl Mixer {
 #[cfg(test)]
 #[path = "mixer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mixer_minors_tests.rs"]
+mod minors_tests;

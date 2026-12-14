@@ -9,14 +9,14 @@ use crate::modes::Modes;
 use crate::voice::{Click, Excite, Voice, VoiceSpec};
 use creeer_math::glam::DQuat;
 
-const RATE: f32 = 48_000.0;
+pub(super) const RATE: f32 = 48_000.0;
 
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     Library::base().settings()
 }
 
 /// A loud blow of 24 modes (as many as a sound keeps) `metres` ahead.
-fn blow(metres: f64, pa: f32, seed: u64) -> VoiceSpec {
+pub(super) fn blow(metres: f64, pa: f32, seed: u64) -> VoiceSpec {
     let mut modes = Modes::default();
     for k in 0..24 {
         modes.push(
@@ -44,7 +44,7 @@ fn blow(metres: f64, pa: f32, seed: u64) -> VoiceSpec {
 
 /// The crate-rub of the audit's M3: a 20 kg crate sliding at 1.5 m/s, its friction force
 /// settling at about 14.7 N while its sound's peak is a tenth of a pascal or so.
-fn crate_rub(lib: &Library, key: u64) -> VoiceSpec {
+pub(super) fn crate_rub(lib: &Library, key: u64) -> VoiceSpec {
     let matter = lib.matter("spruce_green").unwrap();
     let at = DVec3::new(0.0, 0.0, 1.0);
     let body = Body::boxed(
