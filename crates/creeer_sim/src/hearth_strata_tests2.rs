@@ -67,7 +67,7 @@ fn a_probe_lump_reads_its_own_layers_gas() {
         let probe_start = h.lumps[N_LUMPS].lump.char_kg();
         let mut probe_peak = h.lumps[N_LUMPS].lump.temperature_k();
         let mut peak_bed = h.bed_temperature_k();
-        let (mut o2_inlet, mut co_top) = (0.0, 0.0);
+        let (mut o2_inlet, mut co_top, mut o2_top_peak) = (0.0, 0.0, 0.0);
         let i_o2 = h.sys.index("O2").expect("o2");
         let i_co = h.sys.index("CO").expect("co");
         for _ in 0..steps_for(DURATION_S, DT) {
@@ -77,16 +77,11 @@ fn a_probe_lump_reads_its_own_layers_gas() {
                 peak_bed = out.bed_temperature_k;
                 o2_inlet = h.gas_at(0.05).mole_fraction(&h.sys, i_o2);
                 co_top = h.gas_at(0.95).mole_fraction(&h.sys, i_co);
+                o2_top_peak = h.gas_at(0.95).mole_fraction(&h.sys, i_o2);
             }
         }
         let burnt = probe_start - h.lumps[N_LUMPS].lump.char_kg();
-        (
-            burnt,
-            probe_peak,
-            o2_inlet,
-            co_top,
-            h.gas_at(0.95).mole_fraction(&h.sys, i_o2),
-        )
+        (burnt, probe_peak, o2_inlet, co_top, o2_top_peak)
     };
     let (burnt_top, peak_top, _, co_top, o2_top) = run(0.95);
     let (burnt_inlet, peak_inlet, o2_inlet, _, _) = run(0.05);
@@ -95,7 +90,10 @@ fn a_probe_lump_reads_its_own_layers_gas() {
         peak_top, peak_inlet
     );
     assert!(co_top >= 0.10, "top gas CO {co_top:.4} at peak bed");
-    assert!(o2_top < 0.02, "top gas O2 {o2_top:.4} at peak bed");
+    assert!(
+        o2_top < 0.02,
+        "top gas O2 {o2_top:.4} at peak bed (captured at peak)"
+    );
     assert!(o2_inlet > 0.03, "inlet gas still bears O2 ({o2_inlet:.4})");
     // Heat + carbon: the inlet probe heats far above its start on its
     // own oxidation heat; the top probe never heats above its start
@@ -117,12 +115,30 @@ fn a_probe_lump_reads_its_own_layers_gas() {
 
 #[test]
 fn strata_step_meets_the_perf_budget() {
-    // Worst server tick budget 5 ms; the strata step for the reference
-    // rig (N=4, 20 lumps) must measure <= 0.5 ms at 10 Hz (sites
-    // measured 0.081 ms for 4 sites on the 1-layer parcel).
-    let (_, _, _, us) = run_layered(300.0, DT, 60.0, N_LUMPS, 4);
-    println!("strata step N=4 mean {us:.1} us/step");
-    assert!(us <= 500.0, "strata step {us:.1} us over the 0.5 ms budget");
+    // Worst server tick budget 5 ms (Law 11: worst case, not mean);
+    // every step of the reference rig (N=4, 20 lumps, 300 L/min) is
+    // timed individually and the maximum must stay <= 0.5 ms at
+    // 10 Hz (sites measured 0.081 ms for 4 sites on the 1-layer
+    // parcel). Mean printed alongside for the record.
+    let mut h = layered(N_LUMPS, 4);
+    let q = flow_m3_s(300.0);
+    let (mut max_us, mut total_us) = (0.0f64, 0.0f64);
+    let steps = 600usize;
+    for _ in 0..steps {
+        let t0 = Instant::now();
+        h.step(DT, q);
+        let us = t0.elapsed().as_secs_f64() * 1e6;
+        total_us += us;
+        if us > max_us {
+            max_us = us;
+        }
+    }
+    let mean_us = total_us / steps as f64;
+    println!("strata step N=4: mean {mean_us:.1} us, max {max_us:.1} us over {steps} steps");
+    assert!(
+        max_us <= 500.0,
+        "worst strata step {max_us:.1} us over the 0.5 ms budget"
+    );
 }
 
 #[test]
@@ -178,5 +194,72 @@ fn layer_count_converges_toward_plug_flow() {
     assert!(
         d48 < d24,
         "diminishing increments: |4->8| {d48:.4} < |2->4| {d24:.4}"
+    );
+}
+
+#[test]
+fn pub_vec_growth_and_shrink_step_without_panic() {
+    // `layers` and `lumps` are pub (shipped API); a caller pushing a
+    // valid lump or layer after construction must not panic the next
+    // step (round-1 review: private parallel vecs assumed fixed
+    // lengths). Each arm steps a few times at the hot-band flow.
+    let q = flow_m3_s(300.0);
+
+    // Arm 1: push a valid extra lump (N=4).
+    let material = mat("charcoal_wood");
+    let heat = SolidHeat {
+        surface_k: crate::hearth_tests::BED_T0_K,
+        core_k: crate::hearth_tests::BED_T0_K,
+        moisture_dry: 0.0,
+        charred: 1.0,
+    };
+    let radius = equiv_radius(0.05, material.density);
+    let mut h = layered(N_LUMPS, 4);
+    h.lumps.push(HearthLump {
+        lump: FuelLump::new(0.05, &heat, &material, radius),
+        radiation_area_m2: 0.0,
+        velocity_scale: 1.0,
+        radius_m: radius,
+    });
+    for _ in 0..5 {
+        h.step(DT, q);
+    }
+    assert!(
+        h.bed_temperature_k().is_finite(),
+        "lump-push arm steps finitely"
+    );
+
+    // Arm 2: push a layer (a clone of layer 0).
+    let mut h = layered(N_LUMPS, 4);
+    let l0 = h.layers[0].clone();
+    h.layers.push(l0);
+    for _ in 0..5 {
+        h.step(DT, q);
+    }
+    assert!(
+        h.bed_temperature_k().is_finite(),
+        "layer-push arm steps finitely"
+    );
+
+    // Arm 3: remove a layer (4 -> 3).
+    let mut h = layered(N_LUMPS, 4);
+    h.layers.pop();
+    for _ in 0..5 {
+        h.step(DT, q);
+    }
+    assert!(
+        h.bed_temperature_k().is_finite(),
+        "layer-pop arm steps finitely"
+    );
+
+    // Arm 4: remove a lump.
+    let mut h = layered(N_LUMPS, 4);
+    h.lumps.pop();
+    for _ in 0..5 {
+        h.step(DT, q);
+    }
+    assert!(
+        h.bed_temperature_k().is_finite(),
+        "lump-pop arm steps finitely"
     );
 }

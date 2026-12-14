@@ -211,10 +211,7 @@ fn run_arm(uncovered: f64, temp_k: f64, duration_s: f64) -> Outcome {
     let (mut air_e, mut exh_e, mut rad_e, mut wall_e, mut corr_e) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for _ in 0..steps {
         let out = reg.step(dt);
-        // Burned to gas: direct oxidation plus Boudouard gasification
-        // (step 3b's channel; on the leaky arms at these temperatures
-        // the gasification share dominates — see ADR-0065 step-3b).
-        burned += (out[0].hearth.oxidised_carbon_mol + out[0].hearth.gasified_carbon_mol) * m_c;
+        burned += out[0].hearth.oxidised_carbon_mol * m_c;
         peak = peak.max(out[0].hearth.bed_temperature_k);
         exhaust_c += out[0].hearth.exhaust_carbon_mol;
         air_e += out[0].hearth.air_enthalpy_j;

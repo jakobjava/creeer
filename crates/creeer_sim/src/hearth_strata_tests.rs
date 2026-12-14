@@ -216,23 +216,13 @@ fn ledgers_close_summed_over_layers() {
 #[test]
 fn degenerate_one_layer_reproduces_the_shipped_sweep() {
     // The shipped peaks (ADR-0065 step-3 table): 677 C at 0 L/min,
-    // 1135 C at 300, 677 C at 900. At 0 (no through-flow: the
-    // Boudouard channel is shut) and 900 (quench-cold: its extent is
-    // zero) the 1-layer strata reproduce them exactly (same
-    // arithmetic order by construction, tolerance 2 K for FP
-    // reassociation). At 300 the channel opens briefly near peak
-    // depletion (parcel O2 below the subset's CO-forming extent),
-    // moving the peak +43 K (measured 1178 C) — its CO burns in the
-    // parcel and reheats the bed through the bath link. That is a
-    // physics addition, not discretisation error; the tolerance
-    // there is 50 K, with the measured-and-rejected alternatives in
-    // the ADR (inlet-netting kills stratification; subset-with-O2
-    // shifts +109 K).
-    for (flow, shipped_c, tol_k) in [
-        (0.0, 677.0, 2.0),
-        (300.0, 1135.0, 50.0),
-        (900.0, 677.0, 2.0),
-    ] {
+    // 1135 C at 300, 677 C at 900. Contract (FIX FIRST round 1): the
+    // production-default 1-layer parcel is the shipped parcel —
+    // the Boudouard channel (and polish) gate off at one layer, so
+    // every arm reproduces the shipped peak within 2 K (FP
+    // reassociation only). The round-0 code ran the channel by
+    // default: 300 L/min read 1178 C (+43 K, red on this band).
+    for (flow, shipped_c, tol_k) in [(0.0, 677.0, 2.0), (300.0, 1135.0, 2.0), (900.0, 677.0, 2.0)] {
         let (_, _, peak_bed, _) = run_layered(flow, DT, DURATION_S, N_LUMPS, 1);
         let measured_c = peak_bed - 273.15;
         println!(
@@ -244,6 +234,18 @@ fn degenerate_one_layer_reproduces_the_shipped_sweep() {
             "{flow} L/min peak {measured_c:.1} C vs shipped {shipped_c} C (tol {tol_k} K)"
         );
     }
+    // The channel itself is off by default: summed over the 1-layer
+    // 300 L/min run it books exactly zero gasified carbon.
+    let mut h = layered(N_LUMPS, 1);
+    let q = flow_m3_s(300.0);
+    let mut gasified = 0.0;
+    for _ in 0..steps_for(DURATION_S, DT) {
+        gasified += h.step(DT, q).gasified_carbon_mol;
+    }
+    assert_eq!(
+        gasified, 0.0,
+        "1-layer default books gasified carbon ({gasified} mol)"
+    );
 }
 
 #[test]
