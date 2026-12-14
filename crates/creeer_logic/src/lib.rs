@@ -26,3 +26,6 @@ mod script_tests;
 
 #[cfg(test)]
 mod audit_tests;
+
+#[cfg(test)]
+mod audit2_tests;
