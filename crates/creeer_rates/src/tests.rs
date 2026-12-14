@@ -203,3 +203,73 @@ fn a_year_of_a_factory_closes_its_books() {
     assert!(close(1e6 - amount(&n, ore), total, 1e-12), "{events:?}");
     assert!(n.segments() < 20, "{} segments", n.segments());
 }
+
+// Boundary guards (audit m9): a non-finite rate or amount is a programming error
+// refused at construction or at `advance` entry, never a hang in the matrix
+// exponential's scaling loop and never a silent NaN in the books.
+
+/// An infinite rate on a two-state network is refused at construction. The body
+/// stops at construction on purpose: pre-fix the inf rate is accepted and
+/// `advance` would hang for ever in the exponential's scaling loop, so the
+/// refusal must be observable without ever advancing.
+#[test]
+#[should_panic(expected = "finite")]
+fn infinite_rate_is_refused() {
+    let mut n = Network::new(0.0);
+    let a = n.add_stock(Stock::new("a", 1.0, 0.0, 10.0));
+    let b = n.add_stock(Stock::unbounded("b"));
+    let _process = Process::constant("bad", &[(a, f64::INFINITY), (b, f64::INFINITY)]);
+}
+
+/// A NaN rate built through the public fields, past the constructors, is refused
+/// before it can poison a stock amount or its books. (NaN, not infinity: pre-fix
+/// this terminates with NaN amounts, so the red test fails fast instead of
+/// hanging; infinity is covered at construction in `infinite_rate_is_refused`.)
+#[test]
+#[should_panic(expected = "finite")]
+fn nan_rate_does_not_poison_books() {
+    let mut n = Network::new(0.0);
+    let a = n.add_stock(Stock::new("a", 1.0, 0.0, 10.0));
+    let b = n.add_stock(Stock::unbounded("b"));
+    n.add_process(Process {
+        name: "bad".into(),
+        flows: vec![
+            Flow {
+                stock: a,
+                rate: f64::NAN,
+                slope: Vec::new(),
+            },
+            Flow {
+                stock: b,
+                rate: f64::NAN,
+                slope: Vec::new(),
+            },
+        ],
+        trust: Vec::new(),
+    });
+    n.advance(1.0);
+}
+
+#[test]
+#[should_panic(expected = "finite")]
+fn nan_flow_rate_is_refused() {
+    let _flow = Flow::constant(StockId(0), f64::NAN);
+}
+
+#[test]
+#[should_panic(expected = "finite")]
+fn a_nan_stock_amount_is_refused() {
+    let _stock = Stock::new("x", f64::NAN, 0.0, 10.0);
+}
+
+#[test]
+#[should_panic(expected = "low")]
+fn a_stock_with_low_above_high_is_refused() {
+    let _stock = Stock::new("x", 5.0, 10.0, 0.0);
+}
+
+#[test]
+#[should_panic(expected = "outside")]
+fn a_stock_amount_outside_its_bounds_is_refused() {
+    let _stock = Stock::new("x", 11.0, 0.0, 10.0);
+}

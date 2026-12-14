@@ -196,6 +196,18 @@ mod tests {
             e.a[0]
         );
     }
+
+    /// Non-finite entries are refused, never propagated (a NaN norm slips past
+    /// the scaling loop's `> 0.5` test; infinity would halve for ever). NaN
+    /// only here: an infinite-entry matrix pre-fix never returns, so its
+    /// refusal is covered at the rates boundary instead (audit m9).
+    #[test]
+    #[should_panic(expected = "finite")]
+    fn a_non_finite_matrix_is_refused() {
+        let mut m = Dense::zeros(2);
+        *m.at(0, 0) = f64::NAN;
+        let _e = m.exp(1.0);
+    }
 }
 
 #[cfg(test)]

@@ -78,6 +78,30 @@ fn an_exchange_between_rates_loses_nothing() {
     assert!(slow.due(4) && !slow.due(5) && (slow.step(1.0 / 60.0) - 0.05).abs() < 1e-15);
 }
 
+/// A literal `Schedule { every: 0, .. }` (past the validating constructor) must
+/// never panic on modulo by zero: `due` treats it as every tick (audit m10).
+#[test]
+fn a_zero_every_schedule_is_due_every_tick() {
+    let zero = Schedule { every: 0, phase: 0 };
+    assert!(zero.due(0) && zero.due(1) && zero.due(41));
+}
+
+/// A NaN or infinite add to a compensated sum is a programming error refused at
+/// the add, never a silent poison of every total built on it (audit m9).
+#[test]
+#[should_panic(expected = "finite")]
+fn a_nan_add_is_refused() {
+    let mut sum = Sum::default();
+    sum.add(f64::NAN);
+}
+
+#[test]
+#[should_panic(expected = "finite")]
+fn an_infinite_add_is_refused() {
+    let mut sum = Sum::default();
+    sum.add(f64::INFINITY);
+}
+
 #[test]
 fn an_island_sleeps_when_still_and_wakes_when_disturbed() {
     let mut sleep = Sleep::default();
