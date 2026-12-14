@@ -88,6 +88,9 @@ impl Hearth {
             index < self.lumps.len() && fraction.is_finite() && (0.0..=1.0).contains(&fraction),
             "a lump path fraction lies in [0, 1]"
         );
+        // Round-2: reconcile here too, so a lump pushed since the
+        // last step can be stated before any step runs.
+        self.reconcile_parallel_vecs();
         self.lump_fractions[index] = fraction;
     }
 

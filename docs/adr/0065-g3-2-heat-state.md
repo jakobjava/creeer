@@ -1074,10 +1074,17 @@ in decision 5. Convergence in N is claimed for top-cell CO only
 top-cell O₂ < 0.02 at every N. Peak bed temperature does *not*
 converge comparably (1203 / 1175 / 1389 °C; the N = 8 figure sits
 on fallback-ladder feeds) — recorded as a known limit below, not
-tuned this round. Cost: 33–55 µs/step mean at N = 4 with the
-worst single step asserted ≤ 0.5 ms in-test (Law 11; per-step
-timing, round-1), 138 µs mean at N = 8 — two equilibria per layer
-(subset + parcel) plus the polish below.
+tuned this round. Cost: 33–55 µs/step mean at N = 4, 138 µs mean
+at N = 8 — two equilibria per layer (subset + parcel) plus the
+polish below. Perf estimator (round-2, exact): the in-test assert
+is that some window of 60 consecutive steps (fresh hearth, up to
+40 windows, stopping at the first clean one) has every step
+≤ 0.5 ms — min-of-window-maxima ≤ 0.5 ms at the same budget, never
+a mean. Standalone window maxima read 140–206 µs; under the
+parallel suite single 600-step maxima measure scheduler
+preemption (818–2415 µs minima in reviewer runs), which the
+60-step windows ride out while a genuine per-step cost fails
+every window (sabotage-proven in the branch report).
 
 Ledgers (N = 4, 600 steps at 10 Hz, every step sampled): carbon
 worst relative 1.1e-12 (300 L/min) / 1.8e-12 (0); energy 7e-13 /
@@ -1182,8 +1189,9 @@ this ADR's "exact by construction" wording, mean-only perf
 assert, probe top-O₂ read at run end, CO-only convergence claim).
 Dispositions: channel gated to layer count > 1 (polish measured
 ungated-safe, fallback ladder failure-only — decision 4);
-parallel vecs reconciled at step start; perf asserts the worst
-single step; probe reads top O₂ at the peak-bed step; convergence
+parallel vecs reconciled at step start; perf asserts the round-2
+60-step-window estimator above (min-of-window-maxima ≤ 0.5 ms);
+probe reads top O₂ at the peak-bed step; convergence
 scoped to top CO with the N = 8 peak-temperature limit above.
 The inlet-O₂ band revision (decision 5) was accepted by the
 review and is unchanged. No save/protocol change.

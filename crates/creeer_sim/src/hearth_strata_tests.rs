@@ -218,7 +218,8 @@ fn degenerate_one_layer_reproduces_the_shipped_sweep() {
     // The shipped peaks (ADR-0065 step-3 table): 677 C at 0 L/min,
     // 1135 C at 300, 677 C at 900. Contract (FIX FIRST round 1): the
     // production-default 1-layer parcel is the shipped parcel —
-    // the Boudouard channel (and polish) gate off at one layer, so
+    // the Boudouard channel gates off at one layer (the polish
+    // stays on: measured, it moves no peak past the band), so
     // every arm reproduces the shipped peak within 2 K (FP
     // reassociation only). The round-0 code ran the channel by
     // default: 300 L/min read 1178 C (+43 K, red on this band).

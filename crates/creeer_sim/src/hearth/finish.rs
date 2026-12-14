@@ -33,9 +33,11 @@ impl Hearth {
     ) -> HearthOutput {
         let p = self.cfg.pressure_pa;
         let n_layers = fronts.len();
-        // Round-1 contract: the Boudouard exchange (and, measured
-        // below, the polish) is opt-in to stratified configs only.
-        // At one layer the finish is the shipped parcel step.
+        // Round-1 contract: the Boudouard exchange is opt-in to
+        // stratified configs only. The polish below is NOT gated:
+        // measured, it moves no 1-layer peak past the 2 K band
+        // (ADR-0065 decision 4). At one layer the finish otherwise
+        // runs the shipped parcel step.
         let stratified = n_layers > 1;
         let mut wall_total = 0.0;
         for (li, front) in fronts.into_iter().enumerate() {
