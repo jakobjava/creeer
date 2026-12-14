@@ -18,6 +18,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 const STRIDE: u32 = 100;
 /// The budget of a script's first run (its definitions), in ticks' budgets.
 const START: u64 = 100;
+/// The largest instruction budget a save may claim (a hundred times the default): a saved
+/// limit above this is refused at load (`save.rs`), so a corrupt save cannot make its budget
+/// effectively unlimited through the saturating start budget below.
+pub(crate) const MAX_INSTRUCTIONS: u64 = 1_000_000;
+/// The largest pin count a save may claim, per side: passing that many inputs to a script
+/// must stay a bounded loop, never a RAM-eating one.
+pub(crate) const MAX_PINS: usize = 1024;
+/// The largest memory limit a save may claim, in bytes. Zero is refused outright: mlua reads
+/// it as "no limit", and an unlimited script is exactly what the budget exists to prevent.
+pub(crate) const MAX_MEMORY: usize = 16 * 1024 * 1024;
 
 /// What a script may use each tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,7 +178,14 @@ impl Script {
             },
         )?;
         self.lua.set_memory_limit(self.limits.memory)?;
-        self.charge(self.limits.instructions.saturating_mul(START));
+        // The start budget is capped as well as the tick budget: an uncapped saturating
+        // multiply would turn a huge limit into "runs forever at load".
+        self.charge(
+            self.limits
+                .instructions
+                .min(MAX_INSTRUCTIONS)
+                .saturating_mul(START),
+        );
         self.lua
             .load(self.source.as_str())
             .set_name("=controller")

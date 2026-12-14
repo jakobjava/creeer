@@ -4,7 +4,8 @@
 
 use crate::block::{Compare, Kind, Pid, State};
 use crate::network::{Block, BlockId, Network};
-use crate::script::{Limits, Script};
+use crate::persist;
+use crate::script::{Limits, Script, MAX_INSTRUCTIONS, MAX_MEMORY, MAX_PINS};
 use crate::signal::Signal;
 use creeer_math::codec::{DecodeError, Reader, Writer};
 
@@ -103,13 +104,22 @@ fn read_kind(r: &mut Reader<'_>) -> Result<Kind, DecodeError> {
         20 => Kind::Min,
         21 => Kind::Max,
         22 => Kind::Select,
-        23 => Kind::Pid(Pid {
-            kp: r.f64()?,
-            ki: r.f64()?,
-            kd: r.f64()?,
-            min: r.f64()?,
-            max: r.f64()?,
-        }),
+        23 => {
+            // Finite gains and an ordered range: `Pid::step` clamps into [min, max], and no
+            // writer that could emit a NaN, an infinity or min > max exists — refuse them here
+            // rather than panicking (or NaN-poisoning) on the first tick.
+            let pid = Pid {
+                kp: r.finite()?,
+                ki: r.finite()?,
+                kd: r.finite()?,
+                min: r.finite()?,
+                max: r.finite()?,
+            };
+            if pid.min > pid.max {
+                return Err(r.error("a PID's min is over its max"));
+            }
+            Kind::Pid(pid)
+        }
         24 => Kind::Script(r.get()?),
         _ => return Err(r.error("not a block")),
     })
@@ -183,9 +193,21 @@ impl Network {
             });
         }
         net.values = r.get::<Vec<Signal>>()?;
+        // Scripts are read and validated first, constructed last: constructing one runs its
+        // top level, so nothing a save claims gets to execute (or allocate unboundedly) before
+        // its pins, limits and memory are known sane and the wiring checks out.
+        struct Saved {
+            source: String,
+            pins: (usize, usize),
+            limits: Limits,
+            memory: Vec<u8>,
+            rng: [u64; 4],
+            halted: Option<String>,
+        }
+        let mut saved: Vec<Saved> = Vec::new();
         for _ in 0..r.count(8)? {
             let source: String = r.get()?;
-            let pins = (r.get()?, r.get()?);
+            let pins: (usize, usize) = (r.get()?, r.get()?);
             let limits = Limits {
                 instructions: r.u64()?,
                 memory: r.get()?,
@@ -193,12 +215,39 @@ impl Network {
             let memory = r.bytes_with_length()?.to_vec();
             let rng = [r.u64()?, r.u64()?, r.u64()?, r.u64()?];
             let halted: Option<String> = r.get()?;
-            net.scripts
-                .push(Script::loaded(&source, pins, limits, rng, &memory, halted));
+            if pins.0 > MAX_PINS || pins.1 > MAX_PINS {
+                return Err(r.error("a script has too many pins"));
+            }
+            if limits.instructions > MAX_INSTRUCTIONS {
+                return Err(r.error("a script's instruction limit is too large"));
+            }
+            if limits.memory == 0 || limits.memory > MAX_MEMORY {
+                return Err(r.error("a script's memory limit is out of range"));
+            }
+            persist::check(&memory)?;
+            saved.push(Saved {
+                source,
+                pins,
+                limits,
+                memory,
+                rng,
+                halted,
+            });
         }
-        net.renumber_outputs()
-            .ok_or_else(|| r.error("wiring to a missing block"))?;
+        let script_outputs: Vec<usize> = saved.iter().map(|s| s.pins.1).collect();
+        net.renumber_outputs(&script_outputs)
+            .ok_or_else(|| r.error("wiring or scripts do not match"))?;
         r.end()?;
+        for s in saved {
+            net.scripts.push(Script::loaded(
+                &s.source,
+                s.pins,
+                s.limits,
+                s.rng,
+                &s.memory,
+                s.halted,
+            ));
+        }
         Ok(net)
     }
 }

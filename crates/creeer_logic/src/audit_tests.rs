@@ -112,20 +112,9 @@ fn script_save(
 
 fn two_script_network() -> Network {
     let mut net = Network::new();
-    net.add_script(Script::new(
-        "function tick(dt) output[1] = 1 end",
-        0,
-        1,
-        Limits::default(),
-        1,
-    ));
-    net.add_script(Script::new(
-        "function tick(dt) output[1] = 2 end",
-        0,
-        1,
-        Limits::default(),
-        2,
-    ));
+    let one = |v: u64| Script::new(&format!("function tick(dt) output[1] = {v} end"), 0, 1, Limits::default(), v);
+    net.add_script(one(1));
+    net.add_script(one(2));
     net
 }
 
@@ -353,18 +342,9 @@ fn pid_save(min: f64, max: f64) -> Vec<u8> {
 
 #[test]
 fn m6_saved_pid_bounds_are_validated_at_load() {
-    assert!(
-        Network::from_bytes(&pid_save(5.0, -5.0)).is_err(),
-        "min > max"
-    );
-    assert!(
-        Network::from_bytes(&pid_save(f64::NAN, 5.0)).is_err(),
-        "NaN bound"
-    );
-    assert!(
-        Network::from_bytes(&pid_save(0.0, f64::INFINITY)).is_err(),
-        "infinite bound"
-    );
+    assert!(Network::from_bytes(&pid_save(5.0, -5.0)).is_err(), "min > max");
+    assert!(Network::from_bytes(&pid_save(f64::NAN, 5.0)).is_err(), "NaN bound");
+    assert!(Network::from_bytes(&pid_save(0.0, f64::INFINITY)).is_err(), "infinite bound");
     assert!(Network::from_bytes(&pid_save(0.0, 5.0)).is_ok(), "valid");
 }
 

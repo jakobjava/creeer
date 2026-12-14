@@ -121,19 +121,33 @@ impl Network {
         self.scripts[i] = script;
     }
 
-    /// Each block's first output in `values` again, from the blocks' kinds; `None` where a
-    /// wire comes from a missing output or the values do not fit (a damaged save).
-    pub(crate) fn renumber_outputs(&mut self) -> Option<()> {
+    /// Each block's first output in `values` again, from the blocks' kinds and the scripts'
+    /// output counts (`script_outputs`, from the save before any script is constructed);
+    /// `None` where a wire comes from a missing output, the values do not fit, or the script
+    /// references are not exactly one block each — every script referenced once, none twice,
+    /// none orphaned (a damaged save).
+    pub(crate) fn renumber_outputs(&mut self, script_outputs: &[usize]) -> Option<()> {
+        let mut seen = vec![false; script_outputs.len()];
         let mut first = 0;
         let mut outputs = Vec::with_capacity(self.blocks.len());
         for b in &mut self.blocks {
             b.first = first;
             let n = match b.kind {
-                Kind::Script(i) => self.scripts.get(i)?.pins().1,
+                Kind::Script(i) => {
+                    let n = *script_outputs.get(i)?;
+                    if seen[i] {
+                        return None;
+                    }
+                    seen[i] = true;
+                    n
+                }
                 _ => 1,
             };
             outputs.push(n);
             first += n;
+        }
+        if seen.iter().any(|&s| !s) {
+            return None;
         }
         let wired = self.blocks.iter().flat_map(|b| b.inputs.iter().flatten());
         for &(s, k) in wired {
