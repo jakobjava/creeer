@@ -3,8 +3,6 @@
 
 use super::*;
 
-use std::collections::BTreeMap;
-
 /// Node bonds as a save keeps them (sorted by stem, branch): entity ids and the bond's
 /// measured fields (foliage kg, anchors, break stress, base radius).
 pub(super) fn bonds_to_saved(
@@ -68,6 +66,8 @@ impl ServerWorld {
     /// becomes its own solid, its foliage is laid where it hangs, and both
     /// bodies keep the rigid motion (mass and momentum conserved).
     pub(super) fn sever_overloaded_bonds(&mut self) {
+        // Half a second of sustained overload tears fibres; a single-tick rigid
+        // landing impact resets once load settles below strength.
         const OVER_TICKS: u32 = 30;
         let roots: Vec<EntityId> = {
             let mut roots: Vec<EntityId> = self.solids.bonds.iter().map(|b| b.stem).collect();
@@ -83,9 +83,10 @@ impl ServerWorld {
     /// One compound's severance pass (see `sever_overloaded_bonds`): every
     /// number comes from the compound cache (refreshed only when a piece's
     /// revision moved), so a tick is arithmetic over cached masses, centres
-    /// and AABBs - contacts attribute by AABB in the root frame, the exact
-    /// cell test only when several AABBs hold the point.
-    fn sever_compound_bonds(&mut self, root: EntityId, over_ticks_needed: u32) {
+    /// and AABBs - contacts attribute across ALL pieces (including the root)
+    /// by tight AABB + exact nearest-cell violation, so trunk contacts never
+    /// bleed onto neighbouring branch bonds.
+    fn sever_compound_bonds(&mut self, root: EntityId, over_limit: u32) {
         let Some(idx) = self.index(root) else {
             self.solids.prev_motion.remove(&root);
             return;
@@ -126,46 +127,38 @@ impl ServerWorld {
         // world's `supports` is the last step's truth), attributed per piece:
         // branches before the stem (at a whorl the branch tube overlaps the
         // stem), by AABB in the root frame, exact cells only on a tie.
-        let mut contact_loads: BTreeMap<EntityId, (DVec3, DVec3)> = BTreeMap::new();
-        let centre_of = |pid: EntityId| -> DVec3 {
-            cache
-                .pieces
-                .iter()
-                .find(|(id, _, _, _, _, _, _)| *id == pid)
-                .map_or(cache.centre_root, |(_, _, _, c, _, _, _)| {
-                    root_origin + turn * *c
-                })
-        };
+        let mut bonded_supports: Vec<(EntityId, DVec3, DVec3, f64)> = Vec::new();
         for sup in self.world.supports(idx) {
-            let force = sup.normal * sup.force;
             let in_root = turn.conjugate() * (sup.point - pos) + cache.centre_root;
-            // AABB slack: a branch's two merged hulls deviate from its cells
-            // by its bend's sagitta (centimetres), so contacts on the hull
-            // surface sit outside the cells; attribute by nearest cell
-            // violation among AABB candidates, not by containment.
-            let inside = |piece: &(EntityId, u32, f64, DVec3, DVec3, DVec3, bool)| {
-                (in_root.x > piece.4.x - 0.5 && in_root.x < piece.5.x + 0.5)
-                    && (in_root.y > piece.4.y - 0.5 && in_root.y < piece.5.y + 0.5)
-                    && (in_root.z > piece.4.z - 0.5 && in_root.z < piece.5.z + 0.5)
+            // Tight AABB slack (10 cm covers the 2-hull sagitta without grabbing
+            // unrelated neighbours 0.5 m away). Include piece 0 (the root) so a
+            // contact directly on the stem attributes to the stem, never falsely
+            // overloading an adjacent branch bond.
+            const AABB_PAD: f64 = 0.10;
+            let inside = |piece: &(EntityId, u32, f64, DVec3, DVec3, DVec3)| {
+                (in_root.x > piece.4.x - AABB_PAD && in_root.x < piece.5.x + AABB_PAD)
+                    && (in_root.y > piece.4.y - AABB_PAD && in_root.y < piece.5.y + AABB_PAD)
+                    && (in_root.z > piece.4.z - AABB_PAD && in_root.z < piece.5.z + AABB_PAD)
             };
             let mut candidates: Vec<EntityId> = cache
                 .pieces
                 .iter()
-                .skip(1)
                 .filter(|p| inside(p))
                 .map(|p| p.0)
                 .collect();
             if candidates.len() > 1 {
-                // Tie: the piece whose cells come nearest the point (hp:
-                // hull-surface contacts sit a few cm outside their cells).
+                // Tie: the piece whose cells come nearest the point (root or branch).
                 let violation = |pid: EntityId| -> f64 {
-                    let Some(rel) = self.solids.piece_pose.get(&pid) else {
-                        return f64::INFINITY;
-                    };
                     let Some(solid) = self.solids.bodies.get(&pid) else {
                         return f64::INFINITY;
                     };
-                    let local = rel.2.conjugate() * (in_root - rel.1);
+                    let local = if pid == root {
+                        in_root
+                    } else if let Some(rel) = self.solids.piece_pose.get(&pid) {
+                        rel.2.conjugate() * (in_root - rel.1)
+                    } else {
+                        return f64::INFINITY;
+                    };
                     solid
                         .cells()
                         .iter()
@@ -194,13 +187,10 @@ impl ServerWorld {
             if pid == root {
                 continue;
             }
-            let com = centre_of(pid);
-            let e = contact_loads
-                .entry(pid)
-                .or_insert((DVec3::ZERO, DVec3::ZERO));
-            e.0 += force;
-            e.1 += (sup.point - com).cross(force);
+            bonded_supports.push((pid, sup.point, sup.normal, sup.force));
         }
+        let (contact_loads, elastic_contacts, _) =
+            self.distribute_elastic_supports(root, root_origin, turn, &cache, &bonded_supports);
         let mut severed: Vec<(super::solids::NodeBond, DVec3)> = Vec::new();
         let bond_indices: Vec<usize> = self
             .solids
@@ -218,7 +208,7 @@ impl ServerWorld {
             let Some(piece) = cache
                 .pieces
                 .iter()
-                .find(|(id, _, _, _, _, _, _)| *id == bond.branch)
+                .find(|(id, _, _, _, _, _)| *id == bond.branch)
             else {
                 continue;
             };
@@ -226,13 +216,7 @@ impl ServerWorld {
             let com = root_origin + turn * piece.3;
             let r = com - pos;
             let a_point = accel + alpha.cross(r) + spin.cross(spin.cross(r));
-            // A sister-propped piece rides on its sisters: gravity does not
-            // load its bond (only its acceleration through the compound).
-            let f_inertial = if piece.6 {
-                a_point * m_branch
-            } else {
-                (a_point - gravity) * m_branch
-            };
+            let f_inertial = (a_point - gravity) * m_branch;
             let base = root_origin + turn * bond.stem_local;
             let (f_contact, m_about_centre) = contact_loads
                 .get(&bond.branch)
@@ -245,15 +229,29 @@ impl ServerWorld {
             let area = std::f64::consts::PI * r_base * r_base;
             let section = area * r_base / 4.0;
             let stress = force.length() / area + moment.length() / section;
-            let over = if stress > bond.break_stress {
-                bond.over_ticks + 1
+            if stress > bond.break_stress {
+                let over = bond.over_ticks.saturating_add(1);
+                self.solids.bonds[bi].over_ticks = over;
+                if over >= over_limit {
+                    severed.push((bond, com));
+                }
             } else {
-                0
-            };
-            self.solids.bonds[bi].over_ticks = over;
-            if over >= over_ticks_needed {
-                severed.push((bond, com));
+                self.solids.bonds[bi].over_ticks = 0;
             }
+        }
+        if !elastic_contacts.is_empty() {
+            let f_tot: f64 = bonded_supports
+                .iter()
+                .map(|(_, _, n, f)| *n * *f)
+                .sum::<DVec3>()
+                .length();
+            self.apply_elastic_bed_friction(idx, &cache, &elastic_contacts, f_tot);
+            let s = &self.world.bodies[idx].structure;
+            self.solids
+                .prev_motion
+                .insert(root, (s.velocity[0], s.angular_velocity[0]));
+        } else {
+            self.world.bodies[idx].roll_lever = 0.0;
         }
         if severed.is_empty() {
             return;
@@ -352,6 +350,7 @@ impl ServerWorld {
         self.trees.hinged_strength.remove(&id);
         for pid in pieces {
             self.solids.piece_pose.remove(&pid);
+            self.solids.piece_hulls.remove(&pid);
             self.solids.bodies.remove(&pid);
             self.solids.stems.remove(&pid);
             self.solids.foliage.remove(&pid);

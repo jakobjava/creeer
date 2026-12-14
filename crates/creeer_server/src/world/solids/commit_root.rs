@@ -218,7 +218,7 @@ impl ServerWorld {
             }
             let origin = root_origin + root_turn * shifts[fi];
             let Some((mut body, _)) = body_for_compound(
-                &self.solids,
+                &mut self.solids,
                 frag_pids[fi],
                 origin,
                 root_turn,

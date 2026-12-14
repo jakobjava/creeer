@@ -41,14 +41,16 @@ pub(super) fn print_ledger(tag: &str, w: &ServerWorld, tree_id: u64) {
 /// point, keeping the first side where she stands still, upright and in reach
 /// after settling — a side under the crown or down a steep face ejects or
 /// slides her (measured: 45 m in 200 blows when the side was blind).
-pub(super) fn stage_at(
+/// Tries to place Ada on a clear standing side around `at_local` of `id`,
+/// returning the chosen outward direction or `None` if every side is blocked.
+pub(super) fn try_stage_at(
     w: &mut ServerWorld,
     ada: EntityId,
     axe: &mut EntityId,
     id: EntityId,
     at_local: DVec3,
     prefer: DVec3,
-) -> DVec3 {
+) -> Option<DVec3> {
     let pose = |w: &ServerWorld| w.piece_world_pose(id).expect("target a piece pose");
     let (pos, turn) = pose(w);
     let axis0 = pos + turn * at_local;
@@ -69,17 +71,29 @@ pub(super) fn stage_at(
         let feet = w.ground_under(at + dir * 1.0);
         put(w, ada, feet);
         wait(w, ada, 25);
-        *axe = retake_axe(w, ada, *axe);
         let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
         let drift = (centre - feet).reject_from(feet.normalize()).length();
         let d = hands_dist(w, ada, at);
         let fallen = w.person(ada).is_some_and(|p| p.fallen());
-        eprintln!("CUTDBG stage id {id:?} hands {d:.2} drift {drift:.2} fallen {fallen}");
         if drift < 0.6 && !fallen && d < 2.2 {
-            return dir;
+            *axe = retake_axe(w, ada, *axe);
+            return Some(dir);
         }
     }
-    panic!("no side to stand at for {id:?} (every side ejected her or was out of reach)");
+    None
+}
+
+pub(super) fn stage_at(
+    w: &mut ServerWorld,
+    ada: EntityId,
+    axe: &mut EntityId,
+    id: EntityId,
+    at_local: DVec3,
+    prefer: DVec3,
+) -> DVec3 {
+    try_stage_at(w, ada, axe, id, at_local, prefer).unwrap_or_else(|| {
+        panic!("no side to stand at for {id:?} (every side ejected her or was out of reach)")
+    })
 }
 
 /// Waits until the given bodies stop moving (still for three 60-tick polls, or
@@ -135,6 +149,7 @@ pub(super) fn wait_for_rest(w: &mut ServerWorld, ada: EntityId, ids: &[EntityId]
 /// Takes the axe up again if a blow tore it loose (she does not move).
 pub(super) fn retake_axe(w: &mut ServerWorld, ada: EntityId, axe: EntityId) -> EntityId {
     if w.carried(ada) != Some(axe)
+        && !w.person(ada).is_some_and(|p| p.fallen())
         && let Some(item) = w.remove_item(axe)
     {
         let _ = w.apply(&Command::Drop, Some(ada));

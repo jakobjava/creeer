@@ -158,7 +158,7 @@ impl ServerWorld {
                 &part,
             );
             let Some((body, _)) = super::solids::body_for_compound(
-                &self.solids,
+                &mut self.solids,
                 stem_id,
                 at,
                 turn,

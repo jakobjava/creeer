@@ -70,6 +70,7 @@ impl ServerWorld {
         self.lay_bond_foliage(&bond, poses_before);
         self.solids.bodies.remove(&pid);
         self.solids.piece_pose.remove(&pid);
+        self.solids.piece_hulls.remove(&pid);
         self.solids.foliage.remove(&pid);
         self.rebuild_compound_body(root, snap);
     }
@@ -111,8 +112,15 @@ impl ServerWorld {
         let solid = self.solids.bodies.remove(&pid)?;
         let seed = self.solids.foliage.remove(&pid);
         self.solids.piece_pose.remove(&pid);
+        self.solids.piece_hulls.remove(&pid);
         let new_id = self.alloc_id();
-        let Some(mut body) = body_for_solid(&solid, pose.0, pose.1, self.items.densities.as_ref())
+        let cap = if former_root != pid {
+            PIECE_HULLS
+        } else {
+            creeer_sim::solid::MAX_PHYSICS_HULLS
+        };
+        let Some(mut body) =
+            body_for_solid_capped(&solid, pose.0, pose.1, self.items.densities.as_ref(), cap)
         else {
             self.lay_chips(&solid.material, solid.density, solid.mass(), pose.0);
             return None;

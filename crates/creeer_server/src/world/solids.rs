@@ -31,9 +31,9 @@ pub(super) struct NodeBond {
     /// in the ADR-0046 addendum). Infinite where no material law is loaded (no invented
     /// strength, LAWS 2). Judged as σ = |F|/A + |M|/W over the base section.
     pub(super) break_stress: f64,
-    /// Consecutive ticks the junction stress has held above `break_stress` (runtime
-    /// only, not saved): fibres tear under sustained overload, not an impact spike
-    /// (see `sever_overloaded_bonds`).
+    /// Consecutive ticks this bond's junction stress has exceeded `break_stress`
+    /// (runtime only, not saved): sustained overload tears fibres; a single-tick
+    /// rigid-body impact spike resets once load settles below strength.
     pub(super) over_ticks: u32,
     /// The branch base radius the section (A, W) is sized on (m).
     pub(super) base_radius: f64,
@@ -42,20 +42,29 @@ pub(super) struct NodeBond {
 /// A compound's cached measures for the severance tick (root frame):
 /// total mass (kg, wood + bonded foliage), centre of mass (m), and per piece
 /// (root first) its solid id and revision (the freshness fingerprint), its
-/// mass including any bonded foliage (kg), its centre (m), its AABB
-/// (lo, hi; m), and whether sister pieces prop it from below (`supported`:
-/// its weight then rides on them, not on its bond) — rebuilt whenever a
-/// piece's revision moves.
+/// mass including any bonded foliage (kg), its centre (m), and its AABB
+/// (lo, hi; m) — rebuilt whenever a piece's revision moves.
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // total_mass is read by the cache equality test
 pub(super) struct CompoundCache {
     pub(super) total_mass: f64,
     pub(super) centre_root: DVec3,
-    pub(super) pieces: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3, bool)>,
-    /// The body's up direction in the root frame when `supported` was
-    /// measured: a crown that has turned ~20° since (a fall, a landing)
-    /// needs its support flags re-measured in the new orientation.
-    pub(super) up_root: DVec3,
+    pub(super) inertia_root: creeer_math::glam::DMat3,
+    pub(super) pieces: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)>,
+}
+
+/// Cached merged collision hulls and exact local mass properties of one
+/// compound piece in its root frame.
+#[derive(Clone, Debug)]
+pub(super) struct CachedPieceHulls {
+    pub(super) revision: u32,
+    pub(super) pos: DVec3,
+    pub(super) turn: DQuat,
+    pub(super) cap: usize,
+    pub(super) mass: f64,
+    pub(super) centroid: DVec3,
+    pub(super) inertia: creeer_math::glam::DMat3,
+    pub(super) hulls: Vec<creeer_physics::world::hull::Hull>,
 }
 
 /// A solid as it is drawn: encoded spec bytes, revision, sRGB colour, foliage
@@ -98,6 +107,12 @@ pub(super) struct Solids {
     /// and per-piece centres/AABBs in the root frame, so a tick's bond loads
     /// are arithmetic on numbers, never a re-measure of every solid.
     pub(super) compound_cache: BTreeMap<EntityId, CompoundCache>,
+    /// Per-piece merged collision hulls cached in the compound's root frame
+    /// (`centre = 0`), keyed by `(revision, rel_pos, rel_turn, cap)`: compound
+    /// rebuilds after a cut or severance shift unchanged pieces' hulls via
+    /// `Hull::about(centre)` in microseconds instead of re-running Quickhull
+    /// over every piece. Runtime only, dropped when a piece leaves.
+    pub(super) piece_hulls: BTreeMap<EntityId, CachedPieceHulls>,
     /// Branch solids' foliage: entity → the seed of the tree it grew from (its leaf
     /// material's tone). Fragments of a split inherit it; stems never carry one.
     pub(super) foliage: BTreeMap<EntityId, u64>,
@@ -116,8 +131,11 @@ mod commit_root;
 mod compound;
 mod hinge;
 mod load;
+mod winkler;
+mod winkler_math;
 pub(super) use build::{
-    body_for_compound, body_for_solid, compound_mass, compound_pieces, encode_cut, encode_solid,
+    PIECE_HULLS, body_for_compound, body_for_solid, body_for_solid_capped, compound_mass,
+    compound_pieces, encode_cut, encode_solid,
 };
 
 impl Solids {

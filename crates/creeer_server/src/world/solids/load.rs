@@ -189,7 +189,7 @@ impl ServerWorld {
             all_asleep &= body.sleep.asleep;
         }
         let Some((mut merged, _)) = body_for_compound(
-            &self.solids,
+            &mut self.solids,
             root,
             root_pose.0,
             root_pose.1,
@@ -243,7 +243,7 @@ impl ServerWorld {
         let turn = old.structure.orientation[0];
         let origin = old.structure.position[0] - turn * centre;
         let Some((mut body, _)) = body_for_compound(
-            &self.solids,
+            &mut self.solids,
             root,
             origin,
             turn,

@@ -209,21 +209,11 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
                     along = frac;
                 }
             }
-            let supported = w
-                .solids
-                .compound_cache
-                .get(&bond.stem)
-                .and_then(|c| {
-                    c.pieces
-                        .iter()
-                        .find(|(id, _, _, _, _, _, _)| *id == bond.branch)
-                })
-                .is_some_and(|p| p.6);
-            (best < f64::INFINITY).then_some((bond.branch, bond.stem, along, best, supported))
+            (best < f64::INFINITY).then_some((bond.branch, bond.stem, along, best))
         })
-        .min_by(|a, b| b.4.cmp(&a.4).then(a.3.total_cmp(&b.3)))
+        .min_by(|a, b| a.3.total_cmp(&b.3))
         .expect("a bonded branch with a reachable mid point");
-    let (branch_id, stem_id, aim_frac, _low, _supported) = pick;
+    let (branch_id, stem_id, aim_frac, _low) = pick;
     let arc = {
         let solid = &w.solids.bodies[&branch_id];
         solid

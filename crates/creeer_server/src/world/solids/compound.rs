@@ -29,6 +29,10 @@ impl ServerWorld {
         let idx = self.index(root)?;
         let s = &self.world.bodies[idx].structure;
         let (pos, turn) = (s.position[0], s.orientation[0]);
+        if self.compound_cache_fresh(root) {
+            let centre = self.solids.compound_cache[&root].centre_root;
+            return Some((pos - turn * centre, turn));
+        }
         let pieces = compound_pieces(&self.solids, root);
         let (_, centre, _) = compound_mass(&self.solids, root, &pieces)?;
         Some((pos - turn * centre, turn))
@@ -80,27 +84,29 @@ impl ServerWorld {
     /// for a body loses its cache.
     pub(in crate::world) fn refresh_compound_cache(&mut self, root: EntityId) {
         let pieces = compound_pieces(&self.solids, root);
-        let Some((total, centre, _)) = compound_mass(&self.solids, root, &pieces) else {
+        let Some((total, centre, inertia)) = compound_mass(&self.solids, root, &pieces) else {
             self.solids.compound_cache.remove(&root);
             return;
         };
-        // Sister support: a piece whose cells sit just below another piece's
-        // cells (in the body's current up direction) rides on its sisters —
-        // its bond does not carry its weight. Measured here, at refresh,
-        // when the body's pose is the one being rebuilt for.
-        let up_root = self.index(root).map_or(DVec3::Z, |idx| {
-            let s = &self.world.bodies[idx].structure;
-            s.orientation[0].conjugate() * s.position[0].normalize()
-        });
-        let mut cell_points: Vec<Vec<DVec3>> = Vec::with_capacity(pieces.len());
-        let mut cached: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3, bool)> =
+        let mut cached: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)> =
             Vec::with_capacity(pieces.len());
         for (pid, pos, turn) in &pieces {
             let Some(solid) = self.solids.bodies.get(pid) else {
                 self.solids.compound_cache.remove(&root);
                 return;
             };
-            let (wood, cen, _) = solid.mass_properties();
+            let (wood, cen) = self
+                .solids
+                .piece_hulls
+                .get(pid)
+                .filter(|h| h.revision == solid.revision)
+                .map_or_else(
+                    || {
+                        let (m, c, _) = solid.mass_properties();
+                        (m, c)
+                    },
+                    |h| (h.mass, h.centroid),
+                );
             let foliage = if *pid == root {
                 0.0
             } else {
@@ -128,41 +134,15 @@ impl ServerWorld {
                 }
                 None => (centre_i, centre_i),
             };
-            cell_points.push(
-                solid
-                    .cells()
-                    .iter()
-                    .map(|c| *pos + *turn * c.centroid)
-                    .collect(),
-            );
-            cached.push((
-                *pid,
-                solid.revision,
-                wood + foliage,
-                centre_i,
-                lo,
-                hi,
-                false,
-            ));
-        }
-        for (bi, entry) in cached.iter_mut().enumerate().skip(1) {
-            let com_b = entry.3;
-            entry.6 = cell_points.iter().enumerate().any(|(oi, pts)| {
-                oi != bi
-                    && pts.iter().any(|q| {
-                        let rel = *q - com_b;
-                        let along = rel.dot(up_root);
-                        (-0.4..=-0.03).contains(&along) && (rel - up_root * along).length() < 0.4
-                    })
-            });
+            cached.push((*pid, solid.revision, wood + foliage, centre_i, lo, hi));
         }
         self.solids.compound_cache.insert(
             root,
             CompoundCache {
                 total_mass: total,
                 centre_root: centre,
+                inertia_root: inertia,
                 pieces: cached,
-                up_root,
             },
         );
     }
@@ -174,21 +154,12 @@ impl ServerWorld {
         let Some(cache) = self.solids.compound_cache.get(&root) else {
             return false;
         };
-        // Support flags were measured in the body's then-up direction: a
-        // body turned ~20° since (falling, landing) needs them re-measured.
-        if let Some(idx) = self.index(root) {
-            let s = &self.world.bodies[idx].structure;
-            let up_now = s.orientation[0].conjugate() * s.position[0].normalize();
-            if up_now.dot(cache.up_root) < 0.94 {
-                return false;
-            }
-        }
         let pieces = compound_pieces(&self.solids, root);
         pieces.len() == cache.pieces.len()
             && pieces
                 .iter()
                 .zip(&cache.pieces)
-                .all(|((pid, _, _), (cid, rev, _, _, _, _, _))| {
+                .all(|((pid, _, _), (cid, rev, _, _, _, _))| {
                     *pid == *cid
                         && self
                             .solids
@@ -219,7 +190,7 @@ impl ServerWorld {
         };
         let asleep = self.world.bodies[idx].sleep.asleep;
         let Some((mut body, centre)) = body_for_compound(
-            &self.solids,
+            &mut self.solids,
             root,
             root_origin,
             root_turn,

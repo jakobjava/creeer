@@ -8,15 +8,14 @@ use creeer_physics::world::shape::Shape;
 use creeer_sim::items::kit::Densities;
 use creeer_sim::solid::MAX_PHYSICS_HULLS;
 
-/// Physics hulls per branch piece of a compound (the stem piece keeps
-/// [`MAX_PHYSICS_HULLS`]): a branch tube merges into two convex hulls. Mass
-/// and inertia always come from the solids exactly — only the collision
+/// Physics hulls per non-root piece of a compound (the root piece keeps
+/// [`MAX_PHYSICS_HULLS`]): each attached piece merges into two convex hulls.
+/// Mass and inertia always come from the solids exactly — only the collision
 /// outline is coarser (a bent tube's two hulls deviate from its drawn curve
 /// by its bend's sagitta, stated here: the reach law already judges aims
-/// against the solid itself, not these hulls). Two hulls per branch keeps a
-/// whole crown at a few hundred shapes on its one body instead of ~1000,
-/// which detect must test against the ground every awake tick.
-const BRANCH_HULLS: usize = 2;
+/// against the solid itself, not these hulls). Kept on severed pieces too so
+/// a freed piece does not quadruple its hull count at severance (LAWS 4/11).
+pub(in crate::world) const PIECE_HULLS: usize = 2;
 
 /// Builds a physics [`Body`] for `solid` at world pose `(pos, turn)` with compound hulls capped
 /// strictly to [`creeer_sim::solid::MAX_PHYSICS_HULLS`]. Its surface friction and
@@ -28,11 +27,27 @@ pub(in crate::world) fn body_for_solid(
     turn: DQuat,
     densities: Option<&Densities>,
 ) -> Option<Body> {
+    body_for_solid_capped(solid, pos, turn, densities, MAX_PHYSICS_HULLS)
+}
+
+/// Builds a physics [`Body`] for `solid` at world pose `(pos, turn)` with at most
+/// `cap` merged convex hulls (mass and inertia remain exact from the solid).
+pub(in crate::world) fn body_for_solid_capped(
+    solid: &SolidBody,
+    pos: DVec3,
+    turn: DQuat,
+    densities: Option<&Densities>,
+    cap: usize,
+) -> Option<Body> {
     let (mass, centroid, inertia) = solid.mass_properties();
     if mass <= 1e-4 || !mass.is_finite() {
         return None;
     }
-    let hulls = solid.physics_hulls(centroid);
+    let hulls = if cap >= MAX_PHYSICS_HULLS {
+        solid.physics_hulls(centroid)
+    } else {
+        piece_hulls(solid, DVec3::ZERO, DQuat::IDENTITY, centroid, cap)
+    };
     let mut iter = hulls.into_iter();
     let first = iter.next()?;
     let mut body = Body::rigid_with(Shape::Hull(Arc::new(first)), mass, inertia, pos, DT);
@@ -74,18 +89,26 @@ pub(in crate::world) fn compound_mass(
     root: EntityId,
     pieces: &[(EntityId, DVec3, DQuat)],
 ) -> Option<(f64, DVec3, DMat3)> {
-    let mut terms: Vec<(f64, DVec3, DMat3)> = Vec::with_capacity(pieces.len());
+    let mut terms: Vec<(f64, DVec3, DMat3)> = Vec::with_capacity(pieces.len() * 2);
+    let mut piece_centres: Vec<(EntityId, DVec3)> = Vec::with_capacity(pieces.len());
     for (pid, pos, turn) in pieces {
         let solid = solids.bodies.get(pid)?;
-        let (m, c, inertia) = solid.mass_properties();
+        let (m, c, inertia) = solids
+            .piece_hulls
+            .get(pid)
+            .filter(|h| h.revision == solid.revision)
+            .map_or_else(
+                || solid.mass_properties(),
+                |h| (h.mass, h.centroid, h.inertia),
+            );
         let rot = DMat3::from_quat(*turn);
-        terms.push((m, *pos + *turn * c, rot * inertia * rot.transpose()));
+        let c_root = *pos + *turn * c;
+        piece_centres.push((*pid, c_root));
+        terms.push((m, c_root, rot * inertia * rot.transpose()));
     }
     for bond in solids.bonds.iter().filter(|b| b.stem == root) {
-        let (_, pos, turn) = pieces.iter().find(|(pid, _, _)| *pid == bond.branch)?;
-        let solid = solids.bodies.get(&bond.branch)?;
-        let (_, c, _) = solid.mass_properties();
-        terms.push((bond.foliage_kg, *pos + *turn * c, DMat3::ZERO));
+        let (_, c_root) = piece_centres.iter().find(|(pid, _)| *pid == bond.branch)?;
+        terms.push((bond.foliage_kg, *c_root, DMat3::ZERO));
     }
     let total: f64 = terms.iter().map(|(m, _, _)| *m).sum();
     if total <= 1e-4 || !total.is_finite() {
@@ -143,18 +166,121 @@ fn piece_hulls(solid: &SolidBody, pos: DVec3, turn: DQuat, centre: DVec3, cap: u
     groups
         .into_iter()
         .filter_map(|(pts, _)| {
+            // High-facet curved non-root pieces (e.g. 20-sided twigs) have 40+
+            // vertices per merged group and would emit ~44 ground contacts per
+            // hull from thin sliver facets; build a tight 6-face OBB directly
+            // without running Quickhull on the full vertex cloud.
+            if cap < MAX_PHYSICS_HULLS
+                && pts.len() > 24
+                && let Some((obb, ocen)) = obb_hull(&pts)
+            {
+                return Some(obb.about(-ocen));
+            }
             let (hull, cen) = Hull::new(&pts).ok()?;
+            if cap < MAX_PHYSICS_HULLS
+                && hull.faces().len() > 12
+                && let Some((obb, ocen)) = obb_hull(&pts)
+            {
+                return Some(obb.about(-ocen));
+            }
             Some(hull.about(-cen))
         })
         .collect()
 }
 
+/// Tight 6-face tapered frustum (`Hull`, 8 vertices) around `pts`, aligned to
+/// the point cloud's true end-to-end chord and orthogonal cross axes, tapering
+/// the cross-section separately at each half so slender twigs keep their real
+/// thickness and aerodynamic profile instead of a fat box (LAWS 4/11).
+fn obb_hull(pts: &[DVec3]) -> Option<(Hull, DVec3)> {
+    if pts.len() < 4 {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let mean = pts.iter().copied().sum::<DVec3>() / pts.len() as f64;
+    // Two-pass farthest-pair gives the true end-to-end chord `u` of a slender piece.
+    let far_a = pts.iter().copied().max_by(|a, b| {
+        (*a - mean)
+            .length_squared()
+            .total_cmp(&(*b - mean).length_squared())
+    })?;
+    let far_b = pts.iter().copied().max_by(|a, b| {
+        (*a - far_a)
+            .length_squared()
+            .total_cmp(&(*b - far_a).length_squared())
+    })?;
+    let u = (far_b - far_a).normalize_or_zero();
+    if u == DVec3::ZERO {
+        return None;
+    }
+    let far2 = pts.iter().copied().max_by(|a, b| {
+        let pa = (*a - far_a).reject_from(u).length_squared();
+        let pb = (*b - far_a).reject_from(u).length_squared();
+        pa.total_cmp(&pb)
+    })?;
+    let v = (far2 - far_a).reject_from(u).normalize_or_zero();
+    let v = if v == DVec3::ZERO {
+        u.any_orthonormal_vector()
+    } else {
+        v
+    };
+    let w = u.cross(v).normalize();
+    let (mut u_lo, mut u_hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &p in pts {
+        let pu = p.dot(u);
+        u_lo = u_lo.min(pu);
+        u_hi = u_hi.max(pu);
+    }
+    if u_hi - u_lo < 1e-4 {
+        return None;
+    }
+    let u_mid = 0.5 * (u_lo + u_hi);
+    let mut lo = [[f64::INFINITY; 2]; 2];
+    let mut hi = [[f64::NEG_INFINITY; 2]; 2];
+    for &p in pts {
+        let side = usize::from(p.dot(u) > u_mid);
+        let pv = p.dot(v);
+        let pw = p.dot(w);
+        lo[side][0] = lo[side][0].min(pv);
+        hi[side][0] = hi[side][0].max(pv);
+        lo[side][1] = lo[side][1].min(pw);
+        hi[side][1] = hi[side][1].max(pw);
+    }
+    // Fall back to full cross bounds if one half had no points, and enforce
+    // minimum non-degenerate thickness so Quickhull succeeds on thin shards.
+    for s in 0..2 {
+        let other = 1 - s;
+        for ax in 0..2 {
+            if !lo[s][ax].is_finite() {
+                lo[s][ax] = lo[other][ax];
+                hi[s][ax] = hi[other][ax];
+            }
+            if hi[s][ax] - lo[s][ax] < 1e-4 {
+                let mid = 0.5 * (lo[s][ax] + hi[s][ax]);
+                lo[s][ax] = mid - 5e-5;
+                hi[s][ax] = mid + 5e-5;
+            }
+        }
+    }
+    let mut corners = Vec::with_capacity(8);
+    for (s, &x) in [u_lo, u_hi].iter().enumerate() {
+        for &y in &[lo[s][0], hi[s][0]] {
+            for &z in &[lo[s][1], hi[s][1]] {
+                corners.push(u * x + v * y + w * z);
+            }
+        }
+    }
+    Hull::new(&corners).ok()
+}
+
 /// Builds the one physics body of compound `root` standing at its root
 /// piece's world pose (`root_origin`, `root_turn`): mass, centre and inertia
-/// summed from the pieces, hulls from all of them. Returns the body and the
-/// centre of mass in the root frame (the body's node sits there).
+/// summed from the pieces, hulls from all of them. Unchanged pieces reuse
+/// their cached root-frame hulls shifted by `centre` (`Hull::about`), so
+/// rebuilding after a cut or severance is microseconds rather than hundreds
+/// of milliseconds. Returns the body and the centre of mass in the root frame.
 pub(in crate::world) fn body_for_compound(
-    solids: &Solids,
+    solids: &mut Solids,
     root: EntityId,
     root_origin: DVec3,
     root_turn: DQuat,
@@ -162,15 +288,39 @@ pub(in crate::world) fn body_for_compound(
 ) -> Option<(Body, DVec3)> {
     let pieces = compound_pieces(solids, root);
     let (mass, centre, inertia) = compound_mass(solids, root, &pieces)?;
-    let mut hulls: Vec<Hull> = Vec::new();
-    for (i, (pid, pos, turn)) in pieces.iter().enumerate() {
-        let solid = solids.bodies.get(pid)?;
+    let mut hulls: Vec<Hull> = Vec::with_capacity(pieces.len() * PIECE_HULLS + MAX_PHYSICS_HULLS);
+    for (i, &(pid, pos, turn)) in pieces.iter().enumerate() {
         let cap = if i == 0 {
             MAX_PHYSICS_HULLS
         } else {
-            BRANCH_HULLS
+            PIECE_HULLS
         };
-        hulls.extend(piece_hulls(solid, *pos, *turn, centre, cap));
+        let rev = solids.bodies.get(&pid)?.revision;
+        let hit = solids
+            .piece_hulls
+            .get(&pid)
+            .is_some_and(|c| c.revision == rev && c.cap == cap && c.pos == pos && c.turn == turn);
+        if !hit {
+            let solid = solids.bodies.get(&pid)?;
+            let (mass, centroid, inertia) = solid.mass_properties();
+            let built = piece_hulls(solid, pos, turn, DVec3::ZERO, cap);
+            solids.piece_hulls.insert(
+                pid,
+                CachedPieceHulls {
+                    revision: rev,
+                    pos,
+                    turn,
+                    cap,
+                    mass,
+                    centroid,
+                    inertia,
+                    hulls: built,
+                },
+            );
+        }
+        for h in &solids.piece_hulls[&pid].hulls {
+            hulls.push(h.clone().about(centre));
+        }
     }
     let mut iter = hulls.into_iter();
     let first = iter.next()?;

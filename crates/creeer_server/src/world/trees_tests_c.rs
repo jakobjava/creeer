@@ -62,7 +62,9 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     let force_for = |target: f64| target * total / (m_branch * (1.0 / area + lever / section));
     {
         let body = &mut w.world.bodies[root_idx];
-        body.structure.position[0] += up * 150.0;
+        // High enough that even a thick intact base branch stays airborne
+        // through the 0.3x hold + 2.0x break-stress acceleration phases.
+        body.structure.position[0] += up * 2000.0;
         body.structure.velocity[0] = DVec3::ZERO;
         body.structure.angular_velocity[0] = DVec3::ZERO;
         body.solver.reset_history(&body.structure);
@@ -89,7 +91,20 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
         "the bond severed under a third of its break stress"
     );
     // Twice break stress (sustained, in half a second of ticks it tears),
-    // laying the branch's foliage where it hangs.
+    // laying the branch's foliage where it hangs. Re-stage airborne from rest
+    // so aerodynamic speed accumulated during the 0.3x hold phase does not
+    // cancel half the applied load before the 30-tick window completes.
+    if let Some(i) = w.index(bond.stem) {
+        let body = &mut w.world.bodies[i];
+        body.structure.position[0] += up * 2000.0;
+        body.structure.velocity[0] = DVec3::ZERO;
+        body.structure.angular_velocity[0] = DVec3::ZERO;
+        body.solver.reset_history(&body.structure);
+        body.sleep.asleep = false;
+    }
+    w.solids
+        .prev_motion
+        .insert(bond.stem, (DVec3::ZERO, DVec3::ZERO));
     let bonds_before: Vec<(EntityId, f64)> = w
         .solids
         .bonds
@@ -172,52 +187,55 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     let bonds_before = w.solids.bonds.len();
     assert!(bonds_before > 0, "the crown down with its branches bonded");
 
-    // Cut one branch off where it stands: the lowest reachable mid point (30–80% of
-    // arc) of any bonded branch, re-aimed each blow from its current pose. Success is
-    // the branch parting there: its original body is replaced by stub + outer piece
-    // (the bond itself follows the stub, so the bond count need not drop).
-    let (branch_id, branch_root, at_local) = {
-        let mut best: Option<(f64, EntityId, EntityId, DVec3)> = None;
-        for bond in &w.solids.bonds {
-            let Some(solid) = w.solids.bodies.get(&bond.branch) else {
+    // Cut one branch off where it stands: pick the lowest bonded branch mid
+    // point (30-80% of arc) that has a clear standing side beside the intact
+    // crown, re-aimed each blow from its current pose. Success is the branch
+    // parting there: its original body is replaced by stub + outer piece.
+    let mut candidates: Vec<(f64, EntityId, EntityId, DVec3)> = Vec::new();
+    for bond in &w.solids.bonds {
+        let Some(solid) = w.solids.bodies.get(&bond.branch) else {
+            continue;
+        };
+        let Some((pos, turn)) = w.piece_world_pose(bond.branch) else {
+            continue;
+        };
+        let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
+        let (mut best_h, mut best_p, mut acc) = (f64::INFINITY, None, 0.0);
+        for p in solid.pith.windows(2) {
+            acc += (p[1] - p[0]).length();
+            let frac = acc / arc;
+            if !(0.3..=0.8).contains(&frac) {
                 continue;
-            };
-            let Some((pos, turn)) = w.piece_world_pose(bond.branch) else {
-                continue;
-            };
-            let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
-            let mut acc = 0.0;
-            for p in solid.pith.windows(2) {
-                acc += (p[1] - p[0]).length();
-                let frac = acc / arc;
-                if !(0.3..=0.8).contains(&frac) {
-                    continue;
-                }
-                let world = pos + turn * p[1];
-                let height = (world - w.ground_under(world)).dot(world.normalize());
-                if best.as_ref().is_none_or(|(h, _, _, _)| height < *h) {
-                    best = Some((height, bond.branch, bond.stem, p[1]));
-                }
+            }
+            let world = pos + turn * p[1];
+            let height = (world - w.ground_under(world)).dot(world.normalize());
+            if height < best_h {
+                best_h = height;
+                best_p = Some(p[1]);
             }
         }
-        let (_, id, root, local) = best.expect("a bonded branch lying low");
-        (id, root, local)
-    };
+        if let Some(local) = best_p {
+            candidates.push((best_h, bond.branch, bond.stem, local));
+        }
+    }
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    print_ledger("before branch blows", &w, t.id);
+    let (branch_id, branch_root, at_local, outward) = candidates
+        .into_iter()
+        .find_map(|(_, id, root, local)| {
+            let (pos, turn) = w.piece_world_pose(id)?;
+            let axis_point = pos + turn * local;
+            let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+            let prefer = (me - axis_point)
+                .reject_from(axis_point.normalize())
+                .normalize_or(DVec3::X);
+            let dir = super::trees_tests_d::try_stage_at(&mut w, ada, &mut axe, id, local, prefer)?;
+            Some((id, root, local, dir))
+        })
+        .expect("a bonded branch with an unobstructed standing side");
     let branch_keys_before: std::collections::BTreeSet<EntityId> =
         w.solids.bodies.keys().copied().collect();
     let orig_branch_mass = w.solids.bodies[&branch_id].mass();
-    print_ledger("before branch blows", &w, t.id);
-    // Stage her ONCE for this target (see `stage_at`): fixed side, 1.0 m out
-    // from the aimed surface point, never re-derived from her body per blow.
-    let outward = {
-        let (pos, turn) = w.piece_world_pose(branch_id).expect("the branch a piece");
-        let axis_point = pos + turn * at_local;
-        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        (me - axis_point)
-            .reject_from(axis_point.normalize())
-            .normalize_or(DVec3::X)
-    };
-    let outward = stage_at(&mut w, ada, &mut axe, branch_id, at_local, outward);
     let mut parted = false;
     for blow in 0..160 {
         axe = retake_axe(&mut w, ada, axe);
