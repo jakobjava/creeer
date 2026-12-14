@@ -1,4 +1,4 @@
-# ADR-00XX: Orbit hang fixes — coincident-body refusal (B2), non-expanding spacing refusal (B3), rails approach reach (M1)
+# ADR-0081: Orbit hang fixes — coincident-body refusal (B2), non-expanding spacing refusal (B3), rails approach reach (M1)
 
 - **Status:** Proposed on `agent/fix-audit-orbit` (renumber at merge). Fixes
   `docs/audits/audit-building-terrain.md` findings B2, B3 and M1 at base `1b8e8484`

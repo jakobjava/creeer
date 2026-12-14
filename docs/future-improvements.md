@@ -157,6 +157,7 @@ Limits that later work already lifted are not listed. Examples: members that cou
 | **One recomputation per push** on a major body (a machine pushing continuously costs one per push) | Correct; only a cost | S | Medium | ADR-0007 |
 | **Maneuver nodes** on the map | Gameplay (G8) | G | Medium | ADR-0007 |
 | **Eclipses and other bodies' terrain**: only the nearest body is streamed, others are spheres and cast no shadows | Rendering cost; not needed yet | R | Medium | ADR-0007 |
+| **Sub-ulp step fixed point in the Radau integrator** (audit-building-terrain orbit minor 1, reviewer-reproduced): the tau-derived `dt_new` can stabilise at a positive step below ulp(t) (1.75067e-8 s at t=1e9 in the repro) with t unchanged over consecutive steps, so `try_integrate_to`/`try_extend_to` would loop appending duplicate-time samples; the ADR-0081 claim that a positive step grows out or shrinks to exact zero is overstated for that fixed point. Practical reach negligible (needs bound period <36·ulp(t); repro velocities >c); pre-existing behaviour outside the dt=0 scope | Add a consecutive-non-advancing-step bound (loud `Err`, not a hang) and correct the ADR/code claim | R | Small | ADR-0081; `docs/audits/audit-building-terrain.md` m1 |
 
 ### Heat, electricity, drivetrains
 
