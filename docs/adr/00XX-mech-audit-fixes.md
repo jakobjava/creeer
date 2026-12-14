@@ -148,12 +148,19 @@ protocol 53 already carried).
   there). Tests assert ≤1% of mgh at slew ≤0.5 rad/tick (walking net
   +17.1 J → ~0; wrap-crossing cycle +0.572 J/cycle → 0.0 over 20
   cycles); honest strikes and rocking unchanged. **Remaining slew
-  bound (honest):** exactness above is for prescribed paths. In the
-  drivetrain the interval anticipates travel from the start-of-tick
-  speed, so actual-vs-anticipated travel differs by the tick's speed
-  change (second-order). Strikes are also capped at one per tick, so
-  slews above one revolution per tick understate strike energy (safe
-  direction: no creation). No unbounded-slew exactness is claimed.
+  bound (honest), corrected round-3:** round-2's "exactness above is
+  for prescribed paths" was still overstated — the forward-overshoot
+  double-pay (round-3 item 1 below) happens on a prescribed path
+  itself, not via drivetrain anticipation. Current claim, scope-bound:
+  at slew ≤0.5 rad/tick, walks net ≤1% of mgh over 20 cycles (measured
+  ~0.0 J: contact segments telescope, backward peaks follow end lift,
+  strikes pay the pre-wrap peak only with post-wrap end lift becoming
+  the new peak). In the drivetrain the interval anticipates travel
+  from the start-of-tick speed, so actual-vs-anticipated travel
+  differs by the tick's speed change (second-order). Strikes are also
+  capped at one per tick, so slews above one revolution per tick
+  understate strike energy (safe direction: no creation). No
+  unbounded-slew exactness is claimed.
 - **Item 6 (gear-ratio stamp).** `ElemKey::Gear` is pair-only and gear
   inertia ignores teeth, so same-tick remove+replace at the same radius
   reused the stale ratio (red: ratio stayed −1.0 exactly after 12T→24T).
@@ -198,6 +205,47 @@ open. Red-first commit `bf38eb7a`; fixes `f20172ef` (item 1),
   miss a mate orbiting the anchor. No behaviour change: rigid-motion
   (0 rebuilds) and orbit-rebuild pins unchanged and green.
 
+## Round-3 addendum (2026-12-13 review fixes, items 1–2)
+
+Review gate on round-2 HEAD `6488f695` was EXIT=0 (1507 passed / 0
+failed; targeted cam_* 7 passed) with item 1 below open. Red-first
+commit `9329fca0`; fix `279287e0`. No save/protocol change. Round-2
+verified statements (backward contact ticks follow end lift down;
+`poses_stale` pairwise bound) stand untouched — only the exactness
+scope changes.
+
+- **Item 1 (blocker, forward wrap overshoot).** On a forward tick,
+  `peak_cand` included the post-wrap rise segment's end lift, so a
+  tick crossing the wrap and landing on the rise struck that lift in
+  the same tick the shaft paid contact work for it, reset peak to 0
+  with the hammer still at that lift, and the next backward tick
+  returned the same potential to the shaft: the reviewer's cycle
+  `[(0,−0.05),(TAU−0.05,+0.5),(0.45,−0.45)]` rad ×20 netted **load
+  −3.966 J + strikes 15.408 J = +11.442 J (+0.572 J/cycle)**. The
+  round-2 backward-wrap test lands exactly on the wrap, so it never
+  exercised the overshoot. Fix: the forward interval is segmented at
+  the wrap — the strike pays the **pre-wrap peak only**, and after
+  the strike `peak = lift(end)` (post-wrap end lift; 0 when landing
+  exactly at the wrap, as before). Non-crossing forward ticks,
+  the backward end-lift rule, strike threshold, zero-speed branch
+  and free-fall handling are unchanged. Measured after fix: **0.0 J
+  net over 20 cycles** for both the reviewer overshoot cycle and the
+  round-2 backward-wrap cycle (fp residue ≤1e-13 J in replication;
+  test bound ≤1% of mgh in total), peak 0 after every cycle.
+  Walking, honest-strike (full mgh) and rocking (0 J) pins unchanged
+  and green.
+- **Item 2 (minor, exactness claim).** The round-2 text above
+  (item 5) claimed prescribed-path exactness; that was false for
+  forward-overshoot walks, where the double-pay happens on the
+  prescribed path itself, not via drivetrain anticipation. Corrected
+  in place: exactness is now claimed only at slew ≤0.5 rad/tick with
+  the full bookkeeping (contact telescoping + backward end-lift +
+  pre-wrap strike peak), measured ~0.0 J over 20 cycles on both
+  reviewer cycles. Remaining bounds stated honestly: drivetrain
+  anticipation is second-order in per-tick speed change, and slews
+  above one revolution per tick understate strikes (safe direction).
+  No unbounded-slew exactness is claimed.
+
 ## Validation
 
 - `cargo xtask fast` passes all steps (file length, banned words,
@@ -220,4 +268,5 @@ open. Red-first commit `bf38eb7a`; fixes `f20172ef` (item 1),
   `swing_arm_orbiting_anchor_rebuilds_island` (round-1),
   `cam_walking_slew_mints_no_energy` (round-1),
   `gear_replace_same_radius_new_teeth_rebuilds_with_new_ratio` (round-1),
-  `cam_wrap_crossing_cycle_mints_no_energy` (round-2).
+  `cam_wrap_crossing_cycle_mints_no_energy` (round-2),
+  `cam_forward_wrap_overshoot_mints_no_energy` (round-3).
