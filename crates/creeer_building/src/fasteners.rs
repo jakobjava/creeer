@@ -262,3 +262,77 @@ pub fn problems(fasteners: &[Fastener], materials: &MaterialTable) -> Vec<String
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use creeer_materials::Kind;
+
+    /// An invented wood (LAWS 2's made-up-material test): the shipped green spruce
+    /// row with its id and (per test) its across-grain fields restated. Its
+    /// along-grain facts stay the shipped spruce's.
+    fn invented() -> Material {
+        let table = MaterialTable::from_data(&Data::base()).expect("the shipped materials load");
+        let mut wood = table
+            .get("spruce_green")
+            .expect("shipped green spruce")
+            .clone();
+        wood.id = "invented_testwood".to_string();
+        wood
+    }
+
+    /// No stated strength across the grain (Pa) but a stated compressive strength
+    /// along it: refused by name, not quietly given a tenth of the along-grain one.
+    #[test]
+    fn side_refuses_a_wood_with_no_across_grain_data() {
+        let mut wood = invented();
+        wood.across = None;
+        assert!(
+            wood.compressive_strength.is_some(),
+            "along-grain strength stated"
+        );
+        let err = side(&wood, 0.05).expect_err("no stated across-grain strength: refused");
+        assert!(err.contains("invented_testwood"), "{err}");
+        assert!(err.contains("has no grain to fasten into"), "{err}");
+    }
+
+    /// Stated across-grain strength (Pa) and stiffness (Pa) come back exactly as
+    /// stated: no tenth of the along-grain strength, no thirtieth of its modulus.
+    #[test]
+    fn a_wood_that_states_its_across_grain_data_gets_exactly_those_values() {
+        let mut wood = invented();
+        wood.across = Some(7_777_777.0);
+        wood.law.e_perp = Some(123_456_789.0);
+        let s = side(&wood, 0.05).expect("stated across-grain data");
+        assert_eq!(s.across, 7_777_777.0, "Pa");
+        assert_eq!(s.across_stiffness, 123_456_789.0, "Pa");
+    }
+
+    /// Stated across-grain strength but no across-grain modulus: refused by name,
+    /// not quietly given a thirtieth of the along-grain modulus.
+    #[test]
+    fn side_refuses_a_wood_with_no_across_grain_modulus() {
+        let mut wood = invented();
+        wood.across = Some(1_800_000.0);
+        wood.law.e_perp = None;
+        let err = side(&wood, 0.05).expect_err("no stated across-grain modulus: refused");
+        assert!(err.contains("invented_testwood"), "{err}");
+    }
+
+    /// Every shipped wood (each `Kind::Wood` row of the base pack) is accepted:
+    /// its pack row states both its strength and its modulus across the grain.
+    #[test]
+    fn shipped_woods_all_carry_across_grain_data() {
+        let table = MaterialTable::from_data(&Data::base()).expect("the shipped materials load");
+        let refused: Vec<String> = table
+            .all()
+            .iter()
+            .filter(|m| m.kind == Kind::Wood)
+            .filter_map(|m| side(m, 0.05).err().map(|e| format!("{}: {e}", m.id)))
+            .collect();
+        assert!(
+            refused.is_empty(),
+            "shipped woods side() refuses: {refused:?}"
+        );
+    }
+}
