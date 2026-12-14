@@ -196,11 +196,30 @@ impl Cascade {
     }
 }
 
+/// True if a sphere at `center` (camera-relative, m) with `radius` (m) may cast a shadow
+/// into any of `cascades`: its nearest point is within the far cascade's shadow distance
+/// and [`Cascade::may_cast_into`] accepts it for at least one cascade.
+pub(crate) fn any_may_cast(
+    cascades: &[Cascade],
+    basis: &LightBasis,
+    center: Vec3,
+    radius: f32,
+) -> bool {
+    center.length() - radius < cascades.last().map_or(0.0, |cascade| cascade.far)
+        && cascades
+            .iter()
+            .any(|cascade| cascade.may_cast_into(basis, center, radius))
+}
+
 fn f32_from(value: u32) -> f32 {
     #[allow(clippy::cast_precision_loss)] // shadow map sizes are small
     let v = value as f32;
     v
 }
+
+#[cfg(test)]
+#[path = "shadow_minor_tests.rs"]
+mod minor_tests;
 
 #[cfg(test)]
 mod tests {

@@ -166,6 +166,11 @@ pub struct TerrainMeshData {
 }
 
 impl TerrainMeshData {
+    /// Its cap ranges, as stored for drawing: each range within the index count.
+    pub(crate) fn clamped_caps(&self) -> [(u32, u32); 6] {
+        self.caps
+    }
+
     /// A ball around the vertices: centre (relative to the chunk origin) and radius, for
     /// culling.
     pub fn bounds(&self) -> (Vec3, f32) {
@@ -240,6 +245,26 @@ mod tests {
                 assert_eq!((pa[1], pa[2]), (pb[1], pb[2]));
             }
         }
+    }
+
+    /// Malformed caps (ends past the index buffer) are clamped at registration, so a
+    /// chunk can never record a draw past its indices (audit m7).
+    #[test]
+    fn caps_clamped_to_index_buffer() {
+        let mesh = TerrainMeshData {
+            indices: vec![0; 12],
+            caps: [(6, 9999), (9999, 9999), (0, 12), (12, 12), (3, 20), (20, 3)],
+            ..TerrainMeshData::default()
+        };
+        let caps = mesh.clamped_caps();
+        assert!(
+            caps.iter().all(|&(start, end)| start <= 12 && end <= 12),
+            "{caps:?}"
+        );
+        assert_eq!(caps[0], (6, 12));
+        assert_eq!(caps[2], (0, 12));
+        // A range wholly past the buffer draws nothing (end <= start once clamped).
+        assert!(caps[1].1 <= caps[1].0, "{:?}", caps[1]);
     }
 
     #[test]

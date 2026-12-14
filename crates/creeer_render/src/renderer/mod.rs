@@ -8,7 +8,7 @@ use crate::half::f16_bits;
 use crate::heatmap::Heatmap;
 use crate::mesh::{MeshArena, MeshVertex};
 use crate::scene::{Frustum, InstanceRaw, Lighting, Scene};
-use crate::shadow::{CASCADES, Cascade, LightBasis, ShadowQuality, compute_cascades};
+use crate::shadow::{CASCADES, Cascade, LightBasis, ShadowQuality, any_may_cast, compute_cascades};
 use encode::Globals;
 use exposure_pass::ExposurePass;
 use line_pass::LinePass;

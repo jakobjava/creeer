@@ -230,7 +230,7 @@ impl TerrainPass {
                 vertices,
                 indices,
                 surface,
-                caps: mesh.caps,
+                caps: mesh.clamped_caps(),
             },
         );
     }
@@ -307,10 +307,8 @@ impl TerrainPass {
                 self.draws.push((id, instance, caps));
                 self.triangles += chunk.surface as usize / 3;
             }
-            // Only chunks within the shadow range cast: a coarse chunk far away overlaps every
-            // cascade sideways, but cannot shade the few hundred metres they cover.
             if let Some((cascades, basis)) = shadows
-                && center.length() - chunk.radius < cascades[CASCADES - 1].far
+                && any_may_cast(cascades, basis, center, chunk.radius)
             {
                 for (c, cascade) in cascades.iter().enumerate() {
                     if cascade.may_cast_into(basis, center, chunk.radius) {

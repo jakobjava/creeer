@@ -110,6 +110,21 @@ fn looking_at_the_planet_from_space_shows_the_lit_atmosphere() {
     assert_eq!(space, [0.0; 3]);
 }
 
+/// The Mie phase at the documented range's ends: g = ±1 is 0/0 at ν = g in the raw
+/// Cornette–Shanks formula and must stay finite; the shipped g = 0.76 is unchanged
+/// (audit m8d).
+#[test]
+fn mie_phase_at_g1_is_finite() {
+    for g in [1.0, -1.0] {
+        for nu in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+            let phase = mie_phase(g, nu);
+            assert!(phase.is_finite(), "mie_phase({g}, {nu}) = {phase}");
+        }
+    }
+    let shipped = mie_phase(0.76, 1.0);
+    assert!((shipped - 2.829).abs() < 0.01, "shipped phase {shipped}");
+}
+
 #[test]
 fn transmittance_table_mapping_round_trips() {
     let a = atmosphere();

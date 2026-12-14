@@ -146,6 +146,32 @@ mod tests {
         assert_vec_close(camera.forward(), forward);
     }
 
+    /// Levelling to a zero (or non-finite) up keeps the frame (as `Sky::height_and_up`
+    /// keeps Y at the planet centre), instead of NaN-ing the whole view (audit m8c).
+    #[test]
+    fn level_to_zero_keeps_frame() {
+        let mut camera = Camera::new(DVec3::new(1.0, 2.0, 3.0));
+        camera.yaw = 0.4;
+        camera.pitch = 0.2;
+        camera.level_to(DVec3::new(0.0, 0.8, 0.6).normalize());
+        let (frame, up, forward) = (camera.frame, camera.up(), camera.forward());
+        for bad in [DVec3::ZERO, DVec3::new(f64::NAN, 0.0, 0.0)] {
+            camera.level_to(bad);
+            assert_eq!(
+                (
+                    camera.frame.x,
+                    camera.frame.y,
+                    camera.frame.z,
+                    camera.frame.w
+                ),
+                (frame.x, frame.y, frame.z, frame.w),
+                "frame changed for up {bad}"
+            );
+            assert_vec_close(camera.up(), up);
+            assert_vec_close(camera.forward(), forward);
+        }
+    }
+
     #[test]
     fn points_behind_the_camera_are_clipped() {
         let camera = Camera::new(DVec3::ZERO);
