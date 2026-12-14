@@ -48,6 +48,12 @@ impl Camera {
     /// Turns the horizon frame so that `up` is up, by the smallest rotation: moving over a
     /// planet, the view keeps its heading and the horizon stays level.
     pub fn level_to(&mut self, up: DVec3) {
+        let length_squared = up.length_squared();
+        if !(length_squared > 0.0 && length_squared.is_finite()) {
+            // No direction to level to (zero or non-finite up): keep the frame, as
+            // `Sky::height_and_up` keeps +Y at the planet centre.
+            return;
+        }
         let turn = DQuat::from_rotation_arc(self.up(), up.normalize());
         self.frame = (turn * self.frame).normalize();
     }

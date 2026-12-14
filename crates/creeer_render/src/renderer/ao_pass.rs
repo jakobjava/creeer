@@ -71,7 +71,14 @@ impl AoSettings {
     /// These settings, sanitised: the radius must be a positive finite length (m), or the
     /// occlusion is off (the shader divides by it).
     pub(crate) fn validated(self) -> Self {
-        self
+        if self.radius.is_finite() && self.radius > 0.0 {
+            self
+        } else {
+            Self {
+                quality: AoQuality::Off,
+                ..self
+            }
+        }
     }
 }
 
