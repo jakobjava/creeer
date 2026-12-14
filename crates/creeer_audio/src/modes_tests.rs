@@ -209,6 +209,41 @@ fn a_nail_rings_higher_as_it_is_driven() {
     assert!((800.0..1000.0).contains(&long), "{long}");
 }
 
+/// M6 companions: a manual mode with a NaN decay must never reach a resonator (its pole
+/// would be NaN forever), and a zero-mass body must not produce an infinite amplitude.
+#[test]
+fn nan_decay_and_zero_mass_modes_are_silent_not_screams() {
+    use crate::resonator::Bank;
+    let mut modes = Modes::default();
+    modes.push(800.0, f64::NAN, 1.0);
+    modes.push(800.0, 10.0, f64::INFINITY);
+    let mut bank = Bank::new(&modes, 48_000.0);
+    for _ in 0..4800 {
+        let out = bank.tick(1.0);
+        assert!(out.is_finite(), "resonator output {out}");
+    }
+    assert!(bank.reach().is_finite(), "reach {}", bank.reach());
+
+    let shape = Shape::Bar {
+        length: 1.0,
+        width: 0.1,
+        depth: 0.1,
+        round: false,
+    };
+    let blow = Blow {
+        along: 0.5,
+        impulse: [0.0, 1.0, 0.0],
+        contact: 1e-3,
+    };
+    let massless = bar(&SPRUCE, &shape, 0.0, &blow, 0.0);
+    assert!(
+        massless.as_slice().iter().all(|m| m.amp.is_finite()),
+        "zero-mass amplitudes: {:?}",
+        massless.as_slice()
+    );
+    assert!(massless.peak().is_finite(), "peak {}", massless.peak());
+}
+
 #[test]
 fn a_slender_box_is_a_bar_and_a_stubby_one_a_ball() {
     let (shape, order) = Shape::of_box([0.05, 1.5, 0.1]);

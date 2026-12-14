@@ -73,6 +73,15 @@ pub fn soft_clip(x: f32) -> f32 {
 mod tests {
     use super::*;
 
+    /// M6 companion: `f32::min` ignores NaN, so a NaN sample used to emerge from the clip
+    /// as a permanent ±0.99999 DC. Non-finite samples clip to silence.
+    #[test]
+    fn non_finite_samples_clip_to_silence() {
+        assert_eq!(soft_clip(f32::NAN), 0.0);
+        assert_eq!(soft_clip(f32::INFINITY), 0.0);
+        assert_eq!(soft_clip(f32::NEG_INFINITY), 0.0);
+    }
+
     #[test]
     fn nothing_comes_out_at_full_scale_whatever_goes_in() {
         let mut l = Limiter::new(48_000.0);

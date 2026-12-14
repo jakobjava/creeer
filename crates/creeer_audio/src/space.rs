@@ -96,4 +96,22 @@ mod tests {
         // 343 m: a second.
         assert_eq!(travel(SOUND_SPEED, 48_000.0), 48_000);
     }
+
+    /// M6 companion: a listener whose right vector is NaN gave every placement NaN gains.
+    /// Degenerate ears hear from the centre, finitely.
+    #[test]
+    fn a_nan_listener_right_places_centred_and_finite() {
+        let ears = Listener {
+            at: DVec3::ZERO,
+            right: DVec3::new(f64::NAN, 0.0, 0.0),
+        };
+        let placed = place(&ears, DVec3::new(0.0, 0.0, 2.0));
+        assert!(placed.gains.iter().all(|g| g.is_finite()), "{placed:?}");
+        assert!(placed.air.is_finite(), "{}", placed.air);
+        assert!(
+            (placed.gains[0] - placed.gains[1]).abs() < 1e-6,
+            "centred: {:?}",
+            placed.gains
+        );
+    }
 }
