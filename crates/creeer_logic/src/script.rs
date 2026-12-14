@@ -6,6 +6,7 @@
 //! `memory` is what a save keeps: on loading, the script runs again from its source with
 //! `memory` as it was saved (a Lua state's own insides cannot be saved portably).
 
+use crate::bulk;
 use crate::persist;
 use crate::sandbox;
 use crate::signal::Signal;
@@ -156,6 +157,11 @@ impl Script {
             Arc::clone(&self.stopped),
             Arc::clone(&self.log),
             Arc::clone(&self.rng),
+            &bulk::Budget {
+                used: Arc::clone(&self.used),
+                budget: Arc::clone(&self.budget),
+                stopped: Arc::clone(&self.stopped),
+            },
         )?;
         let globals = self.lua.globals();
         globals.set("input", &self.input)?;

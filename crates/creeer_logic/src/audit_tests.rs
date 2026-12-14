@@ -33,7 +33,6 @@ fn halt_reason(source: &str) -> (String, Duration) {
         started.elapsed(),
     )
 }
-
 #[test]
 fn b2_table_move_over_a_billion_entries_halts_on_the_budget() {
     let (why, took) = promptly("table.move over 1e9 entries", || {
@@ -42,7 +41,6 @@ fn b2_table_move_over_a_billion_entries_halts_on_the_budget() {
     assert!(why.contains("instruction budget"), "{why:?} after {took:?}");
     assert!(took < Duration::from_secs(5), "halted promptly: {took:?}");
 }
-
 #[test]
 fn b2_table_move_with_string_numbers_halts_on_the_budget() {
     // Lua converts numeric strings for integer arguments; the charge must see through that too.
@@ -51,7 +49,6 @@ fn b2_table_move_with_string_numbers_halts_on_the_budget() {
     });
     assert!(why.contains("instruction budget"), "{why:?}");
 }
-
 #[test]
 fn b2_backtracking_string_find_halts_on_the_budget() {
     let (why, took) = promptly("backtracking string.find", || {
@@ -62,7 +59,6 @@ fn b2_backtracking_string_find_halts_on_the_budget() {
     assert!(why.contains("instruction budget"), "{why:?} after {took:?}");
     assert!(took < Duration::from_secs(5), "halted promptly: {took:?}");
 }
-
 #[test]
 fn b2_a_huge_string_rep_halts_on_the_budget_not_memory() {
     let (why, _) = halt_reason("function tick(dt) output[1] = #string.rep('x', 100000000) end");
@@ -112,12 +108,19 @@ fn script_save(
 
 fn two_script_network() -> Network {
     let mut net = Network::new();
-    let one = |v: u64| Script::new(&format!("function tick(dt) output[1] = {v} end"), 0, 1, Limits::default(), v);
+    let one = |v: u64| {
+        Script::new(
+            &format!("function tick(dt) output[1] = {v} end"),
+            0,
+            1,
+            Limits::default(),
+            v,
+        )
+    };
     net.add_script(one(1));
     net.add_script(one(2));
     net
 }
-
 #[test]
 fn m4_a_duplicate_script_reference_is_refused() {
     let mut net = two_script_network();
@@ -125,14 +128,12 @@ fn m4_a_duplicate_script_reference_is_refused() {
     net.scripts.pop();
     assert!(Network::from_bytes(&net.to_bytes()).is_err());
 }
-
 #[test]
 fn m4_an_orphan_script_is_refused() {
     let mut net = two_script_network();
     net.blocks[1].kind = Kind::Constant(Signal::Bool(false));
     assert!(Network::from_bytes(&net.to_bytes()).is_err());
 }
-
 #[test]
 fn m4_a_lone_zero_output_script_ticks_and_round_trips() {
     let mut net = Network::new();
@@ -150,7 +151,6 @@ fn m4_a_lone_zero_output_script_ticks_and_round_trips() {
     loaded.tick(0.1);
     assert_eq!(loaded.script(block).and_then(Script::halted), None);
 }
-
 #[test]
 fn m4_a_huge_saved_instruction_limit_is_refused_before_anything_runs() {
     let bytes = script_save("while true do end", (0, 1), u64::MAX, 256 * 1024, &[]);
@@ -159,7 +159,6 @@ fn m4_a_huge_saved_instruction_limit_is_refused_before_anything_runs() {
     });
     assert!(refused, "a u64::MAX instruction limit must not load");
 }
-
 #[test]
 fn m4_huge_saved_pins_and_an_unlimited_memory_limit_are_refused() {
     let huge_inputs = script_save(
@@ -169,7 +168,10 @@ fn m4_huge_saved_pins_and_an_unlimited_memory_limit_are_refused() {
         usize::MAX,
         &[],
     );
-    assert!(Network::from_bytes(&huge_inputs).is_err(), "usize::MAX inputs");
+    assert!(
+        Network::from_bytes(&huge_inputs).is_err(),
+        "usize::MAX inputs"
+    );
     let no_memory_limit = script_save(
         "function tick(dt) output[1] = 1 end",
         (0, 1),
@@ -196,7 +198,6 @@ fn nested_memory(depth: usize) -> Vec<u8> {
     }
     inner
 }
-
 #[test]
 fn m5_memory_nested_32_deep_loads_and_100_deep_is_refused() {
     let at_cap = script_save(
@@ -219,7 +220,6 @@ fn m5_memory_nested_32_deep_loads_and_100_deep_is_refused() {
         "depth 100 is refused (no writer emits it)"
     );
 }
-
 #[test]
 fn m5_memory_10000_deep_is_refused_without_crashing() {
     let bytes = script_save(
@@ -253,7 +253,6 @@ const PID: Pid = Pid {
     min: 0.0,
     max: 5.0,
 };
-
 #[test]
 fn m6_a_pid_recovers_finite_output_after_a_nan_measurement() {
     let (mut net, measured, pid) = pid_network(PID);
@@ -294,7 +293,6 @@ fn m6_a_pid_recovers_finite_output_after_a_nan_measurement() {
     net.tick(DT);
     assert!(net.value((pid, 0)).number().is_finite(), "recovers again");
 }
-
 #[test]
 fn m6_an_inverted_or_nan_pid_range_never_panics() {
     for pid in [
@@ -339,15 +337,22 @@ fn pid_save(min: f64, max: f64) -> Vec<u8> {
     w.varint(0); // no scripts
     w.finish()
 }
-
 #[test]
 fn m6_saved_pid_bounds_are_validated_at_load() {
-    assert!(Network::from_bytes(&pid_save(5.0, -5.0)).is_err(), "min > max");
-    assert!(Network::from_bytes(&pid_save(f64::NAN, 5.0)).is_err(), "NaN bound");
-    assert!(Network::from_bytes(&pid_save(0.0, f64::INFINITY)).is_err(), "infinite bound");
+    assert!(
+        Network::from_bytes(&pid_save(5.0, -5.0)).is_err(),
+        "min > max"
+    );
+    assert!(
+        Network::from_bytes(&pid_save(f64::NAN, 5.0)).is_err(),
+        "NaN bound"
+    );
+    assert!(
+        Network::from_bytes(&pid_save(0.0, f64::INFINITY)).is_err(),
+        "infinite bound"
+    );
     assert!(Network::from_bytes(&pid_save(0.0, 5.0)).is_ok(), "valid");
 }
-
 #[test]
 fn m7_sorting_equal_keys_is_the_same_on_every_run() {
     let source = "function tick(dt)\n\

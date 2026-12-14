@@ -3,6 +3,7 @@
 //! microcontrollers run within a budget, the same on every machine.
 
 mod block;
+mod bulk;
 mod network;
 mod order;
 mod persist;

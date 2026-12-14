@@ -95,10 +95,7 @@ pub(crate) fn check(bytes: &[u8]) -> Result<(), creeer_math::codec::DecodeError>
     r.end()
 }
 
-fn skip_table(
-    r: &mut Reader<'_>,
-    depth: usize,
-) -> Result<(), creeer_math::codec::DecodeError> {
+fn skip_table(r: &mut Reader<'_>, depth: usize) -> Result<(), creeer_math::codec::DecodeError> {
     if depth > DEPTH {
         return Err(r.error("memory nested too deep"));
     }
@@ -109,10 +106,7 @@ fn skip_table(
     Ok(())
 }
 
-fn skip_value(
-    r: &mut Reader<'_>,
-    depth: usize,
-) -> Result<(), creeer_math::codec::DecodeError> {
+fn skip_value(r: &mut Reader<'_>, depth: usize) -> Result<(), creeer_math::codec::DecodeError> {
     match r.u8()? {
         0 | 1 => Ok(()),
         2 => {

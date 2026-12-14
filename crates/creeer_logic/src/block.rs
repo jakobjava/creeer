@@ -285,15 +285,12 @@ impl Pid {
         if !error.is_finite() {
             return last_good;
         }
-        let rate = if state.last
-            && state.previous.is_finite()
-            && measurement.is_finite()
-            && dt > 0.0
-        {
-            (measurement - state.previous) / dt
-        } else {
-            0.0
-        };
+        let rate =
+            if state.last && state.previous.is_finite() && measurement.is_finite() && dt > 0.0 {
+                (measurement - state.previous) / dt
+            } else {
+                0.0
+            };
         let unclamped = self.kp * error + state.time + self.ki * error * dt - self.kd * rate;
         if unclamped.is_nan() {
             // Finite inputs, overflowing gains (inf - inf): hold like a sensor fault.

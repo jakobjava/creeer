@@ -5,7 +5,7 @@
 use crate::block::{Compare, Kind, Pid, State};
 use crate::network::{Block, BlockId, Network};
 use crate::persist;
-use crate::script::{Limits, Script, MAX_INSTRUCTIONS, MAX_MEMORY, MAX_PINS};
+use crate::script::{Limits, MAX_INSTRUCTIONS, MAX_MEMORY, MAX_PINS, Script};
 use crate::signal::Signal;
 use creeer_math::codec::{DecodeError, Reader, Writer};
 
@@ -240,12 +240,7 @@ impl Network {
         r.end()?;
         for s in saved {
             net.scripts.push(Script::loaded(
-                &s.source,
-                s.pins,
-                s.limits,
-                s.rng,
-                &s.memory,
-                s.halted,
+                &s.source, s.pins, s.limits, s.rng, &s.memory, s.halted,
             ));
         }
         Ok(net)
