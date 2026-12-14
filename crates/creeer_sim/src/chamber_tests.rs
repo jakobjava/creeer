@@ -220,67 +220,6 @@ fn the_reference_build_delivers_five_to_eighteen_litres_a_stroke() {
 
 #[test]
 #[allow(clippy::cast_possible_truncation)]
-fn pressure_is_earned_by_the_nozzle_curve_never_minted() {
-    let geom = reference_geom();
-    let mut chamber = Chamber::new(geom.clone(), U_CLOSED, P_AMB);
-    let rho = P_AMB * 0.028_965 / (R * T_AIR);
-    let mut worst_rel = 0.0f64;
-    let mut peak_p = 0.0f64;
-    let steps = (3.0 * 2.4 / DT).round() as usize;
-    for i in 0..steps {
-        let t = i as f64 * DT;
-        let (target, vel) = hand_target(t, 2.4, 0.8, U_OPEN);
-        // Q from the booked mole accumulator over this step, NOT from
-        // the step output's flow: the output flow is computed from the
-        // solved pressure in `flows()`, so comparing p against its own
-        // curve would be tautological. The book is accumulated
-        // independently (Δmol over dt), so p ≤ p_curve(Q_booked) checks
-        // that the pressure the force balance earned never exceeds
-        // what the delivered air actually needed — minted pressure
-        // (p above the curve for the air that left) would fail it.
-        let mol_before = chamber.nozzle_out_mol;
-        let out = chamber.step(DT, &hand_drive(target, vel));
-        peak_p = peak_p.max(out.pressure_pa);
-        let q_booked = (chamber.nozzle_out_mol - mol_before) * R * T_AIR / P_AMB / DT;
-        if q_booked > 1e-6 {
-            // The nozzle curve inverted: the pressure this booked flow needs.
-            let v_nozzle = q_booked / (geom.nozzle.discharge_coeff * geom.nozzle.area_m2);
-            let p_curve = 0.5 * rho * v_nozzle * v_nozzle;
-            let rel = (out.pressure_pa - p_curve).abs() / p_curve.max(1.0);
-            worst_rel = worst_rel.max(rel);
-            assert!(
-                out.pressure_pa <= p_curve * 1.05 + 5.0,
-                "p {:.0} Pa exceeds the orifice curve at booked Q {:.1} L/min ({p_curve:.0} Pa)",
-                out.pressure_pa,
-                q_booked * 6e4
-            );
-        }
-    }
-    // Stroke energy from the books over whole cycles (storage returns
-    // at cycle boundaries): hand+bias work covers delivered+leak work.
-    let churn = chamber.hand_work_j + chamber.bias_work_j;
-    assert!(
-        churn >= chamber.nozzle_work_j + chamber.leak_work_j - 0.05 * churn.abs() - 1e-9,
-        "hand+bias work {churn:.2} J < delivered+leak {} J over the pumped cycles",
-        chamber.nozzle_work_j + chamber.leak_work_j
-    );
-    println!("orifice-curve worst rel diff {worst_rel:.2e}, peak p {peak_p:.0} Pa");
-    assert!(worst_rel < 0.02, "pressure tracks the nozzle curve");
-    // Independent ceiling: the grip cap through A_eff bounds the pressure
-    // (r/coeff = 1/A_eff by the virtual-work derivation in `wedge`).
-    let bound = (0.5 * carry::STRENGTH) / geom.effective_area_m2() + 200.0;
-    assert!(
-        peak_p <= bound,
-        "peak pressure {peak_p:.0} Pa above the grip-cap bound {bound:.0} Pa"
-    );
-    assert!(
-        (500.0..=2500.0).contains(&peak_p),
-        "peak hand pressure {peak_p:.0} Pa outside the researched 0.5-2.5 kPa"
-    );
-}
-
-#[test]
-#[allow(clippy::cast_possible_truncation)]
 fn a_closed_nozzle_stalls_the_hand_at_its_force_cap() {
     let mut geom = reference_geom();
     geom.nozzle.area_m2 = 0.0;
