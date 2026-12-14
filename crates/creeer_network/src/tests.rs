@@ -78,6 +78,20 @@ fn an_exchange_between_rates_loses_nothing() {
     assert!(slow.due(4) && !slow.due(5) && (slow.step(1.0 / 60.0) - 0.05).abs() < 1e-15);
 }
 
+#[test]
+fn a_schedule_new_normalises_its_phase() {
+    let s = Schedule::new(3, 7);
+    assert_eq!(s, Schedule { every: 3, phase: 1 });
+    assert!(s.due(4) && !s.due(5));
+    assert!(Schedule::new(1, 9).due(123));
+}
+
+#[test]
+#[should_panic(expected = "every")]
+fn a_schedule_new_refuses_a_zero_every() {
+    let _s = Schedule::new(0, 0);
+}
+
 /// A literal `Schedule { every: 0, .. }` (past the validating constructor) must
 /// never panic on modulo by zero: `due` treats it as every tick (audit m10).
 #[test]

@@ -68,11 +68,36 @@ impl Dense {
 
     /// e^(t·self).
     pub fn exp(&self, t: f64) -> Self {
+        // Defence in depth (audit m9): the entries check is O(n²) once here,
+        // against the O(n³) series below, and it closes the two ways a
+        // non-finite matrix defeats the scaling loop: infinity halves for
+        // ever (`inf * 0.5 == inf`), and a NaN row sum is silently dropped by
+        // `f64::max` in `norm`, slipping past `> 0.5` to poison the result.
+        assert!(
+            t.is_finite(),
+            "Dense::exp: time must be finite, got {t}"
+        );
+        assert!(
+            self.a.iter().all(|v| v.is_finite()),
+            "Dense::exp: matrix entries must be finite"
+        );
         let norm = self.norm() * t.abs();
+        assert!(
+            norm.is_finite(),
+            "Dense::exp: scaled norm must be finite, got {norm}"
+        );
+        // Any finite f64 norm reaches ½ within about 1024 halvings (f64::MAX
+        // included), so this bound is unreachable with the checks above: it
+        // makes non-termination structurally impossible whatever arrives.
+        const MAX_HALVINGS: u32 = 2048;
         let mut squarings = 0u32;
         let mut scale = t;
         let mut scaled_norm = norm;
         while scaled_norm > 0.5 {
+            assert!(
+                squarings < MAX_HALVINGS,
+                "Dense::exp: scaling loop exceeded {MAX_HALVINGS} halvings (scaled norm {scaled_norm})"
+            );
             scale *= 0.5;
             scaled_norm *= 0.5;
             squarings += 1;
@@ -138,6 +163,10 @@ impl Path {
         match self {
             Self::Matrix(m) => z.extend(m.exp(t).apply(z0)),
             &Self::Scalar { a, c } => {
+                assert!(
+                    a.is_finite() && c.is_finite() && t.is_finite(),
+                    "Path::Scalar: a, c and t must be finite, got a={a} c={c} t={t}"
+                );
                 let x = a * t;
                 let (p1, p2) = phis(x);
                 let s0 = z0[0];
@@ -206,6 +235,16 @@ mod tests {
     fn a_non_finite_matrix_is_refused() {
         let mut m = Dense::zeros(2);
         *m.at(0, 0) = f64::NAN;
+        let _e = m.exp(1.0);
+    }
+
+    /// Infinity refused too: pre-fix this never returned (the scaling loop
+    /// halves infinity for ever), so it is tested only with the guard in.
+    #[test]
+    #[should_panic(expected = "finite")]
+    fn an_infinite_matrix_is_refused() {
+        let mut m = Dense::zeros(2);
+        *m.at(0, 0) = f64::INFINITY;
         let _e = m.exp(1.0);
     }
 }

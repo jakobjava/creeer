@@ -44,8 +44,31 @@ impl Schedule {
     /// Every tick.
     pub const EVERY_TICK: Self = Self { every: 1, phase: 0 };
 
+    /// Every `every` ticks, on tick `phase` of them (`phase` normalised into
+    /// `0..every`): the validating constructor (audit m10). `every == 0` is
+    /// refused named here; a literal-constructed zero is still possible
+    /// through the public fields, and `due` covers that case below.
+    pub fn new(every: u64, phase: u64) -> Self {
+        assert!(
+            every >= 1,
+            "Schedule::new: every must be at least 1 tick, got {every}"
+        );
+        Self {
+            every,
+            phase: phase % every,
+        }
+    }
+
     /// Whether it steps on tick `tick`.
+    ///
+    /// Fallback (audit m10): a literal `every == 0`, built past [`Schedule::new`]
+    /// through the public fields, is treated as every tick, so `due` never
+    /// panics on modulo by zero. ([`Schedule::step`] keeps its zero behaviour
+    /// for such a literal: a 0 s step.)
     pub fn due(&self, tick: u64) -> bool {
+        if self.every == 0 {
+            return true;
+        }
         tick % self.every == self.phase % self.every
     }
 
