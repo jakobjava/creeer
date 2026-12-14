@@ -91,10 +91,34 @@ impl Hearth {
         self.lump_fractions[index] = fraction;
     }
 
-    /// The layer lump `index` exchanges with (by its path fraction).
+    /// Reconciles the private parallel vecs to the pub vec lengths
+    /// (round-1 review minor 2): `lumps`/`layers` are pub, so a
+    /// caller may push or pop between steps. New lumps take their
+    /// index-band fraction `(i+0.5)/n`; removed entries truncate;
+    /// warm starts resize with `None`. Called at the start of every
+    /// step; a no-op in normal use.
+    pub(super) fn reconcile_parallel_vecs(&mut self) {
+        let n = self.lumps.len();
+        if self.lump_fractions.len() != n {
+            let mut f = Vec::with_capacity(n);
+            for i in 0..n {
+                let band = (i as f64 + 0.5) / n.max(1) as f64;
+                f.push(self.lump_fractions.get(i).copied().unwrap_or(band));
+            }
+            self.lump_fractions = f;
+        }
+        self.warm_layers.resize_with(self.layers.len(), || None);
+        self.warm_boud.resize_with(self.layers.len(), || None);
+    }
+
+    /// The layer lump `index` exchanges with (by its path fraction;
+    /// an index past the stored fractions — a lump pushed since the
+    /// last step — reads its index band until reconciliation).
     pub fn lump_layer(&self, index: usize) -> usize {
         assert!(index < self.lumps.len(), "lump index in range");
-        layer_of_fraction(self.lump_fractions[index], self.layers.len())
+        let fallback = (index as f64 + 0.5) / self.lumps.len().max(1) as f64;
+        let f = self.lump_fractions.get(index).copied().unwrap_or(fallback);
+        layer_of_fraction(f, self.layers.len())
     }
 
     /// The gas a body seated at `fraction_along_path` sits in: its

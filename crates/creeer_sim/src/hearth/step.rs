@@ -177,6 +177,7 @@ impl Hearth {
     }
 
     fn front(&mut self, dt: f64, air_flow_m3_s: f64) -> (Vec<Front>, Totals) {
+        self.reconcile_parallel_vecs();
         let (i_o2, i_n2, i_co, i_co2, i_h2o, i_h2, i_ch4) = self.indices();
         let cfg = self.cfg;
         let sys = &self.sys;

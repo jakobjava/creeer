@@ -143,10 +143,12 @@ fn strata_step_meets_the_perf_budget() {
 
 #[test]
 fn layer_count_converges_toward_plug_flow() {
-    // Tanks-in-series: more cells, less back-mixing. Top-cell O2 must
-    // fall (and top CO not collapse) as N goes 2 -> 4 -> 8 at 300
-    // L/min; the 4-to-8 change must be smaller than the 2-to-4 change
-    // (the plateau the ADR's N=4 choice rests on).
+    // Tanks-in-series: more cells, less back-mixing. The plateau
+    // claim is scoped to top-cell CO's diminishing increments as N
+    // goes 2 -> 4 -> 8 at 300 L/min (round-1 honesty fix): peak bed
+    // temperature does NOT converge comparably (1203/1175/1389 C —
+    // the N=8 feeds reach the fallback ladder), recorded as a
+    // known limit in ADR-0065/future-improvements, not tuned here.
     let mut tops: Vec<(f64, f64)> = Vec::new();
     for n in [2usize, 4, 8] {
         // At-peak profile (the burning-bed property; final profiles

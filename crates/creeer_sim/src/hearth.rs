@@ -235,7 +235,10 @@ pub struct Hearth {
     /// Aggregate gas parcel (sum of `layers`; layer 0 itself when
     /// there is one layer) — what shipped callers read.
     pub gas: GasLump,
-    /// Layer gas lumps along the path (inlet first).
+    /// Layer gas lumps along the path (inlet first). Invariant:
+    /// non-empty; the private parallel vecs below are reconciled
+    /// to `layers`/`lumps` lengths at every step start, so callers
+    /// may push/pop either pub vec between steps.
     pub layers: Vec<GasLump>,
     pub lumps: Vec<HearthLump>,
     pub reaction: Reaction,
@@ -248,7 +251,8 @@ pub struct Hearth {
     idx_h2: usize,
     idx_ch4: usize,
     idx_cgr: usize,
-    /// Each lump's fraction along the gas path (0 inlet, 1 outlet).
+    /// Each lump's fraction along the gas path (0 inlet, 1 outlet),
+    /// parallel to `lumps` (reconciled at step start, see `layers`).
     lump_fractions: Vec<f64>,
     /// Boudouard subset system {CO, CO2, N2, C(gr)} (step 3b; no O2 —
     /// the inlet parcel's oxygen is accounted separately, see finish).

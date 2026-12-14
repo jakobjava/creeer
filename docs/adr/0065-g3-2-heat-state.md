@@ -952,7 +952,8 @@ equilibria. A future registry derives N from bed path length over
 about two lump diameters, clamped to 1–8 (a labelled resolution
 choice, like step 1's 0.08 m two-node split); the reference rig
 states N = 4 (5 lumps/layer) and the tests measure N = 2/4/8
-profiles so the plateau claim is evidenced, not asserted.
+profiles so the top-CO plateau claim is evidenced, not asserted
+(peak temperature does not converge comparably — Measured).
 
 **3. Which layer a lump belongs to (its fraction along the path).**
 Each lump carries a stored fraction along the gas path (default:
@@ -984,9 +985,21 @@ same minor-3 sequential booking, inside its layer); (3)
 Boudouard exchange (below); (4) parcel equilibrium per layer
 (`equilibrate(Fixed::Hp)`, warm-started per layer) and wall loss
 (the stated conductance split equally over the equal volume
-shares). At N = 1 every sub-step is the shipped arithmetic in the
-shipped order, so the degenerate regression is exact by
-construction, not tuned.
+shares). **Round-1 contract (FIX FIRST):** the Boudouard exchange
+is opt-in to stratified configs (`with_layer_count(n)`, n > 1, by
+layer-count config only) — at N = 1 the finish runs the shipped
+parcel step and books zero gasified carbon (asserted over the
+300 L/min run). The element-residual polish was measured ungated
+first: with only the channel gated, 1-layer peaks read
+676.9 / 1135.2 / 676.9 °C against the shipped 677 / 1135 / 677 °C
+(within the 2 K band) and the step-4 enclosure sweep reproduced
+its shipped table exactly, so the polish stays on the success
+path at every N (it only ever replaces a solve with a tighter
+warm restart of the same feed). The failure-only fallback ladder
+(Tp rung) also stays at every N: it runs only when the shipped
+Hp path has already failed, so it cannot move a successful
+shipped step. Stratified profiles below are scoped to opt-in
+configs (n > 1).
 
 *Boudouard exchange.* Per layer, the CO-forming extent is read
 from a subset equilibrium `{CO, CO₂, N₂, C(gr)}` at fixed Tp
@@ -1015,12 +1028,14 @@ by the dt test; the sub-parcel extent relaxes the traversing gas
 toward equilibrium over its residence, rate finite as dt → 0), and
 deposition clamping at 0 (CO disproportionation onto solids is
 future work — below). Zero airflow displaces no sub-parcel, so
-ξ = 0 and no stratification chemistry appears. At N = 1 the
-channel opens only near peak oxygen depletion (parcel O₂ below
-the subset extent), where its CO burns in the parcel and reheats
-the bed through the bath link — the measured degenerate cost,
-recorded below with the alternatives that were rejected to find
-this form.
+ξ = 0 and no stratification chemistry appears. The exchange runs
+only in stratified configs (decision 4's round-1 contract): at
+N = 1 it is gated off entirely, so the shipped default parcel
+(server hot sites, the enclosure registry, the bellows rig)
+keeps its shipped numbers — measured peaks and the enclosure
+sweep below. (Round 0 ran the channel by default: 300 L/min
+peak +43 K and the enclosure leaky arms gasified at equilibrium
+rate — both rejected by the review and restored by the gate.)
 
 **5. Bands revised from first principles (brief test 1).** The
 brief's literal "inlet layer O₂ < 0.02" is unattainable at this
@@ -1052,12 +1067,17 @@ Layer gas temperatures at that instant: 506 / 798 / 1640 / 1124 °C
 research §1.4.1 falling out of the split). The inlet cell's 0.166
 matches the decision-5 Da estimate (0.13–0.17) — the brief's
 literal inlet-<0.02 band is rejected on that arithmetic, recorded
-in decision 5. Convergence in N (top-cell CO at peak bed): N = 2
-0.064, N = 4 0.214, N = 8 0.326 — monotone with diminishing
-increments (0.151, then 0.112), the plateau the N = 4 choice rests
-on; top-cell O₂ < 0.02 at every N. Cost: 33–55 µs/step at N = 4
-(measured mean across arms; budget 0.5 ms), 138 µs at N = 8 — two
-equilibria per layer (subset + parcel) plus the polish below.
+in decision 5. Convergence in N is claimed for top-cell CO only
+(round-1 honesty fix): at peak bed N = 2 / 4 / 8 read top CO
+0.064 / 0.214 / 0.326 — monotone with diminishing increments
+(0.151, then 0.112), the plateau the N = 4 choice rests on;
+top-cell O₂ < 0.02 at every N. Peak bed temperature does *not*
+converge comparably (1203 / 1175 / 1389 °C; the N = 8 figure sits
+on fallback-ladder feeds) — recorded as a known limit below, not
+tuned this round. Cost: 33–55 µs/step mean at N = 4 with the
+worst single step asserted ≤ 0.5 ms in-test (Law 11; per-step
+timing, round-1), 138 µs mean at N = 8 — two equilibria per layer
+(subset + parcel) plus the polish below.
 
 Ledgers (N = 4, 600 steps at 10 Hz, every step sampled): carbon
 worst relative 1.1e-12 (300 L/min) / 1.8e-12 (0); energy 7e-13 /
@@ -1072,14 +1092,17 @@ tightens the imbalance. Polished worst oxygen: 2.4e-10 (300) /
 arms, bought with the restart computes above. dt check: per-layer
 peak gas temperatures dt 0.05 vs 0.1 s within 3.5 % (band 5 %).
 
-Degenerate 1-layer sweep vs the shipped table: 0 L/min 676.9 °C
-and 900 L/min 676.9 °C (shipped 677 both — the channel is shut:
-no through-flow, quench-cold extent zero); 300 L/min 1178 °C vs
-shipped 1135 (+43 K, tolerance 50 K in the test): the channel
-opens near peak depletion, its CO burns in the parcel, and the
-bath link returns that heat to the bed. The shipped sweep bands
+Degenerate 1-layer sweep vs the shipped table (round-1 gate):
+0 / 300 / 900 L/min read 676.9 / 1135.2 / 676.9 °C against shipped
+677 / 1135 / 677 °C — every arm inside the 2 K band, and the
+summed `gasified_carbon_mol` over the 1-layer 300 L/min run is
+exactly 0 (asserted). (Round 0, channel ungated: 1178 °C at 300
+under a self-stated 50 K tolerance — rejected by the review; the
+2 K band is the contract now.) The polish was measured first
+with only the channel gated and moves no 1-layer peak past the
+band, so it stays ungated (decision 4); the shipped sweep bands
 (step-3 test: <700 °C at zero, 1050–1350 °C peak, ≥80 K fall)
-still pass unchanged.
+pass unchanged.
 
 Position probe (the S3 usability proof): the same 50 g char probe
 at path fraction 0.95 vs 0.05, 300 L/min, snapshots at peak bed —
@@ -1090,25 +1113,23 @@ oxidation heat, +588 K over its start); the top probe loses
 exchange, opposite heat sign — a charge seated in the upper bed
 sits in genuinely reducing gas while the bed burns beneath it.
 
-Enclosure sweep re-measured (the channel active at N = 1 on the
-step-4 rig; the test's burned book now sums oxidised + gasified
-carbon, the additive `gasified_carbon_mol` output):
+Enclosure sweep (round-1 gate restored): the default registry
+runs N = 1 hearths, so the shipped step-4 numbers are back
+exactly (oxidised-only burned book, as shipped):
 
-| Uncovered | Char yield | Brands | Burned (ox+gasif) | Peak bed |
+| Uncovered | Char yield | Brands | Burned (oxidised) | Peak bed |
 |---|---|---|---|---|
 | 0.000 | 5.223 kg (29.0 %) | 0.000 kg | 0.000 kg | 759 °C |
-| 0.099 | 2.703 kg (15.0 %) | 0.000 kg | 2.147 kg | 781 °C |
-| 0.401 | 0.252 kg (1.4 %) | 7.050 kg (39.2 %) | 2.707 kg | 700 °C |
+| 0.099 | 4.729 kg (26.3 %) | 0.000 kg | 0.121 kg | 848 °C |
+| 0.401 | 2.724 kg (15.1 %) | 7.186 kg (39.9 %) | 0.185 kg | 724 °C |
 
-The sealed arm is bit-identical to step 4 (no through-flow, no
-channel); the leaky arms' extra carbon now leaves predominantly
-by gasification (shipped direct-oxidation-only book read 0.121 /
-0.185 kg). Monotonicity claims of the step-4 test hold on the
-widened book; char yields at leak fall further than shipped,
-which is the channel working, recorded here rather than fitted
-away. Its rate is equilibrium-of-the-traversing-parcel (research
-§5.2.3's stated model); a kinetic cap for char–CO₂ gasification
-at 700–850 °C is future work (below).
+(Round 0, channel ungated by default, read char 2.703 / 0.252 kg
+on the leaky arms with burned (ox+gasif) 2.147 / 2.707 kg — the
+equilibrium-rate extent at 700–850 °C that the review rejected
+for the default path. Equilibrium-rate gasification statements
+in this addendum are scoped to stratified configs (n > 1); a
+kinetic cap for char–CO₂ gasification remains future work
+(`docs/future-improvements.md`, Heat).)
 
 ### Measured and rejected (step 3b)
 
@@ -1116,7 +1137,7 @@ at 700–850 °C is future work (below).
 |---|---|---|
 | Brief's inlet-layer O₂ < 0.02 band | Da ≈ 2–3 total (shipped min-O₂ 0.072 ⇒ `1/(1+Da)`); first cell outlet `0.21/(1+Da/N)` ≈ 0.13–0.17 for any N ≥ 2; measured 0.166 at N = 4 | **Rejected on the arithmetic** (decision 5); asserted instead: O₂ strictly decreasing, top < 0.02, CO top ≥ 0.10 |
 | Boudouard subset *with* O₂ fed all layer char | Excess solid carbon burns the subset's oxygen directly, so its CO survives spuriously: degenerate 300 L/min peak 1244 °C (+109 K), enclosure leaky char nearly annihilated by the same bypass | **Rejected**; subset is {CO, CO₂, N₂, C(gr)} and the layer's remaining oxygen nets the extent (decision 4) |
-| Netting the *inlet parcel's* oxygen | Degenerate exact (1178→1135 °C restored) but stratification strangled: top CO 0.0045 at peak (band 0.10), top O₂ only 0.12 final — upstream O₂ is spent by the layer's own lump booking before gasification's turn | **Rejected**; netting post-booking residual oxygen keeps both (top CO 0.214, degenerate +43 K) |
+| Netting the *inlet parcel's* oxygen | Degenerate exact (1178→1135 °C restored) but stratification strangled: top CO 0.0045 at peak (band 0.10), top O₂ only 0.12 final — upstream O₂ is spent by the layer's own lump booking before gasification's turn | **Rejected for stratified configs** (post-booking residual netting keeps top CO 0.214); round 1 instead gates the whole channel off at N = 1 by layer-count config, which restores the degenerate peaks without touching the stratified extent |
 | Endothermic heat charged to the lumps | At N = 8 the lump-charged variant drove lump enthalpies negative (retarget garbage, `gasify` finite-assert panic): gasification cooling ∝ equilibrium extent outruns the weak bath link | **Rejected**; heat charged to the gas parcel (decision 4), lumps lose departing sensible only |
 | Inventory-wide Boudouard extent (no through-flow scaling) | Rate ∝ 1/dt by construction — contradicts the dt-invariance requirement before any run | **Rejected on paper** (decision 4); only the traversing sub-parcel equilibrates, so the rate is residence-bound and dt-finite |
 | Unpolished equilibria for the O ledger | 6.6e-9 vs inventory over 2400 solves (300 L/min), 5.8e-8 at zero flow — per-solve residuals bias-accumulating (step-4 record) | **Rejected as shipped**; warm-restart polish in `finish` (kept only when it tightens) brings both arms ≤3.4e-10 |
@@ -1142,3 +1163,27 @@ at 700–850 °C is future work (below).
 - The wall conductance splits equally over layers (equal volume
   shares); a hood whose wall area travelled with the gas path
   would state per-layer shares — future registry work.
+- Peak bed temperature is strongly resolution-sensitive at
+  N = 8 (1389 °C vs 1175 °C at N = 4 on the reference rig; the
+  N = 8 feeds reach the fallback-ladder rung): top-cell CO
+  converges with diminishing increments, peak temperature does
+  not. Recorded as a known limit (future-improvements, Heat);
+  not tuned in round 1.
+- `layers`/`lumps` are pub by shipped API: pushing/popping either
+  between steps is reconciled at step start (new lumps take
+  index-band fractions, warm starts resize) — the invariant is
+  stated on the fields (round-1 minor 2, tested).
+
+**Round-1 correction (FIX FIRST, 2026-12-13).** Review verdict
+FIX FIRST on round 0 (blocker: the Boudouard channel ran in the
+production-default 1-layer path, moving shipped peaks +43 K and
+the step-4 enclosure sweep; minors: parallel-vec panic invariant,
+this ADR's "exact by construction" wording, mean-only perf
+assert, probe top-O₂ read at run end, CO-only convergence claim).
+Dispositions: channel gated to layer count > 1 (polish measured
+ungated-safe, fallback ladder failure-only — decision 4);
+parallel vecs reconciled at step start; perf asserts the worst
+single step; probe reads top O₂ at the peak-bed step; convergence
+scoped to top CO with the N = 8 peak-temperature limit above.
+The inlet-O₂ band revision (decision 5) was accepted by the
+review and is unchanged. No save/protocol change.

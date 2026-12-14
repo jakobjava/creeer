@@ -33,10 +33,16 @@ impl Hearth {
     ) -> HearthOutput {
         let p = self.cfg.pressure_pa;
         let n_layers = fronts.len();
+        // Round-1 contract: the Boudouard exchange (and, measured
+        // below, the polish) is opt-in to stratified configs only.
+        // At one layer the finish is the shipped parcel step.
+        let stratified = n_layers > 1;
         let mut wall_total = 0.0;
         for (li, front) in fronts.into_iter().enumerate() {
             let mut front = front;
-            self.boudouard(&mut front, li, totals);
+            if stratified {
+                self.boudouard(&mut front, li, totals);
+            }
             let hp = Fixed::Hp { h: front.h_feed, p };
             let warm = self.warm_layers[li]
                 .as_ref()
