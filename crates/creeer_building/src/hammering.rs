@@ -126,4 +126,48 @@ mod tests {
         assert!(n75 <= n90 && n90 <= n100, "longer nails take longer");
         assert!((0.5..=1.5).contains(&n75) && (1.0..=3.0).contains(&n100));
     }
+
+    /// Audit M7 (the API half): a degenerate entry can give neither an instant
+    /// nail (NaN share → 0 blows, 0 s) nor an endless one (rate 0 → infinite
+    /// seconds). The backstop is fail-slow and always finite.
+    #[test]
+    fn a_hammering_entry_out_of_reason_gives_no_timing() {
+        let (a, b) = (side(450.0, 0.06), side(450.0, 0.12));
+        let variants = [
+            Hammering {
+                name: "no rate".into(),
+                blow: 20.0,
+                share: 0.5,
+                rate: 0.0,
+            },
+            Hammering {
+                name: "nan share".into(),
+                blow: 20.0,
+                share: f64::NAN,
+                rate: 2.0,
+            },
+            Hammering {
+                name: "no blow".into(),
+                blow: 0.0,
+                share: 0.5,
+                rate: 2.0,
+            },
+            Hammering {
+                name: "nan rate".into(),
+                blow: 20.0,
+                share: 0.5,
+                rate: f64::NAN,
+            },
+        ];
+        for h in &variants {
+            let blows = h.blows((0.004, 0.1), (&a, &b));
+            assert!(blows >= 1, "{}: {blows} blows", h.name);
+            let seconds = h.seconds(blows);
+            assert!(
+                seconds.is_finite() && seconds >= 0.0,
+                "{}: {seconds} s",
+                h.name
+            );
+        }
+    }
 }

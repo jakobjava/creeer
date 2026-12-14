@@ -104,3 +104,29 @@ fn loose_soil_spring_fields_are_required_and_checked() {
     let err = RockTable::parse(MINERALS, &stated).expect_err(&stated).0;
     assert!(err.contains("test rock") && err.contains("loose"), "{err}");
 }
+
+/// Audit M3 (loader half): a friction angle at or past 55 degrees is refused,
+/// naming the row and the 0-55 degree range — near 90 degrees the bearing
+/// factors overflow to NaN/infinity in the post springs. Just inside loads.
+#[test]
+fn a_post_in_a_near_vertical_friction_soil_is_refused() {
+    let loose_friction = |deg: f64| {
+        format!(
+            r##"[(name: "test soil", color: "#888888", porosity: 0.4, cohesion: Some("10 kPa"), friction: Some({deg}), surface_modulus: "20 MPa", surface_poisson: 0.3, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [("quartz", 1.0)])]"##
+        )
+    };
+    for deg in [89.9, 55.0] {
+        let err = RockTable::parse(MINERALS, &loose_friction(deg))
+            .expect_err(&format!("{deg} degrees must be refused"))
+            .0;
+        assert!(
+            err.contains("test soil") && err.contains("55"),
+            "{deg} degrees: {err}"
+        );
+    }
+    let admitted = RockTable::parse(MINERALS, &loose_friction(54.0)).expect("54 degrees loads");
+    let Strength::Loose { friction, .. } = admitted.rocks[0].strength else {
+        panic!("the row is loose ground");
+    };
+    assert!((friction - 54.0f64.to_radians()).abs() < 1e-12);
+}
