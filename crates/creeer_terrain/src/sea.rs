@@ -44,3 +44,42 @@ impl OceanDef {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::OceanDef;
+
+    fn valid() -> OceanDef {
+        OceanDef {
+            density: "1025.97 kg/m^3".into(),
+            viscosity: "1.22e-3 Pa*s".into(),
+            sound: "1506.7 m/s".into(),
+            temperature: "288.15 K".into(),
+        }
+    }
+
+    fn refused(def: &OceanDef, field: &str) {
+        let err = def
+            .build()
+            .expect_err("an infinite quantity must be refused");
+        assert!(err.0.contains(field), "error {err} does not name {field}");
+    }
+
+    /// Audit m3 (ocean): each of the four values must refuse infinity at load, naming
+    /// the field; `v > 0` alone let `+inf` through.
+    #[test]
+    fn infinite_ocean_quantities_are_refused_at_load() {
+        let mut def = valid();
+        def.density = "1e400 kg/m^3".into();
+        refused(&def, "ocean.density");
+        let mut def = valid();
+        def.viscosity = "1e400 Pa*s".into();
+        refused(&def, "ocean.viscosity");
+        let mut def = valid();
+        def.sound = "1e400 m/s".into();
+        refused(&def, "ocean.sound");
+        let mut def = valid();
+        def.temperature = "1e400 K".into();
+        refused(&def, "ocean.temperature");
+    }
+}

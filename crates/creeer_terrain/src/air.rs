@@ -114,4 +114,39 @@ mod tests {
             .expect_err("288.15 K falling 400 K must be refused");
         assert!(err.0.contains("layers[0]"), "{}", err.0);
     }
+
+    fn valid() -> AtmosphereDef {
+        AtmosphereDef {
+            composition: vec![("N2".into(), 1.0)],
+            surface_pressure: "101325 Pa".into(),
+            surface_temperature: "288.15 K".into(),
+            layers: vec![("11 km".into(), "-6.5 K/km".into())],
+        }
+    }
+
+    fn refused(def: &AtmosphereDef, field: &str) {
+        let err = def
+            .build()
+            .expect_err("an infinite quantity must be refused");
+        assert!(err.0.contains(field), "error {err} does not name {field}");
+    }
+
+    /// Audit m3 (air): an infinite surface pressure, surface temperature, layer top or
+    /// lapse rate must be refused at load, naming the field. A +infinity top with a
+    /// falling lapse already fails the 0 K check; with a rising lapse it used to pass.
+    #[test]
+    fn infinite_atmosphere_quantities_are_refused_at_load() {
+        let mut def = valid();
+        def.surface_pressure = "1e400 Pa".into();
+        refused(&def, "atmosphere.surface_pressure");
+        let mut def = valid();
+        def.surface_temperature = "1e400 K".into();
+        refused(&def, "atmosphere.surface_temperature");
+        let mut def = valid();
+        def.layers = vec![("1e400 km".into(), "1 K/km".into())];
+        refused(&def, "layers[0].top");
+        let mut def = valid();
+        def.layers = vec![("11 km".into(), "1e400 K/km".into())];
+        refused(&def, "layers[0].lapse");
+    }
 }

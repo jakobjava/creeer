@@ -309,3 +309,63 @@ impl PlanetDef {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use creeer_data::Data;
+
+    /// Loads the shipped home planet with `replacements` applied to its text, through
+    /// the same `Planet::load` entry point the shipped pack uses.
+    fn modified(replacements: &[(&str, &str)]) -> Result<Planet, DataError> {
+        let mut pack = Data::base().packs()[0].clone();
+        let mut text = pack.files["planets/home.ron"].clone();
+        for (from, to) in replacements {
+            assert!(text.contains(from), "shipped home.ron lacks {from:?}");
+            text = text.replacen(from, to, 1);
+        }
+        pack.files.insert("planets/home.ron".into(), text);
+        let data = Data::from_packs(pack, Vec::new()).expect("one pack");
+        Planet::load(&data, "planets/home.ron")
+    }
+
+    fn refused(replacements: &[(&str, &str)], field: &str) {
+        let err = modified(replacements).expect_err("an infinite quantity must be refused");
+        assert!(err.0.contains(field), "error {err} does not name {field}");
+    }
+
+    /// Audit m3: quantities the bare f64 parse turns into infinity must be refused at
+    /// load, naming the field, instead of silently loading an empty world.
+    #[test]
+    fn infinite_pack_quantities_are_refused_at_load() {
+        refused(&[("\"1500 m\"", "\"1e400 m\"")], "elevation.curve[7]");
+        refused(
+            &[("\"1025.97 kg/m^3\"", "\"1e400 kg/m^3\"")],
+            "ocean.density",
+        );
+        refused(
+            &[("\"101325 Pa\"", "\"1e400 Pa\"")],
+            "atmosphere.surface_pressure",
+        );
+    }
+
+    #[test]
+    fn tilt_and_f32_overflowing_heights_are_refused_at_load() {
+        refused(&[("\"23.5 deg\"", "\"1e400\"")], "axial_tilt");
+        // 1e39 m is a finite f64, but tile heights are stored as f32: there it is infinity.
+        refused(&[("\"1500 m\"", "\"1e39 m\"")], "elevation.curve[7]");
+    }
+
+    /// Every shipped planet pack must still load under the finite guards.
+    #[test]
+    fn shipped_planet_packs_load_under_the_finite_guards() {
+        for path in [
+            "planets/home.ron",
+            "planets/rocky.ron",
+            "planets/moon.ron",
+            "planets/asteroid.ron",
+        ] {
+            Planet::load(&Data::base(), path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        }
+    }
+}
