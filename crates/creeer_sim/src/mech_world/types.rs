@@ -200,12 +200,18 @@ pub struct MechPart {
     pub brake: bool,
     /// For `Winch`: currently paid-out rope length (m).
     pub rope_out: f64,
-    /// For `Winch`: entity id hooked to the rope end, if any.
-    pub hooked: Option<u32>,
+    /// For `Winch`: `(entity, structure node)` hooked to the rope end, if
+    /// any. The node is the joint the rope actually ties to (audit m4) —
+    /// a multi-joint load is hoisted by the hooked joint, not joint 0.
+    pub hooked: Option<(u32, u32)>,
     /// For `Winch`: last computed rope tension (N).
     pub tension: f64,
     /// For `Cam`: current hammer lift (0..1) for animation and strike edge detection.
     pub cam_lift: f64,
+    /// For `Cam`: highest lift the hammer has been raised to since its last
+    /// drop (0..1). The strike at the end of the fall pays `m·g·h·cam_peak`:
+    /// the work the shaft spent lifting the hammer there, and no more (M1).
+    pub cam_peak: f64,
 }
 
 /// A belt/rope drive linking two pulleys.
@@ -273,10 +279,13 @@ pub struct ElemState {
     pub flow: creeer_mech::Flow,
 }
 
-/// Live world pose and velocity of a rigid body hooked to a winch or beneath a cam/saw.
+/// Live world pose and velocity of one joint of a rigid body hooked to a
+/// winch (the hooked node) or beneath a cam/saw (node 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BodyProbe {
     pub entity: u32,
+    /// Structure node this probe answers for (the hooked joint for winches).
+    pub node: u32,
     pub position: DVec3,
     pub velocity: DVec3,
     pub mass: f64,
@@ -315,8 +324,14 @@ pub struct RotorFlow {
 pub struct StepContext {
     /// Time step (s).
     pub dt: f64,
-    /// Local gravity vector (m/s², pointing down).
+    /// Local gravity vector (m/s², pointing down) at the default sample
+    /// point, for parts the provider did not sample individually.
     pub gravity: DVec3,
+    /// Per-part gravity samples `(part_id, acceleration m/s²)` for this tick:
+    /// gravity is a field, and a machine 90° around the planet has a
+    /// different down from the first machine mounted (audit m5). Parts
+    /// without a sample use [`StepContext::gravity`].
+    pub part_gravity: Vec<(MechId, DVec3)>,
     /// Per-rotor flow samples (one per driven rotor the provider reached).
     pub rotor_flow: Vec<RotorFlow>,
     /// Active player hand-cranking requests: `(crank_part_id, direction ∈ {-1.0, +1.0})`.

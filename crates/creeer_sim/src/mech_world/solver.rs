@@ -8,7 +8,7 @@ use super::types::{
 use super::work::gather_work;
 use creeer_math::glam::DVec3;
 use creeer_mech::Grip;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
 /// Authoritative container of all mounted mechanical primitives and belts in a world.
@@ -64,22 +64,16 @@ impl MechWorld {
         self.update_world_poses(&host_pose);
         // Hosts that moved since the rebuild (toppled, carried, slid into mesh) change
         // the island's geometry: rediscover it this tick, twist/grip carried over.
-        // A rebuild triggered only by motion reuses every island whose axles,
-        // elements and poses are unchanged (REVIEW-2 #4); an edit-triggered
-        // rebuild (mount/attach/link/remove/restore set `dirty`) builds fresh.
-        let edit_dirty = self.dirty;
-        if !edit_dirty && self.islands.iter().any(|i| poses_stale(i, &self.parts)) {
+        // Rebuilds — motion- or edit-triggered — reuse every island whose
+        // axles, elements, poses and inertia are unchanged (REVIEW-2 #4,
+        // audit M3); only the affected component(s) build fresh.
+        if !self.dirty && self.islands.iter().any(|i| poses_stale(i, &self.parts)) {
             self.dirty = true;
         }
         if self.dirty {
             let old = std::mem::take(&mut self.islands);
-            let (islands, _built) = rebuild_islands(
-                &self.parts,
-                &self.belts,
-                old,
-                &self.pending_elem,
-                !edit_dirty,
-            );
+            let (islands, _built) =
+                rebuild_islands(&self.parts, &self.belts, old, &self.pending_elem);
             self.islands = islands;
             #[cfg(test)]
             {
@@ -100,28 +94,43 @@ impl MechWorld {
                 axle_brake_cap.insert(p.axle.unwrap_or(p.id), BRAKE_CAPACITY);
             }
         }
+        // An island with any host absent is frozen whole, not stepped blind:
+        // time does not pass at an absent frame (audit M2, generalising the
+        // all-absent rule of mech #1). Stepping a mixed island would drive
+        // the parked axle at its stale pose and emit its housing reaction
+        // nowhere; freezing the present shafts too is the honest price —
+        // the belt between them cannot turn one side only. The freeze gates
+        // external work too (round-1 item 1): gather runs before the island
+        // loop, and skipping only own-absent-host parts still wound ropes,
+        // cut with saws and struck cams on present hosts at frozen speeds.
+        let mut active_islands: Vec<bool> = Vec::with_capacity(self.islands.len());
+        let mut frozen: BTreeSet<MechId> = BTreeSet::new();
+        for island in &self.islands {
+            let active = island
+                .axle_node
+                .keys()
+                .chain(island.slider_node.keys())
+                .all(|id| match self.parts[id].host {
+                    MountHost::World => true,
+                    MountHost::Entity(e, node) => host_pose(e, node).is_some(),
+                });
+            active_islands.push(active);
+            if !active {
+                frozen.extend(island.axle_node.keys().copied());
+                frozen.extend(island.slider_node.keys().copied());
+            }
+        }
         gather_work(
             &mut self.parts,
             ctx,
             &host_pose,
+            &frozen,
             &mut axle_torque,
             &mut axle_load,
             &mut axle_brake_cap,
             &mut out,
         );
-        let mut active_islands: Vec<bool> = Vec::with_capacity(self.islands.len());
-        for island in &mut self.islands {
-            // An island whose every host is absent (parked with its island) is frozen, not
-            // stepped blind: its shafts keep the speeds they parked with (mech #1).
-            let active = island
-                .axle_node
-                .keys()
-                .chain(island.slider_node.keys())
-                .any(|id| match self.parts[id].host {
-                    MountHost::World => true,
-                    MountHost::Entity(e, node) => host_pose(e, node).is_some(),
-                });
-            active_islands.push(active);
+        for (island, &active) in self.islands.iter_mut().zip(&active_islands) {
             if !active {
                 continue;
             }

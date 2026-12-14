@@ -202,6 +202,7 @@ impl ServerWorld {
                     .ok_or("select two pulleys on different axles for a belt")?;
             }
             MechCommand::HookWinch { winch, target } => {
+                self.refresh_mech_poses();
                 let target_pos = match target {
                     Some(id) => {
                         let i = self.index(*id).ok_or("load is gone")?;
@@ -210,11 +211,11 @@ impl ServerWorld {
                         if self.players[i].is_some() {
                             return Err("a rope cannot hook a person".into());
                         }
-                        Some((id.0, self.world.bodies[i].structure.position[0]))
+                        let (node, pos) = self.mech_hook_target(*winch, i);
+                        Some((id.0, node, pos))
                     }
                     None => None,
                 };
-                self.refresh_mech_poses();
                 if !self.mech.world.hook_winch(*winch, target_pos) {
                     return Err("winch rope could not reach that load".into());
                 }
@@ -339,7 +340,7 @@ impl ServerWorld {
                 torque: p.torque,
                 brake: p.brake,
                 rope_out: p.rope_out,
-                hooked: p.hooked.map(EntityId),
+                hooked: p.hooked.map(|(e, _node)| EntityId(e)),
                 tension: p.tension,
                 cam_lift: p.cam_lift,
             })

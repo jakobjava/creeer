@@ -72,7 +72,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
     let mut load_y = 0.5_f64;
     let mut load_vy = 0.0_f64;
     let mass = 25.0;
-    assert!(mw.hook_winch(winch, Some((99, DVec3::new(0.0, load_y, 0.0)))));
+    assert!(mw.hook_winch(winch, Some((99, 0, DVec3::new(0.0, load_y, 0.0)))));
     let dt = 1.0 / 60.0;
     let mut host_down_force = 0.0_f64;
     for _ in 0..180 {
@@ -80,6 +80,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
         c.cranks.push((crank, 1.0));
         c.bodies.push(BodyProbe {
             entity: 99,
+            node: 0,
             position: DVec3::new(0.0, load_y, 0.0),
             velocity: DVec3::new(0.0, load_vy, 0.0),
             mass,
@@ -118,6 +119,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
         let mut c = ctx(dt);
         c.bodies.push(BodyProbe {
             entity: 99,
+            node: 0,
             position: DVec3::new(0.0, load_y, 0.0),
             velocity: DVec3::new(0.0, load_vy, 0.0),
             mass,
@@ -144,6 +146,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
         let mut c = ctx(dt);
         c.bodies.push(BodyProbe {
             entity: 99,
+            node: 0,
             position: DVec3::new(0.0, load_y, 0.0),
             velocity: DVec3::new(0.0, load_vy, 0.0),
             mass,
@@ -199,6 +202,7 @@ fn trip_hammer_cam_delivers_periodic_drop_impulses() {
     c.cranks.push((crank, 1.0));
     c.bodies.push(BodyProbe {
         entity: 77,
+        node: 0,
         position: DVec3::new(0.0, 0.3, 0.0),
         velocity: DVec3::ZERO,
         mass: 10.0,
@@ -266,7 +270,7 @@ fn winch_pauses_when_hooked_load_is_absent() {
         .attach_to_axle(axle, MechKind::Crank { arm_radius: 0.35 }, 0.35)
         .unwrap();
     let load = DVec3::new(0.0, 0.5, 0.0);
-    assert!(mw.hook_winch(winch, Some((99, load))));
+    assert!(mw.hook_winch(winch, Some((99, 0, load))));
     let dt = 1.0 / 60.0;
     // The probe load hangs on the rope: while present it rides at exactly the paid-out
     // length below the drum (a hoisted load following the drum, stretch ~0).
@@ -276,6 +280,7 @@ fn winch_pauses_when_hooked_load_is_absent() {
         if present {
             c.bodies.push(BodyProbe {
                 entity: 99,
+                node: 0,
                 position: DVec3::new(0.0, 2.5 - rope_out, 0.0),
                 velocity: DVec3::ZERO,
                 mass: 25.0,

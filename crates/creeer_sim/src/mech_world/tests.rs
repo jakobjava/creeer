@@ -5,6 +5,7 @@ pub(super) fn ctx(dt: f64) -> StepContext {
     StepContext {
         dt,
         gravity: DVec3::new(0.0, -9.806_65, 0.0),
+        part_gravity: Vec::new(),
         rotor_flow: Vec::new(),
         cranks: Vec::new(),
         bodies: Vec::new(),

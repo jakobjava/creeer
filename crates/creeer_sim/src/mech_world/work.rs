@@ -2,7 +2,7 @@
 
 use creeer_math::det;
 use creeer_math::glam::DVec3;
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::PI;
 
 /// Stall torque of a human turning a hand crank (N·m; ~125 N on a 0.32 m arm).
 pub const CRANK_STALL_TORQUE: f64 = 40.0;
@@ -113,63 +113,39 @@ pub fn winch_rope_force(
     (tension, force_on_load, torque_on_drum)
 }
 
-/// Cam lobe profile from shaft angle `angle` (rad, `[0, 2π)`): returns `(lift_01, dlift_dtheta)`.
-/// Lifts smoothly over `[0, 0.82 * TAU)`, then drops sharply on `[0.82 * TAU, TAU)`.
-pub fn cam_phase(angle: f64) -> (f64, f64) {
-    let phase = angle.rem_euclid(TAU) / TAU;
-    const DROP_AT: f64 = 0.82;
-    if phase < DROP_AT {
-        let u = phase / DROP_AT;
-        // Smooth cosine rise from 0 to 1.
-        let (s, c) = det::sin_cos(PI * u);
-        let lift = 0.5 * (1.0 - c);
-        let dlift_dtheta = (0.5 * PI * s) / (DROP_AT * TAU);
-        (lift, dlift_dtheta)
-    } else {
-        (0.0, 0.0)
-    }
-}
-
-/// Gravity load torque (N·m) on a trip-hammer cam shaft while lifting `hammer_mass` (kg) by
-/// `lift` (m) under gravity `g` (m/s²), plus whether the hammer just dropped this tick
-/// (returning `(load_torque, dropped_energy_j, strike_impulse_ns)`).
-pub fn cam_step(
-    prev_lift: f64,
-    angle: f64,
-    lift_m: f64,
-    hammer_mass: f64,
-    g: f64,
-) -> (f64, f64, Option<(f64, f64)>) {
-    let (lift, dlift_dtheta) = cam_phase(angle);
-    let load_torque = -hammer_mass * g * lift_m * dlift_dtheta;
-    let strike = if prev_lift > 0.65 && lift < 0.15 {
-        let h = prev_lift * lift_m;
-        let energy = hammer_mass * g * h;
-        let v_hit = (2.0 * g * h).max(0.0).sqrt();
-        Some((energy, hammer_mass * v_hit))
-    } else {
-        None
-    };
-    (lift, load_torque, strike)
-}
-
 /// Computes external torques (cranks, blades, winch rope tension, cam lift, saw drag) and
 /// emits reactions, cam drop impulses, and saw cuts into `out`.
+#[allow(clippy::too_many_arguments)] // one gather needs all of the step's state
 pub(super) fn gather_work(
     parts: &mut std::collections::BTreeMap<super::types::MechId, super::types::MechPart>,
     ctx: &super::types::StepContext,
     host_pose: &impl Fn(u32, u32) -> Option<super::types::HostPose>,
+    frozen: &std::collections::BTreeSet<super::types::MechId>,
     axle_torque: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     axle_load: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     axle_brake_cap: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     out: &mut super::types::StepOutput,
 ) {
     use super::types::{CamStrike, MechKind, MechReaction, MountHost, RotorGeom, SawHit};
-    let g = ctx.gravity.length().max(1e-6);
-    let down = ctx.gravity.normalize_or(DVec3::NEG_Y);
+    // Gravity is a field: each part works in the sample taken at its own
+    // pose when the provider gave one (audit m5), else the context default.
+    let gravity_for = |id: super::types::MechId| {
+        ctx.part_gravity
+            .iter()
+            .find(|(p, _)| *p == id)
+            .map(|(_, grav)| *grav)
+            .unwrap_or(ctx.gravity)
+    };
     let ids: Vec<_> = parts.keys().copied().collect();
     for id in ids {
         let p = parts[&id].clone();
+        let axle_id = p.axle.unwrap_or(p.id);
+        // A part in a frozen island (any member host absent, round-1 item 1)
+        // gathers no work at all: no rope wound, no strike, no saw hit at
+        // frozen speed — time does not pass anywhere in the island.
+        if frozen.contains(&axle_id) {
+            continue;
+        }
         // A part on an absent (parked) host is frozen with its island: it winds no rope,
         // strikes nothing and pushes nothing while its frame is away (mech #1).
         if let MountHost::Entity(e, node) = p.host
@@ -177,7 +153,6 @@ pub(super) fn gather_work(
         {
             continue;
         }
-        let axle_id = p.axle.unwrap_or(p.id);
         match p.kind {
             MechKind::Crank { arm_radius } => {
                 for &(cid, dir) in &ctx.cranks {
@@ -219,7 +194,7 @@ pub(super) fn gather_work(
                     (RotorGeom::Float, Some(s)) => (
                         super::rotor::float_wheel_torque(
                             (count, length, chord, pitch),
-                            (p.world_axis, p.angle, p.speed, ctx.gravity),
+                            (p.world_axis, p.angle, p.speed, gravity_for(id)),
                             (s.velocity, s.density, s.immersion),
                         ),
                         0.0,
@@ -234,7 +209,7 @@ pub(super) fn gather_work(
                     ) => (
                         super::rotor::pocket_wheel_torque(
                             (pockets, pocket_volume, spill_angle, length, chord),
-                            (p.world_axis, p.angle, p.speed, ctx.gravity),
+                            (p.world_axis, p.angle, p.speed, gravity_for(id)),
                             (s.discharge, s.head, s.immersion, s.density),
                         ),
                         0.0,
@@ -257,8 +232,11 @@ pub(super) fn gather_work(
                 // A hooked load with no probe (parked, destroyed-so-far-seen, or out of the
                 // probe set) holds the rope fast: the drum neither winds blind nor draws
                 // tension, so nothing jumps when the load comes back (mech #12).
-                let load_absent =
-                    p.hooked.is_some() && !ctx.bodies.iter().any(|b| Some(b.entity) == p.hooked);
+                let load_absent = p.hooked.is_some()
+                    && !ctx
+                        .bodies
+                        .iter()
+                        .any(|b| Some((b.entity, b.node)) == p.hooked);
                 let next_out = if load_absent {
                     p.rope_out
                 } else {
@@ -271,8 +249,11 @@ pub(super) fn gather_work(
                     MountHost::World => DVec3::ZERO,
                 };
                 let mut tension = 0.0;
-                if let Some(hooked) = p.hooked
-                    && let Some(body) = ctx.bodies.iter().find(|b| b.entity == hooked)
+                if let Some((entity, node)) = p.hooked
+                    && let Some(body) = ctx
+                        .bodies
+                        .iter()
+                        .find(|b| (b.entity, b.node) == (entity, node))
                 {
                     let (t, force_load, tau) = winch_rope_force(
                         (p.world_pos, drum_vel),
@@ -283,7 +264,7 @@ pub(super) fn gather_work(
                     if t > 0.0 {
                         *axle_load.entry(axle_id).or_default() += tau;
                         out.reactions.push(MechReaction {
-                            entity: hooked,
+                            entity,
                             force: force_load,
                             torque: DVec3::ZERO,
                             at: body.position,
@@ -326,10 +307,22 @@ pub(super) fn gather_work(
                 hammer_mass,
                 arm_len,
             } => {
-                let (new_lift, tau, strike) = cam_step(p.cam_lift, p.angle, lift, hammer_mass, g);
+                let grav = gravity_for(id);
+                let g = grav.length().max(1e-6);
+                let down = grav.normalize_or(DVec3::NEG_Y);
+                let (new_lift, new_peak, tau, strike) = super::work_cam::cam_step(
+                    p.cam_peak,
+                    p.angle,
+                    p.speed,
+                    ctx.dt,
+                    lift,
+                    hammer_mass,
+                    g,
+                );
                 *axle_load.entry(axle_id).or_default() += tau;
                 if let Some(mp) = parts.get_mut(&id) {
                     mp.cam_lift = new_lift;
+                    mp.cam_peak = new_peak;
                 }
                 if let Some((energy, mag)) = strike {
                     let anvil = p.world_pos + down * arm_len;

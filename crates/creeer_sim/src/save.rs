@@ -1,5 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its
+//! winch's hooked structure node and its cam's peak lift since the last drop.
+//! Older hooks meant joint 0 and read as such; an older cam rebuilds its peak
+//! by turning (which can only understate a first strike, never invent one).
+//! The wire hook command is unchanged (entity only; the server resolves the
+//! node), so the protocol stays 53.
 //! **Version 29** (g3-gate-mount): as 28, plus `MECH` gains the crank-slider
 //! mounting datum — `CrankPin` (kind tag 8) and `Slider` (tag 9) part kinds
 //! and the trailing crank-slider element state (tag 5). Older `MECH`
@@ -107,8 +113,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (29: mech crank-slider datum on 28; see header).
-pub const VERSION: u32 = 29;
+/// The version this game writes (30: mech hooked node + cam peak on 29; see header).
+pub const VERSION: u32 = 30;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -381,3 +387,5 @@ mod v25_tests;
 mod v26_tests;
 #[cfg(test)]
 mod v29_tests;
+#[cfg(test)]
+mod v30_tests;

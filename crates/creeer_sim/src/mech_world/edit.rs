@@ -49,6 +49,7 @@ impl MechWorld {
                 hooked: None,
                 tension: 0.0,
                 cam_lift: 0.0,
+                cam_peak: 0.0,
             },
         );
         self.dirty = true;
@@ -99,6 +100,7 @@ impl MechWorld {
                 hooked: None,
                 tension: 0.0,
                 cam_lift: 0.0,
+                cam_peak: 0.0,
             },
         );
         self.dirty = true;
@@ -126,6 +128,62 @@ impl MechWorld {
         };
         let half = (0.5 * length).max(0.0);
         let along = along.clamp(-half, half);
+        // A second gear mesh between the same two shafts is refused here, at
+        // attach, where the caller sees the refusal (audit m3): discovery
+        // keeps one mesh per axle pair, so a second pair would otherwise be
+        // mounted, visibly interpenetrate, and silently do nothing (or, with
+        // a consistent ratio, pretend to constrain twice). One mesh per pair
+        // is the model; the second gear never enters it.
+        if let MechKind::Gear { radius, teeth } = kind
+            && teeth > 0
+            && radius > 0.0
+        {
+            let cand_pos = parent.world_pos + parent.world_axis * along;
+            let meshes = |pos: DVec3, axis: DVec3, r: f64, other: &MechPart| -> bool {
+                let MechKind::Gear {
+                    radius: ro,
+                    teeth: to,
+                } = other.kind
+                else {
+                    return false;
+                };
+                if to == 0 || !ro.is_finite() || ro <= 0.0 {
+                    return false;
+                }
+                let dot = axis.dot(other.world_axis);
+                if dot.abs() < super::topology::PARALLEL_DOT {
+                    return false;
+                }
+                let diff = other.world_pos - pos;
+                let axial = diff.dot(axis).abs();
+                let radial = (diff - axis * diff.dot(axis)).length();
+                axial <= super::topology::GEAR_AXIAL_TOL
+                    && (radial - (r + ro)).abs() <= super::topology::GEAR_MESH_TOL
+            };
+            for other in self.parts.values() {
+                let Some(other_axle) = other.axle else {
+                    continue;
+                };
+                if other_axle == axle_id || !meshes(cand_pos, parent.world_axis, radius, other) {
+                    continue;
+                }
+                // Candidate meshes with `other_axle`; refused if this axle
+                // already meshes with that same axle through another pair.
+                let already = self.parts.values().any(|mine| {
+                    let MechKind::Gear { radius: rm, .. } = mine.kind else {
+                        return false;
+                    };
+                    mine.axle == Some(axle_id)
+                        && self.parts.values().any(|theirs| {
+                            theirs.axle == Some(other_axle)
+                                && meshes(mine.world_pos, mine.world_axis, rm, theirs)
+                        })
+                });
+                if already {
+                    return None;
+                }
+            }
+        }
         let id = self.next_id;
         self.next_id += 1;
         let local_pos = parent.local_pos + parent.local_axis * along;
@@ -154,6 +212,7 @@ impl MechWorld {
                 hooked: None,
                 tension: 0.0,
                 cam_lift: 0.0,
+                cam_peak: 0.0,
             },
         );
         self.dirty = true;
@@ -211,8 +270,11 @@ impl MechWorld {
         Some(id)
     }
 
-    /// Hooks or unhooks a winch drum's rope onto `entity`.
-    pub fn hook_winch(&mut self, winch_id: MechId, target: Option<(u32, DVec3)>) -> bool {
+    /// Hooks or unhooks a winch drum's rope onto one joint of `entity`:
+    /// `target` is `(entity, node, node_world_pos)` — the joint the rope
+    /// ties to and where it sits now, so `rope_out` starts at the true
+    /// drum→joint distance (audit m4).
+    pub fn hook_winch(&mut self, winch_id: MechId, target: Option<(u32, u32, DVec3)>) -> bool {
         let Some(p) = self.parts.get_mut(&winch_id) else {
             return false;
         };
@@ -220,7 +282,7 @@ impl MechWorld {
             return false;
         };
         match target {
-            Some((entity, body_pos)) => {
+            Some((entity, node, body_pos)) => {
                 if !body_pos.is_finite() || !p.world_pos.is_finite() {
                     return false;
                 }
@@ -228,7 +290,7 @@ impl MechWorld {
                 if !dist.is_finite() || dist > max_rope {
                     return false;
                 }
-                p.hooked = Some(entity);
+                p.hooked = Some((entity, node));
                 p.rope_out = dist.clamp(0.15, max_rope);
             }
             None => {
@@ -287,7 +349,7 @@ impl MechWorld {
     /// load keeps its hook and its paid-out rope; a gone one must not be drawn to).
     pub fn retain_hooks(&mut self, exists: impl Fn(u32) -> bool) {
         for p in self.parts.values_mut() {
-            if let Some(hooked) = p.hooked
+            if let Some((hooked, _node)) = p.hooked
                 && !exists(hooked)
             {
                 p.hooked = None;

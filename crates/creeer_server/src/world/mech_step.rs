@@ -24,7 +24,39 @@ use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_sim::mech_world::{BodyProbe, HostPose, MechKind, MountHost, StepContext};
 
+/// The joint of a structure nearest `point` (by squared distance; 0 if empty).
+pub(super) fn nearest_joint(positions: &[DVec3], point: DVec3) -> usize {
+    positions
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            (**a - point)
+                .length_squared()
+                .total_cmp(&(**b - point).length_squared())
+        })
+        .map_or(0, |(n, _)| n)
+}
+
 impl ServerWorld {
+    /// The `(node, position)` of the joint of body `body` a winch rope ties
+    /// to: the joint nearest the drum (audit m4). The wire hook command
+    /// carries the load entity only, no aim point, so the rope ties to the
+    /// joint it can actually reach and hoist by — never blindly joint 0.
+    pub(super) fn mech_hook_target(&self, winch: u32, body: usize) -> (u32, DVec3) {
+        let s = &self.world.bodies[body].structure;
+        let drum = self
+            .mech
+            .world
+            .part(winch)
+            .map(|p| p.world_pos)
+            .unwrap_or(s.position[0]);
+        let node = nearest_joint(&s.position, drum);
+        (
+            u32::try_from(node).unwrap_or(u32::MAX),
+            s.position[node.min(s.position.len() - 1)],
+        )
+    }
+
     /// Refreshes mech part world poses from the bodies as they are now, for
     /// command-time checks (belt parallelism/length, crank reach, winch distance):
     /// poses otherwise only move at the mech step, so a same-tick mount on a turned
@@ -77,7 +109,12 @@ impl ServerWorld {
             .retain_hosts(|e| present.get(&e).copied().unwrap_or(false));
         // A hooked load that exists nowhere (not live, not parked) is let go: no ghost
         // rope drawn to it, and the drum stops holding against an absent end (mech #12).
-        let hooked_now: Vec<u32> = self.mech.world.parts().filter_map(|p| p.hooked).collect();
+        let hooked_now: Vec<u32> = self
+            .mech
+            .world
+            .parts()
+            .filter_map(|p| p.hooked.map(|(e, _)| e))
+            .collect();
         let hooked_present: std::collections::HashMap<u32, bool> = hooked_now
             .into_iter()
             .map(|e| {
@@ -102,35 +139,55 @@ impl ServerWorld {
             })
             .map(|p| p.world_pos)
             .collect();
-        let hooked: std::collections::HashSet<u32> =
-            self.mech.world.parts().filter_map(|p| p.hooked).collect();
-        let bodies: Vec<BodyProbe> = self
-            .world
-            .bodies
-            .iter()
-            .enumerate()
-            .filter(|&(i, b)| {
-                self.players[i].is_none()
-                    && (hooked.contains(&self.ids[i].0)
-                        || active
-                            .iter()
-                            .any(|&p| (b.structure.position[0] - p).length_squared() < 9.0))
-            })
-            .map(|(i, b)| BodyProbe {
-                entity: self.ids[i].0,
-                position: b.structure.position[0],
-                velocity: b.structure.velocity[0],
-                // The body's whole mass (mech #10): joint 0's share would stiffen a
-                // winch rope against a fraction of the load it must lift.
-                mass: b.structure.total_mass(),
-                radius: b
-                    .shapes
-                    .iter()
-                    .map(|(_, s)| s.bounding_radius())
-                    .fold(0.1, f64::max),
-                is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
-            })
-            .collect();
+        // Probes answer per joint (audit m4): one probe for the joint a winch
+        // actually hooked, plus the node-0 probe a cam/saw target search
+        // uses. A body can carry both (hooked far joint near a cam).
+        let hooked_nodes: std::collections::HashMap<u32, Vec<u32>> =
+            self.mech.world.parts().filter_map(|p| p.hooked).fold(
+                std::collections::HashMap::new(),
+                |mut m, (e, n)| {
+                    m.entry(e).or_default().push(n);
+                    m
+                },
+            );
+        let mut bodies: Vec<BodyProbe> = Vec::new();
+        for (i, b) in self.world.bodies.iter().enumerate() {
+            if self.players[i].is_some() || b.structure.position.is_empty() {
+                continue;
+            }
+            let near_active = active
+                .iter()
+                .any(|&p| (b.structure.position[0] - p).length_squared() < 9.0);
+            let mut nodes: Vec<u32> = Vec::new();
+            if near_active {
+                nodes.push(0);
+            }
+            if let Some(hooked) = hooked_nodes.get(&self.ids[i].0) {
+                for &n in hooked {
+                    if !nodes.contains(&n) {
+                        nodes.push(n);
+                    }
+                }
+            }
+            for n in nodes {
+                let node = (n as usize).min(b.structure.position.len() - 1);
+                bodies.push(BodyProbe {
+                    entity: self.ids[i].0,
+                    node: n,
+                    position: b.structure.position[node],
+                    velocity: b.structure.velocity[node],
+                    // The body's whole mass (mech #10): joint 0's share would stiffen a
+                    // winch rope against a fraction of the load it must lift.
+                    mass: b.structure.total_mass(),
+                    radius: b
+                        .shapes
+                        .iter()
+                        .map(|(_, s)| s.bounding_radius())
+                        .fold(0.1, f64::max),
+                    is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
+                });
+            }
+        }
         let sample_at = self
             .mech
             .world
@@ -140,6 +197,22 @@ impl ServerWorld {
         let gravity = (self.world.planet.as_ref()).map_or(DVec3::new(0.0, -9.806_65, 0.0), |g| {
             g.acceleration(sample_at)
         });
+        // Gravity is a field, sampled at each part's own pose (audit m5):
+        // a distant machine strikes along its local down, not the first
+        // part's. The context gravity above stays the fallback sample.
+        let part_gravity: Vec<(u32, DVec3)> = self
+            .mech
+            .world
+            .parts()
+            .map(|p| {
+                let grav = self
+                    .world
+                    .planet
+                    .as_ref()
+                    .map_or(gravity, |pl| pl.acceleration(p.world_pos));
+                (p.id, grav)
+            })
+            .collect();
         let rotor_flow = self.rotor_flow_samples();
         let cranks = self
             .mech
@@ -150,6 +223,7 @@ impl ServerWorld {
         let ctx = StepContext {
             dt: DT,
             gravity,
+            part_gravity,
             rotor_flow,
             cranks,
             bodies,

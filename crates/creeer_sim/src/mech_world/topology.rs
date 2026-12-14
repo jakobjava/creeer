@@ -4,7 +4,7 @@
 //! preserving shaft angular speeds and handling jammed cyclic gear meshes safely without
 //! singular constraints.
 
-use super::topology_build::{build_island, elem_keys_for};
+use super::topology_build::{build_island, elem_keys_for, gear_ratios_for};
 use super::topology_edges::collect_edges;
 use super::types::{BeltLink, ElemKey, ElemState, MechId, MechKind, MechPart, MountHost};
 use creeer_math::glam::DVec3;
@@ -73,31 +73,80 @@ pub(super) struct Island {
     /// to its mates (or, for a lone axle, anywhere at all) changes these and forces a
     /// rebuild, so belts/gears follow the hosts instead of poses at some past edit (#3).
     pub(super) stamp: BTreeMap<MechId, (DVec3, DVec3)>,
+    /// Per-axle inertia baked into the drivetrain nodes at build. Reuse after
+    /// an edit requires it unchanged: attaching a part to an axle changes its
+    /// inertia without changing any element key (audit M3).
+    pub(super) inertia: BTreeMap<MechId, f64>,
+    /// Gear ratios baked at build, by axle pair. Reuse requires them too:
+    /// `ElemKey::Gear` is pair-only, so replacing a gear with different teeth
+    /// at the same radius would otherwise reuse the stale ratio (round-1
+    /// item 6).
+    pub(super) gear_ratios: BTreeMap<(MechId, MechId), f64>,
 }
 
 /// Whether any member axle's pose has drifted from the island's rebuild stamp by more
 /// than the mesh tolerances care about (1 mm, or an axis turned by ~0.08°).
 pub(super) fn poses_stale(island: &Island, parts: &BTreeMap<MechId, MechPart>) -> bool {
-    let Some((&anchor, &(anchor_built, _))) = island.stamp.first_key_value() else {
+    let Some((&anchor, &(anchor_built, anchor_axis_built))) = island.stamp.first_key_value() else {
         return false;
     };
-    let Some(anchor_now) = parts.get(&anchor).map(|p| p.world_pos) else {
+    let Some(anchor_part) = parts.get(&anchor) else {
         return true;
     };
+    let (anchor_now, anchor_axis_now) = (anchor_part.world_pos, anchor_part.world_axis);
     for (&id, &(built, axis)) in &island.stamp {
         let Some(p) = parts.get(&id) else {
             return true;
         };
-        // Multi-axle: drift relative to the anchor mate (a rigid island carried
-        // together is not stale). Lone axle: absolute move (it may have slid into
-        // mesh with a neighbouring island).
-        let drift = if island.stamp.len() == 1 {
-            p.world_pos - built
-        } else {
-            (p.world_pos - anchor_now) - (built - anchor_built)
-        };
-        if drift.length_squared() > 1e-6 || p.world_axis.dot(axis) < 0.999_999 {
+        if island.stamp.len() == 1 {
+            // Lone axle: absolute move/turn (it may have slid into mesh with a
+            // neighbouring island).
+            let drift = p.world_pos - built;
+            if drift.length_squared() > 1e-6 || p.world_axis.dot(axis) < 0.999_999 {
+                return true;
+            }
+            continue;
+        }
+        // Multi-axle: rigid-motion invariants relative to the anchor mate
+        // (audit m1), plus pairwise mate distances (round-1 item 3). A rigid
+        // island carried *and turned* together keeps every mate distance and
+        // projection — while the plain relative vector rotates with the
+        // island, which is what made a yawing machine rebuild every tick.
+        // Anchor-only invariants miss a mate orbiting the anchor at constant
+        // radius (swing arm pivoted at the anchor axle): pairwise distances
+        // to the other mates change there, so they are stamped too.
+        let rel_now = p.world_pos - anchor_now;
+        let rel_built = built - anchor_built;
+        let stale = (rel_now.length() - rel_built.length()).abs() > 1e-3
+            || (rel_now.dot(anchor_axis_now) - rel_built.dot(anchor_axis_built)).abs() > 1e-3
+            || (rel_now.dot(p.world_axis) - rel_built.dot(axis)).abs() > 1e-3
+            || (p.world_axis.dot(anchor_axis_now) - axis.dot(anchor_axis_built)).abs() > 1e-6;
+        if stale {
             return true;
+        }
+    }
+    // Pairwise mate distances (round-1 item 3): preserved by any rigid
+    // carrying/turning of the whole island, broken by any mate moving
+    // relative to another — including orbiting the anchor at constant
+    // radius, which the anchor invariants above cannot see.
+    // Bound (round-2 item 2): O(n²) in island mate count per check, no
+    // allocation (the stamp is iterated directly, early return on the
+    // first mismatch); measured 0.72 ms at 200 axles (reviewer,
+    // 2026-12-13) against the 5 ms worst-tick budget. This is the
+    // accepted cost of the orbit catch — anchor invariants alone are
+    // O(n) but miss it.
+    for (&id_i, &(bi, _)) in &island.stamp {
+        let Some(pi) = parts.get(&id_i) else {
+            return true;
+        };
+        let after_i = (std::ops::Bound::Excluded(id_i), std::ops::Bound::Unbounded);
+        for (&id_j, &(bj, _)) in island.stamp.range(after_i) {
+            let Some(pj) = parts.get(&id_j) else {
+                return true;
+            };
+            if ((pi.world_pos - pj.world_pos).length() - (bi - bj).length()).abs() > 1e-3 {
+                return true;
+            }
         }
     }
     false
@@ -128,7 +177,6 @@ pub(super) fn rebuild_islands(
     belts: &BTreeMap<u32, BeltLink>,
     old: Vec<Island>,
     pending: &[ElemState],
-    reuse_unchanged: bool,
 ) -> (Vec<Island>, usize) {
     // Previous islands by their (sorted) axle set, for reuse below: a
     // component whose axles, elements and poses are unchanged keeps its
@@ -187,16 +235,24 @@ pub(super) fn rebuild_islands(
             }
         }
         comp.sort_unstable();
-        // Reuse the previous island when this rebuild was triggered only by
-        // a moved host (never by an edit, and never with restored state
-        // pending) and this component's axles, elements and poses are
-        // unchanged: the drivetrain inside is already the rebuilt one,
-        // state and speeds included. Anything else builds fresh, carrying
-        // twist/grip state over by key as before (REVIEW-2 #4).
-        let reused = (reuse_unchanged
-            && pending.is_empty()
+        // Reuse the previous island whenever this component's axles,
+        // elements, poses and baked inertia are unchanged — including on an
+        // edit-triggered rebuild (audit M3): an edit elsewhere (mounting an
+        // unrelated axle) must not refactor every island in the world. The
+        // drivetrain inside is already the rebuilt one, state and speeds
+        // included. Anything else builds fresh, carrying twist/grip state
+        // over by key as before (REVIEW-2 #4). Restored state pending always
+        // builds fresh so it lands by key.
+        let comp_inertia: BTreeMap<MechId, f64> = comp
+            .iter()
+            .map(|&id| (id, inertia.get(&id).copied().unwrap_or(0.0)))
+            .collect();
+        let reused = (pending.is_empty()
             && by_axles.get(&comp).is_some_and(|prev| {
-                !poses_stale(prev, parts) && prev.elem_keys == elem_keys_for(&comp, &edges)
+                !poses_stale(prev, parts)
+                    && prev.inertia == comp_inertia
+                    && prev.gear_ratios == gear_ratios_for(&comp, &edges)
+                    && prev.elem_keys == elem_keys_for(&comp, &edges)
             }))
         .then(|| by_axles.remove(&comp).expect("checked present"));
         match reused {
