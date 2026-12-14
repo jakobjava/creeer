@@ -146,3 +146,37 @@ All refusals are `DecodeError` from `from_bytes`; valid saves are bit-identical 
   touching the pre-existing tests or the shipped PI script's behaviour.
 - Load validation is O(save size), load-time only; per-tick cost is one charge computation
   per bulk call plus the C work itself, now bounded by the same budget as VM work (LAWS 11).
+
+## Round 1 addendum (REVIEW.md blockers 1–3, 2026-12-14)
+
+The reviewer found three sibling entry points to the same B2 hang that round 0 charged
+incorrectly or not at all. All three are now charged; the M7 disclosure above stands as-is
+(minor 5: the determinism test plus clock-free construction are the pin, no base red claimed).
+
+1. **`string.match` retries charged as anchored.** Root cause: `find_work(true)` priced one
+   anchored attempt, but Lua's matcher retries at every start position — per-attempt
+   backtracking work is multiplied by the subject and was never charged. Probe (1M budget):
+   `string.match(string.rep('a',30000),'a*b')` charged ~120k and ticked 1.98 s (reviewer;
+   2.71 s here) without halting. Fix: `match` charges exactly like unanchored `find` —
+   `searched_len` attempts × the per-attempt estimate `(subject+1)^quantifiers` — here
+   30000 × 30001 ≈ 9.0e8 charge units, so the call halts on the budget before entering C.
+   `gsub` keeps its per-attempt term multiplied by its own match cap, which already covers
+   its retry positions to the same order.
+2. **Plain `string.find(..., true)` charged subject+pattern.** Root cause: vendored
+   `lmemfind` does memchr+memcmp per candidate position — O(subject×pattern), not linear.
+   Probe: 50k×25k charged 75k of 1M and ticked 10.9 ms unhalted. Fix: charge
+   `searched_len × pattern_len` (1.25e9 for the probe, over the 1M budget → halt before C);
+   at/below budget it completes and returns the correct position (test: `'hello world
+   hello'`/`'world'` plain → 7, charge 85).
+3. **Sandbox `print` aggregated uncharged.** Root cause: the prelude's `print` concatenates
+   through its captured raw `table.concat`, bypassing every wrapper; looping one 200 KB
+   string at the default 10k budget halted only after ~9.8 ms (15.2 ms here) — past the
+   5 ms Law 11 tick. Fix (smallest seam): the Rust `print_line` charges each line's byte
+   length against the same per-tick `Budget` before logging it. One 200 KB print alone
+   (200,000 > 10,000) trips the budget at once; repeated small prints aggregate in the same
+   counter the hook uses, and over-budget raises uncatchably via `stopped`.
+
+Measured after: all three probes halt on the budget with the whole test process at
+0.08–0.09 s (startup included; the ticks themselves stop at the charge). Logic suite:
+29 passed / 2 ignored → 32 passed / 2 ignored (3 new tests in `audit2_tests.rs`, red first
+against `aa5e61ea`). No other entry points rescoped; vendored C untouched in round 1.
