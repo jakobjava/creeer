@@ -119,45 +119,6 @@ impl ServerWorld {
             .collect();
     }
 
-    /// The body of entity `id`, by index.
-    pub fn index(&self, id: EntityId) -> Option<usize> {
-        self.index.get(&id).copied()
-    }
-
-    /// The entities, in the order of the world's bodies.
-    pub fn ids(&self) -> &[EntityId] {
-        &self.ids
-    }
-
-    /// The player whose avatar body `index` is.
-    pub fn player(&self, index: usize) -> Option<&str> {
-        self.players[index].as_deref()
-    }
-
-    /// The point of the ground under (or over) `p`, along the vertical.
-    pub fn ground_under(&self, p: DVec3) -> DVec3 {
-        ground_under(&self.terrain, p)
-    }
-
-    /// Every avatar.
-    pub fn avatars(&self) -> Vec<EntityId> {
-        self.ids
-            .iter()
-            .zip(&self.players)
-            .filter(|(_, p)| p.is_some())
-            .map(|(id, _)| *id)
-            .collect()
-    }
-    /// Where avatars first appear.
-    pub fn spawn(&self) -> DVec3 {
-        self.spawn
-    }
-
-    /// Adds `body` (lifted clear of the ground), the avatar of `player` if any; returns its id.
-    pub fn add_body(&mut self, body: Body, player: Option<String>) -> EntityId {
-        self.add(body, player)
-    }
-
     fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = self.add_unlifted_as(body, player);
         let index = self.index(id).expect("just added");
@@ -345,6 +306,8 @@ mod mech_samples;
 mod mech_saw;
 #[cfg(test)]
 mod mech_saw_tests;
+#[cfg(test)]
+mod mech_saw_tests2;
 mod mech_showcase;
 mod mech_step;
 #[cfg(test)]
@@ -361,6 +324,7 @@ pub mod reach;
 mod regions;
 #[cfg(test)]
 mod rim_tests;
+mod server_world;
 pub mod site;
 #[cfg(test)]
 mod solid_wire_tests;

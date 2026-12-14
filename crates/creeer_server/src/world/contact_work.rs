@@ -15,6 +15,7 @@ use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
 use creeer_sim::solid::{SolidBody, SolidHit};
+mod lay;
 
 impl ServerWorld {
     /// Pair friction of a head of material `head` on workpiece `workpiece` from
@@ -330,110 +331,5 @@ impl ServerWorld {
             self.note(by, msg);
         }
         Some(outcome.removed_m3)
-    }
-
-    /// Lays `mass` kg of wood chips/sawdust of `material` at `at`.
-    pub(super) fn lay_wood_chips(&mut self, material: &str, density: f64, mass: f64, at: DVec3) {
-        self.lay_bulk(material, density, mass, at, 0.03, 0.35, 2700.0, 0.0);
-    }
-
-    /// Lays `mass` kg of loose `material` at `at` (offset `side_m` along
-    /// the ground's tangent): wood chips or stone grit, removed mass whole.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn lay_bulk(
-        &mut self,
-        material: &str,
-        density: f64,
-        mass: f64,
-        at: DVec3,
-        grain: f64,
-        pack: f64,
-        specific_heat: f64,
-        side_m: f64,
-    ) {
-        if mass <= 0.0 {
-            return;
-        }
-        let bulk = Item::Bulk(Bulk {
-            mass,
-            composition: vec![(material.to_owned(), 1.0)],
-            temperature: 288.15,
-            specific_heat,
-            grain,
-            bulk_density: pack * density,
-            phase_fraction_solid: 1.0,
-        });
-        let up = character::plumb(&self.world, at);
-        let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        self.lay(
-            bulk,
-            at + side * side_m,
-            DQuat::from_rotation_arc(DVec3::Z, up),
-        );
-    }
-
-    /// [`Self::lay_bark_strips`] at the sizing clamp's floor patch (0.10 m).
-    pub(super) fn lay_bark_strip(&mut self, wood: &str, mass: f64, at: DVec3) {
-        let density = self.items.densities.as_ref().and_then(|d| d.of(wood));
-        self.lay_bark_strips(wood, mass, at, 0.10, density);
-    }
-
-    /// Bounded bast strips (≤ patch diameter, total = removed mass whole);
-    /// no bast row ⇒ bulk chips of the wood (`lay_bulk` mirror).
-    pub(super) fn lay_bark_strips(
-        &mut self,
-        wood: &str,
-        mass: f64,
-        at: DVec3,
-        radius: f64,
-        density: Option<f64>,
-    ) {
-        if mass.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
-            return;
-        }
-        let bast = self.items.densities.as_ref().and_then(|d| {
-            let bast = d.material(wood)?.bark_material.as_deref()?;
-            Some((bast.to_owned(), d.of(bast)?))
-        });
-        let Some((bast_name, rho)) = bast else {
-            let rho = density
-                .or_else(|| self.items.densities.as_ref().and_then(|d| d.of(wood)))
-                .unwrap_or(450.0);
-            self.lay_wood_chips(wood, rho, mass, at);
-            return;
-        };
-        let width = 0.07;
-        let thick = creeer_sim::making::BARK;
-        // Patch diameter; radius is sizing-clamped [0.10, 0.28] at the
-        // call sites, the clamp's floor covers the wrapper's default.
-        let max_len = (2.0 * radius).clamp(0.20, 0.56);
-        let total_len = mass / rho / (width * thick);
-        let mut count = 1.0;
-        while count * max_len < total_len {
-            count += 1.0;
-        }
-        let length = (mass / count) / rho / (width * thick);
-        let up = character::plumb(&self.world, at);
-        let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        let mut i = 0.0;
-        while i < count {
-            let offset = 0.18 + i * (width + 0.015);
-            let strip = Item::Piece(
-                Piece::solid(
-                    &bast_name,
-                    rho,
-                    Form::Block {
-                        size: DVec3::new(length, width, thick),
-                    },
-                ),
-                Vec::new(),
-            );
-            self.lay(
-                strip,
-                at + side * offset + up * 0.08,
-                DQuat::from_rotation_arc(DVec3::Z, up),
-            );
-            i += 1.0;
-        }
     }
 }

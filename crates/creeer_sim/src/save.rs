@@ -1,17 +1,12 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 31** (W3-7 compounds, entered as 24/25 on the branch and
-//! renumbered at merge above g3's 30): as 30, plus trailing node-bond and
-//! foliage-seed records in `TREE` (born-solid crowns: the stem and branch
-//! solids a fall joins, and each branch's foliage seed), and trailing
-//! compound piece poses, hinge pivots, stem tags and hinge strengths (a
-//! bonded crown is one body: its pieces' poses in the root frame, and where
-//! its hinge pivots). The records are read by trailing bytes, so a g3 save
-//! (whose `TREE` ends at `edits`) reads with none, and version 24/25 saves
-//! of the branch never shipped on g3 (g3's 24 is W3-10 part solids, 25 is
-//! fix-mech `MECH`). Version 24/25 branch saves hold the pieces as separate
-//! bodies or without poses; the server derives their poses from those
-//! bodies at load and merges them into compounds then.
+//! **Version 31** (W3-7 compounds, entered as 24/25 on the branch, renumbered
+//! at merge above g3's 30): as 30, plus trailing node-bond, foliage-seed,
+//! compound piece pose, hinge pivot/stem-tag and hinge-strength records in
+//! `TREE`. Read by trailing bytes: a g3 save (`TREE` ends at `edits`) reads
+//! with none; branch v24/25 saves (never shipped on g3 — g3's 24 is W3-10
+//! part solids, 25 is fix-mech) hold pieces as separate bodies, whose poses
+//! the server derives at load and merges into compounds then.
 //! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its
 //! winch's hooked structure node and its cam's peak lift since the last drop.
 //! Older hooks meant joint 0 and read as such; an older cam rebuilds its peak

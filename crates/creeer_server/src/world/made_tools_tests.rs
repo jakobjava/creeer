@@ -1,6 +1,5 @@
-//! Working trees with a made tool (G2.3, G2.8, the user's play): a flake as knapping gives it (a
-//! fifth as thick as long: 20 mm for a 10 cm one, thicker than a 36 mm haft's radius), split-hafted
-//! and bound with bast, cuts a standing tree and a felled stem, and its binding holds.
+//! Working trees with a made tool (G2.3, G2.8): a flake as knapping gives it (a fifth as thick
+//! as long), split-hafted and bound with bast, cuts a standing tree and a felled stem.
 
 use super::strike_aim_tests::strike_tree_command;
 use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
@@ -86,9 +85,8 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     wait(&mut w, ada, 90);
     let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
     strike_until(&mut w, ada, &t, 400, is_down);
-    // The crown settles out (the old fixed 900 ticks, kept as the cap): step until this
-    // tree's born solids sleep, so the blows below aim at a stem that has stopped moving.
     for _ in 0..900 {
+        // settle cap: step until this tree's born solids sleep
         wait(&mut w, ada, 1);
         let resting = w
             .solids
@@ -101,8 +99,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         }
     }
     let mut made = Some(made_axe());
-    // Progress counted physically on the born solids: wood out of the stem, a bond
-    // severed, or the stem parted — any of them is the axe cutting.
+    // Progress counted physically: wood out, a bond severed, or the stem parted.
     let progress = |w: &ServerWorld| -> (f64, usize, usize) {
         let wood: f64 = w
             .solids
@@ -117,8 +114,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         (wood, bonds, stems)
     };
     let before = progress(&w);
-    // (Through, measured: 221 blows, the binding holding all the while; 20 here for CI.
-    // Refused strikes (the stem settling out of reach) are retried, not counted.)
+    // (Through, measured: 221 blows holding; 20 here. Refused strikes retried, not counted.)
     let mut landed = 0usize;
     for _try in 0..200 {
         if landed >= 20 {
