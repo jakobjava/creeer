@@ -88,11 +88,37 @@ fn oak_and_bast_loss_factors_are_the_acoustic_ones_not_the_solvers() {
         .min_by(|a, b| a.freq.total_cmp(&b.freq))
         .expect("the bar rings");
     let t60 = 6.908 / f64::from(first.decay);
+    eprintln!("oak bar first mode {:.1} Hz, T60 {t60:.2} s", first.freq);
     assert!(
         (1.0..=4.0).contains(&t60),
         "oak bar first mode {:.1} Hz T60 {t60:.2} s",
         first.freq
     );
+}
+
+/// M6 (load side): every hearing field the settings are derived from must be finite and
+/// in range — a NaN release or a −1000 dB floor used to load and poison the mixer.
+#[test]
+fn hearing_rejects_non_finite_or_insane_settings_fields() {
+    use crate::library::Hearing;
+    let shipped = Library::base().hearing.clone();
+    assert!(shipped.validate().is_ok());
+    let bad = |name: &str, mutate: &dyn Fn(&mut Hearing)| {
+        let mut h = shipped.clone();
+        mutate(&mut h);
+        let err = h.validate().expect_err("a degenerate field loads");
+        assert!(err.contains(name), "{name}: {err}");
+    };
+    bad("release", &|h: &mut Hearing| h.release = f64::NAN);
+    bad("floor", &|h: &mut Hearing| h.floor = f64::NAN);
+    bad("floor", &|h: &mut Hearing| h.floor = -1000.0);
+    bad("headroom", &|h: &mut Hearing| h.headroom = f64::INFINITY);
+    bad("window", &|h: &mut Hearing| h.window = f64::NAN);
+    bad("threshold", &|h: &mut Hearing| {
+        h.threshold = f64::NEG_INFINITY
+    });
+    bad("range", &|h: &mut Hearing| h.range = f64::NAN);
+    bad("voices", &|h: &mut Hearing| h.voices = 0);
 }
 
 #[test]

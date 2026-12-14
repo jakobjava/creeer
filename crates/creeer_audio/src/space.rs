@@ -37,7 +37,11 @@ const NEAREST: f64 = 0.5;
 const ABSORPTION: f64 = 1.3e-9;
 
 /// The corner (Hz) of the low-pass that stands for `distance` m of air: where it absorbs 3 dB.
+/// A non-finite distance is infinitely far air: the lowest corner, never NaN.
 pub fn air_corner(distance: f64) -> f32 {
+    if !distance.is_finite() {
+        return 300.0;
+    }
     #[allow(clippy::cast_possible_truncation)] // Hz
     let f = (3.0 / (ABSORPTION * distance.max(1e-3))).sqrt() as f32;
     f.clamp(300.0, 20_000.0)
@@ -46,8 +50,18 @@ pub fn air_corner(distance: f64) -> f32 {
 /// How a sound at `at` reaches `listener`.
 pub fn place(listener: &Listener, at: DVec3) -> Placement {
     let to = at - listener.at;
-    let distance = to.length();
-    let side = if distance > 1e-6 {
+    // Degenerate geometry (NaN ears/source) is infinitely far and centred: gains 0,
+    // never NaN. A right vector with no length carries no side either way.
+    let distance = if to.is_finite() {
+        to.length()
+    } else {
+        f64::INFINITY
+    };
+    let side = if distance > 1e-6
+        && distance.is_finite()
+        && listener.right.is_finite()
+        && listener.right.length_squared() > 1e-12
+    {
         to.dot(listener.right) / distance
     } else {
         0.0

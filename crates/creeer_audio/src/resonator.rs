@@ -19,8 +19,19 @@ impl Bank {
     /// The resonators of `modes` at `rate` samples a second (modes above 0.45 of it left out).
     pub fn new(modes: &Modes, rate: f32) -> Self {
         let mut bank = Self::default();
+        if !rate.is_finite() || rate <= 0.0 {
+            return bank;
+        }
         for m in modes.as_slice() {
-            if m.freq >= 0.45 * rate || m.amp <= 0.0 {
+            // Non-finite or negative-decay modes never become poles: a NaN decay is a NaN
+            // pole forever, a negative one grows without bound. Silence for that mode.
+            if !m.freq.is_finite()
+                || !m.decay.is_finite()
+                || !m.amp.is_finite()
+                || m.decay < 0.0
+                || m.freq >= 0.45 * rate
+                || m.amp <= 0.0
+            {
                 continue;
             }
             let r = (-m.decay / rate).exp();

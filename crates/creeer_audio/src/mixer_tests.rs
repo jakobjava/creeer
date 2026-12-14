@@ -68,6 +68,11 @@ fn rub_loudness_is_in_pascals() {
     for _ in 0..48_000 {
         voice.sample();
     }
+    eprintln!(
+        "crate rub: peak {:.3} Pa, settled loudness {:.3} Pa",
+        spec.peak,
+        voice.loudness()
+    );
     assert!(
         voice.loudness() <= 2.0 * spec.peak,
         "loudness {} Pa against peak {} Pa",
@@ -133,6 +138,10 @@ fn culled_sound_does_not_raise_top() {
     mixer.render(&mut out[..64]);
     assert_eq!(mixer.stats.culled, 1, "the blow was culled");
     assert_eq!(mixer.stats.started, 1, "and never begun");
+    eprintln!(
+        "culled blow: top before {top_before:.4}, after {} Pa",
+        mixer.stats.top
+    );
     assert!(
         mixer.stats.top < 0.5,
         "top rose to {} for a sound that never played",
