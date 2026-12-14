@@ -172,15 +172,9 @@ impl ServerWorld {
             return None;
         };
         // A loose row states its soil springs (validated at load, T08).
-        let (
-            Some(ultimate_slip_share),
-            Some(soil_damping),
-            Some(soil_interaction),
-        ) = (
-            r.ultimate_slip_share,
-            r.soil_damping,
-            r.soil_interaction,
-        ) else {
+        let (Some(ultimate_slip_share), Some(soil_damping), Some(soil_interaction)) =
+            (r.ultimate_slip_share, r.soil_damping, r.soil_interaction)
+        else {
             return None;
         };
         let soil = Soil {

@@ -49,7 +49,9 @@ fn surface_fields_are_required_and_checked() {
 /// code default), and a solid row stating them is dead data, refused.
 #[test]
 fn loose_soil_spring_fields_are_required_and_checked() {
-    let good = loose("ultimate_slip_share: Some(0.03), soil_damping: Some(0.09), soil_interaction: Some(1.0),");
+    let good = loose(
+        "ultimate_slip_share: Some(0.03), soil_damping: Some(0.09), soil_interaction: Some(1.0),",
+    );
     let table = RockTable::parse(MINERALS, &good).expect("the loose row states its springs");
     let parsed = &table.rocks[0];
     assert_eq!(parsed.ultimate_slip_share, Some(0.03));
@@ -64,9 +66,18 @@ fn loose_soil_spring_fields_are_required_and_checked() {
 
     // Missing any one of the three is refused, naming the row and the field.
     for (row, field) in [
-        (loose("soil_damping: Some(0.09), soil_interaction: Some(1.0),"), "ultimate_slip_share"),
-        (loose("ultimate_slip_share: Some(0.03), soil_interaction: Some(1.0),"), "soil_damping"),
-        (loose("ultimate_slip_share: Some(0.03), soil_damping: Some(0.09),"), "soil_interaction"),
+        (
+            loose("soil_damping: Some(0.09), soil_interaction: Some(1.0),"),
+            "ultimate_slip_share",
+        ),
+        (
+            loose("ultimate_slip_share: Some(0.03), soil_interaction: Some(1.0),"),
+            "soil_damping",
+        ),
+        (
+            loose("ultimate_slip_share: Some(0.03), soil_damping: Some(0.09),"),
+            "soil_interaction",
+        ),
         (loose(""), "ultimate_slip_share"),
     ] {
         let err = RockTable::parse(MINERALS, &row).expect_err(&row).0;
@@ -74,9 +85,15 @@ fn loose_soil_spring_fields_are_required_and_checked() {
     }
     // Zero or negative values are refused on each field.
     for row in [
-        loose("ultimate_slip_share: Some(0.0), soil_damping: Some(0.09), soil_interaction: Some(1.0),"),
-        loose("ultimate_slip_share: Some(0.03), soil_damping: Some(-0.09), soil_interaction: Some(1.0),"),
-        loose("ultimate_slip_share: Some(0.03), soil_damping: Some(0.09), soil_interaction: Some(0.0),"),
+        loose(
+            "ultimate_slip_share: Some(0.0), soil_damping: Some(0.09), soil_interaction: Some(1.0),",
+        ),
+        loose(
+            "ultimate_slip_share: Some(0.03), soil_damping: Some(-0.09), soil_interaction: Some(1.0),",
+        ),
+        loose(
+            "ultimate_slip_share: Some(0.03), soil_damping: Some(0.09), soil_interaction: Some(0.0),",
+        ),
     ] {
         assert!(RockTable::parse(MINERALS, &row).is_err(), "{row}");
     }
