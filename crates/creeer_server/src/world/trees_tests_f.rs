@@ -50,7 +50,7 @@ fn compound_cache_matches_recomputed_mass_and_centre() {
         cache.centre_root
     );
     // Per piece: cached mass (with foliage) and centre recompute identically.
-    for (pid, _rev, mass, centre_i, lo, hi, _supported) in &cache.pieces {
+    for (pid, _rev, mass, centre_i, lo, hi) in &cache.pieces {
         let (pos, turn) = if *pid == root {
             (DVec3::ZERO, DQuat::IDENTITY)
         } else {
@@ -85,7 +85,7 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
     // degrees into the lean; the thick hinge holds until well through the
     // fall. Both trees are on a clear eastern corridor (no neighbour to
     // drape on), felled toward the east.
-    fn run(depth_frac: f64) -> (f64, u64, f64, u64) {
+    fn run(front_frac: f64, back_frac: f64) -> (f64, u64, f64, u64) {
         let (mut w, ada, t, tree, east) = {
             let mut w = super::tests::world();
             let ada = w.avatar_of("ada");
@@ -130,25 +130,27 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
             let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
             (w, ada, t, tree, east)
         };
-        let r = tree.radius(0.7);
-        let vol = notch_vol(r, depth_frac * r);
-        let cut = Cut {
-            z: 0.7,
-            notches: vec![(0.0, vol)],
-        };
         let forest = w.forest().expect("the packs have trees").clone();
         let species = &forest.species[usize::from(t.species)];
         let wood = species.wood.clone();
+        let leaned =
+            creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+        let toward_local = leaned.conjugate() * east;
+        let toward2 = DVec2::new(toward_local.x, toward_local.y).normalize();
+        let az = creeer_math::det::atan2(toward2.y, toward2.x);
+        let r = tree.radius(0.7);
+        let sr = tree.surface_radius(0.7);
+        let mut notches = vec![(az, notch_vol(r, front_frac * sr))];
+        if back_frac > 0.0 {
+            notches.push((az + std::f64::consts::PI, notch_vol(r, back_frac * sr)));
+        }
+        let cut = Cut { z: 0.7, notches };
         let solid = super::spawn::standing_stem_solid(&tree, &wood, cut.z, Some(&cut));
         let pivot = tree.centreline_at(cut.z);
         let area = solid
             .slice_section(pivot, DVec3::Z)
             .map_or(0.0, |sec| sec.area);
         w.solids.standing.insert(t.id, solid);
-        let leaned =
-            creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
-        let toward_local = leaned.conjugate() * east;
-        let toward2 = DVec2::new(toward_local.x, toward_local.y).normalize();
         let pivot2 = pivot.truncate() + toward2 * (r * 0.3);
         w.go_over(t.id, (&t, &tree), &cut, Some((pivot2, toward2)));
         let stem = w.tree_parts()[0];
@@ -173,8 +175,12 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         }
         (area, released, tear_angle, flat)
     }
-    let (area_thin, rel_thin, ang_thin, flat_thin) = run(1.7);
-    let (area_thick, rel_thick, ang_thick, flat_thick) = run(0.8);
+    // Thin hinge strip (front notch + back cut leaving ~6% of surface radius
+    // uncut between them) tears early under the real eccentric axial+shear
+    // reaction; a thick hinge (0.8 r front notch only) holds all the way to
+    // notch closure (45 deg) where the closing notch's stop torque snaps it.
+    let (area_thin, rel_thin, ang_thin, flat_thin) = run(0.97, 0.97);
+    let (area_thick, rel_thick, ang_thick, flat_thick) = run(0.8, 0.0);
     assert!(
         area_thin < area_thick,
         "thin notch left {area_thin} m2, thick {area_thick} m2"

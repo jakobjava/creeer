@@ -217,7 +217,7 @@ impl ServerWorld {
             },
         );
         let Some((body, _centre)) = super::solids::body_for_compound(
-            &self.solids,
+            &mut self.solids,
             stem_id,
             pos,
             leaned_turn,
@@ -239,7 +239,9 @@ impl ServerWorld {
                 &self.world,
                 ((self.index(stem_id).expect("just added"), 0), None),
                 (at, leaned_turn * across, leaned_turn * DVec3::Z),
-                JointKind::Hinge { range: None },
+                JointKind::Hinge {
+                    range: Some((-chop::OPENING, chop::OPENING)),
+                },
             );
             self.world.join(joint);
             self.trees.hinged.insert(stem_id);
@@ -280,6 +282,7 @@ impl ServerWorld {
                 self.lay_chips(&solid.material, solid.density, solid.mass(), at);
             }
             self.solids.piece_pose.remove(&pid);
+            self.solids.piece_hulls.remove(&pid);
             self.solids.foliage.remove(&pid);
             self.solids.stems.remove(&pid);
         }

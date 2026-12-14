@@ -134,11 +134,14 @@ impl ServerWorld {
         let index = self.index(id).ok_or("no such body")?;
         let then = self.then(id, seen).ok_or("not near a player when seen")?;
         let body = &self.world.bodies[index];
+        let single_node = body.structure.node_count() == 1;
         let (node, shape) = (body.shapes.iter())
             .min_by(|a, b| {
                 let d = |(n, sh): &(usize, creeer_physics::world::shape::Shape)| {
-                    then.get(*n)
-                        .map_or(f64::INFINITY, |(c, q)| sh.distance(*c, *q, at).abs())
+                    then.get(*n).map_or(f64::INFINITY, |(c, q)| {
+                        let dist = sh.distance(*c, *q, at);
+                        if single_node { dist.abs() } else { dist }
+                    })
                 };
                 d(a).total_cmp(&d(b))
             })

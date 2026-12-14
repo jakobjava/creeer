@@ -2,21 +2,21 @@
 //! cut that a falling stem turns on): the standing solid's horizontal
 //! section through the hinge line, measured before the sever parts it —
 //! after the sever the strip is in neither solid (the joint stands for
-//! it). The hinge tears by load in `trees.rs::release_hinges` when the
-//! fibre stress `|M|/W + |F|/A` passes the break stress.
+//! it). The hinge tears by load in `release_hinges` from the joint's
+//! actual reaction force (axial tension/compression, eccentric bending
+//! about the section centroid, and shear along the grain) against the
+//! material law (`f_t_par`, `f_c_par`, `f_m_par`, `f_v`).
 
 use super::*;
 use creeer_math::glam::DVec2;
 
 impl ServerWorld {
-    /// Hinge wood strength of `solid` at hinge line point `pivot_local`
-    /// (its frame): area (m2), section modulus about the hinge axis
-    /// (`across_local`, through the pivot) (m3), and the material law's
-    /// bending strength along the grain (Pa) — the same law data the node
-    /// bonds break at. The section is the horizontal slice through the
-    /// pivot: the uncut wood between notch and back cut at the back cut's
-    /// height. `None` where no section or no law: such a hinge is held
-    /// only by the angle bound in `release_hinges`, never invented.
+    /// Hinge wood section of `solid` at hinge line point `pivot_local`
+    /// (its frame): `(area (m²), centroidal section modulus W_c about the
+    /// hinge-parallel axis (m³), centroid eccentricity from the hinge line
+    /// (m))`. The section is the horizontal slice through the pivot: the
+    /// uncut wood between notch and back cut. `None` where no section or no
+    /// material law exists (legacy fallback only, never invented).
     pub(in crate::world) fn hinge_strength(
         &self,
         solid: &SolidBody,
@@ -24,7 +24,8 @@ impl ServerWorld {
         across_local: DVec3,
     ) -> Option<(f64, f64, f64)> {
         let law = self.workpiece_law(&solid.material)?;
-        if !law.f_m_par.is_finite() || law.f_m_par <= 0.0 {
+        if !law.f_m_par.is_finite() || law.f_m_par <= 0.0 || !law.f_v.is_finite() || law.f_v <= 0.0
+        {
             return None;
         }
         let sec = solid.slice_section(pivot_local, DVec3::Z)?;
@@ -61,36 +62,34 @@ impl ServerWorld {
             i_vv += pv;
             i_uv += p3;
         }
-        // I about the hinge-parallel axis through the centroid, then shifted
-        // to the axis through the pivot (parallel axis): I_pivot = I_c +
-        // A * (perp distance centroid to axis)^2. W = I_pivot / c_max with
-        // c_max the farthest vertex distance from the pivot axis.
+        // Second moment about the hinge-parallel centroidal axis, section
+        // modulus W_c = I_c / c_max_c, and perpendicular offset from the
+        // hinge line (pivot) to the section centroid (eccentricity).
         let i_centroid = d.y * d.y * i_vv - 2.0 * d.x * d.y * i_uv + d.x * d.x * i_uu;
         let rel = centroid - pivot_uv;
-        let perp_c = (rel.x * d.y - rel.y * d.x).abs();
-        let i_axis = i_centroid + area * perp_c * perp_c;
-        let c_max = sec
+        let ecc = (rel.x * d.y - rel.y * d.x).abs();
+        let c_max_c = sec
             .vertices
             .iter()
             .map(|v| {
-                let r = *v - pivot_uv;
+                let r = *v - centroid;
                 (r.x * d.y - r.y * d.x).abs()
             })
             .fold(0.0, f64::max);
-        if i_axis <= 0.0 || c_max <= 0.0 {
+        if i_centroid <= 0.0 || c_max_c <= 0.0 {
             return None;
         }
-        Some((area, i_axis / c_max, law.f_m_par))
+        Some((area, i_centroid / c_max_c, ecc))
     }
-    /// Parts on their hinge that have leant past the notch's opening, or whose
-    /// hinge wood tears under load: the notch closed on them, and the hinge
-    /// tore (ADR-0031 decision 6). The angle rule is the upper bound (a hinge
-    /// certainly gone once the stem has leant through the notch's opening);
-    /// the load rule is the physics: as the notch closes the butt rests on
-    /// the stump's notch face and the remaining hinge fibres carry the
-    /// overturning moment net of that contact — past their section strength
-    /// they tear, and the tree goes over (a hinge held by angle alone hangs
-    /// forever at the closing angle, joint and contacts fighting).
+
+    /// Releases hinged bodies whose remaining wood section tears under the
+    /// hinge joint's actual reaction load (axial tension/compression,
+    /// eccentric bending about the section centroid, and shear along the
+    /// grain, against the material law). While the notch is open the tree
+    /// accelerates freely under gravity and joint stresses stay low; when
+    /// the notch closes or the falling stem levers against contact, the
+    /// joint reaction spikes across the real section and tears the fibres.
+    /// Legacy hinges saved without section data fall back to the 45° opening.
     pub(in crate::world) fn release_hinges(&mut self) {
         let hinged: Vec<EntityId> = self.trees.hinged.iter().copied().collect();
         for id in hinged {
@@ -100,19 +99,16 @@ impl ServerWorld {
                 self.trees.hinged_strength.remove(&id);
                 continue;
             };
-            let s = &self.world.bodies[i].structure;
-            let along = s.orientation[0] * DVec3::Z;
-            let up = character::plumb(&self.world, s.position[0]);
-            let past_angle = along.dot(up) <= creeer_math::det::cos(std::f64::consts::FRAC_PI_4);
-            let torn = !past_angle
-                && self
-                    .trees
-                    .hinged_strength
-                    .get(&id)
-                    .is_some_and(|&(area, wmod, sig)| {
-                        self.hinge_overloaded(id, i, area, wmod, sig)
-                    });
-            if !past_angle && !torn {
+            let torn = match self.trees.hinged_strength.get(&id).copied() {
+                Some((area, w_c, ecc)) => self.hinge_overloaded(id, i, area, w_c, ecc),
+                None => {
+                    let s = &self.world.bodies[i].structure;
+                    let along = s.orientation[0] * DVec3::Z;
+                    let up = character::plumb(&self.world, s.position[0]);
+                    along.dot(up) <= creeer_math::det::cos(std::f64::consts::FRAC_PI_4)
+                }
+            };
+            if !torn {
                 continue;
             }
             let joint = (self.world.joints().iter()).position(|j| j.a.0 == i && j.b.is_none());
@@ -125,43 +121,38 @@ impl ServerWorld {
         }
     }
 
-    /// Whether hinged stem `id`'s hinge wood is overloaded: fibre stress
-    /// `|M|/W + |F|/A` over the remaining section measured at the sever,
-    /// against its break stress. `M` is the moment about the hinge axis the
-    /// hinge connection must react — the overturning moment of the stem's
-    /// weight about the hinge line (the joint's reaction moment: as the
-    /// notch closes and the tree leans further, the weight levers against
-    /// the fibres through exactly this moment, butt-face contact or not);
-    /// `F` is the hinge joint's reaction force.
-    fn hinge_overloaded(&self, id: EntityId, idx: usize, area: f64, wmod: f64, sig: f64) -> bool {
-        let Some(&(pivot_root, across_root)) = self.trees.hinged_pivots.get(&id) else {
+    /// Whether hinged solid `id`'s remaining wood section (`area`,
+    /// centroidal modulus `w_c`, pivot eccentricity `ecc`) is overloaded by
+    /// the hinge joint's reaction force `F`: axial tension/compression +
+    /// eccentric bending moment `|F_ax|·ecc` about the centroid, combined
+    /// with shear `F_sh` against the material law (Eurocode 5 §6.1.7/§6.2).
+    fn hinge_overloaded(&self, id: EntityId, idx: usize, area: f64, w_c: f64, ecc: f64) -> bool {
+        let Some(solid) = self.solids.bodies.get(&id) else {
             return false;
         };
-        let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], s.orientation[0]);
-        let (total, centre_root) = if self.compound_cache_fresh(id) {
-            let cache = &self.solids.compound_cache[&id];
-            (cache.total_mass, cache.centre_root)
-        } else {
-            let pieces = super::solids::compound_pieces(&self.solids, id);
-            match super::solids::compound_mass(&self.solids, id, &pieces) {
-                Some((t, c, _)) => (t, c),
-                None => return false,
-            }
+        let Some(law) = self.workpiece_law(&solid.material) else {
+            return false;
         };
-        let axis = turn * across_root;
-        let pivot_world = pos + turn * (pivot_root - centre_root);
-        let gravity = self
-            .world
-            .planet
-            .as_ref()
-            .map_or(DVec3::ZERO, |p| p.acceleration(pos));
-        let m_over = (pos - pivot_world).cross(gravity * total).dot(axis);
-        let joint_force = (self.world.joints().iter())
-            .find(|j| j.a.0 == idx && j.b.is_none())
-            .map_or(0.0, |j| j.force().length());
-        let stress = m_over.abs() / wmod + joint_force / area;
-        stress > sig
+        let Some(joint) = (self.world.joints().iter()).find(|j| j.a.0 == idx && j.b.is_none())
+        else {
+            return false;
+        };
+        let along = self.world.bodies[idx].structure.orientation[0] * DVec3::Z;
+        let force = joint.force();
+        let f_ax = force.dot(along);
+        let f_sh = (force - along * f_ax).length();
+        // When the carved notch closes on the hinge's physical angular stop
+        // (`chop::OPENING`), the stop torque `m_stop` levers the fibres in
+        // bending alongside the eccentric axial reaction `|F_ax|·ecc`.
+        let m_stop = joint.stop_torque(0).abs().max(joint.stop_torque(1).abs());
+        // Legacy v25 entries saved `f_m_par` (~41e6) in slot 2 before eccentricity
+        // replaced it: clamp absurd legacy values to 0 eccentricity cleanly.
+        let ecc = if ecc < 10.0 { ecc } else { 0.0 };
+        let f_ax_lim = if f_ax < 0.0 { law.f_t_par } else { law.f_c_par };
+        let u_ax = f_ax.abs() / (area * f_ax_lim);
+        let u_bend = (m_stop + f_ax.abs() * ecc) / (w_c * law.f_m_par);
+        let u_sh = f_sh / (area * law.f_v);
+        (u_ax + u_bend).hypot(u_sh) >= 1.0
     }
 }
 
@@ -184,24 +175,19 @@ fn polygon_moments(poly: &[DVec2]) -> (f64, f64, f64) {
 }
 
 /// Second moments (I_uu = integral of (v-cv)^2, I_vv = integral of (u-cu)^2,
-/// I_uv) of a polygon about `centroid`, signed (Green's theorem).
+/// I_uv = integral of (u-cu)(v-cv)) of a polygon about `centroid` (Green's
+/// theorem on vertices shifted to `centroid`, winding-invariant).
 fn polygon_second(poly: &[DVec2], centroid: DVec2) -> (f64, f64, f64) {
-    let (mut suu, mut svv, mut suv) = (0.0, 0.0, 0.0);
+    let (mut a2, mut suu, mut svv, mut suv) = (0.0, 0.0, 0.0, 0.0);
     for i in 0..poly.len() {
-        let p = poly[i];
-        let q = poly[(i + 1) % poly.len()];
+        let p = poly[i] - centroid;
+        let q = poly[(i + 1) % poly.len()] - centroid;
         let cross = p.x * q.y - q.x * p.y;
-        suu += cross
-            * (p.y * p.y + p.y * q.y + q.y * q.y - 3.0 * centroid.y * (p.y + q.y)
-                + 6.0 * centroid.y * centroid.y);
-        svv += cross
-            * (p.x * p.x + p.x * q.x + q.x * q.x - 3.0 * centroid.x * (p.x + q.x)
-                + 6.0 * centroid.x * centroid.x);
-        suv += cross
-            * (2.0 * p.x * q.y + p.x * p.y + 2.0 * q.x * p.y + q.x * q.y
-                - 3.0 * centroid.x * (p.y + q.y)
-                - 3.0 * centroid.y * (p.x + q.x)
-                + 12.0 * centroid.x * centroid.y);
+        a2 += cross;
+        suu += cross * (p.y * p.y + p.y * q.y + q.y * q.y);
+        svv += cross * (p.x * p.x + p.x * q.x + q.x * q.x);
+        suv += cross * (2.0 * p.x * p.y + p.x * q.y + q.x * p.y + 2.0 * q.x * q.y);
     }
-    (suu / 12.0, svv / 12.0, suv / 24.0)
+    let sign = if a2 < 0.0 { -1.0 } else { 1.0 };
+    (sign * suu / 12.0, sign * svv / 12.0, sign * suv / 24.0)
 }
