@@ -1,5 +1,6 @@
 use super::*;
 use crate::kepler;
+use crate::radau::coeffs::H;
 use std::f64::consts::TAU;
 
 /// Point masses attracting each other: μᵢ = G·mᵢ.
@@ -212,6 +213,44 @@ fn steps_cut_to_exact_times_agree_with_free_steps() {
 #[should_panic(expected = "dt")]
 fn a_zero_first_step_is_refused_not_integrated_forever() {
     let _ = Radau::new(0.0, vec![DVec3::ZERO], vec![DVec3::ZERO], 0.0);
+}
+
+/// The named refusal behind the panic above, plus the two ways a live integrator can still
+/// meet a step that cannot advance: coincident point masses (singular gravity, NaN
+/// accelerations) and a first step zeroed after construction. Neither may hang, and the
+/// coincident case must not commit NaN into the stored positions.
+#[test]
+fn degenerate_steps_are_refused_by_try_integrate_to() {
+    let err = Radau::try_new(0.0, vec![DVec3::ZERO], vec![DVec3::ZERO], 0.0)
+        .expect_err("a zero first step must be refused");
+    assert!(err.to_string().contains("dt"), "{err}");
+
+    let mut coincident = Radau::new(
+        0.0,
+        vec![DVec3::ZERO, DVec3::ZERO],
+        vec![DVec3::ZERO, DVec3::ZERO],
+        10.0,
+    );
+    let mut masses = PointMasses(vec![1.0, 1.0]);
+    assert!(
+        coincident
+            .try_integrate_to(&mut masses, 1.0, |_| {})
+            .is_err(),
+        "singular gravity must be refused, not integrated"
+    );
+    assert!(
+        coincident.x.iter().all(|p| p.is_finite()),
+        "no NaN may enter the stored state: {:?}",
+        coincident.x
+    );
+
+    let mut zeroed = Radau::new(0.0, vec![DVec3::ZERO], vec![DVec3::ZERO], 10.0);
+    zeroed.dt = 0.0;
+    let mut still = Prescribed(|_| 0.0);
+    assert!(
+        zeroed.try_integrate_to(&mut still, 1.0, |_| {}).is_err(),
+        "a zero step must be refused on the first iteration, not spun on"
+    );
 }
 
 #[test]

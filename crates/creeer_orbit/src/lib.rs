@@ -23,5 +23,5 @@ mod rails_tests;
 mod testkit;
 
 pub use body::{Body, BodyKind, G, Spin};
-pub use ephemeris::Ephemeris;
+pub use ephemeris::{Ephemeris, EphemerisError};
 pub use majors::Push;

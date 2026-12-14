@@ -230,3 +230,24 @@ fn coincident_bodies_are_refused_not_integrated() {
         0.0,
     );
 }
+
+/// The named refusal behind the panic above: `try_new` returns it, and a non-finite
+/// extension target is refused the same way instead of silently doing nothing forever.
+#[test]
+fn coincident_bodies_are_refused_by_try_new() {
+    let bodies = vec![body("First", EARTH, 1e6), body("Second", MOON, 1e6)];
+    let err = Ephemeris::try_new(
+        bodies,
+        vec![DVec3::ZERO, DVec3::ZERO],
+        vec![DVec3::ZERO, DVec3::ZERO],
+        0.0,
+    )
+    .expect_err("coincident bodies must be refused, not integrated");
+    assert!(err.to_string().contains("coincident"), "{err}");
+
+    let (mut eph, _, _) = earth_moon();
+    let err = eph
+        .try_extend_to(f64::NAN)
+        .expect_err("a NaN target time must be refused");
+    assert!(err.to_string().contains("finite"), "{err}");
+}
