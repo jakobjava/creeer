@@ -146,7 +146,17 @@ impl World {
             for (node, shape) in &body.shapes {
                 let node = *node;
                 let radius = shape.bounding_radius();
-                let speed = s.velocity[node].length() + s.angular_velocity[node].length() * radius;
+                // Exact rigid-body speed bound for a shape offset from its node
+                // on a single-node compound body (e.g. far branch hulls): linear +
+                // ω × r_centre + |ω|·r_local avoids inflated speculative margins.
+                let speed = if !many && body.shapes.len() > 1 {
+                    let (local_c, local_r) = ball(shape);
+                    let world_c = s.orientation[node] * local_c;
+                    (s.velocity[node] + s.angular_velocity[node].cross(world_c)).length()
+                        + s.angular_velocity[node].length() * local_r
+                } else {
+                    s.velocity[node].length() + s.angular_velocity[node].length() * radius
+                };
                 // Far enough to meet anything this body could reach in this step, twice over.
                 let margin = 0.005 + 2.0 * speed * self.dt;
                 let pose = Pose {
