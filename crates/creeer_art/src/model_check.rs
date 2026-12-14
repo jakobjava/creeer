@@ -17,6 +17,7 @@ use crate::model::Class;
 use crate::model::{Entry, Model};
 use creeer_math::det;
 use creeer_math::glam::Vec3;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How far the bounding box may differ from the manifest's (m).
@@ -27,6 +28,15 @@ pub const SAGITTA_SHARE: f64 = 0.01;
 pub const SAGITTA_FLOOR: f64 = 0.001;
 /// The smallest triangle (m²).
 pub const SMALLEST_AREA: f64 = 1e-10;
+
+/// `x` within `tol` of zero. False when the values are incomparable (a NaN `x`): written with
+/// `partial_cmp` so a NaN fails the test instead of evading a negated comparison.
+fn near(x: f64, tol: f64) -> bool {
+    matches!(
+        x.abs().partial_cmp(&tol),
+        Some(Ordering::Less | Ordering::Equal)
+    )
+}
 
 /// What is wrong with `model` as `entry` describes it; empty when nothing is.
 pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
@@ -54,8 +64,7 @@ pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
             (lo[axis], want_lo[axis], "least"),
             (hi[axis], want_hi[axis], "most"),
         ] {
-            // Written as a negated "within" test so a NaN bound fails instead of evading.
-            if !((f64::from(got) - want).abs() <= BOUNDS_TOLERANCE) {
+            if !near(f64::from(got) - want, BOUNDS_TOLERANCE) {
                 problems.push(format!(
                     "its {side} {} is {got:.3} m, the manifest says {want:.3} m",
                     ["x", "y", "z"][axis]
@@ -66,7 +75,7 @@ pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
     if let Some(v) = model
         .vertices
         .iter()
-        .find(|v| !((Vec3::from(v.normal).length() - 1.0).abs() <= 1e-3))
+        .find(|v| !near(f64::from(Vec3::from(v.normal).length()) - 1.0, 1e-3))
     {
         problems.push(format!(
             "a normal that is not a unit vector at {:?}",
@@ -74,7 +83,12 @@ pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
         ));
     }
     let degenerate = (model.indices.as_chunks::<3>().0.iter())
-        .filter(|t| !(f64::from(area(model, t.as_slice())) >= SMALLEST_AREA))
+        .filter(|t| {
+            !matches!(
+                f64::from(area(model, t.as_slice())).partial_cmp(&SMALLEST_AREA),
+                Some(Ordering::Greater | Ordering::Equal)
+            )
+        })
         .count();
     if degenerate > 0 {
         problems.push(format!("{degenerate} degenerate triangles"));
@@ -219,7 +233,7 @@ fn weights(model: &Model) -> Vec<String> {
         .filter(|v| {
             // Negated range tests: a NaN weight fails here instead of evading both tests.
             v.weights.iter().any(|&w| !(0.0..=1.0).contains(&w))
-                || !((v.weights.iter().sum::<f32>() - 1.0).abs() <= 1e-3)
+                || !near(f64::from(v.weights.iter().sum::<f32>() - 1.0), 1e-3)
         })
         .count();
     if bad == 0 {
