@@ -196,6 +196,11 @@ struct CycleDiag {
     litres: f64,
     max_theta: f64,
     omega_crossings: usize,
+    /// Cumulative books at this cycle's end (J).
+    hand_j: f64,
+    bias_j: f64,
+    nozzle_j: f64,
+    leak_j: f64,
 }
 
 /// Pumps `cycles` strokes; returns (per-cycle diagnostics, the smallest
@@ -284,6 +289,10 @@ fn pump(w: &mut ServerWorld, rig: &Rig, cycles: usize) -> (Vec<CycleDiag>, f64, 
         }
         if (i + 1) % ((CYCLE_S / DT).round() as usize) == 0 {
             books.push(CycleDiag {
+                hand_j: ch.hand_work_j,
+                bias_j: ch.bias_work_j,
+                nozzle_j: ch.nozzle_work_j,
+                leak_j: ch.leak_work_j,
                 litres: (ch.nozzle_out_mol - at_cycle_start)
                     * creeer_materials::species::R
                     * 293.15
@@ -343,7 +352,7 @@ fn a_gripped_board_pumps_air_through_the_tuyere() {
 #[test]
 fn a_sealed_nozzle_stalls_the_gripped_board_at_the_grip_cap() {
     let (mut w, rig) = rig(0.0);
-    let (_, min_close_u, peak_p, peak_grip, max_theta_close) = pump(&mut w, &rig, 2);
+    let (ch0_books, min_close_u, peak_p, peak_grip, max_theta_close) = pump(&mut w, &rig, 2);
     let ch = &w.chambers[0].chamber;
     let delivered = ch.nozzle_out_mol;
     // Stall bound derived in-test: at the one-hand cap the grip can
@@ -370,15 +379,19 @@ fn a_sealed_nozzle_stalls_the_gripped_board_at_the_grip_cap() {
     assert!(delivered.abs() < 1e-12, "a sealed nozzle delivers nothing");
     // Tolerance 0.002 m: a few ticks of plan travel past the stall
     // point at the cycle's peak tip velocity (~0.03 m/s * dt * 4).
-    let churn = ch.hand_work_j + ch.bias_work_j;
+    // Energy over the SECOND full cycle (stall-state boundaries, so
+    // gas storage returns): hand+bias work covers delivered+leak work
+    // within the stated 5% + 0.02 J boundary tolerance.
+    let (first, second) = (&ch0_books[0], &ch0_books[1]);
+    let churn = (second.hand_j + second.bias_j) - (first.hand_j + first.bias_j);
+    let delivered = (second.nozzle_j + second.leak_j) - (first.nozzle_j + first.leak_j);
     println!(
-        "sealed books: hand+bias {churn:.1} J, nozzle work {:.1} J, leak work {:.1} J",
-        ch.nozzle_work_j, ch.leak_work_j
+        "sealed books (cycle 2 delta): hand+bias {churn:.1} J vs delivered+leak {delivered:.1} J (totals hand {:.1} J, bias {:.1} J, nozzle {:.1} J, leak {:.1} J)",
+        ch.hand_work_j, ch.bias_work_j, ch.nozzle_work_j, ch.leak_work_j
     );
     assert!(
-        churn >= ch.nozzle_work_j + ch.leak_work_j - 0.05 * churn.abs() - 0.02,
-        "hand+bias work {churn:.2} J < delivered+leak {} J (energy created against the seal)",
-        ch.nozzle_work_j + ch.leak_work_j
+        churn >= delivered - 0.05 * churn.abs() - 0.02,
+        "cycle-2 hand+bias work {churn:.2} J < delivered+leak {delivered:.2} J (energy created against the seal)"
     );
     assert!(
         min_close_u >= u_min - 0.002,

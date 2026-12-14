@@ -71,6 +71,7 @@ fn step_at_volume_returns_booked_average_flows() {
     let mol_per_m3 = P_AMB / (creeer_materials::species::R * T_AIR);
     let drive = MeasuredDrive {
         grip_force_n: 0.0,
+        hand_work_j: 0.0,
         bias_n: 0.0,
         downstream_gauge_pa: 0.0,
         ambient_pressure_pa: P_AMB,

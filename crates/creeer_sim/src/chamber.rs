@@ -253,6 +253,14 @@ pub struct ChamberDrive {
 pub struct MeasuredDrive {
     /// Grip force at the grip point (N, +opening).
     pub grip_force_n: f64,
+    /// Work the grip did this tick (J), measured by the caller from its
+    /// own grip path (booked pull × measured grip-point travel). The
+    /// measured-volume step books this directly instead of inferring
+    /// work from force × drive travel with the geometry's lever ratio:
+    /// the caller's actual grip station (steered grips sit at the
+    /// balance point, not necessarily the registered lever) is then
+    /// honoured exactly, and pull/travel stay tick-consistent.
+    pub hand_work_j: f64,
     /// Other generalized forces in +drive (N).
     pub bias_n: f64,
     /// Downstream (gas-lump side) pressure, gauge (Pa).

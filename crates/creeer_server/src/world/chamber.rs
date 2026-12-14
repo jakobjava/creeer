@@ -21,6 +21,7 @@
 
 use super::*;
 use creeer_math::glam::DQuat;
+use creeer_physics::world::joint::Drive;
 use creeer_sim::chamber::{Chamber, ChamberGeom, MeasuredDrive};
 
 /// One chamber assembly: a free (gripped) board and the board it hinges
@@ -35,16 +36,17 @@ pub(super) struct Assembly {
     along: DVec3,
     normal: DVec3,
     hinge_axis: DVec3,
+    /// Free board's node centre last tick (world): grip-point travel
+    /// for the hand-work book is measured against it.
+    prev_centre: DVec3,
     /// Centreline gap minus this is the bag's inner gap (m): the boards'
     /// half-thicknesses summed, from the built solids.
     face_offset_m: f64,
     /// Ambient pressure the chamber books against (Pa).
     ambient_pressure_pa: f64,
-    /// Last tick's reaction load/torque actually added to the free
-    /// board's node: node loads persist across physics steps (owners
-    /// reset their own), so each tick applies only the delta.
-    applied_force: DVec3,
-    applied_torque: DVec3,
+    /// Hinge-joint side order sign: +1 when the fixed board is the
+    /// joint's side A (the rig/registry convention), -1 reversed.
+    joint_flip: f64,
     pub(super) chamber: Chamber,
 }
 
@@ -83,10 +85,10 @@ impl ServerWorld {
             along,
             normal,
             hinge_axis,
+            prev_centre: self.frame(free_board).map_or(DVec3::ZERO, |f| f.at),
             face_offset_m,
             ambient_pressure_pa,
-            applied_force: DVec3::ZERO,
-            applied_torque: DVec3::ZERO,
+            joint_flip: 1.0,
             chamber: Chamber::new(geom, 0.0, ambient_pressure_pa),
         };
         let u = self
@@ -97,173 +99,170 @@ impl ServerWorld {
             })
             .unwrap_or(0.0);
         assembly.chamber = Chamber::new(assembly.chamber.geom.clone(), u, ambient_pressure_pa);
+        // Hinge side order for the drive target sign.
+        if let Some(j) = self.hinge_joint(&assembly) {
+            if self.world.joints()[j].a.0 == self.index(free_board).unwrap_or(usize::MAX) {
+                assembly.joint_flip = -1.0;
+            }
+        }
         self.chambers.push(assembly);
     }
 
     /// Before the step (in the hands path, after the grips are set): the
-    /// chamber's reaction pressure loads the free board at its pressure
-    /// centre, as the grip loads the avatar back. The reaction is the
-    /// booked spring pressure (clamped at the driver-cap stall bound)
-    /// plus implicit-Euler air damping on the centre's normal velocity
-    /// — a purely lagged explicit spring oscillates through megapascal
-    /// books at near-dead volume, and a force-balance clone reaction
-    /// deadlocks against the grip (both measured, ADR-0065 rejects).
-    /// A sealed nozzle holds the board open against the hands' pull at
-    /// their cap. The committed book still uses only the measured
-    /// volume, after the step. Wake rule: a board is woken only when a
-    /// nonzero load delta is applied — a resting ungripped chamber
-    /// never wakes or loads its board.
+    /// chamber's air spring rides on the hinge joint itself as a solver
+    /// `Drive` — a torsional spring to the equilibrium angle the booked
+    /// moles imply at ambient pressure, with the joint's own damping set
+    /// from the ports' flow slope. As a solver term the spring is
+    /// implicit in the step (stable at the bag's stiff near-dead-volume
+    /// stiffness where every explicit load form limit-cycled — measured
+    /// rejects in ADR-0065). Strength caps at the grip's torque about
+    /// the hinge, so a sealed nozzle stalls the grip at its cap. The
+    /// committed book after the step uses only the measured volume.
+    /// No load is written and nothing is woken here: a resting
+    /// ungripped chamber's drive sits at its equilibrium with the
+    /// board asleep in its group.
     pub(super) fn chambers_before(&mut self) {
-        // A chamber whose board (or its hinge partner) is gone: take
-        // last tick's applied delta back off the node if it still
-        // resolves, and forget it — never leave a stale load behind.
-        let missing: Vec<usize> = self
-            .chambers
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| {
-                self.frame(a.free_board).is_none() || self.frame(a.fixed_board).is_none()
-            })
-            .map(|(slot, _)| slot)
-            .collect();
-        for slot in missing {
-            let (free_board, applied_force, applied_torque) = {
-                let a = &self.chambers[slot];
-                (a.free_board, a.applied_force, a.applied_torque)
-            };
-            if let Some(index) = self.index(free_board) {
-                let body = &mut self.world.bodies[index];
-                body.structure.load[0] -= applied_force;
-                body.structure.torque[0] -= applied_torque;
-            }
-            self.chambers[slot].applied_force = DVec3::ZERO;
-            self.chambers[slot].applied_torque = DVec3::ZERO;
-        }
-        let mut loads: Vec<(usize, usize, DVec3, DVec3)> = Vec::new();
-        for (slot, assembly) in self.chambers.iter().enumerate() {
+        let mut drives: Vec<(usize, Drive, f64)> = Vec::new();
+        let mut clears: Vec<usize> = Vec::new();
+        for assembly in &self.chambers {
             let (Some(free), Some(fixed)) = (
                 self.frame(assembly.free_board),
                 self.frame(assembly.fixed_board),
             ) else {
+                // Board gone: take any drive off its hinge so nothing
+                // stale acts on whatever now holds that joint.
+                if let Some(j) = self.hinge_joint(assembly) {
+                    clears.push(j);
+                }
                 continue;
             };
-            let p_booked = assembly.chamber.pressure_pa();
-            // Reaction pressure: the air spring evaluated at the
-            // midpoint volume (half a tick of the board's own motion,
-            // `predicted_pressure`). Midpoint/trapezoidal evaluation is
-            // the unconditionally stable explicit form for the spring
-            // (lagged θ=0 and fully extrapolated θ=1 forms limit-cycle
-            // at the bag's stiff near-dead-volume spring — measured,
-            // ADR-0065). Clamped at the driver-cap stall bound so the
-            // reaction can stall the grip but never overpower it; the
-            // committed book after the step is measured-only.
-            let p_blend = self
-                .predicted_pressure(assembly, &free, &fixed)
-                .unwrap_or(p_booked);
-            // Air damping on the centre's normal velocity, implicit-
-            // Euler scaled (`c = A²·p_amb·DT/V`, factor
-            // `1/(1+c·DT/m_eff)` with `m_eff` the board's hinge inertia
-            // reflected at the pressure centre): the midpoint spring is
-            // neutrally stable and would otherwise buzz at tick rate
-            // from the first plan-transition yank (measured 720
-            // crossings/cycle); this term dissipates that buzz without
-            // fighting slow pumping (at plan velocities it is ~1 N).
-            let g0 = &assembly.chamber.geom;
-            let s_cp0 = g0.volume_per_drive_m2() * g0.board_length_m / g0.board_area_m2();
-            let mass = self.mass_of(free.index);
-            let i_hinge = mass * g0.board_length_m * g0.board_length_m / 3.0;
-            let m_eff = i_hinge / (s_cp0 * s_cp0).max(1e-9);
-            let n_hat = free.turn * assembly.normal;
-            let bound = self
+            let Some(joint_idx) = self.hinge_joint(assembly) else {
+                continue;
+            };
+            let g = &assembly.chamber.geom;
+            let theta_eq = self.equilibrium_theta(assembly);
+            // Drive target in joint-relative terms: the joint's own
+            // relative angle (from its stored frames, the physics
+            // angle convention) plus the offset between the board
+            // angle and that relative angle right now (the joint's
+            // creation pose), so the target lands the board at the
+            // equilibrium angle regardless of when the joint was made.
+            let joint = &self.world.joints()[joint_idx];
+            let qa = self.world.bodies[joint.a.0].structure.orientation[joint.a.1];
+            let qb = joint
+                .b
+                .map_or(qa, |b| self.world.bodies[b.0].structure.orientation[b.1]);
+            let fa = creeer_math::glam::DMat3::from_quat(qa * joint.frame_a);
+            let fb = creeer_math::glam::DMat3::from_quat(qb * joint.frame_b);
+            let (axis_a, ref_a, ref_b) = (fa.x_axis, fa.y_axis, fb.y_axis);
+            let theta_rel_now =
+                creeer_math::det::atan2(axis_a.dot(ref_a.cross(ref_b)), ref_a.dot(ref_b));
+            let theta_board_now = {
+                let dir = free.turn * assembly.along;
+                creeer_math::det::atan2(
+                    dir.dot(fixed.turn * assembly.normal),
+                    dir.dot(fixed.turn * assembly.along),
+                )
+            };
+            let theta_create = theta_board_now - assembly.joint_flip * theta_rel_now;
+            // Sign measured: the drive's turned arms (`fa·target`) pull
+            // B toward A's turned pose with the opposite sense to
+            // `angle_about`'s, so the target rotation is negated
+            // (with the sign wrong the spring is negative-stiffness:
+            // the board ran away open to 0.25 rad over cycles, moles
+            // rising through the closing phase — diagnostic prints in
+            // the rig test, ADR-0065 rejects).
+            let alpha = -(theta_eq - theta_create) * assembly.joint_flip;
+            let theta_now = {
+                let dir = free.turn * assembly.along;
+                creeer_math::det::atan2(
+                    dir.dot(fixed.turn * assembly.normal),
+                    dir.dot(fixed.turn * assembly.along),
+                )
+            };
+            let volume_now = assembly.chamber.volume_m3().max(g.dead_volume_m3);
+            let moment = g.volume_per_drive_m2() * g.board_length_m;
+            let stiffness =
+                assembly.ambient_pressure_pa * moment * moment * creeer_math::det::cos(theta_now)
+                    / volume_now;
+            let strength = self
                 .world
                 .grips()
                 .iter()
                 .find(|gr| gr.a.0 == free.index)
-                .map_or(f64::INFINITY, |grip| {
-                    (grip.most * assembly.chamber.geom.drive_ratio()
-                        + self.assembly_bias(assembly).abs())
-                        / assembly.chamber.geom.volume_per_drive_m2()
+                .map_or(1e6, |grip| {
+                    let s_grip = grip.at_a.dot(assembly.along) + g.board_length_m / 2.0;
+                    grip.most * s_grip.max(0.0)
                 });
-            let p = if p_blend.is_finite() && bound.is_finite() {
-                p_blend.clamp(-bound, bound)
-            } else if p_blend.is_finite() {
-                p_blend
-            } else {
-                0.0
-            };
-            let g = &assembly.chamber.geom;
-            let hinge = fixed.at + fixed.turn * assembly.hinge_in_fixed;
-            let dir = free.turn * assembly.along;
-            let s_cp = g.volume_per_drive_m2() * g.board_length_m / g.board_area_m2();
-            let centre = hinge + dir * s_cp;
-            // Implicit-Euler air damping on the centre's normal
-            // velocity: slope `A²·p_amb·DT/V` scaled by
-            // `1/(1+c·DT/m_eff)`, `m_eff` the hinge inertia reflected
-            // at the pressure centre. Without it the midpoint spring
-            // buzzes at tick rate from the first plan-transition yank
-            // (measured 720 crossings/cycle, ADR-0065); at playing
-            // velocities this term is ~1 N.
-            let volume_now = assembly.chamber.volume_m3().max(g0.dead_volume_m3);
-            let c_air = g0.board_area_m2() * g0.board_area_m2() * assembly.ambient_pressure_pa * DT
-                / volume_now;
-            let alpha = 1.0 / (1.0 + c_air * DT / m_eff.max(1e-9));
-            let v_now = self.world.bodies[free.index].structure.velocity[0].dot(n_hat);
-            let damp_n = c_air * alpha * v_now;
-            let force = n_hat * (p * g.board_area_m2() - damp_n);
-            let torque = (centre - free.at).cross(force);
-            loads.push((slot, free.index, force, torque));
+            let p_booked = assembly.chamber.pressure_pa();
+            let rho_air = assembly.ambient_pressure_pa * 0.028_965
+                / (creeer_materials::species::R * g.air_temperature_k);
+            let dp_abs = p_booked.abs().max(10.0);
+            let port = if p_booked < 0.0 { &g.inlet } else { &g.nozzle };
+            let dqdp =
+                port.discharge_coeff * port.area_m2 * (1.0 / (2.0 * rho_air * dp_abs)).sqrt()
+                    + g.leak_conductance_m3_s_pa;
+            let damping = moment * moment * creeer_math::det::cos(theta_now) / dqdp.max(1e-12);
+            drives.push((
+                joint_idx,
+                Drive {
+                    target: DQuat::from_rotation_x(alpha),
+                    stiffness: stiffness.max(0.0),
+                    strength,
+                },
+                damping,
+            ));
         }
-        for (slot, index, force, torque) in loads {
-            let assembly = &mut self.chambers[slot];
-            let delta_f = force - assembly.applied_force;
-            let delta_t = torque - assembly.applied_torque;
-            // Wake/apply rule: only a delta above the load-noise floor
-            // (1e-4 N, far below any hand force) wakes the board — a
-            // resting chamber books micro-pressure noise from pose
-            // jitter and must never wake or load its board for it.
-            if delta_f.length_squared() > 1e-8 || delta_t.length_squared() > 1e-8 {
-                let body = &mut self.world.bodies[index];
-                body.wake();
-                body.structure.load[0] += delta_f;
-                body.structure.torque[0] += delta_t;
-            }
-            assembly.applied_force = force;
-            assembly.applied_torque = torque;
+        for j in clears {
+            let joint = self.world.joint_mut(j);
+            joint.drive = None;
+            joint.damping = 0.0;
+        }
+        for (j, drive, damping) in drives {
+            let joint = self.world.joint_mut(j);
+            joint.drive = Some(drive);
+            joint.damping = damping;
         }
     }
 
-    /// Mole-frozen pressure at the midpoint volume: the current
-    /// measured volume plus half a tick of the grip PLAN's motion
-    /// (target velocity projected at the grip station, scaled to the
-    /// tip). Using the plan's velocity — not the board's extrapolated
-    /// velocity — keeps the predictor independent of the reaction's
-    /// own effect on the board (measured: board-velocity extrapolation
-    /// limit-cycles at tick rate; ADR-0065 rejects). At rest the
-    /// midpoint is the current volume, so no reaction slams a resting
-    /// board.
-    fn predicted_pressure(&self, assembly: &Assembly, free: &Frame, fixed: &Frame) -> Option<f64> {
+    /// The hinge joint joining the two boards (either side order), if
+    /// the registry/rig built one.
+    fn hinge_joint(&self, assembly: &Assembly) -> Option<usize> {
+        let free = self.index(assembly.free_board)?;
+        let fixed = self.index(assembly.fixed_board)?;
+        self.world.joints().iter().position(|j| {
+            matches!(j.kind, creeer_physics::world::joint::Kind::Hinge { .. })
+                && ((j.a.0 == fixed && j.b.map(|b| b.0) == Some(free))
+                    || (j.a.0 == free && j.b.map(|b| b.0) == Some(fixed)))
+        })
+    }
+
+    /// Board angle whose wedge volume equals the booked moles'
+    /// equilibrium volume at ambient pressure (bisection on the
+    /// station-gap volume, monotone in angle).
+    fn equilibrium_theta(&self, assembly: &Assembly) -> f64 {
         let g = &assembly.chamber.geom;
-        let volume_now = self.assembly_volume(assembly)?;
-        let hinge = fixed.at + fixed.turn * assembly.hinge_in_fixed;
-        let axis = free.turn * assembly.hinge_axis;
-        let tip = self.station_point(assembly, free, g.board_length_m);
-        let n_fixed = fixed.turn * assembly.normal;
-        let du_dtheta = axis.cross(tip - hinge).dot(n_fixed);
-        let omega = self.world.bodies[free.index].structure.angular_velocity[0];
-        let dv_half = 0.5 * g.volume_per_drive_m2() * du_dtheta * omega.dot(axis) * DT;
-        let volume_mid = (volume_now + dv_half).max(g.dead_volume_m3);
-        let mut clone = assembly.chamber.clone();
-        let out = clone.step_at_volume(
-            DT,
-            volume_mid,
-            &MeasuredDrive {
-                grip_force_n: 0.0,
-                bias_n: self.assembly_bias(assembly),
-                downstream_gauge_pa: 0.0,
-                ambient_pressure_pa: assembly.ambient_pressure_pa,
-            },
-        );
-        out.pressure_pa.is_finite().then_some(out.pressure_pa)
+        let v_eq = assembly.chamber.moles() * creeer_materials::species::R * g.air_temperature_k
+            / assembly.ambient_pressure_pa;
+        let volume_at = |theta: f64| {
+            let (sin_t, cos_t) = (creeer_math::det::sin(theta), creeer_math::det::cos(theta));
+            let gaps: Vec<f64> = g
+                .stations
+                .iter()
+                .map(|s| (s.along_m * sin_t + assembly.face_offset_m * (cos_t - 1.0)).max(0.0))
+                .collect();
+            g.volume_from_gaps_m3(&gaps)
+        };
+        let (mut lo, mut hi) = (-0.05f64, 1.2f64);
+        for _ in 0..28 {
+            let mid = 0.5 * (lo + hi);
+            if volume_at(mid) < v_eq {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
     }
 
     /// After the step (after `carry_after` booked the grip pull): measure
@@ -281,20 +280,47 @@ impl ServerWorld {
             else {
                 continue;
             };
-            let (volume, grip_n, bias_n, amb) = {
+            let (volume, grip_n, hand_work_tick, bias_n, amb) = {
                 let a = &self.chambers[slot];
                 let Some(volume) = self.assembly_volume(a) else {
                     continue;
                 };
                 let grip_n = self.projected_pull(free_board);
+                // Hand work from the measured grip-point travel this
+                // tick: booked pull (vector) dot centre displacement.
+                // (The grip point is the board's node centre under a
+                // steered hold; unsteered it is the carried grip point
+                // — its travel is the centre's plus the turn's, and
+                // the centre term is the rotationally-averaged part
+                // the chamber's drive coordinate sees.)
+                let (pull_vec, centre_now) = {
+                    let pull = self
+                        .carrying
+                        .values()
+                        .find(|c| c.load == free_board)
+                        .map_or(DVec3::ZERO, |c| c.pull);
+                    let centre = self.frame(free_board).map_or(a.prev_centre, |f| f.at);
+                    (pull, centre)
+                };
+                let hand_work_tick = pull_vec.dot(centre_now - a.prev_centre);
                 let bias_n = self.assembly_bias(a);
-                (volume, grip_n, bias_n, a.ambient_pressure_pa)
+                (
+                    volume,
+                    grip_n,
+                    hand_work_tick,
+                    bias_n,
+                    a.ambient_pressure_pa,
+                )
             };
+            self.chambers[slot].prev_centre = self
+                .frame(free_board)
+                .map_or(self.chambers[slot].prev_centre, |f| f.at);
             self.chambers[slot].chamber.step_at_volume(
                 DT,
                 volume,
                 &MeasuredDrive {
                     grip_force_n: grip_n,
+                    hand_work_j: hand_work_tick,
                     bias_n,
                     downstream_gauge_pa: 0.0,
                     ambient_pressure_pa: amb,

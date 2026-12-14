@@ -116,7 +116,6 @@ impl Chamber {
         let amb = measured.ambient_pressure_pa;
         let rho = amb * M_AIR / (R * t);
         let mol_per_m3 = amb / (R * t);
-        let r = g.drive_ratio;
         let u_prev = self.drive_m;
         let flows = |p: f64| {
             let out = orifice_flow_m3_s(&g.nozzle, p - measured.downstream_gauge_pa, rho);
@@ -189,7 +188,7 @@ impl Chamber {
         self.drive_m = u;
         self.pressure_pa = p;
         self.grip_force_n = measured.grip_force_n;
-        self.hand_work_j += (r * measured.grip_force_n) * (u - u_prev);
+        self.hand_work_j += measured.hand_work_j;
         self.bias_work_j += measured.bias_n * (u - u_prev);
         ChamberOutput {
             drive_m: u,
