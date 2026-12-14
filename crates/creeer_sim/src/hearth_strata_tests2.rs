@@ -277,3 +277,38 @@ fn pub_vec_growth_and_shrink_step_without_panic() {
         "lump-pop arm steps finitely"
     );
 }
+
+#[test]
+fn setter_after_lump_push_takes_effect_before_any_step() {
+    // Round-2 minor 3: the pub-vec invariant stated on the fields
+    // must hold for the setter too, not only at step start. Push a
+    // valid lump, then state its path fraction before any step:
+    // the setter must not panic, must take effect (`lump_layer`
+    // follows the stated fraction), and a step must run clean.
+    let material = mat("charcoal_wood");
+    let heat = SolidHeat {
+        surface_k: crate::hearth_tests::BED_T0_K,
+        core_k: crate::hearth_tests::BED_T0_K,
+        moisture_dry: 0.0,
+        charred: 1.0,
+    };
+    let radius = equiv_radius(0.05, material.density);
+    let mut h = layered(N_LUMPS, 4);
+    h.lumps.push(HearthLump {
+        lump: FuelLump::new(0.05, &heat, &material, radius),
+        radiation_area_m2: 0.0,
+        velocity_scale: 1.0,
+        radius_m: radius,
+    });
+    let new_index = h.lumps.len() - 1;
+    h.set_lump_path_fraction(new_index, 0.95);
+    assert_eq!(
+        h.lump_layer(new_index),
+        3,
+        "setter took effect before any step (fraction 0.95 of 4 layers)"
+    );
+    for _ in 0..5 {
+        h.step(DT, flow_m3_s(300.0));
+    }
+    assert!(h.bed_temperature_k().is_finite(), "steps cleanly after setter");
+}
