@@ -72,7 +72,14 @@ impl std::fmt::Display for GenerateError {
 impl std::error::Error for GenerateError {}
 
 /// Generates the system a definition describes.
+///
+/// # Errors
+/// `Definition` if the expanding-placement conditions do not hold (see
+/// `def::validate_expanding`): a `Params` built or mutated in code is checked here too,
+/// so generation cannot walk an axis that never arrives (audit B3).
 pub fn generate(params: &Params) -> Result<Generated, GenerateError> {
+    def::validate_expanding(params.home_a, params.spacing, params.moon_spacing)
+        .map_err(GenerateError::Definition)?;
     let mut last = String::new();
     for attempt in 0..params.stability.attempts.max(1) {
         let mut rng = Rng::new(params.seed, u64::from(attempt));

@@ -213,3 +213,41 @@ fn the_bodies_move_identically_on_every_platform() {
 }
 
 const GOLDEN_EPHEMERIS_HASH: u64 = 0x70a5_2fcd_9e9f_86d6;
+
+/// Audit B2: two massive bodies at the same point have a zero shortest-pair timescale
+/// (`sqrt(0/(μi+μj)) = 0`), so the first step would be `dt = 0` and `extend_to` would
+/// record samples at that time forever. Construction must refuse them instead. On the
+/// base commit this returned a live ephemeris holding a NaN acceleration sample; calling
+/// `extend_to(1.0)` on it hangs, which is why this test never integrates.
+#[test]
+#[should_panic(expected = "coincident")]
+fn coincident_bodies_are_refused_not_integrated() {
+    let bodies = vec![body("First", EARTH, 1e6), body("Second", MOON, 1e6)];
+    let _ = Ephemeris::new(
+        bodies,
+        vec![DVec3::ZERO, DVec3::ZERO],
+        vec![DVec3::ZERO, DVec3::ZERO],
+        0.0,
+    );
+}
+
+/// The named refusal behind the panic above: `try_new` returns it, and a non-finite
+/// extension target is refused the same way instead of silently doing nothing forever.
+#[test]
+fn coincident_bodies_are_refused_by_try_new() {
+    let bodies = vec![body("First", EARTH, 1e6), body("Second", MOON, 1e6)];
+    let err = Ephemeris::try_new(
+        bodies,
+        vec![DVec3::ZERO, DVec3::ZERO],
+        vec![DVec3::ZERO, DVec3::ZERO],
+        0.0,
+    )
+    .expect_err("coincident bodies must be refused, not integrated");
+    assert!(err.to_string().contains("coincident"), "{err}");
+
+    let (mut eph, _, _) = earth_moon();
+    let err = eph
+        .try_extend_to(f64::NAN)
+        .expect_err("a NaN target time must be refused");
+    assert!(err.to_string().contains("finite"), "{err}");
+}

@@ -29,6 +29,57 @@ fn pair(field: &str, (a, b): &(String, String), d: Dimension) -> Result<(f64, f6
     Ok((a, b))
 }
 
+/// A spacing range from which placement multiplies (outwards) or divides (inwards) an axis
+/// by a factor drawn uniformly from `[lo, hi)` at every step, so the loop that walks away
+/// from home only ends when every drawn factor is greater than 1: the guarantee is the low
+/// end, not the average. A low end at or below 1 lets the axis shrink or stall for ever,
+/// pushing generated axes until memory runs out (audit B3); a non-finite end (NaN draw)
+/// never crosses either bound at all.
+fn expanding_spacing(field: &str, (lo, hi): (f64, f64)) -> Result<(f64, f64), DefError> {
+    if !lo.is_finite() || !hi.is_finite() {
+        return Err(DefError(format!(
+            "{field}: spacing range ({lo}, {hi}) must be finite: every drawn factor must expand the axis"
+        )));
+    }
+    if lo <= 1.0 {
+        return Err(DefError(format!(
+            "{field}: spacing low end {lo} must exceed 1 (range ({lo}, {hi})): factors are drawn from \
+             the low end up, so a factor at or below 1 never moves the axis outwards"
+        )));
+    }
+    if hi < lo {
+        return Err(DefError(format!("{field}: range ({lo}, {hi}) is reversed")));
+    }
+    Ok((lo, hi))
+}
+
+/// The home axis that placement multiplies outwards and divides inwards: zero (or any
+/// non-positive or non-finite value) never moves under multiplication, so the outward
+/// walk would generate axes for ever (audit B3).
+fn expanding_home_axis(axis: f64) -> Result<f64, DefError> {
+    if !axis.is_finite() || axis <= 0.0 {
+        return Err(DefError(format!(
+            "home.semi_major_axis: {axis} m must be positive and finite: placement multiplies \
+             it outwards, so zero never moves"
+        )));
+    }
+    Ok(axis)
+}
+
+/// The one place the expanding-placement conditions are checked, shared by loading (where
+/// `Params::from_def` assigns the fields) and by generation from a `Params` built or
+/// mutated in code, so neither path can walk an axis that never arrives.
+pub(super) fn validate_expanding(
+    home_a: f64,
+    spacing: (f64, f64),
+    moon_spacing: (f64, f64),
+) -> Result<(), DefError> {
+    expanding_home_axis(home_a)?;
+    expanding_spacing("planets.spacing", spacing)?;
+    expanding_spacing("moons.spacing", moon_spacing)?;
+    Ok(())
+}
+
 type Range = (String, String);
 
 #[derive(Deserialize)]
@@ -268,6 +319,13 @@ impl Params {
                 surface: c.surface,
             })
         };
+        let home_a = expanding_home_axis(q(
+            "home.semi_major_axis",
+            &d.home.semi_major_axis,
+            D::LENGTH,
+        )?)?;
+        let spacing = expanding_spacing("planets.spacing", d.planets.spacing)?;
+        let moon_spacing = expanding_spacing("moons.spacing", d.moons.spacing)?;
         Ok(Self {
             name: d.name,
             seed: d.seed,
@@ -289,12 +347,12 @@ impl Params {
                 tilt: q("home tilt", &bulk.axial_tilt, D::NONE)?,
             },
             home_file: d.home.planet,
-            home_a: q("home.semi_major_axis", &d.home.semi_major_axis, D::LENGTH)?,
+            home_a,
             home_e: d.home.eccentricity,
             home_moons: d.home.moons,
             inner: q("planets.inner", &d.planets.inner, D::LENGTH)?,
             outer: q("planets.outer", &d.planets.outer, D::LENGTH)?,
-            spacing: d.planets.spacing,
+            spacing,
             planet_hill_separation: d.planets.min_hill_separation,
             planet_e: d.planets.eccentricity,
             planet_i: pair("planets.inclination", &d.planets.inclination, D::NONE)?,
@@ -305,7 +363,7 @@ impl Params {
             moon: class("moon", d.moon)?,
             roche_factor: d.moons.roche_factor,
             hill_fraction: d.moons.hill_fraction,
-            moon_spacing: d.moons.spacing,
+            moon_spacing,
             moon_hill_separation: d.moons.min_hill_separation,
             moon_e: d.moons.eccentricity,
             moon_i: pair("moons.inclination", &d.moons.inclination, D::NONE)?,

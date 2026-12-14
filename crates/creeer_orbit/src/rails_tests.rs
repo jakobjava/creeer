@@ -101,6 +101,48 @@ fn a_push_changes_the_velocity_by_its_impulse() {
     );
 }
 
+/// Audit M1 (LAWS 9): a fast massless body on rails moves into a still particle. Its
+/// radius is 100 km; it starts 2,000 km out along +x at 3,000 m/s towards the origin, so
+/// it crosses the threshold sphere (radius + 0 altitude) at (2e6 - 1e5) / 3000 = 633.33 s.
+/// The integrator takes steps of about 60 s, 240 s, then 660 s, so at the last step's
+/// start (t = 300 s, body at 1.1e6 m) the gap is 1,000 km while the particle's own reach
+/// is only the 100 km slack: the old reject skipped the pair and the body passed through.
+/// On the base commit `propagate` returns `None` and the particle stays at the origin.
+#[test]
+fn a_moving_body_approaching_a_still_particle_is_seen() {
+    let bodies = vec![testkit::body("Mover", BodyKind::Asteroid, 0.0, 1e5)];
+    let mut eph = crate::Ephemeris::new(
+        bodies,
+        vec![DVec3::new(2e6, 0.0, 0.0)],
+        vec![DVec3::new(-3000.0, 0.0, 0.0)],
+        0.0,
+    );
+    eph.extend_to(960.0);
+    let mut group = Group::new(
+        0.0,
+        &[(DVec3::ZERO, DVec3::ZERO)],
+        vec![Particle { mass: 1.0, mu: 0.0 }],
+    );
+    let hit = group
+        .propagate(&eph, 960.0, Some(0.0))
+        .expect("the moving body must be seen approaching the still particle");
+    assert_eq!(hit.particle, 0);
+    assert_eq!(hit.body, 0);
+    assert!(
+        (hit.t - 633.333_333).abs() < 1.0,
+        "hit at {} s, expected about 633.33 s",
+        hit.t
+    );
+    assert_eq!(group.time(), hit.t);
+    // The particle never moved (the body pulls with μ = 0) and the body is one radius away.
+    assert!(group.state(0).0.length() < 1e-6, "{}", group.state(0).0);
+    let separation = (eph.position(0, hit.t) - group.state(0).0).length();
+    assert!(
+        (separation - 1e5).abs() < 1.0,
+        "separation at the hit {separation} m"
+    );
+}
+
 #[test]
 fn a_gravity_tractor_pulls_its_asteroid() {
     // A 1e10 kg asteroid and a 20 t ship 100 m from it, both in orbit about the Sun.
