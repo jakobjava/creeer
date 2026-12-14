@@ -218,6 +218,7 @@ impl Voice {
     /// Rebuilt at a new device rate (m18): filters retuned, each bank mode keeping its
     /// ringing state, the travel wait rescaled from samples to seconds and back. The
     /// spec, elapsed time, eased level, grain/creak state and RNG all carry over.
+    #[allow(clippy::float_cmp)] // rate identity is exact: the same f32 the mixer carries
     pub fn set_rate(&mut self, rate: f32) {
         if !(rate.is_finite() && rate > 0.0) || rate == self.rate {
             return;

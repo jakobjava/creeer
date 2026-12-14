@@ -58,6 +58,12 @@ impl std::fmt::Debug for CommandQueue {
     }
 }
 
+impl Default for CommandQueue {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CommandQueue {
     /// An empty queue holding at most [`QUEUE`] commands.
     pub fn new() -> Self {

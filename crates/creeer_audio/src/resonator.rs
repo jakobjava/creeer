@@ -56,6 +56,7 @@ impl Bank {
             // down when the cast rounds up keeps the effective decay ≥ the floor.
             let decay = f64::from(m.decay.max(MIN_DECAY));
             let target = (-decay / f64::from(rate)).exp();
+            #[allow(clippy::cast_possible_truncation)] // the step-down below undoes an up-rounding
             let mut r = target as f32;
             if f64::from(r) > target {
                 r = f32::from_bits(r.to_bits().saturating_sub(1));

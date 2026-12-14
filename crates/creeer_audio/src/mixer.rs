@@ -82,6 +82,7 @@ impl Mixer {
     /// specs and the window all carry over — filters and the limiter are rebuilt at
     /// the new rate in place, allocating nothing. A degenerate rate silences the
     /// mixer (state kept) until a usable one arrives.
+    #[allow(clippy::float_cmp)] // rate identity is exact: the same f32 the device published
     pub fn set_rate(&mut self, rate: f32) {
         if !(rate.is_finite() && rate > 0.0) {
             self.rate = 0.0;
