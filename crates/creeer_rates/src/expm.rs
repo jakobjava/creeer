@@ -73,10 +73,7 @@ impl Dense {
         // non-finite matrix defeats the scaling loop: infinity halves for
         // ever (`inf * 0.5 == inf`), and a NaN row sum is silently dropped by
         // `f64::max` in `norm`, slipping past `> 0.5` to poison the result.
-        assert!(
-            t.is_finite(),
-            "Dense::exp: time must be finite, got {t}"
-        );
+        assert!(t.is_finite(), "Dense::exp: time must be finite, got {t}");
         assert!(
             self.a.iter().all(|v| v.is_finite()),
             "Dense::exp: matrix entries must be finite"
