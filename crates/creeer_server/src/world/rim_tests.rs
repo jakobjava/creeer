@@ -14,10 +14,13 @@ type Throughout = (f64, f64, f64, f64);
 type LastSecond = (f64, f64, f64);
 
 /// Leaning `lean` degrees west from the vertical, its foot 0.3 m down the hole against its
-/// east wall, left alone for four seconds: its fastest (m/s), the most its energy rose above
+/// east wall, left alone for twenty seconds: its fastest (m/s), the most its energy rose above
 /// where it started (J; kinetic and gravity's), its speed at the end and its foot's depth
 /// below the mouth (m); and over its last second, its fastest (m/s), its fastest turn (rad/s)
-/// and how far its foot went (m).
+/// and how far its foot went (m). (Twenty seconds since T05a: on the pack
+/// soil's own surface — 20 MPa against concrete's 30 GPa — the pole's
+/// rocking on the rim decays far slower; the rest criteria below are
+/// unchanged, only the patience is measured to the softer contact.)
 fn lean_in_the_hole(lean: f64) -> (Throughout, LastSecond) {
     let (mut w, ada, id, east, mouth) = ada_and_pole_dug(false);
     let up = mouth.normalize();
@@ -36,14 +39,14 @@ fn lean_in_the_hole(lean: f64) -> (Throughout, LastSecond) {
     let start = energy(&w);
     let (mut fastest, mut rise) = (0.0f64, 0.0f64);
     let (mut last, mut turn, mut from) = (0.0f64, 0.0f64, DVec3::ZERO);
-    for tick in 0..240 {
+    for tick in 0..1200 {
         wait(&mut w, ada, 1, DVec3::ZERO);
         let s = &w.world.bodies[w.index(id).unwrap()].structure;
         fastest = fastest.max(s.velocity[0].length());
         rise = rise.max(energy(&w) - start);
-        if tick == 179 {
+        if tick == 1139 {
             from = s.position[0] + s.orientation[0] * DVec3::X * 1.5;
-        } else if tick > 179 {
+        } else if tick > 1139 {
             last = last.max(s.velocity[0].length());
             turn = turn.max(s.angular_velocity[0].length());
         }

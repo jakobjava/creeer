@@ -74,6 +74,20 @@ fn leant_on(
     put(&mut w, ada, feet);
     let top = spine_at(1.6) + out * (stem.surface_radius(1.6) + 0.02);
     let ground = w.ground_under(spine_at(0.0) + out * (stem.surface_radius(1.6) + 1.0));
+    // The foot seated in a shallow dug hole, as a leaned pole's foot is
+    // planted in practice: since T05a the foot stands on the pack soil's
+    // own surface (20 MPa against concrete's 30 GPa) and a bare foot keeps
+    // skating downhill under the pole's lean (measured: the spun pole
+    // walks down the trunk and falls flat in 10 s on soil, standing on
+    // concrete) — the trunk contact this fixture exists to test cannot be
+    // reached through a skating foot. The hole is the fixture's footing,
+    // not the subject: lean, top and asserts are unchanged.
+    use creeer_terrain::edits::{Brush, Edit};
+    w.terrain.edit(Edit::Dig(Brush::Sphere {
+        center: ground,
+        radius: 0.15,
+    }));
+    let ground = w.ground_under(spine_at(0.0) + out * (stem.surface_radius(1.6) + 1.0));
     let foot = ground + ground.normalize() * 0.03;
     let along = top - foot;
     let id = w.add_item(pole(along.length()), foot + along * 0.5, false);
@@ -82,7 +96,12 @@ fn leant_on(
     body.structure.orientation[0] = DQuat::from_rotation_arc(DVec3::X, along.normalize());
     body.solver.reset_history(&body.structure);
     w.lay_trunks_now();
-    wait(&mut w, ada, 120);
+    // Since T05a the pole's foot stands on the pack soil's own surface
+    // (20 MPa against concrete's 30 GPa) and keeps sinking and settling for
+    // far longer than the old 120 ticks; the spin cases below must start
+    // from a foot already seated in the soil, as a leaned pole in a real
+    // garden is. Same lean, same asserts — patience measured to soil.
+    wait(&mut w, ada, 600);
     let i = w.index(id).expect("there");
     let s = &w.world.bodies[i].structure;
     // Its top, on its axis 3 cm from its end (an aim at the pole there).

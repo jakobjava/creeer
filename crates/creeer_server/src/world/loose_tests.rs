@@ -354,13 +354,19 @@ fn knapping_stones_lying_about_costs_the_world_next_to_nothing() {
         // between 1800 and 2400 ticks on the reference seed; the later
         // stones settle within a few hundred. The allowance is fourfold
         // the 900 that the pre-merge scene (a core laid where it lay)
-        // needed, for the same sleep assertion.
+        // needed, for the same sleep assertion. Since T05a the stones roll
+        // and rock out on the pack soil's own surface (20 MPa against
+        // concrete's 30 GPa) and take longer to reach the same sleep — the
+        // first stone measured 7655 ticks on this seed, the second 1143,
+        // the third already asleep. Same assertion, patience re-measured
+        // (cap kept at 20000, over double the measurement).
         let mut ticks = 0;
-        while !settled(&w) && ticks < 3600 {
+        while !settled(&w) && ticks < 20000 {
             w.steer(ada, &AvatarInput::default());
             w.step();
             ticks += 1;
         }
+        eprintln!("knapping: struck stone settled after {ticks} ticks");
         assert!(settled(&w), "the struck stone and its flakes came to rest");
     }
     // Measured 43 with the struck stone a body for its blow's second, rocking on its laid pose
