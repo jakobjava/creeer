@@ -88,15 +88,13 @@ pub fn driving_work((diameter, length): (f64, f64), (a, b): (&Side, &Side)) -> f
 /// already drops condemned fasteners at load; `None` if none survive — the
 /// no-hammering-table path callers already handle.
 pub fn first_usable(all: Vec<Hammering>) -> Option<Hammering> {
-    all.into_iter()
-        .filter(|h| {
-            let wrong = problems(std::slice::from_ref(h));
-            if !wrong.is_empty() {
-                eprintln!("hammering: dropped {}", wrong.join("; "));
-            }
-            wrong.is_empty()
-        })
-        .next()
+    all.into_iter().find(|h| {
+        let wrong = problems(std::slice::from_ref(h));
+        if !wrong.is_empty() {
+            eprintln!("hammering: dropped {}", wrong.join("; "));
+        }
+        wrong.is_empty()
+    })
 }
 
 /// What is wrong with the entries: energies, shares and rates out of reason.
