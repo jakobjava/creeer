@@ -1,4 +1,4 @@
-# ADR-00XX: Thermal convection fluids as pack data (audit row 27, task T17)
+# ADR-0078: Thermal convection fluids as pack data (audit row 27, task T17)
 
 - **Status:** Proposed on branch `agent/mat-thermal-medium` (lead assigns the
   number at merge). Implements the thermal-fluid half of row 27 of
