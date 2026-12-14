@@ -1,4 +1,4 @@
-# ADR-00XX: Mech audit fixes — cam energy, mixed-island freeze, incremental rebuilds, hooked joint, per-part gravity
+# ADR-0077: Mech audit fixes — cam energy, mixed-island freeze, incremental rebuilds, hooked joint, per-part gravity
 
 - **Status:** Proposed (fix-audit-mech branch; renumber at merge). Fixes
   `docs/audits/audit-mech.md` findings M1, M2, M3, m1, m3, m4, m5 at HEAD
