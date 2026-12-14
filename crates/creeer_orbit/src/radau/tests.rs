@@ -205,6 +205,15 @@ fn steps_cut_to_exact_times_agree_with_free_steps() {
     assert!((ticked.x[1] - expected).length() < 1e-5);
 }
 
+/// Audit B2 (integrator half): a zero first step can never advance `t`, so
+/// `integrate_to` would spin forever. Construction must refuse `dt = 0` instead. On the
+/// base commit `Radau::new(..., 0.0)` returned a live integrator.
+#[test]
+#[should_panic(expected = "dt")]
+fn a_zero_first_step_is_refused_not_integrated_forever() {
+    let _ = Radau::new(0.0, vec![DVec3::ZERO], vec![DVec3::ZERO], 0.0);
+}
+
 #[test]
 fn steps_are_a_fraction_of_the_orbital_period() {
     let (_, steps, _, _) = two_body(0.0, 10.0);
