@@ -99,7 +99,13 @@ pub(crate) fn install(
     budget: &bulk::Budget,
 ) -> Result<()> {
     let is_stopped = lua.create_function(move |_, ()| Ok(stopped.load(Ordering::Relaxed)))?;
+    let charged = budget.clone();
     let print_line = lua.create_function(move |_, line: String| {
+        // Printed bytes are work the prelude's `print` did through its raw concat, outside
+        // every wrapper: charge them here, per byte, against the same per-tick budget (a
+        // single oversized line trips it; repeated lines aggregate). Over budget raises
+        // uncatchably via `stopped`, like any other bulk charge.
+        charged.charge(u128::try_from(line.len()).unwrap_or(u128::MAX))?;
         let mut log = log
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

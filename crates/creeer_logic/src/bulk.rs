@@ -21,7 +21,7 @@ pub(crate) struct Budget {
 
 impl Budget {
     /// Adds `n` units; over budget stops the script for good, exactly like the hook.
-    fn charge(&self, n: u128) -> mlua::Result<()> {
+    pub(crate) fn charge(&self, n: u128) -> mlua::Result<()> {
         let n = u64::try_from(n).unwrap_or(u64::MAX);
         // Saturating: a charge past u64::MAX must stay over budget, never wrap under it.
         let now = self.used.fetch_add(n, Ordering::Relaxed).saturating_add(n);
@@ -116,8 +116,10 @@ fn searched_len(args: &[Value]) -> u128 {
 }
 
 /// Pattern-matching work over a subject: each quantifier (`* + - ?` outside a class and not
-/// escaped) can branch over every subject position, and an unanchored search tries every
-/// start. Balanced-match `%b` adds another pass over the subject per try.
+/// escaped) can branch over every subject position, and a search (`find`, `match`, `gmatch`
+/// all retry at every start position) multiplies by the attempts. `anchored` prices one
+/// attempt only (the per-match term `gsub` multiplies by its match cap). Balanced-match
+/// `%b` adds another pass over the subject per try.
 fn pattern_work(subject: u128, pattern: &[u8], anchored: bool) -> u128 {
     let (mut quantifiers, mut in_class, mut balanced) = (0u32, false, false);
     let mut i = 0;
@@ -155,15 +157,11 @@ fn pattern_work(subject: u128, pattern: &[u8], anchored: bool) -> u128 {
     work.saturating_add(subject.saturating_mul(u128::try_from(pattern.len()).unwrap_or(0)))
 }
 
-fn find_work(anchored: bool) -> impl Fn(&[Value]) -> u128 {
+fn find_work() -> impl Fn(&[Value]) -> u128 {
     move |args: &[Value]| {
-        let subject = if anchored {
-            u128::try_from(text_len(args.first()).unwrap_or(0)).unwrap_or(0)
-        } else {
-            searched_len(args)
-        };
+        let subject = searched_len(args);
         match args.get(1) {
-            Some(Value::String(p)) => pattern_work(subject, &p.as_bytes(), anchored),
+            Some(Value::String(p)) => pattern_work(subject, &p.as_bytes(), false),
             _ => subject.saturating_mul(24),
         }
     }
@@ -319,16 +317,17 @@ pub(crate) fn install(lua: &Lua, budget: &Budget) -> mlua::Result<()> {
     })?;
     replace(lua, &string, "find", budget, |a| {
         if matches!(a.get(3), Some(Value::Boolean(true))) {
-            // A plain search is a linear scan, not backtracking.
-            u128::try_from(text_len(a.first()).unwrap_or(0))
-                .unwrap_or(0)
-                .saturating_add(u128::try_from(text_len(a.get(1)).unwrap_or(0)).unwrap_or(0))
+            // Plain search is memchr+memcmp per candidate position: subject x pattern.
+            searched_len(a)
+                .saturating_mul(u128::try_from(text_len(a.get(1)).unwrap_or(0)).unwrap_or(0))
         } else {
-            find_work(false)(a)
+            find_work()(a)
         }
     })?;
-    replace(lua, &string, "match", budget, find_work(true))?;
-    replace(lua, &string, "gmatch", budget, find_work(false))?;
+    // `match` retries at every start position exactly like `find` (its `^` anchor is the
+    // pattern's own business), so it charges as a search, never as one anchored attempt.
+    replace(lua, &string, "match", budget, find_work())?;
+    replace(lua, &string, "gmatch", budget, find_work())?;
     replace(lua, &string, "gsub", budget, |a| {
         let subject = u128::try_from(text_len(a.first()).unwrap_or(0)).unwrap_or(0);
         let cap = match int_arg(a.get(3)) {
