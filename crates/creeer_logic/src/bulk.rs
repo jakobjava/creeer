@@ -38,21 +38,24 @@ impl Budget {
 fn int_arg(v: Option<&Value>) -> Option<i128> {
     match v? {
         Value::Integer(i) => Some(i128::from(*i)),
-        Value::Number(x) if x.is_finite() && x.fract() == 0.0 => {
-            #[allow(clippy::cast_possible_truncation)]
-            let as_int = *x as i128;
-            Some(as_int)
-        }
+        Value::Number(x) => integral_value(*x),
         Value::String(s) => {
             let text = String::from_utf8_lossy(&s.as_bytes()).trim().to_owned();
-            text.parse::<i128>().ok().or_else(|| {
-                text.parse::<f64>()
-                    .ok()
-                    .filter(|x| x.fract() == 0.0)
-                    .map(|x| x as i128)
-            })
+            text.parse::<i128>()
+                .ok()
+                .or_else(|| text.parse::<f64>().ok().and_then(integral_value))
         }
         _ => None,
+    }
+}
+
+/// An integral float as an integer (saturating far outside the ranges Lua arguments use).
+fn integral_value(x: f64) -> Option<i128> {
+    if x.is_finite() && x.fract() == 0.0 {
+        #[allow(clippy::cast_possible_truncation)] // integral, and saturating is the safe side
+        Some(x as i128)
+    } else {
+        None
     }
 }
 
@@ -99,8 +102,7 @@ fn ceil_log2(n: i128) -> u128 {
     if n <= 1 {
         1
     } else {
-        #[allow(clippy::cast_sign_loss)]
-        let bits = 64 - (n as u64).leading_zeros();
+        let bits = 64 - u64::try_from(n).unwrap_or(u64::MAX).leading_zeros();
         u128::from(bits)
     }
 }
