@@ -27,6 +27,13 @@ pub const TALLEST: f64 = 0.35;
 /// The largest a decorative stone may be (m): grit, never a stone to pick up (a loose stone,
 /// which the player can take, is a thing of its own).
 pub const LARGEST_GRIT: f64 = 0.03;
+/// The most decoratives that may stand on a square metre where one grows: below a spacing
+/// of a few centimetres they cover the ground solid, and cell generation cost grows with
+/// the count (the shipped kinds stand at 3–8 per m²).
+pub const MOST_PER_M2: f64 = 1000.0;
+/// The widest a grass tuft may be (m): a tuft wider than this is a plant of its own, not
+/// ground cover, and would hide what lies on the ground (the shipped tufts reach 0.14 m).
+pub const WIDEST_TUFT: f64 = 0.5;
 
 /// Whether a layer grows where a forest stands.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -138,9 +145,22 @@ impl Ground {
             if !(range(l.latitude) && range(l.elevation)) {
                 bad("a range runs backwards".into());
             }
+            // Latitude here is an absolute latitude in degrees, so it lies within 0–90.
+            if !(l.latitude.0 >= 0.0 && l.latitude.1 <= 90.0) {
+                bad("latitude must lie within 0–90 (an absolute latitude)".into());
+            }
+            // A slope is an angle to the horizontal: finite, and within 0–90 degrees.
+            if !(l.slope.is_finite() && (0.0..=90.0).contains(&l.slope)) {
+                bad("slope must be finite, between 0 and 90 degrees".into());
+            }
             let shares = (0.0..=1.0).contains(&l.cover) && (0.0..=1.0).contains(&l.density);
-            if !(shares && l.patch > 0.0 && l.grain > 0.0) {
-                bad("cover and density must be 0–1, patch and grain above 0".into());
+            if !(shares
+                && l.patch.is_finite()
+                && l.patch > 0.0
+                && l.grain.is_finite()
+                && l.grain > 0.0)
+            {
+                bad("cover and density must be 0–1, patch and grain finite and above 0".into());
             }
         }
         for d in &self.decoratives {
@@ -168,8 +188,13 @@ impl Ground {
                     "a decorative stone over {LARGEST_GRIT} m would be taken for one to pick up"
                 ));
             }
-            if !(d.per_m2.is_finite() && d.per_m2 >= 0.0) {
-                bad("per_m2 must be 0 or more".into());
+            if d.shape == Shape::Tuft && d.width.1 > WIDEST_TUFT {
+                bad(format!(
+                    "a tuft wider than {WIDEST_TUFT} m would hide what lies on the ground"
+                ));
+            }
+            if !(d.per_m2.is_finite() && (0.0..=MOST_PER_M2).contains(&d.per_m2)) {
+                bad(format!("per_m2 must be finite, 0 or at most {MOST_PER_M2}"));
             }
         }
         out

@@ -100,7 +100,9 @@ fn tied_copies_model() -> Model {
         model.vertices.push(vertex([1.0, y, 0.0])); // B, its second end
         model.vertices.push(vertex([0.0, y + 1.0, 0.0])); // C, in the y = k plane
         model.vertices.push(vertex([0.0, y, 1.0])); // D, in the z = 0 plane
-        model.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 3, base + 1]);
+        model
+            .indices
+            .extend_from_slice(&[base, base + 1, base + 2, base, base + 3, base + 1]);
     }
     model
 }
@@ -136,8 +138,13 @@ fn glb(nodes: &str, scene_nodes: &str, indices: &[u32]) -> Vec<u8> {
         indices.iter().flat_map(|x| x.to_le_bytes()).collect(),
     );
     accessors.push(format!(r#"{{"bufferView":{p},"componentType":5126,"count":4,"type":"VEC3","min":[0.0,0.0,0.0],"max":[1.0,0.0,1.0]}}"#));
-    accessors.push(format!(r#"{{"bufferView":{n},"componentType":5126,"count":4,"type":"VEC3"}}"#));
-    accessors.push(format!(r#"{{"bufferView":{i},"componentType":5125,"count":{},"type":"SCALAR"}}"#, indices.len()));
+    accessors.push(format!(
+        r#"{{"bufferView":{n},"componentType":5126,"count":4,"type":"VEC3"}}"#
+    ));
+    accessors.push(format!(
+        r#"{{"bufferView":{i},"componentType":5125,"count":{},"type":"SCALAR"}}"#,
+        indices.len()
+    ));
     let json = format!(
         r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[{scene_nodes}]}}],"nodes":[{nodes}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1}},"indices":2,"material":0}}]}}],"materials":[{{"name":"steel"}}],"accessors":[{}],"bufferViews":[{}],"buffers":[{{"byteLength":{}}}]}}"#,
         accessors.join(","),
@@ -167,7 +174,11 @@ fn glb(nodes: &str, scene_nodes: &str, indices: &[u32]) -> Vec<u8> {
 fn validator_rejects_nan_vertex() {
     let base = square_model();
     let entry = entry_for(&base, None);
-    assert!(check(&base, &entry).is_empty(), "{:#?}", check(&base, &entry));
+    assert!(
+        check(&base, &entry).is_empty(),
+        "{:#?}",
+        check(&base, &entry)
+    );
 
     let mut nan_position = base.clone();
     nan_position.vertices[0].position[0] = f32::NAN;
@@ -219,7 +230,10 @@ fn decoratives_reject_unbounded_density_and_width() {
     wide.per_m2 = 8.0;
     wide.width = (0.06, 60.0);
     let problems = ground.problems(&palette, &rocks).join("\n");
-    assert!(problems.contains("wide") || problems.contains("width"), "{problems}");
+    assert!(
+        problems.contains("wide") || problems.contains("width"),
+        "{problems}"
+    );
 }
 
 #[test]
@@ -319,7 +333,10 @@ fn worst_facet_stable_across_runs() {
     }
     assert_eq!(ats.len(), 1, "the worst facet moved between runs: {ats:?}");
     // The documented tie rule: the lexicographically smallest reported point wins.
-    assert_eq!(ats.iter().next().map(String::as_str), Some("[0.0, 0.0, 0.0]"));
+    assert_eq!(
+        ats.iter().next().map(String::as_str),
+        Some("[0.0, 0.0, 0.0]")
+    );
 }
 
 #[test]
@@ -332,10 +349,10 @@ fn odd_index_count_is_rejected_at_read() {
 #[test]
 fn validator_reports_non_manifold_edges() {
     let mut model = square_model();
-    // A third apex sharing the square's first edge: that edge has three triangles.
+    // A third apex on the square's diagonal: that edge now has three triangles.
     model.vertices.push(vertex([0.5, 1.0, 0.5]));
     let apex = u32::try_from(model.vertices.len() - 1).expect("small");
-    model.indices.extend_from_slice(&[0, 3, apex]);
+    model.indices.extend_from_slice(&[0, 2, apex]);
     let entry = entry_for(&model, None);
     let problems = check(&model, &entry).join("\n");
     assert!(problems.contains("non-manifold"), "{problems}");

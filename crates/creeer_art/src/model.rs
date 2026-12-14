@@ -129,7 +129,8 @@ impl Model {
     /// If it does not parse; if it has images or textures, more than one skin, a primitive that
     /// is not triangles, or one without positions, normals, indices or a material; if a
     /// material is not a palette token; or, skinned, if a mesh is not named as a part, or a
-    /// vertex lacks its bones or names one the skin lacks.
+    /// vertex lacks its bones or names one the skin lacks; if the node graph cycles; or if a
+    /// primitive's index count is not divisible by 3.
     pub fn read(bytes: &[u8], palette: &Palette) -> Result<Self, String> {
         let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| format!("not a glTF: {e}"))?;
         if gltf.images().len() > 0 || gltf.textures().len() > 0 {
@@ -139,7 +140,7 @@ impl Model {
             .default_scene()
             .or_else(|| gltf.scenes().next())
             .ok_or("it has no scene")?;
-        let worlds = model_skin::worlds(&scene);
+        let worlds = model_skin::worlds(&scene)?;
         let blob = gltf.blob.as_deref();
         let mut model = Self {
             bones: model_skin::bones(&gltf, &worlds, blob)?,
@@ -268,6 +269,12 @@ impl Model {
             .ok_or_else(|| format!("{name}: no indices"))?
             .into_u32()
             .collect();
+        if !indices.len().is_multiple_of(3) {
+            return Err(format!(
+                "{name}: {} indices, not divisible by 3 as triangles need",
+                indices.len()
+            ));
+        }
         let normal_matrix = Mat3::from_mat4(at).inverse().transpose();
         let base = u32::try_from(self.vertices.len()).map_err(|_| "too many vertices")?;
         for (k, (((p, n), m), g)) in positions
@@ -308,15 +315,24 @@ impl Model {
         self.indices.len() / 3
     }
 
-    /// Its bounding box (m).
+    /// Its bounding box (m). A non-finite position makes that axis's bound non-finite
+    /// instead of being silently skipped by the min/max.
     pub fn bounds(&self) -> (Vec3, Vec3) {
-        let mut lo = Vec3::splat(f32::INFINITY);
-        let mut hi = Vec3::splat(f32::NEG_INFINITY);
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
         for v in &self.vertices {
-            lo = lo.min(Vec3::from(v.position));
-            hi = hi.max(Vec3::from(v.position));
+            for axis in 0..3 {
+                let x = v.position[axis];
+                if x.is_nan() {
+                    lo[axis] = x;
+                    hi[axis] = x;
+                } else if !lo[axis].is_nan() {
+                    lo[axis] = lo[axis].min(x);
+                    hi[axis] = hi[axis].max(x);
+                }
+            }
         }
-        (lo, hi)
+        (Vec3::from(lo), Vec3::from(hi))
     }
 
     /// Its triangles in a form that ignores how the file happens to order and share vertices:
