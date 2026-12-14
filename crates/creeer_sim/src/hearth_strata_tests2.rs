@@ -6,7 +6,7 @@
 use crate::fuel::{FuelLump, equiv_radius};
 use crate::fuel_tests::mat;
 use crate::hearth::{Hearth, HearthLump};
-use crate::hearth_strata_tests::{layered, profile, run_layered};
+use crate::hearth_strata_tests::{layered, profile};
 use crate::hearth_tests::{DT, DURATION_S, N_LUMPS, flow_m3_s, steps_for};
 use crate::heat_state::SolidHeat;
 use std::time::Instant;
