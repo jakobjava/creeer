@@ -71,6 +71,8 @@ pub(super) struct TerrainPass {
     /// (chunk, instance, cap faces) drawn for the camera, then per cascade.
     draws: Vec<(u64, u32, u8)>,
     shadow_draws: [Vec<(u64, u32, u8)>; CASCADES],
+    /// Retained instance rows (camera draws first, then cascade casters), cleared each frame.
+    origins: Vec<[f32; INSTANCE_FLOATS]>,
     /// Triangles drawn for the camera in the last frame.
     pub(super) triangles: usize,
     /// The ground's layers, as the globals carry them to the shader.
@@ -183,6 +185,7 @@ impl TerrainPass {
             instance_capacity: 256,
             draws: Vec::new(),
             shadow_draws: Default::default(),
+            origins: Vec::new(),
             triangles: 0,
             layers: GroundUniform::of(&[]),
             cover: super::cover_pass::CoverPass::new(
@@ -277,18 +280,12 @@ impl TerrainPass {
         frustum: &Frustum,
         shadows: Option<(&[Cascade; CASCADES], &LightBasis)>,
     ) {
-        let mut origins: Vec<[f32; INSTANCE_FLOATS]> = Vec::new();
+        self.origins.clear();
         self.draws.clear();
-        for draws in &mut self.shadow_draws {
-            draws.clear();
-        }
+        self.shadow_draws.iter_mut().for_each(Vec::clear);
         self.triangles = 0;
-        let mut per_cascade: [Vec<(u64, u8, [f32; INSTANCE_FLOATS])>; CASCADES] =
-            Default::default();
-        for &(id, caps) in ids {
-            let Some(chunk) = self.chunks.get(&id) else {
-                continue;
-            };
+        let chunk_row = |id: u64| -> Option<(Vec3, f32, u32, [f32; INSTANCE_FLOATS])> {
+            let chunk = self.chunks.get(&id)?;
             let body = frames
                 .get(usize::from(chunk.frame))
                 .copied()
@@ -296,42 +293,48 @@ impl TerrainPass {
             let rotation = body.rotation.as_quat();
             let origin = (body.rotation * chunk.origin + body.position - camera).as_vec3();
             let center = origin + rotation * chunk.center;
-            let mut instance_data = [0.0f32; INSTANCE_FLOATS];
-            instance_data[..3].copy_from_slice(&origin.to_array());
-            instance_data[3] = chunk.size;
-            instance_data[4..8].copy_from_slice(&rotation.to_array());
-            instance_data[8..11].copy_from_slice(&chunk.pattern);
-            if frustum.intersects_sphere(center, chunk.radius) {
-                let instance = u32::try_from(origins.len()).expect("instance count");
-                origins.push(instance_data);
+            let mut row = [0.0f32; INSTANCE_FLOATS];
+            row[..3].copy_from_slice(&origin.to_array());
+            row[3] = chunk.size;
+            row[4..8].copy_from_slice(&rotation.to_array());
+            row[8..11].copy_from_slice(&chunk.pattern);
+            Some((center, chunk.radius, chunk.surface, row))
+        };
+        for &(id, caps) in ids {
+            let Some((center, radius, surface, row)) = chunk_row(id) else {
+                continue;
+            };
+            if frustum.intersects_sphere(center, radius) {
+                let instance = u32::try_from(self.origins.len()).expect("instance count");
+                self.origins.push(row);
                 self.draws.push((id, instance, caps));
-                self.triangles += chunk.surface as usize / 3;
+                self.triangles += surface as usize / 3;
             }
-            if let Some((cascades, basis)) = shadows
-                && any_may_cast(cascades, basis, center, chunk.radius)
-            {
+        }
+        if let Some((cascades, basis)) = shadows {
+            for &(id, caps) in ids {
+                let Some((center, radius, _, row)) = chunk_row(id) else {
+                    continue;
+                };
+                if !any_may_cast(cascades, basis, center, radius) {
+                    continue;
+                }
                 for (c, cascade) in cascades.iter().enumerate() {
-                    if cascade.may_cast_into(basis, center, chunk.radius) {
-                        // A cap closes a sliver a few cm wide at most: wider texels cannot let
-                        // light through it (one of the filter's 49 texels; G2.11 L2).
+                    if cascade.may_cast_into(basis, center, radius) {
+                        // Caps close cm-wide slivers: wider texels cannot leak light (G2.11 L2).
                         let caps = if cascade.texel < CAP_TEXEL { caps } else { 0 };
-                        per_cascade[c].push((id, caps, instance_data));
+                        let instance = u32::try_from(self.origins.len()).expect("instance count");
+                        self.origins.push(row);
+                        self.shadow_draws[c].push((id, instance, caps));
                     }
                 }
             }
         }
-        for (c, list) in per_cascade.into_iter().enumerate() {
-            for (id, caps, origin) in list {
-                let instance = u32::try_from(origins.len()).expect("instance count");
-                origins.push(origin);
-                self.shadow_draws[c].push((id, instance, caps));
-            }
-        }
-        if origins.len() > self.instance_capacity {
-            self.instance_capacity = origins.len().next_power_of_two();
+        if self.origins.len() > self.instance_capacity {
+            self.instance_capacity = self.origins.len().next_power_of_two();
             self.instances = instance_buffer(device, self.instance_capacity);
         }
-        queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&origins));
+        queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.origins));
     }
 
     fn issue(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[(u64, u32, u8)]) {

@@ -177,6 +177,8 @@ pub struct Renderer {
     sea: SeaPass,
     egui: egui_wgpu::Renderer,
     line_vertices: Vec<LineVertex>,
+    /// Retained command list: `encode` fills it, `submit` drains it (capacity kept).
+    commands: Vec<wgpu::CommandBuffer>,
     stats: RenderStats,
     /// Sky radiance by sun elevation for the atmosphere and sun it was made for.
     sky_table: Option<(Atmosphere, [f64; 3], [[f32; 4]; SKY_TABLE])>,
@@ -224,8 +226,8 @@ impl Renderer {
     }
 
     /// Submits a frame's commands; its timestamps are read back once the GPU is done.
-    fn submit(&mut self, commands: Vec<wgpu::CommandBuffer>) {
-        self.queue.submit(commands);
+    fn submit(&mut self) {
+        self.queue.submit(self.commands.drain(..));
         if let Some(timer) = &mut self.timer {
             timer.submitted();
         }
@@ -324,8 +326,8 @@ impl Renderer {
             let view = surface_texture
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
-            let commands = self.encode(&frame, &view, None, false);
-            self.submit(commands);
+            self.encode(&frame, &view, None, false);
+            self.submit();
             self.queue.present(surface_texture);
         }
         self.free_ui_textures(&mut frame);
@@ -356,9 +358,9 @@ impl Renderer {
                 view_formats: &[],
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let commands = self.encode(&frame, &view, None, false);
+        self.encode(&frame, &view, None, false);
         let submitted = std::time::Instant::now();
-        self.submit(commands);
+        self.submit();
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("GPU poll failed");
