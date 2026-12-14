@@ -321,11 +321,8 @@ fn a_gripped_board_pumps_air_through_the_tuyere() {
         );
     }
     assert_eq!(cycles_diag.len(), 3);
-    // Per-cycle band from the geometry: the board's maximum swept
-    // volume at THETA_MAX is 1/2 * W * L * (L*sin(THETA_MAX)) = 12.7 L
-    // (rectangular outline, linear gaps); +0.8 L stated tolerance for
-    // the 0.5 L dead volume and seam/storage book at the boundaries.
-    // No cycle may deliver more air than the board swept.
+    // Per-cycle band: max swept at THETA_MAX is 1/2*W*L*(L*sin(THETA_MAX))
+    // = 12.7 L (rectangular outline); +0.8 L dead/seam/storage tolerance.
     // Energy over full cycles (storage returns at boundaries): hand +
     // bias work booked in covers delivered + leak work out, within the
     // stated 5% boundary tolerance (same form as the sim rig book).
@@ -377,8 +374,7 @@ fn a_sealed_nozzle_stalls_the_gripped_board_at_the_grip_cap() {
         v_open * 1e3
     );
     assert!(delivered.abs() < 1e-12, "a sealed nozzle delivers nothing");
-    // Tolerance 0.002 m: a few ticks of plan travel past the stall
-    // point at the cycle's peak tip velocity (~0.03 m/s * dt * 4).
+    // Tolerance 0.002 m: a few ticks of plan travel past stall.
     // Energy over the SECOND full cycle (stall-state boundaries, so
     // gas storage returns): hand+bias work covers delivered+leak work
     // within the stated 5% + 0.02 J boundary tolerance.

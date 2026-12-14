@@ -24,6 +24,9 @@ use creeer_math::glam::DQuat;
 use creeer_physics::world::joint::Drive;
 use creeer_sim::chamber::{Chamber, ChamberGeom, MeasuredDrive};
 
+#[path = "chamber/drive.rs"]
+mod drive;
+
 /// One chamber assembly: a free (gripped) board and the board it hinges
 /// against, in the boards' shared local frame convention (length along
 /// `along`, opening normal `normal`, width `hinge_axis`).
@@ -235,34 +238,6 @@ impl ServerWorld {
                 && ((j.a.0 == fixed && j.b.map(|b| b.0) == Some(free))
                     || (j.a.0 == free && j.b.map(|b| b.0) == Some(fixed)))
         })
-    }
-
-    /// Board angle whose wedge volume equals the booked moles'
-    /// equilibrium volume at ambient pressure (bisection on the
-    /// station-gap volume, monotone in angle).
-    fn equilibrium_theta(&self, assembly: &Assembly) -> f64 {
-        let g = &assembly.chamber.geom;
-        let v_eq = assembly.chamber.moles() * creeer_materials::species::R * g.air_temperature_k
-            / assembly.ambient_pressure_pa;
-        let volume_at = |theta: f64| {
-            let (sin_t, cos_t) = (creeer_math::det::sin(theta), creeer_math::det::cos(theta));
-            let gaps: Vec<f64> = g
-                .stations
-                .iter()
-                .map(|s| (s.along_m * sin_t + assembly.face_offset_m * (cos_t - 1.0)).max(0.0))
-                .collect();
-            g.volume_from_gaps_m3(&gaps)
-        };
-        let (mut lo, mut hi) = (-0.05f64, 1.2f64);
-        for _ in 0..28 {
-            let mid = 0.5 * (lo + hi);
-            if volume_at(mid) < v_eq {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        0.5 * (lo + hi)
     }
 
     /// After the step (after `carry_after` booked the grip pull): measure
