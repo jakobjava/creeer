@@ -1,4 +1,4 @@
-# ADR-00XX: A post's soil springs come from its ground's pack row (T08)
+# ADR-0079: A post's soil springs come from its ground's pack row (T08)
 
 - **Status:** Implemented on `agent/mat-soil-data` (2026-12-14). The lead
   assigns the number at merge (parallel ADRs use the literal `00XX` name).

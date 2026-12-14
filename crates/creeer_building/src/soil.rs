@@ -25,7 +25,7 @@ pub struct Soil {
     pub density: f64,
     pub friction: f64,
     pub cohesion: f64,
-    /// Its spring numbers, from its geology row (T08, ADR-00XX): slip at the
+    /// Its spring numbers, from its geology row (T08, ADR-0079): slip at the
     /// ultimate pressure as a share of a post's diameter (dimensionless; p–y
     /// curves reach their ultimate at about 3–10 % of d, Reese & Van Impe),
     /// stiffness-proportional damping c (s) and the interaction exponent e
