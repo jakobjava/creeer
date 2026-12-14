@@ -103,10 +103,10 @@ impl ServerWorld {
             .unwrap_or(0.0);
         assembly.chamber = Chamber::new(assembly.chamber.geom.clone(), u, ambient_pressure_pa);
         // Hinge side order for the drive target sign.
-        if let Some(j) = self.hinge_joint(&assembly) {
-            if self.world.joints()[j].a.0 == self.index(free_board).unwrap_or(usize::MAX) {
-                assembly.joint_flip = -1.0;
-            }
+        if let Some(j) = self.hinge_joint(&assembly)
+            && self.world.joints()[j].a.0 == self.index(free_board).unwrap_or(usize::MAX)
+        {
+            assembly.joint_flip = -1.0;
         }
         self.chambers.push(assembly);
     }
