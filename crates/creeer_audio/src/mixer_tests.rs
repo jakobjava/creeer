@@ -2,9 +2,12 @@
 //! and later, the volumes obeyed, and its cost on the audio thread.
 
 use super::*;
+use crate::events::Body;
+use crate::happenings::rub;
 use crate::library::Library;
 use crate::modes::Modes;
-use crate::voice::{Click, Excite, VoiceSpec};
+use crate::voice::{Click, Excite, Voice, VoiceSpec};
+use creeer_math::glam::DQuat;
 
 const RATE: f32 = 48_000.0;
 
@@ -37,6 +40,135 @@ fn blow(metres: f64, pa: f32, seed: u64) -> VoiceSpec {
         peak: 2.0 * pa,
         seed,
     }
+}
+
+/// The crate-rub of the audit's M3: a 20 kg crate sliding at 1.5 m/s, its friction force
+/// settling at about 14.7 N while its sound's peak is a tenth of a pascal or so.
+fn crate_rub(lib: &Library, key: u64) -> VoiceSpec {
+    let matter = lib.matter("spruce_green").unwrap();
+    let at = DVec3::new(0.0, 0.0, 1.0);
+    let body = Body::boxed(
+        matter,
+        DVec3::splat(0.25),
+        (at, DQuat::IDENTITY),
+        Some(20.0),
+    );
+    rub(&body, at, (1.5, false), key, 7)
+}
+
+/// M3: `Voice::loudness` read the rub's eased force (newtons) as pascals, judging a quiet
+/// scrape a hundred times louder than its peak — so a hammer blow behind full slots of
+/// scrapes was culled. Loudness is in pascals.
+#[test]
+fn rub_loudness_is_in_pascals() {
+    let lib = Library::base();
+    let spec = crate_rub(&lib, 1);
+    let mut voice = Voice::new(spec, RATE, 0);
+    // A second in: the level has eased onto the force.
+    for _ in 0..48_000 {
+        voice.sample();
+    }
+    eprintln!(
+        "crate rub: peak {:.3} Pa, settled loudness {:.3} Pa",
+        spec.peak,
+        voice.loudness()
+    );
+    assert!(
+        voice.loudness() <= 2.0 * spec.peak,
+        "loudness {} Pa against peak {} Pa",
+        voice.loudness(),
+        spec.peak
+    );
+    // And in the mixer: slots full of such rubs do not cull a 5 Pa hammer blow.
+    let mut mixer = Mixer::new(
+        RATE,
+        Settings {
+            voices: 2,
+            ..settings()
+        },
+    );
+    mixer.command(Command::Play(crate_rub(&lib, 1)));
+    mixer.command(Command::Play(crate_rub(&lib, 2)));
+    let mut out = vec![[0.0f32; 2]; 4800];
+    mixer.render(&mut out);
+    let started = mixer.stats.started;
+    mixer.command(Command::Play(blow(1.0, 2.5, 99)));
+    assert_eq!(mixer.stats.started, started + 1, "the hammer was begun");
+    assert_eq!(mixer.stats.stolen, 1, "a scrape gave way to it");
+}
+
+/// M4: the mixer's window `top` was raised before the admission decision, so a sound
+/// culled by the steal test still ducked the whole mix for a release. Only sounds
+/// actually begun may raise `top`.
+#[test]
+fn culled_sound_does_not_raise_top() {
+    // One long rub resident, begun loud (top = its 4 Pa), then the window left to fall
+    // back to the floor over a short release while it keeps playing.
+    let mut modes = Modes::default();
+    modes.push(400.0, 30.0, 1.0);
+    let resident = VoiceSpec {
+        at: DVec3::new(0.0, 0.0, 1.0),
+        bus: Bus::Effects,
+        key: 7,
+        modes,
+        click: Click::default(),
+        excite: Excite::Rub {
+            force: 4.0,
+            corner: 1000.0,
+        },
+        peak: 4.0,
+        seed: 3,
+    };
+    let mut mixer = Mixer::new(
+        RATE,
+        Settings {
+            voices: 1,
+            release: 0.25,
+            ..settings()
+        },
+    );
+    mixer.command(Command::Play(resident));
+    let mut out = vec![[0.0f32; 2]; 96_000];
+    mixer.render(&mut out);
+    let top_before = mixer.stats.top;
+    assert!(top_before < 0.5, "the window fell back: top {top_before}");
+    // A 2 Pa blow: louder than the fallen top, quieter than the resident — culled.
+    mixer.command(Command::Play(blow(1.0, 1.0, 5)));
+    assert_eq!(mixer.stats.stolen, 0);
+    mixer.render(&mut out[..64]);
+    assert_eq!(mixer.stats.culled, 1, "the blow was culled");
+    assert_eq!(mixer.stats.started, 1, "and never begun");
+    eprintln!(
+        "culled blow: top before {top_before:.4}, after {} Pa",
+        mixer.stats.top
+    );
+    assert!(
+        mixer.stats.top < 0.5,
+        "top rose to {} for a sound that never played",
+        mixer.stats.top
+    );
+}
+
+/// M6: a NaN release used to poison `top`/`scale` forever, emerging from the limiter as a
+/// permanent full-scale DC. Degenerate settings render silence.
+#[test]
+fn nan_release_is_rejected_or_silent() {
+    let mut mixer = Mixer::new(
+        RATE,
+        Settings {
+            release: f32::NAN,
+            ..settings()
+        },
+    );
+    let mut out = vec![[0.0f32; 2]; 4800];
+    mixer.render(&mut out);
+    assert!(
+        out.iter().all(|f| f[0].abs() < 1e-6 && f[1].abs() < 1e-6),
+        "peak {}",
+        out.iter()
+            .fold(0.0f32, |m, f| m.max(f[0].abs()).max(f[1].abs()))
+    );
+    assert!(mixer.stats.top.is_finite(), "top {}", mixer.stats.top);
 }
 
 #[test]

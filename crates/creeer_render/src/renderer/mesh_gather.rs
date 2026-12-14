@@ -76,8 +76,8 @@ pub(in crate::renderer) fn create_instance_buffer(
     })
 }
 
-/// The most levels of detail a mesh may have.
-pub(super) const MAX_LEVELS: usize = 16;
+/// The most levels of detail a mesh may have (defined with the arena, which refuses more).
+pub(super) use crate::mesh::MAX_LEVELS;
 
 /// What instances are culled against, and their levels chosen for, this frame.
 pub(super) struct Cull<'a> {
@@ -102,6 +102,11 @@ impl MeshPass {
         stats: &mut RenderStats,
     ) {
         assert!(levels.count <= MAX_LEVELS, "too many levels of detail");
+        // A removed mesh (tombstoned: no ranges) with instances still pending draws
+        // nothing; indexing ranges[0] here used to panic on its first instance.
+        if levels.count == 0 {
+            return;
+        }
         let ranges = &meshes.ranges[levels.first..levels.first + levels.count];
         let split_fade = levels.count == 1 && ranges[0].cutout && !ranges[0].two_sided;
         let bucket_count = if split_fade { 2 } else { levels.count };

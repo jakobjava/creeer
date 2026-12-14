@@ -4,6 +4,7 @@
 //! are taken the quietest gives way to a louder newcomer (Raghuvanshi and Lin 2006's audibility
 //! culling). It never allocates once made.
 
+use crate::acoustic::pressure;
 use crate::filters::OnePole;
 use crate::limiter::Limiter;
 use crate::space::{Listener, place, travel};
@@ -102,9 +103,38 @@ pub struct Mixer {
 /// Samples between placements (and the volumes' and gains' steps).
 const BLOCK: usize = 64;
 
+/// `settings` with every field finite and in range: a degenerate field (NaN release, a
+/// floor that underflows the scale to infinity) falls back to the shipped hearing's value
+/// for that field alone, so mixer state can never become NaN. Load-time validation in
+/// `library.rs` rejects such packs outright; this is the same guard for direct callers.
+#[allow(clippy::cast_possible_truncation)] // Pa and factors as f32
+fn sane_settings(settings: Settings) -> Settings {
+    let in_range = |v: f32, lo: f32, hi: f32, fallback: f32| {
+        if v.is_finite() && (lo..=hi).contains(&v) {
+            v
+        } else {
+            fallback
+        }
+    };
+    Settings {
+        voices: settings.voices,
+        floor: in_range(settings.floor, 1e-6, 1e6, pressure(70.0) as f32),
+        headroom: in_range(settings.headroom, 1.0, 1e6, 10f64.powf(6.0 / 20.0) as f32),
+        window: in_range(settings.window, f32::MIN_POSITIVE, 1e12, 1000.0),
+        release: in_range(settings.release, f32::MIN_POSITIVE, 3600.0, 2.0),
+        threshold: in_range(settings.threshold, 0.0, 1e6, pressure(0.0) as f32),
+    }
+}
+
 impl Mixer {
     /// A mixer at `rate` samples a second.
     pub fn new(rate: f32, settings: Settings) -> Self {
+        let rate = if rate.is_finite() && rate > 0.0 {
+            rate
+        } else {
+            48_000.0
+        };
+        let settings = sane_settings(settings);
         Self {
             rate,
             settings,
@@ -142,7 +172,13 @@ impl Mixer {
                     p.voice.stopping = true;
                 }
             }
-            Command::Listener(l) => self.listener = l,
+            // A degenerate listener (NaN ears/right) is rejected whole: the previous
+            // placement stands rather than every gain going NaN.
+            Command::Listener(l) => {
+                if l.at.is_finite() && l.right.is_finite() {
+                    self.listener = l;
+                }
+            }
             Command::Volumes(v) => self.volumes = v,
         }
     }
@@ -173,6 +209,11 @@ impl Mixer {
             });
             return;
         }
+        // A non-finite peak is a garbage spec: culled, never begun, never raising `top`.
+        if !spec.peak.is_finite() {
+            self.stats.culled += 1;
+            return;
+        }
         let diffuse = matches!(spec.excite, Excite::Wind { .. });
         let placed = place(&self.listener, spec.at);
         let loudness = if diffuse {
@@ -184,7 +225,6 @@ impl Mixer {
             self.stats.culled += 1;
             return;
         }
-        self.top = self.top.max(loudness);
         let wait = if diffuse {
             0
         } else {
@@ -218,6 +258,9 @@ impl Mixer {
             self.playing[q] = entry;
             self.stats.stolen += 1;
         }
+        // Only a sound actually begun raises the window (its documented intent): culled,
+        // refused and capacity-rejected sounds above have already returned.
+        self.top = self.top.max(loudness);
         self.stats.started += 1;
     }
 
@@ -259,6 +302,8 @@ impl Mixer {
             ];
             for (k, frame) in block.iter_mut().enumerate() {
                 for (h, w) in self.heard.iter_mut().zip(want) {
+                    // A non-finite volume eases to silence and recovers, never NaN state.
+                    let w = if w.is_finite() { w } else { 0.0 };
                     *h += 0.002 * (w.clamp(0.0, 1.0) - *h);
                 }
                 // Down at once when a louder sound comes (the limiter looks ahead), up gently.

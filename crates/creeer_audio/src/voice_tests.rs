@@ -218,6 +218,35 @@ fn a_bursts_grains_carry_one_blows_energy_whatever_their_count() {
     }
 }
 
+/// M6 companion: a grain law of exponent exactly 2 divides by zero in its mean energy;
+/// the burst must still be finite sound (the mean's limit there is 1 + ln(cap)).
+#[test]
+fn grains_of_exponent_two_are_finite() {
+    let mut modes = Modes::default();
+    modes.push(800.0, 30.0, 1.0);
+    let spec = VoiceSpec {
+        at: DVec3::ZERO,
+        bus: Bus::Effects,
+        key: 0,
+        modes,
+        click: Click::default(),
+        excite: Excite::Grains {
+            count: 20.0,
+            seconds: 0.1,
+            exponent: 2.0,
+            shape: Envelope::Burst,
+        },
+        peak: 1.0,
+        seed: 4,
+    };
+    let sound = alone(spec, RATE, 0.1);
+    assert!(
+        sound.iter().all(|s| s.is_finite()),
+        "an exponent-2 burst went non-finite"
+    );
+    assert!(sound.iter().any(|s| s.abs() > 0.0), "and it sounds");
+}
+
 fn creak(rate: f32, seed: u64) -> usize {
     let mut modes = Modes::default();
     modes.push(300.0, 20.0, 1.0);

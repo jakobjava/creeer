@@ -143,3 +143,36 @@ fn a_stale_id_does_not_free_the_mesh_that_reused_its_slot() {
     arena.remove(fresh);
     assert!(arena.is_empty());
 }
+
+/// M1 (audit-render-audio): a plain vertex's pattern id occupies the same detail byte as a
+/// part vertex's grain id, and `CRYSTALS` (10) collides with `Grain::TreeBark` (10). A
+/// patterned (plain) rock block is not a cutout mesh and must cast a plain shadow whatever
+/// its pattern; only token/part vertices carry a grain classification.
+#[test]
+fn arena_classifies_crystal_pattern_as_plain_not_cutout() {
+    let mut arena = MeshArena::default();
+    let id = arena.add_levels(
+        &crate::parts::patterned_box(crate::parts::CRYSTALS),
+        Round::Box,
+    );
+    let levels = arena.meshes[id.slot as usize];
+    for range in &arena.ranges[levels.first..levels.first + levels.count] {
+        assert!(!range.cutout, "a plain patterned block is never a cutout");
+        assert!(
+            !range.model,
+            "plain vertices take their instance's material"
+        );
+    }
+}
+
+/// M5 companion: more levels than the gather buckets hold must be refused at registration,
+/// not accepted and then panicking late in the gather.
+#[test]
+#[should_panic(expected = "at most 16 levels of detail")]
+fn add_levels_over_the_bucket_count_is_rejected_at_registration() {
+    let mut arena = MeshArena::default();
+    let levels: Vec<(MeshData, f32)> = (0..17)
+        .map(|_| (MeshData::cuboid(Vec3::ONE), 0.0))
+        .collect();
+    let _ = arena.add_levels(&levels, Round::Box);
+}

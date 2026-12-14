@@ -225,7 +225,11 @@ impl MeshPass {
         };
         for (mesh, batch) in scene.batches.iter().enumerate() {
             if let Some(&levels) = meshes.meshes.get(mesh) {
-                self.gather_mesh(&mut pass_draws, meshes, levels, batch, &cull, &mut stats);
+                // A batch added under before this slot's mesh was removed and reused
+                // belongs to the old generation: it draws nothing of the new tenant.
+                if scene.batch_generations.get(mesh) == Some(&levels.generation) {
+                    self.gather_mesh(&mut pass_draws, meshes, levels, batch, &cull, &mut stats);
+                }
             }
         }
 

@@ -4,7 +4,8 @@
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 use creeer_render::{
-    Atmosphere, Camera, DebugLines, Frame, Image, Lighting, Renderer, Scene, Sky, wgpu,
+    Atmosphere, Camera, DebugLines, Frame, Image, Instance, Lighting, Material, MeshData, Renderer,
+    Scene, Sky, wgpu,
 };
 
 const RADIUS: f64 = 500_000.0;
@@ -161,4 +162,68 @@ fn heatmap_overlay_colours_parts_by_value() {
         high[1] > high[2] && high[0] > high[2],
         "high end should be yellow: {high:?}"
     );
+}
+
+/// M5 (audit-render-audio): a mesh removed while instances of it are pending draws
+/// nothing — no panic in the gather, and no resurrection when its slot is reused by a
+/// new mesh (the stale batch is the old generation's).
+#[test]
+fn removed_mesh_with_instances_draws_nothing() {
+    use creeer_math::Frame64;
+    use creeer_math::glam::Vec3;
+
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let cube = MeshData::cuboid(Vec3::splat(0.5));
+    let id = renderer.meshes.add(&cube);
+    let mut scene = Scene::default();
+    scene.add(
+        id,
+        Instance {
+            frame: Frame64::IDENTITY,
+            scale: Vec3::splat(2.0),
+            material: Material::dielectric([1.0, 1.0, 1.0], 0.8),
+            heat: None,
+        },
+    );
+    renderer.meshes.remove(id);
+    let camera = Camera::new(DVec3::new(0.0, 0.0, 3.0));
+    let lighting = Lighting::default();
+    let capture = |renderer: &mut Renderer| {
+        renderer.capture(Frame {
+            camera: &camera,
+            scene: &scene,
+            terrain: &[],
+            terrain_frames: &[],
+            lighting: &lighting,
+            lines: &DebugLines::default(),
+            sky: None,
+            heatmap: None,
+            overlay: None,
+            clear_color: wgpu::Color::BLACK,
+        })
+    };
+    let image = capture(&mut renderer);
+    assert_eq!(
+        renderer.stats().draw_calls,
+        0,
+        "a removed mesh drew {} calls",
+        renderer.stats().draw_calls
+    );
+    assert_eq!(
+        image.pixel(160, 90),
+        [0, 0, 0, 255],
+        "and nothing on screen"
+    );
+    // The slot is reused by a fresh registration: the stale batch must not draw the
+    // new tenant either.
+    let _tenant = renderer.meshes.add(&cube);
+    let image = capture(&mut renderer);
+    assert_eq!(
+        renderer.stats().draw_calls,
+        0,
+        "a stale batch drew the slot's new tenant"
+    );
+    assert_eq!(image.pixel(160, 90), [0, 0, 0, 255]);
 }
