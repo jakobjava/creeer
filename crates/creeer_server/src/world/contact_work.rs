@@ -86,12 +86,11 @@ impl ServerWorld {
         // (re-sliced from its part solid, W3-10). A felled crown needs no
         // pre-emption: its stem and branches are born solids, struck like
         // any solid (W3-7).
-        if let Some(by) = by {
-            if let Some(vol) =
+        if let Some(by) = by
+            && let Some(vol) =
                 self.strike_built_member(by, id, (at, way), (energy, impulse, locked))
-            {
-                return Some(vol);
-            }
+        {
+            return Some(vol);
         }
         // Workable matter (already a SolidBody - a felled stem or branch
         // included - or a loose solid piece): any material. Containers
