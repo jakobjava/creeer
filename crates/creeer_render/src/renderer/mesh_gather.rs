@@ -79,9 +79,13 @@ pub(in crate::renderer) fn create_instance_buffer(
 /// The most levels of detail a mesh may have (defined with the arena, which refuses more).
 pub(super) use crate::mesh::MAX_LEVELS;
 
-/// The cull bound's radius (mesh space): the coarsest level's bounding radius.
+/// The cull bound's radius (mesh space): the largest bounding radius over every level, so
+/// no level's tip is culled while another level's would be seen (LAWS 4: no pops).
 pub(crate) fn lod_cull_bound(ranges: &[crate::mesh::MeshRange]) -> f32 {
-    ranges.first().map_or(0.0, |range| range.bounding_radius)
+    ranges
+        .iter()
+        .map(|range| range.bounding_radius)
+        .fold(0.0, f32::max)
 }
 
 /// What instances are culled against, and their levels chosen for, this frame.
