@@ -8,6 +8,7 @@ use std::f64::consts::PI;
 const RATE: f32 = 48_000.0;
 
 /// RMS of `seconds` of voice after `settle` seconds of it (the level eases in first).
+#[allow(clippy::cast_possible_truncation)] // sample counts at these rates are exact
 fn settled_rms(voice: &mut Voice, rate: f32, settle: f64, seconds: f64) -> f64 {
     for _ in 0..(settle * f64::from(rate)) as usize {
         voice.sample();
@@ -79,6 +80,7 @@ fn wind_change_keeps_rms() {
 /// instead of the documented gusting rush. Slow envelope (0.1 Hz LP of |x|) σ/mean over
 /// 10 s should sit in the audit band [0.15, 0.6] (today ≈0.005).
 #[test]
+#[allow(clippy::cast_possible_truncation)] // sample counts at these rates are exact
 fn wind_gusts_vary() {
     let mut voice = Voice::new(wind_spec(5.0, 1.0, 11), RATE, 0);
     // A true 0.1 Hz one-pole (bypassing the audio filters' 1 Hz corner floor).
@@ -107,6 +109,7 @@ fn wind_gusts_vary() {
 /// six times long in seconds. Eases are per-second: the wind's stop-fade to −60 dB takes
 /// the same time at 8 kHz as at 48 kHz (±20%).
 #[test]
+#[allow(clippy::cast_possible_truncation)] // sample counts at these rates are exact
 fn wind_fade_time_independent_of_rate() {
     let fade = |rate: f32| -> f64 {
         let mut voice = Voice::new(wind_spec(5.0, 1.0, 5), rate, 0);
