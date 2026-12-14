@@ -3,7 +3,7 @@
 //! law at the new iterate (which, where it holds, makes the iterate the solution).
 
 use crate::component::{Component, Kind};
-use crate::mna::{Place, Sink};
+use crate::mna::{Place, Sink, across};
 
 /// A device's junction linearised at Newton's iterate: voltage (V), current (A), slope (S).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -88,4 +88,74 @@ pub fn error(c: &Component, place: Place, lin: Lin, new: &[f64]) -> (f64, f64) {
     let v = junction_voltage(c, place, new);
     let (i, _) = law(c, v).expect("a nonlinear device");
     ((i - (lin.i + lin.g * (v - lin.v))).abs(), i.abs())
+}
+
+/// Newton's junction voltages limited (`Diode::limit` and its per-kind arms): each nonlinear
+/// device's junction in `y` moved so its voltage steps no further than the limit allows
+/// against its junction in `old_x` — or against a zero junction when `zero_reference`
+/// (a freshly built island's first solve: its start iterate was seeded from stored circuit
+/// voltages and its new devices have no converged junction point to step from, and the
+/// exponential must never be evaluated at junction volts no limiter has seen). Whether any
+/// was moved. A series-less diode's junction is its terminal voltage (no internal node, so
+/// `place.a`/`place.b` move instead of `place.extra`); `series = 0` stays lawful.
+pub fn limit(
+    all: &[Component],
+    components: &[usize],
+    places: &[Place],
+    old_x: &[f64],
+    y: &mut [f64],
+    zero_reference: bool,
+) -> bool {
+    let mut limited = false;
+    for (&k, &place) in components.iter().zip(places) {
+        let c = &all[k];
+        let below = |x: &[f64]| place.b.map_or(0.0, |i| x[i]);
+        let t = c.state.temperature;
+        let (new, held, terminal) = match &c.kind {
+            Kind::Diode(d) if d.series <= 0.0 => {
+                let new = across(y, place.a, place.b);
+                let old = if zero_reference {
+                    0.0
+                } else {
+                    across(old_x, place.a, place.b)
+                };
+                (new, d.limit(new, old, t), true)
+            }
+            Kind::Diode(_) | Kind::Solar(_) | Kind::Electrolyzer(_) => {
+                let junc = |x: &[f64]| x[place.extra] - below(x);
+                let new = junc(y);
+                let old = if zero_reference { 0.0 } else { junc(old_x) };
+                let held = match &c.kind {
+                    Kind::Diode(d) => d.limit(new, old, t),
+                    Kind::Solar(m) => {
+                        let (_, i0) = m.sources(c.state.extra[0], t);
+                        let diode = crate::devices::Diode {
+                            saturation: i0,
+                            emission: m.ideality * m.cells,
+                            series: 0.0,
+                            light: 0.0,
+                        };
+                        diode.limit(new, old, t)
+                    }
+                    Kind::Electrolyzer(cell) => cell.limit(new, old, c.state.extra[0], t),
+                    _ => continue,
+                };
+                (new, held, false)
+            }
+            _ => continue,
+        };
+        #[allow(clippy::float_cmp)] // whether it was moved at all
+        let moved = held != new;
+        limited |= moved;
+        if terminal {
+            if let Some(a) = place.a {
+                y[a] = below(y) + held;
+            } else if let Some(b) = place.b {
+                y[b] = -held; // anode on ground (0 V)
+            }
+        } else {
+            y[place.extra] = below(y) + held;
+        }
+    }
+    limited
 }

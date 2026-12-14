@@ -16,7 +16,7 @@
 //! accumulates) and zero once settled; the energy it implies is booked where it arises, so
 //! the ledger still closes.
 
-use crate::component::{Component, Kind};
+use crate::component::Component;
 use crate::finish::Flow;
 use crate::mna::{self, GMIN, Pattern, Place, Rule, Values};
 use crate::nonlinear::{self, Lin};
@@ -74,6 +74,9 @@ pub(crate) struct IslandSolver {
     still: u32,
     /// Asleep: steps reuse the last step's flows.
     pub asleep: bool,
+    /// Freshly built (never solved): its first solve limits the start iterate's junctions
+    /// against a zero reference before the first stamp (REVIEW round 1, blocker 2).
+    fresh: bool,
     /// How far its last step moved any unknown.
     pub moved: f64,
     /// The rule of its last step.
@@ -158,6 +161,7 @@ impl IslandSolver {
             h: 0.0,
             still: 0,
             asleep: false,
+            fresh: true,
             rule: Rule::euler(1.0),
             moved: 0.0,
         }
@@ -198,6 +202,17 @@ impl IslandSolver {
         };
         self.rule = rule;
         let mut outcome = Outcome::default();
+        if self.fresh {
+            self.fresh = false;
+            // First solve of a freshly built island: its start iterate was seeded from
+            // stored circuit voltages, so a device added to a live node would first be
+            // linearised at junction volts no limiter has seen (overflow/crawl — REVIEW
+            // round 1, blocker 2). Limit those junctions against a zero reference — a
+            // new device has no converged junction iterate to step from — in place,
+            // before the first stamp. Later solves warm-start from the converged
+            // iterate exactly as before (no zero-reference limiting on that path).
+            nonlinear::limit(all, &self.components, &self.places, &[], &mut self.x, true);
+        }
         let start = self.x.clone();
         let mut y = self.x.clone();
         for _ in 0..MAX_ITERATIONS {
@@ -222,7 +237,8 @@ impl IslandSolver {
                 outcome.converged = true;
                 break;
             }
-            let limited = self.limit(all, &mut y);
+            let limited =
+                nonlinear::limit(all, &self.components, &self.places, &self.x, &mut y, false);
             // Converged when the devices' linearisation held at the new iterate (their exact
             // currents there within tolerance of the linear ones the solve used: the
             // circuit's own equations hold), or the iterates stopped moving.
@@ -322,58 +338,6 @@ impl IslandSolver {
                 self.rhs[r] += v;
             }
         }
-    }
-
-    /// Newton's junction voltages limited (`Diode::limit`): each junction moved so its
-    /// voltage steps no further than allowed. Whether any was (series-less: terminals, M1).
-    fn limit(&self, all: &[Component], y: &mut [f64]) -> bool {
-        let mut limited = false;
-        for &j in &self.dynamic_list {
-            let (c, place) = (&all[self.components[j]], self.places[j]);
-            let below = |x: &[f64]| place.b.map_or(0.0, |i| x[i]);
-            let t = c.state.temperature;
-            let (new, held, terminal) = match &c.kind {
-                Kind::Diode(d) if d.series <= 0.0 => {
-                    let across = |x: &[f64]| mna::across(x, place.a, place.b);
-                    let (new, old) = (across(y), across(&self.x));
-                    (new, d.limit(new, old, t), true)
-                }
-                Kind::Diode(_) | Kind::Solar(_) | Kind::Electrolyzer(_) => {
-                    let junc = |x: &[f64]| x[place.extra] - below(x);
-                    let (new, old) = (junc(y), junc(&self.x));
-                    let held = match &c.kind {
-                        Kind::Diode(d) => d.limit(new, old, t),
-                        Kind::Solar(m) => {
-                            let (_, i0) = m.sources(c.state.extra[0], t);
-                            let diode = crate::devices::Diode {
-                                saturation: i0,
-                                emission: m.ideality * m.cells,
-                                series: 0.0,
-                                light: 0.0,
-                            };
-                            diode.limit(new, old, t)
-                        }
-                        Kind::Electrolyzer(cell) => cell.limit(new, old, c.state.extra[0], t),
-                        _ => continue,
-                    };
-                    (new, held, false)
-                }
-                _ => continue,
-            };
-            #[allow(clippy::float_cmp)] // whether it was moved at all
-            let moved = held != new;
-            limited |= moved;
-            if terminal {
-                if let Some(a) = place.a {
-                    y[a] = below(y) + held;
-                } else if let Some(b) = place.b {
-                    y[b] = -held; // anode on ground (0 V)
-                }
-            } else {
-                y[place.extra] = below(y) + held;
-            }
-        }
-        limited
     }
 
     /// Each nonlinear device linearised at the iterate. (In parallel it was slower: the

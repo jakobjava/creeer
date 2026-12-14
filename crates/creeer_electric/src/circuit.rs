@@ -71,6 +71,11 @@ impl Circuit {
                 pos(l),
                 "an inductor needs inductance L > 0 H (got {l}); the stepper stamps h/(a0·L)"
             ),
+            Kind::Capacitor(f) => assert!(
+                nonneg(f),
+                "a capacitor needs capacitance C >= 0 F (got {f}); 0 is the open-circuit \
+                 limit, negative capacitance is an active element"
+            ),
             Kind::Diode(d) => assert!(
                 pos(&d.saturation) && pos(&d.emission) && nonneg(&d.series),
                 "a diode needs saturation I_s > 0 A, emission n > 0 and series R_s >= 0 Ω \

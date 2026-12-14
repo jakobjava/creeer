@@ -64,11 +64,22 @@ fn current(c: &Component, place: Place, x: &[f64], rule: Rule) -> f64 {
 /// saturated battery can never later deliver more than its capacity (audit B1). At
 /// λ = 0 (no diffusion between the wells) the head simply drifts with the current:
 /// head(h) = head₀ − μ·h, the limit of the exponential solution. The device catalogue
-/// refuses k = 0 rows; this limit keeps a hand-built struct stepping finite too.
+/// refuses k = 0 rows; these limits keep a hand-built struct stepping finite too —
+/// for share < 1 via that head drift, and for share = 1 via the single-well arm below
+/// (the bound well has zero size there and contributes nothing; λ would be
+/// k·(1 + 1/0), NaN at k = 0). `extra[2]` is held at the clamped level in that arm:
+/// every reader weights it by (1 − share) = 0, so the inert well stays coherent
+/// (level, stored energy) instead of poisoning them with 0·NaN.
 fn wells(c: &mut Component, i: f64, h: f64) {
     let Kind::Battery(b) = &c.kind else { return };
     let s = &mut c.state;
     let (share, q) = (b.available, b.capacity);
+    #[allow(clippy::float_cmp)] // exactly the single-well case (zero-size bound well)
+    if share == 1.0 {
+        s.level = (s.level + i * h / q).clamp(0.0, 1.0);
+        s.extra[2] = s.level;
+        return;
+    }
     let total = share * s.level + (1.0 - share) * s.extra[2] + i * h / q;
     let lambda = b.rate * (1.0 / share + 1.0 / (1.0 - share));
     let mu = i / (q * share);
