@@ -30,11 +30,11 @@ fn rub_at_rest_is_quiet() {
     let lib = Library::base();
     let rest = crate_rub_at(&lib, 1, 0.0);
     let moving = crate_rub_at(&lib, 1, 1.5);
-    eprintln!(
-        "crate rub peak: at rest {:.6} Pa, sliding {:.6} Pa",
-        rest.peak, moving.peak
+    assert!(
+        moving.peak > 0.05,
+        "the sliding crate sounds: {}",
+        moving.peak
     );
-    assert!(moving.peak > 0.05, "the sliding crate sounds: {}", moving.peak);
     assert!(
         rest.peak < 0.02 * moving.peak,
         "at rest {} Pa against {} Pa sliding",
@@ -95,12 +95,6 @@ fn diffuse_steal_uses_one_distance() {
     let mut newcomer = blow(1.0, 0.025, 9);
     newcomer.at = DVec3::new(100.0, 0.0, 1.0);
     mixer.command(Command::Play(newcomer));
-    eprintln!(
-        "diffuse steal: culled {}, stolen {}, playing keys {:?}",
-        mixer.stats.culled,
-        mixer.stats.stolen,
-        mixer.playing.iter().map(|p| p.voice.spec.key).collect::<Vec<_>>()
-    );
     assert_eq!(mixer.stats.culled, 1, "the whisper was refused");
     assert_eq!(mixer.stats.stolen, 0, "and nobody gave way to it");
     assert!(
@@ -141,13 +135,9 @@ fn change_updates_peak_and_top() {
     let peak_after = mixer.playing[0].voice.spec.peak;
     let mut out = vec![[0.0f32; 2]; 64];
     mixer.render(&mut out);
-    eprintln!(
-        "change 10x force: peak {peak_before:.4} -> {peak_after:.4} Pa, top {:.4} Pa",
-        mixer.stats.top
-    );
     assert!(
-        (0.8..=1.25).contains(&(peak_after / peak_before)),
-        "peak ratio {}",
+        (8.0..=12.5).contains(&(peak_after / peak_before)),
+        "peak ratio {} for a 10x force",
         peak_after / peak_before
     );
     assert!(
@@ -211,11 +201,6 @@ fn culled_continuous_starts_on_later_change() {
         },
         at: DVec3::ZERO,
     });
-    eprintln!(
-        "culled wind after change: playing keys {:?}, started {}",
-        mixer.playing.iter().map(|p| p.voice.spec.key).collect::<Vec<_>>(),
-        mixer.stats.started
-    );
     assert!(
         mixer.playing.iter().any(|p| p.voice.spec.key == 9),
         "the later Change never started the wind"
@@ -264,10 +249,6 @@ fn kind_change_replaces_voice() {
     };
     mixer.command(Command::Play(wind_spec));
     let voice = &mixer.playing[0].voice;
-    eprintln!(
-        "kind change: excite {:?}, at {:?}, peak {}, bus {:?}",
-        voice.spec.excite, voice.spec.at, voice.spec.peak, voice.spec.bus
-    );
     assert!(
         matches!(voice.spec.excite, Excite::Wind { .. }),
         "the rub kept playing under the wind's key: {:?}",
@@ -356,13 +337,6 @@ fn rate_change_preserves_voices_volumes_listener() {
     mixer.command(Command::Play(rub_spec));
     let started = mixer.stats.started;
     mixer.set_rate(44_100.0);
-    eprintln!(
-        "rate change: rate {}, volumes {:?}, listener {:?}, keys {:?}",
-        mixer.rate(),
-        mixer.volumes,
-        mixer.listener.at,
-        mixer.playing.iter().map(|p| p.voice.spec.key).collect::<Vec<_>>()
-    );
     assert_eq!(mixer.rate(), 44_100.0);
     assert_eq!(
         mixer.volumes,
@@ -373,7 +347,11 @@ fn rate_change_preserves_voices_volumes_listener() {
         },
         "the volumes reset"
     );
-    assert_eq!(mixer.listener.at, DVec3::new(10.0, 0.0, 0.0), "the ears jumped home");
+    assert_eq!(
+        mixer.listener.at,
+        DVec3::new(10.0, 0.0, 0.0),
+        "the ears jumped home"
+    );
     for key in [41, 42] {
         assert!(
             mixer.playing.iter().any(|p| p.voice.spec.key == key),

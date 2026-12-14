@@ -4,7 +4,7 @@
 //! with when, to be rendered offline (`offline.rs`). The game holds an [`Audio`] and asks it.
 
 use crate::library::Library;
-use crate::mixer::{Command, Mixer, Settings, Volumes};
+use crate::mixer::{Command, Mixer, Volumes};
 use crate::space::Listener;
 use crate::voice::{Excite, VoiceSpec};
 use creeer_math::glam::DVec3;
@@ -52,7 +52,9 @@ pub struct CommandQueue {
 
 impl std::fmt::Debug for CommandQueue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CommandQueue").field("len", &self.len()).finish()
+        f.debug_struct("CommandQueue")
+            .field("len", &self.len())
+            .finish()
     }
 }
 
@@ -70,14 +72,22 @@ impl CommandQueue {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Admits `command`; see [`QueuePush`].
+    /// Admits `command`; see [`QueuePush`]. On a full queue the oldest queued `Play`
+    /// gives way to the incoming command — a `Stop` is therefore never lost to a burst
+    /// of plays (m10) — and only a queue full of control commands refuses.
     pub fn push(&self, command: Command) -> QueuePush {
         let mut queue = self.lock();
         if queue.len() < QUEUE {
             queue.push_back(command);
-            QueuePush::Admitted
-        } else {
-            QueuePush::Refused
+            return QueuePush::Admitted;
+        }
+        match queue.iter().position(|c| matches!(c, Command::Play(_))) {
+            Some(oldest_play) => {
+                queue.remove(oldest_play);
+                queue.push_back(command);
+                QueuePush::EvictedPlay
+            }
+            None => QueuePush::Refused,
         }
     }
 
@@ -108,7 +118,7 @@ enum Sink {
     Null,
     Device {
         _manager: Box<kira::AudioManager<kira::DefaultBackend>>,
-        queue: rtrb::Producer<Command>,
+        queue: Arc<CommandQueue>,
     },
     Record {
         clock: f64,
@@ -145,8 +155,10 @@ impl std::fmt::Debug for Audio {
 /// Our mixer as kira plays it.
 struct Engine {
     mixer: Mixer,
-    settings: Settings,
-    queue: rtrb::Consumer<Command>,
+    queue: Arc<CommandQueue>,
+    /// Preallocated drain buffer: the callback copies queued commands here first, so
+    /// it never holds the queue lock (or allocates) while mixing.
+    drained: Vec<Command>,
     scratch: Box<[[f32; 2]; 256]>,
     shared: Arc<Shared>,
 }
@@ -156,11 +168,17 @@ impl kira::sound::Sound for Engine {
         let start = std::time::Instant::now();
         #[allow(clippy::cast_possible_truncation)] // a sample rate
         let rate = (1.0 / dt) as f32;
-        if (rate - self.mixer.rate()).abs() > 1.0 {
-            // The device's own rate, once: the only allocation the audio thread makes.
-            self.mixer = Mixer::new(rate, self.settings);
+        if rate.is_finite() && rate > 0.0 {
+            self.shared.rate.store(rate.to_bits(), Ordering::Relaxed);
+            if (rate - self.mixer.rate()).abs() > 1.0 {
+                // The device's own rate changed: retune in place (m18) — voices,
+                // listener and volumes carry over, and nothing allocates here.
+                self.mixer.set_rate(rate);
+            }
         }
-        while let Ok(command) = self.queue.pop() {
+        self.queue.drain_into(&mut self.drained);
+        for i in 0..self.drained.len() {
+            let command = self.drained[i];
             self.mixer.command(command);
         }
         for chunk in out.chunks_mut(self.scratch.len()) {
@@ -220,11 +238,11 @@ impl Audio {
     pub fn open(lib: &Library) -> Self {
         let shared = Arc::new(Shared::default());
         let settings = lib.settings();
-        let (producer, consumer) = rtrb::RingBuffer::new(QUEUE);
+        let queue = Arc::new(CommandQueue::new());
         let engine = Engine {
             mixer: Mixer::new(RATE, settings),
-            settings,
-            queue: consumer,
+            queue: Arc::clone(&queue),
+            drained: Vec::with_capacity(QUEUE),
             scratch: Box::new([[0.0; 2]; 256]),
             shared: Arc::clone(&shared),
         };
@@ -235,7 +253,7 @@ impl Audio {
                 Ok(()) => Self::with(
                     Sink::Device {
                         _manager: Box::new(manager),
-                        queue: producer,
+                        queue,
                     },
                     shared,
                     None,
@@ -288,11 +306,14 @@ impl Audio {
         self.sent += 1;
         match &mut self.sink {
             Sink::Null => {}
-            Sink::Device { queue, .. } => {
-                if queue.push(command).is_err() {
+            Sink::Device { queue, .. } => match queue.push(command) {
+                // An evicted play is lost; a refused command is lost. Either way the
+                // incoming command itself was never the casualty of a play burst (m10).
+                QueuePush::Admitted => {}
+                QueuePush::EvictedPlay | QueuePush::Refused => {
                     self.lost += 1;
                 }
-            }
+            },
             Sink::Record { clock, commands } => commands.push((*clock, command)),
         }
     }
@@ -333,8 +354,16 @@ impl Audio {
     pub fn load(&self) -> Option<f64> {
         let samples = self.shared.mixed.load(Ordering::Relaxed);
         let nanos = self.shared.mixing.load(Ordering::Relaxed);
+        // The device's own rate as the audio thread published it (m17), falling back
+        // to the pre-device rate before the first callback.
+        let published = f32::from_bits(self.shared.rate.load(Ordering::Relaxed));
+        let rate = if published.is_finite() && published > 0.0 {
+            published
+        } else {
+            RATE
+        };
         #[allow(clippy::cast_precision_loss)] // counts far below 2^52
-        (samples > 0).then(|| nanos as f64 * 1e-9 / (samples as f64 / f64::from(RATE)))
+        (samples > 0).then(|| nanos as f64 * 1e-9 / (samples as f64 / f64::from(rate)))
     }
 }
 

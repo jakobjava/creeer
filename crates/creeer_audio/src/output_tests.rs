@@ -41,7 +41,8 @@ fn queue_overflow_keeps_stop() {
         "the Stop never reached the mixer ({} commands drained)",
         drained.len()
     );
-    // The oldest play gave way; the next oldest survived.
+    // Drop-oldest under overflow: 600 plays through a 512 queue leave seeds 88..600,
+    // and the Stop then evicts seed 88. The newest play and its successors survive.
     let seeds: Vec<u64> = drained
         .iter()
         .filter_map(|c| match c {
@@ -49,8 +50,12 @@ fn queue_overflow_keeps_stop() {
             _ => None,
         })
         .collect();
-    assert!(!seeds.contains(&0), "the oldest play should have been dropped");
-    assert!(seeds.contains(&1), "the second play should survive");
+    assert!(
+        !seeds.contains(&0),
+        "the oldest play should have been dropped"
+    );
+    assert_eq!(seeds.first(), Some(&89), "seeds kept: {seeds:?}");
+    assert_eq!(seeds.last(), Some(&599), "the newest play survives");
 }
 
 /// m17: `load` divided by a hard-coded 48 kHz, misstating CPU by the rate ratio (2x at
@@ -62,7 +67,10 @@ fn load_uses_device_rate() {
     // hard-coded 48 kHz this read 1.0.
     audio.shared.mixed.store(96_000, Ordering::Relaxed);
     audio.shared.mixing.store(500_000_000, Ordering::Relaxed);
-    audio.shared.rate.store(96_000f32.to_bits(), Ordering::Relaxed);
+    audio
+        .shared
+        .rate
+        .store(96_000f32.to_bits(), Ordering::Relaxed);
     let load = audio.load().expect("it has mixed");
     eprintln!("load at a published 96 kHz: {load}");
     assert!((load - 0.5).abs() < 1e-9, "{load}");

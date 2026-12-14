@@ -37,7 +37,9 @@ pub mod report;
 pub mod resonator;
 pub mod rng;
 pub mod scenes;
+pub mod settings;
 pub mod space;
+pub mod spec;
 pub mod voice;
 pub mod wav;
 

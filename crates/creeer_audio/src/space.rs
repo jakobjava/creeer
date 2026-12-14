@@ -81,10 +81,30 @@ pub fn place(listener: &Listener, at: DVec3) -> Placement {
     }
 }
 
-/// Samples a sound takes to travel `distance` m at `rate` samples a second.
+/// The longest travel wait kept (s): about 1.7 km of sound. The shipped hearing range
+/// gathers nothing beyond 300 m (~0.9 s); five times that leaves headroom for offline
+/// scenes while bounding how long a finite case can hold a silent slot (m21: an
+/// unbounded distance once waited ~49 minutes).
+const MAX_TRAVEL_S: f64 = 5.0;
+
+/// Samples a sound takes to travel `distance` m at `rate` samples a second, at most
+/// [`MAX_TRAVEL_S`] seconds of them. A non-finite distance is the cap; a degenerate
+/// rate waits nothing.
 pub fn travel(distance: f64, rate: f32) -> u32 {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few seconds at most
-    let samples = (distance / SOUND_SPEED * f64::from(rate)).round() as u32;
+    if !rate.is_finite() || rate <= 0.0 {
+        return 0;
+    }
+    let cap = MAX_TRAVEL_S * f64::from(rate);
+    let exact = distance / SOUND_SPEED * f64::from(rate);
+    let samples = if exact.is_finite() {
+        exact.round().clamp(0.0, cap)
+    } else if distance.is_sign_negative() && !distance.is_nan() {
+        0.0
+    } else {
+        cap
+    };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped above
+    let samples = samples as u32;
     samples
 }
 

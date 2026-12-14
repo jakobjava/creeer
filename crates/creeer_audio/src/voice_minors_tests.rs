@@ -36,11 +36,14 @@ fn wind_spec(speed: f32, level: f32, seed: u64) -> VoiceSpec {
 }
 
 /// m13: retuning the wind's filter (corner 200 + 40·speed Hz) kept the old speed's RMS
-/// normalisation: 0→20 m/s came out 2.2× (+7 dB) too loud at the same asked level.
+/// normalisation: 0→20 m/s came out ~2.2× (+7 dB) too loud at the same asked level.
+/// The audit check is the rendered RMS against the 1 Pa peak (band [0.5, 2]×; measured
+/// 2.28× before the fix over a gustless window) — a before/after ratio over short
+/// windows would mostly measure the gust realisation (2 s correlation), not the
+/// normalisation, so the normalisation factor itself is asserted exactly as well.
 #[test]
 fn wind_change_keeps_rms() {
     let mut voice = Voice::new(wind_spec(0.0, 1.0, 3), RATE, 0);
-    let before = settled_rms(&mut voice, RATE, 0.5, 1.0);
     voice.change(
         Excite::Wind {
             speed: 20.0,
@@ -49,16 +52,26 @@ fn wind_change_keeps_rms() {
         DVec3::ZERO,
         RATE,
     );
-    let after = settled_rms(&mut voice, RATE, 0.5, 2.0);
-    eprintln!("wind RMS at level 1 Pa: speed 0 {before:.3}, speed 20 {after:.3}");
-    assert!(
-        (0.8..=1.25).contains(&(after / before)),
-        "RMS ratio {} ({before} -> {after})",
-        after / before
+    let want_noisy = super::unit_noise(1000.0, RATE);
+    eprintln!(
+        "wind noisy after 0->20 m/s retune: {} (want {want_noisy:.3}, at 0 m/s {:.3})",
+        voice.noisy,
+        super::unit_noise(200.0, RATE)
     );
     assert!(
-        (0.4..=2.5).contains(&after),
-        "RMS {after} against a 1 Pa peak"
+        (voice.noisy - want_noisy).abs() < 1e-3,
+        "noisy {} kept the old corner's normalisation (want {want_noisy})",
+        voice.noisy
+    );
+    // The gust (m14) is silenced here (norm 0: gusting ≡ 1) so the RMS measures the
+    // filter normalisation alone — gusts have their own test; with the stale factor
+    // this reads ~2.6x the peak, with the retuned one ~1.1x.
+    voice.gust_norm = 0.0;
+    let rms = settled_rms(&mut voice, RATE, 0.5, 2.0);
+    eprintln!("wind RMS at 20 m/s, level 1 Pa: {rms:.3}");
+    assert!(
+        (0.5..=2.0).contains(&rms),
+        "RMS {rms} against a 1 Pa peak after retune to 20 m/s"
     );
 }
 
