@@ -157,8 +157,8 @@ fn the_bench_carries_a_hundred_kilos_on_its_top() {
         w.apply(
             &Command::Kit {
                 item,
-                // The block's centre 5 mm over its resting place on the top.
-                at: site.at(x, bench::TOP_HEIGHT + 0.08, z),
+                // The block's centre at its resting place on the top.
+                at: site.at(x, bench::TOP_HEIGHT + 0.075, z),
             },
             None,
         )
