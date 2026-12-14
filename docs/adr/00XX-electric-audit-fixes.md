@@ -37,8 +37,12 @@
   booked as absorbed − Δstored, that excess power is diverted to heat in the
   same step (`take_heat ≥ 0`); `level()`'s documented 0–1 holds by
   construction. The λ = 0 (k = 0) limit of the head equation is also
-  implemented there (`head = head₀ − μ·h`), so a hand-built k = 0 battery
-  steps finite (the catalogue refuses k = 0 rows — see M3). No top-end
+  implemented there for share < 1 (`head = head₀ − μ·h`); share = 1 is the
+  single-well case and needed its own arm, added in round 1 (see Addendum —
+  the unqualified claim here originally, that a hand-built k = 0 battery
+  steps finite at every admitted share, was wrong for share = 1). Together
+  a hand-built k = 0 battery now steps finite for every share the guards
+  admit (the catalogue refuses k = 0 rows — see M3). No top-end
   protection disconnect: saturation + heat diversion is the decided policy
   (audit open question 1).
 - **B3 + M2 — hold state, book nothing, on either solver.** Root cause: both
@@ -92,7 +96,7 @@
 | Top-end protection disconnect mirroring undervoltage (B1 alternative) | Not measured — not required. | Saturation + heat diversion decided (audit open question 1); disconnect would also strand the solar bench's full batteries. |
 | Reject `series = 0` diodes at load (M1 alternative in the audit) | Would make the failing test pass by refusal. | Rejected by the lead: a series-less ideal diode is lawful invented data; SPICE limiting is the honest fix. |
 | Shed a computed partial power on the Grid instead of booking nothing (B3 alternative) | No partial solution exists past the nose point to shed *to*. | Decided contract is hold-and-book-nothing; shedding policy belongs to callers. |
-| Refuse battery k = 0 only in the catalogue, panic in the stepper | Pub-struct k = 0 gave NaN levels forever on base. | The k → 0 limit is finite and physical (constant head); implemented in `wells()` as defence in depth behind the catalogue refusal. |
+| Refuse battery k = 0 only in the catalogue, panic in the stepper | Pub-struct k = 0 gave NaN levels forever on base (at share < 1; the share = 1 corner, λ = 0·(1 + 1/0) = NaN, was shipped by mistake and repaired in round 1 — see Addendum). | The k → 0 limit is finite and physical (constant head); implemented in `wells()` as defence in depth behind the catalogue refusal. |
 | Forbid machine J = b = 0 at `Circuit::add` | Would break the shipped powerhouse generator and every shaft-mounted J = b = 0 machine in sim/client benches (all step via `set_shaft`). | Guard sits in `rotor()` on the standalone path only; the shaft path bypasses it, as shipped. |
 | Panic in `SolarModule::sources` outside the valid temperature range | Would pass "named behaviour" but crash a tick for a hot panel. | Clamp instead: the module degrades (low V_oc, tiny I₀) and keeps stepping finite — the LAWS-2 invented-device spirit. |
 
@@ -123,7 +127,8 @@
 - **M3**: catalogue rows above refused by name (solar R_s = 0, battery
   k = 0, machine J = b = 0), each with the lawful neighbours accepted
   (machine inertia-only and friction-only rows load; hand-built k = 0 battery
-  steps finite in [0, 1]). Pub guards panic by name for R = 0, L = 0,
+  at the shipped share steps finite in [0, 1] — every admitted share since
+  round 1, see Addendum). Pub guards panic by name for R = 0, L = 0,
   electrolyser ohmic = 0, solar R_s = 0, standalone J = b = 0 rotor, and
   dt = 0 (circuit and grid); the same J = b = 0 machine on a shaft steps
   fine. Solar extremes (`solar_at_extreme_temperatures_stays_finite`):
@@ -169,3 +174,75 @@ better.
   valid range the values are unchanged.
 - Suspected S1 (tripped-battery reconnect) and all minors/suspected items
   remain as audited — out of this slice by instruction.
+
+## Addendum — REVIEW round 1 (22:42, FIX FIRST)
+
+Reviewer gate: PASS (full `cargo xtask fast` green in their run; the timing
+flake above did not recur), with two blockers and one minor in the corners
+above. Round-1 failing tests first (`f2deb912`, in `review_tests.rs`: the
+battery corner NaN, the rebuilt-island diode 60/unconverged at 24 V, and the
+accepted negative capacitor all fail on `beb182bf` exactly as probed; the
+C = 0 control passes there), fixes in `8a8ea183`. Base, save and protocol
+unchanged; B1/B3/M2 and the rest of M1/M3 as shipped were confirmed sound
+and are not re-scoped here.
+
+- **Blocker 1 — battery share = 1, k = 0 NaN.** Root cause: both guards admit
+  share = 1 (lawful single well) and k = 0, but λ = 0·(1/1 + 1/0) = NaN, so
+  the λ == 0 limit never fired and levels/stored/ledger poisoned forever.
+  Fix in `wells()` (not at `add`, per the lead): an explicit share == 1 arm
+  before λ is formed, `level = clamp(level₀ + i·h/Q, 0, 1)` with
+  `extra[2] = level`. The bound well has zero size; every other reader of
+  `extra[2]` weights it by (1 − share) = 0 (`level()`, `stored_in`'s
+  `energy(0, ·)`, the wells total) or does not read it (the MNA stamp and
+  `finish` read only the available level and the RC pair), so holding the
+  inert well at the clamped level is coherent, not a guess. Excess still
+  diverts to heat via `finish` exactly as B1. Measured (3 × 1 s at 0.64 A
+  discharge from full): level/stored NaN after step 1 → level **0.9998333**
+  after 3 steps (1.92 C of 11520 C delivered, wells' drop = delivered
+  charge), stored and all ledger totals finite every step; share = 1 with
+  k > 0 steps finite with the same values (previously finite only by
+  accidental ∞ arithmetic: exp(−∞) = 0, μ/λ = 0).
+- **Blocker 2 — series-less diode on a rebuilt island.** Root cause:
+  pnjlim's invariant is "never evaluate the exponential at junction volts no
+  limiter has seen", but the limiter ran only post-solve while the first
+  stamp linearised at the start iterate — seeded from stored live node
+  voltages by `build()` after `add` nulled the islands. At a settled 24 V
+  that crawled unconverged forever (now booked as nothing); at ≳ 33 V the
+  first linearisation overflowed exp → NaN companion → LU panic. Fix
+  (generic, no diode special case): the per-kind limiter moved to
+  `nonlinear::limit` with a `zero_reference` mode, and `IslandSolver` gained
+  a `fresh` flag — a freshly built island's first solve limits its start
+  junctions against a zero reference, in place, before the first stamp
+  (internal nodes seed near zero; the terminal arm covers series-less
+  diodes, the internal arm the rest, electrolyser seeding unaffected).
+  Subsequent solves warm-start from the converged iterate exactly as
+  before; the fresh-circuit M1 path is unchanged (its test passes
+  unchanged: 8 iterations at 5 V, 6 at 48 V). Measured (diode added to a
+  divider settled at the stated mid, Thevenin 500 Ω): 24 V —
+  60 iterations, `unconverged = 1`, current held 0 → **5 iterations,
+  converged, 0.0464539 A** vs bisection (relative < 1e-9), mid at the diode
+  solution; 48 V — LU panic → **5 iterations, 0.0943882 A**, no panic.
+  Ledger totals finite, relative imbalance < 1e-9 both.
+- **Minor — capacitor guard.** `Kind::Capacitor` fell through the `add`
+  guard match: C < 0 stamped as an active element with negative stored
+  energy (½·C·v² < 0, minted from nothing). The guard now asserts finite
+  C ≥ 0 by name. C = 0 verified lawful before keeping it: no stamp divides
+  by C (conductance C·a₀/h = 0, finish current C·(…) = 0, stored ½·C·v² = 0),
+  it steps finite with current 0 and stored 0 (positive-control test).
+
+Corrections to the claims above, now true only as scoped: the B1 bullet's
+"k = 0 battery steps finite" (share < 1 drift limit, plus the round-1
+share = 1 arm — together every admitted share); the Measured-and-rejected
+k = 0 row (same scoping); the M3 measured bullet (tested at the shipped
+share, now every admitted share).
+
+Cost: fresh-start limiting is O(dynamic devices) once per freshly built
+island, in place (no allocation — the zero-reference call passes an empty
+old slice), and never on warm solves; the share arm is O(1) per battery
+step; the capacitor check is at construction only. The extraction moved the
+limiter out of `solve.rs` (400 → 364 lines; `nonlinear.rs` 161, `circuit.rs`
+387).
+Validation (round 1): `cargo test -p creeer_electric --release` **45 passed**
+(41 + the 4 review tests), 0 failed; `cargo test -p creeer_sim --release
+powerhouse` rechecked 4 passed + 1 pre-existing slow ignore against the
+fresh-start limiting.
