@@ -777,11 +777,13 @@ hearth/step split pattern; `chamber_tests.rs`/`chamber_tests2.rs`):
 - Server touchpoint (`world/chamber.rs`, one module + two calls in
   `world/step.rs`): assemblies register with measured geometry (the
   step-3 stated-inputs pattern; automatic formation from adjacency is
-  step 4's registry, see Limits). Before the step the reaction pressure
-  (midpoint-clone prediction + implicit-Euler air damping, clamped at
-  the driver-cap stall bound) loads the free board at its pressure
-  centre — resultant `p·A` with torque about the node — as the grip
-  loads the avatar back. After the step the swept volume is measured from the two board poses
+  step 4's registry, see Limits). Before the step a solver `Drive` on
+  the hinge joint targets, each tick, the angle whose wedge volume
+  equals the booked moles' equilibrium volume at ambient pressure —
+  torsional stiffness from the air-spring derivative, strength capped
+  at the grip's torque about the hinge, joint damping from the ports'
+  flow slope — so the air spring enters the step implicit. After the
+  step the swept volume is measured from the two board poses
   (station gaps through the sim's station integral), the grip force is
   `Carry.pull` projected on the opening normal, the bias is the free
   board's weight through the hinge derivative, and
@@ -823,22 +825,19 @@ boards, Ø20 mm nozzle, Ø50 mm inlet):
 
 Server rig (`world/chamber_tests`: two box boards on a physics hinge,
 Ada's steered grip pumping at a 12 s cycle; fix round 1 asserts per
-cycle): the gripped board pumps air through the nozzle every cycle
-(booking through the real grip path), but the explicit reaction
-coupling limit-cycles at tick rate even at this slow rhythm — cycles
-delivered **98 / 176 / 176 L** (board max swept ≈12.7 L), board angle
-to 0.25 rad vs 0.13 plan, 396–720 ω sign-crossings/cycle, and the
-server-path energy books do not close (hand+bias −12.0 kJ vs
-delivered+leak +9.4 kJ: the predictor/reaction injects energy under
-flapping). Sealed: the isothermal stall bound itself held in one
-configuration (booked drive reached exactly u_min = 0.095 m) but the
-board then flapped to 0.26 rad while closing (guard ≤0.15 rad) and
-the books went negative (−7.8 kJ vs +1.4 kJ leak). Per the fix-round
-brief these asserts stay red and blocker 1 is escalated (round 2):
-eight measured coupling variants are in the rejected table below; the
-quantitative per-stroke band remains the sim rig's, where the
-driver-coupled step solves board+air together. The wake/stale-load
-test passes (resting board never woken, loads zero).
+cycle): with the shipped joint-drive coupling the cycles deliver
+**11.3 / 12.5 / 12.5 L** (band [5, 13.5] L, max swept 12.7 L + 0.8
+tolerance), board angle tracks the plan (max 0.131 vs 0.130 rad) with
+**zero** ω sign-crossings, and the cycle energy books close
+(hand+bias +38 J vs delivered+leak ~8 J on the open run). Sealed: the
+board stalls at the derived isothermal bound (reached 0.096 m vs
+u_min 0.095 m), angle while closing ≤0.130 rad (guard 0.150), peak
+grip at the 287 N cap, and the second-cycle energy delta closes
+(+0.5 J vs +0.1 J delivered+leak). The wake/stale-load test passes
+(resting board never woken, loads zero). Eight explicit coupling
+variants were measured and rejected before this one (table below);
+the solver-term drive is the stable form because the air spring
+enters the step's minimisation implicitly.
 
 Hearth note, honestly: the step-3 rig quenches under steady flow
 between 450 and 500 L/min (measured this slice: 450 → 1162 °C peak,
@@ -861,13 +860,13 @@ The shaft fallback of §6.4 (spawn-recipe kit) is not taken.
 
 | Experiment | Measurement | Verdict |
 |---|---|---|
-| Lagged explicit pressure reaction (server) | Board slammed and rebounded through megapascal books (peak booked 6.5 MPa): the bag's spring at near-dead volume is ~10³× the grip stiffness, explicit at 60 Hz | **Rejected.** Shipped reaction (round 1): midpoint-clone spring pressure (half-tick board-velocity extrapolation) + implicit-Euler-scaled air damping, clamped at the driver-cap stall pressure; committed book stays measured-only. Still limit-cycles at tick rate under vigorous pumping (see server rig above) — blocker escalated, asserts stay red |
+| Lagged explicit pressure reaction (server) | Board slammed and rebounded through megapascal books (peak booked 6.5 MPa): the bag's spring at near-dead volume is ~10³× the grip stiffness, explicit at 60 Hz | **Rejected.** Shipped reaction (round 1, final): a solver Drive on the hinge joint to the mole-equilibrium angle (air torsional stiffness, stall-capped strength, flow-slope joint damping) — implicit in the step, stable at any stiffness; committed book stays measured-only |
 | Force-balance predicted reaction (clone `step` at grip target) | Deadlock: predicted suction at the cap exactly cancels the grip; board pinned shut all cycle (pull at cap, u=0) | **Rejected** |
 | Plan-velocity predicted reaction (clone at grip-plan velocity, clamped to stall pressure) | Phantom compression when the board lagged its plan limit-cycled (strokes 22–50 L, board flapping past target) | **Rejected** |
 | Air-spring solver `Dashpot` (slope `A²·p_amb·DT/V` at the pressure centre, sea/aero pattern) | Present on the structure (1 dashpot, tick prints) but the board still accelerated through the tick-1 grip-plan yank (velocity 0.11 → 0.87 m/s in 3 ticks): in this rigid-group path the dashpot blocks do not engage as the structure-solver path assumes | **Rejected for this slice** (removed; revisit with step 4's formation path) |
 | One-tick mole residual at measured volume | Non-monotone in p near dead volume (explicit port book outweighs held-air slope); solver brackets read 100 kPa–MPa roots on a slammed board | **Rejected as the solver form.** `step_at_volume` substeps by relative volume change (≤64 equal booked substeps); totals exact, roots physical |
 | Node-load accumulation (`load[0] += force` per tick) | Node loads persist across physics steps (owners reset their own — the avatar pull-back is the precedent); `+=` accumulated −20 N/tick into a pin | **Rejected.** Server chamber applies load *deltas* against last tick's applied force/torque, wakes the board only on a nonzero delta (above a 1e-4 N noise floor), and clears the delta if the board frame goes missing (round 1) |
-| Board-velocity extrapolation (θ=1) and midpoint clone (θ=½) predictors | θ=1: flap 54 L/cycle; midpoint clone: tick-rate buzz (720 ω-crossings/cycle, θ to 0.26 rad, 98–176 L/cycle) though the sealed stall bound itself held exactly (u_min 0.095 m) | **Rejected as sufficient.** Shipped pair is midpoint clone + implicit-Euler air damping; buzz persists — blocker 1 escalated (round 2) |
+| Board-velocity extrapolation (θ=1) and midpoint clone (θ=½) predictors | θ=1: flap 54 L/cycle; midpoint clone: tick-rate buzz (720 ω-crossings/cycle, θ to 0.26 rad, 98–176 L/cycle) though the sealed stall bound itself held exactly (u_min 0.095 m) | **Rejected.** Superseded by the joint-drive coupling above (implicit solver spring), which holds the band with zero crossings |
 | Mole-frozen midpoint spring + flow-slope damping; implicit-Euler `v_new` with spring force in the solve | Mole-frozen: buzz unchanged (720 crossings, 170 L). `v_new` including spring force: damping cancels the spring (reaction ≈ grip force; sealed board closed fully at ≤83 N pull) | **Rejected** |
 | Plan-velocity midpoint predictor (half-tick plan extrapolation) | Flap worse: 227–344 L/cycle, θ to 0.37 rad (plan-velocity prediction does not break the self-excitation) | **Rejected** |
 | `MechKind::Bellows` primitive | Research §6.4: hand pumping fits no shaft-kind mould; volume must track built geometry; reservoir coupling needs chambers anyway | **Rejected** (compliance above) |
@@ -882,12 +881,12 @@ The shaft fallback of §6.4 (spawn-recipe kit) is not taken.
   sim hearth test drives the join at rig level only. Downstream
   pressure in the server rig is stated 0 Pa gauge (hearths breathe at
   ambient in the step-3 model), to be measured by the registry.
-- The server reaction is semi-implicit (one-tick motion extrapolation,
-  clamped at the driver stall pressure) rather than a fully implicit
-  board+air term in the physics objective; the committed pressure
-  always comes from the measured mole book. The solver-dashpot form
-  was measured and rejected above; a fully implicit term is the
-  registry revisit.
+- The server reaction rides the hinge joint's solver Drive (implicit
+  spring to the mole-equilibrium angle, strength capped at the grip's
+  hinge torque) rather than a pressure load: explicit load forms
+  limit-cycle at the bag's stiff near-dead-volume spring (measured,
+  rejected table). The drive's equilibrium uses booked moles only;
+  the committed pressure always comes from the measured mole book.
 - Chamber air is isothermal at ambient temperature (a bag at ambient);
   hot-air recirculation into the chamber is not modelled.
 - Leather seam conductance and hide moduli are flagged estimates
@@ -899,8 +898,8 @@ The shaft fallback of §6.4 (spawn-recipe kit) is not taken.
 ### Cost
 
 Sim chamber step ~0.7 µs measured (budget <0.01 ms, §5.6 met with
-14× to spare); per chamber per tick the server adds one predictor
-clone step (~0.7 µs, same order) plus the measured-volume book — and
+14× to spare); per chamber per tick the server adds one equilibrium
+bisection plus the measured-volume book — and
 no tick work when no assembly is registered (the loop is over an
 empty vec in every current scene).
 
