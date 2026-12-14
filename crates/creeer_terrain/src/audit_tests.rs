@@ -57,8 +57,9 @@ fn replaced_since_matches_a_scan_of_the_stamps() {
         state ^= state << 17;
         state
     };
+    let small = |v: usize| f64::from(u32::try_from(v).expect("small"));
     let brush = |k: usize| Edit::Dig(Brush::Sphere {
-        center: DVec3::new(f64::from(k % 13), f64::from(k % 7), 0.0),
+        center: DVec3::new(small(k % 13), small(k % 7), 0.0),
         radius: 0.5,
     });
     for k in 0..120 {
