@@ -252,8 +252,9 @@ fn a_post_in_a_near_vertical_friction_soil_is_refused() {
 /// stays admitted: the prescribed bound is z >= 0 and the 1 N floors stand.)
 #[test]
 fn soil_springs_refuse_out_of_reason_inputs() {
+    type Refusal<'a> = Box<dyn FnOnce() + 'a>;
     let base = sand();
-    let cases: Vec<(&str, Box<dyn FnOnce() + '_>)> = vec![
+    let cases: Vec<(&str, Refusal<'_>)> = vec![
         (
             "diameter",
             Box::new(|| {
