@@ -72,6 +72,52 @@ fn on_ground_reaches_a_dug_shafts_floor() {
     );
 }
 
+/// A capsule dug 10 m down (r 0.15 m) defeats the 30-step cap (30 x 0.15 m = 4.5 m of
+/// travel): `on_ground` must still reach the shaft floor, 10.15 m below the surface.
+#[test]
+fn on_ground_reaches_a_deep_shafts_floor() {
+    use creeer_terrain::edits::{Brush, Edit};
+    let data = data();
+    let terrain = terrain(&data);
+    let surface = land(&terrain);
+    let up = surface.normalize();
+    terrain.edit(Edit::Dig(Brush::Capsule {
+        a: surface,
+        b: surface - up * 10.0,
+        radius: 0.15,
+    }));
+    let p = on_ground(&terrain, up);
+    assert!(
+        terrain.density(p).abs() < 1e-3,
+        "density {} m at the deep shaft floor point",
+        terrain.density(p)
+    );
+    assert!(
+        ((surface - p).length() - 10.15).abs() < 0.01,
+        "floor {} m below the surface, want 10.15",
+        (surface - p).length()
+    );
+}
+
+/// A draw that converges on unedited ground within the first Newton steps must keep
+/// returning the exact point it returned before the deep-shaft extension (bit-identical
+/// deterministic generation, LAWS 10). The expected point was recorded on the base code
+/// (5713d4e1) by printing `on_ground` for this direction; its density there is ~9e-12 m.
+#[test]
+fn on_ground_keeps_a_converged_shallow_point_bit_identical() {
+    let data = data();
+    let terrain = terrain(&data);
+    let up = creeer_terrain::elevation::fibonacci_sphere(5000)
+        .filter(|d| (0.5..0.7).contains(&d.y.abs()))
+        .find(|&d| (300.0..1500.0).contains(&terrain.surface_height(d)))
+        .unwrap();
+    let p = on_ground(&terrain, up);
+    assert_eq!(
+        p,
+        DVec3::new(222127.70589645617, 350472.31846207276, -280951.8005781192)
+    );
+}
+
 #[test]
 fn the_same_everywhere_and_each_found_by_its_id() {
     let data = data();
