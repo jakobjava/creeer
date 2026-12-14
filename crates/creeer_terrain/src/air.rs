@@ -40,10 +40,22 @@ impl AtmosphereDef {
         let field = |name: &str, text: &str, dimension| {
             parse_as(text, dimension).map_err(|e| DataError(format!("atmosphere.{name}: {e}")))
         };
+        // The bare parse turns `"1e400 Pa"` into f64 infinity, which `> 0` and the
+        // 0 K check below both let through: refuse non-finite values, naming the field.
+        let finite = |name: &str, text: &str, dimension| {
+            let value = field(name, text, dimension)?;
+            if value.is_finite() {
+                Ok(value)
+            } else {
+                Err(DataError(format!(
+                    "atmosphere.{name}: {text:?} must be finite"
+                )))
+            }
+        };
         let mut layers = Vec::with_capacity(self.layers.len());
         for (k, (top, lapse)) in self.layers.iter().enumerate() {
-            let top = field(&format!("layers[{k}].top"), top, Dimension::LENGTH)?;
-            let lapse = field(
+            let top = finite(&format!("layers[{k}].top"), top, Dimension::LENGTH)?;
+            let lapse = finite(
                 &format!("layers[{k}].lapse"),
                 lapse,
                 Dimension::TEMPERATURE.div(Dimension::LENGTH),
@@ -53,12 +65,12 @@ impl AtmosphereDef {
             }
             layers.push((top, lapse));
         }
-        let surface_pressure = field(
+        let surface_pressure = finite(
             "surface_pressure",
             &self.surface_pressure,
             Dimension::PRESSURE,
         )?;
-        let surface_temperature = field(
+        let surface_temperature = finite(
             "surface_temperature",
             &self.surface_temperature,
             Dimension::TEMPERATURE,
@@ -74,9 +86,9 @@ impl AtmosphereDef {
         let (mut base, mut t) = (0.0, surface_temperature);
         for (k, &(top, lapse)) in layers.iter().enumerate() {
             let t_top = t + lapse * (top - base);
-            if t_top <= 0.0 || t_top.is_nan() {
+            if t_top <= 0.0 || !t_top.is_finite() {
                 return Err(DataError(format!(
-                    "atmosphere.layers[{k}]: temperature at its top ({top} m) is {t_top} K, not above 0 K"
+                    "atmosphere.layers[{k}]: temperature at its top ({top} m) is {t_top} K, must be finite and above 0 K"
                 )));
             }
             (base, t) = (top, t_top);

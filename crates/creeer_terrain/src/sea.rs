@@ -27,9 +27,13 @@ pub(crate) struct OceanDef {
 
 impl OceanDef {
     pub(crate) fn build(&self) -> Result<OceanData, DataError> {
+        // `v > 0` alone let +infinity through (`"1e400 kg/m^3"` parses to it): a field
+        // must be finite as well as positive, as `planet.rs::positive` requires.
         let field = |name: &str, text: &str, dimension| match parse_as(text, dimension) {
-            Ok(v) if v > 0.0 => Ok(v),
-            Ok(_) => Err(DataError(format!("ocean.{name}: must be positive"))),
+            Ok(v) if v > 0.0 && v.is_finite() => Ok(v),
+            Ok(_) => Err(DataError(format!(
+                "ocean.{name}: {text:?} must be finite and positive"
+            ))),
             Err(e) => Err(DataError(format!("ocean.{name}: {e}"))),
         };
         Ok(OceanData {

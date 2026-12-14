@@ -120,6 +120,28 @@ fn positive(field: &str, text: &str, dimension: Dimension) -> Result<f64, DataEr
     }
 }
 
+/// Reads a finite quantity, naming the field (bare `"1e400"` parses to f64 infinity).
+fn finite(field: &str, text: &str, dimension: Dimension) -> Result<f64, DataError> {
+    let value = quantity(field, text, dimension)?;
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(DataError(format!("{field}: {text:?} must be finite")))
+    }
+}
+
+/// Refuses a height tile storage cannot hold: tiles store f32, so 1e39 m is infinity there.
+#[allow(clippy::cast_possible_truncation)] // the cast itself is the range check
+fn fits_tiles(field: &str, value: f64) -> Result<f64, DataError> {
+    if value.is_finite() && (value as f32).is_finite() {
+        Ok(value)
+    } else {
+        Err(DataError(format!(
+            "{field}: {value} m must be finite and fit f32 tile heights"
+        )))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename = "Planet")]
@@ -225,7 +247,8 @@ impl PlanetDef {
         let e = self.elevation;
         let mut curve = Vec::with_capacity(e.curve.len());
         for (i, (x, h)) in e.curve.iter().enumerate() {
-            let h = scale * quantity(&format!("elevation.curve[{i}]"), h, Dimension::LENGTH)?;
+            let field = format!("elevation.curve[{i}]");
+            let h = fits_tiles(&field, scale * quantity(&field, h, Dimension::LENGTH)?)?;
             if !(0.0..=1.0).contains(x) || curve.last().is_some_and(|&(last, _)| *x <= last) {
                 return Err(DataError(
                     "elevation.curve: surface fractions must ascend within 0..=1".into(),
@@ -252,22 +275,30 @@ impl PlanetDef {
                 }
                 None => None,
             };
+            let amplitude_field = format!("{field}.amplitude");
+            let amplitude = fits_tiles(
+                &amplitude_field,
+                scale * positive(&amplitude_field, &l.amplitude, Dimension::LENGTH)?,
+            )?;
             layers.push(Layer {
                 name: l.name.clone(),
                 kind: l.kind,
                 noise: l.noise.build(&field, scale)?,
-                amplitude: scale
-                    * positive(
-                        &format!("{field}.amplitude"),
-                        &l.amplitude,
-                        Dimension::LENGTH,
-                    )?,
+                amplitude,
                 mask,
                 land_only: l.land_only,
             });
         }
         let continents = e.continents.build("elevation.continents", scale)?;
         let elevation = Arc::new(Elevation::new(radius, seed, continents, curve, layers));
+        #[allow(clippy::cast_possible_truncation)] // tile heights are f32: bounds must survive it
+        let fits = (elevation.max_height() as f32).is_finite()
+            && (elevation.min_height() as f32).is_finite();
+        if !fits {
+            return Err(DataError(
+                "elevation: heights must fit f32 tile storage".into(),
+            ));
+        }
         let sidereal_day = match overrides {
             Some(o) => o.sidereal_day,
             None => positive("sidereal_day", &self.sidereal_day, Dimension::TIME)?,
@@ -296,7 +327,7 @@ impl PlanetDef {
             sidereal_day,
             axial_tilt: match overrides {
                 Some(o) => o.axial_tilt,
-                None => quantity("axial_tilt", &self.axial_tilt, Dimension::NONE)?,
+                None => finite("axial_tilt", &self.axial_tilt, Dimension::NONE)?,
             },
             geology: Geology::load(
                 data,
@@ -314,9 +345,7 @@ impl PlanetDef {
 mod tests {
     use super::*;
     use creeer_data::Data;
-
-    /// Loads the shipped home planet with `replacements` applied to its text, through
-    /// the same `Planet::load` entry point the shipped pack uses.
+    /// Loads shipped home with replacements applied, through the same `Planet::load`.
     fn modified(replacements: &[(&str, &str)]) -> Result<Planet, DataError> {
         let mut pack = Data::base().packs()[0].clone();
         let mut text = pack.files["planets/home.ron"].clone();
@@ -334,8 +363,7 @@ mod tests {
         assert!(err.0.contains(field), "error {err} does not name {field}");
     }
 
-    /// Audit m3: quantities the bare f64 parse turns into infinity must be refused at
-    /// load, naming the field, instead of silently loading an empty world.
+    /// Audit m3: infinite quantities must be refused at load, naming the field.
     #[test]
     fn infinite_pack_quantities_are_refused_at_load() {
         refused(&[("\"1500 m\"", "\"1e400 m\"")], "elevation.curve[7]");
@@ -356,7 +384,6 @@ mod tests {
         refused(&[("\"1500 m\"", "\"1e39 m\"")], "elevation.curve[7]");
     }
 
-    /// Every shipped planet pack must still load under the finite guards.
     #[test]
     fn shipped_planet_packs_load_under_the_finite_guards() {
         for path in [
