@@ -171,10 +171,19 @@ impl ServerWorld {
         let Strength::Loose { cohesion, friction } = r.strength else {
             return None;
         };
+        // A loose row states its soil springs (validated at load, T08).
+        let (Some(ultimate_slip_share), Some(soil_damping), Some(soil_interaction)) =
+            (r.ultimate_slip_share, r.soil_damping, r.soil_interaction)
+        else {
+            return None;
+        };
         let soil = Soil {
             density: r.density,
             friction,
             cohesion,
+            ultimate_slip_share,
+            soil_damping,
+            soil_interaction,
         };
         Some((soil, depth.max(0.01), up))
     }

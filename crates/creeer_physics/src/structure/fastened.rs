@@ -159,11 +159,11 @@ impl JointLaw {
 pub const SLIDING: f64 = 0.2;
 
 impl Element {
-    /// Whether the joint's tension is its fasteners' withdrawal: a soil spring's is not (its skin
-    /// friction is its bearing both ways, and it never pulls out, G2.4: its withdrawal is
-    /// `f64::MAX`).
+    /// Whether the joint's tension is its fasteners' withdrawal: every joint's is, a soil
+    /// spring's included (its skin friction is its bearing and its withdrawal both ways,
+    /// finite, G2.4/T08 — no sentinel tells the kinds apart).
     fn pulls_out(&self) -> Option<Fastened> {
-        self.fastened.filter(|f| f.withdrawal < f64::MAX)
+        self.fastened
     }
 
     /// How far the joint's fasteners draw before they are out (m): its last slip, as its
