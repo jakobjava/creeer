@@ -215,6 +215,8 @@ fn box_solid(half: DVec3) -> (Kind, SolidBody) {
                 predicted: false,
                 colour: None,
             },
+            foliage_seed: None,
+            pieces: Vec::new(),
         }),
         body,
     )

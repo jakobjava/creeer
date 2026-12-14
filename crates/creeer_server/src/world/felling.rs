@@ -8,7 +8,7 @@ use super::strikes::Aim;
 use super::*;
 use creeer_math::glam::{DQuat, DVec2};
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
-use creeer_sim::items::{Bulk, Edge, Item};
+use creeer_sim::items::{Bulk, Item};
 use creeer_sim::reach;
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut};
 use creeer_sim::trees::{Cut, Part, Tree, chop, spine};
@@ -65,12 +65,6 @@ impl ServerWorld {
             target.at,
         );
         Ok(())
-    }
-
-    /// The cutting edge of a swing's locked head (W3-4: the held entity's head
-    /// piece, locked at the swing's start), if it has one.
-    pub(super) fn held_edge(&self, locked: &super::locked_head::LockedHead) -> Option<Edge> {
-        locked.edge()
     }
 
     /// Tree `tree` goes over at `cut`, on its hinge (the middle of its edge in the cut's plane,
@@ -365,7 +359,7 @@ impl ServerWorld {
             temperature: 288.15,
             specific_heat: 2700.0,
             grain: CHIP,
-<            bulk_density: CHIPS_SOLID * density,
+            bulk_density: CHIPS_SOLID * density,
             phase_fraction_solid: 1.0,
         });
         let up = character::plumb(&self.world, at);

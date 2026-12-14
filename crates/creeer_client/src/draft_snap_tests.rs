@@ -269,6 +269,8 @@ fn no_guide_shape_computed_when_nothing_is_staked() {
             predicted: false,
             colour: None,
         },
+        foliage_seed: None,
+        pieces: Vec::new(),
     });
     let mut drafting = Drafting::default();
     assert!(

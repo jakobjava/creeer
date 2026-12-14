@@ -174,7 +174,7 @@ impl ServerWorld {
         self.world.bodies[i].solver =
             ImplicitSolver::new(&self.world.bodies[i].structure, Scheme::Newmark, DT, 1);
         self.items.bodies.remove(&id);
-<        self.solids.bodies.remove(&id);
+        self.solids.bodies.remove(&id);
         self.solids.stems.remove(&id);
         self.solids.foliage.remove(&id);
         self.solids.pending.remove(&id);

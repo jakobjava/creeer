@@ -105,7 +105,7 @@ impl ServerWorld {
             .into_iter()
             .map(|(id, spec)| (id, creeer_sim::solid::SolidBody::from_spec(spec)))
             .collect();
-<        let built_ids: Vec<EntityId> = save.built.iter().map(|(id, _, _)| EntityId(*id)).collect();
+        let built_ids: Vec<EntityId> = save.built.iter().map(|(id, _, _)| EntityId(*id)).collect();
         this.migrate_saved_parts(legacy_parts, legacy_hinged);
         // Bonded crowns come back as one compound body each (version 24's
         // separate piece bodies merge here; version 25's are verified).

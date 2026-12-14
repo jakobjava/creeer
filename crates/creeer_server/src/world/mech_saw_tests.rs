@@ -2,11 +2,12 @@
 //! save/load; the saw refuses crowned trunks, cuts only by feeding, and lays its dust in one
 //! heap. (Split from `mech_tests` at the 400-line limit.)
 
-<use super::DT;
+use super::DT;
 use super::trees_tests::{axehand, stand, strike_until, tree_is_down, wait};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_net::message::{MechCommand, MechSpec};
+use creeer_sim::mech_world::SawHit;
 use std::sync::Arc;
 
 /// A spruce rod (r = 0.12 m, 1.45 m) laid with its axis along `north` at
@@ -287,10 +288,10 @@ fn power_saw_refuses_a_stem_still_joined_to_its_branches() {
     )
     .unwrap();
     for _ in 0..10 {
-        w.advance_saw_cuts(&[SawHit {
+        w.apply_saw_hits(&[SawHit {
             saw_id: 2,
             entity: id.0,
-            at: pos,
+            power_w: 1.0,
         }]);
     }
     assert!(

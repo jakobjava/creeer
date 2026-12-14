@@ -299,6 +299,8 @@ fn a_solid_part_in_the_slot_fills_it() {
         spec: w.finish(),
         revision: spec.revision,
         matter: test_matter(),
+        foliage_seed: None,
+        pieces: Vec::new(),
     });
     let id = creeer_net::entity::EntityId(9);
     let (kinds, poses) = body_at(id, kind, slot.centre, slot.turn);

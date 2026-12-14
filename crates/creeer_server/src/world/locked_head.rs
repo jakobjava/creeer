@@ -25,12 +25,4 @@ impl LockedHead {
             creeer_sim::items::ContactProfile::Auger { radius, .. } => radius,
         }
     }
-
-    /// Its cutting edge, if it has one.
-    pub fn edge(&self) -> Option<creeer_sim::items::Edge> {
-        match self.profile {
-            creeer_sim::items::ContactProfile::Wedge(e) => Some(e),
-            _ => None,
-        }
-    }
 }

@@ -26,6 +26,7 @@ impl ServerWorld {
             specific_heat: 2700.0,
             grain: 0.03,
             bulk_density: 0.35 * density,
+            phase_fraction_solid: 1.0,
         };
         let up = character::plumb(&self.world, at);
         self.lay(Item::Bulk(bulk), at, DQuat::from_rotation_arc(DVec3::Z, up));

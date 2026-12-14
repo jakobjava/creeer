@@ -4,7 +4,7 @@
 //! chord across, the blade's kerf through), however fast the work is fed.
 
 use super::mech_saw_tests::{dust_mass, mount_blade, rod_world, set_velocity};
-use super::trees_tests::{chop, feller, put, stand, wait};
+use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
 use super::{DT, ServerWorld};
 use creeer_math::glam::DVec3;
 use creeer_net::message::{MechCommand, MechSpec};
@@ -246,14 +246,28 @@ fn mount_blade_at(w: &mut ServerWorld, at: DVec3, axis: DVec3) -> (u32, u32) {
 
 #[test]
 fn a_spinning_disc_does_not_promote_a_part_still_carrying_its_crown() {
-    let (mut w, ada, t, tree, east) = feller();
-    stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    let felled = |w: &super::ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 600, felled);
+    let (mut w, ada, t, tree, east) = axehand();
+    let r = tree.radius(0.7);
+    stand(&mut w, ada, &t, east, r + 0.6);
+    // Notch, then back cut (a one-sided notch can hang in the neighbours now that the
+    // crown collides; the fall itself is not this test's subject).
+    let whole = std::f64::consts::PI * r * r;
+    let half = |w: &super::ServerWorld| {
+        w.solids
+            .standing
+            .get(&t.id)
+            .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
+            .is_some_and(|sec| sec.area <= 0.46 * whole)
+    };
+    strike_until(&mut w, ada, &t, 400, half);
+    stand(&mut w, ada, &t, -east, r + 0.6);
+    wait(&mut w, ada, 90);
+    let is_down = |w: &super::ServerWorld| tree_is_down(w, t.id);
+    strike_until(&mut w, ada, &t, 400, is_down);
     wait(&mut w, ada, 60);
     let id = *w
-        .trees
-        .parts
+        .solids
+        .stems
         .keys()
         .find(|&&id| w.has_kept_branches(id))
         .expect("the freshly felled trunk still carries its crown");
@@ -290,12 +304,12 @@ fn a_spinning_disc_does_not_promote_a_part_still_carrying_its_crown() {
         w.step();
     }
     assert!(
-        w.trees.parts.contains_key(&id),
-        "the crowned part was not promoted to a stem-only solid"
+        w.solids.bodies.contains_key(&id),
+        "the stem is a born solid (the disc neither promoted nor replaced it)"
     );
     assert!(
-        !w.solids.bodies.contains_key(&id),
-        "no solid replaced the crowned part"
+        w.has_kept_branches(id),
+        "the crown is still joined after the refused sawing"
     );
     let mass_after = w.world.bodies[w.index(id).unwrap()].structure.total_mass();
     let laid_after: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();

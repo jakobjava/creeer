@@ -35,7 +35,7 @@ pub fn slot_filled_in(
             continue;
         };
         match kind {
-            Kind::Body(..) | Kind::Tree(_) | Kind::Solid(_) => {
+            Kind::Body(..) | Kind::Solid(_) => {
                 if body_fills_slot(slot, kind, pose, Some(*id)) {
                     return true;
                 }

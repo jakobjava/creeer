@@ -68,7 +68,7 @@ fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
 /// the depth it cuts, not in a millisecond: taken so, every blow on a felled part broke it).
 #[test]
 fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
-<    let (mut w, ada, t, tree, east) = axehand();
+    let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     // Notch, then back cut (a one-sided notch can hang in the neighbours now that the
@@ -95,10 +95,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             .stems
             .iter()
             .filter(|(_, tree_id)| **tree_id == t.id)
-            .all(|(id, _)| {
-                w.index(*id)
-                    .is_none_or(|i| w.world.bodies[i].sleep.asleep)
-            });
+            .all(|(id, _)| w.index(*id).is_none_or(|i| w.world.bodies[i].sleep.asleep));
         if resting {
             break;
         }
