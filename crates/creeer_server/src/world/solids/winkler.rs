@@ -270,7 +270,7 @@ impl ServerWorld {
         } else if e_rest >= 1.0 - 1e-9 {
             0.0
         } else {
-            let ln_e = -e_rest.ln();
+            let ln_e = -creeer_math::det::ln(e_rest);
             ln_e / (std::f64::consts::PI * std::f64::consts::PI + ln_e * ln_e).sqrt()
         };
         let s = &mut self.world.bodies[idx].structure;

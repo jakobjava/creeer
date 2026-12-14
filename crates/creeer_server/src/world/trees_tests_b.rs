@@ -265,12 +265,23 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
             .normalize_or(DVec3::X);
         super::trees_tests_d::stage_at(&mut w, ada, &mut axe, branch_id, at_local, prefer)
     };
+    let span_of = |w: &ServerWorld, id: EntityId| -> f64 {
+        let solid = &w.solids.bodies[&id];
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for c in solid.cells().iter() {
+            lo = lo.min(c.bounds.0.z);
+            hi = hi.max(c.bounds.1.z);
+        }
+        hi - lo
+    };
     for _blow in 0..160 {
+        axe = super::trees_tests_d::retake_axe(&mut w, ada, axe);
         let Some((bpos, bturn)) = w.piece_world_pose(branch_id) else {
             break;
         };
         let axis_now = bpos + bturn * at_local;
-        let at_now = surface_point(&w, branch_id, axis_now, outward);
+        let aim_side = (outward + axis_now.normalize()).normalize();
+        let at_now = surface_point(&w, branch_id, axis_now, aim_side);
         // The blow names the compound entity; the server finds the branch
         // piece the aimed point lies on.
         #[allow(clippy::cast_precision_loss)]
@@ -291,12 +302,13 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
             continue;
         }
         wait(&mut w, ada, 35);
-        // Parted where aimed: the stub has lost the outer wood and a new
-        // solid (the outer piece) exists. (Detection only stops the loop;
-        // the span asserts below verify the sever was at the aimed station.
-        // The stub keeps the branch's solid id and its bond.)
-        let stub_mass = w.solids.bodies.get(&branch_id).map_or(0.0, |s| s.mass());
-        if stub_mass < 0.85 * orig_branch_mass
+        // Parted where aimed: the stub has shortened past the cut station and a
+        // new solid (the outer piece) exists (a tapered tip at 70–80% of arc
+        // holds <15% of the branch's mass, so check span rather than mass).
+        // (Detection only stops the loop; the span asserts below verify the
+        // sever was at the aimed station.)
+        if w.solids.bodies.contains_key(&branch_id)
+            && span_of(&w, branch_id) < 0.90 * orig_span
             && w.solids.bodies.keys().any(|id| !before_keys.contains(id))
         {
             severed = true;

@@ -169,7 +169,10 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         let outward = (me - axis)
             .reject_from(axis.normalize())
             .normalize_or(DVec3::X);
-        let at = super::trees_tests_d::surface_point(&w, stem_id, axis, outward);
+        // Aim at the upper face facing Ada so a downward swing meets the
+        // fallen stem squarely instead of glancing down its vertical bark.
+        let aim_side = (outward + axis.normalize()).normalize();
+        let at = super::trees_tests_d::surface_point(&w, stem_id, axis, aim_side);
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = Target {

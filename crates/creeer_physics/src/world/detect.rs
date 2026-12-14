@@ -146,10 +146,10 @@ impl World {
             for (node, shape) in &body.shapes {
                 let node = *node;
                 let radius = shape.bounding_radius();
-                // Exact rigid-body speed bound for a shape offset from its node
-                // on a single-node compound body (e.g. far branch hulls): linear +
-                // ω × r_centre + |ω|·r_local avoids inflated speculative margins.
-                let speed = if !many && body.shapes.len() > 1 {
+                // Exact rigid-body speed bound for shapes offset from their node
+                // on a large single-node compound body (>8 hulls, e.g. a crown):
+                // linear + ω × r_centre + |ω|·r_local avoids inflated margins.
+                let speed = if !many && body.shapes.len() > 8 {
                     let (local_c, local_r) = ball(shape);
                     let world_c = s.orientation[node] * local_c;
                     (s.velocity[node] + s.angular_velocity[node].cross(world_c)).length()

@@ -152,7 +152,7 @@ impl ServerWorld {
         let u_ax = f_ax.abs() / (area * f_ax_lim);
         let u_bend = (m_stop + f_ax.abs() * ecc) / (w_c * law.f_m_par);
         let u_sh = f_sh / (area * law.f_v);
-        (u_ax + u_bend).hypot(u_sh) >= 1.0
+        creeer_math::det::hypot(u_ax + u_bend, u_sh) >= 1.0
     }
 }
 

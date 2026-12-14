@@ -2,10 +2,8 @@
 //! strength under load, and a crown cut piece by piece.
 
 use super::trees_tests::{axehand, push_stem_down, stand, strike_until, tree_is_down, wait};
-use super::trees_tests_d::{
-    hands_dist, ledger_parts, print_ledger, retake_axe, stage_at, wait_for_rest,
-};
 use super::trees_tests_d::{laid_mass, surface_point, tree_ledger};
+use super::trees_tests_d::{ledger_parts, print_ledger, retake_axe, stage_at, wait_for_rest};
 use super::*;
 use creeer_net::message::Target;
 
@@ -257,15 +255,6 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             },
             Some(ada),
         );
-        let verdict = match &res {
-            Ok(()) => "accepted".to_owned(),
-            Err(e) => format!("REJECTED {e}"),
-        };
-        eprintln!(
-            "CUTDBG branch blow {} hands {:.3} {verdict}",
-            blow + 1,
-            hands_dist(&w, ada, at)
-        );
         if res.is_err() {
             wait(&mut w, ada, 30);
             continue;
@@ -354,7 +343,6 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
         let Some((pos, turn)) = w.piece_world_pose(stem_id) else {
             break;
         };
-        let i = w.index(stem_id).expect("the stem a body");
         let axis_point = pos + turn * mid;
         let at = surface_point(&w, stem_id, axis_point, stem_outward);
         #[allow(clippy::cast_precision_loss)]
@@ -369,17 +357,6 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
                 started: now,
             },
             Some(ada),
-        );
-        let verdict = match &res {
-            Ok(()) => "accepted".to_owned(),
-            Err(e) => format!("REJECTED {e}"),
-        };
-        eprintln!(
-            "CUTDBG stem blow {} hands {:.3} {verdict} ada {:?} stemorg {:?}",
-            blow + 1,
-            hands_dist(&w, ada, at),
-            w.world.bodies[w.index(ada).unwrap()].structure.position[0],
-            w.world.bodies[i].structure.position[0]
         );
         if res.is_err() {
             wait(&mut w, ada, 30);
