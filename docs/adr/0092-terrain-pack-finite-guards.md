@@ -1,4 +1,4 @@
-# ADR-00XX: Terrain pack finite guards — infinite and f32-overflowing quantities refused at load
+# ADR-0092: Terrain pack finite guards — infinite and f32-overflowing quantities refused at load
 
 - **Status:** Proposed (fix-audit-terrain-pack branch; renumber at merge). Fixes minor
   m3 of `docs/audits/audit-building-terrain.md` at merge base `5713d4e1`. Load-time
