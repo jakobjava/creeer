@@ -74,7 +74,12 @@ fn an_auger_stream_engages_nothing_but_its_strikes_still_bore() {
         before,
         "an auger drag stream bores nothing (step 7 owns it)"
     );
-    // Ordinary strikes still land: two presses, each waited out.
+    // Ordinary strikes still land: two presses, each waited out. (The
+    // staging clamp reads as infinite effective mass to a swing's
+    // collision energy, so free the blank for the strike half.)
+    if let Some(idx) = w.index(slab) {
+        w.world.bodies[idx].structure.set_support(0, creeer_physics::structure::Support::Free);
+    }
     for x in [-0.04_f64, 0.04] {
         let at = world_at(&w, slab, DVec3::new(x, 0.0, 0.026));
         #[allow(clippy::cast_precision_loss)]
