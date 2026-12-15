@@ -164,10 +164,11 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
     assert_eq!(read25, saved25, "keeps node, belt length and state");
     // Past the mech version (25), heat-state (26), bulk-phase (27), rotor
     // geometry (28), crank-pin/slider (29), hooked-node/cam-peak (30),
-    // crown compounds (31), face marks (32), bond fields (33): writes 34 (alloy in SOLI).
+    // crown compounds (31), face marks (32), bond fields (33), alloy in
+    // SOLI (34): writes 35 (GS-3 PEOP blade-byte drop).
     assert_eq!(
         super::VERSION,
-        34,
+        35,
         "this game writes past the mech versions"
     );
 }
