@@ -302,7 +302,7 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
     // baseline's own worst breaches 5 ms the same way), so the median
     // is the tick's own cost; worsts are printed beside it.
     let median = |v: &[f64]| {
-        let mut s: Vec<f64> = v.iter().copied().collect();
+        let mut s: Vec<f64> = v.to_vec();
         s.sort_by(f64::total_cmp);
         if s.is_empty() { 0.0 } else { s[s.len() / 2] }
     };
