@@ -157,17 +157,17 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
         revision: 41,
         elem_state: vec![state],
     };
-    // Written at today's version (32 since marks; the v25 additions
-    // themselves are mount node, belt length and trailing state).
+    // Written at today's version (33 since GS-7 bond fields; the v25
+    // additions themselves are mount node, belt length and trailing state).
     let read25 = super::mech::mech_from(&super::mech::mech_bytes(&saved25), super::VERSION)
         .expect("the section loads");
     assert_eq!(read25, saved25, "keeps node, belt length and state");
     // Past the mech version (25), heat-state (26), bulk-phase (27), rotor
     // geometry (28), crank-pin/slider (29), hooked-node/cam-peak (30),
-    // crown compounds (31): this game writes 32 (face marks in SOLI).
+    // crown compounds (31), face marks (32): this game writes 33 (GS-7 bond fields).
     assert_eq!(
         super::VERSION,
-        32,
+        33,
         "this game writes past the mech versions"
     );
 }

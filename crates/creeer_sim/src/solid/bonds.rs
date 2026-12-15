@@ -1,16 +1,10 @@
-//! Cohesive bonds between cells (ARCHITECTURE §1.3, ADR-0059): internal
-//! bonds are derived from shared cell faces — area (m²), centroid and normal
-//! (body-local) from the overlap of opposing faces, peak traction `t_peak`
-//! (Pa) from the material law via Hankinson at the face-normal angle to the
-//! grain, fracture energy `g_c` (J/m²) lerping `g_split→g_cross` by
-//! `(n·grain)²`, and `damage` (0 intact, 1 severed) from the body's severed
-//! set. External bonds (roots, nodes, fasteners) are stored truth in the
-//! spec; only the type and codec live here in W3-2.
-//!
-//! Derivation is a deterministic function of the cells alone: cell pairs in
-//! index order, faces in stored order, bonds sorted by `(a, b)`. The same
-//! cells with the same law therefore derive bit-identical bonds on client
-//! and server (LAWS 10).
+//! Cohesive bonds between cells (ARCHITECTURE §1.3, ADR-0059): internal bonds derive from shared
+//! cell faces — area (m²), centroid and normal (body-local) from opposing-face overlap, peak
+//! traction `t_peak` (Pa) via Hankinson at the normal's grain angle, fracture energy `g_c` (J/m²)
+//! lerping `g_split→g_cross` by `(n·grain)²`, `damage` (0 intact, 1 severed) from the severed set.
+//! External bonds are stored truth in the spec; only type and codec live here. Derivation is a
+//! deterministic function of the cells alone (pairs in index order, bonds sorted by `(a, b)`), so
+//! the same cells and law derive bit-identical bonds on client and server (LAWS 10).
 
 use super::SolidBody;
 use super::clip::{ConvexCell, ConvexFace};
@@ -19,18 +13,14 @@ use creeer_math::det;
 use creeer_math::glam::{DVec2, DVec3};
 use std::collections::VecDeque;
 
-/// Seam tolerance (m): cells from one split share their plane to ~1e-12 m,
-/// so 1 µm matches opposing faces without bridging a real kerf (the old
-/// `TOUCH_EPS`, renamed for seams; kerf floor in `ops.rs` stays above it).
+/// Seam tolerance (m): split cells share their plane to ~1e-12 m, so 1 µm matches opposing faces
+/// without bridging a real kerf (kerf floor in `ops.rs` stays above it).
 const SEAM_EPS: f64 = 1e-6;
-/// Per-bond strength scatter (ADR-0059): a uniform factor in
-/// `[1−w, 1+w]` with `w = 2·CoV·√3` has coefficient of variation exactly
-/// `CoV` (uniform width `W` has CoV `W/√12`); CoV 0.25 is the middle of the
-/// Wood Handbook 16–34 % band. `2·0.25·√3 = 0.8660254037844386…`.
+/// Per-bond strength scatter (ADR-0059): uniform in `[1−w, 1+w]`, `w = 2·CoV·√3` gives CoV exactly
+/// `CoV`; CoV 0.25 is the middle of the Wood Handbook 16–34 % band (`2·0.25·√3 = 0.8660254…`).
 pub(crate) const SCATTER_HALF_WIDTH: f64 = 0.866_025_403_784_438_6;
 
-/// A body id in [`BondEnd::Body`]: the server's entity id value
-/// (`creeer_net::entity::EntityId.0`), mapped at that crate's boundary.
+/// A body id in [`BondEnd::Body`]: the server's entity id value, mapped at that crate's boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId(pub u32);
 
@@ -60,8 +50,7 @@ pub struct Bond {
     pub normal: DVec3,
     /// Face centroid (m), body-local for cell–cell bonds.
     pub centroid: DVec3,
-    /// Peak cohesive traction (Pa): law tensile strength at the normal's
-    /// grain angle, with per-bond scatter. Mean law values stay unscattered.
+    /// Peak cohesive traction (Pa): law tensile strength at the normal's grain angle, with scatter.
     pub t_peak: f64,
     /// Fracture energy for this face's crack system (J/m²).
     pub g_c: f64,
@@ -69,12 +58,18 @@ pub struct Bond {
     pub damage: f64,
     /// Permanent micro-slip (m); always zero until softening lands.
     pub slip: DVec3,
+    /// Anchor at end `a` in that end's solid-local frame (m); internal bonds: the centroid.
+    pub a_at: DVec3,
+    /// Anchor at end `b` in that end's solid-local frame (m); internal bonds: the centroid.
+    pub b_at: DVec3,
+    /// Mass riding the bond (kg), priced at its anchor; zero on internal bonds.
+    pub carried_kg: f64,
+    /// Aerodynamic reference area carried (m²), for wind load; zero on internal bonds.
+    pub drag_area: f64,
 }
 
-/// One pair of faces, one in each of two cells, sharing positive area on a
-/// common plane: the per-face statement of what [`Bond`] aggregates per cell
-/// pair. The client mesher culls exactly these faces (an internal bond face is
-/// never a drawn surface), so drawn and bonded faces cannot disagree (LAWS 4).
+/// One pair of faces sharing positive area on a common plane: the per-face statement of what
+/// [`Bond`] aggregates per cell pair; the mesher culls exactly these, so drawn and bonded agree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SharedFace {
     /// Cell and face indices of the pair's first face.
@@ -145,6 +140,10 @@ impl SolidBody {
                         0.0
                     },
                     slip: DVec3::ZERO,
+                    a_at: centroid,
+                    b_at: centroid,
+                    carried_kg: 0.0,
+                    drag_area: 0.0,
                 });
             }
         }

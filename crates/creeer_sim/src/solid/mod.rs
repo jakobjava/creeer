@@ -3,6 +3,9 @@
 
 mod body;
 pub mod bonds;
+mod bonds_load;
+#[cfg(test)]
+mod bonds_load_tests;
 #[cfg(test)]
 mod bonds_tests;
 #[cfg(test)]
@@ -40,6 +43,9 @@ mod tests_contact;
 pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
+pub use bonds_load::{
+    DragPoint, WeightedPoint, compound_load, hinge_utilisation, junction_utilisation,
+};
 pub use bonds_tick::Severance;
 pub use cavity::cavity_is_open;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};

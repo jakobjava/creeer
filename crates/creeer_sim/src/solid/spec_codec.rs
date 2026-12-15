@@ -3,8 +3,11 @@
 //! bonds trailing since save v20, the stem pith axis since v21, the heat
 //! state since v26 and face marks since v32; readers below those
 //! (`Reader::versioned` from the SOLI section) decode the missing fields
-//! empty/cold — the one migration site. Standalone spec bytes (network,
-//! protocol 44+) always carry all of them.
+//! empty/cold — the one migration site. A `Bond` trails its anchor points,
+//! carried mass and drag area since save v33 (protocol 56); readers below
+//! 33 decode anchors at the centroid and zeros, as internal derivation
+//! does. Standalone spec bytes (network, protocol 44+) always carry all
+//! of them.
 
 use super::bonds::{BodyId, Bond, BondEnd, NodeId};
 use super::{Shape, SolidBase, SolidBody};
@@ -143,21 +146,47 @@ impl Encode for Bond {
         w.f64(self.g_c);
         w.f64(self.damage);
         w.put(&self.slip);
+        w.put(&self.a_at);
+        w.put(&self.b_at);
+        w.f64(self.carried_kg);
+        w.f64(self.drag_area);
     }
 }
 
 impl Decode for Bond {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let a = r.get()?;
+        let b = r.get()?;
+        let area = r.finite()?;
+        let normal = r.get()?;
+        let centroid = r.get()?;
+        let t_peak = r.finite()?;
+        let g_c = r.finite()?;
+        let damage = r.finite()?;
+        let slip = r.get::<DVec3>()?;
+        // Save v33+ (standalone network bytes always): trailing anchor
+        // points, carried mass and drag area. Older SOLI bytes stored
+        // none — anchors read at the centroid, masses at zero, exactly
+        // the internal-derivation defaults.
+        let (a_at, b_at, carried_kg, drag_area) = if r.version() >= 33 {
+            (r.get()?, r.get()?, r.finite()?, r.finite()?)
+        } else {
+            (centroid, centroid, 0.0, 0.0)
+        };
         Ok(Self {
-            a: r.get()?,
-            b: r.get()?,
-            area: r.finite()?,
-            normal: r.get()?,
-            centroid: r.get()?,
-            t_peak: r.finite()?,
-            g_c: r.finite()?,
-            damage: r.finite()?,
-            slip: r.get::<DVec3>()?,
+            a,
+            b,
+            area,
+            normal,
+            centroid,
+            t_peak,
+            g_c,
+            damage,
+            slip,
+            a_at,
+            b_at,
+            carried_kg,
+            drag_area,
         })
     }
 }

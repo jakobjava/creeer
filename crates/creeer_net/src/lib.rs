@@ -50,4 +50,7 @@ pub use renet;
 /// 56, measured gear mount (save unchanged at v32): `MechCommand` gains
 /// `MountMeasuredGear` (tag 9) and `MechPartView` trails the solid entity a
 /// measured gear is made of, so the client draws its cells, not a contour.)
-pub const PROTOCOL_VERSION: u32 = 56;
+/// 57, GS-7 bond fields (save v33; renumbered at merge above g3's 56): a `Bond` trails its anchor points,
+/// carried mass and drag area, so a drawn solid's external bonds carry
+/// them; standalone spec bytes always carry every field.)
+pub const PROTOCOL_VERSION: u32 = 57;

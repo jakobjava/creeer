@@ -1,17 +1,17 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 32** (marks on solids): as 31, plus each `SOLI` spec trails
-//! its face marks (spec codec) and the item codec gains a marking point
-//! (tag 5). Older specs decode with empty marks: none ever carried one.
-//! **Version 31** (W3-7 compounds, entered as 24/25, renumbered above
-//! g3's 30): as 30, plus trailing node-bond/foliage/pose/hinge records in
-//! `TREE`, read by trailing bytes (a g3 save's `TREE` ends at `edits`).
-//! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its
-//! winch's hooked structure node and its cam's peak lift since the last drop.
-//! Older hooks meant joint 0 and read as such; an older cam rebuilds its peak
-//! by turning (which can only understate a first strike, never invent one).
-//! The wire hook command is unchanged (entity only; the server resolves the
-//! node), so the protocol stays 53.
+//! **Version 33** (GS-7 bond fields): as 32, plus each `Bond` in a `SOLI`
+//! spec trails its anchor points, carried mass and drag area (spec codec,
+//! protocol 57, renumbered at merge above g3's 56). Older bonds decode anchors at their centroid, zeros else.
+//! **Version 32** (marks on solids): as 31, plus each `SOLI` spec trails its face marks (spec
+//! codec) and the item codec gains a marking point (tag 5). Older specs decode with empty marks.
+//! **Version 31** (W3-7 compounds, entered as 24/25, renumbered above g3's 30): as 30, plus
+//! trailing node-bond/foliage/pose/hinge records in `TREE`, read by trailing bytes (a g3 save's
+//! `TREE` ends at `edits`).
+//! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its winch's hooked
+//! structure node and its cam's peak lift since the last drop. Older hooks meant joint 0 and read
+//! as such; an older cam rebuilds its peak by turning (which can only understate a first strike,
+//! never invent one). The wire hook command is unchanged, so the protocol stays 53.
 //! **Version 29** (g3-gate-mount): as 28, plus `MECH` gains the crank-slider
 //! mounting datum — `CrankPin` (kind tag 8) and `Slider` (tag 9) part kinds
 //! and the trailing crank-slider element state (tag 5). Older `MECH`
@@ -119,8 +119,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (32: face marks on SOLI specs on 31; see header).
-pub const VERSION: u32 = 32;
+/// The version this game writes (33: bond anchor/carried/drag fields on 32; see header).
+pub const VERSION: u32 = 33;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
