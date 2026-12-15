@@ -240,6 +240,59 @@ fn level_errors_match_the_drawn_geometry() {
     assert_eq!(sphere_levels().len(), LEVELS.len());
 }
 
+/// A tapered part's normal in instance space, transcribed from `parts.wgsl`'s `tapered`:
+/// the across components recovered (`n.xz * scale.xz`) set the lean, so each side leans by
+/// its own slope.
+fn tapered_mirror(n: Vec3, scale: Vec3, taper: f32) -> Vec3 {
+    let across = Vec3::new(n.x * scale.x, 0.0, n.z * scale.z).length();
+    let lean = across * 0.5 * (1.0 - taper) / scale.y.max(1e-6);
+    Vec3::new(n.x, n.y + lean, n.z)
+}
+
+/// A tapered part's side leans by its own side's slope: the +Z side of a part scaled
+/// (0.1, 1, 1) with taper 0 leans 0.5 (26.6°), the +X side 0.05, never the X slope for both
+/// (audit m5). The normal `mesh.wgsl` passes is `unit / scale`, as the third case uses.
+#[test]
+fn tapered_part_normal_leans_by_each_side_slope() {
+    let lean_towards = |got: Vec3, want: Vec3| {
+        #[allow(clippy::cast_possible_truncation)] // degrees, for the message
+        let degrees = got.normalize().angle_between(want.normalize()).to_degrees();
+        assert!(degrees < 1.0, "lean {got} vs {want}: {degrees}°");
+    };
+    let scale = Vec3::new(0.1, 1.0, 1.0);
+    lean_towards(
+        tapered_mirror(Vec3::Z, scale, 0.0),
+        Vec3::new(0.0, 0.5, 1.0),
+    );
+    lean_towards(
+        tapered_mirror(Vec3::X, scale, 0.0),
+        Vec3::new(1.0, 0.05, 0.0),
+    );
+    // As the vertex shader calls it: unit normal divided by scale, scale (0.1, 1, 2): the
+    // +Z side's slope is 0.5 * scale.z / scale.y = 1.
+    lean_towards(
+        tapered_mirror(Vec3::new(0.0, 0.0, 0.5), Vec3::new(0.1, 1.0, 2.0), 0.0),
+        Vec3::new(0.0, 1.0, 1.0),
+    );
+    // The shaders carry this formula, and the model's local normal is the tapered one (as
+    // its world normal is), not the untapered unit normal.
+    let parts = include_str!("shaders/parts.wgsl");
+    assert!(
+        parts.contains("length(n.xz * scale.xz)"),
+        "parts.wgsl lacks the per-axis across-slope: {parts}"
+    );
+    let mesh = include_str!("shaders/mesh.wgsl");
+    assert!(
+        mesh.contains("out.local_normal = normalize(normal);"),
+        "mesh.wgsl's local normal is not the (tapered) instance normal: {mesh}"
+    );
+}
+
+#[test]
+fn rim_segments_zero_returns_zero() {
+    assert_eq!(rim_segments(0), 0);
+}
+
 #[test]
 fn the_shaders_round_as_the_primitives_do() {
     let wgsl = include_str!("shaders/globals.wgsl");

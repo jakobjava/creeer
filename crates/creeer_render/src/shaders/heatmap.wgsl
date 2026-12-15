@@ -29,9 +29,14 @@ fn heatmap_srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 }
 
 /// Linear overlay colour for a measured value (globals.heatmap: on, min, max, palette).
+/// The span is signed, as the CPU legend's (`heatmap.rs`): a reversed range inverts the
+/// scale, and a degenerate (zero) span sits in the middle.
 fn heatmap_color(value: f32) -> vec3<f32> {
-    let span = max(globals.heatmap.z - globals.heatmap.y, 1e-6);
-    let t = clamp((value - globals.heatmap.y) / span, 0.0, 1.0);
+    let span = globals.heatmap.z - globals.heatmap.y;
+    var t = 0.5;
+    if abs(span) >= 1.1920929e-07 {
+        t = clamp((value - globals.heatmap.y) / span, 0.0, 1.0);
+    }
     let srgb = select(viridis(t), cool_warm(t), globals.heatmap.w > 0.5);
     return heatmap_srgb_to_linear(srgb);
 }

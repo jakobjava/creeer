@@ -86,7 +86,9 @@ fn rayleigh_phase(nu: f32) -> f32 {
     return 3.0 / (16.0 * PI) * (1.0 + nu * nu);
 }
 
-fn mie_phase(g: f32, nu: f32) -> f32 {
+fn mie_phase(g_in: f32, nu: f32) -> f32 {
+    // Inside (−1, 1), as the CPU's: at |g| = 1 this is 0/0 at nu = g.
+    let g = clamp(g_in, -0.999, 0.999);
     let g2 = g * g;
     return 3.0 / (8.0 * PI) * (1.0 - g2) * (1.0 + nu * nu)
         / ((2.0 + g2) * pow(1.0 + g2 - 2.0 * g * nu, 1.5));

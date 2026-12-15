@@ -62,6 +62,10 @@ impl DualQuat {
             dual += Vec4::from(dq.dual) * w;
         }
         let length = real.length();
+        if length == 0.0 {
+            // No bone carries any weight: the identity motion (as for an empty blend).
+            return Self::from_rigid(Quat::IDENTITY, Vec3::ZERO);
+        }
         Self {
             real: Quat::from_vec4(real / length),
             dual: Quat::from_vec4(dual / length),
@@ -100,10 +104,14 @@ pub fn pack_normal(n: [f32; 3]) -> [i16; 4] {
 }
 
 /// Weights summing to one as bytes summing to 255, each rounded down and the remainder given to
-/// the largest fractions (so a vertex on one bone stays wholly on it).
+/// the largest fractions (so a vertex on one bone stays wholly on it). Zero (or non-finite)
+/// weights pack to zero: the shader's identity fallback keeps such a vertex at rest.
 pub fn pack_weights(w: [f32; 4]) -> [u8; 4] {
     let total: f32 = w.iter().sum();
-    let scaled = w.map(|x| if total > 0.0 { x / total * 255.0 } else { 0.0 });
+    if !(total > 0.0 && total.is_finite()) {
+        return [0; 4];
+    }
+    let scaled = w.map(|x| x / total * 255.0);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=255
     let mut out = scaled.map(|x| x.floor() as u8);
     let given: u32 = out.iter().map(|&b| u32::from(b)).sum();

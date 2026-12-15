@@ -47,7 +47,7 @@ impl Renderer {
         output: &wgpu::TextureView,
         after: Option<&dyn Fn(&mut wgpu::CommandEncoder)>,
         snap_exposure: bool,
-    ) -> Vec<wgpu::CommandBuffer> {
+    ) {
         // Exposure adapts over real time; screenshots (no history) jump to the target.
         let now = std::time::Instant::now();
         let adaptation_dt = self
@@ -150,7 +150,7 @@ impl Renderer {
             self.mesh_pass.palette().slot_base(),
         );
         for (slot, colours) in &self.skin.colours {
-            (self.mesh_pass.palette()).write_colours(&self.queue, *slot, colours);
+            (self.mesh_pass.palette_mut()).write_colours(&self.queue, *slot, colours);
         }
         self.terrain.prepare(
             &self.device,
@@ -189,15 +189,17 @@ impl Renderer {
             size_in_pixels: [self.size.0, self.size.1],
             pixels_per_point: frame.overlay.as_ref().map_or(1.0, |o| o.pixels_per_point),
         };
-        let mut commands = Vec::new();
+        // The frame's commands accumulate in the retained list (`submit` drains it).
+        self.commands.clear();
         if let Some(overlay) = &frame.overlay {
-            commands = self.egui.update_buffers(
+            let mut ui = self.egui.update_buffers(
                 &self.device,
                 &self.queue,
                 &mut encoder,
                 overlay.primitives,
                 &screen,
             );
+            self.commands.append(&mut ui);
         }
 
         // The characters skinned, for every pass that draws them.
@@ -339,9 +341,8 @@ impl Renderer {
         }
         // wgpu checks and translates the recorded passes here: most of the CPU's side.
         let finishing = std::time::Instant::now();
-        commands.push(encoder.finish());
+        self.commands.push(encoder.finish());
         self.stats.finish_ms = finishing.elapsed().as_secs_f32() * 1e3;
         self.stats.encode_ms = now.elapsed().as_secs_f32() * 1e3;
-        commands
     }
 }

@@ -11,7 +11,7 @@
 //!   with the camera.
 
 use crate::camera::Camera;
-use creeer_math::glam::{DVec3, Mat4, Vec3, Vec4};
+use creeer_math::glam::{DQuat, DVec3, Mat4, Vec3, Vec4};
 
 /// Number of shadow cascades.
 pub(crate) const CASCADES: usize = 4;
@@ -77,13 +77,12 @@ pub(crate) struct LightBasis {
 impl LightBasis {
     pub fn new(to_sun: DVec3) -> Self {
         let to_sun = to_sun.normalize();
-        // Any reference not parallel to the sun direction works; it must only be stable.
-        let reference = if to_sun.y.abs() < 0.99 {
-            DVec3::Y
-        } else {
-            DVec3::X
-        };
-        let right = reference.cross(to_sun).normalize();
+        // The rotation-minimising frame: turn +Y onto the sun by the smallest rotation and
+        // carry +X with it. It turns continuously as the sun moves anywhere except exactly
+        // opposite +Y (the nadir, where no sun shines), where the old fixed-reference
+        // choice instead flipped the frame in one step at |sun.y| = 0.99 (audit m3).
+        let turn = DQuat::from_rotation_arc(DVec3::Y, to_sun);
+        let right = turn * DVec3::X;
         let up = to_sun.cross(right);
         Self { right, up, to_sun }
     }
@@ -196,11 +195,30 @@ impl Cascade {
     }
 }
 
+/// True if a sphere at `center` (camera-relative, m) with `radius` (m) may cast a shadow
+/// into any of `cascades`, by [`Cascade::may_cast_into`]'s own test in the sun's frame.
+/// (An earlier Euclidean gate on the distance to the far cascade skipped chunks beside a
+/// cascade that the frame test accepts: audit m4.)
+pub(crate) fn any_may_cast(
+    cascades: &[Cascade],
+    basis: &LightBasis,
+    center: Vec3,
+    radius: f32,
+) -> bool {
+    cascades
+        .iter()
+        .any(|cascade| cascade.may_cast_into(basis, center, radius))
+}
+
 fn f32_from(value: u32) -> f32 {
     #[allow(clippy::cast_precision_loss)] // shadow map sizes are small
     let v = value as f32;
     v
 }
+
+#[cfg(test)]
+#[path = "shadow_minor_tests.rs"]
+mod minor_tests;
 
 #[cfg(test)]
 mod tests {

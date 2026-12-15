@@ -72,8 +72,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         dual += b_dual * signed;
     }
     let norm = length(real);
-    real /= norm;
-    dual /= norm;
+    if norm > 0.0 {
+        real /= norm;
+        dual /= norm;
+    } else {
+        // No bone carries this vertex: it stays at rest (the identity motion).
+        real = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        dual = vec4<f32>(0.0);
+    }
     let rv = real.xyz;
     let moved = p + 2.0 * cross(rv, cross(rv, p) + real.w * p)
         + 2.0 * (real.w * dual.xyz - dual.w * rv + cross(rv, dual.xyz));

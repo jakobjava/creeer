@@ -122,7 +122,9 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> ModelOut {
         f32(v.detail & 0xffu) / 255.0,
         f32(v.detail >> 16u) / 65535.0,
     );
-    out.local_normal = normalize(v.normal / i.scale);
+    // The instance-space normal `normal` above (tapered for a part, as `out.normal` is), so
+    // the local normal the surface is patterned from matches the world normal's lean.
+    out.local_normal = normalize(normal);
     out.grain = v.grain;
     out.ageing = vec2<f32>(unpack2x16float(i.surface).y, f32((i.surface >> 8u) & 0xffu) / 255.0);
     out.part = vec4<f32>(0.0);

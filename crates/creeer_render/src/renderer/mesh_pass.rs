@@ -37,6 +37,8 @@ pub(super) struct MeshPass {
     instances: wgpu::Buffer,
     instance_capacity: usize,
     pass_scratch: Vec<Vec<InstanceRaw>>,
+    /// Retained per-pass draw lists, cleared (not rebuilt) each `prepare`.
+    pass_draws: Vec<Vec<Draw>>,
     scratch: Vec<InstanceRaw>,
     draws: Vec<Draw>,
     model_draws: Vec<Draw>,
@@ -155,6 +157,7 @@ impl MeshPass {
             instances: create_instance_buffer(device, instance_capacity),
             instance_capacity,
             pass_scratch: vec![Vec::new(); 1 + CASCADES],
+            pass_draws: vec![Vec::new(); 1 + CASCADES],
             scratch: Vec::new(),
             draws: Vec::new(),
             model_draws: Vec::new(),
@@ -215,7 +218,11 @@ impl MeshPass {
             list.clear();
         }
         // Draws are recorded relative to each pass's own list, then offset when concatenated.
-        let mut pass_draws: Vec<Vec<Draw>> = vec![Vec::new(); 1 + CASCADES];
+        // The lists are retained scratch (taken out so `gather_mesh` can borrow the pass).
+        for list in &mut self.pass_draws {
+            list.clear();
+        }
+        let mut pass_draws = std::mem::take(&mut self.pass_draws);
         let mut stats = RenderStats::default();
         let cull = Cull {
             camera: camera.position,
@@ -241,12 +248,11 @@ impl MeshPass {
             }
             self.scratch.extend_from_slice(list);
         }
-        let mut lists = pass_draws.into_iter();
         self.draws.clear();
         self.model_draws.clear();
         self.cutout_draws.clear();
         self.foliage_draws.clear();
-        for draw in lists.next().unwrap_or_default() {
+        for draw in pass_draws[0].drain(..) {
             let r = meshes.ranges[draw.range];
             if !r.model {
                 self.draws.push(draw);
@@ -258,16 +264,18 @@ impl MeshPass {
                 self.model_draws.push(draw);
             }
         }
-        for ((opaque, cutout), list) in self
-            .shadow_draws
-            .iter_mut()
-            .zip(&mut self.shadow_cutout_draws)
-            .zip(lists)
-        {
-            (*cutout, *opaque) = list
-                .into_iter()
-                .partition(|d| meshes.ranges[d.range].cutout && !d.solid);
+        for c in 0..CASCADES {
+            self.shadow_draws[c].clear();
+            self.shadow_cutout_draws[c].clear();
+            for draw in pass_draws[1 + c].drain(..) {
+                if meshes.ranges[draw.range].cutout && !draw.solid {
+                    self.shadow_cutout_draws[c].push(draw);
+                } else {
+                    self.shadow_draws[c].push(draw);
+                }
+            }
         }
+        self.pass_draws = pass_draws;
 
         stats.instances_drawn = self.pass_scratch[0].len();
         stats.shadow_instances = self.pass_scratch[1..].iter().map(Vec::len).sum();
@@ -373,6 +381,11 @@ impl MeshPass {
     /// The palette's per-character slots (G1.3e).
     pub(super) fn palette(&self) -> &GpuPalette {
         &self.palette
+    }
+
+    /// The palette, mutably (its retained per-character colour scratch).
+    pub(super) fn palette_mut(&mut self) -> &mut GpuPalette {
+        &mut self.palette
     }
 
     /// Replaces the palette model vertices name.

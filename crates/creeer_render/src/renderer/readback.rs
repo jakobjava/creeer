@@ -59,8 +59,8 @@ impl Renderer {
                 },
             );
         };
-        let commands = self.encode(&frame, &view, Some(&copy), true);
-        self.submit(commands);
+        self.encode(&frame, &view, Some(&copy), true);
+        self.submit();
         self.free_ui_textures(&mut frame);
 
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -188,7 +188,7 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("skin"),
             });
-        encoder.copy_buffer_to_buffer(self.skin.output(), 0, &readback, 0, bytes);
+        encoder.copy_buffer_to_buffer(&self.skin.output.buffer, 0, &readback, 0, bytes);
         self.queue.submit([encoder.finish()]);
         let (sender, receiver) = std::sync::mpsc::channel();
         readback.map_async(wgpu::MapMode::Read, .., move |result| {

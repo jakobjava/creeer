@@ -157,8 +157,10 @@ fn rayleigh_phase(nu: f64) -> f64 {
     3.0 / (16.0 * PI) * (1.0 + nu * nu)
 }
 
-/// Cornette–Shanks Mie phase function.
+/// Cornette–Shanks Mie phase function. `g` is clamped inside (−1, 1): at |g| = 1 the
+/// formula is 0/0 at ν = g (a delta lobe), and here it would be NaN.
 fn mie_phase(g: f64, nu: f64) -> f64 {
+    let g = g.clamp(-0.999, 0.999);
     let g2 = g * g;
     3.0 / (8.0 * PI) * (1.0 - g2) * (1.0 + nu * nu)
         / ((2.0 + g2) * det::pow(1.0 + g2 - 2.0 * g * nu, 1.5))

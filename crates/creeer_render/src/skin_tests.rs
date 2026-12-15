@@ -1,4 +1,4 @@
-use super::{DualQuat, linear_blend};
+use super::{DualQuat, linear_blend, pack_weights};
 use creeer_math::det;
 use creeer_math::glam::{Quat, Vec3};
 
@@ -52,6 +52,20 @@ fn one_bone_moves_its_vertices_rigidly() {
             }
         }
     }
+}
+
+/// Zero weights pack to zero (the shader's identity fallback: a vertex no bone claims
+/// stays at rest), never to quarters of four bones; and a blend of zero weights is the
+/// identity motion, not a NaN (audit m8a).
+#[test]
+fn pack_weights_zero_is_zero() {
+    assert_eq!(pack_weights([0.0; 4]), [0; 4]);
+    let bone = DualQuat::from_rigid(
+        Quat::from_axis_angle(Vec3::Y, 0.7),
+        Vec3::new(1.0, 2.0, 3.0),
+    );
+    let point = Vec3::new(0.5, -1.0, 2.0);
+    assert_eq!(DualQuat::blend(&[(bone, 0.0)]).point(point), point);
 }
 
 #[test]

@@ -99,6 +99,11 @@ pub fn sphere_error(segments: u32) -> f32 {
 /// stray no further than its sides: none (sharp rims) while a sharp rim's √2 − 1 of the bevel
 /// radius is within it.
 pub fn rim_segments(segments: u32) -> u32 {
+    if segments == 0 {
+        // No sides: no rims either (the sagitta at 0 segments is NaN, and the search
+        // below would never end).
+        return 0;
+    }
     let allowed = sagitta(segments) / RIM_SHARE;
     if std::f32::consts::SQRT_2 - 1.0 <= allowed {
         return 0;
