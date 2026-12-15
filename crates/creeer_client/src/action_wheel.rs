@@ -56,6 +56,24 @@ const SECTORS: [(WheelChoice, &str, &str); 7] = [
     ),
 ];
 
+/// The angle step (rad) the wedges are drawn with: adjacent sector
+/// boundaries. Pure, so the drawn/clicked agreement is testable without
+/// an egui context.
+fn drawn_step() -> f32 {
+    TAU / 8.0
+}
+
+/// The sector hovered at pointer angle `angle` (rad from +x, egui y-down):
+/// sector 0 at 12 o'clock (-Y), advancing clockwise.
+fn hover_index(angle: f32) -> usize {
+    let a = (angle + FRAC_PI_2 + TAU / 16.0).rem_euclid(TAU);
+    #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
+    let sectors = SECTORS.len() as f32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let idx = ((a / (TAU / sectors)).floor() as usize) % SECTORS.len();
+    idx
+}
+
 /// Interactive radial action wheel state.
 #[derive(Debug, Default)]
 pub struct ActionWheel {
@@ -94,13 +112,7 @@ impl ActionWheel {
             if r < inner_r * 0.85 || r > outer_r * 1.45 {
                 return None;
             }
-            // Sector 0 sits at 12 o'clock (-Y), advancing clockwise.
-            let angle = (d.y.atan2(d.x) + FRAC_PI_2 + TAU / 16.0).rem_euclid(TAU);
-            #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
-            let sectors = SECTORS.len() as f32;
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let idx = ((angle / (TAU / sectors)).floor() as usize) % SECTORS.len();
-            Some(idx)
+            Some(hover_index(d.y.atan2(d.x)))
         });
 
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -109,7 +121,7 @@ impl ActionWheel {
         ));
         painter.rect_filled(full, 0.0, BACKDROP);
 
-        let step = TAU / 8.0;
+        let step = drawn_step();
         for (i, &(_, title, _)) in SECTORS.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let a0 = -FRAC_PI_2 + (i as f32 - 0.5) * step;
@@ -196,4 +208,34 @@ fn wedge_polygon(center: Pos2, r0: f32, r1: f32, a0: f32, a1: f32, segs: usize) 
         pts.push(center + Vec2::new(a.cos(), a.sin()) * r0);
     }
     pts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drawn_wedges_match_the_hover_sectors() {
+        // LAWS 4: what is drawn is what is clicked. The drawn wedges span
+        // the full circle at one step, every drawn midpoint hovers as its
+        // own sector, and drawn boundaries coincide with hover boundaries.
+        #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
+        let expect = TAU / SECTORS.len() as f32;
+        assert!(
+            (drawn_step() - expect).abs() < 1e-6,
+            "drawn step {} rad vs full-circle {} rad (TAU/7)",
+            drawn_step(),
+            expect
+        );
+        for i in 0..SECTORS.len() {
+            #[allow(clippy::cast_precision_loss)]
+            let fi = i as f32;
+            let mid = -FRAC_PI_2 + (fi + 0.5) * drawn_step();
+            assert_eq!(hover_index(mid), i, "sector {i} drawn midpoint");
+            let lo = -FRAC_PI_2 + fi * drawn_step() + 1e-3;
+            let hi = -FRAC_PI_2 + (fi + 1.0) * drawn_step() - 1e-3;
+            assert_eq!(hover_index(lo), i, "sector {i} low boundary");
+            assert_eq!(hover_index(hi), i, "sector {i} high boundary");
+        }
+    }
 }
