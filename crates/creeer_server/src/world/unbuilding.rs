@@ -8,7 +8,8 @@ use super::building_cut_gap::crosswise_gap;
 use super::building_section::section_from_cross;
 use super::locked_head::LockedHead;
 use super::*;
-use creeer_sim::solid::work::{WorkKind, apply_contact};
+use creeer_sim::solid::SolidCut;
+use creeer_sim::solid::work::apply_contact;
 
 /// How long taking a joint apart takes by hand (s: an estimate, as fastening's).
 const UNDOING: f64 = 10.0;
@@ -230,7 +231,7 @@ impl ServerWorld {
             + y_frame * (hit.point.x - at_local.x)
             + z_frame * (hit.point.y - at_local.y)
             + axis_cur * (hit.point.z - at_local.z);
-        if outcome.kind == WorkKind::Peel {
+        if matches!(outcome.cut, SolidCut::Peel { .. }) {
             self.lay_bark_strip(&material, removed_mass, hit_world);
         } else if removed_mass > 0.0 {
             // However small the removal (a tap's 5e-5 kg), its chips are

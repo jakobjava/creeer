@@ -61,6 +61,28 @@ pub const CHIP_HARDNESS_RATIO: f64 = 0.25;
 /// area): at 1.0 the clip removed 1.15e-5 m³ on chert at 20 J against
 /// the ellipsoid's 7.2e-6; √(7.2/11.5) ≈ 0.79.
 pub const CHIP_EXTENT_FACTOR: f64 = 0.79;
+/// Archard wear coefficient K (dimensionless) of the one head-wear law
+/// (`super::head_wear`): wear volume = K · multiplier · energy / hardness
+/// (m³, with energy in J and hardness in Pa). Stated once here (GS-2,
+/// audit row 44): clean severing passes multiplier 1.0, digging passes
+/// its abrasive multiplier (minerals against the head, scaled by the
+/// ground's specific energy — where ground abrasion genuinely differs,
+/// ADR-0071 D2d). The value is the former wood-path formula's own
+/// coefficient (energy × 1e-12 / hardness in GPa ≡ K = 1e-3 here;
+/// Archard 1953, Rabinowicz 1995: K ≈ 10⁻³–10⁻² for three-body
+/// abrasion), chosen so every pinned number survives unification
+/// exactly: wood-path wear is unchanged bit for bit, and digging's
+/// former coefficient (3e-3, calibrated so a steel pick's point loses
+/// about 0.2 mm³ a blow on granite — the band pinned in `dig_tests`)
+/// is carried as the leading factor of dig's abrasive multiplier, so
+/// its wear is unchanged too (ADR-0071 addendum, GS-2).
+pub const HEAD_WEAR_K: f64 = 1e-3;
+/// Softest head hardness (Pa) head wear is charged at: 0.1 GPa, the
+/// floor the former wood formula stated. Softer heads (a wooden
+/// striker at ≈0.035 GPa) wear at this floor's rate rather than
+/// diverging as hardness tends to zero; every metal or stone head
+/// (≥0.66 GPa in the shipped packs) is above it and unaffected.
+pub const HEAD_WEAR_MIN_HARDNESS_PA: f64 = 1.0e8;
 
 /// Dullness multiplier (dimensionless) on severing resistance: wood-cutting
 /// force is linear in √edge-radius (McKenzie & Cowling 1971), so with the

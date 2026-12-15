@@ -7,7 +7,7 @@ use crate::items::kit::Densities;
 use crate::items::{ContactProfile, Edge};
 use crate::solid::{
     Contact, FaceSurface, PlaneExtent, SolidBase, SolidBody, SolidCut, SolidHit, StemRing,
-    WorkKind, WorkOutcome, apply_contact,
+    WorkOutcome, apply_contact,
 };
 use crate::tools::Recipe;
 use creeer_data::Data;
@@ -191,7 +191,7 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
     };
     let depth_of = |m: &MatterLaw| {
         let plan = contact_cut(&log, m, hit, DVec3::NEG_X, DVec3::Y, wedge_tool).expect("wedge");
-        assert_eq!(plan.kind, WorkKind::Notch);
+        assert!(matches!(plan.cut, SolidCut::Wedge { .. }));
         let SolidCut::Wedge { depth, .. } = plan.cut else {
             panic!("a wedge plan");
         };
@@ -218,10 +218,16 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
 
     // Edge along the grain splits along it; a grazing blow peels the bark; teeth saw a kerf.
     let along = contact_cut(&log, &mat, hit, DVec3::NEG_X, DVec3::Z, wedge_tool).expect("along");
-    assert_eq!(along.kind, WorkKind::Cleave);
+    assert!(matches!(
+        along.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Split,
+            ..
+        }
+    ));
     let graze = DVec3::new(-0.2, 0.0, 0.98).normalize();
     let peel = contact_cut(&log, &mat, hit, graze, DVec3::Y, wedge_tool).expect("graze");
-    assert_eq!(peel.kind, WorkKind::Peel);
+    assert!(matches!(peel.cut, SolidCut::Peel { .. }));
     // Peel depth is this invented law's own bark thickness (12 mm, no
     // shipped species' value), from data alone (g3-peel-species).
     let SolidCut::Peel { depth, .. } = peel.cut else {
@@ -245,7 +251,13 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
         friction: densities.friction("steel_s235", "invented_wood").unwrap(),
     };
     let sawed = contact_cut(&log, &mat, hit, DVec3::NEG_X, DVec3::Y, sawing).expect("saw");
-    assert_eq!(sawed.kind, WorkKind::Saw);
+    assert!(matches!(
+        sawed.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::CutWood,
+            ..
+        }
+    ));
 
     // Applying the notch removes a sane, finite amount of the invented wood.
     let mut cut_log = log.clone();
@@ -342,7 +354,13 @@ fn invented_stone_chips_under_a_hard_striker_only() {
     };
     // Hard enough (above a quarter of the invented stone's 8.2 GPa): a chip plan.
     let plan = contact_cut(&lump, &mat, hit, DVec3::NEG_X, DVec3::Y, striker(12e9)).expect("chip");
-    assert_eq!(plan.kind, WorkKind::Chip);
+    assert!(matches!(
+        plan.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Flaked,
+            ..
+        }
+    ));
     let SolidCut::Plane {
         extent: Some(PlaneExtent {
             half_along: span, ..

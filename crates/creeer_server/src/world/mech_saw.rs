@@ -10,8 +10,8 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Item};
 use creeer_sim::mech_world::{CamStrike, MechKind, MechPart, MountHost, SawHit};
-use creeer_sim::solid::SolidBody;
 use creeer_sim::solid::work::{Contact, apply_contact};
+use creeer_sim::solid::{SolidBody, SolidCut};
 
 /// The head material of a saw blade's teeth and a trip hammer's face:
 /// heat-treated carbon tool steel (HRC 52–58), as the catalogue tool heads
@@ -44,7 +44,9 @@ impl ServerWorld {
     /// One powered contact on body `id`: raycast per `ray`, then
     /// `apply_contact` with `profile` at `energy_j` (J) and `impulse_n_s`
     /// (N·s), the head hardened steel on the workpiece's pair friction.
-    /// Removed mass becomes dust/grit per `dust`; a changed cut commits
+    /// Removed mass becomes dust/grit per `dust` — or its bark strip when
+    /// the applied cut is a peel, as on the hand path (GS-2: keyed on the
+    /// cut, any caller); a changed cut commits
     /// (severed pieces counted, as `commit_solid` reports). `None` when
     /// nothing was presented, the material refused the contact, or no pack
     /// law covers head or workpiece — the motion source's impulse/loading
@@ -162,7 +164,12 @@ impl ServerWorld {
         }
         let (mat, density) = (solid.material.clone(), solid.density);
         let removed_mass = outcome.removed_m3 * density;
-        if removed_mass > 1e-4 {
+        if removed_mass > 1e-4
+            && let SolidCut::Peel { radius, .. } = &outcome.cut
+        {
+            let hit_world = pos + turn * hit.point;
+            self.lay_bark_strips(&mat, removed_mass, hit_world, *radius, Some(density));
+        } else if removed_mass > 1e-4 {
             match dust {
                 Dust::HeapAt(at) => self.lay_sawdust(&mat, density, removed_mass, at),
                 Dust::Scatter => {
@@ -280,7 +287,7 @@ impl ServerWorld {
                     if let Some(i) = self.index(av)
                         && (self.world.bodies[i].structure.position[0] - centre_w).length() < 8.0
                     {
-                        self.note(av, format!("sawblade: cut into {count} pieces"));
+                        self.note(av, format!("{count} pieces lie apart"));
                     }
                 }
             }

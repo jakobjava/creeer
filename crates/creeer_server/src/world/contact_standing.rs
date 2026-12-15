@@ -5,7 +5,8 @@ use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::DVec3;
 use creeer_sim::reach;
-use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
+use creeer_sim::solid::SolidCut;
+use creeer_sim::solid::work::{Contact, apply_contact};
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
@@ -187,9 +188,9 @@ impl ServerWorld {
 
         // Spawn exact mass-conserving chips or bark strip from what was removed: per blow,
         // from the volume this blow actually took (the fall lays no summary chips any more).
-        if outcome.kind == WorkKind::Peel && outcome.removed_m3 > 0.0 {
+        if matches!(outcome.cut, SolidCut::Peel { .. }) && outcome.removed_m3 > 0.0 {
             self.lay_bark_strip(&species.wood, outcome.removed_m3 * grown.density, hit_world);
-            self.note(by, format!("peeled bark from {}", species.name));
+            self.note(by, "a strip of bark came off".into());
             return Some((hit_world, member));
         }
         if outcome.removed_m3 > 0.0 {

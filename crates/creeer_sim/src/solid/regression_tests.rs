@@ -97,7 +97,13 @@ fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
         axe,
     )
     .expect("cleave plan on an 80 mm offcut");
-    assert_eq!(plan.kind, WorkKind::Cleave);
+    assert!(matches!(
+        plan.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Split,
+            ..
+        }
+    ));
 
     let splinter = stem(0.002, 0.004, 10);
     let saw = Contact {
@@ -125,7 +131,13 @@ fn c2_small_solids_do_not_panic_the_saw_or_cleave_reach_clamps() {
         saw,
     )
     .expect("saw plan on a splinter");
-    assert_eq!(plan.kind, WorkKind::Saw);
+    assert!(matches!(
+        plan.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::CutWood,
+            ..
+        }
+    ));
 }
 
 /// C3: a bore whose plug is below `MIN_CELL_VOL` (0.5 cm3 of dust) was

@@ -2,8 +2,10 @@
 //!
 //! One authoritative pipeline handles standing trees, felled logs, loose wood, carved solids,
 //! brittle rocks, and powered circular saws via [`creeer_sim::solid::work::apply_contact`]:
-//! - Zero mode menus; action (notch, cleave, saw, peel, bore, chip) emerges from tool profile,
-//!   blade alignment, surface type, and material grain.
+//! - Zero mode menus; what the contact does emerges from tool profile, blade alignment,
+//!   surface type, and material grain, and the applied cut's geometry (its variant and the
+//!   surface it leaves) decides what removed matter is laid — bark, a flake or grit, or
+//!   bulk chips (GS-2: no outcome label is ever read).
 //! - Standing trees lazily promote their lower curved trunk (using `trees::spine::mesh_turn` —
 //!   zero straightening pop!) and fall naturally when the plastic stress block of what is left
 //!   is spent (`CrossSection::utilisation >= 1.0`, ADR-0047).
@@ -13,8 +15,8 @@ use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
-use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
-use creeer_sim::solid::{SolidBody, SolidHit};
+use creeer_sim::solid::work::{Contact, apply_contact};
+use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
 mod lay;
 
 impl ServerWorld {
@@ -71,8 +73,9 @@ impl ServerWorld {
 
     /// The one strike handler on any dynamic body, grained or grainless
     /// alike: the struck material's law decides what the contact does
-    /// (wood notch/cleave/saw/peel, stone chip, bore) through the one
-    /// sizing in `apply_contact`. `by` is the striker told of the outcome
+    /// through the one sizing in `apply_contact`, and what comes off is
+    /// laid by the applied cut's variant and surface below. `by` is the
+    /// striker told of the outcome
     /// (none for a machine blow, which tells nobody and takes no
     /// crowned/member pre-emptions). Returns the volume removed.
     pub(super) fn work_body(
@@ -205,27 +208,31 @@ impl ServerWorld {
             self.wear_head(entity, outcome.wear_m3);
         }
 
-        // What came off, conserved whole: peeled bark, a stone flake or
-        // grit, or wood chips/sawdust.
+        // What came off, conserved whole, keyed on the applied cut and
+        // the surface it leaves (GS-2, never an outcome label): a peel
+        // cut lays its bark strip, a plane cut leaving a flaked face
+        // lays a flake solid or grit, anything else lays bulk chips.
         let hit_world = pos + turn * hit.point;
         let mut chip_note: Option<String> = None;
-        if outcome.kind == WorkKind::Peel {
-            let patch_radius = match &outcome.cut {
-                creeer_sim::solid::SolidCut::Peel { radius, .. } => *radius,
-                _ => 0.0,
-            };
+        if let SolidCut::Peel { radius, .. } = &outcome.cut {
             self.lay_bark_strips(
                 &material_name,
                 removed_mass,
                 hit_world,
-                patch_radius,
+                *radius,
                 Some(density),
             );
-        } else if outcome.kind == WorkKind::Chip {
+        } else if matches!(
+            outcome.cut,
+            SolidCut::Plane {
+                surface: FaceSurface::Flaked,
+                ..
+            }
+        ) {
             // The removed mass whole, at the hit in the (edge, across,
             // normal) frame: a flake solid of exactly the removed volume
             // where the stone's grains hold its margin, else grit.
-            use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody};
+            use creeer_sim::solid::{SolidBase, SolidBody};
             let n_w = (turn * hit.normal).normalize_or(DVec3::Z);
             let e0 = turn * edge_local;
             let e_w = (e0 - n_w * e0.dot(n_w)).normalize_or(n_w.any_orthonormal_vector());
@@ -290,10 +297,7 @@ impl ServerWorld {
                     800.0,
                     0.12,
                 );
-                format!(
-                    "it crumbled: {:.0} g of grit came off",
-                    removed_mass * 1000.0
-                )
+                "it crumbled to grit".to_owned()
             }));
         } else if removed_mass > 0.0 {
             // Any removal lays its matter whole, however small: the solid
@@ -315,16 +319,31 @@ impl ServerWorld {
         // A stone chip's own note (a flake/grit laid above) takes precedence.
         let told = outcome.chips.is_empty().then_some(cut_msg);
         let count = self.commit_solid(piece_id, solid, told);
-        let msg = chip_note.unwrap_or_else(|| match (outcome.kind, count) {
-            (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
-            (WorkKind::Cleave, _) => "split deepening along grain".into(),
-            (WorkKind::Saw, n) if n >= 2 => format!("sawn through into {n} pieces"),
-            (WorkKind::Saw, _) => "saw kerf deepened".into(),
-            (WorkKind::Peel, _) => "peeled bark".into(),
-            (WorkKind::Notch, n) if n >= 2 => format!("cut through into {n} pieces"),
-            (WorkKind::Notch, _) => "notch carved".into(),
-            (WorkKind::Bore, _) => "hole bored".into(),
-            (WorkKind::Chip, _) => "chipped".into(),
+        // The note tells what is seen — the pieces lying apart, the
+        // groove/split/kerf/hole there, the strip that came off — from
+        // the applied cut's variant and surface and the piece count,
+        // never an activity name (LAWS 7/8, GS-2).
+        let msg = chip_note.unwrap_or_else(|| match (&outcome.cut, count) {
+            (SolidCut::Peel { .. }, _) => "a bark strip came off".into(),
+            (_, n) if n >= 2 => format!("{n} pieces lie apart"),
+            (SolidCut::Wedge { .. }, _) => "the groove deepens".into(),
+            (
+                SolidCut::Plane {
+                    surface: FaceSurface::Split,
+                    ..
+                },
+                _,
+            ) => "a split runs along the grain".into(),
+            (
+                SolidCut::Plane {
+                    surface: FaceSurface::Flaked,
+                    ..
+                },
+                _,
+            ) => "a flake came off".into(),
+            (SolidCut::Plane { .. }, _) => "the kerf deepens".into(),
+            (SolidCut::Bore { .. }, _) => "a hole runs into it".into(),
+            (SolidCut::Sever { .. }, _) => "the pieces lie apart".into(),
         });
         if let Some(by) = by {
             self.note(by, msg);

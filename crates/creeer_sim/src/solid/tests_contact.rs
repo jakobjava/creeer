@@ -71,15 +71,21 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
-    // 1. Edge perpendicular to grain (+Y vs +Z) -> Notch!
+    // 1. Edge perpendicular to grain (+Y vs +Z) -> a wedge groove!
     let p_notch = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, axe).expect("notch");
-    assert_eq!(p_notch.kind, WorkKind::Notch);
+    assert!(matches!(p_notch.cut, SolidCut::Wedge { .. }));
 
-    // 2. Edge aligned with grain (+Z vs +Z) -> Cleave (stone-age plank splitting)!
+    // 2. Edge aligned with grain (+Z vs +Z) -> a split plane along the grain!
     let p_cleave = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
-    assert_eq!(p_cleave.kind, WorkKind::Cleave);
+    assert!(matches!(
+        p_cleave.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Split,
+            ..
+        }
+    ));
 
-    // 3. Grazing aim along bark surface -> Peel!
+    // 3. Grazing aim along bark surface -> a peel cut!
     let p_peel = contact_cut(
         &log,
         &wood,
@@ -89,9 +95,9 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         axe,
     )
     .expect("peel");
-    assert_eq!(p_peel.kind, WorkKind::Peel);
+    assert!(matches!(p_peel.cut, SolidCut::Peel { .. }));
 
-    // 4. Bow saw (Toothed) -> Saw!
+    // 4. Bow saw (Toothed) -> a kerf plane!
     let data = creeer_data::Data::base();
     let tools = crate::tools::Recipe::all(&data).expect("tools");
     let bow_saw = tools.iter().find(|t| t.name == "bow_saw").expect("bow_saw");
@@ -112,7 +118,13 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
             .expect("steel pair"),
     };
     let p_saw = contact_cut(&log, &wood, hit_side, DVec3::NEG_X, DVec3::Y, saw_tool).expect("saw");
-    assert_eq!(p_saw.kind, WorkKind::Saw);
+    assert!(matches!(
+        p_saw.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::CutWood,
+            ..
+        }
+    ));
     // And bow_saw converts to a real Item whose head has a Toothed ContactProfile!
     let saw_item = bow_saw.item(&densities).expect("saw item");
     assert!(matches!(

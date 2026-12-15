@@ -125,7 +125,13 @@ fn m1_cleave_run_is_bounded_by_the_energy_budget() {
             .expect("steel pair"),
     };
     let plan = contact_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Z, axe).expect("cleave");
-    assert_eq!(plan.kind, WorkKind::Cleave);
+    assert!(matches!(
+        plan.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Split,
+            ..
+        }
+    ));
     let res = log.apply(plan.cut);
     assert!(res.changed);
     // Infinite-plane kerf over the whole log: 0.0012 * 1.2 * 0.24 ~ 3.5e-4.
@@ -167,7 +173,13 @@ fn m1_saw_kerf_is_bounded_by_the_blade_patch() {
             .expect("steel pair"),
     };
     let plan = contact_cut(&log, &wood, hit, DVec3::NEG_X, DVec3::Z, saw).expect("saw");
-    assert_eq!(plan.kind, WorkKind::Saw);
+    assert!(matches!(
+        plan.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::CutWood,
+            ..
+        }
+    ));
     let res = log.apply(plan.cut);
     assert!(res.changed);
     // Infinite axial plane: 0.0022 * 1.2 * 0.24 ~ 6.3e-4 m3. The blade

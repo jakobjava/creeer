@@ -112,7 +112,7 @@ fn tangential() -> DVec3 {
 fn peel_depth(plan: &WorkOutcome) -> f64 {
     match plan.cut {
         SolidCut::Peel { depth, .. } => depth,
-        _ => panic!("expected a peel cut, got kind {:?}", plan.kind),
+        _ => panic!("expected a peel cut, got {:?}", plan.cut),
     }
 }
 
@@ -152,7 +152,7 @@ fn a_tangential_pat_pays_only_the_separation_it_can_afford() {
         wide_wedge("oak_green", 0.01),
     )
     .expect("a pat peels a little");
-    assert_eq!(pat.kind, WorkKind::Peel);
+    assert!(matches!(pat.cut, SolidCut::Peel { .. }));
     let cos = tangential().dot(hit.normal);
     let expect = 0.020
         * (0.01 * (1.0 - cos * cos) / (12.0 * std::f64::consts::PI * 0.28 * 0.28)).clamp(0.0, 1.0);
@@ -231,7 +231,10 @@ fn a_directionless_blunt_contact_on_bark_removes_nothing() {
         DVec3::Y,
         steel("oak_green", 50.0),
     ) {
-        assert_ne!(out.kind, WorkKind::Peel, "zero-aim wedge must not peel");
+        assert!(
+            !matches!(out.cut, SolidCut::Peel { .. }),
+            "zero-aim wedge must not peel"
+        );
     }
 }
 
@@ -256,7 +259,7 @@ fn peel_inset_tracks_law_thickness_at_fixed_patch() {
             spud("spruce_green", 50.0),
         )
         .expect("peel");
-        assert_eq!(plan.kind, WorkKind::Peel);
+        assert!(matches!(plan.cut, SolidCut::Peel { .. }));
         let mut grown = log.clone();
         grown.apply(plan.cut);
         let now = grown

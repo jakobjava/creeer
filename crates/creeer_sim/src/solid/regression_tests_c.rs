@@ -81,7 +81,13 @@ fn m1_end_grain_cleave_patch_stays_at_the_strike_point() {
         axe,
     )
     .expect("end-grain cleave");
-    assert_eq!(plan.kind, WorkKind::Cleave);
+    assert!(matches!(
+        plan.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Split,
+            ..
+        }
+    ));
     let SolidCut::Plane {
         extent: Some(ext), ..
     } = &plan.cut
