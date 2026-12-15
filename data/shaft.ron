@@ -1,0 +1,22 @@
+// Bloomery shaft parameters (G3.2 S4, ADR-0056 addendum): the
+// plug-flow descent rate of the solid charge through the shaft
+// nodes, and the as-drawn bloom's porosity (carried as a bulk-
+// density deficit on the bloom bulk).
+//
+// Descent rate: solids descend as the base consumes them. A run
+// making 10-30 kg of bloom over 6-12 h (research 1.4.2) charges
+// 5.4-8.4 kg of ore+charcoal per kg of bloom (3.4 kg ore at 60 %
+// Fe2O3 and 70 % recovery, 2-5 kg charcoal), i.e. a throughput of
+// roughly 4.5-14 kg/h for the smallest recorded runs. Placed at
+// 4.5 kg/h at that band's low end (flagged bench estimate); the S4 rig
+// states its duration against it (ADR-0056 S4 addendum).
+//
+// Bloom porosity 0.30: as-drawn blooms are sponges of 20-40 %
+// porosity (research 1.4.4); the mid-band value, stated there.
+[
+    (
+        descent_rate: "4.5 kg/h",
+        bloom_porosity: 0.30,
+        slag_row: "slag_fayalite",
+    ),
+]

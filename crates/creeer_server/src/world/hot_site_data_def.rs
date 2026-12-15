@@ -176,9 +176,7 @@ impl RowDef {
                     ));
                 }
                 if products.is_empty() {
-                    return Err(format!(
-                        "hearth {species}: formation names no products"
-                    ));
+                    return Err(format!("hearth {species}: formation names no products"));
                 }
                 for (_, nu) in &products {
                     check("product stoichiometry", *nu, false)?;

@@ -328,4 +328,3 @@ fn stratified_hearth_stays_finite_over_a_long_burn() {
          drift past the shipped 600 s window is a recorded limit, ADR-0056 S4)"
     );
 }
-

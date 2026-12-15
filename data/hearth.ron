@@ -94,23 +94,30 @@
     // CO from the species Gibbs energies — pack-benched — while the
     // stratified parcel's layers carry at most ~28 % CO; the overall
     // driving stays positive at every shaft temperature). Density
-    // restates the `hematite` mineral row (5260 kg/m3). Film and
-    // diffusivity share the header bands. Surface: apparent
-    // activation 90 kJ/mol inside the hematite-CO reduction band
-    // reported for the overall conversion (oxide-reduction kinetics
-    // compendia ranges ~60-120 kJ/mol by step and grain); a = 1e3 m/s
-    // puts k at ~0.12 m/s at 1200 K. carbon_per_mol 1.5: the shaft
-    // CO cycle net (Fe2O3 + 3/2 C -> 2 Fe + 3/2 CO2 through the
-    // charge-carbon Boudouard regeneration, the S3 cycle book).
-    // metal_species "Fe(a)": the step's phase selection takes the
-    // liquid variant above the solid's range (the S3 Cu/Sn rule).
+    // restates the `hematite` mineral row (5260 kg/m3).
+    // Film 0.15 m/s: the Wakao-Kaguei packed-bed correlation the
+    // hearth booking uses, at a shaft superficial velocity of
+    // ~0.2 m/s and 1200 K (Sh ~ 7 on a 10 mm grain) — the shaft's
+    // forced draught, not the crucible's stagnant limit.
+    // Diffusivity 1e-4 m2/s: the hematite->magnetite product layer
+    // cracks and pores on the phase change (packed-bed hematite
+    // pellets measure effective diffusivities up to ~1e-4 m2/s;
+    // flagged estimate at that cracked-pellet end).
+    // Surface: apparent activation 90 kJ/mol inside the hematite-CO
+    // band (~60-120 kJ/mol by step and grain); a = 1e4 m/s puts the
+    // surface velocity above the film velocity across 900-1200 C
+    // (compendia report hematite-CO as film/layer-controlled there;
+    // flagged estimate). carbon_per_mol 1.5: the shaft CO cycle net
+    // (Fe2O3 + 3/2 C -> 2 Fe + 3/2 CO2, the S3 cycle book).
+    // metal_species "Fe(a)": phase selection takes the liquid
+    // variant above the solid's range (the S3 Cu/Sn rule).
     (
         species: "Fe2O3(cr)",
         kind: "reduction",
         density: "5260 kg/m^3",
-        film: "0.05 m/s",
-        diffusivity: "2e-5 m^2/s",
-        surface_a: 1.0e3,
+        film: "0.15 m/s",
+        diffusivity: "1e-4 m^2/s",
+        surface_a: 1.0e4,
         activation: "90 kJ/mol",
         metal: "iron_bloom",
         metal_species: "Fe(a)",

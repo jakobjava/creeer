@@ -290,7 +290,11 @@ fn pack_table_rows_validate_against_species_metals_and_minerals() {
     let table = reduction_table(&d);
     // S4 (bloomery) added the hematite overall reduction row and the
     // fayalite formation row to the shipped table (ADR-0056 S4).
-    assert_eq!(table.len(), 5, "calcination + CuO + SnO2 + Fe2O3 + formation rows");
+    assert_eq!(
+        table.len(),
+        5,
+        "calcination + CuO + SnO2 + Fe2O3 + formation rows"
+    );
     table.validate(d.materials()).expect("rows validate");
     let rocks = creeer_terrain::geology::rocks::RockTable::from_data(&creeer_data::Data::base())
         .expect("geology loads");

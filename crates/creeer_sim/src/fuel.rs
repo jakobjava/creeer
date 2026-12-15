@@ -378,7 +378,6 @@ impl FuelLump {
             surface: oxidation_surface(reaction, temp_k),
         }
     }
-
 }
 
 mod step;
