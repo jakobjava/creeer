@@ -13,7 +13,6 @@ use creeer_sim::hearth::oxygen_moles;
 use creeer_sim::items::Bulk;
 use std::time::Instant;
 
-
 /// Iron in (kg) for the standard charge (6 kg Fe2O3).
 pub(super) fn fe_in_kg() -> f64 {
     let frac = species_table()
@@ -40,8 +39,7 @@ fn fayalite_frac(z: u8) -> f64 {
 pub(super) fn fe_residual(site: &ShaftSite) -> f64 {
     let written = site.written_bulks();
     let bloom_metal: f64 = written.iter().map(|b| kg(b, "iron_bloom")).sum();
-    let slag_fe = (kg(site.slag_bulk(), "slag_fayalite")
-        + kg(site.bloom_bulk(), "slag_fayalite"))
+    let slag_fe = (kg(site.slag_bulk(), "slag_fayalite") + kg(site.bloom_bulk(), "slag_fayalite"))
         * fayalite_frac(26);
     let all: Vec<&Bulk> = written.iter().collect();
     let species_fe = species_element_kg(&all, 26);
@@ -58,16 +56,9 @@ pub(super) fn c_residual(site: &ShaftSite, c_in_kg: f64, exhaust_carbon_kg: f64)
         .hearth
         .lumps
         .iter()
-        .map(|h| {
-            h.lump.char_kg()
-                + h.lump.virgin_kg() * site.hearth.reaction.elements.carbon
-        })
+        .map(|h| h.lump.char_kg() + h.lump.virgin_kg() * site.hearth.reaction.elements.carbon)
         .sum();
-    let node_c: f64 = site
-        .written_bulks()
-        .iter()
-        .map(|b| kg(b, "C(gr)"))
-        .sum();
+    let node_c: f64 = site.written_bulks().iter().map(|b| kg(b, "C(gr)")).sum();
     let layer_c: f64 = site
         .hearth
         .layers
@@ -92,11 +83,8 @@ pub(super) fn o_residual(
     let written = site.written_bulks();
     let all: Vec<&Bulk> = written.iter().collect();
     let species_o = species_element_kg(&all, 8);
-    let slag_o: f64 = written
-        .iter()
-        .map(|b| kg(b, "slag_fayalite"))
-        .sum::<f64>()
-        * fayalite_frac(8);
+    let slag_o: f64 =
+        written.iter().map(|b| kg(b, "slag_fayalite")).sum::<f64>() * fayalite_frac(8);
     let bed_o: f64 = site
         .hearth
         .lumps

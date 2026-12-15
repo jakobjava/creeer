@@ -28,7 +28,8 @@ use creeer_sim::solid::{FaceSurface, SolidBody, shapes};
 /// The placed stack settled: slab solid, shaft piece and bed bulk
 /// as bodies+items, 120 settling ticks run. Returns the world and
 /// (piece, solid, bed, staged bed volume).
-pub(super) fn staged_shaft_world() -> (super::super::ServerWorld, EntityId, EntityId, EntityId, f64) {
+pub(super) fn staged_shaft_world() -> (super::super::ServerWorld, EntityId, EntityId, EntityId, f64)
+{
     let d = densities();
     let charcoal = d.material("charcoal_wood").expect("charcoal row");
     let mut w = world();
@@ -160,9 +161,8 @@ pub(super) fn swap_rig_site(
         surface_area_m2: 0.125,
         thickness_m: 0.1,
     };
-    let (site, snapshot) =
-        build_shaft_site(&disc, &d, &table, Some(&reduction), &shaft_params())
-            .expect("rig-scale shaft builds");
+    let (site, snapshot) = build_shaft_site(&disc, &d, &table, Some(&reduction), &shaft_params())
+        .expect("rig-scale shaft builds");
     let rig_bed_mass = site.bed_mass_kg();
     let entry = &mut w.hot.shaft_entries[0];
     entry.site = site;

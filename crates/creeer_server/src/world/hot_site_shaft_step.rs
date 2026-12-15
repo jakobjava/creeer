@@ -5,7 +5,6 @@
 use super::hot_site_shaft::ShaftSite;
 use super::hot_site_shaft_reduce::kg_of;
 use creeer_materials::MaterialTable;
-use creeer_materials::elements::atomic_weight;
 use creeer_math::det;
 use creeer_sim::fuel::FuelLump;
 use creeer_sim::hearth::{HearthLump, HearthOutput};
@@ -41,7 +40,7 @@ impl ShaftSite {
     /// the layer's mean lump temperature, positive exchange capped
     /// at the parcel's booked radiation (intercepted share, bed
     /// lumps not charged twice), negative refunded to the lumps.
-    pub(super) fn exchange_nodes(&mut self, dt: f64, radiation_cap_j: f64, air_mol_s: f64) -> f64 {
+    pub(super) fn exchange_nodes(&mut self, dt: f64, radiation_cap_j: f64) -> f64 {
         let n = self.nodes.len();
         let mut q: Vec<f64> = Vec::with_capacity(n);
         for i in 0..n {
@@ -76,50 +75,40 @@ impl ShaftSite {
                 self.nodes[i].temperature += qi / (mass * cp);
             }
         }
-        // Convection: the through gas stream heats each node toward
-        // its layer gas temperature at the stream capacity rate
-        // (packed-bed effectiveness form, stated): fraction
-        // 1-exp(-mdot*cp*dt/(M*cp_node)) of the gas-node difference,
-        // debited from the layer parcel's sensible enthalpy (the
-        // hearth's bath transfer reheats the parcel next step).
-        // Capped at a quarter of the parcel's sensible above the
-        // node temperature per step (explicit-split stability).
-        for i in 0..n {
-            let layer = self.layer_of_node(i);
-            let (mass, cp_node) = (self.nodes[i].mass, self.nodes[i].specific_heat);
-            if mass * cp_node < 1.0 || air_mol_s <= 0.0 {
+        // Node-to-node face radiation: adjacent inventories
+        // exchange radiation across their shared bore face
+        // (linearised radiative coefficient, exact two-body
+        // exponential approach — energy conserved between the
+        // pair, parcel and bed untouched). This replaces the
+        // round-0 gas-stream convection: debiting that stream
+        // from the layer lumps quenched CO generation (measured:
+        // bloom 57.8% -> 6.6%), and editing parcel temperatures
+        // drove the parcel solver off its element books
+        // (measured round 1: C -0.22 kg / O +0.30 kg over the rig,
+        // reproduced in the pure hearth by edits alone).
+        for i in 0..n.saturating_sub(1) {
+            let (mass_lo, cp_lo) = (self.nodes[i + 1].mass, self.nodes[i + 1].specific_heat);
+            let (mass_up, cp_up) = (self.nodes[i].mass, self.nodes[i].specific_heat);
+            let (mcp_lo, mcp_up) = (mass_lo * cp_lo, mass_up * cp_up);
+            if mcp_lo < 1.0 || mcp_up < 1.0 {
                 continue;
             }
-            let Some(l) = self.hearth.layers.get(layer) else {
-                continue;
-            };
-            let gas_moles = l.gas_moles(&self.hearth.sys);
-            if gas_moles <= 0.0 {
-                continue;
-            }
-            let cp_total = self.hearth.sys.heat_capacity(&l.moles, l.temperature_k);
-            if !(cp_total > 0.0 && cp_total.is_finite()) {
-                continue;
-            }
-            let cp_mol = cp_total / gas_moles;
-            let t_gas = l.temperature_k;
-            let d_t = t_gas - self.nodes[i].temperature;
+            let t_lo = self.nodes[i + 1].temperature;
+            let t_up = self.nodes[i].temperature;
+            let d_t = t_lo - t_up;
             if d_t == 0.0 {
                 continue;
             }
-            let stream_j_per_k = air_mol_s * cp_mol * dt;
-            let mcp = mass * cp_node;
-            let frac = 1.0 - det::exp(-stream_j_per_k / mcp);
-            let mut q_conv = mcp * d_t * frac;
-            let parcel_cap = 0.25 * cp_total * d_t.abs();
-            if q_conv.abs() > parcel_cap {
-                q_conv = parcel_cap.copysign(q_conv);
-            }
-            self.nodes[i].temperature += q_conv / mcp;
-            if let Some(l2) = self.hearth.layers.get_mut(layer) {
-                l2.temperature_k = (l2.temperature_k - q_conv / cp_total).max(200.0);
-            }
-            total += q_conv;
+            let g_w_per_k = self.emissivity
+                * STEFAN_BOLTZMANN
+                * self.cross_section_m2
+                * (det::pow(t_lo, 2.0) + det::pow(t_up, 2.0))
+                * (t_lo + t_up);
+            let frac = 1.0 - det::exp(-g_w_per_k * dt * (1.0 / mcp_up + 1.0 / mcp_lo));
+            let q_pair = d_t * (mcp_up * mcp_lo / (mcp_up + mcp_lo)) * frac;
+            self.nodes[i].temperature += q_pair / mcp_up;
+            self.nodes[i + 1].temperature -= q_pair / mcp_lo;
+            total += 0.0; // internal exchange: not booked as external heat
         }
         total
     }
@@ -146,8 +135,11 @@ impl ShaftSite {
     /// constituent, lump by whole lump (the buffer remainder stays
     /// booked in the node). Fresh lumps seat in the inlet layer.
     pub(super) fn feed_bed(&mut self, out: &HearthOutput, bottom_temp_k: f64) {
-        let m_c = atomic_weight(6) * 1e-3;
-        self.feed_buffer_kg += (out.oxidised_carbon_mol + out.gasified_carbon_mol) * m_c;
+        // Donor kg needed per mole of bed carbon burnt, from the
+        // donor species' own stoichiometry (derived at attach, R4).
+        let per_mol_donor_kg = self.feed_carbon_kgmol / self.feed_carbon_frac;
+        self.feed_buffer_kg +=
+            (out.oxidised_carbon_mol + out.gasified_carbon_mol) * per_mol_donor_kg;
         let Some(feed_name) = self.feed_constituent.clone() else {
             self.feed_buffer_kg = 0.0;
             return;
@@ -301,7 +293,9 @@ impl ShaftSite {
 
     /// Slag pool phase from its row's melting interval at its
     /// temperature (liquid share linear in temperature, as the
-    /// charge rebuild reads metal rows).
+    /// charge rebuild reads metal rows). The row's interval is
+    /// validated at params load (R5); the `None` arms below are
+    /// unreachable defensive reads, never silent defaults.
     pub(super) fn refresh_slag_phase(&mut self, table: &MaterialTable) {
         if self.slag.mass <= 0.0 {
             self.slag.phase_fraction_solid = 1.0;

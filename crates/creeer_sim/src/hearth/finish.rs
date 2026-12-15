@@ -244,6 +244,8 @@ impl Hearth {
             gasified_carbon_mol: totals.gasified_carbon_mol,
             steam_mol: totals.steam_mol,
             volatile_mol: totals.volatile_mol,
+            volatile_elements_kg: totals.volatile_elements_kg,
+            ash_retired_kg: totals.ash_retired_kg,
             volatile_burn_mol_s: totals.volatile_mol / dt,
             smoke_proxy_mol_s: (totals.exh[..self.sys.gases].iter().sum::<f64>() + unburned) / dt,
             radiation_j: totals.radiation_j,

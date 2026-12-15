@@ -1,23 +1,12 @@
-//! The hearth step (research 5.3, generalised in step 3b): ports
-//! cascade, fuel lumps against their own layer's gas, booking
-//! without double counting — per layer along the gas path. As an
-//! inherent impl split out for the 400-line limit (the fuel/step
-//! pattern); the Boudouard exchange, parcel equilibrium and output
-//! finish live in `finish.rs`. Order is operator-split and stated:
-//! (1) air parcel in at ambient, equal moles displaced layer to
-//! layer at each layer's start-of-step state, exhaust out of the
-//! last layer (open volume at ambient pressure, graphite carried
-//! between layers but never exhausted, as shipped); (2) every fuel
-//! lump stepped against its own layer's post-port gas (one shared
-//! environment per layer this step — a Jacobi split within the
-//! layer, deterministic in lump order), booked into that layer —
-//! steam to H2O moles, the volatile proxy split to its species,
-//! oxidised carbon to CO2 moles with the consumed O2 debited —
-//! parcels entering at the lump's end-of-step temperature, the
-//! bath transfer deducted from the layer; oxidation heat itself
-//! stays in the solid and is never booked twice; (3) per layer in
-//! `finish`: Boudouard exchange, parcel reaction, wall loss. One
-//! layer (the shipped default) runs this exact arithmetic.
+//! The hearth step (research 5.3, generalised in step 3b), per layer
+//! along the gas path, operator-split and stated: (1) air parcel in at
+//! ambient, inlet moles displaced layer to layer at each layer's
+//! start-of-step state (graphite carried between layers, never
+//! exhausted); (2) fuel lumps stepped against their layer's post-port
+//! gas (shared environment per layer, Jacobi), booked into it — parcels
+//! at lump end temperature, bath transfer deducted, oxidation heat
+//! stays in the solid; (3) in `finish`: Boudouard exchange, parcel
+//! equilibrium and wall loss per layer. One layer runs this arithmetic.
 
 use super::booking::{film_coeff_m_s, volatile_parcel};
 use super::strata::layer_of_fraction;
@@ -79,6 +68,8 @@ pub(super) struct Totals {
     pub(super) gasified_carbon_mol: f64,
     pub(super) steam_mol: f64,
     pub(super) volatile_mol: f64,
+    pub(super) volatile_elements_kg: f64,
+    pub(super) ash_retired_kg: f64,
 }
 
 impl Hearth {
@@ -158,6 +149,8 @@ impl Hearth {
             gasified_carbon_mol: 0.0,
             steam_mol: 0.0,
             volatile_mol: 0.0,
+            volatile_elements_kg: 0.0,
+            ash_retired_kg: 0.0,
             volatile_burn_mol_s: 0.0,
             smoke_proxy_mol_s: 0.0,
             radiation_j: 0.0,
@@ -183,26 +176,32 @@ impl Hearth {
     /// Retires spent lumps (virgin/char/water all spent): their sensible
     /// heat transfers into their layer's gas feed this step, so no
     /// zero-mass lump keeps a temperature in the bed mean (long-burn
-    /// fix, ADR-0056 S4 addendum). Carbon is zero here by construction.
-    fn retire_dead_lumps(&mut self) -> Vec<f64> {
+    /// fix, ADR-0056 S4 addendum), and their ash mass lands in the
+    /// hearth ash sink (`ash_kg`) — never silently dropped (Law 3,
+    /// round-1 blocker fix). Carbon is zero here by construction.
+    /// Returns (per-layer heat, ash retired this step in kg).
+    fn retire_dead_lumps(&mut self) -> (Vec<f64>, f64) {
         self.reconcile_parallel_vecs();
         let mut dead_h = vec![0.0; self.layers.len()];
+        let mut ash_retired = 0.0f64;
         let mut i = 0;
         while i < self.lumps.len() {
             let lump = &self.lumps[i].lump;
             if lump.virgin_kg() <= 0.0 && lump.char_kg() <= 0.0 && lump.water_kg() <= 0.0 {
                 dead_h[self.lump_layer(i)] += lump.sensible_joules();
+                ash_retired += lump.ash_kg();
                 self.lumps.remove(i);
                 self.lump_fractions.remove(i);
             } else {
                 i += 1;
             }
         }
-        dead_h
+        self.ash_kg += ash_retired;
+        (dead_h, ash_retired)
     }
 
     fn front(&mut self, dt: f64, air_flow_m3_s: f64) -> (Vec<Front>, Totals) {
-        let dead_h = self.retire_dead_lumps();
+        let (dead_h, ash_retired) = self.retire_dead_lumps();
         let (i_o2, i_n2, i_co, i_co2, i_h2o, i_h2, i_ch4) = self.indices();
         let cfg = self.cfg;
         let sys = &self.sys;
@@ -275,6 +274,8 @@ impl Hearth {
             gasified_carbon_mol: 0.0,
             steam_mol: 0.0,
             volatile_mol: 0.0,
+            volatile_elements_kg: 0.0,
+            ash_retired_kg: ash_retired,
         };
 
         // 2+3. Fuel lumps against their own layer, booking into it.
@@ -384,6 +385,7 @@ impl Hearth {
                 totals.oxidised_carbon_mol += n_c;
                 totals.steam_mol += n_steam;
                 totals.volatile_mol += v_mol;
+                totals.volatile_elements_kg += e.carbon + e.hydrogen + e.oxygen + e.nitrogen;
             }
         }
         (fronts, totals)

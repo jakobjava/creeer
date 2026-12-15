@@ -65,7 +65,9 @@ fn shaft_feeding_derives_donor_carbon_from_the_species_row() {
     let text = format!("[{}]", row_text("Cu2O(cr)", "CH4", 0.0));
     let invented = ReductionTable::parse(&text).expect("invented table parses");
     let d = densities();
-    invented.validate(d.materials()).expect("invented row validates");
+    invented
+        .validate(d.materials())
+        .expect("invented row validates");
     let frac = species_table()
         .get("CH4")
         .expect("methane species")
@@ -100,11 +102,7 @@ fn shaft_feeding_derives_donor_carbon_from_the_species_row() {
         let out = site.step(DT, &table);
         carbon_burnt_kg += (out.oxidised_carbon_mol + out.gasified_carbon_mol) * m_c;
     }
-    let donor_last: f64 = site
-        .written_bulks()
-        .iter()
-        .map(|b| kg(b, "CH4"))
-        .sum();
+    let donor_last: f64 = site.written_bulks().iter().map(|b| kg(b, "CH4")).sum();
     let donor_fed_kg = donor_in - donor_last;
     println!(
         "donor derivation: carbon burnt {carbon_burnt_kg:.4} kg, donor fed \

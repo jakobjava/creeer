@@ -81,6 +81,42 @@ impl ShaftParams {
     ///
     /// # Errors
     /// As [`Self::parse`], or if no pack states the table.
+    /// Validates against the material rows (R5): the slag row the
+    /// pool phase reads must exist and carry a melting interval —
+    /// a row without one refuses loud here instead of the pool
+    /// silently reading solid forever.
+    ///
+    /// # Errors
+    /// If the slag row is missing or has no melting interval.
+    pub(super) fn validate(
+        &self,
+        materials: &creeer_materials::MaterialTable,
+    ) -> Result<(), String> {
+        let row = materials
+            .get(&self.slag_row)
+            .ok_or_else(|| format!("shaft: slag_row {:?} names no material row", self.slag_row))?;
+        if row.melting.is_none() {
+            return Err(format!(
+                "shaft: slag_row {:?} carries no melting interval;                  the slag pool phase would silently default to solid",
+                self.slag_row
+            ));
+        }
+        Ok(())
+    }
+
+    /// As [`Self::from_data`], validated against the material rows.
+    ///
+    /// # Errors
+    /// As [`Self::from_data`] or [`Self::validate`].
+    pub(super) fn from_data_with_materials(
+        data: &Data,
+        materials: &creeer_materials::MaterialTable,
+    ) -> Result<Self, String> {
+        let params = Self::from_data(data)?;
+        params.validate(materials)?;
+        Ok(params)
+    }
+
     pub(super) fn from_data(data: &Data) -> Result<Self, String> {
         let mut found: Option<Self> = None;
         for step in &data.table("shaft", "shaft.ron").steps {

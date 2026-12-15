@@ -42,10 +42,13 @@ impl HotSites {
     /// Attempts the shaft parameters once and caches the outcome
     /// (the S4 twin of `attempt_reduction`): `shaft_params` becomes
     /// `Some(params)` or `Some(None)`. Called at world construction.
-    pub(super) fn attempt_shaft(&mut self, data: &Data) {
+    pub(super) fn attempt_shaft(&mut self, data: &Data, materials: Option<&MaterialTable>) {
         #[cfg(test)]
         self.shaft_builds.set(self.shaft_builds.get() + 1);
-        self.shaft_params = Some(ShaftParams::from_data(data).ok());
+        self.shaft_params = Some(match materials {
+            Some(m) => ShaftParams::from_data_with_materials(data, m).ok(),
+            None => None,
+        });
     }
 }
 

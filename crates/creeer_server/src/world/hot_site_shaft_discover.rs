@@ -287,7 +287,13 @@ pub(super) fn build_shaft_site(
     let reduction = reduction?;
     let bed_row = densities.material(&d.bed_row)?;
     let reaction = bed_row.reaction.clone()?;
-    densities.material(&params.slag_row)?;
+    // R5: loud refusal (validated at params load; this is the
+    // belt-and-braces check at the build that consumes the row).
+    densities
+        .material(&params.slag_row)
+        .expect("slag row validated at params load")
+        .melting
+        .expect("slag row carries a melting interval (validated at params load)");
     let Form::Block { size } = d.piece.form else {
         return None;
     };

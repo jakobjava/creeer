@@ -1,18 +1,13 @@
-//! Bloomery shaft site (G3.2 S4, ADR-0056 addendum): a vertical
-//! stack of node inventories (index 0 = top) over one stratified
-//! hearth parcel, stepped at the hot-site 10 Hz. Solids descend by
-//! plug flow at the pack descent rate (whole-bulk pro-rata splits
-//! between node inventories, stated approximation); the bottom
-//! node's outflow routes by constituent — reduction metals to the
-//! bloom bulk (with entrained slag), formation solids to the slag
-//! pool, everything else to the furnace-bottom residue. The slag
-//! pool's phase reads its material row's melting interval at its
-//! own temperature; the bloom's porosity rides as a bulk-density
-//! deficit (pack value). Formation/reduction gas books per node
-//! live in `hot_site_shaft_reduce.rs`; discovery and write-back in
-//! `hot_site_shaft_discover.rs`. No zone is named anywhere: the
-//! four node inventories against four gas layers are the whole
-//! geometry (research 1.4.1 binding).
+//! Bloomery shaft site (G3.2 S4, ADR-0056 addendum): node
+//! inventories (index 0 = top) over one stratified hearth parcel
+//! at 10 Hz. Solids descend by plug flow at the pack rate; the
+//! bottom outflow routes by constituent (metals to the bloom
+//! bulk with entrained slag, formation solids to the slag pool,
+//! the rest to residue). Slag phase reads its row's melting
+//! interval; bloom porosity rides as a density deficit. Gas
+//! books per node live in `hot_site_shaft_reduce.rs`; discovery
+//! and write-back in `hot_site_shaft_discover.rs`. No zone is
+//! named anywhere (research 1.4.1 binding).
 
 use super::hot_site::SLEEP_K;
 use super::hot_site_data::{ReductionTable, Row};
@@ -31,10 +26,8 @@ pub struct ShaftBook {
     pub reduced_mol: f64,
     pub calcined_mol: f64,
     pub formed_mol: f64,
-    /// Charcoal carbon fed from the bottom node into bed lumps (kg).
-    pub fed_kg: f64,
-    /// `Particle::convert` calls in the last step (all nodes).
-    pub converts_last_step: usize,
+    pub fed_kg: f64,               // donor fed from bottom node into bed lumps (kg)
+    pub converts_last_step: usize, // Particle::convert calls last step
 }
 
 /// One shaft step's outcome (test-facing books).
@@ -42,27 +35,26 @@ pub struct ShaftBook {
 pub struct ShaftOutput {
     pub asleep: bool,
     pub bed_temperature_k: f64,
-    /// Radiation+convection exchange into all nodes (J, signed).
-    pub exchange_j: f64,
+    pub exchange_j: f64, // radiation+convection into all nodes (J, signed)
     pub reduced_mol: f64,
     pub formed_mol: f64,
-    /// Metallic bloom constituent now in the bloom bulk (kg).
-    pub bloom_metal_kg: f64,
-    /// Slag constituent now in the slag pool (kg).
-    pub slag_kg: f64,
+    pub exhaust_carbon_mol: f64,
+    pub exhaust_oxygen_mol: f64,
+    pub air_in_mol: f64,
+    pub oxidised_carbon_mol: f64,
+    pub gasified_carbon_mol: f64,
+    pub bloom_metal_kg: f64, // metallic bloom constituent now (kg)
+    pub slag_kg: f64,        // slag constituent now in the pool (kg)
 }
 
 /// Stated construction inputs beyond the hearth parcel and nodes.
 pub(super) struct ShaftSetup {
     pub(super) params: ShaftParams,
     pub(super) airflow_m3_s: f64,
-    /// Node exchange area (m2): the shaft bore cross-section.
-    pub(super) cross_section_m2: f64,
-    /// Bed material emissivity for the node exchange.
-    pub(super) emissivity: f64,
-    /// Bed material row (fresh feed lumps are born as this row).
-    pub(super) bed_material: Material,
-    /// Feed lump discretisation (the bed build's per-lump numbers).
+    pub(super) cross_section_m2: f64,  // shaft bore area (m2)
+    pub(super) emissivity: f64,        // bed row emissivity (node exchange)
+    pub(super) bed_material: Material, // feed lumps are born as this row
+    // Feed lump discretisation (the bed build's per-lump numbers).
     pub(super) lump_kg: f64,
     pub(super) lump_radius_m: f64,
     pub(super) lump_radiation_area_m2: f64,
@@ -81,8 +73,7 @@ pub(super) fn empty_bulk() -> Bulk {
     }
 }
 
-/// One bloomery shaft site: hearth parcel + node inventories +
-/// product accumulators. Nodes are index 0 = top.
+/// One shaft site: hearth parcel + node inventories (0 = top).
 #[derive(Debug)]
 pub struct ShaftSite {
     pub(super) hearth: Hearth,
@@ -102,6 +93,10 @@ pub struct ShaftSite {
     pub(super) lump_radiation_area_m2: f64,
     pub(super) feed_buffer_kg: f64,
     pub(super) feed_constituent: Option<String>,
+    // Donor carbon fraction + kg/mol donor carbon, derived at
+    // attach from the donor species row (R4; unnamed = pure C).
+    pub(super) feed_carbon_frac: f64,
+    pub(super) feed_carbon_kgmol: f64,
     pub(super) bloom_metals: Vec<String>,
     pub(super) formation_solids: Vec<String>,
 }
@@ -152,23 +147,47 @@ impl ShaftSite {
             lump_radiation_area_m2: setup.lump_radiation_area_m2,
             feed_buffer_kg: 0.0,
             feed_constituent: None,
+            feed_carbon_frac: 1.0,
+            feed_carbon_kgmol: creeer_materials::elements::atomic_weight(6) * 1e-3,
             bloom_metals: Vec::new(),
             formation_solids: Vec::new(),
         }
     }
 
-    /// Attaches the reduction pack table and derives the routing
-    /// sets (bloom metals, formation solids, feed constituent) from
-    /// its rows — data, never per-ore code.
+    /// Attaches the table; derives routing sets + the single feed
+    /// donor (R4 refusal before any mutation).
     pub fn with_reduction(mut self, table: ReductionTable) -> Self {
+        // Donor honesty (R4): one feed donor per pack, else refuse
+        // loud before mutation (never silently feed the first).
+        let mut donors: Vec<String> = Vec::new();
+        for row in table.rows() {
+            let donor = match row {
+                Row::Reduction { donor, .. } | Row::Formation { donor, .. } => donor,
+                Row::Calcination { .. } => continue,
+            };
+            if !donors.contains(donor) {
+                donors.push(donor.clone());
+            }
+        }
+        assert!(
+            donors.len() <= 1,
+            "shaft feeding supports one donor constituent per pack, found              {donors:?}: refusing to feed silently from the first donor"
+        );
+        if let Some(donor) = donors.first() {
+            let (frac, kgmol) = donor_carbon_stoich(&table, donor);
+            self.feed_constituent = Some(donor.clone());
+            self.feed_carbon_frac = frac;
+            self.feed_carbon_kgmol = kgmol;
+        } else {
+            self.feed_constituent = None;
+        }
         for row in table.rows() {
             match row {
-                Row::Reduction { metal, donor, .. } => {
+                Row::Reduction {
+                    metal, donor: _, ..
+                } => {
                     if !self.bloom_metals.contains(metal) {
                         self.bloom_metals.push(metal.clone());
-                    }
-                    if self.feed_constituent.is_none() {
-                        self.feed_constituent = Some(donor.clone());
                     }
                 }
                 Row::Formation { products, .. } => {
@@ -186,9 +205,8 @@ impl ShaftSite {
         self
     }
 
-    /// Restates the airflow (the bellows seam, mirror of
-    /// `HotSite::set_airflow_m3_s`: no production caller until an
-    /// air mover is discovered; rigs/tests drive it here).
+    /// Restates airflow (the bellows seam, mirror of
+    /// `HotSite::set_airflow_m3_s`; rigs/tests drive it here).
     #[allow(dead_code)]
     pub fn set_airflow_m3_s(&mut self, airflow_m3_s: f64) {
         assert!(
@@ -198,32 +216,27 @@ impl ShaftSite {
         self.airflow_m3_s = airflow_m3_s;
     }
 
-    /// Node inventories (top first).
-    #[allow(dead_code)] // test-facing, the S3 rig precedent
+    #[allow(dead_code)] // test-facing
     pub fn nodes(&self) -> &[Bulk] {
         &self.nodes
     }
 
-    /// The bloom accumulator bulk.
-    #[allow(dead_code)] // test-facing, the S3 rig precedent
+    #[allow(dead_code)] // test-facing
     pub fn bloom_bulk(&self) -> &Bulk {
         &self.bloom
     }
 
-    /// The slag pool bulk.
-    #[allow(dead_code)] // test-facing, the S3 rig precedent
+    #[allow(dead_code)] // test-facing
     pub fn slag_bulk(&self) -> &Bulk {
         &self.slag
     }
 
-    /// The furnace-bottom residue bulk.
-    #[allow(dead_code)] // test-facing, the S3 rig precedent
+    #[allow(dead_code)] // test-facing
     pub fn residue_bulk(&self) -> &Bulk {
         &self.residue
     }
 
-    /// The bulks as written back into the shaft piece: nodes top
-    /// first, then bloom, slag, residue (the stated convention).
+    /// Written-back bulks: nodes top-first, then bloom, slag, residue.
     pub fn written_bulks(&self) -> Vec<Bulk> {
         let mut out = self.nodes.clone();
         out.push(self.bloom.clone());
@@ -239,7 +252,13 @@ impl ShaftSite {
 
     /// Bed mass now (kg): the lumps' total.
     pub fn bed_mass_kg(&self) -> f64 {
-        self.hearth.lumps.iter().map(|h| h.lump.mass_kg()).sum()
+        // Lumps plus the hearth ash sink (retired ash stays in the bed pile).
+        self.hearth
+            .lumps
+            .iter()
+            .map(|h| h.lump.mass_kg())
+            .sum::<f64>()
+            + self.hearth.ash_kg
     }
 
     /// The cumulative books.
@@ -256,24 +275,32 @@ impl ShaftSite {
             .sum()
     }
 
-    fn output(&self, asleep: bool, exchange_j: f64, outcome: &ConvertOutcome) -> ShaftOutput {
+    fn output(
+        &self,
+        asleep: bool,
+        exchange_j: f64,
+        outcome: &ConvertOutcome,
+        books: Option<&creeer_sim::hearth::HearthOutput>,
+    ) -> ShaftOutput {
         ShaftOutput {
             asleep,
             bed_temperature_k: self.hearth.bed_temperature_k(),
             exchange_j,
             reduced_mol: outcome.reduced_mol,
             formed_mol: outcome.formed_mol,
+            exhaust_carbon_mol: books.map_or(0.0, |b| b.exhaust_carbon_mol),
+            exhaust_oxygen_mol: books.map_or(0.0, |b| b.exhaust_oxygen_mol),
+            air_in_mol: books.map_or(0.0, |b| b.air_in_mol),
+            oxidised_carbon_mol: books.map_or(0.0, |b| b.oxidised_carbon_mol),
+            gasified_carbon_mol: books.map_or(0.0, |b| b.gasified_carbon_mol),
             bloom_metal_kg: self.bloom_metal_kg(),
             slag_kg: kg_of(&self.slag, &self.params.slag_row),
         }
     }
 
-    /// Steps the shaft `dt` seconds. Order (operator split,
-    /// stated): (1) hearth parcel; (2) node radiation exchange
-    /// against layer lump temperatures (the S2 intercepted book);
-    /// (3) per-node conversion; (4) bed
-    /// feeding from the bottom node's donor carbon; (5) plug-flow
-    /// descent and outflow routing; (6) slag phase readback.
+    /// Steps `dt` seconds (operator-split order in the module docs'
+    /// sibling files): hearth, exchange, conversion, feeding,
+    /// descent, slag phase readback.
     pub fn step(&mut self, dt: f64, table: &MaterialTable) -> ShaftOutput {
         assert!(dt > 0.0 && dt.is_finite(), "a shaft step needs a duration");
         let bed0 = self.hearth.bed_temperature_k();
@@ -281,10 +308,10 @@ impl ShaftSite {
             && self.nodes.iter().all(|n| n.temperature < SLEEP_K)
             && self.slag.temperature < SLEEP_K;
         if cold {
-            return self.output(true, 0.0, &ConvertOutcome::default());
+            return self.output(true, 0.0, &ConvertOutcome::default(), None);
         }
         let out = self.hearth.step(dt, self.airflow_m3_s);
-        let exchange_j = self.exchange_nodes(dt, out.radiation_j, out.air_in_mol / dt);
+        let exchange_j = self.exchange_nodes(dt, out.radiation_j);
         let mut total = ConvertOutcome::default();
         for i in 0..self.nodes.len() {
             let o = self.convert_node(i, dt, table);
@@ -302,8 +329,61 @@ impl ShaftSite {
         self.feed_bed(&out, bottom_temp);
         self.descend(dt, table);
         self.refresh_slag_phase(table);
-        self.output(false, exchange_j, &total)
+        self.output(false, exchange_j, &total, Some(&out))
     }
+}
+
+/// Donor carbon stoichiometry from its pack species row (R4):
+/// the donor element is the one element shared with the row's
+/// oxidised gas (else refuse loud); unnamed donors book as pure
+/// carbon (the S3 convention). Returns (fraction, kg per mol).
+fn donor_carbon_stoich(table: &ReductionTable, donor: &str) -> (f64, f64) {
+    let Some(sp) = table.species(donor) else {
+        return (1.0, creeer_materials::elements::atomic_weight(6) * 1e-3);
+    };
+    let mut ox_atoms: Vec<u8> = Vec::new(); // oxidised gas of the first row naming this donor
+    for row in table.rows() {
+        let (row_donor, oxidised) = match row {
+            Row::Reduction {
+                donor: d, oxidised, ..
+            }
+            | Row::Formation {
+                donor: d, oxidised, ..
+            } => (d, oxidised),
+            Row::Calcination { .. } => continue,
+        };
+        if row_donor == donor {
+            ox_atoms = table
+                .species(oxidised)
+                .expect("checked at load")
+                .formula
+                .atoms
+                .keys()
+                .copied()
+                .collect();
+            break;
+        }
+    }
+    let shared: Vec<u8> = sp
+        .formula
+        .atoms
+        .keys()
+        .copied()
+        .filter(|z| ox_atoms.contains(z))
+        .collect();
+    assert!(
+        shared.len() == 1,
+        "shaft donor {donor:?}: expected exactly one element shared with          its oxidised gas, found {shared:?} — refusing ambiguous feeding"
+    );
+    let z = shared[0];
+    let atoms = sp.formula.atoms[&z];
+    let kgmol = creeer_materials::elements::atomic_weight(z) * 1e-3;
+    let frac = atoms * kgmol / sp.molar_mass;
+    assert!(
+        frac > 0.0 && frac <= 1.0 && frac.is_finite(),
+        "shaft donor {donor:?}: carbon fraction {frac} out of range"
+    );
+    (frac, kgmol)
 }
 
 #[cfg(test)]
