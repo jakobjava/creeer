@@ -335,6 +335,12 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
         (-grad).reject_from(up).normalize_or(DVec3::X)
     };
     let stem_outward = stage_at(&mut w, ada, &mut axe, stem_id, mid, stem_outward);
+    // GS-3 staging: haft across the stem's grain (the pose the deleted
+    // flag's across-grain edge played from), held through every blow.
+    let stem_grain = super::tools_items_tests3::grain_world(&w, stem_id);
+    let stem_up = w.world.bodies[w.index(ada).unwrap()].structure.position[0].normalize();
+    let stem_turn =
+        super::tools_items_tests3::steer_haft_along(&mut w, ada, stem_grain.cross(stem_up));
     for blow in 0..200 {
         if stems_of(&w).len() >= 2 {
             break;
@@ -347,6 +353,7 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
         let at = surface_point(&w, stem_id, axis_point, stem_outward);
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
+        super::tools_items_tests3::steer_held_turn(&mut w, ada, stem_turn, 30);
         let res = w.apply(
             &Command::Strike {
                 target: Target {
@@ -359,10 +366,10 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             Some(ada),
         );
         if res.is_err() {
-            wait(&mut w, ada, 30);
+            super::tools_items_tests3::steer_held_turn(&mut w, ada, stem_turn, 30);
             continue;
         }
-        wait(&mut w, ada, 120);
+        super::tools_items_tests3::steer_held_turn(&mut w, ada, stem_turn, 120);
         let notes = w.take_notes();
         let drift = ledger_parts(&w, t.id).iter().sum::<f64>() - before;
         if drift.abs() > 1e-6 * before {

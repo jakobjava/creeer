@@ -1,12 +1,11 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 35** (GS-3 edge-from-held-pose): as 34, minus each `PEOP` person's trailing blade byte (`TurnBlade` deleted; v18..34 read and discard it, `hurt` unchanged; entered as 32/55 on the branch, renumbered at merge above g3's 34/58).
 //! **Version 34** (G3.2 S6 alloy castings): as 33, plus each `SOLI` spec
 //! trails its alloy composition and recorded cooling rate (spec codec,
 //! protocol 58; entered as 33/protocol 56 on the branch, renumbered at
-//! merge above g3's 33/57, alloy gate `>= 34`). Older specs decode
-//! empty/zero: no pre-casting solid was ever born from a pool.
-//! **Version 33** (GS-7 bond fields): as 32, plus each `Bond` in a `SOLI`
-//! spec trails its anchor points, carried mass and drag area (spec codec,
+//! merge above g3's 33/57, alloy gate `>= 34`). Older specs decode empty/zero: no pre-casting solid was ever born from a pool.
+//! **Version 33** (GS-7 bond fields): as 32, plus each `Bond` in a `SOLI` spec trails its anchor points, carried mass and drag area (spec codec,
 //! protocol 57, renumbered at merge above g3's 56). Older bonds decode anchors at their centroid, zeros else.
 //! **Version 32** (marks on solids): as 31, plus each `SOLI` spec trails its face marks (spec
 //! codec) and the item codec gains a marking point (tag 5). Older specs decode with empty marks.
@@ -118,8 +117,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (34: alloy composition/cooling on SOLI specs on 33; see header).
-pub const VERSION: u32 = 34;
+/// The version this game writes (35: GS-3 `PEOP` blade-byte drop on 34; see header).
+pub const VERSION: u32 = 35;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

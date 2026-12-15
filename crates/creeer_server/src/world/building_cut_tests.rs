@@ -1,9 +1,7 @@
-//! Cutting built members on their part solids (W3-10, ADR-0046 addendum):
-//! a virgin part solid slices to its analytic section, a notch deepens in
-//! the solid (seen by raycast) with its mass conserved into chips, the
-//! element severs when the ligament is spent, a notched section fails by
-//! utilisation where its virgin twin holds, and a notched member saves
-//! and loads with its notch.
+//! Cutting built members on their part solids (W3-10, ADR-0046 addendum): a virgin part solid
+//! slices to its analytic section, a notch deepens in the solid (seen by raycast) with its mass
+//! conserved into chips, the element severs when the ligament is spent, a notched section fails
+//! by utilisation where its virgin twin holds, and a notched member saves and loads with its notch.
 
 use super::building_tests::{centre, wait};
 use super::tests::world;
@@ -42,16 +40,24 @@ pub(super) fn board() -> (ServerWorld, EntityId, EntityId) {
     (w, ada, id)
 }
 
-/// One fixed 100 J blow of the locked steel axe on the board's mid-span
-/// thin face (its depth side), straight in. Its volume (m³).
+/// One fixed 100 J blow of the locked steel axe on the board's mid-span thin face (its depth side), straight in. Its volume (m³).
 fn axe_blow(w: &mut ServerWorld, ada: EntityId, id: EntityId) -> Option<f64> {
+    // GS-3 staging: haft across the board's grain, steered through the hands — the pose the deleted flag's across-grain edge played from.
+    let axis = {
+        let s = &w.world.bodies[w.index(id).unwrap()].structure;
+        let e = (0..s.element_count())
+            .find_map(|e| s.member(e))
+            .expect("a member");
+        (s.position[e.1] - s.position[e.0]).normalize()
+    };
+    let up = w.world.bodies[w.index(ada).unwrap()].structure.position[0].normalize();
+    super::tools_items_tests3::steer_haft_along(w, ada, axis.cross(up));
     let locked = w.lock_head(ada).expect("the axe head");
     let (at, way) = mid_face(w, id);
     w.strike_built_member(ada, id, (at, way), (100.0, 10.0, &locked))
 }
 
-/// The surface point and inward way at the board's mid-span, on its thin
-/// (depth) face: from the element chain and its section frame as they lie.
+/// The surface point and inward way at the board's mid-span, on its thin (depth) face: from the element chain and its section frame as they lie.
 pub(super) fn mid_face(w: &ServerWorld, id: EntityId) -> (DVec3, DVec3) {
     let i = w.index(id).expect("built");
     let s = &w.world.bodies[i].structure;
@@ -340,6 +346,7 @@ fn a_built_board_is_sawn_through_where_aimed() {
         },
         hardness_pa: 6.0e9,
         material: "steel_hardened".into(),
+        edge_axis_piece: DVec3::ZERO,
         mark_style: None,
     };
     let mut strokes = 0u32;

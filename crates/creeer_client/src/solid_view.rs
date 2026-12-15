@@ -41,17 +41,13 @@ pub(crate) struct CachedSolid {
     pub(crate) to_mesh: DQuat,
 }
 
-/// Client-side GPU mesh cache and blade-orientation state for editable solids.
+/// Client-side GPU mesh cache for editable solids.
 #[derive(Debug, Default)]
 pub struct SolidView {
     /// Per drawn piece: (entity, piece solid id) — a compound crown's root
     /// piece keys by its entity id; its branch pieces by their solid ids.
     pub(crate) entities: BTreeMap<(EntityId, u32), CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
-    /// Player wrist orientation (`false`: across grain, `true`: along grain / cleave).
-    /// The player turns what is held (LAWS.md law 6); the server reads it as the edge's
-    /// direction at the contact. It is never shown as a predicted cut (law 8, ADR-0053).
-    pub blade_turned: bool,
 }
 
 impl SolidView {

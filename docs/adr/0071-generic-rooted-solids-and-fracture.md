@@ -730,6 +730,216 @@ abrasion fold — both recorded in `docs/future-improvements.md`.
 Powered contacts still lay grit/sawdust bulk where a hand blow on
 rock lays a flake solid (GS-13's powered finishes own that form).
 
+## Addendum: edge direction from the held pose (2026-12-15, GS-3; audit row 11)
+
+D2(b) landed as designed, with the step-0 audit forcing one choice the
+brief left open: where a head piece's edge direction in piece frame is
+owned. **It was owned nowhere.** `Edge` (`sim/src/items.rs`) carries
+angle/length/radius only; `Form` carries extents; `Assembly::head()`
+returns the piece without its part turn; no caller derived an edge
+direction from shape data. The conventions that do exist are the
+assembly frame's ("haft along +x, the head's edge towards +y",
+`items/assembly.rs`), `bind_split`'s head turn (longest axis across the
+haft), the catalogue recipes' head blocks (`tools.rs`: x along the
+haft, y the blade's extension, z its thickness — the model bounds'
+haft/extension/thickness axes in the same order), and the carry plan
+turn (`facing_frame * rotY(-90°)`: entity x = facing, y = up, z =
+sideways in world). Against those, the locked axis is the **haft axis**
+(entity +x): a blade's cutting edge runs along its haft (the edge arc's
+mid-tangent is haft-parallel, as the axe model's bounds lay out), so
+the piece axis locked is the one its part turn carries onto +x, folded
+back through that turn. In the at-side carry the haft points where the
+body faces — across the grain of standing stems, lying logs and laid
+boards alike, the notch every pin was played from. Turning the held
+tool a quarter turn about up (the Turn action's yaw) lays the haft,
+and with it the edge, along the grain: a cleave. Rolling about the
+haft itself leaves the edge line where it was, as it should — the
+brief's "Roll changes the cleave" wording does not survive this
+geometry, and the deviation is flagged here and in the task report
+for the lead: no new action is needed either way, since Turn (yaw)
+already orients what is held. No-edge heads (Blunt/Toothed/Auger
+profiles, and a locked entity whose body is gone at the blow) keep
+the former across-grain fallbacks verbatim at all three callers.
+
+**Derivation.** `LockedHead` gains `edge_axis_piece: DVec3` (unit,
+entity frame; zero = no wedge edge), captured by `lock_head` from the
+held item's head part (`Item::Made`: the swinging head part's form and
+turn; `Item::Piece`: its form as-is, the body frame being the piece
+frame). Identity stays locked exactly as W3-4 had it
+(entity/profile/hardness/material at swing start); only the pose
+follows, read at the blow by `locked_edge_world` under the locked
+entity's node orientation — the same follow-the-body rule `Aim::Body`
+applies to its aim point. `contact_work`, `contact_standing` and
+`strike_built_member` convert that world vector into the workpiece
+frame (the existing `turn.conjugate()` pattern, resp. the member
+frame axes) and pass it to the untouched sizing projection. One
+derivation per blow; no per-tick work (the brief's perf budget).
+
+**Deletions (same branch).** `Solids.blade_turned` + `set_blade_turned`
++ `blade_turned()`; the `Command::TurnBlade` server arm;
+`Command::TurnBlade` + tag 31 in `creeer_net` (refused as unknown at
+the new protocol); `SavedPerson.blade_turned` and the server save-tree
+funnel that carried it (`saved_people`/`restore_people`/`player_name`
+blob); client `Action::TurnBlade` + its TABLE row + Y binding, the
+wheel's Turn Blade sector (7 sectors now, divisor by sector count),
+both toggle sites (`planet_act`, `hud`), and `SolidView.blade_turned`.
+Net production change is negative in every crate touched except the
+locked-head derivation itself.
+
+**Save/protocol.** Save **31 → 32**: `PEOP` loses the trailing blade
+byte; versions 18..31 read and discard it (the `hurt` gate is literal
+`>= 18` as before, the byte gate `< 32`), so pre-32 saves load with
+hurt exactly as saved. Decoded fixture references renewed and
+byte-verified section by section: version stamp 31 → 32 only, every
+section body byte-identical (the fixtures carry no `PEOP` persons, so
+no blade byte existed to drop). Protocol **54 → 55**: tag 31 is an
+unknown command at 55 (codec test pins it).
+
+**LAWS 6 — player-action-list change (flagged for the lead).** No new
+action; one removed: Turn Blade (Y key and the wheel sector). What is
+held is thereafter oriented only by the pre-existing holding actions
+(Turn with the mouse — yaw about up is what lays the haft along the
+grain — Roll about its length, Slide) — the edge follows that pose
+physically, which is the whole point of the change. A
+settings file naming `turn_blade` loads by the existing
+unknown-action path (pinned by the bindings tests, unchanged).
+
+**Validation.** New:
+`yawing_the_held_axe_a_quarter_turn_cleaves_where_the_unyawed_blow_notches` (renamed in round 1, below)
+(player Strike on a side-face log point, hands steered through the
+swing: haft across the grain → groove note, CutWood only,
+4.646e-6 m³; haft turned onto the grain → split note, Split faces,
+2.782e-4 m³ — the ~60× is the ADR-0048 integrals at this incidence:
+fresh-surface energy quartered by cos²θ for the wedge's crushing
+integral vs G_split-priced reach for the cleave, pinned in the test),
+`a_mid_swing_swap_still_changes_no_head` (turned strike, axe swapped
+for a stone during the raise: still Split faces, removed volume
+inside the pinned 0.4–2.5 band of the turned control — the dropped
+axe pitches about the horizontal axis across its haft during the
+raise, tilting the edge toward vertical but inside the cleave
+alignment; identity, not pose, is what locked), codec tag-31 refusal
+at protocol 55, and the two `PEOP` version tests (pre-32 bytes load
+their hurt; v32 round-trips, exactly one byte per person shorter).
+Re-pointed with **every numeric assertion kept**:
+`a_clean_log_cleaves_along_grain_into_two_solid_halves` (haft turned
+onto the grain through every swing's waits — still ≥2 bodies) and
+`a_turned_blade_splits_a_board_along_its_grain_without_severing_it`
+(first notch from the natural carry, turned blows with the haft on
+the grain — kerf band 1.1–1.3e-4 m³ and both clearing assertions
+unchanged). The flag was also the implicit input to every natural-
+carry strike pin, so where the full gate measured a moved number the
+staging was re-derived from the pose with the number kept, comments
+saying so: the built-board trio now steers the haft across the grain
+in `axe_blow` (5-blow severance, utilisation 0.08 → 6.0 and the
+save/load notch identity all reproduced), and the crown stem loop
+steers haft-across at the stem through every blow (ledger still
+1e-9). Unchanged and green: the W3-4 swap proof (within its 1%
+band), the standing-notch replay pin (the standing handler's cast
+drive is horizontal, so the haft-parallel edge projects out and the
+sizing fallback the handler always had keeps the notch geometry),
+made-axe, wear and lumberjack suites. Tests were written first and
+watched failing on the tip (both turns notched alike under the flag;
+tag 31 decoded; v32 wrote the byte).
+
+**Measured and rejected.**
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Edge axis = the head form's thinnest axis (the wedge's opening axis; first GS-3 draft, committed and gated) | Full gate failed 7 tests: in the beside-the-log/board stances the carry's sideways (thinnest) axis *is* the grain, so natural blows cleave instead of notch — board notch depth stalled at 10.172 mm on blow 2 (`an_axe_cuts_a_built_board_through_by_geometry`), the crown stem never came in two in 200 blows, lumberjack's bucks never severed. On the log test it also measured inverted (carry 2.779e-4 m³ split, quarter-roll 4.646e-6 m³ groove) | **Rejected by measurement** — haft axis instead (above); the thinnest axis is the one carry axis across a *standing* stem's grain only |
+| Edge axis = blade extension (piece y; the assembly doc's "+y towards the edge") | In the carry plan turn entity y is world up for every stance: standing stems (grain up) would cleave on every natural blow in place of the pinned notch depths — derived from `facing_frame * rotY(-90°)` against the plan turn | **Rejected** by derivation against the standing pins (not implemented) |
+| Staging the turned pose as a blind quarter-yaw from the natural carry | Measured diagonal carry: haft·grain −0.769 natural, −0.640 after +90° yaw (probe in the roll test) — both cleave-side of the sizing threshold (2.779e-4 / 2.788e-4 m³, both "a split runs along the grain"), because the spawn facing sits ~40° to the grain in these stances | **Rejected as staging** — tests steer the haft onto its target direction (across for notch pins, along for cleave pins), which is the pose itself, not a counted turn |
+| Lock the world edge vector at swing start (audit row 11's first wording) | A tool rolled during the raise would keep the old edge — the brief's pose-at-blow rule (and `Aim::Body`'s) is the physical one | **Rejected** — piece-frame axis locked, pose read at the blow |
+
+**Limits.** No piece states its edge direction as data: the haft axis
+is the assembly/model convention, not the margin's measured dihedral
+(audit row 42's open half) — recorded in `docs/future-improvements.md`.
+The server held pose at the blow is
+the steered/carried pose (the swing's drawn arc remains client-side,
+as it was for every W3-4 lock; the standing-cast azimuth limit is
+fix-aim's row there). A locked entity gone by the blow falls back to
+across-grain, so a consumed tool's last blow notches rather than
+cleaves — degenerate by construction, never a wrong-gear blow.
+
+### Round-1 fixes (2026-12-15, review VERDICT: FIX FIRST)
+
+- **Action wheel (blocker, LAWS 4).** Deleting the eighth sector left
+  the draw stepping `TAU/8` while hover divided by 7 (offset `TAU/16`):
+  drawn wedges spanned 315° and labels drifted up to ~39° off hover by
+  sector 6, so clicking a drawn wedge fired a different choice. One
+  pure `sector_step()` (`TAU / SECTORS.len()`) now drives both paths,
+  hover offset `TAU / (2·sectors)`; `drawn_wedges_match_the_hover_sectors`
+  pins every drawn midpoint and both boundaries to their hover sector
+  (failed on the tip: 0.7853982 vs 0.8975979 rad).
+- **Standing fallback restored at the caller (minor 4).** A derived
+  edge parallel to the standing cast's `drive_dir` projected to nothing
+  in sizing, which substituted `any_orthonormal_vector()` — an
+  azimuth-fragile arbitrary direction. `contact_standing` now takes
+  its existing `horiz` across-grain fallback itself when the projected
+  derived edge degenerates (length ≤ 1e-9, edge ∥ drive); sizing is
+  untouched (GS-4's). Pinned by
+  `a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback`:
+  haft snapped exactly onto the stem-local drive (diagonal stance —
+  at the square-east azimuth glam's arbitrary pick coincides with
+  `horiz`, measured) removes bit-identical matter to the zero-axis
+  fallback blow (6.229419779790746e-6 m³; unfixed it removed
+  1.3837224179635843e-5 m³).
+- **`edge_axis_of` simplified (minor 3).** The part turn cancelled
+  (`turn · turn.conjugate() · X == X`): the body is now the direct
+  haft-axis return, docstring stating the convention plainly (made
+  frame haft is +x; form not consulted; a Y-form piece also gets +X —
+  the Limit above). Signature kept; every pin passes unchanged.
+- **Test-name honesty (minor 2).** The roll test is renamed
+  `yawing_the_held_axe_a_quarter_turn_cleaves_where_the_unyawed_blow_notches`
+  and its staging commented as the yaw it is; no assertion changed.
+- **Lead decision recorded:** the haft-axis/yaw derivation replacing
+  the briefed Roll/thinnest-axis mechanism is accepted by the trees
+  lead (thinnest variant failed 7 gate tests, measured above; rolling
+  about the haft leaves the edge line invariant, so the Turn yaw is
+  the operative rotation for the edge·grain pricing). Save 32 /
+  protocol 55 renumbering against `g3` is the merge seam's, not this
+  branch's.
+
+### Round-2 fixes (2026-12-15, merge-gate interaction)
+
+Merging `g3` (GS-4 continuous sizing `49d8f654`, fix-physics-core
+ray/hull `adbb3891`) into this branch turned the merge gate red on
+exactly two tests that pass on each parent alone — a three-way
+interaction (GS-3 pose-derived edge × GS-4 continuous pricing ×
+ray/hull settling), not a mis-merge. Conflicts resolved as unions
+(both behaviours kept); VERSION/PROTOCOL_VERSION took the higher
+numbers (save 33, protocol 57 — GS-3's PEOP drop collides with marks'
+32; the seam renumbers to next-free, and the `PEOP` gate stays the
+literal `< 32` discard). Decoded fixtures needed no renewal (no PEOP
+persons in any fixture; writer's skip for the decode-refused v7
+fixture restored after the auto-merge dropped it).
+
+- `a_made_axe_cuts_a_felled_stem_through_and_holds_together`: every
+  landed blow glanced (`normal_cos` 0.4286 < crit 0.4673, edge·grain
+  0.187, bark — lead-measured; on both parents the same staging lands
+  square, 0.9998/0.9917). GS-3's standing-edge change alters the
+  felling outcome, the stem settles differently under the new
+  ray/hull physics, and the test's per-blow aim (upper-outward face,
+  avatar re-put only beyond 2 m) grazes. Staging only, assertions
+  unchanged: haft steered across the stem's grain (the round-1
+  pattern) and the aim cast squarely from her shoulder line each
+  blow, held through the swing. Progress asserts, ledger and counts
+  all pass unchanged.
+- `a_mid_swing_swap_still_changes_no_head`: control 1.761928e-4 m³,
+  swapped 6.240415e-5 m³ (ratio 0.354, band 0.4–2.5) — the dropped
+  axe's pitch during the raise changed under the new hull physics,
+  and GS-4's continuous pricing makes cleave volume angle-sensitive
+  where the old flip was not. Staging only, band unchanged: the
+  dropped axe's orientation is pinned to the staged turn (spin
+  zeroed) through the raise, so the volume reflects the locked
+  head's presentation as the test intends. Swapped now
+  2.764081e-4 m³ (ratio 1.57; the fully-held staged cleave measures
+  2.782e-4 m³ in the yaw test — agreement to 0.6%).
+
+No production change in round 2; `sizing.rs` untouched. If the lead
+judges the made-axe presentation itself wrong in production (a
+relaxed diagonal carry grazing a settled stem is real), that is a
+playtest question, not a staging artefact — recorded here, not fixed
+here.
 ## Addendum: GS-4 continuous grain-angle sizing (2026-12-15; audit row 34)
 
 D2(c) landed as designed. `sizing::plan` no longer flips cleave at a fixed

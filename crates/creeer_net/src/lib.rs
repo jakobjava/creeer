@@ -45,6 +45,9 @@ pub use renet;
 /// entities, a branch solid carries its tree's seed so the client hangs its
 /// foliage in its own material, and a felled crown is one compound body, so a
 /// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
+/// 55, GS-3 (ADR-0071 D2b; save v32 on its branch): `Command::TurnBlade`
+/// (tag 31) is deleted — a blow's edge direction is the held tool's own edge
+/// axis in its pose at the blow, never by a mode.)
 /// 55, marks on solids (save v32): a `SolidSpec` trails its face marks, and
 /// a marking point's item codec gains its mark style (tag 5).)
 /// 56, measured gear mount (save unchanged at v32): `MechCommand` gains
@@ -56,4 +59,8 @@ pub use renet;
 /// 58, G3.2 S6 alloy castings (save v34; entered as 56 on the branch,
 /// renumbered at merge above g3's 57): a `SolidSpec` trails its alloy
 /// composition and recorded cooling rate.)
-pub const PROTOCOL_VERSION: u32 = 58;
+/// 59, GS-3 (ADR-0071 D2b; save v35; entered as 55 on the branch,
+/// renumbered at merge above g3's 58): `Command::TurnBlade` (tag 31) is
+/// deleted — a blow's edge direction is the held tool's own edge axis in
+/// its pose at the blow, never by a mode.)
+pub const PROTOCOL_VERSION: u32 = 59;

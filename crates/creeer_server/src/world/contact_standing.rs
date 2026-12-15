@@ -41,11 +41,11 @@ impl ServerWorld {
         let z = aimed_local.z;
         let way_local = (inv * way).normalize_or(DVec3::X);
         let energy = swing.energy;
-        let turned = self.blade_turned(by);
 
         // Resolved before the standing entry borrows `self` mutably below.
         let law = self.workpiece_law(&species.wood);
         let friction = self.tool_friction(&locked.material, &species.wood);
+        let edge_world = self.locked_edge_world(locked);
         let existing = self.trees.cuts.get(&tree).cloned();
         let solid = self.solids.standing.entry(tree).or_insert_with(|| {
             super::spawn::standing_stem_solid(&grown, &species.wood, z, existing.as_ref())
@@ -71,7 +71,8 @@ impl ServerWorld {
             return None;
         };
         // The face struck: from the stem's own centreline at the hit's height toward the
-        // hit (solid frame), horizontal. The edge runs across it, unless turned.
+        // hit (solid frame), horizontal. The edge runs across it, unless the
+        // held tool's pose at the blow turns it along the grain (GS-3).
         let centre_pt = grown.centreline_at(hit.point.z);
         let from_dir = (hit.point - centre_pt)
             .reject_from(DVec3::Z)
@@ -81,7 +82,20 @@ impl ServerWorld {
         // (a grazing azimuth still glances or peels, as `apply_contact` judges it
         // against the hit's normal).
         let horiz = DVec3::Z.cross(drive_dir).normalize_or(DVec3::Y);
-        let edge_local = if turned { DVec3::Z } else { horiz };
+        // GS-3 round 1: a derived edge parallel to the drive degenerates
+        // under sizing's projection (it would substitute an arbitrary
+        // orthonormal azimuth) — take the across-grain fallback here, at
+        // the caller, exactly as a no-edge head does. 1e-9 is the
+        // unit-edge degeneracy threshold (the edge is unit-length).
+        let edge_local = edge_world.map_or(horiz, |w| {
+            let e = inv * w;
+            let projected = e - drive_dir * e.dot(drive_dir);
+            if projected.length_squared() <= 1e-18 {
+                horiz
+            } else {
+                e
+            }
+        });
         // The member struck, told with the blow so it sounds on its wood (the stem about
         // the blow on its centreline, 0.8 m each way, at the solid's surface radius).
         let member = creeer_net::message::StruckMember {
