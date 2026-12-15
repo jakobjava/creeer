@@ -69,8 +69,7 @@ fn a_scribe_drag_lays_one_joined_line_and_moves_no_matter() {
         (m.a - a).length() <= 0.005 && (m.b - b).length() <= 0.005,
         "the line spans the aimed path: {m:?}"
     );
-    for i in 0..path.len() {
-        let local = path[i];
+    for (i, local) in path.iter().copied().enumerate() {
         let ab = m.b - m.a;
         let t = ((local - m.a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
         let dev = (local - (m.a + ab * t)).length();

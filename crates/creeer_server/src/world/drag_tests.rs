@@ -160,6 +160,7 @@ pub(in crate::world) fn stream_release(w: &mut ServerWorld, ada: EntityId) {
 /// Slab-local points along a top-face path: `(x, y, half_z)` samples
 /// between `x0..=x1` every `step` m (the pose argument is kept for the
 /// call sites' readability; aims convert per tick in `stream_tick`).
+#[allow(clippy::cast_possible_truncation)] // path counts are small
 pub(in crate::world) fn top_path(
     _pose: (DVec3, DQuat),
     half_z: f64,
@@ -282,7 +283,7 @@ fn a_dragged_bow_saw_kerfs_through_spruce_at_the_physics_rate() {
         }
     }
     assert!(
-        ticks >= 5 && ticks <= 51,
+        (5..=51).contains(&ticks),
         "through-cut after {ticks} ticks of travel"
     );
     stream_release(&mut w, ada);
