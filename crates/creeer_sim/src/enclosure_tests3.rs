@@ -143,24 +143,147 @@ fn crack_leak_sag_chain() {
 }
 
 #[test]
-fn no_walls_keeps_the_step4_path_bit_identical() {
-    // A spec stating no walls takes the stated-conductance path:
-    // no wall island, ports from coverage/vents alone, and two
-    // identical rebuilds step bit-identically.
-    let mut beds = Vec::new();
-    for _ in 0..2 {
-        let spec = pile_spec(0.10, 425.0 + 273.15, false, 0.0, 0.0);
-        assert!(spec.walls.is_empty(), "the step-4 helper states no walls");
-        let mut reg = EnclosureRegistry::default();
-        assert_eq!(reg.rebuild(spec), 1);
-        assert!(
-            reg.enclosures()[0].walls().is_none(),
-            "no walls stated, no wall island"
-        );
-        for _ in 0..10 {
-            reg.step(1.0);
-        }
-        beds.push(reg.enclosures()[0].hearth().bed_temperature_k().to_bits());
+fn no_walls_keeps_the_step4_golden_values() {
+    // Step-4 golden values (fix-round minor 9): the no-walls path
+    // is pinned to concrete numbers from the step-4 rig at the
+    // pre-fix base (cavity->ambient numbers in ADR-0065 step-7
+    // addendum; the step-4 sweep's sealed arm reads char 5.223 kg,
+    // peak bed 759 C at 6 h on this same rig). Short-run goldens
+    // below were measured on `5c9675a2` before the fix round; the
+    // stated-path physics must not move them. Wall output fields
+    // stay zero throughout.
+    let spec = pile_spec(0.0, 425.0 + 273.15, false, 0.0, 0.0);
+    assert!(spec.walls.is_empty(), "the step-4 helper states no walls");
+    let mut reg = EnclosureRegistry::default();
+    assert_eq!(reg.rebuild(spec), 1);
+    let enc = &reg.enclosures()[0];
+    assert!(enc.walls().is_none(), "no walls stated, no wall island");
+    let p = enc.ports();
+    assert!(
+        p.leak_area_m2.abs() < 1e-12,
+        "full cover: leak {}",
+        p.leak_area_m2
+    );
+    assert!(
+        (p.draft_pressure_pa - 2.661876338200).abs() < 1e-9,
+        "step-4 draft golden: {} Pa",
+        p.draft_pressure_pa
+    );
+    assert!(
+        (p.vent_height_m - 0.39).abs() < 1e-12,
+        "vent height {}",
+        p.vent_height_m
+    );
+    assert!(
+        (p.inlet.area_m2 - 0.001413716694).abs() < 1e-12,
+        "inlet area {}",
+        p.inlet.area_m2
+    );
+    let mut wall_fields_zero = true;
+    for _ in 0..600 {
+        let out = reg.step(1.0);
+        wall_fields_zero &=
+            out[0].cavity_to_wall_j.abs() < 1e-12 && out[0].wall_to_ambient_j.abs() < 1e-12;
     }
-    assert_eq!(beds[0], beds[1], "identical rebuilds, identical beds");
+    assert!(
+        wall_fields_zero,
+        "wall output fields zero on the no-walls path"
+    );
+    let h = reg.enclosures()[0].hearth();
+    let (char_kg, virgin_kg, ash_kg) = crate::enclosure_tests::totals(&reg);
+    assert!(
+        (h.bed_temperature_k() - 1002.423035760680).abs() < 1e-6,
+        "step-4 golden bed after 600 s: {} K",
+        h.bed_temperature_k()
+    );
+    assert!(
+        (h.gas.temperature_k - 891.111261838744).abs() < 1e-6,
+        "step-4 golden gas after 600 s: {} K",
+        h.gas.temperature_k
+    );
+    assert!(
+        (char_kg - 5.213306367913).abs() < 1e-9,
+        "step-4 golden char after 600 s: {char_kg} kg"
+    );
+    assert!(virgin_kg.abs() < 1e-12, "virgin left {virgin_kg}");
+    assert!((ash_kg - 0.144).abs() < 1e-9, "ash {ash_kg} kg");
+    // Additional determinism assert (not a substitute for goldens):
+    // a second identical rebuild steps bit-identically.
+    let mut reg2 = EnclosureRegistry::default();
+    assert_eq!(
+        reg2.rebuild(pile_spec(0.0, 425.0 + 273.15, false, 0.0, 0.0)),
+        1
+    );
+    for _ in 0..600 {
+        reg2.step(1.0);
+    }
+    assert_eq!(
+        reg2.enclosures()[0].hearth().bed_temperature_k().to_bits(),
+        h.bed_temperature_k().to_bits(),
+        "identical rebuilds, identical beds"
+    );
+}
+
+#[test]
+fn multi_component_walls_pin_current_duplication() {
+    // Fix-round minor 6, option (b) pin: today every component
+    // builds its own wall island from the same stated walls, so
+    // the booked wall leak (and sink) is duplicated per component
+    // — non-conserving system-wide. This test pins that current
+    // booking; when the step-8 hook owns a single island this
+    // test must change visibly. See ADR-0065 step-7 addendum.
+    use crate::enclosure::{EnclosureSpec, StackLump};
+    use crate::enclosure_tests::lump_radius;
+    use crate::fuel::FuelLump;
+    use crate::heat_state::SolidHeat;
+    let material = mat("spruce_c24");
+    let reaction = material.reaction.clone().expect("spruce reacts");
+    let r = lump_radius();
+    let heat = SolidHeat::uniform(AMBIENT);
+    let lump_at = |x: f64| StackLump {
+        centre: DVec3::new(x, r, 0.0),
+        lump: FuelLump::new(1.0, &heat, &material, r),
+        radius_m: r,
+        on_nonfuel_support: true,
+    };
+    let spec = EnclosureSpec {
+        lumps: vec![
+            lump_at(0.0),
+            lump_at(2.0 * r),
+            lump_at(5.0),
+            lump_at(5.0 + 2.0 * r),
+        ],
+        cover: vec![],
+        inlet_vents: vec![],
+        outlet_vents: vec![],
+        cover_thickness_m: 0.15,
+        cover_conductivity_w_per_m_k: 0.6,
+        ambient_k: AMBIENT,
+        pressure_pa: 101_325.0,
+        oxygen_mole_fraction: 0.21,
+        reaction,
+        emissivity: material.emissivity,
+        walls: vec![clay_wall(0.10)],
+    };
+    let mut reg = EnclosureRegistry::default();
+    assert_eq!(
+        reg.rebuild(spec),
+        2,
+        "two supported piles form two enclosures"
+    );
+    let (e0, e1) = (&reg.enclosures()[0], &reg.enclosures()[1]);
+    assert!(
+        e0.walls().is_some() && e1.walls().is_some(),
+        "each component clones the island"
+    );
+    let (l0, l1) = (e0.ports().leak_area_m2, e1.ports().leak_area_m2);
+    println!("pin: per-component booked leaks {l0:.6} / {l1:.6} m2 (wall share 0.2 m2 each)");
+    assert!(
+        (l0 - l1).abs() < 1e-12,
+        "identical components book identical leaks: {l0} vs {l1}"
+    );
+    assert!(
+        l0 >= 0.2 && l1 >= 0.2,
+        "each component books the full wall leak (0.10 damage x 2 m2 face): {l0:.4} / {l1:.4}"
+    );
 }

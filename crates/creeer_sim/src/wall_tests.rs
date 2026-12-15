@@ -140,6 +140,14 @@ fn wall_loss_steady_state_matches_section_2_4() {
         (5400.0..=9000.0).contains(&qc),
         "clay within 25% of the 7.2 kW table value: {qc:.0} W"
     );
+    // RED on the pre-fix rig (blocker 2): the 15.0 kW nominal must
+    // hold at the rig as stated. This assert is restored properly
+    // on the calibrated dWall rig in the fix commit; here it proves
+    // the cavity-to-ambient rig cannot stand in for the table.
+    assert!(
+        (11250.0..=18750.0).contains(&qg),
+        "granite within 25% of the 15.0 kW table value: {qg:.0} W"
+    );
     assert!(
         qg > 1.4 * qc,
         "stone loses measurably more than clay at the same rig: {qg:.0} vs {qc:.0} W"
@@ -335,7 +343,7 @@ fn wall_stepping_costs_a_tick_share() {
         100.0 * worst_per_step_s / 0.005
     );
     assert!(
-        worst_per_step_s < 0.005,
-        "wall stepping inside one worst tick: {worst_per_step_s:e} s/step"
+        worst_per_step_s <= 0.0005,
+        "60-node island <= 0.5 ms/step worst-of-5 (not merely < the 5 ms tick): {worst_per_step_s:e} s/step"
     );
 }
