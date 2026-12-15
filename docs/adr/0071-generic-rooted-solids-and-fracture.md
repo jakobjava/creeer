@@ -1240,3 +1240,201 @@ bodies are shielded from laying-at-rest (`bind_involves` in
 `lay_resting`); the generic queue's small parts have no such shield and
 may lay mid-fastening — pre-existing, not this row's to fix. Each also
 lands in `docs/future-improvements.md`.
+## Addendum: one strike handler; built members are a post-commit hook (2026-12-15, GS-5; audit row 9)
+
+D2(e) and the handler half of D2(f) landed as designed. One
+`work_entity(by, id, at, way, energy, impulse, locked)` in
+`contact_work.rs` (implementation in `contact_work/entity.rs`, struck-
+solid resolution in `contact_work/resolve.rs`) now works every solid
+entity for hand and machine alike: resolve the struck solid by
+**registry membership**, cast, size through `apply_contact`, lay the
+removed matter, charge wear, commit, then the registry's hook. No
+save/protocol change (the handler is server-internal; base save 35 /
+protocol 59 untouched).
+
+### Step 0: the three chains and their duplicated blocks
+
+| Block | `work_body` (hand) | `strike_built_member` (hand, pre-empting) | `powered_contact` (machine) |
+|---|---|---|---|
+| Gate | `by.is_some()` pre-emption to the built path; loose/solid workable check | `building.built` membership | owned solid removed / `ensure_solid` (anchored refusal: built structures refused) |
+| Resolve | compound per-piece search, else `ensure_solid` clone + `body*align` frame | nearest member element, part index, chain, member frame, `at_local` | the one solid by id (compound pieces unreachable) |
+| Cast | 0.45 m / 1.5 m, fallback 0.8 m / 2.5 m | 0.45 m, outward 0.45 m, 0.8 m | disc feed line (reach = radius + diagonal) or past 0.45 + 0.8 |
+| Edge (GS-3) | locked pose via quat inverse; fallback `grain×normal` | locked pose via frame dots; own fallback (`grain×aim` when the cross degenerates) | explicit world edge, quat inverse, normalised |
+| Law / friction | `law_for_solid` / `friction_for_solid` | `law(material)` / `friction(material)` (identical values for alloy-free part solids) | `law_for_solid` + `HEAD_STEEL` law/friction |
+| Size / wear | `apply_contact` on the clone; wear after changed | `apply_contact` in place on the part solid (crosswise gap read inside); wear | `apply_contact` on the owned solid; wear to no entity |
+| Laying | peel strips (sizing radius), flake/grit, bulk chips at hit | `lay_bark_strip` (floor patch), `lay_wood_chips` — identical bulk to the hand path's | peel strips / sawdust heap / scattered bulk, only above 1e-4 kg (smaller removals vanished) |
+| Commit | `commit_solid(piece)` + seen-geometry note | store in place (no commit call), re-slice, sever or set sections + hulls, `cut through` note | `commit_solid(id)` (promotion-style: the owned removal hid `was_solid`); sawmill notes pieces apart |
+| Mark intercept | yes, before law | no (pre-empted before it) | n/a |
+
+### The handler
+
+Resolution (`resolve_struck`) dispatches on registry only: a built
+structure with part solids resolves its struck member's part solid
+(nearest element by clamped station, chain + member frame as before);
+else compound pieces (cast per piece, closest hit to the anchor); else
+the single solid / staged promotion. The handler stops asking
+`ensure_solid` about anchored structures: built ids resolve their part
+solid first, and `ensure_solid`'s anchored refusal itself is untouched
+(GS-11 deletes it with born-solid completion). Each resolution carries
+a `WorkFrame` (origin + basis matrix): plain/compound frames from the
+body quat, built frames from the member basis (section y, section z,
+chord axis), so world↔local conversions are the one transpose product
+— the built path's component dots verbatim, the plain path's quat
+inverse to rounding. Casts are preserved per presentation: past
+0.45/0.8 m (plus the built path's outward middle cast — see Limits),
+disc feed line gated to the disc radius for the saw. Edge: an explicit
+machine edge where the presentation knows one (the disc-plane edge,
+the cam's orthonormal), else GS-3's locked-pose derivation, else the
+one fallback — unified to the built path's form (`grain×normal` unless
+|grain×normal|² ≤ 0.01, then `grain×aim`): the plain pins are unchanged
+(the full gate below). Law/friction read through the solid (identical
+values on alloy-free part solids, verified against the deleted string
+forms). Mark contacts intercept on plain/compound solids exactly as
+before; on built part solids they keep the former behaviour (sized
+like any contact — marks on built members stay deferred, ADR-0089).
+
+Commit branches by registry, once: plain/compound commits through
+`commit_solid` (the compound remap inside it is GS-6's hook point —
+the `Commit::Solid` arm is where its post-commit remap joins); built
+stores the edited solid back in `part_solids`, then
+`after_part_cut(by, id, part, element, chain, hit_z, law)` (the deleted
+`strike_built_member`'s body minus its cast/edge/chip code) re-slices
+every element at mid-station and hit station, severs at a crosswise
+gap or a spent ligament via `sever_part_at`, else sets the shrunk FEA
+sections and refreshes the struck element's hulls, noting
+`cut through` to a hand striker. `by == None` takes no different
+physics branch anywhere: the same sizing, wear, laying (per the
+presentation's dust destination) and hook run for a saw on a built
+board as for an axe on it.
+
+Two presentation fixes machine-on-built needed end-to-end, both in the
+server's mech presentation (not the handler): `is_sawable_timber` now
+recognises a built member's grained part solid (the sim probe's timber
+gate previously read only the solids/items registries, so no saw hit
+was ever presented for a built board); and the mech body probe for a
+multi-node structure now rides the body's centroid instead of node 0
+(an arbitrary end node put a 2 m board's centre a metre from its
+probe, outside saw engagement at mid-span; the probe's only sim
+consumers are saw engagement and cam target choice, both centre
+semantics — the mech suites stay green).
+
+**Deletions (same branch).** `strike_built_member`, the hand-only
+pre-emption gate in `work_body`, `powered_contact` (its disc/past
+casts, owned-solid handling and dust laying live in the handler's
+`WorkRay`/`WorkLay` presentations), the now-dead string-form
+`locked_contact`, and `work_body` itself (all callers re-pointed to
+`work_entity` returning `WorkDone{removed_m3, pieces}`). Net:
+production +309 lines against tests +126 — the handler plus its
+resolution/laying split replaces three chains; the growth is the
+frame/resolution machinery the one path needs (LAWS 12 accounting in
+the task report).
+
+**SEVER_AREA derivation (flagged deviation from the brief's wording).**
+The brief says re-derive as `MIN_CELL_VOL`/0.1 m. The existing
+justification names the rule-g settled sliver volume (`SLIVER_VOL`
+2e-6 m³, ARCHITECTURE §1.1g), over a 0.1 m notch mouth: `SLIVER_VOL /
+0.1` = 2e-5 m², the value in force (`MIN_CELL_VOL` 5e-7 m³ is the
+clip dust-cull floor, a different constant; the literal brief formula
+would quarter the threshold to 5e-6 m² and move severance). The
+constant is now written as the derivation, value unchanged, comment
+keeping the sliver-rule-not-strength justification.
+
+**Binding (flagged deviation).** The brief's step-1 list charges
+binding in the handler; it remains charged in `strikes::blow` from the
+handler's returned removed volume (peak force of energy spent on
+matter worked, whole impulse otherwise). The numbers are identical on
+every path that charged it; direct handler callers (tests) are
+unchanged in this respect, as they were under `work_body`.
+
+**Powered finishing stays a presentation parameter (GS-13's row).**
+`WorkLay` carries the dust destination (heap at the blade, scattered
+bulk) because that is where the machine puts its dust; the flake-solid
+finish remains hand-only per the GS-2 future row. One powered change
+is deliberate: removals at or below the old 1e-4 kg powered threshold
+now lay their matter like every other removal (they vanished before —
+LAWS 3; the disc energy-bound pins pass unchanged).
+
+### Validation
+
+Written first and watched failing: `a_powered_blow_on_a_built_member_
+works_the_same_matter` (real cranked blade fed a built board sideways
+on the ground) severed nothing in 600 feed ticks on the base (no saw
+hit presented, and a presented hit would have met the anchored
+refusal). After: severed in **491 feed ticks**, dust **0.024238 kg in
+1 heap**, ledger residual **0.0 kg** (printed by the test; asserted
+≤ 1e-9). Re-pointed with every numeric assertion kept: the W3-10
+suites (5-blow board severance at the same 100 J staging — the fabricated
+energy stays, since a player swing's energy is tool-derived and cannot
+stage exactly 100 J; per-blow chip ledgers to 1e-9), the utilisation
+proof (virgin section holds under the 10 kN proof load, the 4-blow
+notched section at ~19% area fails; FEA section shrunk with the slice),
+the save round-trip (2 blows, save/load identity to 1e-9, 3 more blows
+to sever), turned-blade split (kerf band 1.1–1.3e-4 m³, no crosswise
+sever), set-post station landing, hull-count bound, tiny-removal chips,
+hand-sawn board, appended-half fist blow (`building_tests`), and the
+`work_body` direct suites (C6 promotion staging, peel strips, flake
+heat, no-law refusal, hot-site cast) — all green, numbers unchanged.
+`cargo xtask fast` passes in full on the committed code.
+
+**Bench (fell, this shared PC under load).** Server tick p50 3.12 ms
+then 3.10 ms on two runs; worst spikes 35–50 ms track machine
+contention (render p50 47–67 ms the same runs), not isolated to this
+change — the handler runs only per contact, and untouched-scene tick
+work is unchanged. No gate number is claimed from a loaded machine.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| `SEVER_AREA = MIN_CELL_VOL/0.1` = 5e-6 m² (brief literal) | The named rule-g volume in the existing justification is `SLIVER_VOL` 2e-6 m³ (post-settle floor); `MIN_CELL_VOL` 5e-7 m³ is the clip cull floor. 5e-6 m² quarters the spent-ligament threshold and moves severance off the W3-10 pins | **Rejected** — derived as `SLIVER_VOL/0.1` = the in-force 2e-5 m² (flagged above) |
+| Feed the board test by pinning node positions each tick (rod-bench pattern) | The FEA board shattered into pieces within ticks (phantom strain from teleport-vs-solver-history, "broke when struck" at 1.1 kN·m) even with history resets | **Rejected as staging** — the board rests on the ground and is carried sideways by whole-node translation; no production consequence |
+| Blade at mid-board with the node-0 probe | Sim engagement reads the probe at node 0 (~1 m from mid-span): no hit ever presented | **Rejected as staging** — probe rides the centroid for multi-node bodies (above); near-end staging also exposed a pre-existing apart remap loss for end pieces (recorded in the report, not this change's) |
+| Generic past cast for the saw disc (drop the disc ray) | A long workpiece fed end-on stands metres behind the disc centre along the feed; a 0.45 m cast starts inside it. The disc ray (radius + diagonal reach, radius gate) presents the same entry face the pins measure | **Rejected** — `WorkRay::Disc` retained as presentation; sizing/laying/commit are the handler's |
+| Lay a powered flake solid in GS-5 (full finish unification) | GS-2 already deferred powered finishes to GS-13 with its own row; the saw cannot reach a flaked plane and cam pins read bulk grit | **Rejected here** — `WorkLay` keeps the powered finish; GS-13 owns the flake form |
+
+**Limits.** (1) The compound post-commit remap hook is GS-6's: the
+handler resolves compound pieces and commits through
+`commit_solid_compound` today; GS-6 adds its remap at the same arm.
+(2) The built past cast keeps its outward middle cast (a swing aimed
+where wood has since been cut away grazes past the remaining surface
+on the drive ray alone; the outward cast at that station is the
+standing-stem pattern). The brief's "raycast once (0.45/0.8 m)" is met
+as one cast site per registry presentation, with this addition
+flagged. (3) Anchored structures still get no saw *presentation*
+(`mech_step`'s `!is_anchored` timber gate) though the handler resolves
+them — row in `docs/future-improvements.md`. (4) Marks on built part
+solids remain skipped by the mark intercept (former behaviour;
+carriage through the re-slice is future work, ADR-0089 row updated).
+(5) The edge fallback band changed for plain solids only where
+|grain×normal|² ≤ 0.01 (groove walls / end grain with no wedge edge):
+`grain×aim` now stands in for the normalised cross — no pin moved
+(full gate green).
+
+### Round-1 fix (2026-12-15, review VERDICT: FIX FIRST — blocker)
+
+The centroid probe above rode the body's centre for node 0 of every
+multi-node body, including when a winch rope ties at joint 0
+(`mech_hook_target` picks the joint nearest the drum, which can be 0).
+Tension/reaction then answered at the centroid instead of the tied
+joint — wrong rope geometry and torque, and against the `BodyProbe`
+contract ("the hooked joint for winches", `types.rs:288`) and the
+probe's own comment. Fixed: the centroid is ridden only when
+`(entity, 0)` is not winch-hooked (`hooked_nodes`, already built for
+probe selection); hooked nodes — joint 0 included — keep their own
+points, and the comment says so. Probe building was extracted from
+`mech_before` into `mech_body_probes` (behaviour-neutral) so the
+contract is directly testable.
+
+**Validation.** `a_winch_hooked_at_node_zero_keeps_its_joint_probe`
+written first: on the pre-fix code it fails at the hooked assertion
+(probe reports the centroid, ~1 m from joint 0, with the joint's
+distinct velocity averaged away), and pins the preserved behaviour in
+the same test — unhooked, the node-0 probe still rides the centroid
+(position and velocity). After the fix both phases pass (1e-12), and
+the GS-5 suites stay green unchanged: mech 18/18 (incl.
+`a_powered_blow_on_a_built_member_works_the_same_matter` and the winch
+hoist), building_cut 10/10. Minors 2/3/4/6 accepted as documented with
+no code change; minor 5 (perf) re-measured on the still-loaded PC
+(server p50 3.74 ms, worst spike 62.76 ms under contention that also
+puts render at 28 ms p50) — the unloaded ≤5 ms worst-tick re-measure
+remains the merge seam's, per the round-1 brief. Branch re-baselined
+by merging `g3` (textually clean; save 35 / protocol 59 verified
+in-tree, unchanged by this fix).

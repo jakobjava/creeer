@@ -46,7 +46,8 @@ fn blow(
     way: DVec3,
 ) -> Option<f64> {
     let locked = w.lock_head(ada).expect("the axe head");
-    w.strike_built_member(ada, id, (at, way), (energy, 10.0, &locked))
+    w.work_entity(Some(ada), id, (at, way), (energy, 10.0, &locked))
+        .map(|d| d.removed_m3)
 }
 
 /// The member elements of `id` and whether each is mapped to a part.

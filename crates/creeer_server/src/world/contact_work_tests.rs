@@ -207,13 +207,17 @@ fn loose_rod(w: &mut ServerWorld, ada: EntityId) -> (EntityId, DVec3, DVec3, DVe
 fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
     let (mut w, ada, _t, _tree, _east) = axehand();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
-    let out = w.work_body(
+    let out = w.work_entity(
         Some(ada),
         id,
         (top, way),
         (20.0, 0.0, &super::tests::fist()),
     );
-    assert_eq!(out, Some(0.0), "bare hands only bruise the stick");
+    assert_eq!(
+        out.map(|d| d.removed_m3),
+        Some(0.0),
+        "bare hands only bruise the stick"
+    );
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
     let axis1 = s.orientation[0] * DVec3::X;
     assert!(
@@ -247,9 +251,9 @@ fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
     super::tools_items_tests3::steer_haft_along(&mut w, ada, axis0.cross(up));
     let axis0 = w.world.bodies[w.index(id).unwrap()].structure.orientation[0] * DVec3::X;
     let locked = w.lock_head(ada).expect("the axe in hand");
-    let out = w.work_body(Some(ada), id, (top, way), (95.0, 0.0, &locked));
+    let out = w.work_entity(Some(ada), id, (top, way), (95.0, 0.0, &locked));
     assert!(
-        out.is_some_and(|v| v > 0.0),
+        out.is_some_and(|d| d.removed_m3 > 0.0),
         "the axe must bite the rod, got {out:?}"
     );
     let solid = w
@@ -265,7 +269,7 @@ fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
         (stem_axis - axis0).length() < 1e-6,
         "stem axis {stem_axis:?} must lie along the rod axis {axis0:?}"
     );
-    let removed_mass = out.unwrap() * solid.density;
+    let removed_mass = out.unwrap().removed_m3 * solid.density;
     let expected = analytic - removed_mass;
     let rel = (solid.mass() - expected).abs() / expected;
     assert!(
@@ -378,13 +382,13 @@ fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid.clone());
     let before = solid.volume();
-    let removed = w.work_body(
+    let removed = w.work_entity(
         Some(ada),
         id,
         (at + up * 0.4, -up),
         (100.0, 0.0, &super::tests::fist()),
     );
-    assert_eq!(removed, Some(0.0));
+    assert_eq!(removed.map(|d| d.removed_m3), Some(0.0));
     let after = w.solids.bodies.get(&id).expect("solid kept").volume();
     assert!((after - before).abs() < 1e-12, "{before} -> {after}");
 }

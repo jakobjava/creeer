@@ -1,5 +1,4 @@
-//! Cutting built members on their part solids (W3-10, ADR-0046 addendum): a virgin part solid
-//! slices to its analytic section, a notch deepens in the solid (seen by raycast) with its mass
+//! Cutting built members on their part solids (W3-10, ADR-0046 addendum): a virgin part solid slices to its analytic section, a notch deepens in the solid (seen by raycast) with its mass
 //! conserved into chips, the element severs when the ligament is spent, a notched section fails
 //! by utilisation where its virgin twin holds, and a notched member saves and loads with its notch.
 
@@ -54,7 +53,9 @@ fn axe_blow(w: &mut ServerWorld, ada: EntityId, id: EntityId) -> Option<f64> {
     super::tools_items_tests3::steer_haft_along(w, ada, axis.cross(up));
     let locked = w.lock_head(ada).expect("the axe head");
     let (at, way) = mid_face(w, id);
-    w.strike_built_member(ada, id, (at, way), (100.0, 10.0, &locked))
+    // GS-5: through the one handler (100 J staging unchanged).
+    w.work_entity(Some(ada), id, (at, way), (100.0, 10.0, &locked))
+        .map(|d| d.removed_m3)
 }
 
 /// The surface point and inward way at the board's mid-span, on its thin (depth) face: from the element chain and its section frame as they lie.
@@ -353,14 +354,13 @@ fn a_built_board_is_sawn_through_where_aimed() {
     loop {
         strokes += 1;
         let (at, way) = mid_face(&w, id);
-        let removed = w
-            .strike_built_member(ada, id, (at, way), (100.0, 10.0, &saw))
-            .unwrap_or_else(|| {
-                panic!(
-                    "stroke {strokes} at {at:?} way {way:?} notes {:?}",
-                    w.take_notes()
-                )
-            });
+        let done = w.work_entity(Some(ada), id, (at, way), (100.0, 10.0, &saw));
+        let removed = done.map(|d| d.removed_m3).unwrap_or_else(|| {
+            panic!(
+                "stroke {strokes} at {at:?} way {way:?} notes {:?}",
+                w.take_notes()
+            )
+        });
         assert!(removed > 0.0, "stroke {strokes} removed nothing");
         if w.take_notes().iter().any(|(_, n)| n == "cut through") {
             break;
