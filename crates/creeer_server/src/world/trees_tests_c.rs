@@ -2,8 +2,8 @@
 //! cut piece by piece (the bond-load test lives with GS-8's in `trees_tests_g`).
 
 use super::trees_tests::{push_stem_down, stand, strike_until, tree_is_down, wait};
-use super::trees_tests_d::{surface_point, tree_ledger};
 use super::trees_tests_d::{ledger_parts, print_ledger, retake_axe, stage_at, wait_for_rest};
+use super::trees_tests_d::{surface_point, tree_ledger};
 use super::*;
 use creeer_net::message::Target;
 
