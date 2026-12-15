@@ -56,21 +56,24 @@ const SECTORS: [(WheelChoice, &str, &str); 7] = [
     ),
 ];
 
-/// The angle step (rad) the wedges are drawn with: adjacent sector
-/// boundaries. Pure, so the drawn/clicked agreement is testable without
+/// The angle step (rad) between adjacent sector boundaries, drawn and
+/// hovered alike: one sector count drives both paths (LAWS 4 — what is
+/// drawn is what is clicked). Pure, so the agreement is testable without
 /// an egui context.
-fn drawn_step() -> f32 {
-    TAU / 8.0
+fn sector_step() -> f32 {
+    #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
+    let sectors = SECTORS.len() as f32;
+    TAU / sectors
 }
 
 /// The sector hovered at pointer angle `angle` (rad from +x, egui y-down):
 /// sector 0 at 12 o'clock (-Y), advancing clockwise.
 fn hover_index(angle: f32) -> usize {
-    let a = (angle + FRAC_PI_2 + TAU / 16.0).rem_euclid(TAU);
     #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
     let sectors = SECTORS.len() as f32;
+    let a = (angle + FRAC_PI_2 + TAU / (2.0 * sectors)).rem_euclid(TAU);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let idx = ((a / (TAU / sectors)).floor() as usize) % SECTORS.len();
+    let idx = ((a / sector_step()).floor() as usize) % SECTORS.len();
     idx
 }
 
@@ -121,7 +124,7 @@ impl ActionWheel {
         ));
         painter.rect_filled(full, 0.0, BACKDROP);
 
-        let step = drawn_step();
+        let step = sector_step();
         for (i, &(_, title, _)) in SECTORS.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let a0 = -FRAC_PI_2 + (i as f32 - 0.5) * step;
@@ -222,18 +225,20 @@ mod tests {
         #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
         let expect = TAU / SECTORS.len() as f32;
         assert!(
-            (drawn_step() - expect).abs() < 1e-6,
+            (sector_step() - expect).abs() < 1e-6,
             "drawn step {} rad vs full-circle {} rad (TAU/7)",
-            drawn_step(),
+            sector_step(),
             expect
         );
         for i in 0..SECTORS.len() {
             #[allow(clippy::cast_precision_loss)]
             let fi = i as f32;
-            let mid = -FRAC_PI_2 + (fi + 0.5) * drawn_step();
+            // Drawn wedge i spans [-pi/2 + (i-0.5)*step, -pi/2 + (i+0.5)*step]
+            // (see the draw loop's a0): its midpoint is -pi/2 + i*step.
+            let mid = -FRAC_PI_2 + fi * sector_step();
             assert_eq!(hover_index(mid), i, "sector {i} drawn midpoint");
-            let lo = -FRAC_PI_2 + fi * drawn_step() + 1e-3;
-            let hi = -FRAC_PI_2 + (fi + 1.0) * drawn_step() - 1e-3;
+            let lo = mid - 0.5 * sector_step() + 1e-3;
+            let hi = mid + 0.5 * sector_step() - 1e-3;
             assert_eq!(hover_index(lo), i, "sector {i} low boundary");
             assert_eq!(hover_index(hi), i, "sector {i} high boundary");
         }
