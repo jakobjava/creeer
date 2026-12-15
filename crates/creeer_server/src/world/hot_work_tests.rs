@@ -147,6 +147,86 @@ fn laying_a_shed_phase_with_no_row_refuses_loudly() {
 }
 
 #[test]
+#[test]
+fn hand_and_cam_entries_consolidate_identically_at_equal_energy() {
+    // Round-1 minor 6: the ACTUAL hand locked-contact entry
+    // (`work_body`) and the ACTUAL Cam entry (`apply_cam_strikes`) at
+    // equal delivered energy (245.25 J, same steel head) must leave
+    // identical compaction outcomes: removed volume, resulting
+    // density/porosity, shed mass, chips mass.
+    let run = |cam: bool| {
+        let mut w = super::tests::world();
+        let ada = w.avatar_of("ada");
+        let feet = w.ground_under(w.spawn());
+        put(&mut w, ada, feet);
+        let (id, at, up) = place_bloom(&mut w);
+        let before_ids: std::collections::BTreeSet<u64> = w.items.laid.keys().copied().collect();
+        if cam {
+            let axle = w.mech.world.mount_axle(
+                creeer_sim::mech_world::MountHost::World,
+                at + up,
+                DVec3::X,
+                0.04,
+                0.8,
+            );
+            let cam_id = w
+                .mech
+                .world
+                .attach_to_axle(
+                    axle,
+                    creeer_sim::mech_world::MechKind::Cam {
+                        lift: 0.5,
+                        hammer_mass: 50.0,
+                        arm_len: 0.7,
+                    },
+                    0.0,
+                )
+                .expect("cam mounts");
+            w.apply_cam_strikes(&[creeer_sim::mech_world::CamStrike {
+                cam_id,
+                target: Some(id.0),
+                at: at + up * 0.07,
+                impulse: -up * 100.0,
+                energy: 245.25,
+            }]);
+        } else {
+            let head = steel_head(&w);
+            let removed = w.work_body(Some(ada), id, (at + up * 0.4, -up), (245.25, 0.0, &head));
+            assert!(
+                removed.is_some_and(|v| v > 0.0),
+                "hand blow dents: {removed:?}"
+            );
+        }
+        let parent = w.solids.bodies.get(&id).expect("bloom remains").clone();
+        let (shed, chips, _) = laid_since(&w, &before_ids);
+        (parent.density, parent.mass(), shed, chips)
+    };
+    let (d_hand, m_hand, shed_hand, chips_hand) = run(false);
+    let (d_cam, m_cam, shed_cam, chips_cam) = run(true);
+    println!(
+        "entry equality: hand density {d_hand} mass {m_hand} shed {shed_hand} chips {chips_hand}; \
+         cam density {d_cam} mass {m_cam} shed {shed_cam} chips {chips_cam}"
+    );
+    assert!(
+        (d_hand - d_cam).abs() <= 1e-9,
+        "density {d_hand} vs {d_cam}"
+    );
+    assert!((m_hand - m_cam).abs() <= 1e-9, "mass {m_hand} vs {m_cam}");
+    assert!(
+        (shed_hand - shed_cam).abs() <= 1e-9,
+        "shed {shed_hand} vs {shed_cam}"
+    );
+    assert!(
+        (chips_hand - chips_cam).abs() <= 1e-9,
+        "chips {chips_hand} vs {chips_cam}"
+    );
+    assert!(
+        shed_hand > 0.0 && chips_hand > 0.0,
+        "both entries consolidated"
+    );
+}
+
+#[test]
 fn a_standing_stem_never_hot_works_on_the_standing_path() {
     // Round-1 minor 5 pin: the standing stem persists as a Cut summary
     // (notch depths), which cannot carry compaction density/alloy — a

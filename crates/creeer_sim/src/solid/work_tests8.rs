@@ -223,9 +223,11 @@ fn a_cold_bloom_only_chips_under_the_same_blows() {
 }
 
 #[test]
-fn hand_and_cam_blows_take_the_one_path() {
+fn equal_blunt_contacts_ignore_the_carried_impulse() {
+    // Impulse-independence pin ONLY (sizing reads energy): the actual
+    // hand-entry == Cam-entry equality is proven server-side in
+    // `hot_work_tests::hand_and_cam_entries_consolidate_identically_at_equal_energy`.
     let d = base();
-    // Arm B: a hand swing at the same delivered energy — same Contact.
     let run = |hand: bool| {
         let mut solid = bloom(d, 1150.0 + 273.15);
         let mut c = cam_contact(d, &solid);
