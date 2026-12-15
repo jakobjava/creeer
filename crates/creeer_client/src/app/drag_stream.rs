@@ -133,7 +133,7 @@ pub(crate) fn held_use(
         .then(|| planet.aimed_now(camera))
         .flatten()
         .filter(|t| t.aimed.body.is_some())
-        .map(|t| net_target(t));
+        .map(|t| net_target(&t));
     let c = &planet.session.connection;
     let streamable = aimed.as_ref().is_some_and(|t| streamable(c, t.body));
     let due = streamable && aimed.as_ref().is_some_and(|t| pacer.due(t));
