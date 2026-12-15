@@ -1,5 +1,4 @@
 //! The authoritative world: bodies on a planet's terrain; the server checks requests (plan.md §1).
-
 use crate::things::{frame, upright};
 use creeer_core::profile;
 use creeer_data::Data;
@@ -289,6 +288,8 @@ mod machine_tests;
 pub mod machines;
 #[cfg(test)]
 mod made_tools_tests;
+#[cfg(test)]
+mod made_tools_tests2;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;

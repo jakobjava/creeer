@@ -2,7 +2,8 @@
 //! to grit, a soft stick only bruises, repeated held blows work one face.
 
 use super::making_tests::{
-    ada, aim, items_mass, lump, put_down, solid_edge, strike, thin_solid, wait,
+    ada, aim, graze_strike, items_mass, laid_bast_mass, lump, put_at, put_down, solid_edge, strike,
+    thin_solid, wait,
 };
 use super::*;
 use creeer_sim::items::{Form, Item, Piece};
@@ -170,5 +171,172 @@ fn repeated_blows_work_one_face_of_the_core() {
         w.solids.bodies[&core].cells().len() <= 48,
         "cells kept bounded: {}",
         w.solids.bodies[&core].cells().len()
+    );
+}
+
+#[test]
+fn peeling_a_held_branch_by_a_strike_lays_its_own_bast() {
+    // GS-14: a Strike aimed along the held branch peels it through the
+    // generic graze sizing; each species lays its own bast (the hit law's
+    // bark_material), mass whole to 1e-9 kg. A second strike at the same
+    // patch peels nothing: the bark cells there are gone.
+    for (wood, bast) in [
+        ("spruce_green", "spruce_bast"),
+        ("pine_green", "pine_bast"),
+        ("birch_green", "birch_bast"),
+        ("oak_green", "oak_bast"),
+    ] {
+        let (mut w, ada, _) = ada();
+        let rho = w.items.densities.as_ref().unwrap().of(wood).unwrap();
+        let branch = Item::Piece(
+            Piece::solid(
+                wood,
+                rho,
+                Form::Rod {
+                    radius: 0.02,
+                    length: 0.7,
+                },
+            ),
+            Vec::new(),
+        );
+        let branch_mass = branch.mass();
+        w.put_in_hands(ada, branch).unwrap();
+        wait(&mut w, ada, 60);
+        let held = w.carried(ada).expect("the branch in hand");
+        let total = items_mass(&w, ada);
+        graze_strike(&mut w, ada, held, 0.02);
+        let notes = w.take_notes();
+        assert!(
+            notes.iter().any(|(_, n)| n == "a bark strip came off"),
+            "{wood}: {notes:?}"
+        );
+        let laid = laid_bast_mass(&w, bast);
+        assert!(laid > 0.0, "{wood}: its own bast {bast} laid, got {laid}");
+        let kept = w
+            .solids
+            .bodies
+            .get(&held)
+            .map_or(0.0, creeer_sim::solid::SolidBody::mass);
+        assert!(
+            (kept + laid - branch_mass).abs() < 1e-9,
+            "{wood}: branch kept {kept} kg + laid bast {laid} kg against {branch_mass} kg"
+        );
+        assert!(
+            (items_mass(&w, ada) - total).abs() < 1e-9 * total,
+            "{wood}: the ledger drifted by {} kg",
+            items_mass(&w, ada) - total
+        );
+        assert_eq!(w.carried(ada), Some(held), "{wood}: still held");
+        // The farming guard: the same graze at the peeled patch takes nothing.
+        let before2 = items_mass(&w, ada);
+        graze_strike(&mut w, ada, held, 0.02);
+        assert!(
+            (items_mass(&w, ada) - before2).abs() < 1e-12,
+            "{wood}: a second graze at the peeled patch removed matter"
+        );
+        assert!(
+            (laid_bast_mass(&w, bast) - laid).abs() < 1e-12,
+            "{wood}: a second graze laid more bast"
+        );
+    }
+}
+
+#[test]
+fn binding_a_head_to_a_haft_by_contact_holds_under_load() {
+    // GS-14: fastening the aimed head with a lashing while a haft is in the
+    // hands winds pocket bast about the contact in the timed queue (not
+    // instantly), ending in the bind-split assembly; it holds its own blow.
+    let (mut w, ada, east) = ada();
+    let stick = Piece::solid(
+        "spruce_c24",
+        420.0,
+        Form::Rod {
+            radius: 0.015,
+            length: 0.6,
+        },
+    );
+    w.put_in_hands(ada, Item::Piece(stick, Vec::new())).unwrap();
+    wait(&mut w, ada, 30);
+    let head = put_down(
+        &mut w,
+        ada,
+        east,
+        lump("chert", 2580.0, DVec3::new(0.12, 0.07, 0.03)),
+    );
+    let fasten_head = |w: &ServerWorld| Command::Fasten {
+        target: aim(w, head),
+        fastener: "bast_lashing".into(),
+    };
+    // No bast in the pockets: refused naming the law fact.
+    let why = w.apply(&fasten_head(&w), Some(ada)).unwrap_err();
+    assert!(why.contains("no bast"), "{why}");
+    // A bast strip too short to wind twice: refused naming the metres.
+    let short = Item::Piece(
+        Piece::solid(
+            "spruce_bast",
+            600.0,
+            Form::Block {
+                size: DVec3::new(0.2, 0.02, 0.0015),
+            },
+        ),
+        Vec::new(),
+    );
+    w.change_pockets(ada, |p| p[0].put(short).unwrap());
+    let why = w.apply(&fasten_head(&w), Some(ada)).unwrap_err();
+    assert!(why.contains("two turns"), "{why}");
+    // Enough bast by mass in the pockets: the winding begins, not instantly done.
+    let strip = Item::Piece(
+        Piece::solid(
+            "spruce_bast",
+            600.0,
+            Form::Block {
+                size: DVec3::new(0.9, 0.03, 0.0015),
+            },
+        ),
+        Vec::new(),
+    );
+    w.change_pockets(ada, |p| p[0].put(strip).unwrap());
+    let total = items_mass(&w, ada);
+    w.apply(&fasten_head(&w), Some(ada)).unwrap();
+    wait(&mut w, ada, 30);
+    let held = w.carried(ada).expect("the haft still in hand");
+    assert!(
+        matches!(w.items.bodies[&held], Item::Piece(..)),
+        "queued, not yet bound"
+    );
+    assert!(!w.solids.bodies.contains_key(&head) && w.index(head).is_some());
+    wait(&mut w, ada, 600);
+    let held = w.carried(ada).expect("the tool in hand");
+    assert!(
+        matches!(w.items.bodies[&held], Item::Made(_)),
+        "bound by the contact: {:?}",
+        w.take_notes()
+    );
+    assert!(w.load(ada).abs() < 1e-15, "the bast went into the winding");
+    assert!(
+        (items_mass(&w, ada) - total).abs() < 1e-9 * total,
+        "the ledger drifted by {} kg",
+        items_mass(&w, ada) - total
+    );
+    let Item::Made(made) = &w.items.bodies[&held] else {
+        unreachable!()
+    };
+    let hold = made.hold;
+    assert!(hold > 1000.0, "the winding holds {hold:.0} N");
+    // It holds under load: a blow into a granite block does not tear it.
+    let crate_ = put_at(
+        &mut w,
+        ada,
+        east * 1.5,
+        lump("granite", 2650.0, DVec3::new(0.35, 0.25, 0.2)),
+    );
+    strike(&mut w, ada, crate_);
+    assert!(
+        matches!(
+            w.carried(ada).map(|h| &w.items.bodies[&h]),
+            Some(Item::Made(_))
+        ),
+        "the binding held its blow of {hold:.0} N: {:?}",
+        w.take_notes()
     );
 }

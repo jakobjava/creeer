@@ -1,30 +1,18 @@
-//! Making by hand in the world (G1.6d, ADR-0030; brittle stone through
-//! the generic contact path since W3-5): a made thing whose binding a
-//! blow overcomes comes apart, bark is stripped from the branch in the
-//! hands, and a head is bound to the haft in the hands with a strip.
-//! Each is checked, done whole, and told to the player (what came of
-//! it, or why not).
+//! Making by hand in the world (G1.6d, ADR-0030; peel and bind as contacts
+//! since GS-14, ADR-0071 D2g): a made thing whose binding a blow overcomes
+//! comes apart. Peeling bark is an ordinary graze strike on the piece (the
+//! generic contact path lays the species' own bast), and binding a head to
+//! a haft is a fastening contact entered in the timed joining queue
+//! (`building_bind.rs`) — no outcome commands remain here. What stays is
+//! the shared reading of held things and pocket bast by law and extents.
 
 use super::*;
-use creeer_math::glam::DQuat;
-use creeer_sim::items::kit::describe;
-use creeer_sim::items::{Form, Item, Piece};
+use creeer_sim::items::{Item, Piece};
 use creeer_sim::making;
 
 /// How long a blow's contact lasts (s): a few milliseconds for stone or steel on wood or stone,
 /// so its peak force is about its impulse over this.
 pub(super) const CONTACT: f64 = 0.002;
-/// The bast stripped from wood: its material, as the packs have it.
-const BAST: &str = "spruce_bast";
-/// The shortest haft (m).
-const SHORTEST_HAFT: f64 = 0.25;
-
-/// What a head to bind is: an item body, or a thing lying on the ground (by its id).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Head {
-    Body(EntityId),
-    Lying(u64),
-}
 
 impl ServerWorld {
     /// A blow whose peak force on the head is `force` (N) by what avatar `by` holds: if a made
@@ -58,21 +46,22 @@ impl ServerWorld {
             for (k, piece) in making::apart(*made).into_iter().enumerate() {
                 #[allow(clippy::cast_precision_loss)] // a few
                 let along = side * (0.15 * k as f64);
-                self.lay(piece, at + along, DQuat::from_rotation_arc(DVec3::Z, up));
+                self.lay(
+                    piece,
+                    at + along,
+                    creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, up),
+                );
             }
         }
         self.note(by, format!("{why}: it came apart"));
     }
 
-    /// Solid entity `id` as a piece, if it is a loose grainless solid (a
-    /// chipped core or a flake): the piece its shape gives it
-    /// (`making::piece_of`, same mass), so it can be bound as a head or
-    /// swung as any stone can.
+    /// Solid entity `id` as a piece, if it is a solid: the piece its shape
+    /// gives it (`making::piece_of`, same mass), so a chipped core, a flake
+    /// or a peeled branch solid can be held, swung or bound as the piece it
+    /// is (GS-14: a held branch promoted by a peel strike stays holdable).
     pub(super) fn solid_piece(&self, id: EntityId) -> Option<Item> {
         let solid = self.solids.bodies.get(&id)?;
-        if solid.grain.is_some() {
-            return None;
-        }
         let grain = self
             .items
             .densities
@@ -85,9 +74,22 @@ impl ServerWorld {
         ))
     }
 
+    /// Entity `id` as a piece: its item piece, or the piece a solid of that
+    /// entity is — the one piece reading binding contacts use for a haft
+    /// in the hands and a head aimed at, by shape and mass, never form kind.
+    pub(super) fn entity_piece(&self, id: EntityId) -> Option<Piece> {
+        match self.items.bodies.get(&id) {
+            Some(Item::Piece(p, _)) => Some(p.clone()),
+            _ => match self.solid_piece(id) {
+                Some(Item::Piece(p, _)) => Some(p),
+                _ => None,
+            },
+        }
+    }
+
     /// What avatar `by` holds as an item: its item body, or the piece a
-    /// loose grainless solid (a chipped core or flake) is as a piece —
-    /// the one held-stone reading for swinging, locking and binding.
+    /// held solid (a chipped core, a flake, a peeled branch) is as a piece —
+    /// the one held reading for swinging, locking and binding.
     pub(super) fn held_item(&self, by: EntityId) -> Option<Item> {
         let held = self.carried(by)?;
         self.items
@@ -97,159 +99,48 @@ impl ServerWorld {
             .or_else(|| self.solid_piece(held))
     }
 
-    /// Avatar `by` strips bark from the branch in its hands.
-    pub(super) fn strip(&mut self, by: EntityId) -> Result<(), String> {
-        let held = self
-            .carried(by)
-            .ok_or("hold a branch to strip bark, or graze bark with an edged tool")?;
-        let Some(Item::Piece(branch, _)) = self.items.bodies.get(&held) else {
-            return Err("hold a branch to strip bark".into());
+    /// Whether `piece` is bast by law: some material row in the packs names
+    /// it as its `bark_material` (the peeled inner bark of a bark-bearing
+    /// wood). No name or shape is consulted (GS-14; formerly a strip-shape
+    /// test): any bast piece, whatever its form, winds.
+    pub(super) fn is_bast(&self, piece: &Piece) -> bool {
+        let Some(d) = self.items.densities.as_ref() else {
+            return false;
         };
-        if !matches!(branch.form, Form::Rod { .. }) {
-            return Err("no bark peels from it: it is no branch".into());
-        }
-        let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        let bast = densities.of(BAST).ok_or("no bast in the packs")?;
-        let mut branch = branch.clone();
-        let strip = (making::strip(&mut branch, (BAST, bast)))
-            .ok_or("no bark peels from it: it is no branch, or thinner than 12 mm")?;
-        self.swap_held(by, Item::Piece(branch, Vec::new()))?;
-        let strip = Item::Piece(strip, Vec::new());
-        let what = describe(&strip);
-        let at = self.hands_point(by);
-        let pockets = self.items.pockets.get(&by).unwrap_or(&self.items.outfit);
-        match pockets.iter().position(|p| p.refuses(&strip).is_none()) {
-            Some(k) => {
-                let name = pockets[k].name.clone();
-                self.change_pockets(by, |p| p[k].put(strip))
-                    .map_err(|refused| refused.1)?;
-                self.note(by, format!("a strip of bark into {name}: {what}"));
-            }
-            None => {
-                let up = character::plumb(&self.world, at);
-                self.lay(strip, at, DQuat::from_rotation_arc(DVec3::Z, up));
-                self.note(
-                    by,
-                    format!("a strip of bark, laid down (no pocket takes it): {what}"),
-                );
-            }
-        }
-        Ok(())
+        d.materials()
+            .all()
+            .iter()
+            .any(|m| m.bark_material.as_deref() == Some(piece.material.as_str()))
     }
 
-    /// Avatar `by` binds `head` (in reach) to the haft in its hands, with the first strip in its
-    /// pockets or lying within reach.
-    pub(super) fn bind(&mut self, by: EntityId, head: Head) -> Result<(), String> {
-        let held = self
-            .carried(by)
-            .ok_or("hold a haft (a stick) to bind a head on")?;
-        let haft = match self.items.bodies.get(&held) {
-            Some(Item::Piece(p, _)) if matches!(p.form, Form::Rod { length, .. } if length >= SHORTEST_HAFT) => {
-                p.clone()
-            }
-            _ => return Err(format!("a haft is a stick of {SHORTEST_HAFT} m or more")),
-        };
-        let head_item = match head {
-            Head::Body(id) => self
-                .items
-                .bodies
-                .get(&id)
-                .cloned()
-                .or_else(|| self.solid_piece(id))
-                .ok_or("nothing there")?,
-            Head::Lying(id) => self.lying_in_reach(by, id)?.0,
-        };
-        let Item::Piece(stone, _) = &head_item else {
-            return Err("a head is a stone".into());
-        };
-        let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        let is_stone = densities.breaks(&stone.material).is_some() && !is_strip(stone);
-        if !is_stone {
-            return Err("a head is a stone".into());
-        }
-        let (binding, from) = self.find_strip(by).ok_or(
-            "no bark strip to bind with, in a pocket or lying in reach (R strips a branch)",
-        )?;
-        let strength = densities
-            .strength(&binding.material)
-            .ok_or("a binding of what?")?;
-        let across = densities.across(&haft.material);
-        let made = making::bind_split(haft, stone.clone(), binding, strength, across)?;
-        match from {
-            StripAt::Pocket(pocket, k) => {
-                self.change_pockets(by, |p| p[pocket].take(k));
-            }
-            StripAt::Lying(id) => self.take_lying(id),
-        }
-        match head {
-            Head::Body(id) => {
-                if self.items.bodies.contains_key(&id) {
-                    self.remove_item(id);
-                } else {
-                    self.solids.bodies.remove(&id);
-                    self.remove_entity(id);
-                }
-            }
-            Head::Lying(id) => self.take_lying(id),
-        }
-        let note = format!(
-            "bound: {}; it holds {:.0} N",
-            describe(&Item::Made(Box::new(made.clone()))),
-            made.hold
-        );
-        self.swap_held(by, Item::Made(Box::new(made)))?;
-        self.note(by, note);
-        Ok(())
-    }
-
-    /// A strip to bind with: the first in avatar `by`'s pockets (its pocket and place), or else
-    /// one lying within reach (its id).
-    fn find_strip(&self, by: EntityId) -> Option<(Piece, StripAt)> {
+    /// Avatar `by`'s pocket bast pieces, in pocket order: each with its
+    /// pocket and place, for a lashing or a binding wound from the pockets.
+    pub(super) fn pocket_bast(&self, by: EntityId) -> Vec<(usize, usize, Piece)> {
+        let mut out = Vec::new();
         if let Some(pockets) = self.items.pockets.get(&by) {
             for (p, s) in pockets.iter().enumerate() {
                 for (k, i) in s.items.iter().enumerate() {
                     if let Item::Piece(piece, _) = i
-                        && is_strip(piece)
+                        && self.is_bast(piece)
                     {
-                        return Some((piece.clone(), StripAt::Pocket(p, k)));
+                        out.push((p, k, piece.clone()));
                     }
                 }
             }
         }
-        let ids: Vec<u64> = self.items.laid.keys().copied().collect();
-        ids.into_iter()
-            .find_map(|id| match self.lying_in_reach(by, id) {
-                Ok((Item::Piece(piece, _), ..)) if is_strip(&piece) => {
-                    Some((piece, StripAt::Lying(id)))
-                }
-                _ => None,
-            })
+        out
     }
 
-    /// A strip in avatar `by`'s pockets (its pocket and place): to lash with (G2.3).
+    /// A bast piece in avatar `by`'s pockets (its pocket and place): to lash with (G2.3).
     pub(super) fn find_pocket_strip(&self, by: EntityId) -> Option<(usize, usize)> {
-        match self.find_strip(by)? {
-            (_, StripAt::Pocket(p, k)) => Some((p, k)),
-            (_, StripAt::Lying(_)) => None,
-        }
+        self.pocket_bast(by).first().map(|(p, k, _)| (*p, *k))
     }
 
     /// What avatar `by` holds, made into `item`: the old put down, the new taken in the hands.
-    fn swap_held(&mut self, by: EntityId, item: Item) -> Result<(), String> {
+    pub(super) fn swap_held(&mut self, by: EntityId, item: Item) -> Result<(), String> {
         let held = self.carried(by).ok_or("nothing in hand")?;
         self.let_go(by);
         self.remove_item(held);
         self.put_in_hands(by, item)
     }
-}
-
-/// Where a strip to bind with is: in a pocket (its pocket and place), or lying (its id).
-enum StripAt {
-    Pocket(usize, usize),
-    Lying(u64),
-}
-
-/// Whether `piece` is a strip: a block ten times wider than it is thin.
-fn is_strip(piece: &Piece) -> bool {
-    matches!(piece.form, Form::Block { size } if size.min_element() * 10.0 < size.max_element())
 }

@@ -37,7 +37,6 @@ impl Server {
                 item: *item,
             },
             Command::Open(t) => Command::Open(seen(t)),
-            Command::Bind(t) => Command::Bind(seen(t)),
             Command::Unfasten(t) => Command::Unfasten(seen(t)),
             Command::SetPost(t) => Command::SetPost(seen(t)),
             Command::Fasten { target, fastener } => Command::Fasten {

@@ -3,6 +3,7 @@
 //! filled, the world cleared, each checked against the limits (`world.rs`).
 
 use super::*;
+use creeer_sim::items::Item;
 
 impl ServerWorld {
     /// Does what a player asks, `by` their avatar (none: the host itself, unchecked).
@@ -26,9 +27,6 @@ impl ServerWorld {
                 | Command::TakeFrom { .. }
                 | Command::Open(_)
                 | Command::Pick { .. }
-                | Command::Strip
-                | Command::Bind(_)
-                | Command::BindLying(_)
                 | Command::StrikeLoose { .. }
                 | Command::StrikeTree { .. }
                 | Command::Fasten { .. }
@@ -84,18 +82,11 @@ impl ServerWorld {
             Command::Pick { loose, pocket } => {
                 self.pick(by.ok_or("only a player")?, *loose, *pocket)?
             }
-            Command::Strip => self.strip(by.ok_or("only a player")?)?,
             Command::WantSolid(id) => {
                 // Rule-e resync: tell this solid whole again (the send
                 // round forgets and re-spawns it for everyone). A compound
                 // piece is told through its root entity's kind.
                 self.changed.push(self.compound_root_of(*id));
-            }
-            Command::Bind(target) => {
-                let by = by.ok_or("only a player")?;
-                self.reached(by, target.body, target.at, target.seen)?;
-                let head = target.body.ok_or("nothing there to bind on")?;
-                self.bind(by, making::Head::Body(head))?;
             }
             Command::Fasten { target, fastener } => {
                 let by = by.ok_or("only a player")?;
@@ -112,7 +103,39 @@ impl ServerWorld {
                     // A standing tree's trunk aimed at (G2.9): the part touching it there.
                     within(target.at)?;
                     self.within_reach(by, target.at)?;
-                    self.part_at_trunk(target.at)?
+                    match self.part_at_trunk(target.at) {
+                        Ok(part) => part,
+                        Err(why) => {
+                            // A loose head lying at the point (GS-14): the
+                            // binding contact, or the trunk refusal stands.
+                            let lying = self
+                                .items
+                                .laid
+                                .iter()
+                                .filter(|(_, (item, centre, _))| {
+                                    matches!(item, Item::Piece(..))
+                                        && (*centre - target.at).length() < super::building::NEAR
+                                })
+                                .min_by(|a, b| {
+                                    (a.1.1 - target.at)
+                                        .length()
+                                        .total_cmp(&(b.1.1 - target.at).length())
+                                })
+                                .map(|(id, _)| *id);
+                            match lying.and_then(|id| {
+                                self.try_bind_contact(
+                                    by,
+                                    super::building::BindHead::Lying(id),
+                                    target.at,
+                                    fastener,
+                                )
+                            }) {
+                                Some(begun) => begun?,
+                                None => return Err(why),
+                            }
+                            return Ok(());
+                        }
+                    }
                 };
                 self.begin_fastening(by, part, target.at, fastener)?;
             }
@@ -134,9 +157,6 @@ impl ServerWorld {
                     self.joint_to_tree_near(target.at)?
                 };
                 self.begin_unfastening(by, built, target.at)?;
-            }
-            Command::BindLying(id) => {
-                self.bind(by.ok_or("only a player")?, making::Head::Lying(*id))?
             }
             Command::StrikeLoose { loose, started } => {
                 self.strike_loose(by.ok_or("only a player")?, *loose, *started)?;

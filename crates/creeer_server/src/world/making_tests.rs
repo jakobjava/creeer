@@ -43,7 +43,7 @@ pub(super) fn put_down(w: &mut ServerWorld, ada: EntityId, east: DVec3, item: It
 }
 
 /// Puts `item` on the ground `off` from ada, settled; its id.
-fn put_at(w: &mut ServerWorld, ada: EntityId, off: DVec3, item: Item) -> EntityId {
+pub(super) fn put_at(w: &mut ServerWorld, ada: EntityId, off: DVec3, item: Item) -> EntityId {
     let at = centre(w, ada);
     let up = character::plumb(&w.world, at);
     let id = w.add_item(item, w.ground_under(at + off) + up * 0.1, true);
@@ -117,6 +117,66 @@ pub(super) fn strike(w: &mut ServerWorld, ada: EntityId, id: EntityId) {
     wait(w, ada, 70);
 }
 
+/// The aim point on held piece `held` whose strike grazes along it: on the
+/// piece's side where the blow's shoulder-plane way runs tangential to the
+/// bark (the way a player's swing there travels), at its radius `radius` (m)
+/// from its centre. As a player aiming at the side of the held branch and
+/// striking along it does (GS-14).
+pub(super) fn graze_target(w: &ServerWorld, ada: EntityId, held: EntityId, radius: f64) -> Target {
+    let c = centre(w, held);
+    let ac = centre(w, ada);
+    let up = character::plumb(&w.world, c);
+    let axis =
+        (w.world.bodies[w.index(held).unwrap()].structure.orientation[0] * DVec3::X).normalize();
+    let shoulders = creeer_sim::reach::shoulders(ac, up);
+    let r0 = (c - shoulders).normalize();
+    let side = r0.cross(up).normalize();
+    let mut way = side.cross(r0);
+    if way.dot(up) > 0.0 {
+        way = -way;
+    }
+    // The surface point whose radial is square to the way: the blow's ray
+    // enters the facet there, its normal square to the way within the
+    // facet's own angle, inside the graze seam.
+    let normal = way.cross(axis).normalize();
+    #[allow(clippy::cast_precision_loss)]
+    let seen = w.tick as f64;
+    Target {
+        body: Some(held),
+        at: c + normal * radius,
+        seen,
+    }
+}
+
+/// Ada strikes the held piece `held` a graze along its length at its radius,
+/// and the blow falls (GS-14's peel: a Strike on the held piece).
+pub(super) fn graze_strike(w: &mut ServerWorld, ada: EntityId, held: EntityId, radius: f64) {
+    #[allow(clippy::cast_precision_loss)]
+    let now = w.tick as f64;
+    let target = graze_target(w, ada, held, radius);
+    w.apply(
+        &Command::Strike {
+            target,
+            started: now,
+        },
+        Some(ada),
+    )
+    .unwrap();
+    wait(w, ada, 300);
+}
+
+/// The bast mass (kg) of material `bast` laid on the ground.
+pub(super) fn laid_bast_mass(w: &ServerWorld, bast: &str) -> f64 {
+    w.items
+        .laid
+        .values()
+        .filter_map(|(item, _, _)| match item {
+            Item::Piece(p, _) if p.material == bast => Some(p.mass()),
+            _ => None,
+        })
+        .sum()
+}
+
 #[test]
 fn a_hammerstones_blow_takes_a_flake_off_a_chert_core_and_loses_no_mass() {
     let (mut w, ada, east) = ada();
@@ -162,42 +222,6 @@ fn a_hammerstones_blow_takes_a_flake_off_a_chert_core_and_loses_no_mass() {
         "a core edge of {} rad",
         steep.angle
     );
-}
-
-#[test]
-fn bark_strips_into_a_pocket_and_a_head_binds_to_the_haft() {
-    let (mut w, ada, east) = ada();
-    let branch = Item::Piece(
-        Piece::solid(
-            "spruce_c24",
-            420.0,
-            Form::Rod {
-                radius: 0.02,
-                length: 0.7,
-            },
-        ),
-        Vec::new(),
-    );
-    w.put_in_hands(ada, branch).unwrap();
-    wait(&mut w, ada, 30);
-    let total = items_mass(&w, ada);
-    w.apply(&Command::Strip, Some(ada)).unwrap();
-    assert!(w.load(ada) > 0.0, "the strip is in a pocket");
-    assert!((items_mass(&w, ada) - total).abs() < 1e-9 * total);
-    let head = put_down(
-        &mut w,
-        ada,
-        east,
-        lump("chert", 2580.0, DVec3::new(0.12, 0.07, 0.03)),
-    );
-    let total = items_mass(&w, ada);
-    w.apply(&Command::Bind(aim(&w, head)), Some(ada)).unwrap();
-    let held = w.carried(ada).expect("the axe in hand");
-    assert!(matches!(w.items.bodies[&held], Item::Made(_)));
-    assert!(w.load(ada).abs() < 1e-15, "the strip went into the binding");
-    assert!((items_mass(&w, ada) - total).abs() < 1e-9 * total);
-    // With nothing left to bind with, refused.
-    assert!(w.apply(&Command::Bind(aim(&w, held)), Some(ada)).is_err());
 }
 
 #[test]
@@ -248,7 +272,9 @@ fn a_made_axe_whose_binding_gives_comes_apart() {
 }
 
 #[test]
-fn a_flake_left_by_a_blow_binds_onto_a_stick_and_a_strip_is_no_head() {
+fn a_flake_left_by_a_blow_binds_onto_a_stick_by_a_fastening_contact() {
+    // GS-14: the flake is bound by aiming at it and fastening with a lashing
+    // (bast mass from the pockets winds it on in the timed queue).
     let (mut w, ada, east) = ada();
     // A flake knapped off a chert core: it lies on the ground (laid, not a body).
     let core = put_down(
@@ -288,11 +314,45 @@ fn a_flake_left_by_a_blow_binds_onto_a_stick_and_a_strip_is_no_head() {
         creeer_math::glam::DQuat::IDENTITY,
     );
     wait(&mut w, ada, 30);
-    // A strip is no head.
-    let why = w.apply(&Command::BindLying(strip), Some(ada)).unwrap_err();
-    assert!(why.contains("a head is a stone"), "{why}");
+    // Aiming at the lying strip with no bast in the pockets winds nothing:
+    // refused naming the law fact (the bast is elsewhere), not a kind.
+    let strip_at = w.items.laid[&strip].1;
+    #[allow(clippy::cast_precision_loss)]
+    let seen = w.tick as f64;
+    let why = w
+        .apply(
+            &Command::Fasten {
+                target: Target {
+                    body: None,
+                    at: strip_at,
+                    seen,
+                },
+                fastener: "bast_lashing".into(),
+            },
+            Some(ada),
+        )
+        .unwrap_err();
+    assert!(why.contains("bast"), "{why}");
+    // Pick the strip up into a pocket, then fasten the flake with it.
+    w.apply(
+        &Command::Pick {
+            loose: strip,
+            pocket: true,
+        },
+        Some(ada),
+    )
+    .unwrap();
+    wait(&mut w, ada, 30);
     let total = items_mass(&w, ada);
-    w.apply(&Command::Bind(aim(&w, flake)), Some(ada)).unwrap();
+    w.apply(
+        &Command::Fasten {
+            target: aim(&w, flake),
+            fastener: "bast_lashing".into(),
+        },
+        Some(ada),
+    )
+    .unwrap();
+    wait(&mut w, ada, 600);
     let held = w.carried(ada).expect("the tool in hand");
     assert!(matches!(w.items.bodies[&held], Item::Made(_)));
     assert!(!w.solids.bodies.contains_key(&flake), "the flake is bound");
