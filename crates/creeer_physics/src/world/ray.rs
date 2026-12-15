@@ -3,7 +3,7 @@
 //! under them, a tool finding what it strikes, a player's eye finding what it looks at.
 
 use super::World;
-use super::shape::{Shape, StaticShape};
+use super::shape::StaticShape;
 use crate::structure::NodeId;
 use creeer_math::glam::{DQuat, DVec3};
 
@@ -191,7 +191,6 @@ pub fn capsule_ray(
     Some((t, normal))
 }
 
-
 impl World {
     /// Where the ray from `origin` along `direction` (normalised here) first meets the ground
     /// within `length` (m), the bodies and fixed geometry left out: what stands between a
@@ -271,8 +270,7 @@ impl World {
                     rotation,
                     half,
                 } => {
-                    if let Some((t, n)) =
-                        hit_box(origin, d, *center, *rotation, *half, skip_inside)
+                    if let Some((t, n)) = hit_box(origin, d, *center, *rotation, *half, skip_inside)
                     {
                         offer(&mut best, t, n, None);
                     }
@@ -283,15 +281,9 @@ impl World {
                     radius,
                     length,
                 } => {
-                    if let Some((t, n)) = hit_cylinder(
-                        origin,
-                        d,
-                        *center,
-                        *rotation,
-                        *radius,
-                        *length,
-                        skip_inside,
-                    ) {
+                    if let Some((t, n)) =
+                        hit_cylinder(origin, d, *center, *rotation, *radius, *length, skip_inside)
+                    {
                         offer(&mut best, t, n, None);
                     }
                 }

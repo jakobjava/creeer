@@ -3,6 +3,7 @@
 use super::*;
 use crate::world::Body;
 use crate::world::hull::Hull;
+use crate::world::shape::Shape;
 use std::sync::Arc;
 
 const DT: f64 = 1.0 / 60.0;
@@ -331,7 +332,11 @@ fn a_support_ray_passes_through_the_shape_it_starts_inside() {
     let through = world
         .support_ray(inside, DVec3::X, 10.0, None)
         .expect("the far box");
-    assert!((through.distance - 1.6).abs() < 1e-12, "{}", through.distance);
+    assert!(
+        (through.distance - 1.6).abs() < 1e-12,
+        "{}",
+        through.distance
+    );
     assert_eq!(through.normal, DVec3::NEG_X);
     // Outside every shape the two rays agree.
     let outside = DVec3::new(-1.0, 0.0, 0.0);
