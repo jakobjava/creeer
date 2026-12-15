@@ -1,4 +1,4 @@
-# ADR-00XX: Audio audit minors — queue control, continuous lifecycle, gusts, limiter knee, degenerate rates, decay floor
+# ADR-0087: Audio audit minors — queue control, continuous lifecycle, gusts, limiter knee, degenerate rates, decay floor
 
 - **Status:** Proposed (fix-audit-audio-minors branch; lead renumbers at merge). Fixes minors
   m10, m11, m13, m14, m16, m17, m18, m19, m20, m21 of `docs/audits/audit-render-audio-ui.md`
