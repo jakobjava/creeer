@@ -167,28 +167,12 @@ impl Hull {
         self.faces[f].ring.iter().map(|&i| self.vertices[i])
     }
 
-    /// Works out the volume and the spread about the centroid (fans of tetrahedra from an
-    /// inner point), moves the hull onto its centroid, and returns where that was.
+    /// Works out the volume and the spread about the centroid, moves the hull onto
+    /// its centroid, and returns where that was.
     fn centre(&mut self) -> DVec3 {
-        #[allow(clippy::cast_precision_loss)] // a few corners
-        let inner = self.vertices.iter().sum::<DVec3>() / self.vertices.len() as f64;
-        let (mut volume, mut moment, mut second) = (0.0, DVec3::ZERO, DMat3::ZERO);
-        let outer = |v: DVec3| DMat3::from_cols(v * v.x, v * v.y, v * v.z);
-        for face in &self.faces {
-            let p = |k: usize| self.vertices[face.ring[k]] - inner;
-            for k in 1..face.ring.len() - 1 {
-                let (a, b, c) = (p(0), p(k), p(k + 1));
-                let det = a.dot(b.cross(c));
-                volume += det / 6.0;
-                moment += (a + b + c) * (det / 24.0);
-                // ∫ x·xᵀ over the tetrahedron (0, a, b, c).
-                second += (outer(a) + outer(b) + outer(c) + outer(a + b + c)) * (det / 120.0);
-            }
-        }
-        let offset = moment / volume;
-        let centroid = inner + offset;
+        let (volume, centroid, spread) = mass_props(&self.vertices, &self.faces);
         self.volume = volume;
-        self.spread = (second - outer(offset) * volume) * (1.0 / volume);
+        self.spread = spread;
         for v in &mut self.vertices {
             *v -= centroid;
         }
@@ -200,6 +184,33 @@ impl Hull {
         self.radius = self.vertices.iter().map(|v| v.length()).fold(0.0, f64::max);
         centroid
     }
+}
+
+/// Volume (m³), centroid (m) and spread about the centroid (m²) of the solid the
+/// faces enclose: fans of tetrahedra from the mean of the corners (an inner point
+/// of a convex hull). The one formula both [`Hull::new`] (via `centre`) and decode
+/// validation (`sound`) use, so a stored volume/spread can be checked against the
+/// corners exactly as built values were computed.
+fn mass_props(vertices: &[DVec3], faces: &[Face]) -> (f64, DVec3, DMat3) {
+    #[allow(clippy::cast_precision_loss)] // a few corners
+    let inner = vertices.iter().sum::<DVec3>() / vertices.len() as f64;
+    let (mut volume, mut moment, mut second) = (0.0, DVec3::ZERO, DMat3::ZERO);
+    let outer = |v: DVec3| DMat3::from_cols(v * v.x, v * v.y, v * v.z);
+    for face in faces {
+        let p = |k: usize| vertices[face.ring[k]] - inner;
+        for k in 1..face.ring.len() - 1 {
+            let (a, b, c) = (p(0), p(k), p(k + 1));
+            let det = a.dot(b.cross(c));
+            volume += det / 6.0;
+            moment += (a + b + c) * (det / 24.0);
+            // ∫ x·xᵀ over the tetrahedron (0, a, b, c).
+            second += (outer(a) + outer(b) + outer(c) + outer(a + b + c)) * (det / 120.0);
+        }
+    }
+    let offset = moment / volume;
+    let centroid = inner + offset;
+    let spread = (second - outer(offset) * volume) * (1.0 / volume);
+    (volume, centroid, spread)
 }
 
 impl creeer_math::codec::Encode for Hull {
@@ -321,6 +332,28 @@ fn sound(
         {
             return false;
         }
+    }
+    // Volume and spread agree with the corners: recomputed with the very fan
+    // `Hull::new` builds them by (`mass_props`), in this frame (both are
+    // translation-invariant about the recomputed centroid). Tolerances are
+    // relative 1e-6, loose beside built-hull exactness (the recompute differs
+    // from the stored values only by the centroid shift's rounding), a floor of
+    // 1e-9·scale² for spread entries that are legitimately near zero.
+    let (volume_calc, _, spread_calc) = mass_props(vertices, faces);
+    if !(volume_calc > 0.0) || (volume - volume_calc).abs() > 1e-6 * volume_calc {
+        return false;
+    }
+    let spread_mag = spread_calc
+        .to_cols_array()
+        .iter()
+        .fold(0.0_f64, |m, &x| m.max(x.abs()));
+    let spread_tol = 1e-6 * spread_mag + 1e-9 * scale * scale;
+    if (spread - spread_calc)
+        .to_cols_array()
+        .iter()
+        .any(|d| !(d.abs() <= spread_tol))
+    {
+        return false;
     }
     // The spread (∫x·xᵀdV/V about the centroid) is symmetric positive-definite:
     // symmetric, with Sylvester's minors positive (within rounding).

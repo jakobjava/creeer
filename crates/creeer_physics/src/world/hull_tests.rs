@@ -332,3 +332,47 @@ fn a_hull_with_a_negative_radius_is_refused() {
         "a negative radius decoded"
     );
 }
+
+/// A hull whose stored volume was doubled is refused: mass follows volume, so a
+/// corrupt-but-positive volume (still under the bounding-ball bound) must not
+/// decode to twice the body's mass. The encoding trails volume (f64), spread
+/// (9 f64) and radius (f64, last).
+#[test]
+fn a_hull_with_a_doubled_volume_is_refused() {
+    use creeer_math::codec::{Decode, Reader, Writer};
+    let hull = Hull::cuboid(DVec3::new(0.3, 0.2, 0.4));
+    let mut w = Writer::new();
+    w.put(&hull);
+    let mut bytes = w.finish();
+    assert!(Hull::decode(&mut Reader::new(&bytes)).is_ok(), "as built");
+    let at = bytes.len() - 88;
+    let volume = f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    assert_eq!(volume, hull.volume(), "the trailing volume slot");
+    bytes[at..at + 8].copy_from_slice(&(2.0 * volume).to_le_bytes());
+    assert!(
+        Hull::decode(&mut Reader::new(&bytes)).is_err(),
+        "a doubled volume decoded"
+    );
+}
+
+/// A hull whose stored spread was doubled is refused: inertia follows spread,
+/// so an SPD-but-wrong spread must not decode to twice the body's inertia.
+#[test]
+fn a_hull_with_a_doubled_spread_is_refused() {
+    use creeer_math::codec::{Decode, Reader, Writer};
+    let hull = Hull::cuboid(DVec3::new(0.3, 0.2, 0.4));
+    let mut w = Writer::new();
+    w.put(&hull);
+    let mut bytes = w.finish();
+    assert!(Hull::decode(&mut Reader::new(&bytes)).is_ok(), "as built");
+    let at = bytes.len() - 80;
+    for k in 0..9 {
+        let slot = at + 8 * k;
+        let value = f64::from_le_bytes(bytes[slot..slot + 8].try_into().unwrap());
+        bytes[slot..slot + 8].copy_from_slice(&(2.0 * value).to_le_bytes());
+    }
+    assert!(
+        Hull::decode(&mut Reader::new(&bytes)).is_err(),
+        "a doubled spread decoded"
+    );
+}
