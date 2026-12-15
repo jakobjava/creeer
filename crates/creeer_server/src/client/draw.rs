@@ -245,4 +245,38 @@ mod tests {
         }
         assert_eq!(c.pose_samples() - before, 1, "the server's take likewise");
     }
+
+    /// M3 (audit-client): within one sample stamp the shared accessor hands every
+    /// caller the same `Arc` (one map built per stamp, not one clone per caller),
+    /// its values equal to the owned clone API's; a new stamp builds a new map.
+    #[test]
+    fn shared_poses_are_one_arc_per_sample_and_match_the_clone_api() {
+        let (end, _server) = creeer_net::link::memory();
+        let mut conn = Connection::memory(end, "shared", 0);
+        let builds0 = conn.poses_shared_builds();
+        let first = conn.poses_shared();
+        let second = conn.poses_shared();
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &second),
+            "one shared map per stamp"
+        );
+        assert_eq!(
+            conn.poses_shared_builds() - builds0,
+            1,
+            "one shared build for both asks"
+        );
+        assert_eq!(
+            *first,
+            conn.poses(),
+            "the shared values are the clone API's values"
+        );
+        conn.update(std::time::Duration::from_millis(16));
+        let third = conn.poses_shared();
+        assert!(
+            !std::sync::Arc::ptr_eq(&first, &third),
+            "a new stamp builds a new shared map (the first is still held)"
+        );
+        assert_eq!(conn.poses_shared_builds() - builds0, 2, "and counts it");
+        assert_eq!(*third, conn.poses());
+    }
 }

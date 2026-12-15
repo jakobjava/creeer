@@ -398,3 +398,6 @@ fn deferred_behind(to_each: &[f64], executed: usize, after: f64) -> f64 {
 #[cfg(test)]
 #[path = "planet_net_tests.rs"]
 mod frame_tests;
+#[cfg(test)]
+#[path = "poses_frame_tests.rs"]
+mod poses_frame_tests;

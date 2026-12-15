@@ -359,3 +359,7 @@ pub(super) fn drain_mech_queue(
         send(cmd);
     }
 }
+
+#[cfg(test)]
+#[path = "planet_frame_tests.rs"]
+mod tests;
