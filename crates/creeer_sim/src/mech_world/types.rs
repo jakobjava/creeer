@@ -136,8 +136,8 @@ impl MechKind {
                 // pocket wheel's rim and pocket floors weigh about the same per
                 // vane, so the pocket count takes the vane count's place.
                 let vanes = match rotor {
-                    RotorGeom::Pocket { pockets, .. } => f64::from(pockets.max(1)),
-                    _ => f64::from(count.max(1)),
+                    RotorGeom::Pocket { pockets, .. } => f64::from((*pockets).max(1)),
+                    _ => f64::from((*count).max(1)),
                 };
                 let each = length * chord * 3.0 + length * 0.6;
                 (vanes * each * length * length / 3.0).max(0.1)
@@ -173,11 +173,11 @@ impl MechKind {
         match self {
             Self::Axle { radius, .. } => radius.max(0.05),
             Self::Gear { radius, .. } | Self::Pulley { radius } | Self::Saw { radius, .. } => {
-                radius
+                *radius
             }
-            Self::Crank { arm_radius } => arm_radius,
-            Self::Blades { length, .. } => length,
-            Self::Winch { radius, .. } => radius,
+            Self::Crank { arm_radius } => *arm_radius,
+            Self::Blades { length, .. } => *length,
+            Self::Winch { radius, .. } => *radius,
             Self::Cam { arm_len, .. } => arm_len.max(0.25),
             Self::CrankPin { offset } => offset.max(0.05),
             Self::Slider { pitman_len, .. } => (0.5 * pitman_len).max(0.1),

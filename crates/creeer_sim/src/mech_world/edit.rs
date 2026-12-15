@@ -262,8 +262,7 @@ impl MechWorld {
         {
             return None;
         }
-        // A belt runs in one plane: the pulley axes must be parallel (within ~10°, the
-        // same test gears and coaxial couplings use), or there is no belt loop at all.
+        // A belt runs in one plane: pulley axes must be parallel (~10°), or no loop.
         if pa.world_axis.dot(pb.world_axis).abs() < 0.985 {
             return None;
         }
@@ -274,10 +273,12 @@ impl MechWorld {
         {
             return None;
         }
-        let (MechKind::Pulley { radius: ra }, MechKind::Pulley { radius: rb }) = (pa.kind, pb.kind)
-        else {
-            return None;
+        // Pulley radii (the matches! guard above already refused other kinds).
+        let pulley = |p: &MechPart| match &p.kind {
+            MechKind::Pulley { radius } => *radius,
+            _ => 0.0,
         };
+        let (ra, rb) = (pulley(pa), pulley(pb));
         // The loop this belt is: fixed length from the pulleys' current span (callers
         // refresh poses before linking across hosts; see the server's LinkBelt).
         let length = super::types::belt_loop_length((pb.world_pos - pa.world_pos).length(), ra, rb);
@@ -299,17 +300,16 @@ impl MechWorld {
         self.revision += 1;
         Some(id)
     }
-    /// Hooks or unhooks a winch drum's rope onto one joint of `entity`:
-    /// `target` is `(entity, node, node_world_pos)` — the joint the rope
-    /// ties to and where it sits now, so `rope_out` starts at the true
-    /// drum→joint distance (audit m4).
+    /// Hooks/unhooks a winch rope onto one joint of `entity` (`target` is
+    /// `(entity, node, node_world_pos)`; `rope_out` starts at the true distance, audit m4).
     pub fn hook_winch(&mut self, winch_id: MechId, target: Option<(u32, u32, DVec3)>) -> bool {
         let Some(p) = self.parts.get_mut(&winch_id) else {
             return false;
         };
-        let MechKind::Winch { max_rope, .. } = p.kind else {
+        let MechKind::Winch { max_rope, .. } = &p.kind else {
             return false;
         };
+        let max_rope = *max_rope;
         match target {
             Some((entity, node, body_pos)) => {
                 if !body_pos.is_finite() || !p.world_pos.is_finite() {

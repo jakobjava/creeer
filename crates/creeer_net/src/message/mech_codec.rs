@@ -47,7 +47,7 @@ impl Encode for MechSpec {
                 lift,
                 hammer_mass,
                 arm_len,
-                head_material: ref head_material,
+                ref head_material,
             } => {
                 w.u8(6);
                 put_f64s(w, &[lift, hammer_mass, arm_len]);
@@ -57,7 +57,7 @@ impl Encode for MechSpec {
                 radius,
                 kerf,
                 pitch,
-                head_material: ref head_material,
+                ref head_material,
             } => {
                 w.u8(7);
                 put_f64s(w, &[radius, kerf, pitch]);

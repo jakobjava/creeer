@@ -251,10 +251,11 @@ pub(super) fn sanitize_belts(belts: Vec<BeltLink>, parts: &[MechPart]) -> Vec<Be
             // A kept belt whose loop length is missing/degenerate (older saves) sizes
             // itself to the restored span, as it was linked.
             if !(b.length.is_finite() && b.length > 0.0) {
-                let (MechKind::Pulley { radius: ra }, MechKind::Pulley { radius: rb }) =
-                    (pa.kind, pb.kind)
-                else {
-                    return None;
+                let (ra, rb) = match (&pa.kind, &pb.kind) {
+                    (MechKind::Pulley { radius: ra }, MechKind::Pulley { radius: rb }) => {
+                        (*ra, *rb)
+                    }
+                    _ => return None,
                 };
                 b.length =
                     super::types::belt_loop_length((pb.world_pos - pa.world_pos).length(), ra, rb);

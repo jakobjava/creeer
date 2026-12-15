@@ -49,7 +49,7 @@ pub(super) fn put_kind(w: &mut Writer, kind: &MechKind) {
             lift,
             hammer_mass,
             arm_len,
-            head_material: ref head_material,
+            ref head_material,
         } => {
             w.u8(6);
             w.f64(lift);
@@ -61,7 +61,7 @@ pub(super) fn put_kind(w: &mut Writer, kind: &MechKind) {
             radius,
             kerf,
             pitch,
-            head_material: ref head_material,
+            ref head_material,
         } => {
             w.u8(7);
             w.f64(radius);

@@ -73,10 +73,11 @@ pub(super) fn collect_edges(
         for b in neighbours(&axle_grid, pa.world_pos, a) {
             compared += 1;
             let pb = &parts[&b];
-            let (MechKind::Axle { length: la, .. }, MechKind::Axle { length: lb, .. }) =
-                (pa.kind, pb.kind)
-            else {
-                continue;
+            let (la, lb) = match (&pa.kind, &pb.kind) {
+                (MechKind::Axle { length: la, .. }, MechKind::Axle { length: lb, .. }) => {
+                    (*la, *lb)
+                }
+                _ => continue,
             };
             if !(la > 0.0 && lb > 0.0) {
                 continue;
@@ -120,18 +121,18 @@ pub(super) fn collect_edges(
             if aa == ab {
                 continue;
             }
-            let (
-                MechKind::Gear {
-                    radius: ra,
-                    teeth: ta,
-                },
-                MechKind::Gear {
-                    radius: rb,
-                    teeth: tb,
-                },
-            ) = (ga.kind, gb.kind)
-            else {
-                continue;
+            let (ra, ta, rb, tb) = match (&ga.kind, &gb.kind) {
+                (
+                    MechKind::Gear {
+                        radius: ra,
+                        teeth: ta,
+                    },
+                    MechKind::Gear {
+                        radius: rb,
+                        teeth: tb,
+                    },
+                ) => (*ra, *ta, *rb, *tb),
+                _ => continue,
             };
             // A zero-tooth or negative-radius gear has no mesh ratio (mech #2).
             if ta == 0 || tb == 0 || !(ra > 0.0 && rb > 0.0) {
@@ -166,10 +167,14 @@ pub(super) fn collect_edges(
         let (Some(pa), Some(pb)) = (parts.get(&belt.a), parts.get(&belt.b)) else {
             continue;
         };
-        let (Some(aa), Some(ab), MechKind::Pulley { radius: ra }, MechKind::Pulley { radius: rb }) =
-            (pa.axle, pb.axle, pa.kind, pb.kind)
-        else {
-            continue;
+        let (Some(aa), Some(ab), ra, rb) = match (pa.axle, pb.axle, &pa.kind, &pb.kind) {
+            (
+                Some(aa),
+                Some(ab),
+                MechKind::Pulley { radius: ra },
+                MechKind::Pulley { radius: rb },
+            ) => (aa, ab, *ra, *rb),
+            _ => continue,
         };
         if aa == ab
             || !(ra > 0.0 && rb > 0.0)
