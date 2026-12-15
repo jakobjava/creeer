@@ -240,6 +240,12 @@ fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
     // (The feller's spawned axe is already in hand, W3-4.)
     let analytic = std::f64::consts::PI * 0.02 * 0.02 * 1.2 * 800.0;
+    // GS-3 staging: haft across the rod's grain (the notch pose). The
+    // rod may be nudged a fraction of a degree while the axe settles
+    // beside it, so its axis is re-read after steering.
+    let up = w.world.bodies[w.index(id).unwrap()].structure.position[0].normalize();
+    super::tools_items_tests3::steer_haft_along(&mut w, ada, axis0.cross(up));
+    let axis0 = w.world.bodies[w.index(id).unwrap()].structure.orientation[0] * DVec3::X;
     let locked = w.lock_head(ada).expect("the axe in hand");
     let out = w.work_body(Some(ada), id, (top, way), (95.0, 0.0, &locked));
     assert!(
