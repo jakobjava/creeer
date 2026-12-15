@@ -68,6 +68,11 @@ impl SolidBody {
         for p in &mut self.pith {
             *p += delta;
         }
+        // Marks ride too: they are on the cells, not floating in the frame.
+        for m in &mut self.marks {
+            m.a += delta;
+            m.b += delta;
+        }
         self.materialize();
         let Shape::Cells(rc) = &self.shape else {
             return;

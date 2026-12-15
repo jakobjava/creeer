@@ -302,6 +302,8 @@ mod making_tests;
 #[cfg(test)]
 #[path = "world/making_tests2.rs"]
 mod making_tests2;
+#[cfg(test)]
+mod marks_tests;
 mod mech;
 #[cfg(test)]
 mod mech_cam_tests;

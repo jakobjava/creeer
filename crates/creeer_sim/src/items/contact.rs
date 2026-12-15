@@ -17,8 +17,23 @@ pub enum WorkingEnd {
     /// A forged point or blade face ground to a stated radius (W3-4): a pick's point
     /// (3 mm) or a shovel blade's edge (1 mm) on a head whose block form is thicker.
     /// `tip` is the striking radius (m), as a toothed end's is; the profile it drives
-    /// is blunt, at that radius.
-    Point { tip: f64 },
+    /// is blunt, at that radius. `mark` is the style of face mark this point
+    /// lays when pressed to matter (`crate::solid::marks` constants), or
+    /// `None` — a pick's point (`None`) cuts and bruises but lays no mark;
+    /// a scribe's/awl's point (`Some`) lays marks and removes nothing.
+    Point { tip: f64, mark: Option<u8> },
+}
+
+impl WorkingEnd {
+    /// The face-mark style this end lays (`crate::solid::marks`
+    /// constants), if any: the one datum a contact reads to know a point
+    /// marks rather than works (never a tool identity, LAWS 7).
+    pub fn mark_style(&self) -> Option<u8> {
+        match self {
+            Self::Point { mark, .. } => *mark,
+            Self::Toothed { .. } | Self::Auger { .. } => None,
+        }
+    }
 }
 
 /// Unified physical contact geometry of any striking/working head (`ADR-0046`).
@@ -61,7 +76,7 @@ pub fn profile_of(form: Form, edge: Option<Edge>, working: Option<WorkingEnd>) -
             tip_radius: tip,
         },
         Some(WorkingEnd::Auger { radius, pitch }) => ContactProfile::Auger { radius, pitch },
-        Some(WorkingEnd::Point { tip }) => ContactProfile::Blunt { tip_radius: tip },
+        Some(WorkingEnd::Point { tip, .. }) => ContactProfile::Blunt { tip_radius: tip },
         None => match edge {
             Some(e) => ContactProfile::Wedge(e),
             None => ContactProfile::Blunt {

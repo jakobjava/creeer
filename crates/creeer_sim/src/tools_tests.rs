@@ -12,9 +12,11 @@ fn the_catalogue_tools_are_catalogue_tools_with_their_models() {
     );
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     // The first four keep their indices (play scenes name them by index);
-    // the G3 hand-work rows append after them (21 rows in all).
+    // the G3 hand-work rows append after them, then the marker rows
+    // (scribe, awl: 23 rows in all).
     assert_eq!(names[..4], ["pickaxe", "shovel", "axe", "bow_saw"]);
-    assert_eq!(names.len(), 21, "{names:?}");
+    assert_eq!(names.len(), 23, "{names:?}");
+    assert_eq!(names[21..], ["scribe", "awl"]);
     // The 5 lb pick mattock's head.
     let pick = &tools[0];
     assert!((pick.head - 5.0 * 0.453_592_37).abs() < 0.01);
@@ -39,6 +41,7 @@ fn a_tool_without_its_model_is_a_problem() {
         edge: None,
         teeth: None,
         auger: None,
+        mark: None,
         tip: -1.0,
         hold_n: 50_000.0,
         head_dims: (0.1, 0.1, 0.1),
@@ -144,7 +147,7 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
                 head.edge.is_none()
                     && matches!(
                         head.working,
-                        Some(crate::items::WorkingEnd::Point { tip }) if (tip - tool.tip).abs() < 1e-12
+                        Some(crate::items::WorkingEnd::Point { tip, mark }) if (tip - tool.tip).abs() < 1e-12 && mark == tool.mark
                     )
                     && matches!(
                         head.form,
@@ -191,7 +194,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
     let data = Data::base();
     let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
     // (name, catalogue mass kg): the numbers the derivation produces.
-    let want: [(&str, f64); 21] = [
+    let want: [(&str, f64); 23] = [
         ("pickaxe", 3.4),
         ("shovel", 2.2),
         ("axe", 2.1),
@@ -213,6 +216,10 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
         ("auger_16", 0.5),
         ("auger_25", 0.65),
         ("spoon_20", 0.45),
+        // Marker rows (append-only): masses are the built items' (rod
+        // haft + head block at pack densities), as computed in the ADR.
+        ("scribe", 0.08081829546217331),
+        ("awl", 0.0898815504232087),
     ];
     let tools = Recipe::all(&data).expect("tools");
     assert_eq!(tools.len(), want.len());

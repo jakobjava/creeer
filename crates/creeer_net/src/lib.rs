@@ -45,4 +45,6 @@ pub use renet;
 /// entities, a branch solid carries its tree's seed so the client hangs its
 /// foliage in its own material, and a felled crown is one compound body, so a
 /// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
-pub const PROTOCOL_VERSION: u32 = 54;
+/// 55, marks on solids (save v32): a `SolidSpec` trails its face marks, and
+/// a marking point's item codec gains its mark style (tag 5).)
+pub const PROTOCOL_VERSION: u32 = 55;

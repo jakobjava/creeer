@@ -212,12 +212,16 @@ impl SolidBody {
             .into_iter()
             .map(|group| {
                 let picked: Vec<ConvexCell> = group.iter().map(|&i| cells[i].clone()).collect();
+                let inherited = super::marks::marks_in_cells(&picked, &self.marks);
                 let mut frag =
                     SolidBody::from_cells(picked, self.material.clone(), self.density, self.grain);
                 // Fragments keep the parent's pith axis (both sides of a sever ring
                 // about the same axis); their recenter translates it with the cells.
                 frag.pith = self.pith.clone();
                 frag.heat = self.heat;
+                // Marks inherit the same way: only those on this fragment's
+                // own wood (parent frame; the recenter translates them).
+                frag.marks = inherited;
                 frag
             })
             .collect()
