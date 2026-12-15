@@ -172,6 +172,11 @@ impl IslandSolver {
         self.components.binary_search(&id).is_ok()
     }
 
+    /// The step size (s) of its last converged solve (0 before the first).
+    pub fn stored_h(&self) -> f64 {
+        self.h
+    }
+
     /// Something acting on it changed.
     pub fn wake(&mut self) {
         self.stamped = None;

@@ -87,6 +87,17 @@ impl Circuit {
             "a circuit step needs dt > 0 s (got {dt}); the integration divides by dt"
         );
         let mut islands = self.islands.take().unwrap_or_else(|| self.build());
+        // An asleep island replays its last step's flows, which are joules for that step's
+        // dt: at a different dt they book the old energy at the wrong rate (audit m1).
+        // Wake it, so it solves at the new dt; at the same dt it stays asleep and the
+        // replay is unchanged, joule for joule.
+        for island in &mut islands {
+            #[allow(clippy::float_cmp)] // exactly the step it last solved with
+            let changed = island.asleep && island.stored_h() != dt;
+            if changed {
+                island.wake();
+            }
+        }
         let components = &self.components;
         let outcomes: Vec<_> = islands
             .par_iter_mut()

@@ -88,6 +88,7 @@ fn an_invented_device_row_loads_and_steps() {
         batteries: [(
             name: "invented_cell", ocv: [(0.0, 3.0), (1.0, 4.0)], capacity: 3600.0,
             r0: 0.1, r1: 0.01, c1: 100.0, available: 0.5, rate: 1.0e-3, cutoff: 2.5,
+            reconnect: 0.04,
         )],
         solar_modules: [(
             name: "invented_panel", cells: 12.0, short_circuit: 2.0, open_circuit: 7.2,
@@ -98,10 +99,12 @@ fn an_invented_device_row_loads_and_steps() {
             name: "invented_motor", constant: 0.05, resistance: 0.5, inductance: 1.0e-3,
             inertia: 2.0e-4, friction: 1.0e-5,
         )],
+        electrolyzers: [], induction_motors: [],
     )"#;
     let t = DeviceTable::parse(text).expect("the invented rows parse");
     let cell = t.battery("invented_cell").expect("the invented cell");
     same(cell.capacity, 3600.0);
+    same(cell.reconnect, 0.04);
     same(cell.open_circuit(0.5), 3.5);
     same(
         t.solar("invented_panel").expect("the invented panel").area,
@@ -144,6 +147,7 @@ fn an_invented_device_row_loads_and_steps() {
             (name: "twice", saturation: 2.0e-12, emission: 1.0, series: 1.0, light: 0.0),
         ],
         batteries: [], solar_modules: [], machines: [],
+        electrolyzers: [], induction_motors: [],
     )"#;
     assert!(DeviceTable::parse(two_diodes).is_err());
 }
@@ -188,9 +192,7 @@ fn the_shipped_electrolyzer_motor_and_reconnect_rows_are_the_old_constants() {
 
     for name in ["li_ion_18650", "lead_acid_12v_100ah"] {
         same(
-            t.battery(name)
-                .expect("a shipped battery row")
-                .reconnect,
+            t.battery(name).expect("a shipped battery row").reconnect,
             0.05,
         );
     }
@@ -213,7 +215,9 @@ fn an_invented_electrolyzer_and_induction_motor_row_load() {
         )],
     )"#;
     let t = DeviceTable::parse(text).expect("the invented rows parse");
-    let cell = t.electrolyzer("invented_stack").expect("the invented stack");
+    let cell = t
+        .electrolyzer("invented_stack")
+        .expect("the invented stack");
     same(cell.cells, 3.0);
     same(cell.ohmic, 0.001);
     same(cell.reversible, 1.25);
