@@ -250,10 +250,13 @@ the brief asks for, not a pass claim.
 Scene: blank **carved by player drags** (18 short saw drags at
 spread angles, LAWS 12 staging — long passes trench through and
 sever, measured) to **154 cells**, bow saw dragging at 8 mm/tick,
-isolated run (`--test-threads=1`). Every tick printed. Worst tick
-**18.8 ms** worst in the final configuration (21.9 ms before the
-boundary-vertex hull filter; 10–22 ms across runs; stream
-**36 bytes/tick**).
+isolated run (`--test-threads=1`). Every tick printed. Round 2
+(item 5) extended sampling across the whole cut — re-engaging the
+largest fragment after each severance, **31 ticks** sampled instead
+of the 3 the severance-truncated loop reached: worst tick
+**36.0 ms**, median **13.1 ms** this run (peak run 141 ms during a
+severance cascade; 18.8 ms was the pre-extension 3-tick figure;
+stream **36 bytes/tick**).
 Profile of a drag tick on this blank (phase-timed in-session):
 
 - physics step: 2–4 ms (154-cell clamped blank in the contact group;
@@ -320,7 +323,6 @@ tests. Stream size measured in the perf test (36 bytes/tick).
 | Wedge edge from grain/`blade_turned` (round-0 drag) | Rejected (round 1, item 3): the groove channel ignored hand travel. Edge now derives from travel in the workpiece frame for both profiles; sizing's grain response (cleave along an along-grain push) emerges from that edge. |
 | Median/skipped-tick perf assert (round-0 test) | Rejected (round 1, item 2): brief/LAWS 11 gate is worst tick incl. first. Restored as a worst-tick assert on a drag-carved ≥150-cell blank; it currently **fails** (18.8 ms worst after boundary-filter + memo, isolated) — escalated with profile above, not weakened. |
 | Vertex dedupe before `Hull::new` (exact/quantised, round-1 experiment) | Measured slower (sorted input degrades the incremental hull) and reverted; the exact boundary-face vertex filter kept instead (identical hull geometry, 21.9 → 18.8 ms). |
-| Vertex dedupe before `Hull::new` (exact and 1 µm quantised) | Measured slower (sorted input degrades the incremental hull; 17–31 ms vs 10–13 ms) and reverted. Cache-only memo kept. |
 | HashMap group order in hull merging | Replaced with `BTreeMap` (round 1, item 8): merge order explicit and deterministic by construction, not heap accident. |
 
 ## Limits / deferrals (also in `docs/future-improvements.md`)
@@ -349,3 +351,41 @@ Protocol 56 clients/servers only. One `apply_contact` path now carries
 hand strikes, powered contacts and hand strokes; `work_body` and
 `powered_contact` share the hit/emission helpers with the drag path, so
 the next motion source (auger turns) adds a caller, not a pipeline.
+
+## Round-2 addendum (REVIEW 17:21 dispositions)
+
+- **Item 2 (merge g3):** merged `g3` into this branch; conflicts in
+  net/lib, command, world, contact_work, mech_saw resolved keeping
+  both behaviours — gs-3's TurnBlade deletion and edge-from-pose win
+  in `work_body`; drag transport survives (tag 34 free on g3,
+  protocol stays at g3's 59 with `drag_engages` appended inside the
+  branch's 56 numbering for the lead to renumber at final merge;
+  save behaviour is g3's v35, this branch adds no save fields).
+  world.rs churn removed (g3 wording adopted; diff vs g3 is only the
+  drag field/mods plus four merged comment lines for the 400-line
+  gate). `git merge-tree g3 HEAD` clean afterwards.
+- **Item 3 (tests):** built-member + container player-level pins
+  (stream engages nothing; ordinary strikes land, reports prove it —
+  severance itself stays pinned by building_cut_tests), client
+  wiring tests (`carried_head_engages`, `target_on_solid`,
+  `held_use_action` matrix, `DragPacer` transitions).
+- **Item 4 (depth pins):** `0 < depth ≤ 0.1 mm` now asserted in the
+  sim scratch pin; server scratch test asserts positive planned
+  energy alongside the culled zero — the band no longer passes
+  vacuously at zero on the plan side.
+- **Item 5 (perf sampling):** 31 ticks sampled across the cut
+  (re-engaging the largest fragment after each severance, asserted
+  worst unchanged at ≤5 ms): isolated worst **36.0 ms**, median
+  **13.1 ms** this run (peak run 141 ms); in-gate numbers in the run
+  log. The blank severs repeatedly during the sampled drag — each
+  sever tick pays fragment commits + severance sweeps on top of
+  hull rebuilds, which is the escalation's substance.
+- **Item 6 (hull cache):** entries store the full point list and
+  hits compare it (hash is a pre-filter only); alias test pins that
+  distinct sets never return each other's hull.
+- **Item 7 (scope creep):** fly-branch mech-queue drain removed
+  (round-1 addition outside items 1–9; walk-branch drain unchanged).
+- **Item 8 (docs):** duplicated dedupe row deleted; future-
+  improvements figures refreshed to this round's labelled numbers
+  (isolated extended-sampling worst/median above; in-gate figure in
+  the agent report).
