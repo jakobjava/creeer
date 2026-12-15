@@ -16,16 +16,13 @@ use creeer_sim::solid::{SolidBody, SolidCut};
 /// Head material of saw teeth / hammer faces: hardened tool steel.
 const HEAD_STEEL: &str = "steel_hardened";
 
-/// Where a powered contact's removed matter goes: sawdust merged into the
-/// one heap at the blade (ADR-0049), or grit scattered at the hit point.
+/// Where removed matter goes: the blade heap, or scattered grit.
 pub(super) enum Dust {
     HeapAt(DVec3),
     Scatter,
 }
 
-/// How the contact's ray reaches the solid: along the feed through the disc
-/// plane, or in from just behind the strike point (the hand path's 0.45 m,
-/// falling back to 0.8 m).
+/// How the contact's ray reaches the solid (disc feed, or past the point).
 pub(super) enum Ray {
     Disc {
         centre_w: DVec3,
@@ -326,15 +323,8 @@ impl ServerWorld {
         }
     }
 
-    /// Trip-hammer strikes (`MechKind::Cam`) as blunt contacts: the drop's
-    /// own energy (`m·g·h` from the sim) and impulse, the hammer head a
-    /// hardened-steel sphere of the hammer's mass at the steel law's
-    /// density (radius `∛(3m/4πρ)` — the spherical-head assumption,
-    /// recorded in the ADR addendum; no hammer-head row exists in the
-    /// packs yet). The ray reaches in from just behind the anvil point,
-    /// as on the hand path. Brittle rock chips by the sizing's hardness
-    /// gate and fracture energies; timber only bruises (the impulse in
-    /// `mech_before` already moved it). Removed matter lies as grit.
+    /// Trip-hammer strikes (`MechKind::Cam`) as blunt contacts: the
+    /// drop's energy/impulse, head a steel sphere of the hammer's mass.
     pub(super) fn apply_cam_strikes(&mut self, strikes: &[CamStrike]) {
         let Some(head_law) = self.workpiece_law(HEAD_STEEL) else {
             return;
@@ -373,10 +363,7 @@ impl ServerWorld {
         }
     }
 
-    /// `mass` kg of sawdust of `material` at the blade `at`: merged into the laid dust heap of
-    /// the same matter already lying there (as digging merges into its heap), or laid as a new
-    /// heap beside the blade. Sawing a log through therefore leaves one pile, not one entity
-    /// per tick.
+    /// Sawdust at `at`: merged into the same matter's heap there, or laid new.
     fn lay_sawdust(&mut self, material: &str, density: f64, mass: f64, at: DVec3) {
         let dust = Bulk {
             mass,
