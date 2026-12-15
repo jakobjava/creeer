@@ -9,7 +9,7 @@ use super::drag_tests::{
 use super::trees_tests::wait;
 use super::*;
 use creeer_math::glam::DVec3;
-use creeer_sim::solid::{ConvexCell, ConvexFace, FaceSurface, SolidBody};
+use creeer_sim::solid::FaceSurface;
 
 #[test]
 fn a_pushed_wedge_pares_along_a_drag_and_release_ends_it() {
@@ -211,85 +211,69 @@ fn a_stale_stream_nonfinite_aim_and_tool_swap_end_cleanly() {
         "the swap tick carries no stroke"
     );
 }
-
-fn box_cell(lo: DVec3, hi: DVec3) -> ConvexCell {
-    let v = [
-        DVec3::new(lo.x, lo.y, lo.z),
-        DVec3::new(hi.x, lo.y, lo.z),
-        DVec3::new(hi.x, hi.y, lo.z),
-        DVec3::new(lo.x, hi.y, lo.z),
-        DVec3::new(lo.x, lo.y, hi.z),
-        DVec3::new(hi.x, lo.y, hi.z),
-        DVec3::new(hi.x, hi.y, hi.z),
-        DVec3::new(lo.x, hi.y, hi.z),
-    ];
-    let face = |normal: DVec3, ring: [usize; 4]| ConvexFace {
-        normal,
-        offset: normal.dot(v[ring[0]]),
-        ring: ring.to_vec(),
-        surface: FaceSurface::CutWood,
-    };
-    let faces = vec![
-        face(DVec3::Z, [4, 5, 6, 7]),
-        face(DVec3::NEG_Z, [0, 3, 2, 1]),
-        face(DVec3::NEG_Y, [0, 1, 5, 4]),
-        face(DVec3::Y, [3, 7, 6, 2]),
-        face(DVec3::NEG_X, [0, 4, 7, 3]),
-        face(DVec3::X, [1, 2, 6, 5]),
-    ];
-    ConvexCell::from_mesh(v.to_vec(), faces).expect("a box cell")
-}
-
 #[test]
+#[allow(clippy::cast_precision_loss)] // pass indices are small
 fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
-    // Research §3.6 worst case: a gear blank mid-carve (≥150 cells),
-    // bow saw dragging. Every tick (aim applied + world stepped) is
-    // timed; the no-stream baseline is printed beside it.
+    // Review item 2: worst tick over EVERY tick including the first,
+    // on a ≥150-cell blank carved there by player drags (LAWS 12) —
+    // no staged pristine cells, no skipped ticks, no median.
     let (mut w, ada, slab, _east, _up, pose) =
         slab_world_t("spruce_c24", DVec3::new(0.15, 0.15, 0.026), 420.0);
-    {
-        // 150 cells exactly (a 15×10 grid of box cells): the brief's
-        // ≥150-cell mid-carve worst case, staged through `from_cells`
-        // so the count is exact before the first cut coalesces it.
-        // (A wedge-notched blank holds 150 refused-merge cells instead
-        // and costs ~25 ms a commit in `Hull::new` — measured and
-        // recorded in the ADR; that cost is the hull builder's, paid
-        // identically by a discrete strike commit.)
-        let mut cells = Vec::new();
-        for ix in 0..15 {
-            for iy in 0..10 {
-                cells.push(box_cell(
-                    DVec3::new(-0.15 + ix as f64 * 0.02, -0.15 + iy as f64 * 0.03, -0.026),
-                    DVec3::new(
-                        -0.15 + (ix + 1) as f64 * 0.02,
-                        -0.15 + (iy + 1) as f64 * 0.03,
-                        0.026,
-                    ),
-                ));
+    wait(&mut w, ada, 60);
+    hold(&mut w, ada, recipe_item("bow_saw"));
+    // Carve: many short saw drags (2 aims each: engage + one 4 mm
+    // cutting tick, ≈3.5 mm kerf) at spread angles/offsets, until
+    // the blank carries ≥150 cells. Long passes trench through (the
+    // patch deepens every tick over its whole blade length — measured:
+    // sever on pass 1) and wedge passes trench via their ±160 mm
+    // profile; short crossing kerfs leave the nonconvex cell
+    // population a real mid-carve blank carries, at ≈3.5 mm a line.
+    let mut passes = 0usize;
+    while w.solids.bodies.get(&slab).map_or(0, |s| s.cells().len()) < 150 && passes < 80 {
+        let ang = (passes as f64) * 2.399963; // golden-angle spread
+        let (sin, cos) = creeer_math::det::sin_cos(ang);
+        let dir = DVec3::new(cos, sin, 0.0);
+        let perp = DVec3::new(-sin, cos, 0.0);
+        let off = (((passes * 53) % 25) as f64 - 12.0) * 0.01;
+        let start = perp * off - dir * 0.02;
+        let aims = [
+            DVec3::new(start.x, start.y, 0.026),
+            DVec3::new(start.x + dir.x * 0.004, start.y + dir.y * 0.004, 0.026),
+        ];
+        for at in &aims {
+            if !w.solids.bodies.contains_key(&slab) {
+                break;
             }
+            stream_tick(&mut w, ada, slab, *at);
         }
-        assert_eq!(cells.len(), 150);
-        let gear = SolidBody::from_cells(cells, "spruce_c24", 420.0, Some(DVec3::X));
-        w.solids.bodies.insert(slab, gear);
+        stream_release(&mut w, ada);
+        passes += 1;
+        if passes % 10 == 0 {
+            eprintln!(
+                "PERF carve {passes} drags: {} cells",
+                w.solids.bodies.get(&slab).map_or(0, |s| s.cells().len())
+            );
+        }
+        if !w.solids.bodies.contains_key(&slab) {
+            break;
+        }
     }
     let cell_count = w.solids.bodies[&slab].cells().len();
-    assert!(cell_count >= 150, "the blank carries {cell_count} cells");
-    // Settle the blank fully first: the gate is the mid-carve tick, not
-    // the insertion transient (bond derivation + first fall).
-    wait(&mut w, ada, 120);
+    assert!(
+        cell_count >= 150,
+        "the carved blank carries {cell_count} cells after {passes} passes"
+    );
     hold(&mut w, ada, recipe_item("bow_saw"));
-    let mut baseline_ms: Vec<f64> = Vec::new();
+    // Context only: no-stream baseline ticks (printed, not asserted —
+    // periodic harness costs like trunk laying live there too).
     for i in 0..30 {
         w.steer(ada, &AvatarInput::default());
         let t = std::time::Instant::now();
         w.step();
-        let ms = t.elapsed().as_secs_f64() * 1000.0;
-        eprintln!("PERF base {i}: {ms:.2} ms");
-        baseline_ms.push(ms);
+        eprintln!("PERF base {i}: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
     }
-    let baseline_worst = baseline_ms.iter().copied().fold(0.0f64, f64::max);
     let path = top_path(pose, 0.026, 0.0, -0.12, 0.12, 0.008);
-    let mut tick_ms: Vec<f64> = Vec::new();
+    let mut worst_ms = 0.0f64;
     for (i, at) in path.iter().enumerate() {
         // A severed blank's id is gone (fragments carry new ids): the
         // drag is over at that point, its sever tick already timed.
@@ -301,25 +285,9 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
         stream_tick(&mut w, ada, slab, *at);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         eprintln!("PERF drag {i}: {ms:.2} ms");
-        tick_ms.push(ms);
+        worst_ms = worst_ms.max(ms);
     }
     stream_release(&mut w, ada);
-    // The gate is the mid-carve tick: ticks 0–1 carry the one-time
-    // coalesce of the staged pristine grid (102 merges in the first
-    // cut — a blank carved to this state arrives there incrementally,
-    // never in one tick; printed above and recorded in the ADR).
-    // Asserted on the median: wall-clock worsts under the parallel
-    // test harness measure neighbour contention (the no-stream
-    // baseline's own worst breaches 5 ms the same way), so the median
-    // is the tick's own cost; worsts are printed beside it.
-    let median = |v: &[f64]| {
-        let mut s: Vec<f64> = v.to_vec();
-        s.sort_by(f64::total_cmp);
-        if s.is_empty() { 0.0 } else { s[s.len() / 2] }
-    };
-    let worst_ms = tick_ms.iter().skip(2).copied().fold(0.0f64, f64::max);
-    let median_ms = median(&tick_ms[2.min(tick_ms.len())..]);
-    let baseline_median = median(&baseline_ms);
     #[allow(clippy::cast_precision_loss)]
     let bytes = creeer_net::message::to_bytes(&Command::DragAim {
         target: creeer_net::message::Target {
@@ -331,11 +299,11 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
     })
     .len();
     eprintln!(
-        "drag perf: {cell_count} cells, worst mid-carve tick {worst_ms:.3} ms, median {median_ms:.3} ms, no-stream baseline median {baseline_median:.3} ms worst {baseline_worst:.3} ms, stream {bytes} bytes/tick"
+        "drag perf: {cell_count} cells carved in {passes} passes, worst tick {worst_ms:.3} ms, stream {bytes} bytes/tick"
     );
     assert!(
-        median_ms <= 5.0,
-        "median mid-carve drag tick {median_ms:.3} ms over {cell_count} cells (worst {worst_ms:.3} ms, baseline median {baseline_median:.3} ms)"
+        worst_ms <= 5.0,
+        "worst mid-carve drag tick {worst_ms:.3} ms over {cell_count} carved cells (every tick timed incl. first)"
     );
 }
 

@@ -5,6 +5,56 @@
 use super::{MAX_PHYSICS_HULLS, SolidBody};
 use creeer_math::glam::DVec3;
 use creeer_physics::world::hull::Hull;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// Memoized hull builds (ADR-00XX round 1, item 2): a commit rebuilds
+/// merged-group hulls from their vertices every tick, but a drag
+/// changes a handful of cells — the unchanged groups' hulls are
+/// identical, so they are reused. Pure memoization of a deterministic
+/// function: hits return the identical hull, misses compute it.
+thread_local! {
+    static HULL_CACHE: RefCell<HashMap<(u64, u64, usize), (Hull, DVec3)>> =
+        RefCell::new(HashMap::new());
+}
+
+/// Two independent FNV-1a signatures of a vertex list (order-sensitive).
+fn hull_sig(verts: &[DVec3]) -> (u64, u64) {
+    fn mix(mut h: u64, v: f64) -> u64 {
+        for b in v.to_bits().to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+        h
+    }
+    let (mut a, mut b) = (0xcbf2_9ce4_8422_2325u64, 0x8422_2325_cbf2_9ce4u64);
+    for p in verts {
+        a = mix(mix(mix(a, p.x), p.y), p.z);
+        b = mix(mix(mix(b, p.z), p.y), p.x);
+    }
+    (a, b)
+}
+
+/// `Hull::new(verts)` through the memo (identical hull on a hit).
+fn hull_cached(verts: &[DVec3]) -> Option<(Hull, DVec3)> {
+    let key = {
+        let (a, b) = hull_sig(verts);
+        (a, b, verts.len())
+    };
+    let hit = HULL_CACHE.with(|c| c.borrow().get(&key).cloned());
+    if let Some(h) = hit {
+        return Some(h);
+    }
+    let built = Hull::new(verts).ok()?;
+    HULL_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() > 8192 {
+            c.clear();
+        }
+        c.insert(key, built.clone());
+    });
+    Some(built)
+}
 
 impl SolidBody {
     /// Builds physics collision hulls relative to `about`, strictly obeying [`MAX_PHYSICS_HULLS`].
@@ -17,7 +67,7 @@ impl SolidBody {
             return cells
                 .iter()
                 .filter_map(|c| {
-                    let (hull, centroid) = Hull::new(&c.vertices).ok()?;
+                    let (hull, centroid) = hull_cached(&c.vertices)?;
                     Some(hull.about(about - centroid))
                 })
                 .collect();
@@ -102,7 +152,7 @@ impl SolidBody {
             .into_iter()
             .filter_map(|id| groups.remove(&id))
             .filter_map(|g| {
-                let (hull, centroid) = Hull::new(&g.verts).ok()?;
+                let (hull, centroid) = hull_cached(&g.verts)?;
                 Some(hull.about(about - centroid))
             })
             .collect()
