@@ -28,7 +28,13 @@ fn percentile(sorted: &[f64], q: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
     }
-    let i = ((sorted.len() - 1) as f64 * q).round() as usize;
+    // The index is bounded by the slice length by construction (q ∈ [0, 1]).
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    let i = ((sorted.len() as f64 - 1.0) * q).round() as usize;
     sorted[i.min(sorted.len() - 1)]
 }
 
@@ -175,7 +181,10 @@ pub fn measure_gear(solid: &SolidBody, axis_in: DVec3) -> Result<MeasuredGear, G
     let bore_radius = bore_radius_sq.sqrt();
     let resid_mean: f64 = bore_xy
         .iter()
-        .map(|&(x, y)| (r_of(x - cx, y - cy) - bore_radius).powi(2))
+        .map(|&(x, y)| {
+            let d = r_of(x - cx, y - cy) - bore_radius;
+            d * d
+        })
         .sum::<f64>()
         / n;
     let residual = resid_mean.sqrt();
@@ -202,7 +211,7 @@ pub fn measure_gear(solid: &SolidBody, axis_in: DVec3) -> Result<MeasuredGear, G
                 .last()
                 .map_or(0.0, |l| std::f64::consts::TAU - (l - f))
         }));
-    if angles.len() < 6 || !(max_gap <= 0.7) {
+    if angles.len() < 6 || max_gap.total_cmp(&0.7) == std::cmp::Ordering::Greater {
         return Err(GearMeasureError::NoBore);
     }
     // Outline radius function R(θ) about the bore centre, sampled by rays

@@ -9,8 +9,6 @@
 
 use super::gear_link::GearMeasureCache;
 use super::gear_measure::measure_gear;
-use super::gear_mount::MeasuredMountError;
-use super::tests::ctx;
 use super::*;
 use crate::solid::{ConvexCell, ConvexFace, FaceSurface, SolidBody};
 use creeer_math::det;
@@ -127,7 +125,8 @@ fn derivation_reads_teeth_pitch_bore_and_exact_inertia() {
     let axis = DVec3::Z;
     let d2 = {
         let rel = centroid - m.bore_centre;
-        rel.dot(rel) - rel.dot(axis).powi(2)
+        let along = rel.dot(axis);
+        rel.dot(rel) - along * along
     };
     let want = axis.dot(inertia * axis) + mass * d2.max(0.0);
     assert!(
@@ -161,7 +160,6 @@ fn derivation_reads_teeth_pitch_bore_and_exact_inertia() {
     );
 }
 
-#[test]
 #[test]
 fn derivation_is_cached_by_revision_and_refresh_tracks_a_recut() {
     let solid = standard_gear();

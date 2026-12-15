@@ -9,6 +9,7 @@ use super::*;
 use creeer_math::glam::DVec3;
 use std::time::Instant;
 
+#[test]
 fn measured_gear_mounts_meshes_and_drives_a_winch() {
     let solid = standard_gear();
     let m = measure_gear(&solid, DVec3::Z).unwrap();
