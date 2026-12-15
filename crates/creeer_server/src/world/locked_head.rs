@@ -39,28 +39,29 @@ impl LockedHead {
 }
 
 /// The edge axis of a wedge head piece, in the held entity's frame (unit
-/// vector, dimensionless): the entity's haft axis. A made thing's frame is
-/// defined haft-along-+x (`items/assembly.rs`), and a blade's cutting edge
-/// runs along its haft — the edge arc's mid-tangent is haft-parallel (the
-/// catalogue axe model's bounds: haft, blade extension and thickness in
-/// the same three orders as its head block). So the piece axis locked is
-/// the one its part turn carries onto +x, folded back through that turn.
-/// For a single piece the entity frame is the piece frame and +x is its
-/// form's first axis. In the at-side carry the haft points where the body
-/// faces, across the grain of standing stems, lying logs and laid boards
-/// alike — the notch every pin was played from. Turning the held tool a
-/// quarter turn (the Turn action's yaw about up) lays the haft, and with
-/// it the edge, along the grain: a cleave. Rolling about the haft itself
-/// leaves the edge line where it was, as it should. No wedge edge
-/// (blunt/toothed/auger profile): the zero vector, and callers keep
-/// their across-grain fallback exactly as before GS-3.
-pub(super) fn edge_axis_of(_form: Form, profile: ContactProfile, turn: DQuat) -> DVec3 {
-    if !matches!(profile, ContactProfile::Wedge(_)) {
-        return DVec3::ZERO;
+/// vector, dimensionless): the entity's haft axis, +x. The convention is
+/// plain: a made thing's frame is defined haft-along-+x
+/// (`items/assembly.rs`), and a blade's cutting edge runs along its haft —
+/// the edge arc's mid-tangent is haft-parallel (the catalogue axe model's
+/// bounds: haft, blade extension and thickness in the same three orders
+/// as its head block). Shape and form are not consulted: every wedge head
+/// gets +x — a single piece too, whose form's first axis is its entity
+/// frame's +x (a piece whose form runs along y likewise gets +x; that is
+/// the documented ADR Limit, no datum states a piece's edge direction).
+/// The `turn` argument is kept so callers do not churn; the haft axis is
+/// the assembly frame's whatever the part turn. In the at-side carry the
+/// haft points where the body faces, across the grain of standing stems,
+/// lying logs and laid boards alike — the notch every pin was played
+/// from. Turning the held tool a quarter turn (the Turn action's yaw
+/// about up) lays the haft, and with it the edge, along the grain: a
+/// cleave. Rolling about the haft itself leaves the edge line where it
+/// was, as it should. No wedge edge (blunt/toothed/auger profile): the
+/// zero vector, and callers keep their across-grain fallback exactly as
+/// before GS-3.
+pub(super) fn edge_axis_of(_form: Form, profile: ContactProfile, _turn: DQuat) -> DVec3 {
+    if matches!(profile, ContactProfile::Wedge(_)) {
+        DVec3::X
+    } else {
+        DVec3::ZERO
     }
-    // The piece-frame axis the part turn carries onto the haft axis (+x),
-    // folded back into the entity frame: +x by construction, kept explicit
-    // so the locked axis names the piece axis it came from.
-    let axis_piece = turn.conjugate() * DVec3::X;
-    (turn * axis_piece).normalize_or_zero()
 }
