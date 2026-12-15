@@ -87,7 +87,6 @@ mod tests {
             still: 3,
             dead_for: 0,
             hurt: [0.1, 0.2, 0.3, 0.4],
-            ..SavedPerson::default()
         }
     }
 
