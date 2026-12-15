@@ -46,5 +46,7 @@ pub use renet;
 /// foliage in its own material, and a felled crown is one compound body, so a
 /// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
 /// 55, marks on solids (save v32): a `SolidSpec` trails its face marks, and
-/// a marking point's item codec gains its mark style (tag 5).)
-pub const PROTOCOL_VERSION: u32 = 55;
+/// a marking point's item codec gains its mark style (tag 5).
+/// 56, G3.2 S6 alloy castings (save v33): a `SolidSpec` trails its alloy
+/// composition and recorded cooling rate.)
+pub const PROTOCOL_VERSION: u32 = 56;
