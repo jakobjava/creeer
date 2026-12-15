@@ -82,7 +82,20 @@ impl ServerWorld {
         // (a grazing azimuth still glances or peels, as `apply_contact` judges it
         // against the hit's normal).
         let horiz = DVec3::Z.cross(drive_dir).normalize_or(DVec3::Y);
-        let edge_local = edge_world.map(|w| inv * w).unwrap_or(horiz);
+        // GS-3 round 1: a derived edge parallel to the drive degenerates
+        // under sizing's projection (it would substitute an arbitrary
+        // orthonormal azimuth) — take the across-grain fallback here, at
+        // the caller, exactly as a no-edge head does. 1e-9 is the
+        // unit-edge degeneracy threshold (the edge is unit-length).
+        let edge_local = edge_world.map_or(horiz, |w| {
+            let e = inv * w;
+            let projected = e - drive_dir * e.dot(drive_dir);
+            if projected.length_squared() <= 1e-18 {
+                horiz
+            } else {
+                e
+            }
+        });
         // The member struck, told with the blow so it sounds on its wood (the stem about
         // the blow on its centreline, 0.8 m each way, at the solid's surface radius).
         let member = creeer_net::message::StruckMember {
