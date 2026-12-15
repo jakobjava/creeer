@@ -13,10 +13,10 @@ fn the_catalogue_tools_are_catalogue_tools_with_their_models() {
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     // The first four keep their indices (play scenes name them by index);
     // the G3 hand-work rows append after them, then the marker rows
-    // (scribe, awl: 23 rows in all).
+    // (scribe, awl), then dividers (24 rows in all).
     assert_eq!(names[..4], ["pickaxe", "shovel", "axe", "bow_saw"]);
-    assert_eq!(names.len(), 23, "{names:?}");
-    assert_eq!(names[21..], ["scribe", "awl"]);
+    assert_eq!(names.len(), 24, "{names:?}");
+    assert_eq!(names[21..], ["scribe", "awl", "dividers"]);
     // The 5 lb pick mattock's head.
     let pick = &tools[0];
     assert!((pick.head - 5.0 * 0.453_592_37).abs() < 0.01);
@@ -42,6 +42,7 @@ fn a_tool_without_its_model_is_a_problem() {
         teeth: None,
         auger: None,
         mark: None,
+        legs: None,
         tip: -1.0,
         hold_n: 50_000.0,
         head_dims: (0.1, 0.1, 0.1),
@@ -124,7 +125,20 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
     // `head_dims`), an axe's wedge edge, a saw's teeth.
     for tool in &tools {
         let head = head_of(tool);
-        let stated = match (tool.edge, tool.teeth, tool.auger) {
+        // A legs row's striking head is one of its prick legs (the hinge
+        // is the head block, asserted where the catalogue masses are).
+        let stated = if let Some((leg_len, leg_r)) = tool.legs {
+            matches!(
+                head.working,
+                Some(crate::items::WorkingEnd::Point { tip, mark: Some(1) })
+                    if (tip - tool.tip).abs() < 1e-12
+            ) && matches!(
+                head.form,
+                crate::items::Form::Rod { radius, length }
+                    if radius == leg_r && length == leg_len
+            )
+        } else {
+            match (tool.edge, tool.teeth, tool.auger) {
             (Some((deg, len)), None, None) => head.edge.is_some_and(|e| {
                 (e.angle - deg.to_radians()).abs() < 1e-12
                     && (e.length - len).abs() < 1e-12
@@ -155,6 +169,7 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
                     )
             }
             _ => false,
+            }
         };
         assert!(stated, "{}: working end", tool.name);
     }
@@ -194,7 +209,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
     let data = Data::base();
     let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
     // (name, catalogue mass kg): the numbers the derivation produces.
-    let want: [(&str, f64); 23] = [
+    let want: [(&str, f64); 24] = [
         ("pickaxe", 3.4),
         ("shovel", 2.2),
         ("axe", 2.1),
@@ -220,6 +235,9 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
         // haft + head block at pack densities), as computed in the ADR.
         ("scribe", 0.08081829546217331),
         ("awl", 0.0898815504232087),
+        // Dividers (append-only): two steel legs + hinge block at pack
+        // densities (see data/tools.ron).
+        ("dividers", 0.07056038024402972),
     ];
     let tools = Recipe::all(&data).expect("tools");
     assert_eq!(tools.len(), want.len());
@@ -241,16 +259,55 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
             item.mass()
         );
         // The head block is the row's stated block, on the blunt and the
-        // edged/toothed/bored paths alike.
-        let head = item.head().expect("head");
-        assert!(
-            matches!(
-                head.form,
-                crate::items::Form::Block { size }
-                    if size == creeer_math::glam::DVec3::new(tool.head_dims.0, tool.head_dims.1, tool.head_dims.2)
-            ),
-            "{name}: head block from head_dims"
-        );
+        // edged/toothed/bored paths alike. A legs row's striking head is a
+        // leg; its head block is the hinge part among its parts, with two
+        // rod legs carrying prick points beside it.
+        if tool.legs.is_some() {
+            let (leg_len, leg_r) = tool.legs.expect("legs checked above");
+            let hinge = made
+                .parts
+                .iter()
+                .find(|p| {
+                    matches!(
+                        p.piece.form,
+                        crate::items::Form::Block { size }
+                            if size == creeer_math::glam::DVec3::new(tool.head_dims.0, tool.head_dims.1, tool.head_dims.2)
+                    )
+                })
+                .expect("the hinge block");
+            assert_eq!(hinge.at, creeer_math::glam::DVec3::ZERO, "{name}: hinge at the grip");
+            let legs: Vec<_> = made
+                .parts
+                .iter()
+                .filter(|p| {
+                    matches!(
+                        p.piece.working,
+                        Some(crate::items::WorkingEnd::Point { mark: Some(1), .. })
+                    )
+                })
+                .collect();
+            assert_eq!(legs.len(), 2, "{name}: two prick legs");
+            for leg in legs {
+                assert!(
+                    matches!(
+                        leg.piece.form,
+                        crate::items::Form::Rod { radius, length }
+                            if radius == leg_r && length == leg_len
+                    ),
+                    "{name}: leg rods from the row's legs"
+                );
+            }
+        } else {
+            let head = item.head().expect("head");
+            assert!(
+                matches!(
+                    head.form,
+                    crate::items::Form::Block { size }
+                        if size == creeer_math::glam::DVec3::new(tool.head_dims.0, tool.head_dims.1, tool.head_dims.2)
+                ),
+                "{name}: head block from head_dims"
+            );
+        }
         // Density x head volume is the row's head mass, inside the stated
         // tolerance (in fact exact for the shipped rows).
         let rho = densities.of(&tool.head_material).expect("head density");

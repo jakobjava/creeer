@@ -4,7 +4,8 @@
 //! so a knapped stone on a stick and a forged steel axe are one kind of thing, and a single
 //! piece held in the hand is swung by the same rule.
 
-use super::{Form, Item, Piece};
+use super::{Form, Item, Piece, WorkingEnd};
+use creeer_math::det;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 
 /// A part of an assembly: a piece where it sits and how it is turned (the assembly's frame).
@@ -171,4 +172,85 @@ impl Assembly {
             hold: f64::INFINITY,
         }
     }
+
+    /// The two marking-point parts (a two-legged tool's legs), if this
+    /// assembly has exactly two parts whose working end is a marking
+    /// point — geometry, never a tool identity (LAWS 7).
+    fn marking_pair(&self) -> Option<[usize; 2]> {
+        let idx: Vec<usize> = self
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                matches!(
+                    p.piece.working,
+                    Some(WorkingEnd::Point { mark: Some(_), .. })
+                )
+            })
+            .map(|(i, _)| i)
+            .collect();
+        (idx.len() == 2).then(|| [idx[0], idx[1]])
+    }
+
+    /// The working tips (m, assembly frame) of the two marking legs: the
+    /// far end of each leg piece along its own +x. `None` unless there
+    /// are exactly two marking parts on rod/block forms.
+    pub fn marking_tips(&self) -> Option<[DVec3; 2]> {
+        let [i, j] = self.marking_pair()?;
+        Some([tip_of(&self.parts[i])?, tip_of(&self.parts[j])?])
+    }
+
+    /// Sets the two marking legs' tip opening (m) by turning them
+    /// symmetrically about the hinge axis through the grip (the origin,
+    /// where the builder seats the hinge): each leg turns by
+    /// `asin(opening / 2L)` about z, `L` its length, so the tips stand
+    /// exactly `opening` apart. Refuses (leaving the legs untouched) a
+    /// negative or non-finite opening, an opening past twice the shorter
+    /// leg, or an assembly with no marking pair. Returns whether the
+    /// opening now measures as asked (within 1e-9 m).
+    pub fn set_marking_opening(&mut self, opening: f64) -> bool {
+        if !(opening >= 0.0 && opening.is_finite()) {
+            return false;
+        }
+        let Some([i, j]) = self.marking_pair() else {
+            return false;
+        };
+        let mut lens = [0.0f64; 2];
+        for (k, idx) in [i, j].iter().enumerate() {
+            lens[k] = match self.parts[*idx].piece.form {
+                Form::Rod { length, .. } => length,
+                Form::Block { size } => size.x,
+                Form::Ball { .. } | Form::Lump { .. } => return false,
+            };
+            if !(lens[k] > 0.0) {
+                return false;
+            }
+        }
+        if opening > 2.0 * lens[0].min(lens[1]) {
+            return false;
+        }
+        for (k, idx) in [i, j].iter().enumerate() {
+            let sign = if k == 0 { 1.0 } else { -1.0 };
+            let ang = sign * det::asin((opening / (2.0 * lens[k])).clamp(0.0, 1.0));
+            let turn = DQuat::from_rotation_z(ang);
+            let part = &mut self.parts[*idx];
+            part.turn = turn;
+            part.at = turn * (DVec3::X * (0.5 * lens[k]));
+        }
+        match self.marking_tips() {
+            Some([a, b]) => ((a - b).length() - opening).abs() <= 1e-9,
+            None => false,
+        }
+    }
+}
+
+/// A leg part's working tip (m, assembly frame): the far end along its
+/// +x (a rod's end, a block's +x face centre). `None` for ball/lump forms.
+fn tip_of(part: &Part) -> Option<DVec3> {
+    let along = match part.piece.form {
+        Form::Rod { length, .. } => length * 0.5,
+        Form::Block { size } => size.x * 0.5,
+        Form::Ball { .. } | Form::Lump { .. } => return None,
+    };
+    Some(part.at + part.turn * (DVec3::X * along))
 }

@@ -8,7 +8,10 @@
 use creeer_art::model::{Class, Entry};
 use creeer_data::Data;
 use creeer_data::merge::ron_list;
+use dividers::divider_item;
 use serde::Deserialize;
+
+mod dividers;
 
 /// Where the table is kept in a pack.
 pub const TABLE: &str = "tools.ron";
@@ -64,6 +67,13 @@ pub struct Recipe {
     /// Absent (every shipped row before the marker rows): no marks.
     #[serde(default)]
     pub mark: Option<u8>,
+    /// A two-legged marking tool (dividers, research §4 step 5): its legs'
+    /// length and radius (m). For such a row the haft material is the legs'
+    /// (two steel rods, each carrying a prick point) and the head material
+    /// and block are the hinge they turn on; `mass − head` is the legs'
+    /// mass. Absent on every single-head row.
+    #[serde(default)]
+    pub legs: Option<(f64, f64)>,
     /// The radius of what strikes (m), for digging (G1.5) and its edge: a forged
     /// pick's point 3 mm, a shovel's blade 1 mm, a ground axe edge 10 µm, a saw's
     /// teeth 0.5 mm. Its head's hardness is its material law's, never this row's.
@@ -108,6 +118,11 @@ impl Recipe {
     ) -> Result<crate::items::Item, String> {
         use crate::items::{Assembly, Edge, Form, Item, Part, Piece, WorkingEnd};
         use creeer_math::glam::{DQuat, DVec3};
+        // A two-legged row builds its own assembly (below, `divider_item`):
+        // the haft solve that follows is single-head geometry.
+        if let Some((leg_len, leg_r)) = self.legs {
+            return divider_item(self, densities, leg_len, leg_r);
+        }
         let haft_rho = densities
             .of(&self.haft_material)
             .ok_or_else(|| format!("{}: no material {}", self.name, self.haft_material))?;
@@ -309,6 +324,20 @@ pub fn problems(
                 "tool {at}: mark style {style} on a head that is no plain point"
             ));
         }
+        // A legs row carries its prick datum on its legs (built in
+        // `divider_item`), never a row mark or another working end, and
+        // its legs must be sane metre sizes.
+        if let Some((leg_len, leg_r)) = t.legs
+            && (!(leg_len > 0.0 && leg_r > 0.0 && leg_len.is_finite() && leg_r.is_finite())
+                || t.mark.is_some()
+                || t.edge.is_some()
+                || t.teeth.is_some()
+                || t.auger.is_some())
+        {
+            out.push(format!(
+                "tool {at}: legs ({leg_len}, {leg_r}) m with a single-head working end"
+            ));
+        }
         if let Some(d) = densities {
             if d.of(&t.haft_material).is_none() || d.of(&t.head_material).is_none() {
                 let missing = if d.of(&t.haft_material).is_none() {
@@ -333,6 +362,20 @@ pub fn problems(
                         "tool {at}: head_dims imply {implied:.3} kg, its head is {} kg",
                         t.head
                     ));
+                }
+                // A legs row's haft share is its two legs at the legs'
+                // density, by the same tolerance as the head block.
+                if let Some((leg_len, leg_r)) = t.legs
+                    && let Some(rho_leg) = d.of(&t.haft_material)
+                {
+                    let legs_mass =
+                        2.0 * std::f64::consts::PI * leg_r * leg_r * leg_len * rho_leg;
+                    let stated = t.mass - t.head;
+                    if stated > 0.0 && (legs_mass - stated).abs() > HEAD_MASS_TOLERANCE * stated {
+                        out.push(format!(
+                            "tool {at}: its legs imply {legs_mass:.3} kg, mass-head is {stated} kg"
+                        ));
+                    }
                 }
                 if let Err(why) = t.item(d) {
                     out.push(format!("tool {at}: {why}"));
