@@ -1443,12 +1443,17 @@ the T1 long-burn test re-measure unchanged after B1/R8.
     state. Single-material (alloy-empty) laws are unchanged: every
     born bloom/casting in the engine carries its alloy.
   - **Server:** hand (`contact_work`), Cam/saw (`mech_saw`) and
-    unbuilding/standing paths resolve the same hot data and call
+    unbuilding paths resolve the same hot data and call
     `apply_contact_hot`; shed slag lays through the existing bulk
     path as hot droplets (`lay_shed_droplets`: surface temperature,
     phase from the slag row's interval); a reshaped solid is told
     as the whole shape (`told = None`), since no cut message carries
-    compaction. The live bloom birth (S4 bulk -> solid) remains
+    compaction. The standing path passes no hot data by
+    construction (round-1 minor 5): a stem persists as a Cut summary
+    of notch depths, which cannot carry compaction density/alloy,
+    so hot-working it would shed mass in-session and recreate it on
+    reload — pinned by test, tracked in future-improvements. The
+    live bloom birth (S4 bulk -> solid) remains
     `g3-heat-live-hook`'s; this slice consumes only the contact
     entry points, as briefed.
 - **Measured** (release; rig stated in `work_tests8.rs`: box bloom

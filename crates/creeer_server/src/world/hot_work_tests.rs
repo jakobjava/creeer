@@ -147,6 +147,57 @@ fn laying_a_shed_phase_with_no_row_refuses_loudly() {
 }
 
 #[test]
+fn a_standing_stem_never_hot_works_on_the_standing_path() {
+    // Round-1 minor 5 pin: the standing stem persists as a Cut summary
+    // (notch depths), which cannot carry compaction density/alloy — a
+    // hot-worked standing stem would recreate its shed mass on reload.
+    // The standing path therefore passes no hot data by construction:
+    // a blunt blow on a standing stem bruises/chips as before, lays no
+    // shed slag, and leaves the played solid at species density.
+    let (mut w, ada, t, _tree, east) = super::trees_tests::axehand();
+    super::trees_tests::stand(&mut w, ada, &t, east, 0.7);
+    let head = steel_head(&w);
+    let swing = creeer_sim::strike::Swing {
+        spin: 0.0,
+        speed: 5.0,
+        energy: 120.0,
+        mass: 5.0,
+        raise: 0.0,
+        strike: 0.0,
+    };
+    let up = t.base.normalize();
+    let at = t.base + up * 1.2 + east * 0.05;
+    let before_ids: std::collections::BTreeSet<u64> = w.items.laid.keys().copied().collect();
+    let out = w.contact_standing_tree(ada, t.id, at, -east, (&swing, &head));
+    assert!(
+        out.is_some(),
+        "the standing strike lands (notes: {:?})",
+        w.take_notes()
+    );
+    let wood = w.trees.forest.as_ref().expect("forest").species[usize::from(t.species)]
+        .wood
+        .clone();
+    let species_density = w
+        .items
+        .densities
+        .as_ref()
+        .expect("densities")
+        .of(&wood)
+        .expect("species density");
+    let played = w.solids.standing.get(&t.id).expect("played stem solid");
+    assert_eq!(
+        played.density, species_density,
+        "standing solid never densifies"
+    );
+    assert!(
+        played.alloy.is_empty(),
+        "standing solid carries no alloy/compaction state"
+    );
+    let (shed, _, _) = laid_since(&w, &before_ids);
+    assert_eq!(shed, 0.0, "no shed slag laid on the standing path");
+}
+
+#[test]
 fn a_hand_blow_on_a_hot_bloom_conserves_mass_server_side() {
     let mut w = super::tests::world();
     let ada = w.avatar_of("ada");

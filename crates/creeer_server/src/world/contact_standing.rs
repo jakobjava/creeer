@@ -130,12 +130,14 @@ impl ServerWorld {
         // Projection from the centreline (the bowed axis the solid is built on), not
         // from the straight axis: depth on the aimed face from its true surface.
         let before_proj = (hit.point - centre_pt).dot(from_dir);
-        let hot = self
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.hot_for_solid(solid));
-        let outcome = match apply_contact_hot(solid, &law, hot.as_ref(), hit, &contact) {
+        // No hot data on this path, by construction (round-1 minor 5):
+        // a standing stem persists as a Cut summary of notch depths,
+        // which cannot carry compaction density/alloy — hot-working it
+        // here would shed mass in-session and recreate it on reload
+        // (LAWS 3/4). Grained hot standing matter needs save support
+        // first (future-improvements, Heat); until then this path
+        // never dents or sheds, whatever the pack states.
+        let outcome = match apply_contact_hot(solid, &law, None, hit, &contact) {
             Ok(o) => o,
             Err(why) => {
                 self.note(by, why.into());
