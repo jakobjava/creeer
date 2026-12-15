@@ -63,10 +63,22 @@ impl ServerWorld {
         // Own the solid (staged promotions stay staged on refusal);
         // a compound piece's pose must resolve before the take (its
         // mass derivation reads every piece — measured miss otherwise).
-        let piece_pose = (self.index(id).is_none())
+        // A compound piece stays registered during its commit (the
+        // compound re-stand derives masses/poses from every piece in
+        // the registry — taking it out first broke stem cuts: measured
+        // in the crown tests). Clone-mode for those, take-mode else.
+        // Their pose is the piece pose (centre-adjusted), never the
+        // raw body pose the root piece also sits in (measured: cuts
+        // landed offset and the stem never severed).
+        let compound_piece = self.is_compound(self.compound_root_of(id));
+        let piece_pose = (compound_piece || self.index(id).is_none())
             .then(|| self.piece_world_pose(id))
             .flatten();
-        let owned = self.solids.bodies.remove(&id);
+        let owned = if compound_piece {
+            None
+        } else {
+            self.solids.bodies.remove(&id)
+        };
         let was_owned = owned.is_some();
         let (mut solid, align) = match owned {
             Some(s) => (s, DQuat::IDENTITY),
@@ -77,12 +89,16 @@ impl ServerWorld {
                 w.solids.bodies.insert(id, solid);
             }
         };
-        let pose = match self.index(id) {
-            Some(idx) => {
-                let s = &self.world.bodies[idx].structure;
-                Some((s.position[0], (s.orientation[0] * align).normalize()))
+        let pose = if compound_piece {
+            piece_pose
+        } else {
+            match self.index(id) {
+                Some(idx) => {
+                    let s = &self.world.bodies[idx].structure;
+                    Some((s.position[0], (s.orientation[0] * align).normalize()))
+                }
+                None => piece_pose,
             }
-            None => piece_pose,
         };
         let Some((pos, turn)) = pose else {
             restore(self, solid);
