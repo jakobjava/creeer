@@ -82,24 +82,25 @@ fn profiles_read_back() {
 }
 
 #[test]
-fn turn_blade_tag_31_is_refused_at_protocol_60() {
+fn turn_blade_tag_31_is_refused_at_protocol_61() {
     // GS-3 (protocol 55 on its branch; 57 after the round-2 g3 merge;
-    // 59 at the merge seam above g3's 58; 60 with GS-14):
-    // tag 31 was the blade-turn toggle; the mode is deleted (the edge
-    // follows the held tool's pose), so its bytes are refused as an
-    // unknown command at the new protocol.
-    assert_eq!(crate::PROTOCOL_VERSION, 60);
+    // 59 at the merge seam above g3's 58; 60 with GS-14; 61 with the
+    // hand-strokes DragAim entry above g3's 60): tag 31 was the
+    // blade-turn toggle; the mode is deleted (the edge follows the
+    // held tool's pose), so its bytes are refused as an unknown
+    // command at the new protocol.
+    assert_eq!(crate::PROTOCOL_VERSION, 61);
     let mut r = creeer_math::codec::Reader::new(&[31, 1]);
     assert!(<Command as creeer_math::codec::Decode>::decode(&mut r).is_err());
 }
 
 #[test]
-fn strip_bind_tags_20_21_23_are_refused_at_protocol_60() {
+fn strip_bind_tags_20_21_23_are_refused_at_protocol_61() {
     // GS-14 (ADR-0071 D2g): tags 20 (strip), 21 (bind) and 23 (bind a lying
     // head) named outcomes, not contacts, and are deleted: peeling is a
     // graze Strike on the piece, binding enters the timed joining queue by
     // a Fasten contact. Their old bytes decode-error as unknown commands.
-    assert_eq!(crate::PROTOCOL_VERSION, 60);
+    assert_eq!(crate::PROTOCOL_VERSION, 61);
     for tag in [20u8, 21, 23] {
         let mut bytes = vec![tag];
         bytes.extend_from_slice(&[0u8; 32]);

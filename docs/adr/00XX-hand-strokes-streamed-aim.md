@@ -263,7 +263,9 @@ isolated, single-test): worst tick **31.6 ms**, median **10.7 ms**
 (a grouped run the same day measured 32.7/9.7 ms; round-2's
 36.0/13.1 ms pre-dated the engine hull fix); stream **36 bytes/tick**.
 The assert is unchanged and still **fails** — see the round-8
-addendum.
+addendum. (A later isolated run the same day measured 35.3/12.4 ms;
+the gate fails on every run — the range is load variance on a shared
+machine, not a borderline pass.)
 
 Profile of a drag tick on this blank, refreshed round 8:
 
