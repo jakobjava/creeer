@@ -87,6 +87,21 @@ fn minors_m2_metatable_memory_is_refused_at_write() {
     assert!(err.contains("metatable"), "{err}");
 }
 
+/// Round 1 blocker: a script replacing the global `getmetatable` cannot hijack the
+/// metatable check — the builtin handle captured before the script ran still refuses.
+#[test]
+fn a_script_cannot_hijack_the_metatable_check_by_replacing_getmetatable() {
+    let source = "memory.t = {}\nsetmetatable(memory.t, {__index = {x = 1}})\n\
+                  getmetatable = function() return nil end\n\
+                  function tick(dt) output[1] = 1 end";
+    let (mut net, _) = script_network(source, 0, 1);
+    net.tick(DT);
+    let err = net
+        .try_to_bytes()
+        .expect_err("a hijacked getmetatable must not save the metatable away");
+    assert!(err.contains("metatable"), "{err}");
+}
+
 /// m2: an acyclic table nested past the writer's depth cap refuses instead of dropping.
 #[test]
 fn minors_m2_too_deep_memory_is_refused_at_write() {

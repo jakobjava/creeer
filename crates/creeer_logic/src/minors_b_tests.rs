@@ -57,6 +57,27 @@ fn minors_m6b_reassigning_a_global_at_start_faults() {
     assert_eq!(script.run(&[Signal::Number(1.0)], DT), [None]);
 }
 
+/// Round 1 minor: reassigning `output` mid-tick and restoring it before returning faults
+/// the tick (detected at the instruction hook's stride cadence) instead of silently
+/// losing the output written to the fake table. The loop runs hundreds of instructions
+/// while the fake global is in place, so hook checks land inside the window; the pcall
+/// variant stays faulted even though the script catches the hook error and restores.
+#[test]
+fn reassigning_the_output_global_mid_tick_faults_instead_of_dropping_output() {
+    let sources = [
+        "local real = output\n\
+         function tick(dt)\n  output = {}\n  local s = 0\n  for i = 1, 200 do s = s + i end\n  output[1] = s\n  output = real\nend",
+        "local real = output\n\
+         function tick(dt)\n  pcall(function() output = {} local s = 0 for i = 1, 200 do s = s + i end output[1] = s end)\n  output = real\nend",
+    ];
+    for source in sources {
+        let mut script = Script::new(source, 0, 1, Limits::default(), 1);
+        assert_eq!(script.run(&[], DT), [None], "{source}");
+        let why = script.halted().unwrap_or_default();
+        assert!(why.contains("output"), "{source}: {why}");
+    }
+}
+
 /// m6c: a halted script loaded from a save does not re-execute its top level.
 #[test]
 fn minors_m6c_loaded_halted_script_does_not_rerun_its_top_level() {
