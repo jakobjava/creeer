@@ -352,18 +352,11 @@ pub(super) fn plan(
 /// arms' force `arm_n` (N, the carry law's strength) — so feed emerges
 /// from hand speed against resistance, never a scripted rate, and the
 /// same `apply_contact` sizing prices the cut. Resisting force:
-/// - toothed: `u_saw · kerf · depth_engaged` (J/m³·m·m = N), the depth
-///   floored at one tooth pitch (the teeth in the wood on first touch);
-/// - wedge: `2·σ̄·m_r·L_eng·(tan(θ/2)+μ)·bite` (N) — the derivative of
-///   the wedge-driving integral above (`W = denom·p²`), `bite` the
-///   current bite depth (m), `L_eng` the engaged edge length (m)
-///   capped by `edge_span_m` (the solid's span along the edge).
+/// - toothed: `u_saw · kerf · depth_engaged`, floored at tooth pitch;
+/// - wedge: `2·σ̄·m_r·L_eng·(tan(θ/2)+μ)·bite` (the driving integral's derivative).
 ///
-/// `friction` is the pair coefficient the caller resolved. Other
-/// profiles (auger, blunt) drag no stroke here and price 0. Zero or
-/// non-finite travel/arm prices nothing. The rip factor stays inside
-/// `plan` (the sizing): the hand delivers the same force along the
-/// grain; the wood simply yields more.
+/// Other profiles price 0; zero/non-finite travel or arm prices
+/// nothing. The rip factor stays in `plan`: same force, wood yields more.
 pub(super) fn stroke_energy(
     law: &MatterLaw,
     profile: ContactProfile,

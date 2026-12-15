@@ -258,8 +258,7 @@ impl ServerWorld {
         }
     }
 
-    /// Powered sawblade hits: toothed contacts of `power_w·DT` J along
-    /// the feed; slow feed presents nothing; dust heaps at the blade.
+    /// Sawblade hits: toothed contacts of `power_w·DT` J along the feed.
     pub(super) fn apply_saw_hits(&mut self, hits: &[SawHit]) {
         for hit in hits {
             let id = EntityId(hit.entity);
@@ -329,8 +328,7 @@ impl ServerWorld {
         }
     }
 
-    /// Trip-hammer strikes (`MechKind::Cam`) as blunt contacts: the
-    /// drop's energy/impulse, head a steel sphere of the hammer's mass.
+    /// Trip-hammer strikes as blunt contacts (drop energy/impulse).
     pub(super) fn apply_cam_strikes(&mut self, strikes: &[CamStrike]) {
         let Some(head_law) = self.workpiece_law(HEAD_STEEL) else {
             return;
@@ -369,10 +367,7 @@ impl ServerWorld {
         }
     }
 
-    /// `mass` kg of sawdust of `material` at the blade `at`: merged into the laid dust heap of
-    /// the same matter already lying there (as digging merges into its heap), or laid as a new
-    /// heap beside the blade. Sawing a log through therefore leaves one pile, not one entity
-    /// per tick.
+    /// Sawdust heap at `at` (merged into the same matter's heap there).
     fn lay_sawdust(&mut self, composition: &[(String, f64)], density: f64, mass: f64, at: DVec3) {
         let dust = Bulk {
             mass,

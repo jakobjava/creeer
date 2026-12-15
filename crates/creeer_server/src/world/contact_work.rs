@@ -1,15 +1,5 @@
-//! Unified physical tool-on-matter contact work (`docs/adr/0046-unified-solid-interactions.md`).
-//!
-//! One authoritative pipeline handles standing trees, felled logs, loose wood, carved solids,
-//! brittle rocks, and powered circular saws via [`creeer_sim::solid::work::apply_contact`]:
-//! - Zero mode menus; what the contact does emerges from tool profile, blade alignment,
-//!   surface type, and material grain, and the applied cut's geometry (its variant and the
-//!   surface it leaves) decides what removed matter is laid — bark, a flake or grit, or
-//!   bulk chips (GS-2: no outcome label is ever read).
-//! - Standing trees lazily promote their lower curved trunk (using `trees::spine::mesh_turn` —
-//!   zero straightening pop!) and fall naturally when the plastic stress block of what is left
-//!   is spent (`CrossSection::utilisation >= 1.0`, ADR-0047).
-//! - Consistent Archard tool wear and attenuated binding force across every strike.
+//! Unified tool-on-matter contact work (ADR-0046): one pipeline via
+//! `apply_contact`; the cut's geometry decides what is laid (GS-2).
 
 use super::locked_head::LockedHead;
 use super::*;
@@ -220,11 +210,8 @@ impl ServerWorld {
             }
             return Some(0.0);
         };
-        // One emission path for hand, powered and dragged contacts
-        // (item 5): the shared `emit_contact` sizes, commits and tells
-        // the cut; this handler keeps only what is hand-specific —
-        // the locked head's wear, the flake/grit laying switch below
-        // (`Dust::None`: removed matter is laid whole by cut here).
+        // One emission path (item 5): `emit_contact` sizes/commits;
+        // the flake switch below stays hand-side (`Dust::None`).
         let material_name = solid.material.clone();
         let density = solid.density;
         let parent_heat = solid.heat;

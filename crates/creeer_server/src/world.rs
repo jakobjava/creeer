@@ -132,7 +132,6 @@ impl ServerWorld {
         self.players.push(None);
         id
     }
-
     fn add_unlifted_as(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
@@ -146,7 +145,6 @@ impl ServerWorld {
         self.players.push(player);
         id
     }
-
     /// `player`'s avatar: the one they left, or a new one at the spawn point.
     pub fn avatar_of(&mut self, player: &str) -> EntityId {
         self.look_of(player); // its look, chosen once (G1.3e)
@@ -250,6 +248,8 @@ mod drag_tests;
 mod drag_tests2;
 #[cfg(test)]
 mod drag_tests3;
+#[cfg(test)]
+mod drag_tests4;
 mod felling;
 mod grip_told;
 #[cfg(test)]
