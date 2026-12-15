@@ -22,10 +22,10 @@ use creeer_thermal::{Enthalpy, Link, Medium, Network, NodeId, Shape};
 use std::sync::Arc;
 
 mod refractory;
+pub(crate) use refractory::service_loss_from;
 pub use refractory::{
     RefractoryObs, RefractoryState, apply_bond_damage, service_loss, strength_fraction,
 };
-pub(crate) use refractory::{diffusion_tau_s, service_loss_from};
 
 /// Room temperature (K) a solid is born at when no one says otherwise: the
 /// enthalpy reference of `creeer_thermal` (20 degC, as built everywhere else).
@@ -198,7 +198,6 @@ pub struct Lump {
     refractory_row: Option<Refractory>,
     ultimate: Arc<Curve>,
     strength_at_ambient: f64,
-    tau_s: f64,
     refractory_state: RefractoryState,
 }
 
@@ -291,7 +290,6 @@ impl Lump {
             refractory_row: material.refractory,
             ultimate: Arc::new(material.ultimate_strength.clone()),
             strength_at_ambient: material.ultimate_strength.at(AMBIENT_K),
-            tau_s: diffusion_tau_s(material, solid.density, thickness),
             refractory_state: RefractoryState::new(material.refractory, mean0),
         }
     }
@@ -315,8 +313,6 @@ impl Lump {
             surface_k: surface,
             core_k: core,
             mean_k: mean,
-            dt,
-            tau_s: self.tau_s,
             service_loss: loss,
         });
     }

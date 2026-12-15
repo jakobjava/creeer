@@ -199,9 +199,12 @@ impl EnclosureRegistry {
             // conductance above (the measured links book the loss;
             // the hearth's own wall/radiation books zero — one path,
             // never both). No walls stated: `wall_g` stands exactly
-            // as shipped in step 4. (Several components would each
-            // build an island from the same stated walls — v1 limit,
-            // like the shared vents.)
+            // as shipped in step 4. (Several components each build
+            // an island from the same stated walls — the booked
+            // wall leak/sink is duplicated per component and so
+            // non-conserving system-wide; pinned by test, a single
+            // island is the step-8/server hook's to own — ADR-0065
+            // step-7 addendum, fix-round minor 6 option (b).)
             let walls_present = !walls.is_empty();
             let bed_area: f64 = members
                 .iter()

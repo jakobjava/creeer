@@ -1,10 +1,10 @@
-//! Kiln walls from solids, and the hollow-piece crucible link
+//! Kiln walls from solids, and the generic hollow-piece link
 //! (G3.2 step 7, research 2.4/2.7/5.4): bounding wall solids enter
 //! the enclosure as per-solid thermal node pairs on one ordinary
-//! `creeer_thermal::Network` — no new solver, no kiln or crucible
-//! kind anywhere (LAWS 1/7). A wall unit's inner (hot-face) and
+//! `creeer_thermal::Network` — no new solver, no object-kind
+//! branching anywhere (LAWS 1/7). A wall unit's inner (hot-face) and
 //! outer half-mass nodes join by `Conduction` `k(Tmean) A / L` with
-//! `A` the solid's largest exterior face and `L` its smallest
+//! `A` the solid's summed hot-face area and `L` its smallest
 //! extent (its thickness across the wall); the outer node trades
 //! with the surroundings by the still-air convection correlation
 //! and radiation at the row emissivity (the `MemberHeat` pattern);
@@ -31,7 +31,7 @@
 //! Units are m, m2, W/K, K, s throughout.
 
 use crate::heat_state::{
-    RefractoryObs, RefractoryState, diffusion_tau_s, min_thickness, service_loss, surface_area,
+    RefractoryObs, RefractoryState, apply_bond_damage, min_thickness, service_loss, surface_area,
 };
 use crate::solid::SolidBody;
 use creeer_materials::Material;
@@ -65,17 +65,24 @@ pub struct WallBuild {
     pub cavity_k: Option<f64>,
 }
 
-/// The conduction area (m2) of a wall solid: its largest exterior
-/// face (shared faces between cells are interior, excluded). For a
-/// slab wall that is the face the cavity sees.
+/// The conduction area (m2) of a wall solid: the summed area of
+/// the coplanar exterior faces on its hot face — exterior faces
+/// (shared faces between cells are interior, excluded) grouped by
+/// plane (quantised normal + offset), the largest group's total.
+/// For a slab wall that is the face the cavity sees, summed over
+/// however many cells tile it.
 pub fn wall_face_area_m2(solid: &SolidBody) -> f64 {
+    #[allow(clippy::cast_possible_truncation)]
+    fn q(x: f64) -> i64 {
+        (x * 1e6).round() as i64
+    }
     let shared = solid.shared_face_pairs();
     let interior = |cell: u16, face: u16| {
         shared.iter().any(|f| {
             (f.cell_a == cell && f.face_a == face) || (f.cell_b == cell && f.face_b == face)
         })
     };
-    let mut best = 0.0f64;
+    let mut groups: Vec<((i64, i64, i64, i64), f64)> = Vec::new();
     for (ci, cell) in solid.cells().iter().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
         let ci = ci as u16;
@@ -83,11 +90,17 @@ pub fn wall_face_area_m2(solid: &SolidBody) -> f64 {
             #[allow(clippy::cast_possible_truncation)]
             let fi = fi as u16;
             if !interior(ci, fi) {
-                best = best.max(cell.face_area(fi as usize));
+                let f = &cell.faces[fi as usize];
+                let key = (q(f.normal.x), q(f.normal.y), q(f.normal.z), q(f.offset));
+                let area = cell.face_area(fi as usize);
+                match groups.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, total)) => *total += area,
+                    None => groups.push((key, area)),
+                }
             }
         }
     }
-    best
+    groups.iter().map(|(_, t)| *t).fold(0.0f64, f64::max)
 }
 
 #[derive(Debug)]
@@ -97,8 +110,13 @@ struct WallUnit {
     face_area: f64,
     cavity_factor: f64,
     material: Material,
-    tau_s: f64,
     state: RefractoryState,
+    /// The unit's retained solid copy: refractory damage severs
+    /// its internal bonds through the ADR-0059 hook as damage
+    /// grows (minor 7a wiring; geometry/mass are not re-read —
+    /// node masses were fixed at build).
+    solid: SolidBody,
+    applied_damage: f64,
 }
 
 /// The wall island: one network, two nodes per wall solid, outer
@@ -185,9 +203,10 @@ impl WallIsland {
                 outer,
                 face_area: face,
                 cavity_factor,
-                tau_s: diffusion_tau_s(material, solid.density, thickness),
                 state: RefractoryState::seeded(wall.damage, material.refractory, mean0),
                 material: material.clone(),
+                solid: solid.clone(),
+                applied_damage: 0.0,
             });
         }
         Self {
@@ -219,13 +238,24 @@ impl WallIsland {
                 surface_k: inner,
                 core_k: outer,
                 mean_k: 0.5 * (inner + outer),
-                dt,
-                tau_s: unit.tau_s,
                 service_loss: loss,
             });
+            // Bond hook (minor 7a): only on a damage increase, so
+            // steady stepping is never O(bonds) unconditionally.
+            let dmg = unit.state.damage();
+            if dmg > unit.applied_damage {
+                apply_bond_damage(&mut unit.solid, dmg);
+                unit.applied_damage = dmg;
+            }
         }
         let (_, diss1, _, _) = self.network.ledger().totals();
         diss1 - diss0
+    }
+
+    /// Unit `i`'s retained solid, with the bond damage stepping
+    /// has severed into it (minor 7a).
+    pub fn unit_solid(&self, i: usize) -> &SolidBody {
+        &self.units[i].solid
     }
 
     /// Credits booked cavity joules to one unit's inner node (the

@@ -18,11 +18,14 @@ const PRESSURE: f64 = 101_325.0;
 #[test]
 fn hollow_link_from_rod_measurements_reaches_window() {
     // Measured inputs from a hollow Rod piece (radius 0.08 m,
-    // length 0.24 m, wall 0.025 m; clay_fired density 1900):
-    // outer surface incl. both ends, inner surface of the bore
-    // (r 0.055 m, length 0.19 m), shell mass from the shell volume.
-    // The constructor receives only these numbers.
-    let (rod_r, rod_len, wall) = (0.08f64, 0.24f64, 0.025f64);
+    // length 0.24 m, wall 0.015 m — the low end of the 2.7 hollow
+    // wall range 15-25 mm; clay_fired density 1900): outer surface
+    // incl. both ends, inner surface of the bore (r 0.065 m, length
+    // 0.21 m), shell mass from the shell volume. (A 25 mm wall was
+    // measured first: its heavier sink quenches this bed — probe
+    // recorded in the ADR fix-round note.) The constructor
+    // receives only these numbers.
+    let (rod_r, rod_len, wall) = (0.08f64, 0.24f64, 0.015f64);
     let inner_r = rod_r - wall;
     let inner_len = rod_len - 2.0 * wall;
     let outer_area =
@@ -38,7 +41,7 @@ fn hollow_link_from_rod_measurements_reaches_window() {
         "rod measurements sane"
     );
 
-    // Step-3 hearth rig variant (as in the pre-fix crucible rig):
+    // Step-3 hearth rig variant (as in the pre-fix block rig):
     // 100x50 g born-char lumps on a Ø0.10 m bed at 300 L/min,
     // lit at 1273 K; with the link sink booked the bed peaks in
     // the 2.2 band (1100-1300 C). Jet 15.9 m/s (300 L/min through

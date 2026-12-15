@@ -10,52 +10,56 @@
 //! `refractory` block (service limit, shock gradient, inversion
 //! temperature and volume jump); a material with no row takes no
 //! damage. The three stated mappings (ADR-0065 step-7 addendum):
-//! gradient damage grows at `(excess/shock_gradient)` per thermal
-//! diffusion time `tau = L^2 rho cp / k` of the solid (all row data
-//! and its measured thickness); each completed inversion cycle adds
-//! the row's fractional volume jump; service damage is the running
-//! strength loss at the hottest node, the row strength curve times
-//! a linear fall from the service limit to zero at twice the limit.
+//! gradient damage is episode-based — while the node-pair gradient
+//! exceeds the row `shock_gradient`, the episode's peak excess is
+//! tracked and its damage is `C_episode * (peak_excess/shock)^2`
+//! (banked when the gradient falls back under the shock level);
+//! a wall held at a steady operating gradient therefore stops
+//! accumulating once its episode peak is set, while a fast ramp's
+//! overshoot peak damages more than a slow ramp's quasi-steady
+//! peak. Each completed inversion cycle adds the row's fractional
+//! volume jump; service damage is the running strength loss at
+//! the hottest node, the row strength curve times a linear fall
+//! from the service limit to zero at twice the limit.
 
 use super::{AMBIENT_K, SolidBody};
+use crate::solid::bonds::SCATTER_HALF_WIDTH;
 use crate::solid::{BondEnd, SolidCut};
 use creeer_materials::{Material, Refractory};
+use creeer_math::det;
 
-/// Bond scatter ceiling (ADR-0059): `scatter_factor` spreads a
-/// uniform factor over `[1-w, 1+w]`, `w = 2 * 0.25 * sqrt(3)`.
-const SCATTER_CEILING: f64 = 1.0 + 0.866_025_403_784_438_6;
+/// Gradient-episode damage scale (dimensionless, universal — not
+/// per-material): one episode at peak excess equal to the shock
+/// gradient damages this fraction. A labelled modelling constant
+/// like step 1's two-node thickness; every material enters through
+/// its row shock gradient and its measured node gradient.
+const EPISODE_COEFF: f64 = 0.02;
 
-/// Thermal diffusion time (s) of a solid `thickness` (m) thick:
-/// `L^2 / alpha`, `alpha = k / (rho cp)` from the row at ambient
-/// (the gradient-relaxation timescale the shock rate divides by).
-/// Infinite for a degenerate thickness or conductivity (no rate).
-pub(crate) fn diffusion_tau_s(material: &Material, density: f64, thickness: f64) -> f64 {
-    let k = material.conductivity.at(AMBIENT_K);
-    let cp = material.specific_heat.at(AMBIENT_K);
-    if thickness <= 0.0 || k <= 0.0 || density <= 0.0 || cp <= 0.0 {
-        return f64::INFINITY;
-    }
-    thickness * thickness * density * cp / k
-}
-
-/// Strength retained (0..1) of `material` at temperature `t` (K):
-/// its ultimate-strength curve ratio to the ambient value, and —
-/// for a refractory row past its service limit — a linear fall to
-/// zero at twice the limit (the row anchors where softening ends:
-/// granite's limit is its solidus, clay's its slump onset).
-pub fn strength_fraction(material: &Material, t: f64) -> f64 {
-    let at_ambient = material.ultimate_strength.at(AMBIENT_K);
-    let curve = if at_ambient > 0.0 {
-        (material.ultimate_strength.at(t) / at_ambient).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    match material.refractory {
+/// Strength retained (0..1): the row strength-curve ratio at `t`
+/// times, past the row service limit, a linear fall to zero at
+/// twice the limit (the row anchors where softening ends:
+/// granite's limit is its solidus, clay's its slump onset). The
+/// one shared mapping behind [`strength_fraction`] (whole row)
+/// and [`service_loss_from`] (a stored curve).
+fn retained_fraction(row: Option<Refractory>, curve_ratio: f64, t: f64) -> f64 {
+    let curve = curve_ratio.clamp(0.0, 1.0);
+    match row {
         Some(row) if t > row.service_limit => {
             curve * (1.0 - (t - row.service_limit) / row.service_limit).clamp(0.0, 1.0)
         }
         _ => curve,
     }
+}
+
+/// Strength retained (0..1) of `material` at temperature `t` (K).
+pub fn strength_fraction(material: &Material, t: f64) -> f64 {
+    let at_ambient = material.ultimate_strength.at(AMBIENT_K);
+    let ratio = if at_ambient > 0.0 {
+        material.ultimate_strength.at(t) / at_ambient
+    } else {
+        1.0
+    };
+    retained_fraction(material.refractory, ratio, t)
 }
 
 /// Strength loss (0..1) at `t`: one minus [`strength_fraction`].
@@ -67,30 +71,21 @@ pub fn service_loss(material: &Material, t: f64) -> f64 {
 /// keeps the curve, not the whole row): the same mapping as
 /// [`service_loss`] with the caller-supplied ratio.
 pub(crate) fn service_loss_from(row: Option<Refractory>, curve_ratio: f64, t: f64) -> f64 {
-    let curve = curve_ratio.clamp(0.0, 1.0);
-    let kept = match row {
-        Some(row) if t > row.service_limit => {
-            curve * (1.0 - (t - row.service_limit) / row.service_limit).clamp(0.0, 1.0)
-        }
-        _ => curve,
-    };
-    1.0 - kept
+    1.0 - retained_fraction(row, curve_ratio, t)
 }
 
 /// One step's observation for [`RefractoryState::update`]:
 /// `surface_k`/`core_k` the two node temperatures (equal on a
 /// one-node solid, so no gradient); `mean_k` the mass-weighted
-/// mean the inversion crossing reads; `dt` the step (s); `tau_s`
-/// the solid's diffusion time; `service_loss` the caller-computed
-/// strength loss at the hottest node (see [`service_loss`]).
+/// mean the inversion crossing reads; `service_loss` the
+/// caller-computed strength loss at the hottest node (see
+/// [`service_loss`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RefractoryObs {
     pub row: Option<Refractory>,
     pub surface_k: f64,
     pub core_k: f64,
     pub mean_k: f64,
-    pub dt: f64,
-    pub tau_s: f64,
     pub service_loss: f64,
 }
 
@@ -101,7 +96,9 @@ pub struct RefractoryObs {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RefractoryState {
     base: f64,
-    gradient: f64,
+    gradient_banked: f64,
+    episode_peak_excess: f64,
+    episode_damage: f64,
     inversion: f64,
     service: f64,
     cycles: u32,
@@ -116,7 +113,9 @@ impl RefractoryState {
     pub fn new(row: Option<Refractory>, mean_k: f64) -> Self {
         Self {
             base: 0.0,
-            gradient: 0.0,
+            gradient_banked: 0.0,
+            episode_peak_excess: 0.0,
+            episode_damage: 0.0,
             inversion: 0.0,
             service: 0.0,
             cycles: 0,
@@ -141,8 +140,6 @@ impl RefractoryState {
             surface_k,
             core_k,
             mean_k,
-            dt,
-            tau_s,
             service_loss,
         } = obs;
         let Some(row) = row else { return };
@@ -163,9 +160,23 @@ impl RefractoryState {
                 _ => {}
             }
         }
-        let excess = ((surface_k - core_k).abs() - row.shock_gradient).max(0.0);
-        if excess > 0.0 && tau_s.is_finite() && tau_s > 0.0 {
-            self.gradient += (excess / row.shock_gradient) * (dt / tau_s);
+        // Gradient episode: while the gradient exceeds the shock
+        // level, track the episode's peak excess; its damage is
+        // the quadratic episode mapping, banked when the gradient
+        // falls back under the shock level. A steady operating
+        // gradient therefore holds a constant damage (its episode
+        // peak), never consuming the wall hour by hour.
+        let excess = (surface_k - core_k).abs() - row.shock_gradient;
+        if excess > 0.0 {
+            if excess > self.episode_peak_excess {
+                self.episode_peak_excess = excess;
+                let ratio = excess / row.shock_gradient;
+                self.episode_damage = EPISODE_COEFF * det::pow(ratio, 2.0);
+            }
+        } else if self.episode_peak_excess > 0.0 {
+            self.gradient_banked += self.episode_damage;
+            self.episode_peak_excess = 0.0;
+            self.episode_damage = 0.0;
         }
         if service_loss > self.service {
             self.service = service_loss.clamp(0.0, 1.0);
@@ -175,12 +186,14 @@ impl RefractoryState {
     /// Total damaged fraction (0..1): seeded base plus the three
     /// accumulated components, clamped.
     pub fn damage(&self) -> f64 {
-        (self.base + self.gradient + self.inversion + self.service).clamp(0.0, 1.0)
+        (self.base + self.gradient_banked + self.episode_damage + self.inversion + self.service)
+            .clamp(0.0, 1.0)
     }
 
-    /// Gradient-shock damage accumulated.
+    /// Gradient-shock damage accumulated (banked episodes plus the
+    /// open episode's peak damage).
     pub fn gradient_damage(&self) -> f64 {
-        self.gradient.clamp(0.0, 1.0)
+        (self.gradient_banked + self.episode_damage).clamp(0.0, 1.0)
     }
 
     /// Quartz-inversion damage accumulated.
@@ -240,7 +253,7 @@ pub fn apply_bond_damage(solid: &mut SolidBody, damage: f64) {
         let (BondEnd::Cell(a), BondEnd::Cell(b)) = (bond.a, bond.b) else {
             continue;
         };
-        let tolerance = crate::solid::bonds::scatter_factor((a, b)) / SCATTER_CEILING;
+        let tolerance = crate::solid::bonds::scatter_factor((a, b)) / (1.0 + SCATTER_HALF_WIDTH);
         if damage >= tolerance {
             solid.apply(SolidCut::Sever { a, b });
         }

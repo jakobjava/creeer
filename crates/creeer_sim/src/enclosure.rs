@@ -13,10 +13,10 @@ use creeer_materials::reaction::Reaction;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
-mod crucible;
+mod hollow;
 mod registry;
 mod wall;
-pub use crucible::{Crucible, CrucibleSpec};
+pub use hollow::{HollowLink, HollowLinkSpec};
 pub use registry::EnclosureRegistry;
 pub use wall::{WallBuild, WallIsland, WallSolid, wall_face_area_m2};
 

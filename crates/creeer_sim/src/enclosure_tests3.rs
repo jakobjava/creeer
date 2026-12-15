@@ -192,7 +192,7 @@ fn no_walls_keeps_the_step4_golden_values() {
     let h = reg.enclosures()[0].hearth();
     let (char_kg, virgin_kg, ash_kg) = crate::enclosure_tests::totals(&reg);
     assert!(
-        (h.bed_temperature_k() - 1002.423035760680).abs() < 1e-6,
+        (h.bed_temperature_k() - 1_002.423_035_760_68).abs() < 1e-6,
         "step-4 golden bed after 600 s: {} K",
         h.bed_temperature_k()
     );
