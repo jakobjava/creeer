@@ -173,3 +173,6 @@ pub fn run() -> SceneReport {
 #[cfg(test)]
 #[path = "heat_scene_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "heat_scene_tests2.rs"]
+mod tests2;
