@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::solid_meshes::{plain_paints, solid_to_meshes};
 use creeer_sim::solid::{ConvexCell, ConvexFace, FaceSurface, SolidBody};
