@@ -113,8 +113,9 @@ fn hit_hull(
     }
     if near <= far && near >= 0.0 {
         Some((near, turn * normal))
-    } else if near < 0.0 && near <= far && !skip_inside {
-        // Inside: the face whose plane the origin is closest behind (maximal value).
+    } else if near < 0.0 && far >= 0.0 && near <= far && !skip_inside {
+        // Inside (`far` is the exit ahead, so the origin is within the hull, not
+        // merely before it): the face whose plane the origin is closest behind.
         let face = hull
             .faces()
             .iter()
