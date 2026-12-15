@@ -159,12 +159,18 @@ fn a_machine_with_short_amounts_is_damaged_not_a_panic() {
     let mut m = kept_machine();
     m.snapshot.stretch.as_mut().unwrap().rates = vec![0.0; 99];
     let why = refusal(m);
-    assert!(why.contains("rates has 99") && why.contains("keeps 10"), "{why}");
+    assert!(
+        why.contains("rates has 99") && why.contains("keeps 10"),
+        "{why}"
+    );
 
     let mut m = kept_machine();
     m.snapshot.stretch.as_mut().unwrap().trends = vec![(0, 0.0, 0.0)];
     let why = refusal(m);
-    assert!(why.contains("trends has 1") && why.contains("keeps 10"), "{why}");
+    assert!(
+        why.contains("trends has 1") && why.contains("keeps 10"),
+        "{why}"
+    );
 
     let mut m = kept_machine();
     m.snapshot.measured.as_mut().unwrap().1 = vec![0.0; 2];
@@ -177,7 +183,10 @@ fn a_machine_with_short_amounts_is_damaged_not_a_panic() {
     let mut m = kept_machine();
     m.snapshot.amounts[3] = f64::NAN;
     let why = refusal(m);
-    assert!(why.contains("amounts[3]") && why.contains("finite"), "{why}");
+    assert!(
+        why.contains("amounts[3]") && why.contains("finite"),
+        "{why}"
+    );
 
     let mut m = kept_machine();
     m.snapshot.stretch.as_mut().unwrap().rates[2] = f64::INFINITY;
