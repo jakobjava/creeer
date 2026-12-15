@@ -108,6 +108,13 @@ the tree instead (recorded here so the lead can see both):
    never stored. At most one contact is emitted per player per tick,
    only on ticks an aim arrived (travel is measured between successive
    arrived aims, so a silent client's hand cannot drag in absentia).
+   Round 1: client and server agree on engagement before any strike
+   is suppressed — one shared predicate (`items::engages_drag`:
+   marker/toothed/wedge) judged server-side and replicated as the
+   minimum fact `ItemLook::drag_engages` (the client's `Part` data
+   carries no profile; protocol stays 56, field appended pre-merge).
+   The client streams only for engaging heads on `Kind::Solid`
+   targets, paced to ≤1 aim per server tick and only on aim change.
 2. **Stroke energy (the travel-energy entry).** One sim-side helper,
    `solid::work::stroke_energy(law, profile, friction, engaged_m,
    edge_span_m, travel_m, arm_n) -> J`, beside the sizing it feeds:
@@ -131,12 +138,21 @@ the tree instead (recorded here so the lead can see both):
      profiles engage no session here (step 7 and the peel path own
      them; the transport admits them later without a wire change).
    Travel is the aim's displacement since the previous tick projected
-   perpendicular to `into` (the surface tangent), taken along the
-   contact's edge axis for a saw (the blade's length — so kerf plane
-   orientation follows the hand) and along the push for a wedge (edge
-   across the push by the same grain/turned rule `work_body` uses).
-   The contact itself is the existing `Contact` struct through the
-   existing `apply_contact`: no second cut path, no drag law in sizing.
+   perpendicular to `into` (the surface tangent), measured in the
+   workpiece frame (a settling workpiece otherwise skews the world
+   delta — measured 22° kerf yaw from one settle pop). The contact
+   edge axis is the travel direction for both profiles (round 1,
+   item 3: the cut plane follows the hand, never a grain/`blade_turned`
+   rule): a saw travels along its blade; a pushed wedge's edge lies
+   along its push, so sizing's own grain response emerges from that
+   edge — along-grain pushes cleave along the travel line, across-
+   grain pushes notch along it (both pinned in tests). The contact
+   itself is the existing `Contact` struct through the existing
+   `apply_contact`: no second cut path, no drag law in sizing. The
+   engaged entry normal is keyed by piece with a named 45° cone
+   (`ENTRY_FACE_COS = √2/2`, the geometric midpoint between slot
+   floor 0° and slot wall 90°), refreshed only within the cone on
+   the same piece; a piece switch resets it like travel.
 3. **One emission helper.** `mech_saw.rs::powered_contact`'s pipeline
    (own the solid, raycast, `apply_contact`, lay removed matter by the
    cut, commit) is extracted to `emit_contact`, returning the outcome
@@ -148,11 +164,19 @@ the tree instead (recorded here so the lead can see both):
    site: head wear charged to the locked item, the session's bite
    tracking. Marker (scribe) strokes do not call it — a mark contact
    removes nothing by definition (ADR-0089) and feeds the unchanged
-   `lay_mark_contact`.
+   `lay_mark_contact`. Round 1 (item 5): `work_body` itself now emits
+   through the same helper (`Dust::None` — its flake/grit/bark laying
+   switch stays hand-side, keyed on the emitted cut as before); the
+   two pipelines are one. A compound-pose ordering bug this surfaced
+   (pose resolved after taking the piece solid out read `None` and
+   the contact silently missed) is fixed by resolving the piece pose
+   before the take.
 4. **Scribe drag.** A marker point's streamed aims resolve a hit exactly
    as `work_body` does (the hit-finding is extracted to one helper both
-   use) and call `lay_mark_contact` unchanged — successive ticks join
-   through `lay_mark`'s coalescing, cap and refusal rules as they stand.
+   use) and call `lay_mark_contact` — successive ticks join through
+   `lay_mark`'s coalescing, cap and refusal rules as they stand. A
+   fresh session (or piece switch) lays a dot first (`fresh`), never a
+   connector from the previous stroke's end (round 1, item 4).
 5. **Bearing-down scratch: deferred, with measured evidence.** Sizing
    honestly plans the groove: one slow tick (travel 0.1 mm) prices
    `E = 2·denom·bite·travel` with `bite = travel`, so
@@ -167,10 +191,12 @@ the tree instead (recorded here so the lead can see both):
    work (future-improvements). It is a shallow wedge groove question,
    not the sizing's bark-`Peel` variant (that branch needs a bark face).
 6. **Client.** While walking (bench stance included — same `aimed_now`)
-   with Use held, a tool in hand and the crosshair on a body, the client
-   streams `DragAim` per frame and suppresses the discrete repeat-swing
-   for those ticks (the press swing still lands once, starting the
-   kerf/mark); releasing Use sends `held: false`. No cut is predicted
+   with Use held, the client streams `DragAim` only when the held head
+   engages (replicated predicate, decision 1) on a solid target, paced
+   to ≤1 aim per server tick on aim change, and suppresses the discrete
+   repeat-swing only on those engaged ticks (the press swing still
+   lands once, starting the kerf/mark); releasing Use sends
+   `held: false` at once and resets pacing. No cut is predicted
    (ADR-0053): the client sends aims only — sound/dust prediction for a
    stroke rides the existing swing feedback of the press, and per-tick
    stroke sound synthesis is recorded as a limit below.
@@ -201,9 +227,12 @@ row, step-0 calibration), kerf (bow saw) 2.2 mm, pitch 8 mm,
 - **Wedge push** (test 4: adze, 35°, 90 mm edge; `m_r` 1.21 at its
   20 µm tip, `μ` steel/spruce ≈ 0.3 from the pack table):
   `denom = σ̄·m_r·L_eng·(tan 17.5° + μ) ≈ 570 kN/m` (per unit depth²);
-  arm-capped `E_tick = 4.6 J` → groove depth
-  `√(0.28·E/denom) ≈ 1.5 mm`, asserted band `[0.4, 5] mm` at the path
-  midpoint, removed volume > 0, ledger exact. (There is no `u_chisel`
+  arm-capped `E_tick = 4.6 J` → one tick's bite ≈1.5 mm. Round 1
+  corrected claim: successive ticks ride the groove floor, so a
+  sustained push trenches (depth accumulates ≈1.5 mm/tick at a
+  point, as repeated blows into a notch do) — asserted as a real
+  trench (≥4 mm) with the ledger exact, while the item-3 test pins
+  the channel staying on the travel line. (There is no `u_chisel`
   band to assert against — see Context; this integral *is* the wedge
   energy law, and the stroke energy feeds it unchanged.)
 - **Slow scratch** (test 5b: spokeshave, 0.1 mm/tick): sizing plans
@@ -211,33 +240,44 @@ row, step-0 calibration), kerf (bow saw) 2.2 mm, pitch 8 mm,
   asserted as planned-depth-≤0.1 mm + culled-to-nothing in the sim,
   and never-gouges-past-the-band through the player stream.
 
-## Perf (measured, test 7)
+## Perf (measured, test 7) — ESCALATED (round 1, item 2)
 
-Staged blank: 150 box cells (`from_cells` grid, the brief's ≥150-cell
-mid-carve worst case), saw dragging at 8 mm/tick, isolated run
-(`--test-threads=1`): no-stream baseline median ≈0.8 ms (worst 5.4 ms —
-a periodic harness spike the baseline itself carries); drag ticks
-after the first-cut coalesce: median ≈2 ms, worst mid-carve tick
-4.1 ms — inside the 5 ms gate. Stream: **36 bytes/tick**. The first
-cut tick costs ≈8 ms once (102 coplanar merges of the pristine grid
-in one `apply` — a blank carved to that state arrives incrementally,
-never in one tick). In the parallel suite every wall-clock tick
-inflates with neighbour contention (baseline worst 9.3 ms in the same
-run), so the test asserts the median and prints worsts beside it.
+LAWS 11's gate is **not met** on the representative scene; the test
+asserts worst-tick ≤5 ms over every tick (first included, no median,
+no skipping) and **fails** — this section is the escalation record
+the brief asks for, not a pass claim.
 
-Two findings costed real time and are recorded honestly:
+Scene: blank **carved by player drags** (18 short saw drags at
+spread angles, LAWS 12 staging — long passes trench through and
+sever, measured) to **154 cells**, bow saw dragging at 8 mm/tick,
+isolated run (`--test-threads=1`). Every tick printed. Worst tick
+**21.9 ms** (10–22 ms across runs; stream **36 bytes/tick**).
+Profile of a drag tick on this blank (phase-timed in-session):
 
-- **Physics-hull merging was O(n²) rescans** (40–60 ms a commit at
-  170 cells): rewritten as bbox-priced lazy-heap agglomerative
-  merging with bit-identical merge choices (same hulls, verified by
-  the existing sim/server suites). Commit body-build fell to ~17 ms,
-  of which parry `Hull::new` over the merged groups' vertices is
-  ~15 ms (~15 µs/point) — a pre-existing engine limit a discrete
-  strike commit pays identically; filed in future-improvements.
-- A wedge-notched blank holding 150 *refused-merge* cells therefore
-  still commits at ~17 ms/tick (measured, ticks printed in-session
-  during development): not drag-introduced and not fixed here beyond
-  the merge pricing above.
+- physics step: 2–4 ms (154-cell clamped blank in the contact group;
+  no-stream baseline ticks mostly 0.6–4 ms with occasional
+  severance-sweep spikes — one run to 143 ms during a cascade);
+- `apply_contact` (clip + coalesce): ~1 ms;
+- components derivation at commit: ~1.2 ms;
+- body rebuild — merged-group hulls: **dominant**. The greedy merge
+  pricing is now bbox/heap (bit-identical choices, 40–60 ms → ~17 ms
+  at 170 cells, round 0) and unchanged groups hit a thread-local
+  hull memo (identical hulls), but a saw kerf crosses most groups,
+  so several groups rebuild per tick through parry `Hull::new`
+  (~15 µs/point over ~200–400 points/group; the wrapper exposes no
+  merge/incremental API). Exact-duplicate vertex dedupe and 1 µm
+  quantised dedupe were both measured **slower** (sorted input
+  degrades the incremental hull) and reverted.
+
+Concrete engine-task proposal (future-improvements): incremental
+physics-hull maintenance in `creeer_physics::world::hull` — hull
+merge from member hulls (per-cell hulls cached by cell signature,
+group hull by merging hull vertices/1-ring expansion), so a commit
+touches only the hulls whose cells changed, plus tick-sweep
+severance cost on many-cell solids. Until that lands, any contact
+path (strike, powered, drag) pays the same commit cost on a
+≥150-cell refused-merge blank; drags do not make it worse per tick
+than a strike commit on the same blank.
 
 ## Tests (red first, LAWS 12)
 
@@ -258,8 +298,10 @@ tick 3–4), which is correct bond physics, not a drag artefact.
 Save `VERSION` unchanged at **32** (no save-format change: cuts/marks
 already replicate and save; session state is ephemeral). Protocol
 55 → **56**: one append-only command (tag 34) carrying an existing
-`Target`; round-trip coverage added to the net message tests. Stream
-size measured in the perf test (encoded `DragAim` bytes/tick).
+`Target`, plus `ItemLook` trailing its `drag_engages` fact (round 1;
+56 is unmerged, so the field appends inside it — lead renumbers at
+merge regardless). Round-trip coverage added to the net message
+tests. Stream size measured in the perf test (36 bytes/tick).
 
 ## Measured and rejected
 
@@ -273,6 +315,10 @@ size measured in the perf test (encoded `DragAim` bytes/tick).
 | Travel measured in the world frame | Rejected after measuring: a settling workpiece skews successive world aims (a 22° kerf-plane yaw from one 4 mm settle pop). Travel is judged in the workpiece frame (`last_local`), where the blade actually moves relative to the work. |
 | Greedy hull-merge rescan / vertex-priced bloat | Replaced (perf): bbox pricing is bit-identical and a lazy heap prices each pair once. Same hulls out; commit body-build 40–60 ms → ~17 ms at 170 cells, the rest parry `Hull::new`. |
 | Bearing-down ≤0.1 mm scratch groove | Deferred: sizing plans 0.075 mm for a 0.1 mm tick but the clip culls sub-`MIN_CELL_VOL` removals (`changed = false`, pinned in `work_tests8`). Needs a sub-cell dent form in the clip, not a drag tweak. |
+| Wedge edge from grain/`blade_turned` (round-0 drag) | Rejected (round 1, item 3): the groove channel ignored hand travel. Edge now derives from travel in the workpiece frame for both profiles; sizing's grain response (cleave along an along-grain push) emerges from that edge. |
+| Median/skipped-tick perf assert (round-0 test) | Rejected (round 1, item 2): brief/LAWS 11 gate is worst tick incl. first. Restored as a worst-tick assert on a drag-carved ≥150-cell blank; it currently **fails** (21.9 ms worst, isolated) — escalated with profile above, not weakened. |
+| Vertex dedupe before `Hull::new` (exact and 1 µm quantised) | Measured slower (sorted input degrades the incremental hull; 17–31 ms vs 10–13 ms) and reverted. Cache-only memo kept. |
+| HashMap group order in hull merging | Replaced with `BTreeMap` (round 1, item 8): merge order explicit and deterministic by construction, not heap accident. |
 
 ## Limits / deferrals (also in `docs/future-improvements.md`)
 
@@ -288,8 +334,11 @@ size measured in the perf test (encoded `DragAim` bytes/tick).
   rotary strokes ride this transport in step 7.
 - Sub-cell scratch (above): the clip needs a dent form below
   `MIN_CELL_VOL` before a ≤0.1 mm groove can materialise.
-- Physics-hull rebuild cost at ≥150 refused-merge cells (parry
-  `Hull::new` ~15 µs/point dominates commit; measured ~17 ms).
+- **Worst-tick gate at ≥150 cells (escalated, item 2):** incremental
+  physics-hull maintenance in `creeer_physics::world::hull` (merge
+  member hulls; cache per-cell hulls) plus tick severance-sweep cost
+  on many-cell solids. Until then a ≥150-cell refused-merge blank
+  commits at 10–22 ms/tick on any contact path (measured).
 
 ## Consequences
 
