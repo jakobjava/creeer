@@ -137,6 +137,12 @@ impl ServerWorld {
             mass: item.mass(),
             grip: None,
             swing: None,
+            drag_engages: item.head().is_some_and(|head| {
+                creeer_sim::items::engages_drag(
+                    &head.contact(),
+                    head.working.as_ref().and_then(|w| w.mark_style()),
+                )
+            }),
         };
         // As swung, so clients time a made tool's drawn swing and blow sound by this
         // item's own swing (the server's), never the catalogue axe's.

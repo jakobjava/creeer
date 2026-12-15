@@ -77,11 +77,7 @@ impl ServerWorld {
             self.drag_sessions.remove(&by);
             return Ok(());
         };
-        let engages = locked.mark_style.is_some()
-            || matches!(
-                locked.profile,
-                ContactProfile::Toothed { .. } | ContactProfile::Wedge(_)
-            );
+        let engages = creeer_sim::items::engages_drag(&locked.profile, locked.mark_style);
         if !engages {
             self.drag_sessions.remove(&by);
             return Ok(());

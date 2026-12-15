@@ -52,6 +52,7 @@ struct Running {
     planet: Option<crate::planet_view::PlanetView>,
     /// The solar-system sandbox, when it is open.
     system: Option<crate::system_view::SystemView>,
+    drag_pacer: drag_stream::DragPacer,
     meshes: DemoMeshes,
     scene: Scene,
     lines: DebugLines,
@@ -235,6 +236,7 @@ impl Running {
             profiler: crate::profiler_ui::ProfilerWindow::default(),
             planet: None,
             system: None,
+            drag_pacer: drag_stream::DragPacer::default(),
             people,
             meshes,
             scene: Scene::default(),
@@ -263,9 +265,7 @@ impl Running {
     }
 
     fn frame(&mut self) {
-        // m5: occluded/minimized, no frame is built at all (the surface is
-        // never presented); the loop still wakes, and occluded_tick re-bases
-        // the clock each wake so un-occluding passes no hidden span as dt.
+        // m5: occluded — no frame built; occluded_tick re-bases the clock.
         if occluded_tick(&mut self.last_frame, self.occluded) {
             return;
         }

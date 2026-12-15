@@ -60,6 +60,7 @@ fn item_messages_read_back_as_written() {
             mass: 0.05,
             grip: None,
             swing: None,
+            drag_engages: false,
         },
     ));
     back(&ServerMessage::Item(
@@ -76,6 +77,7 @@ fn item_messages_read_back_as_written() {
                 strike: 0.55,
                 head: 0.18,
             }),
+            drag_engages: true,
         },
     ));
 }

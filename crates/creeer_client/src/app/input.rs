@@ -110,6 +110,7 @@ impl Running {
             planet.mech.left_held = pressed;
             if !pressed {
                 planet.swing_held = false;
+                self.drag_pacer.reset();
                 // The stroke ends on release (ADR-00XX): tell the server
                 // now rather than letting the session go stale.
                 planet.send(creeer_net::message::Command::DragAim {

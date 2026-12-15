@@ -129,10 +129,12 @@ impl Running {
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
-            // Left click held: with a tool in hand aimed at a body, stream
-            // the aim for a drag stroke (ADR-00XX — the same `aimed_now`
-            // the bench camera aims through); otherwise the next blow as
-            // soon as the last one is done (never under the open wheel, B1).
+            // Left click held: stream the aim only when the held head
+            // engages a drag on a solid (ADR-00XX round 1 — client and
+            // server agree via the item's replicated predicate, so a
+            // blunt/auger head or a built member keeps ordinary repeat
+            // strikes); paced to one aim per server tick, on change.
+            // The same `aimed_now` the bench camera aims through.
             if planet.swing_held && planet.mech.left_held && !planet.mech.wheel.open {
                 let aimed = planet
                     .carrying()
@@ -144,14 +146,37 @@ impl Running {
                         at: t.aimed.point,
                         seen: t.aimed.seen,
                     });
+                let engages = aimed.as_ref().is_some_and(|t| {
+                    let c = &planet.session.connection;
+                    let load = c
+                        .welcome
+                        .as_ref()
+                        .and_then(|w| c.kinds.get(&w.avatar))
+                        .and_then(|k| match k {
+                            creeer_net::entity::Kind::Character {
+                                carries: Some(carried),
+                                ..
+                            } => Some(carried.load),
+                            _ => None,
+                        });
+                    let head = load
+                        .and_then(|id| c.items.get(&id))
+                        .is_some_and(|l| l.drag_engages);
+                    let solid = t
+                        .body
+                        .and_then(|b| c.kinds.get(&b))
+                        .is_some_and(|k| matches!(k, creeer_net::entity::Kind::Solid(_)));
+                    drag_stream::should_stream_drag(head, solid)
+                });
                 match aimed {
-                    Some(target) => {
+                    Some(target) if engages && self.drag_pacer.due(&target) => {
                         planet.send(creeer_net::message::Command::DragAim { target, held: true })
                     }
-                    None if planet.session.connection.ready_to_swing() => {
+                    Some(_) if engages => {}
+                    Some(_) | None if planet.session.connection.ready_to_swing() => {
                         planet.use_tool(&self.camera)
                     }
-                    None => {}
+                    _ => {}
                 }
             }
             drain_mech_queue(&mut planet.mech.queue, |cmd| {

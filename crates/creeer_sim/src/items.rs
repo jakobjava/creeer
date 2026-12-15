@@ -390,7 +390,7 @@ mod contact;
 pub mod pool;
 pub mod pour;
 pub use assembly::{Assembly, Part, Swinging};
-pub use contact::{ContactProfile, WorkingEnd};
+pub use contact::{ContactProfile, WorkingEnd, engages_drag};
 pub mod kit;
 #[cfg(test)]
 mod tests;
