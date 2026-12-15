@@ -76,9 +76,9 @@ impl ServerWorld {
                     && still
                     && !self.in_hands(**id)
                     && !self.aimed_at(**id)
-                && !self.bind_involves(**id)
-                && !self.chamber_matter(**id)
-                && !self.hot_site_member(**id)
+                    && !self.bind_involves(**id)
+                    && !self.chamber_matter(**id)
+                    && !self.hot_site_member(**id)
             })
             .map(|(id, _)| *id)
             .collect();

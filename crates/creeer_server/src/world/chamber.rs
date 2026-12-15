@@ -119,15 +119,14 @@ impl ServerWorld {
     /// (ADR-0065 rejects); reservoir stages take no drive.
     pub(super) fn chambers_before(&mut self) {
         self.refresh_formations();
-        let reservoirs: Vec<EntityId> = self
-            .chambers
-            .iter()
-            .filter_map(|a| a.transfer_target)
-            .collect();
         let mut drives: Vec<(usize, Drive, f64)> = Vec::new();
         let mut clears: Vec<usize> = Vec::new();
         for assembly in &self.chambers {
-            if reservoirs.contains(&assembly.free_board) {
+            if self
+                .chambers
+                .iter()
+                .any(|o| o.transfer_target == Some(assembly.free_board))
+            {
                 if let Some(j) = self.hinge_joint(assembly) {
                     clears.push(j);
                 }
@@ -253,15 +252,16 @@ impl ServerWorld {
     }
     /// After the step: measure swept volume and book the air.
     pub(super) fn chambers_after(&mut self) {
-        // Reservoir stages skip the measured-volume step (their step
-        // is the weight force-balance in `chambers_reservoir_after`).
-        let assemblies: Vec<EntityId> = self
-            .chambers
-            .iter()
-            .filter(|a| !self.chambers.iter().any(|o| o.transfer_target == Some(a.free_board)))
-            .map(|a| a.free_board)
-            .collect();
+        // Reservoir stages skip this step (weight force-balance instead).
+        let assemblies: Vec<EntityId> = self.chambers.iter().map(|a| a.free_board).collect();
         for free_board in assemblies {
+            if self
+                .chambers
+                .iter()
+                .any(|o| o.transfer_target == Some(free_board))
+            {
+                continue;
+            }
             let Some(slot) = self
                 .chambers
                 .iter()

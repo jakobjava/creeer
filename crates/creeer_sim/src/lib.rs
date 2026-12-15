@@ -18,9 +18,9 @@ pub mod bench_top;
 pub mod carry;
 pub mod chamber;
 #[cfg(test)]
-mod chamber_tests;
-#[cfg(test)]
 mod chamber_form_tests;
+#[cfg(test)]
+mod chamber_tests;
 #[cfg(test)]
 mod chamber_tests2;
 pub mod character;

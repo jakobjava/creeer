@@ -70,11 +70,21 @@ fn shaft_chamber_flows_route_into_the_joined_site() {
     let asm = w
         .mech
         .world
-        .mount_shaft_chamber(axle, geom.clone(), crank_geom(geom.grip_lever_m), bias_n, 0.0, 101_325.0)
+        .mount_shaft_chamber(
+            axle,
+            geom.clone(),
+            crank_geom(geom.grip_lever_m),
+            bias_n,
+            0.0,
+            101_325.0,
+        )
         .expect("shaft chamber mounts");
     w.bind_shaft_nozzle(asm, f.nozzle);
-    w.apply(&Command::Mech(MechCommand::Crank { crank, dir: 1 }), Some(f.ada))
-        .expect("ada cranks");
+    w.apply(
+        &Command::Mech(MechCommand::Crank { crank, dir: 1 }),
+        Some(f.ada),
+    )
+    .expect("ada cranks");
     for _ in 0..3600 {
         settle(&mut w, f.ada, 1);
     }
@@ -85,10 +95,16 @@ fn shaft_chamber_flows_route_into_the_joined_site() {
         w.heat_live.shaft_pending_mol, w.heat_live.shaft_vented_mol
     );
     assert!(routed > 0.5, "shaft nozzle moles routed: {routed}");
-    assert!(w.heat_live.shaft_pending_mol.is_empty(), "pending drained at the hot boundary");
+    assert!(
+        w.heat_live.shaft_pending_mol.is_empty(),
+        "pending drained at the hot boundary"
+    );
     assert!(bed_k > 950.0, "the bed responded to routed air: {bed_k} K");
-    w.apply(&Command::Mech(MechCommand::Crank { crank: 0, dir: 0 }), Some(f.ada))
-        .expect("ada lets go of the crank");
+    w.apply(
+        &Command::Mech(MechCommand::Crank { crank: 0, dir: 0 }),
+        Some(f.ada),
+    )
+    .expect("ada lets go of the crank");
     for _ in 0..600 {
         settle(&mut w, f.ada, 1);
     }
@@ -104,18 +120,24 @@ fn shaft_chamber_flows_route_into_the_joined_site() {
 /// One clamp pile of spruce log solids (18 x ~1 kg, 3x3x2) at a
 /// ground spot east `offset` of `centre`, covered per `sealed`,
 /// lit at the step-4 rig's kindling state once settled.
-fn stage_clamp_pile(w: &mut ServerWorld, f0: &Forge, centre: DVec3, sealed: bool) -> Vec<EntityId> {
+fn stage_clamp_pile(
+    w: &mut ServerWorld,
+    f0: &Forge,
+    centre: DVec3,
+    sealed: bool,
+    layers: usize,
+) -> Vec<EntityId> {
     let d = Densities::from_data(&creeer_data::Data::base()).expect("packs");
     let spruce = d.material("spruce_c24").expect("spruce row").density;
     let turn = DQuat::from_mat3(&DMat3::from_cols(f0.east, f0.up, -f0.north)).normalize();
     let ground = w.ground_under(centre);
     let mut logs = Vec::new();
-    for layer in 0..2 {
+    for layer in 0..layers {
         for iz in -1..=1 {
             for _ix in -1..=1 {
                 #[allow(clippy::cast_precision_loss)]
-                let c = ground + f0.north * (iz as f64 * 0.06)
-                    + f0.up * (0.045 + layer as f64 * 0.09);
+                let c =
+                    ground + f0.north * (iz as f64 * 0.06) + f0.up * (0.045 + layer as f64 * 0.09);
                 let cell = shapes::cell_box(
                     DVec3::ZERO,
                     DVec3::new(0.225, 0.045, 0.0295),
@@ -124,8 +146,9 @@ fn stage_clamp_pile(w: &mut ServerWorld, f0: &Forge, centre: DVec3, sealed: bool
                 .expect("log cell");
                 let mut solid = SolidBody::from_cells(vec![cell], "spruce_c24", spruce, None);
                 let shift = solid.recenter();
-                let body = body_for_solid(&solid, c + turn * shift, turn, w.items.densities.as_ref())
-                    .expect("log body");
+                let body =
+                    body_for_solid(&solid, c + turn * shift, turn, w.items.densities.as_ref())
+                        .expect("log body");
                 let id = w.add_unlifted(body);
                 w.solids.bodies.insert(id, solid);
                 logs.push(id);
@@ -136,7 +159,8 @@ fn stage_clamp_pile(w: &mut ServerWorld, f0: &Forge, centre: DVec3, sealed: bool
     // Cover solids (clay_unfired earth): sealed = one great slab
     // over the pile; vented = two banks leaving the top open (the
     // step-4 shell-below geometry: leaks exhaust at the top).
-    let pile_c = ground + f0.up * 0.09;
+    #[allow(clippy::cast_precision_loss)]
+    let pile_c = ground + f0.up * (layers as f64 * 0.045);
     let mut cover = |half: DVec3, at: DVec3| {
         let cell = shapes::cell_box(DVec3::ZERO, half, FaceSurface::CutWood).expect("cover cell");
         let mut solid = SolidBody::from_cells(vec![cell], "clay_unfired", 1600.0, None);
@@ -158,8 +182,14 @@ fn stage_clamp_pile(w: &mut ServerWorld, f0: &Forge, centre: DVec3, sealed: bool
         // thickness), clamped as laid earth; banks stand free.
         cover(DVec3::new(0.5, 0.075, 0.4), pile_c + f0.up * 0.165);
     } else {
-        cover(DVec3::new(0.075, 0.15, 0.25), pile_c + f0.east * 0.42 + f0.up * 0.06);
-        cover(DVec3::new(0.075, 0.15, 0.25), pile_c - f0.east * 0.42 + f0.up * 0.06);
+        cover(
+            DVec3::new(0.075, 0.15, 0.25),
+            pile_c + f0.east * 0.42 + f0.up * 0.06,
+        );
+        cover(
+            DVec3::new(0.075, 0.15, 0.25),
+            pile_c - f0.east * 0.42 + f0.up * 0.06,
+        );
     }
     // Kindling state (step-4 rig: lit at 425 C, virgin, oven-dry).
     let lit = SolidHeat {
@@ -182,9 +212,13 @@ fn stage_clamp_pile(w: &mut ServerWorld, f0: &Forge, centre: DVec3, sealed: bool
 fn enclosure_arm(sealed: bool) -> (f64, f64, f64) {
     let (mut w, f) = stage_forge(true);
     let centre = w.world.bodies[w.index(f.ada).unwrap()].structure.position[0];
-    stage_clamp_pile(&mut w, &f, centre + f.east * 1.6, sealed);
+    stage_clamp_pile(&mut w, &f, centre + f.east * 1.6, sealed, 2);
     settle(&mut w, f.ada, 60);
-    assert_eq!(w.heat_live.enclosures.len(), 1, "the pile forms one enclosure");
+    assert_eq!(
+        w.heat_live.enclosures.len(),
+        1,
+        "the pile forms one enclosure"
+    );
     for _ in 0..300 * 60 {
         settle(&mut w, f.ada, 1);
     }
@@ -207,8 +241,14 @@ fn live_enclosures_char_sealed_and_brand_vented() {
     let (ch_v, vg_v, leak_v) = enclosure_arm(false);
     println!("vented arm: char {ch_v:.2} kg virgin {vg_v:.2} kg leak {leak_v:.3} m2");
     assert_eq!(leak_s, 0.0, "sealed pile leak ports from full cover");
-    assert!(leak_v > 0.15, "vented leak ports measured from cover gaps: {leak_v}");
-    assert!(ch_s >= 4.5, "sealed char yield {ch_s:.2} kg (step-4 band ~5.2)");
+    assert!(
+        leak_v > 0.15,
+        "vented leak ports measured from cover gaps: {leak_v}"
+    );
+    assert!(
+        ch_s >= 4.5,
+        "sealed char yield {ch_s:.2} kg (step-4 band ~5.2)"
+    );
     assert!(vg_s <= 1.0, "sealed brands {vg_s:.2} kg (step-4: ~0)");
     assert!(vg_v >= 5.0, "vented brands {vg_v:.2} kg (step-4 arm: ~7.3)");
     assert!(ch_v <= 4.0, "vented char {ch_v:.2} kg (step-4 arm: ~3.2)");
@@ -246,12 +286,20 @@ fn a_saved_forge_resumes_bit_exact_and_reforms_its_chamber() {
     // One hot call each from the same state: snapshots stay equal.
     w.hot_sites_step(0.1);
     loaded.hot_sites_step(0.1);
-    assert_eq!(snapshot_of(&loaded), snapshot_of(&w), "restored site steps identically");
+    assert_eq!(
+        snapshot_of(&loaded),
+        snapshot_of(&w),
+        "restored site steps identically"
+    );
     for _ in 0..600 {
         w.hot_sites_step(0.1);
         loaded.hot_sites_step(0.1);
     }
-    assert_eq!(snapshot_of(&loaded), snapshot_of(&w), "continuation bit-exact");
+    assert_eq!(
+        snapshot_of(&loaded),
+        snapshot_of(&w),
+        "continuation bit-exact"
+    );
     assert_eq!(
         loaded.hot.entries[0].site.charge_bulk(),
         w.hot.entries[0].site.charge_bulk(),
@@ -276,26 +324,8 @@ fn a_saved_forge_resumes_bit_exact_and_reforms_its_chamber() {
         // person travelled fallen through the pump run).
         (loaded.avatar_of("bob"), free)
     };
-    let mut lf = Forge {
-        ada: lada,
-        slab: f.slab,
-        crucible: f.crucible,
-        bed: f.bed,
-        upper: lupper,
-        lower: f.lower,
-        bag: f.bag,
-        nozzle: f.nozzle,
-        hinge: f.hinge,
-        frame: f.frame,
-        axis: f.axis,
-        east: f.east,
-        north: f.north,
-        up: f.up,
-        res_upper: f.res_upper,
-        res_nozzle: f.res_nozzle,
-        stone: f.stone,
-        flap: f.flap,
-    };
+    let mut lf = f.clone();
+    lf.ada = lada;
     lf.upper = lupper;
     let books2 = pump_for(&mut loaded, &lf, 23.0);
     println!(
@@ -311,10 +341,13 @@ fn a_saved_forge_resumes_bit_exact_and_reforms_its_chamber() {
 fn hosted_tick_stays_in_budget_with_live_heat_bookkeeping() {
     let (mut w, f) = stage_forge_reservoir();
     let centre = w.world.bodies[w.index(f.ada).unwrap()].structure.position[0];
-    stage_clamp_pile(&mut w, &f, centre - f.east * 1.6, true);
+    stage_clamp_pile(&mut w, &f, centre - f.east * 1.6, true, 1);
     settle(&mut w, f.ada, 30);
     assert_eq!(w.heat_live.enclosures.len(), 1, "clamp enclosure live");
-    assert!(w.chambers.iter().filter(|a| a.formed).count() >= 2, "chambers formed");
+    assert!(
+        w.chambers.iter().filter(|a| a.formed).count() >= 2,
+        "chambers formed"
+    );
     // Evidence print: hand-pumping tick cost with hooks live
     // (base avatar/group physics dominates; profiled separately,
     // ADR addendum) — then the gate itself runs in the scene
@@ -330,8 +363,14 @@ fn hosted_tick_stays_in_budget_with_live_heat_bookkeeping() {
     let map = w.world.retain_bodies(|i, _| w.ids[i] != f.ada);
     w.surroundings.retain(&map);
     (w.ids, w.players) = (
-        map.iter().zip(&w.ids).filter_map(|(m, id)| m.map(|_| *id)).collect(),
-        map.iter().zip(&w.players).filter_map(|(m, p)| m.map(|_| p.clone())).collect(),
+        map.iter()
+            .zip(&w.ids)
+            .filter_map(|(m, id)| m.map(|_| *id))
+            .collect(),
+        map.iter()
+            .zip(&w.players)
+            .filter_map(|(m, p)| m.map(|_| p.clone()))
+            .collect(),
     );
     w.reindex();
     for _ in 0..120 {

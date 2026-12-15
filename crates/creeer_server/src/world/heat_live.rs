@@ -124,9 +124,9 @@ impl ServerWorld {
                 self.chambers[slot].chamber.drive_m(),
                 self.chambers[slot].ambient_pressure_pa,
             );
-            self.chambers[slot]
-                .chamber
-                .step(DT, &creeer_sim::chamber::ChamberDrive {
+            self.chambers[slot].chamber.step(
+                DT,
+                &creeer_sim::chamber::ChamberDrive {
                     target_drive_m: drive,
                     target_velocity_m_s: 0.0,
                     grip_stiffness_n_per_m: 0.0,
@@ -135,7 +135,8 @@ impl ServerWorld {
                     bias_n: bias,
                     downstream_gauge_pa: 0.0,
                     ambient_pressure_pa: amb,
-                });
+                },
+            );
         }
     }
 

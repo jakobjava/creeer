@@ -5,7 +5,7 @@
 
 use super::heat_live_tests::{
     BAG_SIZE, BAG_WALL, BOARD_L, BOARD_THICK, BOARD_W, CYCLE_S, Forge, NOZZLE_SIZE, NOZZLE_WALL,
-    OPEN_FRAC, THETA_PLAN, settle, stage_forge, stage_forge_reservoir,
+    OPEN_FRAC, THETA_PLAN, settle, stage_forge,
 };
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
@@ -142,21 +142,18 @@ pub(super) fn pump_for_theta(
             let iu = w.index(f.upper).expect("free board");
             let su = &w.world.bodies[iu].structure;
             let dir = su.orientation[0] * DVec3::X;
-            let actual = creeer_math::det::atan2(
-                dir.dot(f.frame * DVec3::Y),
-                dir.dot(f.frame * DVec3::X),
-            );
+            let actual =
+                creeer_math::det::atan2(dir.dot(f.frame * DVec3::Y), dir.dot(f.frame * DVec3::X));
             max_theta = max_theta.max(actual);
         }
         if i % 6 == 0 {
             if let Some(a) = w.chambers.iter().find(|a| a.free_board == feed_free) {
-                let win = (a.chamber.nozzle_out_mol - win_prev)
-                    * creeer_materials::species::R
-                    * 293.15
-                    / 101_325.0
-                    / 0.1
-                    * 1e3
-                    * 60.0;
+                let win =
+                    (a.chamber.nozzle_out_mol - win_prev) * creeer_materials::species::R * 293.15
+                        / 101_325.0
+                        / 0.1
+                        * 1e3
+                        * 60.0;
                 max_qwin = max_qwin.max(win);
                 win_prev = a.chamber.nozzle_out_mol;
             }
@@ -227,7 +224,9 @@ fn a_built_bellows_forms_a_chamber_measured_from_its_matter() {
     assert_eq!(a.fixed_board, f.lower);
     let g = &a.chamber.geom;
     let skin = BAG_SIZE.x * BAG_SIZE.y * BAG_SIZE.z
-        - (BAG_SIZE.x - 2.0 * BAG_WALL) * (BAG_SIZE.y - 2.0 * BAG_WALL) * (BAG_SIZE.z - 2.0 * BAG_WALL);
+        - (BAG_SIZE.x - 2.0 * BAG_WALL)
+            * (BAG_SIZE.y - 2.0 * BAG_WALL)
+            * (BAG_SIZE.z - 2.0 * BAG_WALL);
     println!(
         "formed: L {:.3} stations {:?} nozzle {:.6} m2 inlet {:.6} m2 dead {:.6} m3 vol@0.2 {:.4} m3 shut {:.4} m3 load {:.1} kg",
         g.board_length_m,
@@ -239,9 +238,15 @@ fn a_built_bellows_forms_a_chamber_measured_from_its_matter() {
         a.chamber.volume_m3(),
         a.load_mass_kg
     );
-    assert!((g.board_length_m - BOARD_L).abs() / BOARD_L < 0.05, "span from the boards");
+    assert!(
+        (g.board_length_m - BOARD_L).abs() / BOARD_L < 0.05,
+        "span from the boards"
+    );
     for s in &g.stations {
-        assert!((s.width_m - BOARD_W).abs() / BOARD_W < 0.05, "station width from the boards");
+        assert!(
+            (s.width_m - BOARD_W).abs() / BOARD_W < 0.05,
+            "station width from the boards"
+        );
     }
     assert!(
         (g.nozzle.area_m2
@@ -255,7 +260,10 @@ fn a_built_bellows_forms_a_chamber_measured_from_its_matter() {
             < 1e-12,
         "mouth from the bag piece"
     );
-    assert!((g.dead_volume_m3 - skin).abs() < 1e-12, "dead volume is the bag skin");
+    assert!(
+        (g.dead_volume_m3 - skin).abs() < 1e-12,
+        "dead volume is the bag skin"
+    );
     let expect_vol = skin + 0.5 * BOARD_W * BOARD_L * 0.20;
     assert!(
         (g.volume_m3(0.20) - expect_vol).abs() / expect_vol < 0.05,
@@ -304,7 +312,9 @@ fn a_built_bellows_forms_a_chamber_measured_from_its_matter() {
     w.world.bodies[ibag].structure.position[0] = home;
     settle(&mut w, f.ada, 2);
     assert!(
-        w.chambers.iter().any(|a| a.formed && a.nozzle == Some(f.nozzle)),
+        w.chambers
+            .iter()
+            .any(|a| a.formed && a.nozzle == Some(f.nozzle)),
         "bag back between the boards, chamber re-forms"
     );
     // A nozzle whose bore is gone (solid piece) refuses formation.
@@ -321,10 +331,13 @@ fn a_built_bellows_forms_a_chamber_measured_from_its_matter() {
     }
     settle(&mut w, f.ada, 2);
     assert!(
-        w.chambers.iter().any(|a| a.formed && a.nozzle == Some(f.nozzle)),
+        w.chambers
+            .iter()
+            .any(|a| a.formed && a.nozzle == Some(f.nozzle)),
         "bore restored, chamber re-forms"
     );
-    w.apply(&Command::Drop, Some(f.ada)).expect("let go of the nozzle");
+    w.apply(&Command::Drop, Some(f.ada))
+        .expect("let go of the nozzle");
 }
 
 /// Unjoined nozzle (brief test 2 negative): the chamber forms and
@@ -334,7 +347,11 @@ fn a_built_bellows_forms_a_chamber_measured_from_its_matter() {
 fn an_unjoined_nozzle_vents_and_routes_nothing() {
     let (mut w, f) = stage_forge(false);
     settle(&mut w, f.ada, 30);
-    assert_eq!(w.hot.entries.len(), 1, "the far hearth still forms its site");
+    assert_eq!(
+        w.hot.entries.len(),
+        1,
+        "the far hearth still forms its site"
+    );
     let books = pump_for(&mut w, &f, CYCLE_S * 6.0);
     println!(
         "unjoined: nozzle {:.3} mol routed {:.3} vented {:.3} bedpeak {:.0} C siteflow {:.2e}",
@@ -346,8 +363,15 @@ fn an_unjoined_nozzle_vents_and_routes_nothing() {
     );
     assert!(books.nozzle_out_mol > 0.01, "the formed chamber pumped");
     assert_eq!(books.routed_mol, 0.0, "nothing routed without a join");
-    assert!(books.vented_mol > 0.01, "the pumped air vented to ambient, booked");
-    assert_eq!(w.hot.entries[0].site.airflow_m3_s(), 0.0, "the site kept its stated airflow");
+    assert!(
+        books.vented_mol > 0.01,
+        "the pumped air vented to ambient, booked"
+    );
+    assert_eq!(
+        w.hot.entries[0].site.airflow_m3_s(),
+        0.0,
+        "the site kept its stated airflow"
+    );
     let total = books.routed_mol + books.vented_mol;
     assert!(
         (total - books.last_routed_out_mol).abs()
@@ -357,90 +381,9 @@ fn an_unjoined_nozzle_vents_and_routes_nothing() {
     );
 }
 
-/// Hand-pump routing through the reservoir (brief tests 2+4):
-/// pump moles transfer into the weighted reservoir, whose steady
-/// outflow routes into the joined site (ledger exact), and the
-/// bed peaks in the step-3 band.
-#[test]
-fn hand_pumping_through_the_reservoir_routes_to_the_forge_band() {
-    let (mut w, f) = stage_forge_reservoir();
-    settle(&mut w, f.ada, 30);
-    assert_eq!(w.hot.entries.len(), 1, "the seated hearth forms its site");
-    assert_eq!(w.chambers.iter().filter(|a| a.formed).count(), 2, "pump + reservoir formed");
-    let books = pump_for(&mut w, &f, 240.0);
-    let mean_l_min = books.routed_mol * creeer_materials::species::R * 293.15 / 101_325.0 * 1e3
-        / 240.0
-        * 60.0;
-    let res = w
-        .chambers
-        .iter()
-        .find(|a| a.free_board == f.res_upper.unwrap())
-        .expect("reservoir assembly");
-    println!(
-        "reservoir pump 240s: peak bed {:.0} C@{:.0}s, routed {:.3} mol ({mean_l_min:.0} L/min mean, peakwin {:.0}), vented {:.2e}, pump nozzle {:.3} transfer {:.3} flapheld {:.3}, minfrac {:.3} melt@{:.0}s res[drive {:.3} m pressure {:.0} Pa moles {:.2} load {:.1} kg flap {:?}]",
-        books.peak_bed_c, books.peak_bed_s, books.routed_mol, books.max_qwin_l_min,
-        books.vented_mol, books.nozzle_out_mol, books.transfer_in_mol, books.flap_held_mol,
-        books.min_fraction_solid, books.melt_s,
-        res.chamber.drive_m(), res.chamber.pressure_pa(), res.chamber.moles(),
-        res.load_mass_kg,
-        w.chambers.iter().find(|a| a.free_board == f.upper).and_then(|a| a.flap)
-    );
-    let total = books.routed_mol + books.vented_mol;
-    assert!(
-        (total - books.last_routed_out_mol).abs()
-            <= 1e-9 * books.last_routed_out_mol.abs().max(1.0),
-        "routed ledger closes: {total} vs consumed {}",
-        books.last_routed_out_mol
-    );
-    assert!(
-        (books.transfer_in_mol - books.flap_held_mol - books.nozzle_out_mol).abs()
-            <= 1e-9 * books.nozzle_out_mol.abs().max(1.0),
-        "transfer ledger closes: reservoir in {} minus flap-held {} vs pump net out {}",
-        books.transfer_in_mol,
-        books.flap_held_mol,
-        books.nozzle_out_mol
-    );
-    assert!(books.vented_mol.abs() < 1e-9, "nothing vented (got {})", books.vented_mol);
-    assert!(
-        books.routed_mol <= books.transfer_in_mol + 0.1,
-        "no minted air: routed {} vs transferred {}",
-        books.routed_mol,
-        books.transfer_in_mol
-    );
-    assert!(
-        (1050.0..=1350.0).contains(&books.peak_bed_c),
-        "bed peaked at {:.0} C, outside the step-3 band [1050, 1350]",
-        books.peak_bed_c
-    );
-    assert_eq!(
-        w.hot.entries[0].site.airflow_m3_s(),
-        0.0,
-        "the persisted airflow stays the unjoined default"
-    );
-}
-
-/// Forge acceptance (brief test 4, the headline): player-built
-/// hearth + bellows + reservoir + crucible charge, hand-pumped
-/// only, reaches melt in the hosted world.
-#[test]
-fn a_hand_pumped_forge_melts_its_crucible_charge() {
-    let (mut w, f) = stage_forge_reservoir();
-    settle(&mut w, f.ada, 30);
-    let books = pump_for(&mut w, &f, 240.0);
-    let charge = w.hot.entries[0].site.charge_bulk();
-    println!(
-        "forge: peak bed {:.0} C@{:.0}s, min solid fraction {:.3} melt@{:.0}s, charge now {:.0} K frac {:.3}",
-        books.peak_bed_c, books.peak_bed_s, books.min_fraction_solid, books.melt_s,
-        charge.temperature, charge.phase_fraction_solid
-    );
-    assert!(
-        books.min_fraction_solid < 1.0,
-        "charge reached melt (liquid fraction > 0): min solid fraction {}",
-        books.min_fraction_solid
-    );
-    assert!(
-        books.peak_bed_c >= 1050.0,
-        "bed reached the liquidus band (peak {:.0} C)",
-        books.peak_bed_c
-    );
-}
+#[cfg(test)]
+#[path = "heat_live_tests3.rs"]
+mod tests3;
+#[cfg(test)]
+#[path = "heat_live_tests4.rs"]
+mod tests4;

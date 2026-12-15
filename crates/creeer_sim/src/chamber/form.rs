@@ -22,11 +22,9 @@ use std::f64::consts::PI;
 /// per-build fit.
 pub const BORE_CD: f64 = 0.62;
 
-/// Formation bounds (labelled v1 measurement gates, like the gear
-/// measure's bore-band): a board slab is thin against its width, and a
-/// chamber board spans at least this much (the researched hand
-/// bellows are 0.6-0.9 m; the floor only refuses scraps).
-
+/// Formation bounds (labelled v1 gates, like the gear measure's
+/// bore-band): a board slab is thin against its width, and a chamber
+/// board spans at least this much (researched bellows are 0.6-0.9 m).
 /// Largest thickness/width ratio that still reads as a board slab.
 const MAX_THICK_OVER_WIDTH: f64 = 0.35;
 /// Smallest board span (m) that forms a chamber.
@@ -157,7 +155,11 @@ fn inside_edges(form: &Form, wall: f64) -> Option<[f64; 3]> {
         return None;
     }
     let inner = *size - DVec3::splat(2.0 * wall);
-    if inner.to_array().iter().any(|e| !(e.is_finite() && *e > 0.0)) {
+    if inner
+        .to_array()
+        .iter()
+        .any(|e| !(e.is_finite() && *e > 0.0))
+    {
         return None;
     }
     let mut e = [inner.x, inner.y, inner.z];

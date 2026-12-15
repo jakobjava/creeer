@@ -20,15 +20,30 @@ fn a_board_solid_measures_its_outline_spans_and_axes() {
     // The step-5 reference board: 0.75 long, 0.35 wide, 25 mm thick,
     // length along local x, thickness along y.
     let m = measure_board(&board(DVec3::new(0.375, 0.0125, 0.175))).expect("a board slab");
-    assert!((m.board_length_m - 0.75).abs() < 1e-12, "span {}", m.board_length_m);
-    assert!((m.thickness_m - 0.025).abs() < 1e-12, "thick {}", m.thickness_m);
+    assert!(
+        (m.board_length_m - 0.75).abs() < 1e-12,
+        "span {}",
+        m.board_length_m
+    );
+    assert!(
+        (m.thickness_m - 0.025).abs() < 1e-12,
+        "thick {}",
+        m.thickness_m
+    );
     assert_eq!((m.along_axis, m.width_axis, m.thickness_axis), (0, 2, 1));
     assert_eq!(m.stations.len(), 5);
     for (i, s) in m.stations.iter().enumerate() {
         #[allow(clippy::cast_precision_loss)]
         let expect_along = 0.75 * i as f64 / 4.0;
-        assert!((s.along_m - expect_along).abs() < 1e-12, "station {i} along");
-        assert!((s.width_m - 0.35).abs() < 1e-9, "station {i} width {} (a slab is full width to its ends)", s.width_m);
+        assert!(
+            (s.along_m - expect_along).abs() < 1e-12,
+            "station {i} along"
+        );
+        assert!(
+            (s.width_m - 0.35).abs() < 1e-9,
+            "station {i} width {} (a slab is full width to its ends)",
+            s.width_m
+        );
     }
 }
 
@@ -56,7 +71,16 @@ fn a_hollow_piece_measures_its_bore_and_a_solid_piece_refuses() {
     // A wall that eats the inside refuses too.
     assert!(measure_bore_area_m2(&tube, 0.023).is_none());
     // A rod is not a hollow piece in this model.
-    assert!(measure_bore_area_m2(&Form::Rod { radius: 0.02, length: 0.1 }, 0.005).is_none());
+    assert!(
+        measure_bore_area_m2(
+            &Form::Rod {
+                radius: 0.02,
+                length: 0.1
+            },
+            0.005
+        )
+        .is_none()
+    );
     // Diameter form of the same section (for rig comparisons).
     assert!((bore_diameter_m(area) - 0.0395).abs() < 1e-3);
 }
@@ -70,7 +94,11 @@ fn a_bag_measures_mouth_and_skin_dead_volume() {
     let m = measure_bag(&bag, 0.003).expect("a bag");
     let inside = 0.644 * 0.012 * 0.294;
     let outer = 0.65 * 0.018 * 0.30;
-    assert!((m.dead_volume_m3 - (outer - inside)).abs() < 1e-15, "dead {}", m.dead_volume_m3);
+    assert!(
+        (m.dead_volume_m3 - (outer - inside)).abs() < 1e-15,
+        "dead {}",
+        m.dead_volume_m3
+    );
     assert!(
         (m.mouth_area_m2 - 0.012 * 0.294).abs() < 1e-15,
         "mouth {}",

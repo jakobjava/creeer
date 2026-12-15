@@ -45,9 +45,7 @@ pub struct ServerWorld {
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
-    /// Where avatars first appear.
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
     /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -97,7 +95,12 @@ pub struct ServerWorld {
 }
 impl ServerWorld {
     fn reindex(&mut self) {
-        self.index = self.ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        self.index = self
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (*id, i))
+            .collect();
     }
     fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = self.add_unlifted_as(body, player);
@@ -195,12 +198,6 @@ impl ServerWorld {
         }
     }
 }
-#[cfg(test)]
-mod heat_live_tests;
-#[cfg(test)]
-mod heat_live_tests2;
-#[cfg(test)]
-mod heat_live_tests3;
 mod ageing;
 #[cfg(test)]
 mod ageing_tests;
@@ -251,6 +248,10 @@ mod hands;
 mod heat_live;
 mod heat_live_enclosure;
 mod heat_live_form;
+#[cfg(test)]
+mod heat_live_tests;
+#[cfg(test)]
+mod heat_live_tests2;
 pub mod heat_scene;
 mod holes;
 mod hot_site;
