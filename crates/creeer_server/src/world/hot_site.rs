@@ -222,7 +222,9 @@ impl HotSite {
         self.hearth.lumps.iter().map(|h| h.lump.mass_kg()).sum()
     }
 
-    /// Charge temperature now (K).
+    /// Charge temperature now (K). Test-facing since stale compares
+    /// whole bulks (fix round 1 B2); the allowance is deliberate.
+    #[allow(dead_code)]
     pub fn charge_temperature_k(&self) -> f64 {
         self.charge.temperature_k()
     }

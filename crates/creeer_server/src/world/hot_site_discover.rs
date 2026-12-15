@@ -32,7 +32,6 @@
 //! fire step-7 refinement); the discovered airflow is 0 until an air
 //! mover is discovered (the bellows branch feeds `airflow_m3_s`).
 
-use super::hot_site::HotSite;
 use super::hot_site_registry::Entry;
 use super::hot_site_seat::{Seat, dominant, frame, heap_half, projected};
 use super::*;

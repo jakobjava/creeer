@@ -60,6 +60,7 @@ impl Entry {
     /// equal mass/temperature must rebuild, never be reverted) plus
     /// the bed row and its written mass/temperature. Any difference
     /// at all is external matter moving, by construction.
+    #[allow(clippy::float_cmp)] // bit-exact sync compares, see above
     pub(super) fn stale(&self, d: &Discovered) -> bool {
         d.charge != *self.site.charge_bulk()
             || d.bed_row != self.bed_row

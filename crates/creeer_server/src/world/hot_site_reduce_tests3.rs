@@ -3,7 +3,6 @@
 //! `hot_site_reduce_tests2.rs` for the 400-line limit; rig helpers
 //! live in `hot_site_reduce_tests.rs` (`super::reduce_tests`).
 
-use super::HotSite;
 use super::reduce_tests::{AMBIENT_K, GRAIN_M, kg, ore_bulk, ore_site, reduction_table};
 use creeer_sim::items::Bulk;
 

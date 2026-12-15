@@ -126,6 +126,7 @@ impl ReductionTable {
     ///
     /// # Errors
     /// As [`Self::parse`], or if a file does not parse.
+    #[allow(dead_code)] // test-facing; production builds via from_data_with_species
     pub(super) fn from_data(data: &Data, materials: &MaterialTable) -> Result<Self, String> {
         Self::from_data_with_species(data, SpeciesTable::from_data(data)?, materials)
     }
