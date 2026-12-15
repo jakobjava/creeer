@@ -196,7 +196,7 @@ fn box_cell(lo: DVec3, hi: DVec3) -> ConvexCell {
 }
 
 #[test]
-fn the_worst_tick_mid_carve_with_the_saw_dragging_stays_in_budget() {
+fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
     // Research §3.6 worst case: a gear blank mid-carve (≥150 cells),
     // bow saw dragging. Every tick (aim applied + world stepped) is
     // timed; the no-stream baseline is printed beside it.
