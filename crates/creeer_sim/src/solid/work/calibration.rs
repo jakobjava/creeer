@@ -35,11 +35,14 @@ pub const HONED_RADIUS: f64 = 1.0e-5;
 /// bark-peel band (cosθ < 0.42): below it a honed blow bites (its useful
 /// energy scaled by cos²θ), at it the blade skates. Falls as the edge dulls
 /// (divided by `edge_multiplier`), so a dull edge glances sooner
-/// (research §6, ADR-0048).
+/// (research §6, ADR-0048). GS-4: this and `BITE_WITH_GRAIN` are the two
+/// endpoints of the continuous bite law in `super::sizing::plan` --
+/// bite lerps between them by (edge·grain)², so neither value moves.
 pub const BITE_ACROSS: f64 = 1.84;
 /// With-grain bite (dimensionless): fibres split ahead of the edge more
 /// readily along the grain, so a cleaving blow bites at steeper angles.
-/// FITTED, same caveat, to a ≈70° threshold (tan70° − μ = 2.45).
+/// FITTED, same caveat, to a ≈70° threshold (tan70° − μ = 2.45). GS-4
+/// endpoint, see `BITE_ACROSS`.
 pub const BITE_WITH_GRAIN: f64 = 2.45;
 /// Fraction of a cleaving blow's energy (dimensionless) that becomes new
 /// fracture surface; the rest drives the wedge and face friction. FITTED:

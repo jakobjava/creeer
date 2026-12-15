@@ -10,6 +10,7 @@ use crate::solid::{
 };
 use creeer_data::Data;
 use creeer_materials::MatterLaw;
+use creeer_math::det;
 use creeer_math::glam::DVec3;
 use creeer_terrain::geology::rocks::RockTable;
 use std::path::{Path, PathBuf};
@@ -150,5 +151,102 @@ fn invented_stone_fracture_energy_reaches_the_chip_plan() {
     assert!(
         tougher < plain,
         "fracture energy must shrink the chip: tougher {tougher} vs plain {plain}"
+    );
+}
+
+#[test]
+fn invented_wood_cleaves_by_its_own_energies() {
+    // GS-4 (audit row 34): at a mid grain angle the invented wood's own law
+    // energies -- not any shipped-material constant -- must decide wedge
+    // crushing vs split advance. Same stem, hit, edge (30 deg from grain),
+    // friction and 95 J blow throughout; only law fields cloned from the
+    // pack row change. Pack law (f_c_perp 6.8 MPa, g_split 350 J/m2): the
+    // split's progress fraction (reach 0.044 m of the 1.2 m grain span,
+    // priced at G_eff lerped by opening direction) beats the wedge depth
+    // fraction (4.5 mm of the 0.24 m drive span) -- it splits. Raising
+    // g_split twentyfold (7000 J/m2, no shipped wood's value) prices the
+    // split below the wedge; softening f_c_perp ninefold prices crushing
+    // below the split. Either change alone flips the mode, so the decision
+    // reads the workpiece law and nothing else.
+    use crate::items::Edge;
+    use crate::solid::StemRing;
+    let data = law2_data();
+    let densities = Densities::from_data(&data).unwrap();
+    let pack_law = densities.law("invented_wood").unwrap();
+    let log = SolidBody::from_base(
+        SolidBase::CurvedStem {
+            rings: vec![
+                StemRing {
+                    center: DVec3::new(0.0, 0.0, -0.6),
+                    radius: 0.12,
+                },
+                StemRing {
+                    center: DVec3::new(0.0, 0.0, 0.6),
+                    radius: 0.12,
+                },
+            ],
+            sides: 10,
+            bark: true,
+            r#gen: crate::solid::STEM_GEN,
+        },
+        "invented_wood",
+        pack_law.density,
+        Some(DVec3::Z),
+    );
+    let hit = log
+        .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .expect("side hit");
+    let th = 30.0_f64.to_radians();
+    let edge = DVec3::new(0.0, det::sin(th), det::cos(th));
+    let blow = |law: &MatterLaw| {
+        contact_cut(
+            &log,
+            law,
+            hit,
+            DVec3::NEG_X,
+            edge,
+            Contact {
+                aim_dir: DVec3::ZERO,
+                edge_dir: DVec3::ZERO,
+                impulse_n_s: 0.0,
+                profile: ContactProfile::Wedge(Edge {
+                    angle: 25.0_f64.to_radians(),
+                    length: 0.09,
+                    radius: 1.0e-5,
+                }),
+                hardness_pa: 6.0e9,
+                energy_j: 95.0,
+                friction: densities.friction("steel_s235", "invented_wood").unwrap(),
+            },
+        )
+        .expect("mid-angle blow on invented wood")
+    };
+    let split = blow(&pack_law);
+    assert!(
+        matches!(
+            split.cut,
+            SolidCut::Plane {
+                surface: FaceSurface::Split,
+                ..
+            }
+        ),
+        "pack invented law at 30 deg must split, got {:?}",
+        split.cut
+    );
+    let mut tough_split = pack_law;
+    tough_split.g_split *= 20.0;
+    let wedged_by_g = blow(&tough_split);
+    assert!(
+        matches!(wedged_by_g.cut, SolidCut::Wedge { .. }),
+        "g_split x20 must wedge, got {:?}",
+        wedged_by_g.cut
+    );
+    let mut soft_crush = pack_law;
+    soft_crush.f_c_perp /= 9.0;
+    let wedged_by_sigma = blow(&soft_crush);
+    assert!(
+        matches!(wedged_by_sigma.cut, SolidCut::Wedge { .. }),
+        "f_c_perp /9 must wedge, got {:?}",
+        wedged_by_sigma.cut
     );
 }
