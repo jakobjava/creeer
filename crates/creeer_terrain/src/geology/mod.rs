@@ -13,6 +13,8 @@
 //! and needs no storage; only player edits are stored (`edits.rs`).
 
 mod data;
+#[cfg(test)]
+mod deposit_tests;
 pub mod deposits;
 pub mod rocks;
 #[cfg(test)]
