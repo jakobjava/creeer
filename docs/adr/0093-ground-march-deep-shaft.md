@@ -1,4 +1,4 @@
-# ADR-00XX: `on_ground` bracketed march reaches deep shaft floors (audit m6)
+# ADR-0093: `on_ground` bracketed march reaches deep shaft floors (audit m6)
 
 - **Status:** Proposed (fix-audit-ground-march branch; renumber at merge). Fixes minor
   m6 of `docs/audits/audit-building-terrain.md` at merge base `5713d4e1`. Generation-time
