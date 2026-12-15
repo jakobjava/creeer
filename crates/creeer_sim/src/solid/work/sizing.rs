@@ -10,7 +10,7 @@ use super::calibration::*;
 use super::patch::*;
 use crate::items::ContactProfile;
 use crate::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
-use creeer_materials::MatterLaw;
+use creeer_materials::{HotWork, MatterLaw};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
@@ -26,6 +26,7 @@ use creeer_math::glam::DVec3;
 pub(super) fn plan(
     solid: &SolidBody,
     law: &MatterLaw,
+    hot: Option<&HotWork>,
     hit: SolidHit,
     c: &super::Contact,
 ) -> Result<SolidCut, &'static str> {
@@ -83,6 +84,51 @@ pub(super) fn plan(
     if solid.grain.is_none() {
         if c.hardness_pa < CHIP_HARDNESS_RATIO * law.hardness {
             return Err("too soft to chip this stone");
+        }
+        // 2a. Hot metal (S7): a blunt blow above the flow-stress knee
+        // dents plastically instead of chipping — keyed only on the
+        // surface temperature against the hot-flow curve (the caller's
+        // resolved data), never on what the solid is called. The dent
+        // is the existing plane-slab removal, sized wide and shallow
+        // from the hammer face: patch half-side from the tip radius,
+        // depth from the transferred work over the flow stress in the
+        // plastic zone (zone depth ~ patch half-side, mean strain
+        // depth/zone), so removed volume = BLOW_TRANSFER·E/σ_flow.
+        // Compaction of the pores the blow closes is applied by the
+        // caller (`super::hot::compact`) from the volume this removes.
+        if let Some(hot) = hot
+            && let ContactProfile::Blunt { tip_radius } = c.profile
+            && hot.is_hot(solid.heat.surface_k)
+        {
+            let sigma = hot.flow_at(solid.heat.surface_k).max(1.0);
+            let normal_cos = (-into.dot(hit.normal)).clamp(0.0, 1.0);
+            let e_useful = c.energy_j * normal_cos * normal_cos;
+            let ext0 = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
+            let edge_span0 =
+                ext0.x * edge.x.abs() + ext0.y * edge.y.abs() + ext0.z * edge.z.abs();
+            let span = (0.45 * tip_radius)
+                .min(edge_span0.max(0.0) * 0.5)
+                .min(ext0.max_element() * 0.3)
+                .max(1e-4);
+            let span_into = ext0.x * into.x.abs()
+                + ext0.y * into.y.abs()
+                + ext0.z * into.z.abs();
+            let area = 4.0 * span * span;
+            let mut depth = BLOW_TRANSFER * e_useful / (4.0 * sigma * span * span).max(1e-9);
+            depth = depth.clamp(0.0, span_into.max(0.0));
+            let vol0 = solid.volume();
+            if area * depth > vol0 / 3.0 && area > 0.0 {
+                depth = vol0 / 3.0 / area;
+            }
+            let p = hit.point + into * (depth * 0.4);
+            return Ok(SolidCut::Plane {
+                point: p,
+                normal: into,
+                kerf: depth,
+                extent: Some(chip_extent(p, edge, into, span)),
+                // A forged dent face, not a flaked scar.
+                surface: FaceSurface::Natural,
+            });
         }
         // Flake length from the crack area the blow's fracture share can
         // create at the law's fracture energy: A = CRACK_SHARE·E/G_c over

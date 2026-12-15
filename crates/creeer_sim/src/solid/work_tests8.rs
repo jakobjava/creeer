@@ -126,7 +126,7 @@ fn hot_blows_consolidate_a_porous_bloom_and_the_slag_books_close() {
         (l.yield_strength / 1e6, l.ultimate / 1e6)
     };
     let c = cam_contact(d, &solid);
-    let (mut dent_kg, mut shed_kg, mut blows) = (0.0, 0.0, 0usize);
+    let (mut dent_kg, mut shed_kg, mut dent_slag_kg, mut blows) = (0.0, 0.0, 0.0, 0usize);
     while porosity_of(d, &solid) >= 0.03 && blows < 3000 {
         let (mb, vb, db, slagb) = (
             solid.mass(),
@@ -142,6 +142,9 @@ fn hot_blows_consolidate_a_porous_bloom_and_the_slag_books_close() {
         let shed: f64 = out.shed.iter().map(|(_, k)| *k).sum();
         dent_kg += dent;
         shed_kg += shed;
+        // The dent slab carries its slag share away in the chips: that
+        // slag left too, booked here so the slag ledger closes whole.
+        dent_slag_kg += dent * (slagb / mb);
         // Per-blow books, from the states alone: mass closes, and the slag
         // shed equals the pore volume the compaction closed (after the
         // dent) converted at the slag density, capped by the slag there.
@@ -177,7 +180,11 @@ fn hot_blows_consolidate_a_porous_bloom_and_the_slag_books_close() {
         solid.mass()
     );
     assert!(p1 < 0.03, "porosity {p1} after {blows} blows");
-    assert!((shed_kg - (slag0 - slag1)).abs() <= 1e-9, "slag ledger");
+    assert!(
+        (shed_kg + dent_slag_kg - (slag0 - slag1)).abs() <= 1e-9,
+        "slag ledger: shed {shed_kg} + in chips {dent_slag_kg} vs lost {}",
+        slag0 - slag1
+    );
     assert!(
         (m0 - dent_kg - shed_kg - solid.mass()).abs() <= 1e-9,
         "total mass ledger"

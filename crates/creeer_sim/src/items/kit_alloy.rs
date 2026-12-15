@@ -9,7 +9,7 @@
 
 use super::Densities;
 use crate::solid::SolidBody;
-use creeer_materials::{AlloyTable, MatterLaw};
+use creeer_materials::{AlloyTable, HotWork, MatterLaw};
 
 impl Densities {
     /// The packs' alloy curves (family synthesis data).
@@ -45,6 +45,71 @@ impl Densities {
     /// steel-on-copper value instead of a frictionless 0.
     pub fn friction_for_solid(&self, head: &str, solid: &SolidBody) -> Option<f64> {
         self.friction(head, self.dominant_name(solid))
+    }
+
+    /// The hot-work data of `solid` (G3.2 S7), resolved beside its law:
+    /// the pack hot-flow entry of its alloy family, else of its dominant
+    /// constituent (a drawn bloom's iron), else of its material — with
+    /// this composition's sound density and sound yield, and the shed
+    /// phase where the composition carries it. `None` where no entry
+    /// covers the solid: it never consolidates (no default knee).
+    pub fn hot_for_solid(&self, solid: &SolidBody) -> Option<HotWork> {
+        if self.alloys.family_domain_refused(&solid.alloy) {
+            return None;
+        }
+        let (entry, sound, ref_yield) = if solid.alloy.is_empty() {
+            let row_yield = self.law(&solid.material)?.yield_strength;
+            (
+                self.alloys.hot_entry(&solid.material)?,
+                self.of(&solid.material)?,
+                row_yield,
+            )
+        } else if let Some((family, _)) = self.alloys.family_for(&solid.alloy) {
+            (
+                self.alloys.hot_entry(&family)?,
+                self.alloys.sound_density(&solid.alloy)?,
+                self.alloys.family_yield_at(&solid.alloy)?,
+            )
+        } else {
+            let total: f64 = solid.alloy.iter().map(|(_, f)| f).sum();
+            if total <= 0.0 {
+                return None;
+            }
+            let (mut inv, mut y) = (0.0, 0.0);
+            for (name, share) in &solid.alloy {
+                if *share <= 0.0 {
+                    continue;
+                }
+                inv += (share / total) / self.of(name)?;
+                y += (share / total) * self.law(name)?.yield_strength;
+            }
+            if inv <= 0.0 {
+                return None;
+            }
+            (
+                self.alloys.hot_entry(self.dominant_name(solid))?,
+                1.0 / inv,
+                y,
+            )
+        };
+        let shed = entry
+            .shed
+            .clone()
+            .filter(|s| solid.alloy.iter().any(|(n, _)| n == s));
+        let shed_density = match &shed {
+            Some(name) => self.of(name)?,
+            None => 0.0,
+        };
+        Some(HotWork {
+            flow: entry.flow.clone(),
+            knee_fraction: entry.knee_fraction,
+            compaction_k: entry.compaction_k,
+            sound_density: sound,
+            ref_yield_pa: ref_yield,
+            shed,
+            shed_density,
+            sources: entry.sources.clone(),
+        })
     }
 
     /// The law of `solid`: its synthesised alloy law where it was born
@@ -84,33 +149,46 @@ impl Densities {
                 .try_fold(0.0, |acc, (f, l)| Some(acc + f * pick(l)?))
         };
         let hank = |i: usize| mean(&|l| l.hankinson_n[i]);
+        // Porosity follows the measured density against the constituents'
+        // sound mix, knocked down by the pack curves exactly as the
+        // family path does (S7: strength follows consolidation — a
+        // compacting bloom's law rises as its density recovers).
+        let inv_sound: f64 = laws.iter().map(|(f, l)| f / l.density).sum();
+        let sound = if inv_sound > 0.0 { 1.0 / inv_sound } else { 0.0 };
+        let porosity = if density_kg_m3 > 0.0 && sound > 0.0 {
+            (1.0 - density_kg_m3 / sound).clamp(0.0, 0.95)
+        } else {
+            0.0
+        };
+        let (fy, fyd, fu, fe, fh, ff) = self.alloys.porosity_factors(porosity);
+        let scaled = |pick: &dyn Fn(&MatterLaw) -> f64, k: f64| mean(pick) * k;
         Some(MatterLaw {
             density: density_kg_m3,
-            e_par: mean_opt(|l| l.e_par),
-            e_perp: mean_opt(|l| l.e_perp),
-            g_par: mean_opt(|l| l.g_par),
-            f_t_par: mean(&|l| l.f_t_par),
-            f_t_perp: mean(&|l| l.f_t_perp),
-            f_c_par: mean(&|l| l.f_c_par),
-            f_c_perp: mean(&|l| l.f_c_perp),
-            f_m_par: mean(&|l| l.f_m_par),
-            f_v: mean(&|l| l.f_v),
+            e_par: mean_opt(|l| l.e_par).map(|v| v * fy),
+            e_perp: mean_opt(|l| l.e_perp).map(|v| v * fy),
+            g_par: mean_opt(|l| l.g_par).map(|v| v * fy),
+            f_t_par: scaled(&|l| l.f_t_par, fu),
+            f_t_perp: scaled(&|l| l.f_t_perp, fu),
+            f_c_par: scaled(&|l| l.f_c_par, fu),
+            f_c_perp: scaled(&|l| l.f_c_perp, fu),
+            f_m_par: scaled(&|l| l.f_m_par, fu),
+            f_v: scaled(&|l| l.f_v, fyd),
             hankinson_n: [hank(0), hank(1), hank(2), hank(3)],
-            g_split: mean(&|l| l.g_split),
-            g_cross: mean(&|l| l.g_cross),
-            g_shear: mean(&|l| l.g_shear),
-            r_par: mean(&|l| l.r_par),
-            r_perp: mean(&|l| l.r_perp),
-            tau_par: mean(&|l| l.tau_par),
-            tau_perp: mean(&|l| l.tau_perp),
-            hardness: mean(&|l| l.hardness),
-            u_saw: mean(&|l| l.u_saw),
-            u_bore: mean(&|l| l.u_bore),
+            g_split: scaled(&|l| l.g_split, ff),
+            g_cross: scaled(&|l| l.g_cross, ff),
+            g_shear: scaled(&|l| l.g_shear, ff),
+            r_par: scaled(&|l| l.r_par, ff),
+            r_perp: scaled(&|l| l.r_perp, ff),
+            tau_par: scaled(&|l| l.tau_par, fyd),
+            tau_perp: scaled(&|l| l.tau_perp, fyd),
+            hardness: scaled(&|l| l.hardness, fh),
+            u_saw: scaled(&|l| l.u_saw, fyd),
+            u_bore: scaled(&|l| l.u_bore, fyd),
             saw_rip_factor: mean(&|l| l.saw_rip_factor),
             restitution: mean(&|l| l.restitution),
-            yield_strength: mean(&|l| l.yield_strength),
-            ultimate: mean(&|l| l.ultimate),
-            elongation: mean(&|l| l.elongation),
+            yield_strength: scaled(&|l| l.yield_strength, fyd),
+            ultimate: scaled(&|l| l.ultimate, fu),
+            elongation: (scaled(&|l| l.elongation, fe)).max(0.0),
             grain_size: mean_opt(|l| l.grain_size),
             bark_thickness: None,
             bark_separation: None,
