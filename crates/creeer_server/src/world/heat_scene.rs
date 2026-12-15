@@ -23,10 +23,10 @@
 //! verification scene: it bypasses the hosted `World` (no player
 //! build/charge/pump in play), so the scripted hand feeds the site
 //! through `HotSite::set_airflow_m3_s`, the seam step 5 landed for
-//! exactly this caller. Formation of a chamber assembly from built
-//! matter, its nozzle join into a live site, and the enclosure live
-//! feed in the hosted `World` are owned by the `g3-heat-live-hook`
-//! task (ANSWERS 2026-12-15 14:35 condition), not step 9.
+//! exactly this caller. The hosted path (formation from matter,
+//! nozzle join, enclosure feed) shipped beside this scene in
+//! `heat_live_form.rs` / `heat_live.rs` / `heat_live_enclosure.rs`
+//! (ADR-0065 live-hook addendum); this scene stays the rig bench.
 
 use creeer_materials::MaterialTable;
 use creeer_sim::items::kit::Densities;
