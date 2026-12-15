@@ -1,10 +1,10 @@
-# ADR 00XX — validator Kind gates from claims (STOPPED: one shipped row trips)
+# ADR 00XX — validator Kind gates from claims
 
-Status: **blocked, not implemented.** The red tests are committed
-(`kin_gate_tests.rs`); the validator change is not, because one shipped
-row trips the new gate and the task whitelist forbids touching pack data.
-This ADR records the probe, the measured failure, and the decision the
-lead must make to unblock. Number assigned at merge.
+Status: **implemented (round 1).** Round 0 STOPPED on the sole shipped
+trip (`leather`, below); the lead then approved both whitelist gaps this
+needed: (1) a value-preserving explicit `e_perp` line for `leather`, and
+(2) deleting the orphaned `LawBase.wood` field across `law.rs` /
+`engineering.rs`. Number assigned at merge.
 
 Base: `e193b8dc` (origin/g3). Save `VERSION = 35`
 (`crates/creeer_sim/src/save.rs`), protocol `PROTOCOL_VERSION = 59`
@@ -72,42 +72,38 @@ code it silently takes `e_perp = e_par` (0.25 GPa).
 
 | Experiment | Result |
 |---|---|
-| Target rule implemented as specified (law.rs + table.rs only), no data change | `cargo test -p creeer_materials --release`: **21 passed, 17 failed**. Every failure is `material leather: ... must state e_perp` at `MaterialTable::reference()` parse (16 direct mentions; `bark_range_checks_refuse_bad_rows` fails indirectly — its mutated-table parse error is now the leather error, containing no `bark`). The 3 new claim tests also fail for the same reason (shipped-table parses die at leather before reaching the mutated row). Fix-code changes were reverted; see `AGENT_REPORT.md`. |
+| Target rule implemented (law.rs + table.rs only), no data change (round 0) | `cargo test -p creeer_materials --release`: **21 passed, 17 failed**. Every failure is `material leather: ... must state e_perp` at `MaterialTable::reference()` parse (16 direct mentions; `bark_range_checks_refuse_bad_rows` fails indirectly — its mutated-table parse error is now the leather error, containing no `bark`). Reverted in round 0; resolved in round 1 by decision 1 below. |
 | Exempting leather / Hide from the gate | Rejected: reintroduces a kind/id gate — the exact special-case silo Row 53 deletes (LAWS 1, 2, 12). |
-| Making leather's strengths isotropic in data | Rejected: changes shipped values, contrary to the task goal; also outside the whitelist. |
-| Stating `e_perp` for leather in `data/**` in this task | Not done: brief whitelist forbids `data/**` and instructs STOP+report if a shipped row trips. The value is also a data-author decision (see below), not a validator fix. |
+| Making leather's strengths isotropic in data | Rejected: changes shipped values, contrary to the task goal. |
+| Keeping `LawBase.wood` with `#[allow(dead_code)]` | Rejected (lead decision 2): the field is deleted properly instead — field in `law.rs`, its destructure in `LawDef::build`, and the assignment at the sole construction site `engineering.rs:220` (grepped: the only `LawBase {` construction). Round 0 measured the alternative's cost: `warning: field wood is never read`. |
 
 Red evidence (committed, on base code):
-`cargo test -p creeer_materials --release kin_gate` — 0 passed, 3 failed:
-non-Wood bast refused (`is not a Wood row`), isotropic wood refused
+`cargo test -p creeer_materials --release kin_gate` — 0 passed, 3 failed
+(round 1 re-confirmation with the leather pin added: 1 passed — the pin
+passes on base via the fallback — 3 failed): non-Wood bast refused
+(`is not a Wood row`), isotropic wood refused
 (`a wood must state e_perp`), non-Wood anisotropic steel loads instead
 of being refused.
 
-## Decision needed to unblock (lead)
+## Lead decisions applied (round 1)
 
-One of:
-
-1. **Whitelist a one-line data change** for `leather` stating its
-   across-fibre modulus, then land the committed red tests + affected
-   validator change. The value must be the data author's: preserving
-   today's loaded value means stating `e_perp = 0.25 GPa` (= its
-   `e_par`, no shipped value changes — the fallback made explicit); a
-   measured cross-fibre modulus would be a data change with its own
-   source. Either way it joins the `engineering.ron` chain.
-2. Amend the target rule (e.g. a narrower anisotropy claim). Not
-   recommended: any narrower claim needs a first-principles reason and
-   would still need a leather decision.
-
-Unblocking also needs `engineering.rs` in the touch list *or* an
-`#[allow(dead_code)]` in `law.rs`: deleting the gate's `wood` test makes
-`LawBase.wood` (set in `engineering.rs:227`, read-only in this task)
-unread — measured warning `field wood is never read` under
-`cargo test`. Removing the field properly means editing its constructor.
+1. **Leather line, value-preserving.** `data/materials/engineering.ron`
+   gains exactly one line in leather's law tuple:
+   `e_perp: Some("0.25 GPa")`. Source: leather's existing loaded value —
+   under the old fallback it loaded with `e_perp = e_par = 0.25 GPa`, so
+   stating it is byte-identical in loaded value and changes no physics.
+   Pinned by `the_shipped_leather_row_loads_with_the_fallback_e_perp_value`
+   (`e_perp == 0.25e9 == e_par`).
+2. **`LawBase.wood` deleted.** Field (`law.rs`), destructure
+   (`LawDef::build`), and assignment at `engineering.rs:220` — the only
+   `LawBase {` construction (grep-verified round 1). No `allow(dead_code)`
+   left behind.
 
 ## No-bump rationale
 
 Load-time validation only: no runtime values change for any row that
-already stated `e_perp` (11 anisotropic + tallow rows unchanged), and
-isotropic rows keep `e_perp = e_par`. No save or wire format change:
-save `VERSION 35` / protocol `59` stand. Worst server tick budget
-(5 ms) untouched — no runtime code changes.
+already stated `e_perp` (11 anisotropic + tallow rows unchanged),
+isotropic rows keep `e_perp = e_par`, and leather's new explicit line
+equals its prior fallback value exactly. No save or wire format change:
+save `VERSION 35` / protocol `59` stand (re-verified at HEAD round 1).
+Worst server tick budget (5 ms) untouched — no runtime code changes.
