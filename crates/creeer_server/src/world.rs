@@ -91,7 +91,7 @@ pub struct ServerWorld {
     watch: site::Watch,
     /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
-    /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
+    /// Creative/test server ([`REACH`]): free drop/dig within 500 m; others only what they reach.
     pub creative: bool,
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
@@ -118,8 +118,7 @@ impl ServerWorld {
         self.add_unlifted_as(body, None)
     }
 
-    /// Hands out the next id without adding a body: compound pieces that are not
-    /// entities of their own still need ids from the same counter, so ids stay unique.
+    /// Hands out the next id without adding a body (compound pieces need ids too, so ids stay unique).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
@@ -268,6 +267,7 @@ mod hot_site_cast;
 mod hot_site_data;
 mod hot_site_data_def;
 mod hot_site_discover;
+mod hot_site_parked;
 mod hot_site_reduce;
 mod hot_site_reduce_charge;
 mod hot_site_registry;

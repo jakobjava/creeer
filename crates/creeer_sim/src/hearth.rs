@@ -66,7 +66,7 @@ pub fn series_port_flow_m3_s(
 /// never a sealed vessel, research 5.1). Volume is stated for the initial
 /// inventory and recomputed from `n R T / p` after every step as the
 /// parcel breathes at constant pressure (step-4 minor 5).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GasLump {
     pub moles: Vec<f64>,
     pub temperature_k: f64,
@@ -390,7 +390,9 @@ impl Hearth {
 
 mod booking;
 mod finish;
+mod state;
 mod step;
 mod strata;
 
+pub use state::{HearthLumpState, HearthState};
 pub use strata::LayerGas;

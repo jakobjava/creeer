@@ -1,64 +1,47 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 34** (G3.2 S6 alloy castings): as 33, plus each `SOLI` spec
-//! trails its alloy composition and recorded cooling rate (spec codec,
-//! protocol 58; entered as 33/protocol 56 on the branch, renumbered at
-//! merge above g3's 33/57, alloy gate `>= 34`). Older specs decode
-//! empty/zero: no pre-casting solid was ever born from a pool.
-//! **Version 33** (GS-7 bond fields): as 32, plus each `Bond` in a `SOLI`
-//! spec trails its anchor points, carried mass and drag area (spec codec,
-//! protocol 57, renumbered at merge above g3's 56). Older bonds decode anchors at their centroid, zeros else.
-//! **Version 32** (marks on solids): as 31, plus each `SOLI` spec trails its face marks (spec
-//! codec) and the item codec gains a marking point (tag 5). Older specs decode with empty marks.
-//! **Version 31** (W3-7 compounds, entered as 24/25, renumbered above g3's 30): as 30, plus
-//! trailing node-bond/foliage/pose/hinge records in `TREE`, read by trailing bytes (a g3 save's
-//! `TREE` ends at `edits`).
-//! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its winch's hooked
-//! structure node and its cam's peak lift since the last drop. Older hooks meant joint 0 and read
-//! as such; an older cam rebuilds its peak by turning (which can only understate a first strike,
-//! never invent one). The wire hook command is unchanged, so the protocol stays 53.
+//! **Version 35** (fire step 9): as 34, plus optional `HOTS` — each live
+//! hearth's exact continuation state by bed entity (fuel books, gas
+//! layers, warm starts; `save/hots.rs`). Older saves carry none and
+//! their sites rebuild from persisted bulks, as before (no protocol change).
+//! **Version 34** (S6 alloy castings): as 33, plus each `SOLI` spec trails alloy
+//! composition/cooling rate (protocol 58; renumbered at merge, gate `>= 34`).
+//! Older specs decode empty/zero: no pre-casting solid was born from a pool.
+//! **Version 33** (bond fields): as 32, plus each `Bond` trails anchors, carried
+//! mass, drag area (protocol 57). Older bonds decode anchors at centroid, zeros.
+//! **Version 32** (marks): as 31, plus each `SOLI` spec trails face marks, item
+//! codec gains a marking point (tag 5). Older specs decode empty marks.
+//! **Version 31** (W3-7 compounds, renumbered): as 30, plus trailing node-bond/
+//! foliage/pose/hinge records in `TREE`, read by trailing bytes (g3's ends at `edits`).
+//! **Version 30** (audit-mech): as 29, plus each `MECH` part trails its winch hook
+//! node and cam peak since the last drop (older: joint 0 / rebuilt by turning).
+//! Protocol unchanged at 53 (the hook command did not change).
 //! **Version 29** (g3-gate-mount): as 28, plus `MECH` gains the crank-slider
-//! mounting datum — `CrankPin` (kind tag 8) and `Slider` (tag 9) part kinds
-//! and the trailing crank-slider element state (tag 5). Older `MECH`
-//! sections carry neither (their kinds never reach those tags). (The
-//! branch first took 27 above g3's 26; the metal pool took 27 and rotor
-//! flow 28 meanwhile, so renumbered 29 at merge: the datum reads by its
-//! tags, the pool gate stays `>= 27` and the rotor gate `>= 28`.)
+//! mounting datum (`CrankPin` tag 8, `Slider` tag 9, trailing element state
+//! tag 5; older `MECH` sections carry neither). Renumbered at merge (first
+//! took 27; pool 27/rotor 28 meanwhile): datum reads by tags, gates `>= 27`/`>= 28`.
 //! **Version 28** (g3-rotor-flow): as 27, plus each `MECH` `Blades` kind trails
 //! its rotor geometry; older rotors were all sails. (Renumbered at merge;
 //! rotor gate `>= 28`, pool gate stays `>= 27`.)
-//! **Version 27** (G3.2 metal S1, `agent/g3-metal-pool`): as 26, plus each
-//! `Bulk` in the item codec trails its solid fraction
-//! (`phase_fraction_solid`, 0 liquid to 1 solid; protocol 52). Older bulks
-//! read all solid: nothing before the pool was ever molten. (Merged as
-//! 27 above g3's 26, protocol 52; the codec gates on the literal
-//! `>= 27`, not the current `VERSION`, so the next bump keeps reading
-//! v27 saves.)
+//! **Version 27** (G3.2 metal S1): as 26, plus each `Bulk` trails its solid
+//! fraction (protocol 52); older bulks read all solid (nothing was molten).
+//! Merged above g3's 26; the codec gates on literal `>= 27`, not `VERSION`.
 //! **Version 26** (G3.2 steps 0-1): as 25, plus each `SOLI` spec trails its
 //! heat state (spec codec, protocol 51); older specs decode cold/dry. (First
 //! took 25 above g3's 24; renumbered 26 at merge, gate `>= 26`.)
-//! **Version 25** (fix-mech): as 24, plus each `MECH` element's drivetrain state
-//! trailing the section (twist/grip/carried/flow by element key; older `MECH`
-//! sections end at the revision), each belt's loop length in its record (older
-//! belts size from the restored span), and each entity host's mount node index
-//! (older mounts bolt to node 0). This branch first took 22, then 24 above g3's
-//! 23 at the 8aff694 merge; g3's W3-10 then took 24 for part solids, so the
-//! mech gates are `>= 25` and g3 v22–v24 saves read with the old `MECH` record.
+//! **Version 25** (fix-mech): as 24, plus trailing `MECH` element drivetrain
+//! state (older sections end at the revision), each belt's loop length (older
+//! belts size from the span), each host's mount node (older: node 0). First
+//! took 22/24; W3-10 took 24 at the merge, so mech gates are `>= 25`.
 //! **Version 24** (W3-10 `beam-cut`): as 23, plus `SOLI` trails each built
-//! structure's part solids (their current shapes, element lists and virgin
-//! profiles, ADR-0046 addendum), so a notched built member comes back with
-//! its notch. Older saves carry no part solids: their built members
-//! rebuild virgin part solids at load from their saved elements (their
-//! partial cuts were never saved under the old counter either).
+//! structure's part solids (shapes, element lists, virgin profiles), so a
+//! notched member comes back with its notch. Older saves rebuild virgin
+//! part solids at load (partial cuts were never saved under the counter).
 //! **Version 23** (failing-tests on W3-4): as 22, plus cylinder statics in `WRLD`
-//! (tag 3, a trunk's round segments; older statics read as they are) and friction
-//! anchors written unified (stick offset always, tag 1; older tag-0 material-point
-//! anchors read as zero offset). This change first took 22 on its own branch; W3-4
-//! took 22 for the item codec below, so on merge it is renumbered 23: a reader takes
-//! the pith axis from any version >= 21, the item codec's tags as they come, and
-//! cylinder statics by their tag. (A hull-static tag was briefly reserved here and
-//! removed again: no committed code ever constructed one or wrote the tag, so no
-//! save contains it and none changes.)
+//! (tag 3; older read as they are), friction anchors unified (tag 1; older tag-0
+//! reads zero offset). First took 22; W3-4 took 22 at merge, renumbered 23: pith
+//! from any version >= 21, item tags as they come, cylinder statics by tag. (A
+//! hull-static tag briefly reserved here was removed before any save held it.)
 //! **Version 22** (W3-4): as 21, plus the item codec gains `WorkingEnd::Point`, tag 4
 //! — additive, so versions to 20 still load; the bump makes a newer save refuse
 //! cleanly in an older game rather than misread.
@@ -100,6 +83,7 @@ use creeer_terrain::edits::Edits;
 
 mod ages;
 mod built;
+mod hots;
 mod io;
 mod items;
 mod machines;
@@ -108,6 +92,7 @@ mod park;
 mod people;
 mod pits;
 pub use built::SavedBuilt;
+pub use hots::SavedHearth;
 pub mod solids;
 pub use solids::SavedSolids;
 mod trees;
@@ -118,8 +103,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (34: alloy composition/cooling on SOLI specs on 33; see header).
-pub const VERSION: u32 = 34;
+/// The version this game writes (35: live hearth state in `HOTS` on 34; see header).
+pub const VERSION: u32 = 35;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -164,6 +149,8 @@ pub struct Save {
     pub mech: SavedMech,
     /// Each solid's current shape (version 18, G3.1).
     pub solids: SavedSolids,
+    /// Each live hearth's exact continuation state (version 35).
+    pub hearths: Vec<SavedHearth>,
 }
 
 /// A body parked far from every player, with what the world keeps of it.
@@ -232,6 +219,7 @@ fn from_v1(bytes: &[u8]) -> Result<Save, SaveError> {
         built: Vec::new(),
         mech: SavedMech::default(),
         solids: SavedSolids::default(),
+        hearths: Vec::new(),
     })
 }
 
@@ -248,6 +236,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let mut bilt = None;
     let mut mech_sec = None;
     let mut soli = None;
+    let mut hots = None;
     for _ in 0..r.count(5)? {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("four bytes");
         let body = r.bytes_with_length()?;
@@ -267,6 +256,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
             b"BILT" => bilt = Some(body),
             b"MECH" => mech_sec = Some(body),
             b"SOLI" => soli = Some(body),
+            b"HOTS" => hots = Some(body),
             _ => {} // a later version's: not needed here
         }
     }
@@ -337,6 +327,12 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         Some(b) => solids::solids_from(b, version),
         None => Ok(SavedSolids::default()),
     }?;
+    // Version 35+: live hearth state. Older saves carry no section and
+    // their sites rebuild from persisted bulks (the one migration site).
+    let hearths = match hots {
+        Some(b) => hots::hearths_from(b)?,
+        None => Vec::new(),
+    };
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {
@@ -362,6 +358,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         built,
         mech,
         solids,
+        hearths,
     })
 }
 

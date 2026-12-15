@@ -10,7 +10,6 @@ use super::Save;
 use super::tests::scene;
 use crate::enclosure_tests::{pile_spec, totals};
 use crate::enclosure::EnclosureRegistry;
-use crate::fuel_tests::mat;
 use crate::save::SavedHearth;
 
 /// A scene whose save carries one hearth snapshot (bed entity 7),

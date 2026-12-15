@@ -45,6 +45,10 @@ pub(super) struct Entry {
     pub(super) bed: EntityId,
     pub(super) bed_row: String,
     pub(super) site: HotSite,
+    /// Parked-step credit (s): an unobserved site accumulates the
+    /// 10 Hz calls' dt here and steps once per parked second
+    /// (`hot_site_parked.rs`); an observed site holds it at zero.
+    pub(super) parked_credit_s: f64,
 }
 
 impl Entry {

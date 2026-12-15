@@ -38,8 +38,8 @@ fn a_hot_solid_paints_emissive_and_a_cold_one_does_not() {
 #[test]
 fn standing_stems_glow_from_the_same_state() {
     let all = species();
-    let sp = all.iter().find(|s| s.wood == "spruce").expect("spruce");
-    let cold = stem("spruce");
+    let sp = &all[0];
+    let cold = stem(&sp.wood.clone());
     let mut hot_solid = cold.clone();
     heated(&mut hot_solid, 1300.0);
     let s = standing(0, 99);

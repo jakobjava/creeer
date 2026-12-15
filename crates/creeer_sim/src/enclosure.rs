@@ -15,10 +15,12 @@ use creeer_math::glam::DVec3;
 
 mod hollow;
 mod registry;
+mod state;
 mod wall;
 pub use hollow::{HollowLink, HollowLinkSpec};
 pub use registry::EnclosureRegistry;
-pub use wall::{WallBuild, WallIsland, WallSolid, wall_face_area_m2};
+pub use state::{EnclosureState, WallState};
+pub use wall::{WallBuild, WallIsland, WallSolid, WallUnitState, wall_face_area_m2};
 
 /// A sample on a lump surface counts as covered when a cover surface
 /// lies within this distance outside it (research 7.2: 10 cm).

@@ -67,7 +67,7 @@ impl Discovered {
 /// The world's hot sites: derived each call, cached between calls.
 #[derive(Debug, Default)]
 pub(super) struct HotSites {
-    entries: Vec<Entry>,
+    pub(super) entries: Vec<Entry>,
     /// Crucible/bed ids of the last 10 Hz discovery pass (built entries
     /// and discoverable-but-unbuildable matter alike): the membership
     /// cache `hot_site_member` answers from, so the per-tick laying path
@@ -90,6 +90,10 @@ pub(super) struct HotSites {
     /// proves construction attempts once and steps parse zero times.
     #[cfg(test)]
     pub(super) reduction_builds: std::cell::Cell<u64>,
+    /// Saved hearth states awaiting their site's first build after
+    /// a load (fire step 9, `hot_site_parked.rs`): consumed when
+    /// the bed's site builds and the persisted bulk still matches.
+    pub(super) pending: Vec<creeer_sim::save::SavedHearth>,
 }
 
 /// The charge bulk discovery picks inside a crucible: the first
@@ -269,6 +273,9 @@ impl ServerWorld {
             self.hot.reduction = Some(None);
         }
         let reduction = self.hot.reduction.as_ref().and_then(|o| o.as_ref());
+        // Saved hearths ride out of the registry while entries are
+        // built (disjoint borrows), and back in below.
+        let mut pending = std::mem::take(&mut self.hot.pending);
         self.hot
             .entries
             .retain(|e| discs.iter().any(|d| d.key() == e.key()));
@@ -279,8 +286,17 @@ impl ServerWorld {
                     if self.hot.entries[i].stale(d) {
                         match super::hot_site_build::build_hot_site(d, densities, table, reduction)
                         {
-                            Some(site) => {
+                            Some(mut site) => {
+                                super::hot_site_parked::apply_pending(
+                                    &mut pending,
+                                    d.bed,
+                                    &mut site,
+                                    d.bed_bulk.mass,
+                                    d.bed_bulk.temperature,
+                                    densities.material(&d.bed_row),
+                                );
                                 self.hot.entries[i].site = site;
+                                self.hot.entries[i].parked_credit_s = 0.0;
                                 self.hot.entries[i].bed_row = d.bed_row.clone();
                             }
                             // B2: the replacement matter cannot build
@@ -292,15 +308,24 @@ impl ServerWorld {
                     }
                 }
                 None => {
-                    if let Some(site) =
+                    if let Some(mut site) =
                         super::hot_site_build::build_hot_site(d, densities, table, reduction)
                     {
+                        super::hot_site_parked::apply_pending(
+                            &mut pending,
+                            d.bed,
+                            &mut site,
+                            d.bed_bulk.mass,
+                            d.bed_bulk.temperature,
+                            densities.material(&d.bed_row),
+                        );
                         self.hot.entries.push(Entry {
                             crucible: d.crucible,
                             solid: d.solid,
                             bed: d.bed,
                             bed_row: d.bed_row.clone(),
                             site,
+                            parked_credit_s: 0.0,
                         });
                     }
                 }
@@ -309,6 +334,15 @@ impl ServerWorld {
         if !drop_keys.is_empty() {
             self.hot.entries.retain(|e| !drop_keys.contains(&e.key()));
         }
+        self.hot.pending = pending;
+        // Unobserved sites step at the parked rate (fire step 9):
+        // flags are measured before the step loop's mutable borrow.
+        let parked_flags: Vec<bool> = self
+            .hot
+            .entries
+            .iter()
+            .map(|e| self.site_parked(e.solid))
+            .collect();
         // Step, collecting write-backs first (the items borrow then ends
         // before the world items are mutated below).
         struct Done {
@@ -320,8 +354,8 @@ impl ServerWorld {
             bed_row: String,
         }
         let mut done: Vec<Done> = Vec::new();
-        for e in &mut self.hot.entries {
-            let out = e.site.step(dt, table);
+        for (e, parked) in self.hot.entries.iter_mut().zip(&parked_flags) {
+            let out = e.step_site(dt, table, *parked);
             if !out.asleep {
                 done.push(Done {
                     crucible: e.crucible,

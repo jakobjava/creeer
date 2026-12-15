@@ -2,9 +2,8 @@
 //! dries, pyrolyses and oxidises against an explicit environment, ledgers closing
 //! every step. No enclosure/gas lump/tick wiring here (steps 3+). Temperature is
 //! matter state (LAWS 7) on the row's enthalpy curve, one node as `heat_state::Lump`;
-//! syncs back through [`SolidHeat`]. Units kg, J, K, s, mol/m3. Material data from
-//! the passed row (LAWS 2); code constants are universal chemistry (labelled) plus
-//! two fitted pyrolysis process constants (rows carry no Arrhenius pair for it).
+//! syncs back through [`SolidHeat`], resumes exactly through [`FuelState`].
+//! Units kg, J, K, s, mol/m3. Material data from the passed row (LAWS 2).
 
 use crate::heat_state::SolidHeat;
 use crate::solid::SolidBody;
@@ -216,7 +215,7 @@ fn sphere_volume(radius_m: f64) -> f64 {
     4.0 / 3.0 * std::f64::consts::PI * radius_m * radius_m * radius_m
 }
 
-/// Equivalent sphere radius (m) of `mass_kg` at `density` (kg/m3).
+/// Equivalent sphere radius (m) of `mass_kg` at `density` (kg/m3): `cbrt(3m/4πρ)`.
 pub fn equiv_radius(mass_kg: f64, density: f64) -> f64 {
     det::cbrt(3.0 * mass_kg / density / (4.0 * std::f64::consts::PI))
 }
@@ -327,8 +326,7 @@ impl FuelLump {
         }
     }
 
-    /// The lump's state as a [`SolidHeat`]: both temperatures at the single
-    /// node, moisture on the dry basis now, charred over the dry matter now.
+    /// The lump's state as a [`SolidHeat`] (single node, fractions on the dry basis now).
     pub fn heat_state(&self) -> SolidHeat {
         let dry = self.dry_kg();
         SolidHeat {
@@ -396,4 +394,6 @@ impl FuelLump {
     }
 }
 
+mod state;
 mod step;
+pub use state::FuelState;

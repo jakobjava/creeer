@@ -31,7 +31,8 @@
 //! Units are m, m2, W/K, K, s throughout.
 
 use crate::heat_state::{
-    RefractoryObs, RefractoryState, apply_bond_damage, min_thickness, service_loss, surface_area,
+    RefractoryObs, RefractorySnapshot, RefractoryState, apply_bond_damage, min_thickness,
+    service_loss, surface_area,
 };
 use crate::solid::SolidBody;
 use creeer_materials::Material;
@@ -344,4 +345,51 @@ impl WallIsland {
     pub fn network(&self) -> &Network {
         &self.network
     }
+
+    /// Every unit's exact continuation state (fire step 9): the
+    /// retained solid as its spec (bond severs stepping applied,
+    /// included), both node temperatures, the refractory books and
+    /// the damage already applied to the retained solid. Rebuilding
+    /// from these (solids' heat set to the node temperatures, then
+    /// [`restore_units`](Self::restore_units)) resumes bit for bit:
+    /// node masses and links re-derive from the same solids/rows.
+    pub fn snapshot(&self) -> Vec<WallUnitState> {
+        self.units
+            .iter()
+            .map(|u| WallUnitState {
+                spec: u.solid.spec(),
+                inner_k: self.network.temperature(u.inner),
+                outer_k: self.network.temperature(u.outer),
+                refractory: u.state.snapshot(),
+                applied_damage: u.applied_damage,
+            })
+            .collect()
+    }
+
+    /// Restores refractory books and applied damage from a snapshot
+    /// taken of this island's twin (unit order and count must match;
+    /// node temperatures arrive exact through the rebuilt solids).
+    pub fn restore_units(&mut self, states: &[WallUnitState]) {
+        assert_eq!(
+            states.len(),
+            self.units.len(),
+            "a wall snapshot fits its island"
+        );
+        for (unit, s) in self.units.iter_mut().zip(states) {
+            unit.state.restore(s.refractory);
+            unit.applied_damage = s.applied_damage;
+        }
+    }
+}
+
+/// One wall unit's exact continuation state (see
+/// [`WallIsland::snapshot`]). Temperatures are the node pair's
+/// (K, inner hot face first); the spec is the retained solid's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WallUnitState {
+    pub spec: crate::solid::codec::SolidSpec,
+    pub inner_k: f64,
+    pub outer_k: f64,
+    pub refractory: RefractorySnapshot,
+    pub applied_damage: f64,
 }

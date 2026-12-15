@@ -108,21 +108,21 @@ fn small_pile(sealed: bool, lumps: Vec<StackLump>) -> EnclosureSpec {
         }
         vec![shell(best.1)]
     };
-    let (inlet_vents, outlet_vents) = if sealed {
-        (Vec::new(), Vec::new())
+    let inlet_vents = if sealed {
+        Vec::new()
     } else {
-        (
-            vec![VentOpening {
+        vec![
+            VentOpening {
                 centre: DVec3::new(-0.15, 0.03, 0.22),
                 radius_m: 0.015,
                 discharge_coeff: 0.6,
-            }],
-            vec![VentOpening {
+            },
+            VentOpening {
                 centre: DVec3::new(0.15, 0.03, 0.22),
                 radius_m: 0.015,
                 discharge_coeff: 0.6,
-            }],
-        )
+            },
+        ]
     };
     let outlet_vents = if sealed {
         Vec::new()
@@ -218,7 +218,8 @@ fn parked_12h_burn_matches_active_within_5_percent() {
     println!(
         "12h burn: active char {char_active:.4} kg virgin {virgin_active:.4} kg ({active_s:.1} s); \
          parked char {char_parked:.4} kg virgin {virgin_parked:.4} kg ({parked_s:.1} s); \
-         yield divergence {divergence:.2%}"
+         yield divergence {:.2} %",
+        divergence * 100.0
     );
     assert!(
         char_active > 0.5,
@@ -226,7 +227,8 @@ fn parked_12h_burn_matches_active_within_5_percent() {
     );
     assert!(
         divergence < 0.05,
-        "parked yield diverges {divergence:.2%} from active (band 5 %)"
+        "parked yield diverges {:.2} % from active (band 5 %)",
+        divergence * 100.0
     );
 }
 

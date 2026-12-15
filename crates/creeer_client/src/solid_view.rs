@@ -207,6 +207,17 @@ pub(crate) fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
     }
 }
 
+/// The material glowing at the solid's replicated surface
+/// temperature (fire step 9): the spec's heat state rode the wire
+/// since protocol 51, so the paint reads it — Planck colour and
+/// strength above the Draper point, the base material unchanged
+/// below (continuous from zero strength: no pop, LAWS 4).
+fn glowing(material: Material, solid: &SolidBody) -> Material {
+    #[allow(clippy::cast_precision_loss)] // presentation only, f32 like the rest of render
+    let celsius = (solid.heat.surface_k - 273.15) as f32;
+    crate::physics_view::incandescent(material, celsius)
+}
+
 pub(crate) fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
     let spec: SolidSpec = Reader::new(bytes).get().ok()?;
     Some(SolidBody::from_spec(spec))
@@ -241,11 +252,11 @@ pub(crate) fn standing_paint(
         ring_width_m: species.growth.ring_width as f32,
         sapwood_m: species.growth.sapwood as f32,
         bark_m: species.growth.bark as f32,
-        bark_material,
+        bark_material: glowing(bark_material, solid),
         bark_heat: Some(SURROUNDINGS),
-        cut_material,
+        cut_material: glowing(cut_material, solid),
         cut_heat: Some(SURROUNDINGS),
-        natural_material: cut_material,
+        natural_material: glowing(cut_material, solid),
         natural_heat: Some(SURROUNDINGS),
     }
 }
@@ -280,11 +291,11 @@ pub(crate) fn entity_paint(
             ring_width_m: species.growth.ring_width as f32,
             sapwood_m: species.growth.sapwood as f32,
             bark_m: species.growth.bark as f32,
-            bark_material: Material::tree(seed, 1.0, variation),
+            bark_material: glowing(Material::tree(seed, 1.0, variation), solid),
             bark_heat: Some(SURROUNDINGS),
-            cut_material: Material::part(tone, seed, 1.0),
+            cut_material: glowing(Material::part(tone, seed, 1.0), solid),
             cut_heat: Some(SURROUNDINGS),
-            natural_material: plain_inner,
+            natural_material: glowing(plain_inner, solid),
             natural_heat: Some(SURROUNDINGS),
         };
     }
@@ -300,15 +311,18 @@ pub(crate) fn entity_paint(
         ring_width_m: 0.0018,
         sapwood_m: 0.09,
         bark_m: 0.008,
-        bark_material,
+        bark_material: glowing(bark_material, solid),
         bark_heat: None,
-        cut_material: if wood {
-            Material::part(tone, seed, 1.0)
-        } else {
-            inner
-        },
+        cut_material: glowing(
+            if wood {
+                Material::part(tone, seed, 1.0)
+            } else {
+                inner
+            },
+            solid,
+        ),
         cut_heat: None,
-        natural_material: inner,
+        natural_material: glowing(inner, solid),
         natural_heat: None,
     }
 }

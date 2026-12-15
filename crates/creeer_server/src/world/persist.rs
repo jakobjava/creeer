@@ -155,6 +155,9 @@ impl ServerWorld {
             // from the matter itself; nothing derived was stored).
             this.relink_measured_gears();
         }
+        // Saved hearths (version 35+): held pending until discovery
+        // builds each bed's site (`hot_site_parked.rs`).
+        this.hot.pending = save.hearths;
         this.next_machine = save.machines.iter().map(|m| m.id + 1).max().unwrap_or(1);
         this.machines = (save.machines.iter())
             .map(|m| super::machines::Placed::restored(m, Powerhouse::new()))
@@ -247,6 +250,20 @@ impl ServerWorld {
                     .map(|(id, parts)| (id.0, parts.iter().map(|p| p.saved()).collect()))
                     .collect(),
             },
+            // Live hearths' exact continuation (fire step 9): the
+            // parcel history the bulks alone cannot re-derive.
+            hearths: (self.hot.entries.iter())
+                .map(|e| {
+                    let (airflow, exchange, emissivity) = e.site.site_fields();
+                    creeer_sim::save::SavedHearth {
+                        bed: e.bed.0,
+                        airflow_m3_s: airflow,
+                        exchange_area_m2: exchange,
+                        crucible_emissivity: emissivity,
+                        state: e.site.hearth_snapshot(),
+                    }
+                })
+                .collect(),
         }
     }
 

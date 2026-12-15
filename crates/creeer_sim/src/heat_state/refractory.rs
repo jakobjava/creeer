@@ -3,8 +3,8 @@
 //! thermal-gradient shock, quartz-inversion cycling, and strength
 //! loss past the row service limit. Runtime state beside a thermal
 //! node (on the [`super::Lump`] and on enclosure wall units), never
-//! in `SolidHeat`: the persisted spec is unchanged (persistence of
-//! this state is step 9's, recorded in `docs/future-improvements.md`).
+//! in `SolidHeat`: the persisted spec is unchanged; the books ride
+//! the fire step-9 enclosure snapshot instead ([`RefractorySnapshot`]).
 //!
 //! Every limit and increment comes from the material row's
 //! `refractory` block (service limit, shock gradient, inversion
@@ -23,6 +23,7 @@
 //! from the service limit to zero at twice the limit.
 
 use super::{AMBIENT_K, SolidBody};
+use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use crate::solid::bonds::SCATTER_HALF_WIDTH;
 use crate::solid::{BondEnd, SolidCut};
 use creeer_materials::{Material, Refractory};
@@ -210,6 +211,113 @@ impl RefractoryState {
     pub fn cycles(&self) -> u32 {
         self.cycles
     }
+
+    /// This state's exact continuation snapshot (fire step 9: the
+    /// counters are runtime history a rebuild from `SolidHeat`
+    /// cannot re-derive, so a saved wall resumes its damage).
+    pub fn snapshot(&self) -> RefractorySnapshot {
+        RefractorySnapshot {
+            base: self.base,
+            gradient_banked: self.gradient_banked,
+            episode_peak_excess: self.episode_peak_excess,
+            episode_damage: self.episode_damage,
+            inversion: self.inversion,
+            service: self.service,
+            cycles: self.cycles,
+            armed: self.armed,
+            above: self.above,
+        }
+    }
+
+    /// Replaces this state with a snapshot's exact books.
+    pub fn restore(&mut self, s: RefractorySnapshot) {
+        self.base = s.base;
+        self.gradient_banked = s.gradient_banked;
+        self.episode_peak_excess = s.episode_peak_excess;
+        self.episode_damage = s.episode_damage;
+        self.inversion = s.inversion;
+        self.service = s.service;
+        self.cycles = s.cycles;
+        self.armed = s.armed;
+        self.above = s.above;
+    }
+}
+
+/// One [`RefractoryState`]'s exact books (see [`RefractoryState::snapshot`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RefractorySnapshot {
+    pub base: f64,
+    pub gradient_banked: f64,
+    pub episode_peak_excess: f64,
+    pub episode_damage: f64,
+    pub inversion: f64,
+    pub service: f64,
+    pub cycles: u32,
+    pub armed: bool,
+    /// Inversion side last seen (`None` before the first observation).
+    pub above: Option<bool>,
+}
+
+impl Encode for RefractorySnapshot {
+    fn encode(&self, w: &mut Writer) {
+        for v in [
+            self.base,
+            self.gradient_banked,
+            self.episode_peak_excess,
+            self.episode_damage,
+            self.inversion,
+            self.service,
+        ] {
+            w.f64(v);
+        }
+        w.u32(self.cycles);
+        w.u8(u8::from(self.armed));
+        match self.above {
+            None => w.u8(0),
+            Some(b) => w.u8(1 + u8::from(b)),
+        }
+    }
+}
+
+impl Decode for RefractorySnapshot {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let mut v = [0.0f64; 6];
+        for slot in &mut v {
+            *slot = r.finite()?;
+        }
+        let armed = match r.u8()? {
+            0 => false,
+            1 => true,
+            _ => return Err(r.error("unknown armed flag")),
+        };
+        let above = match r.u8()? {
+            0 => None,
+            1 => Some(false),
+            2 => Some(true),
+            _ => return Err(r.error("unknown inversion side")),
+        };
+        let s = Self {
+            base: v[0],
+            gradient_banked: v[1],
+            episode_peak_excess: v[2],
+            episode_damage: v[3],
+            inversion: v[4],
+            service: v[5],
+            cycles: r.u32()?,
+            armed,
+            above,
+        };
+        // Damage fractions are clamped sums of nonnegative books; the
+        // episode excess is a temperature difference (K, >= 0).
+        let ok = [s.base, s.gradient_banked, s.episode_damage, s.inversion, s.service]
+            .iter()
+            .all(|x| (0.0..=1.0).contains(x))
+            && s.episode_peak_excess >= 0.0;
+        if !ok {
+            return Err(r.error("refractory snapshot out of range"));
+        }
+        Ok(s)
+    }
 }
 
 impl super::Lump {
@@ -236,6 +344,17 @@ impl super::Lump {
     /// Completed inversion cycles counted.
     pub fn inversion_cycles(&self) -> u32 {
         self.refractory_state.cycles()
+    }
+
+    /// The lump's refractory books, exactly (fire step 9 snapshot).
+    pub fn refractory_snapshot(&self) -> RefractorySnapshot {
+        self.refractory_state.snapshot()
+    }
+
+    /// Restores refractory books from a snapshot (a lump rebuilt
+    /// from its persisted heat state resumes its damage).
+    pub fn restore_refractory(&mut self, s: RefractorySnapshot) {
+        self.refractory_state.restore(s);
     }
 }
 
