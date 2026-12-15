@@ -1,10 +1,10 @@
 //! The powered saw refuses a stem still joined to its branches (split from
 //! `mech_saw_tests` for the 400-line rule).
 
-use super::DT;
 use super::building_cut_tests::total_volume;
 use super::mech_saw_tests::{dust_mass, mount_blade};
 use super::trees_tests::{axehand, stand, strike_until, tree_is_down, wait};
+use super::{DT, ServerWorld};
 use creeer_math::glam::DVec3;
 use creeer_net::message::{MechCommand, MechSpec};
 use creeer_sim::mech_world::SawHit;
@@ -190,5 +190,115 @@ fn a_powered_blow_on_a_built_member_works_the_same_matter() {
     assert!(
         residual <= 1e-9,
         "dust ledger residual {residual} kg (virgin {virgin_vol} m3, solids {solid_vol} m3)"
+    );
+}
+
+#[test]
+fn a_winch_hooked_at_node_zero_keeps_its_joint_probe() {
+    // GS-5 round 1 (REVIEW blocker): the node-0 probe rides the body's
+    // centroid for multi-node bodies so a saw at mid-span is presented
+    // the hit -- but a winch rope tied at joint 0 must keep answering
+    // for joint 0 (the BodyProbe contract, types.rs:288): tension and
+    // reaction at the centroid would be wrong rope geometry and torque.
+    // Unhooked, the same body keeps the GS-5 centroid probe.
+    let (mut w, _ada, id) = super::building_cut_tests::board();
+    let up = w.spawn.normalize();
+    let (axis, v0) = {
+        let i = w.index(id).unwrap();
+        let s = &mut w.world.bodies[i].structure;
+        let e = (0..s.element_count())
+            .find_map(|e| s.member(e))
+            .expect("a member");
+        let axis = (s.position[e.1] - s.position[e.0]).normalize();
+        // A distinct node-0 velocity, so the probe's velocity answers too.
+        let v0 = up * 0.3 + axis * 0.1;
+        s.velocity[0] = v0;
+        (axis, v0)
+    };
+    let node0 = w.world.bodies[w.index(id).unwrap()].structure.position[0];
+    // Drum above the board's first-node end: its nearest joint is 0.
+    w.apply_mech(
+        &MechCommand::MountAxle {
+            host: None,
+            at: node0 + up * 1.2,
+            axis,
+            radius: 0.05,
+            length: 0.9,
+        },
+        None,
+    )
+    .unwrap();
+    let axle = w.mech_view().parts.iter().map(|p| p.id).max().unwrap();
+    w.apply_mech(
+        &MechCommand::Attach {
+            axle,
+            spec: MechSpec::Winch {
+                radius: 0.12,
+                max_rope: 8.0,
+            },
+            along: 0.0,
+        },
+        None,
+    )
+    .unwrap();
+    let winch = w
+        .mech_view()
+        .parts
+        .iter()
+        .find(|p| matches!(p.spec, MechSpec::Winch { .. }))
+        .expect("the winch")
+        .id;
+    let probe0 = |w: &ServerWorld| {
+        w.mech_body_probes()
+            .into_iter()
+            .find(|p| p.entity == id.0 && p.node == 0)
+            .expect("a node-0 probe")
+    };
+    // Unhooked: the GS-5 centroid probe (preserved behaviour).
+    {
+        let s = &w.world.bodies[w.index(id).unwrap()].structure;
+        let count = s.position.len() as f64;
+        let cen = s.position.iter().sum::<DVec3>() / count;
+        let cenv = s.velocity.iter().sum::<DVec3>() / count;
+        assert!(
+            (cen - s.position[0]).length() > 0.5,
+            "premise: centroid stands off node 0 by {} m",
+            (cen - s.position[0]).length()
+        );
+        let p = probe0(&w);
+        assert!(
+            (p.position - cen).length() < 1e-12,
+            "unhooked node-0 probe rides the centroid: {:?} vs {cen:?}",
+            p.position
+        );
+        assert!(
+            (p.velocity - cenv).length() < 1e-12,
+            "unhooked node-0 probe velocity is the centroid's: {:?} vs {cenv:?}",
+            p.velocity
+        );
+    }
+    assert_eq!(
+        w.mech_hook_target(winch, w.index(id).unwrap()).0,
+        0,
+        "premise: the drum's nearest joint is node 0"
+    );
+    w.apply_mech(
+        &MechCommand::HookWinch {
+            winch,
+            target: Some(id),
+        },
+        None,
+    )
+    .unwrap();
+    let p = probe0(&w);
+    assert!(
+        (p.position - node0).length() < 1e-12,
+        "winch-hooked node-0 probe reports its joint, not the centroid: {:?} vs {node0:?}",
+        p.position
+    );
+    assert!(
+        (p.velocity - v0).length() < 1e-12,
+        "winch-hooked node-0 probe velocity is the joint's: {:?} vs {v0:?}",
+        p.velocity
     );
 }
