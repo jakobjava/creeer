@@ -898,6 +898,48 @@ cleaves — degenerate by construction, never a wrong-gear blow.
   the operative rotation for the edge·grain pricing). Save 32 /
   protocol 55 renumbering against `g3` is the merge seam's, not this
   branch's.
+
+### Round-2 fixes (2026-12-15, merge-gate interaction)
+
+Merging `g3` (GS-4 continuous sizing `49d8f654`, fix-physics-core
+ray/hull `adbb3891`) into this branch turned the merge gate red on
+exactly two tests that pass on each parent alone — a three-way
+interaction (GS-3 pose-derived edge × GS-4 continuous pricing ×
+ray/hull settling), not a mis-merge. Conflicts resolved as unions
+(both behaviours kept); VERSION/PROTOCOL_VERSION took the higher
+numbers (save 33, protocol 57 — GS-3's PEOP drop collides with marks'
+32; the seam renumbers to next-free, and the `PEOP` gate stays the
+literal `< 32` discard). Decoded fixtures needed no renewal (no PEOP
+persons in any fixture; writer's skip for the decode-refused v7
+fixture restored after the auto-merge dropped it).
+
+- `a_made_axe_cuts_a_felled_stem_through_and_holds_together`: every
+  landed blow glanced (`normal_cos` 0.4286 < crit 0.4673, edge·grain
+  0.187, bark — lead-measured; on both parents the same staging lands
+  square, 0.9998/0.9917). GS-3's standing-edge change alters the
+  felling outcome, the stem settles differently under the new
+  ray/hull physics, and the test's per-blow aim (upper-outward face,
+  avatar re-put only beyond 2 m) grazes. Staging only, assertions
+  unchanged: haft steered across the stem's grain (the round-1
+  pattern) and the aim cast squarely from her shoulder line each
+  blow, held through the swing. Progress asserts, ledger and counts
+  all pass unchanged.
+- `a_mid_swing_swap_still_changes_no_head`: control 1.761928e-4 m³,
+  swapped 6.240415e-5 m³ (ratio 0.354, band 0.4–2.5) — the dropped
+  axe's pitch during the raise changed under the new hull physics,
+  and GS-4's continuous pricing makes cleave volume angle-sensitive
+  where the old flip was not. Staging only, band unchanged: the
+  dropped axe's orientation is pinned to the staged turn (spin
+  zeroed) through the raise, so the volume reflects the locked
+  head's presentation as the test intends. Swapped now
+  2.764081e-4 m³ (ratio 1.57; the fully-held staged cleave measures
+  2.782e-4 m³ in the yaw test — agreement to 0.6%).
+
+No production change in round 2; `sizing.rs` untouched. If the lead
+judges the made-axe presentation itself wrong in production (a
+relaxed diagonal carry grazing a settled stem is real), that is a
+playtest question, not a staging artefact — recorded here, not fixed
+here.
 ## Addendum: GS-4 continuous grain-angle sizing (2026-12-15; audit row 34)
 
 D2(c) landed as designed. `sizing::plan` no longer flips cleave at a fixed
