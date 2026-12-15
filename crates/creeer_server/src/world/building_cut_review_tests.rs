@@ -76,17 +76,22 @@ fn a_turned_blade_splits_a_board_along_its_grain_without_severing_it() {
     // the fault: its two strip cells' centroids stand either side of
     // no station, so a station partition finds nothing to move.)
     let (mut w, ada, id) = board();
-    // Flat base pose first (edge across this board's grain in this stance,
-    // GS-3): the crosswise notch below, as the unturned blade once cut it.
-    let base = super::tools_items_tests3::quarter_held(&mut w, ada, -std::f64::consts::FRAC_PI_2);
     let (at, way) = face_at(&w, id, 0.5);
     let notched = blow(&mut w, ada, id, 100.0, at, way).expect("the notch blow");
     assert!(notched > 0.0, "the notch blow removed nothing");
-    super::tools_items_tests3::steer_held_turn(&mut w, ada, base, 2);
-    // Roll the held axe a quarter turn about its haft through the hands
-    // (GS-3): the edge lies along the grain at the blows below, as the
-    // deleted blade mode once commanded. Every number under it stays.
-    super::tools_items_tests3::roll_held(&mut w, ada);
+    wait(&mut w, ada, 2);
+    // Turn the held axe (haft onto the board's grain) through the hands
+    // (GS-3): the edge locked along the haft then lies along the grain
+    // at the blows below, as the deleted blade mode once commanded.
+    // Every number under it stays.
+    let axis = {
+        let s = &w.world.bodies[w.index(id).unwrap()].structure;
+        let e = (0..s.element_count())
+            .find_map(|e| s.member(e))
+            .expect("a member");
+        (s.position[e.1] - s.position[e.0]).normalize()
+    };
+    super::tools_items_tests3::steer_haft_along(&mut w, ada, axis);
     let elements0 = w.world.bodies[w.index(id).unwrap()]
         .structure
         .element_count();

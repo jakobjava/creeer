@@ -21,8 +21,7 @@ pub(super) struct LockedHead {
     pub profile: ContactProfile,
     pub hardness_pa: f64,
     pub material: String,
-    /// Unit edge axis (m/m) in the locked entity's frame: the head piece's
-    /// thinnest form axis under its part turn (see [`edge_axis_of`]).
+    /// Unit edge axis (m/m) in the locked entity's frame (see [`edge_axis_of`]).
     pub edge_axis_piece: DVec3,
 }
 
@@ -31,42 +30,36 @@ impl LockedHead {
     pub fn tip_radius(&self) -> f64 {
         match self.profile {
             ContactProfile::Wedge(e) => e.radius,
-            ContactProfile::Blunt { tip_radius } | ContactProfile::Toothed { tip_radius, .. } => {
-                tip_radius
-            }
+            ContactProfile::Blunt { tip_radius }
+            | ContactProfile::Toothed { tip_radius, .. } => tip_radius,
             ContactProfile::Auger { radius, .. } => radius,
         }
     }
 }
 
-/// The edge axis of a wedge head piece: its form's thinnest axis (unit vector,
-/// dimensionless), turned by the piece's part turn into the held entity's
-/// frame. A blade piece is thin across its faces: the thinnest form axis is
-/// the axis the wedge opens along, the direction the groove it ploughs runs
-/// across the workpiece face (the sizing's `edge_dir`). Whether that axis
-/// lies across or along the grain is the held pose's geometry (in the
-/// at-side carry it lies across a standing stem's grain and along a lying
-/// log's); rolling the tool a quarter turn about its haft swaps the two —
-/// the player's Roll action, with no mode flag (GS-3). Ties take the
-/// later axis (z, then y), so a rod's round section or a ball reads
-/// deterministically. No wedge edge (blunt/toothed/auger profile): the
-/// zero vector, and callers keep their across-grain fallback as before.
-pub(super) fn edge_axis_of(form: Form, profile: ContactProfile, turn: DQuat) -> DVec3 {
+/// The edge axis of a wedge head piece, in the held entity's frame (unit
+/// vector, dimensionless): the entity's haft axis. A made thing's frame is
+/// defined haft-along-+x (`items/assembly.rs`), and a blade's cutting edge
+/// runs along its haft — the edge arc's mid-tangent is haft-parallel (the
+/// catalogue axe model's bounds: haft, blade extension and thickness in
+/// the same three orders as its head block). So the piece axis locked is
+/// the one its part turn carries onto +x, folded back through that turn.
+/// For a single piece the entity frame is the piece frame and +x is its
+/// form's first axis. In the at-side carry the haft points where the body
+/// faces, across the grain of standing stems, lying logs and laid boards
+/// alike — the notch every pin was played from. Turning the held tool a
+/// quarter turn (the Turn action's yaw about up) lays the haft, and with
+/// it the edge, along the grain: a cleave. Rolling about the haft itself
+/// leaves the edge line where it was, as it should. No wedge edge
+/// (blunt/toothed/auger profile): the zero vector, and callers keep
+/// their across-grain fallback exactly as before GS-3.
+pub(super) fn edge_axis_of(_form: Form, profile: ContactProfile, turn: DQuat) -> DVec3 {
     if !matches!(profile, ContactProfile::Wedge(_)) {
         return DVec3::ZERO;
     }
-    // The form's own edges in its piece frame (m): a rod runs along x.
-    let size = match form {
-        Form::Block { size } | Form::Lump { size } => size,
-        Form::Ball { radius } => DVec3::splat(2.0 * radius),
-        Form::Rod { radius, length } => DVec3::new(length, 2.0 * radius, 2.0 * radius),
-    };
-    let (mut axis, mut thin) = (DVec3::Z, size.z);
-    if size.y < thin {
-        (axis, thin) = (DVec3::Y, size.y);
-    }
-    if size.x < thin {
-        axis = DVec3::X;
-    }
-    turn * axis
+    // The piece-frame axis the part turn carries onto the haft axis (+x),
+    // folded back into the entity frame: +x by construction, kept explicit
+    // so the locked axis names the piece axis it came from.
+    let axis_piece = turn.conjugate() * DVec3::X;
+    (turn * axis_piece).normalize_or_zero()
 }

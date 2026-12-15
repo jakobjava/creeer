@@ -75,17 +75,17 @@ fn a_clean_log_cleaves_along_grain_into_two_solid_halves() {
         );
         wait(&mut w, ada, 60);
     }
-    // From the flat base pose, roll the held axe a quarter turn about its
-    // haft (the player's Roll pose, steered through the hands and held
-    // there through every swing below): the edge then lies along the
-    // grain at every blow, as the deleted blade mode once commanded
+    // Turn the held axe (haft onto the log's grain; the player's Turn
+    // pose, steered through the hands and held there through every swing
+    // below): the edge locked along the haft then lies along the grain
+    // at every blow, as the deleted blade mode once commanded
     // (GS-3, ADR-0071 D2b). A wedge's
     // crack runs its energy reach along the grain from the blow (the
     // calibrated reach for this axe on a 1.5 m log, centred on the hit), so
     // riving is successive swings walking along the log, each station's crack
     // overlapping the last until the split runs end to end (ADR-0052).
-    super::tools_items_tests3::quarter_held(&mut w, ada, -std::f64::consts::FRAC_PI_2);
-    let rolled = super::tools_items_tests3::roll_held(&mut w, ada);
+    let grain = super::tools_items_tests3::grain_world(&w, log_id);
+    let rolled = super::tools_items_tests3::steer_haft_along(&mut w, ada, grain);
     let mut station = -0.78;
     while station <= 0.78 && w.solids.bodies.len() < 2 {
         // Each swing's impulse can roll the log metres during its raise,

@@ -136,13 +136,6 @@ pub(super) fn held_turn(w: &ServerWorld, ada: EntityId) -> DQuat {
         .orientation[0]
 }
 
-/// `turn` rolled by `angle` (rad) about the held thing's own long axis
-/// (entity +X for a made tool, its haft): the client's Roll action turns
-/// exactly so (Z key a quarter turn, Q+wheel continuously either way).
-pub(super) fn quarter_turn_of(turn: DQuat, angle: f64) -> DQuat {
-    (DQuat::from_axis_angle(turn * DVec3::X, angle) * turn).normalize()
-}
-
 /// Steer what ada holds at `turn` for `ticks`: the player's hands mean that
 /// turn each tick (offset following where the load now hangs), as a client
 /// sends its `Hold` every tick while a tool is held rolled.
@@ -172,18 +165,27 @@ pub(super) fn steer_held_turn(w: &mut ServerWorld, ada: EntityId, turn: DQuat, t
     }
 }
 
-/// Turn what ada holds by `angle` about its length and settle there
-/// (2 s of steered ticks: the grip brings a light tool to its meant turn
-/// well inside that). Returns the meant turn, for steering through a swing.
-pub(super) fn quarter_held(w: &mut ServerWorld, ada: EntityId, angle: f64) -> DQuat {
-    let turn = quarter_turn_of(held_turn(w, ada), angle);
+/// Steer what ada holds until its haft (entity +X) lies along `want`
+/// (world, unit; sign-free: the edge is a line, so the nearer end is
+/// kept), and settle there. The natural carry's facing in these
+/// stances sits diagonal to the workpiece grain, so staging by a blind
+/// quarter-yaw lands cleave-side of the sizing threshold either way —
+/// staging by the target haft direction is the rolled pose itself.
+pub(super) fn steer_haft_along(w: &mut ServerWorld, ada: EntityId, want: DVec3) -> DQuat {
+    let q = held_turn(w, ada);
+    let haft = q * DVec3::X;
+    let want = want.normalize();
+    let want = if want.dot(haft) < 0.0 { -want } else { want };
+    let turn = (DQuat::from_rotation_arc(haft, want) * q).normalize();
     steer_held_turn(w, ada, turn, 120);
     turn
 }
 
-/// Roll what ada holds a quarter turn about its length (the Roll action).
-pub(super) fn roll_held(w: &mut ServerWorld, ada: EntityId) -> DQuat {
-    quarter_held(w, ada, std::f64::consts::FRAC_PI_2)
+/// A single solid body's grain axis in the world (its body orientation
+/// composed with its local grain; the test logs are single solids).
+pub(super) fn grain_world(w: &ServerWorld, id: EntityId) -> DVec3 {
+    let orient = w.world.bodies[w.index(id).expect("the solid")].structure.orientation[0];
+    orient * w.solids.bodies[&id].grain.unwrap_or(DVec3::Z)
 }
 
 /// The point on `id`'s side facing ada, at its centre height: a square
@@ -212,22 +214,26 @@ fn has_split_face(w: &ServerWorld, id: EntityId) -> bool {
 #[test]
 fn rolling_the_held_axe_a_quarter_turn_cleaves_where_the_unrolled_blow_notches() {
     // GS-3 (audit row 11, ADR-0071 D2b): no blade mode — the blow's edge is
-    // the held axe's own edge axis in its pose at the blow. In this stance
-    // (ada facing the log's side) the at-side carry's edge lies along the
-    // log's grain, so the flat base pose below is a quarter turn back from
-    // carry (blade flat to the grain): there the edge lies across it — a
-    // wedge notch (CutWood faces, "the groove deepens"). One Roll quarter
-    // turn about the haft from there (back to the carry pose) the same
-    // edge lies along the grain: the sizing cleaves (ADR-0048), leaving
-    // Split faces and a long split run out where the notch took a V.
+    // the held axe's own edge axis in its pose at the blow. The edge runs
+    // along the haft. Haft across the log's grain: the blow notches —
+    // CutWood only, "the groove deepens". Haft turned a quarter about up
+    // onto the grain (the Turn action; measured: the natural carry sits
+    // diagonal here, so staging names the target haft direction): the
+    // same edge cleaves (ADR-0048) — Split faces, a long split run out
+    // where the notch took a V.
     let run = |rolled: bool| -> (f64, Vec<String>, bool) {
         let (mut w, ada, id, _at, _way) = log_and_ada();
         steel_axe(&mut w, ada);
         wait(&mut w, ada, 30);
         let at = log_side_at(&w, ada, id);
         let before = w.solids.bodies[&id].volume();
-        let base = quarter_held(&mut w, ada, -std::f64::consts::FRAC_PI_2);
-        let turn = if rolled { roll_held(&mut w, ada) } else { base };
+        let grain = grain_world(&w, id);
+        let up = w.world.bodies[w.index(ada).unwrap()].structure.position[0].normalize();
+        let turn = if rolled {
+            steer_haft_along(&mut w, ada, grain)
+        } else {
+            steer_haft_along(&mut w, ada, grain.cross(up))
+        };
         let swing = held_swing(&w, ada);
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
@@ -285,20 +291,21 @@ fn rolling_the_held_axe_a_quarter_turn_cleaves_where_the_unrolled_blow_notches()
 fn a_mid_swing_swap_still_changes_no_head() {
     // GS-3 with the W3-4 locking proofs: identity (entity, profile,
     // hardness, material) locks at swing start; only the edge follows the
-    // locked tool's pose at the blow. A rolled strike (from the flat base
-    // pose above, one Roll quarter turn) whose axe is swapped for a stone
-    // during the raise still lands as the rolled axe's cleave — Split
-    // faces and kerf volume in the rolled band — never as the stone's
-    // blunt tap. (The dropped axe pitches as it falls during the raise,
-    // about the sideways axis the cleave edge itself lies along here, so
-    // the alignment survives the fall; volumes agree to the band below
-    // rather than bit-exactly — measured, then pinned.)
+    // locked tool's pose at the blow. A turned strike (haft yawed along
+    // the grain, as above) whose axe is swapped for a stone during the
+    // raise still lands as the turned axe's cleave — Split faces and
+    // kerf volume in the turned band — never as the stone's blunt tap.
+    // (The dropped axe pitches as it falls during the raise, about the
+    // horizontal axis across its haft: the edge, along the haft, tilts
+    // toward vertical but stays inside the cleave alignment for the
+    // raise's span; volumes agree to the band below rather than
+    // bit-exactly — measured, then pinned.)
     let run = |swap: bool| -> (f64, bool) {
         let (mut w, ada, id, _at, _way) = log_and_ada();
         steel_axe(&mut w, ada);
         wait(&mut w, ada, 30);
-        quarter_held(&mut w, ada, -std::f64::consts::FRAC_PI_2);
-        roll_held(&mut w, ada);
+        let grain = grain_world(&w, id);
+        steer_haft_along(&mut w, ada, grain);
         let at = log_side_at(&w, ada, id);
         let before = w.solids.bodies[&id].volume();
         let swing = held_swing(&w, ada);
