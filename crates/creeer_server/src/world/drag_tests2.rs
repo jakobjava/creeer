@@ -6,7 +6,6 @@ use super::drag_tests::{
     depth_at, hold, ledger, recipe_item, slab_world_t, stream_release, stream_tick, top_path,
     world_at,
 };
-use super::trees_tests::wait;
 use super::*;
 use creeer_math::glam::DVec3;
 
