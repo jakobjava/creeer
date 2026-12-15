@@ -185,21 +185,28 @@ impl Fastener {
 }
 
 /// A part of `wood` where fasteners meet it, `thickness` (m) along them: EN 1995-1-1's
-/// density at 12 % moisture (a green wood's seasoned one), its strength and stiffness across
-/// the grain (EN 338: E₉₀ = E₀/30).
+/// density at 12 % moisture (a green wood's seasoned one), and its strength and stiffness
+/// across the grain as its pack law states them — its law's across-grain compressive
+/// strength (Pa) and its law's across-grain modulus (Pa). Nothing is derived from the
+/// along-grain values: a gap is refused, never filled in.
 ///
 /// # Errors
-/// If `wood` has no strength across its grain (it is no wood).
+/// If `wood` states no strength or no stiffness across its grain (it is no wood).
 pub fn side(wood: &Material, thickness: f64) -> Result<Side, String> {
-    let s = wood.structural(ROOM);
-    let across = wood
-        .across
-        .or(wood.compressive_strength.map(|c| c / 10.0))
-        .ok_or_else(|| format!("{} has no grain to fasten into", wood.id))?;
+    let no_grain = || format!("{} has no grain to fasten into", wood.id);
+    let stated = |v: f64| v.is_finite() && v > 0.0;
+    let across = match wood.law.f_c_perp {
+        v if stated(v) => v,
+        _ => return Err(no_grain()),
+    };
+    let across_stiffness = match wood.law.e_perp {
+        Some(e) if stated(e) => e,
+        _ => return Err(no_grain()),
+    };
     Ok(Side {
         density: wood.seasoned.unwrap_or(wood.density),
         across,
-        across_stiffness: s.youngs_modulus / 30.0,
+        across_stiffness,
         thickness,
         damping: wood.damping,
     })
@@ -261,4 +268,109 @@ pub fn problems(fasteners: &[Fastener], materials: &MaterialTable) -> Vec<String
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use creeer_materials::Kind;
+
+    /// An invented wood (LAWS 2's made-up-material test): the shipped green spruce
+    /// row with its id and (per test) its across-grain fields restated. Its
+    /// along-grain facts stay the shipped spruce's.
+    fn invented() -> Material {
+        let table = MaterialTable::from_data(&Data::base()).expect("the shipped materials load");
+        let mut wood = table
+            .get("spruce_green")
+            .expect("shipped green spruce")
+            .clone();
+        wood.id = "invented_testwood".to_string();
+        wood
+    }
+
+    /// No usable stated strength across the grain (Pa): the law's across-grain
+    /// compressive strength is 0 (invalid), though a compressive strength along
+    /// the grain is stated. Refused by name, not quietly given a tenth of the
+    /// along-grain one.
+    #[test]
+    fn side_refuses_a_wood_with_no_across_grain_data() {
+        let mut wood = invented();
+        wood.law.f_c_perp = 0.0;
+        assert!(
+            wood.compressive_strength.is_some(),
+            "along-grain strength stated"
+        );
+        let err = side(&wood, 0.05).expect_err("no stated across-grain strength: refused");
+        assert!(err.contains("invented_testwood"), "{err}");
+        assert!(err.contains("has no grain to fasten into"), "{err}");
+    }
+
+    /// The law's stated across-grain strength (Pa) and modulus (Pa) come back
+    /// exactly as stated when the row field is absent: 2.5 MPa stated, not
+    /// compressive/10 (2.1 MPa from the stated 21 MPa along the grain), and
+    /// the stated modulus, not E/30.
+    #[test]
+    fn side_uses_the_laws_stated_across_values_exactly() {
+        let mut wood = invented();
+        wood.compressive_strength = Some(21_000_000.0);
+        wood.law.f_c_perp = 2_500_000.0;
+        wood.law.e_perp = Some(123_456_789.0);
+        let s = side(&wood, 0.05).expect("stated across-grain data");
+        assert_eq!(s.across, 2_500_000.0, "Pa");
+        assert_eq!(s.across_stiffness, 123_456_789.0, "Pa");
+    }
+
+    /// Stated across-grain strength but no across-grain modulus: refused by name,
+    /// not quietly given a thirtieth of the along-grain modulus.
+    #[test]
+    fn side_refuses_a_wood_with_no_across_grain_modulus() {
+        let mut wood = invented();
+        wood.law.f_c_perp = 1_800_000.0;
+        wood.law.e_perp = None;
+        let err = side(&wood, 0.05).expect_err("no stated across-grain modulus: refused");
+        assert!(err.contains("invented_testwood"), "{err}");
+    }
+
+    /// A stated across-grain strength that is no strength (0, negative, NaN or
+    /// infinite, Pa) is refused by name: a bad law value refuses outright
+    /// (the row `across` field this once read was deleted by T06/ADR-0101;
+    /// the law is now the only source).
+    #[test]
+    fn side_refuses_a_nonfinite_or_nonpositive_across_source() {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut wood = invented();
+            wood.law.f_c_perp = bad;
+            let err = side(&wood, 0.05).expect_err("bad law f_c_perp: refused");
+            assert!(err.contains("invented_testwood"), "{err} ({bad})");
+        }
+    }
+
+    /// A stated across-grain modulus that is no modulus (0, negative, NaN or
+    /// infinite, Pa) is refused by name.
+    #[test]
+    fn side_refuses_a_nonfinite_or_nonpositive_e_perp() {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut wood = invented();
+            wood.law.e_perp = Some(bad);
+            let err = side(&wood, 0.05).expect_err("bad e_perp: refused");
+            assert!(err.contains("invented_testwood"), "{err} ({bad})");
+        }
+    }
+
+    /// Every shipped wood (each `Kind::Wood` row of the base pack) is accepted:
+    /// every row's law states its across-grain strength and modulus.
+    #[test]
+    fn shipped_woods_all_carry_across_grain_data() {
+        let table = MaterialTable::from_data(&Data::base()).expect("the shipped materials load");
+        let refused: Vec<String> = table
+            .all()
+            .iter()
+            .filter(|m| m.kind == Kind::Wood)
+            .filter_map(|m| side(m, 0.05).err().map(|e| format!("{}: {e}", m.id)))
+            .collect();
+        assert!(
+            refused.is_empty(),
+            "shipped woods side() refuses: {refused:?}"
+        );
+    }
 }

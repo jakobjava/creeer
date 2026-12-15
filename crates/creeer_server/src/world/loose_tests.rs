@@ -4,6 +4,7 @@
 
 use super::tests::world;
 use super::*;
+use creeer_sim::items::{Form, Item, Piece};
 use creeer_sim::scatter::{Loose, Lying};
 
 /// A world with ada standing at the spawn.
@@ -61,6 +62,12 @@ fn walk_to(w: &mut ServerWorld, ada: EntityId, to: DVec3) {
 
 fn small_stone(l: &Loose) -> bool {
     matches!(l.what, Lying::Stone { size, .. } if size.x < 0.05)
+}
+
+/// A 4 cm chert ball (2 cm radius, 2580 kg/m^3): a small item a pocket holds.
+fn lump() -> Item {
+    let p = Piece::solid("chert", 2580.0, Form::Ball { radius: 0.02 });
+    Item::Piece(p, Vec::new())
 }
 
 #[test]
@@ -286,10 +293,8 @@ fn a_stone_lying_struck_with_a_stone_in_hand_breaks_where_it_lies() {
 
 #[test]
 fn knapping_stones_lying_about_costs_the_world_next_to_nothing() {
-    // (Flakes as bodies settling on the terrain took 50–190 Newton iterations a tick each, and a
-    // few of them froze the game: what breaks off was laid instead. Since W3-5 the core and
-    // flake are solid bodies through their blow's roll, then asleep — the cost below is that
-    // transient, bounded by the sleep that follows.)
+    // (Flakes as bodies took 50–190 Newton iterations a tick each and froze the game; since
+    // W3-5 the core/flake are solid bodies through their roll, then asleep — cost now bounded.)
     let (mut w, ada) = ada();
     let first = about(
         &w,
@@ -338,28 +343,16 @@ fn knapping_stones_lying_about_costs_the_world_next_to_nothing() {
             w.step();
             most = most.max(work(&w).saturating_sub(before));
         }
-        // Settled: everything but the player and the hammerstone in her
-        // hands is asleep (the core and flakes are bodies from their
-        // blow on, then at rest — the cost the laid-at-once path had,
-        // now bounded by the sleep that follows).
+        // Settled: all but ada and her hammerstone asleep (core and flakes
+        // are bodies from their blow on, then at rest — bounded by that sleep).
         let settled = |w: &ServerWorld| {
             w.world.bodies.iter().enumerate().all(|(i, b)| {
                 let id = w.ids()[i];
                 id == ada || Some(id) == w.carried(ada) || b.sleep.asleep
             })
         };
-        // Allowance measured: the first struck core is launched tumbling
-        // (impulse first, as for any free body) and rolls well over a
-        // hundred metres before its still-count reaches sleep — settled
-        // between 1800 and 2400 ticks on the reference seed; the later
-        // stones settle within a few hundred. The allowance is fourfold
-        // the 900 that the pre-merge scene (a core laid where it lay)
-        // needed, for the same sleep assertion. Since T05a the stones roll
-        // and rock out on the pack soil's own surface (20 MPa against
-        // concrete's 30 GPa) and take longer to reach the same sleep — the
-        // first stone measured 7655 ticks on this seed, the second 1143,
-        // the third already asleep. Same assertion, patience re-measured
-        // (cap kept at 20000, over double the measurement).
+        // Allowance re-measured (T05a, pack soil 20 MPa vs concrete 30 GPa): first core tumbles
+        // as a free body, rolls far before sleep (7655 ticks, second 1143; cap 20000; was 900).
         let mut ticks = 0;
         while !settled(&w) && ticks < 20000 {
             w.steer(ada, &AvatarInput::default());
@@ -369,18 +362,38 @@ fn knapping_stones_lying_about_costs_the_world_next_to_nothing() {
         eprintln!("knapping: struck stone settled after {ticks} ticks");
         assert!(settled(&w), "the struck stone and its flakes came to rest");
     }
-    // Measured 43 with the struck stone a body for its blow's second, rocking on its laid pose
-    // (as bodies, flakes took 250); 6 since it is a body only from its blow on (2026-10-28,
-    // ADR-0030 amended): a tenth above. 9 since the hands carry before the chest (the forearms
-    // raised 30°, the user's G2.10 play): the hammerstone struck from higher in the hands.
-    // 30 since W3-5: the core and flake are solid bodies through their blow's roll (the
-    // struck stone skitters awake, then sleeps — asserted settled above), where the laid
-    // core they replace cost nothing awake. A tenth above.
-    // 72 since the g3 merge (measured on the reference seed): the third
-    // struck stone severs into two solids beside its flake, so its blow
-    // tick solves three tumbling bodies at once (~24 iterations each,
-    // every other body asleep and costing 0) — the sum the bound sees. A tenth
-    // above that measurement.
+    // Measured worst tick (reference seed): 43 as a body for its blow's second (flakes 250),
+    // 6 from its blow on, 9 before the chest, 30 since W3-5, 72 since g3 merge (three
+    // tumbling bodies, ~24 each, rest asleep). Assert 80, a tenth above measurement.
     println!("{most} Newton iterations at most in a tick");
     assert!(most <= 80, "{most} Newton iterations in a tick");
+}
+
+#[test]
+fn a_laid_id_taken_before_a_save_is_not_reissued_after_it() {
+    let (mut w, ada) = ada();
+    let turn = creeer_math::glam::DQuat::IDENTITY;
+    let first = w.lay(lump(), centre(&w, ada), turn);
+    let second = w.lay(lump(), centre(&w, ada), turn);
+    assert_eq!((first, second), (1 << 63, (1 << 63) | 1));
+    w.pick(ada, second, true).unwrap();
+    let save = creeer_sim::save::Save::from_bytes(&w.to_save().to_bytes()).unwrap();
+    let mut back = ServerWorld::from_save(Arc::clone(&w.data), save, Arc::clone(&w.terrain));
+    let third = back.lay(lump(), centre(&back, ada), turn);
+    assert_eq!(third, (1 << 63) | 2);
+    assert!(!back.items.taken_set.contains(&third));
+    back.pick(ada, third, true).unwrap();
+    assert_eq!(back.taken_since(0), [second, third]);
+}
+
+#[test]
+fn a_laid_counter_ignores_taken_ids_without_the_laid_bit() {
+    let (mut w, ada) = ada();
+    let turn = creeer_math::glam::DQuat::IDENTITY;
+    w.lay(lump(), centre(&w, ada), turn);
+    w.lay(lump(), centre(&w, ada), turn);
+    let mut save = creeer_sim::save::Save::from_bytes(&w.to_save().to_bytes()).unwrap();
+    save.items.taken.push(1 << 48);
+    let mut back = ServerWorld::from_save(Arc::clone(&w.data), save, Arc::clone(&w.terrain));
+    assert_eq!(back.lay(lump(), centre(&back, ada), turn), (1 << 63) | 2);
 }
