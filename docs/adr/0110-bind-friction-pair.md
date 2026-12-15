@@ -1,4 +1,4 @@
-# ADR-00XX — The bind lashing's friction comes from the pack pair (T01, row 31)
+# ADR-0110 — The bind lashing's friction comes from the pack pair (T01, row 31)
 
 Status: accepted (Group C Wave A slice; the lead renumbers this file at merge
 and adds the README row).
