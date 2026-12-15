@@ -763,7 +763,7 @@ fixes: 4-site 0.1 s step 0.054 ms (budget 1.2 ms; pre-fix run 0.072–
     and gangue/flux stay as species constituents in the charge bulk.
     The Cu ledger is `Cu in = Cu pool + Cu in charge species + skull`
     with the skull defined operationally as the residual term (no
-    fitted sink): measured worst residual 1.1e-14 kg over the hour.
+    fitted sink): measured worst residual 1.65e-14 kg over the hour.
     Bronze is pool mixing only (elements conserved to 1e-9 through
     the S1 facade); alloy curves stay S6.
   - **Build/write-back:** species-named charges carrying a row now
@@ -782,13 +782,13 @@ fixes: 4-site 0.1 s step 0.054 ms (budget 1.2 ms; pre-fix run 0.072–
 
   | Arm | Result |
   |---|---|
-  | Yield, 200 L/min, 80 lumps, 10 mm grain, 1 h | Pool 0.7859 kg of 1.1496 kg Cu in = **68.4 %**; peak bed 1088 °C |
+  | Yield, 200 L/min, 80 lumps, 10 mm grain, 1 h | Pool 0.7860 kg of 1.1496 kg Cu in = **68.4 %**; peak bed 1085 °C |
   | Same at 5 mm grain | ~100 % reduced in the hour (fine powder completes; the plan band's losses are slag/skull, not modelled here) |
   | Knee, 60 -> 120 L/min (doubling, 1 h each) | Pool 0.1813 -> 0.6707 kg; peak bed 825 -> 982 °C (monotonic past the knee) |
-  | Cu ledger, sampled hourly | worst residual 1.1e-14 kg (bound 1e-9), skull residual by construction |
+  | Cu ledger, sampled hourly | worst residual 1.65e-14 kg (bound 1e-9), skull residual by construction |
   | Calcination (300 L/min, 900 s) | Malachite gone at 595 °C (10 mm; 528 °C at 5 mm — bed-gas CO2/H2O pressures + egress lag, vs ~300-400 °C TG in swept air); CO2/H2O books mole-exact vs consumed (9.0451 mol); Cu under 450 °C ≤ 0.5 % of Cu in (first trace 393 °C) |
   | Tin, 1 kg SnO2 + C, 200 L/min, 80 lumps, 30 min | Sn pool 0.3314 kg (42.1 %); Sn residual 6.0e-15 kg |
-  | Perf | 4 ore sites 0.468 ms per 0.1 s step (budget 1.2 ms); converts/step ≤ 2 |
+  | Perf | 4 ore sites clean-window max 0.50 ms per 0.1 s step (budget 1.2 ms, mean 0.34 ms; converts/step ≤ 2) |
 
 - **Measured and rejected**
 
@@ -824,3 +824,79 @@ fixes: 4-site 0.1 s step 0.054 ms (budget 1.2 ms; pre-fix run 0.072–
   the hearth's next-step feed — the S2 bronze ledger is unaffected
   and still closes); cumulative books reset on site rebuild (like
   the parcel history, stated in S2).
+
+### Fix round 1 (2026-12-15, REVIEW blockers B1/B2, minors M4–M9)
+
+Review verdict FIX FIRST (gate PASS; yield/ledgers/knee reproduced
+by the reviewer). Lead rulings, binding, closing this branch's
+report escalations: **R1** the shipped bands are accepted — yield
+60–75 % of ore Cu in 1 h (68.4 % measured) supersedes the brief's
+55–65 % plan band because the plan band assumed slag/skull losses
+this slice does not model (replica band 75–92 % includes those
+losses; here unreduced Cu stays in the charge species and is the
+visible lost yield), and the calcination band stands as shipped
+(gone by 620 °C at 10 mm; ≤0.5 % Cu in pool below 450 °C; onset
+thermodynamic at bed-gas CO2/H2O pressures ~450 °C, completion
+grain/ramp dependent: 595 °C at 10 mm, 528 °C at 5 mm). No pack
+constant was or may be tuned to move these numbers. **R2** grain
+10 mm confirmed as the reference charge (geometric mid of the
+research 5–20 mm band; ~100 % at 5 mm stays documented). **R3**
+the sim hearth long-burn divergence is not fixed here (outside the
+branch touch list; heat track owns it before S4 long burns; S3
+rigs stay ≤200 L/min, ≤3600 s). **R4** cuprite-row and fayalite
+deferrals accepted. **R5** the round-0 `world.rs` doc compression
+accepted retroactively (400-line gate, prose only). **R6** no
+production path forms a species-named charge bulk is an accepted
+tracked deferral (charge preparation is a later slice;
+future-improvements row added).
+
+Fixes (each test-first, red on `16157801`, commits `3636fb33` red /
+`c6944504` fix):
+
+1. **B1 — no tick-path pack parse.** `hot_sites_step` built the
+   reduction table (a 719 KB species re-parse) inside the first
+   10 Hz step and retried every step on failure. The table is now
+   attempted once at world construction (`boot.rs`, reusing the
+   startup species table via `from_data_with_species`) and the
+   outcome — success or cached failure — stored for the registry's
+   life (`hot_site_registry.rs`); the step path only reads it, and a
+   never-attempted Default registry caches a refusal without
+   parsing. Measured by counter seam (not wall-clock): good-pack
+   world builds exactly once at construction, first steps parse
+   zero times; bad-pack attempt caches `Some(None)` and 10 further
+   steps leave the build count at 1. No physics number moves.
+2. **B2 — stale covers the whole writeback.** `Entry::stale` now
+   compares the whole charge bulk bit-exact (the round-0 writeback
+   copies it whole, but stale compared only mass+temperature, so a
+   composition-only external change was silently reverted) plus the
+   bed row. A stale rebuild that cannot build its replacement now
+   drops the entry instead of letting the old site write its bulk
+   over the new matter. New `ServerWorld` tick tests (none existed
+   for ore charges): composition-only swap at equal mass/temperature
+   rebuilds onto the new species and survives writeback; an
+   unbuildable `Cu2O(cr)` replacement drops the site and survives
+   untouched.
+3. **M4 — row-owned cycle names.** Reduction rows now carry
+   `reductant`, `oxidised` and `donor` names; the step books donor
+   and gas fluxes by those names, and calcination product pressures
+   average over the row's own gas products. Remaining literals are
+   the hearth `System` lookup names passed in from the rows (the
+   shipped subset is fixed — API-forced) and the two reporting-book
+   labels. Proven by a made-up table converting a cuprite
+   (`Cu2O(cr)`) charge with an invented donor constituent (`ZzC`)
+   from row data alone (Cu pool 0.0502 kg in the hot arm).
+4. **M8 — perf at budget.** The 10×-loose assert is replaced by the
+   strata clean-window estimator at the stated 1.2 ms budget
+   (60-round windows, ≤40 reps, first window with max ≤1.2 ms
+   passes; no mean, no raised bound, no ignore). Reproduced:
+   rep 0 mean 0.34 ms, max 0.50 ms; suite run twice green.
+5. **M5 — layer count cited.** `with_layer_count(4)` keeps
+   ADR-0065 step 3b's evidenced working point, now commented as
+   such with a future-improvements row for site-configurable
+   layering. No invented config.
+6. **M7 — numbers refreshed** to the reproduced gate-run values:
+   peak bed 1085 °C, Cu residual 1.65e-14 kg, perf clean-window
+   max 0.50 ms (table above updated).
+
+No save/protocol change (31/54 stand); no sim, chem, mould/pour or
+solidification files touched; no pack constant or rig number moved.
