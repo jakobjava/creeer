@@ -52,14 +52,24 @@ pub struct SavedTrees {
 }
 
 impl SavedTrees {
-    /// Whether there is nothing to keep.
+    /// Whether there is nothing to keep. Every field must appear here
+    /// (`cuts`, `down`, `parts`, `hinged`, `trunks`, `cut_counters`,
+    /// `node_counters`, `cells`, `pending`, `edits`, `bonds`, `foliage`,
+    /// `pieces`, `hinge_pivots`, `stems`, `hinge_strengths`): `Save::to_bytes`
+    /// writes the `TREE` section iff this is false, so a field left out is
+    /// silently dropped when it is the only thing set (audit save-net m3).
+    /// A new field joins this predicate in the same commit (ADR-00XX).
     pub fn is_empty(&self) -> bool {
         self.cuts.is_empty()
             && self.down.is_empty()
             && self.parts.is_empty()
+            && self.hinged.is_empty()
             && self.trunks == 0
+            && self.cut_counters.is_empty()
+            && self.node_counters.is_empty()
             && self.cells.is_empty()
             && self.pending.is_empty()
+            && self.edits == 0
             && self.bonds.is_empty()
             && self.foliage.is_empty()
             && self.pieces.is_empty()

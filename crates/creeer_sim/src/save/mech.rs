@@ -34,9 +34,19 @@ pub struct SavedMech {
 }
 
 impl SavedMech {
-    /// Whether there is nothing to keep.
+    /// Whether there is nothing to keep. Every field must appear here
+    /// (`parts`, `belts`, `next_id`, `next_belt`, `revision`, `elem_state`):
+    /// `Save::to_bytes` writes the `MECH` section iff this is false, so a
+    /// field left out is silently dropped when it is the only thing set
+    /// (audit save-net m3). A new field joins this predicate in the same
+    /// commit (ADR-00XX).
     pub fn is_empty(&self) -> bool {
-        self.parts.is_empty() && self.belts.is_empty()
+        self.parts.is_empty()
+            && self.belts.is_empty()
+            && self.next_id == 0
+            && self.next_belt == 0
+            && self.revision == 0
+            && self.elem_state.is_empty()
     }
 }
 
