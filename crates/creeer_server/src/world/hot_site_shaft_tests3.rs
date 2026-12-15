@@ -192,6 +192,7 @@ pub(super) fn swap_rig_site(
 }
 
 #[test]
+#[allow(clippy::cast_possible_truncation)] // diagnostic print in whole degrees
 fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
     let (mut w, piece_id, solid_id, bed_id, staged_bed_volume) = staged_shaft_world();
     assert_eq!(

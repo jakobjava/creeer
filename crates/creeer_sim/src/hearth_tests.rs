@@ -236,7 +236,7 @@ fn virgin_bed_burnout_ash_ledger_closes() {
         carbon_kg += (out.oxidised_carbon_mol + out.gasified_carbon_mol) * m_c;
         volatiles_kg += out.volatile_elements_kg;
         steps += 1;
-        if steps % 600 == 0 {
+        if steps.is_multiple_of(600) {
             let solid_left: f64 = h.lumps.iter().map(|x| x.lump.mass_kg()).sum();
             let residual =
                 (mass_in - solid_left - h.ash_kg - steam_kg - carbon_kg - volatiles_kg).abs();

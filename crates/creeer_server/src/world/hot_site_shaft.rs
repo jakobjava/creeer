@@ -183,9 +183,7 @@ impl ShaftSite {
         }
         for row in table.rows() {
             match row {
-                Row::Reduction {
-                    metal, donor: _, ..
-                } => {
+                Row::Reduction { metal, .. } => {
                     if !self.bloom_metals.contains(metal) {
                         self.bloom_metals.push(metal.clone());
                     }
