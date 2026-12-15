@@ -1,6 +1,6 @@
-# ADR-00XX: A save section is empty only when every field is default
+# ADR-0107: A save section is empty only when every field is default
 
-- **Status:** Proposed (fix-audit-save-net-m3 branch; renumber at merge). Fixes m3 of
+- **Status:** Accepted (fix-audit-save-net-m3, renumbered 00XX→0107 at merge). Fixes m3 of
   `docs/audits/audit-save-net.md` §m3 at merge base `651d205d`. Save-time gating only:
   no save or protocol change (save VERSION 33 and `PROTOCOL_VERSION` 57 re-verified at
   branch start in `crates/creeer_sim/src/save.rs` and `crates/creeer_net/src/lib.rs`),
