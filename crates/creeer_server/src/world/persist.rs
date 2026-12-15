@@ -75,11 +75,8 @@ impl ServerWorld {
             .map(|(id, pockets)| (EntityId(id), pockets))
             .collect();
         this.items.taken_set = save.items.taken.iter().copied().collect();
-        // Laid ids are handed out in order and never reissued, even after the
-        // item is picked up: a picked-up laid item leaves `laid` but stays in
-        // `taken` (so clients stop drawing it), so the next id must clear
-        // both sets. Only ids carrying the laid bit count — the scatter's
-        // taken ids share `taken` but are numbered in a different range.
+        // Laid ids are handed out in order and never reissued: a picked-up laid item
+        // leaves `laid` but stays in `taken`, so the next id clears both (laid bit only).
         this.items.next_laid = (save.items.laid.iter().map(|l| &l.0))
             .chain(save.items.taken.iter())
             .filter(|id| (**id & (1 << 63)) != 0)
@@ -249,9 +246,7 @@ impl ServerWorld {
                     .map(|(id, parts)| (id.0, parts.iter().map(|p| p.saved()).collect()))
                     .collect(),
             },
-            // Live hearths' exact continuation (fire step 9): the
-            // parcel history the bulks alone cannot re-derive — live
-            // entries plus dropped-site stashes (fix round 1).
+            // Live hearths' exact continuation (step 9): parcel history bulks cannot re-derive.
             hearths: {
                 let mut all: Vec<creeer_sim::save::SavedHearth> = (self.hot.entries.iter())
                     .map(|e| {
@@ -278,10 +273,8 @@ impl ServerWorld {
         }
     }
 
-    /// After load: re-discovers each gear part's solid from persisted matter
-    /// (live AND parked) and re-links it. Guards from the matter itself:
-    /// mounted state preserved (shapes rested), single-piece, centroid
-    /// prefilter. An unfound gear draws as its saved numbers say.
+    /// After load: re-discovers each gear part's solid from persisted matter (live AND
+    /// parked) and re-links it; unfound gears draw as their saved numbers say.
     pub(super) fn relink_measured_gears(&mut self) {
         use super::solids::compound_pieces;
         use creeer_math::glam::{DQuat, DVec3};

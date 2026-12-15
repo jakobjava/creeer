@@ -1,12 +1,7 @@
 //! Client-side compound-convex solid mesh cache (`docs/adr/0046-unified-solid-interactions.md`).
-//!
-//! Rebuilds GPU meshes only when an entity's or standing tree's `SolidSpec` bytes (or the
-//! paint its species dictates) change. A solid's bark faces are drawn as the uncut trunk is —
-//! its species' palette bark token through the procedural tree-bark shader, smooth normals,
-//! the tree's own tone — and its cut faces as a log's ends (`solid_meshes.rs`), so striking a
-//! tree once changes only the notch, never the bark's colour or pattern. No cut-line is
-//! previewed (LAWS.md law 8, ADR-0053): the crosshair shows where the edge lands, and the
-//! notch the player cut is the only mark.
+//! Rebuilds GPU meshes only when a `SolidSpec` byte string (or its species paint) changes:
+//! bark faces keep the uncut trunk's look and cut faces look like log ends, so one strike
+//! changes only the notch. No cut-line is previewed (law 8, ADR-0053).
 
 use crate::planet_view::PlanetView;
 use crate::solid_meshes::{
@@ -48,9 +43,8 @@ pub struct SolidView {
     /// piece keys by its entity id; its branch pieces by their solid ids.
     pub(crate) entities: BTreeMap<(EntityId, u32), CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
-    /// The spec bytes each standing entry was built from (one clone per
-    /// rebuild, never per frame): staleness is byte equality against these,
-    /// so an unchanged solid costs a memcmp, not an FNV fold (m14(c)).
+    /// Spec bytes each standing entry was built from: staleness is byte equality
+    /// against these, so an unchanged solid costs a memcmp, not an FNV fold (m14(c)).
     standing_specs: BTreeMap<u64, Vec<u8>>,
 }
 

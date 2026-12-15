@@ -1,12 +1,9 @@
-//! Hearth gas lump (G3.2 step 3, research section 5.3/5.5): one well-mixed
-//! gas parcel per volume trading with one or more fuel lumps through stated
-//! ports and thermal links. Air flows in, oxygen is depleted by the bed,
-//! steam/volatiles/CO2 feed the gas, the parcel reacts, and exhaust plus
-//! radiation/wall losses leave as booked joules. The temperature-vs-airflow
-//! curve is meant to emerge from this balance, never from a coded curve.
-//!
-//! No registry, tick caller or play scene here (steps 4+): the caller states
-//! the lumps, the port flow and every loss link. Units: mol, J, K, s, Pa, m3.
+//! Hearth gas lump (G3.2 step 3, research 5.3/5.5): one well-mixed gas parcel per volume
+//! trading with fuel lumps through stated ports and thermal links — air in, oxygen
+//! depleted by the bed, steam/volatiles/CO2 in, exhaust and losses booked out. The
+//! temperature-vs-airflow curve emerges from this balance, never a coded curve. No
+//! registry, tick caller or play scene here (steps 4+): the caller states lumps, port
+//! flow and loss links. Units: mol, J, K, s, Pa, m3.
 
 use crate::fuel::FuelLump;
 use creeer_chem::System;
