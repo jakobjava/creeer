@@ -11,8 +11,10 @@ use std::collections::HashMap;
 // Memoized hull builds (ADR-00XX round 1, item 2): unchanged groups'
 // hulls are identical across commits, so they are reused. Pure
 // memoization of a deterministic function: hits are identical.
+// Round 2 (item 6): entries store the full point list and hits
+// compare it — the hash is a pre-filter only, never identity.
 type HullKey = (u64, u64, usize);
-type HullCache = HashMap<HullKey, (Hull, DVec3)>;
+type HullCache = HashMap<HullKey, (Vec<DVec3>, Hull, DVec3)>;
 
 thread_local! {
     static HULL_CACHE: RefCell<HullCache> = RefCell::new(HashMap::new());
@@ -41,7 +43,12 @@ fn hull_cached(verts: &[DVec3]) -> Option<(Hull, DVec3)> {
         let (a, b) = hull_sig(verts);
         (a, b, verts.len())
     };
-    let hit = HULL_CACHE.with(|c| c.borrow().get(&key).cloned());
+    let hit = HULL_CACHE.with(|c| {
+        c.borrow()
+            .get(&key)
+            .filter(|(pts, _, _)| pts.as_slice() == verts)
+            .map(|(_, h, cen)| (h.clone(), *cen))
+    });
     if let Some(h) = hit {
         return Some(h);
     }
@@ -51,7 +58,7 @@ fn hull_cached(verts: &[DVec3]) -> Option<(Hull, DVec3)> {
         if c.len() > 8192 {
             c.clear();
         }
-        c.insert(key, built.clone());
+        c.insert(key, (verts.to_vec(), built.0.clone(), built.1));
     });
     Some(built)
 }
@@ -253,4 +260,36 @@ impl Ord for PairKey {
 fn bloat_of(a: &Group, b: &Group) -> f64 {
     let s = (a.hi.max(b.hi) - a.lo.min(b.lo)).max(DVec3::ZERO);
     s.x * s.y * s.z - (a.vol + b.vol)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Round 2 (item 6): two different point sets can never alias to
+    /// one cached hull — the stored list is compared on every hit.
+    #[test]
+    fn different_point_sets_never_return_the_same_cached_hull() {
+        let cube = |half: f64| -> Vec<DVec3> {
+            (0..8)
+                .map(|c| {
+                    let s = |bit: usize| if c & bit == 0 { -half } else { half };
+                    DVec3::new(s(1), s(2), s(4))
+                })
+                .collect()
+        };
+        let small = cube(0.05);
+        let big = cube(0.5);
+        let (h_small, _) = hull_cached(&small).expect("small hull");
+        let (h_big, _) = hull_cached(&big).expect("big hull");
+        assert!(
+            (h_big.volume() - h_small.volume()).abs() > 0.1,
+            "distinct sets keep distinct hulls: {} vs {}",
+            h_small.volume(),
+            h_big.volume()
+        );
+        // And the first set still returns its own hull afterwards.
+        let (h_again, _) = hull_cached(&small).expect("small hull again");
+        assert!((h_again.volume() - h_small.volume()).abs() < 1e-12);
+    }
 }
