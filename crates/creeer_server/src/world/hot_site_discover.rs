@@ -121,7 +121,7 @@ impl ServerWorld {
         self.hot.members.contains(&id)
     }
 
-    fn pose(&self, id: EntityId) -> Option<(DVec3, DQuat)> {
+    pub(super) fn pose(&self, id: EntityId) -> Option<(DVec3, DQuat)> {
         let i = self.index(id)?;
         let s = &self.world.bodies[i].structure;
         Some((s.position[0], s.orientation[0]))

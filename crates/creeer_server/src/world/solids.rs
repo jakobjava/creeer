@@ -190,7 +190,7 @@ impl ServerWorld {
             .items
             .densities
             .as_ref()
-            .and_then(|d| d.colour(&solid.material));
+            .and_then(|d| d.colour_for_solid(solid));
         let foliage_seed = self.solids.foliage.get(&id).copied();
         let pieces = self.compound_drawn_pieces(id);
         Some((

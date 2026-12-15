@@ -75,7 +75,7 @@ impl ServerWorld {
         // real surface clearance so slender appendages cannot deflect past the
         // rigid root solid when it bottoms out on the surface.
         if let Some(root_solid) = self.solids.bodies.get(&root)
-            && let Some(root_law) = self.workpiece_law(&root_solid.material)
+            && let Some(root_law) = self.workpiece_law_solid(root_solid)
             && let Some(e_root) = root_law
                 .e_perp
                 .or(root_law.e_par)
@@ -130,7 +130,7 @@ impl ServerWorld {
                 continue;
             };
             let Some(e_par) = self
-                .workpiece_law(&solid.material)
+                .workpiece_law_solid(solid)
                 .and_then(|l| l.e_par)
                 .filter(|e| e.is_finite() && *e > 0.0)
             else {

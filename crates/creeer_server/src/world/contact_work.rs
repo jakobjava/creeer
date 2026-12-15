@@ -31,6 +31,37 @@ impl ServerWorld {
             .unwrap_or(0.0)
     }
 
+    /// Pair friction of a head on a solid: through its dominant
+    /// constituent (item 2 — a synthesised casting id names no pair).
+    pub(super) fn tool_friction_solid(&self, head: &str, solid: &SolidBody) -> f64 {
+        self.items
+            .densities
+            .as_ref()
+            .and_then(|d| d.friction_for_solid(head, solid))
+            .unwrap_or(0.0)
+    }
+
+    /// [`Self::locked_contact`] on a solid (friction through the solid).
+    pub(super) fn locked_contact_solid(
+        &self,
+        locked: &LockedHead,
+        energy: f64,
+        impulse: f64,
+        solid: &SolidBody,
+        aim: DVec3,
+        edge: DVec3,
+    ) -> Contact {
+        Contact {
+            profile: locked.profile,
+            hardness_pa: locked.hardness_pa,
+            friction: self.tool_friction_solid(&locked.material, solid),
+            aim_dir: aim,
+            edge_dir: edge,
+            energy_j: energy,
+            impulse_n_s: impulse,
+        }
+    }
+
     /// The [`Contact`] of a swing's locked head (W3-4) at `energy` (J) on
     /// `workpiece`, travelling `aim` with edge `edge`: profile and hardness
     /// locked at the swing's start, pair friction resolved here on the
@@ -70,6 +101,19 @@ impl ServerWorld {
     /// a validator error at load, not a runtime surprise).
     pub(super) fn workpiece_law(&self, material: &str) -> Option<creeer_materials::MatterLaw> {
         self.items.densities.as_ref().and_then(|d| d.law(material))
+    }
+
+    /// The workpiece law of a solid: its synthesised alloy law where it
+    /// was born from a pool (G3.2 S6), else its material row's — the one
+    /// solid-law read every strike path shares.
+    pub(super) fn workpiece_law_solid(
+        &self,
+        solid: &SolidBody,
+    ) -> Option<creeer_materials::MatterLaw> {
+        self.items
+            .densities
+            .as_ref()
+            .and_then(|d| d.law_for_solid(solid))
     }
 
     /// The one strike handler on any dynamic body, grained or grainless
@@ -179,20 +223,14 @@ impl ServerWorld {
             .normalize_or(hit.normal.any_orthonormal_vector());
         let edge_local = if turned { grain } else { perp_grain };
 
-        let Some(law) = self.workpiece_law(&solid.material) else {
+        let Some(law) = self.workpiece_law_solid(&solid) else {
             if let Some(by) = by {
                 self.note(by, format!("no material data for {}", solid.material));
             }
             return Some(0.0);
         };
-        let contact = self.locked_contact(
-            locked,
-            energy,
-            impulse,
-            &solid.material,
-            aim_local,
-            edge_local,
-        );
+        let contact =
+            self.locked_contact_solid(locked, energy, impulse, &solid, aim_local, edge_local);
         let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
             Ok(o) => o,
             Err(why) => {
@@ -272,6 +310,8 @@ impl ServerWorld {
                 // as `heat_state::enthalpy_joules` books severed matter
                 // (G3.2 step 2; a cold-born flake invented the removal).
                 flake.heat = solid.heat;
+                flake.alloy = solid.alloy.clone();
+                flake.cooling_rate_k_s = solid.cooling_rate_k_s;
                 let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
                 let fturn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(e_w, a_w, n_w))
                     .normalize();
@@ -294,8 +334,8 @@ impl ServerWorld {
                 }
             }
             chip_note = Some(note.unwrap_or_else(|| {
-                self.lay_bulk(
-                    &material_name,
+                self.lay_bulk_composition(
+                    &self.composition_of(&solid),
                     density,
                     removed_mass,
                     hit_world,
@@ -309,8 +349,8 @@ impl ServerWorld {
         } else if removed_mass > 0.0 {
             // Any removal lays its matter whole, however small: the solid
             // has lost the volume either way (LAWS 3).
-            self.lay_bulk(
-                &material_name,
+            self.lay_bulk_composition(
+                &self.composition_of(&solid),
                 density,
                 removed_mass,
                 hit_world,

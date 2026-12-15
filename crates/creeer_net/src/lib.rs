@@ -53,4 +53,7 @@ pub use renet;
 /// 57, GS-7 bond fields (save v33; renumbered at merge above g3's 56): a `Bond` trails its anchor points,
 /// carried mass and drag area, so a drawn solid's external bonds carry
 /// them; standalone spec bytes always carry every field.)
-pub const PROTOCOL_VERSION: u32 = 57;
+/// 58, G3.2 S6 alloy castings (save v34; entered as 56 on the branch,
+/// renumbered at merge above g3's 57): a `SolidSpec` trails its alloy
+/// composition and recorded cooling rate.)
+pub const PROTOCOL_VERSION: u32 = 58;

@@ -284,7 +284,8 @@ impl ServerWorld {
             .locate_body(root)
             .map_or(DVec3::ZERO, |(_, b)| b.structure.position[0]);
         if let Some(solid) = self.solids.bodies.remove(&pid) {
-            self.lay_chips(&solid.material, solid.density, solid.mass(), at);
+            let comp = self.composition_of(&solid);
+            self.lay_chips_composition(&comp, solid.density, solid.mass(), at);
         }
         if let Some(bond) = self.solids.bonds.iter().find(|b| b.branch == pid).cloned() {
             let (material, density) = self

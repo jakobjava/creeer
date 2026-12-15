@@ -4,6 +4,7 @@
 //! - F6: engineering materials with their properties against temperature
 //!   ([`engineering`], `data/materials/`); species, mixtures and reactions follow (F6.5).
 
+pub mod alloy;
 pub mod curve;
 pub mod elements;
 pub mod engineering;
@@ -25,6 +26,7 @@ pub mod table;
 #[cfg(test)]
 mod tests;
 
+pub use alloy::AlloyTable;
 pub use curve::Curve;
 pub use engineering::{Kind, Material, Melting, RateLaw, Structural};
 pub use formula::{Formula, FormulaError};

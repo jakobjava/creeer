@@ -1,5 +1,10 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 34** (G3.2 S6 alloy castings): as 33, plus each `SOLI` spec
+//! trails its alloy composition and recorded cooling rate (spec codec,
+//! protocol 58; entered as 33/protocol 56 on the branch, renumbered at
+//! merge above g3's 33/57, alloy gate `>= 34`). Older specs decode
+//! empty/zero: no pre-casting solid was ever born from a pool.
 //! **Version 33** (GS-7 bond fields): as 32, plus each `Bond` in a `SOLI`
 //! spec trails its anchor points, carried mass and drag area (spec codec,
 //! protocol 57, renumbered at merge above g3's 56). Older bonds decode anchors at their centroid, zeros else.
@@ -20,11 +25,8 @@
 //! flow 28 meanwhile, so renumbered 29 at merge: the datum reads by its
 //! tags, the pool gate stays `>= 27` and the rotor gate `>= 28`.)
 //! **Version 28** (g3-rotor-flow): as 27, plus each `MECH` `Blades` kind trails
-//! its rotor geometry (sail / float / pocket count, pocket volume and spill
-//! angle; `save/mech_rotor.rs`). Older rotors were all sails and read as such.
-//! (The branch first took 27 above g3's 26; g3's metal pool took 27 meanwhile,
-//! so this change is renumbered 28 at merge and the rotor gate is `>= 28`;
-//! the pool gate stays `>= 27`.)
+//! its rotor geometry; older rotors were all sails. (Renumbered at merge;
+//! rotor gate `>= 28`, pool gate stays `>= 27`.)
 //! **Version 27** (G3.2 metal S1, `agent/g3-metal-pool`): as 26, plus each
 //! `Bulk` in the item codec trails its solid fraction
 //! (`phase_fraction_solid`, 0 liquid to 1 solid; protocol 52). Older bulks
@@ -32,12 +34,9 @@
 //! 27 above g3's 26, protocol 52; the codec gates on the literal
 //! `>= 27`, not the current `VERSION`, so the next bump keeps reading
 //! v27 saves.)
-//! **Version 26** (G3.2 steps 0-1, `agent/g3-heat`): as 25, plus each `SOLI`
-//! spec trails its heat state (surface/core temperature K, moisture kg/kg dry,
-//! charred fraction; spec codec, protocol 51). Older specs decode cold/dry —
-//! no pre-G3.2 solid was ever hot. (The branch first took 25 above g3's 24;
-//! fix-mech took g3's 25 meanwhile, so this change is renumbered 26 at merge
-//! and the heat gate is `>= 26`; the mech gates stay `>= 25`.)
+//! **Version 26** (G3.2 steps 0-1): as 25, plus each `SOLI` spec trails its
+//! heat state (spec codec, protocol 51); older specs decode cold/dry. (First
+//! took 25 above g3's 24; renumbered 26 at merge, gate `>= 26`.)
 //! **Version 25** (fix-mech): as 24, plus each `MECH` element's drivetrain state
 //! trailing the section (twist/grip/carried/flow by element key; older `MECH`
 //! sections end at the revision), each belt's loop length in its record (older
@@ -119,8 +118,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (33: bond anchor/carried/drag fields on 32; see header).
-pub const VERSION: u32 = 33;
+/// The version this game writes (34: alloy composition/cooling on SOLI specs on 33; see header).
+pub const VERSION: u32 = 34;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -397,3 +396,5 @@ mod v29_tests;
 mod v30_tests;
 #[cfg(test)]
 mod v32_tests;
+#[cfg(test)]
+mod v34_tests;

@@ -76,6 +76,7 @@ impl ServerWorld {
             chambers: Vec::new(),
             creative: false,
             hot,
+            casts: hot_site_cast::Castings::default(),
         }
     }
 }

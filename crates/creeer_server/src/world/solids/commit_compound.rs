@@ -36,7 +36,7 @@ impl ServerWorld {
             .items
             .densities
             .as_ref()
-            .and_then(|d| d.law(&solid.material));
+            .and_then(|d| d.law_for_solid(&solid));
         let frags = solid.components_with_law(law.as_ref());
         if frags.is_empty() {
             self.drop_compound_piece(pid, root, &poses_before, snap);
@@ -122,7 +122,8 @@ impl ServerWorld {
         let Some(mut body) =
             body_for_solid_capped(&solid, pose.0, pose.1, self.items.densities.as_ref(), cap)
         else {
-            self.lay_chips(&solid.material, solid.density, solid.mass(), pose.0);
+            let comp = self.composition_of(&solid);
+            self.lay_chips_composition(&comp, solid.density, solid.mass(), pose.0);
             return None;
         };
         body.structure.velocity[0] = vel + spin.cross(pose.0 - old_pos);
@@ -224,7 +225,12 @@ impl ServerWorld {
             self.lay_foliage(&material, density, share, frag_origin);
             laid_kg += share;
             if frag.mass() <= DUST_KG {
-                self.lay_chips(&material, density, frag.mass(), frag_origin);
+                self.lay_chips_composition(
+                    &self.composition_of(&frag),
+                    density,
+                    frag.mass(),
+                    frag_origin,
+                );
                 continue;
             }
             let new_id = self.alloc_id();
@@ -234,7 +240,12 @@ impl ServerWorld {
                 piece_turn,
                 self.items.densities.as_ref(),
             ) else {
-                self.lay_chips(&material, density, frag.mass(), frag_origin);
+                self.lay_chips_composition(
+                    &self.composition_of(&frag),
+                    density,
+                    frag.mass(),
+                    frag_origin,
+                );
                 continue;
             };
             body.structure.velocity[0] = snap.3 + snap.4.cross(frag_origin - snap.2);
@@ -263,8 +274,9 @@ impl ServerWorld {
             // The stub is dust: the bond severs outright, its remaining
             // foliage laid at the stem, the stub's dust laid where it was.
             if let Some(stub) = stub_frag {
-                self.lay_chips(
-                    &material,
+                let comp = self.composition_of(&stub);
+                self.lay_chips_composition(
+                    &comp,
                     density,
                     stub.mass(),
                     piece_origin + piece_turn * stub_shift,

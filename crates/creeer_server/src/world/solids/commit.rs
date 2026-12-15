@@ -84,7 +84,7 @@ impl ServerWorld {
             .items
             .densities
             .as_ref()
-            .and_then(|d| d.law(&solid.material));
+            .and_then(|d| d.law_for_solid(&solid));
         let mut parts = solid.components_with_law(law.as_ref());
         if parts.is_empty() {
             self.remove_entity(id);
@@ -175,7 +175,6 @@ impl ServerWorld {
         for mut frag in parts {
             let shift = frag.recenter();
             let frag_pos = pos + turn * shift;
-            let material = frag.material.clone();
             let density = frag.density;
             let frag_mass = frag.mass();
             let Some(mut body) =
@@ -183,7 +182,12 @@ impl ServerWorld {
             else {
                 // Too light for a body: lay its dust-scale mass where it was
                 // rather than letting it vanish (LAWS 3).
-                self.lay_chips(&material, density, frag_mass, frag_pos);
+                self.lay_chips_composition(
+                    &self.composition_of(&frag),
+                    density,
+                    frag_mass,
+                    frag_pos,
+                );
                 spawned.push(None);
                 continue;
             };

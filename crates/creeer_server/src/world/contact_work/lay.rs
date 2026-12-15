@@ -15,6 +15,19 @@ impl ServerWorld {
         self.lay_bulk(material, density, mass, at, 0.03, 0.35, 2700.0, 0.0);
     }
 
+    /// The loose-matter composition a solid's removed matter lays with:
+    /// its alloy composition where it was born from a pool (round-1
+    /// item 3 — chips off a casting must stay inside the material
+    /// system, not leave as the synthesised id no row resolves), else
+    /// the single material.
+    pub(in crate::world) fn composition_of(&self, solid: &SolidBody) -> Vec<(String, f64)> {
+        if solid.alloy.is_empty() {
+            vec![(solid.material.clone(), 1.0)]
+        } else {
+            solid.alloy.clone()
+        }
+    }
+
     /// Lays `mass` kg of loose `material` at `at` (offset `side_m` along
     /// the ground's tangent): wood chips or stone grit, removed mass whole.
     #[allow(clippy::too_many_arguments)]
@@ -29,12 +42,38 @@ impl ServerWorld {
         specific_heat: f64,
         side_m: f64,
     ) {
+        self.lay_bulk_composition(
+            &[(material.to_owned(), 1.0)],
+            density,
+            mass,
+            at,
+            grain,
+            pack,
+            specific_heat,
+            side_m,
+        );
+    }
+
+    /// [`Self::lay_bulk`] at an explicit composition (an alloy casting's
+    /// chips, `composition_of`).
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::world) fn lay_bulk_composition(
+        &mut self,
+        composition: &[(String, f64)],
+        density: f64,
+        mass: f64,
+        at: DVec3,
+        grain: f64,
+        pack: f64,
+        specific_heat: f64,
+        side_m: f64,
+    ) {
         if mass <= 0.0 {
             return;
         }
         let bulk = Item::Bulk(Bulk {
             mass,
-            composition: vec![(material.to_owned(), 1.0)],
+            composition: composition.to_vec(),
             temperature: 288.15,
             specific_heat,
             grain,

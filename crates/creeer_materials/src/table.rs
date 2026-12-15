@@ -34,7 +34,15 @@ impl MaterialTable {
     /// # Errors
     /// As [`creeer_data::Table::merge`], or if a material is invalid.
     pub fn from_data(data: &Data) -> Result<Self, String> {
-        let defs = (data.table("materials", "materials/*.ron"))
+        // `materials/alloy_curves.ron` (G3.2 S6) lives in this directory
+        // but is the alloy table's file, not a materials file: skip it
+        // here (AlloyTable reads it as its own table).
+        let mut table = data.table("materials", "materials/*.ron");
+        table.steps.retain(|step| match step {
+            creeer_data::merge::Step::File { path, .. } => *path != "materials/alloy_curves.ron",
+            creeer_data::merge::Step::Remove { .. } => true,
+        });
+        let defs = table
             .merge_traced(ron_list::<MaterialDef>, MaterialDef::id)
             .map_err(|e| e.to_string())?;
         let mut table = Self::default();

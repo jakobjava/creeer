@@ -1,0 +1,37 @@
+// Invented zinc for the law-2 made-up-alloy test (G3.2 S6): plausible pure-zinc
+// values (density near zinc's real 7140 kg/m^3, melting near its real 419.5 degC)
+// deliberately unlike every shipped row's exact numbers, so a cast Cu-Zn law can
+// only have come from this row and the test pack's alloy curves. Nothing in the
+// code names it.
+[
+    (
+        id: "zinc_test",
+        name: "Zinc (invented, law 2 test material)",
+        kind: Metal,
+        density: "7140 kg/m^3",
+        youngs_modulus: "95 GPa",
+        shear_modulus: "36 GPa",
+        yield_strength: "180 MPa",
+        ultimate_strength: "250 MPa",
+        elongation: 0.08,
+        hardening_start: 0.0,
+        uniform_elongation: 0.04,
+        damping: 0.001,
+        conductivity: "116 W/(m·K)",
+        specific_heat: "388 J/(kg·K)",
+        expansion: "3e-5 K^-1",
+        resistivity: "5.9e-8 Ω·m",
+        emissivity: 0.25,
+        absorptivity: 0.4,
+        melting: Some(("392 °C", "420 °C", "105 kJ/kg")),
+        law: (
+            f_t_par: "250 MPa", f_t_perp: "250 MPa", f_c_par: "250 MPa", f_c_perp: "250 MPa",
+            f_m_par: "250 MPa", f_v: "104 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "20000 J/m^2", g_cross: "20000 J/m^2", g_shear: "20000 J/m^2",
+            r_par: "20000 J/m^2", r_perp: "20000 J/m^2", tau_par: "104 MPa", tau_perp: "104 MPa",
+            hardness: "0.7 GPa", u_saw: "624 MJ/m^3", u_bore: "624 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.3,
+        ),
+        sources: "Invented for the law-2 made-up-alloy test: plausible pure-zinc values near the real metal, no shipped row's numbers",
+    ),
+]

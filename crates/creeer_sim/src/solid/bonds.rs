@@ -218,6 +218,9 @@ impl SolidBody {
                 // about the same axis); their recenter translates it with the cells.
                 frag.pith = self.pith.clone();
                 frag.heat = self.heat;
+                // Halves keep alloy law inputs (item 1), like heat/marks.
+                frag.alloy = self.alloy.clone();
+                frag.cooling_rate_k_s = self.cooling_rate_k_s;
                 // Marks inherit the same way: only those on this fragment's
                 // own wood (parent frame; the recenter translates them).
                 frag.marks = inherited;
