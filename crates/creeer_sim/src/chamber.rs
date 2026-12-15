@@ -298,7 +298,7 @@ pub struct ChamberOutput {
     /// Stored-air work increment this step (J): the exact remainder of
     /// the isothermal gauge books, `Σ (p/p_amb)·Δ(p·V)` over the booked
     /// substeps, so per step
-    /// `boundary = stored + nozzle work + leak work + intake work`
+    /// `boundary = stored + nozzle work + leak work - intake work`
     /// to the mole-book solver's tolerance (step 6's shaft ledger).
     pub stored_work_j: f64,
 }

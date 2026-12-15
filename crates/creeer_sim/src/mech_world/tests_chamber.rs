@@ -240,7 +240,7 @@ fn the_crank_layout_sweeps_the_reference_stroke() {
 }
 
 /// The waterwheel blast (research 8 step 6): the float wheel of the
-/// rotor rig, geared 3:1 to the crank, sustains the step-3 forge band.
+/// rotor rig, geared 13:12 to the crank, sustains the step-3 forge band.
 /// Mean flow is the chamber records' nozzle book; the hearth is stepped
 /// at its own 0.1 s on the window-mean flow, exactly the step-5 join.
 #[test]
