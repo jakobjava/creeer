@@ -326,6 +326,14 @@ pub fn rotor(
         return shaft;
     }
     let d = m.inertia * rule.a0 / rule.h + m.friction;
+    assert!(
+        d.is_finite() && d > 0.0,
+        "a machine rotor needs inertia or friction > 0 to step on its own rotor \
+         (inertia {} kg·m², friction {} N·m·s/rad); on a drivetrain its speed comes \
+         from the shaft",
+        m.inertia,
+        m.friction
+    );
     (
         (-m.inertia * rule.history(st.level, st.extra[0]) - st.load) / d,
         1.0 / d,

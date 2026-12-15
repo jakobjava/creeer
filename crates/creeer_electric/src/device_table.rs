@@ -141,11 +141,14 @@ impl BatteryDef {
             || self.r0 < 0.0
             || self.r1 < 0.0
             || self.c1 < 0.0
-            || self.rate < 0.0
+            || self.rate <= 0.0
             || self.cutoff <= 0.0
         {
+            // k = 0 divides by the well rate in the stepper (μ/λ): a catalogue row must
+            // state a diffusion rate (audit M3). A hand-built `Battery` with k = 0 still
+            // steps finite via the no-diffusion limit in `finish::wells`.
             return Err(format!(
-                "devices: battery {:?} needs capacity > 0, R/C/k >= 0, cutoff > 0",
+                "devices: battery {:?} needs capacity > 0, k > 0, R/C >= 0, cutoff > 0",
                 self.name
             ));
         }
@@ -191,12 +194,14 @@ impl SolarDef {
             || self.short_circuit <= 0.0
             || self.open_circuit <= 0.0
             || self.ideality <= 0.0
-            || self.series < 0.0
+            || self.series <= 0.0
             || self.parallel <= 0.0
             || self.area <= 0.0
         {
+            // R_s = 0 divides by the series resistance in the stamp (audit M3) — unlike
+            // a diode, a solar module here has no series-less path.
             return Err(format!(
-                "devices: solar module {:?} needs cells, I_sc, V_oc, a, R_p, area > 0, R_s >= 0",
+                "devices: solar module {:?} needs cells, I_sc, V_oc, a, R_p, area > 0, R_s > 0",
                 self.name
             ));
         }
@@ -232,9 +237,13 @@ impl MachineDef {
             || self.inductance < 0.0
             || self.inertia < 0.0
             || self.friction < 0.0
+            || self.inertia + self.friction <= 0.0
         {
+            // J = b = 0 divides by the rotor denominator J·a₀/h + b on its own rotor
+            // (audit M3); either alone carries it. (A hand-built machine with both
+            // zero is lawful only on a drivetrain shaft, which is not a catalogue row.)
             return Err(format!(
-                "devices: machine {:?} needs k > 0, R_a/L_a/inertia/friction >= 0",
+                "devices: machine {:?} needs k > 0, R_a/L_a >= 0, and inertia or friction > 0",
                 self.name
             ));
         }

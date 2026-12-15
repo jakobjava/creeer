@@ -78,7 +78,14 @@ impl Circuit {
     }
 
     /// Advances the circuit by `dt` seconds.
+    ///
+    /// # Panics
+    /// If `dt` is not positive and finite: every dynamic stamp divides by it.
     pub fn step(&mut self, dt: f64) -> StepReport {
+        assert!(
+            dt.is_finite() && dt > 0.0,
+            "a circuit step needs dt > 0 s (got {dt}); the integration divides by dt"
+        );
         let mut islands = self.islands.take().unwrap_or_else(|| self.build());
         let components = &self.components;
         let outcomes: Vec<_> = islands
@@ -106,6 +113,16 @@ impl Circuit {
             report.iterations = report.iterations.max(o.iterations);
             report.factorisations += o.factorisations;
             report.unconverged += usize::from(!o.converged);
+            if !o.converged {
+                // Hold state and book nothing for this island (audit M2): at a point
+                // that does not satisfy Kirchhoff's laws Tellegen fails, so finishing
+                // its components would book residual power as energy and shift their
+                // histories onto a state that never held. The island's iterate was
+                // already restored to its last converged point in `solve`; its
+                // components, the circuit voltages and the ledger all stand as they
+                // were, and other islands book normally. Discarding the report is safe.
+                continue;
+            }
             // GMIN's leakage (1 TΩ from every node to ground) is a conductance too.
             // Booked as the components are: averaged over the step during BDF2.
             let power: f64 = (0..island.nodes.len())

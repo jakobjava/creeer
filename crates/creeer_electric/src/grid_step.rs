@@ -6,6 +6,13 @@
 //! by Tellegen's theorem the branches' complex powers sum to zero at the solution, so what
 //! sources give is what lines, transformers and motors lose, loads take and shafts carry
 //! away, to the iteration's tolerance.
+//!
+//! **Non-convergence holds state and books nothing** (audit B3): if the constant-power
+//! fixed point does not settle within the iteration cap there is no solution to book —
+//! an overloaded load (beyond the maximum transferable power the quadratic
+//! V² − E·V + P·R = 0 has no root) must shed, not draw its demand from a chaotic iterate.
+//! The previous bus voltages and branch powers stand, motors do not move, the ledger is
+//! untouched, and the report says `converged: false`; callers may discard the report.
 
 use crate::grid::{Branch, Grid, NEUTRAL, ROOT3};
 use creeer_math::sparse::Complex;
@@ -93,8 +100,10 @@ impl Grid {
                 break;
             }
         }
-        self.voltage[1..=n].copy_from_slice(&x[..n]);
-        self.powers(&x);
+        if report.converged {
+            self.voltage[1..=n].copy_from_slice(&x[..n]);
+            self.powers(&x);
+        }
         report
     }
 
@@ -145,8 +154,16 @@ impl Grid {
     }
 
     /// Advances the grid by `h` seconds: solves it, moves its motors, books its energy.
+    /// On non-convergence nothing is booked and no motor moves (see the module docs).
     pub fn step(&mut self, h: f64) -> GridReport {
+        assert!(
+            h.is_finite() && h > 0.0,
+            "a grid step needs h > 0 s (got {h}); its motors' steps divide by h"
+        );
         let report = self.solve();
+        if !report.converged {
+            return report;
+        }
         let (mut supplied, mut dissipated, mut exported, mut imported) = (
             Sum::default(),
             Sum::default(),
