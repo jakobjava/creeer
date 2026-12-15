@@ -195,8 +195,11 @@ fn part_axis(grain: u32, scale: vec3<f32>) -> u32 {
 }
 
 /// A tapered part's normal (in its instance's space, scaled: `n / scale`): its side leans back
-/// as its radius shrinks along Y.
+/// as its radius shrinks along Y. `n.xz * scale.xz` recovers the unit normal's across
+/// components, whose length is the across-slope the lean is proportional to: each side then
+/// leans by its own slope, 0.5 * scale.z / scale.y on ±Z as 0.5 * scale.x / scale.y on ±X.
 fn tapered(n: vec3<f32>, scale: vec3<f32>, taper: f32) -> vec3<f32> {
-    let slope = 0.5 * scale.x * (1.0 - taper) / max(scale.y, 1e-6);
-    return vec3<f32>(n.x, n.y + length(n.xz) * slope, n.z);
+    let across = length(n.xz * scale.xz);
+    let lean = across * 0.5 * (1.0 - taper) / max(scale.y, 1e-6);
+    return vec3<f32>(n.x, n.y + lean, n.z);
 }

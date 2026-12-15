@@ -242,4 +242,36 @@ impl FuelLump {
         self.heat_j += joules;
         self.retarget();
     }
+
+    /// Removes `carbon_kg` of char carbon gasified by CO₂ (Boudouard,
+    /// `C + CO₂ -> 2CO`, research 5.2.3) and books it like an oxidation
+    /// departure: the carbon leaves at the lump's row-curve sensible
+    /// enthalpy (returned, for the caller's transfer-basis correction),
+    /// plus `reaction_heat_j` (signed, into the lump; negative for the
+    /// endothermic Boudouard heat the lump pays) so the held sensible
+    /// enthalpy changes by exactly `reaction_heat_j - departing`.
+    /// Clamped at the char present (the heat scales with the carbon
+    /// actually removed). The char-conversion book counts gasified
+    /// carbon as converted, exactly as oxidation does.
+    /// # Panics
+    /// If `carbon_kg` is negative or non-finite.
+    pub fn gasify(&mut self, carbon_kg: f64, reaction_heat_j: f64) -> f64 {
+        assert!(
+            carbon_kg >= 0.0 && carbon_kg.is_finite() && reaction_heat_j.is_finite(),
+            "gasified carbon and its heat must be finite"
+        );
+        if carbon_kg <= 0.0 || self.char_kg <= 0.0 {
+            return 0.0;
+        }
+        let kg = carbon_kg.min(self.char_kg);
+        let h_now = self.enthalpy.at(self.temp_k);
+        let departing = kg * h_now;
+        let pyro_present = (self.pyro_produced_kg - self.pyro_oxidised_kg).max(0.0);
+        let share = (pyro_present / self.char_kg).clamp(0.0, 1.0);
+        self.pyro_oxidised_kg += kg * share;
+        self.char_kg -= kg;
+        self.heat_j += reaction_heat_j * (kg / carbon_kg) - departing;
+        self.retarget();
+        departing
+    }
 }

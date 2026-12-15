@@ -181,6 +181,62 @@ fn terrain_in_a_turned_and_moved_body_frame_looks_the_same() {
     assert!(worst <= 6, "largest channel difference {worst}");
 }
 
+/// The ground pattern is fixed to the drawn surface through the morph: a vertex lowered
+/// by its morph distance and morphed back up (chunk size 1 m, the ground ~20 m away, so
+/// the blend is full) draws the same ground as the unlowered vertex (audit m2).
+#[test]
+fn terrain_pattern_follows_morph() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let red = [200, 30, 30];
+    let ground = |shift: f32, morph: f32| {
+        let v = |x: f32, z: f32| {
+            TerrainVertex::new(
+                Vec3::new(x, -shift, z),
+                Vec3::new(0.0, 1.0, 0.0),
+                1.0,
+                red,
+                0.9,
+            )
+            .with_coarser(Vec3::Y, morph)
+        };
+        TerrainMeshData {
+            vertices: vec![
+                v(-100.0, -100.0),
+                v(100.0, -100.0),
+                v(100.0, 100.0),
+                v(-100.0, 100.0),
+            ],
+            indices: vec![0, 2, 1, 0, 3, 2],
+            surface_indices: 6,
+            caps: [(6, 6); 6],
+            chunk_size: 1.0,
+        }
+    };
+    let view = (50.0, -1.2, 0);
+    let reference = render_patch(&mut renderer, &ground(0.0, 0.0), view);
+    let morphed = render_patch(&mut renderer, &ground(2.3, 2.3), view);
+    let ground_pixel = reference.pixel(80, 70);
+    assert!(
+        ground_pixel[0] > ground_pixel[1] + 20,
+        "ground not drawn: {ground_pixel:?}"
+    );
+    let mut worst = 0u8;
+    for y in 0..90 {
+        for x in 0..160 {
+            let (a, b) = (reference.pixel(x, y), morphed.pixel(x, y));
+            for k in 0..3 {
+                worst = worst.max(a[k].abs_diff(b[k]));
+            }
+        }
+    }
+    assert!(
+        worst <= 6,
+        "pattern offset from the morphed surface: largest channel difference {worst}"
+    );
+}
+
 /// Geomorphing: far enough from the camera (5 chunk sizes), a vertex takes the coarser
 /// level's normal; with no chunk size there is no blending.
 #[test]

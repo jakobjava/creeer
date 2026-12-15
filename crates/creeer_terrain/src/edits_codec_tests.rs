@@ -162,7 +162,9 @@ fn affecting_matches_a_scan_of_the_whole_log() {
 
 /// Meshing a chunk must not cost more because of edits a continent away: the edit log
 /// grows append-only for the life of a world, and chunk builds used to scan all of it,
-/// about seven times over. Ignored (timing): run in release with --nocapture.
+/// about seven times over. The chunk is coarse (level 9, 512 m): its box spans more
+/// index cells than a young log has edits, which is where the whole-log fallback and the
+/// repeated per-build scans taxed every chunk. Ignored (timing): run in release.
 #[test]
 #[ignore = "slow: measurement: run in release with --nocapture"]
 fn mesh_chunk_cost_does_not_grow_with_far_edits() {
@@ -173,7 +175,7 @@ fn mesh_chunk_cost_does_not_grow_with_far_edits() {
         Terrain::new(Planet::load(&creeer_data::Data::base(), "planets/home.ron").expect("loads"));
     let up = DVec3::new(0.2, 0.9, -0.4).normalize();
     let surface = up * (terrain.planet().datum.radius(up) + terrain.surface_height(up));
-    let key = ChunkKey::containing(surface, 3);
+    let key = ChunkKey::containing(surface, 9);
     let (east, _) = crate::geology::deposits::tangent_frame(up);
     let warm = |t: &Terrain| {
         let _ = t.mesh_chunk(key);
@@ -215,6 +217,100 @@ fn mesh_chunk_cost_does_not_grow_with_far_edits() {
     assert!(
         far_edits < empty_edits * 4.0 + 0.05,
         "far edits tax every chunk build: {empty_edits:.4} ms vs {far_edits:.4} ms"
+    );
+    assert!(
+        far < empty * 4.0 + 2.0,
+        "far edits tax meshing: {empty:.3} ms vs {far:.3} ms"
+    );
+}
+
+/// One blow after a long history must not re-clone the whole edit log: the snapshot the
+/// density hot path reads is refreshed after every version bump, and used to deep-clone
+/// the log plus its spatial index under the write lock. Ignored (timing): run in release.
+#[test]
+#[ignore = "slow: measurement: run in release with --nocapture"]
+fn density_after_one_blow_does_not_clone_the_log() {
+    use crate::{Planet, Terrain};
+    use std::time::Instant;
+    let make = || {
+        Terrain::new(Planet::load(&creeer_data::Data::base(), "planets/home.ron").expect("loads"))
+    };
+    let blow_and_read = |t: &Terrain, p: DVec3| {
+        t.edit(Edit::Dig(Brush::Sphere {
+            center: p,
+            radius: 0.2,
+        }));
+        t.density(p)
+    };
+    let cost = |t: &Terrain, p: DVec3| {
+        let _ = t.density(p); // warm any snapshot
+        let start = Instant::now();
+        for _ in 0..50 {
+            let _ = blow_and_read(t, p);
+        }
+        start.elapsed().as_secs_f64() * 1e3 / 50.0
+    };
+    let young = make();
+    let up = DVec3::new(0.2, 0.9, -0.4).normalize();
+    let surface = up * (young.planet().datum.radius(up) + young.surface_height(up));
+    let p = surface + up;
+    let young_cost = cost(&young, p);
+    // A mature world: 50,000 edits spread over 20 km of index cells, 100 km away.
+    let mature = make();
+    let (east, north) = crate::geology::deposits::tangent_frame(up);
+    for k in 0..50_000 {
+        let a = f64::from(k % 250) * 80.0;
+        let b = f64::from(k / 250 % 200) * 80.0;
+        mature.edit(Edit::Dig(Brush::Sphere {
+            center: surface + east * (100_000.0 + a) + north * b,
+            radius: 0.2,
+        }));
+    }
+    let mature_cost = cost(&mature, p);
+    println!("blow+density: {young_cost:.4} ms young log, {mature_cost:.4} ms after 50,000 edits");
+    assert!(
+        mature_cost < young_cost * 4.0 + 0.25,
+        "a blow's snapshot refresh grows with the log: {young_cost:.4} ms vs {mature_cost:.4} ms"
+    );
+}
+
+/// An up-to-date client asks every tick which edits were replaced in their place since it
+/// last looked; with nothing replaced that must cost nothing, not a scan of the whole
+/// prefix it was already told about. Ignored (timing): run in release with --nocapture.
+#[test]
+#[ignore = "slow: measurement: run in release with --nocapture"]
+fn replaced_since_when_up_to_date_costs_nothing() {
+    use std::time::Instant;
+    let mut small = Edits::default();
+    for k in 0..10 {
+        small.push(Edit::Dig(Brush::Sphere {
+            center: DVec3::new(f64::from(k), 0.0, 0.0),
+            radius: 0.5,
+        }));
+    }
+    let mut big = Edits::default();
+    for k in 0..50_000 {
+        big.push(Edit::Dig(Brush::Sphere {
+            center: DVec3::new(f64::from(k % 250) * 80.0, f64::from(k / 250) * 80.0, 0.0),
+            radius: 0.5,
+        }));
+    }
+    let per_call = |e: &Edits| {
+        let seq = e.replacement_seq();
+        let told = e.len();
+        // Warm once, then time many up-to-date asks (the result is always empty).
+        assert!(e.replaced_since(seq, told).is_empty());
+        let start = Instant::now();
+        for _ in 0..200 {
+            let _ = e.replaced_since(seq, told);
+        }
+        start.elapsed().as_secs_f64() * 1e3 / 200.0
+    };
+    let (small_ms, big_ms) = (per_call(&small), per_call(&big));
+    println!("replaced_since up to date: {small_ms:.5} ms (10 edits), {big_ms:.5} ms (50,000)");
+    assert!(
+        big_ms < small_ms * 4.0 + 0.005,
+        "an up-to-date ask scans the log prefix: {small_ms:.5} ms vs {big_ms:.5} ms"
     );
 }
 

@@ -56,18 +56,42 @@ fn current(c: &Component, place: Place, x: &[f64], rule: Rule) -> f64 {
 
 /// The KiBaM wells after `h` seconds of current `i` (charging positive): the bound well's
 /// head over the available decays exactly as e^(−λ·h), the total charge changes by i·h.
+///
+/// Each well's level is a fraction of its own size, so it saturates at 1 (and empties at
+/// 0): charge that would overfill a well is not stored at all. Because `finish` books a
+/// battery's heat as what it absorbed less the change in what it holds, the overfill
+/// power — gassing in a real cell — is diverted explicitly to heat that step, and a
+/// saturated battery can never later deliver more than its capacity (audit B1). At
+/// λ = 0 (no diffusion between the wells) the head simply drifts with the current:
+/// head(h) = head₀ − μ·h, the limit of the exponential solution. The device catalogue
+/// refuses k = 0 rows; these limits keep a hand-built struct stepping finite too —
+/// for share < 1 via that head drift, and for share = 1 via the single-well arm below
+/// (the bound well has zero size there and contributes nothing; λ would be
+/// k·(1 + 1/0), NaN at k = 0). `extra[2]` is held at the clamped level in that arm:
+/// every reader weights it by (1 − share) = 0, so the inert well stays coherent
+/// (level, stored energy) instead of poisoning them with 0·NaN.
 fn wells(c: &mut Component, i: f64, h: f64) {
     let Kind::Battery(b) = &c.kind else { return };
     let s = &mut c.state;
     let (share, q) = (b.available, b.capacity);
+    #[allow(clippy::float_cmp)] // exactly the single-well case (zero-size bound well)
+    if share == 1.0 {
+        s.level = (s.level + i * h / q).clamp(0.0, 1.0);
+        s.extra[2] = s.level;
+        return;
+    }
     let total = share * s.level + (1.0 - share) * s.extra[2] + i * h / q;
     let lambda = b.rate * (1.0 / share + 1.0 / (1.0 - share));
     let mu = i / (q * share);
-    let head =
-        (s.extra[2] - s.level + mu / lambda) * creeer_math::det::exp(-lambda * h) - mu / lambda;
+    #[allow(clippy::float_cmp)] // exactly the no-diffusion limit
+    let head = if lambda == 0.0 {
+        s.extra[2] - s.level - mu * h
+    } else {
+        (s.extra[2] - s.level + mu / lambda) * creeer_math::det::exp(-lambda * h) - mu / lambda
+    };
     let available = total - (1.0 - share) * head;
-    s.level = available;
-    s.extra[2] = available + head;
+    s.level = available.clamp(0.0, 1.0);
+    s.extra[2] = (available + head).clamp(0.0, 1.0);
 }
 
 /// Finishes component `c`'s step at solution `x`: its new state and its energy. Returns

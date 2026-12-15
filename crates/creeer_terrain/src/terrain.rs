@@ -12,18 +12,35 @@ use crate::surface_nets::{self, Site, TerrainMesh, WorldMesh};
 use crate::tiles::{HeightCache, HeightSampler};
 use creeer_math::glam::DVec3;
 use std::cell::RefCell;
+use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock, RwLockReadGuard};
+use std::sync::{Arc, RwLock, RwLockReadGuard, Weak};
 
 /// Height tiles kept in memory (about 18 KB each).
 const HEIGHT_TILES: usize = 4096;
 
 static NEXT_TERRAIN_ID: AtomicU64 = AtomicU64::new(1);
 
+type SnapCache = Option<(u64, u64, Weak<Edits>)>;
+type WinCache = Option<(u64, u64, ChunkKey, Arc<Vec<Edit>>)>;
+
 thread_local! {
-    /// Thread-local snapshot of the last terrain's edits: makes hot-path `density` and
-    /// `density_gradient` calls lock-free across worker threads with zero cache-line contention.
-    static LOCAL_EDITS: RefCell<Option<(u64, u64, Arc<Edits>)>> = const { RefCell::new(None) };
+    /// Weak edits-snapshot cache (lock-free reads; weak so share-on-write rarely clones, M5a).
+    static LOCAL_EDITS: RefCell<SnapCache> = const { RefCell::new(None) };
+    /// Memoised raw edit window of one chunk build (M5b).
+    static EDIT_WINDOW: RefCell<WinCache> = const { RefCell::new(None) };
+}
+
+/// Read guard over the shared edits snapshot, dereferencing to `Edits`.
+#[derive(Debug)]
+pub struct EditsGuard<'a>(RwLockReadGuard<'a, Arc<Edits>>);
+
+impl Deref for EditsGuard<'_> {
+    type Target = Edits;
+
+    fn deref(&self) -> &Edits {
+        &self.0
+    }
 }
 
 /// A planet's terrain, shared by the simulation and the mesh workers.
@@ -32,9 +49,8 @@ pub struct Terrain {
     id: u64,
     planet: Arc<Planet>,
     heights: HeightCache,
-    edits: RwLock<Edits>,
+    edits: RwLock<Arc<Edits>>,
     edits_version: AtomicU64,
-    edits_snap: RwLock<(u64, Arc<Edits>)>,
 }
 
 impl Terrain {
@@ -46,9 +62,8 @@ impl Terrain {
             id: NEXT_TERRAIN_ID.fetch_add(1, Ordering::Relaxed),
             planet,
             heights,
-            edits: RwLock::new(Edits::default()),
+            edits: RwLock::new(Arc::new(Edits::default())),
             edits_version: AtomicU64::new(1),
-            edits_snap: RwLock::new((1, Arc::new(Edits::default()))),
         }
     }
 
@@ -59,9 +74,8 @@ impl Terrain {
             id: NEXT_TERRAIN_ID.fetch_add(1, Ordering::Relaxed),
             planet: Arc::clone(&self.planet),
             heights: HeightCache::new(Arc::clone(&self.planet.elevation), HEIGHT_TILES),
-            edits: RwLock::new(Edits::default()),
+            edits: RwLock::new(Arc::new(Edits::default())),
             edits_version: AtomicU64::new(1),
-            edits_snap: RwLock::new((1, Arc::new(Edits::default()))),
         }
     }
 
@@ -76,10 +90,12 @@ impl Terrain {
     }
 
     /// The edits so far.
-    pub fn edits(&self) -> RwLockReadGuard<'_, Edits> {
-        self.edits
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    pub fn edits(&self) -> EditsGuard<'_> {
+        EditsGuard(
+            self.edits
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
     }
 
     /// The edits version: bumped by every edit, replacement and wholesale replacement.
@@ -89,13 +105,14 @@ impl Terrain {
         self.edits_version.load(Ordering::Acquire)
     }
 
-    /// Applies an edit.
+    /// Applies an edit, share-on-write: mutated in place unless another thread is reading
+    /// the snapshot this instant, so a blow costs its index cells, never a log clone (M5a).
     pub fn edit(&self, edit: Edit) {
         let mut edits = self
             .edits
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        edits.push(edit);
+        Arc::make_mut(&mut edits).push(edit);
         self.edits_version.fetch_add(1, Ordering::Release);
     }
 
@@ -105,7 +122,7 @@ impl Terrain {
             .edits
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        edits.replace(k, edit);
+        Arc::make_mut(&mut edits).replace(k, edit);
         self.edits_version.fetch_add(1, Ordering::Release);
     }
 
@@ -115,54 +132,73 @@ impl Terrain {
             .edits
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *guard = edits;
+        *guard = Arc::new(edits);
         self.edits_version.fetch_add(1, Ordering::Release);
     }
 
-    /// Runs `f` with a consistent snapshot of the current edits, lock-free on the hot path.
+    /// Runs `f` with a consistent snapshot of the current edits, lock-free on the hot path:
+    /// a weak cache hit gated by version, else one read-lock and an `Arc` clone (M5a).
     fn with_edits<R>(&self, f: impl FnOnce(&Edits) -> R) -> R {
         let ver = self.edits_version.load(Ordering::Acquire);
         let hit = LOCAL_EDITS.with(|cell| {
             cell.try_borrow().ok().and_then(|slot| {
                 slot.as_ref()
                     .filter(|(id, v, _)| *id == self.id && *v == ver)
-                    .map(|(_, _, edits)| Arc::clone(edits))
+                    .and_then(|(_, _, weak)| weak.upgrade())
             })
         });
         if let Some(edits) = hit {
             return f(&edits);
         }
-        let (cur_ver, arc) = {
-            let snap = self
-                .edits_snap
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if snap.0 == ver {
-                (ver, Arc::clone(&snap.1))
-            } else {
-                drop(snap);
-                let mut snap = self
-                    .edits_snap
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let edits = self
-                    .edits
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let cur = self.edits_version.load(Ordering::Acquire);
-                if snap.0 != cur {
-                    *snap = (cur, Arc::new(edits.clone()));
-                }
-                (snap.0, Arc::clone(&snap.1))
-            }
-        };
+        let arc = Arc::clone(&self.edits().0);
         let out = f(&arc);
         LOCAL_EDITS.with(|cell| {
             if let Ok(mut slot) = cell.try_borrow_mut() {
-                *slot = Some((self.id, cur_ver, arc));
+                *slot = Some((self.id, ver, Arc::downgrade(&arc)));
             }
         });
         out
+    }
+
+    /// The raw edit window of `key` (brush bounds overlapping the box widened by eight
+    /// cells — a superset of every per-chunk ask), memoised per version on this thread:
+    /// one index query per chunk build (audit M5b).
+    pub(crate) fn edit_window(&self, key: ChunkKey) -> Arc<Vec<Edit>> {
+        let ver = self.edits_version.load(Ordering::Acquire);
+        let hit = EDIT_WINDOW.with(|cell| {
+            cell.try_borrow().ok().and_then(|slot| {
+                slot.as_ref()
+                    .filter(|(id, v, k, _)| *id == self.id && *v == ver && *k == key)
+                    .map(|(_, _, _, window)| Arc::clone(window))
+            })
+        });
+        if let Some(window) = hit {
+            return window;
+        }
+        let grow = DVec3::splat(8.0 * key.cell_size());
+        let (lo, hi) = (
+            key.origin() - grow,
+            key.origin() + DVec3::splat(key.size()) + grow,
+        );
+        let raw: Vec<Edit> = {
+            let edits = self.edits();
+            edits
+                .candidates(lo, hi, 0.0)
+                .into_iter()
+                .map(|i| edits.log()[i as usize])
+                .filter(|e| {
+                    let (blo, bhi) = e.brush().bounds();
+                    blo.cmple(hi).all() && bhi.cmpge(lo).all()
+                })
+                .collect()
+        };
+        let window = Arc::new(raw);
+        EDIT_WINDOW.with(|cell| {
+            if let Ok(mut slot) = cell.try_borrow_mut() {
+                *slot = Some((self.id, ver, key, Arc::clone(&window)));
+            }
+        });
+        window
     }
 
     /// Height (m) of the generated surface above the datum under `p`, at full resolution.
@@ -273,8 +309,7 @@ impl Terrain {
         if !samples.has_surface() {
             return None;
         }
-        let (lo, hi) = (key.origin(), key.origin() + DVec3::splat(key.size()));
-        let mut levels = Levels::new(self, lo, hi, key.cell_size());
+        let mut levels = Levels::new(self, key);
         // The rock each vertex shows: at the natural surface, or a dug wall's at its depth.
         let mut bands = self.bands(key);
         let world = surface_nets::mesh_world(&samples, &mut |point, normal, site| {

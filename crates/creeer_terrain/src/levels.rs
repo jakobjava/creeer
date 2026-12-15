@@ -34,11 +34,22 @@ pub(crate) struct LevelField<'a> {
 
 impl<'a> LevelField<'a> {
     /// The field of the level with cells of `cell` metres, for points between `lo` and `hi`.
+    /// The field of `cell` metres over `lo..hi` with exactly the edits `affecting` gives
+    /// it (tests: a point-centred field, where a chunk key would be the wrong shape).
+    #[cfg(test)]
     pub(crate) fn new(terrain: &'a Terrain, lo: DVec3, hi: DVec3, cell: f64) -> Self {
+        Self::with_edits(
+            terrain,
+            cell,
+            terrain.edits().affecting(lo - cell, hi + cell, cell),
+        )
+    }
+
+    pub(crate) fn with_edits(terrain: &'a Terrain, cell: f64, edits: Vec<Edit>) -> Self {
         Self {
             sampler: terrain.heights().sampler(cell),
             datum: terrain.planet().datum,
-            edits: terrain.edits().affecting(lo - cell, hi + cell, cell),
+            edits,
             cell,
         }
     }
@@ -159,11 +170,18 @@ pub(crate) struct Levels<'a> {
 }
 
 impl<'a> Levels<'a> {
-    /// The fields around the chunk from `lo` to `hi` with cells of `cell` metres.
-    pub(crate) fn new(terrain: &'a Terrain, lo: DVec3, hi: DVec3, cell: f64) -> Self {
+    /// The fields around `key`: its own level and the next coarser, both filtered from
+    /// the chunk's one memoised edit window (audit M5b).
+    pub(crate) fn new(terrain: &'a Terrain, key: crate::chunk::ChunkKey) -> Self {
+        let raw = terrain.edit_window(key);
+        let cell = key.cell_size();
         Self {
-            own: LevelField::new(terrain, lo, hi, cell),
-            coarse: LevelField::new(terrain, lo, hi, 2.0 * cell),
+            own: LevelField::with_edits(terrain, cell, crate::chunk::window_edits(&raw, key, cell)),
+            coarse: LevelField::with_edits(
+                terrain,
+                2.0 * cell,
+                crate::chunk::window_edits(&raw, key, 2.0 * cell),
+            ),
         }
     }
 

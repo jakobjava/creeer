@@ -53,9 +53,40 @@ pub struct Stock {
     pub high: f64,
 }
 
+/// A stock's bounds contract (audit m9): neither bound may be NaN and
+/// `low ≤ high`. An infinite bound is the unbounded side working as intended
+/// (the surroundings, a sink that never fills: [`Stock::unbounded`]); NaN is
+/// never a bound.
+pub(crate) fn check_stock_bounds(name: &str, low: f64, high: f64) {
+    assert!(!low.is_nan(), "Stock {name:?}: low must not be NaN");
+    assert!(!high.is_nan(), "Stock {name:?}: high must not be NaN");
+    assert!(
+        low <= high,
+        "Stock {name:?}: low ({low}) must not exceed high ({high})"
+    );
+}
+
+/// A stock's full contract (audit m9): the bounds above, a finite `amount`,
+/// and the amount lying within them. A non-finite amount or an amount outside
+/// its bounds is a programming error, refused named at the boundary rather
+/// than carried into the advance (where infinity hangs the matrix
+/// exponential's scaling loop and NaN poisons every book silently).
+pub(crate) fn check_stock(name: &str, amount: f64, low: f64, high: f64) {
+    check_stock_bounds(name, low, high);
+    assert!(
+        amount.is_finite(),
+        "Stock {name:?}: amount must be finite, got {amount}"
+    );
+    assert!(
+        (low..=high).contains(&amount),
+        "Stock {name:?}: amount {amount} is outside its bounds [{low}, {high}]"
+    );
+}
+
 impl Stock {
     /// A stock of `amount` between `low` and `high`.
     pub fn new(name: &str, amount: f64, low: f64, high: f64) -> Self {
+        check_stock(name, amount, low, high);
         Self {
             name: name.to_owned(),
             amount,
@@ -84,6 +115,11 @@ pub struct Flow {
 impl Flow {
     /// A constant flow.
     pub fn constant(stock: StockId, rate: f64) -> Self {
+        assert!(
+            rate.is_finite(),
+            "Flow::constant: rate for stock {} must be finite, got {rate}",
+            stock.0
+        );
         Self {
             stock,
             rate,
@@ -109,9 +145,62 @@ pub struct Process {
     pub trust: Vec<(StockId, f64, f64)>,
 }
 
+/// A process's contract (audit m9): every flow rate, slope gradient and
+/// measured-at amount finite, and every trusted box ordered with no NaN edge
+/// (an infinite edge is a one-sided box, working as intended). Refused named
+/// at the boundary: a non-finite rate reaching `advance` hangs the matrix
+/// exponential (infinity) or NaN-poisons the books (NaN).
+pub(crate) fn check_process(process: &Process) {
+    let name = &process.name;
+    for flow in &process.flows {
+        assert!(
+            flow.rate.is_finite(),
+            "Process {name:?}: flow rate for stock {} must be finite, got {}",
+            flow.stock.0,
+            flow.rate
+        );
+        for &(s, gradient, at) in &flow.slope {
+            assert!(
+                gradient.is_finite(),
+                "Process {name:?}: slope gradient for stock {} (flow into stock {}) \
+                 must be finite, got {gradient}",
+                s.0,
+                flow.stock.0
+            );
+            assert!(
+                at.is_finite(),
+                "Process {name:?}: slope measured-at amount for stock {} (flow into \
+                 stock {}) must be finite, got {at}",
+                s.0,
+                flow.stock.0
+            );
+        }
+    }
+    for &(s, low, high) in &process.trust {
+        assert!(
+            !low.is_nan() && !high.is_nan(),
+            "Process {name:?}: trust box for stock {} must not have a NaN edge, \
+             got [{low}, {high}]",
+            s.0
+        );
+        assert!(
+            low <= high,
+            "Process {name:?}: trust box for stock {} has low ({low}) above high ({high})",
+            s.0
+        );
+    }
+}
+
 impl Process {
     /// A process of constant flows, trusted everywhere.
     pub fn constant(name: &str, flows: &[(StockId, f64)]) -> Self {
+        for &(s, r) in flows {
+            assert!(
+                r.is_finite(),
+                "Process::constant({name:?}): flow rate for stock {} must be finite, got {r}",
+                s.0
+            );
+        }
         Self {
             name: name.to_owned(),
             flows: flows.iter().map(|&(s, r)| Flow::constant(s, r)).collect(),

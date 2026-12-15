@@ -106,6 +106,8 @@ pub(crate) struct GpuPalette {
     /// The per-player tokens: the jacket's colour, skin, hair (`PER_PLAYER`), if the palette
     /// has them.
     players: [Option<usize>; 3],
+    /// Retained scratch for one character's three slot tokens (`write_colours`).
+    scratch: Vec<TokenRaw>,
 }
 
 /// The per-player tokens in a character's slots, in order (G1.3e).
@@ -180,6 +182,7 @@ impl GpuPalette {
             foliage,
             base,
             players: [None; 3],
+            scratch: Vec::new(),
         }
     }
 
@@ -257,19 +260,18 @@ impl GpuPalette {
     }
 
     /// Writes a character's colours (linear: jacket, skin, hair) into its slots from `slot`.
-    pub fn write_colours(&self, queue: &wgpu::Queue, slot: u32, colours: &[[f32; 3]; 3]) {
-        let raw: Vec<TokenRaw> = (self.players.iter().zip(colours))
-            .map(|(token, colour)| {
-                let base = token.map_or_else(TokenRaw::zeroed, |t| self.base[t]);
-                TokenRaw {
-                    colour: *colour,
-                    per_player: 0.0,
-                    ..base
-                }
-            })
-            .collect();
+    pub fn write_colours(&mut self, queue: &wgpu::Queue, slot: u32, colours: &[[f32; 3]; 3]) {
+        self.scratch.clear();
+        for (token, colour) in self.players.iter().zip(colours) {
+            let base = token.map_or_else(TokenRaw::zeroed, |t| self.base[t]);
+            self.scratch.push(TokenRaw {
+                colour: *colour,
+                per_player: 0.0,
+                ..base
+            });
+        }
         let at = u64::from(slot) * std::mem::size_of::<TokenRaw>() as u64;
-        queue.write_buffer(&self.buffer, at, bytemuck::cast_slice(&raw));
+        queue.write_buffer(&self.buffer, at, bytemuck::cast_slice(&self.scratch));
     }
 }
 

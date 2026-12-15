@@ -18,8 +18,7 @@ use std::ops::Range;
 pub(crate) const SLOTS: u32 = 64;
 /// A token that takes no per-player slot (`skin.wgsl`).
 pub(super) const NO_SLOT: u32 = 255;
-/// How far a posed character may reach beyond its rest sphere about its first bone (a ragdoll
-/// lying, its limbs flung).
+/// Reach past the rest sphere about the pelvis bone, limbs flung (a share).
 const REACH: f32 = 1.25;
 
 /// A character's work (`skin.wgsl`'s `Job`).
@@ -70,7 +69,7 @@ pub(super) struct SkinPass {
     rest_buffer: Grown,
     static_buffer: Grown,
     index_buffer: Grown,
-    output: Grown,
+    pub(super) output: Grown,
     bones: Grown,
     jobs: Grown,
     slots: Grown,
@@ -79,6 +78,8 @@ pub(super) struct SkinPass {
     /// This frame's work: characters, and the most vertices one of them has.
     job_count: u32,
     widest: u32,
+    /// Retained per-frame scratch (bones, jobs, instances, cascades), cleared in `prepare`.
+    scratch: (Vec<[f32; 4]>, Vec<JobRaw>, Vec<InstanceRaw>, Vec<usize>),
     pub(super) camera_draws: Vec<SkinDraw>,
     pub(super) shadow_draws: [Vec<SkinDraw>; CASCADES],
     /// Each drawn character's palette slot and colours.
@@ -149,6 +150,7 @@ impl SkinPass {
             bind_group: None,
             job_count: 0,
             widest: 0,
+            scratch: Default::default(),
             camera_draws: Vec::new(),
             shadow_draws: std::array::from_fn(|_| Vec::new()),
             colours: Vec::new(),
@@ -202,8 +204,7 @@ impl SkinPass {
         queue.write_buffer(&self.slots.buffer, 0, bytemuck::cast_slice(&padded));
     }
 
-    /// Culls the scene's characters, chooses their levels, and writes their bones, jobs and
-    /// instances; `slot_base` is the palette's first per-character entry.
+    /// Culls the characters and writes their bones, jobs and instances (`slot_base` onward).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare(
         &mut self,
@@ -220,11 +221,11 @@ impl SkinPass {
             self.upload(device, queue);
         }
         self.camera_draws.clear();
-        for list in &mut self.shadow_draws {
-            list.clear();
-        }
+        self.shadow_draws.iter_mut().for_each(Vec::clear);
         self.colours.clear();
-        let (mut bones, mut jobs, mut instances) = (Vec::new(), Vec::new(), Vec::new());
+        self.scratch.0.clear();
+        self.scratch.1.clear();
+        self.scratch.2.clear();
         let mut out_first = 0u32;
         self.widest = 0;
         for character in characters {
@@ -242,35 +243,38 @@ impl SkinPass {
             let centre = (pelvis.transform_point(data.centre.as_dvec3()) - camera).as_vec3();
             let radius = data.radius * REACH;
             let seen = frustum.intersects_sphere(centre, radius);
-            let casts: Vec<usize> = shadows.map_or_else(Vec::new, |(cascades, basis)| {
-                (0..CASCADES)
-                    .filter(|&c| cascades[c].may_cast_into(basis, centre, radius))
-                    .collect()
-            });
-            if !seen && casts.is_empty() {
+            self.scratch.3.clear();
+            if let Some((cascades, basis)) = shadows {
+                self.scratch.3.extend(
+                    (0..CASCADES).filter(|&c| cascades[c].may_cast_into(basis, centre, radius)),
+                );
+            }
+            if !seen && self.scratch.3.is_empty() {
                 continue;
             }
             let level = data.level((centre.length() - radius).max(0.0), focal);
             let range = &data.levels[level];
             let count = range.end - range.start;
-            let instance = u32::try_from(instances.len()).expect("few characters");
+            let instance = u32::try_from(self.scratch.2.len()).expect("few characters");
             let slot = slot_base + 3 * instance.min(SLOTS - 1);
-            jobs.push(JobRaw {
+            self.scratch.1.push(JobRaw {
                 rest_first: entry.rest_first + range.start,
                 count,
                 out_first,
-                bone_first: u32::try_from(bones.len() / 2).expect("few bones"),
+                bone_first: u32::try_from(self.scratch.0.len() / 2).expect("few bones"),
                 slot_base: slot,
                 pad: [0; 3],
             });
-            bones.extend(character.bones.iter().flat_map(|bone| {
-                let dq = DualQuat::from_rigid(
-                    bone.rotation.as_quat(),
-                    (bone.position - camera).as_vec3(),
-                );
-                [dq.real.to_array(), dq.dual.to_array()]
-            }));
-            instances.push(InstanceRaw::new(
+            self.scratch
+                .0
+                .extend(character.bones.iter().flat_map(|bone| {
+                    let dq = DualQuat::from_rigid(
+                        bone.rotation.as_quat(),
+                        (bone.position - camera).as_vec3(),
+                    );
+                    [dq.real.to_array(), dq.dual.to_array()]
+                }));
+            self.scratch.2.push(InstanceRaw::new(
                 &Instance {
                     frame: Frame64::from_position(camera),
                     scale: Vec3::ONE,
@@ -287,7 +291,7 @@ impl SkinPass {
                 rest_first: entry.rest_first + range.start,
                 instance,
             };
-            for &c in &casts {
+            for &c in &self.scratch.3 {
                 self.shadow_draws[c].push(draw.clone());
             }
             if seen {
@@ -296,8 +300,8 @@ impl SkinPass {
             out_first += count;
             self.widest = self.widest.max(count);
         }
-        self.job_count = u32::try_from(jobs.len()).expect("few characters");
-        if jobs.is_empty() {
+        self.job_count = u32::try_from(self.scratch.1.len()).expect("few characters");
+        if self.scratch.1.is_empty() {
             return;
         }
         let mut grew = self
@@ -305,10 +309,12 @@ impl SkinPass {
             .reserve(device, u64::from(out_first) * SKINNED_BYTES);
         grew |= self
             .bones
-            .write(device, queue, bytemuck::cast_slice(&bones));
-        grew |= self.jobs.write(device, queue, bytemuck::cast_slice(&jobs));
+            .write(device, queue, bytemuck::cast_slice(&self.scratch.0));
+        grew |= self
+            .jobs
+            .write(device, queue, bytemuck::cast_slice(&self.scratch.1));
         self.instances
-            .write(device, queue, bytemuck::cast_slice(&instances));
+            .write(device, queue, bytemuck::cast_slice(&self.scratch.2));
         if grew {
             self.bind_group = None;
         }
@@ -383,11 +389,6 @@ impl SkinPass {
             pass.set_vertex_buffer(2, self.static_buffer.buffer.slice(statics..));
             pass.draw_indexed(draw.indices.clone(), 0, draw.instance..draw.instance + 1);
         }
-    }
-
-    /// The skinned vertices (for tests).
-    pub(super) fn output(&self) -> &wgpu::Buffer {
-        &self.output.buffer
     }
 }
 

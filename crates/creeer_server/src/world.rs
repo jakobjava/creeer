@@ -100,12 +100,12 @@ pub struct ServerWorld {
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// A creative (or test) server: its players may drop crates, frames and machines and dig
-    /// and fill anywhere within 500 m ([`REACH`]); on others, only what they reach (G1.4d).
+    /// Chamber assemblies (`world/chamber.rs`); empty until formed or rig-registered.
+    chambers: Vec<chamber::Assembly>,
+    /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
     pub creative: bool,
-    /// Its hot sites (G3.2 S2, `hot_site.rs`): crucible charges heating in
-    /// built hearths, derived from the matter and stepped at 10 Hz beside
-    /// the tick. Derived state only — a save holds the matter it reads.
+    /// Its hot sites (G3.2 S2, `hot_site.rs`): crucible charges heating in built
+    /// hearths, derived and stepped at 10 Hz; derived state — saves hold the matter.
     hot: hot_site_discover::HotSites,
 }
 
@@ -253,6 +253,11 @@ mod building_section;
 #[cfg(test)]
 mod building_tests;
 mod carry;
+mod chamber;
+#[cfg(test)]
+mod chamber_tests;
+#[cfg(test)]
+mod chamber_tests2;
 mod commands;
 mod contact_standing;
 mod contact_work;

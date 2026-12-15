@@ -544,3 +544,95 @@ Each also lands in `docs/future-improvements.md` under its area:
 - **Audit rows outside A+B remain** (notably row 35 wedge clamps, row 18
   grainless proxy beyond GS-4's handler part, Group C/D/E items). The
   known-breach table in `LAWS.md` is updated by the lead as rows land.
+
+## Addendum: GS-1 born-solid constructor verification (2026-12-15)
+
+GS-1 (task in `docs/plans/generic-solids-tasks.md`) audited the constructors
+the compound paths build on against the analytic oracles, on the tree as
+merged (W3-7 landed in `c588349a`, after this ADR was written). Outcome:
+**no constructor change** — the gaps were test coverage and stale quoted
+bands, both now pinned. No tick path changed (constructors run at birth
+only); no save/protocol change.
+
+### Step-0 audit: plan vs in-tree reality
+
+| GS-1 step | In-tree reality at audit |
+|---|---|
+| `stem_solid(from, to, material)` | Present, `trees/felled.rs:90`: ends + every skeleton ring height + 0.6 m grid, radii `surface_radius(z)` (floored 0.008 m), pith from `pith_points_at` aligned to those rings. Consumers: fall extension (`world/felling.rs`), save restore (`trees_save.rs`). |
+| `branch_solid(species, node, branch, material) -> Option<(SolidBody, base, turn, base_radius)>` | Present, `trees/felled.rs:137`: order-2 skeleton tube (record-order flat index) scaled by `instance_scale`, branch-local frame (+z base→tip chord), one uniform radius factor solving frustum volume·ρ = `branch.wood`; chord fallback when no tube. Consumer: crown birth (`world/felling.rs`). |
+| `stem_solid_rings` | Present, `trees/stem_profile.rs:44` (skeleton heights only; the 0.6 m grid lives in `stem_solid`). |
+| `pith_points_at` helper | Already exists, `trees/stem_profile.rs:88`, `pub(crate)`, used by `stem_solid` — necessary: `stem_pith_points` samples skeleton heights only and cannot align pith to the 0.6 m ring grid. Kept `pub(crate)` (all consumers are sim-internal); GS-9 full-height birth goes through `stem_solid(0, H)`, whose pith alignment the tests pin. No dead code added. |
+| One `STEM_SIDES` owner | Verified single owner: the only definition is `solid/mod.rs:57` (`pub const STEM_SIDES: u8 = 20`); every caller in sim and server imports it (`trees/felled.rs`, `save/solids.rs`, server `solids.rs`/`spawn.rs`/`building_part_solid.rs`). Literal `sides: 20` in two test fixtures (`trees/tests_skeleton.rs`) are values, not a second owner. No change. |
+| Named stem-mass test | Was missing. Added (below). |
+| Branch band pin | Was unpinned (factor quoted only in prose). Added per-species bands (below). |
+
+Pre-existing tests covered the branch solve for 2 species × 1 tree and the
+stem rings for 1 species × 1 tree. Both now sweep every shipped species ×
+9 dbh sizes across each range × both archetypes (seeds 8 = archetype 0,
+9 = archetype 1; variant = band × `seed & 1`), 72 trees.
+
+### Measured bands (2026-12-15, today's skeleton)
+
+Stem solid mass / analytic `stem_exact` mass, spans (0, H), (0.6, H),
+(0.3H, 0.7H) — measured extremes, then the widened band pinned in
+`born_stem_solid_carries_the_analytic_mass_within_its_stated_band`
+(widening 0.02 absolute, >40× the measured ring-grid discretisation
+deviation of ≤4.1e-4 relative against a 1 cm-step integral of the same
+profile; rounded outward):
+
+| Species | Measured | Pinned band |
+|---|---|---|
+| spruce | [0.991, 1.077] | [0.97, 1.10] |
+| pine | [0.972, 1.062] | [0.95, 1.08] |
+| birch | [0.968, 1.046] | [0.95, 1.07] |
+| oak | [0.984, 1.210] | [0.96, 1.23] |
+
+The ADR-0046 addendum's "0.97–1.07×" does not reproduce for full spans and
+is superseded for those spans by the table above (the `felled.rs` doc
+comment now says so). It was quoted in the extension-above-the-promoted-top
+context; on today's skeleton, spans above the flare zone (2 m..H) read
+[0.968, 1.011] for every species. The full-span excess is the drawn root
+collar, which the flareless power-taper oracle omits and the solid must
+carry (LAWS 4): worst case oak dbh 0.90 m reads 1.210 full-span, of which
+span 0..2 m reads 2.00 (`surface_radius(0)` = 0.890 m vs analytic 0.470 m;
+oak `root_flare` 1.78 over `flare_height` 1.95 m) and carries 97% of the
+excess, while 2 m..H reads 1.009. Ring radii equal `surface_radius(z)`
+exactly (floored at 0.008 m at the tip stub), centres on `centreline_at`.
+
+Branch radius-solve factor (tube/allocation = 1/factor²), measured →
+pinned in `born_branch_solids_carry_allocated_wood_and_drawn_taper`
+(widened 3% outward for dbh between grid nodes):
+
+| Species | Measured factor | Pinned band | Tube/allocation |
+|---|---|---|---|
+| spruce | [0.939, 1.813] | [0.91, 1.87] | [0.30, 1.13] |
+| pine | [0.995, 1.791] | [0.96, 1.85] | [0.31, 1.01] |
+| birch | [0.636, 0.983] | [0.62, 1.02] | [1.03, 2.47] |
+| oak | [0.703, 0.929] | [0.68, 0.96] | [1.16, 2.02] |
+
+Global today: factor [0.636, 1.813], tube/allocation [0.304, 2.472] —
+the W3-7 quote (0.63–1.72 / 0.33–2.49) holds at the birch end; spruce and
+pine archetype tubes run thinner against allocation than measured on the
+branch (factor to 1.81). Exactness over the sweep: branch mass error
+≤2.0e-14 relative (asserted <1e-9), per-ring taper ratio error ≤3.6e-16
+(asserted <1e-9, every ring now, not only tip/base), record↔tube base
+pairing ≤1.3e-14 m, solid/record/allocation ledgers ≤1.4e-15 relative
+(asserted <1e-9). No `None`, no chord fallback, no dropped (folded-back)
+nodes, and the smallest solved ring radius was 0.0021 m — the 1e-6 m clip
+in the solve never binds on the shipped pack.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Pin full-span stem ratio to the quoted 0.97–1.07× | Oak full span measures 1.210×; decomposition shows 97% of the excess is span 0..2 m (ratio 2.00, drawn flare collar), 2 m..H reads 1.009× | **Rejected** — per-species measured bands pinned instead; the oracle (`stem_exact`) is flareless by definition, the solid carries the drawn shape |
+| `stem_solid` span beyond the tree height | Rings past H repeat the clamped centreline end at the 0.008 m floor and their cells drop at build; today's callers clamp (`to.min(height)`) | **Recorded limit** (contract documented in `felled.rs`; GS-9 must call `(0, H)`) — `docs/future-improvements.md` |
+
+### Limits (GS-1)
+
+- `stem_solid(from, to)` requires `from < to ≤ height`; out-of-contract
+  spans degrade silently at build (see table). Callers clamp today.
+- Tip floor 0.008 m: the last ring(s) stand at the floor where
+  `surface_radius` falls below it; mass effect ≈0.02 kg, inside every band.
+- Bands pin the shipped pack's species (a new species fails the band
+  lookup until measured; the test names the method). Invented-material
+  trees (law-2 pack) get no band — constructors carry no species constants,
+  and their exactness asserts (mass/taper/ledger) are species-independent.

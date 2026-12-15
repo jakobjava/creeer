@@ -3,6 +3,8 @@
 //! F0 contains deterministic noise and the meshing spike; the production terrain arrives in F3.
 
 mod air;
+#[cfg(test)]
+mod audit_tests;
 pub mod bands;
 #[cfg(test)]
 mod bands_tests;
@@ -23,6 +25,7 @@ pub mod edits;
 mod edits_codec;
 #[cfg(test)]
 mod edits_codec_tests;
+mod edits_query;
 #[cfg(test)]
 mod edits_tests;
 pub mod elevation;

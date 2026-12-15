@@ -899,3 +899,487 @@ No tick work added (no caller). Registry step measured above:
 0.118 ms per 0.1 s step for 16 four-lump enclosures — two orders
 inside the 5 ms tick budget with the step-3 parcel cost structure.
 Rebuild is O(samples × cover); ports/draft fixed between rebuilds.
+
+## Addendum — Step 3b: stratified parcel (2026-12-13, agent/g3-heat-strata)
+
+Fire step 3 shipped one well-mixed parcel per volume (above);
+ADR-0056's S2 addendum measured its limit: on a born-char bed the
+exhaust CO fraction rises with temperature (∼1e-16 at 10 L/min →
+∼5e-10 at 300 L/min), never with starvation, because a well-mixed
+parcel whose only heat source is oxidation cannot be hot and
+reducing at once. This addendum stratifies the parcel along the gas
+path. It supersedes nothing in steps 0–4: the same parcel
+equilibrium, the same lump chemistry, the same booking and the
+same ledgers run per layer; the one-parcel model above is the
+1-layer case of it. No save/protocol change (layer state is derived
+runtime state, like today's `GasLump`; hearth persistence is
+step 9) and no server call-site change (the layer count defaults
+to the shipped 1).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Research `g3-fire-and-heat.md` §5.2.3, §5.3, §5.6 | Char oxidation at the surface; `C + CO₂ ⇌ 2CO` "handled by gas equilibrium (§5.3) at bed T — the solid loses carbon at the equilibrium-dictated rate when CO₂ is plentiful and hot"; parcel equilibrium `equilibrate(Fixed::Hp)`; §5.6 states the one-parcel lumping this addendum lifts for beds | **Taken.** Per layer, the shipped equilibrium and booking run unchanged; the Boudouard exchange below is §5.2.3's equilibrium-dictated gasification, discretised so its rate is residence-consistent (decision 4) |
+| Research `g3-metal-casting.md` §1.4.1–1.4.2, §4 S4 | Shaft-furnace zones (combustion at the tuyère, reduction above it, slag zone) are "emergent, not coded zones"; S4 stacks node groups sharing one gas flow | **Taken as the outcome proof.** One generic cell law along the path; zones must fall out of profile measurements, never be named in code (LAWS 7) |
+| Tanks-in-series / plug-flow reactor theory (Levenspiel, *Chemical Reaction Engineering*) | N well-mixed cells in series discretise plug flow; conversion factor `(1 + Da/N)^-N` tends to `exp(-Da)` as N grows, beating one CSTR's `1/(1+Da)` at the same total rate | **Taken as the discretisation.** The inventory split and the equal-moles cascade are that construction; the layer count is its N (decision 2) |
+| ADR-0013 / step-3 spike (above) | Parcel equilibrium beat the `Reactor` path on curve and cost; no Reactor revival | **Stands.** No kinetics solver is added; the Boudouard extent is read from an equilibrium solve (decision 4) |
+
+### Decision
+
+**1. State.** `Hearth` holds an ordered list of layer gas lumps
+(`layers`, each a `GasLump` with its own moles/temperature/volume
+share) along the gas path, plus the existing aggregate `gas`
+(sum of the layers; bit-identical to layer 0 when there is one
+layer, so every shipped caller and test sees today's parcel).
+`Hearth::new/step/step_ports`, `HearthConfig`, `HearthLump` and
+`HearthOutput` keep their signatures; `HearthOutput` gains layer
+gas temperatures and layer CO/O₂ mole fractions additively.
+
+**2. How many layers (a data/config value, never kind names).**
+The count is caller-stated config (`with_layer_count`, default 1 =
+the shipped parcel), because the hearth carries no bed geometry to
+derive it from (measured: `HearthLump` states lump, radius,
+radiation area and velocity scale only; `HearthConfig` states
+volume, ambient, pressure, inflow composition, bed cross-section
+and wall conductance). The derivation the caller is offered, and
+the one the rig uses: the film Damköhler number of the reference
+rig is Da ≈ 2–3 (from the shipped sweep itself: at 300 L/min the
+single parcel's O₂ fraction falls 0.21 → 0.072 minimum, i.e.
+`1/(1+Da) ≈ 0.34`), so `(1+Da/N)^-N` reaches 85 % of the plug-flow
+conversion at N = 4 and 92 % at N = 8 (Da = 2.6), at linear cost in
+equilibria. A future registry derives N from bed path length over
+about two lump diameters, clamped to 1–8 (a labelled resolution
+choice, like step 1's 0.08 m two-node split); the reference rig
+states N = 4 (5 lumps/layer) and the tests measure N = 2/4/8
+profiles so the top-CO plateau claim is evidenced, not asserted
+(peak temperature does not converge comparably — Measured).
+
+**3. Which layer a lump belongs to (its fraction along the path).**
+Each lump carries a stored fraction along the gas path (default:
+index bands `(i+0.5)/n`, so today's rigs need no positions);
+`set_lump_path_fraction(index, f)` states the projection a caller
+computed from geometry — `(centre − inlet)·axis / |outlet −
+inlet|²` between inlet and outlet port centroids (the brief's v1
+candidate). The projection itself stays at the caller:
+`Enclosure` already holds lump centres (and vent centres), the
+server hot site holds none, and neither `Port` nor `HearthLump`
+carries a centroid — plumbing centroids into `Hearth` would change
+`HearthLump` and break the merged callers this brief forbids
+touching. The strata store only the resulting scalar and map
+`layer = min(floor(f · N), N−1)`. A charge/workpiece exchanges
+with its layer through the per-position query
+`gas_at(fraction_along_path) -> LayerGas { index, temperature_k,
+pressure_pa, moles }` (the additive API metal S3 consumes; sites
+does not have to).
+
+**4. The step (one path, generalised — the old step is deleted,
+not kept beside it).** Operator split, stated in code, the
+step-3 order per layer: (1) ports cascade — air enters layer 0,
+an equal number of moles is displaced layer to layer at each
+layer's start-of-step composition/enthalpy, the last layer
+exhausts (the step-4 port/orifice law above sets the through-flow;
+unchanged); (2) each fuel lump steps against its own layer's
+post-port gas only (same `FuelLump` step, same Wakao film law,
+same minor-3 sequential booking, inside its layer); (3)
+Boudouard exchange (below); (4) parcel equilibrium per layer
+(`equilibrate(Fixed::Hp)`, warm-started per layer) and wall loss
+(the stated conductance split equally over the equal volume
+shares). **Round-1 contract (FIX FIRST):** the Boudouard exchange
+is opt-in to stratified configs (`with_layer_count(n)`, n > 1, by
+layer-count config only) — at N = 1 the finish runs the shipped
+parcel step and books zero gasified carbon (asserted over the
+300 L/min run). The element-residual polish was measured ungated
+first: with only the channel gated, 1-layer peaks read
+676.9 / 1135.2 / 676.9 °C against the shipped 677 / 1135 / 677 °C
+(within the 2 K band) and the step-4 enclosure sweep reproduced
+its shipped table exactly, so the polish stays on the success
+path at every N (it only ever replaces a solve with a tighter
+warm restart of the same feed). The failure-only fallback ladder
+(Tp rung) also stays at every N: it runs only when the shipped
+Hp path has already failed, so it cannot move a successful
+shipped step. Stratified profiles below are scoped to opt-in
+configs (n > 1).
+
+*Boudouard exchange.* Per layer, the CO-forming extent is read
+from a subset equilibrium `{CO, CO₂, N₂, C(gr)}` at fixed Tp
+(layer post-port temperature, pressure scaled by the subset's
+share of the layer gas so partial pressures match the layer),
+fed the layer's full char carbon as the condensed phase and the
+*through-flow sub-parcel* (the moles that traversed the layer this
+step, at layer composition). The booked extent is that extent net
+of the layer's own remaining oxygen (post-booking O₂ at sub-parcel
+scale, clamped at 0 and at the sub-parcel's CO₂): the modes share
+oxygen in the stated priority order (research §2.6) — direct char
+oxidation booked first by the lump step, and the oxygen the layer
+still holds would burn this CO back in the layer parcel. Booked
+exactly like an oxidation parcel (products at lump temperature,
+CO₂ debited at gas temperature, solid carbon leaving at its row
+sensible enthalpy — one new `FuelLump::gasify` removal, the
+lump-side half of the exchange), with the endothermic reaction
+heat `2h_CO − h_CO₂ − h_C(gr)` (chem species enthalpies,
+lump-weighted) charged to the layer *gas* parcel: solution loss in
+a static bed is paid by the sensible stream carrying the CO₂ in,
+and the lumps lose only the departing carbon's sensible enthalpy.
+Two stated limits of this form: the through-flow scaling (an
+inventory-wide equilibrium extent every 0.1 s step would gasify at
+a rate ∝ 1/dt — the physics would depend on the step size, refuted
+by the dt test; the sub-parcel extent relaxes the traversing gas
+toward equilibrium over its residence, rate finite as dt → 0), and
+deposition clamping at 0 (CO disproportionation onto solids is
+future work — below). Zero airflow displaces no sub-parcel, so
+ξ = 0 and no stratification chemistry appears. The exchange runs
+only in stratified configs (decision 4's round-1 contract): at
+N = 1 it is gated off entirely, so the shipped default parcel
+(server hot sites, the enclosure registry, the bellows rig)
+keeps its shipped numbers — measured peaks and the enclosure
+sweep below. (Round 0 ran the channel by default: 300 L/min
+peak +43 K and the enclosure leaky arms gasified at equilibrium
+rate — both rejected by the review and restored by the gate.)
+
+**5. Bands revised from first principles (brief test 1).** The
+brief's literal "inlet layer O₂ < 0.02" is unattainable at this
+rig by the tanks-in-series arithmetic above: layer 0's outlet is
+`0.21/(1+Da/N)` ≈ 0.13–0.17 for any N ≥ 2 (Da ≈ 2–3 total, five
+lumps in the first cell at N = 4) — the inlet cell cannot consume
+90 % of the oxygen on a fifth of the bed's surface. What the
+physics does promise, and what the tests assert from measurement:
+O₂ strictly decreasing along the path with the top layer below
+0.02 (cumulative `(1+Da/N)^-N` plus the gasification-coupled burn
+in mid layers), CO non-decreasing along the path and ≥ 0.10 in
+the top layer at 200–400 L/min sustained. The inlet-layer clause
+is recorded here as measured-and-rejected below, with the Da
+derivation, per the brief's own widening rule.
+
+### Measured (step 3b, this branch's bench)
+
+Reference rig (step-3 charcoal rig, 20×50 g born-char lumps lit at
+950 K), N = 4 cells, profile at the peak-bed instant (by 600 s the
+bed is spent and fresh air passes again — measured inlet O₂ back
+at the 0.21 inflow):
+
+| Flow | Peak bed | Layer O₂ fractions (inlet→top) | Layer CO fractions |
+|---|---|---|---|
+| 300 L/min | 1175 °C | 0.166 / 0.130 / 0.000 / 0.000 | 0.000 / 0.000 / 0.069 / 0.214 |
+
+Layer gas temperatures at that instant: 506 / 798 / 1640 / 1124 °C
+(combustion completing in layer 2, the raceway structure of metal
+research §1.4.1 falling out of the split). The inlet cell's 0.166
+matches the decision-5 Da estimate (0.13–0.17) — the brief's
+literal inlet-<0.02 band is rejected on that arithmetic, recorded
+in decision 5. Convergence in N is claimed for top-cell CO only
+(round-1 honesty fix): at peak bed N = 2 / 4 / 8 read top CO
+0.064 / 0.214 / 0.326 — monotone with diminishing increments
+(0.151, then 0.112), the plateau the N = 4 choice rests on;
+top-cell O₂ < 0.02 at every N. Peak bed temperature does *not*
+converge comparably (1203 / 1175 / 1389 °C; the N = 8 figure sits
+on fallback-ladder feeds) — recorded as a known limit below, not
+tuned this round. Cost: 33–55 µs/step mean at N = 4, 138 µs mean
+at N = 8 — two equilibria per layer (subset + parcel) plus the
+polish below. Perf estimator (round-2, exact): the in-test assert
+is that some window of 60 consecutive steps (fresh hearth, up to
+40 windows, stopping at the first clean one) has every step
+≤ 0.5 ms — min-of-window-maxima ≤ 0.5 ms at the same budget, never
+a mean. Standalone window maxima read 140–206 µs; under the
+parallel suite single 600-step maxima measure scheduler
+preemption (818–2415 µs minima in reviewer runs), which the
+60-step windows ride out while a genuine per-step cost fails
+every window (sabotage-proven in the branch report).
+
+Ledgers (N = 4, 600 steps at 10 Hz, every step sampled): carbon
+worst relative 1.1e-12 (300 L/min) / 1.8e-12 (0); energy 7e-13 /
+2e-13. Oxygen against its bare gas inventory (0.17 mol, born char
+carries no solid oxygen) read 6.6e-9 unpolished — 2400 equilibrium
+solves' per-solve element residuals bias-accumulating, the step-4
+record's phenomenon at 4× the solves. The finish now polishes:
+when a solve's element imbalance is measurable (>1e-12 scaled), one
+warm restart from the solution is attempted and kept only if it
+tightens the imbalance. Polished worst oxygen: 2.4e-10 (300) /
+3.4e-10 (0) against the inventory — under the brief's 1e-9 on both
+arms, bought with the restart computes above. dt check: per-layer
+peak gas temperatures dt 0.05 vs 0.1 s within 3.5 % (band 5 %).
+
+Degenerate 1-layer sweep vs the shipped table (round-1 gate):
+0 / 300 / 900 L/min read 676.9 / 1135.2 / 676.9 °C against shipped
+677 / 1135 / 677 °C — every arm inside the 2 K band, and the
+summed `gasified_carbon_mol` over the 1-layer 300 L/min run is
+exactly 0 (asserted). (Round 0, channel ungated: 1178 °C at 300
+under a self-stated 50 K tolerance — rejected by the review; the
+2 K band is the contract now.) The polish was measured first
+with only the channel gated and moves no 1-layer peak past the
+band, so it stays ungated (decision 4); the shipped sweep bands
+(step-3 test: <700 °C at zero, 1050–1350 °C peak, ≥80 K fall)
+pass unchanged.
+
+Position probe (the S3 usability proof): the same 50 g char probe
+at path fraction 0.95 vs 0.05, 300 L/min, snapshots at peak bed —
+inlet-cell O₂ 0.162, top-cell O₂ 0.000, top-cell CO 0.214. The
+inlet probe loses 0.0123 kg of char and peaks at 1538 K (its own
+oxidation heat, +588 K over its start); the top probe loses
+0.0234 kg (Boudouard, gas-paid) and peaks at 1348 K. Same carbon
+exchange, opposite heat sign — a charge seated in the upper bed
+sits in genuinely reducing gas while the bed burns beneath it.
+
+Enclosure sweep (round-1 gate restored): the default registry
+runs N = 1 hearths, so the shipped step-4 numbers are back
+exactly (oxidised-only burned book, as shipped):
+
+| Uncovered | Char yield | Brands | Burned (oxidised) | Peak bed |
+|---|---|---|---|---|
+| 0.000 | 5.223 kg (29.0 %) | 0.000 kg | 0.000 kg | 759 °C |
+| 0.099 | 4.729 kg (26.3 %) | 0.000 kg | 0.121 kg | 848 °C |
+| 0.401 | 2.724 kg (15.1 %) | 7.186 kg (39.9 %) | 0.185 kg | 724 °C |
+
+(Round 0, channel ungated by default, read char 2.703 / 0.252 kg
+on the leaky arms with burned (ox+gasif) 2.147 / 2.707 kg — the
+equilibrium-rate extent at 700–850 °C that the review rejected
+for the default path. Equilibrium-rate gasification statements
+in this addendum are scoped to stratified configs (n > 1); a
+kinetic cap for char–CO₂ gasification remains future work
+(`docs/future-improvements.md`, Heat).)
+
+### Measured and rejected (step 3b)
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Brief's inlet-layer O₂ < 0.02 band | Da ≈ 2–3 total (shipped min-O₂ 0.072 ⇒ `1/(1+Da)`); first cell outlet `0.21/(1+Da/N)` ≈ 0.13–0.17 for any N ≥ 2; measured 0.166 at N = 4 | **Rejected on the arithmetic** (decision 5); asserted instead: O₂ strictly decreasing, top < 0.02, CO top ≥ 0.10 |
+| Boudouard subset *with* O₂ fed all layer char | Excess solid carbon burns the subset's oxygen directly, so its CO survives spuriously: degenerate 300 L/min peak 1244 °C (+109 K), enclosure leaky char nearly annihilated by the same bypass | **Rejected**; subset is {CO, CO₂, N₂, C(gr)} and the layer's remaining oxygen nets the extent (decision 4) |
+| Netting the *inlet parcel's* oxygen | Degenerate exact (1178→1135 °C restored) but stratification strangled: top CO 0.0045 at peak (band 0.10), top O₂ only 0.12 final — upstream O₂ is spent by the layer's own lump booking before gasification's turn | **Rejected for stratified configs** (post-booking residual netting keeps top CO 0.214); round 1 instead gates the whole channel off at N = 1 by layer-count config, which restores the degenerate peaks without touching the stratified extent |
+| Endothermic heat charged to the lumps | At N = 8 the lump-charged variant drove lump enthalpies negative (retarget garbage, `gasify` finite-assert panic): gasification cooling ∝ equilibrium extent outruns the weak bath link | **Rejected**; heat charged to the gas parcel (decision 4), lumps lose departing sensible only |
+| Inventory-wide Boudouard extent (no through-flow scaling) | Rate ∝ 1/dt by construction — contradicts the dt-invariance requirement before any run | **Rejected on paper** (decision 4); only the traversing sub-parcel equilibrates, so the rate is residence-bound and dt-finite |
+| Unpolished equilibria for the O ledger | 6.6e-9 vs inventory over 2400 solves (300 L/min), 5.8e-8 at zero flow — per-solve residuals bias-accumulating (step-4 record) | **Rejected as shipped**; warm-restart polish in `finish` (kept only when it tightens) brings both arms ≤3.4e-10 |
+| Parcel equilibrium failure at N = 8 (no convergence in 80 iterations, thin-layer feeds) | Warm and cold Hp both refuse on the extreme feed | **Fallback ladder** (shipped warm path untouched): Tp at mix temperature, Hp warm from it, else the Tp composition with the enthalpy pinned by the temperature solve below it — the step-5 pattern |
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- Axial dispersion within a layer (recirculation, channelling)
+  and 2-D flow are not modelled: cells are well-mixed slabs, the
+  stated tanks-in-series approximation; a measured profile that
+  channelled gas would need the dispersion term.
+- Boudouard deposition (ξ < 0: CO → CO₂ + C on solids) is clamped
+  out; soot/carbon laydown in cold reducing zones waits for a
+  booking with a stated fate for the deposited carbon.
+- A charge exchanging with its layer's gas (consuming the CO it
+  sits in, heating from the layer parcel) is metal S3's step, not
+  this one's: `gas_at` is read-only here and the probe test proves
+  only that the two layers present genuinely different gases to a
+  lump placed in them.
+- Layer state is derived runtime state (no save number taken):
+  a hearth rebuilt mid-burn restarts its layers as still air,
+  exactly as today's parcel restarts (persistence is step 9).
+- The wall conductance splits equally over layers (equal volume
+  shares); a hood whose wall area travelled with the gas path
+  would state per-layer shares — future registry work.
+- Peak bed temperature is strongly resolution-sensitive at
+  N = 8 (1389 °C vs 1175 °C at N = 4 on the reference rig; the
+  N = 8 feeds reach the fallback-ladder rung): top-cell CO
+  converges with diminishing increments, peak temperature does
+  not. Recorded as a known limit (future-improvements, Heat);
+  not tuned in round 1.
+- `layers`/`lumps` are pub by shipped API: pushing/popping either
+  between steps is reconciled at step start (new lumps take
+  index-band fractions, warm starts resize) — the invariant is
+  stated on the fields (round-1 minor 2, tested).
+
+**Round-1 correction (FIX FIRST, 2026-12-13).** Review verdict
+FIX FIRST on round 0 (blocker: the Boudouard channel ran in the
+production-default 1-layer path, moving shipped peaks +43 K and
+the step-4 enclosure sweep; minors: parallel-vec panic invariant,
+this ADR's "exact by construction" wording, mean-only perf
+assert, probe top-O₂ read at run end, CO-only convergence claim).
+Dispositions: channel gated to layer count > 1 (polish measured
+ungated-safe, fallback ladder failure-only — decision 4);
+parallel vecs reconciled at step start; perf asserts the round-2
+60-step-window estimator above (min-of-window-maxima ≤ 0.5 ms);
+probe reads top O₂ at the peak-bed step; convergence
+scoped to top CO with the N = 8 peak-temperature limit above.
+The inlet-O₂ band revision (decision 5) was accepted by the
+review and is unchanged. No save/protocol change.
+
+## Addendum — Step 5: hand chamber (generic variable-volume chamber) (2026-12-13, agent/g3-heat-bellows)
+
+Research §8 step 5 / §6.1–6.4, on branch `agent/g3-heat-bellows` (base g3
+with the step-3 hearth merge, save v28 / protocol 52 — **no save or
+protocol change**: chamber state derives from part poses and forces each
+tick, and the parts are ordinary saved solids). A player-built wedge —
+two boards, a leather bag, a clay nozzle — gripped at its handles pumps
+air through a tuyere port into matter; there is no chamber kind, no
+`MechKind`, no menu (research §6.4, recorded below).
+
+### Decision and API
+
+New `crates/creeer_sim/src/chamber.rs` (+ `chamber/step.rs`, the
+hearth/step split pattern; `chamber_tests.rs`/`chamber_tests2.rs`):
+
+- `ChamberGeom::wedge(stations, board_length, grip_lever, dead_volume,
+  nozzle, inlet, seam_conductance_per_m, temperature)`: stations are the
+  board outline widths (≤5, measured from the built solid at rig/build
+  time), nozzle/inlet are step-3 `Port`s (a hollow piece's bore = port
+  area), the seam conductance is the bag skin row's per-metre value
+  times the outline seam length. `volume_from_gaps` integrates measured
+  station gaps for a pose read off two board solids.
+  `ChamberGeom::piston(area, ...)` is the same law with bore area as the
+  volume coefficient — one chamber law, two volume functions (LAWS 1).
+- **A_eff derivation** (no fitted factor): uniform chamber pressure on
+  the free board gives resultant `p·∫w ds` at the board centroid, moment
+  about the hinge `p·∫s·w ds`; a hand force at grip lever `s_g` balances
+  it at `F = p·(∫s·w ds)/s_g`, so `A_eff = (∫s·w ds)/s_g` and
+  `p = F_grip/A_eff`. Wedge volume from the same moment:
+  `V = h_tip·(∫s·w ds)/L`. Virtual work agrees exactly
+  (`F·dh_grip = p·dV`); the research's "~0.6 of board area" is this ratio
+  for a grip at 0.83·L on a pointed board.
+- `Chamber::step(dt, &ChamberDrive)`: the drive (hand target + grip
+  spring `k=mω²`, `c=2mω`, cap from ADR-0036's strength law; or any
+  measured force) and the mole book solve together for the actual drive
+  coordinate by bounded bisection — a blocked nozzle stalls the drive at
+  its cap instead of minting pressure. Flows: nozzle orifice (signed,
+  research §5.5), inlet flap (one-way inward under suction by pressure
+  sign — contact/gravity fiction, no valve code, §6.1), seam leak
+  `Q = G·p` signed. Books (finite-difference, ADR-0009): moles out/in/
+  leak and work by hand, bias, nozzle and leak close by construction.
+- `Chamber::step_at_volume(dt, volume, &MeasuredDrive)`: the server
+  coupling form — physics owns the pose, the chamber owns the air:
+  pressure solves the mole book at the measured volume (substepped by
+  relative volume change, below). The grip force enters only the work
+  books.
+- **`shaft_load_torque_nm(dv_dtheta)`** is step 6's τ_load entry point,
+  named here so the shaft slice does not redesign the interface:
+  `τ = Δp·dV/dθ` by virtual work (research §6.2/6.3), to enter the axle
+  load map beside Cam's. No `mech_world` type or `StepOutput` changed.
+- Server touchpoint (`world/chamber.rs`, one module + two calls in
+  `world/step.rs`): assemblies register with measured geometry (the
+  step-3 stated-inputs pattern; automatic formation from adjacency is
+  step 4's registry, see Limits). Before the step a solver `Drive` on
+  the hinge joint targets, each tick, the angle whose wedge volume
+  equals the booked moles' equilibrium volume at ambient pressure —
+  torsional stiffness from the air-spring derivative, strength capped
+  at the grip's torque about the hinge, joint damping from the ports'
+  flow slope — so the air spring enters the step implicit. After the
+  step the swept volume is measured from the two board poses
+  (station gaps through the sim's station integral), the grip force is
+  `Carry.pull` projected on the opening normal, the bias is the free
+  board's weight through the hinge derivative, and
+  `step_at_volume` books the air. Hands act only through the existing
+  grab/hold actions (LAWS 6); no new player action.
+
+### Leak source (new data, step-0 row was absent)
+
+No leather material row existed to carry a leak field (checked:
+`data/materials/engineering.ron` + the step-0 rows), so this slice adds
+one: **`leather`** (new `Kind::Hide`, palette token `leather`, friction
+self/wood pairs) with a `membrane` block on the row
+(`crates/creeer_materials/src/membrane.rs`, validator band (0, 1e-4]
+m³/(s·Pa·m), finite-swept like `Reaction::check`): seam conductance
+**1.25e-7 m³/(s·Pa·m)**, a first-principles estimate — at 1 kPa a 1.6 m
+stitched seam leaks ~0.2 L/s, the flow of a sharp orifice of ~8 mm²
+(stitch gaps) at Cd 0.62 — flagged in-row pending measurement, like the
+row's moduli/tear estimates. Material count 30 → 31, pinned by test;
+a 1000× mis-scaled conductance is refused through the real load path.
+The chamber multiplies the row value by the measured seam length, so a
+worn bag in the tests is the same row at ×10 conductance.
+
+### Measured (release)
+
+Sim rig (`chamber_tests`, hand driver = ADR-0036 grip numbers, one-hand
+cap ½·575 N, 8 Hz spring; reference build L 0.75 m × W 0.35 m pointed
+boards, Ø20 mm nozzle, Ø50 mm inlet):
+
+| Case | Result |
+|---|---|
+| Wedge volume at 20 cm tip gap | 17.5 L (B.4's (1/3)·W·L·h to 1%) |
+| Delivered per stroke (5 strokes) | **12.2 L each** (band 5–18 L); peak gauge 1540 Pa; hand work 83.9 J vs nozzle+leak work 74.2 J + leak (no creation) |
+| Pressure vs nozzle curve | tracks inverted orifice law to 6.8e-14 relative (booked-average form, fix round 1); peak 1540 Pa ≤ grip-cap/A_eff bound, inside the researched 0.5–2.5 kPa |
+| Sustained pumping into step-3 `Hearth` | mean **293 L/min**, peak bed **1116 °C** (band 1050–1350, binding ≥1100); bed sags 968 → 710 °C in 180 s unpumped |
+| Closed nozzle (sim) | delivered 0.000 L; board travel 0.02 m of 0.18 m commanded; grip reached its 287 N cap |
+| Worn bag (leak ×10) | 10.7 vs 12.2 L/stroke sound — monotonic under-delivery |
+| Piston build, same hand script | in the 5–18 L band (one law) |
+| Step cost (1000 steps ×5, best) | **0.69 µs** (median 0.70 µs) vs §5.6 budget <0.01 ms |
+
+Server rig (`world/chamber_tests`: two box boards on a physics hinge,
+Ada's steered grip pumping at a 12 s cycle; fix round 1 asserts per
+cycle): with the shipped joint-drive coupling the cycles deliver
+**11.3 / 12.5 / 12.5 L** (band [5, 13.5] L, max swept 12.7 L + 0.8
+tolerance), board angle tracks the plan (max 0.131 vs 0.130 rad) with
+**zero** ω sign-crossings, and the cycle energy books close
+(hand+bias +22.4 J vs delivered+leak 7.9 J on the open run, measured at merge). Sealed: the
+board stalls at the derived isothermal bound (reached 0.096 m vs
+u_min 0.095 m), angle while closing ≤0.130 rad (guard 0.150), peak
+grip at the 287 N cap, and the second-cycle energy delta closes
+(+0.5 J vs +0.1 J delivered+leak). The wake/stale-load test passes
+(resting board never woken, loads zero). Eight explicit coupling
+variants were measured and rejected before this one (table below);
+the solver-term drive is the stable form because the air spring
+enters the step's minimisation implicitly.
+
+Hearth note, honestly: the step-3 rig quenches under steady flow
+between 450 and 500 L/min (measured this slice: 450 → 1162 °C peak,
+500 → quench) — step 3's stated one-parcel lumping cliff. A single
+hand chamber pulses; at 26 strokes/min with a steady squeeze the
+plateau stays under that cliff and the bed lights (1116 °C). The
+margin over 1100 °C is 16 K on this rig — recorded, not tuned away:
+no constant was fitted to any band; the rhythm/amplitude are the
+driver's stated hand motion.
+
+### §6.4 compliance
+
+`MechKind::Bellows` is rejected as specified: no new mech kind, no
+chamber branch in code — the law asks what touches what (two board
+solids and their hinge, a membrane skin's seam conductance, a bore
+port, a grip's force) and the same code sweeps a piston build in test.
+The shaft fallback of §6.4 (spawn-recipe kit) is not taken.
+
+### Measured and rejected
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Lagged explicit pressure reaction (server) | Board slammed and rebounded through megapascal books (peak booked 6.5 MPa): the bag's spring at near-dead volume is ~10³× the grip stiffness, explicit at 60 Hz | **Rejected.** Shipped reaction (round 1, final): a solver Drive on the hinge joint to the mole-equilibrium angle (air torsional stiffness, stall-capped strength, flow-slope joint damping) — implicit in the step, stable at any stiffness; committed book stays measured-only |
+| Force-balance predicted reaction (clone `step` at grip target) | Deadlock: predicted suction at the cap exactly cancels the grip; board pinned shut all cycle (pull at cap, u=0) | **Rejected** |
+| Plan-velocity predicted reaction (clone at grip-plan velocity, clamped to stall pressure) | Phantom compression when the board lagged its plan limit-cycled (strokes 22–50 L, board flapping past target) | **Rejected** |
+| Air-spring solver `Dashpot` (slope `A²·p_amb·DT/V` at the pressure centre, sea/aero pattern) | Present on the structure (1 dashpot, tick prints) but the board still accelerated through the tick-1 grip-plan yank (velocity 0.11 → 0.87 m/s in 3 ticks): in this rigid-group path the dashpot blocks do not engage as the structure-solver path assumes | **Rejected for this slice** (removed; revisit with step 4's formation path) |
+| One-tick mole residual at measured volume | Non-monotone in p near dead volume (explicit port book outweighs held-air slope); solver brackets read 100 kPa–MPa roots on a slammed board | **Rejected as the solver form.** `step_at_volume` substeps by relative volume change (≤64 equal booked substeps); totals exact, roots physical |
+| Node-load accumulation (`load[0] += force` per tick) | Node loads persist across physics steps (owners reset their own — the avatar pull-back is the precedent); `+=` accumulated −20 N/tick into a pin | **Rejected.** Server chamber applies load *deltas* against last tick's applied force/torque, wakes the board only on a nonzero delta (above a 1e-4 N noise floor), and clears the delta if the board frame goes missing (round 1) |
+| Board-velocity extrapolation (θ=1) and midpoint clone (θ=½) predictors | θ=1: flap 54 L/cycle; midpoint clone: tick-rate buzz (720 ω-crossings/cycle, θ to 0.26 rad, 98–176 L/cycle) though the sealed stall bound itself held exactly (u_min 0.095 m) | **Rejected.** Superseded by the joint-drive coupling above (implicit solver spring), which holds the band with zero crossings |
+| Mole-frozen midpoint spring + flow-slope damping; implicit-Euler `v_new` with spring force in the solve | Mole-frozen: buzz unchanged (720 crossings, 170 L). `v_new` including spring force: damping cancels the spring (reaction ≈ grip force; sealed board closed fully at ≤83 N pull) | **Rejected** |
+| Plan-velocity midpoint predictor (half-tick plan extrapolation) | Flap worse: 227–344 L/cycle, θ to 0.37 rad (plan-velocity prediction does not break the self-excitation) | **Rejected** |
+| `MechKind::Bellows` primitive | Research §6.4: hand pumping fits no shaft-kind mould; volume must track built geometry; reservoir coupling needs chambers anyway | **Rejected** (compliance above) |
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- No automatic chamber formation and no tuyere→hearth join in play:
+  **a chamber is not reachable in play until the step-4 registry** —
+  assemblies register with measured geometry (step-3 pattern); step 4's
+  registry detects hinge+membrane+bore matter, measures stations from
+  the built solids, and routes `nozzle_out_mol` into the hearth. The
+  sim hearth test drives the join at rig level only. Downstream
+  pressure in the server rig is stated 0 Pa gauge (hearths breathe at
+  ambient in the step-3 model), to be measured by the registry.
+- The server reaction rides the hinge joint's solver Drive (implicit
+  spring to the mole-equilibrium angle, strength capped at the grip's
+  hinge torque) rather than a pressure load: explicit load forms
+  limit-cycle at the bag's stiff near-dead-volume spring (measured,
+  rejected table). The drive's equilibrium uses booked moles only;
+  the committed pressure always comes from the measured mole book.
+- Chamber air is isothermal at ambient temperature (a bag at ambient);
+  hot-air recirculation into the chamber is not modelled.
+- Leather seam conductance and hide moduli are flagged estimates
+  pending a measured bag (row comment).
+- Board-weight bias in the server rig is the hinge virtual-work term
+  at the current pose (exact for the rigid rig boards); multi-node
+  structure boards resolve their pressure-centre node in step 4.
+
+### Cost
+
+Sim chamber step ~0.7 µs measured (budget <0.01 ms, §5.6 met with
+14× to spare); per chamber per tick the server adds one equilibrium
+bisection plus the measured-volume book — and
+no tick work when no assembly is registered (the loop is over an
+empty vec in every current scene).
+
+### What step 6 inherits
+
+`Chamber` + `ChamberGeom` + `shaft_load_torque_nm(dv_dtheta)` (Δp·dV/dθ)
+as the τ_load entry point beside Cam's in the axle load map; the
+crank/rod matter drives the same `ChamberDrive` force balance with a
+shaft cap in place of the grip cap, and `StepOutput` gains its
+chamber-flow record there. The reservoir is a second `Chamber`
+weighted by its top board's weight through the same bias term.

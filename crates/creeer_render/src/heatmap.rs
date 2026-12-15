@@ -138,6 +138,44 @@ mod tests {
         assert!(high[0] > high[2], "high end not red");
     }
 
+    /// The shader's normalisation, transcribed from `shaders/heatmap.wgsl` (`heatmap_color`):
+    /// one convention on both sides — the signed span, with a degenerate span in the middle
+    /// (the CPU `Heatmap::normalize` above, as written here for the GPU's numbers).
+    fn wgsl_normalize(min: f32, max: f32, value: f32) -> f32 {
+        let span = max - min;
+        if span.abs() < f32::EPSILON {
+            0.5
+        } else {
+            ((value - min) / span).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Legend (CPU) and part colouring (GPU) must agree on reversed and degenerate ranges,
+    /// under one convention (audit m6).
+    #[test]
+    fn heatmap_cpu_gpu_agree_on_reversed_range() {
+        for (min, max) in [(100.0, 0.0), (100.0, 100.0), (0.0, 100.0), (20.0, 420.0)] {
+            let heat = Heatmap {
+                min,
+                max,
+                palette: Palette::Sequential,
+            };
+            for value in [0.0, 25.0, 50.0, 99.0, 100.0, 101.0, 220.0] {
+                let (cpu, gpu) = (heat.normalize(value), wgsl_normalize(min, max, value));
+                assert!(
+                    (cpu - gpu).abs() < 1e-6,
+                    "range ({min}, {max}) value {value}: cpu {cpu} vs gpu {gpu}"
+                );
+            }
+        }
+        // The shader itself carries the same signed span and degenerate guard as the CPU.
+        let wgsl = include_str!("shaders/heatmap.wgsl");
+        assert!(
+            wgsl.contains("let span = globals.heatmap.z - globals.heatmap.y;"),
+            "heatmap.wgsl lacks the signed span: {wgsl}"
+        );
+    }
+
     #[test]
     fn values_map_onto_the_scale_and_clamp() {
         let heat = Heatmap {

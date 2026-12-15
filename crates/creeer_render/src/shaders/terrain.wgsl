@@ -67,7 +67,8 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> VertexOut {
     out.clip = globals.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
     out.normal = rotate(i.rotation, normalize(mix(v.normal.xyz, v.coarse_normal.xyz, m)));
-    out.local = v.position + i.pattern.xyz;
+    // The pattern is fixed to the drawn point: the morphed position, as `world` is.
+    out.local = v.position + v.normal.xyz * (v.morph * m) + i.pattern.xyz;
     out.color = srgb_to_linear(v.color.rgb);
     out.material = vec2<f32>(v.color.a, clamp(v.normal.w, 0.0, 1.0));
     out.cover = v.cover;

@@ -11,6 +11,8 @@
 //! What a 60 Hz tick cannot resolve is not pretended: PWM switching is an average, an AC
 //! waveform a phasor, a transient faster than the tick settles where it settles.
 
+#[cfg(test)]
+mod audit_tests;
 pub mod cell;
 #[cfg(test)]
 mod cell_tests;
@@ -26,6 +28,8 @@ mod grid_tests;
 pub mod induction;
 mod mna;
 mod nonlinear;
+#[cfg(test)]
+mod review_tests;
 mod solve;
 mod step;
 #[cfg(test)]

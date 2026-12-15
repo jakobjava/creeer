@@ -80,13 +80,15 @@ impl Tree {
         combine(&lumps)
     }
 
-    /// This stem from `from` to `to` (m) as a born [`SolidBody`] (the fall's stem and the
-    /// extension above a severed standing solid): rings on the drawn centreline at the
-    /// drawn surface radii, at most 0.6 m apart (the ends, every skeleton ring height
-    /// inside, and a 0.6 m grid), in the tree frame. Its mass is those frustums'
-    /// area-exact sum — the shape that is drawn is the shape that falls (LAWS 4); it
-    /// differs from the analytic `stem_exact` integral by the skeleton's own radius
-    /// measure (measured 0.97–1.07× across the shipped species, ADR-0046 addendum).
+    /// This stem from `from` to `to` (m, `to` at most the tree's height) as a born
+    /// [`SolidBody`] (the fall's stem and the extension above a severed standing
+    /// solid): rings on the drawn centreline at the drawn surface radii, at most
+    /// 0.6 m apart (the ends, every skeleton ring height inside, and a 0.6 m grid),
+    /// in the tree frame. Its mass is those frustums' area-exact sum — the shape
+    /// that is drawn is the shape that falls (LAWS 4); it differs from the analytic
+    /// `stem_exact` integral by the skeleton's own radius measure, root collar
+    /// included (per-species measured bands in `down_tests.rs`, ADR-0071 addendum:
+    /// above the flare zone 0.97–1.01×, full spans to 1.21× for oak).
     pub fn stem_solid(&self, from: f64, to: f64, material: &str) -> SolidBody {
         let mut zs: Vec<f64> = vec![from, to];
         let mut z = from + 0.6;
@@ -129,8 +131,9 @@ impl Tree {
     /// radius scaled by one factor so the frustum volume times the wood density is
     /// exactly the branch's allocated fresh wood (`branch.wood`). The drawn taper
     /// ratios and arc length survive the solve unchanged; the radius factor itself is
-    /// measured per species in the ADR-0046 addendum (the archetype tube radii and the
-    /// allometric allocation disagree by up to ~2×, and mass is the measured quantity).
+    /// measured per species in `down_tests.rs` (ADR-0071 addendum: 0.64–1.81 across
+    /// the shipped species — the archetype tube radii and the allometric allocation
+    /// disagree in the data, and mass is the measured quantity).
     ///
     /// Returns the solid, the branch base in the tree frame (the tube's first scaled
     /// node), the local-to-tree turn, and the solved base radius (m).

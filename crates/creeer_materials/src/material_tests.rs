@@ -8,14 +8,15 @@ const C: f64 = 273.15;
 #[test]
 fn the_shipped_materials_load() {
     let table = MaterialTable::reference();
-    // 30: 26 plus the four G3 hand-work rows (pine_bast, birch_bast, oak_bast,
+    // 31: 30 plus the G3.2 step-5 leather row pinned below. The 30 were: 26
+    // plus the four G3 hand-work rows (pine_bast, birch_bast, oak_bast,
     // tallow) pinned in the_hand_work_material_rows below. The 26 were: 16
     // (oak_green, hand, steel_hardened) plus the six G3.2 S0 rows
     // (tin_white, bronze_sn10_cast, iron_bloom, charcoal, fired_clay,
     // slag_fayalite) pinned in the_g32_metal_rows below, and the four G3.2
     // steps 0-1 rows (charcoal_wood, clay_unfired, clay_fired, fireclay),
     // kept distinct from the S0 charcoal/fired_clay at merge (engineering.ron).
-    assert_eq!(table.all().len(), 30);
+    assert_eq!(table.all().len(), 31);
     for id in [
         "steel_s235",
         "aluminium_6061_t6",

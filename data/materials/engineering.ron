@@ -638,6 +638,47 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
         ),
         sources: "Rendered beef tallow: density and melting band from fat references (900-950 kg/m^3, melts 40-54 °C); moduli, strengths and latent heat flagged estimates, to be replaced by tests",
     ),
+    (
+        // Vegetable-tanned cowhide (G3.2 step 5, research section 6.1): the
+        // bag skin of a hand chamber, straps and pouches. Density 850-950
+        // kg/m^3 and tensile strength 15-25 MPa are the usual hide bands;
+        // moduli and the law's tear numbers are flagged estimates for a
+        // soft collagen sheet (stiffens greatly when taut, tears along the
+        // fibre). The seam conductance is a first-principles estimate: at
+        // 1 kPa a 1.6 m stitched seam leaks ~0.2 L/s, the same flow as a
+        // sharp orifice of ~8 mm^2 (stitch-gap area) at Cd 0.62, i.e.
+        // 1.25e-7 m^3/(s Pa m) of seam; flagged until a bag is measured.
+        id: "leather",
+        name: "Leather, vegetable-tanned cowhide",
+        kind: Hide,
+        density: "900 kg/m^3",
+        youngs_modulus: "0.25 GPa",
+        shear_modulus: "0.09 GPa",
+        yield_strength: "18 MPa",
+        ultimate_strength: "18 MPa",
+        compressive_strength: None,
+        elongation: 0.35,
+        hardening_start: 0.05,
+        uniform_elongation: 0.25,
+        damping: 0.03,
+        conductivity: "0.16 W/(m·K)",
+        specific_heat: "1600 J/(kg·K)",
+        expansion: "1.5e-4 K^-1",
+        resistivity: "1e10 Ω·m",
+        emissivity: 0.92,
+        absorptivity: 0.7,
+        decomposes: Some("220 °C"),
+        membrane: Some((seam_conductance_per_m: "1.25e-7 m^3/(s·Pa·m)")),
+        law: (
+            f_t_par: "18 MPa", f_t_perp: "12 MPa", f_c_par: "10 MPa", f_c_perp: "8 MPa",
+            f_m_par: "15 MPa", f_v: "8 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "800 J/m^2", g_cross: "600 J/m^2", g_shear: "600 J/m^2",
+            r_par: "800 J/m^2", r_perp: "600 J/m^2", tau_par: "8 MPa", tau_perp: "8 MPa",
+            hardness: "25 MPa", u_saw: "8 MJ/m^3", u_bore: "8 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.08,
+        ),
+        sources: "Cowhide leather bands (density 850-950 kg/m^3, tensile 15-25 MPa) from hide references; moduli, tear energies and the seam conductance (equivalent ~8 mm^2 stitch-gap orifice per 1.6 m seam at 1 kPa) flagged estimates, to be replaced by measurement",
+    ),
     // Green (living, fresh-felled) woods (G1.7, trees): small clear specimens, green, from the
     // Wood Handbook (FPL-GTR-282, 2021, Table 5-3a), its nearest North American species standing
     // in for the European (red spruce for Norway spruce, red pine for Scots pine, paper birch for

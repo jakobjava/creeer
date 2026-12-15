@@ -79,6 +79,15 @@ pub(in crate::renderer) fn create_instance_buffer(
 /// The most levels of detail a mesh may have (defined with the arena, which refuses more).
 pub(super) use crate::mesh::MAX_LEVELS;
 
+/// The cull bound's radius (mesh space): the largest bounding radius over every level, so
+/// no level's tip is culled while another level's would be seen (LAWS 4: no pops).
+pub(crate) fn lod_cull_bound(ranges: &[crate::mesh::MeshRange]) -> f32 {
+    ranges
+        .iter()
+        .map(|range| range.bounding_radius)
+        .fold(0.0, f32::max)
+}
+
 /// What instances are culled against, and their levels chosen for, this frame.
 pub(super) struct Cull<'a> {
     pub camera: DVec3,
@@ -114,7 +123,7 @@ impl MeshPass {
         for instance in batch {
             let raw = InstanceRaw::new(instance, cull.camera);
             let center = Vec3::from(raw.position);
-            let bound = ranges[0].bounding_radius * instance.scale.max_element();
+            let bound = lod_cull_bound(ranges) * instance.scale.max_element();
             let fade_slot = usize::from(split_fade && raw.color[1] < 0.995);
             if cull.frustum.intersects_sphere(center, bound) {
                 // On screen: the coarsest level under half a pixel.
@@ -173,5 +182,45 @@ impl MeshPass {
                 list.append(bucket);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mesh::MeshRange;
+
+    fn range(bounding_radius: f32) -> MeshRange {
+        MeshRange {
+            first_index: 0,
+            index_count: 0,
+            base_vertex: 0,
+            vertex_count: 0,
+            dead: false,
+            bounding_radius,
+            model: false,
+            cutout: false,
+            two_sided: false,
+            error: 0.0,
+        }
+    }
+
+    /// The cull bound must cover every level of detail, not only the coarsest: a finer
+    /// level's tip inside the frustum (or a cascade) must not pop out at the edge.
+    #[test]
+    fn lod_cull_bound_covers_every_level() {
+        // Foliage tiers (audit m1, recomputed from the builders): the 32-segment tier's
+        // bounding radius 0.6905 exceeds the first level's 0.6774.
+        let foliage = [range(0.6774), range(0.6905)];
+        assert!(
+            lod_cull_bound(&foliage) >= 0.6905,
+            "bound {} < 0.6905",
+            lod_cull_bound(&foliage)
+        );
+        // Sacks: 0.6547 over the first level's 0.6458.
+        let sacks = [range(0.6458), range(0.6547)];
+        assert!(lod_cull_bound(&sacks) >= 0.6547);
+        // One level: its own radius, as before.
+        assert_eq!(lod_cull_bound(&foliage[..1]), 0.6774);
     }
 }

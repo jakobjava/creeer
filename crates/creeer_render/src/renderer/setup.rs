@@ -197,6 +197,7 @@ impl Renderer {
             sea,
             egui,
             line_vertices: Vec::new(),
+            commands: Vec::new(),
             stats: RenderStats::default(),
             sky_table: None,
             meshes: MeshArena::default(),

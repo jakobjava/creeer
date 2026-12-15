@@ -67,6 +67,21 @@ impl Default for AoSettings {
     }
 }
 
+impl AoSettings {
+    /// These settings, sanitised: the radius must be a positive finite length (m), or the
+    /// occlusion is off (the shader divides by it).
+    pub(crate) fn validated(self) -> Self {
+        if self.radius.is_finite() && self.radius > 0.0 {
+            self
+        } else {
+            Self {
+                quality: AoQuality::Off,
+                ..self
+            }
+        }
+    }
+}
+
 /// XeGTAO's tuned constants (`XeGTAO.h`, found by searching for the least error against
 /// ray-traced references).
 const RADIUS_MULTIPLIER: f32 = 1.457;
@@ -201,7 +216,7 @@ impl AoPass {
         settings: AoSettings,
     ) {
         let size = self.textures.full;
-        self.settings = settings;
+        self.settings = settings.validated();
         self.resize(device, depth, size);
     }
 
@@ -353,4 +368,31 @@ fn begin<'e>(
         label: Some(name),
         timestamp_writes: timer.and_then(|t| t.compute(name)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A radius of zero (or negative, or non-finite) metres behaves as off: no shader ever
+    /// divides by it (audit m8e).
+    #[test]
+    fn ao_radius_zero_behaves_off() {
+        for radius in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            let settings = AoSettings {
+                quality: AoQuality::High,
+                radius,
+                ..AoSettings::default()
+            }
+            .validated();
+            assert_eq!(settings.quality, AoQuality::Off, "radius {radius}");
+            assert!(settings.quality.shape().is_none(), "radius {radius}");
+        }
+        let settings = AoSettings {
+            radius: 1.0,
+            ..AoSettings::default()
+        }
+        .validated();
+        assert_eq!(settings.quality, AoQuality::High);
+    }
 }
