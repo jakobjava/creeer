@@ -19,11 +19,14 @@
 //! for the perf gate (step 8: worst tick <= 5 ms, p99 <= 2 ms with
 //! four hearths live). Shaft-driven blast is the recorded variant
 //! (step 6's rig): the scene core is hand-driven, per the step-8
-//! brief's preference; formation of a chamber assembly from built
-//! matter and its nozzle join into a live site are step-9/server-hook
-//! work recorded in `docs/future-improvements.md`, so the scripted
-//! hand feeds the site through `HotSite::set_airflow_m3_s`, the seam
-//! step 5 landed for exactly this caller.
+//! brief's preference. This is a rig-composed thermal/visual
+//! verification scene: it bypasses the hosted `World` (no player
+//! build/charge/pump in play), so the scripted hand feeds the site
+//! through `HotSite::set_airflow_m3_s`, the seam step 5 landed for
+//! exactly this caller. Formation of a chamber assembly from built
+//! matter, its nozzle join into a live site, and the enclosure live
+//! feed in the hosted `World` are owned by the `g3-heat-live-hook`
+//! task (ANSWERS 2026-12-15 14:35 condition), not step 9.
 
 use creeer_materials::MaterialTable;
 use creeer_sim::items::kit::Densities;
