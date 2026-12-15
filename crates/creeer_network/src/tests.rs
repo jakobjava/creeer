@@ -79,6 +79,44 @@ fn an_exchange_between_rates_loses_nothing() {
 }
 
 #[test]
+fn a_schedule_new_normalises_its_phase() {
+    let s = Schedule::new(3, 7);
+    assert_eq!(s, Schedule { every: 3, phase: 1 });
+    assert!(s.due(4) && !s.due(5));
+    assert!(Schedule::new(1, 9).due(123));
+}
+
+#[test]
+#[should_panic(expected = "every")]
+fn a_schedule_new_refuses_a_zero_every() {
+    let _s = Schedule::new(0, 0);
+}
+
+/// A literal `Schedule { every: 0, .. }` (past the validating constructor) must
+/// never panic on modulo by zero: `due` treats it as every tick (audit m10).
+#[test]
+fn a_zero_every_schedule_is_due_every_tick() {
+    let zero = Schedule { every: 0, phase: 0 };
+    assert!(zero.due(0) && zero.due(1) && zero.due(41));
+}
+
+/// A NaN or infinite add to a compensated sum is a programming error refused at
+/// the add, never a silent poison of every total built on it (audit m9).
+#[test]
+#[should_panic(expected = "finite")]
+fn a_nan_add_is_refused() {
+    let mut sum = Sum::default();
+    sum.add(f64::NAN);
+}
+
+#[test]
+#[should_panic(expected = "finite")]
+fn an_infinite_add_is_refused() {
+    let mut sum = Sum::default();
+    sum.add(f64::INFINITY);
+}
+
+#[test]
 fn an_island_sleeps_when_still_and_wakes_when_disturbed() {
     let mut sleep = Sleep::default();
     for step in 0..sleep::STILL_STEPS {

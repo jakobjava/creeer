@@ -12,7 +12,20 @@ pub struct Sum {
 impl Sum {
     /// Adds `x`.
     pub fn add(&mut self, x: f64) {
+        // A NaN or infinite add permanently poisons the compensated sum (audit
+        // m9): it is a programming error, refused here named rather than
+        // booked. So is an add that overflows the running total, whose
+        // compensation would turn NaN (`inf - inf`) on the same step.
+        assert!(
+            x.is_finite(),
+            "Sum::add: added value must be finite, got {x}"
+        );
         let t = self.sum + x;
+        assert!(
+            t.is_finite(),
+            "Sum::add: running total overflowed adding {x} to {}",
+            self.sum
+        );
         if self.sum.abs() >= x.abs() {
             self.compensation += (self.sum - t) + x;
         } else {
@@ -45,6 +58,10 @@ pub struct Ledger {
 impl Ledger {
     /// Counting from now, with `stored` joules held.
     pub fn new(stored: f64) -> Self {
+        assert!(
+            stored.is_finite(),
+            "Ledger::new: stored energy must be finite, got {stored}"
+        );
         Self {
             initial: stored,
             ..Self::default()
@@ -54,6 +71,10 @@ impl Ledger {
     /// Something already holding `joules` joined the network (a part added): it adds to the
     /// store counted from, not to what was supplied.
     pub fn joined(&mut self, joules: f64) {
+        assert!(
+            joules.is_finite(),
+            "Ledger::joined: joining energy must be finite, got {joules}"
+        );
         self.initial += joules;
     }
 
