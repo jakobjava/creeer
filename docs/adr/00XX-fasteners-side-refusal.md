@@ -339,3 +339,69 @@ top cells range 0.003 m, inside the separate 10 mm planarity assert
 at `bench_contract_tests.rs:108`); width over a 10 mm band = 0.56 m
 (the full top) vs 0.280 m over `top_cells`' 3 mm band. The 3 mm vs
 10 mm question stays with the lead engineer; no band change committed.
+
+---
+
+## Round-4 addendum (2026-12-15): band aligned, combined seating passes at original bars
+
+ANSWERS 08:50 (band) and 11:38(a) (east/south) decided by the lead
+engineer. No `side()`/`law.rs` change; values remain the round-1
+stated pack data, never the invented 2.1 MPa.
+
+**Item 1 — band alignment (commit `685536c0`).** Re-measured on the
+round-3 HEAD before touching anything: bench intact (99 elements,
+0 broken, 20 slab shapes), surface drop 3.5 mm (shape tops
+0.8981–0.9016 m, inside the 10 mm planarity spec), width 0.280 m at
+the 3 mm band (46 cells) vs 0.560 m at 10 mm (80 surface cells).
+Conditions met, so only `top_cells`' filter changed 3 mm → 10 mm;
+width (≥0.55 m) and planarity (≤10 mm) asserts byte-identical.
+
+**Item 2 — bounded combined-seating attempt (commit `1ce7d614`).**
+Settle-first staging (round 3) plus `jam_home`'s derived-aim stone
+drops. Measured jointly: east held 287 N (bar ≥200 N), south 287 N
+(bar ≥150 N), up 287 N (bar ≥100 N) — all at the **original bars**,
+moved 0.000 m; tap lift restored (0.080 m after 3 taps). No bar
+update was needed or made. Per-test table:
+
+| Test | Base | Round 3 | Round 4 attempt/final |
+|---|---|---|---|
+| Contract width | 0.560 m ✓ | 0.280 m ✗ | 0.560 m ✓ (10 mm band) |
+| East held (≥200 N) | ≥200 N ✓ | 132 N ✗ | 287 N ✓ |
+| South held (≥150 N) | ≥150 N ✓ | 104 N ✗ | 287 N ✓ |
+| Tap lift (>0.04 m) | ✓ | ✓ | ✓ (0.080 m) |
+
+Account: under stated bearing (C24 across 2.5 MPa) the jam-before-
+settle order lets the blank creep ~2 mm east and lays the jam asleep
+loose (east ~0–50 N); wedging on the settled bench by drops aimed
+from the derived stub top seats the diagonal shank under load, and
+the blank then holds at the hands' cap in both directions (287 N,
+0.000 m travel) until the tap test's strikes eject it. Dead variants
+(measured east): avatar stub taps (recoil topples Ada), avatar
+hold-east (Ada down), fitted lean (49–95 N), deeper placement (2 N),
+1.50 m drops (0 N), slot-centre drops (159 N, south 2 N), blank
+teleport re-seat (severs bench).
+
+**Item 3 — dangling-holdfast re-check.** After the final drop,
+`jam_home` verifies the returned handle: if the jam laid aside, its
+laid entry must lie over the slot (horizontal east/north against
+`SLOT_X`/`SLAB_Z` on the forged tool's entry — laid centres project
+to terrain, measured (0.124–0.145, −0.070…−0.095) vs slot
+(0.131, −0.080)); otherwise it panics by name. Forcing evidence: an
+intermediate unconditional panic fired every run (the jam always
+sleeps by handover — base-normal, promoted again on contact), which
+is exactly why the check distinguishes asleep-in-slot (pose
+preserved) from knocked-clear (dangling).
+
+**Item 4 — derived stub aim + contact.** Stub end derived from the
+placed body (highest hull vertex along up; measured initial pose
+(0.144, 1.012, −0.075) bench-local). Drops aim from it: east offset
+= lump half-width (0.05 m) − shank radius (0.0095 m, kit bars) =
+0.0405 m (lump straddles the stub, west face clear of the blank's
+east face), fall 0.208 m to centre. First-drop contact asserted
+(closest 0.047 m < 0.09 m); later drops' closests measured
+0.101 / 0.057 / 0.049 / 0.049 / 0.049 m (the jam shifts in its slot
+under each blow and re-jams between drops, so a per-drop point assert
+would chase a moving stub — recorded here instead).
+
+Gate: `cargo xtask fast` — **all steps passed** on this HEAD
+(server bench subset 14/14). No save/protocol change.
