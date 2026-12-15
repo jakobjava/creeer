@@ -322,6 +322,7 @@ pub(super) fn plan(
 ///   the wedge-driving integral above (`W = denom·p²`), `bite` the
 ///   current bite depth (m), `L_eng` the engaged edge length (m)
 ///   capped by `edge_span_m` (the solid's span along the edge).
+///
 /// `friction` is the pair coefficient the caller resolved. Other
 /// profiles (auger, blunt) drag no stroke here and price 0. Zero or
 /// non-finite travel/arm prices nothing. The rip factor stays inside
