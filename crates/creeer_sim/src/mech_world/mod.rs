@@ -24,6 +24,8 @@ mod tests_gate;
 #[cfg(test)]
 mod tests_hosts;
 #[cfg(test)]
+mod tests_measured_gear;
+#[cfg(test)]
 mod tests_more;
 #[cfg(test)]
 mod tests_persist;
