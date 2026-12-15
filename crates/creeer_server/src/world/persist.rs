@@ -151,6 +151,9 @@ impl ServerWorld {
             this.mech
                 .world
                 .restore(parts, belts, next_id, next_belt, revision, elem_state);
+            // Measured gears re-link to their persisted solids (discovered
+            // from the matter itself; nothing derived was stored).
+            this.relink_measured_gears();
         }
         this.next_machine = save.machines.iter().map(|m| m.id + 1).max().unwrap_or(1);
         this.machines = (save.machines.iter())

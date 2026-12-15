@@ -47,4 +47,7 @@ pub use renet;
 /// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
 /// 55, marks on solids (save v32): a `SolidSpec` trails its face marks, and
 /// a marking point's item codec gains its mark style (tag 5).)
-pub const PROTOCOL_VERSION: u32 = 55;
+/// 56, measured gear mount (save unchanged at v32): `MechCommand` gains
+/// `MountMeasuredGear` (tag 9) and `MechPartView` trails the solid entity a
+/// measured gear is made of, so the client draws its cells, not a contour.)
+pub const PROTOCOL_VERSION: u32 = 56;

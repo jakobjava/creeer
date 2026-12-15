@@ -33,6 +33,11 @@ fn mech_commands_and_state_round_trip() {
             mass: 45.0,
             pitman_len: 1.2,
         },
+        MechCommand::MountMeasuredGear {
+            axle: 2,
+            solid: EntityId(17),
+            along: -0.15,
+        },
     ];
     for c in cmds {
         let back: MechCommand = from_bytes(&to_bytes(&c)).expect("decode");
@@ -56,6 +61,7 @@ fn mech_commands_and_state_round_trip() {
             hooked: Some(EntityId(15)),
             tension: 245.0,
             cam_lift: 0.0,
+            measured_solid: Some(EntityId(17)),
         }],
         belts: vec![MechBeltView {
             id: 1,

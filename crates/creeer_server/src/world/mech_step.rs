@@ -127,6 +127,9 @@ impl ServerWorld {
         self.mech
             .world
             .retain_hooks(|e| hooked_present.get(&e).copied().unwrap_or(false));
+        // Measured gears whose solids moved since their measure follow their
+        // cells (or come off); orphans of removed gears are laid loose.
+        self.refresh_measured_gears();
         if self.mech.world.is_empty() {
             return;
         }
@@ -286,10 +289,16 @@ impl ServerWorld {
         }
         self.apply_cam_strikes(&out.strikes);
         self.apply_saw_hits(&out.saw_hits);
+        // Mounted measured gears' solids ride their shafts at the angle the
+        // drivetrain just solved.
+        self.pose_measured_gears();
     }
 
     /// Releases one-tick mechanical loads after `world.step()`.
     pub(super) fn mech_after(&mut self) {
+        // Re-pose after the physics step so the snapshot pose is the shaft's,
+        // whatever the step did to the (sleeping, shapeless) gear bodies.
+        self.pose_measured_gears();
         for (i, node, force, torque) in self.mech.applied.drain(..) {
             if let Some(body) = self.world.bodies.get_mut(i) {
                 let node = node.min(body.structure.position.len() - 1);

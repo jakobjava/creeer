@@ -86,6 +86,14 @@ pub enum MechCommand {
         spec: MechSpec,
         along: f64,
     },
+    /// Mount a made gear solid (`solid` entity) onto `axle` at `along`: the
+    /// server measures the solid's cells (pitch, teeth, bore) and fits the
+    /// bore to the shaft by measurement; a misfit is refused like any mount.
+    MountMeasuredGear {
+        axle: u32,
+        solid: EntityId,
+        along: f64,
+    },
     /// Link two pulleys `a` and `b` with a friction belt of `pretension` N.
     LinkBelt { a: u32, b: u32, pretension: f64 },
     /// Hook or unhook winch `winch` onto rigid body `target`.
@@ -109,6 +117,10 @@ pub struct MechPartView {
     pub id: u32,
     pub spec: MechSpec,
     pub axle: Option<u32>,
+    /// For a measured gear: the entity whose solid cells this gear is made
+    /// of (drawn from its cells, never from an analytic contour). `None`
+    /// for kit parts spawned from numbers (creative/test).
+    pub measured_solid: Option<EntityId>,
     pub pos: DVec3,
     pub axis: DVec3,
     /// Spin angle (rad); for a `Slider` spec, pin translation from datum (m).

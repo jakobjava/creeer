@@ -8,7 +8,7 @@ use creeer_net::entity::EntityId;
 use creeer_net::message::{
     MechBeltView, MechCommand, MechNetState, MechPartView, MechPitmanView, MechSpec,
 };
-use creeer_sim::mech_world::{MechKind, MechWorld, MountHost, RotorGeom};
+use creeer_sim::mech_world::{GearMeasureCache, MechKind, MechWorld, MountHost, RotorGeom};
 use std::collections::BTreeMap;
 
 /// Server-owned mechanical runtime state.
@@ -19,6 +19,10 @@ pub(super) struct MechState {
     pub(super) cranks: BTreeMap<EntityId, (u32, i8)>,
     /// One-tick mechanical loads applied to `world.bodies`, cleared after `world.step()`.
     pub(super) applied: Vec<(usize, usize, DVec3, DVec3)>,
+    /// Measured-gear derivations by solid revision (once per revision).
+    pub(super) gear_cache: GearMeasureCache,
+    /// Mounted measured gears' solids by entity (the orphan sweep's memory).
+    pub(super) mounted_solids: std::collections::BTreeMap<EntityId, u32>,
 }
 
 impl MechState {
@@ -250,6 +254,11 @@ impl ServerWorld {
                     .toggle_brake(*id)
                     .ok_or("no mechanical part there")?;
             }
+            MechCommand::MountMeasuredGear {
+                axle, solid, along,
+            } => {
+                self.mount_measured_gear(*axle, *solid, *along)?;
+            }
             MechCommand::Remove { id, is_belt } => {
                 let ok = if *is_belt {
                     self.mech.world.remove_belt(*id)
@@ -259,6 +268,9 @@ impl ServerWorld {
                 if !ok {
                     return Err("nothing to remove there".into());
                 }
+                // A removed measured gear (or its axle) lays its solid back
+                // as loose matter at the shaft pose.
+                self.sweep_orphaned_measured();
                 self.prune_cranks();
             }
             MechCommand::SetWind(wind) => {
@@ -333,6 +345,11 @@ impl ServerWorld {
                 id: p.id,
                 spec: kind_to_spec(p.kind),
                 axle: p.axle,
+                measured_solid: self
+                    .mech
+                    .world
+                    .measured_link(p.id)
+                    .map(|l| EntityId(l.entity)),
                 pos: p.world_pos,
                 axis: p.world_axis,
                 angle: p.angle,

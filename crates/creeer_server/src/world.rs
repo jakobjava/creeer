@@ -304,6 +304,9 @@ mod making_tests2;
 #[cfg(test)]
 mod marks_tests;
 mod mech;
+mod measured_gear;
+#[cfg(test)]
+mod measured_gear_tests;
 #[cfg(test)]
 mod mech_cam_tests;
 #[cfg(test)]
