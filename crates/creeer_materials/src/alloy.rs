@@ -27,8 +27,12 @@ pub struct AlloyFamily {
     pub base: String,
     /// Solute constituent material id (the alloying metal's row).
     pub solute: String,
-    /// Sound density (kg/m^3) against solute mass percent.
+    /// Sound density (kg/m^3) against solute mass percent. Its point
+    /// range is the family's composition domain (see `family_for`).
     pub density: Curve,
+    /// Liquid density (kg/m^3) at pouring heat against solute percent:
+    /// the casting fill book's liquid volume per kilogram.
+    pub liquid_density: Curve,
     /// Young's modulus (Pa) against solute percent.
     pub youngs: Curve,
     /// Shear modulus (Pa) against solute percent.
@@ -195,10 +199,51 @@ impl AlloyTable {
             let (base, solute) = (share(&family.base), share(&family.solute));
             let total: f64 = composition.iter().map(|(_, f)| f).sum();
             if base + solute > 0.0 && base + solute >= 0.999 * total {
-                return Some((family.id.clone(), 100.0 * solute / (base + solute)));
+                let pct = 100.0 * solute / (base + solute);
+                // Domain rule (round-1 item 6): synthesis outside the
+                // family's curve domain refuses instead of silently
+                // clamping to the end values — a 25 % Sn bronze must not
+                // read as 12 % under the name Cu-Sn-25.
+                let points = family.density.points();
+                let (lo, hi) = (
+                    points.first().map_or(0.0, |p| p.0),
+                    points.last().map_or(0.0, |p| p.0),
+                );
+                if (lo..=hi).contains(&pct) {
+                    return Some((family.id.clone(), pct));
+                }
+                return None;
             }
         }
         None
+    }
+
+    /// Whether `composition` is pair-dominated by a family but its solute
+    /// percent lies outside that family's curve domain: synthesis and
+    /// birth refuse loudly there (round-1 item 6), decidable by callers
+    /// before any fallback could quietly substitute other values.
+    pub fn family_domain_refused(&self, composition: &[(String, f64)]) -> bool {
+        if self.family_for(composition).is_some() {
+            return false;
+        }
+        let share = |name: &str| {
+            composition
+                .iter()
+                .filter(|(n, _)| n == name)
+                .map(|(_, f)| f)
+                .sum::<f64>()
+        };
+        let total: f64 = composition.iter().map(|(_, f)| f).sum();
+        self.families.iter().any(|family| {
+            let (base, solute) = (share(&family.base), share(&family.solute));
+            base + solute > 0.0 && base + solute >= 0.999 * total
+        })
+    }
+
+    /// The liquid density (kg/m^3) of a composition at pouring heat.
+    pub fn liquid_density(&self, composition: &[(String, f64)]) -> Option<f64> {
+        let (family, pct) = self.family(composition)?;
+        Some(family.liquid_density.at(pct))
     }
 
     fn family(&self, composition: &[(String, f64)]) -> Option<(&AlloyFamily, f64)> {

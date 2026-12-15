@@ -27,9 +27,24 @@ impl Densities {
         density_kg_m3: f64,
         cooling_k_s: f64,
     ) -> Option<MatterLaw> {
+        // Out of a family's curve domain the synthesis refuses outright
+        // (round-1 item 6): no family law, and no weighted fallback
+        // quietly substituting other metals' values.
+        if self.alloys.family_domain_refused(composition) {
+            return None;
+        }
         self.alloys
             .law(composition, density_kg_m3, cooling_k_s)
             .or_else(|| self.weighted_law(composition, density_kg_m3))
+    }
+
+    /// Pair friction of `head` on `solid` (dimensionless): the workpiece
+    /// resolves through its dominant constituent (the `tag_solid`
+    /// facade's own rule), so a born casting with a synthesised id —
+    /// which names no friction pair — still meets a steel edge at the
+    /// steel-on-copper value instead of a frictionless 0.
+    pub fn friction_for_solid(&self, head: &str, solid: &SolidBody) -> Option<f64> {
+        self.friction(head, self.dominant_name(solid))
     }
 
     /// The law of `solid`: its synthesised alloy law where it was born
