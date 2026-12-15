@@ -1,4 +1,4 @@
-# ADR-00XX: a made gear mounts by measurement and runs at its measured centres
+# ADR-0100: a made gear mounts by measurement and runs at its measured centres
 
 - **Status:** Proposed (step 8 of `docs/research/g3-drafting-jig.md` §4;
   research §1.7, §3.5, §3.6, §3.7; user decisions 2026-12-12 in

@@ -207,7 +207,7 @@ impl GearMeasureCache {
 /// strains, ≈2 mm on the same bore — and a sliding-fit clearance for
 /// isotropic laws (0.4% of bore radius: a hand-filed steel bore loose by
 /// 1.9 mm is refused, as it should be). Factors are order-of-magnitude
-/// practice bands (ADR-00XX), clamped sane either way.
+/// practice bands (ADR-0100), clamped sane either way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FitBand {
     /// Most radial interference allowed (m): bore may be this much smaller
