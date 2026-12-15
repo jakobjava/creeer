@@ -73,13 +73,11 @@ pub struct ServerWorld {
     ages: ageing::Ages,
     /// How each player's character looks, by name (G1.3e, `looks.rs`).
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
-    /// The hand-tool spawn recipes (G1.4c as data, W3-4: `tools.ron` rows made into
-    /// real items on `Command::HandTool`); a tool in hand is an ordinary carried item.
+    /// The hand-tool spawn recipes (G1.4c, W3-4); a tool in hand is an ordinary carried item.
     tools: Vec<creeer_sim::tools::Recipe>,
     /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
-    /// The swings on their way, those begun since the sessions were told, this tick's blows
-    /// (G1.4e, `strikes.rs`), and what each player carries, by avatar (G1.4f, `carry.rs`).
+    /// The swings on their way this tick (G1.4e, `strikes.rs`), and what each player carries (G1.4f, `carry.rs`).
     swings: Vec<strikes::Swinging>,
     started: Vec<(EntityId, u64)>,
     blows: Vec<strikes::Blow>,
@@ -88,8 +86,7 @@ pub struct ServerWorld {
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
-    /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5), built (G2.3) and
-    /// failed (G2.11, `site_watch.rs`).
+    /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5) and built (G2.3).
     trees: trees::Trees,
     solids: solids::Solids,
     digging: digging::Digging,
