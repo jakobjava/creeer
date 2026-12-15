@@ -1,6 +1,7 @@
 //! Edge discovery between axles (coaxial, gear mesh, belt span) by grid
 //! neighbours; crank-slider drives are discovered in `topology`.
 
+use super::gear_measure::{MEASURED_MESH_TOL_M, MeasuredLink};
 use super::topology::{COAXIAL_GAP_TOL, GEAR_AXIAL_TOL, GEAR_MESH_TOL, PARALLEL_DOT};
 use super::topology_build::Edge;
 use super::types::{BeltLink, MechId, MechKind, MechPart};
@@ -53,6 +54,7 @@ fn neighbours(
 pub(super) fn collect_edges(
     parts: &BTreeMap<MechId, MechPart>,
     belts: &BTreeMap<u32, BeltLink>,
+    measured: &BTreeMap<MechId, MeasuredLink>,
     axles: &[MechId],
 ) -> (Vec<Edge>, usize) {
     let mut edges = Vec::new();
@@ -141,7 +143,14 @@ pub(super) fn collect_edges(
             let diff = gb.world_pos - ga.world_pos;
             let axial = diff.dot(ga.world_axis).abs();
             let radial = (diff - ga.world_axis * diff.dot(ga.world_axis)).length();
-            if axial <= GEAR_AXIAL_TOL && (radial - (ra + rb)).abs() <= GEAR_MESH_TOL {
+            // A measured gear's pitch is known to ~1 mm, so a mesh touching
+            // one is judged to 2 mm; two kit gears keep the by-eye 35 mm.
+            let tol = if measured.contains_key(&ga.id) || measured.contains_key(&gb.id) {
+                MEASURED_MESH_TOL_M
+            } else {
+                GEAR_MESH_TOL
+            };
+            if axial <= GEAR_AXIAL_TOL && (radial - (ra + rb)).abs() <= tol {
                 let ratio = -dot.signum() * f64::from(ta) / f64::from(tb);
                 edges.push(Edge::Gear {
                     a: aa,

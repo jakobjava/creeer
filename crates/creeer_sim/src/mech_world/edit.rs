@@ -116,6 +116,20 @@ impl MechWorld {
         kind: MechKind,
         along: f64,
     ) -> Option<MechId> {
+        self.attach_impl(axle_id, kind, along, false)
+    }
+
+    /// [`Self::attach_to_axle`] with the candidate's measured status: a
+    /// measured candidate meshes to the tight measured tolerance (see
+    /// `gear_measure::MEASURED_MESH_TOL_M`), so the duplicate-mesh refusal
+    /// below judges the same geometry discovery will.
+    pub(super) fn attach_impl(
+        &mut self,
+        axle_id: MechId,
+        kind: MechKind,
+        along: f64,
+        candidate_measured: bool,
+    ) -> Option<MechId> {
         if kind.is_axle() || !along.is_finite() {
             return None;
         }
@@ -157,8 +171,12 @@ impl MechWorld {
                 let diff = other.world_pos - pos;
                 let axial = diff.dot(axis).abs();
                 let radial = (diff - axis * diff.dot(axis)).length();
-                axial <= super::topology::GEAR_AXIAL_TOL
-                    && (radial - (r + ro)).abs() <= super::topology::GEAR_MESH_TOL
+                let tol = if candidate_measured || self.measured.contains_key(&other.id) {
+                    super::gear_measure::MEASURED_MESH_TOL_M
+                } else {
+                    super::topology::GEAR_MESH_TOL
+                };
+                axial <= super::topology::GEAR_AXIAL_TOL && (radial - (r + ro)).abs() <= tol
             };
             for other in self.parts.values() {
                 let Some(other_axle) = other.axle else {
@@ -330,6 +348,7 @@ impl MechWorld {
         gone.extend(children);
         self.belts
             .retain(|_, b| !gone.contains(&b.a) && !gone.contains(&b.b));
+        self.measured.retain(|id, _| self.parts.contains_key(id));
         self.dirty = true;
         self.revision += 1;
         true

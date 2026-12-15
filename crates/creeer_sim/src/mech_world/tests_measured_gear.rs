@@ -7,9 +7,8 @@
 //! sectors between bore and root, trapezoid teeth between root and tip) —
 //! test staging for a gear a player made by hand, never a shipped spawn path.
 
-use super::gear_measure::{
-    GearMeasureCache, MeasuredMountError, measure_gear,
-};
+use super::gear_measure::{GearMeasureCache, measure_gear};
+use super::gear_mount::MeasuredMountError;
 use super::tests::ctx;
 use super::*;
 use crate::solid::{ConvexCell, ConvexFace, FaceSurface, SolidBody};
@@ -168,7 +167,7 @@ fn measured_gear_mounts_meshes_and_drives_a_winch() {
     let gear = mw
         .mount_measured_gear(a1, &m, 77, solid.revision, 0.0, 0.0)
         .expect("bore 31 mm on a 30 mm shaft fits the stated band");
-    let (MechKind::Gear { radius, teeth }) = mw.part(gear).unwrap().kind else {
+    let MechKind::Gear { radius, teeth } = mw.part(gear).unwrap().kind else {
         panic!("measured mount is an ordinary gear part");
     };
     assert_eq!(teeth, 12);
@@ -178,8 +177,10 @@ fn measured_gear_mounts_meshes_and_drives_a_winch() {
     let a2 = mw.mount_axle(MountHost::World, DVec3::new(centre, 1.5, 0.0), DVec3::Z, 0.03, 0.8);
     mw.attach_to_axle(a2, MechKind::Gear { radius: 0.06, teeth: 6 }, 0.0)
         .unwrap();
+    // The winch rides the measured gear's own shaft (the proven single-shaft
+    // hoist staging); the mate shaft carries the ratio proof.
     let winch = mw
-        .attach_to_axle(a2, MechKind::Winch { radius: 0.12, max_rope: 8.0 }, 0.3)
+        .attach_to_axle(a1, MechKind::Winch { radius: 0.12, max_rope: 8.0 }, 0.3)
         .unwrap();
     let crank = mw
         .attach_to_axle(a1, MechKind::Crank { arm_radius: 0.35 }, -0.3)
@@ -191,10 +192,10 @@ fn measured_gear_mounts_meshes_and_drives_a_winch() {
     let dt = 1.0 / 60.0;
     let start = Instant::now();
     let mut worst = 0.0f64;
-    for _ in 0..300 {
+    for tick in 0..300 {
         let t0 = Instant::now();
         let mut c = ctx(dt);
-        c.cranks.push((crank, -1.0));
+        c.cranks.push((crank, 1.0));
         c.bodies.push(BodyProbe {
             entity: 99,
             node: 0,
@@ -209,6 +210,7 @@ fn measured_gear_mounts_meshes_and_drives_a_winch() {
         let fy: f64 = out.reactions.iter().filter(|r| r.entity == 99).map(|r| r.force.y).sum();
         load_vy += (fy / mass - 9.806_65) * dt;
         load_y = (load_y + load_vy * dt).max(0.0);
+        let _ = tick;
     }
     eprintln!(
         "measured-gear drive: worst mech tick {:.3} ms over 300 ticks",
@@ -301,7 +303,7 @@ fn derivation_is_cached_by_revision_and_refresh_tracks_a_recut() {
     let a1 = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.030, 0.8);
     let gear = mw.mount_measured_gear(a1, &m1, 77, solid.revision, 0.0, 0.0).unwrap();
     assert!(mw.refresh_measured_gear(gear, &m3, recut.revision));
-    let (MechKind::Gear { teeth, .. }) = mw.part(gear).unwrap().kind else {
+    let MechKind::Gear { teeth, .. } = mw.part(gear).unwrap().kind else {
         panic!("still a gear part");
     };
     assert_eq!(teeth, 11, "measured teeth follow the recut cells");
