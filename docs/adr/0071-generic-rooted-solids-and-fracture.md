@@ -1679,3 +1679,124 @@ staged tests above — no rewrites. Single-solid paths are untouched
   creates the unpaired state. Recorded so GS-8's birth path keeps
   writing them together (or the registry gains a constructor that
   cannot split them).
+
+## Addendum: grooved-blank cut ticks inside the budget (2026-12-15, engine-cut-tick-perf)
+
+### Prior work
+
+- The sibling `engine-incremental-hull` addendum above: least-bloat
+  greedy grouping with per-group best-partner caching, and reuse of a
+  previous group hull only when its exact input point sequence
+  survives bit-identically (warm hulls equal a fresh body's hulls).
+  Its blank (162 cells, grid of through bores) with *small local*
+  wedge strokes measured 1.6 ms clean-worst derivation, because
+  local strokes leave most groups' membership (hence point
+  sequences) untouched.
+- The incremental hull kernel (`creeer_physics/world/hull_build.rs`):
+  tetrahedron seed, then per exterior point a visible-region walk
+  plus horizon fan, triangles merged per plane. This slice changes
+  only how its edge-owner maps are stored/looked up, never the
+  construction order or the arithmetic.
+
+### Step 0: where the ms went (211-cell grooved blank, base code)
+
+Staged deterministically by ordinary saw contacts (`apply_contact`,
+toothed profile, 4 mm kerf) on two faces until the blank held 211
+cells — no hand-placed cells. Measured ticks: full-depth 4 mm kerf
+strokes severing a slice per tick, largest fragment re-engaged,
+isolated and serial (`--test-threads=1`), 30 ticks over 3 restaged
+windows. Phase probes on clones; temporary instrumentation in the
+hull derivation for the greedy/Hull::new split (removed after).
+
+| Phase (per tick) | Median | Worst sampled | Calls | Cells touched |
+|---|---|---|---|---|
+| 1. Contact/cut apply (`apply_contact`: sizing + `apply`: clone scan, clip/subtract, coalesce past 48 cells, sliver settle) | ~0.25 ms | 0.84 ms (load spike; ~0.35 quiet) | 1 stroke | 211 scanned, patch cells split (net +1–2 cells/tick) |
+| 2. Server commit (`commit_solid`: bonds/components, recenter, body rebuild) | ~3.9 ms | 4.95 ms | 1 | 211 (bond derivation over ~22k pairs, 418 bonds) |
+| 2a. Hull derivation inside commit (greedy regroup + `Hull::new` ×8) | ~2.9 ms fresh-probe median | 4.3 ms | 8 hulls | 211 grouped; reuse hits **0 of 8** every regroup |
+| 2b. Bonds/components inside commit | 0.3–0.55 ms | 0.69 ms | 1 derivation | 418 bonds |
+| 2c. Mass properties | 0.03 ms | 0.03 ms | 2 | 211 |
+| 3. Severance sweep (`structural_severances` on the connected pre-cut solid; **not in the ordinary tick** — the server helper is test-only/dead code) | ~18 ms | 22 ms | 1 sweep, every bond-row station sliced + plastic-priced | 211 per station slice scan |
+| Greedy grouping alone (instrumented) | ~0.45 ms | 0.55 ms | 1 | 211 |
+| `Hull::new` loop alone (instrumented: triangles ~80%, merge ~18%, rest ~2%) | ~2.0 ms | 2.6 ms | 8 | ~120–320 points per group hull |
+
+Whole sampled tick on base: **worst 5.245 ms**, median ≈ 3.9 ms —
+over the 5 ms worst-tick budget (LAWS 11), dominated by phase 2a.
+The 1.6 ms figure from the earlier addendum holds for its local-
+stroke workload; a through-cut renumbers enough cells that the
+greedy regroup produces different groups every tick and the
+exact-input reuse never fires (membership churn, not order churn:
+instrumented reuse hits were 0/8 on every tick).
+
+### The fix (exact-preserving; outcomes bit-identical)
+
+No grouping, pricing, or outcome change anywhere: same cells, same
+masses, same severances in the same tick — pinned by
+`grooved_blank_cut_ticks_stay_in_tick_budget` (outcome pins recorded
+from base code pass unchanged).
+
+- `hull_build.rs`: directed-edge owner maps are sorted vecs built by
+  collect+stable-sort+dedup-keep-last (the identical key→face
+  contents a `BTreeMap` insertion sequence holds), looked up by
+  binary search; the horizon `seen` set likewise; scratch buffers
+  reused across exterior points instead of rebuilt; `merge` buckets
+  triangles by root in one ascending pass (same member order).
+  Hull outputs are unchanged (the physics hull suites are the pin).
+- `plastic.rs`: the bisection's clipped-polygon area/first-moment
+  sums are streamed from the Sutherland–Hodgman emission instead of
+  materialising each clipped polygon (same vertices, same order,
+  same arithmetic; 49 zone evaluations × 2 clips × every polygon
+  were allocating per station). Bit-identical utilisation.
+- `section.rs` + `bonds_tick.rs` (sweep only): `slice_section_of`
+  takes an explicit cell iterator; the sweep precomputes per-cell
+  axial centroid/box coordinates once and slices only cells whose
+  AABB axial range straddles the station (cells outside it slice to
+  no polygon — proven-empty exclusion, same section sums).
+- Sim `solid/hulls.rs` grouping and its cache were **not** changed
+  (see rejected table); server commit files were not changed (the
+  profile clears them: commit minus hull derivation is ~0.6 ms).
+
+### Measured after
+
+Same staging/ticks, isolated+serial: **worst sampled tick
+4.008 ms** (3.816 ms on the tree after merging local `g3`), typical
+tick 3.0–3.5 ms; hull fresh-derivation probe median ~2.6 ms;
+severance-sweep probe on the connected solid 6.7–7.2 ms (was
+15–22 ms). Outcome pins (staged 211 cells; per-tick cell counts,
+total masses to 1e-9, fragment counts, severing tick) identical
+before and after.
+
+### Measured and rejected
+
+| Experiment | Verdict | Reason (measured) |
+|---|---|---|
+| Seed hull regrouping from previous groups (stable incremental grouping in `solid/hulls.rs`) | Rejected | Breaks the pinned invariant warm hulls == fresh-body hulls (`hull_cache_warm_matches_fresh_body`); the file is also the just-merged sibling's — escalated here instead of forked. Kernel-side exact wins taken instead. |
+| Canonicalise (sort) group point sequences for the cache key | Rejected | Instrumented reuse misses are membership churn under through-cuts, not order churn: hits would stay ~0, and reordering `Hull::new` inputs risks fresh-hull drift for no measured gain. |
+| Drop interior points via a subset hull before `Hull::new` | Deferred (future-improvements row) | Geometry-identical in theory and survivor order can be preserved, but degenerate coplanar triangulations make bit-identical output a study, not an assumption; current worst tick is inside budget without it. |
+| Priority-queue greedy grouping (replace best-partner cache) | Rejected | Grouping measures ~0.45 ms of the ~3 ms commit; a merge-sequence rewrite risks drift for ≤0.2 ms. |
+| Polar-comparator sort replacing `atan2` in `slice_cell_2d` | Rejected | Zero-vector/signed-zero angle classes make exact reproduction of the `atan2` order fragile; a ulp-different section sum could flip a severance at the boundary. |
+| Cheap utilisation bounds to skip station slicing | Deferred (future-improvements row) | No rigorous cheap bound found (resisting moment has no positive lower bound without the section); the plastic bisection stays the authority. The sweep is unwired from the tick today. |
+
+### Limits (engine-cut-tick-perf)
+
+- **Hull derivation still re-runs eight `Hull::new` builds per cut
+  tick** on through-cuts (reuse hits 0): ~2.6 ms median at 211
+  cells. Inside budget today; the subset pre-filter row above is
+  the next lever if blank scale grows.
+- **The severance sweep remains ~7 ms** on a connected 211-cell
+  solid (station slicing + 48-step bisection). It is not in the
+  ordinary tick (server helper unwired, test-only); wiring it
+  (W3-9) needs its own budget work — recorded in
+  `docs/future-improvements.md`.
+- **Timing-test load sensitivity**: this machine runs parallel
+  agents; single-sample spikes of tens of ms were measured on
+  unrelated timing tests under neighbour load (and 36–45 ms spikes
+  inside this test's own probes during compile storms). The budget
+  test is meant to run isolated+serial (its name puts it in the
+  `tick_budget` serial lane); the pins are exact regardless.
+- **Merge seams (flagged for the lead)**: `world/solids.rs` gains
+  three lines registering the test module (GS-8/GS-13 also touch
+  that file — disjoint region, trivial seam);
+  `creeer_physics/src/world/hull_build.rs` and sim `section.rs` /
+  `plastic.rs` were touched outside the brief's expected list,
+  justified by the phase table above (the measured bottleneck
+  lives there; all changes preserve outputs bit-for-bit).

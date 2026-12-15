@@ -279,7 +279,8 @@ fn scenario(window: usize) -> Vec<f64> {
             );
         }
         // Re-engage the largest fragment, as a dragging saw would.
-        id = w.solids
+        id = w
+            .solids
             .bodies
             .iter()
             .max_by(|a, b| a.1.mass().total_cmp(&b.1.mass()))

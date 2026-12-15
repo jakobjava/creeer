@@ -111,57 +111,57 @@ pub(crate) fn slice_section_of<'a>(
     plane_p: DVec3,
     plane_n: DVec3,
 ) -> Option<CrossSection> {
-        let n = plane_n.normalize_or_zero();
-        if n == DVec3::ZERO {
-            return None;
-        }
-        // Choose deterministic (u, v) aligned with world X/Y when n ≈ +Z.
-        let ref_u = if n.z.abs() > 0.9 { DVec3::X } else { DVec3::Z };
-        let u = (ref_u - n * ref_u.dot(n)).normalize();
-        let v = n.cross(u);
-        let d = n.dot(plane_p);
+    let n = plane_n.normalize_or_zero();
+    if n == DVec3::ZERO {
+        return None;
+    }
+    // Choose deterministic (u, v) aligned with world X/Y when n ≈ +Z.
+    let ref_u = if n.z.abs() > 0.9 { DVec3::X } else { DVec3::Z };
+    let u = (ref_u - n * ref_u.dot(n)).normalize();
+    let v = n.cross(u);
+    let d = n.dot(plane_p);
 
-        let (mut area, mut mu, mut mv) = (0.0, 0.0, 0.0);
-        let (mut i_uu0, mut i_vv0, mut i_uv0) = (0.0, 0.0, 0.0);
-        let mut vertices = Vec::new();
-        let mut polygons = Vec::new();
+    let (mut area, mut mu, mut mv) = (0.0, 0.0, 0.0);
+    let (mut i_uu0, mut i_vv0, mut i_uv0) = (0.0, 0.0, 0.0);
+    let mut vertices = Vec::new();
+    let mut polygons = Vec::new();
 
-        for cell in cells {
-            let poly = slice_cell_2d(cell, plane_p, n, u, v, d);
-            if poly.len() < 3 {
-                continue;
-            }
-            vertices.extend_from_slice(&poly);
-            polygons.push(poly.clone());
-            let m = poly.len();
-            for k in 0..m {
-                let (a, b) = (poly[k], poly[(k + 1) % m]);
-                let cross = a.x * b.y - b.x * a.y;
-                area += 0.5 * cross;
-                mu += (a.x + b.x) * cross / 6.0;
-                mv += (a.y + b.y) * cross / 6.0;
-                i_vv0 += (a.x * a.x + a.x * b.x + b.x * b.x) * cross / 12.0;
-                i_uu0 += (a.y * a.y + a.y * b.y + b.y * b.y) * cross / 12.0;
-                i_uv0 += (2.0 * a.x * a.y + a.x * b.y + b.x * a.y + 2.0 * b.x * b.y) * cross / 24.0;
-            }
+    for cell in cells {
+        let poly = slice_cell_2d(cell, plane_p, n, u, v, d);
+        if poly.len() < 3 {
+            continue;
         }
-        if area <= 1e-9 {
-            return None;
+        vertices.extend_from_slice(&poly);
+        polygons.push(poly.clone());
+        let m = poly.len();
+        for k in 0..m {
+            let (a, b) = (poly[k], poly[(k + 1) % m]);
+            let cross = a.x * b.y - b.x * a.y;
+            area += 0.5 * cross;
+            mu += (a.x + b.x) * cross / 6.0;
+            mv += (a.y + b.y) * cross / 6.0;
+            i_vv0 += (a.x * a.x + a.x * b.x + b.x * b.x) * cross / 12.0;
+            i_uu0 += (a.y * a.y + a.y * b.y + b.y * b.y) * cross / 12.0;
+            i_uv0 += (2.0 * a.x * a.y + a.x * b.y + b.x * a.y + 2.0 * b.x * b.y) * cross / 24.0;
         }
-        let centroid = DVec2::new(mu / area, mv / area);
-        Some(CrossSection {
-            origin: plane_p,
-            u,
-            v,
-            normal: n,
-            area,
-            centroid,
-            i_uu: (i_uu0 - area * centroid.y * centroid.y).max(0.0),
-            i_vv: (i_vv0 - area * centroid.x * centroid.x).max(0.0),
-            i_uv: i_uv0 - area * centroid.x * centroid.y,
-            vertices,
-            polygons,
-        })
+    }
+    if area <= 1e-9 {
+        return None;
+    }
+    let centroid = DVec2::new(mu / area, mv / area);
+    Some(CrossSection {
+        origin: plane_p,
+        u,
+        v,
+        normal: n,
+        area,
+        centroid,
+        i_uu: (i_uu0 - area * centroid.y * centroid.y).max(0.0),
+        i_vv: (i_vv0 - area * centroid.x * centroid.x).max(0.0),
+        i_uv: i_uv0 - area * centroid.x * centroid.y,
+        vertices,
+        polygons,
+    })
 }
 
 /// Intersects `cell` with plane `n · x = d` and returns a CCW 2D polygon in `(u, v)`.

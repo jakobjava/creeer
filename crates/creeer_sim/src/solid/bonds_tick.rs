@@ -79,11 +79,7 @@ impl SolidBody {
                     if severed.contains(&key) {
                         return false;
                     }
-                    crosses_ax(
-                        cent_ax[usize::from(key.0)],
-                        cent_ax[usize::from(key.1)],
-                        s,
-                    )
+                    crosses_ax(cent_ax[usize::from(key.0)], cent_ax[usize::from(key.1)], s)
                 })
                 .copied()
                 .collect();

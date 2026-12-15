@@ -161,11 +161,11 @@ fn area_and_first_clipped(polygon: &[DVec2], n: DVec2, d: f64) -> (f64, DVec2) {
     let (mut area, mut moment) = (0.0, DVec2::ZERO);
     let (mut prev, mut first, mut count) = (DVec2::ZERO, DVec2::ZERO, 0usize);
     let emit = |w: DVec2,
-                    area: &mut f64,
-                    moment: &mut DVec2,
-                    prev: &mut DVec2,
-                    first: &mut DVec2,
-                    count: &mut usize| {
+                area: &mut f64,
+                moment: &mut DVec2,
+                prev: &mut DVec2,
+                first: &mut DVec2,
+                count: &mut usize| {
         if *count == 0 {
             *first = w;
         } else {

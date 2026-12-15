@@ -142,11 +142,11 @@ mod commit_root;
 mod compound;
 mod hinge;
 mod load;
-mod winkler;
-mod winkler_math;
 #[cfg(test)]
 #[path = "tick_budget_tests.rs"]
 mod tick_budget_tests;
+mod winkler;
+mod winkler_math;
 pub(super) use build::{
     PIECE_HULLS, body_for_compound, body_for_solid, body_for_solid_capped, compound_mass,
     compound_pieces, encode_cut, encode_solid,

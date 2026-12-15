@@ -41,7 +41,9 @@ fn owner_map(faces: &[[usize; 3]]) -> Vec<((usize, usize), usize)> {
 }
 
 fn owner_get(map: &[((usize, usize), usize)], key: (usize, usize)) -> Option<usize> {
-    map.binary_search_by_key(&key, |e| e.0).ok().map(|i| map[i].1)
+    map.binary_search_by_key(&key, |e| e.0)
+        .ok()
+        .map(|i| map[i].1)
 }
 
 /// The hull's triangles (corners counter-clockwise seen from outside), by incremental
