@@ -1,10 +1,8 @@
 //! Cohesive bonds between cells (ARCHITECTURE §1.3, ADR-0059): internal bonds derive from shared
-//! cell faces — area (m²), centroid and normal (body-local) from opposing-face overlap, peak
-//! traction `t_peak` (Pa) via Hankinson at the normal's grain angle, fracture energy `g_c` (J/m²)
-//! lerping `g_split→g_cross` by `(n·grain)²`, `damage` (0 intact, 1 severed) from the severed set.
-//! External bonds are stored truth in the spec; only type and codec live here. Derivation is a
-//! deterministic function of the cells alone (pairs in index order, bonds sorted by `(a, b)`), so
-//! the same cells and law derive bit-identical bonds on client and server (LAWS 10).
+//! cell faces — area (m²), centroid/normal from overlap, `t_peak` via Hankinson, `g_c` lerping
+//! `g_split→g_cross` by `(n·grain)²`, `damage` from the severed set. External bonds are stored
+//! truth in the spec. Derivation is deterministic (pairs in index order, bonds sorted by
+//! `(a, b)`), so cells+law derive bit-identical bonds on client and server (LAWS 10).
 
 use super::SolidBody;
 use super::clip::{ConvexCell, ConvexFace};
@@ -13,11 +11,9 @@ use creeer_math::det;
 use creeer_math::glam::{DVec2, DVec3};
 use std::collections::VecDeque;
 
-/// Seam tolerance (m): split cells share their plane to ~1e-12 m, so 1 µm matches opposing faces
-/// without bridging a real kerf (kerf floor in `ops.rs` stays above it).
+/// Seam tolerance (m): split cells share their plane to ~1e-12 m, so 1 µm matches opposing faces without bridging a real kerf.
 const SEAM_EPS: f64 = 1e-6;
-/// Per-bond strength scatter (ADR-0059): uniform in `[1−w, 1+w]`, `w = 2·CoV·√3` gives CoV exactly
-/// `CoV`; CoV 0.25 is the middle of the Wood Handbook 16–34 % band (`2·0.25·√3 = 0.8660254…`).
+/// Per-bond strength scatter (ADR-0059): uniform in `[1−w, 1+w]`, `w = 2·CoV·√3` gives CoV exactly `CoV` (0.25 mid-band).
 pub(crate) const SCATTER_HALF_WIDTH: f64 = 0.866_025_403_784_438_6;
 
 /// A body id in [`BondEnd::Body`]: the server's entity id value, mapped at that crate's boundary.

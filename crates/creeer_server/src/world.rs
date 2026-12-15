@@ -1,5 +1,4 @@
-//! The authoritative world: bodies on a planet's terrain, each an entity clients know.
-//! The server checks requests (plan.md §1): sandbox acts within [`REACH`], nothing non-finite.
+//! The authoritative world: bodies on a planet's terrain; the server checks requests (plan.md §1).
 
 use crate::things::{frame, upright};
 use creeer_core::profile;
@@ -96,8 +95,7 @@ pub struct ServerWorld {
     pub creative: bool,
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
-    /// Its mould-pool freeze nodes (G3.2 S6, `hot_site_cast.rs`).
-    casts: hot_site_cast::Castings,
+    casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
 }
 impl ServerWorld {
     fn reindex(&mut self) {
