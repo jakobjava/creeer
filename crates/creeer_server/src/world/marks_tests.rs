@@ -44,13 +44,9 @@ fn slab_world(material: &str) -> (ServerWorld, EntityId, EntityId, DVec3, DVec3,
     );
     let spot = w.ground_under(feet + east * 0.55);
     let turn = DQuat::from_rotation_arc(DVec3::Z, up);
-    let body = super::solids::body_for_solid(
-        &solid,
-        spot + up * 0.03,
-        turn,
-        w.items.densities.as_ref(),
-    )
-    .expect("slab body");
+    let body =
+        super::solids::body_for_solid(&solid, spot + up * 0.03, turn, w.items.densities.as_ref())
+            .expect("slab body");
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid);
     wait(&mut w, ada, 60);
@@ -125,7 +121,11 @@ fn a_made_scribe_marks_a_slab_and_removes_no_matter() {
             && (m.a - p1).length() <= 0.005
             && (m.b - p2).length() <= 0.005
     });
-    assert!(joined, "the successor press joins the line: {:?}", solid.marks);
+    assert!(
+        joined,
+        "the successor press joins the line: {:?}",
+        solid.marks
+    );
     let after = solid.mass();
     let rel = ((after - before) / before).abs();
     assert!(

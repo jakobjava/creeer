@@ -4,8 +4,6 @@
 mod body;
 pub mod bonds;
 #[cfg(test)]
-mod marks_tests;
-#[cfg(test)]
 mod bonds_tests;
 #[cfg(test)]
 mod bonds_tests2;
@@ -17,6 +15,8 @@ pub mod clip;
 pub mod codec;
 pub(crate) mod hulls;
 pub mod marks;
+#[cfg(test)]
+mod marks_tests;
 pub mod ops;
 pub(crate) mod ops_planes;
 pub(crate) mod plastic;
@@ -40,10 +40,10 @@ mod tests_contact;
 pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
-pub use marks::{MARK_CHALK, MARK_LINE, MARK_PRICK, MAX_MARKS, Mark};
 pub use bonds_tick::Severance;
 pub use cavity::cavity_is_open;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
+pub use marks::{MARK_CHALK, MARK_LINE, MARK_PRICK, MAX_MARKS, Mark};
 pub use ops::CutResult;
 pub use section::CrossSection;
 pub use work::{Contact, WorkKind, WorkOutcome, apply_contact};

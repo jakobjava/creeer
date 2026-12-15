@@ -21,10 +21,7 @@ pub enum WorkingEnd {
     /// lays when pressed to matter (`crate::solid::marks` constants), or
     /// `None` — a pick's point (`None`) cuts and bruises but lays no mark;
     /// a scribe's/awl's point (`Some`) lays marks and removes nothing.
-    Point {
-        tip: f64,
-        mark: Option<u8>,
-    },
+    Point { tip: f64, mark: Option<u8> },
 }
 
 impl WorkingEnd {

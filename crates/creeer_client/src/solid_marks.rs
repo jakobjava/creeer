@@ -66,7 +66,9 @@ fn push_mark(
         (u, normal.cross(u))
     } else {
         let dir = (b - a).normalize_or(normal.any_orthonormal_vector());
-        let u = dir.cross(normal).normalize_or(normal.any_orthonormal_vector());
+        let u = dir
+            .cross(normal)
+            .normalize_or(normal.any_orthonormal_vector());
         (u, dir)
     };
     let half = match mark.style {
@@ -89,9 +91,11 @@ fn push_mark(
     let base = u32::try_from(mesh.vertices.len()).unwrap_or(0);
     for p in quad {
         let pv = (turn * p).as_vec3();
-        mesh.vertices.push(MeshVertex::plain(pv.to_array(), n.as_vec3().to_array()));
+        mesh.vertices
+            .push(MeshVertex::plain(pv.to_array(), n.as_vec3().to_array()));
     }
-    mesh.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    mesh.indices
+        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 
 /// The outward normal of the face a surface point lies on: among the

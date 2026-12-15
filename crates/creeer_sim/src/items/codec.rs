@@ -66,7 +66,13 @@ impl Encode for Piece {
             // Tag 5 (save v32): a point that lays face marks — its tip
             // radius (m) and mark style (`crate::solid::marks`). Tag 4
             // above keeps writing exactly as before for plain points.
-            (_, Some(WorkingEnd::Point { tip, mark: Some(style) })) => {
+            (
+                _,
+                Some(WorkingEnd::Point {
+                    tip,
+                    mark: Some(style),
+                }),
+            ) => {
                 w.u8(5);
                 w.f64(tip);
                 w.u8(style);

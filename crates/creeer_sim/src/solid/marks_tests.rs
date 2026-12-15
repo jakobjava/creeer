@@ -32,11 +32,7 @@ fn a_marked_spec_round_trips_bit_identical_including_marks() {
     let mut solid = slab("spruce_green");
     assert!(solid.lay_mark(on_top(-0.15, 0.0), on_top(-0.05, 0.0), MARK_LINE));
     assert!(solid.lay_mark(on_top(0.0, 0.05), on_top(0.0, 0.05), MARK_PRICK));
-    assert!(solid.lay_mark(
-        on_top(0.05, -0.05),
-        on_top(0.15, -0.05),
-        MARK_CHALK
-    ));
+    assert!(solid.lay_mark(on_top(0.05, -0.05), on_top(0.15, -0.05), MARK_CHALK));
     let spec = solid.spec();
     let mut w = Writer::new();
     w.put(&spec);
@@ -110,7 +106,10 @@ fn successive_collinear_segments_coalesce_and_the_scribble_stays_bounded() {
     // The same prick pressed twice is one dot, not two.
     let dot = on_top(0.0, 0.08);
     assert!(solid.lay_mark(dot, dot, MARK_PRICK));
-    assert!(!solid.lay_mark(dot, dot, MARK_PRICK), "duplicate dot refused");
+    assert!(
+        !solid.lay_mark(dot, dot, MARK_PRICK),
+        "duplicate dot refused"
+    );
     assert_eq!(solid.marks.len(), 2);
     // Non-finite points are refused, never stored.
     assert!(!solid.lay_mark(DVec3::new(f64::NAN, 0.0, 0.0), dot, MARK_LINE));
@@ -293,7 +292,9 @@ fn the_made_marker_tools_carry_their_mark_datum_and_a_pick_does_not() {
         }
         assert_eq!(
             head.contact(),
-            crate::items::ContactProfile::Blunt { tip_radius: tool.tip },
+            crate::items::ContactProfile::Blunt {
+                tip_radius: tool.tip
+            },
             "{name}: still a blunt point contact"
         );
     }

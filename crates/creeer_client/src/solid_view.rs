@@ -200,8 +200,8 @@ pub(crate) fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
         cached.marks,
         cached.chalk_marks,
     ]
-        .into_iter()
-        .flatten()
+    .into_iter()
+    .flatten()
     {
         arena.remove(id);
     }

@@ -300,7 +300,10 @@ pub fn problems(
         // by the point it builds — an edged/toothed/bored head stated
         // with one is a row error, never a silent marker).
         if let Some(style) = t.mark
-            && (style > crate::solid::marks::MARK_CHALK || t.edge.is_some() || t.teeth.is_some() || t.auger.is_some())
+            && (style > crate::solid::marks::MARK_CHALK
+                || t.edge.is_some()
+                || t.teeth.is_some()
+                || t.auger.is_some())
         {
             out.push(format!(
                 "tool {at}: mark style {style} on a head that is no plain point"
