@@ -77,16 +77,8 @@ impl PlanetView {
                 self.fastening.next();
                 return true;
             }
-            Action::Bind => {
-                self.bind(camera);
-                return true;
-            }
             Action::StressOverlay => {
                 self.stress.on = !self.stress.on;
-                return true;
-            }
-            Action::Strip => {
-                self.send(Command::Strip);
                 return true;
             }
             Action::Tool1 => Some(0),
