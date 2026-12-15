@@ -153,12 +153,7 @@ fn gs4_log() -> SolidBody {
     )
 }
 
-fn gs4_blow(
-    log: &SolidBody,
-    hit: SolidHit,
-    wood: &str,
-    edge_from_grain_deg: f64,
-) -> WorkOutcome {
+fn gs4_blow(log: &SolidBody, hit: SolidHit, wood: &str, edge_from_grain_deg: f64) -> WorkOutcome {
     let th = edge_from_grain_deg.to_radians();
     let edge = DVec3::new(0.0, th.sin(), th.cos());
     apply_contact(

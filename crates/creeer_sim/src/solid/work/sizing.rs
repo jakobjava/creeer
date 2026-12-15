@@ -287,8 +287,8 @@ pub(super) fn plan(
         // the fibres splits between them at g_split, opening along them
         // tears them at g_cross (J/m², both the workpiece law's).
         let open_grain = across_edge.dot(grain);
-        let g_eff = law.g_split * (1.0 - open_grain * open_grain)
-            + law.g_cross * open_grain * open_grain;
+        let g_eff =
+            law.g_split * (1.0 - open_grain * open_grain) + law.g_cross * open_grain * open_grain;
         // Once initiated by a wedge, a straight-grain split runs on
         // (riving): the crack area this blow's fracture share can create
         // is A = FRACTURE_SHARE·E·o²/G_eff, and its reach along the grain
