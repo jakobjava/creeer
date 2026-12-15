@@ -354,5 +354,8 @@ pub(crate) fn fnv64(bytes: &[u8]) -> u64 {
 }
 
 #[cfg(test)]
+#[path = "solid_glow_tests.rs"]
+mod glow_tests;
+#[cfg(test)]
 #[path = "solid_view_tests.rs"]
 mod tests;

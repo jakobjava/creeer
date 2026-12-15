@@ -371,6 +371,9 @@ impl ServerWorld {
 }
 
 #[cfg(test)]
+#[path = "hot_site_parked_tests.rs"]
+mod parked_tests;
+#[cfg(test)]
 #[path = "hot_site_fix_tests.rs"]
 mod fix_tests;
 #[cfg(test)]

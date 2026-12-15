@@ -11,7 +11,7 @@ use creeer_sim::solid::{SolidBase, SolidBody, StemRing};
 use creeer_sim::trees::Standing;
 use creeer_sim::trees::spine;
 
-fn stem(material: &str) -> SolidBody {
+pub(super) fn stem(material: &str) -> SolidBody {
     let rings = [(0.0, 0.16), (0.7, 0.15), (1.4, 0.145), (2.1, 0.14)]
         .into_iter()
         .map(|(z, radius)| StemRing {
@@ -32,7 +32,7 @@ fn stem(material: &str) -> SolidBody {
     )
 }
 
-fn standing(species: u16, seed: u64) -> Standing {
+pub(super) fn standing(species: u16, seed: u64) -> Standing {
     Standing {
         id: 7,
         base: DVec3::ZERO,
@@ -43,7 +43,7 @@ fn standing(species: u16, seed: u64) -> Standing {
     }
 }
 
-fn species() -> Vec<creeer_sim::trees::Species> {
+pub(super) fn species() -> Vec<creeer_sim::trees::Species> {
     creeer_sim::trees::species::load(&creeer_data::Data::base()).expect("the species")
 }
 
