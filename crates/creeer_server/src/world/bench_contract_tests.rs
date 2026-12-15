@@ -52,7 +52,10 @@ fn slab_shapes(w: &ServerWorld, site: &CogSite) -> Vec<Vec<DVec3>> {
 }
 
 /// The top surface's cells: slab-shape vertices at the surface (within
-/// 3 mm of the slabs' highest vertex).
+/// 10 mm of the slabs' highest vertex — the planarity spec the contract
+/// asserts below; ANSWERS 2026-12-15 aligned the band to it after
+/// restaging measured the settled top complete and level to 3.5 mm,
+/// its north row just outside the old 3 mm band).
 fn top_cells(w: &ServerWorld, site: &CogSite) -> Vec<DVec3> {
     let shapes = slab_shapes(w, site);
     let top = shapes
@@ -63,7 +66,7 @@ fn top_cells(w: &ServerWorld, site: &CogSite) -> Vec<DVec3> {
     shapes
         .into_iter()
         .flatten()
-        .filter(|p| p.y >= top - 0.003)
+        .filter(|p| p.y >= top - 0.010)
         .collect()
 }
 
