@@ -297,20 +297,43 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
         );
     }
     let path = top_path(pose, 0.026, 0.0, -0.12, 0.12, 0.008);
+    // Sample every path tick across the cut (round 2, item 5): when
+    // the carved blank severs mid-drag its id is gone, so sampling
+    // re-engages the largest fragment (as a player re-aims at the
+    // piece now lying there) and keeps timing — 31 path ticks in
+    // total instead of the 3 the severance-truncated loop sampled.
     let mut worst_ms = 0.0f64;
+    let mut tick_ms: Vec<f64> = Vec::new();
+    let mut current = slab;
     for (i, at) in path.iter().enumerate() {
-        // A severed blank's id is gone (fragments carry new ids): the
-        // drag is over at that point, its sever tick already timed.
-        if !w.solids.bodies.contains_key(&slab) {
-            eprintln!("PERF drag severed at tick {i}");
-            break;
+        if !w.solids.bodies.contains_key(&current) {
+            let Some(next) = w
+                .solids
+                .bodies
+                .iter()
+                .max_by(|(_, a), (_, b)| a.mass().total_cmp(&b.mass()))
+                .map(|(&id, _)| id)
+            else {
+                break;
+            };
+            eprintln!("PERF drag severed at tick {i}; re-engaging fragment {next:?}");
+            current = next;
         }
         let t = std::time::Instant::now();
-        stream_tick(&mut w, ada, slab, *at);
+        stream_tick(&mut w, ada, current, *at);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         eprintln!("PERF drag {i}: {ms:.2} ms");
         worst_ms = worst_ms.max(ms);
+        tick_ms.push(ms);
     }
+    let sampled = tick_ms.len();
+    let mut sorted = tick_ms.clone();
+    sorted.sort_by(f64::total_cmp);
+    let median_ms = if sorted.is_empty() {
+        0.0
+    } else {
+        sorted[sorted.len() / 2]
+    };
     stream_release(&mut w, ada);
     #[allow(clippy::cast_precision_loss)]
     let bytes = creeer_net::message::to_bytes(&Command::DragAim {
@@ -323,7 +346,7 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
     })
     .len();
     eprintln!(
-        "drag perf: {cell_count} cells carved in {passes} passes, worst tick {worst_ms:.3} ms, stream {bytes} bytes/tick"
+        "drag perf: {cell_count} cells carved in {passes} passes, {sampled} ticks sampled across the cut, worst tick {worst_ms:.3} ms, median {median_ms:.3} ms, stream {bytes} bytes/tick"
     );
     assert!(
         worst_ms <= 5.0,
