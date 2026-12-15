@@ -1,4 +1,4 @@
-# ADR-00XX: Rates/network boundary guards — non-finite refusal at the boundary (audit m9/m10)
+# ADR-0084: Rates/network boundary guards — non-finite refusal at the boundary (audit m9/m10)
 
 - **Status:** Proposed (fix-audit-rates-net branch; number assigned at merge).
   Fixes `docs/audits/audit-electric.md` m9 and m10 at base `5713d4e1`.
