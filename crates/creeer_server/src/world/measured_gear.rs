@@ -10,7 +10,8 @@ use super::ServerWorld;
 use super::solids::{body_for_solid, compound_pieces};
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
-use creeer_sim::mech_world::{MechKind, MeasuredLink, bore_phase, measure_gear};
+use creeer_net::message::{MechBeltView, MechNetState, MechPartView, MechPitmanView, MechSpec};
+use creeer_sim::mech_world::{MeasuredLink, MechKind, bore_phase, measure_gear};
 
 impl ServerWorld {
     /// Mounts solid `entity` (a made gear) on shaft `axle_id` at `along`,
@@ -212,11 +213,10 @@ impl ServerWorld {
             let Some(axle_id) = part.axle else {
                 continue;
             };
-            let shaft_radius =
-                match self.mech.world.part(axle_id).map(|p| p.kind) {
-                    Some(MechKind::Axle { radius, .. }) => radius,
-                    _ => continue,
-                };
+            let shaft_radius = match self.mech.world.part(axle_id).map(|p| p.kind) {
+                Some(MechKind::Axle { radius, .. }) => radius,
+                _ => continue,
+            };
             for (entity, solid) in &solids {
                 if self.mech.world.measured_link_of_entity(entity.0).is_some() {
                     continue;
@@ -231,8 +231,7 @@ impl ServerWorld {
                     }
                     (s.position[0], s.orientation[0])
                 };
-                let axis_local =
-                    (turn.conjugate() * part.world_axis).normalize_or(DVec3::ZERO);
+                let axis_local = (turn.conjugate() * part.world_axis).normalize_or(DVec3::ZERO);
                 let Ok(m) = measure_gear(solid, axis_local) else {
                     continue;
                 };
@@ -240,10 +239,8 @@ impl ServerWorld {
                     continue;
                 }
                 let clearance = m.bore_radius - shaft_radius;
-                if clearance
-                    < -creeer_sim::mech_world::gear_measure::BORE_FIT_TIGHT_MAX_M
-                    || clearance
-                        > creeer_sim::mech_world::gear_measure::BORE_FIT_LOOSE_MAX_M
+                if clearance < -creeer_sim::mech_world::gear_measure::BORE_FIT_TIGHT_MAX_M
+                    || clearance > creeer_sim::mech_world::gear_measure::BORE_FIT_LOOSE_MAX_M
                 {
                     continue;
                 }
@@ -267,5 +264,110 @@ impl ServerWorld {
                 }
             }
         }
+    }
+
+    /// Snapshot of all mounted mechanical parts, belts, and ambient wind for clients.
+    pub fn mech_view(&self) -> MechNetState {
+        let parts: Vec<MechPartView> = self
+            .mech
+            .world
+            .parts()
+            .map(|p| MechPartView {
+                id: p.id,
+                spec: kind_to_spec(p.kind),
+                axle: p.axle,
+                measured_solid: self
+                    .mech
+                    .world
+                    .measured_link(p.id)
+                    .map(|l| EntityId(l.entity)),
+                pos: p.world_pos,
+                axis: p.world_axis,
+                angle: p.angle,
+                speed: p.speed,
+                torque: p.torque,
+                brake: p.brake,
+                rope_out: p.rope_out,
+                hooked: p.hooked.map(|(e, _node)| EntityId(e)),
+                tension: p.tension,
+                cam_lift: p.cam_lift,
+            })
+            .collect();
+        let belts: Vec<MechBeltView> = self
+            .mech
+            .world
+            .belts()
+            .filter_map(|b| {
+                let pa = self.mech.world.part(b.a)?;
+                let pb = self.mech.world.part(b.b)?;
+                Some(MechBeltView {
+                    id: b.id,
+                    a: b.a,
+                    b: b.b,
+                    a_pos: pa.world_pos,
+                    b_pos: pb.world_pos,
+                    a_radius: pa.kind.radius(),
+                    b_radius: pb.kind.radius(),
+                    axis: pa.world_axis,
+                    slipping: b.slipping,
+                })
+            })
+            .collect();
+        let pitmans: Vec<MechPitmanView> = self
+            .mech
+            .world
+            .crank_drives()
+            .into_iter()
+            .map(|(pin, slider)| MechPitmanView { pin, slider })
+            .collect();
+        let wind = self
+            .surroundings
+            .sky
+            .as_ref()
+            .map_or(DVec3::ZERO, |s| s.wind);
+        MechNetState {
+            parts,
+            belts,
+            wind,
+            pitmans,
+        }
+    }
+}
+
+fn kind_to_spec(kind: MechKind) -> MechSpec {
+    match kind {
+        MechKind::Axle { radius, length } => MechSpec::Axle { radius, length },
+        MechKind::Gear { radius, teeth } => MechSpec::Gear { radius, teeth },
+        MechKind::Pulley { radius } => MechSpec::Pulley { radius },
+        MechKind::Crank { arm_radius } => MechSpec::Crank { arm_radius },
+        // A float/pocket rotor replicates as its vane geometry only: the
+        // wire extension that carries the rotor kind is deferred to the
+        // face-mesh bump (see `spec_to_kind` in `mech.rs`), and no palette
+        // path mounts one yet, so nothing in play loses its geometry here.
+        MechKind::Blades {
+            count,
+            length,
+            chord,
+            pitch,
+            ..
+        } => MechSpec::Blades {
+            count,
+            length,
+            chord,
+            pitch,
+        },
+        MechKind::Winch { radius, max_rope } => MechSpec::Winch { radius, max_rope },
+        MechKind::Cam {
+            lift,
+            hammer_mass,
+            arm_len,
+        } => MechSpec::Cam {
+            lift,
+            hammer_mass,
+            arm_len,
+        },
+        MechKind::Saw { radius, kerf } => MechSpec::Saw { radius, kerf },
+        MechKind::CrankPin { offset } => MechSpec::CrankPin { offset },
+        MechKind::Slider { mass, pitman_len } => MechSpec::Slider { mass, pitman_len },
     }
 }

@@ -1,8 +1,21 @@
 //! Lazy GPU mesh cache for extruded and revolved 3D mechanical parts (G3.1, ADR-0045).
 
+use creeer_net::message::{MechPartView, MechSpec};
 use creeer_render::extrude;
 use creeer_render::{MeshArena, MeshId};
 use std::collections::BTreeMap;
+
+/// Whether this gear part is drawn from its solid's cells (by `solid_view`
+/// at the driven pose) rather than the analytic contour: a measured gear
+/// whose cells this client holds. Kit gears (creative/test spawns) and
+/// measured gears whose cells have not arrived draw analytically.
+pub(crate) fn gear_drawn_from_cells(
+    p: &MechPartView,
+    solid_ids: &std::collections::BTreeSet<u32>,
+) -> bool {
+    matches!(p.spec, MechSpec::Gear { .. })
+        && p.measured_solid.is_some_and(|e| solid_ids.contains(&e.0))
+}
 
 /// Cache key quantized to millimetres so matching standard parts share one GPU mesh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

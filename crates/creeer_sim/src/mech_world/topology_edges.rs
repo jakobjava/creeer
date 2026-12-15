@@ -1,7 +1,8 @@
 //! Edge discovery between axles (coaxial, gear mesh, belt span) by grid
 //! neighbours; crank-slider drives are discovered in `topology`.
 
-use super::gear_measure::{MEASURED_MESH_TOL_M, MeasuredLink};
+use super::gear_link::MeasuredLink;
+use super::gear_measure::MEASURED_MESH_TOL_M;
 use super::topology::{COAXIAL_GAP_TOL, GEAR_AXIAL_TOL, GEAR_MESH_TOL, PARALLEL_DOT};
 use super::topology_build::Edge;
 use super::types::{BeltLink, MechId, MechKind, MechPart};

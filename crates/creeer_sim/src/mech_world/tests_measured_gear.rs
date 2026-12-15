@@ -7,7 +7,8 @@
 //! sectors between bore and root, trapezoid teeth between root and tip) —
 //! test staging for a gear a player made by hand, never a shipped spawn path.
 
-use super::gear_measure::{GearMeasureCache, measure_gear};
+use super::gear_link::GearMeasureCache;
+use super::gear_measure::measure_gear;
 use super::gear_mount::MeasuredMountError;
 use super::tests::ctx;
 use super::*;
@@ -136,12 +137,14 @@ fn derivation_reads_teeth_pitch_bore_and_exact_inertia() {
     );
     // A plain slab has no bore and no lobes: refused honestly, no numbers.
     let slab = SolidBody::from_cells(
-        vec![crate::solid::shapes::cell_box(
-            DVec3::ZERO,
-            DVec3::new(0.15, 0.15, 0.026),
-            FaceSurface::CutWood,
-        )
-        .unwrap()],
+        vec![
+            crate::solid::shapes::cell_box(
+                DVec3::ZERO,
+                DVec3::new(0.15, 0.15, 0.026),
+                FaceSurface::CutWood,
+            )
+            .unwrap(),
+        ],
         "test_timber",
         800.0,
         Some(DVec3::Z),
@@ -163,7 +166,13 @@ fn measured_gear_mounts_meshes_and_drives_a_winch() {
     let solid = standard_gear();
     let m = measure_gear(&solid, DVec3::Z).unwrap();
     let mut mw = MechWorld::new();
-    let a1 = mw.mount_axle(MountHost::World, DVec3::new(0.0, 1.5, 0.0), DVec3::Z, 0.030, 0.8);
+    let a1 = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(0.0, 1.5, 0.0),
+        DVec3::Z,
+        0.030,
+        0.8,
+    );
     let gear = mw
         .mount_measured_gear(a1, &m, 77, solid.revision, 0.0, 0.0)
         .expect("bore 31 mm on a 30 mm shaft fits the stated band");
@@ -171,16 +180,39 @@ fn measured_gear_mounts_meshes_and_drives_a_winch() {
         panic!("measured mount is an ordinary gear part");
     };
     assert_eq!(teeth, 12);
-    assert!((radius - m.pitch_radius).abs() < 1e-12, "measured pitch rides the gear");
+    assert!(
+        (radius - m.pitch_radius).abs() < 1e-12,
+        "measured pitch rides the gear"
+    );
     // Mate: analytic 6T kit gear (creative/test path) at measured centres.
     let centre = m.pitch_radius + 0.06;
-    let a2 = mw.mount_axle(MountHost::World, DVec3::new(centre, 1.5, 0.0), DVec3::Z, 0.03, 0.8);
-    mw.attach_to_axle(a2, MechKind::Gear { radius: 0.06, teeth: 6 }, 0.0)
-        .unwrap();
+    let a2 = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(centre, 1.5, 0.0),
+        DVec3::Z,
+        0.03,
+        0.8,
+    );
+    mw.attach_to_axle(
+        a2,
+        MechKind::Gear {
+            radius: 0.06,
+            teeth: 6,
+        },
+        0.0,
+    )
+    .unwrap();
     // The winch rides the measured gear's own shaft (the proven single-shaft
     // hoist staging); the mate shaft carries the ratio proof.
     let winch = mw
-        .attach_to_axle(a1, MechKind::Winch { radius: 0.12, max_rope: 8.0 }, 0.3)
+        .attach_to_axle(
+            a1,
+            MechKind::Winch {
+                radius: 0.12,
+                max_rope: 8.0,
+            },
+            0.3,
+        )
         .unwrap();
     let crank = mw
         .attach_to_axle(a1, MechKind::Crank { arm_radius: 0.35 }, -0.3)
@@ -207,7 +239,12 @@ fn measured_gear_mounts_meshes_and_drives_a_winch() {
         });
         let out = mw.step(&c, |_, _| None);
         worst = worst.max(t0.elapsed().as_secs_f64() * 1000.0);
-        let fy: f64 = out.reactions.iter().filter(|r| r.entity == 99).map(|r| r.force.y).sum();
+        let fy: f64 = out
+            .reactions
+            .iter()
+            .filter(|r| r.entity == 99)
+            .map(|r| r.force.y)
+            .sum();
         load_vy += (fy / mass - 9.806_65) * dt;
         load_y = (load_y + load_vy * dt).max(0.0);
         let _ = tick;
@@ -216,14 +253,20 @@ fn measured_gear_mounts_meshes_and_drives_a_winch() {
         "measured-gear drive: worst mech tick {:.3} ms over 300 ticks",
         worst
     );
-    assert!(worst < 5.0, "worst tick within the 5 ms budget: {worst:.3} ms");
+    assert!(
+        worst < 5.0,
+        "worst tick within the 5 ms budget: {worst:.3} ms"
+    );
     let w1 = mw.part(a1).unwrap().speed;
     let w2 = mw.part(a2).unwrap().speed;
     assert!(
         w1.abs() > 1.0 && (w2 + 2.0 * w1).abs() < 0.2 * w1.abs(),
         "12T to 6T mesh turns at -2x: w1={w1} w2={w2}"
     );
-    assert!(load_y > 0.75, "the measured gear drives the winch lift: y={load_y:.2}");
+    assert!(
+        load_y > 0.75,
+        "the measured gear drives the winch lift: y={load_y:.2}"
+    );
     let _ = start;
 }
 
@@ -234,14 +277,35 @@ fn oversize_gear_needs_measured_centres_not_nominal() {
     // tolerance kit gears get by eye.
     let big = authored_gear(0.031, 0.108, 0.142, 12, None, 1);
     let m = measure_gear(&big, DVec3::Z).unwrap();
-    assert!((m.pitch_radius - 0.125).abs() <= 0.001, "authored +5 mm reads back: {}", m.pitch_radius);
+    assert!(
+        (m.pitch_radius - 0.125).abs() <= 0.001,
+        "authored +5 mm reads back: {}",
+        m.pitch_radius
+    );
     let run = |centre: f64| {
         let mut mw = MechWorld::new();
         let a1 = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.030, 0.8);
-        mw.mount_measured_gear(a1, &m, 77, big.revision, 0.0, 0.0).unwrap();
-        let a2 = mw.mount_axle(MountHost::World, DVec3::new(centre, 0.0, 0.0), DVec3::Z, 0.03, 0.8);
-        mw.attach_to_axle(a2, MechKind::Gear { radius: 0.06, teeth: 6 }, 0.0).unwrap();
-        let crank = mw.attach_to_axle(a1, MechKind::Crank { arm_radius: 0.35 }, -0.3).unwrap();
+        mw.mount_measured_gear(a1, &m, 77, big.revision, 0.0, 0.0)
+            .unwrap();
+        let a2 = mw.mount_axle(
+            MountHost::World,
+            DVec3::new(centre, 0.0, 0.0),
+            DVec3::Z,
+            0.03,
+            0.8,
+        );
+        mw.attach_to_axle(
+            a2,
+            MechKind::Gear {
+                radius: 0.06,
+                teeth: 6,
+            },
+            0.0,
+        )
+        .unwrap();
+        let crank = mw
+            .attach_to_axle(a1, MechKind::Crank { arm_radius: 0.35 }, -0.3)
+            .unwrap();
         let mut c = ctx(1.0 / 60.0);
         c.cranks.push((crank, 1.0));
         for _ in 0..120 {
@@ -251,7 +315,10 @@ fn oversize_gear_needs_measured_centres_not_nominal() {
     };
     let (w1, w2) = run(0.120 + 0.06);
     assert!(w1.abs() > 1.0, "input spins: {w1}");
-    assert!(w2.abs() < 0.05, "at nominal centres the oversize gear does not mesh: w2={w2}");
+    assert!(
+        w2.abs() < 0.05,
+        "at nominal centres the oversize gear does not mesh: w2={w2}"
+    );
     let (w1, w2) = run(0.125 + 0.06);
     assert!(
         (w2 + 2.0 * w1).abs() < 0.2 * w1.abs(),
@@ -267,7 +334,9 @@ fn bore_misfit_is_refused_and_nothing_is_half_mounted() {
     // Bore 36 mm on a 30 mm shaft: 6 mm loose, past the stated 2 mm band.
     let loose = authored_gear(0.036, 0.108, 0.142, 12, None, 1);
     let m = measure_gear(&loose, DVec3::Z).unwrap();
-    let err = mw.mount_measured_gear(a1, &m, 77, loose.revision, 0.0, 0.0).unwrap_err();
+    let err = mw
+        .mount_measured_gear(a1, &m, 77, loose.revision, 0.0, 0.0)
+        .unwrap_err();
     assert!(
         matches!(err, MeasuredMountError::FitLoose { .. }),
         "loose bore refused as loose, got {err:?}"
@@ -275,13 +344,22 @@ fn bore_misfit_is_refused_and_nothing_is_half_mounted() {
     // Bore 28 mm on a 30 mm shaft: 2 mm interference, past the 0.5 mm band.
     let tight = authored_gear(0.028, 0.108, 0.142, 12, None, 1);
     let m = measure_gear(&tight, DVec3::Z).unwrap();
-    let err = mw.mount_measured_gear(a1, &m, 78, tight.revision, 0.0, 0.0).unwrap_err();
+    let err = mw
+        .mount_measured_gear(a1, &m, 78, tight.revision, 0.0, 0.0)
+        .unwrap_err();
     assert!(
         matches!(err, MeasuredMountError::FitTight { .. }),
         "tight bore refused as tight, got {err:?}"
     );
-    assert_eq!(mw.parts().count(), before, "no half-mounted part after refusals");
-    assert!(mw.measured_link_of_entity(77).is_none(), "the loose gear stays ordinary matter");
+    assert_eq!(
+        mw.parts().count(),
+        before,
+        "no half-mounted part after refusals"
+    );
+    assert!(
+        mw.measured_link_of_entity(77).is_none(),
+        "the loose gear stays ordinary matter"
+    );
 }
 
 #[test]
@@ -301,7 +379,9 @@ fn derivation_is_cached_by_revision_and_refresh_tracks_a_recut() {
     // Mounted, then refreshed with the recut numbers: the part follows.
     let mut mw = MechWorld::new();
     let a1 = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.030, 0.8);
-    let gear = mw.mount_measured_gear(a1, &m1, 77, solid.revision, 0.0, 0.0).unwrap();
+    let gear = mw
+        .mount_measured_gear(a1, &m1, 77, solid.revision, 0.0, 0.0)
+        .unwrap();
     assert!(mw.refresh_measured_gear(gear, &m3, recut.revision));
     let MechKind::Gear { teeth, .. } = mw.part(gear).unwrap().kind else {
         panic!("still a gear part");
@@ -315,13 +395,23 @@ fn derivation_is_cached_by_revision_and_refresh_tracks_a_recut() {
 fn derivation_of_a_many_cell_gear_is_fast() {
     // ~300 cells: 288 rim sectors + 12 teeth, the mid-carve worst case shape.
     let solid = authored_gear(0.031, 0.103, 0.137, 12, None, 24);
-    assert!(solid.cells().len() >= 290, "staged cell count: {}", solid.cells().len());
+    assert!(
+        solid.cells().len() >= 290,
+        "staged cell count: {}",
+        solid.cells().len()
+    );
     let t0 = Instant::now();
     let m = measure_gear(&solid, DVec3::Z).unwrap();
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-    eprintln!("measured derivation of {} cells: {ms:.3} ms", solid.cells().len());
+    eprintln!(
+        "measured derivation of {} cells: {ms:.3} ms",
+        solid.cells().len()
+    );
     assert_eq!(m.teeth, 12);
-    assert!(ms < 5.0, "one derivation inside the tick budget: {ms:.3} ms");
+    assert!(
+        ms < 5.0,
+        "one derivation inside the tick budget: {ms:.3} ms"
+    );
 }
 
 #[test]
@@ -331,8 +421,16 @@ fn measured_link_pose_puts_the_bore_on_the_shaft_at_any_angle() {
     let solid = standard_gear();
     let m = measure_gear(&solid, DVec3::Z).unwrap();
     let mut mw = MechWorld::new();
-    let a1 = mw.mount_axle(MountHost::World, DVec3::new(1.0, 2.0, 0.0), DVec3::Z, 0.030, 0.8);
-    let gear = mw.mount_measured_gear(a1, &m, 77, solid.revision, 0.0, 0.7).unwrap();
+    let a1 = mw.mount_axle(
+        MountHost::World,
+        DVec3::new(1.0, 2.0, 0.0),
+        DVec3::Z,
+        0.030,
+        0.8,
+    );
+    let gear = mw
+        .mount_measured_gear(a1, &m, 77, solid.revision, 0.0, 0.7)
+        .unwrap();
     let link = mw.measured_link(gear).unwrap();
     let part = mw.part(gear).unwrap().clone();
     for angle in [0.0, 0.7, 2.9, 6.1] {

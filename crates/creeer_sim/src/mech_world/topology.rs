@@ -175,7 +175,7 @@ pub(super) fn island_states<'a>(islands: impl Iterator<Item = &'a Island>) -> Ve
 pub(super) fn rebuild_islands(
     parts: &BTreeMap<MechId, MechPart>,
     belts: &BTreeMap<u32, BeltLink>,
-    measured: &BTreeMap<MechId, super::gear_measure::MeasuredLink>,
+    measured: &BTreeMap<MechId, super::gear_link::MeasuredLink>,
     old: Vec<Island>,
     pending: &[ElemState],
 ) -> (Vec<Island>, usize) {

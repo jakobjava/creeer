@@ -4,9 +4,8 @@
 //! solid is kept beside the part. A refusal leaves the solid ordinary matter
 //! in the world — nothing is half-mounted (LAWS 1, 5).
 
-use super::gear_measure::{
-    BORE_FIT_LOOSE_MAX_M, BORE_FIT_TIGHT_MAX_M, MeasuredGear, MeasuredLink,
-};
+use super::gear_link::{MeasuredGear, MeasuredLink};
+use super::gear_measure::{BORE_FIT_LOOSE_MAX_M, BORE_FIT_TIGHT_MAX_M};
 use super::solver::MechWorld;
 use super::types::{MechId, MechKind};
 
@@ -58,10 +57,7 @@ impl MeasuredMountError {
 
 /// The fit verdict for a measured bore on a shaft of radius `shaft_radius`:
 /// `Ok(())` inside the stated band (see `gear_measure`'s constants).
-fn fit_check(
-    shaft_radius: f64,
-    bore_radius: f64,
-) -> Result<(), MeasuredMountError> {
+fn fit_check(shaft_radius: f64, bore_radius: f64) -> Result<(), MeasuredMountError> {
     let clearance = bore_radius - shaft_radius;
     if clearance < -BORE_FIT_TIGHT_MAX_M {
         Err(MeasuredMountError::FitTight {

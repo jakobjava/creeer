@@ -44,12 +44,7 @@ fn prism_cell(points: &[(f64, f64)], z0: f64, z1: f64) -> ConvexCell {
 fn authored_gear(bore: f64, missing: bool) -> SolidBody {
     let (root, tip, teeth) = (0.103, 0.137, 12usize);
     let pitch_a = std::f64::consts::TAU / teeth as f64;
-    let pol = |r: f64, a: f64| {
-        (
-            r * creeer_math::det::cos(a),
-            r * creeer_math::det::sin(a),
-        )
-    };
+    let pol = |r: f64, a: f64| (r * creeer_math::det::cos(a), r * creeer_math::det::sin(a));
     let mut cells = Vec::new();
     for i in 0..teeth {
         let a0 = pitch_a * i as f64;
@@ -204,7 +199,10 @@ fn bore_misfit_refused_solid_stays_loose_matter() {
         .unwrap_err();
     assert!(err.contains("too loose"), "measured refusal travels: {err}");
     assert!(gear_part(&w).is_none(), "nothing mounted");
-    assert!(w.solids.bodies.contains_key(&gear_id), "still ordinary matter");
+    assert!(
+        w.solids.bodies.contains_key(&gear_id),
+        "still ordinary matter"
+    );
     let i = w.index(gear_id).unwrap();
     assert!(
         !w.world.bodies[i].shapes.is_empty(),
@@ -212,12 +210,14 @@ fn bore_misfit_refused_solid_stays_loose_matter() {
     );
     // A slab on the same shaft: no bore, refused as unmeasurable.
     let slab = SolidBody::from_cells(
-        vec![creeer_sim::solid::shapes::cell_box(
-            DVec3::ZERO,
-            DVec3::new(0.15, 0.15, 0.026),
-            FaceSurface::CutWood,
-        )
-        .unwrap()],
+        vec![
+            creeer_sim::solid::shapes::cell_box(
+                DVec3::ZERO,
+                DVec3::new(0.15, 0.15, 0.026),
+                FaceSurface::CutWood,
+            )
+            .unwrap(),
+        ],
         "spruce_c24",
         500.0,
         Some(DVec3::Z),
@@ -233,7 +233,10 @@ fn bore_misfit_refused_solid_stays_loose_matter() {
             None,
         )
         .unwrap_err();
-    assert!(err.contains("measure"), "slab refusal names the measure: {err}");
+    assert!(
+        err.contains("measure"),
+        "slab refusal names the measure: {err}"
+    );
     assert!(gear_part(&w).is_none(), "still nothing mounted");
 }
 
