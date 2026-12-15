@@ -171,46 +171,6 @@ pub(super) fn shaft_rig(
     (site, d)
 }
 
-/// Iron in (kg) for the standard charge and the fayalite Fe share.
-fn fe_in_kg() -> f64 {
-    let frac = species_table()
-        .get("Fe2O3(cr)")
-        .expect("hematite species")
-        .formula
-        .mass_fraction(26);
-    6.0 * frac
-}
-
-fn fayalite_fe_frac() -> f64 {
-    species_table()
-        .get("Fe2SiO4(cr)")
-        .expect("fayalite species")
-        .formula
-        .mass_fraction(26)
-}
-
-/// Fe ledger residual (kg) over every shaft inventory: bloom
-/// metal + slag-pool fayalite (pool and bloom-entrained) + Fe in
-/// species constituents everywhere, against Fe in.
-fn fe_residual(site: &ShaftSite) -> f64 {
-    // Metallic iron wherever it currently sits (bloom bulk plus
-    // node/residue inventories not yet drawn out).
-    let bloom_metal: f64 = site
-        .written_bulks()
-        .iter()
-        .map(|b| kg(b, "iron_bloom"))
-        .sum();
-    let slag_fe = (kg(site.slag_bulk(), "slag_fayalite") + kg(site.bloom_bulk(), "slag_fayalite"))
-        * fayalite_fe_frac();
-    let all: Vec<&Bulk> = site
-        .nodes()
-        .iter()
-        .chain([site.bloom_bulk(), site.slag_bulk(), site.residue_bulk()])
-        .collect();
-    let species_fe = species_element_kg(&all, 26);
-    (fe_in_kg() - bloom_metal - slag_fe - species_fe).abs()
-}
-
 /// Carbon ledger residual (kg): charge carbon + bed char in,
 /// against bed char + donor carbon left in nodes/residue + bloom/
 /// slag carbon (none booked) + fed-and-burnt book. The fed kg and
@@ -219,6 +179,8 @@ pub(super) struct ShaftRun {
     pub(super) bloom_fe_kg: f64,
     pub(super) fe_in_kg: f64,
     pub(super) worst_fe_residual_kg: f64,
+    pub(super) worst_c_residual_kg: f64,
+    pub(super) worst_o_residual_kg: f64,
     pub(super) unreduced_fe2o3_fe_kg: f64,
     pub(super) peak_bed_k: f64,
     pub(super) peak_node_k: f64,
@@ -235,8 +197,10 @@ pub(super) fn run_shaft(airflow_l_min: f64, seconds: f64) -> ShaftRun {
     let steps = (seconds / DT).round() as usize;
     let mut run = ShaftRun {
         bloom_fe_kg: 0.0,
-        fe_in_kg: fe_in_kg(),
+        fe_in_kg: super::tests2::fe_in_kg(),
         worst_fe_residual_kg: 0.0,
+        worst_c_residual_kg: 0.0,
+        worst_o_residual_kg: 0.0,
         unreduced_fe2o3_fe_kg: 0.0,
         peak_bed_k: site.bed_temperature_k(),
         peak_node_k: 0.0,
@@ -246,8 +210,38 @@ pub(super) fn run_shaft(airflow_l_min: f64, seconds: f64) -> ShaftRun {
         formed_mol: 0.0,
     };
     let node_c_in = 4.0 * CARBON_PER_NODE_KG;
+    // Ledger initials (R3): carbon in = charge donor + bed char;
+    // oxygen in (solids) = species oxygen in the charge + bed
+    // virgin oxygen. Air/exhaust oxygen accumulate from books.
+    let m_c = creeer_materials::elements::atomic_weight(6) * 1e-3;
+    let m_o = creeer_materials::elements::atomic_weight(8) * 1e-3;
+    let c_in_kg: f64 = site.nodes().iter().map(|b| kg(b, "C(gr)")).sum::<f64>()
+        + site
+            .hearth
+            .lumps
+            .iter()
+            .map(|h| {
+                h.lump.char_kg()
+                    + h.lump.virgin_kg() * site.hearth.reaction.elements.carbon
+            })
+            .sum::<f64>();
+    let o_in_kg: f64 = {
+        let refs: Vec<&Bulk> = site.nodes().iter().collect();
+        species_element_kg(&refs, 8)
+            + site
+                .hearth
+                .lumps
+                .iter()
+                .map(|h| h.lump.virgin_kg() * site.hearth.reaction.elements.oxygen)
+                .sum::<f64>()
+    };
+    let o2_frac = site.hearth.cfg.oxygen_mole_fraction;
+    let (mut exh_c_kg, mut exh_o_kg, mut air_o_kg) = (0.0f64, 0.0f64, 0.0f64);
     for i in 0..steps {
         let out = site.step(DT, &table);
+        exh_c_kg += out.exhaust_carbon_mol * m_c;
+        exh_o_kg += out.exhaust_oxygen_mol * m_o;
+        air_o_kg += out.air_in_mol * o2_frac * 2.0 * m_o;
         run.peak_bed_k = run.peak_bed_k.max(out.bed_temperature_k);
         for n in site.nodes() {
             assert!(
@@ -262,7 +256,15 @@ pub(super) fn run_shaft(airflow_l_min: f64, seconds: f64) -> ShaftRun {
             "shaft bed non-finite at step {i}"
         );
         if i % 600 == 599 || i + 1 == steps {
-            run.worst_fe_residual_kg = run.worst_fe_residual_kg.max(fe_residual(&site));
+            run.worst_fe_residual_kg = run
+                .worst_fe_residual_kg
+                .max(super::tests2::fe_residual(&site));
+            run.worst_c_residual_kg = run
+                .worst_c_residual_kg
+                .max(super::tests2::c_residual(&site, c_in_kg, exh_c_kg));
+            run.worst_o_residual_kg = run
+                .worst_o_residual_kg
+                .max(super::tests2::o_residual(&site, o_in_kg, air_o_kg, exh_o_kg));
         }
     }
     let bloom = site.bloom_bulk();
@@ -303,7 +305,7 @@ pub(super) fn run_shaft(airflow_l_min: f64, seconds: f64) -> ShaftRun {
     println!(
         "shaft run {airflow_l_min:.0} L/min {seconds:.0} s: bloom Fe {:.4} kg ({:.1} % of {:.3} kg in), \
          slag {:.3} kg, formed {:.3} mol, peak bed {:.0} C, peak node {:.0} C, final nodes {:?} C, \
-         charcoal ratio {:.2} kg/kg, worst Fe residual {:.2e} kg, reduced {:.3} mol",
+         charcoal ratio {:.2} kg/kg, worst Fe residual {:.2e} kg, C {:.2e} kg, O {:.2e} kg, reduced {:.3} mol",
         run.bloom_fe_kg,
         100.0 * run.bloom_fe_kg / run.fe_in_kg,
         run.fe_in_kg,
@@ -317,6 +319,8 @@ pub(super) fn run_shaft(airflow_l_min: f64, seconds: f64) -> ShaftRun {
             .collect::<Vec<_>>(),
         run.charcoal_ratio,
         run.worst_fe_residual_kg,
+        run.worst_c_residual_kg,
+        run.worst_o_residual_kg,
         site.book().reduced_mol
     );
     run
@@ -327,7 +331,7 @@ fn hot_shaft_recovers_the_research_bloom_band() {
     // T2: 10 kg hematite ore (60 %) + charcoal at steady blast,
     // 3 h rig (stated; real runs 6-12 h): bloom Fe 50-75 % of ore
     // Fe (research 1.4.2), charcoal ratio inside the real 2-5 band
-    // neighbourhood (asserted loose 1.5-6, measured printed).
+    // band (2-5 kg/kg).
     let run = run_shaft(200.0, 10800.0);
     let frac = run.bloom_fe_kg / run.fe_in_kg;
     assert!(
@@ -336,20 +340,58 @@ fn hot_shaft_recovers_the_research_bloom_band() {
         frac
     );
     assert!(
-        (1.5..=6.0).contains(&run.charcoal_ratio),
-        "charcoal per kg bloom {:.2} (real band 2-5 kg/kg)",
+        (2.0..=5.0).contains(&run.charcoal_ratio),
+        "charcoal per kg bloom {:.2} (research band 2-5 kg/kg)",
         run.charcoal_ratio
     );
 }
 
 #[test]
-fn fe_ledger_closes_over_the_hot_rig() {
-    // T5: Fe in = bloom + Fe in slag + Fe in species everywhere,
-    // residual <= 1e-9 kg sampled through the rig.
+fn fe_c_o_ledgers_close_over_the_hot_rig() {
+    // T5 (extended R3): Fe, C and O ledgers over the hot rig —
+    // Fe in = bloom + slag + species; C in = bed char + donor
+    // carbon now + layer-gas carbon + exhaust carbon; O in =
+    // solid species oxygen + air oxygen, against solid/layer/
+    // exhaust oxygen now. Every residual <= 1e-9 kg, sampled
+    // through the rig (helpers in `hot_site_shaft_tests2.rs`).
     let run = run_shaft(200.0, 10800.0);
     assert!(
         run.worst_fe_residual_kg <= 1e-9,
         "Fe ledger residual {:.3e} kg within 1e-9",
         run.worst_fe_residual_kg
     );
+    assert!(
+        run.worst_c_residual_kg <= 1e-9,
+        "C ledger residual {:.3e} kg within 1e-9",
+        run.worst_c_residual_kg
+    );
+    assert!(
+        run.worst_o_residual_kg <= 1e-9,
+        "O ledger residual {:.3e} kg within 1e-9",
+        run.worst_o_residual_kg
+    );
+}
+
+#[test]
+fn slag_row_without_melting_interval_refuses_loud() {
+    // R5: the slag row the shaft phase reads must carry a melting
+    // interval — a row without one (here the charcoal row named
+    // as slag_row) fails parameter validation instead of silently
+    // reading the pool as solid forever.
+    use super::super::hot_site_shaft_data::ShaftParams;
+    let d = densities();
+    let no_melt = ShaftParams::parse(
+        "[(descent_rate: \"4.5 kg/h\", bloom_porosity: 0.30, slag_row: \"charcoal_wood\")]",
+    )
+    .expect("params parse");
+    let err = no_melt
+        .validate(d.materials())
+        .expect_err("a slag row with no melting interval must refuse");
+    println!("slag-row validation refusal: {err}");
+    let good = ShaftParams::parse(
+        "[(descent_rate: \"4.5 kg/h\", bloom_porosity: 0.30, slag_row: \"slag_fayalite\")]",
+    )
+    .expect("params parse");
+    good.validate(d.materials())
+        .expect("the shipped slag row carries its interval");
 }

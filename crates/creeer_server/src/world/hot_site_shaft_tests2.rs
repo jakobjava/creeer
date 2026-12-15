@@ -5,10 +5,113 @@
 use super::super::hot_site_data::ReductionTable;
 use super::ShaftSite;
 use super::tests::{
-    AMBIENT_K, DT, GRAIN_M, densities, kg, node_bulk, run_shaft, shaft_rig, standard_nodes,
+    AMBIENT_K, DT, GRAIN_M, densities, kg, node_bulk, run_shaft, shaft_rig, species_element_kg,
+    species_table, standard_nodes,
 };
+use creeer_materials::elements::atomic_weight;
+use creeer_sim::hearth::oxygen_moles;
 use creeer_sim::items::Bulk;
 use std::time::Instant;
+
+
+/// Iron in (kg) for the standard charge (6 kg Fe2O3).
+pub(super) fn fe_in_kg() -> f64 {
+    let frac = species_table()
+        .get("Fe2O3(cr)")
+        .expect("hematite species")
+        .formula
+        .mass_fraction(26);
+    6.0 * frac
+}
+
+/// Element `z` mass fraction of fayalite (the slag constituent's
+/// stoichiometry, read from the species formula).
+fn fayalite_frac(z: u8) -> f64 {
+    species_table()
+        .get("Fe2SiO4(cr)")
+        .expect("fayalite species")
+        .formula
+        .mass_fraction(z)
+}
+
+/// Fe ledger residual (kg): Fe in - metallic Fe everywhere -
+/// fayalite Fe (pool + bloom-entrained) - Fe in species
+/// constituents everywhere (T5, round-1 extended below with C/O).
+pub(super) fn fe_residual(site: &ShaftSite) -> f64 {
+    let written = site.written_bulks();
+    let bloom_metal: f64 = written.iter().map(|b| kg(b, "iron_bloom")).sum();
+    let slag_fe = (kg(site.slag_bulk(), "slag_fayalite")
+        + kg(site.bloom_bulk(), "slag_fayalite"))
+        * fayalite_frac(26);
+    let all: Vec<&Bulk> = written.iter().collect();
+    let species_fe = species_element_kg(&all, 26);
+    (fe_in_kg() - bloom_metal - slag_fe - species_fe).abs()
+}
+
+/// Carbon ledger residual (kg, R3): carbon in (charge donor +
+/// bed char at start) - bed char now - donor carbon in every
+/// written bulk - carbon held in the layer gases - cumulative
+/// exhaust carbon. Bound ≤1e-9 kg, same as Fe.
+pub(super) fn c_residual(site: &ShaftSite, c_in_kg: f64, exhaust_carbon_kg: f64) -> f64 {
+    let m_c = atomic_weight(6) * 1e-3;
+    let bed_char: f64 = site
+        .hearth
+        .lumps
+        .iter()
+        .map(|h| {
+            h.lump.char_kg()
+                + h.lump.virgin_kg() * site.hearth.reaction.elements.carbon
+        })
+        .sum();
+    let node_c: f64 = site
+        .written_bulks()
+        .iter()
+        .map(|b| kg(b, "C(gr)"))
+        .sum();
+    let layer_c: f64 = site
+        .hearth
+        .layers
+        .iter()
+        .map(|l| l.carbon_moles(&site.hearth.sys))
+        .sum::<f64>()
+        * m_c;
+    (c_in_kg - bed_char - node_c - layer_c - exhaust_carbon_kg).abs()
+}
+
+/// Oxygen ledger residual (kg, R3): solid oxygen in (species
+/// constituents + fayalite) + air oxygen in, against solid
+/// oxygen now (species + fayalite slag entry + bed virgin
+/// oxygen) + layer gas oxygen + cumulative exhaust oxygen.
+pub(super) fn o_residual(
+    site: &ShaftSite,
+    o_in_kg: f64,
+    air_oxygen_kg: f64,
+    exhaust_oxygen_kg: f64,
+) -> f64 {
+    let m_o = atomic_weight(8) * 1e-3;
+    let written = site.written_bulks();
+    let all: Vec<&Bulk> = written.iter().collect();
+    let species_o = species_element_kg(&all, 8);
+    let slag_o: f64 = written
+        .iter()
+        .map(|b| kg(b, "slag_fayalite"))
+        .sum::<f64>()
+        * fayalite_frac(8);
+    let bed_o: f64 = site
+        .hearth
+        .lumps
+        .iter()
+        .map(|h| h.lump.virgin_kg() * site.hearth.reaction.elements.oxygen)
+        .sum();
+    let layer_o: f64 = site
+        .hearth
+        .layers
+        .iter()
+        .map(|l| oxygen_moles(&site.hearth.sys, &l.moles))
+        .sum::<f64>()
+        * m_o;
+    (o_in_kg + air_oxygen_kg - species_o - slag_o - bed_o - layer_o - exhaust_oxygen_kg).abs()
+}
 
 #[test]
 fn cold_shaft_leaves_unreduced_ore() {

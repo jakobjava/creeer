@@ -298,3 +298,51 @@ impl FuelLump {
         departing
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fuel::FuelLump;
+    use crate::fuel_tests::mat;
+    use crate::heat_state::SolidHeat;
+
+    #[test]
+    fn retarget_saturates_at_the_guard_bounds_while_the_heat_book_stays_unclamped() {
+        // R8 pin: the retarget bounds are a stated solver saturation
+        // guard for the vanishing-mass retarget (the enthalpy curve
+        // itself extrapolates linearly past its breakpoints), not
+        // curve-validity limits — and the sensible-heat book is
+        // never clamped, only the temperature readback saturates.
+        let material = mat("charcoal_wood");
+        let heat = SolidHeat {
+            surface_k: 950.0,
+            core_k: 950.0,
+            moisture_dry: 0.0,
+            charred: 1.0,
+        };
+        let mut lump = FuelLump::new(0.05, &heat, &material, crate::fuel::equiv_radius(0.05, material.density));
+        let before = lump.sensible_joules();
+        lump.add_sensible_j(1.0e9);
+        assert_eq!(
+            lump.temperature_k(),
+            RETARGET_T_MAX_K,
+            "specific enthalpy past the guard saturates the readback"
+        );
+        let gained = lump.sensible_joules() - before;
+        assert!(
+            (gained - 1.0e9).abs() <= 1.0,
+            "heat book unclamped: gained {gained:.1} J of the 1e9 J added"
+        );
+        lump.add_sensible_j(-2.0e9);
+        assert_eq!(
+            lump.temperature_k(),
+            RETARGET_T_MIN_K,
+            "negative plunge saturates at the low guard"
+        );
+        let lost = before + 1.0e9 - lump.sensible_joules();
+        assert!(
+            (lost - 2.0e9).abs() <= 1.0,
+            "heat book unclamped downward: lost {lost:.1} J of the 2e9 J removed"
+        );
+    }
+}

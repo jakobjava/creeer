@@ -1,13 +1,18 @@
-//! Shaft discovery end-to-end (G3.2 S4 T6): a placed stack —
-//! support slab, tall hollow shaft piece holding node bulks, bed
-//! bulk at its base — forms a shaft site through the world tick
-//! (discovery asserted on the placed matter), then a rig-scale
-//! site built through the production build path is swapped into
-//! the formed entry (the `hot_site_fix_tests` item-3 precedent:
-//! the production slab geometry exposes the whole slab top to
-//! radiation, which drains a small bed cold in seconds — the S2
-//! v1 geometry limit, recorded in the ADR) with the airflow seam
+//! Shaft discovery staging + test (G3.2 S4 T6, round-1 R2):
+//! a placed stack — support slab, tall hollow shaft piece holding
+//! node bulks, bed bulk at its base — forms a shaft site through
+//! the world tick (discovery asserted on the placed matter), then
+//! a rig-scale site built through the production build path is
+//! swapped into the formed entry (the `hot_site_fix_tests`
+//! item-3 precedent: the production slab geometry exposes the
+//! whole slab top to radiation, which drains a small bed cold in
+//! seconds — the S2 v1 geometry limit) with the airflow seam
 //! stated, and bloom grows in the written-back bloom bulk.
+//! This is a discovery + rig-swap test, **not** production
+//! end-to-end: true stack->site->bloom on production geometry
+//! (discovered airflow from a mover/nozzle) is owned by the
+//! `g3-heat-live-hook` follow-up task (R2 ruling), sequenced
+//! after the scene/bloomery/solidify merges.
 
 use super::super::hot_site_data::ReductionTable;
 use super::super::hot_site_shaft_discover::{ShaftDiscovered, build_shaft_site};
@@ -16,11 +21,14 @@ use super::super::solids::body_for_solid;
 use super::super::tests::world;
 use super::tests::{densities, kg, node_bulk, shaft_params};
 use creeer_math::glam::DVec3;
+use creeer_net::entity::EntityId;
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::{FaceSurface, SolidBody, shapes};
 
-#[test]
-fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
+/// The placed stack settled: slab solid, shaft piece and bed bulk
+/// as bodies+items, 120 settling ticks run. Returns the world and
+/// (piece, solid, bed, staged bed volume).
+pub(super) fn staged_shaft_world() -> (super::super::ServerWorld, EntityId, EntityId, EntityId, f64) {
     let d = densities();
     let charcoal = d.material("charcoal_wood").expect("charcoal row");
     let mut w = world();
@@ -70,7 +78,7 @@ fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
     let densities_opt = w.items.densities.clone();
     // The shaft piece: tall hollow clay block (0.34 x 0.34 x 0.85 m,
     // 30 mm wall) holding four node bulks top-first, preheated
-    // (the furnace already running: this test proves
+    // (the furnace already running: this proves
     // discovery-to-bloom, not ignition).
     let node_temps = [750.0, 950.0, 1150.0, 1300.0];
     let inside: Vec<Item> = node_temps
@@ -105,25 +113,25 @@ fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
     );
     let bed_id = w.add_unlifted(bed_body);
     w.items.bodies.insert(bed_id, bed_item);
-    // Settle: discovery must form the site from the placed matter.
     for _ in 0..120 {
         w.step();
     }
-    assert_eq!(
-        w.hot.shaft_entries.len(),
-        1,
-        "placed stack forms one shaft site"
-    );
-    assert_eq!(w.hot.shaft_entries[0].piece, piece_id);
-    assert_eq!(w.hot.shaft_entries[0].solid, solid_id);
-    assert_eq!(w.hot.shaft_entries[0].bed, bed_id);
-    assert!(
-        w.hot.entries.iter().all(|e| e.crucible != piece_id),
-        "the shaft piece forms no crucible site"
-    );
-    // Rig-scale swap (see module docs): build through the
-    // production build path at the S3 rig geometry, sync the
-    // world matter to the site's snapshot bit-for-bit.
+    (w, piece_id, solid_id, bed_id, staged_bed_volume)
+}
+
+/// Swaps a rig-scale shaft site (production build path, stated
+/// geometry) into the formed entry and syncs the world matter to
+/// its snapshot bit-for-bit (the fix-test item-3 arrangement).
+pub(super) fn swap_rig_site(
+    w: &mut super::super::ServerWorld,
+    piece_id: EntityId,
+    solid_id: EntityId,
+    bed_id: EntityId,
+    staged_bed_volume: f64,
+    airflow_l_min: f64,
+) {
+    let d = densities();
+    let charcoal = d.material("charcoal_wood").expect("charcoal row");
     let table = d.materials().clone();
     let reduction =
         ReductionTable::from_data(&creeer_data::Data::base(), &table).expect("table loads");
@@ -152,14 +160,15 @@ fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
         surface_area_m2: 0.125,
         thickness_m: 0.1,
     };
-    let (site, snapshot) = build_shaft_site(&disc, &d, &table, Some(&reduction), &shaft_params())
-        .expect("rig-scale shaft builds");
+    let (site, snapshot) =
+        build_shaft_site(&disc, &d, &table, Some(&reduction), &shaft_params())
+            .expect("rig-scale shaft builds");
     let rig_bed_mass = site.bed_mass_kg();
     let entry = &mut w.hot.shaft_entries[0];
     entry.site = site;
     entry.snapshot = snapshot.clone();
     entry.bed_row = "charcoal_wood".to_string();
-    entry.site.set_airflow_m3_s(800.0 * 1e-3 / 60.0);
+    entry.site.set_airflow_m3_s(airflow_l_min * 1e-3 / 60.0);
     if let Item::Piece(_, inside) = &mut w.items.bodies.get_mut(&piece_id).unwrap() {
         *inside = snapshot.iter().cloned().map(Item::Bulk).collect();
     }
@@ -180,6 +189,24 @@ fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
         let body = &mut w.world.bodies[i];
         body.solver.set_mass(&mut body.structure, 0, mass);
     }
+}
+
+#[test]
+fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
+    let (mut w, piece_id, solid_id, bed_id, staged_bed_volume) = staged_shaft_world();
+    assert_eq!(
+        w.hot.shaft_entries.len(),
+        1,
+        "placed stack forms one shaft site"
+    );
+    assert_eq!(w.hot.shaft_entries[0].piece, piece_id);
+    assert_eq!(w.hot.shaft_entries[0].solid, solid_id);
+    assert_eq!(w.hot.shaft_entries[0].bed, bed_id);
+    assert!(
+        w.hot.entries.iter().all(|e| e.crucible != piece_id),
+        "the shaft piece forms no crucible site"
+    );
+    swap_rig_site(&mut w, piece_id, solid_id, bed_id, staged_bed_volume, 800.0);
     for _ in 0..36000 {
         w.step();
     }
@@ -199,7 +226,14 @@ fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
     };
     println!(
         "T6: bloom iron_bloom in written-back piece = {bloom_kg:.5} kg after 600 s; \
-         site book reduced {:.4} mol, formed {:.4} mol",
+         bed {:.0} C, nodes {:?} C, site book reduced {:.4} mol, formed {:.4} mol",
+        w.hot.shaft_entries[0].site.bed_temperature_k() - 273.15,
+        w.hot.shaft_entries[0]
+            .site
+            .nodes()
+            .iter()
+            .map(|n| (n.temperature - 273.15) as i64)
+            .collect::<Vec<_>>(),
         w.hot.shaft_entries[0].site.book().reduced_mol,
         w.hot.shaft_entries[0].site.book().formed_mol
     );
