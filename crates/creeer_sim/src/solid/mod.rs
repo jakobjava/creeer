@@ -16,6 +16,7 @@ mod cavity_tests;
 pub mod clip;
 pub mod codec;
 pub(crate) mod hulls;
+pub mod marks;
 pub mod ops;
 pub(crate) mod ops_planes;
 pub(crate) mod plastic;
@@ -39,6 +40,7 @@ mod tests_contact;
 pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
+pub use marks::{MARK_CHALK, MARK_LINE, MARK_PRICK, MAX_MARKS, Mark};
 pub use bonds_tick::Severance;
 pub use cavity::cavity_is_open;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
@@ -191,6 +193,10 @@ pub struct SolidBody {
     /// so it survives saves and replicates; fractions are intensive, so cuts
     /// and severs keep them on what remains (see `heat_state`).
     pub heat: crate::heat_state::SolidHeat,
+    /// Marks laid on its faces (body-local, §3.3): matter-data carried in
+    /// the spec (save v32+), translated with the cells, pruned with the
+    /// cells under them by every cut.
+    pub marks: Vec<Mark>,
     /// Transient severed pairs (`SolidCut::Sever`): excluded from spec, cleared by cuts.
     pub(super) severed: std::collections::BTreeSet<(u16, u16)>,
     /// Droppable derived cache (rule d): a recipe's cells, keyed by revision.
@@ -208,6 +214,7 @@ impl PartialEq for SolidBody {
             && self.revision == other.revision
             && self.external == other.external
             && self.heat == other.heat
+            && self.marks == other.marks
     }
 }
 
@@ -235,6 +242,7 @@ impl SolidBody {
             revision: 1,
             external: Vec::new(),
             heat: crate::heat_state::SolidHeat::cold(),
+            marks: Vec::new(),
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }
@@ -257,6 +265,7 @@ impl SolidBody {
             revision: 1,
             external: Vec::new(),
             heat: crate::heat_state::SolidHeat::cold(),
+            marks: Vec::new(),
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }

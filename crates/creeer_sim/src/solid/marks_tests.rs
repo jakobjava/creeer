@@ -5,7 +5,8 @@
 //! striking a slab) lives in the server's `marks_tests`.
 
 use super::*;
-use crate::items::Edge;
+use crate::items::{Edge, WorkingEnd};
+use crate::solid::codec::SolidSpec;
 use creeer_math::codec::{Reader, Writer};
 use creeer_math::glam::DVec3;
 

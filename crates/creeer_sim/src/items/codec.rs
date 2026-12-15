@@ -59,9 +59,17 @@ impl Encode for Piece {
                 w.u8(3);
                 w.put(&[radius, pitch]);
             }
-            (_, Some(WorkingEnd::Point { tip })) => {
+            (_, Some(WorkingEnd::Point { tip, mark: None })) => {
                 w.u8(4);
                 w.f64(tip);
+            }
+            // Tag 5 (save v32): a point that lays face marks — its tip
+            // radius (m) and mark style (`crate::solid::marks`). Tag 4
+            // above keeps writing exactly as before for plain points.
+            (_, Some(WorkingEnd::Point { tip, mark: Some(style) })) => {
+                w.u8(5);
+                w.f64(tip);
+                w.u8(style);
             }
         }
     }
@@ -113,7 +121,27 @@ impl Decode for Piece {
                 let [radius, pitch]: [f64; 2] = r.get()?;
                 (None, Some(WorkingEnd::Auger { radius, pitch }))
             }
-            4 => (None, Some(WorkingEnd::Point { tip: r.finite()? })),
+            4 => (
+                None,
+                Some(WorkingEnd::Point {
+                    tip: r.finite()?,
+                    mark: None,
+                }),
+            ),
+            5 => {
+                let tip = r.finite()?;
+                let style = r.u8()?;
+                if style > crate::solid::marks::MARK_CHALK {
+                    return Err(r.error("unknown mark style"));
+                }
+                (
+                    None,
+                    Some(WorkingEnd::Point {
+                        tip,
+                        mark: Some(style),
+                    }),
+                )
+            }
             _ => return Err(r.error("not a flag")),
         };
         Ok(Self {
