@@ -1,42 +1,51 @@
-//! Live-hook hosted tests (G3.2 live hook): a player-built bellows
-//! (board solids, leather bag piece, hollow nozzle piece, hinge
-//! joint) formed from matter in the hosted `ServerWorld`, pumped
-//! by hand through grab/hold only, routing into a discovered hot
-//! site. Staging places matter as the heat tests do (seated solids
-//! and items settled by physics); the chamber, its geometry and
-//! the routing are never stated — formation measures them.
+//! Live-hook hosted staging (G3.2 live hook): player-built matter
+//! placed in the hosted `ServerWorld` — hearth slab with seated
+//! bed+crucible, oak board solids hinged with a leather bag piece
+//! and hollow nozzle piece — settled by physics as placed matter
+//! does. Formed chambers, measured geometry and routing are never
+//! stated by the staging; the live scan measures them. Pump
+//! helpers and tests live in `heat_live_tests2.rs` (400-line split).
 
 use super::item_bodies::body_of;
 use super::solids::body_for_solid;
 use super::tests::world;
 use super::*;
 use creeer_math::glam::{DMat3, DQuat};
-use creeer_net::message::{Command, Hold, Target};
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::{FaceSurface, SolidBody, shapes};
-use std::f64::consts::PI;
 
 pub(super) const BOARD_L: f64 = 0.75;
 pub(super) const BOARD_W: f64 = 0.35;
 pub(super) const BOARD_THICK: f64 = 0.025;
-/// Pump plan: board angle amplitude (rad). Tip gap L*sin(0.28) = 0.21 m,
-/// inside research 2.5's h_tip band (0.15-0.25 m).
-pub(super) const THETA_PLAN: f64 = 0.28;
+/// Pump plan amplitude (rad): tip gap L*sin(0.22) = 0.16 m, inside
+/// research 2.5's h_tip band (0.15-0.25 m).
+pub(super) const THETA_PLAN: f64 = 0.22;
 /// Pump cadence: 26 strokes/min (research 2.5, the scene's rhythm).
 pub(super) const CYCLE_S: f64 = 60.0 / 26.0;
+/// Open fraction of the cycle (a quick lift, then a slow squeeze).
+pub(super) const OPEN_FRAC: f64 = 0.2;
 /// Bag piece: flattened hollow leather block (m), skin wall 3 mm.
 pub(super) const BAG_SIZE: DVec3 = DVec3::new(0.65, 0.018, 0.30);
 pub(super) const BAG_WALL: f64 = 0.003;
-/// Nozzle piece: hollow block tube (m), wall 5 mm: bore 35 x 35 mm.
-pub(super) const NOZZLE_SIZE: DVec3 = DVec3::new(0.09, 0.045, 0.045);
+/// Nozzle piece on the single-bellows rig: hollow block tube
+/// standing on the hearth (m), wall 5 mm, bore 40 x 25 mm.
+pub(super) const NOZZLE_SIZE: DVec3 = DVec3::new(0.05, 0.30, 0.035);
 pub(super) const NOZZLE_WALL: f64 = 0.005;
+/// Pump nozzle piece on the reservoir rig: horizontal tube (m),
+/// bore 25 x 25 mm (sized against backflow loss on the intake stroke).
+pub(super) const PUMP_NOZZLE_SIZE: DVec3 = DVec3::new(0.09, 0.035, 0.035);
+/// Reservoir nozzle piece: standing tube, bore 23 x 11 mm — its
+/// outflow at the reservoir weight pressure balances the pump's
+/// mean delivery (sized in the tuning runs, ADR addendum).
+pub(super) const RES_NOZZLE_SIZE: DVec3 = DVec3::new(0.033, 0.30, 0.021);
 
 pub(super) struct Forge {
     pub(super) ada: EntityId,
     pub(super) slab: EntityId,
     pub(super) crucible: EntityId,
     pub(super) bed: EntityId,
+    /// Pump free board (the gripped board in every staging).
     pub(super) upper: EntityId,
     pub(super) lower: EntityId,
     pub(super) bag: EntityId,
@@ -47,9 +56,14 @@ pub(super) struct Forge {
     pub(super) east: DVec3,
     pub(super) north: DVec3,
     pub(super) up: DVec3,
+    /// Reservoir stage (reservoir staging only).
+    pub(super) res_upper: Option<EntityId>,
+    pub(super) res_nozzle: Option<EntityId>,
+    pub(super) stone: Option<EntityId>,
+    pub(super) flap: Option<EntityId>,
 }
 
-fn settle(w: &mut ServerWorld, ada: EntityId, ticks: usize) {
+pub(super) fn settle(w: &mut ServerWorld, ada: EntityId, ticks: usize) {
     let input = AvatarInput::default();
     for _ in 0..ticks {
         w.steer(ada, &input);
@@ -61,8 +75,7 @@ fn densities_of(w: &ServerWorld) -> creeer_sim::items::kit::Densities {
     w.items.densities.clone().expect("densities load")
 }
 
-/// One solid-body entity from a box cell at `centre` (the hearth
-/// staging pattern), inserted in `solids.bodies`.
+/// One solid-body entity from a box cell at `centre`.
 fn box_solid(
     w: &mut ServerWorld,
     half: DVec3,
@@ -81,43 +94,39 @@ fn box_solid(
     id
 }
 
-/// Stages the forge: hearth slab (0.15 x 0.15 m top, the research
-/// forge scale) with seated crucible + charcoal bed, and the
-/// bellows (two spruce board solids hinged at the slab, leather
-/// bag piece between them clamped as sewn, hollow nozzle piece at
-/// the hinge clamped as built into the hearth). `joined` puts the
-/// hearth at the nozzle; otherwise the hearth stands 1.2 m beyond
-/// nozzle reach (the site exists, the join does not).
-pub(super) fn stage_forge(joined: bool) -> (ServerWorld, Forge) {
-    let mut w = world();
-    let ada = w.avatar_of("ada");
-    settle(&mut w, ada, 60);
-    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-    let up = character::plumb(&w.world, centre);
-    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
-    let x_dir = -east;
-    let z = x_dir.cross(up).normalize();
-    let frame = DQuat::from_mat3(&DMat3::from_cols(x_dir, up, z)).normalize();
-    // Hearth slab.
-    let feet = w.ground_under(centre + east * if joined { 1.55 } else { 2.75 });
-    let slab_turn = crate::things::upright(feet);
+fn clamp_body(w: &mut ServerWorld, id: EntityId) {
+    let i = w.index(id).unwrap();
+    w.world.bodies[i]
+        .structure
+        .set_support(0, creeer_physics::structure::Support::Clamped);
+}
+
+/// The hearth: 0.15 x 0.15 m fired-clay slab (clamped built-in
+/// stone) with crucible nestled in the bed pocket and a 1 kg
+/// charcoal bed (grain 0: 50 g lumps, the step-3 construction),
+/// both clamped at seat-exact poses. Returns ids + slab top centre.
+#[allow(clippy::too_many_arguments)]
+fn build_hearth(
+    w: &mut ServerWorld,
+    ada: EntityId,
+    feet: DVec3,
+    up: DVec3,
+    east: DVec3,
+    north: DVec3,
+) -> (EntityId, EntityId, EntityId, DVec3) {
+    // Faces aligned to the tangent frame (an arbitrary roll would
+    // inflate the projected footprint the site measures by 2x).
+    let slab_turn = DQuat::from_mat3(&DMat3::from_cols(-east, up, north)).normalize();
     let slab = box_solid(
-        &mut w,
+        w,
         DVec3::new(0.075, 0.05, 0.075),
         "fired_clay",
         1900.0,
         feet + up * 0.055,
         slab_turn,
     );
-    // Built-in hearth stone: clamped so it cannot slide on the slope
-    // during the long settles (a free 4 kg slab did exactly that).
-    {
-        let i = w.index(slab).unwrap();
-        w.world.bodies[i]
-            .structure
-            .set_support(0, creeer_physics::structure::Support::Clamped);
-    }
-    settle(&mut w, ada, 60);
+    clamp_body(w, slab);
+    settle(w, ada, 60);
     let (spos, sturn) = {
         let s = &w.world.bodies[w.index(slab).unwrap()].structure;
         (s.position[0], s.orientation[0])
@@ -125,411 +134,254 @@ pub(super) fn stage_forge(joined: bool) -> (ServerWorld, Forge) {
     let (blo, bhi) = w.solids.bodies[&slab].bounds().expect("slab bounds");
     let bc = (blo + bhi) * 0.5;
     let slab_top = spos + sturn * DVec3::new(bc.x, bhi.y, bc.z);
-    // Crucible + bed seated on the slab (settled by physics).
-    let d = densities_of(&w);
+    let d = densities_of(w);
     let bronze = d.material("bronze_sn10_cast").expect("bronze row");
     let charcoal = d.material("charcoal_wood").expect("charcoal row");
-    let mut crucible_piece = Piece::solid(
-        "fired_clay",
-        1900.0,
-        Form::Block {
-            size: DVec3::splat(0.06),
-        },
-    );
+    let mut crucible_piece = Piece::solid("fired_clay", 1900.0, Form::Block { size: DVec3::splat(0.06) });
     crucible_piece.wall = 0.005;
-    let crucible_item = Item::Piece(
-        crucible_piece,
-        vec![Item::Bulk(Bulk::of(bronze, 0.3, 293.15))],
-    );
-    // Crucible nestled in the bed pocket and bed seated on the slab,
-    // both clamped at their seat poses (built-in hearth matter; the
-    // cone hull and the crucible box overlap as a buried crucible
-    // does, and two clamped bodies cannot eject each other).
-    let mut crucible_body = body_of(
+    let crucible_item = Item::Piece(crucible_piece, vec![Item::Bulk(Bulk::of(bronze, 0.3, 293.15))]);
+    let crucible_body = body_of(
         &crucible_item,
         slab_top - east * 0.055 - north * 0.03 + up * 0.03,
         w.items.densities.as_ref(),
     );
-    crucible_body
-        .structure
-        .set_support(0, creeer_physics::structure::Support::Clamped);
     let crucible = w.add_unlifted(crucible_body);
+    clamp_body(w, crucible);
     w.items.bodies.insert(crucible, crucible_item);
-    let mut bed_bulk = Bulk::of(charcoal, 0.35, 950.0);
-    bed_bulk.grain = 0.03;
-    let bed_item = Item::Bulk(bed_bulk);
-    // Seat-exact pose: the heap node rests at solver-slop height over
-    // the slab top (the seat rule's centre is the heap's bounding
-    // centre, half the cone height over its base node).
-    let mut bed_body = body_of(
+    let mut bed_bulk = Bulk::of(charcoal, 1.0, 950.0);
+    bed_bulk.grain = 0.0;
+    let bed_item = Item::Bulk(bed_bulk.clone());
+    let heap_half = super::hot_site_seat::heap_half(&bed_bulk);
+    let bed_body = body_of(
         &bed_item,
-        slab_top + east * 0.055 + north * 0.03 + up * 0.025,
+        slab_top + east * 0.055 + north * 0.03 + up * (heap_half.y - 0.005),
         w.items.densities.as_ref(),
     );
-    bed_body
-        .structure
-        .set_support(0, creeer_physics::structure::Support::Clamped);
     let bed = w.add_unlifted(bed_body);
+    clamp_body(w, bed);
     w.items.bodies.insert(bed, bed_item);
-    settle(&mut w, ada, 60);
-    // Bellows: hinge at the slab edge (joined) or over the home
-    // ground (unjoined arm).
-    let hinge = if joined {
-        slab_top + east * 0.05 + up * 0.06
-    } else {
-        w.ground_under(centre + east * 1.55) + up * 0.42
-    };
-    let lower_c = hinge + x_dir * (BOARD_L / 2.0) - up * (BOARD_THICK / 2.0);
+    settle(w, ada, 60);
+    (slab, crucible, bed, slab_top)
+}
+
+/// One bellows build at `hinge`: oak boards (lower clamped), leather
+/// bag sewn under the fixed board (clamped; between the boards it
+/// would block the sweep and launch the free board), nozzle piece
+/// clamped at `nozzle_at`, hinge joint. Returns (lower, upper, bag, nozzle).
+#[allow(clippy::too_many_arguments)]
+fn build_bellows(
+    w: &mut ServerWorld,
+    hinge: DVec3,
+    frame: DQuat,
+    axis: DVec3,
+    x_dir: DVec3,
+    up: DVec3,
+    oak_density: f64,
+    nozzle_size: DVec3,
+    nozzle_at: DVec3,
+) -> (EntityId, EntityId, EntityId, EntityId) {
+    let half = DVec3::new(BOARD_L / 2.0, BOARD_THICK / 2.0, BOARD_W / 2.0);
     let lower = box_solid(
-        &mut w,
-        DVec3::new(BOARD_L / 2.0, BOARD_THICK / 2.0, BOARD_W / 2.0),
-        "spruce_c24",
-        420.0,
-        lower_c,
+        w,
+        half,
+        "oak_green",
+        oak_density,
+        hinge + x_dir * (BOARD_L / 2.0) - up * (BOARD_THICK / 2.0),
         frame,
     );
-    {
-        let i = w.index(lower).unwrap();
-        w.world.bodies[i]
-            .structure
-            .set_support(0, creeer_physics::structure::Support::Clamped);
-    }
-    let upper_c = hinge + x_dir * (BOARD_L / 2.0) + up * (BOARD_THICK / 2.0);
+    clamp_body(w, lower);
     let upper = box_solid(
-        &mut w,
-        DVec3::new(BOARD_L / 2.0, BOARD_THICK / 2.0, BOARD_W / 2.0),
-        "spruce_c24",
-        420.0,
-        upper_c,
+        w,
+        half,
+        "oak_green",
+        oak_density,
+        hinge + x_dir * (BOARD_L / 2.0) + up * (BOARD_THICK / 2.0),
         frame,
     );
-    // Bag piece between the boards (clamped: sewn to the boards).
-    let mut bag_piece = Piece::solid(
-        "leather",
-        900.0,
-        Form::Block { size: BAG_SIZE },
-    );
+    let mut bag_piece = Piece::solid("leather", 900.0, Form::Block { size: BAG_SIZE });
     bag_piece.wall = BAG_WALL;
     let bag_item = Item::Piece(bag_piece, vec![]);
     let mut bag_body = body_of(
         &bag_item,
-        hinge + x_dir * 0.35,
+        hinge + x_dir * 0.35 - up * (BOARD_THICK / 2.0 + BAG_SIZE.y / 2.0),
         w.items.densities.as_ref(),
     );
     bag_body.structure.orientation[0] = frame;
-    bag_body
-        .structure
-        .set_support(0, creeer_physics::structure::Support::Clamped);
     let bag = w.add_unlifted(bag_body);
+    clamp_body(w, bag);
     w.items.bodies.insert(bag, bag_item);
-    // Nozzle piece at the hinge end (clamped: built into the hearth).
-    let mut nozzle_piece = Piece::solid(
-        "fired_clay",
-        1900.0,
-        Form::Block {
-            size: NOZZLE_SIZE,
-        },
-    );
+    let mut nozzle_piece = Piece::solid("fired_clay", 1900.0, Form::Block { size: nozzle_size });
     nozzle_piece.wall = NOZZLE_WALL;
     let nozzle_item = Item::Piece(nozzle_piece, vec![]);
-    let nozzle_at = if joined {
-        slab_top + east * 0.095 + up * 0.0225
-    } else {
-        hinge + east * 0.045
-    };
     let mut nozzle_body = body_of(&nozzle_item, nozzle_at, w.items.densities.as_ref());
     nozzle_body.structure.orientation[0] = frame;
-    nozzle_body
-        .structure
-        .set_support(0, creeer_physics::structure::Support::Clamped);
     let nozzle = w.add_unlifted(nozzle_body);
+    clamp_body(w, nozzle);
     w.items.bodies.insert(nozzle, nozzle_item);
-    // The hinge joint between the boards.
     let mut joint = Joint::new(
         &w.world,
         (
             (w.index(lower).unwrap(), 0),
             Some((w.index(upper).unwrap(), 0)),
         ),
-        (hinge, z, x_dir),
+        (hinge, axis, x_dir),
         JointKind::Hinge { range: None },
     );
     joint.collide = true;
     w.world.join(joint);
-    settle(&mut w, ada, 120);
-    (
-        w,
-        Forge {
-            ada,
-            slab,
-            crucible,
-            bed,
-            upper,
-            lower,
-            bag,
-            nozzle,
-            hinge,
-            frame,
-            axis: z,
-            east,
-            north,
-            up,
+    (lower, upper, bag, nozzle)
+}
+
+struct Frame0 {
+    ada: EntityId,
+    centre: DVec3,
+    up: DVec3,
+    east: DVec3,
+    north: DVec3,
+    x_dir: DVec3,
+    z: DVec3,
+    frame: DQuat,
+    oak_density: f64,
+}
+
+fn frame0(w: &mut ServerWorld) -> Frame0 {
+    let ada = w.avatar_of("ada");
+    settle(w, ada, 60);
+    let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let up = character::plumb(&w.world, centre);
+    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let x_dir = -east;
+    let z = x_dir.cross(up).normalize();
+    let frame = DQuat::from_mat3(&DMat3::from_cols(x_dir, up, z)).normalize();
+    let oak_density = densities_of(w).material("oak_green").expect("oak row").density;
+    Frame0 { ada, centre, up, east, north, x_dir, z, frame, oak_density }
+}
+
+fn forge_of(
+    f0: &Frame0,
+    slab: EntityId,
+    crucible: EntityId,
+    bed: EntityId,
+    lower: EntityId,
+    upper: EntityId,
+    bag: EntityId,
+    nozzle: EntityId,
+    hinge: DVec3,
+) -> Forge {
+    Forge {
+        ada: f0.ada,
+        slab,
+        crucible,
+        bed,
+        upper,
+        lower,
+        bag,
+        nozzle,
+        hinge,
+        frame: f0.frame,
+        axis: f0.z,
+        east: f0.east,
+        north: f0.north,
+        up: f0.up,
+        res_upper: None,
+        res_nozzle: None,
+        stone: None,
+        flap: None,
+    }
+}
+
+/// Single bellows on its hearth (joined) or with the hearth beyond
+/// nozzle reach (unjoined arm).
+pub(super) fn stage_forge(joined: bool) -> (ServerWorld, Forge) {
+    stage_forge_sized(joined, NOZZLE_SIZE)
+}
+
+pub(super) fn stage_forge_sized(joined: bool, nozzle_size: DVec3) -> (ServerWorld, Forge) {
+    let mut w = world();
+    let f0 = frame0(&mut w);
+    let feet = w.ground_under(f0.centre + f0.east * if joined { 0.85 } else { 2.75 });
+    let (slab, crucible, bed, slab_top) = build_hearth(&mut w, f0.ada, feet, f0.up, f0.east, f0.north);
+    let hinge = if joined {
+        slab_top + f0.east * 0.05 + f0.up * 0.39
+    } else {
+        w.ground_under(f0.centre + f0.east * 1.15) + f0.up * 0.42
+    };
+    let nozzle_at = if joined {
+        slab_top + f0.east * 0.095 + f0.up * (nozzle_size.y / 2.0)
+    } else {
+        hinge + f0.east * 0.045
+    };
+    let (lower, upper, bag, nozzle) = build_bellows(
+        &mut w, hinge, f0.frame, f0.z, f0.x_dir, f0.up, f0.oak_density, nozzle_size, nozzle_at,
+    );
+    settle(&mut w, f0.ada, 120);
+    let f = forge_of(&f0, slab, crucible, bed, lower, upper, bag, nozzle, hinge);
+    (w, f)
+}
+
+/// Pump bellows feeding a weighted reservoir bellows feeding the
+/// hearth (the great-bellows build): pump hinge above the home
+/// ground, reservoir hinge over the slab, stone on the reservoir's
+/// free board, reservoir nozzle standing on the slab at its hinge.
+/// The pump nozzle piece bridges pump hinge to reservoir bag.
+pub(super) fn stage_forge_reservoir() -> (ServerWorld, Forge) {
+    stage_forge_reservoir_sized(RES_NOZZLE_SIZE)
+}
+
+pub(super) fn stage_forge_reservoir_sized(res_nozzle_size: DVec3) -> (ServerWorld, Forge) {
+    let mut w = world();
+    let f0 = frame0(&mut w);
+    let feet = w.ground_under(f0.centre + f0.east * 1.9);
+    let (slab, crucible, bed, slab_top) = build_hearth(&mut w, f0.ada, feet, f0.up, f0.east, f0.north);
+    let hinge_res = slab_top + f0.east * 0.05 + f0.up * 0.39;
+    let res_nozzle_at = slab_top + f0.east * 0.095 + f0.up * (res_nozzle_size.y / 2.0);
+    let (res_lower, res_upper, res_bag, res_nozzle) = build_bellows(
+        &mut w, hinge_res, f0.frame, f0.z, f0.x_dir, f0.up, f0.oak_density, res_nozzle_size, res_nozzle_at,
+    );
+    let _ = res_lower;
+    let _ = res_bag;
+    // Stone weighting the reservoir board at its centre station.
+    let stone_c = hinge_res + f0.x_dir * (BOARD_L / 2.0)
+        + f0.up * (BOARD_THICK + 0.055 - 0.002);
+    let stone = box_solid(
+        &mut w,
+        DVec3::new(0.14, 0.055, 0.14),
+        "oak_green",
+        f0.oak_density,
+        stone_c,
+        f0.frame,
+    );
+    let hinge_pump = hinge_res + f0.x_dir * 0.85;
+    let pump_nozzle_at = hinge_pump - f0.x_dir * 0.045;
+    let (lower, upper, bag, nozzle) = build_bellows(
+        &mut w, hinge_pump, f0.frame, f0.z, f0.x_dir, f0.up, f0.oak_density,
+        PUMP_NOZZLE_SIZE, pump_nozzle_at,
+    );
+    // Leather inlet flap at the pump-nozzle / reservoir-bag junction
+    // (clamped sheet): seals the reservoir against backflow on the
+    // pump's intake stroke.
+    let flap_piece = Piece::solid(
+        "leather",
+        900.0,
+        Form::Block {
+            size: DVec3::new(0.08, 0.004, 0.08),
         },
-    )
-}
-
-/// Grabs the free board at its handle station (0.4 L from centre).
-pub(super) fn grab_board(w: &mut ServerWorld, f: &Forge) {
-    let i = w.index(f.upper).expect("free board");
-    let s = &w.world.bodies[i].structure;
-    let at = s.position[0] + s.orientation[0] * DVec3::new(0.4 * BOARD_L, BOARD_THICK / 2.0, 0.0);
-    #[allow(clippy::cast_precision_loss)]
-    let seen = w.tick as f64;
-    w.apply(
-        &Command::Grab(Target {
-            body: Some(f.upper),
-            at,
-            seen,
-        }),
-        Some(f.ada),
-    )
-    .expect("grab the board handle");
-}
-
-/// Steers the held board to plan angle `theta` (the hand's meant pose).
-fn steer_theta(w: &mut ServerWorld, f: &Forge, theta: f64) {
-    let turn = DQuat::from_axis_angle(f.axis, theta) * f.frame;
-    let centre =
-        f.hinge + (turn * DVec3::X) * (BOARD_L / 2.0) + (turn * DVec3::Y) * (BOARD_THICK / 2.0);
-    let ada_at = w.world.bodies[w.index(f.ada).unwrap()].structure.position[0];
-    w.steer(
-        f.ada,
-        &AvatarInput {
-            hold: Some(Hold {
-                offset: centre - ada_at,
-                turn,
-                steady: false,
-            }),
-            ..AvatarInput::default()
-        },
     );
-}
-
-/// Books from one pump run (physical outcomes + routing ledgers).
-pub(super) struct PumpBooks {
-    pub(super) peak_bed_c: f64,
-    pub(super) min_fraction_solid: f64,
-    pub(super) nozzle_out_mol: f64,
-    pub(super) routed_mol: f64,
-    pub(super) vented_mol: f64,
-    /// Nozzle book at the last routing consumption (the ledger's sum).
-    pub(super) last_routed_out_mol: f64,
-    pub(super) cycles: usize,
-}
-
-/// Grabs the board and pumps `seconds` at the plan cadence (symmetric
-/// ease, half-cycle open), tracking bed peak and charge melt.
-pub(super) fn pump_for(w: &mut ServerWorld, f: &Forge, seconds: f64) -> PumpBooks {
-    grab_board(w, f);
-    assert_eq!(w.carried(f.ada), Some(f.upper), "the board is held");
-    // Lead-in: hold the board steady where it rests (the rig's settle).
-    for _ in 0..90 {
-        let iu = w.index(f.upper).unwrap();
-        let su = &w.world.bodies[iu].structure;
-        let (centre_now, turn_now) = (su.position[0], su.orientation[0]);
-        let ada_at = w.world.bodies[w.index(f.ada).unwrap()].structure.position[0];
-        w.steer(
-            f.ada,
-            &AvatarInput {
-                hold: Some(Hold {
-                    offset: centre_now - ada_at,
-                    turn: turn_now,
-                    steady: true,
-                }),
-                ..AvatarInput::default()
-            },
-        );
-        w.step();
-    }
-    let ease = |x: f64| 0.5 - 0.5 * creeer_math::det::cos(PI * x);
-    #[allow(clippy::cast_possible_truncation)]
-    let steps = (seconds / DT).round() as usize;
-    let mut peak_bed = f64::MIN;
-    let mut min_frac = 1.0f64;
-    for i in 0..steps {
-        #[allow(clippy::cast_precision_loss)]
-        let t = i as f64 * DT;
-        let phase = t.rem_euclid(CYCLE_S);
-        let theta = if phase < CYCLE_S / 2.0 {
-            THETA_PLAN * ease(phase / (CYCLE_S / 2.0))
-        } else {
-            THETA_PLAN * (1.0 - ease((phase - CYCLE_S / 2.0) / (CYCLE_S / 2.0)))
-        };
-        steer_theta(w, f, theta);
-        w.step();
-        if let Some(e) = w.hot.entries.first() {
-            peak_bed = peak_bed.max(e.site.bed_temperature_k());
-            min_frac = min_frac.min(e.site.charge_bulk().phase_fraction_solid);
-        }
-    }
-    // Run to the next hot boundary so the routing ledger has consumed
-    // the last window's book before it is read.
-    for _ in 0..6 {
-        steer_theta(w, f, 0.0);
-        w.step();
-    }
-    let a = w
-        .chambers
-        .iter()
-        .find(|a| a.free_board == f.upper)
-        .expect("formed assembly");
-    PumpBooks {
-        peak_bed_c: peak_bed - 273.15,
-        min_fraction_solid: min_frac,
-        nozzle_out_mol: a.chamber.nozzle_out_mol,
-        routed_mol: a.routed_mol,
-        vented_mol: a.vented_mol,
-        last_routed_out_mol: a.last_routed_out_mol,
-        #[allow(clippy::cast_possible_truncation)]
-        cycles: (seconds / CYCLE_S).round() as usize,
-    }
-}
-
-/// Formation from matter (brief test 1): the staged bellows forms a
-/// chamber whose measured geometry is the parts', and taking the
-/// nozzle away unforms it (and putting it back re-forms it).
-#[test]
-fn a_built_bellows_forms_a_chamber_measured_from_its_matter() {
-    let (mut w, f) = stage_forge(true);
-    settle(&mut w, f.ada, 30);
-    assert_eq!(w.hot.entries.len(), 1, "the seated hearth forms its site");
-    let a = w
-        .chambers
-        .iter()
-        .find(|a| a.free_board == f.upper)
-        .expect("a chamber formed from the built matter");
-    assert!(a.formed, "live-formed, not rig-registered");
-    assert_eq!(a.nozzle, Some(f.nozzle), "nozzle bound from matter");
-    assert_eq!(a.fixed_board, f.lower);
-    let g = &a.chamber.geom;
-    let skin = BAG_SIZE.x * BAG_SIZE.y * BAG_SIZE.z
-        - (BAG_SIZE.x - 2.0 * BAG_WALL) * (BAG_SIZE.y - 2.0 * BAG_WALL) * (BAG_SIZE.z - 2.0 * BAG_WALL);
-    println!(
-        "formed: L {:.3} stations {:?} nozzle {:.6} m2 inlet {:.6} m2 dead {:.6} m3 vol@0.2 {:.4} m3 shut {:.4} m3",
-        g.board_length_m,
-        g.stations.iter().map(|s| s.width_m).collect::<Vec<_>>(),
-        g.nozzle.area_m2,
-        g.inlet.area_m2,
-        g.dead_volume_m3,
-        g.volume_m3(0.20),
-        a.chamber.volume_m3()
+    let flap_item = Item::Piece(flap_piece, vec![]);
+    let mut flap_body = body_of(
+        &flap_item,
+        hinge_pump - f0.x_dir * 0.13 - f0.up * 0.0215,
+        w.items.densities.as_ref(),
     );
-    assert!((g.board_length_m - BOARD_L).abs() / BOARD_L < 0.05, "span from the boards");
-    for s in &g.stations {
-        assert!((s.width_m - BOARD_W).abs() / BOARD_W < 0.05, "station width from the boards");
-    }
-    assert!((g.nozzle.area_m2 - 0.035 * 0.035).abs() < 1e-12, "bore from the nozzle piece");
-    assert!(
-        (g.inlet.area_m2 - (BAG_SIZE.y - 2.0 * BAG_WALL) * (BAG_SIZE.z - 2.0 * BAG_WALL)).abs()
-            < 1e-12,
-        "mouth from the bag piece"
-    );
-    assert!((g.dead_volume_m3 - skin).abs() < 1e-12, "dead volume is the bag skin");
-    let expect_vol = skin + 0.5 * BOARD_W * BOARD_L * 0.20;
-    assert!(
-        (g.volume_m3(0.20) - expect_vol).abs() / expect_vol < 0.05,
-        "wedge volume at 20 cm tip gap {} vs parts {expect_vol}",
-        g.volume_m3(0.20)
-    );
-    assert!(
-        (g.volume_per_drive_m2() - 0.5 * BOARD_W * BOARD_L).abs() / (0.5 * BOARD_W * BOARD_L)
-            < 0.05,
-        "drive coefficient from the outline"
-    );
-    // Shut volume carries the bag fold (skin + bag-thickness gap).
-    let shut = a.chamber.volume_m3();
-    assert!(
-        (0.004..0.008).contains(&shut),
-        "shut volume {shut:.4} m3 (skin + bag gap between the boards)"
-    );
-    // Taking the bag away unforms; putting it back re-forms. (The
-    // bag is the large piece; moving it cannot be confused with the
-    // laying of small resting items.)
-    let ibag = w.index(f.bag).unwrap();
-    let home = w.world.bodies[ibag].structure.position[0];
-    w.world.bodies[ibag].structure.position[0] += f.north * 1.5;
-    settle(&mut w, f.ada, 2);
-    assert!(
-        w.chambers.iter().all(|a| !a.formed),
-        "no bag between the boards, no chamber"
-    );
-    let ibag = w.index(f.bag).unwrap();
-    w.world.bodies[ibag].structure.position[0] = home;
-    settle(&mut w, f.ada, 2);
-    assert!(
-        w.chambers.iter().any(|a| a.formed && a.nozzle == Some(f.nozzle)),
-        "bag back between the boards, chamber re-forms"
-    );
-    // A nozzle whose bore is gone (solid piece) refuses formation.
-    if let Item::Piece(p, _) = w.items.bodies.get_mut(&f.nozzle).expect("nozzle item") {
-        p.wall = 0.0;
-    }
-    settle(&mut w, f.ada, 2);
-    assert!(
-        w.chambers.iter().all(|a| !a.formed),
-        "a solid nozzle piece has no bore: no chamber"
-    );
-    if let Item::Piece(p, _) = w.items.bodies.get_mut(&f.nozzle).expect("nozzle item") {
-        p.wall = NOZZLE_WALL;
-    }
-    settle(&mut w, f.ada, 2);
-    assert!(
-        w.chambers.iter().any(|a| a.formed && a.nozzle == Some(f.nozzle)),
-        "bore restored, chamber re-forms"
-    );
-}
-
-/// Unjoined nozzle (brief test 2 negative): the chamber forms and
-/// pumps, but its flow vents — the far site keeps its stated (zero)
-/// airflow and nothing is routed.
-#[test]
-fn an_unjoined_nozzle_vents_and_routes_nothing() {
-    let (mut w, f) = stage_forge(false);
-    settle(&mut w, f.ada, 30);
-    assert_eq!(w.hot.entries.len(), 1, "the far hearth still forms its site");
-    let books = pump_for(&mut w, &f, CYCLE_S * 6.0);
-    println!(
-        "unjoined: nozzle {:.3} mol routed {:.3} vented {:.3} bedpeak {:.0} C siteflow {:.2e}",
-        books.nozzle_out_mol,
-        books.routed_mol,
-        books.vented_mol,
-        books.peak_bed_c,
-        w.hot.entries[0].site.airflow_m3_s()
-    );
-    assert!(books.nozzle_out_mol > 0.01, "the formed chamber pumped");
-    assert_eq!(books.routed_mol, 0.0, "nothing routed without a join");
-    assert!(
-        books.vented_mol > 0.01,
-        "the pumped air vented to ambient, booked"
-    );
-    assert_eq!(
-        w.hot.entries[0].site.airflow_m3_s(),
-        0.0,
-        "the site kept its stated airflow"
-    );
-    // Ledger (telescoping consumption): routed + vented == the
-    // nozzle book at the last consumption, to 1e-9 relative; the
-    // chamber's live book may lead it by the final partial window.
-    let total = books.routed_mol + books.vented_mol;
-    assert!(
-        (total - books.last_routed_out_mol).abs()
-            <= 1e-9 * books.last_routed_out_mol.abs().max(1.0),
-        "ledger closes: routed+vented {total} vs consumed {}",
-        books.last_routed_out_mol
-    );
-    assert!(
-        (books.nozzle_out_mol - books.last_routed_out_mol).abs() < 0.02 * books.cycles as f64,
-        "unconsumed tail {} mol within one hot window of pumping",
-        books.nozzle_out_mol - books.last_routed_out_mol
-    );
+    flap_body.structure.orientation[0] = f0.frame;
+    let flap = w.add_unlifted(flap_body);
+    clamp_body(&mut w, flap);
+    w.items.bodies.insert(flap, flap_item);
+    settle(&mut w, f0.ada, 120);
+    let mut f = forge_of(&f0, slab, crucible, bed, lower, upper, bag, nozzle, hinge_pump);
+    f.res_upper = Some(res_upper);
+    f.res_nozzle = Some(res_nozzle);
+    f.stone = Some(stone);
+    f.flap = Some(flap);
+    (w, f)
 }

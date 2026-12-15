@@ -69,9 +69,74 @@ impl ServerWorld {
     /// body while formed (the hot-site matter precedent in
     /// `lay_resting`).
     pub(super) fn chamber_matter(&self, id: EntityId) -> bool {
-        self.chambers
+        self.chambers.iter().any(|a| {
+            a.formed
+                && (a.nozzle == Some(id)
+                    || a.bag == Some(id)
+                    || a.load == Some(id)
+                    || a.flap == Some(id))
+        })
+    }
+
+    /// Reservoir transfer + weight step (after `chambers_after`):
+    /// each linked pump's booked nozzle delta transfers into its
+    /// reservoir chamber's mole book, then every reservoir stage
+    /// steps the force-balance law under its board+load weight
+    /// bias (the step-6 series composition, hand-driven pump).
+    /// Reservoir boards' poses are not air-driven in v1 (the
+    /// chamber state is abstract, as in step 6's rig; ADR limit).
+    pub(super) fn chambers_reservoir_after(&mut self) {
+        let mut transfers: Vec<(EntityId, f64)> = Vec::new();
+        for slot in 0..self.chambers.len() {
+            let Some(target) = self.chambers[slot].transfer_target else {
+                continue;
+            };
+            let out = self.chambers[slot].chamber.nozzle_out_mol;
+            let delta = out - self.chambers[slot].last_tick_out_mol;
+            self.chambers[slot].last_tick_out_mol = out;
+            if delta < 0.0 && self.chambers[slot].flap.is_some() {
+                // Flap sealed: the backflow the pump booked against
+                // reservoir pressure never happened (it draws through
+                // the pump inlet instead) — take those moles back
+                // out of the pump book so the ledgers stay honest.
+                self.chambers[slot].chamber.book_transfer_mol(delta);
+            } else {
+                transfers.push((target, delta));
+            }
+        }
+        for (target, mol) in transfers {
+            if let Some(r) = self.chambers.iter_mut().find(|a| a.free_board == target) {
+                r.chamber.book_transfer_mol(mol);
+            }
+        }
+        let reservoirs: Vec<EntityId> = self
+            .chambers
             .iter()
-            .any(|a| a.formed && (a.nozzle == Some(id) || a.bag == Some(id)))
+            .filter_map(|a| a.transfer_target)
+            .collect();
+        for free in reservoirs {
+            let Some(slot) = self.chambers.iter().position(|a| a.free_board == free) else {
+                continue;
+            };
+            let bias = self.assembly_bias(&self.chambers[slot])
+                - self.chambers[slot].load_mass_kg * 9.806_65 * 0.5;
+            let (drive, amb) = (
+                self.chambers[slot].chamber.drive_m(),
+                self.chambers[slot].ambient_pressure_pa,
+            );
+            self.chambers[slot]
+                .chamber
+                .step(DT, &creeer_sim::chamber::ChamberDrive {
+                    target_drive_m: drive,
+                    target_velocity_m_s: 0.0,
+                    grip_stiffness_n_per_m: 0.0,
+                    grip_damping_n_s_per_m: 0.0,
+                    grip_force_cap_n: 1e30,
+                    bias_n: bias,
+                    downstream_gauge_pa: 0.0,
+                    ambient_pressure_pa: amb,
+                });
+        }
     }
 
     /// Binds a shaft chamber assembly's nozzle piece (the join the
@@ -145,6 +210,12 @@ impl ServerWorld {
                 continue;
             };
             let out_mol = self.chambers[slot].chamber.nozzle_out_mol;
+            if self.chambers[slot].transfer_target.is_some() {
+                // Linked pump: its moles went to the reservoir
+                // (booked there); advance the consumption book only.
+                self.chambers[slot].last_routed_out_mol = out_mol;
+                continue;
+            }
             let delta = out_mol - self.chambers[slot].last_routed_out_mol;
             match self.joined_entry(nozzle) {
                 Some(ei) if plans[ei].is_some() => {

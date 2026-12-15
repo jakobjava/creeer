@@ -1,19 +1,9 @@
 //! Live chamber formation from matter (G3.2 live hook, research 6.1):
-//! a hinge joint between two board solids, a membrane bag piece
-//! touching both boards, and a hollow nozzle piece touching the
-//! fixed board at the hinge end measure a chamber assembly — the
-//! scan the step-5 rig registered by hand. Derived state only: the
-//! scan re-runs every tick in the hands path (the measured-gear
-//! relink cadence), a formed assembly whose matter stops measuring
-//! is dropped (and its hinge drive cleared), and nothing persists
-//! (save/load re-forms from the same matter). No code asks what kind
-//! of build this is (LAWS 7): hinge, slabs, skin and bore decide.
-//!
-//! Touch rule (stated v1, the registry's contact form): two bodies
-//! touch when their centre distance is within the sum of their
-//! bounding radii plus the 0.03 m resting-contact band the hot-site
-//! seat rule uses (`hot_site_seat.rs`). Proximity beyond that band
-//! is not a touch and forms nothing.
+//! hinge + board slabs + membrane bag + hollow nozzle measure a
+//! chamber. Derived only: the scan re-runs each hands tick (the
+//! measured-gear relink cadence), dropped matter unforms (drive
+//! cleared), nothing persists. Touch (stated v1): centres within
+//! bounding radii + the 0.03 m resting band (`hot_site_seat.rs`).
 
 use super::heat_live::{AMBIENT_K, AMBIENT_PA, CONTACT_BAND_M};
 use super::*;
@@ -30,6 +20,8 @@ struct Candidate {
     fixed: EntityId,
     nozzle: EntityId,
     bag: EntityId,
+    load_mass_kg: f64,
+    load: Option<EntityId>,
     geom: ChamberGeom,
     hinge: DVec3,
     along: DVec3,
@@ -39,44 +31,24 @@ struct Candidate {
 }
 
 fn axis_coord(v: DVec3, axis: usize) -> f64 {
-    match axis {
-        0 => v.x,
-        1 => v.y,
-        _ => v.z,
-    }
+    v.to_array()[axis]
 }
 
 fn axis_unit(axis: usize, sign: f64) -> DVec3 {
-    match axis {
-        0 => DVec3::new(sign, 0.0, 0.0),
-        1 => DVec3::new(0.0, sign, 0.0),
-        _ => DVec3::new(0.0, 0.0, sign),
-    }
+    [DVec3::X, DVec3::Y, DVec3::Z][axis] * sign
 }
 
 impl ServerWorld {
-    /// Bounding radius of `entity`'s body shapes (the probe fold).
-    fn body_radius(&self, entity: EntityId) -> Option<f64> {
+    /// Bounding radius of `entity`'s body shapes above `floor`
+    /// (0.1 probe floor for touch; exact 0.0 for the mouth rule).
+    fn body_radius(&self, entity: EntityId, floor: f64) -> Option<f64> {
         let i = self.index(entity)?;
         Some(
             self.world.bodies[i]
                 .shapes
                 .iter()
                 .map(|(_, s)| s.bounding_radius())
-                .fold(0.1, f64::max),
-        )
-    }
-
-    /// Exact bounding radius (no 0.1 m floor): the mouth rule reads
-    /// a piece's own size, where the probe floor would blur it.
-    fn body_radius_exact(&self, entity: EntityId) -> Option<f64> {
-        let i = self.index(entity)?;
-        Some(
-            self.world.bodies[i]
-                .shapes
-                .iter()
-                .map(|(_, s)| s.bounding_radius())
-                .fold(0.0, f64::max),
+                .fold(floor, f64::max),
         )
     }
 
@@ -85,8 +57,8 @@ impl ServerWorld {
         let (Some((pa, _)), Some((pb, _)), Some(ra), Some(rb)) = (
             self.pose(a),
             self.pose(b),
-            self.body_radius(a),
-            self.body_radius(b),
+            self.body_radius(a, 0.1),
+            self.body_radius(b, 0.1),
         ) else {
             return false;
         };
@@ -97,11 +69,7 @@ impl ServerWorld {
     /// in the board's local frame (the assembly's `along` sense).
     fn tip_sign(turn: creeer_math::glam::DQuat, pos: DVec3, hinge: DVec3, centroid_local: DVec3, axis: usize) -> f64 {
         let hinge_local = turn.conjugate() * (hinge - pos);
-        if axis_coord(hinge_local, axis) < axis_coord(centroid_local, axis) {
-            1.0
-        } else {
-            -1.0
-        }
+        if axis_coord(hinge_local, axis) < axis_coord(centroid_local, axis) { 1.0 } else { -1.0 }
     }
 
     /// Scans hinge joints between board solids for a chamber build.
@@ -208,7 +176,7 @@ impl ServerWorld {
                 let Item::Piece(p, _) = item else { continue };
                 let Some(area) = measure_bore_area_m2(&p.form, p.wall) else { continue };
                 let Some((npos, _)) = self.pose(*iid) else { continue };
-                let Some(rn) = self.body_radius_exact(*iid) else { continue };
+                let Some(rn) = self.body_radius(*iid, 0.0) else { continue };
                 let near_hinge =
                     (npos - hinge).length() <= 0.35 * fm.board_length_m + rn + CONTACT_BAND_M;
                 let n_local = axis_coord(xturn.conjugate() * (npos - xpos), xm.along_axis);
@@ -223,6 +191,38 @@ impl ServerWorld {
                 }
             }
             let Some((nozzle_id, nozzle_area)) = nozzle else { continue };
+            // Weight load: solids resting on the free board's outer
+            // face (their centres on the opening-normal side, bodies
+            // touching) add their mass to the board's bias — a stone
+            // weighting a reservoir board is the same physics.
+            let free_centre = if free_is_a { centre_a } else { centre_b };
+            let n_world = fturn * normal;
+            let (mut load_mass, mut load_entity, mut heaviest) = (0.0f64, None, 0.0f64);
+            for (eid, solid) in &self.solids.bodies {
+                if *eid == ea || *eid == eb {
+                    continue;
+                }
+                let Some((spos, sturn)) = self.pose(*eid) else {
+                    continue;
+                };
+                let scentre = spos + sturn * solid.mass_properties().1;
+                let offset = scentre - free_centre;
+                // Resting *on* the outer face: offset mostly along
+                // the opening normal (a neighbouring board beside
+                // the span does not load the free board).
+                if offset.dot(n_world) <= 0.5 * offset.length() {
+                    continue;
+                }
+                if !self.bodies_touch(*eid, free_id) {
+                    continue;
+                }
+                let m = solid.mass_properties().0;
+                load_mass += m;
+                if m > heaviest {
+                    heaviest = m;
+                    load_entity = Some(*eid);
+                }
+            }
             let port = |area_m2: f64| Port {
                 area_m2,
                 discharge_coeff: BORE_CD,
@@ -242,6 +242,8 @@ impl ServerWorld {
                 fixed: fixed_id,
                 nozzle: nozzle_id,
                 bag: bag_id,
+                load_mass_kg: load_mass,
+                load: load_entity,
                 geom,
                 hinge,
                 along,
@@ -300,6 +302,8 @@ impl ServerWorld {
                     a.hinge_axis = scan.hinge_axis;
                     a.face_offset_m = scan.face_offset_m;
                     a.bag = Some(scan.bag);
+                    a.load_mass_kg = scan.load_mass_kg;
+                    a.load = scan.load;
                     a.hinge_in_fixed = fturn.conjugate() * (scan.hinge - fpos);
                     if free_pos != DVec3::ZERO {
                         a.prev_centre = free_pos;
@@ -318,6 +322,56 @@ impl ServerWorld {
                 None => self.register_formed(scan),
             }
         }
+        // Transfer links: a formed pump whose nozzle touches a
+        // formed reservoir's bag transfers into it (the reservoir
+        // is the assembly so targeted; recomputed every refresh).
+        let formed: Vec<(usize, EntityId, EntityId, EntityId)> = self
+            .chambers
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.formed)
+            .filter_map(|(i, a)| Some((i, a.free_board, a.nozzle?, a.bag?)))
+            .collect();
+        let mut links: Vec<(usize, EntityId, Option<EntityId>)> = Vec::new();
+        for &(i, free_i, nozzle_i, _) in &formed {
+            for &(_, free_j, _, bag_j) in &formed {
+                if free_j != free_i && self.bodies_touch(nozzle_i, bag_j) {
+                    // Inlet flap: a membrane piece (not bag/nozzle)
+                    // touching both the pump nozzle and the reservoir
+                    // bag gates the transfer one-way (research 6.1).
+                    let mut flap = None;
+                    if let Some(densities) = self.items.densities.as_ref() {
+                        for (fid, item) in &self.items.bodies {
+                            if *fid == nozzle_i || *fid == bag_j {
+                                continue;
+                            }
+                            let Item::Piece(p, _) = item else { continue };
+                            let has_membrane = densities
+                                .material(&p.material)
+                                .and_then(|r| r.membrane.as_ref())
+                                .is_some();
+                            if has_membrane
+                                && self.bodies_touch(*fid, nozzle_i)
+                                && self.bodies_touch(*fid, bag_j)
+                            {
+                                flap = Some(*fid);
+                                break;
+                            }
+                        }
+                    }
+                    links.push((i, free_j, flap));
+                    break;
+                }
+            }
+        }
+        for a in &mut self.chambers {
+            a.transfer_target = None;
+            a.flap = None;
+        }
+        for (i, target, flap) in links {
+            self.chambers[i].transfer_target = Some(target);
+            self.chambers[i].flap = flap;
+        }
     }
 
     fn register_formed(&mut self, scan: Candidate) {
@@ -335,6 +389,8 @@ impl ServerWorld {
         if let Some(a) = self.chambers.last_mut() {
             a.nozzle = Some(scan.nozzle);
             a.bag = Some(scan.bag);
+            a.load_mass_kg = scan.load_mass_kg;
+            a.load = scan.load;
             a.formed = true;
         }
     }

@@ -26,6 +26,7 @@ impl ServerWorld {
         self.mech_after();
         self.carry_after();
         self.chambers_after();
+        self.chambers_reservoir_after();
         let scope = profile::scope("people");
         self.people_after(&pushes);
         drop(scope);

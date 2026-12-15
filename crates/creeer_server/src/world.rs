@@ -97,12 +97,7 @@ pub struct ServerWorld {
 }
 impl ServerWorld {
     fn reindex(&mut self) {
-        self.index = self
-            .ids
-            .iter()
-            .enumerate()
-            .map(|(i, id)| (*id, i))
-            .collect();
+        self.index = self.ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     }
     fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = self.add_unlifted_as(body, player);
@@ -202,6 +197,8 @@ impl ServerWorld {
 }
 #[cfg(test)]
 mod heat_live_tests;
+#[cfg(test)]
+mod heat_live_tests2;
 mod ageing;
 #[cfg(test)]
 mod ageing_tests;
