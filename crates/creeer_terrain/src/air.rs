@@ -40,10 +40,22 @@ impl AtmosphereDef {
         let field = |name: &str, text: &str, dimension| {
             parse_as(text, dimension).map_err(|e| DataError(format!("atmosphere.{name}: {e}")))
         };
+        // The bare parse turns `"1e400 Pa"` into f64 infinity, which `> 0` and the
+        // 0 K check below both let through: refuse non-finite values, naming the field.
+        let finite = |name: &str, text: &str, dimension| {
+            let value = field(name, text, dimension)?;
+            if value.is_finite() {
+                Ok(value)
+            } else {
+                Err(DataError(format!(
+                    "atmosphere.{name}: {text:?} must be finite"
+                )))
+            }
+        };
         let mut layers = Vec::with_capacity(self.layers.len());
         for (k, (top, lapse)) in self.layers.iter().enumerate() {
-            let top = field(&format!("layers[{k}].top"), top, Dimension::LENGTH)?;
-            let lapse = field(
+            let top = finite(&format!("layers[{k}].top"), top, Dimension::LENGTH)?;
+            let lapse = finite(
                 &format!("layers[{k}].lapse"),
                 lapse,
                 Dimension::TEMPERATURE.div(Dimension::LENGTH),
@@ -53,12 +65,12 @@ impl AtmosphereDef {
             }
             layers.push((top, lapse));
         }
-        let surface_pressure = field(
+        let surface_pressure = finite(
             "surface_pressure",
             &self.surface_pressure,
             Dimension::PRESSURE,
         )?;
-        let surface_temperature = field(
+        let surface_temperature = finite(
             "surface_temperature",
             &self.surface_temperature,
             Dimension::TEMPERATURE,
@@ -74,9 +86,9 @@ impl AtmosphereDef {
         let (mut base, mut t) = (0.0, surface_temperature);
         for (k, &(top, lapse)) in layers.iter().enumerate() {
             let t_top = t + lapse * (top - base);
-            if t_top <= 0.0 || t_top.is_nan() {
+            if t_top <= 0.0 || !t_top.is_finite() {
                 return Err(DataError(format!(
-                    "atmosphere.layers[{k}]: temperature at its top ({top} m) is {t_top} K, not above 0 K"
+                    "atmosphere.layers[{k}]: temperature at its top ({top} m) is {t_top} K, must be finite and above 0 K"
                 )));
             }
             (base, t) = (top, t_top);
@@ -113,5 +125,40 @@ mod tests {
             .build()
             .expect_err("288.15 K falling 400 K must be refused");
         assert!(err.0.contains("layers[0]"), "{}", err.0);
+    }
+
+    fn valid() -> AtmosphereDef {
+        AtmosphereDef {
+            composition: vec![("N2".into(), 1.0)],
+            surface_pressure: "101325 Pa".into(),
+            surface_temperature: "288.15 K".into(),
+            layers: vec![("11 km".into(), "-6.5 K/km".into())],
+        }
+    }
+
+    fn refused(def: &AtmosphereDef, field: &str) {
+        let err = def
+            .build()
+            .expect_err("an infinite quantity must be refused");
+        assert!(err.0.contains(field), "error {err} does not name {field}");
+    }
+
+    /// Audit m3 (air): an infinite surface pressure, surface temperature, layer top or
+    /// lapse rate must be refused at load, naming the field. A +infinity top with a
+    /// falling lapse already fails the 0 K check; with a rising lapse it used to pass.
+    #[test]
+    fn infinite_atmosphere_quantities_are_refused_at_load() {
+        let mut def = valid();
+        def.surface_pressure = "1e400 Pa".into();
+        refused(&def, "atmosphere.surface_pressure");
+        let mut def = valid();
+        def.surface_temperature = "1e400 K".into();
+        refused(&def, "atmosphere.surface_temperature");
+        let mut def = valid();
+        def.layers = vec![("1e400 km".into(), "1 K/km".into())];
+        refused(&def, "layers[0].top");
+        let mut def = valid();
+        def.layers = vec![("11 km".into(), "1e400 K/km".into())];
+        refused(&def, "layers[0].lapse");
     }
 }

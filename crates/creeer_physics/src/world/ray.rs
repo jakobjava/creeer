@@ -3,12 +3,16 @@
 //! under them, a tool finding what it strikes, a player's eye finding what it looks at.
 
 use super::World;
-use super::shape::{Shape, StaticShape};
+use super::shape::StaticShape;
 use crate::structure::NodeId;
 use creeer_math::glam::{DQuat, DVec3};
 
 mod cylinder;
+mod ground;
+mod shape;
 use cylinder::hit_cylinder;
+pub use ground::ground_ray;
+use ground::march;
 
 /// What a ray met.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,12 +27,6 @@ pub struct Hit {
     pub body: Option<(usize, NodeId)>,
 }
 
-/// How close to the ground's surface a ray's march stops (m).
-const SURFACE: f64 = 1e-5;
-/// The longest step a march over the ground takes (m): the density is a distance only
-/// to first order.
-const MARCH: f64 = 1.0;
-
 /// Where a ray (origin, unit direction) enters the slab |n·x − c| ≤ h, as (entry, exit)
 /// along it, or `None` if it misses.
 fn slab(o: f64, d: f64, half: f64) -> Option<(f64, f64)> {
@@ -40,7 +38,15 @@ fn slab(o: f64, d: f64, half: f64) -> Option<(f64, f64)> {
 }
 
 /// A ray against a box of `half` extents at `centre`, turned by `turn`: distance and normal.
-fn hit_box(o: DVec3, d: DVec3, centre: DVec3, turn: DQuat, half: DVec3) -> Option<(f64, DVec3)> {
+/// With `skip_inside` an origin strictly inside does not answer (see `World::support_ray`).
+fn hit_box(
+    o: DVec3,
+    d: DVec3,
+    centre: DVec3,
+    turn: DQuat,
+    half: DVec3,
+    skip_inside: bool,
+) -> Option<(f64, DVec3)> {
     let inv = turn.conjugate();
     let (lo, ld) = (inv * (o - centre), inv * d);
     let (mut near, mut far, mut axis) = (f64::NEG_INFINITY, f64::INFINITY, 0);
@@ -51,8 +57,25 @@ fn hit_box(o: DVec3, d: DVec3, centre: DVec3, turn: DQuat, half: DVec3) -> Optio
         }
         far = far.min(b);
     }
-    if near > far || far < 0.0 || near < 0.0 {
+    if near > far || far < 0.0 {
         return None;
+    }
+    if near < 0.0 {
+        if skip_inside {
+            return None;
+        }
+        // The origin is inside: it meets the box at once, through its nearest face
+        // (the axis of least penetration), as every shape answers alike.
+        let mut nearest = (f64::INFINITY, 0, 1.0);
+        for k in 0..3 {
+            let pen = half[k] - lo[k].abs();
+            if pen < nearest.0 {
+                nearest = (pen, k, if lo[k] < 0.0 { -1.0 } else { 1.0 });
+            }
+        }
+        let mut n = DVec3::ZERO;
+        n[nearest.1] = nearest.2;
+        return Some((0.0, turn * n));
     }
     let mut n = DVec3::ZERO;
     n[axis] = -ld[axis].signum();
@@ -66,6 +89,7 @@ fn hit_hull(
     centre: DVec3,
     turn: DQuat,
     hull: &super::hull::Hull,
+    skip_inside: bool,
 ) -> Option<(f64, DVec3)> {
     let inv = turn.conjugate();
     let (lo, ld) = (inv * (o - centre), inv * d);
@@ -87,19 +111,44 @@ fn hit_hull(
             far = far.min(t);
         }
     }
-    (near <= far && near >= 0.0).then(|| (near, turn * normal))
+    if near <= far && near >= 0.0 {
+        Some((near, turn * normal))
+    } else if near < 0.0 && far >= 0.0 && near <= far && !skip_inside {
+        // Inside (`far` is the exit ahead, so the origin is within the hull, not
+        // merely before it): the face whose plane the origin is closest behind.
+        let face = hull
+            .faces()
+            .iter()
+            .max_by(|a, b| (a.normal.dot(lo) - a.offset).total_cmp(&(b.normal.dot(lo) - b.offset)))
+            .expect("a hull has faces");
+        Some((0.0, turn * face.normal))
+    } else {
+        None
+    }
 }
 
 /// A ray against a ball.
-fn hit_ball(o: DVec3, d: DVec3, centre: DVec3, radius: f64) -> Option<(f64, DVec3)> {
+fn hit_ball(
+    o: DVec3,
+    d: DVec3,
+    centre: DVec3,
+    radius: f64,
+    skip_inside: bool,
+) -> Option<(f64, DVec3)> {
     let m = o - centre;
     let (b, c) = (m.dot(d), m.length_squared() - radius * radius);
+    if skip_inside && c < 0.0 {
+        return None;
+    }
     let disc = b * b - c;
     if c > 0.0 && b > 0.0 || disc < 0.0 {
         return None;
     }
     let t = (-b - disc.sqrt()).max(0.0);
-    Some((t, (m + d * t).normalize_or_zero()))
+    // Inside (t clamped to 0) the radial direction at the origin; at the very centre
+    // there is none, so against the ray: never the zero vector.
+    let n = (m + d * t).normalize_or_zero();
+    Some((t, if n == DVec3::ZERO { -d } else { n }))
 }
 
 /// A ray against a capsule of `radius` (m) round the segment `(a, b)`: where the ray from
@@ -132,94 +181,15 @@ pub fn capsule_ray(
     let t = (t_closest - (r2 - gap2).sqrt()).max(0.0);
     let hit = origin + dir * t;
     let sh = ((hit - a).dot(axis) / l2.max(1e-30)).clamp(0.0, 1.0);
-    let normal = (hit - (a + axis * sh)).normalize_or_zero();
+    // On the axis itself (inside, at the centre) there is no radial direction: against
+    // the ray, never zero, as for a ball.
+    let radial = hit - (a + axis * sh);
+    let normal = if radial.length_squared() > 0.0 {
+        radial.normalize()
+    } else {
+        -dir
+    };
     Some((t, normal))
-}
-
-impl Shape {
-    /// Where the ray from `origin` along unit `direction` enters this shape at `centre`,
-    /// turned by `turn`: how far along it, and the surface's outward normal there.
-    pub fn ray(
-        &self,
-        centre: DVec3,
-        turn: DQuat,
-        origin: DVec3,
-        direction: DVec3,
-    ) -> Option<(f64, DVec3)> {
-        match self {
-            Self::Sphere { radius } => hit_ball(origin, direction, centre, *radius),
-            Self::Box { half } => hit_box(origin, direction, centre, turn, *half),
-            Self::Hull(hull) => hit_hull(origin, direction, centre, turn, hull),
-        }
-    }
-
-    /// How far this shape, turned by `turn`, reaches from its centre along unit `direction`
-    /// (m; its support).
-    pub fn extent(&self, turn: DQuat, direction: DVec3) -> f64 {
-        let d = turn.conjugate() * direction;
-        match self {
-            Self::Sphere { radius } => *radius,
-            Self::Box { half } => (d * *half).abs().element_sum(),
-            Self::Hull(hull) => hull.vertices()[hull.support(d)].dot(d),
-        }
-    }
-
-    /// How far `point` lies outside this shape at `centre`, turned by `turn` (m; negative
-    /// inside): exact for a ball and a box; for a hull the farthest face plane inside
-    /// (exact depth there), and outside the true distance to the nearest face polygon —
-    /// a point on one face near a joint is on the hull even where a neighbour's infinite
-    /// plane extension reports it outside (a bowed trunk's aim point, centimetres deep).
-    pub fn distance(&self, centre: DVec3, turn: DQuat, point: DVec3) -> f64 {
-        let local = turn.conjugate() * (point - centre);
-        match self {
-            Self::Sphere { radius } => local.length() - radius,
-            Self::Box { half } => {
-                let q = local.abs() - *half;
-                q.max(DVec3::ZERO).length() + q.max_element().min(0.0)
-            }
-            Self::Hull(hull) => {
-                let plane_max = (hull.faces().iter())
-                    .map(|f| f.normal.dot(local) - f.offset)
-                    .fold(f64::NEG_INFINITY, f64::max);
-                if plane_max <= 0.0 {
-                    return plane_max;
-                }
-                // Outside: nearest face polygon (its ring is convex and planar).
-                let verts = hull.vertices();
-                hull.faces()
-                    .iter()
-                    .map(|f| face_polygon_distance(local, verts, &f.ring, f.normal))
-                    .fold(f64::INFINITY, f64::min)
-            }
-        }
-    }
-}
-
-/// Distance from `p` to a convex planar face polygon (`ring` CCW from outside, unit
-/// `normal`): the plane distance when `p` projects inside the polygon, else the nearest
-/// edge distance.
-fn face_polygon_distance(p: DVec3, verts: &[DVec3], ring: &[usize], normal: DVec3) -> f64 {
-    if ring.len() < 3 {
-        return f64::INFINITY;
-    }
-    let at = |i: usize| verts[ring[i]];
-    let plane = (p - at(0)).dot(normal).abs();
-    let proj = p - normal * (p - at(0)).dot(normal);
-    let inside = (0..ring.len()).all(|i| {
-        let (a, b) = (at(i), at((i + 1) % ring.len()));
-        (b - a).cross(proj - a).dot(normal) >= -1e-12
-    });
-    if inside {
-        return plane;
-    }
-    (0..ring.len())
-        .map(|i| {
-            let (a, b) = (at(i), at((i + 1) % ring.len()));
-            let ab = b - a;
-            let t = ((p - a).dot(ab) / ab.length_squared().max(1e-30)).clamp(0.0, 1.0);
-            (p - (a + ab * t)).length()
-        })
-        .fold(f64::INFINITY, f64::min)
 }
 
 impl World {
@@ -239,6 +209,33 @@ impl World {
         length: f64,
         skip: Option<usize>,
     ) -> Option<Hit> {
+        self.ray_inner(origin, direction, length, skip, false)
+    }
+
+    /// As [`World::ray`], for finding support below a point that may lie inside matter:
+    /// a character standing in a pile, or laid out with its own segments about its hips.
+    /// A shape strictly containing the origin does not answer — its nearest face is
+    /// beside or above the point, never the surface supporting the feet below it, and
+    /// answering at distance 0 there put the support at the hips. The terrain still
+    /// answers from inside, as it always has.
+    pub fn support_ray(
+        &self,
+        origin: DVec3,
+        direction: DVec3,
+        length: f64,
+        skip: Option<usize>,
+    ) -> Option<Hit> {
+        self.ray_inner(origin, direction, length, skip, true)
+    }
+
+    fn ray_inner(
+        &self,
+        origin: DVec3,
+        direction: DVec3,
+        length: f64,
+        skip: Option<usize>,
+        skip_inside: bool,
+    ) -> Option<Hit> {
         let d = direction.normalize();
         let mut best: Option<Hit> = None;
         let offer =
@@ -255,8 +252,14 @@ impl World {
         for s in &self.statics {
             match s {
                 StaticShape::Plane { normal, offset } => {
+                    let side = normal.dot(origin) - offset;
                     let dn = normal.dot(d);
-                    if dn < 0.0 {
+                    if skip_inside && side < 0.0 {
+                        // Strictly inside the solid: passed through (see `support_ray`).
+                    } else if side <= 0.0 {
+                        // Inside the solid (or on it): met at once, any way it points.
+                        offer(&mut best, 0.0, *normal, None);
+                    } else if dn < 0.0 {
                         let t = (offset - normal.dot(origin)) / dn;
                         if t >= 0.0 {
                             offer(&mut best, t, *normal, None);
@@ -268,7 +271,8 @@ impl World {
                     rotation,
                     half,
                 } => {
-                    if let Some((t, n)) = hit_box(origin, d, *center, *rotation, *half) {
+                    if let Some((t, n)) = hit_box(origin, d, *center, *rotation, *half, skip_inside)
+                    {
                         offer(&mut best, t, n, None);
                     }
                 }
@@ -279,7 +283,7 @@ impl World {
                     length,
                 } => {
                     if let Some((t, n)) =
-                        hit_cylinder(origin, d, *center, *rotation, *radius, *length)
+                        hit_cylinder(origin, d, *center, *rotation, *radius, *length, skip_inside)
                     {
                         offer(&mut best, t, n, None);
                     }
@@ -302,7 +306,7 @@ impl World {
                 {
                     continue;
                 }
-                if let Some((t, n)) = shape.ray(c, q, origin, d) {
+                if let Some((t, n)) = shape.ray_mode(c, q, origin, d, skip_inside) {
                     offer(&mut best, t, n, Some((b, *node)));
                 }
             }
@@ -317,67 +321,7 @@ impl World {
     }
 }
 
-/// Where the ray from `origin` along `direction` (normalised here) first meets `ground` within
-/// `length` (m).
-pub fn ground_ray(
-    ground: &dyn super::ground::Ground,
-    origin: DVec3,
-    direction: DVec3,
-    length: f64,
-) -> Option<Hit> {
-    let d = direction.normalize();
-    march(ground, origin, d, length).map(|(t, normal)| Hit {
-        distance: t,
-        point: origin + d * t,
-        normal,
-        body: None,
-    })
-}
-
-/// A ray marched over the ground's density (a distance to first order) within `length`:
-/// where it crosses the surface, and the normal there.
-fn march(
-    ground: &dyn super::ground::Ground,
-    o: DVec3,
-    d: DVec3,
-    length: f64,
-) -> Option<(f64, DVec3)> {
-    let density = |t: f64| ground.density_gradient(o + d * t);
-    // Newton along the ray (the density falls by g·d a metre), kept within the bracket of
-    // the last point outside and the first inside, bisecting where it would leave it: two
-    // or three evaluations where the density is near a distance (marched in steps and
-    // bisected, a character's legs took 25 a tick on the terrain).
-    let (mut lo, mut hi) = (0.0, f64::INFINITY);
-    let mut t = 0.0;
-    for _ in 0..64 {
-        let (v, g) = density(t);
-        if v <= 0.0 {
-            hi = t;
-            if t == 0.0 {
-                return Some((0.0, g.normalize_or_zero()));
-            }
-        } else {
-            lo = t;
-        }
-        if hi - lo <= SURFACE || v.abs() <= SURFACE * g.length() {
-            return (v <= SURFACE * g.length()).then(|| (t, g.normalize_or_zero()));
-        }
-        let slope = g.dot(d);
-        let newton = (slope < 0.0).then(|| t - v / slope);
-        t = match newton {
-            Some(n) if n > lo && n < hi.min(length + SURFACE) => n,
-            // Leaving the bracket: halve it; before any point inside, step on by the
-            // distance (at most `MARCH`) up to the ray's end.
-            _ if hi.is_finite() => 0.5 * (lo + hi),
-            _ => (lo + (0.9 * v / g.length().max(1e-9)).clamp(SURFACE, MARCH)).min(length),
-        };
-        if !hi.is_finite() && lo >= length {
-            return None;
-        }
-    }
-    hi.is_finite()
-        .then(|| (hi, density(hi).1.normalize_or_zero()))
-}
-
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests2;

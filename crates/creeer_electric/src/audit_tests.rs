@@ -152,6 +152,7 @@ fn unconverged_step_changes_no_state_and_books_no_energy() {
 fn solar_module_with_zero_series_is_refused_at_load() {
     let text = r#"(
         diodes: [], batteries: [], machines: [],
+        electrolyzers: [], induction_motors: [],
         solar_modules: [(
             name: "zero_series_panel", cells: 54.0, short_circuit: 8.21,
             open_circuit: 32.9, current_coefficient: 0.0032,
@@ -172,9 +173,11 @@ fn solar_module_with_zero_series_is_refused_at_load() {
 fn battery_with_zero_rate_is_refused_or_steps_finite() {
     let text = r#"(
         diodes: [], solar_modules: [], machines: [],
+        electrolyzers: [], induction_motors: [],
         batteries: [(
             name: "zero_rate_cell", ocv: [(0.0, 3.0), (1.0, 4.0)], capacity: 3600.0,
             r0: 0.1, r1: 0.01, c1: 100.0, available: 0.5, rate: 0.0, cutoff: 2.5,
+            reconnect: 0.05,
         )],
     )"#;
     let err = DeviceTable::parse(text).expect_err("k = 0 must be refused");
@@ -205,6 +208,7 @@ fn machine_row_with_no_inertia_and_no_friction_is_refused() {
         format!(
             r#"(
                 diodes: [], batteries: [], solar_modules: [],
+                electrolyzers: [], induction_motors: [],
                 machines: [(
                     name: "m", constant: 0.05, resistance: 0.5, inductance: 1.0e-3,
                     inertia: {inertia}, friction: {friction},

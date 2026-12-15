@@ -217,6 +217,10 @@ fn write_v20_fixture() {
         g_c: 9_000.0,
         damage: 0.0,
         slip: DVec3::ZERO,
+        a_at: DVec3::new(0.0, 0.0, -1.0),
+        b_at: DVec3::new(0.0, 0.0, -1.0),
+        carried_kg: 0.0,
+        drag_area: 0.0,
     }];
     save.solids.bodies.push((id, spec));
     let path = concat!(

@@ -266,12 +266,24 @@ pub(super) fn build(
     // Stable sort: fixed/ground contacts first (bottom-up stack convergence).
     out.sort_by_key(|c| usize::from(c.b.is_some()));
     if !warm_in.is_empty() {
+        // Several manifold points can fall in one 1 cm bucket: the stored force is
+        // the bucket's, shared between them, not seeded in full into each.
+        let mut occupancy: std::collections::HashMap<WarmKey, usize> =
+            std::collections::HashMap::new();
+        for c in &out {
+            let key = warm_key(group, c.a, c.b, c.local_a);
+            if warm_in.contains_key(&key) {
+                *occupancy.entry(key).or_insert(0) += 1;
+            }
+        }
         for c in &mut out {
             let key = warm_key(group, c.a, c.b, c.local_a);
             if let Some(&(fn_prev, ft_world)) = warm_in.get(&key) {
-                c.jn = (fn_prev * h).max(0.0);
-                c.jt1 = ft_world.dot(c.t1) * h;
-                c.jt2 = ft_world.dot(c.t2) * h;
+                #[allow(clippy::cast_precision_loss)]
+                let share = 1.0 / occupancy[&key] as f64;
+                c.jn = (fn_prev * h * share).max(0.0);
+                c.jt1 = ft_world.dot(c.t1) * h * share;
+                c.jt2 = ft_world.dot(c.t2) * h * share;
             }
         }
     }
@@ -295,11 +307,17 @@ pub(super) fn write_back(
     }
     let inv_dt = if dt > 0.0 { 1.0 / dt } else { 0.0 };
     let inv_h = if h > 0.0 { 1.0 / h } else { 0.0 };
+    // Warm forces are summed per bucket: points sharing a key carry one force
+    // together (last-point-wins would store whichever happened to be last).
+    let mut buckets: std::collections::HashMap<WarmKey, WarmEntry> =
+        std::collections::HashMap::new();
     for c in cm {
         if c.jn > 0.0 {
             let key = warm_key(group, c.a, c.b, c.local_a);
             let ft = (c.t1 * c.jt1 + c.t2 * c.jt2) * inv_h;
-            warm_out.push((key, (c.jn * inv_h, ft)));
+            let entry = buckets.entry(key).or_insert((0.0, DVec3::ZERO));
+            entry.0 += c.jn * inv_h;
+            entry.1 += ft;
         }
         let f = c.jn_total * inv_dt;
         match c.report {
@@ -316,4 +334,10 @@ pub(super) fn write_back(
             }
         }
     }
+    let mut buckets: Vec<_> = buckets.into_iter().collect();
+    buckets.sort_by_key(|&(key, _)| key);
+    warm_out.extend(buckets);
 }
+
+#[cfg(test)]
+mod tests;

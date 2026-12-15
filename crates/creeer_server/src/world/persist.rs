@@ -151,6 +151,9 @@ impl ServerWorld {
             this.mech
                 .world
                 .restore(parts, belts, next_id, next_belt, revision, elem_state);
+            // Measured gears re-link to their persisted solids (discovered
+            // from the matter itself; nothing derived was stored).
+            this.relink_measured_gears();
         }
         this.next_machine = save.machines.iter().map(|m| m.id + 1).max().unwrap_or(1);
         this.machines = (save.machines.iter())
@@ -244,6 +247,129 @@ impl ServerWorld {
                     .map(|(id, parts)| (id.0, parts.iter().map(|p| p.saved()).collect()))
                     .collect(),
             },
+        }
+    }
+
+    /// After a save load: re-discovers each gear part's solid from the
+    /// persisted matter — live bodies AND parked islands (a mounted gear
+    /// parked >3 km away at save time re-links exactly like a live one) —
+    /// and re-links it. Derivation is never stored. Guards, all from the
+    /// persisted matter itself: the candidate body must be in the mounted
+    /// state the save preserved (collision shapes rested — a loose solid
+    /// with its shapes can never steal a kit gear's link), single-piece,
+    /// and pass a cheap centroid-distance prefilter before any derivation
+    /// runs. A gear whose solid cannot be re-found draws as its saved
+    /// numbers say, like a kit gear.
+    pub(super) fn relink_measured_gears(&mut self) {
+        use super::solids::compound_pieces;
+        use creeer_math::glam::{DQuat, DVec3};
+        use creeer_sim::mech_world::{MeasuredLink, MechKind, bore_phase, measure_gear};
+        // Persisted poses by entity: (node pos, turn, shapes rested?).
+        let mut poses: std::collections::BTreeMap<EntityId, (DVec3, DQuat, bool)> =
+            std::collections::BTreeMap::new();
+        for (&entity, solid) in &self.solids.bodies {
+            let _ = solid;
+            let pose = match self.index(entity) {
+                Some(i) => {
+                    let s = &self.world.bodies[i].structure;
+                    (!s.position.is_empty() && !s.orientation.is_empty()).then(|| {
+                        (
+                            s.position[0],
+                            s.orientation[0],
+                            self.world.bodies[i].shapes.is_empty(),
+                        )
+                    })
+                }
+                None => self
+                    .parked
+                    .iter()
+                    .flat_map(|island| &island.bodies)
+                    .chain(self.returning.iter())
+                    .find(|(_, t)| t.id == entity)
+                    .and_then(|(body, _)| {
+                        let s = &body.structure;
+                        (!s.position.is_empty() && !s.orientation.is_empty())
+                            .then(|| (s.position[0], s.orientation[0], body.shapes.is_empty()))
+                    }),
+            };
+            if let Some(p) = pose {
+                poses.insert(entity, p);
+            }
+        }
+        let solids: Vec<(EntityId, creeer_sim::solid::SolidBody)> = self
+            .solids
+            .bodies
+            .iter()
+            .map(|(&id, s)| (id, s.clone()))
+            .collect();
+        let parts: Vec<creeer_sim::mech_world::MechPart> =
+            self.mech.world.parts().cloned().collect();
+        for part in &parts {
+            let MechKind::Gear { radius, teeth } = part.kind else {
+                continue;
+            };
+            let Some(axle_id) = part.axle else {
+                continue;
+            };
+            if self.mech.world.part(axle_id).is_none() {
+                continue;
+            }
+            for (entity, solid) in &solids {
+                if self.mech.world.measured_link_of_entity(entity.0).is_some() {
+                    continue;
+                }
+                let Some(&(pos, turn, shapeless)) = poses.get(entity) else {
+                    continue;
+                };
+                // Mounted-at-save guard + single-piece (existing conventions).
+                if !shapeless || compound_pieces(&self.solids, *entity).len() != 1 {
+                    continue;
+                }
+                // Cheap prefilter before any derivation: the centroid rides
+                // within eccentricity of the shaft point for a mounted gear.
+                let (_, centroid, _) = solid.mass_properties();
+                if (pos + turn * centroid - part.world_pos).length() > radius + 0.05
+                    || (pos - part.world_pos).length() > radius + 0.5
+                {
+                    continue;
+                }
+                let axis_local = (turn.conjugate() * part.world_axis).normalize_or(DVec3::ZERO);
+                let Ok(m) = measure_gear(solid, axis_local) else {
+                    continue;
+                };
+                if (m.pitch_radius - radius).abs() > 0.002 || m.teeth != teeth {
+                    continue;
+                }
+                let Ok(band) = self.measured_fit_band(&solid.material, m.bore_radius) else {
+                    continue;
+                };
+                let shaft_radius = match self.mech.world.part(axle_id).map(|p| p.kind) {
+                    Some(MechKind::Axle { radius, .. }) => radius,
+                    _ => continue,
+                };
+                let clearance = m.bore_radius - shaft_radius;
+                if clearance < -band.tight_max_m || clearance > band.loose_max_m {
+                    continue;
+                }
+                let bore_world = pos + turn * m.bore_centre;
+                if (bore_world - part.world_pos).length() > 0.02 {
+                    continue;
+                }
+                let phase = bore_phase(axis_local, turn, part.world_axis, part.angle);
+                let link = MeasuredLink {
+                    entity: entity.0,
+                    revision: solid.revision,
+                    bore_axis: axis_local,
+                    bore_centre: m.bore_centre,
+                    phase,
+                    inertia: m.inertia_bore,
+                };
+                if self.mech.world.link_measured_gear(part.id, link) {
+                    self.mech.mounted_solids.insert(*entity, part.id);
+                    self.pose_measured_body(*entity, part.id);
+                    break;
+                }
+            }
         }
     }
 }

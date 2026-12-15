@@ -372,6 +372,10 @@ fn sever_and_external_bond_codec_round_trip() {
         g_c: 9_000.0,
         damage: 0.0,
         slip: DVec3::ZERO,
+        a_at: DVec3::new(0.0, 0.0, -1.0),
+        b_at: DVec3::new(0.0, 0.0, -1.0),
+        carried_kg: 0.0,
+        drag_area: 0.0,
     };
     let mut body = stem3(0.15, 12);
     body.external = vec![external.clone()];

@@ -1,18 +1,20 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 32** (GS-3, ADR-0071 D2b): as 31, minus each `PEOP` person's
-//! trailing blade byte (v18..31 read and discard it; `hurt` is unchanged).
-//! **Version 31** (W3-7 compounds, entered as 24/25 on the branch, renumbered
-//! at merge above g3's 30): as 30, plus trailing node-bond, foliage-seed,
-//! compound piece pose, hinge pivot/stem-tag and hinge-strength records in
-//! `TREE`. Read by trailing bytes: a g3 save (`TREE` ends at `edits`) reads
-//! with none; branch v24/25 saves (never shipped on g3 — g3's 24 is W3-10 part solids, 25 is fix-mech) hold pieces as separate bodies, whose poses the server derives at load and merges into compounds then.
-//! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its
-//! winch's hooked structure node and its cam's peak lift since the last drop.
-//! Older hooks meant joint 0 and read as such; an older cam rebuilds its peak
-//! by turning (which can only understate a first strike, never invent one).
-//! The wire hook command is unchanged (entity only; the server resolves the
-//! node), so the protocol stays 53.
+//! **Version 33** (GS-7 bond fields): as 32, plus each `Bond` in a `SOLI`
+//! spec trails its anchor points, carried mass and drag area (spec codec,
+//! protocol 57, renumbered at merge above g3's 56). Older bonds decode anchors at their centroid, zeros else.
+//! **Version 32** (marks on solids): as 31, plus each `SOLI` spec trails its face marks (spec
+//! codec) and the item codec gains a marking point (tag 5). Older specs decode with empty marks.
+//! (GS-3's branch took 32 for minus each `PEOP` person's trailing blade byte
+//! (v18..31 read and discard it; `hurt` unchanged) — collided with marks' 32;
+//! the merge seam renumbers GS-3's PEOP change to the next free version.)
+//! **Version 31** (W3-7 compounds, entered as 24/25, renumbered above g3's 30): as 30, plus
+//! trailing node-bond/foliage/pose/hinge records in `TREE`, read by trailing bytes (a g3 save's
+//! `TREE` ends at `edits`).
+//! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its winch's hooked
+//! structure node and its cam's peak lift since the last drop. Older hooks meant joint 0 and read
+//! as such; an older cam rebuilds its peak by turning (which can only understate a first strike,
+//! never invent one). The wire hook command is unchanged, so the protocol stays 53.
 //! **Version 29** (g3-gate-mount): as 28, plus `MECH` gains the crank-slider
 //! mounting datum — `CrankPin` (kind tag 8) and `Slider` (tag 9) part kinds
 //! and the trailing crank-slider element state (tag 5). Older `MECH`
@@ -120,8 +122,9 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (32: GS-3 drops `PEOP`'s blade byte on 31; see header).
-pub const VERSION: u32 = 32;
+/// The version this game writes (33, the higher of the merged branches: GS-7 bond fields on
+/// 32, plus GS-3's `PEOP` blade-byte drop; the seam renumbers to next-free. See header.)
+pub const VERSION: u32 = 33;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -396,3 +399,5 @@ mod v26_tests;
 mod v29_tests;
 #[cfg(test)]
 mod v30_tests;
+#[cfg(test)]
+mod v32_tests;

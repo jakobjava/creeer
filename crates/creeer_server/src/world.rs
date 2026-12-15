@@ -16,7 +16,6 @@ use creeer_sim::{TerrainGround, character, planet_gravity};
 use creeer_terrain::edits::{Brush, Edit, Edits};
 use creeer_terrain::{Planet, Terrain};
 use std::{collections::HashMap, sync::Arc};
-
 /// The time step (s).
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
 /// How far from a player's avatar a command may act (m).
@@ -25,7 +24,6 @@ pub const REACH: f64 = 500.0;
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
-
 /// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`).
 ///
 /// # Errors
@@ -34,7 +32,6 @@ pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
 }
-
 /// The world.
 #[derive(Debug)]
 pub struct ServerWorld {
@@ -53,10 +50,9 @@ pub struct ServerWorld {
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
-    /// Where avatars first appear: on land, on the ground.
+    /// Where avatars first appear.
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2: their players'
-    /// machines predict them in the same).
+    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
     /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -65,25 +61,20 @@ pub struct ServerWorld {
     /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// The characters' legs' reactions on what they stand on, for this step alone
-    /// (`creeer_sim::character::release`).
+    /// The characters' legs' reactions this step (`character::release`).
     reactions: Vec<character::Reaction>,
-    /// The players' characters as people (G1.2d), by their avatars, and the entities that
-    /// became something else since the sessions were last told (`people.rs`).
+    /// The players' characters as people (G1.2d, `people.rs`).
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     /// Every entity's age (G1.3c, `ageing.rs`).
     ages: ageing::Ages,
     /// How each player's character looks, by name (G1.3e, `looks.rs`).
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
-    /// The hand-tool spawn recipes (G1.4c as data, W3-4: `tools.ron` rows made into
-    /// real items on `Command::HandTool`). No catalogue state beyond the recipes:
-    /// a tool in hand is an ordinary carried item.
+    /// The hand-tool spawn recipes (G1.4c, W3-4); a tool in hand is an ordinary carried item.
     tools: Vec<creeer_sim::tools::Recipe>,
     /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
-    /// The swings on their way, those begun since the sessions were told, this tick's blows
-    /// (G1.4e, `strikes.rs`), and what each player carries, by avatar (G1.4f, `carry.rs`).
+    /// The swings on their way this tick (G1.4e, `strikes.rs`), and what each player carries (G1.4f, `carry.rs`).
     swings: Vec<strikes::Swinging>,
     started: Vec<(EntityId, u64)>,
     blows: Vec<strikes::Blow>,
@@ -92,23 +83,20 @@ pub struct ServerWorld {
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
-    /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5), built (G2.3) and
-    /// failed (G2.11, `site_watch.rs`).
+    /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5) and built (G2.3).
     trees: trees::Trees,
     solids: solids::Solids,
     digging: digging::Digging,
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// Chamber assemblies (`world/chamber.rs`); empty until formed or rig-registered.
+    /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
     /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
     pub creative: bool,
-    /// Its hot sites (G3.2 S2, `hot_site.rs`): crucible charges heating in built
-    /// hearths, derived and stepped at 10 Hz; derived state — saves hold the matter.
+    /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
 }
-
 impl ServerWorld {
     fn reindex(&mut self) {
         self.index = self
@@ -118,7 +106,6 @@ impl ServerWorld {
             .map(|(i, id)| (*id, i))
             .collect();
     }
-
     fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = self.add_unlifted_as(body, player);
         let index = self.index(id).expect("just added");
@@ -277,7 +264,12 @@ mod hands;
 mod holes;
 mod hot_site;
 mod hot_site_build;
+mod hot_site_data;
+mod hot_site_data_def;
 mod hot_site_discover;
+mod hot_site_reduce;
+mod hot_site_reduce_charge;
+mod hot_site_registry;
 mod hot_site_seat;
 pub(crate) mod item_bodies;
 mod items;
@@ -302,6 +294,13 @@ mod making_tests;
 #[cfg(test)]
 #[path = "world/making_tests2.rs"]
 mod making_tests2;
+#[cfg(test)]
+mod marks_tests;
+mod measured_gear;
+#[cfg(test)]
+mod measured_gear_tests;
+#[cfg(test)]
+mod measured_gear_tests2;
 mod mech;
 #[cfg(test)]
 mod mech_cam_tests;

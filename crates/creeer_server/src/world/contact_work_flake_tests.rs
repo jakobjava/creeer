@@ -54,6 +54,7 @@ fn a_flake_severed_from_a_hot_solid_carries_its_heat() {
         hardness_pa: 7.0e9,
         material: "basalt".into(),
         edge_axis_piece: DVec3::ZERO,
+        mark_style: None,
     };
     let removed = w.work_body(Some(ada), id, (at + up * 0.4, -up), (20.0, 0.0, &hammer));
     assert!(

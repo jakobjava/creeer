@@ -89,6 +89,10 @@ pub struct Battery {
     pub rate: f64,
     /// Below this terminal voltage its protection disconnects it (V).
     pub cutoff: f64,
+    /// How far above its open-circuit voltage its terminal must rise before its
+    /// protection reconnects it (V): the disconnect/reconnect hysteresis, so a battery
+    /// hovering at the cutoff does not chatter on and off (pack data, audit m8).
+    pub reconnect: f64,
 }
 
 impl Battery {

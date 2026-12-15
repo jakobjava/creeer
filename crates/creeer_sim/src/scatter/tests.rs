@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::items::kit::Densities;
-use cells::on_ground;
+use cells::{bracketed_surface, on_ground};
 use creeer_terrain::Planet;
 
 fn data() -> Data {
@@ -70,6 +70,114 @@ fn on_ground_reaches_a_dug_shafts_floor() {
         "floor {} m below the surface, want 1.15",
         (surface - p).length()
     );
+}
+
+/// A capsule dug 10 m down (r 0.15 m) defeats the 30-step cap (30 x 0.15 m = 4.5 m of
+/// travel): `on_ground` must still reach the shaft floor, 10.15 m below the surface.
+#[test]
+fn on_ground_reaches_a_deep_shafts_floor() {
+    use creeer_terrain::edits::{Brush, Edit};
+    let data = data();
+    let terrain = terrain(&data);
+    let surface = land(&terrain);
+    let up = surface.normalize();
+    terrain.edit(Edit::Dig(Brush::Capsule {
+        a: surface,
+        b: surface - up * 10.0,
+        radius: 0.15,
+    }));
+    let p = on_ground(&terrain, up);
+    assert!(
+        terrain.density(p).abs() < 1e-3,
+        "density {} m at the deep shaft floor point",
+        terrain.density(p)
+    );
+    assert!(
+        ((surface - p).length() - 10.15).abs() < 0.01,
+        "floor {} m below the surface, want 10.15",
+        (surface - p).length()
+    );
+}
+
+/// A draw that converges on unedited ground within the first Newton steps must keep
+/// returning the exact point it returned before the deep-shaft extension (bit-identical
+/// deterministic generation, LAWS 10). The expected point was recorded on the base code
+/// (5713d4e1) by printing `on_ground` for this direction; its density there is ~9e-12 m.
+#[test]
+fn on_ground_keeps_a_converged_shallow_point_bit_identical() {
+    let data = data();
+    let terrain = terrain(&data);
+    let up = creeer_terrain::elevation::fibonacci_sphere(5000)
+        .filter(|d| (0.5..0.7).contains(&d.y.abs()))
+        .find(|&d| (300.0..1500.0).contains(&terrain.surface_height(d)))
+        .unwrap();
+    let p = on_ground(&terrain, up);
+    assert_eq!(
+        p,
+        DVec3::new(222127.70589645617, 350472.31846207276, -280951.8005781192)
+    );
+}
+
+/// The deep-shaft extension reads the density a bounded number of times. This replays
+/// the capped march (30 readings, as `on_ground` makes them) to reach the same start
+/// point, then counts the bracketed march's readings against the derived bound for
+/// this shaft: from the capped point the floor is 5.65 m on, bracketed by doubling
+/// steps of 0.15 m (6 readings: cumulatively 0.15, 0.45, 0.9, 2.1, 4.5, 9.3 m, the last
+/// overshooting into the floor rock), then bisected inside the 4.8 m bracket to the
+/// 1e-4 m tolerance (ceil(log2(4.8 / 1e-4)) = 16 readings) plus the closing midpoint.
+#[test]
+fn a_deep_shaft_costs_a_bounded_number_of_density_readings() {
+    use creeer_terrain::edits::{Brush, Edit};
+    use std::cell::Cell;
+    let data = data();
+    let terrain = terrain(&data);
+    let surface = land(&terrain);
+    let up = surface.normalize();
+    terrain.edit(Edit::Dig(Brush::Capsule {
+        a: surface,
+        b: surface - up * 10.0,
+        radius: 0.15,
+    }));
+    // The capped march, exactly as `on_ground` runs it, counting its readings.
+    let readings = Cell::new(0usize);
+    let mut p = up * (terrain.planet().radius + terrain.surface_height(up));
+    for _ in 0..3 {
+        readings.set(readings.get() + 1);
+        p -= up * terrain.density(p);
+    }
+    for _ in 3..30 {
+        readings.set(readings.get() + 1);
+        let density = terrain.density(p);
+        if density.abs() < 1e-4 {
+            break;
+        }
+        p -= up * density;
+    }
+    assert_eq!(readings.get(), 30, "the capped march reads 30 times here");
+    readings.set(readings.get() + 1);
+    let start_density = terrain.density(p);
+    let planet = terrain.planet();
+    let max_travel =
+        p.dot(up).abs() + planet.datum.equatorial_radius() + planet.elevation.max_height();
+    let floor = bracketed_surface(
+        |q| {
+            readings.set(readings.get() + 1);
+            terrain.density(q)
+        },
+        up,
+        p,
+        start_density,
+        max_travel,
+    )
+    .unwrap();
+    eprintln!("deep shaft density readings total = {}", readings.get());
+    assert!(
+        readings.get() <= 30 + 1 + 6 + 16 + 1,
+        "{} readings, bound 54",
+        readings.get()
+    );
+    assert!(terrain.density(floor).abs() < 1e-3);
+    assert!(((surface - floor).length() - 10.15).abs() < 0.01);
 }
 
 #[test]

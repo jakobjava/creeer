@@ -56,7 +56,6 @@ impl MechWorld {
         self.revision += 1;
         id
     }
-
     /// Mounts a prismatic node on `host` at `(local_pos, local_axis)`:
     /// `local_pos` is the slider pin's datum point (mid-stroke), `local_axis`
     /// the guide direction, `mass` (kg) the riding frame and
@@ -107,7 +106,6 @@ impl MechWorld {
         self.revision += 1;
         id
     }
-
     /// Attaches a gear, pulley, crank, blades, winch, cam, or saw onto an existing `axle_id` at
     /// axial offset `along` (m). Returns `None` if `axle_id` is not an axle or `kind` is an axle.
     pub fn attach_to_axle(
@@ -115,6 +113,19 @@ impl MechWorld {
         axle_id: MechId,
         kind: MechKind,
         along: f64,
+    ) -> Option<MechId> {
+        self.attach_impl(axle_id, kind, along, false)
+    }
+    /// [`Self::attach_to_axle`] with the candidate's measured status: a
+    /// measured candidate meshes to the tight measured tolerance (see
+    /// `gear_measure::MEASURED_MESH_TOL_M`), so the duplicate-mesh refusal
+    /// below judges the same geometry discovery will.
+    pub(super) fn attach_impl(
+        &mut self,
+        axle_id: MechId,
+        kind: MechKind,
+        along: f64,
+        candidate_measured: bool,
     ) -> Option<MechId> {
         if kind.is_axle() || !along.is_finite() {
             return None;
@@ -139,32 +150,46 @@ impl MechWorld {
             && radius > 0.0
         {
             let cand_pos = parent.world_pos + parent.world_axis * along;
-            let meshes = |pos: DVec3, axis: DVec3, r: f64, other: &MechPart| -> bool {
-                let MechKind::Gear {
-                    radius: ro,
-                    teeth: to,
-                } = other.kind
-                else {
-                    return false;
+            // Each pair is judged at ITS tolerance (either side measured).
+            let meshes =
+                |pos: DVec3, axis: DVec3, r: f64, mine_measured: bool, other: &MechPart| -> bool {
+                    let MechKind::Gear {
+                        radius: ro,
+                        teeth: to,
+                    } = other.kind
+                    else {
+                        return false;
+                    };
+                    if to == 0 || !ro.is_finite() || ro <= 0.0 {
+                        return false;
+                    }
+                    let dot = axis.dot(other.world_axis);
+                    if dot.abs() < super::topology::PARALLEL_DOT {
+                        return false;
+                    }
+                    let diff = other.world_pos - pos;
+                    let axial = diff.dot(axis).abs();
+                    let radial = (diff - axis * diff.dot(axis)).length();
+                    let tol = if mine_measured || self.measured.contains_key(&other.id) {
+                        super::gear_measure::MEASURED_MESH_TOL_M
+                    } else {
+                        super::topology::GEAR_MESH_TOL
+                    };
+                    axial <= super::topology::GEAR_AXIAL_TOL && (radial - (r + ro)).abs() <= tol
                 };
-                if to == 0 || !ro.is_finite() || ro <= 0.0 {
-                    return false;
-                }
-                let dot = axis.dot(other.world_axis);
-                if dot.abs() < super::topology::PARALLEL_DOT {
-                    return false;
-                }
-                let diff = other.world_pos - pos;
-                let axial = diff.dot(axis).abs();
-                let radial = (diff - axis * diff.dot(axis)).length();
-                axial <= super::topology::GEAR_AXIAL_TOL
-                    && (radial - (r + ro)).abs() <= super::topology::GEAR_MESH_TOL
-            };
             for other in self.parts.values() {
                 let Some(other_axle) = other.axle else {
                     continue;
                 };
-                if other_axle == axle_id || !meshes(cand_pos, parent.world_axis, radius, other) {
+                if other_axle == axle_id
+                    || !meshes(
+                        cand_pos,
+                        parent.world_axis,
+                        radius,
+                        candidate_measured,
+                        other,
+                    )
+                {
                     continue;
                 }
                 // Candidate meshes with `other_axle`; refused if this axle
@@ -176,7 +201,13 @@ impl MechWorld {
                     mine.axle == Some(axle_id)
                         && self.parts.values().any(|theirs| {
                             theirs.axle == Some(other_axle)
-                                && meshes(mine.world_pos, mine.world_axis, rm, theirs)
+                                && meshes(
+                                    mine.world_pos,
+                                    mine.world_axis,
+                                    rm,
+                                    self.measured.contains_key(&mine.id),
+                                    theirs,
+                                )
                         })
                 });
                 if already {
@@ -219,7 +250,6 @@ impl MechWorld {
         self.revision += 1;
         Some(id)
     }
-
     /// Links two pulleys with a friction belt (`pretension` N, friction `mu`).
     pub fn link_belt(&mut self, a: MechId, b: MechId, pretension: f64, mu: f64) -> Option<u32> {
         if a == b || !pretension.is_finite() || !mu.is_finite() {
@@ -269,7 +299,6 @@ impl MechWorld {
         self.revision += 1;
         Some(id)
     }
-
     /// Hooks or unhooks a winch drum's rope onto one joint of `entity`:
     /// `target` is `(entity, node, node_world_pos)` — the joint the rope
     /// ties to and where it sits now, so `rope_out` starts at the true
@@ -301,7 +330,6 @@ impl MechWorld {
         self.revision += 1;
         true
     }
-
     /// Toggles the brake/ratchet/feathering lock on a winch, blades, or axle.
     pub fn toggle_brake(&mut self, id: MechId) -> Option<bool> {
         let p = self.parts.get_mut(&id)?;
@@ -310,7 +338,6 @@ impl MechWorld {
         self.revision += 1;
         Some(state)
     }
-
     /// Removes a part (and any attachments on that axle or belts attached to it).
     pub fn remove_part(&mut self, id: MechId) -> bool {
         if self.parts.remove(&id).is_none() {
@@ -330,11 +357,11 @@ impl MechWorld {
         gone.extend(children);
         self.belts
             .retain(|_, b| !gone.contains(&b.a) && !gone.contains(&b.b));
+        self.measured.retain(|id, _| self.parts.contains_key(id));
         self.dirty = true;
         self.revision += 1;
         true
     }
-
     /// Removes a single belt by id.
     pub fn remove_belt(&mut self, id: u32) -> bool {
         let removed = self.belts.remove(&id).is_some();
@@ -344,7 +371,6 @@ impl MechWorld {
         }
         removed
     }
-
     /// Unhooks winches whose load entity no longer exists anywhere (a merely parked
     /// load keeps its hook and its paid-out rope; a gone one must not be drawn to).
     pub fn retain_hooks(&mut self, exists: impl Fn(u32) -> bool) {
@@ -357,7 +383,6 @@ impl MechWorld {
             }
         }
     }
-
     /// Drops parts whose host entity no longer exists.
     pub fn retain_hosts(&mut self, mut exists: impl FnMut(u32) -> bool) {
         let gone: Vec<MechId> = self

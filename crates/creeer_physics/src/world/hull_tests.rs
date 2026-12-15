@@ -281,3 +281,98 @@ fn a_member_s_prism_from_the_builders_scene_is_a_closed_hull() {
         assert_ne!(e.faces[0], e.faces[1]);
     }
 }
+
+/// A hull whose face normal was zeroed in its encoding is refused: geometry that
+/// cannot be a hull must never reach the contact code (it would lose the contact).
+#[test]
+fn a_hull_with_a_zero_face_normal_is_refused() {
+    use creeer_math::codec::{Decode, Reader, Writer};
+    let hull = Hull::cuboid(DVec3::new(0.3, 0.2, 0.4));
+    let mut w = Writer::new();
+    w.put(&hull);
+    let mut bytes = w.finish();
+    assert!(
+        Hull::decode(&mut Reader::new(&bytes)).is_ok(),
+        "the hull as built"
+    );
+    // Zero one axis face's normal (a (1,0,0) or (-1,0,0) triple in the encoding).
+    let mut zeroed = false;
+    for cand in [1.0_f64, -1.0] {
+        let mut pat = Vec::new();
+        pat.extend(cand.to_le_bytes());
+        pat.extend(0.0_f64.to_le_bytes());
+        pat.extend(0.0_f64.to_le_bytes());
+        if let Some(at) = bytes.windows(24).position(|win| win == pat.as_slice()) {
+            bytes[at..at + 24].fill(0);
+            zeroed = true;
+            break;
+        }
+    }
+    assert!(zeroed, "no axis face normal found in the encoding");
+    assert!(
+        Hull::decode(&mut Reader::new(&bytes)).is_err(),
+        "a zero face normal decoded"
+    );
+}
+
+/// A hull whose stored radius was negated is refused (a negative reach would make
+/// the broadphase never pair-test the body).
+#[test]
+fn a_hull_with_a_negative_radius_is_refused() {
+    use creeer_math::codec::{Decode, Reader, Writer};
+    let hull = Hull::cuboid(DVec3::new(0.3, 0.2, 0.4));
+    let mut w = Writer::new();
+    w.put(&hull);
+    let mut bytes = w.finish();
+    assert!(Hull::decode(&mut Reader::new(&bytes)).is_ok());
+    let n = bytes.len();
+    bytes[n - 8..].copy_from_slice(&(-1.0_f64).to_le_bytes());
+    assert!(
+        Hull::decode(&mut Reader::new(&bytes)).is_err(),
+        "a negative radius decoded"
+    );
+}
+
+/// A hull whose stored volume was doubled is refused: mass follows volume, so a
+/// corrupt-but-positive volume (still under the bounding-ball bound) must not
+/// decode to twice the body's mass. The encoding trails volume (f64), spread
+/// (9 f64) and radius (f64, last).
+#[test]
+fn a_hull_with_a_doubled_volume_is_refused() {
+    use creeer_math::codec::{Decode, Reader, Writer};
+    let hull = Hull::cuboid(DVec3::new(0.3, 0.2, 0.4));
+    let mut w = Writer::new();
+    w.put(&hull);
+    let mut bytes = w.finish();
+    assert!(Hull::decode(&mut Reader::new(&bytes)).is_ok(), "as built");
+    let at = bytes.len() - 88;
+    let volume = f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    assert_eq!(volume, hull.volume(), "the trailing volume slot");
+    bytes[at..at + 8].copy_from_slice(&(2.0 * volume).to_le_bytes());
+    assert!(
+        Hull::decode(&mut Reader::new(&bytes)).is_err(),
+        "a doubled volume decoded"
+    );
+}
+
+/// A hull whose stored spread was doubled is refused: inertia follows spread,
+/// so an SPD-but-wrong spread must not decode to twice the body's inertia.
+#[test]
+fn a_hull_with_a_doubled_spread_is_refused() {
+    use creeer_math::codec::{Decode, Reader, Writer};
+    let hull = Hull::cuboid(DVec3::new(0.3, 0.2, 0.4));
+    let mut w = Writer::new();
+    w.put(&hull);
+    let mut bytes = w.finish();
+    assert!(Hull::decode(&mut Reader::new(&bytes)).is_ok(), "as built");
+    let at = bytes.len() - 80;
+    for k in 0..9 {
+        let slot = at + 8 * k;
+        let value = f64::from_le_bytes(bytes[slot..slot + 8].try_into().unwrap());
+        bytes[slot..slot + 8].copy_from_slice(&(2.0 * value).to_le_bytes());
+    }
+    assert!(
+        Hull::decode(&mut Reader::new(&bytes)).is_err(),
+        "a doubled spread decoded"
+    );
+}

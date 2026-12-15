@@ -1,9 +1,13 @@
 //! Binary codec for `Bond`/`BondEnd` and `SolidSpec` (split from
 //! `codec.rs` for the 400-line limit). `SolidSpec` carries stored external
-//! bonds trailing since save v20, the stem pith axis since v21 and the heat
-//! state since v26; readers below those (`Reader::versioned` from the SOLI
-//! section) decode the missing fields empty/cold — the one migration site.
-//! Standalone spec bytes (network, protocol 44+) always carry all of them.
+//! bonds trailing since save v20, the stem pith axis since v21, the heat
+//! state since v26 and face marks since v32; readers below those
+//! (`Reader::versioned` from the SOLI section) decode the missing fields
+//! empty/cold — the one migration site. A `Bond` trails its anchor points,
+//! carried mass and drag area since save v33 (protocol 56); readers below
+//! 33 decode anchors at the centroid and zeros, as internal derivation
+//! does. Standalone spec bytes (network, protocol 44+) always carry all
+//! of them.
 
 use super::bonds::{BodyId, Bond, BondEnd, NodeId};
 use super::{Shape, SolidBase, SolidBody};
@@ -28,6 +32,9 @@ pub struct SolidSpec {
     pub external: Vec<Bond>,
     /// Temperature, moisture and char state (save v25+; older payloads decode cold).
     pub heat: SolidHeat,
+    /// Marks laid on its faces (save v32+; older payloads decode empty —
+    /// no pre-marks solid ever carried one).
+    pub marks: Vec<super::marks::Mark>,
 }
 
 impl SolidBody {
@@ -42,6 +49,7 @@ impl SolidBody {
             external: self.external.clone(),
             pith: self.pith.clone(),
             heat: self.heat,
+            marks: self.marks.clone(),
         }
     }
 
@@ -55,6 +63,7 @@ impl SolidBody {
             revision: spec.revision,
             external: spec.external,
             heat: spec.heat,
+            marks: spec.marks,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
             pith: spec.pith,
@@ -137,21 +146,47 @@ impl Encode for Bond {
         w.f64(self.g_c);
         w.f64(self.damage);
         w.put(&self.slip);
+        w.put(&self.a_at);
+        w.put(&self.b_at);
+        w.f64(self.carried_kg);
+        w.f64(self.drag_area);
     }
 }
 
 impl Decode for Bond {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let a = r.get()?;
+        let b = r.get()?;
+        let area = r.finite()?;
+        let normal = r.get()?;
+        let centroid = r.get()?;
+        let t_peak = r.finite()?;
+        let g_c = r.finite()?;
+        let damage = r.finite()?;
+        let slip = r.get::<DVec3>()?;
+        // Save v33+ (standalone network bytes always): trailing anchor
+        // points, carried mass and drag area. Older SOLI bytes stored
+        // none — anchors read at the centroid, masses at zero, exactly
+        // the internal-derivation defaults.
+        let (a_at, b_at, carried_kg, drag_area) = if r.version() >= 33 {
+            (r.get()?, r.get()?, r.finite()?, r.finite()?)
+        } else {
+            (centroid, centroid, 0.0, 0.0)
+        };
         Ok(Self {
-            a: r.get()?,
-            b: r.get()?,
-            area: r.finite()?,
-            normal: r.get()?,
-            centroid: r.get()?,
-            t_peak: r.finite()?,
-            g_c: r.finite()?,
-            damage: r.finite()?,
-            slip: r.get::<DVec3>()?,
+            a,
+            b,
+            area,
+            normal,
+            centroid,
+            t_peak,
+            g_c,
+            damage,
+            slip,
+            a_at,
+            b_at,
+            carried_kg,
+            drag_area,
         })
     }
 }
@@ -175,6 +210,7 @@ impl Encode for SolidSpec {
         }
         w.put(&self.pith);
         w.put(&self.heat);
+        w.put(&self.marks);
     }
 }
 
@@ -212,6 +248,21 @@ impl Decode for SolidSpec {
         } else {
             SolidHeat::cold()
         };
+        // Save v32+: trailing face marks. Older SOLI bytes stored none
+        // (marks did not exist) and decode empty, never fabricated.
+        // Each mark is 49 bytes (two DVec3 + style), so the count is
+        // bounded by the bytes left at that size, and by the lay cap.
+        let marks = if r.version() >= 32 {
+            let marks: Vec<super::marks::Mark> = (0..r.count(49)?)
+                .map(|_| r.get())
+                .collect::<Result<Vec<_>, DecodeError>>()?;
+            if marks.len() > super::marks::MAX_MARKS {
+                return Err(r.error("more marks than a solid may carry"));
+            }
+            marks
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             shape,
             material,
@@ -221,6 +272,7 @@ impl Decode for SolidSpec {
             external,
             pith,
             heat,
+            marks,
         })
     }
 }

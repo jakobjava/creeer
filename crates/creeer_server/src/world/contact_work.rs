@@ -18,6 +18,7 @@ use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::work::{Contact, apply_contact};
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
 mod lay;
+mod mark;
 
 impl ServerWorld {
     /// Pair friction of a head of material `head` on workpiece `workpiece` from
@@ -163,6 +164,12 @@ impl ServerWorld {
         let inv = turn.conjugate();
         let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
 
+        // A marker point's contact lays a mark and works no matter:
+        // before the workpiece law (a mark needs a surface, not a
+        // fracture law) and before any cut sizing (`contact_work/mark.rs`).
+        if let Some(style) = locked.mark_style {
+            return self.lay_mark_contact(by, piece_id, solid, hit, style);
+        }
         let grain = solid.grain.unwrap_or(DVec3::Z);
         // The blow's edge (GS-3): the locked head's edge axis under the held
         // tool's pose at the blow, turned into this body's frame (the

@@ -58,6 +58,12 @@ pub struct Recipe {
     /// exclusive (checked in [`problems`]); all absent is a blunt head.
     #[serde(default)]
     pub auger: Option<(f64, f64)>,
+    /// The face-mark style its point lays (`crate::solid::marks`
+    /// constants), if this row's point is a marker (a scribe/awl): the
+    /// blunt head then carries it as its `WorkingEnd::Point` datum.
+    /// Absent (every shipped row before the marker rows): no marks.
+    #[serde(default)]
+    pub mark: Option<u8>,
     /// The radius of what strikes (m), for digging (G1.5) and its edge: a forged
     /// pick's point 3 mm, a shovel's blade 1 mm, a ground axe edge 10 µm, a saw's
     /// teeth 0.5 mm. Its head's hardness is its material law's, never this row's.
@@ -172,7 +178,10 @@ impl Recipe {
             head.working = Some(WorkingEnd::Auger { radius, pitch });
         }
         if self.edge.is_none() && self.teeth.is_none() && self.auger.is_none() {
-            head.working = Some(WorkingEnd::Point { tip: self.tip });
+            head.working = Some(WorkingEnd::Point {
+                tip: self.tip,
+                mark: self.mark,
+            });
         }
         // Where the pieces sit: a hafted head's centre from the recipe's balance
         // (its centre of mass `carry` m from the handle's end, the haft centred on
@@ -284,6 +293,20 @@ pub fn problems(
         {
             out.push(format!(
                 "tool {at}: auger radius {radius} m, pitch {pitch} m"
+            ));
+        }
+        // A mark style belongs on a plain point head only, and must name
+        // a style the sim defines (checked in problems, refused in item
+        // by the point it builds — an edged/toothed/bored head stated
+        // with one is a row error, never a silent marker).
+        if let Some(style) = t.mark
+            && (style > crate::solid::marks::MARK_CHALK
+                || t.edge.is_some()
+                || t.teeth.is_some()
+                || t.auger.is_some())
+        {
+            out.push(format!(
+                "tool {at}: mark style {style} on a head that is no plain point"
             ));
         }
         if let Some(d) = densities {

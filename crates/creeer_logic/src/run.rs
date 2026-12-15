@@ -89,6 +89,38 @@ impl Compiled {
         let (p, k) = self.script_at[script];
         &self.parts[p as usize].scripts[k as usize].0
     }
+
+    pub(crate) fn script_mut(&mut self, script: usize) -> &mut Script {
+        let (p, k) = self.script_at[script];
+        &mut self.parts[p as usize].scripts[k as usize].0
+    }
+
+    /// Admits scripts to this tick against `budget` (m7), in script order — the order their
+    /// blocks were added, never thread completion order, so the same network admits the same
+    /// scripts every tick on every machine. Each running script reserves its whole
+    /// per-script instruction limit (a script's own budget then bounds what it actually
+    /// charges), so the tick's script charges stay within the ceiling by construction.
+    /// Halted scripts reserve nothing and are not skips. A script past the ceiling is marked
+    /// skipped for this tick; nothing about it is halted.
+    fn apply_tick_budget(&mut self, budget: u64) {
+        for part in &mut self.parts {
+            for script in &mut part.scripts {
+                script.0.set_skipped_last_tick(false);
+            }
+        }
+        let mut remaining = budget;
+        for i in 0..self.script_at.len() {
+            if self.script(i).halted().is_some() {
+                continue;
+            }
+            let limit = self.script(i).limits().instructions;
+            if limit <= remaining {
+                remaining -= limit;
+            } else {
+                self.script_mut(i).set_skipped_last_tick(true);
+            }
+        }
+    }
 }
 
 /// The parts of `net` no wire joins (union-find), each its blocks ascending, in the order of
@@ -252,6 +284,7 @@ impl Network {
             self.compile();
         }
         let c = self.compiled.as_mut().expect("compiled");
+        c.apply_tick_budget(self.tick_budget);
         c.parts.par_iter_mut().for_each(|part| part.tick(dt));
     }
 }
@@ -312,6 +345,9 @@ impl Part {
         let outputs: Vec<(u32, Vec<Option<Signal>>)> = self.scripts[which]
             .par_iter_mut()
             .map(|(script, out, range)| {
+                if script.skipped_last_tick() {
+                    return (*out, vec![None; script.pins().1]);
+                }
                 let inputs: Vec<Signal> = sources[range.start as usize..range.end as usize]
                     .iter()
                     .map(|&s| read(s, values, before))

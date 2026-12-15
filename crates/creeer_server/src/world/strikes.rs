@@ -121,6 +121,7 @@ impl ServerWorld {
                 .unwrap_or(0.0),
             material: head.material.clone(),
             edge_axis_piece: super::locked_head::edge_axis_of(axis_form, profile, axis_turn),
+            mark_style: head.working.as_ref().and_then(|w| w.mark_style()),
         })
     }
 

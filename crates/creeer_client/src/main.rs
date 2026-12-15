@@ -150,6 +150,7 @@ mod settings;
 mod shimmer;
 mod solid_end_grain;
 mod solid_foliage;
+mod solid_marks;
 mod solid_meshes;
 mod solid_paint;
 mod solid_pieces;

@@ -347,6 +347,7 @@ fn a_built_board_is_sawn_through_where_aimed() {
         hardness_pa: 6.0e9,
         material: "steel_hardened".into(),
         edge_axis_piece: DVec3::ZERO,
+        mark_style: None,
     };
     let mut strokes = 0u32;
     loop {

@@ -23,6 +23,11 @@ pub(super) struct LockedHead {
     pub material: String,
     /// Unit edge axis (m/m) in the locked entity's frame (see [`edge_axis_of`]).
     pub edge_axis_piece: DVec3,
+    /// The face-mark style this head's point lays, if it is a marker
+    /// point (`crate::solid::marks` constants; the piece's
+    /// `WorkingEnd::Point` datum, locked with the rest): such a contact
+    /// lays a mark and removes no volume, whatever the profile.
+    pub mark_style: Option<u8>,
 }
 
 impl LockedHead {
