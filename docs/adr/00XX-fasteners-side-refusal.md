@@ -1,0 +1,148 @@
+# ADR-00XX: `fasteners::side()` must refuse unstated across-grain data (audit M8)
+
+- **Status:** STOPPED at the brief's decision-4 gate (2026-12-15). The refusal is
+  specified and test-pinned on this branch, but not implemented: shipped woods
+  it would refuse are missing the pack field the brief names as the source, and
+  pack edits are outside this branch's whitelist. Lead decision needed (below).
+- **Context:** `docs/audits/audit-building-terrain.md` M8 (the `fasteners::side()`
+  half only; the `soil.rs` half belongs to a pending building branch).
+- **Builds on:** ADR-0033 (fastened joints: Eurocode 5 dowel laws from the two
+  members' sides).
+
+## Root cause
+
+`crates/creeer_building/src/fasteners.rs:193-206` (`side()`):
+
+```rust
+let across = wood.across
+    .or(wood.compressive_strength.map(|c| c / 10.0))   // invented
+    .ok_or_else(|| format!("{} has no grain to fasten into", wood.id))?;
+...
+across_stiffness: s.youngs_modulus / 30.0,              // invented
+```
+
+Two pack-missing values are supplied from code constants (LAWS 2: "A missing
+property is a gap in the data, never a constant in the code"), one line above a
+refusal that already exists for the both-missing case. Measured on the base
+code with the failing-first tests (`cargo test -p creeer_building --release
+fasteners::tests`, 0 passed / 4 failed): an invented wood with no `across`
+gets `across = 1,880,000 Pa` (stated along-grain compressive 18.8 MPa / 10)
+and `across_stiffness = 306,666,666.7 Pa` (green spruce E = 9.2 GPa / 30),
+instead of an `Err` / the stated values.
+
+## Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| EN 338 (timber strength classes) | States E₉₀ (modulus across the grain) per class/grade; C24: E₀,mean 11 GPa, E₉₀,mean 0.37 GPa | Taken already: every shipped wood row states `e_perp` in its law block (spruce C24's 0.37 GPa is exactly EN 338's E₉₀) |
+| EN 1995-1-1 §3 / `Side` doc (ADR-0033) | Embedment/slip rules take density and across-grain strength/stiffness per member | The generic E₉₀ ≈ E₀/30 rule of thumb in the old doc comment is a population average, not a per-species licence to invent; the pack already states the per-species numbers |
+| Materials law (`MatterLaw`, ARCHITECTURE §1.2) | `f_c_perp`: "Compressive strength across the grain (Pa): a wood's `across`" | The pack states this on every wood row — see the probe table; whether it may stand in for `Material.across` is the lead decision below |
+
+## Step-0 trace (brief decision 2)
+
+- `wood.structural(ROOM)` returns `creeer_materials::Structural`
+  (`engineering.rs:128-168`): young's/shear modulus, density, yield/ultimate
+  strength, damping, strains. It carries **no** across-grain modulus.
+- The across-grain modulus is reachable without any signature change:
+  `side()` takes `&Material`, and `Material.law: MatterLaw`
+  (`engineering.rs:121`) exposes `MatterLaw.e_perp: Option<f64>` (Pa,
+  "Young's modulus across the grain", `law.rs:24`). Decision 2's accessor
+  exists — via `wood.law.e_perp`, not via `Structural`.
+- `law.rs:183-185` already refuses a wood row with no `e_perp` at pack load,
+  and a built law always stores `Some` (`law.rs:189`). So for pack-built
+  materials the missing-modulus `Err` is unreachable; it covers hand-built
+  `Material`s (tests, future constructors). No save/protocol impact either way.
+
+## Callers of `fasteners::side()` (signature unchanged)
+
+Production (all propagate the `Err` with `?`):
+
+- `crates/creeer_server/src/world/building_parts.rs:94` — part placement checks
+  its wood through `side()` (result discarded); `:271-272` `joint_law`;
+  `:356` further joint construction.
+- `crates/creeer_server/src/world/building_nails.rs:38-39` — nail head/tail sides.
+- `crates/creeer_server/src/world/nailing.rs:113,117-118` — nail/tack sides.
+- `crates/creeer_server/src/world/tree_joints.rs:274,276` — part side and tree side.
+- `crates/creeer_building/src/bench.rs:210` — fastener bench law.
+
+Tests: `crates/creeer_building/src/tests.rs:24` (`c24()` on `spruce_c24`),
+`:169-170,225` (green spruce); `crates/creeer_server/src/world/tree_joints_tests.rs:176-177`
+(`spruce_green` and the species' green wood).
+
+## Shipped-wood probe (brief decision 4) — STOP triggered
+
+Every `Kind::Wood` row of `data/materials/engineering.ron` (10 rows), as loaded
+by `MaterialTable::from_data(&Data::base())` (the building tests' idiom).
+`side()` today and under the brief's strict reading (`across` from
+`Material.across` only, stiffness from `law.e_perp`):
+
+| Wood | `across` (Pa) | `e_perp` (Pa) | compressive along (Pa) | `law.f_c_perp` (Pa) | Today | Under strict fix |
+|---|---|---|---|---|---|---|
+| spruce_c24 | — | 0.37 GPa | 21 MPa | 2.5 MPa | invented 2.1 MPa | **refused** |
+| spruce_bast | — | 0.15 GPa | — | 1.0 MPa | refused | refused |
+| pine_bast | — | 0.12 GPa | — | 0.8 MPa | refused | refused |
+| birch_bast | — | 0.18 GPa | — | 1.2 MPa | refused | refused |
+| oak_bast | — | 0.10 GPa | — | 1.0 MPa | refused | refused |
+| spruce_green | 1.8 MPa | 0.9 GPa | 18.8 MPa | 1.8 MPa | stated / invented E/30 | stated, stated 0.9 GPa |
+| pine_green | 1.8 MPa | 0.88 GPa | 18.8 MPa | 1.8 MPa | stated / invented E/30 | stated, stated |
+| birch_green | 1.9 MPa | 0.8 GPa | 16.3 MPa | 1.9 MPa | stated / invented E/30 | stated, stated |
+| oak_green | 3.4 MPa | 0.9 GPa | 28 MPa | 3.4 MPa | stated / invented E/30 | stated, stated |
+| charcoal_wood | — | 0.3 GPa | 3 MPa | 1.0 MPa | invented 0.3 MPa | **refused** |
+
+Compiled evidence: the new `shipped_woods_all_carry_across_grain_data` test
+fails today listing exactly the four bast rows; `spruce_c24` and
+`charcoal_wood` pass today only through invention. `e_perp` is stated on all
+10 rows (and enforced at load for woods), so the modulus half never blocks a
+shipped wood. The blocker is `Material.across`, stated only on the four green
+woods — where it duplicates `law.f_c_perp` exactly.
+
+Consequences of landing the strict refusal without a data decision:
+`spruce_c24` is the built-timber member wood — part placement
+(`building_parts.rs:94`), joint laws, nailing and the building test suite's
+`c24()` helper would all refuse it. That is a shipped-gameplay break, not a
+test-only annoyance. The bast rows are inner-bark strip material (the lashing
+material itself, never a member fastened into) and `charcoal_wood` is fuel
+lumps; whether they belong in "every shipped wood" is part of the decision.
+
+## Decision needed from the lead
+
+The brief forbids both remedies available here (pack edits; a fallback for
+shipped rows), so this branch stops with the refusal test-pinned but
+unimplemented. Any of these unblocks it:
+
+1. **Data branch (brief's decision 1 as written):** state `across` on the
+   missing rows from their stated `f_c_perp` (spruce_c24 2.5 MPa,
+   charcoal_wood 1.0 MPa; basts 1.0/0.8/1.2/1.0 MPa if they are in probe
+   scope), then implement: `across = wood.across` (else the existing named
+   `Err`), `across_stiffness = wood.law.e_perp` (else named `Err`). Expect
+   some building-test numbers to move where they were computed from invented
+   values (e.g. green spruce stiffness 0.307 → 0.9 GPa); each moved number
+   needs its first-principles justification (stated pack value), per LAWS 12.
+2. **Amend decision 1:** source `across` from `wood.law.f_c_perp` (pack-stated
+   on every wood, documented as "a wood's `across`", equal to `Material.across`
+   on all four rows that state both), and retire or sync-check the duplicate
+   `Material.across` field so the two cannot drift. No pack edit needed;
+   basts/charcoal then also gain stated sides if ever fastened into.
+3. **Scope the probe:** define "shipped woods" as member woods (greens +
+   spruce_c24), excluding bast strip material and charcoal fuel. Still needs
+   (1) or (2) for spruce_c24.
+
+## Measured and rejected
+
+| Experiment / option | Measurement | Verdict |
+|---|---|---|
+| Land strict refusal now, no data change | Probe above: spruce_c24 (member wood) and charcoal_wood join the refused set; `building_parts.rs:94` refuses C24 part placement; building `c24()` tests fail | Rejected: shipped-gameplay break bought with a forbidden pack edit |
+| Fall back to `law.f_c_perp` silently inside `side()` | All 10 woods state it; greens show `across ≡ f_c_perp` | Not taken here: brief decision 1 pins `wood.across` only and decision 4 forbids a shipped-row fallback; offered above as option 2 for the lead to amend |
+| Keep E/30 for stiffness, fix only `across` | Green spruce: invented 0.307 GPa vs stated `e_perp` 0.9 GPa (≈3× off) | Rejected: still invented where stated data exists (LAWS 2) |
+
+## Tests on this branch
+
+`crates/creeer_building/src/fasteners.rs` inline `#[cfg(test)]` module
+(commit `ab0560ed`, all red on base behaviour, evidence in the commit message):
+
+- `side_refuses_a_wood_with_no_across_grain_data`
+- `a_wood_that_states_its_across_grain_data_gets_exactly_those_values`
+- `side_refuses_a_wood_with_no_across_grain_modulus`
+- `shipped_woods_all_carry_across_grain_data`
+
+No production code, pack data, save (VERSION 30) or protocol (53) change.
