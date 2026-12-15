@@ -36,6 +36,14 @@ use creeer_math::det;
 /// its row shock gradient and its measured node gradient.
 const EPISODE_COEFF: f64 = 0.02;
 
+/// Adds two nonnegative raw books, saturating at the largest finite
+/// value: the books grow without a physical cap (only the damage()
+/// reads clamp), but a saved snapshot must always encode finite.
+fn book_add(a: f64, b: f64) -> f64 {
+    let v = a + b;
+    if v.is_finite() { v } else { f64::MAX }
+}
+
 /// Strength retained (0..1): the row strength-curve ratio at `t`
 /// times, past the row service limit, a linear fall to zero at
 /// twice the limit (the row anchors where softening ends:
@@ -151,7 +159,10 @@ impl RefractoryState {
                 Some(prev) if prev != above => {
                     if self.armed {
                         self.cycles += 1;
-                        self.inversion += jump;
+                        // Raw books are unbounded above (clamped only
+                        // at the damage() reads) but saturate finite:
+                        // a wall cycling for years must still encode.
+                        self.inversion = book_add(self.inversion, jump);
                         self.armed = false;
                     } else {
                         self.armed = true;
@@ -172,10 +183,11 @@ impl RefractoryState {
             if excess > self.episode_peak_excess {
                 self.episode_peak_excess = excess;
                 let ratio = excess / row.shock_gradient;
-                self.episode_damage = EPISODE_COEFF * det::pow(ratio, 2.0);
+                let damage = EPISODE_COEFF * det::pow(ratio, 2.0);
+                self.episode_damage = if damage.is_finite() { damage } else { f64::MAX };
             }
         } else if self.episode_peak_excess > 0.0 {
-            self.gradient_banked += self.episode_damage;
+            self.gradient_banked = book_add(self.gradient_banked, self.episode_damage);
             self.episode_peak_excess = 0.0;
             self.episode_damage = 0.0;
         }
@@ -285,6 +297,7 @@ impl Decode for RefractorySnapshot {
         for slot in &mut v {
             *slot = r.finite()?;
         }
+        let cycles = r.u32()?;
         let armed = match r.u8()? {
             0 => false,
             1 => true,
@@ -303,11 +316,15 @@ impl Decode for RefractorySnapshot {
             episode_damage: v[3],
             inversion: v[4],
             service: v[5],
-            cycles: r.u32()?,
+            cycles,
             armed,
             above,
         };
-        // Damage fractions are clamped sums of nonnegative books; the
+        // Raw books are unbounded above: the producer accumulates
+        // inversion cycles and banked episodes without a cap (saturating
+        // finite) and only the damage() reads clamp to [0, 1]. The
+        // decoder therefore bounds them at finite (the `finite` reads
+        // above) and >= 0, exactly as the producer emits them; the
         // episode excess is a temperature difference (K, >= 0).
         let ok = [
             s.base,
@@ -317,7 +334,7 @@ impl Decode for RefractorySnapshot {
             s.service,
         ]
         .iter()
-        .all(|x| (0.0..=1.0).contains(x))
+        .all(|x| *x >= 0.0)
             && s.episode_peak_excess >= 0.0;
         if !ok {
             return Err(r.error("refractory snapshot out of range"));
@@ -357,19 +374,15 @@ impl super::Lump {
         self.refractory_state.snapshot()
     }
 
-    /// Restores refractory books from a snapshot (a lump rebuilt
-    /// from its persisted heat state resumes its damage).
+    /// Restores refractory books from a snapshot.
     pub fn restore_refractory(&mut self, s: RefractorySnapshot) {
         self.refractory_state.restore(s);
     }
 }
 
-/// The bond-damage hook (ADR-0059 machinery, no new damage system):
-/// a bond whose scatter tolerance `scatter_factor / (1 + w)` the
-/// stated `damage` (0..1) reaches is severed in the solid's bond
-/// derivation. Full damage severs every internal bond; zero severs
-/// none. Single-cell solids carry no internal bonds (their damage
-/// still books leak area at the registry — see ADR-0065 step 7).
+/// Bond-damage hook (ADR-0059): a bond whose scatter tolerance the stated
+/// `damage` (0..1) reaches is severed. Full damage severs all; zero none.
+/// Single-cell solids carry no internal bonds (damage still books leak).
 pub fn apply_bond_damage(solid: &mut SolidBody, damage: f64) {
     if damage.is_nan() || damage <= 0.0 {
         return;

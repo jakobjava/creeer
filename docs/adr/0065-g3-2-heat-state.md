@@ -2036,9 +2036,14 @@ parked step is the same step at dt = 1 s).
 
 - **Parked-island freeze:** sites whose bodies the LOD pass parks
   (>3 km) drop out of discovery; their burn freezes with the
-  island and resumes (snapshot-exact, if the bulk still matches)
-  when a player wakes them. A clamp finishing unattended past
-  3 km needs the parked-island keep-stepping rule — recorded.
+  island until a player wakes them. On wake the parcel resumes
+  snapshot-exact **only if** a stash exists: at load the pending
+  `HOTS` entry applies (bulk-match guard), and since fix round 1 a
+  mid-game drop also stashes its parcel (persisting through saves).
+  Without a matching bulk the wake rebuilds from bulk — parcel
+  re-derived, lump burn state from the persisted bulk. A clamp
+  finishing unattended past 3 km still needs the parked-island
+  keep-stepping rule — recorded.
 - **Chamber assemblies are not persisted** (above): a forge blown
   by a registered chamber in play loses the assembly on load
   until formation exists to re-register it. The airflow a chamber
@@ -2063,3 +2068,68 @@ per entry per hot call (entries are few; discovery already scans
 more), and parked stepping strictly reduces unobserved step work
 (0.050 vs 0.272 ms per burn-second measured). No tick-path work
 added for observed sites.
+
+### Fix round 1 (2026-12-15, REVIEW.md 17:59 FIX FIRST @ `e1400bcc`)
+
+Red tests first (one commit, all six items), then the fixes. No
+save/protocol change (v35/58 stand; the lead renumbers at merge).
+
+**Blocker 1 — refractory raw books.** The step-9 decoder capped raw
+books at 1.0 while the producer accumulates inversion (`+=` row
+jump per cycle) and banked episodes unbounded, so a wall past ~101
+cycles encoded a snapshot its own decoder rejected. Fixed as the
+reviewer directed: the producer saturates its additions at finite
+(`book_add`; episode damage saturates finite), the decoder bounds
+raw books at finite and ≥0 exactly as emitted, and only the
+`damage()` reads clamp to [0, 1]. Red→green test drives 109 cycles
+(inversion 1.09) and 60 banked episodes (banked 3.3333), round-trips,
+restores and continues: raw books survive exactly, `damage()` reads
+1.0 saturated in both arms, continuation snapshots equal. (Also
+found by the test: the decoder read `armed`/`above` before `cycles`
+— field order fixed to the encoder's; untested until now.)
+
+**Minor 2 — parked-island claim.** The step-9 text above claimed
+snapshot-exact resume on wake; that was only true at load (`pending`
+populated in `persist.rs`, entries dropped at retain with no stash).
+Judged cheap and obviously correct, so fixed in code test-first
+rather than docs-only: discovery now stashes a dropped entry's
+parcel into `pending` (pruned when its bed matter is gone; persisted
+through saves beside live entries), and wake applies it under the
+same bulk-match guard. Test: unseat the bed (entry drops, stash
+asserted), reseat → snapshot exact; drop again, save while stashed,
+load, reseat → snapshot exact. The Limits text above is corrected
+to state the mechanism precisely; the >3 km freeze is unchanged.
+
+**Minor 3 — walled continuation.** Retained-solid heat was never
+synced during stepping, so restored-wall snapshots differed in the
+retained spec. Fixed: `WallIsland::step` writes node temperatures
+into the retained solid, and `snapshot()` stamps the spec from the
+current nodes (covers a bare `receive` window). New walled test
+(clay wall, 600 s + snapshot + 600 s): restore reproduces the
+snapshot **bit for bit**; continuation after 600 s matches on every
+named exact field (cfg, ports, centres, lump fractions, wall build,
+refractory books, applied damage, damage() read) and drifts only
+where the thermal island's kept Cholesky factorisation cannot be
+restored (restored islands refactorise fresh; `creeer_thermal::
+island` keeps a factorisation while close). Measured drift over
+600 s: gas 3.163e-11 mol, lump T 1.493e-9 K, lump char 0 kg, wall
+nodes 1.023e-6 K; stated bounds asserted at ≥100× measured (1e-8 mol,
+1e-6 K, 1e-6 kg, 1e-4 K). No silent tolerance: the bounds and their
+cause are the claim.
+
+**Minor 4 — hearth decode validation.** `HearthState` decode now
+checks every layer's and warm start's mole-vector length against
+the species systems (8 hearth, 4 Boudouard) before returning, so a
+crafted v35 save refuses at decode through the existing error path
+instead of panicking in `from_snapshot`. Test: truncated, overlong,
+ragged-layer, warm-mismatch and Boudouard-mismatch snapshots all
+refuse; the valid state still round-trips.
+
+**Minor 5 — parked→observed credit.** The observed branch discarded
+banked parked credit (<1 s of burn) on approach. It now steps the
+credit first (same partition-testable step: forked site stepped
+0.5 s + 0.1 s by hand matches bit for bit), so repeated ACTIVE
+crossings lose no real time.
+
+**Minor 6 — charge bulk.** The server continuation test now also
+asserts `charge_bulk()` bit-equality at load and after continuation.

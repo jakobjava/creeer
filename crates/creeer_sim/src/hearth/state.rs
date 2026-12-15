@@ -306,6 +306,22 @@ impl Decode for HearthState {
         {
             return Err(r.error("hearth state lists disagree"));
         }
+        // Mole vectors must fit the species systems they will be read
+        // against (the hearth subset and its Boudouard subset in
+        // `Hearth::new`): a crafted save refuses here at decode, never
+        // by panicking in `from_snapshot` on the first hot step.
+        const BOUD_SPECIES: usize = 4; // CO, CO2, N2, C(gr) — `Hearth::new`'s subset
+        let species = super::HEARTH_SPECIES.len();
+        let fits = layers.iter().all(|g| g.moles.len() == species)
+            && warm_layers
+                .iter()
+                .all(|w| w.as_ref().is_none_or(|(m, _)| m.len() == species))
+            && warm_boud
+                .iter()
+                .all(|w| w.as_ref().is_none_or(|m| m.len() == BOUD_SPECIES));
+        if !fits {
+            return Err(r.error("hearth mole vectors do not fit the species"));
+        }
         Ok(Self {
             cfg,
             layers,

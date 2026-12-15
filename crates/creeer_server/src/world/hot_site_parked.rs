@@ -11,7 +11,10 @@
 //! the truth; a stale site rebuilds from it at the next call).
 //!
 //! Restore: a loaded world holds [`SavedHearth`](creeer_sim::save::SavedHearth)s
-//! pending by bed entity. When discovery builds (or rebuilds) that
+//! pending by bed entity — populated at load and whenever discovery
+//! drops a live entry (the site parked away with its island): the
+//! dropped parcel is stashed, and persists through saves, until the
+//! site wakes. When discovery builds (or rebuilds) that
 //! bed's site, the saved parcel replaces the fresh one — only if
 //! the persisted bed bulk still matches the snapshot's lump mass
 //! and mean temperature bit for bit (matter moved since the save
@@ -39,7 +42,15 @@ impl Entry {
     /// the second steps nothing and reports asleep (no write-back).
     pub(super) fn step_site(&mut self, dt: f64, table: &MaterialTable, parked: bool) -> SiteOutput {
         if !parked {
+            // Step the banked parked remainder first (fix round 1,
+            // minor 5): discarding it would lag every ACTIVE-boundary
+            // crossing by up to a second of burn. The caller writes
+            // back from the site state after both steps.
+            let credit = self.parked_credit_s;
             self.parked_credit_s = 0.0;
+            if credit > 0.0 {
+                let _ = self.site.step(credit, table);
+            }
             return self.site.step(dt, table);
         }
         self.parked_credit_s += dt;

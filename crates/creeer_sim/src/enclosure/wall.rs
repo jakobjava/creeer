@@ -1,34 +1,19 @@
-//! Kiln walls from solids, and the generic hollow-piece link
-//! (G3.2 step 7, research 2.4/2.7/5.4): bounding wall solids enter
-//! the enclosure as per-solid thermal node pairs on one ordinary
-//! `creeer_thermal::Network` — no new solver, no object-kind
-//! branching anywhere (LAWS 1/7). A wall unit's inner (hot-face) and
-//! outer half-mass nodes join by `Conduction` `k(Tmean) A / L` with
-//! `A` the solid's summed hot-face area and `L` its smallest
-//! extent (its thickness across the wall); the outer node trades
-//! with the surroundings by the still-air convection correlation
-//! and radiation at the row emissivity (the `MemberHeat` pattern);
-//! the inner node receives cavity radiation from the contents
-//! through the lumped-cavity factor `grey_exchange(A_contents,
-//! eps_contents, A_face, eps_wall, F)` with `F` the unit's share of
-//! total wall face — the F≈1 closed-cavity approximation of
-//! research 5.4 (contents heat ~10-20 % fast against a view-factor
-//! network; ADR-0065 step-7 addendum). This is lump<->wall
-//! radiation; step 4 measured and rejected lump<->lump cavity
-//! links for front-spreading, a different link, untouched here.
-//!
-//! Two drivers feed the same inner nodes (one path, like the
-//! hearth's `step`/`step_ports`): a fixed cavity node at a stated
-//! temperature (standalone rigs), or booked joules credited by
-//! `receive` after the caller deducted exactly those joules from
-//! the contents (the enclosure-gated path, registry.rs — the
-//! combined ledger then closes across solid+gas+wall).
-//!
-//! Refractory damage (gradient shock, quartz inversion, service
-//! limit) accumulates per unit in the shared `RefractoryState`
-//! with the wall's own diffusion time; a unit's damaged fraction
-//! books leak area `face_area x damage` at rebuild (registry).
-//! Units are m, m2, W/K, K, s throughout.
+//! Kiln walls from solids, and the generic hollow-piece link (G3.2 step 7,
+//! research 2.4/2.7/5.4): bounding wall solids enter the enclosure as per-solid
+//! thermal node pairs on one ordinary `creeer_thermal::Network` — no new solver,
+//! no object-kind branching (LAWS 1/7). Inner/outer half-mass nodes join by
+//! `Conduction k(Tmean) A / L` (`A` summed hot-face area, `L` smallest extent);
+//! the outer node trades with surroundings by still-air convection + radiation
+//! at row emissivity (`MemberHeat` pattern); the inner node receives cavity
+//! radiation through `grey_exchange(A_contents, eps_contents, A_face, eps_wall,
+//! F)`, `F` the unit's face share — the F≈1 closed-cavity approximation
+//! (research 5.4; contents heat ~10-20 % fast vs a view-factor network).
+//! This is lump<->wall radiation; step 4 rejected lump<->lump cavity links.
+//! Two drivers feed the inner nodes (one path): a fixed cavity node (standalone
+//! rigs), or booked joules via `receive` after the caller deducted exactly
+//! those from the contents (enclosure path — combined ledger closes).
+//! Refractory damage accumulates per unit (`RefractoryState`); damaged
+//! fraction books leak area `face_area x damage` at rebuild. SI throughout.
 
 use crate::heat_state::{
     RefractoryObs, RefractorySnapshot, RefractoryState, apply_bond_damage, min_thickness,
@@ -233,6 +218,11 @@ impl WallIsland {
                 self.network.temperature(unit.inner),
                 self.network.temperature(unit.outer),
             );
+            // The retained solid's heat follows its nodes (fix round
+            // 1, minor 3): its spec is the snapshot's persisted form,
+            // so stale build-time heat would break restore equality.
+            unit.solid.heat.surface_k = inner;
+            unit.solid.heat.core_k = outer;
             let loss = service_loss(&unit.material, inner.max(outer));
             unit.state.update(RefractoryObs {
                 row: unit.material.refractory,
@@ -357,7 +347,15 @@ impl WallIsland {
         self.units
             .iter()
             .map(|u| WallUnitState {
-                spec: u.solid.spec(),
+                // The persisted spec carries the node temperatures
+                // (synced in `step`; repeated here so a snapshot taken
+                // after a bare `receive` still reads current nodes).
+                spec: {
+                    let mut solid = u.solid.clone();
+                    solid.heat.surface_k = self.network.temperature(u.inner);
+                    solid.heat.core_k = self.network.temperature(u.outer);
+                    solid.spec()
+                },
                 inner_k: self.network.temperature(u.inner),
                 outer_k: self.network.temperature(u.outer),
                 refractory: u.state.snapshot(),

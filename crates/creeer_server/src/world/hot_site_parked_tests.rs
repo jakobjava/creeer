@@ -177,7 +177,10 @@ fn parked_credit_is_stepped_not_dropped_on_approach() {
     }
     #[allow(clippy::float_cmp)] // the credit is exactly five 0.1 calls summed
     let credit = w.hot.entries[0].parked_credit_s;
-    assert!((credit - 0.5).abs() < 1e-9, "banked 0.5 s parked (got {credit})");
+    assert!(
+        (credit - 0.5).abs() < 1e-9,
+        "banked 0.5 s parked (got {credit})"
+    );
     let before = snapshot_of(&w);
     let fields = w.hot.entries[0].site.site_fields();
     let _ada = w.avatar_of("ada");
@@ -236,7 +239,10 @@ fn a_dropped_site_resumes_its_stashed_parcel_on_wake() {
     // Unseat the bed: discovery drops the entry and stashes it.
     move_bed(&mut w, east * 5.0, pos0);
     w.hot_sites_step(0.1);
-    assert!(w.hot.entries.is_empty(), "the unseated site drops its entry");
+    assert!(
+        w.hot.entries.is_empty(),
+        "the unseated site drops its entry"
+    );
     assert!(
         w.hot.pending.iter().any(|h| h.bed == bed_id.0),
         "the dropped parcel is stashed pending"

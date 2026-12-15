@@ -22,9 +22,7 @@ use creeer_net::entity::EntityId;
 use creeer_sim::heat_state::{min_thickness, surface_area};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 
-/// One discovered site's matter, cloned out of the world for building and
-/// sync checks (bulks and the crucible piece; the solid contributes its
-/// measured geometry numbers).
+/// One discovered site's matter, cloned out for building/sync checks.
 pub(super) struct Discovered {
     pub(super) crucible: EntityId,
     pub(super) solid: EntityId,
@@ -57,27 +55,21 @@ pub(super) struct HotSites {
     /// Test-only discovery counter: proves the per-tick path runs no discovery.
     #[cfg(test)]
     discoveries: std::cell::Cell<u64>,
-    /// The reduction pack table (S3): attempted once at world
-    /// construction (`hot_site_registry.rs`, fix round 1 B1) and the
-    /// outcome cached for life — outer `None` only before that
-    /// attempt (a Default registry), inner `None` is a cached load
-    /// failure (ore charges then form no site; data gaps refuse).
+    /// Reduction table (S3): attempted once at construction, cached for
+    /// life (outer `None` = never attempted; inner `None` = load failure).
     /// The step path never parses.
     pub(super) reduction: Option<Option<super::hot_site_data::ReductionTable>>,
     /// Test-only counter of reduction-table build attempts (B1):
     /// proves construction attempts once and steps parse zero times.
     #[cfg(test)]
     pub(super) reduction_builds: std::cell::Cell<u64>,
-    /// Saved hearth states awaiting their site's first build after
-    /// a load (fire step 9, `hot_site_parked.rs`): consumed when
-    /// the bed's site builds and the persisted bulk still matches.
+    /// Saved hearths awaiting their site's build (load + dropped-site
+    /// stash, `hot_site_parked.rs`): consumed when the bulk still matches.
     pub(super) pending: Vec<creeer_sim::save::SavedHearth>,
 }
 
-/// The charge bulk discovery picks inside a crucible: the first
-/// positive-mass bulk. Write-back uses the same predicate (fix round 1,
-/// item 2) — one definition, so heat can never land on a different bulk
-/// than the site was built from.
+/// The charge bulk discovery picks: first positive-mass bulk (write-back
+/// uses the same predicate — one definition, heat lands where built).
 fn charge_bulk(items: &[Item]) -> Option<&Bulk> {
     items.iter().find_map(|i| match i {
         Item::Bulk(b) if b.mass > 0.0 => Some(b),
@@ -94,11 +86,8 @@ fn charge_bulk_mut(items: &mut [Item]) -> Option<&mut Bulk> {
 }
 
 impl ServerWorld {
-    /// Whether `id` is a crucible or bed of the last 10 Hz discovery
-    /// pass: such bodies are never laid as scenery while their site
-    /// matter is discovered (see `laid.rs`). Cache-only — this runs per
-    /// resting candidate per tick and must never re-run discovery; an
-    /// unbuildable site (no entry ever) is covered by the cache alike.
+    /// Whether `id` is a crucible/bed of the last discovery pass (never laid
+    /// as scenery then; `laid.rs`). Cache-only: per-tick, never re-discovers.
     pub(super) fn hot_site_member(&self, id: EntityId) -> bool {
         self.hot.members.contains(&id)
     }
@@ -156,8 +145,7 @@ impl ServerWorld {
             let shalf = (bhi - blo) * 0.5;
             let scentre_local = (blo + bhi) * 0.5;
             let (slo, shi) = {
-                // Project the solid's own corners about its body centre,
-                // then shift by the bounds centre's offset in the frame.
+                // Project corners about the body centre, shift by bounds offset.
                 let (lo, hi) = projected(scentre, sturn, shalf, basis);
                 let off = sturn * scentre_local;
                 let o = DVec3::new(off.dot(basis.0), off.dot(basis.1), off.dot(basis.2));
@@ -234,9 +222,8 @@ impl ServerWorld {
         out
     }
 
-    /// One 10 Hz hot-site step beside the tick (ADR-0016's schedule): sync
-    /// the registry to the discovered matter, step each awake site, write
-    /// the heated matter back. Asleep sites write nothing (bit-identical).
+    /// One 10 Hz hot-site step: sync registry, step sites (parked rate when
+    /// unobserved, `hot_site_parked.rs`), write heated matter back.
     pub(super) fn hot_sites_step(&mut self, dt: f64) {
         let discs = self.discover_hot_sites();
         self.hot.members = discs.iter().flat_map(|d| [d.crucible, d.bed]).collect();
@@ -244,9 +231,7 @@ impl ServerWorld {
             return;
         };
         let table = densities.materials();
-        // B1: the table was attempted at construction and its outcome
-        // cached; the step path never parses. A registry that never
-        // attempted (Default) caches a refusal here, once.
+        // B1: table attempted at construction, cached; step path never parses.
         if self.hot.reduction.is_none() {
             self.hot.reduction = Some(None);
         }
@@ -254,9 +239,29 @@ impl ServerWorld {
         // Saved hearths ride out of the registry while entries are
         // built (disjoint borrows), and back in below.
         let mut pending = std::mem::take(&mut self.hot.pending);
-        self.hot
-            .entries
-            .retain(|e| discs.iter().any(|d| d.key() == e.key()));
+        // Stashes for beds whose matter is gone are dropped (ids are
+        // never reused, so a dead bed's parcel can only be waste).
+        pending.retain(|h| self.items.bodies.contains_key(&EntityId(h.bed)));
+        // Entries discovery no longer finds (parked away, unseated)
+        // stash their parcel pending (fix round 1, minor 2): waking
+        // restores it exactly if the bulk still matches, and the
+        // stash itself persists through saves (`persist.rs`).
+        let mut kept: Vec<Entry> = Vec::with_capacity(self.hot.entries.len());
+        for e in self.hot.entries.drain(..) {
+            if discs.iter().any(|d| d.key() == e.key()) {
+                kept.push(e);
+            } else if !pending.iter().any(|h| h.bed == e.bed.0) {
+                let (airflow, exchange, emissivity) = e.site.site_fields();
+                pending.push(creeer_sim::save::SavedHearth {
+                    bed: e.bed.0,
+                    airflow_m3_s: airflow,
+                    exchange_area_m2: exchange,
+                    crucible_emissivity: emissivity,
+                    state: e.site.hearth_snapshot(),
+                });
+            }
+        }
+        self.hot.entries = kept;
         let mut drop_keys: Vec<(EntityId, EntityId, EntityId)> = Vec::new();
         for d in &discs {
             match self.hot.entries.iter().position(|e| e.key() == d.key()) {
@@ -274,17 +279,13 @@ impl ServerWorld {
                                     densities.material(&d.bed_row),
                                 );
                                 self.hot.entries[i].site = site;
-                                // The parked credit is the entry's
-                                // observation clock, not site state: a
-                                // rebuild (matter moved) does not reset
-                                // it, or an unsynced bulk rebuilding
-                                // every call would never step at all.
+                                // Parked credit is the entry's clock, not
+                                // site state: rebuilds keep it (else an
+                                // unsynced bulk rebuilding each call never steps).
                                 self.hot.entries[i].bed_row = d.bed_row.clone();
                             }
-                            // B2: the replacement matter cannot build
-                            // a site — drop the old one instead of
-                            // letting it keep writing its stale bulk
-                            // over the new matter.
+                            // B2: unbuildable replacement matter drops the
+                            // old site (never write its stale bulk over).
                             None => drop_keys.push(self.hot.entries[i].key()),
                         }
                     }
@@ -317,8 +318,7 @@ impl ServerWorld {
             self.hot.entries.retain(|e| !drop_keys.contains(&e.key()));
         }
         self.hot.pending = pending;
-        // Unobserved sites step at the parked rate (fire step 9):
-        // flags are measured before the step loop's mutable borrow.
+        // Parked flags measured before the step loop's mutable borrow.
         let parked_flags: Vec<bool> = self
             .hot
             .entries

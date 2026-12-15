@@ -6,24 +6,25 @@
 
 use crate::fuel::{FuelLump, equiv_radius};
 use crate::fuel_tests::mat;
-use crate::heat_state::{RefractoryObs, RefractorySnapshot, RefractoryState};
 use crate::hearth::{GasLump, HearthConfig, HearthLumpState, HearthState};
+use crate::heat_state::{RefractoryObs, RefractorySnapshot, RefractoryState};
 use creeer_math::codec::{Reader, Writer};
 
-fn round_trip<T: creeer_math::codec::Encode + creeer_math::codec::Decode>(v: &T) -> Result<T, String>
-{
+fn round_trip<T: creeer_math::codec::Encode + creeer_math::codec::Decode>(
+    v: &T,
+) -> Result<T, String> {
     let mut w = Writer::new();
     w.put(v);
     let bytes = w.finish();
-    Reader::new(&bytes)
-        .get()
-        .map_err(|e| e.to_string())
+    Reader::new(&bytes).get().map_err(|e| e.to_string())
 }
 
 #[test]
 fn refractory_raw_books_past_saturation_round_trip_and_continue() {
     let granite = mat("granite");
-    let row = granite.refractory.expect("granite carries a refractory row");
+    let row = granite
+        .refractory
+        .expect("granite carries a refractory row");
     let mut state = RefractoryState::new(Some(row), 800.0);
     let obs = |surface_k: f64, core_k: f64, mean_k: f64| RefractoryObs {
         row: Some(row),
@@ -53,8 +54,16 @@ fn refractory_raw_books_past_saturation_round_trip_and_continue() {
         snap.gradient_banked,
         state.damage()
     );
-    assert!(snap.cycles > 101, "driven past 101 cycles ({})", snap.cycles);
-    assert!(snap.inversion > 1.0, "raw inversion past the cap ({})", snap.inversion);
+    assert!(
+        snap.cycles > 101,
+        "driven past 101 cycles ({})",
+        snap.cycles
+    );
+    assert!(
+        snap.inversion > 1.0,
+        "raw inversion past the cap ({})",
+        snap.inversion
+    );
     assert!(
         snap.gradient_banked > 1.0,
         "raw banked past the cap ({})",
@@ -63,8 +72,7 @@ fn refractory_raw_books_past_saturation_round_trip_and_continue() {
     assert_eq!(state.damage(), 1.0, "damage() saturates at the read");
     // The snapshot must decode: the producer's raw books are finite
     // and >= 0 (clamping happens only at the damage() read).
-    let decoded: RefractorySnapshot =
-        round_trip(&snap).expect("a produced snapshot must decode");
+    let decoded: RefractorySnapshot = round_trip(&snap).expect("a produced snapshot must decode");
     assert_eq!(decoded, snap, "raw books survive the round trip exactly");
     let mut restored = RefractoryState::new(Some(row), 800.0);
     restored.restore(decoded);
