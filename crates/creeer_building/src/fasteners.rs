@@ -185,21 +185,25 @@ impl Fastener {
 }
 
 /// A part of `wood` where fasteners meet it, `thickness` (m) along them: EN 1995-1-1's
-/// density at 12 % moisture (a green wood's seasoned one), its strength and stiffness across
-/// the grain (EN 338: E₉₀ = E₀/30).
+/// density at 12 % moisture (a green wood's seasoned one), and its strength and stiffness
+/// across the grain as its pack row states them — its `across` field (Pa) where it has one,
+/// else its law's across-grain compressive strength (Pa), and its law's across-grain modulus
+/// (Pa). Nothing is derived from the along-grain values: a gap is refused, never filled in.
 ///
 /// # Errors
-/// If `wood` has no strength across its grain (it is no wood).
+/// If `wood` states no strength or no stiffness across its grain (it is no wood).
 pub fn side(wood: &Material, thickness: f64) -> Result<Side, String> {
-    let s = wood.structural(ROOM);
-    let across = wood
-        .across
-        .or(wood.compressive_strength.map(|c| c / 10.0))
-        .ok_or_else(|| format!("{} has no grain to fasten into", wood.id))?;
+    let no_grain = || format!("{} has no grain to fasten into", wood.id);
+    let across = match wood.across {
+        Some(a) => a,
+        None if wood.law.f_c_perp.is_finite() && wood.law.f_c_perp > 0.0 => wood.law.f_c_perp,
+        None => return Err(no_grain()),
+    };
+    let across_stiffness = wood.law.e_perp.ok_or_else(no_grain)?;
     Ok(Side {
         density: wood.seasoned.unwrap_or(wood.density),
         across,
-        across_stiffness: s.youngs_modulus / 30.0,
+        across_stiffness,
         thickness,
         damping: wood.damping,
     })
