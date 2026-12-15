@@ -7,6 +7,11 @@
 
 use creeer_materials::MatterLaw;
 
+use super::*;
+use crate::items::Edge;
+use crate::solid::{FaceSurface, PlaneExtent, SolidBase, SolidHit, StemRing};
+use creeer_math::glam::DVec3;
+
 use crate::items::kit::Densities;
 
 /// The shipped densities, once (every law below comes from pack data).
@@ -120,4 +125,135 @@ fn cog_slab_saw_and_bore_energies_are_in_the_measured_bands() {
         (1.5..=2.3).contains(&bore_ratio),
         "oak/spruce u_bore {bore_ratio}"
     );
+}
+
+/// GS-4 (audit row 34): continuous grain-angle sizing. A 30 cm log, grain
+/// along Z, struck square (-X) by the catalogue steel axe (241 J), the edge
+/// turned in the YZ plane by `deg` from the grain.
+fn gs4_log() -> SolidBody {
+    SolidBody::from_base(
+        SolidBase::CurvedStem {
+            rings: vec![
+                StemRing {
+                    center: DVec3::new(0.0, 0.0, -0.6),
+                    radius: 0.15,
+                },
+                StemRing {
+                    center: DVec3::new(0.0, 0.0, 0.6),
+                    radius: 0.15,
+                },
+            ],
+            sides: 12,
+            bark: true,
+            r#gen: crate::solid::STEM_GEN,
+        },
+        "spruce_green",
+        800.0,
+        Some(DVec3::Z),
+    )
+}
+
+fn gs4_blow(
+    log: &SolidBody,
+    hit: SolidHit,
+    wood: &str,
+    edge_from_grain_deg: f64,
+) -> WorkOutcome {
+    let th = edge_from_grain_deg.to_radians();
+    let edge = DVec3::new(0.0, th.sin(), th.cos());
+    apply_contact(
+        &mut log.clone(),
+        &wood_law(wood),
+        hit,
+        &Contact {
+            aim_dir: DVec3::NEG_X,
+            edge_dir: edge,
+            impulse_n_s: 0.0,
+            profile: crate::items::ContactProfile::Wedge(Edge {
+                angle: 25.0_f64.to_radians(),
+                length: 0.09,
+                radius: 1.0e-5,
+            }),
+            hardness_pa: 6.0e9,
+            energy_j: 241.0,
+            friction: base().friction("steel_s235", wood).unwrap(),
+        },
+    )
+    .expect("square blow bites")
+}
+
+#[test]
+fn blows_at_44_and_46_degrees_remove_near_equal_matter() {
+    // GS-4 step 0 (measured on the tip, 241 J steel on a 30 cm spruce log):
+    // the former flip `grain_align > 0.72` sits at acos(0.72) = 43.95 deg, so
+    // the nominal 44/46 pair both wedge on the tip (removed 5.27e-6 and
+    // 5.09e-6 m3, 3.5% apart) and cannot detect the flip. The pair that
+    // straddles the actual threshold is 43/45: on the tip 43 deg splits
+    // (4.42e-4 m3 removed) and 45 deg wedges (5.18e-6 m3) -- |delta|/mean
+    // = 195%. This test keeps the brief's name but strikes at 43/45 deg.
+    // eps = 0.15: >7x the wedge-side variation measured across 44-46 deg on
+    // the tip (~2% per degree of edge turn on the round log) and 13x below
+    // the tip's step, so it fails on the tip and must pass on the
+    // continuous law.
+    let log = gs4_log();
+    let hit = log
+        .raycast(DVec3::new(0.6, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .expect("side hit");
+    let at43 = gs4_blow(&log, hit, "spruce_green", 43.0);
+    let at45 = gs4_blow(&log, hit, "spruce_green", 45.0);
+    println!(
+        "43 deg: removed {:.3e} m3 ({:?}); 45 deg: removed {:.3e} m3 ({:?})",
+        at43.removed_m3,
+        std::mem::discriminant(&at43.cut),
+        at45.removed_m3,
+        std::mem::discriminant(&at45.cut)
+    );
+    let mean = 0.5 * (at43.removed_m3 + at45.removed_m3);
+    let rel = (at43.removed_m3 - at45.removed_m3).abs() / mean;
+    assert!(rel <= 0.15, "|delta|/mean = {rel} (eps 0.15 from step 0)");
+    // The literal 44/46 pair stays near-equal too (both sides of today's
+    // nominal mid-angle remove within the same band).
+    let at44 = gs4_blow(&log, hit, "spruce_green", 44.0);
+    let at46 = gs4_blow(&log, hit, "spruce_green", 46.0);
+    let mean2 = 0.5 * (at44.removed_m3 + at46.removed_m3);
+    let rel2 = (at44.removed_m3 - at46.removed_m3).abs() / mean2;
+    assert!(rel2 <= 0.15, "44/46 |delta|/mean = {rel2}");
+}
+
+#[test]
+fn gs4_endpoint_pins_match_the_tip() {
+    // Step-0 pins on the tip (241 J steel, 30 cm log, square blow): spruce
+    // wedge depth 0.0153 m at 90 deg, split half-reach 0.659 m at 0 deg;
+    // oak 0.0111 m / 0.549 m. Bands are +/-5% around those measured values:
+    // the bite lerp is exact at both endpoints and Hankinson compression
+    // at a 90 deg drive is f_c_perp, so neither endpoint may move (ADR-0071
+    // GS-4 addendum records the tip numbers).
+    let log = gs4_log();
+    let hit = log
+        .raycast(DVec3::new(0.6, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .expect("side hit");
+    for (wood, depth_band, half_band) in [
+        ("spruce_green", 0.0145..=0.0161, 0.626..=0.692),
+        ("oak_green", 0.0105..=0.0117, 0.522..=0.577),
+    ] {
+        let across = gs4_blow(&log, hit, wood, 90.0);
+        let SolidCut::Wedge { depth, .. } = across.cut else {
+            panic!("{wood} at 90 deg must wedge, got {:?}", across.cut);
+        };
+        assert!(depth_band.contains(&depth), "{wood} 90 deg depth {depth}");
+        let along = gs4_blow(&log, hit, wood, 0.0);
+        let SolidCut::Plane {
+            surface: FaceSurface::Split,
+            extent: Some(PlaneExtent { half_along, .. }),
+            ..
+        } = along.cut
+        else {
+            panic!("{wood} at 0 deg must split, got {:?}", along.cut);
+        };
+        assert!(
+            half_band.contains(&half_along),
+            "{wood} 0 deg half-reach {half_along}"
+        );
+        println!("{wood}: 90 deg depth {depth:.4} m, 0 deg half-reach {half_along:.4} m");
+    }
 }
