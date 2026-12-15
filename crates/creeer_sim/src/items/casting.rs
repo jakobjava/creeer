@@ -95,7 +95,6 @@ pub fn fill_refused(pool: &LiquidPool, table: &MaterialTable, alloys: &AlloyTabl
     pool.temperature_k() < liquidus && curve.fraction_solid(curve.at(pool.temperature_k())) > share
 }
 
-/// One freeze step's outcome.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CastStep {
     pub frozen: bool,
@@ -108,7 +107,6 @@ pub struct CastBook {
     pub poured_kg: f64,
     pub fed_kg: f64,
     pub casting_mass_kg: f64,
-    /// Porosity share: 1 - born density / sound density (0 sound).
     pub porosity: f64,
     pub sound_density_kg_m3: f64,
     pub cooling_rate_k_s: f64,
@@ -397,3 +395,6 @@ mod casting_tests2;
 #[cfg(test)]
 #[path = "casting_tests3.rs"]
 mod casting_tests3;
+#[cfg(test)]
+#[path = "casting_tests4.rs"]
+mod casting_tests4;
