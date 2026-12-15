@@ -232,13 +232,14 @@ impl RockTable {
                 (Some(s), None, None) => Strength::Solid {
                     compressive: pressure(s)?,
                 },
-                (None, Some(c), Some(f)) if (0.0..90.0).contains(&f) => Strength::Loose {
+                // Below 55 degrees (audit M3): soils stay under ~50; bearing factors overflow toward 90.
+                (None, Some(c), Some(f)) if (0.0..55.0).contains(&f) => Strength::Loose {
                     cohesion: pressure(c)?,
                     friction: f.to_radians(),
                 },
                 _ => {
                     return Err(context(
-                        "a strength, or a cohesion and a friction angle (0–90°)".into(),
+                        "a strength, or a cohesion and a friction angle (0-55 degrees)".into(),
                     ));
                 }
             };

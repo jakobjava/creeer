@@ -192,3 +192,178 @@ fn an_invented_soil_changes_how_a_post_answers() {
         "invented leaned {invented:?} m, shipped {shipped:?} m at {load:.0} N"
     );
 }
+
+/// Runs `f`, returning its panic message (or `None` if it returned normally).
+fn panic_message(f: impl FnOnce()) -> Option<String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .err()
+        .map(|e| {
+            if let Some(s) = e.downcast_ref::<String>() {
+                s.clone()
+            } else if let Some(s) = e.downcast_ref::<&str>() {
+                (*s).to_owned()
+            } else {
+                "a panic with no message".to_owned()
+            }
+        })
+}
+
+/// Audit M3 (API half): a near-vertical friction angle makes the Meyerhof factors
+/// overflow (NaN at 89.9° with no cohesion, an astronomic bearing with it). The
+/// soil API refuses it by name; an admitted extreme (54°) still answers finite.
+#[test]
+fn a_post_in_a_near_vertical_friction_soil_is_refused() {
+    let vertical = Soil {
+        friction: 89.9f64.to_radians(),
+        cohesion: 0.0,
+        ..sand()
+    };
+    for (what, msg) in [
+        (
+            "tip",
+            panic_message(|| {
+                let _ = vertical.tip(0.15, 1.0, G);
+            }),
+        ),
+        (
+            "spring",
+            panic_message(|| {
+                let _ = vertical.spring(0.15, 1.0, 0.1, G);
+            }),
+        ),
+    ] {
+        let msg =
+            msg.unwrap_or_else(|| panic!("{what} at 89.9 degrees of friction did not refuse"));
+        assert!(msg.contains("friction"), "{what}: {msg}");
+    }
+    // The admitted extreme (54 degrees) bears a large but finite force: with the
+    // audit inputs (d = 0.15 m, z = 1 m, 1800 kg/m^3) about 2e5 N, far under 1e7 N.
+    let extreme = Soil {
+        friction: 54.0f64.to_radians(),
+        cohesion: 0.0,
+        ..sand()
+    };
+    let tip = extreme.tip(0.15, 1.0, G);
+    assert!(tip.is_finite() && tip < 1e7, "54 degrees tip {tip} N");
+}
+
+/// Audit M4: out-of-reason spring/tip inputs are refused with a named message
+/// instead of manufacturing infinite, NaN or negative joint laws. (Depth zero
+/// stays admitted: the prescribed bound is z >= 0 and the 1 N floors stand.)
+#[test]
+fn soil_springs_refuse_out_of_reason_inputs() {
+    type Refusal<'a> = Box<dyn FnOnce() + 'a>;
+    let base = sand();
+    let cases: Vec<(&str, Refusal<'_>)> = vec![
+        (
+            "diameter",
+            Box::new(|| {
+                let _ = base.spring(0.0, 1.0, 0.1, G);
+            }),
+        ),
+        (
+            "diameter",
+            Box::new(|| {
+                let _ = base.spring(-0.15, 1.0, 0.1, G);
+            }),
+        ),
+        (
+            "span",
+            Box::new(|| {
+                let _ = base.spring(0.15, 1.0, 0.0, G);
+            }),
+        ),
+        (
+            "span",
+            Box::new(|| {
+                let _ = base.spring(0.15, 1.0, -1.0, G);
+            }),
+        ),
+        (
+            "depth",
+            Box::new(|| {
+                let _ = base.spring(0.15, -0.5, 0.1, G);
+            }),
+        ),
+        (
+            "gravity",
+            Box::new(|| {
+                let _ = base.spring(0.15, 1.0, 0.1, 0.0);
+            }),
+        ),
+        (
+            "friction",
+            Box::new(|| {
+                let nan = Soil {
+                    friction: f64::NAN,
+                    ..base
+                };
+                let _ = nan.spring(0.15, 1.0, 0.1, G);
+            }),
+        ),
+        (
+            "friction",
+            Box::new(|| {
+                let at55 = Soil {
+                    friction: 55.0f64.to_radians(),
+                    ..base
+                };
+                let _ = at55.tip(0.15, 1.0, G);
+            }),
+        ),
+        (
+            "density",
+            Box::new(|| {
+                let bad = Soil {
+                    density: f64::INFINITY,
+                    ..base
+                };
+                let _ = bad.tip(0.15, 1.0, G);
+            }),
+        ),
+        (
+            "cohesion",
+            Box::new(|| {
+                let bad = Soil {
+                    cohesion: f64::NAN,
+                    ..base
+                };
+                let _ = bad.spring(0.15, 1.0, 0.1, G);
+            }),
+        ),
+        (
+            "ultimate_slip_share",
+            Box::new(|| {
+                let bad = Soil {
+                    ultimate_slip_share: 0.0,
+                    ..base
+                };
+                let _ = bad.spring(0.15, 1.0, 0.1, G);
+            }),
+        ),
+        (
+            "soil_damping",
+            Box::new(|| {
+                let bad = Soil {
+                    soil_damping: -0.02,
+                    ..base
+                };
+                let _ = bad.spring(0.15, 1.0, 0.1, G);
+            }),
+        ),
+        (
+            "soil_interaction",
+            Box::new(|| {
+                let bad = Soil {
+                    soil_interaction: f64::NAN,
+                    ..base
+                };
+                let _ = bad.spring(0.15, 1.0, 0.1, G);
+            }),
+        ),
+    ];
+    for (what, run) in cases {
+        let msg = panic_message(run).unwrap_or_else(|| panic!("{what} was not refused"));
+        assert!(msg.contains(what), "{what}: {msg}");
+    }
+}

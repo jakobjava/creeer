@@ -130,3 +130,35 @@ fn loading_an_oversized_folio_is_rejected() {
         "a folio past the member cap must not load (instant pad freeze)"
     );
 }
+
+/// Audit m5: a sheet past the outline cap (4096, as members and guides) is
+/// refused at the load boundary, however valid each pattern alone is.
+#[test]
+fn a_folio_with_endless_outlines_is_refused() {
+    let mut sheet = Sheet::new("Many", SheetPlane::Side, 0.0);
+    sheet.outlines = (0..=4096)
+        .map(|_| crate::radial_pattern::RadialPattern::gear_guide(12))
+        .collect();
+    let folio = Folio {
+        name: "Endless".into(),
+        sheets: vec![sheet],
+    };
+    let ron = folio.to_ron().expect("serialize");
+    let err = Folio::from_ron(&ron).expect_err("4097 outlines on one sheet must not load");
+    assert!(err.contains("4097") && err.contains("outlines"), "{err}");
+}
+
+/// Audit m5: sheet and member names past 128 bytes are refused at load.
+#[test]
+fn a_folio_with_overlong_names_is_refused() {
+    let long = Folio {
+        name: "Long".into(),
+        sheets: vec![Sheet::new("x".repeat(129), SheetPlane::Side, 0.0)],
+    };
+    let ron = long.to_ron().expect("serialize");
+    assert!(Folio::from_ron(&ron).is_err(), "a 129-byte sheet name");
+    let mut m = member([0.0, 0.0], [1.0, 0.0], 0.1, 0.05);
+    m.part_name = Some("y".repeat(129));
+    let ron = one_sheet_folio(m).to_ron().expect("serialize");
+    assert!(Folio::from_ron(&ron).is_err(), "a 129-byte member name");
+}

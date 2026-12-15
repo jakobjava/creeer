@@ -117,8 +117,10 @@ impl Building {
         Self {
             fasteners,
             materials,
+            // As the fasteners above: offending hammering entries are dropped
+            // at load (named), the first surviving one is the player's.
             hammering: (creeer_building::hammering::Hammering::all(data).ok())
-                .and_then(|h| h.into_iter().next()),
+                .and_then(creeer_building::hammering::first_usable),
             ..Self::default()
         }
     }

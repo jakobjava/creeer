@@ -21,7 +21,7 @@ pub(crate) fn spruce() -> Material {
     }
 }
 
-const NAILED: JointLaw = JointLaw {
+pub(crate) const NAILED: JointLaw = JointLaw {
     axial: 5.0e6,
     bearing: 20.0e3,
     withdrawal: 600.0,
