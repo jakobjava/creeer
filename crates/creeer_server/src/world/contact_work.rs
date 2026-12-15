@@ -167,8 +167,11 @@ impl ServerWorld {
         // A marker point's contact lays a mark and works no matter:
         // before the workpiece law (a mark needs a surface, not a
         // fracture law) and before any cut sizing (`contact_work/mark.rs`).
+        // A prick press may instead place a two-legged tool's needle in
+        // an existing prick (setting its opening) or pass through a thin
+        // sheet to the matter under it (pricking through paper).
         if let Some(style) = locked.mark_style {
-            return self.lay_mark_contact(by, piece_id, solid, hit, style);
+            return self.mark_contact(by, piece_id, solid, hit, style, (pos, turn), way);
         }
         let grain = solid.grain.unwrap_or(DVec3::Z);
         let turned = by.is_some_and(|b| self.blade_turned(b));

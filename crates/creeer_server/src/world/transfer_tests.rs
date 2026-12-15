@@ -71,6 +71,12 @@ fn hold(w: &mut ServerWorld, ada: EntityId, item: Item) {
 /// One Use-press: a Strike swing aimed at `entity`'s `local` point,
 /// waited out to the blow and past.
 fn press_at(w: &mut ServerWorld, ada: EntityId, entity: EntityId, local: DVec3) {
+    // Staging: Ada stands beside the piece (a blow may have nudged the
+    // unclamped slab; in play the slab is clamped and she stands to it).
+    let (pos0, turn0) = w.piece_world_pose(entity).expect("the entity's pose");
+    let beside = w.ground_under(pos0 - turn0 * DVec3::X * 0.45);
+    put(w, ada, beside);
+    wait(w, ada, 10);
     let (pos, turn) = w.piece_world_pose(entity).expect("the entity's pose");
     let at = pos + turn * local;
     #[allow(clippy::cast_precision_loss)]
@@ -184,11 +190,10 @@ fn near_prick(solid: &SolidBody, p: DVec3, tol: f64) -> bool {
 
 #[test]
 fn print_lays_a_paper_sheet_matching_the_pattern() {
-    let (mut w, ada, slab, east, _up, _spot) = slab_world("spruce_green");
+    let (mut w, ada, slab, east, _up, spot) = slab_world("spruce_green");
     let pattern = RadialPattern::gear_guide(12);
     let sheet = paper_sheet(&pattern).expect("the pattern prints");
-    let (apos, _) = w.piece_world_pose(ada).expect("Ada's pose");
-    let at = w.ground_under(apos + east * 0.5);
+    let at = w.ground_under(spot + east * 0.9);
     let paper = print_paper(&mut w, ada, at, &pattern);
     let solid = w.solids.bodies[&paper].clone();
     // The contour is marks on the paper body, matching the outline (≤1 mm).
@@ -245,11 +250,11 @@ fn print_lays_a_paper_sheet_matching_the_pattern() {
 
 #[test]
 fn pricking_through_a_laid_sheet_marks_the_slab_only() {
-    let (mut w, ada, slab, east, _up, _spot) = slab_world("spruce_green");
+    let (mut w, ada, slab, east, _up, spot) = slab_world("spruce_green");
     let pattern = RadialPattern::gear_guide(12);
     let sheet = paper_sheet(&pattern).expect("the pattern prints");
-    let (apos, _) = w.piece_world_pose(ada).expect("Ada's pose");
-    let paper = print_paper(&mut w, ada, w.ground_under(apos + east * 0.5), &pattern);
+    let at = w.ground_under(spot + east * 0.9);
+    let paper = print_paper(&mut w, ada, at, &pattern);
     lay_paper(&mut w, ada, paper, slab, (0.0, 0.0), 0.0);
     let paper_before = w.solids.bodies[&paper].clone();
     let slab_mass = w.solids.bodies[&slab].mass();
@@ -282,11 +287,11 @@ fn pricking_through_a_laid_sheet_marks_the_slab_only() {
 
 #[test]
 fn pricking_paper_overhanging_the_slab_pricks_air() {
-    let (mut w, ada, slab, east, _up, _spot) = slab_world("spruce_green");
+    let (mut w, ada, slab, east, _up, spot) = slab_world("spruce_green");
     let pattern = RadialPattern::gear_guide(12);
     let sheet = paper_sheet(&pattern).expect("the pattern prints");
-    let (apos, _) = w.piece_world_pose(ada).expect("Ada's pose");
-    let paper = print_paper(&mut w, ada, w.ground_under(apos + east * 0.5), &pattern);
+    let at = w.ground_under(spot + east * 0.9);
+    let paper = print_paper(&mut w, ada, at, &pattern);
     // Laid so the pattern's outermost point hangs past the slab's edge.
     lay_paper(&mut w, ada, paper, slab, (0.16, 0.0), 0.0);
     let pt = pattern
@@ -315,11 +320,11 @@ fn pricking_paper_overhanging_the_slab_pricks_air() {
 
 #[test]
 fn lifting_and_relaying_the_sheet_pricks_again_at_the_new_lay() {
-    let (mut w, ada, slab, east, _up, _spot) = slab_world("spruce_green");
+    let (mut w, ada, slab, east, _up, spot) = slab_world("spruce_green");
     let pattern = RadialPattern::gear_guide(12);
     let sheet = paper_sheet(&pattern).expect("the pattern prints");
-    let (apos, _) = w.piece_world_pose(ada).expect("Ada's pose");
-    let paper = print_paper(&mut w, ada, w.ground_under(apos + east * 0.5), &pattern);
+    let at = w.ground_under(spot + east * 0.9);
+    let paper = print_paper(&mut w, ada, at, &pattern);
     lay_paper(&mut w, ada, paper, slab, (0.0, 0.0), 0.0);
     hold(&mut w, ada, recipe_item("awl"));
     let pt = pattern.full_contour()[3];
