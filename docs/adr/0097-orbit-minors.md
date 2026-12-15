@@ -1,4 +1,4 @@
-# ADR-00XX: Orbit audit minors m1 + m2 — degenerate inputs never silently NaN
+# ADR-0097: Orbit audit minors m1 + m2 — degenerate inputs never silently NaN
 
 - **Status:** Proposed on `agent/fix-audit-orbit-minors` (renumber at merge).
   Fixes `docs/audits/audit-building-terrain.md` findings m1 and m2 at base

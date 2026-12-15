@@ -59,7 +59,7 @@ fn lagrange_points_balance_gravity_and_the_centrifugal_force() {
 
 /// Audit m2: degenerate inputs to the public orbit helpers either give the finite
 /// documented value or refuse — never a silent NaN/inf formatted into a view.
-/// Contracts pinned here (see ADR-00XX-orbit-minors):
+/// Contracts pinned here (see ADR-0097-orbit-minors):
 /// - `vis_viva` with v² < 0, a non-positive radius or μ, or any non-finite input
 ///   is "no such orbit": 0 m/s.
 /// - `Body::density`/`surface_gravity` at a non-positive or non-finite radius (or
