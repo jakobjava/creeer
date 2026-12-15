@@ -175,6 +175,7 @@ pub(super) fn island_states<'a>(islands: impl Iterator<Item = &'a Island>) -> Ve
 pub(super) fn rebuild_islands(
     parts: &BTreeMap<MechId, MechPart>,
     belts: &BTreeMap<u32, BeltLink>,
+    measured: &BTreeMap<MechId, super::gear_link::MeasuredLink>,
     old: Vec<Island>,
     pending: &[ElemState],
 ) -> (Vec<Island>, usize) {
@@ -203,9 +204,13 @@ pub(super) fn rebuild_islands(
     let mut inertia: BTreeMap<MechId, f64> = BTreeMap::new();
     for p in parts.values() {
         let key = p.axle.unwrap_or(p.id);
-        *inertia.entry(key).or_default() += p.kind.inertia();
+        // A measured gear contributes its cells' exact bore-axis inertia;
+        // every other part keeps its kind's standing sizing.
+        *inertia.entry(key).or_default() += measured
+            .get(&p.id)
+            .map_or_else(|| p.kind.inertia(), |l| l.inertia);
     }
-    let (edges, _) = collect_edges(parts, belts, &axles);
+    let (edges, _) = collect_edges(parts, belts, measured, &axles);
     let mut adj: BTreeMap<MechId, Vec<MechId>> = BTreeMap::new();
     for &id in &axles {
         adj.entry(id).or_default();

@@ -179,6 +179,12 @@ impl Encode for MechCommand {
                 w.put(axis);
                 put_f64s(w, &[*mass, *pitman_len]);
             }
+            Self::MountMeasuredGear { axle, solid, along } => {
+                w.u8(9);
+                w.u32(*axle);
+                w.put(solid);
+                w.f64(*along);
+            }
         }
     }
 }
@@ -224,6 +230,11 @@ impl Decode for MechCommand {
                 mass: r.finite()?,
                 pitman_len: r.finite()?,
             },
+            9 => Self::MountMeasuredGear {
+                axle: r.u32()?,
+                solid: r.get()?,
+                along: r.finite()?,
+            },
             _ => return Err(r.error("unknown mech command")),
         })
     }
@@ -249,6 +260,7 @@ impl Encode for MechPartView {
         );
         w.put(&self.brake);
         w.put(&self.hooked);
+        w.put(&self.measured_solid);
     }
 }
 
@@ -271,6 +283,7 @@ impl Decode for MechPartView {
             cam_lift: r.finite()?,
             brake: r.get()?,
             hooked: r.get()?,
+            measured_solid: r.get()?,
         })
     }
 }

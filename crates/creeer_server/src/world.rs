@@ -16,7 +16,6 @@ use creeer_sim::{TerrainGround, character, planet_gravity};
 use creeer_terrain::edits::{Brush, Edit, Edits};
 use creeer_terrain::{Planet, Terrain};
 use std::{collections::HashMap, sync::Arc};
-
 /// The time step (s).
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
 /// How far from a player's avatar a command may act (m).
@@ -25,7 +24,6 @@ pub const REACH: f64 = 500.0;
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
-
 /// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`).
 ///
 /// # Errors
@@ -34,7 +32,6 @@ pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
 }
-
 /// The world.
 #[derive(Debug)]
 pub struct ServerWorld {
@@ -100,7 +97,6 @@ pub struct ServerWorld {
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
 }
-
 impl ServerWorld {
     fn reindex(&mut self) {
         self.index = self
@@ -110,7 +106,6 @@ impl ServerWorld {
             .map(|(i, id)| (*id, i))
             .collect();
     }
-
     fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = self.add_unlifted_as(body, player);
         let index = self.index(id).expect("just added");
@@ -301,6 +296,11 @@ mod making_tests;
 mod making_tests2;
 #[cfg(test)]
 mod marks_tests;
+mod measured_gear;
+#[cfg(test)]
+mod measured_gear_tests;
+#[cfg(test)]
+mod measured_gear_tests2;
 mod mech;
 #[cfg(test)]
 mod mech_cam_tests;
