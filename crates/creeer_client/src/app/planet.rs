@@ -129,14 +129,31 @@ impl Running {
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
-            // Left click held on a swing: the next blow as soon as the last one is done
-            // (never under the open wheel, B1).
-            if planet.swing_held
-                && planet.mech.left_held
-                && !planet.mech.wheel.open
-                && planet.session.connection.ready_to_swing()
-            {
-                planet.use_tool(&self.camera);
+            // Left click held: with a tool in hand aimed at a body, stream
+            // the aim for a drag stroke (ADR-00XX — the same `aimed_now`
+            // the bench camera aims through); otherwise the next blow as
+            // soon as the last one is done (never under the open wheel, B1).
+            if planet.swing_held && planet.mech.left_held && !planet.mech.wheel.open {
+                let aimed = planet
+                    .carrying()
+                    .then(|| planet.aimed_now(&self.camera))
+                    .flatten()
+                    .filter(|t| t.aimed.body.is_some())
+                    .map(|t| creeer_net::message::Target {
+                        body: t.aimed.body,
+                        at: t.aimed.point,
+                        seen: t.aimed.seen,
+                    });
+                match aimed {
+                    Some(target) => planet.send(creeer_net::message::Command::DragAim {
+                        target,
+                        held: true,
+                    }),
+                    None if planet.session.connection.ready_to_swing() => {
+                        planet.use_tool(&self.camera)
+                    }
+                    None => {}
+                }
             }
             drain_mech_queue(&mut planet.mech.queue, |cmd| {
                 planet.session.command(cmd);

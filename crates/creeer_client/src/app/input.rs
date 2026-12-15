@@ -110,6 +110,16 @@ impl Running {
             planet.mech.left_held = pressed;
             if !pressed {
                 planet.swing_held = false;
+                // The stroke ends on release (ADR-00XX): tell the server
+                // now rather than letting the session go stale.
+                planet.send(creeer_net::message::Command::DragAim {
+                    target: creeer_net::message::Target {
+                        body: None,
+                        at: creeer_math::glam::DVec3::ZERO,
+                        seen: planet.session.connection.drawn_at(),
+                    },
+                    held: false,
+                });
             }
         }
         if !pressed {
