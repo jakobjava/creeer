@@ -194,12 +194,17 @@ impl Fastener {
 /// If `wood` states no strength or no stiffness across its grain (it is no wood).
 pub fn side(wood: &Material, thickness: f64) -> Result<Side, String> {
     let no_grain = || format!("{} has no grain to fasten into", wood.id);
+    let stated = |v: f64| v.is_finite() && v > 0.0;
     let across = match wood.across {
-        Some(a) => a,
-        None if wood.law.f_c_perp.is_finite() && wood.law.f_c_perp > 0.0 => wood.law.f_c_perp,
+        Some(a) if stated(a) => a,
+        Some(_) => return Err(no_grain()),
+        None if stated(wood.law.f_c_perp) => wood.law.f_c_perp,
         None => return Err(no_grain()),
     };
-    let across_stiffness = wood.law.e_perp.ok_or_else(no_grain)?;
+    let across_stiffness = match wood.law.e_perp {
+        Some(e) if stated(e) => e,
+        _ => return Err(no_grain()),
+    };
     Ok(Side {
         density: wood.seasoned.unwrap_or(wood.density),
         across,
