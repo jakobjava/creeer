@@ -56,7 +56,6 @@ impl MechWorld {
         self.revision += 1;
         id
     }
-
     /// Mounts a prismatic node on `host` at `(local_pos, local_axis)`:
     /// `local_pos` is the slider pin's datum point (mid-stroke), `local_axis`
     /// the guide direction, `mass` (kg) the riding frame and
@@ -107,7 +106,6 @@ impl MechWorld {
         self.revision += 1;
         id
     }
-
     /// Attaches a gear, pulley, crank, blades, winch, cam, or saw onto an existing `axle_id` at
     /// axial offset `along` (m). Returns `None` if `axle_id` is not an axle or `kind` is an axle.
     pub fn attach_to_axle(
@@ -118,7 +116,6 @@ impl MechWorld {
     ) -> Option<MechId> {
         self.attach_impl(axle_id, kind, along, false)
     }
-
     /// [`Self::attach_to_axle`] with the candidate's measured status: a
     /// measured candidate meshes to the tight measured tolerance (see
     /// `gear_measure::MEASURED_MESH_TOL_M`), so the duplicate-mesh refusal
@@ -153,8 +150,7 @@ impl MechWorld {
             && radius > 0.0
         {
             let cand_pos = parent.world_pos + parent.world_axis * along;
-            // Each pair is judged at ITS tolerance: measured if either gear
-            // of the pair is measured (candidate side passed explicitly).
+            // Each pair is judged at ITS tolerance (either side measured).
             let meshes =
                 |pos: DVec3, axis: DVec3, r: f64, mine_measured: bool, other: &MechPart| -> bool {
                     let MechKind::Gear {
@@ -254,7 +250,6 @@ impl MechWorld {
         self.revision += 1;
         Some(id)
     }
-
     /// Links two pulleys with a friction belt (`pretension` N, friction `mu`).
     pub fn link_belt(&mut self, a: MechId, b: MechId, pretension: f64, mu: f64) -> Option<u32> {
         if a == b || !pretension.is_finite() || !mu.is_finite() {
@@ -304,7 +299,6 @@ impl MechWorld {
         self.revision += 1;
         Some(id)
     }
-
     /// Hooks or unhooks a winch drum's rope onto one joint of `entity`:
     /// `target` is `(entity, node, node_world_pos)` — the joint the rope
     /// ties to and where it sits now, so `rope_out` starts at the true
@@ -336,7 +330,6 @@ impl MechWorld {
         self.revision += 1;
         true
     }
-
     /// Toggles the brake/ratchet/feathering lock on a winch, blades, or axle.
     pub fn toggle_brake(&mut self, id: MechId) -> Option<bool> {
         let p = self.parts.get_mut(&id)?;
@@ -345,7 +338,6 @@ impl MechWorld {
         self.revision += 1;
         Some(state)
     }
-
     /// Removes a part (and any attachments on that axle or belts attached to it).
     pub fn remove_part(&mut self, id: MechId) -> bool {
         if self.parts.remove(&id).is_none() {
@@ -370,7 +362,6 @@ impl MechWorld {
         self.revision += 1;
         true
     }
-
     /// Removes a single belt by id.
     pub fn remove_belt(&mut self, id: u32) -> bool {
         let removed = self.belts.remove(&id).is_some();
@@ -380,7 +371,6 @@ impl MechWorld {
         }
         removed
     }
-
     /// Unhooks winches whose load entity no longer exists anywhere (a merely parked
     /// load keeps its hook and its paid-out rope; a gone one must not be drawn to).
     pub fn retain_hooks(&mut self, exists: impl Fn(u32) -> bool) {
@@ -393,7 +383,6 @@ impl MechWorld {
             }
         }
     }
-
     /// Drops parts whose host entity no longer exists.
     pub fn retain_hosts(&mut self, mut exists: impl FnMut(u32) -> bool) {
         let gone: Vec<MechId> = self
