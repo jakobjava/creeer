@@ -84,22 +84,26 @@ mod tests7;
 
 /// The one head-wear law (Archard 1953, GS-2 audit row 44): the volume
 /// (m³) a head of hardness `hardness_pa` (Pa) loses to a blow of
-/// `energy_j` (J) is K · multiplier · energy / hardness, with K stated
-/// once in `calibration::HEAD_WEAR_K`. Clean severing (wood, stone
-/// flaking) passes multiplier 1.0; digging passes its abrasive
-/// multiplier (`dig::wear`: its calibrated rate × each mineral's
-/// abrasion against the head, scaled by the ground's specific energy
-/// over its reference) — ground abrasion genuinely differs, the law
-/// does not. The same head and energy at the same multiplier therefore
-/// wear identically whatever the path (the pinned GS-2 test).
-/// Zero or non-finite inputs wear nothing.
+/// `energy_j` (J) is K · multiplier · energy / hardness — pure Archard
+/// on the hardness it is given, with K stated once in
+/// `calibration::HEAD_WEAR_K`. Clean severing (wood, stone flaking)
+/// passes multiplier 1.0; digging passes its abrasive multiplier
+/// (`dig::wear`: its calibrated rate × each mineral's abrasion against
+/// the head, scaled by the ground's specific energy over its
+/// reference) — ground abrasion genuinely differs, the law does not.
+/// The same head and energy at the same multiplier therefore wear
+/// identically whatever the path (the pinned GS-2 tests). The former
+/// severing path's 0.1 GPa hardness floor is *not* in this law
+/// (round-1 blocker): `apply_contact` applies it at its call site
+/// (see `calibration::SEVERING_MIN_HARDNESS_PA`), while digging
+/// passes its raw head hardness so soft digging heads keep their
+/// former rate. Zero or non-finite inputs wear nothing.
 pub fn head_wear(energy_j: f64, hardness_pa: f64, multiplier: f64) -> f64 {
     let gt_zero = |v: f64| v.partial_cmp(&0.0) == Some(std::cmp::Ordering::Greater);
     if !gt_zero(energy_j) || !gt_zero(hardness_pa) || !gt_zero(multiplier) {
         return 0.0;
     }
-    calibration::HEAD_WEAR_K * multiplier * energy_j
-        / hardness_pa.max(calibration::HEAD_WEAR_MIN_HARDNESS_PA)
+    calibration::HEAD_WEAR_K * multiplier * energy_j / hardness_pa
 }
 
 /// One contact on one solid (ARCHITECTURE §2 steps 3–4): size the cut from
@@ -125,8 +129,14 @@ pub fn apply_contact(
     } else {
         (Vec::new(), 0.0)
     };
+    // The severing path's former 0.1 GPa hardness floor lives here, at
+    // this call site only — not in the law (round-1 blocker fix).
     let wear_m3 = if res.removed_volume > 0.0 {
-        head_wear(c.energy_j, c.hardness_pa, 1.0)
+        head_wear(
+            c.energy_j,
+            c.hardness_pa.max(calibration::SEVERING_MIN_HARDNESS_PA),
+            1.0,
+        )
     } else {
         0.0
     };

@@ -322,7 +322,10 @@ impl ServerWorld {
         // The note tells what is seen — the pieces lying apart, the
         // groove/split/kerf/hole there, the strip that came off — from
         // the applied cut's variant and surface and the piece count,
-        // never an activity name (LAWS 7/8, GS-2).
+        // never an activity name (LAWS 7/8, GS-2). No Flaked arm: the
+        // flake/grit branch above always sets `chip_note`, which takes
+        // precedence; sizing never returns `Sever`, so the wildcard
+        // covers any remaining variant with the same seen note.
         let msg = chip_note.unwrap_or_else(|| match (&outcome.cut, count) {
             (SolidCut::Peel { .. }, _) => "a bark strip came off".into(),
             (_, n) if n >= 2 => format!("{n} pieces lie apart"),
@@ -334,16 +337,9 @@ impl ServerWorld {
                 },
                 _,
             ) => "a split runs along the grain".into(),
-            (
-                SolidCut::Plane {
-                    surface: FaceSurface::Flaked,
-                    ..
-                },
-                _,
-            ) => "a flake came off".into(),
             (SolidCut::Plane { .. }, _) => "the kerf deepens".into(),
             (SolidCut::Bore { .. }, _) => "a hole runs into it".into(),
-            (SolidCut::Sever { .. }, _) => "the pieces lie apart".into(),
+            (_, _) => "the pieces lie apart".into(),
         });
         if let Some(by) = by {
             self.note(by, msg);

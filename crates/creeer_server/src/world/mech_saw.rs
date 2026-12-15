@@ -46,7 +46,10 @@ impl ServerWorld {
     /// (N·s), the head hardened steel on the workpiece's pair friction.
     /// Removed mass becomes dust/grit per `dust` — or its bark strip when
     /// the applied cut is a peel, as on the hand path (GS-2: keyed on the
-    /// cut, any caller); a changed cut commits
+    /// cut). The saw cannot reach that arm: sizing returns the Toothed
+    /// kerf before its peel branch, so this lays bark only for a powered
+    /// profile that does reach Peel (code-reviewed, not bench-proven);
+    /// a changed cut commits
     /// (severed pieces counted, as `commit_solid` reports). `None` when
     /// nothing was presented, the material refused the contact, or no pack
     /// law covers head or workpiece — the motion source's impulse/loading

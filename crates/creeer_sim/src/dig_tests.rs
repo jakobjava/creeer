@@ -244,6 +244,35 @@ fn one_wear_law_for_wood_and_ground() {
         3.0 * bare
     );
 
+    // Shipped-ground leg (round-1 minor 3): a steel head on granite at
+    // its shipped specific energy — `dig::wear` must equal both the
+    // former dig formula computed independently here and `head_wear`
+    // at the same explicit multiplier, to 1e-12 relative.
+    let rocks = rocks();
+    let granite = rocks.rock("granite").expect("granite");
+    let (_, e_s, _) = ground(&rocks, "granite");
+    let abrasive_sum: f64 = rocks
+        .hardnesses(granite)
+        .map(|(h, f)| f * abrasion(h, head))
+        .sum();
+    let shipped = wear(energy, head, rocks.hardnesses(granite), e_s);
+    let old_formula = 3e-3 * abrasive_sum * (e_s / REFERENCE) * energy / head;
+    let via_law =
+        crate::solid::work::head_wear(energy, head, 3.0 * abrasive_sum * (e_s / REFERENCE));
+    println!(
+        "granite leg: e_s {e_s:.3e} J/m³, abrasive {abrasive_sum:.4}, \
+         dig {} m³, old formula {old_formula:.3e} m³",
+        shipped
+    );
+    assert!(
+        (shipped - old_formula).abs() <= 1e-12 * old_formula,
+        "shipped ground {shipped} vs old formula {old_formula}"
+    );
+    assert!(
+        (shipped - via_law).abs() <= 1e-12 * via_law,
+        "shipped ground {shipped} vs head_wear {via_law}"
+    );
+
     // Wood path: one square steel blow on a grained spruce block.
     let densities = Densities::from_data(&Data::base()).expect("base pack");
     let law = densities.law("spruce_green").expect("spruce law");

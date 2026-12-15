@@ -563,7 +563,7 @@ stem, hand on a built member, powered saw/cam):
 
 | Applied cut | Matter laid |
 |---|---|
-| `SolidCut::Peel` | bark strip(s) of the hit law's `bark_material` (any caller, powered included) |
+| `SolidCut::Peel` | bark strip(s) of the hit law's `bark_material` (hand callers; a powered profile reaching Peel — the saw cannot, sizing returns its kerf first) |
 | `SolidCut::Plane { surface: Flaked }` | a flake solid of the removed volume where the law's grain holds its margin, else grit bulk |
 | anything else removing matter | bulk chips/sawdust of the workpiece material |
 
@@ -577,34 +577,54 @@ already names seen geometry). Compound piece resolution and the
 (W3-7/GS-2 re-baseline honoured); `strike_built_member` remains the
 pre-emption GS-5 will convert, only its peel test changed key.
 `mech_saw` had no kind reader; its powered path gains the peel arm
-above so a powered peel lays bark like a hand peel.
+above so a powered peel would lay bark like a hand peel. Reachability
+(round-1 minor 4, correcting the first draft's "any caller, powered
+included"): the saw's Toothed profile returns its kerf in sizing
+before the peel branch, so the arm is unreachable for the saw; only a
+powered profile that does reach Peel (e.g. a blunt cam travelling
+tangentially on bark) can take it — code-reviewed, not bench-proven.
 
 **One wear law.** `solid::work::head_wear(energy_j, hardness_pa,
 multiplier)` is the only wear formula: wear = K · multiplier ·
-energy / hardness (m³; Archard 1953), hardness floored at 0.1 GPa
-(the former wood formula's floor). K is stated once,
-`HEAD_WEAR_K = 1e-3` in `solid/work/calibration.rs` — the former
-inline wood coefficient (`energy × 1e-12 / hardness_GPa`), so the
-wood path's wear is unchanged bit for bit. Digging passes its
-abrasive multiplier explicit (`dig::wear`: its former calibrated
-coefficient 3e-3 over K, i.e. a rate of 3.0, × fraction-weighted
-mineral abrasion × excavation specific energy / 100 MPa), so every
-digging number is also unchanged. At multiplier 1.0 the same head and
-energy wear identically on wood and ground
-(`one_wear_law_for_wood_and_ground`, to 1e-12 relative).
+energy / hardness (m³; Archard 1953) — pure Archard on the hardness
+it is given. K is stated once, `HEAD_WEAR_K = 1e-3` in
+`solid/work/calibration.rs` (ratified by the trees lead 2026-12-15,
+round 1) — the former inline wood coefficient
+(`energy × 1e-12 / hardness_GPa`), so both paths' wear is unchanged
+within floating-point reassociation (≤ a few ulp; pinned to 1e-12
+relative in the tests). Digging passes its abrasive multiplier
+explicit (`dig::wear`: its former calibrated coefficient 3e-3 over K,
+i.e. a rate of 3.0, × fraction-weighted mineral abrasion × excavation
+specific energy / 100 MPa) and its *raw* head hardness, so every
+digging number — soft heads included — keeps its former rate. The
+former severing path's 0.1 GPa hardness floor is not in the law: it
+lives at the `apply_contact` call site only
+(`SEVERING_MIN_HARDNESS_PA`), preserving the severing path's former
+soft-head numbers (round-1 blocker correction, below). At multiplier
+1.0 the same head and energy wear identically on wood and ground,
+and at a shipped ground's multiplier the law and the former dig
+formula agree (`one_wear_law_for_wood_and_ground`, incl. its granite
+leg, to 1e-12 relative).
 
 **Measured and rejected.**
 
 | Proposal | Measurement | Verdict |
 |---|---|---|
-| K = digging's 3e-3 for both paths (multiplier = abrasion × excavation/REFERENCE) | Wood wear triples: the pinned built-board severance moved 5 → 6 axe blows (`an_axe_cuts_a_built_board_through_by_geometry`, 0.048 m seen) and the crowned-disc staging broke (`a_spinning_disc_does_not_promote…`) — edge dullness feeds back through `worn_tip` | **Rejected.** That is a calibration change (ADR-0048 pins must not move in GS-2); K kept at the wood path's 1e-3 and digging's 3e-3 folded into its multiplier instead, above. |
+| K = digging's 3e-3 for both paths (multiplier = abrasion × excavation/REFERENCE) | Wood wear triples: the pinned built-board severance moved 5 → 6 axe blows (`an_axe_cuts_a_built_board_through_by_geometry`, 0.048 m seen) and the crowned-disc staging broke (`a_spinning_disc_does_not_promote…`) — edge dullness feeds back through `worn_tip` | **Rejected** (ratified by the trees lead 2026-12-15, round 1). That is a calibration change (ADR-0048 pins must not move in GS-2); K = 1e-3 ratified and digging's 3e-3 folded into its multiplier instead, above. |
+| 0.1 GPa hardness floor inside `head_wear` (first GS-2 draft) | Soft digging heads re-rated silently: 60 MPa maul wear at 0.6×, 24 MPa at 0.24× the former raw-hardness rate (`soft_digging_heads_keep_the_former_raw_hardness_rate` failed on that draft: 4.5e-9 vs 7.5e-9 m³ at 100 J) — the old dig formula had no floor | **Rejected** (round-1 blocker). The floor is the severing path's former rule only: moved to the `apply_contact` call site (`SEVERING_MIN_HARDNESS_PA`); digging passes raw hardness, severing keeps its floor (`soft_severing_head_keeps_the_former_wear_floor`, 35 MPa: 2.41e-9 m³ = former `E·1e-12/max(H/1e9,0.1)`). |
 | Keep `WorkOutcome` but drop only the enum (labelled struct) | — | Rejected: the label was the problem (LAWS 7); sizing returning the cut alone is the smaller honest API. |
 
 **Validation.** New: `a_wedge_groove_releases_its_chip_by_its_fracture_budget`
 (same groove via two edge lengths, energies scaled by engaged
 length: depth 0.0102 m both, chip split 0.080 m, need 16.0 J of the
 108 J fracture budget, removed volumes and final volumes equal to
-1e-9 relative) and `one_wear_law_for_wood_and_ground`. Every existing
+1e-9 relative), `one_wear_law_for_wood_and_ground` (incl. its
+shipped-granite leg: e_s 2.0e8 J/m³, abrasive 0.9094, dig wear
+2.192e-10 m³ at 241 J on steel = former dig formula = `head_wear` at
+the same multiplier, 1e-12 relative),
+`soft_digging_heads_keep_the_former_raw_hardness_rate` (60 MPa:
+7.5e-9 m³ and 24 MPa: 1.875e-8 m³ at 100 J, raw-hardness rates) and
+`soft_severing_head_keeps_the_former_wear_floor`. Every existing
 pin was re-pointed from `kind` to the cut variant/surface it denoted
 with its numbers untouched (ADR-0048 depths: steel 241 J spruce
 0.0153 m, oak 0.011 m; stone/steel ratio 7.13; chip spans; law-2

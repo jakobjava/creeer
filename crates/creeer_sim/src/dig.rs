@@ -41,7 +41,12 @@ const REFERENCE: f64 = 100e6;
 /// coefficient (3e-3: a steel pick's point loses about 0.2 mm³ a blow
 /// on granite, a few cm³ over a working day); GS-2 folds it into the
 /// abrasive multiplier below so the one law (`head_wear`, K stated
-/// once) carries both paths and every digging number is unchanged.
+/// once) carries both paths and every digging number is unchanged
+/// within floating-point reassociation (≤ a few ulp; pinned to 1e-12
+/// relative in `dig_tests`). Digging passes its *raw* head hardness:
+/// the severing path's 0.1 GPa floor is not in the law (round-1
+/// blocker), so soft heads (60 MPa maul, 24 MPa wood) keep their
+/// former raw-hardness rate.
 const ABRASION_RATE: f64 = 3.0;
 /// The soft-abrasive regime: wear a fiftieth below 0.8 of the head's hardness, full above 1.2.
 const SOFT: f64 = 0.02;
@@ -156,3 +161,6 @@ pub fn worn_tip(angle: f64, length: f64, lost: f64) -> f64 {
 #[cfg(test)]
 #[path = "dig_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "dig_tests2.rs"]
+mod tests2;

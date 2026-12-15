@@ -126,7 +126,7 @@ One pipeline, in `creeer_sim` so server and client run literally the same code (
 pub struct Contact { pub profile: ContactProfile, pub edge_dir: DVec3, pub aim_dir: DVec3,
                      pub energy_j: f64, pub impulse_n_s: f64 }
 pub fn apply_contact(solid: &mut SolidBody, law: &MatterLaw, hit: SolidHit, c: &Contact)
-    -> Result<WorkOutcome, &'static str>   // WorkOutcome { cut, removed_m3, kind, wear }
+    -> Result<WorkOutcome, &'static str>   // WorkOutcome { cut, changed, removed_m3, wear_m3, chips }
 ```
 
 `plan_cut` (`solid/work.rs`) becomes the sizing inside `apply_contact`, keeping ADR-0048's calibrated integrals until `MatterLaw`'s Atkins/`G_c` data replaces
