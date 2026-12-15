@@ -131,10 +131,20 @@ impl Elements {
         -0.5 * self.mu * (1.0 - self.e * self.e) / self.p
     }
 
-    /// Mean anomaly (rad) for e ≠ 1: elliptic M = E − e·sin E, hyperbolic M = e·sinh H − H.
+    /// Mean anomaly: elliptic M = E − e·sin E, hyperbolic M = e·sinh H − H, and at the
+    /// parabola e = 1 Barker's function B = tan(ν/2) + ⅓·tan³(ν/2) (audit m2: the old
+    /// dispatch sent e = 1 down the hyperbolic branch, which is 0 for every ν).
+    /// B is the parabolic analogue of M: from r = p(1 + tan²(ν/2))/2 and
+    /// dν/dt = h/r², dB/dt = 2√(μ/p³) is constant, so B advances uniformly in time
+    /// from periapsis exactly as M = n·(t − tₚ) does on a closed orbit.
     pub fn mean_anomaly(&self) -> f64 {
         let (s, c) = det::sin_cos(self.true_anomaly);
-        if self.e < 1.0 {
+        #[allow(clippy::float_cmp)] // e = 1 exactly is the parabolic branch
+        let parabolic = self.e == 1.0;
+        if parabolic {
+            let d = s / (1.0 + c); // tan(ν/2)
+            d + d * d * d / 3.0
+        } else if self.e < 1.0 {
             let big_e = det::atan2((1.0 - self.e * self.e).sqrt() * s, self.e + c);
             (big_e - self.e * det::sin(big_e)).rem_euclid(TAU)
         } else {
@@ -145,9 +155,15 @@ impl Elements {
         }
     }
 
-    /// The same orbit at mean anomaly `mean` (e ≠ 1).
+    /// The same orbit at mean anomaly `mean`: elliptic, hyperbolic, or — at e = 1 —
+    /// the inverse Barker function (audit m2: the old hyperbolic inverse divided by
+    /// 1 + cos π = 0 at ν = π and gave infinite positions on the parabola).
     pub fn with_mean_anomaly(mut self, mean: f64) -> Self {
-        self.true_anomaly = if self.e < 1.0 {
+        #[allow(clippy::float_cmp)] // e = 1 exactly is the parabolic branch
+        let parabolic = self.e == 1.0;
+        self.true_anomaly = if parabolic {
+            barker_true_anomaly(mean).rem_euclid(TAU)
+        } else if self.e < 1.0 {
             let big_e = eccentric_anomaly(mean, self.e);
             let (s, c) = det::sin_cos(big_e);
             det::atan2((1.0 - self.e * self.e).sqrt() * s, c - self.e).rem_euclid(TAU)
@@ -170,6 +186,23 @@ fn node_basis(h_hat: DVec3) -> (DVec3, f64) {
     } else {
         (DVec3::X, 0.0)
     }
+}
+
+/// The true anomaly of Barker's function value `mean`: solve D + D³/3 = mean for
+/// D = tan(ν/2), then ν = 2·atan(D). The cubic D³ + 3D − 3·mean = 0 has discriminant
+/// (3·mean/2)² + 1 > 0, so Cardano gives the one real root in closed form; two
+/// Newton polish steps (derivative 1 + D²) clean up the cancellation in the cube
+/// roots at large |mean|. The result is the principal anomaly in (−π, π); callers
+/// wrap it into [0, 2π) like the elliptic branch.
+fn barker_true_anomaly(mean: f64) -> f64 {
+    let half = 1.5 * mean;
+    let disc = (half * half + 1.0).sqrt();
+    let mut d = det::cbrt(half + disc) + det::cbrt(half - disc);
+    for _ in 0..2 {
+        let f = d + d * d * d / 3.0 - mean;
+        d -= f / (1.0 + d * d);
+    }
+    2.0 * det::atan(d)
 }
 
 /// Periapsis direction and the in-plane direction 90° ahead of it.
