@@ -293,3 +293,49 @@ is not finite and > 0 Pa — row `across`, law `f_c_perp`, law `e_perp`
 each validated (commits `e79ed646` tests, `87873996` fix). Shipped rows
 all state valid values (probe green). Minor 3: bast rows above relabelled
 hypothetical E/30 (they were refused before; no `Side` existed).
+
+---
+
+## Round-3 addendum (2026-12-15): cog restaged settle-first
+
+Accepted diagnosis (round 2): the jam wedges only during `cog_world`'s
+jam-before-settle (`play/cog.rs`, 150 ticks, jam placed at nominal
+geometry first); under stated bearing the blank creeps ~2 mm east
+during that settle and the jam is laid asleep loose. Round 3 restages
+the order (commit `1a851489`): bench fastened and blank seated, settle
+150 ticks with no jam; then `jam_home` (`play/cog_jam.rs`) places the
+jam at nominal geometry and hammerstone lumps dropped on the stub's
+top end drive the diagonal wedge dynamically; short final settle.
+`CogSite` and every assertion unchanged; `cog.rs` 381 lines (prose
+trimmed in its jam comment), `cog_jam.rs` 131 lines.
+
+Per-test numbers (base → round-2 branch → restaged):
+
+| Test | Base | Round 2 | Restaged |
+|---|---|---|---|
+| Contract top width (`bench_contract_tests.rs:110`) | 0.560 m ✓ | 0.280 m ✗ | 0.280 m ✗ (STOP sub-item) |
+| East held (`bench_holding_tests.rs:146`, need ≥200 N) | ≥200 N ✓ | 0 N ✗ | 132 N ✗ |
+| South held (`:162`, need ≥150 N) | ≥150 N ✓ | 65 N ✗ | 104 N ✗ |
+| Tap lift (`:292`, need >0.04 m) | ✓ | 0.000 m ✗ | ✓ |
+
+Rejected wedging variants (measured east held): avatar hammer taps on
+the stub (Ada topples on recoil from the wedged stub; falls asleep
+aiming window <30 ticks), avatar hold-east during drops (Ada down),
+fitted lean/offset placement (49–95 N), deeper placement (2 N),
+higher drops 1.50 m (0 N — stones scatter the jam), blank teleport
+re-seat (severs the bench structure on settle). Best dynamic wedging
+found plateaus at east 132–159 N / south ~104 N: the wedge seats
+partially under drops but rotates out past 2 mm travel, where the
+base settle-together trajectory locked it mechanically. East/south
+bars therefore remain genuinely unmet under correct values with this
+staging; whether their thresholds encode the base settle outcome is
+for the lead (contract band already fenced to the lead engineer).
+
+Contract STOP sub-item diagnostics (round-2 body dump; final-order
+contract print identical dims): bench body intact, 99 elements,
+0 broken, all 20 slab shapes present; slab tops south row
+0.900–0.902 m, north row 0.898–0.900 m (row delta ~2 mm; measured
+top cells range 0.003 m, inside the separate 10 mm planarity assert
+at `bench_contract_tests.rs:108`); width over a 10 mm band = 0.56 m
+(the full top) vs 0.280 m over `top_cells`' 3 mm band. The 3 mm vs
+10 mm question stays with the lead engineer; no band change committed.
