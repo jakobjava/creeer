@@ -9,7 +9,7 @@
 use crate::solid_meshes::{SolidPaint, grain_to_up};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_render::{MeshData, MeshVertex};
-use creeer_sim::solid::{FaceSurface, Mark, SolidBody};
+use creeer_sim::solid::{Mark, SolidBody};
 
 /// How far a drawn mark floats off its face (m): 0.3 mm, past depth
 /// precision at bench distances, under a fingernail's notice.
@@ -125,7 +125,7 @@ fn nearest_face_normal(cells: &[creeer_sim::solid::ConvexCell], p: DVec3) -> DVe
 mod tests {
     use super::*;
     use crate::solid_meshes::{HeightMode, plain_paints};
-    use creeer_sim::solid::{MARK_CHALK, MARK_LINE, MARK_PRICK};
+    use creeer_sim::solid::{FaceSurface, MARK_CHALK, MARK_LINE, MARK_PRICK};
 
     fn paint() -> SolidPaint {
         let (bark_material, inner) = plain_paints(None, true);

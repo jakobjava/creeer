@@ -284,7 +284,7 @@ fn the_made_marker_tools_carry_their_mark_datum_and_a_pick_does_not() {
                     tool.tip
                 );
                 assert!(
-                    tip >= 0.0001 && tip <= 0.0005,
+                    (0.0001..=0.0005).contains(&tip),
                     "{name}: a fine point ({tip} m)"
                 );
             }
