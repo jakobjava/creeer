@@ -101,7 +101,10 @@ fn saw_pitch_changes_the_kerf_it_can_plan() {
     // coarse 32 mm rim pitch (a 24-tooth Ø254 mm rip blade) -- fed the
     // same contact energy take different kerf depths: the coarse teeth
     // carry bigger chips per tooth, so a joule plans more removed volume
-    // (research L2's pitch factor in the one sizing). The head material
+    // (research L2's named expectation -- `a_coarser_pitch_removes_more_
+    // per_stroke_at_the_same_energy`: removed volume scales with
+    // (pitch/ref)^0.5, i.e. u_saw by its inverse; see the ADR-0071 GS-13
+    // pitch-direction decision). The head material
     // is spec data too: a copper head's pack law resolves and cuts wood,
     // an id no pack carries cuts nothing -- no head constant in server code.
     fn run(pitch: f64, head_material: &str) -> f64 {
@@ -124,6 +127,7 @@ fn saw_pitch_changes_the_kerf_it_can_plan() {
     }
     let fine = run(0.002, "steel_hardened");
     let coarse = run(0.032, "steel_hardened");
+    println!("pitch rows: fine 2mm dust {fine:.4} kg, coarse 32mm dust {coarse:.4} kg");
     assert!(
         coarse > fine * 1.25,
         "coarse pitch plans the deeper kerf at the same energy: \

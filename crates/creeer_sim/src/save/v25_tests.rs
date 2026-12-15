@@ -165,10 +165,10 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
     // Past the mech version (25), heat-state (26), bulk-phase (27), rotor
     // geometry (28), crank-pin/slider (29), hooked-node/cam-peak (30),
     // crown compounds (31), face marks (32), bond fields (33), alloy in
-    // SOLI (34): writes 35 (GS-3 PEOP blade-byte drop).
+    // SOLI (34), PEOP blade-byte drop (35): writes 36 (GS-13 MECH heads).
     assert_eq!(
         super::VERSION,
-        35,
+        36,
         "this game writes past the mech versions"
     );
 }

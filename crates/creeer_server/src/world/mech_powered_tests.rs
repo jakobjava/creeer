@@ -251,7 +251,7 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     // GS-13: the refusal this test used to pin is gone end to end -- the
     // sim engagement probe no longer turns crowned timber away and the
     // server presents the fed stem to the one handler like any member.
-    // The direct-hit twin (exact 1e-9 ledger) is
+    // The direct-hit twin (same measured commit-drift band) is
     // `the_powered_saw_cuts_a_crowned_stem_by_contact_energy`.
     let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
@@ -358,8 +358,8 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     }
     let after = solids_mass(&w) + laid_after;
     // Tolerance 2e-3 rel, as on the fed-rod bench: the shared commit
-    // rebuild re-derives fragment cells at the first splits (~0.1% once);
-    // the exact 1e-9 ledger is the direct-hit twin's pin.
+    // rebuild re-derives fragment cells at the first splits (~0.1% once,
+    // measured +0.526 kg on 615.7 kg in the direct-hit twin).
     assert!(
         (after - before).abs() < 2e-3 * before,
         "crown mass conserved: {before:.4} kg = solids + laid {after:.4} kg"

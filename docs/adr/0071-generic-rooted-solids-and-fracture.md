@@ -1469,6 +1469,23 @@ ADR-0048-pinned bow saw, at factor 1, so hand pins stand). The sim's saw load
 (`14·R` resisting torque) and disc inertia density are untouched (pre-existing rows in
 future-improvements).
 
+**Pitch direction decision (fix round 1, review item 4).** Research L2 writes the factor
+as `f(pitch) = (pitch/pitch_ref)^β` multiplying `u(θ)`, which read literally makes a
+coarser pitch *raise* specific energy and remove less — contradicting L2's own named
+fail-first test (`a_coarser_pitch_removes_more_per_stroke_at_the_same_energy`). The
+implementation keeps the test's direction: removed volume per joule ∝ `(pitch/ref)^0.5`
+(coarser teeth, thicker chips per tooth, lower specific energy; finer teeth rub and
+choke sooner), i.e. `u_saw` scaled by the inverse √(ref/pitch). Numbers (`u` = law's
+`u_saw`): 2 mm → 2.00·u (removal ×0.50, reach ×0.71), 4 mm → 1.41·u (×0.71, ×0.84),
+6 mm → 1.15·u, 8 mm → 1.00·u (reference), 16 mm → 0.71·u (removal ×1.41, reach ×1.19),
+32 mm → 0.50·u (×2.0). The 4→8 mm removal factor is 1.41 = (2)^0.5, the top of L2's
+fitted band, and a finer pitch never beats the rip endpoint (it raises `u`). Measured
+hand-saw effect at catalogue pitches: bow saw 8 mm ×1.00 (ADR-0048 pin unchanged),
+frame saw 6 mm removal ×0.87, pit saw 7 mm ×0.94, crosscut 4 mm removal ×0.71 (reach
+×0.84 per stroke); all hand-saw suites stayed green in the gate. The research formula
+line is the wrong side if read as a `u` multiplier; L2's test name is the binding
+statement and the code follows it.
+
 **Crown disposition.** `apply_saw_hits` no longer refuses branched stems, and
 `is_sawable_timber`'s branch check is deleted with it (the engagement probe then presents
 crowned grain matter like any other). `has_kept_branches` itself is **deleted**: its last
@@ -1492,8 +1509,14 @@ task in flight also takes 36 — the merge seam renumbers) and protocol **61** (
 Pre-36 heads read as catalogue hardened steel at the reference pitch — the steel and
 pitch-blind behaviour those blades actually had, named in the one migration place
 (`save/mech.rs`, LAWS 12). `MechSpec` carries the same fields on the wire, hence the
-protocol bump. No decoded fixture reference moves: no pinned fixture carries a saw/cam
-kind, so every fixture re-saves byte-identically at v36 (verified by the decoded suite).
+protocol bump. Decoded fixture references renewed with the save module's own
+`write_decoded_references` tool (fix round 1): the 20 fixture tests failed pre-renewal
+(`reads otherwise than its reference`) and pass after. Byte verification against the
+parent tree: 16 references differ only in the stamp byte (offset 8, 35→36, sizes
+unchanged); `v16/v17/v18_g3_world` grow by exactly 38 bytes and `v30_g3_world` by 15 —
+one cam head string (15 B) plus one saw pitch+head (23 B) in those scenes, the format's
+own additions; input `.bin` fixtures untouched. At the merge seam (save renumbered to
+next-free above g3's v36) re-run the same tool and re-verify the same way.
 
 **Prior work.** ADR-0049/0062 (powered contacts through the one sizing; the spherical
 hammer assumption recorded there), ADR-0045 (mech primitives as spec data), audit row 21
@@ -1511,3 +1534,12 @@ through full sim engagement — the probe gate's proof), `saw_pitch_changes_the_
 nothing), and the ADR-0049 cam suites unchanged. The two pre-GS-13 crown-refusal tests are
 replaced by the first two (their staging — felling, crown location, crank reach — kept;
 their refusal assertions were the behaviour this task deletes).
+
+**Limits (GS-13).** (i) Disc inertia still sizes the blade from a steel density and the
+sim's saw load is still the constant `14·R` resisting torque — neither reads the spec's
+`head_material` yet (audit row 20's remaining half; feed/stall following workpiece
+resistance is the pre-existing future-improvements row). (ii) Full-step presentation
+stays timber-gated in the sim engagement probe (`is_timber`): the handler works any
+resolved solid, but a blade is only *presented* with grain matter in ordinary play;
+the palette mounts stock hardened-steel 8 mm heads as mount-time data defaults
+(changeable by spec). Futures row added for the presentation gate.
