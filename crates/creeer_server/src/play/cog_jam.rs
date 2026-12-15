@@ -87,3 +87,46 @@ pub fn jam_holdfast(w: &mut ServerWorld, site: &CogSite) -> EntityId {
     hf_body.solver.reset_history(&hf_body.structure);
     hf
 }
+
+/// A holdfast jammed home on an already-settled bench: placed at nominal
+/// geometry, then driven down its shank by hammerstone lumps dropped on
+/// the stub's top end (east of the slot, where the shank's stub ends),
+/// so the wedge is driven dynamically after the bench and blank have
+/// settled — the order a player's hands work in (tap it home).
+/// Placement and settling alone leave the shank loose in its slot
+/// (measured: east slips at ~50 N). Shared with `fix-audit-fasteners-side`
+/// (ANSWERS 09:26); the sustained-load variant is in `cog.rs`'s caller.
+pub fn jam_home(w: &mut ServerWorld, site: &CogSite) -> EntityId {
+    let basalt = creeer_sim::items::kit::Densities::from_data(&w.data)
+        .expect("densities")
+        .of("basalt")
+        .expect("basalt in the packs");
+    let mut hf = jam_holdfast(w, site);
+    // Drops on the stub's top end (x from the bend geometry in
+    // `jam_holdfast`: bend x + shank length's east run): each lump
+    // falls onto the stub and drives the diagonal wedge deeper. One
+    // laid asleep loose between drops is re-jammed fresh (the tap
+    // test's pattern). The lumps are left lying by the slot, as a
+    // dropped hammerstone would be.
+    for _ in 0..6 {
+        if w.index(hf).is_none() {
+            hf = jam_holdfast(w, site);
+        }
+        let stone = creeer_sim::items::Piece::solid(
+            "basalt",
+            basalt,
+            creeer_sim::items::Form::Lump {
+                size: DVec3::new(0.10, 0.08, 0.06),
+            },
+        );
+        w.add_item(
+            creeer_sim::items::Item::Piece(stone, Vec::new()),
+            site.at(0.178, 1.22, CogSite::SLAB_Z),
+            false,
+        );
+        for _ in 0..90 {
+            w.step();
+        }
+    }
+    hf
+}

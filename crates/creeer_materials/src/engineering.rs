@@ -78,9 +78,6 @@ pub struct Material {
     pub ultimate_strength: Curve,
     /// Compressive strength where it differs from the tensile (Pa).
     pub compressive_strength: Option<f64>,
-    /// Wood's compressive strength across the grain (Pa): what an edge driven into it crushes
-    /// (G1.7, chopping).
-    pub across: Option<f64>,
     /// A green wood's density seasoned to 12 % moisture (kg/m³), as EN 1995-1-1's rules take
     /// it (`density` holds its water too).
     pub seasoned: Option<f64>,
@@ -160,8 +157,6 @@ pub(crate) struct MaterialDef {
     #[serde(default)]
     compressive_strength: Option<String>,
     #[serde(default)]
-    across: Option<String>,
-    #[serde(default)]
     seasoned: Option<String>,
     elongation: f64,
     hardening_start: f64,
@@ -239,9 +234,6 @@ impl MaterialDef {
             ultimate_strength,
             compressive_strength: self
                 .compressive_strength
-                .map(|s| quantity(&s, Dimension::PRESSURE))
-                .transpose()?,
-            across: (self.across)
                 .map(|s| quantity(&s, Dimension::PRESSURE))
                 .transpose()?,
             seasoned: (self.seasoned)
