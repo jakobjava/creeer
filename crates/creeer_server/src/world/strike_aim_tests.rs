@@ -323,7 +323,11 @@ fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback
         let ai = w.index(axe).unwrap();
         let q = w.world.bodies[ai].structure.orientation[0];
         let haft = q * DVec3::X;
-        let want = if drive_w.dot(haft) < 0.0 { -drive_w } else { drive_w };
+        let want = if drive_w.dot(haft) < 0.0 {
+            -drive_w
+        } else {
+            drive_w
+        };
         w.world.bodies[ai].structure.orientation[0] =
             (creeer_math::glam::DQuat::from_rotation_arc(haft, want) * q).normalize();
         let mut locked = w.lock_head(ada).expect("the axe head");
@@ -331,7 +335,9 @@ fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback
             locked.edge_axis_piece = DVec3::ZERO;
         }
         let swing = super::tools_items_tests::held_swing(&w, ada);
-        let wood = w.forest().expect("trees").species[usize::from(t.species)].wood.clone();
+        let wood = w.forest().expect("trees").species[usize::from(t.species)]
+            .wood
+            .clone();
         let virgin = super::spawn::standing_stem_solid(&tree, &wood, 0.7, None).volume();
         w.contact_standing_tree(ada, t.id, at, look, (&swing, &locked))
             .expect("the blow lands");
@@ -345,7 +351,9 @@ fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback
     };
     let (parallel_vol, parallel_split) = run(false);
     let (fallback_vol, fallback_split) = run(true);
-    println!("haft-parallel removed {parallel_vol:.6e} m3 (split {parallel_split}); fallback {fallback_vol:.6e} m3 (split {fallback_split})");
+    println!(
+        "haft-parallel removed {parallel_vol:.6e} m3 (split {parallel_split}); fallback {fallback_vol:.6e} m3 (split {fallback_split})"
+    );
     assert!(fallback_vol > 0.0, "the fallback blow bit nothing");
     assert_eq!(
         parallel_vol, fallback_vol,
