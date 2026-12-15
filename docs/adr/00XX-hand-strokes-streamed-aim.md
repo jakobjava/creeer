@@ -251,7 +251,9 @@ Scene: blank **carved by player drags** (18 short saw drags at
 spread angles, LAWS 12 staging — long passes trench through and
 sever, measured) to **154 cells**, bow saw dragging at 8 mm/tick,
 isolated run (`--test-threads=1`). Every tick printed. Worst tick
-**21.9 ms** (10–22 ms across runs; stream **36 bytes/tick**).
+**18.8 ms** worst in the final configuration (21.9 ms before the
+boundary-vertex hull filter; 10–22 ms across runs; stream
+**36 bytes/tick**).
 Profile of a drag tick on this blank (phase-timed in-session):
 
 - physics step: 2–4 ms (154-cell clamped blank in the contact group;
@@ -316,7 +318,8 @@ tests. Stream size measured in the perf test (36 bytes/tick).
 | Greedy hull-merge rescan / vertex-priced bloat | Replaced (perf): bbox pricing is bit-identical and a lazy heap prices each pair once. Same hulls out; commit body-build 40–60 ms → ~17 ms at 170 cells, the rest parry `Hull::new`. |
 | Bearing-down ≤0.1 mm scratch groove | Deferred: sizing plans 0.075 mm for a 0.1 mm tick but the clip culls sub-`MIN_CELL_VOL` removals (`changed = false`, pinned in `work_tests8`). Needs a sub-cell dent form in the clip, not a drag tweak. |
 | Wedge edge from grain/`blade_turned` (round-0 drag) | Rejected (round 1, item 3): the groove channel ignored hand travel. Edge now derives from travel in the workpiece frame for both profiles; sizing's grain response (cleave along an along-grain push) emerges from that edge. |
-| Median/skipped-tick perf assert (round-0 test) | Rejected (round 1, item 2): brief/LAWS 11 gate is worst tick incl. first. Restored as a worst-tick assert on a drag-carved ≥150-cell blank; it currently **fails** (21.9 ms worst, isolated) — escalated with profile above, not weakened. |
+| Median/skipped-tick perf assert (round-0 test) | Rejected (round 1, item 2): brief/LAWS 11 gate is worst tick incl. first. Restored as a worst-tick assert on a drag-carved ≥150-cell blank; it currently **fails** (18.8 ms worst after boundary-filter + memo, isolated) — escalated with profile above, not weakened. |
+| Vertex dedupe before `Hull::new` (exact/quantised, round-1 experiment) | Measured slower (sorted input degrades the incremental hull) and reverted; the exact boundary-face vertex filter kept instead (identical hull geometry, 21.9 → 18.8 ms). |
 | Vertex dedupe before `Hull::new` (exact and 1 µm quantised) | Measured slower (sorted input degrades the incremental hull; 17–31 ms vs 10–13 ms) and reverted. Cache-only memo kept. |
 | HashMap group order in hull merging | Replaced with `BTreeMap` (round 1, item 8): merge order explicit and deterministic by construction, not heap accident. |
 
