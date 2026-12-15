@@ -140,14 +140,11 @@ impl Running {
                     .then(|| planet.aimed_now(&self.camera))
                     .flatten()
                     .filter(|t| t.aimed.body.is_some())
-                    .map(|t| creeer_net::message::Target {
-                        body: t.aimed.body,
-                        at: t.aimed.point,
-                        seen: t.aimed.seen,
-                    });
+                    .map(|t| drag_stream::net_target(&t));
                 let c = &planet.session.connection;
-                let streamable =
-                    aimed.as_ref().is_some_and(|t| drag_stream::streamable(c, t.body));
+                let streamable = aimed
+                    .as_ref()
+                    .is_some_and(|t| drag_stream::streamable(c, t.body));
                 let due = streamable && aimed.as_ref().is_some_and(|t| self.drag_pacer.due(t));
                 let ready = c.ready_to_swing();
                 let action = drag_stream::held_use_action(streamable, true, due, ready);

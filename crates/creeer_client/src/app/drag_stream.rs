@@ -15,6 +15,15 @@ pub(crate) fn should_stream_drag(head_engages: bool, on_solid: bool) -> bool {
     head_engages && on_solid
 }
 
+/// The wire target of a client aim (body, point, seen tick).
+pub(crate) fn net_target(t: &crate::planet_aim::Target) -> Target {
+    Target {
+        body: t.aimed.body,
+        at: t.aimed.point,
+        seen: t.aimed.seen,
+    }
+}
+
 /// Whether the item in hand engages a drag stroke, from the facts
 /// the connection carries: the avatar's carried load's replicated
 /// engagement fact (absent look = not engaging).
