@@ -91,9 +91,9 @@ pub const SCENES: [Scene; 11] = [
     },
     Scene {
         name: "toolmaking",
-        what: "4 players knapping a chert core, stripping bark, binding a flake on and digging with it",
+        what: "4 players knapping a chert core, peeling bark, binding a flake on and digging with it",
         players: &["ada", "ben", "cai", "dee"],
-        ticks: (2100, 1100),
+        ticks: (3200, 1100),
         build: super::toolmaking::toolmaking_world,
         script: super::toolmaking::toolmaking,
         turned: false,

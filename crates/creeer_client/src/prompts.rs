@@ -148,9 +148,6 @@ pub fn prompts(seen: &Seen) -> Prompts {
         } else if seen.hands_pocketable {
             add(Action::Pocket, "Put in a pocket");
         }
-        if word == "stick" && !seen.hands_part {
-            add(Action::Strip, "Strip bark");
-        }
         add(Action::Throw, "Throw");
         if seen.holding && !seen.braced {
             add(Action::Fine, "Finer & lock angle (hold)");
@@ -176,7 +173,9 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     // A click: strike with what is in hand, or dig. What the strike does is the wood's
     // answer, seen as it happens; no prompt names it beforehand (law 8, ADR-0053).
     match a.what {
-        What::Thing | What::Tree if armed && !a.in_hands && !seen.swinging => {
+        // Also on what the hands hold, aimed at while braced: a graze along
+        // it peels its bark (GS-14); the strike is the only peel there is.
+        What::Thing | What::Tree if armed && !seen.swinging => {
             add(Action::Use, "Strike");
         }
         What::Ground if armed && !seen.swinging => add(Action::Use, "Dig"),
@@ -204,8 +203,10 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
             if empty { "Look inside" } else { "Put inside" },
         );
     }
-    if a.stone && seen.hands.as_deref() == Some("stick") {
-        add(Action::Bind, "Bind on as a head");
+    if a.stone && seen.hands.is_some() {
+        // A head aimed at with a haft in the hands: fastening it there with
+        // a lashing winds it on (GS-14); the fastener chosen decides.
+        add(Action::Fasten, &fasten);
     }
     // Fastening where parts touch (a part or built frame against another, or to a tree's trunk).
     let fastens = a.part || a.built || (a.what == What::Tree && seen.holding);

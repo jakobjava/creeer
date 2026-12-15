@@ -1130,3 +1130,113 @@ the axis does no bending here, as in `wind_on_crown`. Both deferrals
 are rows in `docs/future-improvements.md`. `Tree::load_at` is untouched
 and still live paths (dies in GS-11); nothing server-side calls the new
 functions yet — GS-6/GS-10 are their first callers.
+
+## Addendum: peel and bind as contacts (2026-12-15, GS-14; audit row 12)
+
+D2(g) landed as designed. **Prior work, adapted not invented:** the graze
+peel is the existing tangential-work sizing (`solid/work/sizing.rs` step
+4: a graze `|aim·normal| < 0.42` on a `Bark` face lifts `law.bark_thickness`
+scaled by tangential work over `law.bark_separation`, ADR-0048's integrals
+— the drawknife/spud stroke of the hand-work packs, `data/` research
+g3-hand-lumber §1.1); the laid strip is the hit law row's `bark_material`
+(already load-validated against a Wood row), laid by the GS-2 bark laying
+with mass whole. The binding is ADR-0030/G2.3's split-haft assembly
+(`bind_split`: wraps of strip strength × friction, plus across-grain
+bearing of a wedged head — the Ötzi axe's forked haft) entered through
+ADR-0033's timed joining queue at the catalogue lashing's own seconds
+(`bast_lashing`, `data/fasteners.ron`: 8.0 s). Nothing new was modelled:
+the queue, the assembly and the peel all pre-existed; only the outcome
+commands and form gates around them died.
+
+**Player-action list change (flagged for lead acceptance, GS-3 precedent).**
+LAWS law 6's list shrinks: the client's `Strip` (X) and `Bind` (B) actions
+are deleted with their rows and prompts. Peeling is now `Use` (Strike)
+aimed along the held piece — braced, crosshair on the branch in hand,
+click: the blow's shoulder-plane way grazes its bark. Binding is `Fasten`
+(J) with a lashing aimed at the head while the haft is in the hands. The
+effects are the same; the keys that named outcomes are gone. Countersign
+requested at review, as GS-3's TurnBlade deletion was.
+
+**Contact shapes.** Peel: `Command::Strike{target = held entity, point on
+its tapped side}`; no new command, no look field — the blow's way is the
+shoulder-plane way every strike carries, and a point square to that way on
+the piece's surface grazes (the test computes that point from the held
+pose; a player finds it by aiming at the branch's side). Removed bark
+cells are laid as the species' bast beside the branch (the GS-2 laying);
+the player picks strips into a pocket to wind with — nothing is pocketed
+by magic, as the old Strip did. Bind: `Command::Fasten{target = head,
+fastener = a lashing}` (or unnamed, where no fastening contact stands)
+while a haft is in the hands enters `Work::Bind` in the one timed queue:
+`UnderWay.at` is the contact point on the head, `BindContact` (keyed by
+the same player, entered and removed with the queue entry) carries the
+haft, the head (body or lying loose id), the contact direction (the haft's
+long axis under its pose) and the bast mass reserved from the pockets.
+Seam, honestly: the brief said `UnderWay` parameterised by the contact;
+its point already rides there, and direction/bast ride alongside because
+`world/unbuilding.rs` (GS-5's file this row must not touch) constructs
+`UnderWay` literals — adding fields there is GS-5's seam to sequence, not
+this row's. At due time the winding consumes whole pocket bast pieces of
+the reserved material until the reserved mass is met, merges them at
+their own section into one strip of exactly their mass, and calls
+`bind_split`; refusals at begin and due name geometry and law only
+(metres of winding against the joint's wrap, kilograms of bast gone).
+
+**Gates re-derived, no form kinds.** `making::strip` (the Rod-form peel
+with its 6 mm floor and species transmutation to spruce bast) is deleted:
+peel depth is the hit law's bark thickness, strip material the hit law's
+`bark_material`, and a peeled patch has no bark cells left — the
+repeated-strip farming guard of the bug-hunt audit is geometry, pinned
+by a second graze at the same patch removing 0 kg. `SHORTEST_HAFT`
+(0.25 m) and `is_strip` (a block 10× wider than thin) are deleted:
+`bind_split` reads haft length/diameter, head extents and strip
+length/section from the pieces' actual extents (`wrap_around`), whatever
+their forms — a rod haft's middle extent is its diameter, bit-identical
+for rods, so every existing hold number is unchanged. A bast piece is
+recognised by law (some row names it `bark_material`), never by name or
+shape. The one discrimination left is contact geometry, stated as such:
+where parts *touch* at the aimed point the generic queue fastens them to
+structures (a timber head touching its neighbour is a structure joint,
+not a tool binding); a binding contact stands where no fastening contact
+does — the aimed head touches nothing to fasten to. Held solids read as
+pieces by mass and shape (`entity_piece`), so a branch promoted by its
+own peel strike stays holdable, swingable and bindable as a haft.
+
+**Protocol 60, save unchanged (35).** Tags 20/21/23 decode-error as
+unknown (pinned beside GS-3's tag-31 test pattern). The queue is
+transient as it was (nothing saved; in-progress work is lost on load, as
+fastenings already were). No save version bump: no serialised shape
+changed — verified by the full gate below with fixtures untouched.
+
+**Measured.** Peel of a held spruce branch (r 20 mm, 0.7 m, 800 kg/m³) by
+the graze strike: 1.089×10⁻⁴ m³ removed, 0.0871 kg of `spruce_bast` laid,
+ledger drift 0.0 to 4 species swept (spruce/pine/birch/oak each laying
+its own bast, kept + laid = branch mass to <1×10⁻⁹ kg). Sim graze: depth
+= the law's 8 mm at full tangential work; second graze at the patch
+removes nothing. Bind: begun at a Fasten contact it is *not* instant —
+still a haft at +30 ticks, made at the lashing's 8.0 s (480 ticks); hold
+>1 kN on the test geometry and held its own blow into granite; refusals
+measured in metres ("winds 0.17 m … two turns (0.29 m) would hold").
+The *toolmaking* play scene (knap → peel by strike → pick bast → bind by
+fastening → dig) makes 4 tools with 48 blows; its worst-tick work gate
+passes unmodified at the scene's existing 151-iteration pin, and the
+full server suite passes (347 tests, 42 ignored as on the base).
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Keep a Strip key re-pointed to send Strike at the held piece | The brief's goal is losing the outcome keys; `Use` aimed at the held piece already strikes it (braced), so a second key would name the outcome again | **Rejected** — Strike/Fasten are the only contacts, as D2(g) says |
+| Bind only where haft physically touches head in the world | The held haft is steered by mouse in play; requiring world touch makes the step unstageable in the scene and tests without held-part steering, and the old Bind never required it. Overlap is priced where it decides the hold: head across haft end, wraps from extents | **Rejected for this row** — recorded as a limit below |
+| Add contact fields to `UnderWay` | `unbuilding.rs` (GS-5-owned, off-limits here) constructs it literally; `BindContact` keyed by player carries direction/bast beside `UnderWay.at` | **Deferred to the GS-5 seam**, stated above |
+| Pocket the peeled bast automatically (old Strip behaviour) | The graze laying is GS-2's, in GS-5-adjacent `contact_work` laying; auto-pocketing would magic mass past the player's hands. The player picks strips up, as with any laid thing | **Rejected** — pick up is the pocket path |
+
+**Limits (GS-14).** (1) A timber head *touching* its haft fastens as a
+structure joint, not a tool binding (the touching discrimination above);
+binding a wooden mallet head onto a haft by contact is future work.
+(2) The contact direction is the haft form's long axis under the held
+pose — exact for rods, best-effort for lump pieces derived from promoted
+solids (no datum states a lump haft's axis). (3) A held branch promoted
+to a solid by peeling reads in the inventory as its `piece_of` lump
+(word from shape), mass and grip exact, word imperfect. (4) Bind-queued
+bodies are shielded from laying-at-rest (`bind_involves` in
+`lay_resting`); the generic queue's small parts have no such shield and
+may lay mid-fastening — pre-existing, not this row's to fix. Each also
+lands in `docs/future-improvements.md`.

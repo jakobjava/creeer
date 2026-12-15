@@ -305,27 +305,27 @@ fn unfastened_at_the_trunk_the_pole_lets_go() {
     assert!(tree_joint(&w, id).is_none(), "{:?}", w.take_notes());
 }
 
-/// As a player would in survival: strip bark into a pocket, put the branch down, aim at the
-/// trunk where the pole leans on it, and lash. Nails are refused; the lashing takes the strip.
+/// As a player would in survival: bast in a pocket (peeled bark picked up,
+/// GS-14), aim at the trunk where the pole leans on it, and lash. Nails are
+/// refused; the lashing takes the strip.
 #[test]
 fn in_survival_a_player_lashes_a_pole_to_a_tree_aiming_at_the_trunk() {
     let (mut w, ada, _, id, top) = leant(false);
     // Where the crosshair meets the trunk beside the pole's top.
     let (_, at) = w.touching_tree(id, top).expect("it touches the tree");
-    let branch = Item::Piece(
+    // A bast strip in a pocket, as peeled bark picked up gives (the peel
+    // itself is pinned in making_tests2).
+    let strip = Item::Piece(
         Piece::solid(
-            "spruce_c24",
-            420.0,
-            Form::Rod {
-                radius: 0.02,
-                length: 0.7,
+            "spruce_bast",
+            600.0,
+            Form::Block {
+                size: DVec3::new(0.9, 0.03, 0.0015),
             },
         ),
         Vec::new(),
     );
-    w.put_in_hands(ada, branch).expect("in hand");
-    w.apply(&Command::Strip, Some(ada)).expect("stripped");
-    w.apply(&Command::Drop, Some(ada)).expect("put down");
+    w.change_pockets(ada, |p| p[0].put(strip).unwrap());
     wait(&mut w, ada, 30);
     let target = aim(&w, None, at);
     let nails = Command::Fasten {
