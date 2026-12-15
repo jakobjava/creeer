@@ -78,7 +78,7 @@ impl StressView {
         if !available {
             return;
         }
-        let poses = c.poses();
+        let poses = c.poses_shared();
         for (id, kind) in c.kinds.iter().filter(|_| self.on) {
             let (Kind::Structure(frame), Some(pose)) = (kind, poses.get(id)) else {
                 continue;

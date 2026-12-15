@@ -48,6 +48,10 @@ pub struct SolidView {
     /// piece keys by its entity id; its branch pieces by their solid ids.
     pub(crate) entities: BTreeMap<(EntityId, u32), CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
+    /// The spec bytes each standing entry was built from (one clone per
+    /// rebuild, never per frame): staleness is byte equality against these,
+    /// so an unchanged solid costs a memcmp, not an FNV fold (m14(c)).
+    standing_specs: BTreeMap<u64, Vec<u8>>,
 }
 
 impl SolidView {
@@ -80,10 +84,17 @@ impl SolidView {
                 continue;
             };
             live.push(tree_id);
-            let h = fnv64(&cut.solid);
             let species = &forest.species[usize::from(standing.species)];
-            let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
+            // Staleness by byte equality against the spec cached at rebuild
+            // (a memcmp, m14(c)): no FNV fold over the whole spec per frame,
+            // so frame work is independent of cut history. A same-length
+            // change differs here exactly as a longer one does.
+            let stale = self
+                .standing_specs
+                .get(&tree_id)
+                .is_none_or(|s| s.as_slice() != cut.solid.as_slice());
             if stale && let Some(solid) = decode_solid(&cut.solid) {
+                let h = fnv64(&cut.solid);
                 let mut paint = standing_paint(species, &standing, &solid);
                 // A down stump's top is its sever face (cut wood, drawn); only a
                 // standing stem's top continues into the trunk above (hidden cap).
@@ -92,6 +103,7 @@ impl SolidView {
                 }
                 let old = self.standing.get(&tree_id);
                 let cached = build_cached(solid, paint, h, arena, old);
+                self.standing_specs.insert(tree_id, cut.solid.clone());
                 self.standing.insert(tree_id, cached);
             }
             let Some(cached) = self.standing.get(&tree_id) else {
@@ -109,6 +121,7 @@ impl SolidView {
             .copied()
             .collect();
         for id in dead {
+            self.standing_specs.remove(&id);
             if let Some(cached) = self.standing.remove(&id) {
                 free_cached(arena, &cached);
             }
@@ -344,11 +357,32 @@ fn species_for_material(material: &str) -> Option<&'static Species> {
 }
 
 pub(crate) fn fnv64(bytes: &[u8]) -> u64 {
+    #[cfg(test)]
+    FNV64_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
+/// Spec hashes taken (tests and benches): lets a frame's hash count be
+/// asserted (audit-client m14(c): an unchanged spec hashes never).
+#[cfg(test)]
+static FNV64_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(test)]
+pub(crate) fn fnv64_calls() -> u64 {
+    FNV64_CALLS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_fnv64_calls() {
+    FNV64_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[cfg(test)]
 #[path = "solid_view_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "solid_view_hash_tests.rs"]
+mod hash_tests;
