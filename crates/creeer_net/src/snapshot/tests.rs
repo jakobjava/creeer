@@ -150,6 +150,42 @@ fn a_budget_shares_the_bytes_and_every_body_gets_its_turn() {
 }
 
 #[test]
+fn removals_are_spread_to_fit_the_budget() {
+    let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
+    let budget = 256;
+    // An acknowledged baseline of 2000 entities.
+    let bodies: Vec<BodyState> = (0..2000).map(|i| state(f64::from(i), 0.0, false)).collect();
+    let v: Vec<(EntityId, BodyState, f64)> = bodies
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (EntityId(i as u32 + 1), *s, 1.0))
+        .collect();
+    let first = sender.write(2, 0, &v, (usize::MAX, &[]));
+    receiver.read(&first).expect("a baseline");
+    sender.ack(2);
+    // The whole view leaves at once: every round must stay within budget, and
+    // the receiver must reach empty within 60 rounds.
+    let mut emptied = None;
+    for round in 1..=60u32 {
+        let tick = 2 + 2 * round;
+        let bytes = sender.write(tick, 0, &[], (budget, &[]));
+        assert!(
+            bytes.len() <= budget,
+            "round {round}: {} bytes over a {budget} byte budget",
+            bytes.len()
+        );
+        let got = receiver.read(&bytes).expect("a snapshot").clone();
+        sender.ack(tick);
+        if got.states.is_empty() {
+            emptied = Some(round);
+            break;
+        }
+    }
+    let emptied = emptied.expect("the receiver never reached empty");
+    assert!(emptied <= 60, "took {emptied} rounds");
+}
+
+#[test]
 fn the_budget_lists_what_it_left_out_near_the_client() {
     let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
     let budget = 1024;
