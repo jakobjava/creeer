@@ -63,7 +63,10 @@ pub(super) fn reads_as_before(name: &str) -> Save {
 #[ignore = "slow: writes the fixtures' references (on a change of the format); tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_decoded_references() {
     for (name, bytes) in FIXTURES {
-        let save = Save::from_bytes(bytes).expect("it reads");
-        std::fs::write(reference(name), save.to_bytes()).unwrap();
+        // v7's F7 machines are refused at decode (amounts 3 vs kept 10), so
+        // it has no today's-format reference to renew; skip refused fixtures.
+        if let Ok(save) = Save::from_bytes(bytes) {
+            std::fs::write(reference(name), save.to_bytes()).unwrap();
+        }
     }
 }
