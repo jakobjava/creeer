@@ -729,3 +729,114 @@ half) and `dig`'s rate factor 3.0 remains its calibrated ground
 abrasion fold — both recorded in `docs/future-improvements.md`.
 Powered contacts still lay grit/sawdust bulk where a hand blow on
 rock lays a flake solid (GS-13's powered finishes own that form).
+
+## Addendum: GS-4 continuous grain-angle sizing (2026-12-15; audit row 34)
+
+D2(c) landed as designed. `sizing::plan` no longer flips cleave at a fixed
+grain angle: bite interpolates with edge angle, wedge crushing resistance
+is the workpiece law's Hankinson compression at the drive angle, and
+wedge-vs-split is priced per blow from the workpiece law's own numbers.
+No save/protocol change; the `plan()` signature (edge as a `DVec3`) is
+unchanged. Deleted: `cleave_orientation` (the `grain_align > 0.72`
+threshold) and the `end_grain_strike` 0.75 gate -- end grain enters
+through the σ(θ)/G terms below, not a branch.
+
+### Step 0: the tip measured (241 J steel axe, 30 cm log, square blow)
+
+Edge turned in the plane across the drive, angle from the grain (Z):
+
+| Case | 0° | 45° | 90° |
+|---|---|---|---|
+| Spruce on tip | split, half-reach 0.6592 m, removed 4.418e-4 m³ | wedge, depth 0.0153 m, removed 5.177e-6 m³ | wedge, depth 0.0153 m, removed 3.661e-6 m³ |
+| Oak on tip | split, half-reach 0.5493 m, removed 4.045e-4 m³ | wedge, depth 0.0111 m, removed 1.994e-6 m³ | wedge, depth 0.0111 m, removed 1.410e-6 m³ |
+
+The flip sits between 43° (spruce split, 4.418e-4 m³) and 44° (wedge,
+5.270e-6 m³): an 84× removed-volume step at acos(0.72) = 43.95°.
+**Finding:** the brief's nominal 44°/46° pair does not straddle that
+threshold -- cos44° = 0.719 already wedges on the tip (44°/46° removed
+5.270e-6/5.089e-6 m³, 3.5% apart). The continuity test therefore keeps
+the brief's name but strikes at 43°/45°, the pair that actually
+straddles the tip's threshold; its ε = 0.15 of the mean removed volume
+is set from this measurement (tip step 195% of mean; wedge-side
+variation across 44–46° on the tip ~2% per degree).
+
+### The continuous law (no new constants)
+
+- **Bite:** `bite(θ) = BITE_ACROSS + (BITE_WITH_GRAIN − BITE_ACROSS)·(edge·grain)²`
+  -- the two ADR-0048 process fits stay, labelled, as the lerp endpoints
+  (bit-identical at 0°/90°). The fresh-surface glance gate is unchanged
+  apart from reading this bite.
+- **Wedge crushing:** the existing wedge integral with
+  `σ(θ) = SEVER_PRESSURE_RATIO · Hankinson(f_c_par, f_c_perp, n_c, θ_drive)`,
+  θ_drive the drive angle to the grain and n_c the law's compression
+  Hankinson exponent (index 1). A 90° drive reads `f_c_perp` as before;
+  an end-grain drive reads `f_c_par`, which is how end grain prices the
+  wedge out without a gate.
+- **Split advance:** the existing cleave pricing with two law/geometry
+  factors, both dimensionless and parameter-free:
+  (i) the mode-I share `o²`, `o = |across_edge · cleave_normal|` -- the
+  wedge faces separate along `across_edge`, the crack plane (grain +
+  drive) opens along its normal, and released energy goes as that
+  projection squared (G ∝ K²; `o = |edge·grain|/sin(drive, grain)` away
+  from the degenerate parallel case, where the fallback plane is the
+  opening plane itself so `o = 1`);
+  (ii) `G_eff` lerping `g_split → g_cross` by `(across_edge·grain)²`,
+  the bond law's lerp (`bonds.rs`) with the opening direction as the
+  crack normal -- opening across the fibres splits between them,
+  opening along them tears them. Crack area is then
+  `A = FRACTURE_SHARE · E_useful · o² / G_eff`, reach `A / split_width`
+  exactly as before.
+- **Mode choice:** severance progress bought by this blow -- wedge depth
+  over the solid's span along the drive vs split reach over its span
+  along the grain (both spans from the solid's own bounds). The larger
+  progress executes; the glance gate above is the "neither pays" case,
+  exactly as before, and both candidates tend to zero with the energy
+  (no minimum depth or reach).
+
+### Measured after (same sweep)
+
+Endpoints are unchanged to the printed precision -- spruce 90° depth
+0.0153 m and 0° half-reach 0.6592 m, oak 0.0111 m / 0.5493 m -- and no
+ADR-0048 pin moved: the 45° spruce notch test, the steel/stone/dull
+ratios, penetration bands and played blow counts all pass unedited.
+
+| Spruce, edge from grain | 0° | 20° | 30° | 35° | 40° | 43° | 45° | 90° |
+|---|---|---|---|---|---|---|---|---|
+| Removed (m³) | 4.418e-4 | 8.414e-5 | 3.734e-5 | 2.603e-5 | wedge 5.695e-6 | 5.367e-6 | 5.177e-6 | 3.661e-6 |
+
+Split removed volume now declines smoothly with angle instead of
+holding flat to a cliff; the priced crossover for both spruce and oak
+on this geometry falls between 35° and 40°. At 43°/45° both blows wedge
+and remove within 3.6% (|Δ|/mean), against the tip's 195% step across
+the same pair. Angled drives price through σ(θ) as designed (e.g. a
+20°-from-normal spruce blow: Hankinson compression at a 70° drive is
+2.01 MPa vs the across value 1.8 MPa, depth ratio 0.889 of square --
+inside the existing 0.8–0.97 band, which passes unedited).
+
+**Invented law decides its own mode**
+(`invented_wood_cleaves_by_its_own_energies`, law-2 pack): at 30° from
+the grain with a 95 J blow the pack invented law splits (split progress
+0.037 of grain span vs wedge 0.019 of drive span); cloning only
+`g_split ×20` wedges, and cloning only `f_c_perp /9` wedges -- same
+geometry, edge, friction and energy throughout, so the mode is read
+from the workpiece law alone.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Price by removed volume (more matter per blow wins) | With `G_eff` alone the spruce split at 90° still "removes" 1.44e-5 m³ (kerf × area at g_cross) against the wedge's 3.66e-6 m³, breaking the 90° endpoint pin; with the `o²` factor added it splits at 45° (1.4e-5 vs 5.2e-6 m³), breaking the ADR-0048 45° notch pin | **Rejected** -- severance-progress pricing instead (preserves every pin; the thin kerf slab's volume is not the split's effect) |
+| `G_eff` from the crack-plane normal only (bond lerp on `cleave_normal`) | The split plane always contains the grain, so this is `g_split` at every angle: no pricing dependence on edge angle at all once the wedge σ(θ) is in | **Rejected** -- the opening direction is what the fibres resist |
+| Keep a fixed angle threshold but move it | Any fixed cut in a continuous response recreates the step somewhere | **Rejected** (the row-34 finding itself) |
+
+**Limits (GS-4).** The outcome is still one binary `SolidCut`, so at the
+priced crossover the kind switches and removed volume steps by the
+ratio of the two geometries' sizes there -- measured ~4× for spruce at
+~37° on the 30 cm log (split ~2.2e-5 m³ vs wedge ~5.8e-6 m³), against
+the tip's 84× at 43.95°, and the split side now reaches that point
+continuously. A hybrid cut (notch with a priced split running ahead of
+it, beyond today's post-commit chip release) is recorded in
+`docs/future-improvements.md`. The `o²/G_eff` split pricing is a
+process model built from law data and geometry, not a measured
+mixed-mode fracture law (a Benzeggagh–Kenane law would need per-law
+mixed-mode data that no pack states). The unchanged `sizing.rs:56`
+hardness gate (`hardness_pa < 0.75·law.hardness`, auger branch) is a
+different gate and was not touched.
