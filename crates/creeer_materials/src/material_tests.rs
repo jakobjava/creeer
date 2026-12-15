@@ -278,26 +278,6 @@ fn bark_range_checks_refuse_bad_rows() {
     }
 }
 
-/// A stated bast id must name a row that exists and is a Wood: a typo
-/// (`pine_bbark`) or a non-wood row (`tallow`) is refused at load, naming
-/// the wood and the bad id, never left dangling to peel time.
-#[test]
-fn bark_material_must_name_a_wood_row() {
-    let good = include_str!("../../../data/materials/engineering.ron");
-    for (wood, from, to) in [
-        ("pine_green", "pine_bast", "pine_bbark"),
-        ("birch_green", "birch_bast", "tallow"),
-    ] {
-        let bad = good.replacen(
-            &format!("bark_material: Some(\"{from}\")"),
-            &format!("bark_material: Some(\"{to}\")"),
-            1,
-        );
-        let err = MaterialTable::parse(&bad).unwrap_err();
-        assert!(err.contains(wood) && err.contains(to), "{wood}/{to}: {err}");
-    }
-}
-
 /// LAWS law 2 pattern: an invented wood (the shipped spruce row renamed,
 /// bark values changed, its bast renamed with it) parsed as a whole table.
 #[test]

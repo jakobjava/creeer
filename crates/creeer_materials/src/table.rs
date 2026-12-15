@@ -1,6 +1,6 @@
 //! The table of engineering materials, from the packs' `materials/*.ron`.
 
-use crate::engineering::{Kind, Material, MaterialDef};
+use crate::engineering::{Material, MaterialDef};
 use creeer_data::Data;
 use creeer_data::merge::ron_list;
 
@@ -68,26 +68,19 @@ impl MaterialTable {
         Ok(table)
     }
 
-    /// Every stated bast id names a row in this table, and that row is a
-    /// Wood: checked over the complete table, so a pack typo is refused at
-    /// load instead of failing when a strip is laid.
+    /// Every stated bast id names a row in this table: checked over the
+    /// complete table, so a pack typo is refused at load instead of
+    /// failing when a strip is laid. The named row's kind is not the test:
+    /// legitimacy comes from the source row stating the bark pair (in
+    /// `engineering::check`) and this id existing.
     fn check_bark(&self) -> Result<(), String> {
         for m in &self.materials {
             let Some(id) = &m.bark_material else { continue };
-            match self.get(id) {
-                None => {
-                    return Err(format!(
-                        "material {}: bark_material {id:?} names no material row",
-                        m.id
-                    ));
-                }
-                Some(bast) if bast.kind != Kind::Wood => {
-                    return Err(format!(
-                        "material {}: bark_material {id:?} is not a Wood row",
-                        m.id
-                    ));
-                }
-                Some(_) => {}
+            if self.get(id).is_none() {
+                return Err(format!(
+                    "material {}: bark_material {id:?} names no material row",
+                    m.id
+                ));
             }
         }
         Ok(())

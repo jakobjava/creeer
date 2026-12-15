@@ -224,7 +224,6 @@ impl MaterialDef {
             yield_strength: yield_strength.at(ROOM),
             ultimate: ultimate_strength.at(ROOM),
             elongation: self.elongation,
-            wood: self.kind == Kind::Wood,
         })?;
         let m = Material {
             density,

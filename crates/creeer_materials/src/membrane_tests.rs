@@ -34,6 +34,7 @@ fn the_leather_row_carries_its_seam_conductance() {
             emissivity: 0.92, absorptivity: 0.7,
             membrane: Some((seam_conductance_per_m: "1.25e-4 m^3/(s·Pa·m)")),
             law: (
+                e_perp: Some("0.25 GPa"),
                 f_t_par: "18 MPa", f_t_perp: "12 MPa", f_c_par: "10 MPa",
                 f_c_perp: "8 MPa", f_m_par: "15 MPa", f_v: "8 MPa",
                 hankinson_n: (2.0, 2.0, 2.0, 2.0),
