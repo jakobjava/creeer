@@ -2,6 +2,7 @@
 //! magnetizing jX_m, rotor R₂/s + jX₂ referred to the stator), slip from its rotor's speed.
 
 use creeer_math::sparse::Complex;
+use serde::Deserialize;
 
 /// An induction motor, star-connected (its parameters per phase, Ω).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,7 +21,10 @@ pub struct InductionMotor {
 
 impl InductionMotor {
     /// A 7.5 kW, 400 V, 4-pole, 50 Hz motor (typical equivalent circuit for its size: rated
-    /// near 1450 rpm, breakdown torque about 3× rated, starting about 1.5×).
+    /// near 1450 rpm, breakdown torque about 3× rated, starting about 1.5×). Kept
+    /// bit-identical to the shipped `KW7_5` pack row (pinned in `device_table_tests`):
+    /// bench callers outside this crate still build from it, so deleting it waits on
+    /// those files (the ADR's STOPped sub-item).
     pub const KW7_5: Self = Self {
         r1: 0.6,
         x1: 1.2,
@@ -70,5 +74,69 @@ impl InductionMotor {
         let magnetizing = Complex::new(0.0, self.xm);
         let i2 = i1 * magnetizing / (magnetizing + rotor);
         3.0 * i2.norm_squared() * self.r2 / (s * self.synchronous(frequency))
+    }
+}
+
+/// One induction-motor row of the device catalogue (`device_table`): bare SI floats,
+/// every field required, so a pack states a motor no code names (audit m8, the
+/// ADR-0072 pattern). Kept here, with its device, for the file-length limit.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InductionMotorDef {
+    pub(crate) name: String,
+    pub(crate) r1: f64,
+    pub(crate) x1: f64,
+    pub(crate) xm: f64,
+    pub(crate) r2: f64,
+    pub(crate) x2: f64,
+    pub(crate) poles: f64,
+    pub(crate) inertia: f64,
+    pub(crate) friction: f64,
+}
+
+impl InductionMotorDef {
+    pub(crate) fn build(&self) -> Result<InductionMotor, String> {
+        let values = [
+            self.r1,
+            self.x1,
+            self.xm,
+            self.r2,
+            self.x2,
+            self.poles,
+            self.inertia,
+            self.friction,
+        ];
+        if self.name.is_empty() || values.iter().any(|v| !v.is_finite()) {
+            return Err(format!(
+                "devices: induction motor {:?} has no name or a non-finite number",
+                self.name
+            ));
+        }
+        // Synchronous speed divides by poles; the magnetizing branch carries the
+        // no-load current, so X_m must be stated: every other term may vanish (a
+        // resistance or reactance of 0 is a lawful ideal branch of the equivalent
+        // circuit, and the grid step only multiplies by inertia and friction).
+        if self.poles <= 0.0
+            || self.xm <= 0.0
+            || values[..5].iter().any(|v| *v < 0.0)
+            || self.inertia < 0.0
+            || self.friction < 0.0
+        {
+            return Err(format!(
+                "devices: induction motor {:?} needs poles > 0, X_m > 0 ohm and \
+                 R/X/J/b >= 0",
+                self.name
+            ));
+        }
+        Ok(InductionMotor {
+            r1: self.r1,
+            x1: self.x1,
+            xm: self.xm,
+            r2: self.r2,
+            x2: self.x2,
+            poles: self.poles,
+            inertia: self.inertia,
+            friction: self.friction,
+        })
     }
 }

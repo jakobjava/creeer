@@ -189,7 +189,8 @@ pub(crate) fn finish(c: &mut Component, place: Place, x: &[f64], rule: Rule) -> 
             let k = b.c1 * rule.a0 / h + 1.0 / b.r1;
             let s = &c.state;
             let rc = (i - b.c1 * rule.history(s.extra[0], s.extra[1])) / k;
-            let (cutoff, open_circuit) = (b.cutoff, b.open_circuit(s.level));
+            let (cutoff, reconnect, open_circuit) =
+                (b.cutoff, b.reconnect, b.open_circuit(s.level));
             let s = &mut c.state;
             s.extra[1] = s.extra[0];
             s.extra[0] = rc;
@@ -199,7 +200,7 @@ pub(crate) fn finish(c: &mut Component, place: Place, x: &[f64], rule: Rule) -> 
             let s = &mut c.state;
             if s.closed && i < 0.0 && v < cutoff {
                 (s.closed, switched) = (false, true);
-            } else if !s.closed && v > open_circuit + 0.05 {
+            } else if !s.closed && v > open_circuit + reconnect {
                 (s.closed, switched) = (true, true);
             }
         }

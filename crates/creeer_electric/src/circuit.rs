@@ -97,12 +97,18 @@ impl Circuit {
                 cell.ohmic
             ),
             Kind::Battery(b) => assert!(
-                pos(&b.capacity) && b.available > 0.0 && b.available <= 1.0 && nonneg(&b.rate),
-                "a battery needs capacity Q > 0 C, available share in (0, 1] and rate \
-                 k >= 0 1/s (got Q {}, share {}, k {})",
+                pos(&b.capacity)
+                    && b.available > 0.0
+                    && b.available <= 1.0
+                    && nonneg(&b.rate)
+                    && nonneg(&b.reconnect),
+                "a battery needs capacity Q > 0 C, available share in (0, 1], rate \
+                 k >= 0 1/s and reconnect margin >= 0 V (got Q {}, share {}, k {}, \
+                 reconnect {} V)",
                 b.capacity,
                 b.available,
-                b.rate
+                b.rate,
+                b.reconnect
             ),
             Kind::Machine(m) => assert!(
                 pos(&m.constant)
@@ -169,17 +175,19 @@ impl Circuit {
         id
     }
 
-    /// An electrolysis cell stack, positive at `plus`, at 298.15 K and the reversible voltage of
-    /// water's splitting there (1.229 V a cell) until told otherwise.
+    /// An electrolysis cell stack, positive at `plus`, at 298.15 K and its row's reversible
+    /// voltage per cell (the shipped alkaline row's 1.229 V) until the chemistry sets it
+    /// with [`Circuit::set_emf`].
     pub fn electrolyzer(
         &mut self,
         plus: Node,
         minus: Node,
         model: crate::cell::Electrolyzer,
     ) -> ComponentId {
+        let reversible = model.reversible;
         let id = self.add(Kind::Electrolyzer(model), plus, minus);
         let s = &mut self.components[id].state;
-        (s.temperature, s.extra[0]) = (298.15, 1.229);
+        (s.temperature, s.extra[0]) = (298.15, reversible);
         id
     }
 
