@@ -69,6 +69,12 @@ impl ServerWorld {
         // joins the body orientation for every world<->local transform and
         // is consumed by `commit_solid`. Unchanged/refused contacts put an
         // owned solid back and leave a staged promotion staged.
+        // A compound piece's pose derives from all pieces' masses, so
+        // resolve it before taking this piece's solid out (measured:
+        // after the take it read None and the contact silently missed).
+        let piece_pose = (self.index(id).is_none())
+            .then(|| self.piece_world_pose(id))
+            .flatten();
         let owned = self.solids.bodies.remove(&id);
         let was_owned = owned.is_some();
         let (mut solid, align) = match owned {
@@ -85,7 +91,7 @@ impl ServerWorld {
                 let s = &self.world.bodies[idx].structure;
                 Some((s.position[0], (s.orientation[0] * align).normalize()))
             }
-            None => self.piece_world_pose(id),
+            None => piece_pose,
         };
         let Some((pos, turn)) = pose else {
             restore(self, solid);

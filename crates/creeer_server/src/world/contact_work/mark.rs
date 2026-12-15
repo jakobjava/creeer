@@ -1,9 +1,9 @@
 //! Mark-only contacts (research `g3-drafting-jig` §3.3): a marker
 //! point's contact on a face lays a mark and removes nothing —
 //! `apply_contact` is not called, no volume moves and no cut energy is
-//! charged, so a scribe press leaves the mass ledger exact. The cadence
-//! today is the discrete Strike swing (below); g3-hand-strokes'
-//! streamed aim will feed `lay_mark` unchanged.
+//! charged, so a scribe press leaves the mass ledger exact. Cadences:
+//! the discrete Strike swing, and a held-Use drag whose fresh session
+//! (`fresh`) lays a dot instead of joining the previous stroke's end.
 
 use super::*;
 use creeer_sim::solid::{MARK_PRICK, SolidBody, SolidHit};
@@ -30,9 +30,10 @@ impl ServerWorld {
         mut solid: SolidBody,
         hit: SolidHit,
         style: u8,
+        fresh: bool,
     ) -> Option<f64> {
         let point = hit.point;
-        let laid = if style == MARK_PRICK {
+        let laid = if fresh || style == MARK_PRICK {
             // A prick is a dot per press; joining stepped pricks is the
             // scribe's later work on the wood (research §1.3-1.4).
             solid.lay_mark(point, point, style)

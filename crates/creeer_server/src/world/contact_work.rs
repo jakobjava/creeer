@@ -181,7 +181,7 @@ impl ServerWorld {
         // before the workpiece law (a mark needs a surface, not a
         // fracture law) and before any cut sizing (`contact_work/mark.rs`).
         if let Some(style) = locked.mark_style {
-            return self.lay_mark_contact(by, piece_id, solid, hit, style);
+            return self.lay_mark_contact(by, piece_id, solid, hit, style, false);
         }
         let grain = solid.grain.unwrap_or(DVec3::Z);
         let turned = by.is_some_and(|b| self.blade_turned(b));

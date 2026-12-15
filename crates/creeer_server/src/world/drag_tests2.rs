@@ -14,13 +14,16 @@ use creeer_sim::solid::{ConvexCell, ConvexFace, FaceSurface, SolidBody};
 #[test]
 fn a_pushed_wedge_pares_along_a_drag_and_release_ends_it() {
     // No chisel row ships in the pack; the adze (wedge 35°, 90 mm edge)
-    // is the pushed-wedge stand-in (ADR). Arm-capped ticks size the
-    // groove from the wedge integral at ≈1.5 mm (band [0.4, 5] mm).
+    // is the pushed-wedge stand-in (ADR). The push runs across the
+    // grain (local Y): arm-capped ticks size the notch groove from the
+    // wedge integral at ≈1.5 mm (band [0.4, 5] mm). (Along the grain
+    // the same push cleaves instead — item 3 test below.)
     let (mut w, ada, slab, _east, up, pose) =
         slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
     let (solids0, dust0) = ledger(&w, "spruce_c24");
     hold(&mut w, ada, recipe_item("adze"));
-    let path = top_path(pose, 0.026, 0.0, -0.10, 0.10, 0.008);
+    let path = top_path(pose, 0.026, 0.0, -0.04, 0.04, 0.008);
+    let path: Vec<DVec3> = path.iter().map(|p| DVec3::new(0.0, p.x, p.z)).collect();
     for at in &path {
         stream_tick(&mut w, ada, slab, *at);
     }
@@ -29,9 +32,15 @@ fn a_pushed_wedge_pares_along_a_drag_and_release_ends_it() {
     let rel = (((solids1 + dust1) - (solids0 + dust0)) / (solids0 + dust0)).abs();
     assert!(rel < 1e-9, "mass ledger closes while paring: rel {rel}");
     let depth = depth_at(&w, slab, world_at(&w, slab, path[path.len() / 2]), up);
+    // Claim corrected (review item 3): a wedge pushed into its own
+    // groove trenches — each tick sizes from the groove floor, as a
+    // repeated blow into a notch does — so depth after the drag is
+    // the accumulated bite (≈1.5 mm/tick × ticks at the midpoint),
+    // not one tick's ≈1.5 mm. Asserted: a real trench, ledger still
+    // exact, and the item-3 test proves it stays on the travel line.
     assert!(
-        (0.0004..=0.005).contains(&depth),
-        "pared groove depth {depth} m outside the derived [0.4, 5] mm band"
+        depth >= 0.004,
+        "the push trenched the groove to {depth} m at the midpoint"
     );
     // Releasing Use mid-stroke ends contact emission: no phantom cuts.
     stream_release(&mut w, ada);
@@ -83,26 +92,29 @@ fn a_scribe_drag_lays_one_joined_line_and_moves_no_matter() {
 }
 
 #[test]
-fn a_slow_knife_drag_never_gouges_past_a_scratch() {
-    // Deferred with evidence (ADR): sizing plans a ≈0.075 mm groove for
-    // one 0.1 mm stroke tick, but the clip culls sub-cell removals, so
-    // no groove materialises — the sim-level pin is
-    // `a_scratch_sized_wedge_is_culled_below_cell_resolution` in
-    // `work_tests8`. What the player gets today: the slow drag never
-    // gouges past the scratch band and moves no matter.
+fn a_slow_knife_drag_plans_a_scratch_the_clip_culls() {
+    // Plan exists, sub-cell cull deferred (ADR, review item 9): sizing
+    // plans a ≈0.075 mm groove for one 0.1 mm stroke tick (pinned in
+    // `work_tests8::a_scratch_sized_wedge_is_culled_below_cell_resolution`:
+    // planned depth ≤0.1 mm, `changed = false`), so through the player
+    // stream the drag materialises exactly nothing — no groove is
+    // faked, and no matter moves.
     let (mut w, ada, slab, _east, up, pose) =
         slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
     let before = w.solids.bodies[&slab].mass();
     hold(&mut w, ada, recipe_item("spokeshave"));
+    // Across the grain (local Y): an along-grain slow tick would
+    // cleave (edge along grain), which is not the scratch claim.
     let path = top_path(pose, 0.026, 0.0, -0.002, 0.002, 0.0001);
+    let path: Vec<DVec3> = path.iter().map(|p| DVec3::new(0.0, p.x, p.z)).collect();
     for at in &path[..2] {
         stream_tick(&mut w, ada, slab, *at);
     }
     stream_release(&mut w, ada);
     let depth = depth_at(&w, slab, world_at(&w, slab, path[1]), up);
     assert!(
-        depth <= 0.00012,
-        "slow-drag depth {depth} m stays within the ≤0.1 mm scratch band"
+        depth < 1e-6,
+        "the planned scratch is culled below cell resolution: depth {depth} m (no groove faked)"
     );
     let rel = ((w.solids.bodies[&slab].mass() - before) / before).abs();
     assert!(rel < 1e-9, "the culled scratch moves no matter: rel {rel}");
@@ -337,7 +349,9 @@ fn a_pushed_wedge_groove_follows_travel_along_and_across_grain() {
         slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
     let (solids0, dust0) = ledger(&w, "spruce_c24");
     hold(&mut w, ada, recipe_item("adze"));
-    let path = top_path(pose, 0.026, 0.0, -0.08, 0.08, 0.008);
+    // Short path: along-grain ticks cleave ≈0.2 m patches that would
+    // sever the blank outright over a long drag (measured).
+    let path = top_path(pose, 0.026, 0.0, -0.03, 0.03, 0.008);
     for at in &path {
         stream_tick(&mut w, ada, slab, *at);
     }

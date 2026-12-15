@@ -35,12 +35,20 @@ pub(super) struct Drag {
     pending: Option<DVec3>,
     arrived_tick: u64,
     bite_m: f64,
-    /// The entry face's inward normal (body-local) the blade engaged
-    /// on: once in a kerf, a diagonal aim ray meets slot walls whose
-    /// normals would turn the cut sideways, so the engaged entry
-    /// normal sticks (refreshed only by a near-parallel face).
-    into_local: Option<DVec3>,
+    /// The entry face's inward normal (body-local, keyed by piece)
+    /// the blade engaged on: once in a kerf, a diagonal aim ray meets
+    /// slot walls whose normals would turn the cut sideways, so the
+    /// engaged entry normal sticks (refreshed only by a near-parallel
+    /// face on the same piece; a piece switch resets it, like travel).
+    pub(super) into_local: Option<(EntityId, DVec3)>,
 }
+
+/// Cosine of the entry-face cone (45°, `√2/2`): a fresh face whose
+/// inward normal lies within 45° of the engaged entry normal is the
+/// same face (the slot floor sits at 0°, its walls at 90° — 45° is
+/// the geometric midpoint, so a grazing wall never replaces the
+/// entry face and a genuinely new face, past a corner, does).
+const ENTRY_FACE_COS: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 impl ServerWorld {
     /// A streamed aim arrives (or the stream ends, `held: false`):
@@ -150,9 +158,12 @@ impl ServerWorld {
         let inv = turn.conjugate();
         let at_local = inv * (at - pos);
         // A marker point lays its mark through the unchanged path (no
-        // per-tick note: the press already told the player).
+        // per-tick note: the press already told the player). A fresh
+        // session (or a piece switch) starts with a dot, never a
+        // connector from the previous stroke's end (item 4).
         if let Some(style) = drag.locked.mark_style {
-            self.lay_mark_contact(None, piece, solid, hit, style);
+            let fresh = drag.last_local.is_none_or(|(p, _)| p != piece);
+            self.lay_mark_contact(None, piece, solid, hit, style, fresh);
             drag.last_local = Some((piece, at_local));
             return true;
         }
@@ -164,12 +175,13 @@ impl ServerWorld {
         if into_local == DVec3::ZERO {
             return true;
         }
-        if let Some(stored) = drag.into_local
-            && stored.dot(into_local) <= 0.7
+        if let Some((stored_piece, stored)) = drag.into_local
+            && stored_piece == piece
+            && stored.dot(into_local) <= ENTRY_FACE_COS
         {
             into_local = stored;
         }
-        drag.into_local = Some(into_local);
+        drag.into_local = Some((piece, into_local));
         let into_w = (turn * into_local).normalize_or_zero();
         if into_w == DVec3::ZERO {
             return true;
@@ -187,19 +199,13 @@ impl ServerWorld {
             return true;
         }
         let edge_local = match drag.locked.profile {
-            // A saw travels along its blade: the blade axis is the
-            // stroke's own direction, so the kerf plane follows the hand.
-            ContactProfile::Toothed { .. } => tangent_local / travel,
-            ContactProfile::Wedge(_) => {
-                let grain = solid.grain.unwrap_or(DVec3::Z);
-                if self.blade_turned(by) {
-                    grain
-                } else {
-                    grain
-                        .cross(-into_local)
-                        .normalize_or((-into_local).any_orthonormal_vector())
-                }
-            }
+            // The blade axis is the stroke's own direction for both
+            // profiles (item 3): a saw travels along its blade and a
+            // pushed wedge's edge lies along its push, so the cut
+            // plane follows the hand in the workpiece frame — grain
+            // and blade-turned never rotate a drag away from the hand
+            // (sizing still reads grain for cleave/bite from this edge).
+            ContactProfile::Toothed { .. } | ContactProfile::Wedge(_) => tangent_local / travel,
             _ => return true,
         };
         let edge_w = turn * edge_local;

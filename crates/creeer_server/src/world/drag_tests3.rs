@@ -3,9 +3,9 @@
 //! 1, 4, 6). Player-action level throughout: streamed aims and strikes
 //! a client sends, physical outcomes checked.
 
-use super::drag_tests::{depth_at, hold, ledger, recipe_item, slab_world_t, stream_release, stream_tick, top_path, world_at};
+use super::drag_tests::{hold, recipe_item, slab_world_t, stream_release, stream_tick, top_path, world_at};
 use super::trees_tests::{axehand, wait};
-use super::trees_tests_d::{down_directly, stage_at, surface_point};
+use super::trees_tests_d::{down_directly, stage_at, surface_point, wait_for_rest};
 use super::*;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Target;
@@ -118,7 +118,7 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
     // the branch's stale sideways normal and never bites the top.
     let (mut w, ada, t, tree, _east) = axehand();
     let root = down_directly(&mut w, &t, &tree);
-    wait(&mut w, ada, 360);
+    wait_for_rest(&mut w, ada, &[root]);
     let mut axe = w.carried(ada).expect("the axe in hand");
     let (branch, at_local) = w
         .solids
@@ -159,31 +159,78 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
         w.steer(ada, &AvatarInput::default());
         w.step();
     };
-    let branch_before = w.solids.bodies[&branch].mass();
-    // Phase A: three aims along the branch's side surface (its axis).
-    let tangent_b = (bturn * DVec3::Z).normalize_or(DVec3::X);
-    for i in 0..3 {
-        let side = surface_point(&w, branch, axis_pt + tangent_b * (i as f64 * 0.008), prefer);
-        stream(&mut w, side);
-    }
-    let branch_after = w.solids.bodies[&branch].mass();
-    assert!(branch_after < branch_before, "phase A kerfed the branch piece");
-    // Phase B: three aims along the root stem's upper surface.
+    // Phase A: three aims along the root stem's upper surface (the
+    // root piece survives its kerf; a cut branch piece retires its id
+    // — measured). Aims recomputed from the current pose each tick (a
+    // felled crown creeps; stale world points miss it).
+    let root_before = w.solids.bodies[&root].mass();
     let root_pith = w.solids.bodies[&root].pith.clone();
-    let (rpos, rturn) = w.root_world_pose(root).expect("root pose");
-    let root_axis = rpos + rturn * root_pith[root_pith.len() / 2];
-    let tangent_r = (rturn * DVec3::Z).normalize_or(DVec3::X);
-    let up = root_axis.normalize();
-    let mut aim_b = DVec3::ZERO;
-    for i in 0..3 {
-        aim_b = surface_point(&w, root, root_axis + tangent_r * (i as f64 * 0.008), up);
-        stream(&mut w, aim_b);
+    let tangent_local_r = (root_pith.last().copied().unwrap_or(DVec3::Z)
+        - root_pith.first().copied().unwrap_or(DVec3::ZERO))
+    .normalize_or(DVec3::Z);
+    // The root station nearest the staged branch (mid-stem is out of
+    // reach from the branch staging — measured).
+    let near_station = root_pith
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            let da = {
+                let (p, t) = w.piece_world_pose(root).expect("root pose");
+                (p + t * **a - axis_pt).length()
+            };
+            let db = {
+                let (p, t) = w.piece_world_pose(root).expect("root pose");
+                (p + t * **b - axis_pt).length()
+            };
+            da.total_cmp(&db)
+        })
+        .map(|(i, _)| i)
+        .expect("root pith");
+    // One root aim (travel zero: engages the entry frame, cuts
+    // nothing — a cut that splits a compound piece retires its id at
+    // commit, measured, so the switch is staged without a root cut).
+    {
+        let (pos, turn) = w.piece_world_pose(root).expect("root pose");
+        let axis = pos + turn * root_pith[near_station];
+        let up = axis.normalize();
+        let aim = surface_point(&w, root, axis, up);
+        stream(&mut w, aim);
+    }
+    assert!(
+        w.solids.bodies.get(&root).map_or(0.0, |s| s.mass()) == root_before,
+        "the travel-zero root aim cut nothing"
+    );
+    assert_eq!(
+        w.drag_sessions[&ada].into_local.map(|(p, _)| p),
+        Some(root),
+        "the engaged entry frame is the root piece's"
+    );
+    // Phase B: aims move onto the branch piece's side surface. The
+    // entry frame must re-key to the branch on the switch tick (not
+    // inherit the root's stale normal), and the branch must take the
+    // cut in its own frame.
+    let branch_pith = w.solids.bodies[&branch].pith.clone();
+    let tangent_local_b = (branch_pith.last().copied().unwrap_or(DVec3::Z)
+        - branch_pith.first().copied().unwrap_or(DVec3::ZERO))
+    .normalize_or(DVec3::Z);
+    let total_before: f64 = w.solids.bodies.values().map(|s| s.mass()).sum();
+    for i in 0..2 {
+        let (pos, turn) = w.piece_world_pose(branch).expect("branch pose");
+        let axis = pos + turn * (at_local + tangent_local_b * (i as f64 * 0.008));
+        let side = surface_point(&w, branch, axis, prefer);
+        stream(&mut w, side);
+        if i == 0 {
+            assert_eq!(
+                w.drag_sessions[&ada].into_local.map(|(p, _)| p),
+                Some(branch),
+                "the piece switch re-keyed the entry frame to the branch"
+            );
+        }
     }
     stream_release(&mut w, ada);
-    let depth = depth_at(&w, root, aim_b, up);
+    let total_after: f64 = w.solids.bodies.values().map(|s| s.mass()).sum();
     assert!(
-        depth >= 0.004,
-        "phase B kerfed the root piece in its own frame: depth {depth} m"
+        total_after < total_before,
+        "phase B kerfed the branch piece in its own frame"
     );
-    let _ = ledger(&w, "spruce_green");
 }
