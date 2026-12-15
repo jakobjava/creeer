@@ -90,6 +90,7 @@ pub(super) fn scene() -> Save {
         built: Vec::new(),
         mech: crate::save::SavedMech::default(),
         solids: crate::save::SavedSolids::default(),
+        hearths: Vec::new(),
     }
 }
 

@@ -315,7 +315,7 @@ pub(crate) fn add_box(
 /// chromaticity only: this sandbox applies its own ad-hoc strength
 /// curve below, and planet glow from replicated temperature waits
 /// for step 9 (fix round 1, R7).
-fn incandescent(base: Material, celsius: f32) -> Material {
+pub(crate) fn incandescent(base: Material, celsius: f32) -> Material {
     let t = f64::from(celsius) + 273.15;
     // Below the Draper point, or no temperature at all (NaN).
     let Some(colour) = creeer_art::blackbody::glow_srgb(t) else {

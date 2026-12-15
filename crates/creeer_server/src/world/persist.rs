@@ -13,8 +13,7 @@ use creeer_terrain::Terrain;
 use creeer_terrain::edits::{Edit, Edits};
 use std::sync::Arc;
 
-/// Tags a world's fixed geometry with its ground surface values from pack data
-/// (none loaded: frictionless fixed geometry).
+/// Tags fixed geometry with ground surface values from pack data (none: frictionless).
 pub(super) fn tag_ground(world: &mut World, densities: Option<&creeer_sim::items::kit::Densities>) {
     if let Some(d) = densities {
         d.apply_ground(world);
@@ -25,9 +24,8 @@ impl ServerWorld {
     /// The world a save holds, on `terrain` (its planet's; the save's edits replace its own).
     pub fn from_save(data: Arc<Data>, save: Save, terrain: Arc<Terrain>) -> Self {
         let water = save.water.clone();
-        // Fills naming a rock this planet does not have (a poisoned or foreign save) are
-        // dropped before they can crash a blow: a save's pits carry no brush indices
-        // (below, `Pit::new`), so the rebuilt log leaves nothing dangling.
+        // Fills naming a rock this planet does not have are dropped (a save's
+        // pits carry no brush indices, so nothing dangles).
         let rocks = terrain.planet().geology.rocks.rocks.len();
         let mut edits = Edits::default();
         for edit in save.edits.log() {
@@ -39,8 +37,7 @@ impl ServerWorld {
         terrain.set_edits(edits);
         let mut world = save.world;
         if world.planet.is_none() {
-            // A version 1 save: no world was saved with it. `with` tags the
-            // ground friction from pack data, as for a new world.
+            // Version 1 save: no world saved; tag ground as for a new world.
             world = World::new(DT);
             world.planet = Some(planet_gravity(terrain.planet()));
         }
@@ -94,12 +91,10 @@ impl ServerWorld {
             this.items.laid.insert(id, (item, at, turn));
             this.items.laid_log.push(id);
         }
-        // Legacy felled parts (pre-v24 saves) migrate to born solids after the saved
-        // solids are back, below; their records are kept aside here.
+        // Legacy felled parts (pre-v24) migrate below; records kept aside here.
         let (legacy_parts, legacy_hinged) = (save.trees.parts.clone(), save.trees.hinged.clone());
         this.restore_trees(save.trees);
-        // Each solid's current shape (SOLI, version 18+): the body a solid
-        // entity carries in `WRLD` comes back cuttable, cells and all.
+        // Each solid's current shape (18+): its `WRLD` body comes back cuttable.
         this.solids.bodies = save
             .solids
             .bodies
@@ -114,15 +109,13 @@ impl ServerWorld {
             .collect();
         let built_ids: Vec<EntityId> = save.built.iter().map(|(id, _, _)| EntityId(*id)).collect();
         this.migrate_saved_parts(legacy_parts, legacy_hinged);
-        // Bonded crowns come back as one compound body each (version 24's
-        // separate piece bodies merge here; version 25's are verified).
+        // Bonded crowns come back as one compound body each (24+; 25 verified).
         this.rebuild_compounds_after_load();
         for (id, items, woods) in save.built {
             (this.building.built).insert(EntityId(id), super::building::Built { items, woods });
         }
-        // Each built structure's part solids (SOLI, version 24+): a notched
-        // member comes back with its notch. A pre-v24 save kept none:
-        // rebuild virgin part solids from its saved elements.
+        // Part solids (24+): a notched member comes back with its notch.
+        // Pre-v24 kept none: rebuild virgin from saved elements.
         this.building.part_solids = save
             .solids
             .parts
@@ -158,10 +151,12 @@ impl ServerWorld {
             this.mech
                 .world
                 .restore(parts, belts, next_id, next_belt, revision, elem_state);
-            // Measured gears re-link to their persisted solids (discovered
-            // from the matter itself; nothing derived was stored).
+            // Measured gears re-link from persisted matter (nothing derived stored).
             this.relink_measured_gears();
         }
+        // Saved hearths (version 35+): held pending until discovery
+        // builds each bed's site (`hot_site_parked.rs`).
+        this.hot.pending = save.hearths;
         this.next_machine = save.machines.iter().map(|m| m.id + 1).max().unwrap_or(1);
         this.machines = (save.machines.iter())
             .map(|m| super::machines::Placed::restored(m, Powerhouse::new()))
@@ -254,19 +249,39 @@ impl ServerWorld {
                     .map(|(id, parts)| (id.0, parts.iter().map(|p| p.saved()).collect()))
                     .collect(),
             },
+            // Live hearths' exact continuation (fire step 9): the
+            // parcel history the bulks alone cannot re-derive — live
+            // entries plus dropped-site stashes (fix round 1).
+            hearths: {
+                let mut all: Vec<creeer_sim::save::SavedHearth> = (self.hot.entries.iter())
+                    .map(|e| {
+                        let (airflow, exchange, emissivity) = e.site.site_fields();
+                        creeer_sim::save::SavedHearth {
+                            bed: e.bed.0,
+                            airflow_m3_s: airflow,
+                            exchange_area_m2: exchange,
+                            crucible_emissivity: emissivity,
+                            state: e.site.hearth_snapshot(),
+                        }
+                    })
+                    .collect();
+                let live_beds: Vec<u32> = all.iter().map(|h| h.bed).collect();
+                all.extend(
+                    self.hot
+                        .pending
+                        .iter()
+                        .filter(|h| !live_beds.contains(&h.bed))
+                        .cloned(),
+                );
+                all
+            },
         }
     }
 
-    /// After a save load: re-discovers each gear part's solid from the
-    /// persisted matter — live bodies AND parked islands (a mounted gear
-    /// parked >3 km away at save time re-links exactly like a live one) —
-    /// and re-links it. Derivation is never stored. Guards, all from the
-    /// persisted matter itself: the candidate body must be in the mounted
-    /// state the save preserved (collision shapes rested — a loose solid
-    /// with its shapes can never steal a kit gear's link), single-piece,
-    /// and pass a cheap centroid-distance prefilter before any derivation
-    /// runs. A gear whose solid cannot be re-found draws as its saved
-    /// numbers say, like a kit gear.
+    /// After load: re-discovers each gear part's solid from persisted matter
+    /// (live AND parked) and re-links it. Guards from the matter itself:
+    /// mounted state preserved (shapes rested), single-piece, centroid
+    /// prefilter. An unfound gear draws as its saved numbers say.
     pub(super) fn relink_measured_gears(&mut self) {
         use super::solids::compound_pieces;
         use creeer_math::glam::{DQuat, DVec3};

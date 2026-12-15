@@ -87,7 +87,7 @@ pub struct ServerWorld {
     watch: site::Watch,
     /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
-    /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
+    /// Creative/test server ([`REACH`]): free drop/dig within 500 m; others only what they reach.
     pub creative: bool,
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
@@ -146,9 +146,8 @@ impl ServerWorld {
         id
     }
 
-    /// `player`'s avatar: the one they left, or a new one at the spawn point.
+    /// `player`'s avatar: the one they left, or a new one at the spawn point (its look chosen once, G1.3e).
     pub fn avatar_of(&mut self, player: &str) -> EntityId {
-        // Its look, chosen once (G1.3e).
         self.look_of(player);
         // Parked far away while its player was gone: back with its island.
         self.flush();
@@ -261,6 +260,7 @@ mod hot_site_cast;
 mod hot_site_data;
 mod hot_site_data_def;
 mod hot_site_discover;
+mod hot_site_parked;
 mod hot_site_reduce;
 mod hot_site_reduce_charge;
 mod hot_site_registry;

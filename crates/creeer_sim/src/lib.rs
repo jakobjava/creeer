@@ -37,6 +37,8 @@ pub mod electrochem;
 mod electrochem_tests;
 pub mod enclosure;
 #[cfg(test)]
+mod enclosure_state_tests;
+#[cfg(test)]
 mod enclosure_tests;
 #[cfg(test)]
 mod enclosure_tests2;
@@ -93,6 +95,8 @@ pub mod save;
 pub mod scatter;
 pub mod sea;
 pub mod solid;
+#[cfg(test)]
+mod state_codec_tests;
 #[cfg(test)]
 mod station_tests;
 pub mod strike;

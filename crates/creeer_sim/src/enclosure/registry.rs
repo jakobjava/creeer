@@ -330,6 +330,14 @@ impl EnclosureRegistry {
         self.enclosures.iter_mut().map(|e| e.step(dt)).collect()
     }
 
+    /// A registry holding one already-formed enclosure (the
+    /// snapshot restore path, `enclosure/state.rs`).
+    pub(super) fn single(enclosure: Enclosure) -> Self {
+        Self {
+            enclosures: vec![enclosure],
+        }
+    }
+
     /// The formed enclosures, in formation order.
     pub fn enclosures(&self) -> &[Enclosure] {
         &self.enclosures
