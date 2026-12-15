@@ -187,8 +187,22 @@ impl ServerWorld {
             let (qx, qy, qz) = key_centre(centre);
             cover_key.push((*eid, solid.revision, qx, qy, qz, 1));
         }
-        // Rebuild key: fuel rows (this material only) + cover rows.
+        // Rebuild key first (cheap rows only): lump construction
+        // (enthalpy curves, support raycasts) runs only on a move.
         let mut key: Vec<(EntityId, u32, i64, i64, i64, u8)> = Vec::new();
+        for (eid, material, centre, _) in &fuel {
+            if *material != fuel_material {
+                continue;
+            }
+            let solid = &self.solids.bodies[eid];
+            let (qx, qy, qz) = key_centre(*centre);
+            key.push((*eid, solid.revision, qx, qy, qz, 0));
+        }
+        key.extend(cover_key.iter().copied());
+        key.sort();
+        if key == self.heat_live.enclosure_key && !self.heat_live.enclosures.is_empty() {
+            return;
+        }
         let mut lumps: Vec<StackLump> = Vec::new();
         let mut centres: BTreeMap<EntityId, DVec3> = BTreeMap::new();
         for (eid, material, centre, radius) in &fuel {
@@ -196,8 +210,6 @@ impl ServerWorld {
                 continue;
             }
             let solid = &self.solids.bodies[eid];
-            let (qx, qy, qz) = key_centre(*centre);
-            key.push((*eid, solid.revision, qx, qy, qz, 0));
             centres.insert(*eid, *centre);
             lumps.push(StackLump {
                 centre: *centre,
@@ -205,11 +217,6 @@ impl ServerWorld {
                 radius_m: *radius,
                 on_nonfuel_support: self.lump_supported(*centre, *radius, *eid),
             });
-        }
-        key.extend(cover_key.iter().copied());
-        key.sort();
-        if key == self.heat_live.enclosure_key && !self.heat_live.enclosures.is_empty() {
-            return;
         }
         let spec = EnclosureSpec {
             lumps,

@@ -104,7 +104,7 @@ fn clamp_body(w: &mut ServerWorld, id: EntityId) {
 /// The hearth: 0.15 x 0.15 m fired-clay slab (clamped built-in
 /// stone) with crucible nestled in the bed pocket and a 1 kg
 /// charcoal bed (grain 0: 50 g lumps, the step-3 construction),
-/// both clamped at seat-exact poses. Returns ids + slab top centre.
+/// clamped at seat-exact poses. Returns ids + slab top centre.
 #[allow(clippy::too_many_arguments)]
 fn build_hearth(
     w: &mut ServerWorld,
@@ -116,6 +116,8 @@ fn build_hearth(
 ) -> (EntityId, EntityId, EntityId, DVec3) {
     // Faces aligned to the tangent frame (an arbitrary roll would
     // inflate the projected footprint the site measures by 2x).
+    // The slab is clamped built-in stone (a free slab slides on the
+    // slope during the long settles); bed and crucible are free.
     let slab_turn = DQuat::from_mat3(&DMat3::from_cols(-east, up, north)).normalize();
     let slab = box_solid(
         w,
@@ -140,6 +142,9 @@ fn build_hearth(
     let mut crucible_piece = Piece::solid("fired_clay", 1900.0, Form::Block { size: DVec3::splat(0.06) });
     crucible_piece.wall = 0.005;
     let crucible_item = Item::Piece(crucible_piece, vec![Item::Bulk(Bulk::of(bronze, 0.3, 293.15))]);
+    // Crucible nestled in the bed pocket and bed seated on the slab,
+    // both clamped at seat-exact poses (built-in hearth matter; a
+    // free heap wider than the slab topples off it).
     let crucible_body = body_of(
         &crucible_item,
         slab_top - east * 0.055 - north * 0.03 + up * 0.03,

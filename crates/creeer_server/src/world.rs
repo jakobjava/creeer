@@ -199,6 +199,8 @@ impl ServerWorld {
 mod heat_live_tests;
 #[cfg(test)]
 mod heat_live_tests2;
+#[cfg(test)]
+mod heat_live_tests3;
 mod ageing;
 #[cfg(test)]
 mod ageing_tests;

@@ -13,7 +13,7 @@ use creeer_net::message::{Command, Hold, Target};
 use creeer_sim::items::Item;
 use std::f64::consts::PI;
 
-fn grab_board(w: &mut ServerWorld, f: &Forge) {
+pub(super) fn grab_board(w: &mut ServerWorld, f: &Forge) {
     let i = w.index(f.upper).expect("free board");
     let s = &w.world.bodies[i].structure;
     let at = s.position[0] + s.orientation[0] * DVec3::new(0.4 * BOARD_L, BOARD_THICK / 2.0, 0.0);
@@ -30,7 +30,7 @@ fn grab_board(w: &mut ServerWorld, f: &Forge) {
     .expect("grab the board handle");
 }
 
-fn steer_theta(w: &mut ServerWorld, f: &Forge, theta: f64) {
+pub(super) fn steer_theta(w: &mut ServerWorld, f: &Forge, theta: f64) {
     let turn = DQuat::from_axis_angle(f.axis, theta) * f.frame;
     let centre =
         f.hinge + (turn * DVec3::X) * (BOARD_L / 2.0) + (turn * DVec3::Y) * (BOARD_THICK / 2.0);
@@ -371,6 +371,11 @@ fn hand_pumping_through_the_reservoir_routes_to_the_forge_band() {
     let mean_l_min = books.routed_mol * creeer_materials::species::R * 293.15 / 101_325.0 * 1e3
         / 240.0
         * 60.0;
+    let res = w
+        .chambers
+        .iter()
+        .find(|a| a.free_board == f.res_upper.unwrap())
+        .expect("reservoir assembly");
     println!(
         "reservoir pump 240s: peak bed {:.0} C@{:.0}s, routed {:.3} mol ({mean_l_min:.0} L/min mean, peakwin {:.0}), vented {:.2e}, pump nozzle {:.3} transfer {:.3} flapheld {:.3}, minfrac {:.3} melt@{:.0}s res[drive {:.3} m pressure {:.0} Pa moles {:.2} load {:.1} kg flap {:?}]",
         books.peak_bed_c, books.peak_bed_s, books.routed_mol, books.max_qwin_l_min,

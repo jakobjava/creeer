@@ -1,11 +1,8 @@
 //! Chambers in the hands path (G3.2 step 5, research 6.2/6.3): a gripped
 //! board is the free board of a chamber built from ordinary matter — a
 //! second board hinged at the nozzle end, a skin bag, a bore nozzle.
-//! The grip drives the board's pose and caps its force (ADR-0036); the
-//! hinge joint carries a solver `Drive` to the mole-equilibrium angle
-//! (implicit air spring, stall-capped at the grip's hinge torque), and
-//! after the step the measured swept volume drives `step_at_volume`.
-//! No new player action: grab, hold and steer are the whole interface.
+//! The grip drives the board's pose (ADR-0036); the hinge carries an
+//! implicit air-spring `Drive`, and measured swept volume drives the air book.
 //!
 //! Assemblies register with measured geometry; live formation from
 //! matter is `heat_live_form.rs`, registering through this path.
@@ -62,8 +59,7 @@ struct Frame {
     turn: DQuat,
 }
 impl ServerWorld {
-    /// Registers a chamber assembly from measured parts (hinge point,
-    /// frame convention, geometry); the live scan and rigs call it.
+    /// Registers a chamber assembly from measured parts; scan/rigs call it.
     #[allow(dead_code, clippy::too_many_arguments)]
     pub(super) fn register_chamber(
         &mut self,
@@ -119,10 +115,8 @@ impl ServerWorld {
         }
         self.chambers.push(assembly);
     }
-    /// Before the step: the air spring rides on the hinge as a solver
-    /// `Drive` to the mole-equilibrium angle (implicit, stall-capped
-    /// at the grip's hinge torque; ADR-0065 rejects). Reservoir
-    /// stages take no drive (weight step books their air).
+    /// Before the step: implicit air-spring `Drive` on the hinge
+    /// (ADR-0065 rejects); reservoir stages take no drive.
     pub(super) fn chambers_before(&mut self) {
         self.refresh_formations();
         let reservoirs: Vec<EntityId> = self
@@ -153,6 +147,14 @@ impl ServerWorld {
             let Some(joint_idx) = self.hinge_joint(assembly) else {
                 continue;
             };
+            // Asleep and ungripped: no drive (a standing drive term
+            // keeps the group awake every tick for nothing; hands
+            // resume it the tick they take the board).
+            let gripped = self.world.grips().iter().any(|gr| gr.a.0 == free.index);
+            if !gripped && self.world.bodies[free.index].sleep.asleep {
+                clears.push(joint_idx);
+                continue;
+            }
             let g = &assembly.chamber.geom;
             let theta_eq = self.equilibrium_theta(assembly);
             // Drive target in joint-relative terms: the joint's own
@@ -249,8 +251,7 @@ impl ServerWorld {
                     || (j.a.0 == free && j.b.map(|b| b.0) == Some(fixed)))
         })
     }
-    /// After the step: measure swept volume from board poses and
-    /// book the air (grip pull projected, board-weight bias).
+    /// After the step: measure swept volume and book the air.
     pub(super) fn chambers_after(&mut self) {
         // Reservoir stages skip the measured-volume step (their step
         // is the weight force-balance in `chambers_reservoir_after`).
@@ -355,8 +356,7 @@ impl ServerWorld {
         let g = &a.chamber.geom;
         f.at + f.turn * (a.along * (s - g.board_length_m / 2.0))
     }
-    /// Bag volume from the two board poses now (m3): inner gaps at the
-    /// geometry's stations through the sim's station integral.
+    /// Bag volume from the two board poses now (m3).
     fn assembly_volume(&self, a: &Assembly) -> Option<f64> {
         let (free, fixed) = (self.frame(a.free_board)?, self.frame(a.fixed_board)?);
         let n_fixed = fixed.turn * a.normal;
