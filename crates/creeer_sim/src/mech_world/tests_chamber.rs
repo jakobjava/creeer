@@ -21,6 +21,7 @@ use crate::chamber_tests::{P_AMB, T_AIR, seam_per_m};
 use crate::hearth::Port;
 use crate::hearth_tests::build_hearth;
 use creeer_materials::species::R;
+use creeer_math::det;
 use creeer_math::glam::DVec3;
 use std::f64::consts::PI;
 
@@ -89,7 +90,7 @@ pub(super) fn crank_geom() -> CrankBoardGeom {
         min_a = min_a.min(a);
     }
     CrankBoardGeom {
-        closed_angle_rad: min_a - (GAP_MIN_M / BOARD_LEN_M).asin(),
+        closed_angle_rad: min_a - det::asin(GAP_MIN_M / BOARD_LEN_M),
         ..probe
     }
 }
@@ -290,7 +291,7 @@ fn waterwheel_crank_sustains_the_forge_band() {
         settled_finite &= w.is_finite();
         if t > 420.0 {
             let s = w.signum();
-            if prev_wheel_sign != 0.0 && s != 0.0 && s != prev_wheel_sign {
+            if prev_wheel_sign * s < 0.0 {
                 crossings += 1;
             }
             if s != 0.0 {

@@ -4,11 +4,11 @@
 //! crank shaft beside Cam's entry in the axle load map. No chamber
 //! kind: the assembly is a stated build (a step-5 `ChamberGeom`, a
 //! crank radius and rod length, the shaft it rides on) registered on
-//! the world; the crank-slider machinery of `creeer_mech` drives a
+//! the world. The crank-slider machinery of `creeer_mech` drives a
 //! slider on the shaft axis line, which a hinged board's grip point —
 //! moving on its hinge arc — is not, so this adapter solves the
-//! crank-rocker geometry directly (pin circle against grip circle)
-//! and steps the shipped chamber law at the measured volume. Series
+//! crank-rocker geometry directly (pin circle ∩ grip circle) and
+//! steps the shipped chamber law at the measured volume. Series
 //! pairs compose the same law twice: the pump chamber's nozzle book
 //! transfers into a weight-driven reservoir chamber downstream.
 
@@ -17,11 +17,9 @@ use crate::chamber::{Chamber, ChamberDrive, ChamberGeom, MeasuredDrive};
 use creeer_math::det;
 use std::f64::consts::{PI, TAU};
 
-/// Crank-and-rod geometry in the crank plane (shaft centre at the
-/// origin, pin at angle `theta` from +x): crank radius (m), rod length
-/// pin-to-grip (m), hinge centre (m), and the board angle at which
-/// the tip gap is zero (rad). The grip attaches at the geometry's
-/// grip lever along the board.
+/// Crank-and-rod geometry in the crank plane (shaft centre origin,
+/// pin at `theta` from +x): crank radius (m), rod length pin-to-grip
+/// (m), hinge centre (m), board angle at zero tip gap (rad).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrankBoardGeom {
     pub crank_radius_m: f64,
@@ -84,7 +82,7 @@ impl CrankBoardGeom {
     /// direction.
     pub fn tip_gap(&self, theta: f64, grip_lever_m: f64, drive_scale_m: f64) -> Option<f64> {
         self.board_angle(theta, grip_lever_m)
-            .map(|a| drive_scale_m * (a - self.closed_angle_rad).sin())
+            .map(|a| drive_scale_m * det::sin(a - self.closed_angle_rad))
     }
 
     /// Whether the rod assembles at every angle of a full turn
@@ -98,8 +96,7 @@ impl CrankBoardGeom {
 }
 
 /// The series second stage: a chamber whose board a resting weight
-/// drives (bias force in the drive coordinate, N.m per metre of
-/// travel referred as in the step-5 rig). No shaft turns it.
+/// drives (bias force in the drive coordinate). No shaft turns it.
 #[derive(Clone, Debug)]
 pub(super) struct ReservoirStage {
     pub chamber: Chamber,
@@ -273,8 +270,7 @@ impl ShaftChamber {
     }
 }
 
-/// Cumulative chamber books read at a step boundary (the delta is
-/// the step's record; the chamber's own fields are the truth).
+/// Cumulative chamber books at a step boundary (delta = the record).
 #[derive(Clone, Copy, Debug, Default)]
 struct FlowBooks {
     nozzle_mol: f64,
@@ -308,9 +304,7 @@ impl FlowBooks {
     }
 }
 
-/// Per-assembly tick-start site (island index, drivetrain coord)
-/// and initial load torque at rest travel, for the solver's
-/// fixed-point rounds.
+/// Per-assembly tick-start site and rest-travel load torque.
 pub(super) fn asm_sites(
     chambers: &[ShaftChamber],
     islands: &[super::topology::Island],
@@ -353,7 +347,8 @@ impl super::solver::MechWorld {
         let theta0 = self.parts.get(&axle)?.angle;
         if !bias_n.is_finite()
             || !downstream_gauge_pa.is_finite()
-            || !(ambient_pressure_pa > 0.0)
+            || !ambient_pressure_pa.is_finite()
+            || ambient_pressure_pa <= 0.0
             || !crank.assembled(geom.grip_lever_m)
         {
             return None;
@@ -364,7 +359,7 @@ impl super::solver::MechWorld {
             geom.grip_lever_m
         };
         let gap = crank.tip_gap(theta0, geom.grip_lever_m, scale)?;
-        let id = self.shaft_chambers.len() as u32;
+        let id = u32::try_from(self.shaft_chambers.len()).ok()?;
         self.shaft_chambers.push(ShaftChamber {
             axle,
             chamber: Chamber::new(geom, gap.max(0.0), ambient_pressure_pa),

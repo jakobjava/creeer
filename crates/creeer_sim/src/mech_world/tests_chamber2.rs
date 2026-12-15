@@ -40,7 +40,7 @@ fn disc_area(d_m: f64) -> f64 {
 fn jammed_nozzle_stalls_the_wheel_on_leak_creep() {
     let bore_area = 0.06;
     let bore_d = (4.0 * bore_area / PI).sqrt();
-    let seal_g = PI * bore_d * (5e-6f64).powi(3) / (12.0 * 1.846e-5 * 0.05);
+    let seal_g = PI * bore_d * 5e-6 * 5e-6 * 5e-6 / (12.0 * 1.846e-5 * 0.05);
     let mut piston = ChamberGeom::piston(
         bore_area,
         1e-3,
