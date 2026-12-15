@@ -52,11 +52,11 @@ fn slab_shapes(w: &ServerWorld, site: &CogSite) -> Vec<Vec<DVec3>> {
 }
 
 /// The top surface's cells: slab-shape vertices at the surface (within
-/// the 10 mm planarity spec of the slabs' highest vertex). Round 2:
-/// widened from 3 mm after restaging proved the top complete and level
-/// (20 slabs, tops 0.898–0.902 m, spread 4 mm — ADR-00XX round-2
-/// addendum); the 3 mm band sliced the settled top in half by height,
-/// halving the measured width. No bar was loosened.
+/// 10 mm of the slabs' highest vertex — the planarity spec the contract
+/// asserts below; widened from 3 mm after restaging proved the top
+/// complete and level (tops spread ~4 mm; ANSWERS 2026-12-15). The
+/// 3 mm band sliced the settled top in half by height, halving the
+/// measured width. No bar was loosened.
 fn top_cells(w: &ServerWorld, site: &CogSite) -> Vec<DVec3> {
     let shapes = slab_shapes(w, site);
     let top = shapes
