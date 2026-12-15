@@ -204,12 +204,6 @@ impl Running {
                 &planet.session.connection,
                 dt,
             );
-            // Round 1/item 1: the fly branch drains too — a crank stop queued
-            // by the walk->fly toggle (or focus loss) reaches the server now,
-            // not when walking resumes.
-            drain_mech_queue(&mut planet.mech.queue, |cmd| {
-                planet.session.command(cmd);
-            });
             planet.session.update(dt, (DVec3::ZERO, false, DVec3::ZERO));
             planet.constrain_camera(&mut self.camera);
         }
