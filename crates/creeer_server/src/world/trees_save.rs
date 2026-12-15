@@ -148,6 +148,10 @@ impl ServerWorld {
             if let Some((tree_id, _)) = down.map(|(tid, z)| (*tid, *z)) {
                 self.solids.stems.insert(stem_id, tree_id);
             }
+            // The one migration-only use of a saved part's off-counts (GS-8): its
+            // still-kept branches, so branches already off in that save's day are
+            // not resurrected. Runtime births enumerate their span instead.
+            let kept = grown.kept(&part);
             self.attach_branches(
                 &grown,
                 part.species,
@@ -155,7 +159,7 @@ impl ServerWorld {
                 at,
                 turn,
                 (origin, turn, part.seed),
-                &part,
+                &kept,
             );
             let Some((body, _)) = super::solids::body_for_compound(
                 &mut self.solids,

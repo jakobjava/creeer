@@ -148,6 +148,7 @@ pub(super) use build::{
     PIECE_HULLS, body_for_compound, body_for_solid, body_for_solid_capped, compound_mass,
     compound_pieces, encode_cut, encode_solid,
 };
+pub(super) use hinge::notch_opening_from_cells;
 
 impl Solids {
     /// Drops far solids' recipe-cells caches (rule d; rebuilds on touch).

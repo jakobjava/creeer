@@ -35,7 +35,6 @@ crates/creeer_server/src/play/walking_tests.rs:fell
 crates/creeer_server/src/world.rs:felling
 crates/creeer_server/src/world/carry_tests.rs:fell
 crates/creeer_server/src/world/contact_standing.rs:chop
-crates/creeer_server/src/world/felling.rs:chop
 crates/creeer_server/src/world/lod_tests.rs:fell
 crates/creeer_server/src/world/loose_tests.rs:knapping_stones_lying_about_costs_the_world_next_to_nothing
 crates/creeer_server/src/world/made_tools_tests.rs:a_made_axe_cuts_a_felled_stem_through_and_holds_together

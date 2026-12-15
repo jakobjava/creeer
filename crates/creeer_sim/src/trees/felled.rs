@@ -25,8 +25,13 @@ const SEGMENT_MIN: f64 = 0.2;
 const TAPER_STEP: f64 = 0.004;
 const THINNEST_SEGMENT: f64 = 0.03;
 
-/// A part of a felled tree: the tree (to grow again), the span of its stem (m from its base), and
-/// how many branches are cut off each node (thinnest first; none listed: none).
+/// A pre-v24 save's record of a down tree part: the tree (to grow again), the span of its
+/// stem (m from its base), and how many branches were cut off each node (thinnest first;
+/// none listed: none). Migration-only since GS-8 (ADR-0071 addendum): no runtime path
+/// constructs one — a fall births its compound from the span enumeration
+/// [`Tree::branches_between`] and the compound's own node bonds, and only loading an old
+/// save reads this record (and honours its off-counts, so branches already off in that
+/// save's day are not resurrected). GS-11 deletes it with the save bump.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub species: u16,
@@ -56,7 +61,24 @@ impl Tree {
         order
     }
 
-    /// The branches still on `part`: (node, branch) indices.
+    /// Every branch of every node whose height is in `[from, to)` (m up the stem):
+    /// (node, branch) indices in record order. This is the runtime enumeration a fall
+    /// births a compound from (GS-8): what is still attached afterwards is the
+    /// compound's node bonds, never a count kept here.
+    pub fn branches_between(&self, from: f64, to: f64) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        for (k, node) in self.nodes.iter().enumerate() {
+            if node.z < from || node.z >= to {
+                continue;
+            }
+            out.extend((0..node.branches.len()).map(|b| (k, b)));
+        }
+        out
+    }
+
+    /// The branches still on a saved legacy `part`: (node, branch) indices, its
+    /// span and its thinnest-first off-counts honoured. Migration-only (GS-8):
+    /// loading a pre-v24 save is its only caller; GS-11 deletes it with `Part`.
     pub fn kept(&self, part: &Part) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         for (k, node) in self.nodes.iter().enumerate() {
@@ -70,7 +92,10 @@ impl Tree {
         out
     }
 
-    /// `part`'s mass (kg), its centre (tree frame) and inertia about it.
+    /// A saved legacy `part`'s mass (kg), its centre (tree frame) and inertia about
+    /// it: the analytic lumps load migration places the born compound by (its saved
+    /// pose was of these lumps). Migration-only since GS-8 (its analytic-oracle test
+    /// in `tests_cut.rs` stays as the migration centre's pin); GS-11 deletes it.
     pub fn part_mass(&self, part: &Part) -> (f64, DVec3, DMat3) {
         let mut lumps = vec![self.stem(part.from, part.to)];
         for (k, b) in self.kept(part) {
