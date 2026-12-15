@@ -270,3 +270,9 @@ impl HotSite {
 #[cfg(test)]
 #[path = "hot_site_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "hot_site_reduce_tests.rs"]
+mod reduce_tests;
+#[cfg(test)]
+#[path = "hot_site_reduce_tests2.rs"]
+mod reduce_tests2;
