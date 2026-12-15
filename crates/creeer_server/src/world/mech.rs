@@ -3,10 +3,13 @@
 //! Newton's-third-law forces/torques into `world.bodies`, and builds replicated [`MechNetState`].
 
 use super::ServerWorld;
+use super::measured_gear::spec_to_kind;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
-use creeer_net::message::{MechCommand, MechSpec};
-use creeer_sim::mech_world::{GearMeasureCache, MechKind, MechWorld, MountHost, RotorGeom};
+use creeer_net::message::{
+    MechBeltView, MechCommand, MechNetState, MechPartView, MechPitmanView, MechSpec,
+};
+use creeer_sim::mech_world::{GearMeasureCache, MechKind, MechWorld, MountHost};
 use std::collections::BTreeMap;
 
 /// Server-owned mechanical runtime state.
@@ -29,43 +32,6 @@ impl MechState {
             world: MechWorld::new(),
             ..Self::default()
         }
-    }
-}
-
-fn spec_to_kind(spec: MechSpec) -> MechKind {
-    match spec {
-        MechSpec::Axle { radius, length } => MechKind::Axle { radius, length },
-        MechSpec::Gear { radius, teeth } => MechKind::Gear { radius, teeth },
-        MechSpec::Pulley { radius } => MechKind::Pulley { radius },
-        MechSpec::Crank { arm_radius } => MechKind::Crank { arm_radius },
-        MechSpec::Blades {
-            count,
-            length,
-            chord,
-            pitch,
-        } => MechKind::Blades {
-            count,
-            length,
-            chord,
-            pitch,
-            // The palette mounts sails; float and pocket rotors are built by
-            // geometry data the wire does not carry yet (their extension
-            // rides the next MechSpec bump, sequenced with face-mesh).
-            rotor: RotorGeom::Sail,
-        },
-        MechSpec::Winch { radius, max_rope } => MechKind::Winch { radius, max_rope },
-        MechSpec::Cam {
-            lift,
-            hammer_mass,
-            arm_len,
-        } => MechKind::Cam {
-            lift,
-            hammer_mass,
-            arm_len,
-        },
-        MechSpec::Saw { radius, kerf } => MechKind::Saw { radius, kerf },
-        MechSpec::CrankPin { offset } => MechKind::CrankPin { offset },
-        MechSpec::Slider { mass, pitman_len } => MechKind::Slider { mass, pitman_len },
     }
 }
 
@@ -215,7 +181,7 @@ impl ServerWorld {
                     .ok_or("no mechanical part there")?;
             }
             MechCommand::MountMeasuredGear { axle, solid, along } => {
-                self.mount_measured_gear(*axle, *solid, *along)?;
+                self.mount_measured_gear(*axle, *solid, *along, by)?;
             }
             MechCommand::Remove { id, is_belt } => {
                 let ok = if *is_belt {
@@ -291,5 +257,126 @@ impl ServerWorld {
     /// Whether any mechanical parts exist in the world.
     pub fn mech_active(&self) -> bool {
         !self.mech.world.is_empty()
+    }
+    /// Snapshot of all mounted mechanical parts, belts, and ambient wind for clients.
+    pub fn mech_view(&self) -> MechNetState {
+        let parts: Vec<MechPartView> = self
+            .mech
+            .world
+            .parts()
+            .map(|p| MechPartView {
+                id: p.id,
+                spec: kind_to_spec(p.kind),
+                axle: p.axle,
+                measured_solid: self
+                    .mech
+                    .world
+                    .measured_link(p.id)
+                    .map(|l| EntityId(l.entity)),
+                pos: p.world_pos,
+                axis: p.world_axis,
+                angle: p.angle,
+                speed: p.speed,
+                torque: p.torque,
+                brake: p.brake,
+                rope_out: p.rope_out,
+                hooked: p.hooked.map(|(e, _node)| EntityId(e)),
+                tension: p.tension,
+                cam_lift: p.cam_lift,
+            })
+            .collect();
+        let belts: Vec<MechBeltView> = self
+            .mech
+            .world
+            .belts()
+            .filter_map(|b| {
+                let pa = self.mech.world.part(b.a)?;
+                let pb = self.mech.world.part(b.b)?;
+                Some(MechBeltView {
+                    id: b.id,
+                    a: b.a,
+                    b: b.b,
+                    a_pos: pa.world_pos,
+                    b_pos: pb.world_pos,
+                    a_radius: pa.kind.radius(),
+                    b_radius: pb.kind.radius(),
+                    axis: pa.world_axis,
+                    slipping: b.slipping,
+                })
+            })
+            .collect();
+        let pitmans: Vec<MechPitmanView> = self
+            .mech
+            .world
+            .crank_drives()
+            .into_iter()
+            .map(|(pin, slider)| MechPitmanView { pin, slider })
+            .collect();
+        let wind = self
+            .surroundings
+            .sky
+            .as_ref()
+            .map_or(DVec3::ZERO, |s| s.wind);
+        MechNetState {
+            parts,
+            belts,
+            wind,
+            pitmans,
+        }
+    }
+}
+
+/// Poses one body at `(pos, turn)` with zero velocity, asleep (node 0; a
+/// gear solid is a single-piece body).
+pub(super) fn pose_body_at(
+    body: &mut creeer_physics::world::Body,
+    pos: DVec3,
+    turn: creeer_math::glam::DQuat,
+) {
+    let s = &mut body.structure;
+    if !s.position.is_empty() {
+        s.position[0] = pos;
+        s.orientation[0] = turn;
+        s.velocity[0] = DVec3::ZERO;
+        s.angular_velocity[0] = DVec3::ZERO;
+    }
+    body.sleep_now();
+}
+
+fn kind_to_spec(kind: MechKind) -> MechSpec {
+    match kind {
+        MechKind::Axle { radius, length } => MechSpec::Axle { radius, length },
+        MechKind::Gear { radius, teeth } => MechSpec::Gear { radius, teeth },
+        MechKind::Pulley { radius } => MechSpec::Pulley { radius },
+        MechKind::Crank { arm_radius } => MechSpec::Crank { arm_radius },
+        // A float/pocket rotor replicates as its vane geometry only: the
+        // wire extension that carries the rotor kind is deferred to the
+        // face-mesh bump (see `spec_to_kind` in `mech.rs`), and no palette
+        // path mounts one yet, so nothing in play loses its geometry here.
+        MechKind::Blades {
+            count,
+            length,
+            chord,
+            pitch,
+            ..
+        } => MechSpec::Blades {
+            count,
+            length,
+            chord,
+            pitch,
+        },
+        MechKind::Winch { radius, max_rope } => MechSpec::Winch { radius, max_rope },
+        MechKind::Cam {
+            lift,
+            hammer_mass,
+            arm_len,
+        } => MechSpec::Cam {
+            lift,
+            hammer_mass,
+            arm_len,
+        },
+        MechKind::Saw { radius, kerf } => MechSpec::Saw { radius, kerf },
+        MechKind::CrankPin { offset } => MechSpec::CrankPin { offset },
+        MechKind::Slider { mass, pitman_len } => MechSpec::Slider { mass, pitman_len },
     }
 }

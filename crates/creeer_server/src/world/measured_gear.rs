@@ -7,21 +7,40 @@
 //! removing the gear part lays it back as a loose solid at its shaft pose.
 
 use super::ServerWorld;
+use super::mech::pose_body_at;
 use super::solids::{body_for_solid, compound_pieces};
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
-use creeer_net::message::{MechBeltView, MechNetState, MechPartView, MechPitmanView, MechSpec};
-use creeer_sim::mech_world::{MeasuredLink, MechKind, bore_phase, measure_gear};
+use creeer_net::message::MechSpec;
+use creeer_sim::mech_world::{FitBand, MechKind, RotorGeom, bore_phase, fit_band_for};
 
 impl ServerWorld {
     /// Mounts solid `entity` (a made gear) on shaft `axle_id` at `along`,
     /// measured: bore axis in the solid's frame is the shaft axis turned by
     /// the solid body's own orientation — geometry, never a part name.
+    /// The fit band for a gear of `material` at `bore_radius`, from its pack
+    /// law. No law (no packs loaded, or a material with no row) refuses
+    /// loudly rather than falling back to a guessed band (LAWS 2).
+    pub(super) fn measured_fit_band(
+        &self,
+        material: &str,
+        bore_radius: f64,
+    ) -> Result<FitBand, String> {
+        let law = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.law(material))
+            .ok_or_else(|| format!("no material law for {material}"))?;
+        Ok(fit_band_for(&law, bore_radius))
+    }
+
     pub(super) fn mount_measured_gear(
         &mut self,
         axle_id: u32,
         entity: EntityId,
         along: f64,
+        by: Option<EntityId>,
     ) -> Result<(), String> {
         if !along.is_finite() {
             return Err("offset not finite".into());
@@ -47,17 +66,55 @@ impl ServerWorld {
             return Err("a gear of several pieces cannot mount yet".into());
         }
         let turn = self.world.bodies[i].structure.orientation[0];
+        let body_pos = self.world.bodies[i].structure.position[0];
         let axis_local = (turn.conjugate() * axle.world_axis).normalize_or(DVec3::ZERO);
         let measured = self
             .mech
             .gear_cache
             .measure(entity.0, &solid, axis_local)
             .map_err(|e| format!("will not measure as a gear: {}", e.reason()))?;
+        // Mounting is placing the bore ON the shaft point, by hand: the
+        // bore centre must already be there (within hand placement, 10 mm)
+        // — matter is never teleported through bearings to the shaft.
+        let half_len = match axle.kind {
+            MechKind::Axle { length, .. } => 0.5 * length,
+            _ => 0.0,
+        };
+        let shaft_point = axle.world_pos + axle.world_axis * along.clamp(-half_len, half_len);
+        let bore_world = body_pos + turn * measured.bore_centre;
+        let off = (bore_world - shaft_point).length();
+        if off > 0.010 {
+            return Err(format!(
+                "bore is {:.0} mm off the shaft point; bring the gear onto the shaft first",
+                off * 1000.0
+            ));
+        }
+        // Hands on the work: a player mount needs the player within reach
+        // of the shaft point (the crank rule's form, with the gear's pitch
+        // as the far edge of the held work).
+        if let Some(who) = by {
+            let pi = self.index(who).ok_or("only a player mounts a gear")?;
+            let player_pos = self.world.bodies[pi].structure.position[0];
+            if (player_pos - shaft_point).length()
+                > creeer_sim::reach::REACH + measured.pitch_radius + 1.0
+            {
+                return Err("the shaft is beyond your reach".into());
+            }
+        }
+        let band = self.measured_fit_band(&solid.material, measured.bore_radius)?;
         let phase = bore_phase(axis_local, turn, axle.world_axis, axle.angle);
         let id = self
             .mech
             .world
-            .mount_measured_gear(axle_id, &measured, entity.0, solid.revision, along, phase)
+            .mount_measured_gear(
+                axle_id,
+                &measured,
+                entity.0,
+                solid.revision,
+                band,
+                along,
+                phase,
+            )
             .map_err(|e| e.reason())?;
         self.mech.mounted_solids.insert(entity, id);
         self.pose_measured_body(entity, id);
@@ -74,10 +131,14 @@ impl ServerWorld {
         ) else {
             return;
         };
+        let (pos, turn) = link.pose(part.world_pos, part.world_axis, part.angle);
         let Some(i) = self.index(entity) else {
+            // Parked or returning: pose the body in its island so the frozen
+            // cells ride the shaft even while the matter is away (it comes
+            // back posed, never shapeless-and-forgotten).
+            self.pose_parked_measured_body(entity, pos, turn);
             return;
         };
-        let (pos, turn) = link.pose(part.world_pos, part.world_axis, part.angle);
         let body = &mut self.world.bodies[i];
         body.shapes.clear();
         let s = &mut body.structure;
@@ -90,6 +151,39 @@ impl ServerWorld {
         body.sleep_now();
     }
 
+    /// Poses a mounted gear's body inside its parked island (take, pose,
+    /// re-park — the parked-body replacement pattern of `solids/load.rs`).
+    fn pose_parked_measured_body(
+        &mut self,
+        entity: EntityId,
+        pos: DVec3,
+        turn: creeer_math::glam::DQuat,
+    ) {
+        if let Some(body) = self
+            .returning
+            .iter_mut()
+            .find(|(_, t)| t.id == entity)
+            .map(|(b, _)| b)
+        {
+            body.shapes.clear();
+            pose_body_at(body, pos, turn);
+            return;
+        }
+        let Some(key) = self.parked.find(|t| t.id == entity) else {
+            return;
+        };
+        let Some(mut island) = self.parked.take(key) else {
+            return;
+        };
+        for (body, tag) in &mut island.bodies {
+            if tag.id == entity {
+                body.shapes.clear();
+                pose_body_at(body, pos, turn);
+            }
+        }
+        self.parked.park(island);
+    }
+
     /// Poses every mounted measured gear's body (called after the mech step
     /// and after the physics step, so the snapshot pose is exact).
     pub(super) fn pose_measured_gears(&mut self) {
@@ -100,7 +194,12 @@ impl ServerWorld {
 
     /// Lays a mounted gear back as ordinary loose matter at its shaft pose:
     /// collision shapes and mass rebuilt from its (possibly recut) cells.
+    /// A parked gear is rebuilt in its island the same way.
     pub(super) fn restore_loose_solid(&mut self, entity: EntityId) {
+        if self.index(entity).is_none() {
+            self.restore_loose_parked(entity);
+            return;
+        }
         let Some(i) = self.index(entity) else {
             return;
         };
@@ -119,6 +218,41 @@ impl ServerWorld {
         }
     }
 
+    /// `restore_loose_solid` for a gear whose body is parked or returning.
+    fn restore_loose_parked(&mut self, entity: EntityId) {
+        let Some(solid) = self.solids.bodies.get(&entity).cloned() else {
+            return;
+        };
+        let pose_of = |body: &creeer_physics::world::Body| {
+            let s = &body.structure;
+            (!s.position.is_empty() && !s.orientation.is_empty())
+                .then(|| (s.position[0], s.orientation[0]))
+        };
+        if let Some(slot) = self.returning.iter_mut().find(|(_, t)| t.id == entity) {
+            if let Some((pos, turn)) = pose_of(&slot.0)
+                && let Some(body) = body_for_solid(&solid, pos, turn, self.items.densities.as_ref())
+            {
+                slot.0 = body;
+            }
+            return;
+        }
+        let Some(key) = self.parked.find(|t| t.id == entity) else {
+            return;
+        };
+        let Some(mut island) = self.parked.take(key) else {
+            return;
+        };
+        for slot in &mut island.bodies {
+            if slot.1.id == entity
+                && let Some((pos, turn)) = pose_of(&slot.0)
+                && let Some(body) = body_for_solid(&solid, pos, turn, self.items.densities.as_ref())
+            {
+                slot.0 = body;
+            }
+        }
+        self.parked.park(island);
+    }
+
     /// Unmounts one measured gear part, laying its solid back loose.
     fn unmount_measured(&mut self, part_id: u32) {
         let entity = self
@@ -129,6 +263,7 @@ impl ServerWorld {
         self.mech.world.remove_part(part_id);
         if let Some(entity) = entity {
             self.mech.mounted_solids.remove(&entity);
+            self.mech.gear_cache.forget(entity.0);
             self.restore_loose_solid(entity);
         }
     }
@@ -153,6 +288,7 @@ impl ServerWorld {
             .collect();
         for entity in gone {
             self.mech.mounted_solids.remove(&entity);
+            self.mech.gear_cache.forget(entity.0);
             self.restore_loose_solid(entity);
         }
         for (entity, part) in live {
@@ -167,22 +303,29 @@ impl ServerWorld {
     pub(super) fn refresh_measured_gears(&mut self) {
         for (part_id, link) in self.mech.world.measured_links() {
             let entity = EntityId(link.entity);
-            let Some(solid) = self.solids.bodies.get(&entity).cloned() else {
+            // Compare first, on a reference: an unchanged revision costs no
+            // clone and no derivation (the cache would refuse the work, but
+            // cloning the whole solid per gear per tick to learn that is
+            // the waste this ordering removes).
+            let Some(solid) = self.solids.bodies.get(&entity) else {
                 self.unmount_measured(part_id);
                 continue;
             };
             if solid.revision == link.revision {
                 continue;
             }
-            let refreshed = self
+            let measured = self
                 .mech
                 .gear_cache
-                .measure(entity.0, &solid, link.bore_axis)
-                .is_ok_and(|m| {
-                    self.mech
-                        .world
-                        .refresh_measured_gear(part_id, &m, solid.revision)
-                });
+                .measure(entity.0, solid, link.bore_axis);
+            let band = measured
+                .as_ref()
+                .ok()
+                .and_then(|m| self.measured_fit_band(&solid.material, m.bore_radius).ok());
+            let refreshed = matches!((&measured, &band), (Ok(m), Some(b)) if self
+                .mech
+                .world
+                .refresh_measured_gear(part_id, m, solid.revision, *b));
             if refreshed {
                 self.pose_measured_body(entity, part_id);
             } else {
@@ -191,183 +334,41 @@ impl ServerWorld {
         }
         self.sweep_orphaned_measured();
     }
-
-    /// After a save load: re-discovers each gear part's solid from the
-    /// persisted matter (the solid saved at its shaft pose, the part at its
-    /// measured numbers) and re-links it — derivation is never stored. A
-    /// gear whose solid cannot be re-found simply draws as its saved
-    /// numbers say, like a kit gear.
-    pub(super) fn relink_measured_gears(&mut self) {
-        let solids: Vec<(EntityId, creeer_sim::solid::SolidBody)> = self
-            .solids
-            .bodies
-            .iter()
-            .map(|(&id, s)| (id, s.clone()))
-            .collect();
-        let parts: Vec<creeer_sim::mech_world::MechPart> =
-            self.mech.world.parts().cloned().collect();
-        for part in &parts {
-            let MechKind::Gear { radius, teeth } = part.kind else {
-                continue;
-            };
-            let Some(axle_id) = part.axle else {
-                continue;
-            };
-            let shaft_radius = match self.mech.world.part(axle_id).map(|p| p.kind) {
-                Some(MechKind::Axle { radius, .. }) => radius,
-                _ => continue,
-            };
-            for (entity, solid) in &solids {
-                if self.mech.world.measured_link_of_entity(entity.0).is_some() {
-                    continue;
-                }
-                let Some(i) = self.index(*entity) else {
-                    continue;
-                };
-                let (pos, turn) = {
-                    let s = &self.world.bodies[i].structure;
-                    if s.position.is_empty() || s.orientation.is_empty() {
-                        continue;
-                    }
-                    (s.position[0], s.orientation[0])
-                };
-                let axis_local = (turn.conjugate() * part.world_axis).normalize_or(DVec3::ZERO);
-                let Ok(m) = measure_gear(solid, axis_local) else {
-                    continue;
-                };
-                if (m.pitch_radius - radius).abs() > 0.002 || m.teeth != teeth {
-                    continue;
-                }
-                let clearance = m.bore_radius - shaft_radius;
-                if clearance < -creeer_sim::mech_world::gear_measure::BORE_FIT_TIGHT_MAX_M
-                    || clearance > creeer_sim::mech_world::gear_measure::BORE_FIT_LOOSE_MAX_M
-                {
-                    continue;
-                }
-                let bore_world = pos + turn * m.bore_centre;
-                if (bore_world - part.world_pos).length() > 0.02 {
-                    continue;
-                }
-                let phase = bore_phase(axis_local, turn, part.world_axis, part.angle);
-                let link = MeasuredLink {
-                    entity: entity.0,
-                    revision: solid.revision,
-                    bore_axis: axis_local,
-                    bore_centre: m.bore_centre,
-                    phase,
-                    inertia: m.inertia_bore,
-                };
-                if self.mech.world.link_measured_gear(part.id, link) {
-                    self.mech.mounted_solids.insert(*entity, part.id);
-                    self.pose_measured_body(*entity, part.id);
-                    break;
-                }
-            }
-        }
-    }
-
-    /// Snapshot of all mounted mechanical parts, belts, and ambient wind for clients.
-    pub fn mech_view(&self) -> MechNetState {
-        let parts: Vec<MechPartView> = self
-            .mech
-            .world
-            .parts()
-            .map(|p| MechPartView {
-                id: p.id,
-                spec: kind_to_spec(p.kind),
-                axle: p.axle,
-                measured_solid: self
-                    .mech
-                    .world
-                    .measured_link(p.id)
-                    .map(|l| EntityId(l.entity)),
-                pos: p.world_pos,
-                axis: p.world_axis,
-                angle: p.angle,
-                speed: p.speed,
-                torque: p.torque,
-                brake: p.brake,
-                rope_out: p.rope_out,
-                hooked: p.hooked.map(|(e, _node)| EntityId(e)),
-                tension: p.tension,
-                cam_lift: p.cam_lift,
-            })
-            .collect();
-        let belts: Vec<MechBeltView> = self
-            .mech
-            .world
-            .belts()
-            .filter_map(|b| {
-                let pa = self.mech.world.part(b.a)?;
-                let pb = self.mech.world.part(b.b)?;
-                Some(MechBeltView {
-                    id: b.id,
-                    a: b.a,
-                    b: b.b,
-                    a_pos: pa.world_pos,
-                    b_pos: pb.world_pos,
-                    a_radius: pa.kind.radius(),
-                    b_radius: pb.kind.radius(),
-                    axis: pa.world_axis,
-                    slipping: b.slipping,
-                })
-            })
-            .collect();
-        let pitmans: Vec<MechPitmanView> = self
-            .mech
-            .world
-            .crank_drives()
-            .into_iter()
-            .map(|(pin, slider)| MechPitmanView { pin, slider })
-            .collect();
-        let wind = self
-            .surroundings
-            .sky
-            .as_ref()
-            .map_or(DVec3::ZERO, |s| s.wind);
-        MechNetState {
-            parts,
-            belts,
-            wind,
-            pitmans,
-        }
-    }
 }
 
-fn kind_to_spec(kind: MechKind) -> MechSpec {
-    match kind {
-        MechKind::Axle { radius, length } => MechSpec::Axle { radius, length },
-        MechKind::Gear { radius, teeth } => MechSpec::Gear { radius, teeth },
-        MechKind::Pulley { radius } => MechSpec::Pulley { radius },
-        MechKind::Crank { arm_radius } => MechSpec::Crank { arm_radius },
-        // A float/pocket rotor replicates as its vane geometry only: the
-        // wire extension that carries the rotor kind is deferred to the
-        // face-mesh bump (see `spec_to_kind` in `mech.rs`), and no palette
-        // path mounts one yet, so nothing in play loses its geometry here.
-        MechKind::Blades {
+pub(super) fn spec_to_kind(spec: MechSpec) -> MechKind {
+    match spec {
+        MechSpec::Axle { radius, length } => MechKind::Axle { radius, length },
+        MechSpec::Gear { radius, teeth } => MechKind::Gear { radius, teeth },
+        MechSpec::Pulley { radius } => MechKind::Pulley { radius },
+        MechSpec::Crank { arm_radius } => MechKind::Crank { arm_radius },
+        MechSpec::Blades {
             count,
             length,
             chord,
             pitch,
-            ..
-        } => MechSpec::Blades {
+        } => MechKind::Blades {
             count,
             length,
             chord,
             pitch,
+            // The palette mounts sails; float and pocket rotors are built by
+            // geometry data the wire does not carry yet (their extension
+            // rides the next MechSpec bump, sequenced with face-mesh).
+            rotor: RotorGeom::Sail,
         },
-        MechKind::Winch { radius, max_rope } => MechSpec::Winch { radius, max_rope },
-        MechKind::Cam {
+        MechSpec::Winch { radius, max_rope } => MechKind::Winch { radius, max_rope },
+        MechSpec::Cam {
             lift,
             hammer_mass,
             arm_len,
-        } => MechSpec::Cam {
+        } => MechKind::Cam {
             lift,
             hammer_mass,
             arm_len,
         },
-        MechKind::Saw { radius, kerf } => MechSpec::Saw { radius, kerf },
-        MechKind::CrankPin { offset } => MechSpec::CrankPin { offset },
-        MechKind::Slider { mass, pitman_len } => MechSpec::Slider { mass, pitman_len },
+        MechSpec::Saw { radius, kerf } => MechKind::Saw { radius, kerf },
+        MechSpec::CrankPin { offset } => MechKind::CrankPin { offset },
+        MechSpec::Slider { mass, pitman_len } => MechKind::Slider { mass, pitman_len },
     }
 }

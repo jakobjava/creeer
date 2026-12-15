@@ -104,7 +104,6 @@ pub struct ServerWorld {
     /// hearths, derived and stepped at 10 Hz; derived state — saves hold the matter.
     hot: hot_site_discover::HotSites,
 }
-
 impl ServerWorld {
     fn reindex(&mut self) {
         self.index = self
@@ -114,7 +113,6 @@ impl ServerWorld {
             .map(|(i, id)| (*id, i))
             .collect();
     }
-
     fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = self.add_unlifted_as(body, player);
         let index = self.index(id).expect("just added");
@@ -303,6 +301,8 @@ mod marks_tests;
 mod measured_gear;
 #[cfg(test)]
 mod measured_gear_tests;
+#[cfg(test)]
+mod measured_gear_tests2;
 mod mech;
 #[cfg(test)]
 mod mech_cam_tests;
