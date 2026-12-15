@@ -153,7 +153,7 @@ fn the_blank_is_held_east_and_south_by_hook_and_holdfast() {
 
 /// South into the hook (round-2 bar): old ≥150 N encoded the same 2.1 MPa
 /// + jam-before-settle preload; settle-first at stated 2.5 MPa measures
-/// 92 N held within 2 mm (hook nails ~1 kN class; bench tips ~126 N).
+/// held force 92 N within 2 mm (hook nails ~1 kN class; bench tips ~126 N).
 #[test]
 fn the_blank_is_held_south_by_the_hook_batten() {
     let (mut w, ada, site) = bench_side();
