@@ -145,3 +145,22 @@ fn an_anisotropic_row_without_e_perp_is_refused_for_any_kind() {
     let hand_e_perp = hand.law.e_perp.expect("hand e_perp stated");
     assert!((hand_e_perp / 0.05e9 - 1.0).abs() < 1e-9, "{hand_e_perp}");
 }
+
+/// Value-preservation pin (lead decision 1): the shipped `leather` row
+/// is anisotropic so it now states `e_perp` explicitly — at exactly the
+/// fallback value it loaded with before (its `e_par`, 0.25 GPa), so no
+/// shipped value changes.
+#[test]
+fn the_shipped_leather_row_loads_with_the_fallback_e_perp_value() {
+    let table = MaterialTable::parse(&shipped()).expect("shipped table parses");
+    let leather = table.get("leather").expect("leather present");
+    assert_eq!(leather.kind, Kind::Hide);
+    assert!(leather.law.f_t_perp < leather.law.f_t_par);
+    assert!(leather.law.f_c_perp < leather.law.f_c_par);
+    let e_perp = leather.law.e_perp.expect("leather e_perp stated");
+    assert!(
+        (e_perp / 0.25e9 - 1.0).abs() < 1e-9,
+        "leather e_perp {e_perp} != 0.25 GPa"
+    );
+    assert_eq!(leather.law.e_perp, leather.law.e_par);
+}
