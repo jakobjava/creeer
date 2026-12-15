@@ -111,6 +111,25 @@ fn a_slow_knife_drag_plans_a_scratch_the_clip_culls() {
     }
     stream_release(&mut w, ada);
     let depth = depth_at(&w, slab, world_at(&w, slab, path[1]), up);
+    // The plan itself is positive (round 2, item 4): one 0.1 mm tick
+    // prices >0 energy, and the sim pin proves the sized depth lies
+    // in (0, 0.1 mm] — so the server-side zero below is the cull,
+    // not an empty plan.
+    let law = w.workpiece_law("spruce_c24").expect("spruce law");
+    let planned_energy = creeer_sim::solid::work::stroke_energy(
+        &law,
+        creeer_sim::items::ContactProfile::Wedge(creeer_sim::items::Edge {
+            angle: 28.0_f64.to_radians(),
+            length: 0.055,
+            radius: 1.5e-5,
+        }),
+        0.3,
+        0.0001,
+        0.12,
+        0.0001,
+        creeer_sim::carry::STRENGTH,
+    );
+    assert!(planned_energy > 0.0, "the slow tick plans positive work: {planned_energy} J");
     assert!(
         depth < 1e-6,
         "the planned scratch is culled below cell resolution: depth {depth} m (no groove faked)"

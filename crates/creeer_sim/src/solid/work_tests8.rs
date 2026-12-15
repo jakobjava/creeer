@@ -116,8 +116,8 @@ fn a_scratch_sized_wedge_is_culled_below_cell_resolution() {
     .expect("the contact sizes");
     match outcome.cut {
         SolidCut::Wedge { depth, .. } => assert!(
-            depth <= 0.0001,
-            "sizing plans a ≤0.1 mm scratch groove: {depth} m"
+            depth > 0.0 && depth <= 0.0001,
+            "sizing plans a positive ≤0.1 mm scratch groove: {depth} m"
         ),
         other => panic!("expected a wedge groove, got {other:?}"),
     }
