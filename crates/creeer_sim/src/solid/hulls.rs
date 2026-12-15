@@ -29,7 +29,7 @@ impl SolidBody {
         // by a lazy heap so a many-cell solid costs ~O(n²) box unions
         // once instead of a full rescan per merge (ADR-00XX perf gate:
         // the rescan measured 40–60 ms a commit at 170 cells).
-        let mut groups: std::collections::HashMap<u32, Group> = std::collections::HashMap::new();
+        let mut groups: std::collections::BTreeMap<u32, Group> = std::collections::BTreeMap::new();
         let mut order: Vec<u32> = Vec::with_capacity(cells.len());
         for (idx, c) in cells.iter().enumerate() {
             #[allow(clippy::cast_possible_truncation)]

@@ -38,6 +38,7 @@ impl ServerWorld {
             players: Vec::new(),
             index: HashMap::new(),
             next_id: 1,
+            drag_sessions: drag::DragSessions::new(),
             spawn,
             surroundings,
             parked: creeer_sim::lod::Parked::default(),
@@ -67,7 +68,6 @@ impl ServerWorld {
             chambers: Vec::new(),
             creative: false,
             hot: hot_site_discover::HotSites::default(),
-            drag_sessions: drag::DragSessions::new(),
         }
     }
 }

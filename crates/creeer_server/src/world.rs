@@ -26,7 +26,7 @@ pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
 
-/// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`).
+/// A planet's terrain from its file `planet` in the packs `data`.
 ///
 /// # Errors
 /// If the file is not there or is not a valid planet.
@@ -53,9 +53,9 @@ pub struct ServerWorld {
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
-    /// Where avatars first appear: on land, on the ground.
+    /// Where avatars first appear.
     spawn: DVec3,
-    /// The planet's air and sea on its bodies.
+    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
     /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -64,20 +64,20 @@ pub struct ServerWorld {
     /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// Legs' reactions on what they stand on, this step alone.
+    /// The characters' legs' reactions this step (`character::release`).
     reactions: Vec<character::Reaction>,
-    /// The players' characters as people, by their avatars.
+    /// The players' characters as people (G1.2d, `people.rs`).
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     /// Every entity's age (G1.3c, `ageing.rs`).
     ages: ageing::Ages,
     /// How each player's character looks, by name (G1.3e, `looks.rs`).
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
-    /// Hand-tool spawn recipes (`tools.ron` rows made into real items on `Command::HandTool`).
+    /// The hand-tool spawn recipes (G1.4c, W3-4); a tool in hand is an ordinary carried item.
     tools: Vec<creeer_sim::tools::Recipe>,
-    /// Where bodies near players were, for `reach.rs`.
+    /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
-    /// Swings on their way and this tick's blows, and what each player carries.
+    /// The swings on their way this tick (G1.4e, `strikes.rs`), and what each player carries (G1.4f, `carry.rs`).
     swings: Vec<strikes::Swinging>,
     started: Vec<(EntityId, u64)>,
     blows: Vec<strikes::Blow>,
@@ -86,18 +86,18 @@ pub struct ServerWorld {
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
-    /// Its trees, editable solids, digging, building and site watch.
+    /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5) and built (G2.3).
     trees: trees::Trees,
     solids: solids::Solids,
     digging: digging::Digging,
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// Chamber assemblies (`world/chamber.rs`); empty until formed or rig-registered.
+    /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
     /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
     pub creative: bool,
-    /// Its hot sites, derived and stepped at 10 Hz; derived state.
+    /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
     /// Drag-stroke sessions by avatar (streamed aim, `drag.rs`).
     drag_sessions: drag::DragSessions,
@@ -125,9 +125,7 @@ impl ServerWorld {
         self.add_unlifted_as(body, None)
     }
 
-    /// Hands out the next id without adding a body: compound pieces that are not
-    /// entities of their own (a crown's branch solids) still need ids from the
-    /// same counter, so every id in the world stays unique.
+    /// Hands out the next id without adding a body (compound pieces' ids).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
