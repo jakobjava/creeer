@@ -1,4 +1,4 @@
-# ADR 00XX — validator Kind gates from claims
+# ADR 0108 — validator Kind gates from claims
 
 Status: **implemented (round 1).** Round 0 STOPPED on the sole shipped
 trip (`leather`, below); the lead then approved both whitelist gaps this
@@ -8,7 +8,8 @@ needed: (1) a value-preserving explicit `e_perp` line for `leather`, and
 
 Base: `e193b8dc` (origin/g3). Save `VERSION = 35`
 (`crates/creeer_sim/src/save.rs`), protocol `PROTOCOL_VERSION = 59`
-(`crates/creeer_net/src/lib.rs`), both re-verified at HEAD.
+(`crates/creeer_net/src/lib.rs`) at branch HEAD; at merge (ADR renumber
+seam) g3 stood at save 37 / protocol 62 — this change takes neither.
 
 ## Prior work
 
