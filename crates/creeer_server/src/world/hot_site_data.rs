@@ -56,13 +56,40 @@ pub(super) enum Row {
         oxidised: String,
         donor: String,
     },
+    /// Compound formation in a melt (slag: silica + iron oxide ->
+    /// fayalite): each mole of reactant consumes `partner_per_mol`
+    /// moles of the `partner` solid and `co_per_mol` moles of the
+    /// `reductant` gas through the same cycle book as `Reduction`
+    /// (donor carbon regenerating reductant, net oxidised export),
+    /// making `products` (solids accumulate; gas products book gross
+    /// into the working layer). `min_temp_k` gates the pass: below it
+    /// no melt exists for the reaction to run in (0 = ungated).
+    Formation {
+        species: String,
+        density: f64,
+        film: f64,
+        diffusivity: f64,
+        surface_a: f64,
+        activation: f64,
+        partner: String,
+        partner_per_mol: f64,
+        products: Vec<(String, f64)>,
+        co_per_mol: f64,
+        carbon_per_mol: f64,
+        reductant: String,
+        oxidised: String,
+        donor: String,
+        min_temp_k: f64,
+    },
 }
 
 impl Row {
     /// The reactant species this row acts on (the composition key).
     pub(super) fn species(&self) -> &str {
         match self {
-            Row::Calcination { species, .. } | Row::Reduction { species, .. } => species,
+            Row::Calcination { species, .. }
+            | Row::Reduction { species, .. }
+            | Row::Formation { species, .. } => species,
         }
     }
 
@@ -79,6 +106,14 @@ impl Row {
                 ..
             }
             | Row::Reduction {
+                density,
+                film,
+                diffusivity,
+                surface_a,
+                activation,
+                ..
+            }
+            | Row::Formation {
                 density,
                 film,
                 diffusivity,
@@ -204,6 +239,17 @@ impl ReductionTable {
                     oxidised,
                     ..
                 } => names.extend([metal_species.as_str(), reductant, oxidised]),
+                Row::Formation {
+                    partner,
+                    products,
+                    reductant,
+                    oxidised,
+                    ..
+                } => {
+                    names.push(partner.as_str());
+                    names.extend(products.iter().map(|(n, _)| n.as_str()));
+                    names.extend([reductant.as_str(), oxidised.as_str()]);
+                }
             }
             for name in names {
                 if self.species.get(name).is_none() {
@@ -269,6 +315,46 @@ impl ReductionTable {
                         return Err(format!(
                             "hearth {species}: metal_atoms {metal_atoms} disagrees with \
                              the reactant formula ({in_reactant})"
+                        ));
+                    }
+                }
+                Row::Formation {
+                    species,
+                    partner,
+                    partner_per_mol,
+                    products,
+                    co_per_mol,
+                    reductant,
+                    oxidised,
+                    ..
+                } => {
+                    // Gross balance the step books by: reactant +
+                    // partner + co*reductant == products + co*oxidised,
+                    // atom for atom (the cycle's net book is the
+                    // reactant-side abstraction, as in Reduction).
+                    let reactant = self.species.get(species).expect("checked at load");
+                    let mut balance = reactant.formula.atoms.clone();
+                    let add = |balance: &mut std::collections::BTreeMap<u8, f64>,
+                               sp: &Species,
+                               nu: f64| {
+                        for (z, n) in &sp.formula.atoms {
+                            *balance.entry(*z).or_insert(0.0) += nu * n;
+                        }
+                    };
+                    let partner_sp = self.species.get(partner).expect("checked at load");
+                    add(&mut balance, partner_sp, *partner_per_mol);
+                    let red_sp = self.species.get(reductant).expect("checked at load");
+                    add(&mut balance, red_sp, *co_per_mol);
+                    for (name, nu) in products {
+                        let product = self.species.get(name).expect("checked at load");
+                        add(&mut balance, product, -*nu);
+                    }
+                    let ox_sp = self.species.get(oxidised).expect("checked at load");
+                    add(&mut balance, ox_sp, -*co_per_mol);
+                    if balance.values().any(|v| v.abs() > 1e-9) {
+                        return Err(format!(
+                            "hearth {species}: formation products do not balance the \
+                             reactant + partner + reductant"
                         ));
                     }
                 }
