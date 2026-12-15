@@ -9,8 +9,8 @@
 use super::trees_tests::{axehand, put, wait};
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_physics::world::shape::Shape;
 use creeer_net::message::Target;
+use creeer_physics::world::shape::Shape;
 use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody};
 
 /// A catalogue tool made through `Recipe::item`, by pack name.
@@ -69,16 +69,21 @@ pub(in crate::world) fn slab_world_t(
         DT,
     );
     bench.structure.orientation[0] = DQuat::from_rotation_arc(DVec3::Y, up);
-    bench.structure.set_support(0, creeer_physics::structure::Support::Clamped);
+    bench
+        .structure
+        .set_support(0, creeer_physics::structure::Support::Clamped);
     w.add_body(bench, None);
-    let body = super::solids::body_for_solid(&solid, spot + up * 0.03, turn, w.items.densities.as_ref())
-        .expect("slab body");
+    let body =
+        super::solids::body_for_solid(&solid, spot + up * 0.03, turn, w.items.densities.as_ref())
+            .expect("slab body");
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid);
     // Clamped like a blank under a holdfast: the staging asserts the
     // cut, not the slab's unsupported bending between supports.
     if let Some(idx) = w.index(id) {
-        w.world.bodies[idx].structure.set_support(0, creeer_physics::structure::Support::Clamped);
+        w.world.bodies[idx]
+            .structure
+            .set_support(0, creeer_physics::structure::Support::Clamped);
     }
     wait(&mut w, ada, 60);
     let beside = w.ground_under(spot - east * 0.45);
@@ -98,7 +103,12 @@ pub(in crate::world) fn hold(w: &mut ServerWorld, ada: EntityId, item: creeer_si
 /// One streamed aim tick at slab-local `local`: converted through the
 /// slab's current pose (as a client's crosshair raycast lands on the
 /// drawn slab wherever it has settled), sent, and the world steps once.
-pub(in crate::world) fn stream_tick(w: &mut ServerWorld, ada: EntityId, slab: EntityId, local: DVec3) {
+pub(in crate::world) fn stream_tick(
+    w: &mut ServerWorld,
+    ada: EntityId,
+    slab: EntityId,
+    local: DVec3,
+) {
     let at = world_at(w, slab, local);
     #[allow(clippy::cast_precision_loss)]
     let now = w.tick as f64;
@@ -121,7 +131,9 @@ pub(in crate::world) fn stream_tick(w: &mut ServerWorld, ada: EntityId, slab: En
     // A commit rebuilt the slab's body (unclamped): re-clamp it, as the
     // holdfast never lets go between strokes.
     if let Some(idx) = w.index(slab) {
-        w.world.bodies[idx].structure.set_support(0, creeer_physics::structure::Support::Clamped);
+        w.world.bodies[idx]
+            .structure
+            .set_support(0, creeer_physics::structure::Support::Clamped);
     }
 }
 
@@ -157,7 +169,9 @@ pub(in crate::world) fn top_path(
     step: f64,
 ) -> Vec<DVec3> {
     let n = ((x1 - x0) / step).round() as i64;
-    (0..=n).map(|i| DVec3::new(x0 + i as f64 * step, y, half_z)).collect()
+    (0..=n)
+        .map(|i| DVec3::new(x0 + i as f64 * step, y, half_z))
+        .collect()
 }
 
 /// A slab-local point in world metres at the slab's current pose.
@@ -186,7 +200,12 @@ pub(in crate::world) fn ledger(w: &ServerWorld, material: &str) -> (f64, f64) {
 /// Depth (m) of the cut below the slab's top face at a world point on
 /// that face: the root solid's top minus the first surface a downward
 /// cast meets there (the full thickness when the cast passes the cut).
-pub(in crate::world) fn depth_at(w: &ServerWorld, slab: EntityId, world_at: DVec3, up: DVec3) -> f64 {
+pub(in crate::world) fn depth_at(
+    w: &ServerWorld,
+    slab: EntityId,
+    world_at: DVec3,
+    up: DVec3,
+) -> f64 {
     let solid = &w.solids.bodies[&slab];
     let (pos, turn) = w.piece_world_pose(slab).expect("pose");
     let inv = turn.conjugate();
@@ -229,8 +248,12 @@ fn a_dragged_bow_saw_kerfs_through_spruce_at_the_physics_rate() {
     // through 52 mm after ≈11 ticks. Removed ≈ kerf·thickness·cut
     // length (cut length the patch-clipped extent along the edge,
     // 0.30–0.44 m) ⇒ V ∈ [2.2e-5, 6.5e-5] m³, ledger exact, dust whole.
-    let (mut w, ada, slab, _east, up, pose) = slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
-    assert!((spruce_density(&w) - 420.0).abs() < 200.0, "pack spruce density");
+    let (mut w, ada, slab, _east, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
+    assert!(
+        (spruce_density(&w) - 420.0).abs() < 200.0,
+        "pack spruce density"
+    );
     let (solids0, dust0) = ledger(&w, "spruce_c24");
     hold(&mut w, ada, recipe_item("bow_saw"));
     let path = top_path(pose, 0.026, 0.0, -0.20, 0.20, 0.008);
@@ -248,11 +271,20 @@ fn a_dragged_bow_saw_kerfs_through_spruce_at_the_physics_rate() {
             severed = true; // the kerf went through; the id is gone with it
             break;
         }
-        if depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)), up) >= 0.0519 {
+        if depth_at(
+            &w,
+            slab,
+            world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)),
+            up,
+        ) >= 0.0519
+        {
             break;
         }
     }
-    assert!(ticks >= 5 && ticks <= 51, "through-cut after {ticks} ticks of travel");
+    assert!(
+        ticks >= 5 && ticks <= 51,
+        "through-cut after {ticks} ticks of travel"
+    );
     stream_release(&mut w, ada);
     let (solids1, dust1) = ledger(&w, "spruce_c24");
     let removed_m3 = (solids0 - solids1) / 420.0;
@@ -263,7 +295,10 @@ fn a_dragged_bow_saw_kerfs_through_spruce_at_the_physics_rate() {
     let total0 = solids0 + dust0;
     let total1 = solids1 + dust1;
     let rel = ((total1 - total0) / total0).abs();
-    assert!(rel < 1e-9, "mass ledger closes: rel {rel} ({total0} -> {total1})");
+    assert!(
+        rel < 1e-9,
+        "mass ledger closes: rel {rel} ({total0} -> {total1})"
+    );
     let dust_rel = ((dust1 - (solids0 - solids1)) / (solids0 - solids1).max(1e-12)).abs();
     assert!(
         dust_rel < 1e-9,
@@ -272,7 +307,12 @@ fn a_dragged_bow_saw_kerfs_through_spruce_at_the_physics_rate() {
     let depth = if severed {
         0.052
     } else {
-        depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)), up)
+        depth_at(
+            &w,
+            slab,
+            world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)),
+            up,
+        )
     };
     assert!(
         depth >= 0.040,
@@ -284,14 +324,20 @@ fn a_dragged_bow_saw_kerfs_through_spruce_at_the_physics_rate() {
 fn a_backward_bow_saw_drag_cuts_at_the_same_law() {
     // The teeth datum (kerf, pitch, length, tip) carries no rake
     // direction, so the reversed stroke cuts at the same law (ADR).
-    let (mut w, ada, slab, _east, up, pose) = slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
+    let (mut w, ada, slab, _east, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
     let (solids0, _) = ledger(&w, "spruce_c24");
     hold(&mut w, ada, recipe_item("bow_saw"));
     let path = top_path(pose, 0.026, 0.0, 0.20, -0.20, -0.008);
     for at in &path {
         stream_tick(&mut w, ada, slab, *at);
         if !w.solids.bodies.contains_key(&slab)
-            || depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)), up) >= 0.0519
+            || depth_at(
+                &w,
+                slab,
+                world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)),
+                up,
+            ) >= 0.0519
         {
             break;
         }
@@ -310,7 +356,8 @@ fn a_saw_drag_off_the_scribed_line_cuts_where_aimed() {
     // A mark is never a rail (LAWS: marks are data, cuts follow aim):
     // scribe a line at y = 0, then saw parallel 20 mm off it. The kerf
     // must be at the aim, and the line at y = 0 must stand uncut.
-    let (mut w, ada, slab, _east, up, pose) = slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
+    let (mut w, ada, slab, _east, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
     hold(&mut w, ada, recipe_item("scribe"));
     let line = top_path(pose, 0.026, 0.0, -0.15, 0.15, 0.01);
     for at in &line {
@@ -343,7 +390,8 @@ fn a_saw_drag_off_the_scribed_line_cuts_where_aimed() {
     );
     let solid = &w.solids.bodies[&slab];
     let near = solid.marks.iter().any(|m| {
-        (m.midpoint() - DVec3::new(0.0, 0.0, 0.026)).length() <= 0.01 && m.style == creeer_sim::solid::MARK_LINE
+        (m.midpoint() - DVec3::new(0.0, 0.0, 0.026)).length() <= 0.01
+            && m.style == creeer_sim::solid::MARK_LINE
     });
     assert!(near, "the scribed line still stands: {:?}", solid.marks);
 }

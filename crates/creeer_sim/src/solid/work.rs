@@ -99,7 +99,15 @@ pub fn stroke_energy(
     travel_m: f64,
     arm_n: f64,
 ) -> f64 {
-    sizing::stroke_energy(law, profile, friction, engaged_m, edge_span_m, travel_m, arm_n)
+    sizing::stroke_energy(
+        law,
+        profile,
+        friction,
+        engaged_m,
+        edge_span_m,
+        travel_m,
+        arm_n,
+    )
 }
 
 /// The one head-wear law (Archard 1953, GS-2 audit row 44): the volume

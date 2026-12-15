@@ -34,8 +34,7 @@ impl SolidBody {
         for (idx, c) in cells.iter().enumerate() {
             #[allow(clippy::cast_possible_truncation)]
             let id = idx as u32;
-            let (mut lo, mut hi) =
-                (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+            let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
             for &p in &c.vertices {
                 lo = lo.min(p);
                 hi = hi.max(p);
@@ -83,7 +82,11 @@ impl SolidBody {
             ga.ver += 1;
             order.retain(|&id| id != key.j);
             let merged_id = key.i;
-            let others: Vec<u32> = groups.keys().copied().filter(|&id| id != merged_id).collect();
+            let others: Vec<u32> = groups
+                .keys()
+                .copied()
+                .filter(|&id| id != merged_id)
+                .collect();
             for other in others {
                 let (lo_id, hi_id) = (merged_id.min(other), merged_id.max(other));
                 heap.push(std::cmp::Reverse(PairKey {

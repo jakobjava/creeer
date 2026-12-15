@@ -121,10 +121,7 @@ fn client_messages_read_back() {
             },
             on: false,
         },
-        Command::DragAim {
-            target,
-            held: true,
-        },
+        Command::DragAim { target, held: true },
         Command::DragAim {
             target: Target {
                 body: None,

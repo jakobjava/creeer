@@ -2,7 +2,10 @@
 //! player-action half is `drag_tests.rs`; bands in
 //! `docs/adr/00XX-hand-strokes-streamed-aim.md`).
 
-use super::drag_tests::{depth_at, hold, ledger, recipe_item, slab_world_t, stream_release, stream_tick, top_path, world_at};
+use super::drag_tests::{
+    depth_at, hold, ledger, recipe_item, slab_world_t, stream_release, stream_tick, top_path,
+    world_at,
+};
 use super::trees_tests::wait;
 use super::*;
 use creeer_math::glam::DVec3;
@@ -13,7 +16,8 @@ fn a_pushed_wedge_pares_along_a_drag_and_release_ends_it() {
     // No chisel row ships in the pack; the adze (wedge 35°, 90 mm edge)
     // is the pushed-wedge stand-in (ADR). Arm-capped ticks size the
     // groove from the wedge integral at ≈1.5 mm (band [0.4, 5] mm).
-    let (mut w, ada, slab, _east, up, pose) = slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
+    let (mut w, ada, slab, _east, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
     let (solids0, dust0) = ledger(&w, "spruce_c24");
     hold(&mut w, ada, recipe_item("adze"));
     let path = top_path(pose, 0.026, 0.0, -0.10, 0.10, 0.008);
@@ -43,7 +47,8 @@ fn a_pushed_wedge_pares_along_a_drag_and_release_ends_it() {
 
 #[test]
 fn a_scribe_drag_lays_one_joined_line_and_moves_no_matter() {
-    let (mut w, ada, slab, _east, _up, pose) = slab_world_t("spruce_green", DVec3::new(0.15, 0.06, 0.025), 800.0);
+    let (mut w, ada, slab, _east, _up, pose) =
+        slab_world_t("spruce_green", DVec3::new(0.15, 0.06, 0.025), 800.0);
     let before = w.solids.bodies[&slab].mass();
     hold(&mut w, ada, recipe_item("scribe"));
     let path = top_path(pose, 0.025, 0.0, -0.10, 0.10, 0.008);
@@ -52,7 +57,12 @@ fn a_scribe_drag_lays_one_joined_line_and_moves_no_matter() {
     }
     stream_release(&mut w, ada);
     let solid = w.solids.bodies[&slab].clone();
-    assert_eq!(solid.marks.len(), 1, "collinear drag coalesces to one line: {:?}", solid.marks);
+    assert_eq!(
+        solid.marks.len(),
+        1,
+        "collinear drag coalesces to one line: {:?}",
+        solid.marks
+    );
     let m = solid.marks[0];
     let (a, b) = (DVec3::new(-0.10, 0.0, 0.025), DVec3::new(0.10, 0.0, 0.025));
     assert!(
@@ -64,7 +74,10 @@ fn a_scribe_drag_lays_one_joined_line_and_moves_no_matter() {
         let ab = m.b - m.a;
         let t = ((local - m.a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
         let dev = (local - (m.a + ab * t)).length();
-        assert!(dev <= 0.0005, "aim point {i} deviates {dev} m off the laid line");
+        assert!(
+            dev <= 0.0005,
+            "aim point {i} deviates {dev} m off the laid line"
+        );
     }
     let rel = ((solid.mass() - before) / before).abs();
     assert!(rel < 1e-9, "a mark drag removes no matter: rel {rel}");
@@ -78,7 +91,8 @@ fn a_slow_knife_drag_never_gouges_past_a_scratch() {
     // `a_scratch_sized_wedge_is_culled_below_cell_resolution` in
     // `work_tests8`. What the player gets today: the slow drag never
     // gouges past the scratch band and moves no matter.
-    let (mut w, ada, slab, _east, up, pose) = slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
+    let (mut w, ada, slab, _east, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
     let before = w.solids.bodies[&slab].mass();
     hold(&mut w, ada, recipe_item("spokeshave"));
     let path = top_path(pose, 0.026, 0.0, -0.002, 0.002, 0.0001);
@@ -97,7 +111,8 @@ fn a_slow_knife_drag_never_gouges_past_a_scratch() {
 
 #[test]
 fn the_mark_cap_refuses_beyond_2048_and_never_evicts() {
-    let (mut w, ada, slab, _east, _up, pose) = slab_world_t("spruce_green", DVec3::new(0.15, 0.06, 0.025), 800.0);
+    let (mut w, ada, slab, _east, _up, pose) =
+        slab_world_t("spruce_green", DVec3::new(0.15, 0.06, 0.025), 800.0);
     let first;
     {
         let solid = w.solids.bodies.get_mut(&slab).expect("slab");
@@ -105,7 +120,11 @@ fn the_mark_cap_refuses_beyond_2048_and_never_evicts() {
             let x = -0.14 + (i % 280) as f64 * 0.001;
             let y = if i % 2 == 0 { -0.04 } else { 0.04 };
             let p = DVec3::new(x, y, 0.025);
-            assert!(solid.lay_mark(p, p + DVec3::new(0.0005, 0.0, 0.0), creeer_sim::solid::MARK_LINE));
+            assert!(solid.lay_mark(
+                p,
+                p + DVec3::new(0.0005, 0.0, 0.0),
+                creeer_sim::solid::MARK_LINE
+            ));
         }
         first = solid.marks[0];
     }
@@ -116,13 +135,18 @@ fn the_mark_cap_refuses_beyond_2048_and_never_evicts() {
     }
     stream_release(&mut w, ada);
     let solid = &w.solids.bodies[&slab];
-    assert_eq!(solid.marks.len(), 2048, "the cap refuses beyond, never evicts");
+    assert_eq!(
+        solid.marks.len(),
+        2048,
+        "the cap refuses beyond, never evicts"
+    );
     assert_eq!(solid.marks[0], first, "the first mark stands untouched");
 }
 
 #[test]
 fn a_stale_stream_nonfinite_aim_and_tool_swap_end_cleanly() {
-    let (mut w, ada, slab, _east, _up, pose) = slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
+    let (mut w, ada, slab, _east, _up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
     hold(&mut w, ada, recipe_item("bow_saw"));
     let path = top_path(pose, 0.026, 0.0, -0.20, 0.20, 0.008);
     for at in &path[..6] {
@@ -138,7 +162,10 @@ fn a_stale_stream_nonfinite_aim_and_tool_swap_end_cleanly() {
     // The next aim opens a fresh session: one tick, no travel, no cut.
     stream_tick(&mut w, ada, slab, path[20]);
     let (fresh, _) = ledger(&w, "spruce_c24");
-    assert_eq!(stale, fresh, "the first aim of a new session carries no travel");
+    assert_eq!(
+        stale, fresh,
+        "the first aim of a new session carries no travel"
+    );
     // A non-finite aim is refused whole (never stored, never wedging).
     #[allow(clippy::cast_precision_loss)]
     let now = w.tick as f64;
@@ -159,12 +186,19 @@ fn a_stale_stream_nonfinite_aim_and_tool_swap_end_cleanly() {
     for at in &path[21..24] {
         stream_tick(&mut w, ada, slab, *at);
     }
-    assert!(ledger(&w, "spruce_c24").0 < before_swap, "dragging resumes after a refused aim");
+    assert!(
+        ledger(&w, "spruce_c24").0 < before_swap,
+        "dragging resumes after a refused aim"
+    );
     // Tool swap ends the engagement: the swap tick lays no stroke.
     hold(&mut w, ada, recipe_item("axe"));
     let swapped = ledger(&w, "spruce_c24").0;
     stream_tick(&mut w, ada, slab, path[24]);
-    assert_eq!(swapped, ledger(&w, "spruce_c24").0, "the swap tick carries no stroke");
+    assert_eq!(
+        swapped,
+        ledger(&w, "spruce_c24").0,
+        "the swap tick carries no stroke"
+    );
 }
 
 fn box_cell(lo: DVec3, hi: DVec3) -> ConvexCell {
@@ -200,7 +234,8 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
     // Research §3.6 worst case: a gear blank mid-carve (≥150 cells),
     // bow saw dragging. Every tick (aim applied + world stepped) is
     // timed; the no-stream baseline is printed beside it.
-    let (mut w, ada, slab, _east, _up, pose) = slab_world_t("spruce_c24", DVec3::new(0.15, 0.15, 0.026), 420.0);
+    let (mut w, ada, slab, _east, _up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.15, 0.15, 0.026), 420.0);
     {
         // 150 cells exactly (a 15×10 grid of box cells): the brief's
         // ≥150-cell mid-carve worst case, staged through `from_cells`
@@ -214,7 +249,11 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
             for iy in 0..10 {
                 cells.push(box_cell(
                     DVec3::new(-0.15 + ix as f64 * 0.02, -0.15 + iy as f64 * 0.03, -0.026),
-                    DVec3::new(-0.15 + (ix + 1) as f64 * 0.02, -0.15 + (iy + 1) as f64 * 0.03, 0.026),
+                    DVec3::new(
+                        -0.15 + (ix + 1) as f64 * 0.02,
+                        -0.15 + (iy + 1) as f64 * 0.03,
+                        0.026,
+                    ),
                 ));
             }
         }
@@ -265,11 +304,7 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
     let median = |v: &[f64]| {
         let mut s: Vec<f64> = v.iter().copied().collect();
         s.sort_by(f64::total_cmp);
-        if s.is_empty() {
-            0.0
-        } else {
-            s[s.len() / 2]
-        }
+        if s.is_empty() { 0.0 } else { s[s.len() / 2] }
     };
     let worst_ms = tick_ms.iter().skip(2).copied().fold(0.0f64, f64::max);
     let median_ms = median(&tick_ms[2.min(tick_ms.len())..]);

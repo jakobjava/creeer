@@ -223,8 +223,18 @@ impl ServerWorld {
         impulse_n_s: f64,
         dust: Dust,
     ) -> Option<usize> {
-        self.emit_contact(id, ray, profile, HEAD_STEEL, edge_w, energy_j, impulse_n_s, dust, 1e-4)
-            .map(|e| e.count)
+        self.emit_contact(
+            id,
+            ray,
+            profile,
+            HEAD_STEEL,
+            edge_w,
+            energy_j,
+            impulse_n_s,
+            dust,
+            1e-4,
+        )
+        .map(|e| e.count)
     }
 
     /// World velocity of a part's centre (host point velocity, or rest).

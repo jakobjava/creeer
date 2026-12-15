@@ -145,10 +145,9 @@ impl Running {
                         seen: t.aimed.seen,
                     });
                 match aimed {
-                    Some(target) => planet.send(creeer_net::message::Command::DragAim {
-                        target,
-                        held: true,
-                    }),
+                    Some(target) => {
+                        planet.send(creeer_net::message::Command::DragAim { target, held: true })
+                    }
                     None if planet.session.connection.ready_to_swing() => {
                         planet.use_tool(&self.camera)
                     }

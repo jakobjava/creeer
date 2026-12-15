@@ -4,11 +4,11 @@
 //! the arms' force so feed emerges instead of a scripted rate.
 
 use super::*;
-use crate::items::{ContactProfile, Edge};
 use crate::items::kit::Densities;
+use crate::items::{ContactProfile, Edge};
 use crate::solid::{FaceSurface, SolidBase, SolidCut};
-use creeer_math::glam::DVec3;
 use creeer_materials::MatterLaw;
+use creeer_math::glam::DVec3;
 
 fn base() -> &'static Densities {
     static BASE: std::sync::OnceLock<Densities> = std::sync::OnceLock::new();
@@ -27,11 +27,17 @@ fn a_saw_stroke_is_arm_capped_when_the_kerf_resists_harder() {
     // Resistance at 52 mm engagement: 83e6 · 0.0022 · 0.052 ≈ 9.5 kN,
     // far past a 575 N arm: the tick delivers the arm's force × travel.
     let capped = stroke_energy(&law, saw, 0.3, 0.052, 0.0, 0.008, 575.0);
-    assert!((capped - 575.0 * 0.008).abs() < 1e-12, "arm-capped tick: {capped} J");
+    assert!(
+        (capped - 575.0 * 0.008).abs() < 1e-12,
+        "arm-capped tick: {capped} J"
+    );
     // Thin stock resists less than the arm: the kerf law prices it.
     let thin = stroke_energy(&law, saw, 0.3, 0.001, 0.0, 0.008, 575.0);
     let expected = (law.u_saw * 0.0022 * 0.008 * 0.008).min(575.0 * 0.008);
-    assert!((thin - expected).abs() < 1e-9, "pitch-floored tick: {thin} vs {expected}");
+    assert!(
+        (thin - expected).abs() < 1e-9,
+        "pitch-floored tick: {thin} vs {expected}"
+    );
     // No travel, no energy.
     assert_eq!(stroke_energy(&law, saw, 0.3, 0.05, 0.0, 0.0, 575.0), 0.0);
 }
@@ -47,14 +53,23 @@ fn a_wedge_stroke_force_grows_with_the_bite() {
     let shallow = stroke_energy(&law, adze, 0.3, 0.0001, 0.12, 0.0001, 575.0);
     let deep = stroke_energy(&law, adze, 0.3, 0.008, 0.12, 0.008, 575.0);
     assert!(shallow > 0.0, "a 0.1 mm bite still prices: {shallow} J");
-    assert!(deep > shallow, "resistance grows with bite: {deep} vs {shallow}");
-    assert!(deep <= 575.0 * 0.008 + 1e-12, "never past the arm: {deep} J");
+    assert!(
+        deep > shallow,
+        "resistance grows with bite: {deep} vs {shallow}"
+    );
+    assert!(
+        deep <= 575.0 * 0.008 + 1e-12,
+        "never past the arm: {deep} J"
+    );
     // Rotary and blunt profiles drag no stroke here (step 7 owns auger).
     let auger = ContactProfile::Auger {
         radius: 0.0125,
         pitch: 0.004,
     };
-    assert_eq!(stroke_energy(&law, auger, 0.3, 0.01, 0.0, 0.008, 575.0), 0.0);
+    assert_eq!(
+        stroke_energy(&law, auger, 0.3, 0.01, 0.0, 0.008, 575.0),
+        0.0
+    );
 }
 
 /// Deferral evidence for the bearing-down knife scratch (ADR-00XX):
