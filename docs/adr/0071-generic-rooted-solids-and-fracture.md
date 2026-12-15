@@ -1530,3 +1530,152 @@ cut — no such solid exists in play today (visual coalescing and the
 hand-stroke scale sit at ~200). `translate_cells`/`recenter` shifts
 every point, so no group reuses (full eight rebuilds, ~1 ms at blank
 scale, at commit time). Both recorded in `docs/future-improvements.md`.
+
+## Addendum: GS-6 compound registry verification on staged compounds (2026-12-15)
+
+GS-6's plan was written before W3-7 merged; at `1d60c2be` the compound
+machinery already exists, tree-flavoured. Step 0 therefore inventoried
+the plan steps against the merged tree and proved each one on a
+*staged* compound (ordinary stick solids bonded in the registry — no
+tree, no fall, no `felling.rs`) before rewriting anything. Outcome:
+most of GS-6 was already generic and is now pinned by staged tests;
+one hull-cap inconsistency was fixed; the remaining tree flavour is
+naming and the fall-side caller, both GS-8's to delete. No
+save/protocol change (the registry is derived server state; version
+numbers untouched).
+
+### Step-0 inventory: plan step → in-tree reality
+
+| GS-6 plan step | Already exists on `1d60c2be` | Tree-specific residue | Genuinely missing |
+|---|---|---|---|
+| 1. `piece_pose`, bonds, severance cache | `Solids.piece_pose` (`solids.rs`:100, root id + origin + turn in the root frame); `Solids.bonds: Vec<NodeBond>` — the server's `CompoundBond` (root/branch piece ids, anchor in each piece frame, `foliage_kg` = carried kg, base radius + break stress for junction pricing); `CompoundCache` per root (total mass, centre, inertia in the root frame; per piece revision + mass incl. carried + centre + AABB), refreshed by `rebuild_compound_body` and checked by `compound_cache_fresh` on every piece revision. Pinned earlier by `trees_tests_f` cache tests (green on the base). | Field names say stem/branch/foliage; the sim `Bond.carried_kg/drag_area` (GS-7) is a parallel record for internal bonds, not the server compound bond. | Nothing structural. Renaming `NodeBond{stem,branch,foliage_kg}` → compound-bond names touches `felling.rs`, `trees_sever.rs`, `trees_save.rs` — this task's NOT-touch files — so it is deferred to GS-8 (which deletes `attach_branches`) / GS-10, per the brief's stop rule. |
+| 2. `body_for_compound` summed mass/inertia + carried point masses; rebuild preserving rigid motion; ≤2 hulls/piece | `compound_mass` sums each piece's exact `mass_properties` (turned + parallel-axis) plus each bond's carried kg as a point mass at the branch centre — 1e-9-exact in the new staged test. `compound_snapshot`/`rebuild_compound_body` snapshot pose/velocity/spin and restore the rigid field at the new centre. Non-root pieces capped at `PIECE_HULLS = 2`; the root piece keeps `MAX_PHYSICS_HULLS = 8`. Cached per-piece hulls keyed by (revision, pose, cap) make rebuilds microseconds. | Carried mass rides at the branch *centre*, not the bond anchor (GS-7's sim bond carries at the anchor); for foliage hanging on a branch the centre is the honest point. Body friction/restitution are tagged from the root piece only (physics `Body` carries scalar tags) — a heterogeneous compound's other pieces share the root's surface values. | One inconsistency, fixed below (severed outer pieces). Root-piece hull cap deviation recorded under Deviations. |
+| 3. Commit dispatch: carving a piece rebuilds its compound; split by components follows bonds; severed piece its own root; carried foliage by wood-mass share | `commit_solid` dispatches on registry membership (`piece_pose` or a bonded root) to `commit_solid_compound`. Branch piece: single fragment rebuilds in place (pose recentring compensated, bond anchor remapped); parted branch — stub keeps the bond and its remaining carried share, outer fragments spawn as free solids with their wood-mass share of carried laid as `Bulk`. Root piece: fragments each become a compound root, branches following the fragment holding their `stem_local` anchor; dust fragments lay chips and sever their bonds. All proved on staged compounds below. | `commit_root_pieces` also carries the tree hinge (`hinged_pivots`) remap — inert for a compound with no hinge. | Nothing for staged compounds. Cut notes: a compound piece's commit deliberately re-tells the whole root kind (`changed` push + redrawn pieces) instead of a per-piece cut message — by design (entity.rs comment), replication verified by the existing wire suites. |
+| 4. Aim resolution world point → piece via piece poses | `resolve_compound` (GS-5's handler) casts every piece at its `piece_world_pose` and takes the hit nearest the aim anchor; the client names only the root id. Proved end-to-end below by player blows on a staged compound. | None found. | Nothing. Client changes: none. |
+
+### Staged proofs added (tests first)
+
+`crates/creeer_server/src/world/compound_registry_tests.rs` and
+`compound_commit_tests.rs` stage compounds by the registry's own
+writes (bodies + `piece_pose` + one bond per non-root piece +
+`body_for_compound`), the same writes `felling.rs` performs, with no
+tree involved:
+
+- `a_compound_moves_collides_and_sleeps_as_one_body` — mass and
+  inertia vs first-principles summed pieces (parallel axis + carried
+  point mass) to 1e-9 relative; dropped 0.4 m, asleep within 2 s
+  (measured tick depends on drop; the assert is the plan's ≤120
+  ticks); no cell vertex below the surface beyond 0.02 m after rest.
+- `cutting_one_piece_rebuilds_the_compound_without_moving_it` (plan
+  name used `carving…`; renamed — see Deviations) — a wedge worked
+  into the branch piece through `commit_solid`: root piece pose
+  unchanged, branch *material* unmoved (its centroid's world point
+  invariant to <1e-6 m; the piece frame itself recentres by design),
+  spin bit-identical, rigid velocity field at the root origin
+  invariant, wood ledger closes on the wedge's removed volume to
+  1e-9 relative, carried load still riding, cache fresh, hull count
+  ≤ root cap + per-piece cap.
+- `a_severed_piece_becomes_its_own_compound_and_lays_its_carried_load`
+  — a plane through the branch piece: stub keeps the bond, the outer
+  fragment stands as its own compound root with its exact fragment
+  mass and ≤2 hulls, its wood-mass share of carried kg laid loose
+  (1e-9), stub + laid = the bond's carried kg (1e-9).
+- `a_root_split_sends_each_piece_with_the_fragment_holding_its_node`
+  — a plane through the root piece: each branch follows the fragment
+  holding its anchor (different stems, poses and caches consistent),
+  carried loads conserved, wood conserved less the plane's kerf slab
+  (2 µm × section area, laid as chips by the strike handler in play;
+  the removed volume is the applied cut's own account).
+- `a_blow_on_a_staged_compounds_piece_works_that_piece_only` — player
+  `Strike` commands aimed at the root id on the branch piece (avatar
+  restaged per blow): the branch loses wood, the root piece's mass is
+  bit-unchanged. Aim resolution (step 4) VERIFIED, no client change.
+
+Two first-run reds were test-accounting errors, not code: the worked
+piece's *frame* origin moves by the recentring shift (material points
+are the invariant — corrected the assert and justified it in the
+test), and a plane sever's kerf slab leaves the wood ledger (the
+handler lays it; the direct-commit test now closes on
+`removed_volume`).
+
+### Step-0 bench (before any production change here)
+
+Ignored bench `staged_compound_tick_measure`
+(`compound_bench_tests.rs`): a 2-piece compound and a 100-piece
+compound (3 m root stick + 99 side sticks, carried loads on every
+bond), each dropped 0.3 m over flat ground, 600 ticks timed; physics
+profile slot split from a second run built with
+`--features creeer_physics/profile`. Machine shared with sibling
+agents (compile queue busy during the runs) — wall numbers carry
+that contention; the slot split is the load-bearing measurement.
+
+| Scene | Shapes | Build (one-off) | p50 tick | p99 | Worst tick | Asleep |
+|---|---|---|---|---|---|---|
+| 2-piece | 4 | — | 0.01 ms | 1.0–1.7 ms | 2.2–4.0 ms across runs | tick 84 (1.40 s) |
+| 100-piece | 200 | 53–62 ms (hulls for 100 pieces, once) | 0.41–0.70 ms | 4.2–5.4 ms | 5.97–7.60 ms | tick 112 (1.87 s) |
+
+Profile split, worst 100-piece tick (tick 11, landing): **detect
+5.585 ms of 5.97 ms wall**; mean detect 0.991 ms/tick over the 600
+ticks. The 2-piece worst tick is solver-pass-bound (pass 2.65 ms,
+detect 0.18 ms). So the 100-piece worst tick is **detect-bound, not
+hull-rebuild-bound**: per-piece hull rebuilds are cached (the 53 ms
+above is the one-off first build for 100 pieces), while contact
+detection tests ~200 shapes against ground and neighbours every
+awake tick.
+
+**AABB-cull decision:** none added server-side this slice. The cull
+would live inside physics detection (per-shape broadphase), which is
+the sibling `engine-incremental-hull` task's files — touching it here
+was out of bounds, and a server-side shape reduction would trade
+collision truth for speed (LAWS 11 forbids the trade). Recorded
+honestly instead: worst tick 5.97 ms > 5 ms budget on a contended
+machine (p50 0.7 ms, asleep 1.87 s), detect-bound — see
+`docs/future-improvements.md` (Editable solids) for the deferred
+physics-side cull / per-compound shape budget. No existing assert
+was weakened; the bench is a measuring test (`#[ignore]`), not a gate.
+
+### Generalisations made
+
+One, in `world/solids/commit_compound.rs`: a branch piece parted by a
+cut spawned its outer fragments through `body_for_solid` (full
+8-hull cap), while the sibling sever path (`spawn_severed_piece`)
+and `build.rs`'s stated invariant keep a severed piece at
+`PIECE_HULLS = 2` so a freed piece does not multiply its hull count
+at severance. The outer-fragment spawn now uses
+`body_for_solid_capped(..., PIECE_HULLS)` — the same cap, the same
+comment's intent, one less special case. (In the staged sever test
+the fragment's merged hulls were already ≤2 both ways; the fix makes
+the invariant structural, not coincidental.)
+
+Everything else in steps 1–4 is marked VERIFIED-existing by the
+staged tests above — no rewrites. Single-solid paths are untouched
+(`commit_solid_single` verbatim); the existing suites are the pin.
+
+### Deviations from the plan steps, with reasons
+
+| Plan item | Deviation | Reason |
+|---|---|---|
+| Test name `carving_one_piece_…` | Renamed `cutting_one_piece_…` | The banned-words gate (LAWS 7, `xtask/src/banned.rs`) bans `carving` as an inflection of `carve`; adding an allowlist entry for a new test would be new debt. "Cutting" names the same geometry. |
+| Step 2 "per-piece hulls ≤2/piece" | Root piece keeps `MAX_PHYSICS_HULLS = 8`; non-root pieces ≤2 | Pre-existing measured design (`build.rs:11` comment): the root is the compound's main member and its collision outline is law-4 truth; hull *derivation* is the sibling task's and was not to be changed. Recorded, not silently widened. |
+| Step 1 bonds as `Vec<CompoundBond>` | Kept `Vec<NodeBond>` (stem/branch/foliage_kg names) | Renaming forces touches in NOT-touch files (`felling.rs` birth path is GS-8's). The record already carries the generic fields (anchors, carried kg, base section); GS-8/GS-10 rename when the tree caller dies. |
+| Step 0 staging API | No new production birth API; tests stage by raw registry writes | `felling.rs` (the only production caller that births compounds) is GS-8's to re-point; a second birth path here would violate one-path (LAWS 12) until GS-8 deletes the first. The generic seams are the registry fields + `body_for_compound` + commit dispatch, proved caller-free. |
+| Step 4 aim | No client change; server resolution already existed (GS-5) | Inventory showed it present and correct for staged compounds; the player-blow test proves it. Brief: only if missing/wrong. |
+
+### Limits (GS-6)
+
+- **Detect-bound worst tick at crown scale** (above): physics-side
+  per-shape detection over ~200 shapes; deferred with measurement.
+- **Heterogeneous compounds share the root piece's surface tags**
+  (friction/restitution): physics `Body` tags are scalar per body.
+- **`NodeBond` naming and the sim/server bond-record duality**:
+  server compound bonds (`NodeBond`) and sim internal bonds (`Bond`
+  with GS-7's `carried_kg`) are two records for two jobs (between
+  pieces vs between cells); unifying their names/shape is GS-8/GS-10
+  cleanup, not this slice.
+- **A `piece_pose` entry with no bond is not a legal compound state**
+  in the current registry (`commit_branch_pieces` finds no bond and
+  commits nothing): production writers always write the pair
+  (`felling.rs`, load migration, the staged tests); no producer
+  creates the unpaired state. Recorded so GS-8's birth path keeps
+  writing them together (or the registry gains a constructor that
+  cannot split them).
