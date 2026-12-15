@@ -114,8 +114,9 @@ impl LooseView {
         things
     }
 
-    /// Builds actually taken (tests and benches).
-    pub fn things_builds(&self) -> u64 {
+    /// Builds actually taken (tests).
+    #[cfg(test)]
+    pub(crate) fn things_builds(&self) -> u64 {
         self.builds.get()
     }
 

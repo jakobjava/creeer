@@ -43,8 +43,9 @@ impl PlanetSession {
         built
     }
 
-    /// Snapshots actually built (one per frame stamp at most; tests and benches).
-    pub fn snapshot_builds(&self) -> u64 {
+    /// Snapshots actually built (one per frame stamp at most; tests).
+    #[cfg(test)]
+    pub(crate) fn snapshot_builds(&self) -> u64 {
         self.snapshot_builds.get()
     }
 }
