@@ -167,7 +167,7 @@ pub(super) fn collect_edges(
         let (Some(pa), Some(pb)) = (parts.get(&belt.a), parts.get(&belt.b)) else {
             continue;
         };
-        let (Some(aa), Some(ab), ra, rb) = match (pa.axle, pb.axle, &pa.kind, &pb.kind) {
+        let (aa, ab, ra, rb) = match (pa.axle, pb.axle, &pa.kind, &pb.kind) {
             (
                 Some(aa),
                 Some(ab),
