@@ -1005,3 +1005,72 @@ solidification files touched; no pack constant or rig number moved.
   flagged estimates pending a measured casting rig; a pool started
   from a single alloy row (`bronze_sn10_cast`) matches no family and
   freezes on the weighted fallback with a constituent-mix law.
+
+### Fix round 1 (2026-12-15, REVIEW.md 14:02 FIX FIRST, items 1-11)
+
+Review verdict FIX FIRST (gate PASS, design PASS, three alloy-law
+seams). Every item was written as a failing test first and confirmed
+red on `2f2a3db5` before its fix; round-0 numbers (T1 bands, T2 mass
+closure, T3 chill, T5 invented, riser book) are unchanged and still
+asserted. No save/protocol change.
+
+1. **Fragments keep the alloy law inputs.** `components_with_law`
+   (bonds), both building-cut fragment births and the contact flake
+   now copy `alloy` + `cooling_rate_k_s` from the parent, like
+   pith/heat/marks. Severed halves resolve `law_for_solid` (sim test)
+   and `workpiece_law_solid` (server test); before, halves fell back
+   to `law("Cu-Sn-10") = None` and refused strikes.
+2. **Tool friction through the dominant constituent.**
+   `Densities::friction_for_solid` + `tool_friction_solid` /
+   `locked_contact_solid` (the `tag_solid` facade pattern): a steel
+   head on a Cu-Sn-10 casting resolves the packed steel-on-copper
+   pair (~0.54), not 0. Sizing pin: wedge depth shrinks by
+   `sqrt(tan/(tan+mu))` (sim rig at the ADR-0048 spruce wedge).
+3. **Chips/swarf carry the alloy composition.** `composition_of`
+   (alloy where present, else the single material) feeds
+   `lay_bulk_composition` / `lay_chips_composition` / the sawdust
+   heap (matched by full composition) at the hand, powered-saw and
+   compound-commit lay sites. Server test: chips off a casting carry
+   Cu/Sn shares, resolve in the pack, parent + chips close to
+   relative 1e-9.
+4. **Born density book.** Liquid density is now family data
+   (`liquid_density` curve, flagged estimates; Cu liquid ~8020
+   kg/m³ order). Fill volume = poured/liquid clamped to the cavity;
+   dimensional volume = fill x (1-s)^3; born volume = max of that
+   and mass-at-sound-density. Born density therefore never exceeds
+   sound (was 9234 vs 8750 in the e2e), the deficit books as
+   porosity or riser feed (never a silent floor), and T2's mass
+   identities are unchanged under the new book.
+5. **Fill-reflecting born shape + porosity tail.** A half-full mould
+   births a half-volume casting (sim pin: born volume <60 % of
+   cavity at half sound-mass pour, mass conserved). Porosity curves
+   now extend to 0.95 porosity continuing each shape (flagged
+   estimates) instead of clamping flat past 0.20 — p30 is materially
+   weaker than p20 on every knocked property.
+6. **Curve-domain refusal (the domain rule).** A family's domain is
+   its density curve's solute-percent range. A pair-dominated
+   composition outside it resolves no family, no melting, no law —
+   and `finish` refuses the birth and `Densities::alloy_law` refuses
+   before any weighted fallback (`family_domain_refused` decides).
+   25 % Sn refuses; 12 % (the last point) and the invented Cu-Zn
+   30 % (in-domain) still resolve.
+7. **`finish()` is one-shot.** A `finished` flag: a second call
+   returns `None` and books nothing (pool/riser masses pinned by
+   test); the riser split now happens only after the born cells
+   build, so a failed birth books no feed.
+8. **Floor clamp creates no heat.** The enthalpy floor is clamped
+   at the step-start enthalpy too: a mould hotter than the pool
+   books zero (was 1350 → 1500 K in one step; unreachable in play,
+   wrong for sim callers).
+9. **`merge_pour` contract.** Returns true iff merged: zero total
+   mass refuses before any division (was NaN), and the merged
+   composition's curve is probed before the bulks move, so false
+   never follows a merge (docstring and behaviour now agree).
+10. **`fill_refused`/`merge_pour` have no production caller** —
+    recorded in the casting module docs; misrun refusal lives in
+    the T4 rig until the deferred tilt-pour action calls them. No
+    new caller added.
+11. **Hinge/winkler on the one lookup.** All four remaining
+    `workpiece_law(&solid.material)` reads (hinge strength/overload,
+    winkler root/branch) now read `workpiece_law_solid`; a casting's
+    hinge section resolves in test (was `None`).
