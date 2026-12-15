@@ -9,7 +9,7 @@ use super::building_section::section_from_cross;
 use super::locked_head::LockedHead;
 use super::*;
 use creeer_sim::solid::SolidCut;
-use creeer_sim::solid::work::apply_contact;
+use creeer_sim::solid::work::apply_contact_hot;
 
 /// How long taking a joint apart takes by hand (s: an estimate, as fastening's).
 const UNDOING: f64 = 10.0;
@@ -208,10 +208,21 @@ impl ServerWorld {
         // a turned blade's along-grain split leaves strips side by side
         // along the whole member, which a station partition would cut
         // in the wrong place and strand.
+        let hot = self
+            .building
+            .part_solids
+            .get(&id)
+            .and_then(|parts| parts.get(p))
+            .and_then(|part| {
+                self.items
+                    .densities
+                    .as_ref()
+                    .and_then(|d| d.hot_for_solid(&part.solid))
+            });
         let applied = {
             let parts = self.building.part_solids.get_mut(&id)?;
             let part = &mut parts[p];
-            match apply_contact(&mut part.solid, &law, hit, &contact) {
+            match apply_contact_hot(&mut part.solid, &law, hot.as_ref(), hit, &contact) {
                 Ok(o) => {
                     let comps = part.solid.components_with_law(Some(&law));
                     let gap = crosswise_gap(&part.solid, &comps, hit.point.z, SEVER_AREA);
@@ -238,6 +249,10 @@ impl ServerWorld {
             + y_frame * (hit.point.x - at_local.x)
             + z_frame * (hit.point.y - at_local.y)
             + axis_cur * (hit.point.z - at_local.z);
+        if !outcome.shed.is_empty() {
+            let surface_k = self.building.part_solids[&id][p].solid.heat.surface_k;
+            self.lay_shed_droplets(&outcome.shed, hit_world, surface_k);
+        }
         if matches!(outcome.cut, SolidCut::Peel { .. }) {
             self.lay_bark_strip(&material, removed_mass, hit_world);
         } else if removed_mass > 0.0 {

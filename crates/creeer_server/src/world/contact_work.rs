@@ -1,21 +1,18 @@
 //! Unified physical tool-on-matter contact work (`docs/adr/0046-unified-solid-interactions.md`).
 //!
 //! One authoritative pipeline handles standing trees, felled logs, loose wood, carved solids,
-//! brittle rocks, and powered circular saws via [`creeer_sim::solid::work::apply_contact`]:
-//! - Zero mode menus; what the contact does emerges from tool profile, blade alignment,
-//!   surface type, and material grain, and the applied cut's geometry (its variant and the
-//!   surface it leaves) decides what removed matter is laid — bark, a flake or grit, or
-//!   bulk chips (GS-2: no outcome label is ever read).
-//! - Standing trees lazily promote their lower curved trunk (using `trees::spine::mesh_turn` —
-//!   zero straightening pop!) and fall naturally when the plastic stress block of what is left
-//!   is spent (`CrossSection::utilisation >= 1.0`, ADR-0047).
-//! - Consistent Archard tool wear and attenuated binding force across every strike.
+//! brittle rocks, and powered circular saws via `apply_contact_hot`: zero mode menus; what
+//! the contact does emerges from tool profile, alignment, surface and grain, and the applied
+//! cut's geometry decides what removed matter is laid (bark, flake/grit, bulk chips, shed
+//! slag — GS-2: no outcome label is ever read). Standing trees promote their lower trunk
+//! (`mesh_turn`, zero pop) and fall when the plastic stress block is spent (ADR-0047);
+//! Archard wear and binding attenuation are consistent across every strike.
 
 use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
-use creeer_sim::solid::work::{Contact, apply_contact};
+use creeer_sim::solid::work::{Contact, apply_contact_hot};
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
 mod lay;
 mod mark;
@@ -116,13 +113,10 @@ impl ServerWorld {
             .and_then(|d| d.law_for_solid(solid))
     }
 
-    /// The one strike handler on any dynamic body, grained or grainless
-    /// alike: the struck material's law decides what the contact does
-    /// through the one sizing in `apply_contact`, and what comes off is
-    /// laid by the applied cut's variant and surface below. `by` is the
-    /// striker told of the outcome
-    /// (none for a machine blow, which tells nobody and takes no
-    /// crowned/member pre-emptions). Returns the volume removed.
+    /// The one strike handler on any dynamic body: the struck law (and
+    /// hot data, S7) decides through the one sizing, and what comes off
+    /// is laid by the applied cut below. `by` is the striker told of the
+    /// outcome (none for a machine blow). Returns the volume removed.
     pub(super) fn work_body(
         &mut self,
         by: Option<EntityId>,
@@ -232,7 +226,12 @@ impl ServerWorld {
         };
         let contact =
             self.locked_contact_solid(locked, energy, impulse, &solid, aim_local, edge_local);
-        let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
+        let hot = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.hot_for_solid(&solid));
+        let outcome = match apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &contact) {
             Ok(o) => o,
             Err(why) => {
                 if let Some(by) = by {
@@ -254,11 +253,12 @@ impl ServerWorld {
             self.wear_head(entity, outcome.wear_m3);
         }
 
-        // What came off, conserved whole, keyed on the applied cut and
-        // the surface it leaves (GS-2, never an outcome label): a peel
-        // cut lays its bark strip, a plane cut leaving a flaked face
-        // lays a flake solid or grit, anything else lays bulk chips.
+        // What came off, conserved whole, keyed on the applied cut (GS-2):
+        // peel lays bark, a flaked face lays a flake/grit, else bulk chips.
         let hit_world = pos + turn * hit.point;
+        if !outcome.shed.is_empty() {
+            self.lay_shed_droplets(&outcome.shed, hit_world, solid.heat.surface_k);
+        }
         let mut chip_note: Option<String> = None;
         if let SolidCut::Peel { radius, .. } = &outcome.cut {
             self.lay_bark_strips(
@@ -362,10 +362,9 @@ impl ServerWorld {
             );
         }
 
-        // A chip split off after the cut: told as the whole shape (one cut message follows one
-        // revision). A compound piece's commit re-tells its whole kind instead.
-        // A stone chip's own note (a flake/grit laid above) takes precedence.
-        let told = outcome.chips.is_empty().then_some(cut_msg);
+        // A chip after the cut, or a hot compaction beyond it, is told as
+        // the whole shape; a compound commit re-tells its whole kind.
+        let told = (outcome.chips.is_empty() && !outcome.reshaped).then_some(cut_msg);
         let count = self.commit_solid(piece_id, solid, told);
         // The note tells what is seen — the pieces lying apart, the
         // groove/split/kerf/hole there, the strip that came off — from
@@ -374,6 +373,9 @@ impl ServerWorld {
         // flake/grit branch above always sets `chip_note`, which takes
         // precedence; sizing never returns `Sever`, so the wildcard
         // covers any remaining variant with the same seen note.
+        if !outcome.shed.is_empty() && chip_note.is_none() {
+            chip_note = Some("slag squeezes out".into());
+        }
         let msg = chip_note.unwrap_or_else(|| match (&outcome.cut, count) {
             (SolidCut::Peel { .. }, _) => "a bark strip came off".into(),
             (_, n) if n >= 2 => format!("{n} pieces lie apart"),

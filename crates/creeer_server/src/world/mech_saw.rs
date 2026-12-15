@@ -10,7 +10,7 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Item};
 use creeer_sim::mech_world::{CamStrike, MechKind, MechPart, MountHost, SawHit};
-use creeer_sim::solid::work::{Contact, apply_contact};
+use creeer_sim::solid::work::{Contact, apply_contact_hot};
 use creeer_sim::solid::{SolidBody, SolidCut};
 
 /// The head material of a saw blade's teeth and a trip hammer's face:
@@ -154,7 +154,12 @@ impl ServerWorld {
             energy_j,
             impulse_n_s,
         };
-        let outcome = match apply_contact(&mut solid, &work_law, hit, &contact) {
+        let hot = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.hot_for_solid(&solid));
+        let outcome = match apply_contact_hot(&mut solid, &work_law, hot.as_ref(), hit, &contact) {
             Ok(o) => o,
             Err(_) => {
                 restore(self, solid);
@@ -167,6 +172,10 @@ impl ServerWorld {
         }
         let (mat, density) = (solid.material.clone(), solid.density);
         let removed_mass = outcome.removed_m3 * density;
+        if !outcome.shed.is_empty() {
+            let hit_w = pos + turn * hit.point;
+            self.lay_shed_droplets(&outcome.shed, hit_w, solid.heat.surface_k);
+        }
         if removed_mass > 1e-4
             && let SolidCut::Peel { radius, .. } = &outcome.cut
         {
@@ -192,9 +201,9 @@ impl ServerWorld {
                 }
             }
         }
-        // A chip split off after the cut is told as the whole shape (one
-        // cut message follows one revision), as on the hand path.
-        let told = outcome.chips.is_empty().then_some(outcome.cut);
+        // A chip after the cut, or a hot compaction beyond it, is told as
+        // the whole shape, as on the hand path.
+        let told = (outcome.chips.is_empty() && !outcome.reshaped).then_some(outcome.cut);
         Some(self.commit_solid(id, solid, told))
     }
 

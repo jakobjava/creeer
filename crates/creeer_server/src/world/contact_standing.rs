@@ -6,7 +6,7 @@ use super::*;
 use creeer_math::glam::DVec3;
 use creeer_sim::reach;
 use creeer_sim::solid::SolidCut;
-use creeer_sim::solid::work::{Contact, apply_contact};
+use creeer_sim::solid::work::{Contact, apply_contact_hot};
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
 
@@ -130,7 +130,12 @@ impl ServerWorld {
         // Projection from the centreline (the bowed axis the solid is built on), not
         // from the straight axis: depth on the aimed face from its true surface.
         let before_proj = (hit.point - centre_pt).dot(from_dir);
-        let outcome = match apply_contact(solid, &law, hit, &contact) {
+        let hot = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.hot_for_solid(solid));
+        let outcome = match apply_contact_hot(solid, &law, hot.as_ref(), hit, &contact) {
             Ok(o) => o,
             Err(why) => {
                 self.note(by, why.into());
