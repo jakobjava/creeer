@@ -12,8 +12,7 @@ fn the_catalogue_tools_are_catalogue_tools_with_their_models() {
     );
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     // The first four keep their indices (play scenes name them by index);
-    // the G3 hand-work rows append after them, then the marker rows
-    // (scribe, awl), then dividers (24 rows in all).
+    // the G3 hand-work, marker and dividers rows append after them (24 in all).
     assert_eq!(names[..4], ["pickaxe", "shovel", "axe", "bow_saw"]);
     assert_eq!(names.len(), 24, "{names:?}");
     assert_eq!(names[21..], ["scribe", "awl", "dividers"]);
@@ -50,11 +49,17 @@ fn a_tool_without_its_model_is_a_problem() {
     assert_eq!(problems(&[bad], &[], None).len(), 8);
 }
 
-/// W3-4 equivalence harness (plan T2): each recipe swings as its row measured
-/// it — mass exact (LAWS 3), carry within 3 cm, gyration within 5 % (5 %
-/// inertia ≈ 2 % swing energy, inside ADR-0048's bands). The bow saw is the
-/// recorded exception (a rod frame is not a bow: gyration −11 %); its bands
-/// here lock those actuals, not the hafted tools'.
+/// W3-4 equivalence harness (plan T2): each recipe made as an item swings as the
+/// catalogue row measured it — mass exact by construction (LAWS 3), its centre
+/// (`carry`, from the handle's end) within 3 cm and its radius of gyration about
+/// the end within 5 % (swing energy goes as inertia^0.46, so 5 % inertia is ~2 %
+/// energy: inside the ADR-0048 bands; more would mean the geometry is wrong).
+/// The bow saw is the measured exception: its frame's mass sits at its grip
+/// (carry 9.2 cm from the end with a 11.6 cm blade at 61.5 cm), which two pieces
+/// can hold only with the frame centred on the origin — then its carry matches
+/// (0.096 m) but its gyration reads 0.294 m against the table's 0.330 m (−11 %,
+/// ~9 % of swing energy) because a rod frame is not a bow. Recorded in the ADR;
+/// its bands here lock those actuals, not the hafted tools'.
 #[test]
 fn recipes_build_items_with_the_catalogue_swing() {
     let data = Data::base();
@@ -119,8 +124,7 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
     // `head_dims`), an axe's wedge edge, a saw's teeth.
     for tool in &tools {
         let head = head_of(tool);
-        // A legs row's striking head is one of its prick legs (the hinge
-        // is the head block, asserted where the catalogue masses are).
+        // A legs row's striking head is a prick leg; its hinge is the head block.
         let stated = if let Some((leg_len, leg_r)) = tool.legs {
             matches!(
                 head.working,
@@ -167,9 +171,8 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
         };
         assert!(stated, "{}: working end", tool.name);
     }
-    // The bore tools: each spawns a rotary bit at its row radius (half
-    // its bore diameter) and pitch (3-6 mm/rev; the spoon bit, fed by
-    // push with no lead screw, carries the largest pitch).
+    // The bore tools spawn a rotary bit at their row radius (half the bore
+    // diameter) and pitch (3-6 mm/rev; the spoon bit, push-fed, largest).
     for (name, radius, pitch) in [
         ("brace", 0.0125, 0.004),
         ("auger_10", 0.005, 0.003),
@@ -229,8 +232,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
         // haft + head block at pack densities), as computed in the ADR.
         ("scribe", 0.08081829546217331),
         ("awl", 0.0898815504232087),
-        // Dividers (append-only): two steel legs + hinge block at pack
-        // densities (see data/tools.ron).
+        // Dividers (append-only; see data/tools.ron).
         ("dividers", 0.07056038024402972),
     ];
     let tools = Recipe::all(&data).expect("tools");
@@ -252,10 +254,8 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
             "{name}: spawned {} kg, catalogue {mass} kg",
             item.mass()
         );
-        // The head block is the row's stated block, on the blunt and the
-        // edged/toothed/bored paths alike. A legs row's striking head is a
-        // leg; its head block is the hinge part among its parts, with two
-        // rod legs carrying prick points beside it.
+        // The head block is the row's stated block (blunt/edged/toothed/bored
+        // alike); a legs row's striking head is a leg, its head block the hinge part.
         if let Some((leg_len, leg_r)) = tool.legs {
             let hinge = made
                 .parts

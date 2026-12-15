@@ -1,5 +1,5 @@
-//! The two-legged marking tool (dividers, research §4 step 5) built from
-//! its recipe row: two steel rod legs, each with a prick point, turning
+//! A two-point-legged marking tool built from its recipe row (the
+//! dividers row, research §4 step 5): two steel rod legs, each with a prick point, turning
 //! on the hinge block at the grip. The tip opening is assembly geometry
 //! (the legs' turns about the hinge axis at the origin), set by
 //! `Assembly::set_marking_opening`; fresh from the recipe the legs are
@@ -11,7 +11,7 @@ use crate::items::{Assembly, Form, Item, Part, Piece, WorkingEnd};
 use creeer_math::glam::{DQuat, DVec3};
 
 /// Builds the divider assembly of `row` (see module doc).
-pub(super) fn divider_item(
+pub(super) fn pair_legs_item(
     row: &Recipe,
     densities: &crate::items::kit::Densities,
     leg_len: f64,

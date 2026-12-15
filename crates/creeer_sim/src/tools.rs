@@ -8,10 +8,10 @@
 use creeer_art::model::{Class, Entry};
 use creeer_data::Data;
 use creeer_data::merge::ron_list;
-use dividers::divider_item;
+use pair_legs::pair_legs_item;
 use serde::Deserialize;
 
-mod dividers;
+mod pair_legs;
 
 /// Where the table is kept in a pack.
 pub const TABLE: &str = "tools.ron";
@@ -118,10 +118,10 @@ impl Recipe {
     ) -> Result<crate::items::Item, String> {
         use crate::items::{Assembly, Edge, Form, Item, Part, Piece, WorkingEnd};
         use creeer_math::glam::{DQuat, DVec3};
-        // A two-legged row builds its own assembly (below, `divider_item`):
+        // A two-legged row builds its own assembly (below, `pair_legs_item`):
         // the haft solve that follows is single-head geometry.
         if let Some((leg_len, leg_r)) = self.legs {
-            return divider_item(self, densities, leg_len, leg_r);
+            return pair_legs_item(self, densities, leg_len, leg_r);
         }
         let haft_rho = densities
             .of(&self.haft_material)
@@ -325,7 +325,7 @@ pub fn problems(
             ));
         }
         // A legs row carries its prick datum on its legs (built in
-        // `divider_item`), never a row mark or another working end, and
+        // `pair_legs_item`), never a row mark or another working end, and
         // its legs must be sane metre sizes.
         if let Some((leg_len, leg_r)) = t.legs
             && (!(leg_len > 0.0 && leg_r > 0.0 && leg_len.is_finite() && leg_r.is_finite())
