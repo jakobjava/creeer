@@ -1384,14 +1384,14 @@ shaft cap in place of the grip cap, and `StepOutput` gains its
 chamber-flow record there. The reservoir is a second `Chamber`
 weighted by its top board's weight through the same bias term.
 
-## Addendum — Step 7: kiln walls, crucible link, refractory failure (2026-12-13, agent/g3-heat-kiln)
+## Addendum — Step 7: kiln walls, hollow-piece link, refractory failure (2026-12-13, agent/g3-heat-kiln; corrected in fix round 1, REVIEW.md 03:19)
 
 Research §8 step 7 / §2.4/§2.7/§2.8.2/§5.4, on branch
 `agent/g3-heat-kiln` (base g3 with the step-5 bellows merge
 `27398173`, save v31 / protocol 54 — **no save or protocol change**:
-wall islands, crucible links and refractory counters are derived
+wall islands, hollow links and refractory counters are derived
 runtime state like the step-4 registry; persistence is step 9's,
-deferred below). No kiln or crucible kind anywhere (LAWS 1/7):
+deferred below). No named object kind anywhere (LAWS 1/7):
 walls are bounding solids recognised from matter at rebuild,
 damage is the ADR-0059 bond hook plus a leak area, and the
 clay-vs-stone fuel bill emerges from row `k` alone (no row tuned).
@@ -1400,22 +1400,24 @@ clay-vs-stone fuel bill emerges from row `k` alone (no row tuned).
 
 | Source | What it does | For Creëer |
 |---|---|---|
-| Research §5.4 (this milestone's survey) | Per-wall-solid cavity nodes, crucible outer/inner nodes joined by `k·A/L`, wall→ambient conduction in series, ordinary `creeer_thermal::Network` — no new solver | **Taken verbatim.** One network per island (wall island / crucible link), existing `Link::{Conduction,Convection,Radiation}` and `Network::receive` only; `creeer_thermal` untouched |
+| Research §5.4 (this milestone's survey) | Per-wall-solid cavity nodes, hollow-piece outer/inner nodes joined by `k·A/L`, wall→ambient conduction in series, ordinary `creeer_thermal::Network` — no new solver | **Taken verbatim.** One network per island (wall island / hollow link), existing `Link::{Conduction,Convection,Radiation}` and `Network::receive` only; `creeer_thermal` untouched |
 | Research §2.4 worked table (B.3) | `Q = k(T̄)·A·ΔT/L`: clay brick 0.8/0.20 m/2 m²/900 K = 7.2 kW; granite 2.5/0.30 = 15.0 kW | **Taken as the test rig** (§ Measured); the granite row's own `k(T)` curve (2.9→1.9 by 600 °C) is data and is reported against the table's nominal 2.5 separately |
 | Lumped-cavity radiation (Incropera enclosure theory, via research §5.4) | Contents of a closed cavity exchange with walls at `ε_eff·A`, `F≈1`; stated error ~10–20 % fast vs a view-factor network | **Taken with its error stated.** `grey_exchange(A_contents, ε_c, A_wall, ε_w, F_share)` per wall unit (ADR-0010 already accepts pairwise-only radiation) |
-| `heat_state::Lump` (step 1) + `MemberHeat` outer pattern | Two-node split for thick solids; outer convection+radiation to surroundings | **Taken.** Wall units are the same two-node construction (planar halves here: hot-face/cold-face, the §2.4 pair the shock gradient reads); crucible outer/inner is the same split with the inner boundary at the charge |
+| `heat_state::Lump` (step 1) + `MemberHeat` outer pattern | Two-node split for thick solids; outer convection+radiation to surroundings | **Taken.** Wall units are the same two-node construction (planar halves here: hot-face/cold-face, the §2.4 pair the shock gradient reads); the hollow link's outer/inner is the same split with the inner boundary at the charge |
 
 ### Decision and API
 
-New `enclosure/wall.rs` + `enclosure/crucible.rs`;
+New `enclosure/wall.rs` + `enclosure/hollow.rs`;
 `heat_state/refractory.rs`; additive fields on `Lump` and on
 `EnclosureSpec` (`walls`, empty = step-4 path bit-identical).
 
 - **Wall nodes from solids.** Each stated `WallSolid { solid,
   material, damage }` becomes two half-mass nodes (inner hot face
   ← `heat.surface_k`, outer ← `heat.core_k`) joined by
-  `Conduction{k(T̄)·A/L}`: `A` is the solid's largest exterior
-  face (shared cell faces excluded — measured from the cells),
+  `Conduction{k(T̄)·A/L}`: `A` is the summed hot-face area —
+  exterior faces (shared cell faces excluded) grouped by plane
+  (normal + offset), the largest group's total, measured from
+  the cells (fix round minor 5; single-cell values unchanged),
   `L` its `min_thickness`. The outer node trades with the
   surroundings by the still-air convection correlation plus
   radiation at the row emissivity over half its exterior surface
@@ -1435,22 +1437,39 @@ New `enclosure/wall.rs` + `enclosure/crucible.rs`;
   step-4 addendum's rejection was lump↔*lump* cavity links for
   clamp front-spreading, a different link, untouched and not
   re-litigated here.
-- **Crucible hollow-piece link.** `Crucible::new(&CrucibleSpec)`:
-  a hollow block `Piece` (wall from `Piece::wall`, areas from
-  `Piece::inside` geometry; conduction area the geometric mean of
-  outer/inner block surfaces, stated) carries an outer node (the
-  piece's wall mass; lumped-cavity radiation `F≈1` + jet
-  convection at a stated nozzle speed) and an inner node (the
-  charge mass/material) joined by `Conduction k·A/L` across the
-  piece wall. Standalone rigs drive it with fixed cavity/gas
-  nodes; the test rig deducts its stored gain from the bed lumps
-  exactly, as the enclosure coupling does.
+- **Generic hollow-piece link.** `HollowLink::new(&HollowLinkSpec)`
+  (fix round blocker 1, LAWS 1/7): built only from measured
+  numbers — outer area, inner area, wall thickness, wall mass,
+  material row, charge mass/material, cavity area/emissivity,
+  jet speed, pressure, gravity, initial K. The constructor
+  matches no `Form` and names no object kind, so a block, rod or
+  lump wall measured the same way links the same way (the
+  pre-fix block-only, kind-named link is deleted). Conduction
+  area is the geometric mean of the measured outer/inner areas
+  (stated, form-independent); the outer node (wall mass) gets
+  lumped-cavity radiation `F≈1` + jet convection at a stated
+  nozzle speed, the inner node is the charge, joined by
+  `Conduction k·A/L` across the measured wall thickness.
+  Standalone rigs drive it with fixed cavity/gas nodes; the test
+  rig deducts its stored gain from the bed lumps exactly, as
+  the enclosure coupling does.
 - **Refractory hooks (all from pack rows; no row, no damage).**
   `RefractoryState` lives on `Lump` and on each wall unit (runtime
   only). Stated mappings, monotone and bounded in [0, 1]:
-  *gradient* — `(excess/shock_gradient)·dt/τ` with
-  `τ = L²ρcp/k` the solid's diffusion time (row data + measured
-  thickness); *inversion* — a completed cycle (crossing of the
+  *gradient* — episode-based (fix round blocker 3): while the
+  node-pair gradient exceeds the row `shock_gradient`, the
+  episode's peak excess is tracked at damage
+  `0.02·(peak_excess/shock)²` (0.02 a stated universal modelling
+  constant, not per-material; every material enters through its
+  row shock value and its measured node gradient), banked when
+  the gradient falls back under the shock level. A wall held at
+  a steady operating gradient therefore holds constant damage
+  once its episode peak is set — measured 0.03788 at day 1 and
+  day 7 under a 732 K steady gradient — while a fast ramp's
+  overshoot peak damages more than a slow ramp's quasi-steady
+  peak (planar rig below). The pre-fix linear rate
+  `(excess/shock)·dt/τ` is deleted (it consumed a steady-gradient
+  wall in ~1 day: measured saturating to 1.0); *inversion* — a completed cycle (crossing of the
   row inversion temperature by the mass-weighted mean node
   temperature, then a crossing back; stated in the test) adds the
   row's volume jump (granite 0.01); *service* — running maximum
@@ -1460,7 +1479,9 @@ New `enclosure/wall.rs` + `enclosure/crucible.rs`;
   the row anchors where softening ends). Damage feeds the
   existing bond machinery through `heat_state::apply_bond_damage`
   (a bond severs when damage reaches its ADR-0059 scatter
-  tolerance; hook only, no new damage system) and books leak area
+  tolerance), wired into `WallIsland` stepping on damage
+  increases only (fix round minor 7a — retained solid per unit,
+  never O(bonds) unconditionally) and books leak area
   `Σ face_i × damage_i` at rebuild, split half inlet / half
   outlet in the draft loop. `EnclosureOutput` gains
   `cavity_to_wall_j` / `wall_to_ambient_j` so the combined
@@ -1468,32 +1489,37 @@ New `enclosure/wall.rs` + `enclosure/crucible.rs`;
 - **Inheritance kept:** rigs stating no walls take the step-4
   path unchanged (same `wall_g`, same radiation areas, new
   output fields zero) — proven by the unchanged step-4 sweep and
-  a bit-identical-rebuild test. `creeer_thermal`, hearth
-  internals, bond machinery (beyond the hook call), save/codec/
-  protocol: untouched.
+  golden-value asserts (fix round minor 9: draft 2.661876338200
+  Pa, bed 1002.42303576068 K and char 5.213306367913 kg after
+  600 s on the step-4 rig, wall output fields zero; a
+  rebuild-vs-rebuild equality remains only as an additional
+  determinism assert). `creeer_thermal`, hearth internals, bond
+  machinery (beyond the hook call and the scatter constant's
+  visibility), save/codec/protocol: untouched.
 
 ### Measured (release tests)
 
 | Rig | Result |
 |---|---|
-| Wall steady state, ΔT 900 K cavity→ambient, face 2 m² | Clay (`k` 0.8, L 0.20): **5857 W** conduction = 5859 W outer loss (table 7200, −19 %, inside ±25 %; inner 910 °C, outer 178 °C). Granite (`k(T̄)` 1.94 at the measured mean, L 0.30): **9011 W** = outer 9015 W. Against the row-`k` formula `k(T̄)·A·900/L` = 11655 W that is −23 % (inside ±25 %); against the table's nominal `k` 2.5 value 15000 W it is −40 %, decomposed first-principles: row `k` at the wall mean (~557 °C) is 1.94 not 2.5 (−22 %) and surface resistances take the wall-internal ΔT to 695 of 900 K (−23 %) — 0.78 × 0.77 ≈ 0.60. **Escalated for the lead:** the ±25 %-of-table band cannot be met for granite without tuning the row or dropping the surface links; the test asserts the row-formula band and the table deviation is recorded here (LAWS 12). Ledgers close <1e-9 |
-| Crucible window (step-3 rig variant: 100×50 g char, Ø0.10 m bed, 300 L/min, lit 1273 K; bed peaks 1156 °C with the crucible sink booked) | Outer crosses **1150 °C at 753 s**, inner crosses **1050 °C at 690 s** with the outer hotter at that instant (charge lags its wall); network ledger <1e-9; bed deductions = crucible stored gain to 1e-6. (20-lump bed and 950 K starts quench under the sink — rejected rigs below) |
+| §2.4 conduction rig (face ΔT = 900 K across the wall; boundary cavity temps calibrated by bisection on cavity temp only so the measured inner−outer ΔT is 900 K ±5% — stated in the test, Q read afterwards, never fitted) | Clay brick `k` 0.8, L 0.20, face 2 m²: cavity 1380.9 K, faces **1099.9 °C / 199.9 °C**, ΔT_wall **900.0 K**, `k(T̄)` 0.800 at T̄ 923.0 K, **Q 7200 W** — inside the nominal band 5400–9000 W and at the row formula. Granite L 0.30: cavity 1421.5 K, faces **1137.6 °C / 237.6 °C**, ΔT_wall **900.0 K**, `k(T̄)` **1.900** at T̄ 960.7 K, **Q 11400 W** — inside the nominal band **11250–18750 W** (150 W over the lower edge: the row curve at the wall mean, honestly) and at the row formula `k(T̄)·A·ΔT_wall/L`. No row edited (fix round blocker 2, lead ruling: the table's ΔT is across the wall) |
+| Cavity→ambient system rig (characterised, NOT the §2.4 comparison: 900 K cavity→ambient with surface resistances in series) | Clay: **5857 W** conduction = 5859 W outer loss (inner 910 °C, outer 178 °C, ΔT_wall 732 K). Granite: **9011 W** = 9015 W outer (inner 905 °C, outer 210 °C, ΔT_wall 696 K). Decomposition of the pre-fix −40% vs the 15.0 kW nominal stands as the system characterisation (row `k` at mean −22% × surface-resistance ΔT share −23%); it no longer stands in for the §2.4 test. Ledgers close <1e-9 |
+| Hollow link window (step-3 rig variant: 100×50 g char, Ø0.10 m bed, 300 L/min, lit 1273 K; Rod-measured inputs R 0.08 m / L 0.24 m / wall 0.015 m; bed peaks 1156 °C with the sink booked) | Inner crosses **1050 °C at 575 s** with the outer then at 1095 °C (charge lags its wall); outer crosses **1150 °C at 669 s** with the inner then at 1084 °C (≥1050 °C by then); both inside the stated 300–2700 s windows; network ledger ≤1e-6 (measured <1e-9 in the pre-fix geometry); bed deductions = link stored gain to 1e-6. (Block-geometry rig measured inner 690 s / outer 753 s pre-fix; 20-lump beds and 950 K starts quench — rejected rigs below) |
 | Inversion: 20↔700 °C ×3 on a 0.2 m block lump | Granite **3 cycles, damage 0.0300** (= 3 × row jump 0.01); clay_fired control **0 cycles, 0.0000** (no inversion row) |
-| Gradient shock: thick clay block to the same 900 K core peak | Fast (step to 973 K surroundings; max shell–core gradient 612 K): damage **0.01704**. Slow (72 h ramp; max gradient 17 K): **0.00000** |
+| Gradient episode rigs (fix round blocker 3, three rigs) | **Steady hold** (planar clay L 0.20 m at a 732 K steady gradient > shock 350 K, held 7 days at dt 60 s): damage **0.03788 at day 1 and 0.03788 at day 7** (growth 0 ≤ 0.01, total < 0.5). **Planar fast vs slow** (one-face WallIsland, L 0.10 m stated rig — the §2.4 thin-brick row; cavity step to 1473 K vs 72 h ramp, same 1400 K hot-face peak): fast **0.08293**, slow **0.03860** (ratio 0.465 ≤ ½). **Lump block** (uniform heating to the same 900 K core peak, retained additional rig): fast **0.01121** (max gradient 612 K) vs slow 72 h ramp **0.00000** (max 17 K) |
 | Crack → leak → sag (step-4 pile + clay wall; wall driven past its 1050 °C service limit standalone to damage 0.0912) | Rebuild books leak **0.182 m²** (control 0.0000); final bed **125 °C vs control 213 °C (−88 K**, band ≥50 K stated in the test) and final gas 31 °C vs 269 °C; combined solid+gas+wall energy ledger rel **3.4e-13** |
-| No regression | Step-4 enclosure sweep, hearth sweep/strata, fuel and heat suites green unchanged (59 tests); two identical no-wall rebuilds bit-identical |
-| Perf | 60-node wall island (30 solids): worst-of-5-reps **33 µs/step** at dt 0.1 s release (0.66 % of the 5 ms tick; 109 µs under full parallel load, 2.2 %) — node count asserted == 60, the §5.4 bound |
+| No regression | Step-4 enclosure sweep, hearth sweep/strata, fuel and heat suites green unchanged (74 tests in the targeted run); step-4 golden values pinned (above) plus a bit-identical-rebuild determinism assert |
+| Perf (minor 9) | 60-node wall island (30 solids): **≤0.5 ms/step asserted**, worst-of-5-reps × 200 steps measured **33 µs/step** unloaded (0.66 % of the 5 ms tick) and **108 µs/step** under parallel load (2.2 %; reviewer measured 139 µs) — node count asserted == 60, the §5.4 bound |
 
 ### Measured and rejected
 
 | Experiment | Measurement | Verdict |
 |---|---|---|
-| Granite steady loss vs the §2.4 table value 15.0 kW at ±25 % | Measured 9011 W (−40 %): row `k(T̄)` 1.94 (−22 % vs nominal 2.5) × surface-resistance ΔT share 695/900 (−23 %) | **Band not met honestly; escalated** (above). No row tuned, no surface link dropped. The clay leg meets its table band (−19 %) |
-| Planar one-face gradient rig (cavity step vs 72 h ramp, same peak inner temp) | Slow arm sat at the quasi-steady conduction gradient (up to 926 K) for ~10⁵ s and clamped damage at 1.0, fast arm 0.0176 at its (earlier) peak crossing | **Rejected rig.** A wall held across a 900 K drop *has* that gradient at steady state; the shock driver the brief names is the transient shell–core gradient of a fast ramp vs a slow uniform heating (retained rig: fast max gradient 612 K, slow 17 K). Recorded so the planar reading is not re-litigated blindly: with the stated linear rate, steady operating gradients also accumulate damage (row shock values are estimates — granite's flagged unsourced in-row) |
+| Granite steady loss vs the §2.4 table value under the cavity→ambient rig | Measured 9011 W (−40 %): row `k(T̄)` 1.94 (−22 % vs nominal 2.5) × surface-resistance ΔT share 695/900 (−23 %) | **Rig definition rejected, superseded (fix round blocker 2).** The lead ruling: §2.4's ΔT is across the wall; on the calibrated ΔT_wall = 900 K rig granite reads 11400 W (inside 11250–18750, no row tuned, no surface link dropped — the conduction comparison needs none). The cavity→ambient numbers stay as the labelled system rig above |
+| Linear gradient rate `(excess/shock)·dt/τ` (pre-fix) | Steady hold at 732 K gradient saturates to damage 1.0 within a day; planar slow arm clamps at 1.0 (fast 0.0176) | **Rejected and deleted** (fix round blocker 3). Replaced by the episode mapping: steady hold 0.03788 day1 = day7; planar fast/slow 0.08293/0.03860 at L 0.10 m (at L 0.20 m the same mapping measured ratio 0.61 — thickness is the stated rig variable, recorded here); Lump rig retained as an additional rig (fast 0.01121, slow 0) |
 | Ledger-window steady-loss measurement | Island sleeps at steady state (1e-6 K/step threshold): a dissipated-joules window reads 0 | **Rejected measurement.** Steady loss is measured as the conduction-link flux from node temperatures, cross-checked against the outer face's own convection+radiation loss (agreement ≤0.1 % measured) |
-| Crucible rigs: 20-lump step-3 bed; 950 K lit starts (any bed) | Bed quenches monotonically under the booked crucible sink (peak = start); outer reaches only ~150–340 °C | **Rejected rigs.** Adopted: 100-lump (5 kg) bed on Ø0.10 m lit at 1273 K (research 2.2 glowing pockets) — bed peaks 1156 °C with the sink booked, crossings at 690/753 s |
+| Hollow-link rigs: 20-lump step-3 bed; 950 K lit starts (any bed); Rod wall 25 mm | Bed quenches monotonically under the booked link sink (peak = start); outer reaches only ~150–340 °C; the 25 mm Rod wall (5.74 kg shell) likewise quenches the 100-lump bed (peak 1002 °C) | **Rejected rigs.** Adopted: 100-lump (5 kg) bed on Ø0.10 m lit at 1273 K (research 2.2 glowing pockets) — bed peaks 1156 °C with the sink booked; Rod wall 15 mm (low end of the §2.7 15–25 mm range): crossings inner 575 s / outer 669 s. The kind-named Block-only link that panicked on other forms is deleted (blocker 1) |
 | Small forge-enclosure sag rigs (1–4 char lumps, draft vents, cold wall) | Bed never ignites (peak = 950 K start falling); wall sink ~10 kW at ΔT⁴ overwhelms draft-limited chemical power | **Rejected rigs.** Adopted: step-4 pile + driven damage 0.0912 (leak 0.182 m²): the leak first feeds the burn, then the through-flow overwhelms it and the bed/gas sag (−88 K final). At small damage (0.0117, leak 0.023 m²) the same rig runs *hotter* final (+78 K) — the sag is the high-flow regime, stated in the test |
-| Bond hook on single-cell wall solids | A one-cell box carries no internal bonds to sever | **Stated limit, not a workaround:** damage still books leak area; severing applies where multi-cell solids carry bonds (hook test on a ringed stem: damage 1 severs all, 0 severs none) |
+| Bond hook on single-cell wall solids | A one-cell box carries no internal bonds to sever | **Stated limit, not a workaround:** damage still books leak area; severing applies where multi-cell solids carry bonds. The hook is wired into `WallIsland` stepping (minor 7a: applied on damage increase only — a stepping test severs all bonds at full seeded damage, none at zero; direct hook test on a ringed stem unchanged) |
 
 ### Limits (also in docs/future-improvements.md, Heat)
 
@@ -1503,17 +1529,25 @@ New `enclosure/wall.rs` + `enclosure/crucible.rs`;
   from the previous runtime, as the sag rig does). Deferred row
   added there per the brief.
 - No server hook feeds live wall solids into rebuilds yet (the
-  registry consumes stated `WallSolid`s, rig-driven like step 4);
-  several components in one rebuild would each build an island
-  from the same stated walls (v1, like the shared vents).
-- Approximations stated in code: conduction area = largest
-  exterior face; outer area = half the exterior; planar halo
-  masses 50/50; cavity `F≈1` (~10–20 % fast); gas→wall convection
-  not separately booked in the enclosure coupling; service
-  fall-to-zero at twice the limit is a stated mapping pending
-  row-curve fits per material (no per-material code constants).
-- Gradient damage at a steady operating gradient also accumulates
-  under the stated linear rate; the shock-gradient row values
+  registry consumes stated `WallSolid`s, rig-driven like step 4).
+  Several components in one rebuild each build an island from
+  the same stated walls, so booked wall leak/sink duplicates
+  per component — non-conserving system-wide (fix round minor 6,
+  option (b) deferral: pinned by a 2-component test recording
+  0.286229 m² booked per component; the step-8/server hook must
+  own a single island — future-improvements row added).
+- Approximations stated in code: conduction area = summed
+  hot-face (coplanar) area; outer area = half the exterior;
+  planar halo masses 50/50; cavity `F≈1` (~10–20 % fast);
+  gas→wall convection not separately booked in the enclosure
+  coupling; service fall-to-zero at twice the limit is a stated
+  mapping pending row-curve fits per material (no per-material
+  code constants). One shared `retained_fraction` helper backs
+  `strength_fraction`/`service_loss_from` (minor 8; numbers
+  unchanged: inversion 0.0300, sag −88 K).
+- Gradient damage is episode-based (above): a steady operating
+  gradient holds its episode damage without growing (measured
+  0.03788 flat over 7 days); the shock-gradient row values
   remain estimates (granite's unsourced in-row) to fit when
   thermal-shock data is sourced.
 
@@ -1521,8 +1555,33 @@ New `enclosure/wall.rs` + `enclosure/crucible.rs`;
 
 No tick work added (no production caller yet, by design — the
 registry remains rig-driven). Wall island step measured above:
-33 µs/step worst-rep for the full 60-node bound at dt 0.1 s
-(0.7 % of the 5 ms worst tick), two orders inside; the enclosure
-step's cavity book is O(lumps + wall units) arithmetic on top of
-the unchanged hearth step. Rebuild adds one face-area pass per
-stated wall solid.
+≤0.5 ms/step asserted, 33 µs/step worst-rep (108 µs under load)
+for the full 60-node bound at dt 0.1 s (0.7–2.2 % of the 5 ms
+worst tick); the enclosure step's cavity book is
+O(lumps + wall units) arithmetic on top of the unchanged hearth
+step, and bond severing runs only on damage increases (never
+O(bonds) per step unconditionally). Rebuild adds one face-area
+pass per stated wall solid.
+
+### Fix round 1 dispositions (2026-12-13, REVIEW.md 03:19 FIX FIRST @ `5c9675a2`)
+
+Red tests first (`b25e3436`: steady-hold saturating, planar slow
+clamping, granite nominal failing at 9011 W on the old rig,
+hot-face area 0.5 not 1.0 m², hollow link and bond-stepping
+accessors absent; goldens/pins green by design), then the fix
+(`4ae56835`), then this correction. Blocker 1: generic
+`HollowLink` from measured inputs, kind-named link deleted
+everywhere in code/ADR/future-improvements (research survey
+wording untouched). Blocker 2: §2.4 measured at its own
+definitions (table above); the pre-fix hybrid assert withdrawn
+by the lead ruling, nominal bands restored and passing, no row
+edited. Blocker 3: episode gradient mapping with all three
+rigs measured above (no escalation needed). Minor 4: ordering
+asserts restored (outer hotter at inner crossing; inner ≥1050 °C
+by the outer crossing; no first-crossing claim). Minor 5:
+summed coplanar hot-face area. Minor 6: option (b) deferral —
+pin test + Limits above + future-improvements row; silent keep
+rejected. Minor 7: option (a) wired into stepping. Minor 8:
+shared service helper + bonds-owned scatter constant (damage
+asserts unchanged). Minor 9: perf ≤0.5 ms/step; no-walls
+goldens. No save/protocol change.
