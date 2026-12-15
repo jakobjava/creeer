@@ -222,7 +222,7 @@ impl Assembly {
                 Form::Block { size } => size.x,
                 Form::Ball { .. } | Form::Lump { .. } => return false,
             };
-            if !(lens[k] > 0.0) {
+            if !lens[k].is_finite() || lens[k] <= 0.0 {
                 return false;
             }
         }

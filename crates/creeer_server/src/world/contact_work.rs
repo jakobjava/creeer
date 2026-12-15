@@ -171,7 +171,7 @@ impl ServerWorld {
         // an existing prick (setting its opening) or pass through a thin
         // sheet to the matter under it (pricking through paper).
         if let Some(style) = locked.mark_style {
-            return self.mark_contact(by, piece_id, solid, hit, style, (pos, turn), way);
+            return self.mark_contact(by, piece_id, (solid, hit, style), (pos, turn), way);
         }
         let grain = solid.grain.unwrap_or(DVec3::Z);
         let turned = by.is_some_and(|b| self.blade_turned(b));

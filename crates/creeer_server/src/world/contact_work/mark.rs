@@ -104,9 +104,7 @@ impl ServerWorld {
         &mut self,
         by: Option<EntityId>,
         piece_id: EntityId,
-        solid: SolidBody,
-        hit: SolidHit,
-        style: u8,
+        (solid, hit, style): (SolidBody, SolidHit, u8),
         pose: (DVec3, DQuat),
         way: DVec3,
     ) -> Option<f64> {

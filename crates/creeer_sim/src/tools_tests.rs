@@ -50,17 +50,11 @@ fn a_tool_without_its_model_is_a_problem() {
     assert_eq!(problems(&[bad], &[], None).len(), 8);
 }
 
-/// W3-4 equivalence harness (plan T2): each recipe made as an item swings as the
-/// catalogue row measured it — mass exact by construction (LAWS 3), its centre
-/// (`carry`, from the handle's end) within 3 cm and its radius of gyration about
-/// the end within 5 % (swing energy goes as inertia^0.46, so 5 % inertia is ~2 %
-/// energy: inside the ADR-0048 bands; more would mean the geometry is wrong).
-/// The bow saw is the measured exception: its frame's mass sits at its grip
-/// (carry 9.2 cm from the end with a 11.6 cm blade at 61.5 cm), which two pieces
-/// can hold only with the frame centred on the origin — then its carry matches
-/// (0.096 m) but its gyration reads 0.294 m against the table's 0.330 m (−11 %,
-/// ~9 % of swing energy) because a rod frame is not a bow. Recorded in the ADR;
-/// its bands here lock those actuals, not the hafted tools'.
+/// W3-4 equivalence harness (plan T2): each recipe swings as its row measured
+/// it — mass exact (LAWS 3), carry within 3 cm, gyration within 5 % (5 %
+/// inertia ≈ 2 % swing energy, inside ADR-0048's bands). The bow saw is the
+/// recorded exception (a rod frame is not a bow: gyration −11 %); its bands
+/// here lock those actuals, not the hafted tools'.
 #[test]
 fn recipes_build_items_with_the_catalogue_swing() {
     let data = Data::base();
@@ -135,7 +129,7 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
             ) && matches!(
                 head.form,
                 crate::items::Form::Rod { radius, length }
-                    if radius == leg_r && length == leg_len
+                    if (radius - leg_r).abs() < 1e-12 && (length - leg_len).abs() < 1e-12
             )
         } else {
             match (tool.edge, tool.teeth, tool.auger) {
@@ -262,8 +256,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
         // edged/toothed/bored paths alike. A legs row's striking head is a
         // leg; its head block is the hinge part among its parts, with two
         // rod legs carrying prick points beside it.
-        if tool.legs.is_some() {
-            let (leg_len, leg_r) = tool.legs.expect("legs checked above");
+        if let Some((leg_len, leg_r)) = tool.legs {
             let hinge = made
                 .parts
                 .iter()
@@ -296,7 +289,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
                     matches!(
                         leg.piece.form,
                         crate::items::Form::Rod { radius, length }
-                            if radius == leg_r && length == leg_len
+                            if (radius - leg_r).abs() < 1e-12 && (length - leg_len).abs() < 1e-12
                     ),
                     "{name}: leg rods from the row's legs"
                 );

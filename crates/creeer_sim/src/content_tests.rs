@@ -47,8 +47,8 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     // wearables its pieces (no errors above), and the tools (G1.4c and the G3
     // hand-work rows), each in the tools' table.
     assert_eq!(count("models"), Some(6));
-    // 21 hand-work rows + the scribe/awl marker rows (append-only).
-    assert_eq!(count("tool recipes"), Some(23));
+    // 21 hand-work rows + the scribe/awl marker rows + dividers (append-only).
+    assert_eq!(count("tool recipes"), Some(24));
 }
 
 #[test]
