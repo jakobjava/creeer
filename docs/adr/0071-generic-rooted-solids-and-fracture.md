@@ -805,7 +805,7 @@ settings file naming `turn_blade` loads by the existing
 unknown-action path (pinned by the bindings tests, unchanged).
 
 **Validation.** New:
-`rolling_the_held_axe_a_quarter_turn_cleaves_where_the_unrolled_blow_notches`
+`yawing_the_held_axe_a_quarter_turn_cleaves_where_the_unyawed_blow_notches` (renamed in round 1, below)
 (player Strike on a side-face log point, hands steered through the
 swing: haft across the grain → groove note, CutWood only,
 4.646e-6 m³; haft turned onto the grain → split note, Split faces,
@@ -859,3 +859,42 @@ as it was for every W3-4 lock; the standing-cast azimuth limit is
 fix-aim's row there). A locked entity gone by the blow falls back to
 across-grain, so a consumed tool's last blow notches rather than
 cleaves — degenerate by construction, never a wrong-gear blow.
+
+### Round-1 fixes (2026-12-15, review VERDICT: FIX FIRST)
+
+- **Action wheel (blocker, LAWS 4).** Deleting the eighth sector left
+  the draw stepping `TAU/8` while hover divided by 7 (offset `TAU/16`):
+  drawn wedges spanned 315° and labels drifted up to ~39° off hover by
+  sector 6, so clicking a drawn wedge fired a different choice. One
+  pure `sector_step()` (`TAU / SECTORS.len()`) now drives both paths,
+  hover offset `TAU / (2·sectors)`; `drawn_wedges_match_the_hover_sectors`
+  pins every drawn midpoint and both boundaries to their hover sector
+  (failed on the tip: 0.7853982 vs 0.8975979 rad).
+- **Standing fallback restored at the caller (minor 4).** A derived
+  edge parallel to the standing cast's `drive_dir` projected to nothing
+  in sizing, which substituted `any_orthonormal_vector()` — an
+  azimuth-fragile arbitrary direction. `contact_standing` now takes
+  its existing `horiz` across-grain fallback itself when the projected
+  derived edge degenerates (length ≤ 1e-9, edge ∥ drive); sizing is
+  untouched (GS-4's). Pinned by
+  `a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback`:
+  haft snapped exactly onto the stem-local drive (diagonal stance —
+  at the square-east azimuth glam's arbitrary pick coincides with
+  `horiz`, measured) removes bit-identical matter to the zero-axis
+  fallback blow (6.229419779790746e-6 m³; unfixed it removed
+  1.3837224179635843e-5 m³).
+- **`edge_axis_of` simplified (minor 3).** The part turn cancelled
+  (`turn · turn.conjugate() · X == X`): the body is now the direct
+  haft-axis return, docstring stating the convention plainly (made
+  frame haft is +x; form not consulted; a Y-form piece also gets +X —
+  the Limit above). Signature kept; every pin passes unchanged.
+- **Test-name honesty (minor 2).** The roll test is renamed
+  `yawing_the_held_axe_a_quarter_turn_cleaves_where_the_unyawed_blow_notches`
+  and its staging commented as the yaw it is; no assertion changed.
+- **Lead decision recorded:** the haft-axis/yaw derivation replacing
+  the briefed Roll/thinnest-axis mechanism is accepted by the trees
+  lead (thinnest variant failed 7 gate tests, measured above; rolling
+  about the haft leaves the edge line invariant, so the Turn yaw is
+  the operative rotation for the edge·grain pricing). Save 32 /
+  protocol 55 renumbering against `g3` is the merge seam's, not this
+  branch's.
