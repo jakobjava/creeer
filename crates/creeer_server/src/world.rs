@@ -266,6 +266,7 @@ mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;
 mod hands;
+pub mod heat_scene;
 mod holes;
 mod hot_site;
 mod hot_site_build;

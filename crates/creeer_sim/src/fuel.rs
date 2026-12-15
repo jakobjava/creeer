@@ -179,7 +179,7 @@ impl StepOutput {
 /// (severity peak, converted dry mass, char-particle reference). Built from
 /// a mass and a [`SolidHeat`] (the state on a solid), stepped against a
 /// passed reaction row and an explicit [`FuelEnvironment`].
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FuelLump {
     virgin_kg: f64,
     water_kg: f64,
