@@ -1,4 +1,4 @@
-# ADR-00XX: Poses, loose things and the drawn snapshot sampled once per frame
+# ADR-0094: Poses, loose things and the drawn snapshot sampled once per frame
 
 Status: accepted at merge (number assigned by the lead). Source:
 `docs/audits/audit-client.md` §M3 and §m14 (minus (c)). Scope: the walking
