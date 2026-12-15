@@ -36,6 +36,10 @@
     (a: "spruce_c24", b: "tallow", mu: 0.12),
     // Skin on skin/wood order (a bare hand's edge friction; estimate).
     (a: "hand", b: "hand", mu: 0.5),
+    // Leather and bag skins (G3.2 step 5): dry hide on hide and on board
+    // timber, in the usual strap-leather band (estimates).
+    (a: "leather", b: "leather", mu: 0.5),
+    (a: "leather", b: "spruce_c24", mu: 0.45),
     // Woods against themselves: wood on wood runs 0.3-0.5 dry (less green/wet).
     // 0.5 is the top of the band, for rough barked or rough-sawn surfaces (the
     // common case: logs, sticks, crates); dressed bast on wood is the lashing

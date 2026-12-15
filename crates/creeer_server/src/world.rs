@@ -100,6 +100,11 @@ pub struct ServerWorld {
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
+    /// Variable-volume chamber assemblies (`world/chamber.rs`): a gripped
+    /// free board feels its chamber pressure as a load in the hands path.
+    /// Empty until a chamber is formed from built parts (step 4's
+    /// registry; rigs register directly).
+    chambers: Vec<chamber::Assembly>,
     /// A creative (or test) server: its players may drop crates, frames and machines and dig
     /// and fill anywhere within 500 m ([`REACH`]); on others, only what they reach (G1.4d).
     pub creative: bool,
@@ -253,6 +258,11 @@ mod building_section;
 #[cfg(test)]
 mod building_tests;
 mod carry;
+mod chamber;
+#[cfg(test)]
+mod chamber_tests;
+#[cfg(test)]
+mod chamber_tests2;
 mod commands;
 mod contact_standing;
 mod contact_work;
