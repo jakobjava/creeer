@@ -231,7 +231,7 @@ fn a_made_axe_whose_binding_gives_comes_apart() {
             size: DVec3::new(0.9, 0.02, 0.0015),
         },
     );
-    let mut made = creeer_sim::making::bind(haft, head, binding, 20e6).unwrap();
+    let mut made = creeer_sim::making::bind(haft, head, binding, 20e6, 0.4).unwrap();
     made.hold = 1.0; // As good as unbound.
     let parts = made.parts.len() + made.bindings.len();
     w.put_in_hands(ada, Item::Made(Box::new(made))).unwrap();

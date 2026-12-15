@@ -91,8 +91,6 @@ pub fn piece_of(solid: &SolidBody, grain_m: f64) -> Piece {
 /// Inner bark's thickness on a branch (m), and the least branch radius it peels from (m).
 pub const BARK: f64 = 0.0015;
 const PEELS_FROM: f64 = 0.006;
-/// Bark on bark and wood, wound and pulled tight: friction.
-const FRICTION: f64 = 0.5;
 
 /// Bark peeled from `branch` (a rod of wood, fresh) as a strip of `bast` (its id and density):
 /// the branch thinner by the strip's mass. None if it is no rod or too thin to peel.
@@ -131,12 +129,22 @@ pub fn strip(branch: &mut Piece, bast: (&str, f64)) -> Option<Piece> {
 
 /// `head` bound across the end of `haft` (a rod) with `binding` (a strip of `strength` Pa along
 /// it): an axe or an adze. Its grip is the haft's other end; the head stands out on the side its
-/// edge is, a quarter of its length behind.
+/// edge is, a quarter of its length behind. `friction` is the Coulomb coefficient (dimensionless)
+/// between the binding's material and the haft's, resolved by the caller from the packs
+/// (`Densities::friction`): the hold the lashing gets by friction is the strip's tension times
+/// its wraps times this pair value, never a constant here.
 ///
 /// # Errors
-/// If the haft is no rod, or the binding no strip long enough for two wraps.
-pub fn bind(haft: Piece, head: Piece, binding: Piece, strength: f64) -> Result<Assembly, String> {
-    bind_split(haft, head, binding, strength, None)
+/// If the haft is no rod, the binding no strip long enough for two wraps, or `friction`
+/// non-finite or negative.
+pub fn bind(
+    haft: Piece,
+    head: Piece,
+    binding: Piece,
+    strength: f64,
+    friction: f64,
+) -> Result<Assembly, String> {
+    bind_split(haft, head, binding, strength, None, friction)
 }
 
 /// As [`bind`], the haft's wood `across` its grain this strong (Pa): a head no thicker than the
@@ -155,7 +163,16 @@ pub fn bind_split(
     binding: Piece,
     strength: f64,
     across: Option<f64>,
+    friction: f64,
 ) -> Result<Assembly, String> {
+    // Boundary guard: a pair value from pack data must be a friction coefficient
+    // before it can hold anything. Zero is lawful (no friction hold; a wedged
+    // head can still be held by the split walls).
+    if !friction.is_finite() || friction < 0.0 {
+        return Err(format!(
+            "friction {friction} is no friction coefficient: finite and at least 0"
+        ));
+    }
     let Form::Rod { radius, length } = haft.form else {
         return Err("a haft is a stick".into());
     };
@@ -170,7 +187,7 @@ pub fn bind_split(
         return Err(format!("too short a binding: {wraps} wraps"));
     }
     let tension = strength * strip.y * strip.z;
-    let lashed = 2.0 * wraps * tension * FRICTION;
+    let lashed = 2.0 * wraps * tension * friction;
     let diameter = 2.0 * radius;
     let wedged = match across {
         Some(across) if thin < diameter => across * 2.0 * diameter * mid,

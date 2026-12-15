@@ -173,8 +173,18 @@ impl ServerWorld {
         let strength = densities
             .strength(&binding.material)
             .ok_or("a binding of what?")?;
+        // The lashing's friction pair, from the packs: no pair, no binding —
+        // named, never a silent default.
+        let friction = densities
+            .friction(&binding.material, &haft.material)
+            .ok_or_else(|| {
+                format!(
+                    "no friction pair for {} on {}",
+                    binding.material, haft.material
+                )
+            })?;
         let across = densities.across(&haft.material);
-        let made = making::bind_split(haft, stone.clone(), binding, strength, across)?;
+        let made = making::bind_split(haft, stone.clone(), binding, strength, across, friction)?;
         match from {
             StripAt::Pocket(pocket, k) => {
                 self.change_pockets(by, |p| p[pocket].take(k));

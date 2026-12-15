@@ -132,7 +132,7 @@ fn stone_axe() -> (f64, Option<Edge>) {
     let stick = |radius, length| Piece::solid("spruce_green", 800.0, Form::Rod { radius, length });
     let mut branch = stick(0.02, 0.9);
     let binding = making::strip(&mut branch, ("spruce_bast", 600.0)).unwrap();
-    let made = making::bind(stick(0.016, 0.65), head, binding, 20e6).unwrap();
+    let made = making::bind(stick(0.016, 0.65), head, binding, 20e6, 0.4).unwrap();
     let w = made.swinging();
     let s = strike::swing_of(w.mass, w.gyration, w.carry, w.strike);
     let edge = made.parts[w.head].piece.edge;

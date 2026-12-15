@@ -37,7 +37,7 @@ pub(super) fn made_axe() -> Assembly {
             size: DVec3::new(0.9, 0.02, 0.0015),
         },
     );
-    creeer_sim::making::bind_split(haft, flake, bast, 20e6, Some(1.8e6)).expect("binds")
+    creeer_sim::making::bind_split(haft, flake, bast, 20e6, Some(1.8e6), 0.4).expect("binds")
 }
 
 /// Struck at a standing tree, a made axe holds together (every blow broke one off its haft: the

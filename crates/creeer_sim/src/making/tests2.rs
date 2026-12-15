@@ -133,17 +133,10 @@ fn bind_parts() -> (Piece, Piece, Piece) {
 #[test]
 fn bind_hold_follows_the_friction_parameter() {
     let (haft, head, binding) = bind_parts();
-    let lo = bind_split(
-        haft.clone(),
-        head.clone(),
-        binding.clone(),
-        20e6,
-        None,
-        0.4,
-    )
-    .expect("binds");
-    let hi = bind_split(haft.clone(), head.clone(), binding.clone(), 20e6, None, 0.8)
-        .expect("binds");
+    let lo =
+        bind_split(haft.clone(), head.clone(), binding.clone(), 20e6, None, 0.4).expect("binds");
+    let hi =
+        bind_split(haft.clone(), head.clone(), binding.clone(), 20e6, None, 0.8).expect("binds");
     // With no wedged term the hold is the lashed term alone, linear in friction.
     assert_eq!(hi.hold, 2.0 * lo.hold, "{} vs {}", hi.hold, lo.hold);
     let plain = bind(haft, head, binding, 20e6, 0.4).expect("binds");
@@ -186,7 +179,13 @@ fn bind_hold_follows_the_packs_friction_pair() {
     let base = bind(haft.clone(), head.clone(), binding.clone(), 20e6, mu).unwrap();
     let mu = invented.friction("spruce_bast", "spruce_green").unwrap();
     let doubled = bind(haft, head, binding, 20e6, mu).unwrap();
-    assert_eq!(doubled.hold, 2.0 * base.hold, "{} vs {}", doubled.hold, base.hold);
+    assert_eq!(
+        doubled.hold,
+        2.0 * base.hold,
+        "{} vs {}",
+        doubled.hold,
+        base.hold
+    );
 }
 
 /// T01 boundary guard: a non-finite or negative friction parameter is refused
@@ -196,15 +195,8 @@ fn bind_hold_follows_the_packs_friction_pair() {
 fn bind_rejects_a_nonfinite_or_negative_friction() {
     let (haft, head, binding) = bind_parts();
     for bad in [f64::NAN, -0.1] {
-        let err = bind_split(
-            haft.clone(),
-            head.clone(),
-            binding.clone(),
-            20e6,
-            None,
-            bad,
-        )
-        .unwrap_err();
+        let err =
+            bind_split(haft.clone(), head.clone(), binding.clone(), 20e6, None, bad).unwrap_err();
         assert!(err.contains(&bad.to_string()), "{err} names {bad}");
     }
     let err = bind(haft.clone(), head.clone(), binding.clone(), 20e6, -0.1).unwrap_err();
