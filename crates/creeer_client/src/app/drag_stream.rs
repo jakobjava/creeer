@@ -273,13 +273,10 @@ mod fly_drain_tests {
     /// first walking (the fly branch's own drain, restored from g3).
     #[test]
     fn a_mech_stop_queued_while_flying_drains_without_walking() {
-        let mut view =
-            crate::planet_view::PlanetView::singleplayer(true).expect("a game");
-        view.mech
-            .queue
-            .push(creeer_net::message::Command::Mech(
-                creeer_net::message::MechCommand::ToggleBrake(3),
-            ));
+        let mut view = crate::planet_view::PlanetView::singleplayer(true).expect("a game");
+        view.mech.queue.push(creeer_net::message::Command::Mech(
+            creeer_net::message::MechCommand::ToggleBrake(3),
+        ));
         crate::app::planet::drain_fly_queue(&mut view);
         assert!(
             view.mech.queue.is_empty(),

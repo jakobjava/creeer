@@ -111,13 +111,8 @@ impl Running {
         let Some(planet) = &mut self.planet else {
             return;
         };
-        // Whether the player's own body is not drawn: the camera at its eyes, or near them.
         let mut hide_own = false;
-        // 2D drafting (G3.0) and the measuring tape refresh in both walk and
-        // fly, exactly once a frame (m14): walking refreshes here, from the
-        // camera as the last frame left it (a click re-aims, so the pin is
-        // exact either way); flying refreshes only after its move, below, with
-        // the post-move camera — never twice.
+        // Drafting/tape refresh once a frame (m14): walking here, flying below.
         if planet.walking {
             planet
                 .draft
@@ -180,6 +175,8 @@ impl Running {
                 &planet.session.connection,
                 dt,
             );
+            // A crank stop queued by walk->fly toggle reaches the server now.
+            drain_fly_queue(planet);
             planet.session.update(dt, (DVec3::ZERO, false, DVec3::ZERO));
             planet.constrain_camera(&mut self.camera);
         }
@@ -360,15 +357,10 @@ impl Running {
     }
 }
 
-/// Sends everything the mech queue holds, in order, through `send` (round
-/// 1/item 1: the ONE drain both the walking and fly branches call, so a
-/// crank stop queued by a toggle reaches the server in the first fly frame).
-/// One fly frame's camera move and drafting refresh (m14): flying speed
-/// follows the height above the ground (the wheel sets how many heights per
-/// second; 10 m/s base speed is one height per second at 10 m), and the stake
-/// preview and measuring tape refresh exactly once, aimed with the camera
-/// after the move — pinning never uses a preview frozen before the toggle,
-/// nor one aimed with the pre-move camera.
+/// Sends everything the mech queue holds, in order, through `send`:
+/// the ONE drain both branches call, so a queued crank stop reaches
+/// the server in the first fly frame, not when walking resumes.
+/// One fly frame's move + drafting refresh (m14), aimed post-move.
 pub(super) fn fly_move_and_draft_refresh(
     fly: &mut crate::fly_camera::FlyCamera,
     altitude: f64,
@@ -382,6 +374,13 @@ pub(super) fn fly_move_and_draft_refresh(
     fly.update(camera, dt);
     fly.speed = base;
     draft.update(camera, connection);
+}
+
+/// The fly branch's queue drain (round 3 item 2, restored from g3).
+pub(super) fn drain_fly_queue(planet: &mut PlanetView) {
+    drain_mech_queue(&mut planet.mech.queue, |cmd| {
+        planet.session.command(cmd);
+    });
 }
 
 pub(super) fn drain_mech_queue(
