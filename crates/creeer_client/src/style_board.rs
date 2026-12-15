@@ -117,6 +117,36 @@ impl Board {
         Ok(scene)
     }
 
+    /// The glow ramp (`hot` token, G3.2 step 8): one cube per generated
+    /// ramp value (800-2000 K by 100 K, `creeer_art::blackbody`), emissive
+    /// strength rising with temperature as incandescent presentation
+    /// books it. Generated values pending the user's golden approval
+    /// (art-style section 11.5) — the `glow-ramp` image is an entry,
+    /// not an approval.
+    fn glow_ramp(&self, colour: [u8; 3]) -> Scene {
+        let mut scene = self.ground(colour);
+        let ramp = creeer_art::blackbody::ramp();
+        for (k, (kelvin, srgb)) in ramp.iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)] // thirteen cubes
+            let x = (k as f64 - 6.0) * 0.55;
+            #[allow(clippy::cast_possible_truncation)] // board lighting in f32
+            let glow = ((kelvin - 798.0) / 800.0).clamp(0.0, 1.9) as f32;
+            scene.add(
+                self.meshes.cube,
+                Instance {
+                    frame: Frame64::from_position(DVec3::new(x, 0.2, 0.0)),
+                    scale: Vec3::splat(0.4),
+                    material: Material::emissive(
+                        srgb.0.map(|c| f32::from(c) / 255.0),
+                        6.0 * glow * glow,
+                    ),
+                    heat: None,
+                },
+            );
+        }
+        scene
+    }
+
     /// The board on `colour` with the sun at `sun` degrees, seen by `camera`.
     fn image(&mut self, scene: &Scene, sun: f64, camera: &Camera) -> Image {
         let sky = demo::sky(DVec3::ZERO);
@@ -302,6 +332,13 @@ fn all(
             images.push((
                 "skin-tones".into(),
                 board.image(&tones, TIMES[0].1, &tones_camera()),
+            ));
+            // The glow ramp's generated values (step 8; goldens pending
+            // the user's approval, art-style section 11.5).
+            let glow = board.glow_ramp(colour);
+            images.push((
+                "glow-ramp".into(),
+                board.image(&glow, TIMES[0].1, &board_camera()),
             ));
         }
     }

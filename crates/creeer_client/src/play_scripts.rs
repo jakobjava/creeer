@@ -7,6 +7,73 @@ use creeer_net::entity::Kind;
 use creeer_net::message::Command;
 use creeer_server::client::Aimed;
 
+/// The fire play scene bench (`--play-bench heat`, G3.2 step 8): runs the
+/// scripted scene headless at bench-tick speed (the burns are hour-scale;
+/// a real-time frame bench cannot wait them out) and prints the outcome
+/// bands, the tick distribution and the replay hash. `--gate` fails
+/// outside the research bands (forge peak, melt-ready pool, clamp yield).
+///
+/// # Errors
+/// Under `--gate`, when an outcome band is missed.
+pub(crate) fn heat_bench(gate: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let r = creeer_server::world::heat_scene::run();
+    let worst = r.tick_ms.iter().copied().fold(0.0, f64::max);
+    let p99 = creeer_server::world::heat_scene::percentile(&r.tick_ms, 99.0);
+    let p50 = creeer_server::world::heat_scene::percentile(&r.tick_ms, 50.0);
+    let scaled = r.char_per_200kg_airdry();
+    println!(
+        "heat scene: forge peak bed {:.0} C (band 1050-1350), final bed {:.0} C, \
+         crucible charge {:.0} K, pool solid fraction min {:.3} (melt-ready < 1), \
+         hand blast mean {:.0} L/min",
+        r.forge.peak_bed_c,
+        r.forge.final_bed_c,
+        r.forge.final_charge_k,
+        r.forge.min_fraction_solid,
+        r.forge.mean_l_min,
+    );
+    println!(
+        "clamp: char {:.3} kg = {:.1} kg per 200 kg air-dry (band 33-50; charge {:.1} kg dry), \
+         virgin {:.3} kg, ash {:.3} kg, peak {:.0} C",
+        r.clamp.char_kg,
+        scaled,
+        r.clamp.dry_kg,
+        r.clamp.virgin_kg,
+        r.clamp.ash_kg,
+        r.clamp.peak_bed_c,
+    );
+    println!(
+        "ticks ({} forge + {} clamp): p50 {p50:.3} ms, p99 {p99:.3} ms, worst {worst:.2} ms \
+         (gates: worst <= 5 ms, p99 <= 2 ms); glow ramp colours: {}",
+        r.forge_ticks,
+        r.clamp_ticks,
+        creeer_art::blackbody::ramp()
+            .iter()
+            .map(|(k, c)| format!("{k:.0}K {c}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    println!("outcome hash {:016x}", r.outcome_hash());
+    if gate {
+        if !(1050.0..=1350.0).contains(&r.forge.peak_bed_c) {
+            return Err(
+                format!("forge peak {:.0} C outside 1050-1350 C", r.forge.peak_bed_c).into(),
+            );
+        }
+        if r.forge.min_fraction_solid >= 1.0 {
+            return Err("crucible pool never went partly molten".into());
+        }
+        if !(33.0..=50.0).contains(&scaled) {
+            return Err(format!("clamp char {scaled:.1} kg/200 kg outside 33-50").into());
+        }
+        if worst > 5.0 || p99 > 2.0 {
+            return Err(
+                format!("ticks p99 {p99:.2} ms worst {worst:.2} ms over gates 2/5 ms").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// What the scripted player does next.
 #[derive(Debug, Default)]
 pub(crate) struct Player {
