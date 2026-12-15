@@ -53,7 +53,7 @@ fn a_many_cell_hot_blow_full_path_stays_inside_the_tick_budget() {
     // Placement is a closure: accumulated dents eventually part a corner
     // (the entity severs), and the rig simply lays a fresh bloom then —
     // placement sits outside every timed window.
-    let mut place = |w: &mut ServerWorld| {
+    let place = |w: &mut ServerWorld| {
         let mut solid =
             creeer_sim::solid::SolidBody::from_cells(cells.clone(), "iron_bloom", 0.70 / inv, None);
         solid.alloy = shares.clone();

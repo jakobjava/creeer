@@ -138,7 +138,6 @@ pub(super) fn steel_head(w: &ServerWorld) -> super::locked_head::LockedHead {
 }
 
 #[test]
-#[test]
 #[should_panic(expected = "no material row")]
 fn laying_a_shed_phase_with_no_row_refuses_loudly() {
     // Law 2: a missing property is a gap in the data, never an invented
@@ -147,7 +146,6 @@ fn laying_a_shed_phase_with_no_row_refuses_loudly() {
     w.lay_shed_droplets(&[("no_such_slag".to_owned(), 0.1)], DVec3::ZERO, 1423.15);
 }
 
-#[test]
 #[test]
 fn hand_and_cam_entries_consolidate_identically_at_equal_energy() {
     // Round-1 minor 6: the ACTUAL hand locked-contact entry
