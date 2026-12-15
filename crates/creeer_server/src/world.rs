@@ -77,8 +77,7 @@ pub struct ServerWorld {
     /// How each player's character looks, by name (G1.3e, `looks.rs`).
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
     /// The hand-tool spawn recipes (G1.4c as data, W3-4: `tools.ron` rows made into
-    /// real items on `Command::HandTool`). No catalogue state beyond the recipes:
-    /// a tool in hand is an ordinary carried item.
+    /// real items on `Command::HandTool`); a tool in hand is an ordinary carried item.
     tools: Vec<creeer_sim::tools::Recipe>,
     /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
