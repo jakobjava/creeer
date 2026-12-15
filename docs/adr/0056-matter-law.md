@@ -900,3 +900,108 @@ Fixes (each test-first, red on `16157801`, commits `3636fb33` red /
 
 No save/protocol change (31/54 stand); no sim, chem, mould/pour or
 solidification files touched; no pack constant or rig number moved.
+
+## Addendum (2026-12-15): G3.2 metal S6 — solidification and the born casting
+
+- **Status:** Accepted as built (branch `agent/g3-metal-solidify`, step S6
+  of `docs/research/g3-metal-casting.md` §4). Save 33, protocol 56 (next
+  free on the g3 base at this branch's tip; the lead renumbers at merge).
+  This is the branch that proves LAWS 7 for metals: no bronze kind
+  anywhere, only composition + data.
+- **Prior work:** research §2.2 (Chvorinov 1940; Flemings mushy-zone and
+  Niyama feeding criterion; Campbell defect catalogue; the enthalpy lump
+  as the Stefan problem's lumped form) and §1.9/§1.10 (effusivities,
+  DAS-Hall-Petch, porosity knockdowns, the sand-cast bronze bands the
+  curves must reproduce). S1's pool facade, S5's cavity/drain and S2's
+  10 Hz hot-site tick are consumed, not forked; `pour.rs`/`cavity.rs`
+  internals are untouched.
+- **Decision:**
+  - **Freeze node** (`items/casting.rs`): one lumped pool on its alloy
+    enthalpy curve (S1 sensible-cp weighting over the family melting
+    interval where a family matches — the wide Cu-Sn range, retiring the
+    S1 mixed-row sharp melt for family compositions) against a
+    semi-infinite mould face at perfect contact: flux
+    `q'' = e_m (T - T_mould)/sqrt(pi t)`, `e_m = sqrt(k rho c)` of the
+    mould row. Cumulative heat grows with `sqrt(t)`, so freezing time
+    scales with (V/A)^2 (Chvorinov measured: cube/plate ratio 2.75
+    against the squared prediction 2.78, equal volumes, same mould).
+    Cooling rate through the freezing range is recorded at the solidus
+    crossing (mushy-interval duration; the face-imposed sensible rate
+    for a sharp melt).
+  - **Born casting:** at f_s = 1 the cavity cells shrunk by the alloy's
+    linear shrinkage (data), `density = (poured + riser feed) / born
+    volume` (porosity implicit, research 1.9.2's book), temperature at
+    the solidus in `SolidHeat`, composition + cooling rate stored on the
+    solid (`SolidBody.alloy`, `cooling_rate_k_s`). Riser feed is booked
+    mass-for-mass out of the riser pool only while the riser's modulus
+    exceeds the casting's, it is still liquid, and the pack's
+    Niyama-style gate (`gradient/sqrt(cooling)` vs the critical curve,
+    flagged estimate) passes; the deficit it fills is
+    `sound_density x born_volume - poured`, floored at zero.
+  - **Alloy synthesis** (`creeer_materials::alloy`, data
+    `data/materials/alloy_curves.ron`): per family (base + solute
+    material ids) curves vs solute percent — density, E, shear, yield,
+    UTS, elongation, hardness, fracture, solidus, liquidus, latent,
+    shrinkage — plus global porosity knockdown curves (E about
+    -2 %/1 % porosity; yield/UTS/elongation fall far faster), DAS from
+    cooling rate, grain from DAS, Hall-Petch bump from grain; every
+    estimated number flagged in the data. `Densities::alloy_law`
+    (family, else mass-weighted constituent laws) behind
+    `Densities::law_for_solid`, now the one solid-law lookup (contact
+    work, powered contact, making, severance and bond commits read it;
+    body tagging and drawn colour read the dominant constituent).
+    The material string of a born casting is the synthesised family id
+    with its solute percent (`Cu-Sn-10`) — identity only; the law always
+    recomputes from composition + density + cooling rate.
+  - **Save/protocol:** the SOLI spec trails `alloy` + `cooling_rate_k_s`
+    at save 33 (literal `>= 33` gate; older specs decode empty/zero =
+    single-material behaviour, the one migration site in `spec_codec`),
+    protocol 56 on the marks precedent (55): the spec is the replicated
+    solid payload, so its trailing shape changes the wire. Only what
+    cannot be recomputed is stored: composition, cooling rate; porosity
+    re-derives from density against the sound-density curve. Fixtures:
+    v33 written, every decoded reference renewed at the new format.
+  - **Server live path** (`world/hot_site_cast.rs`, one call beside
+    `hot_sites_step` in `step.rs`): a mould pool is a hollow piece
+    holding a partly molten bulk outside the hot-site membership cache;
+    the cavity is the piece's inside box, the mould face its material
+    row. The 10 Hz step advances the node, writes the pool back, and at
+    f_s = 1 births the casting through `body_for_solid` into
+    `solids.bodies`, removing the pool bulk from the piece. No riser is
+    discovered in play yet (the sim node feeds a stated one).
+- **Measured and rejected**
+
+  | What | Measured | Why not |
+  |---|---|---|
+  | Pouring into a freezing pool through `LiquidPool::merge` (the S1 weighted curve) | A 60 K-superheat bronze fill never refused: every drain merge re-landed the pool on the weighted sharp interval (~1272 K), re-liquefying the alloy mush each step (end state 1272 K, f_s 0.01 at full fill, both pours) | `merge_pour` on the alloy curves (shipped): the same rig then refuses the cold pour at 0.091 kg of 0.262 kg capacity (f_s 0.30) while the 250 K pour fills (f_s 0.16) |
+  | Resolving a born casting's law from its material string alone | The string cannot carry porosity or cooling rate without lossy encoding | `law_for_solid` recomputes from the stored fields; the string is identity for replication/display only |
+  | A Newtonian (constant-h) face model | Freezing time would scale with V/A, not (V/A)^2, and chill-vs-sand contrast would ride on a fitted h per mould | Semi-infinite contact: the squared scaling and the effusivity contrast both fall out of one stated model with row data only |
+  | Storing porosity/DAS on the solid | Both re-derive from density + recorded cooling rate | Storing them would be a second source of truth able to drift from the composition at load |
+
+- **Validation:** T1 sand-cast 90/10 law inside the 1.10 bands (E
+  105-115 GPa, yield 100-180 MPa, UTS 250-350 MPa, elongation 10-20 %);
+  T2 deficit closes to 1e-12 kg both unfed and riser-fed, fully fed
+  porosity 0; T3 chill (steel effusivity 13569 from the row) records
+  >4x the sand cooling rate, finer grain, yield higher by >8 MPa at
+  equal porosity; T4 misrun rig above (60 K refuses at 35 % fill,
+  250 K fills); T5 the invented Cu-Zn test pack (`tests/packs/alloytest`)
+  casts and resolves its invented 30 % rows with no code change;
+  T6 alloy enthalpy round trip to 0.01 K; T7 server e2e pour -> freeze
+  -> born bronze (composition on the solid, born 1069 K) cooling
+  1069 -> 894 K in 60 s under the ordinary lump; T8 ratio 2.75 vs 2.78
+  predicted. Perf: freeze step clean-window worst 0.006 ms per pool
+  step (6-window min-of-batch-maxima, 4 pools), against the 5 ms tick
+  budget. Conversion is O(cells) once.
+- **Limits (also in docs/future-improvements.md, Heat):** the mould
+  face is perfect-contact semi-infinite (no mould warming, contact
+  resistance, open-top losses, or in-pool gradients/skin — hot tears
+  and cold shuts stay catalogue causes, not yet modelled defects);
+  the server mould is a hollow piece, not the S5 subtracted cavity
+  solid, and its born casting interpenetrates the piece's solid-box
+  hull until mould breaking/extraction exists; no riser or pour action
+  is discovered in play (the e2e drives the S5 drain by hand); cooling
+  rates at 10 Hz are crude for chill moulds that freeze inside two
+  steps; DAS/grain/Hall-Petch/porosity/Niyama/misrun numbers are
+  flagged estimates pending a measured casting rig; a pool started
+  from a single alloy row (`bronze_sn10_cast`) matches no family and
+  freezes on the weighted fallback with a constituent-mix law.
