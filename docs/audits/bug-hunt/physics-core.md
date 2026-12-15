@@ -575,3 +575,26 @@ a felled pile fell over (`a_blow_on_a_down_branch...`, lumberjack bucking).
 Support queries now use `World::support_ray`, which passes through shapes
 strictly containing the origin; `World::ray`/`Shape::ray` keep the #9 contract
 for aim and direct shape queries. Both tests pass with it, as does #9's own.
+
+## Round-1 review fixes (2026-12-15, trees lead)
+
+- The `support_ray` split is **ratified** by the trees lead: one aim/shape ray
+  contract keeping hit-at-0-from-inside (`World::ray`/`Shape::ray`), with
+  `World::support_ray` as the generic support-finding opt-out (no activity silo).
+  Remaining gaps — `capsule_ray` and the terrain ground march have no skip-inside
+  mode — are recorded in `docs/future-improvements.md`, not implemented here.
+- fix1: `hit_hull`'s inside branch now requires `far >= 0.0`, so a hull entirely
+  behind the origin no longer answers `Some((0, face))` (reviewer probe:
+  cuboid centre x=-0.5, origin 0, direction +X). `hit_box` already guarded
+  `far < 0` before its inside branch; ball/cylinder/capsule require the origin
+  inside or a non-negative entry parameter. Regression test
+  `a_ray_away_from_a_shape_behind_the_origin_misses_it` failed first with exactly
+  the probe result.
+- fix2: hull `sound()` recomputes volume and spread from the corners with the
+  same fan `Hull::new` builds them by (extracted as `mass_props`, used by both
+  `centre()` and decode validation) and requires agreement (relative 1e-6, plus a
+  1e-9·scale² floor for near-zero spread entries). Doubled-volume and
+  doubled-spread encodings are refused; both tests failed first (accepted).
+- fix5: `clamp_friction` has a direct unit test (above-cap clamped with the undo
+  impulse applied, below-cap untouched, zero normal leaves no friction); the
+  indirect joint-velocity regression test is unchanged.
