@@ -107,18 +107,9 @@ fn emit_frame(view: &mut PlanetView, arena: &mut MeshArena) -> Scene {
     scene
 }
 
-fn mesh_ids(
-    view: &PlanetView,
-    id: u64,
-) -> (
-    Option<MeshId>,
-    Option<MeshId>,
-    Option<MeshId>,
-    Option<MeshId>,
-    Option<MeshId>,
-) {
+fn mesh_ids(view: &PlanetView, id: u64) -> [Option<MeshId>; 5] {
     let c = view.solids.standing.get(&id).expect("the notch is cached");
-    (c.bark, c.cut, c.natural, c.marks, c.chalk_marks)
+    [c.bark, c.cut, c.natural, c.marks, c.chalk_marks]
 }
 
 fn swap_spec(view: &mut PlanetView, id: u64, bytes: Vec<u8>) {
