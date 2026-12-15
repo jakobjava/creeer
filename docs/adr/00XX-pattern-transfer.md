@@ -68,18 +68,18 @@ than silently design around it.
    a Print link (beside Gear/Cam/Wheel/Blank); the hud sends
    `Command::PrintPattern` at the crosshair point (stake reach) and the
    server (`print_pattern`, in the existing mark-contact module) makes
-   the sheet a `SolidBody` of **spruce bast** at the pack density
-   (600 kg/m³ — the packs carry no paper id; bast is their sheet fibre,
-   the kit strip's matter): a plain box solid, contour laid as
-   `MARK_LINE` segments plus a centre `MARK_PRICK` on its top face via
-   `lay_mark` at build. Mass is the datum exactly (density × blank
-   volume; tested rel. < 1e-12, and conserved whole across lay/lift —
-   the tests print 0.07776 kg for the 12-tooth gear sheet:
-   0.36² × 0.001 m³ × 600). The sheet is ordinary matter thereafter:
-   grabbed/lifted/re-laid by the existing carry paths, held by hand,
-   holdfast or a nail (existing bonds), trimmed by ordinary contacts.
-   Print is allowed on any server (the pad already presumes the player's
-   paper stock client-side; pulp→paper making is deferred, below).
+   the sheet a `SolidBody` of the **printed-sheet catalogue matter**
+   (the `paper` material row, 750 kg/m³ — data, fix round 1 item 6):
+   a plain box solid, contour laid as `MARK_LINE` segments plus a
+   centre `MARK_PRICK` on its top face via `lay_mark` at build. Mass is
+   the datum exactly (density × blank volume; tested rel. < 1e-12, and
+   conserved whole across lay/lift — 0.0972 kg for the 12-tooth gear
+   sheet: 0.36² × 0.001 m³ × 750). The sheet is ordinary matter
+   thereafter: grabbed/lifted/re-laid by the existing carry paths, held
+   by hand, holdfast or a nail (existing bonds), trimmed by ordinary
+   contacts. Print is creative-server staging only (fix round 1
+   item 11: a survival press is refused — mass comes from nothing
+   otherwise, LAWS 3; the survival path is paper making, deferred).
 3. **Prick-through is one cast, not a mode** (`mark_contact`, the sole
    intercept ahead of `lay_mark_contact`, unchanged itself): a
    `MARK_PRICK` press whose struck solid is a **thin sheet** (thinnest
@@ -188,7 +188,8 @@ unloaded (whole test-world tick — avatar and forest included),
 median tick ≈0.33 ms, against the 5 ms budget. Wall-clock worsts on
 this shared machine spike past 20 ms under load (OS preemption, not
 compute) — the test prints every press's worst tick and judges the
-budget on the median tick (see Measured and rejected).
+budget on the median tick (see Measured and rejected; **superseded by
+the fix-round addendum below**: the worst tick is asserted again).
 
 ## Measured and rejected
 
@@ -225,3 +226,91 @@ v32). Every thin solid in the world now pricks through generically —
 veneer and bast sheet included — and any two-marking-point held thing
 gains the setting placement by geometry, ready for a compass or beam
 compass built the same way.
+
+## Fix round 1 addendum (2026-12-15, review items 1–13)
+
+Review found the round-0 mechanisms thinner than their claims. The
+addendum supersedes Decisions 2, 3 and 6 and the Perf section where
+they conflict; everything else stands. Tests are red-first per item
+(commit `e213b4cc`).
+
+1. **Wire bound (item 1).** `PatternPrint` decode counted points at
+   17 bytes against the bytes left including the trailing `at`, capping
+   n at 24 — the 32-point cam preset did not roundtrip. `at` now
+   precedes the count and points trail last at exactly 16 bytes each,
+   so every pattern the spec allows (≤512 points) roundtrips; a real
+   codec roundtrip test (cam preset + 512 boundary + 513 refused)
+   guards it. Protocol stays 56, save stays 32.
+2. **Datums are the stored pricks (item 2).** A setting placement's
+   datum is the nearby *stored* mark point, not the press's hit point.
+   Measured on the old code: aims offset 3.2/2.8 mm from the datums set
+   45.0 mm against a stored 50.0 mm (5 mm error vs the ±0.5 mm claim);
+   now the offset-aim test sets the stored distance within 0.5 mm.
+3. **The set opening replicates (item 3).** A completed setting swaps
+   the held assembly whole through `swap_held` (the existing
+   held-change path): the changed push tells clients, the rebuilt item
+   body carries the opened hull. Test: changed contains the held
+   entity, the observable look's legs stand at the stored opening, and
+   the dropped hull width is opening + 2r·cos(θ/2) within 3 mm.
+4. **Setting vs stepping, one slab (items 4, 10).** A press on a
+   pricked, non-sheet face with a two-point tool held is governed by
+   hand logic: stepping lays only with the other leg seated — some
+   stored prick stands at the legs' current separation (±0.4 mm,
+   `STEP_TOL_M`) from this press's point; a near-prick press with no
+   seated partner is a setting placement. The 0.4 mm tolerance is
+   first-principles, not tuning: the separation is exact geometry (set
+   from stored datums) and placed points land ~0.05 mm from their aims
+   on a flat face (stored datum pricks read back exact), while a
+   closure correction moves the chord 0.64 mm a step in the test —
+   inside 1 mm the correction datums themselves read as a seated step
+   (measured first cut: corrected opening never took). A correction
+   under 0.4 mm a step is indistinguishable from the legs already
+   standing there and stepping continues at the current opening
+   (limit). Both correction passes now run on one slab; pass 2 lays
+   its own 11 pricks over pass 1's and closes ≤ 1 mm. A mismatched-
+   separation press lays nothing (tested against a precondition scan
+   of every stored prick).
+5. **Worst tick restored (item 5) + bounds-first scan (item 8).**
+   The budget test now stages the worst case — sheet on slab, slab
+   marks toward the cap (2000 staged), a dozen other solids — skips
+   one warmup press (lazy caches, the bench harness's landing-tick
+   exclusion), and asserts the **worst** tick ≤ 5 ms, printing worst
+   and median beside each other. HEAD evidence before the scan fix:
+   worst 32.2 ms, medians 0.6–1.2 ms (spikes scattered through swings:
+   preemption on the shared PC, medians are the compute). The scan
+   now bounds-rejects (borrowed) before cloning any candidate.
+   Isolated passes at worst 4855 µs are recorded in AGENT_REPORT;
+   under full-machine load single ticks still spike past 20 ms —
+   scheduling, not the scan (its median tick is ~0.7–1.2 ms).
+6. **Sheet matter is data (item 6).** No material-name literal remains
+   in the server mark path (grep evidence in AGENT_REPORT): print
+   reads the `printed sheet` kit catalogue row's material (`paper`,
+   a new engineering row at 750 kg/m³ with bast-band estimates flagged
+   in its `sources`, plus its friction self-entry 0.4). Catalogue pins
+   move with the row (materials 31 → 32).
+7. **Refused openings mutate nothing (item 7).**
+   `set_marking_opening` verifies candidate tips before touching the
+   legs (unequal 180/120 mm legs asked for 100 mm measured ~116.6 mm
+   apart on the old code and stayed wrong; now refused intact).
+8. **Planar sheets only (item 9).** A sheet is thinnest-extent ≤ 3 mm
+   with a broad face (middle extent ≥ 20 mm): a 2 mm rod casts no
+   through-prick (tested).
+9. **Creative-only print (item 11).** `PrintPattern` left the sandbox
+   exemption: survival presses are refused with the ordinary sandbox
+   feedback and no sheet or mass appears (tested); creative staging
+   prints as before. The "Making paper" deferral is the survival path.
+10. **Client no-aim, no-send (item 12).** `DraftPad::print_at(Option)`
+    consumes the queued print and builds nothing when the crosshair
+    met no world (tested at the conversion point hud uses).
+11. **Geometry names + restored docs (item 13).** `pair_press` /
+    `pair_datums` / `pair_legs_item` replace kind-named wrappers (the
+    dividers data row keeps its display name). The ADR-0048 bow-saw
+    reasoning trimmed in round 0 is restored in `tools_tests.rs` by
+    compressing neighbouring comments; `world.rs` docs likewise
+    (400-line gate held at 399–400 throughout).
+
+Merge seam with g3 (89 commits): `git merge-tree` conflicted only in
+`world.rs` doc comments; resolved keeping the fuller text both sides
+carried, recompressing four neighbouring docs (meaning kept) to hold
+the gate. Protocol stays 56 (g3 still 55 — lead renumbers colliding
+56s at merge), save stays 32.
