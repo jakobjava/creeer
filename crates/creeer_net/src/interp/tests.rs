@@ -104,10 +104,7 @@ fn two_views(first: &[(u32, DVec3)], second: &[(u32, DVec3)]) -> Receiver {
 #[test]
 fn a_body_is_not_drawn_before_the_snapshot_that_introduces_it() {
     let at = DVec3::new(3.0, 1.0, -2.0);
-    let receiver = two_views(
-        &[(1, DVec3::ZERO)],
-        &[(1, DVec3::ZERO), (2, at)],
-    );
+    let receiver = two_views(&[(1, DVec3::ZERO)], &[(1, DVec3::ZERO), (2, at)]);
     // Strictly between the two ticks the body is not drawn yet: it first appears
     // at the tick of the snapshot that has it, not frozen at that future pose.
     assert!(!sample_at(&receiver, 20.0, DT).contains_key(&EntityId(2)));
@@ -119,10 +116,7 @@ fn a_body_is_not_drawn_before_the_snapshot_that_introduces_it() {
 #[test]
 fn a_body_is_not_dropped_before_the_snapshot_that_removes_it() {
     let at = DVec3::new(3.0, 1.0, -2.0);
-    let receiver = two_views(
-        &[(1, DVec3::ZERO), (2, at)],
-        &[(1, DVec3::ZERO)],
-    );
+    let receiver = two_views(&[(1, DVec3::ZERO), (2, at)], &[(1, DVec3::ZERO)]);
     // Strictly between, the departing body stays drawn at its earlier pose until
     // the snapshot that drops it.
     let between = sample_at(&receiver, 20.0, DT)[&EntityId(2)].position;
