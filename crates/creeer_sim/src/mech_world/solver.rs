@@ -351,8 +351,8 @@ impl MechWorld {
                 speeds.insert(axle_id, (speed, angle, net_tau));
             }
             for (&slider_id, &node) in &island.slider_node {
-                let pitman_len = match self.parts[&slider_id].kind {
-                    super::types::MechKind::Slider { pitman_len, .. } => pitman_len,
+                let pitman_len = match &self.parts[&slider_id].kind {
+                    super::types::MechKind::Slider { pitman_len, .. } => *pitman_len,
                     _ => 0.0,
                 };
                 slider_state.insert(

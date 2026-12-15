@@ -315,11 +315,19 @@ impl MechPlacer {
                 lift: 0.35,
                 hammer_mass: self.hammer_mass,
                 arm_len: 0.75,
+                // The palette's stock hammer head is the catalogue hardened
+                // tool steel (mount-time data, GS-13): the row is named on
+                // the spec, and the server resolves its law from the packs.
+                head_material: "steel_hardened".into(),
             },
             MechTool::Saw => MechSpec::Saw {
                 radius: self.saw_radius,
                 // A standard full-kerf 254 mm steel blade: 2.2 mm plate, ~3.2 mm tooth set.
                 kerf: 0.0032,
+                // Fine-tooth blade at the sizing reference pitch (8 mm) in
+                // the catalogue hardened tool steel, named at mount (GS-13).
+                pitch: 0.008,
+                head_material: "steel_hardened".into(),
             },
             _ => return None,
         })

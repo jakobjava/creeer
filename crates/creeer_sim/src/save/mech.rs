@@ -7,14 +7,17 @@
 //! spill): older rotors were all sails and read as such. From version 30 each
 //! part trails its winch's hooked structure node and its cam's peak lift
 //! (audit m4/M1): older hooks meant joint 0 and read as such, and an older
-//! cam rebuilds its peak by turning.
+//! cam rebuilds its peak by turning. From version 36 each `Saw` trails its tooth pitch (m) and head material id, each `Cam` its head's material id (GS-13); older heads read as catalogue hardened steel at the reference pitch.
 
 #[path = "mech_codes.rs"]
 mod codes;
+#[path = "mech_kind.rs"]
+mod kind;
 #[path = "mech_rotor.rs"]
 mod rotor;
 
 use codes::{flow_code, flow_from, grip_code, grip_from};
+use kind::{get_kind, put_kind};
 
 use super::SaveError;
 use crate::mech_world::{BeltLink, ElemKey, ElemState, MechKind, MechPart, MountHost};
@@ -34,9 +37,19 @@ pub struct SavedMech {
 }
 
 impl SavedMech {
-    /// Whether there is nothing to keep.
+    /// Whether there is nothing to keep. Every field must appear here
+    /// (`parts`, `belts`, `next_id`, `next_belt`, `revision`, `elem_state`):
+    /// `Save::to_bytes` writes the `MECH` section iff this is false, so a
+    /// field left out is silently dropped when it is the only thing set
+    /// (audit save-net m3). A new field joins this predicate in the same
+    /// commit (ADR-00XX).
     pub fn is_empty(&self) -> bool {
-        self.parts.is_empty() && self.belts.is_empty()
+        self.parts.is_empty()
+            && self.belts.is_empty()
+            && self.next_id == 0
+            && self.next_belt == 0
+            && self.revision == 0
+            && self.elem_state.is_empty()
     }
 }
 
@@ -48,126 +61,6 @@ fn put_vec3(w: &mut Writer, v: DVec3) {
 
 fn get_vec3(r: &mut Reader<'_>) -> Result<DVec3, DecodeError> {
     Ok(DVec3::new(r.finite()?, r.finite()?, r.finite()?))
-}
-
-fn put_kind(w: &mut Writer, kind: &MechKind) {
-    match *kind {
-        MechKind::Axle { radius, length } => {
-            w.u8(0);
-            w.f64(radius);
-            w.f64(length);
-        }
-        MechKind::Gear { radius, teeth } => {
-            w.u8(1);
-            w.f64(radius);
-            w.u16(teeth);
-        }
-        MechKind::Pulley { radius } => {
-            w.u8(2);
-            w.f64(radius);
-        }
-        MechKind::Crank { arm_radius } => {
-            w.u8(3);
-            w.f64(arm_radius);
-        }
-        MechKind::Blades {
-            count,
-            length,
-            chord,
-            pitch,
-            rotor,
-        } => {
-            w.u8(4);
-            w.u8(count);
-            w.f64(length);
-            w.f64(chord);
-            w.f64(pitch);
-            rotor::put(w, rotor);
-        }
-        MechKind::Winch { radius, max_rope } => {
-            w.u8(5);
-            w.f64(radius);
-            w.f64(max_rope);
-        }
-        MechKind::Cam {
-            lift,
-            hammer_mass,
-            arm_len,
-        } => {
-            w.u8(6);
-            w.f64(lift);
-            w.f64(hammer_mass);
-            w.f64(arm_len);
-        }
-        MechKind::Saw { radius, kerf } => {
-            w.u8(7);
-            w.f64(radius);
-            w.f64(kerf);
-        }
-        MechKind::CrankPin { offset } => {
-            w.u8(8);
-            w.f64(offset);
-        }
-        MechKind::Slider { mass, pitman_len } => {
-            w.u8(9);
-            w.f64(mass);
-            w.f64(pitman_len);
-        }
-    }
-}
-
-fn get_kind(r: &mut Reader<'_>, version: u32) -> Result<MechKind, DecodeError> {
-    Ok(match r.u8()? {
-        0 => MechKind::Axle {
-            radius: r.finite()?,
-            length: r.finite()?,
-        },
-        1 => MechKind::Gear {
-            radius: r.finite()?,
-            teeth: r.u16()?,
-        },
-        2 => MechKind::Pulley {
-            radius: r.finite()?,
-        },
-        3 => MechKind::Crank {
-            arm_radius: r.finite()?,
-        },
-        4 => {
-            let count = r.u8()?;
-            let length = r.finite()?;
-            let chord = r.finite()?;
-            let pitch = r.finite()?;
-            let rotor = rotor::get(r, version)?;
-            MechKind::Blades {
-                count,
-                length,
-                chord,
-                pitch,
-                rotor,
-            }
-        }
-        5 => MechKind::Winch {
-            radius: r.finite()?,
-            max_rope: r.finite()?,
-        },
-        6 => MechKind::Cam {
-            lift: r.finite()?,
-            hammer_mass: r.finite()?,
-            arm_len: r.finite()?,
-        },
-        7 => MechKind::Saw {
-            radius: r.finite()?,
-            kerf: r.finite()?,
-        },
-        8 => MechKind::CrankPin {
-            offset: r.finite()?,
-        },
-        9 => MechKind::Slider {
-            mass: r.finite()?,
-            pitman_len: r.finite()?,
-        },
-        _ => return Err(r.error("unknown mech kind")),
-    })
 }
 
 fn put_part(w: &mut Writer, p: &MechPart) {

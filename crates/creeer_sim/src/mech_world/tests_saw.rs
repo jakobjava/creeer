@@ -20,6 +20,8 @@ fn saw_hit_carries_blade_power() {
             MechKind::Saw {
                 radius,
                 kerf: 0.004,
+                pitch: 0.008,
+                head_material: "steel_hardened".into(),
             },
             0.0,
         )

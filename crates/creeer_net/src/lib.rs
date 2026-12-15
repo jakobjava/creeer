@@ -65,9 +65,18 @@ pub use renet;
 /// its pose at the blow, never by a mode.)
 /// 60, GS-14 (ADR-0071 D2g; save unchanged): `Command::Strip` (tag 20),
 /// `Bind` (21) and `BindLying` (23) are deleted — peeling is a graze
-/// `Strike` on the piece, binding is the timed joining queue entered by a
+/// `Strike` on the held piece, binding is the timed joining queue entered by a
 /// `Fasten` contact. Their tags are refused as unknown.
-/// Hand-work drag strokes (entered as 61 above g3's 60, save unchanged
-/// from g3's 36; lead renumbers at final merge): `Command::DragAim`
-/// (tag 34) + `ItemLook::drag_engages`.
-pub const PROTOCOL_VERSION: u32 = 61;
+/// 61, pattern transfer (save unchanged at v32 on its branch; entered as 56,
+/// renumbered at merge above g3's 60): `Command::PrintPattern` (tag 34)
+/// carries a draft pattern to the server to print as a paper sheet.)
+/// 62, GS-13 (entered as 61 on the branch above g3's 60; save v37,
+/// renumbered at merge above g3's 61):
+/// `MechSpec::Saw` trails its tooth pitch (m) and head material id, and
+/// `MechSpec::Cam` its hammer head's material id -- a powered head's law
+/// comes from its spec's pack row, never a server constant.)
+/// 63, hand-work drag strokes (entered as 61 on the branch above g3's 60,
+/// tag 34 there; renumbered at merge above g3's 62 to the next free
+/// protocol/tag after `PrintPattern`'s 34, save unchanged at g3's v37):
+/// `Command::DragAim` (tag 35) + `ItemLook::drag_engages`.
+pub const PROTOCOL_VERSION: u32 = 63;

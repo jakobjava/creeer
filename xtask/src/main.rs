@@ -105,9 +105,32 @@ fn fast() -> ExitCode {
                 "warnings",
             ],
         ),
+        // The tick_budget tests assert wall-clock time against the worst-tick
+        // budget; run them serially so parallel test threads do not preempt
+        // each other and flake the assert. Every test still runs exactly once.
         (
-            "tests (release)",
-            &["test", "--workspace", "--release", "--lib"],
+            "tests (release, all but tick_budget)",
+            &[
+                "test",
+                "--workspace",
+                "--release",
+                "--lib",
+                "--",
+                "--skip",
+                "tick_budget",
+            ],
+        ),
+        (
+            "tests (release, tick_budget serial)",
+            &[
+                "test",
+                "--workspace",
+                "--release",
+                "--lib",
+                "tick_budget",
+                "--",
+                "--test-threads=1",
+            ],
         ),
     ];
     for (name, args) in steps {

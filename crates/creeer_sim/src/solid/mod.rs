@@ -54,7 +54,7 @@ pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use marks::{MARK_CHALK, MARK_LINE, MARK_PRICK, MAX_MARKS, Mark};
 pub use ops::CutResult;
 pub use section::CrossSection;
-pub use work::{Contact, WorkOutcome, apply_contact, head_wear};
+pub use work::{Contact, WorkOutcome, apply_contact, apply_contact_hot, head_wear};
 
 use creeer_math::glam::DVec3;
 

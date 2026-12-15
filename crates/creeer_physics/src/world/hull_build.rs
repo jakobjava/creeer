@@ -5,6 +5,47 @@ use super::hull::{Edge, Face, HullError};
 use creeer_math::glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Directed-edge owner map as a sorted vec: the same key→face contents a
+/// `BTreeMap` built by inserting faces in order holds (a duplicate
+/// directed edge keeps its last inserter), without per-insert tree
+/// allocation on every exterior point. Lookups only; the order entries
+/// are visited in is never observed, so the hull built is unchanged.
+/// `out` is scratch the caller reuses across points (cleared, refilled,
+/// sorted, run-deduped keeping each key's last inserter, in place).
+fn owner_map_into(faces: &[[usize; 3]], out: &mut Vec<((usize, usize), usize)>) {
+    out.clear();
+    out.reserve(faces.len() * 3);
+    for (f, t) in faces.iter().enumerate() {
+        for k in 0..3 {
+            out.push(((t[k], t[(k + 1) % 3]), f));
+        }
+    }
+    out.sort_by_key(|a| a.0);
+    let mut w = 0usize;
+    for r in 0..out.len() {
+        let entry = out[r];
+        if w > 0 && out[w - 1].0 == entry.0 {
+            out[w - 1] = entry;
+        } else {
+            out[w] = entry;
+            w += 1;
+        }
+    }
+    out.truncate(w);
+}
+
+fn owner_map(faces: &[[usize; 3]]) -> Vec<((usize, usize), usize)> {
+    let mut map = Vec::new();
+    owner_map_into(faces, &mut map);
+    map
+}
+
+fn owner_get(map: &[((usize, usize), usize)], key: (usize, usize)) -> Option<usize> {
+    map.binary_search_by_key(&key, |e| e.0)
+        .ok()
+        .map(|i| map[i].1)
+}
+
 /// The hull's triangles (corners counter-clockwise seen from outside), by incremental
 /// construction.
 pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, HullError> {
@@ -32,27 +73,37 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
         faces.push(t);
     }
     let mut planes: Vec<(DVec3, f64)> = faces.iter().map(plane).collect();
+    // Scratch for the per-exterior-point edge maps (reused, not rebuilt).
+    let mut owner_scratch: Vec<((usize, usize), usize)> = Vec::new();
+    let mut seen_scratch: Vec<(usize, usize)> = Vec::new();
     for (i, &p) in points.iter().enumerate() {
         if start.contains(&i) {
             continue;
         }
-        let visible = visible_region(&faces, &planes, p, eps);
-        if visible.is_empty() {
+        // The face `p` sees best, if any lies more than `eps` beyond it:
+        // interior points stop here, never building the edge map below.
+        let above = |f: usize| planes[f].0.dot(p) - planes[f].1;
+        let Some(best) = (0..faces.len()).max_by(|&a, &b| above(a).total_cmp(&above(b))) else {
+            continue;
+        };
+        if above(best) <= eps {
             continue;
         }
-        let seen: BTreeSet<(usize, usize)> = visible
-            .iter()
-            .flat_map(|&f| {
-                let t = faces[f];
-                [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
-            })
-            .collect();
+        owner_map_into(&faces, &mut owner_scratch);
+        let visible = visible_region(&faces, &planes, &owner_scratch, p, eps, best);
+        seen_scratch.clear();
+        seen_scratch.extend(visible.iter().flat_map(|&f| {
+            let t = faces[f];
+            [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+        }));
+        seen_scratch.sort_unstable();
+        seen_scratch.dedup();
         // The horizon: edges of the visible faces whose other face is not visible.
         let mut fan = Vec::new();
         for &f in &visible {
             let t = faces[f];
             for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                if !seen.contains(&(b, a)) {
+                if seen_scratch.binary_search(&(b, a)).is_err() {
                     fan.push([a, b, i]);
                 }
             }
@@ -79,20 +130,15 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
 /// across edges, sorted. Every face it sees is not enough: with nearly coplanar points (a
 /// member's twelve-sided end rings, G2.8's builders) a face within `eps` lay between faces it
 /// saw, the horizon was no single loop, and the hull came out with edges of one face only.
-fn visible_region(faces: &[[usize; 3]], planes: &[(DVec3, f64)], p: DVec3, eps: f64) -> Vec<usize> {
+fn visible_region(
+    faces: &[[usize; 3]],
+    planes: &[(DVec3, f64)],
+    owner: &[((usize, usize), usize)],
+    p: DVec3,
+    eps: f64,
+    best: usize,
+) -> Vec<usize> {
     let above = |f: usize| planes[f].0.dot(p) - planes[f].1;
-    let Some(best) = (0..faces.len()).max_by(|&a, &b| above(a).total_cmp(&above(b))) else {
-        return Vec::new();
-    };
-    if above(best) <= eps {
-        return Vec::new();
-    }
-    let mut owner = BTreeMap::new();
-    for (f, t) in faces.iter().enumerate() {
-        for k in 0..3 {
-            owner.insert((t[k], t[(k + 1) % 3]), f);
-        }
-    }
     let mut seen = vec![false; faces.len()];
     seen[best] = true;
     let mut stack = vec![best];
@@ -101,7 +147,7 @@ fn visible_region(faces: &[[usize; 3]], planes: &[(DVec3, f64)], p: DVec3, eps: 
         region.push(f);
         let t = faces[f];
         for k in 0..3 {
-            if let Some(&g) = owner.get(&(t[(k + 1) % 3], t[k]))
+            if let Some(g) = owner_get(owner, (t[(k + 1) % 3], t[k]))
                 && !seen[g]
                 && above(g) > eps
             {
@@ -151,16 +197,11 @@ pub(super) fn merge(
         let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]]);
         (b - a).cross(c - a).normalize()
     };
-    let mut owner = BTreeMap::new();
-    for (f, t) in triangles.iter().enumerate() {
-        for k in 0..3 {
-            owner.insert((t[k], t[(k + 1) % 3]), f);
-        }
-    }
+    let owner = owner_map(triangles);
     for (f, t) in triangles.iter().enumerate() {
         let n = normal(t);
         for k in 0..3 {
-            let Some(&g) = owner.get(&(t[(k + 1) % 3], t[k])) else {
+            let Some(g) = owner_get(&owner, (t[(k + 1) % 3], t[k])) else {
                 continue;
             };
             let in_plane = triangles[g]
@@ -182,9 +223,17 @@ pub(super) fn merge(
         r.dedup();
         r
     };
+    // Bucket triangles by root in one ascending pass (the same member
+    // order the per-root filter produced, without rescanning per root).
+    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); roots.len()];
+    for (f, &root) in groups.iter().enumerate() {
+        let slot = roots
+            .binary_search(&root)
+            .expect("a triangle's root is listed");
+        buckets[slot].push(f);
+    }
     let mut faces = Vec::with_capacity(roots.len());
-    for &r in &roots {
-        let members: Vec<usize> = (0..triangles.len()).filter(|&f| groups[f] == r).collect();
+    for members in buckets {
         let edges: BTreeSet<(usize, usize)> = members
             .iter()
             .flat_map(|&f| {

@@ -251,12 +251,14 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
         w.solids.bodies.keys().copied().collect();
 
     // Strike the branch where the crosshair lands until it parts there, re-aiming
-    // from its current pose each blow. Staged ONCE beside it (a spot inside
-    // the pile ejects her: the crown is one solid body now), re-staged only
-    // if a blow shifts her out of reach.
+    // from its current pose each blow. Staged beside it (a spot inside the pile
+    // ejects her: the crown is one solid body now) and RE-STAGED whenever a blow
+    // is refused (GS-8 staging lesson, measured on W3-7: a landed crown rolls
+    // under blows and once-per-target staging leaves her out of reach of a
+    // moving target; assertions below are unchanged).
     let mut severed = false;
     let mut axe = axe;
-    let outward = {
+    let mut outward = {
         let (bpos, bturn) = w.piece_world_pose(branch_id).expect("branch pose");
         let axis_now = bpos + bturn * at_local;
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
@@ -298,7 +300,15 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
             Some(ada),
         );
         if res.is_err() {
-            wait(&mut w, ada, 30);
+            // Re-stand beside the branch where it now lies, preferring the side
+            // she already faces; no side reachable, wait and retry next blow.
+            if let Some(dir) = super::trees_tests_d::try_stage_at(
+                &mut w, ada, &mut axe, branch_id, at_local, outward,
+            ) {
+                outward = dir;
+            } else {
+                wait(&mut w, ada, 30);
+            }
             continue;
         }
         wait(&mut w, ada, 35);

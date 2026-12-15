@@ -78,6 +78,10 @@ fn mount_cam(w: &mut ServerWorld, at: DVec3, axis: DVec3) -> (u32, u32) {
                 lift: 0.34,
                 hammer_mass: 15.0,
                 arm_len: 0.72,
+                // GS-13: the hammer head's material is spec data; staging
+                // names the catalogue hardened steel the bands were paid
+                // on (ADR-0049 numbers unchanged).
+                head_material: "steel_hardened".into(),
             },
             along: 0.0,
         },

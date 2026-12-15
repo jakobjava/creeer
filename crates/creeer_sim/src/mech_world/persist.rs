@@ -115,8 +115,8 @@ impl MechWorld {
             let Some(belt) = self.belts.get(&id) else {
                 return BRAKE_CAPACITY;
             };
-            let radius = |part: u32| match self.parts.get(&part).map(|p| p.kind) {
-                Some(MechKind::Pulley { radius }) => radius,
+            let radius = |part: u32| match self.parts.get(&part).map(|p| &p.kind) {
+                Some(MechKind::Pulley { radius }) => *radius,
                 _ => 0.0,
             };
             creeer_mech::belt_capacity(belt.pretension, radius(belt.a), PI, belt.mu)

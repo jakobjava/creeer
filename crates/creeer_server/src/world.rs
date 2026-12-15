@@ -14,12 +14,9 @@ use creeer_sim::{TerrainGround, character, planet_gravity};
 use creeer_terrain::edits::{Brush, Edit, Edits};
 use creeer_terrain::{Planet, Terrain};
 use std::{collections::HashMap, sync::Arc};
-/// The time step (s).
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
-/// How far from a player's avatar a command may act (m).
-pub const REACH: f64 = 500.0;
-/// Largest brush radius (m) an edit may have: the edit log's own limit (terrain crate).
-pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
+pub const REACH: f64 = 500.0; // how far from a player's avatar a command may act (m)
+pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS; // largest brush radius (m): the edit log's own limit
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
 /// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`); errors if invalid.
@@ -27,38 +24,30 @@ pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
 }
-/// The world.
 #[derive(Debug)]
 pub struct ServerWorld {
-    /// The data packs the world is made of (clients must have the same).
+    /// The data packs (clients must have the same) and the terrain.
     pub data: Arc<Data>,
-    /// The terrain (its edits are the world's).
     pub terrain: Arc<Terrain>,
-    /// The physics world.
     pub world: World,
-    /// The planet's data file.
     pub planet: String,
-    /// Ticks stepped.
     pub tick: u64,
     /// Per body: its id, and the player whose avatar it is.
     ids: Vec<EntityId>,
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
-    /// Where avatars first appear.
     spawn: DVec3,
     /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
-    /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
+    /// Resting islands far from every player, returning a few each tick (F7.2).
     parked: creeer_sim::lod::Parked<regions::Tag>,
-    /// Parked bodies found near a player, on their way back (a few each tick).
     returning: std::collections::VecDeque<(Body, regions::Tag)>,
     /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// The characters' legs' reactions this step (`character::release`).
+    /// Legs' reactions this step, and the players' characters as people.
     reactions: Vec<character::Reaction>,
-    /// The players' characters as people (G1.2d, `people.rs`).
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     /// Every entity's age (G1.3c, `ageing.rs`).
@@ -128,7 +117,6 @@ impl ServerWorld {
         self.players.push(None);
         id
     }
-
     fn add_unlifted_as(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
@@ -143,7 +131,6 @@ impl ServerWorld {
         self.players.push(player);
         id
     }
-
     /// `player`'s avatar: the one they left, or a new one at the spawn point (its look chosen once, G1.3e).
     pub fn avatar_of(&mut self, player: &str) -> EntityId {
         self.look_of(player);
@@ -169,7 +156,6 @@ impl ServerWorld {
         self.equip(id);
         id
     }
-
     /// Steers avatar `id` by `input` for the next step.
     pub fn steer(&mut self, id: EntityId, input: &AvatarInput) {
         // Any movement key leaves the bench stance (then processed normally below).
@@ -234,6 +220,12 @@ mod chamber_tests;
 #[cfg(test)]
 mod chamber_tests2;
 mod commands;
+#[cfg(test)]
+mod compound_bench_tests;
+#[cfg(test)]
+mod compound_commit_tests;
+#[cfg(test)]
+mod compound_registry_tests;
 mod contact_standing;
 mod contact_work;
 #[cfg(test)]
@@ -254,6 +246,8 @@ mod grip_told_tests;
 mod hands;
 pub mod heat_scene;
 mod holes;
+#[cfg(test)]
+mod hot_perf_tests;
 mod hot_site;
 mod hot_site_build;
 mod hot_site_cast;
@@ -271,6 +265,8 @@ mod hot_site_shaft_discover;
 mod hot_site_shaft_form;
 mod hot_site_shaft_reduce;
 mod hot_site_shaft_step;
+#[cfg(test)]
+mod hot_work_tests;
 pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
@@ -359,6 +355,12 @@ mod tools_items_tests2;
 mod tools_items_tests3;
 #[cfg(test)]
 mod tools_items_tests4;
+#[cfg(test)]
+mod transfer_tests;
+#[cfg(test)]
+mod transfer_tests2;
+#[cfg(test)]
+mod transfer_tests3;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;
@@ -381,6 +383,8 @@ mod trees_tests_d;
 mod trees_tests_e;
 #[cfg(test)]
 mod trees_tests_f;
+#[cfg(test)]
+mod trees_tests_g;
 mod twist;
 mod unbuilding;
 pub use {ageing::Ages, regions::Tag, spawn::spawn_point};

@@ -15,8 +15,65 @@ pub(crate) struct AlloyDef {
     #[serde(default)]
     pub(crate) niyama_critical: Option<Vec<(f64, f64)>>,
     #[serde(default)]
+    pub(crate) hot_flow: Option<Vec<HotDef>>,
+    #[serde(default)]
     #[allow(dead_code)]
     pub(crate) sources: Option<String>,
+}
+
+/// One hot-flow entry (`hot.rs`): a material or family id, its flow curve
+/// against temperature, knee share, compaction exponent, shed phase.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HotDef {
+    pub(crate) id: String,
+    pub(crate) flow: Vec<(f64, f64)>,
+    pub(crate) knee_fraction: f64,
+    pub(crate) compaction_k: f64,
+    pub(crate) shed: Option<String>,
+    pub(crate) sources: String,
+}
+
+impl HotDef {
+    pub(crate) fn build(self) -> Result<super::hot::HotEntry, String> {
+        if self.id.is_empty() {
+            return Err("hot_flow: id must be non-empty".into());
+        }
+        if !(self.knee_fraction > 0.0 && self.knee_fraction <= 1.0) {
+            return Err(format!(
+                "hot_flow {}: knee_fraction {} outside (0, 1]",
+                self.id, self.knee_fraction
+            ));
+        }
+        if !(0.0..=1000.0).contains(&self.compaction_k) {
+            return Err(format!(
+                "hot_flow {}: compaction_k {} outside [0, 1000]",
+                self.id, self.compaction_k
+            ));
+        }
+        if self.shed.as_deref().is_some_and(str::is_empty) {
+            return Err(format!("hot_flow {}: shed names no material", self.id));
+        }
+        let flow = curve_of(self.flow, "hot flow", 1.0e4, 5.0e9)?;
+        if let Some((t, _)) = flow
+            .points()
+            .iter()
+            .find(|(t, _)| !(100.0..=4000.0).contains(t))
+        {
+            return Err(format!(
+                "hot_flow {}: flow temperature {t} K outside [100, 4000]",
+                self.id
+            ));
+        }
+        Ok(super::hot::HotEntry {
+            id: self.id,
+            flow,
+            knee_fraction: self.knee_fraction,
+            compaction_k: self.compaction_k,
+            shed: self.shed,
+            sources: self.sources,
+        })
+    }
 }
 
 #[derive(Deserialize)]

@@ -1,14 +1,16 @@
-//! Powered contacts (W3-6, ADR-0049 addendum; GS-5 routing): the saw
-//! blade and the trip hammer are pure motion sources in the sim
-//! (`MechKind::Saw`/`Cam` report blade power and hammer drop energy);
-//! here the server turns each into a locked head and a presentation
-//! (the disc's feed ray, the anvil-past ray, the dust heap at the blade)
-//! and hands it to the one strike handler (`contact_work.rs`), which
-//! sizes, lays, commits and hooks it exactly as a hand blow -- a saw on
-//! a built structure therefore works its part solid like any blow. No
-//! raw plane cut, no invented hardness or mass: the head is hardened
-//! tool steel from pack data (`steel_hardened`, the catalogue
-//! blade/hammer steel: law hardness 6.0 GPa, density 7850 kg/m³).
+//! Powered contacts (W3-6, ADR-0049 addendum; GS-5 routing; GS-13 heads
+//! from spec data): the saw blade and the trip hammer are pure motion
+//! sources in the sim (`MechKind::Saw`/`Cam` report blade power and hammer
+//! drop energy); here the server turns each into a locked head and a
+//! presentation (the disc's feed ray, the anvil-past ray, the dust heap at
+//! the blade) and hands it to the one strike handler (`contact_work.rs`),
+//! which sizes, lays, commits and hooks it exactly as a hand blow -- a saw
+//! on a built structure therefore works its part solid like any blow, and
+//! a crowned stem like any other member. No raw plane cut, no invented
+//! hardness or mass, and no head material constant (LAWS 2): each head's
+//! law -- hardness, density -- resolves from the material id its spec
+//! carries (GS-13), and the blade's tooth pitch rides the same spec into
+//! the one sizing.
 
 use super::contact_work::{WorkLay, WorkRay};
 use super::locked_head::LockedHead;
@@ -16,11 +18,6 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Item};
 use creeer_sim::mech_world::{CamStrike, MechKind, MechPart, MountHost, SawHit};
-
-/// The head material of a saw blade's teeth and a trip hammer's face:
-/// heat-treated carbon tool steel (HRC 52–58), as the catalogue tool heads
-/// are (`data/tools.ron`, `data/materials/engineering.ron`).
-const HEAD_STEEL: &str = "steel_hardened";
 
 impl ServerWorld {
     /// World velocity of a mech part's centre: its host body's point
@@ -49,28 +46,29 @@ impl ServerWorld {
     /// The edge lies across the feed in the disc plane (`axis × into`, so
     /// `into × edge = axis` is the disc plane the sizing cuts). Dust is the
     /// kerf's removed volume at the solid's density, in the one heap at the
-    /// blade. A part still carrying its crown is refused outright (its
-    /// branches are worked by hand first, as by hand), so promoting it can
-    /// never delete branch mass.
+    /// blade. Every matter the handler resolves is worked the same,
+    /// crowned compounds included (GS-13): no branch shape refuses or
+    /// promotes a stem here.
     pub(super) fn apply_saw_hits(&mut self, hits: &[SawHit]) {
-        let Some(head_law) = self.workpiece_law(HEAD_STEEL) else {
-            return;
-        };
         for hit in hits {
             let id = EntityId(hit.entity);
             let Some(part) = self.mech.world.part(hit.saw_id).cloned() else {
                 continue;
             };
-            let MechKind::Saw {
-                radius: blade_r,
-                kerf,
-            } = part.kind
-            else {
+            let (blade_r, kerf, pitch, head_material) = match &part.kind {
+                MechKind::Saw {
+                    radius,
+                    kerf,
+                    pitch,
+                    head_material,
+                } => (*radius, *kerf, *pitch, head_material.clone()),
+                _ => continue,
+            };
+            // The head law is the spec's own pack row (GS-13): no row, no
+            // contact -- a blade of unknown matter cannot be presented.
+            let Some(head_law) = self.workpiece_law(&head_material) else {
                 continue;
             };
-            if self.has_kept_branches(id) {
-                continue;
-            }
             let axis_w = part.world_axis.normalize_or(DVec3::X);
             let centre_w = part.world_pos;
             let Some(idx) = self.index(id) else {
@@ -101,12 +99,12 @@ impl ServerWorld {
                 entity: None,
                 profile: ContactProfile::Toothed {
                     kerf,
-                    pitch: 0.0,
+                    pitch,
                     length: 2.0 * blade_r,
                     tip_radius: 0.0,
                 },
                 hardness_pa: head_law.hardness,
-                material: HEAD_STEEL.to_owned(),
+                material: head_material,
                 edge_axis_piece: DVec3::ZERO,
                 mark_style: None,
             };
@@ -138,18 +136,17 @@ impl ServerWorld {
     }
 
     /// Trip-hammer strikes (`MechKind::Cam`) as blunt contacts: the drop's
-    /// own energy (`m·g·h` from the sim) and impulse, the hammer head a
-    /// hardened-steel sphere of the hammer's mass at the steel law's
-    /// density (radius `∛(3m/4πρ)` — the spherical-head assumption,
-    /// recorded in the ADR addendum; no hammer-head row exists in the
-    /// packs yet). The ray reaches in from just behind the anvil point,
-    /// as on the hand path. Brittle rock chips by the sizing's hardness
-    /// gate and fracture energies; timber only bruises (the impulse in
-    /// `mech_before` already moved it). Removed matter lies as grit.
+    /// own energy (`m·g·h` from the sim) and impulse, the hammer head the
+    /// cam part's own spec material (GS-13): its hardness gates the chip
+    /// and its density sizes the head from the hammer's mass (radius
+    /// `∛(3m/4πρ)` — the one stated geometric approximation, an equivalent
+    /// sphere for a head no solid entity in the world measures yet;
+    /// see the ADR-0071 GS-13 addendum and future-improvements). The ray
+    /// reaches in from just behind the anvil point, as on the hand path.
+    /// Brittle rock chips by the sizing's hardness gate and fracture
+    /// energies; timber only bruises (the impulse in `mech_before`
+    /// already moved it). Removed matter lies as grit.
     pub(super) fn apply_cam_strikes(&mut self, strikes: &[CamStrike]) {
-        let Some(head_law) = self.workpiece_law(HEAD_STEEL) else {
-            return;
-        };
         for strike in strikes {
             let Some(target) = strike.target else {
                 continue;
@@ -158,7 +155,15 @@ impl ServerWorld {
             let Some(part) = self.mech.world.part(strike.cam_id).cloned() else {
                 continue;
             };
-            let MechKind::Cam { hammer_mass, .. } = part.kind else {
+            let (hammer_mass, head_material) = match &part.kind {
+                MechKind::Cam {
+                    hammer_mass,
+                    head_material,
+                    ..
+                } => (*hammer_mass, head_material.clone()),
+                _ => continue,
+            };
+            let Some(head_law) = self.workpiece_law(&head_material) else {
                 continue;
             };
             let j = strike.impulse.length();
@@ -173,7 +178,7 @@ impl ServerWorld {
                 entity: None,
                 profile: ContactProfile::Blunt { tip_radius },
                 hardness_pa: head_law.hardness,
-                material: HEAD_STEEL.to_owned(),
+                material: head_material,
                 edge_axis_piece: DVec3::ZERO,
                 mark_style: None,
             };

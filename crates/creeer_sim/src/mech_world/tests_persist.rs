@@ -258,6 +258,8 @@ fn saw_kerf_is_kept_in_the_physical_range_for_steel_blades() {
             MechKind::Saw {
                 radius: 0.28,
                 kerf: 0.0001,
+                pitch: 0.008,
+                head_material: "steel_hardened".into(),
             },
             0.0,
         )
@@ -268,12 +270,14 @@ fn saw_kerf_is_kept_in_the_physical_range_for_steel_blades() {
             MechKind::Saw {
                 radius: 0.28,
                 kerf: 0.05,
+                pitch: 0.008,
+                head_material: "steel_hardened".into(),
             },
             0.1,
         )
         .unwrap();
-    let kerf_of = |id| match mw.part(id).unwrap().kind {
-        MechKind::Saw { kerf, .. } => kerf,
+    let kerf_of = |id| match &mw.part(id).unwrap().kind {
+        MechKind::Saw { kerf, .. } => *kerf,
         other => panic!("expected a saw, got {other:?}"),
     };
     assert_eq!(kerf_of(thin), 0.0015);

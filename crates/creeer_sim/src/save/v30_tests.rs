@@ -39,6 +39,7 @@ fn hooked_scene() -> Save {
             lift: 0.34,
             hammer_mass: 15.0,
             arm_len: 0.72,
+            head_material: "steel_hardened".into(),
         },
     );
     cam.axle = Some(6);
@@ -81,7 +82,7 @@ fn the_version_30_fixture_keeps_its_hooked_joint_and_cam_peak() {
         "cam peak {} kept",
         cam.cam_peak
     );
-    assert_eq!(super::VERSION, 36);
+    assert_eq!(super::VERSION, 37);
 }
 
 #[test]

@@ -111,12 +111,10 @@ pub(crate) fn utilisation(
         let (mut ac, mut qc, mut at, mut qt) = (0.0, 0.0, 0.0, 0.0);
         for shifted in &shifted {
             // Compression: `u·q >= s`; tension: `u·q <= s`.
-            let comp = clip_half_plane(shifted, -u, -s);
-            let tens = clip_half_plane(shifted, u, s);
-            let (a, first) = area_and_first(&comp);
+            let (a, first) = area_and_first_clipped(shifted, -u, -s);
             ac += a;
             qc += first.dot(u);
-            let (a, first) = area_and_first(&tens);
+            let (a, first) = area_and_first_clipped(shifted, u, s);
             at += a;
             qt += first.dot(u);
         }
@@ -152,39 +150,60 @@ fn polygon_area(poly: &[DVec2]) -> f64 {
     0.5 * twice
 }
 
-/// Area and first moment `∫q dA` (m³) of a polygon.
-fn area_and_first(poly: &[DVec2]) -> (f64, DVec2) {
-    if poly.len() < 3 {
+/// Area (m²) and first moment `∫q dA` (m³) of `polygon` clipped to the
+/// half-plane `n·q <= d`: the Sutherland–Hodgman emission streamed
+/// straight into the shoelace sums (same vertices, same order, same
+/// arithmetic — bit-identical to clipping then summing) with no
+/// allocation per clip. The bisection clips every polygon twice per
+/// zone evaluation (49 evaluations), so materialising each clipped
+/// polygon cost more than the arithmetic it fed.
+fn area_and_first_clipped(polygon: &[DVec2], n: DVec2, d: f64) -> (f64, DVec2) {
+    let (mut area, mut moment) = (0.0, DVec2::ZERO);
+    let (mut prev, mut first, mut count) = (DVec2::ZERO, DVec2::ZERO, 0usize);
+    let emit = |w: DVec2,
+                area: &mut f64,
+                moment: &mut DVec2,
+                prev: &mut DVec2,
+                first: &mut DVec2,
+                count: &mut usize| {
+        if *count == 0 {
+            *first = w;
+        } else {
+            let cross = prev.x * w.y - prev.y * w.x;
+            *area += 0.5 * cross;
+            *moment += (*prev + w) * (cross / 6.0);
+        }
+        *prev = w;
+        *count += 1;
+    };
+    let len = polygon.len();
+    for k in 0..len {
+        let a = polygon[k];
+        let b = polygon[(k + 1) % len];
+        let (fa, fb) = (a.dot(n) - d, b.dot(n) - d);
+        if fa <= 0.0 {
+            emit(a, &mut area, &mut moment, &mut prev, &mut first, &mut count);
+        }
+        if (fa < 0.0) != (fb < 0.0) {
+            emit(
+                a + (b - a) * (fa / (fa - fb)),
+                &mut area,
+                &mut moment,
+                &mut prev,
+                &mut first,
+                &mut count,
+            );
+        }
+    }
+    if count < 3 {
         return (0.0, DVec2::ZERO);
     }
-    let (mut area, mut moment) = (0.0, DVec2::ZERO);
-    for k in 0..poly.len() {
-        let a = poly[k];
-        let b = poly[(k + 1) % poly.len()];
-        let cross = a.x * b.y - b.x * a.y;
-        area += 0.5 * cross;
-        moment += (a + b) * (cross / 6.0);
-    }
+    let cross = prev.x * first.y - prev.y * first.x;
+    area += 0.5 * cross;
+    moment += (prev + first) * (cross / 6.0);
     if area < 0.0 {
         (-area, -moment)
     } else {
         (area, moment)
     }
-}
-
-/// `polygon` clipped to the half-plane `n·q <= d` (Sutherland–Hodgman).
-fn clip_half_plane(polygon: &[DVec2], n: DVec2, d: f64) -> Vec<DVec2> {
-    let mut out = Vec::with_capacity(polygon.len() + 1);
-    for k in 0..polygon.len() {
-        let a = polygon[k];
-        let b = polygon[(k + 1) % polygon.len()];
-        let (fa, fb) = (a.dot(n) - d, b.dot(n) - d);
-        if fa <= 0.0 {
-            out.push(a);
-        }
-        if (fa < 0.0) != (fb < 0.0) {
-            out.push(a + (b - a) * (fa / (fa - fb)));
-        }
-    }
-    out
 }

@@ -116,6 +116,13 @@ pub(super) struct Solids {
     /// Branch solids' foliage: entity → the seed of the tree it grew from (its leaf
     /// material's tone). Fragments of a split inherit it; stems never carry one.
     pub(super) foliage: BTreeMap<EntityId, u64>,
+    /// A two-point tool's first setting placement (avatar → held entity,
+    /// datum body, the stored prick point in that body's frame): the
+    /// second placement on a prick sets the legs' opening from the two
+    /// stored datums, read in the world at the second placement so a
+    /// nudged body carries its datum with it (research §4 step 5).
+    /// Runtime only.
+    pub(super) pair_datums: BTreeMap<EntityId, (EntityId, EntityId, DVec3)>,
     /// Staged promotions (C6): (solid, frame alignment) applied at commit.
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
     /// Per-cut messages to tell (rule e): (entity, revision, encoded cut).
@@ -135,12 +142,16 @@ mod commit_root;
 mod compound;
 mod hinge;
 mod load;
+#[cfg(test)]
+#[path = "tick_budget_tests.rs"]
+mod tick_budget_tests;
 mod winkler;
 mod winkler_math;
 pub(super) use build::{
     PIECE_HULLS, body_for_compound, body_for_solid, body_for_solid_capped, compound_mass,
     compound_pieces, encode_cut, encode_solid,
 };
+pub(super) use hinge::notch_opening_from_cells;
 
 impl Solids {
     /// Drops far solids' recipe-cells caches (rule d; rebuilds on touch).
@@ -214,18 +225,13 @@ impl ServerWorld {
             .collect()
     }
 
-    /// Whether stem `id` still carries bonded branches. The powered saw guards on this
-    /// (W3-6 will saw by contact instead): promoting or sawing a bonded stem must never
-    /// silently delete its crown.
-    pub(super) fn has_kept_branches(&self, id: EntityId) -> bool {
-        self.solids.bonds.iter().any(|b| b.stem == id)
-    }
-
-    /// Whether `id` is sawable timber (a stem still joined to its branches is not).
+    /// Whether `id` carries sawable timber matter: a grain solid, a built
+    /// member with a grain part solid, or a loose solid wood piece. GS-13:
+    /// bonded branches no longer refuse a stem here (nor anywhere on the
+    /// saw path) -- the crowned stem is ordinary workable matter through
+    /// the one handler, and this gate only asks whether grain-bearing
+    /// matter stands behind the entity.
     pub(super) fn is_sawable_timber(&self, id: EntityId) -> bool {
-        if self.has_kept_branches(id) {
-            return false;
-        }
         if let Some(solid) = self.solids.bodies.get(&id) {
             return solid.grain.is_some();
         }

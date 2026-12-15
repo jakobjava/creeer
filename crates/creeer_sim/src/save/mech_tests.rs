@@ -56,6 +56,8 @@ fn mech_scene() -> Save {
         MechKind::Saw {
             radius: 0.28,
             kerf: 0.004,
+            pitch: 0.008,
+            head_material: "steel_hardened".into(),
         },
     );
     saw.axle = Some(9);
@@ -66,6 +68,7 @@ fn mech_scene() -> Save {
             lift: 0.34,
             hammer_mass: 15.0,
             arm_len: 0.72,
+            head_material: "steel_hardened".into(),
         },
     );
     cam.axle = Some(9);
@@ -302,4 +305,74 @@ fn pocket_rotor_geometry_round_trips_from_version_28() {
         super::mech::mech_from(&bytes, 26).is_err(),
         "a v26 reader refuses the longer record rather than misreading it"
     );
+}
+
+/// Audit save-net m3: a `MECH` section holding only counters/state (every
+/// part dismantled) must survive `Save::to_bytes`/`from_bytes` — the section
+/// is written iff `is_empty` is false, so every field of `SavedMech` must
+/// feed the predicate.
+fn mech_round_trip(mech: SavedMech) -> SavedMech {
+    let mut save = parked_scene();
+    save.mech = mech;
+    Save::from_bytes(&save.to_bytes()).unwrap().mech
+}
+
+#[test]
+fn a_mech_section_with_only_id_counter_and_revision_round_trips() {
+    let mech = SavedMech {
+        next_id: 9,
+        revision: 41,
+        ..SavedMech::default()
+    };
+    assert_eq!(mech_round_trip(mech.clone()), mech);
+}
+
+#[test]
+fn a_mech_section_with_only_next_id_round_trips() {
+    let mech = SavedMech {
+        next_id: 9,
+        ..SavedMech::default()
+    };
+    assert_eq!(mech_round_trip(mech.clone()), mech);
+}
+
+#[test]
+fn a_mech_section_with_only_revision_round_trips() {
+    let mech = SavedMech {
+        revision: 41,
+        ..SavedMech::default()
+    };
+    assert_eq!(mech_round_trip(mech.clone()), mech);
+}
+
+#[test]
+fn a_mech_section_with_only_next_belt_round_trips() {
+    let mech = SavedMech {
+        next_belt: 4,
+        ..SavedMech::default()
+    };
+    assert_eq!(mech_round_trip(mech.clone()), mech);
+}
+
+#[test]
+fn a_mech_section_with_only_elem_state_round_trips() {
+    use crate::mech_world::{ElemKey, ElemState};
+    use creeer_mech::{Flow, Grip};
+    let mech = SavedMech {
+        elem_state: vec![ElemState {
+            key: ElemKey::Shaft(1, 4),
+            twist: 0.05,
+            carried: 180.0,
+            grip: Grip::Meshed(1),
+            flow: Flow::Forward,
+        }],
+        ..SavedMech::default()
+    };
+    assert_eq!(mech_round_trip(mech.clone()), mech);
+}
+
+#[test]
+fn an_all_default_mech_section_still_round_trips_empty() {
+    assert!(SavedMech::default().is_empty());
+    assert_eq!(mech_round_trip(SavedMech::default()), SavedMech::default());
 }
