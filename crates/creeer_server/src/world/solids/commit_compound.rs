@@ -234,11 +234,15 @@ impl ServerWorld {
                 continue;
             }
             let new_id = self.alloc_id();
-            let Some(mut body) = body_for_solid(
+            // The per-piece hull cap it was born under, as in
+            // `spawn_severed_piece`: a freed piece must not multiply its
+            // hull count at severance (build.rs `PIECE_HULLS`).
+            let Some(mut body) = body_for_solid_capped(
                 &frag,
                 frag_origin,
                 piece_turn,
                 self.items.densities.as_ref(),
+                PIECE_HULLS,
             ) else {
                 self.lay_chips_composition(
                     &self.composition_of(&frag),

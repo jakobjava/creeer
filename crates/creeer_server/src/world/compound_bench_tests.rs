@@ -11,6 +11,7 @@ use super::*;
 use creeer_math::glam::DQuat;
 
 fn measure(w: &mut ServerWorld, ada: EntityId, root: EntityId, ticks: u64, label: &str) {
+    let _want = creeer_core::profile::want();
     let _ = creeer_physics::profile::take();
     let mut times: Vec<f64> = Vec::with_capacity(ticks as usize);
     let mut prof_tot = [0u64; creeer_physics::profile::SLOTS];
