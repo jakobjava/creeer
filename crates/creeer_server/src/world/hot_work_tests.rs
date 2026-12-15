@@ -177,6 +177,7 @@ fn hand_and_cam_entries_consolidate_identically_at_equal_energy() {
                         lift: 0.5,
                         hammer_mass: 50.0,
                         arm_len: 0.7,
+                        head_material: "steel_hardened".into(),
                     },
                     0.0,
                 )
@@ -326,6 +327,7 @@ fn a_cam_blow_on_a_hot_bloom_conserves_mass_server_side() {
                 lift: 0.5,
                 hammer_mass: 50.0,
                 arm_len: 0.7,
+                head_material: "steel_hardened".into(),
             },
             0.0,
         )
