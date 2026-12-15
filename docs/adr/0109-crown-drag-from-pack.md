@@ -1,10 +1,11 @@
-# ADR-00XX: Crown drag is pack data (`Crown.drag`), not a code constant
+# ADR-0109: Crown drag is pack data (`Crown.drag`), not a code constant
 
 Status: accepted at merge (number assigned by the lead). Source:
 `docs/plans/material-data-tasks.md` Row 41b / task T11, from
 `docs/audits/audit-special-cases.md` row 41. Scope: sim species data and the one
 wind consumer. No save or protocol change (save 35 / protocol 59 re-checked at
-HEAD, unchanged): species are startup-parse data, and a standing tree stores
+branch HEAD; at merge g3 stood at save 37 / protocol 62, and this change takes
+neither): species are startup-parse data, and a standing tree stores
 only its species index, so no save ever carried a crown.
 
 ## Prior work
