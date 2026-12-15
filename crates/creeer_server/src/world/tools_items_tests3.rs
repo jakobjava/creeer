@@ -1,12 +1,15 @@
 //! Tools are items, part 3 (split from `tools_items_tests2.rs` for the line limit):
-//! review blockers/minor 4 — drop-to-empty miss, locked-entity wear, unknown material.
+//! review blockers/minor 4 — drop-to-empty miss, locked-entity wear, unknown material;
+//! GS-3 — the blow's edge from the held tool's pose (roll staging shared below).
 
 use super::tools_items_tests::steel_axe;
 use super::tools_items_tests::{held_swing, log_and_ada};
 use super::trees_tests::wait;
 use super::*;
-use creeer_net::message::Target;
+use creeer_math::glam::DQuat;
+use creeer_net::message::{Hold, Target};
 use creeer_sim::items::{Form, Item, Piece};
+use creeer_sim::solid::FaceSurface;
 
 #[test]
 fn a_tool_dropped_mid_raise_lands_no_blow() {
@@ -123,4 +126,194 @@ fn a_tool_of_unknown_material_is_refused() {
     );
     let why = refused.expect_err("an unknown material refuses");
     assert!(why.contains("material"), "refused for its material: {why}");
+}
+
+/// The world turn of what ada holds rolled a quarter turn about its own long
+/// axis (the client's Roll action: a quarter turn about the held thing's
+/// length, entity +X for a made tool, its haft): the turn the hands mean
+/// while she holds the tool rolled.
+pub(super) fn rolled_turn(w: &ServerWorld, ada: EntityId) -> DQuat {
+    let held = w.carried(ada).expect("a held tool to roll");
+    let s = &w.world.bodies[w.index(held).expect("the held tool")].structure;
+    let q = s.orientation[0];
+    (DQuat::from_axis_angle(q * DVec3::X, std::f64::consts::FRAC_PI_2) * q).normalize()
+}
+
+/// Steer what ada holds at `turn` for `ticks`: the player's hands mean that
+/// turn each tick (offset following where the load now hangs), as a client
+/// sends its `Hold` every tick while a tool is held rolled.
+pub(super) fn steer_held_turn(w: &mut ServerWorld, ada: EntityId, turn: DQuat, ticks: u32) {
+    for _ in 0..ticks {
+        let Some(held) = w.carried(ada) else {
+            return;
+        };
+        let centre = w.world.bodies[w.index(ada).expect("ada")].structure.position[0];
+        let pos = w.world.bodies[w.index(held).expect("held")].structure.position[0];
+        w.steer(
+            ada,
+            &AvatarInput {
+                hold: Some(Hold {
+                    offset: pos - centre,
+                    turn,
+                    steady: false,
+                }),
+                ..AvatarInput::default()
+            },
+        );
+        w.step();
+    }
+}
+
+/// Roll what ada holds a quarter turn about its length and settle there
+/// (2 s of steered ticks: the grip brings a light tool to its meant turn
+/// well inside that). Returns the meant turn, for steering through a swing.
+pub(super) fn roll_held(w: &mut ServerWorld, ada: EntityId) -> DQuat {
+    let turn = rolled_turn(w, ada);
+    steer_held_turn(w, ada, turn, 120);
+    turn
+}
+
+/// The point on `id`'s side facing ada, at its centre height: a square
+/// blow on the bark there (the swing's way runs into the face, not along
+/// it), so the contact notches or cleaves instead of peeling bark off.
+fn log_side_at(w: &ServerWorld, ada: EntityId, id: EntityId) -> DVec3 {
+    let pos = w.world.bodies[w.index(id).expect("the log")].structure.position[0];
+    let me = w.world.bodies[w.index(ada).expect("ada")].structure.position[0];
+    let up = pos.normalize();
+    let to_ada = (me - pos).reject_from(up).normalize();
+    pos + to_ada * 0.15
+}
+
+/// Whether `id`'s solid carries a split (along-grain cleave) face.
+fn has_split_face(w: &ServerWorld, id: EntityId) -> bool {
+    w.solids.bodies[&id]
+        .cells()
+        .iter()
+        .any(|c| c.faces.iter().any(|f| f.surface == FaceSurface::Split))
+}
+
+#[test]
+fn rolling_the_held_axe_a_quarter_turn_cleaves_where_the_unrolled_blow_notches() {
+    // GS-3 (audit row 11, ADR-0071 D2b): no blade mode — the blow's edge is
+    // the held axe's own edge axis in its pose at the blow. Unrolled (the
+    // pose every notch test strikes from) the edge lies across the grain:
+    // a wedge notch (CutWood faces, "the groove deepens"). Rolled a quarter
+    // turn about the haft (the player's Roll action) the same edge lies
+    // along the grain: the sizing cleaves (ADR-0048), leaving Split faces
+    // and only the hand-kerf out where the notch took a wedge V.
+    let run = |rolled: bool| -> (f64, Vec<String>, bool) {
+        let (mut w, ada, id, _at, _way) = log_and_ada();
+        steel_axe(&mut w, ada);
+        wait(&mut w, ada, 30);
+        let at = log_side_at(&w, ada, id);
+        let before = w.solids.bodies[&id].volume();
+        let turn = rolled.then(|| roll_held(&mut w, ada));
+        let swing = held_swing(&w, ada);
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::Strike {
+                target: Target {
+                    body: Some(id),
+                    at,
+                    seen: now,
+                },
+                started: now,
+            },
+            Some(ada),
+        )
+        .unwrap();
+        #[allow(clippy::cast_possible_truncation)]
+        let due = ((swing.to_blow() / DT).round() as u64 + 2) as u32;
+        match turn {
+            Some(turn) => steer_held_turn(&mut w, ada, turn, due),
+            None => wait(&mut w, ada, u64::from(due)),
+        }
+        let split = has_split_face(&w, id);
+        (
+            before - w.solids.bodies[&id].volume(),
+            w.take_notes().into_iter().map(|(_, n)| n).collect(),
+            split,
+        )
+    };
+    let (notch_vol, notch_notes, notch_split) = run(false);
+    let (cleave_vol, cleave_notes, cleave_split) = run(true);
+    println!(
+        "unrolled removed {notch_vol:.3e} m3 notes {notch_notes:?}; \
+         rolled removed {cleave_vol:.3e} m3 notes {cleave_notes:?}"
+    );
+    assert!(notch_vol > 0.0, "the unrolled blow bit nothing");
+    assert!(
+        !notch_split && notch_notes.iter().any(|n| n.contains("groove")),
+        "unrolled must notch, not cleave: split {notch_split}, notes {notch_notes:?}"
+    );
+    assert!(cleave_vol > 0.0, "the rolled blow bit nothing");
+    assert!(
+        cleave_split && cleave_notes.iter().any(|n| n.contains("split")),
+        "rolled must cleave along the grain: split {cleave_split}, notes {cleave_notes:?}"
+    );
+    assert!(
+        cleave_vol < 0.5 * notch_vol,
+        "a cleave's kerf ({cleave_vol:.3e} m3) against a notch wedge ({notch_vol:.3e} m3)"
+    );
+}
+
+#[test]
+fn a_mid_swing_swap_still_changes_no_head() {
+    // GS-3 with the W3-4 locking proofs: identity (entity, profile,
+    // hardness, material) locks at swing start; only the edge follows the
+    // locked tool's pose at the blow. A rolled strike whose axe is swapped
+    // for a stone during the raise still lands as the rolled axe's cleave
+    // — Split faces and kerf volume in the rolled band — never as the
+    // stone's blunt tap. (The dropped axe pitches as it falls during the
+    // raise: pitch is about the sideways axis, the rolled edge's own
+    // tilt stays inside the cleave alignment, so volumes agree to the
+    // band below rather than bit-exactly — measured, then pinned.)
+    let run = |swap: bool| -> (f64, bool) {
+        let (mut w, ada, id, _at, _way) = log_and_ada();
+        steel_axe(&mut w, ada);
+        wait(&mut w, ada, 30);
+        roll_held(&mut w, ada);
+        let at = log_side_at(&w, ada, id);
+        let before = w.solids.bodies[&id].volume();
+        let swing = held_swing(&w, ada);
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::Strike {
+                target: Target {
+                    body: Some(id),
+                    at,
+                    seen: now,
+                },
+                started: now,
+            },
+            Some(ada),
+        )
+        .unwrap();
+        if swap {
+            w.apply(&Command::Drop, Some(ada)).unwrap();
+            let stone = Piece::solid(
+                "chert",
+                2580.0,
+                Form::Lump {
+                    size: DVec3::new(0.1, 0.08, 0.06),
+                },
+            );
+            w.put_in_hands(ada, Item::Piece(stone, Vec::new())).unwrap();
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let due = ((swing.to_blow() / DT).round() as u64 + 5) as u32;
+        wait(&mut w, ada, u64::from(due));
+        (before - w.solids.bodies[&id].volume(), has_split_face(&w, id))
+    };
+    let (control, control_split) = run(false);
+    let (swapped, swapped_split) = run(true);
+    println!("rolled cleave control {control:.6e} m3, swapped {swapped:.6e} m3");
+    assert!(control > 0.0 && control_split, "the rolled control cleaved");
+    assert!(swapped_split, "the swapped blow still cleaved with the locked axe");
+    assert!(
+        (0.4..2.5).contains(&(swapped / control)),
+        "swap moved the cleave: {control:.3e} -> {swapped:.3e}"
+    );
 }

@@ -1,5 +1,5 @@
 //! Review fixes for W3-10 `beam-cut` (REVIEW.md blockers 1-3, minors 4
-//! and 9): a set post keeps every element on its part solid, a turned
+//! and 9): a set post keeps every element on its part solid, a rolled
 //! blade splits a board along the grain without severing it across,
 //! repeated blows do not grow the struck member's collision hulls, and
 //! a removal too small for the old chip threshold still lays its chips
@@ -64,7 +64,7 @@ fn mapping(w: &ServerWorld, id: EntityId) -> Vec<(usize, bool)> {
 
 #[test]
 fn a_turned_blade_splits_a_board_along_its_grain_without_severing_it() {
-    // A turned blade (edge along the grain) at 100 J on a board that
+    // A rolled blade (edge along the grain, GS-3) at 100 J on a board that
     // already carries a crosswise notch at mid-span (so its solid's
     // cells are subdivided along the grain): the contact opens a
     // longitudinal kerf along the whole board (1.2 mm x 2 m x 50 mm =
@@ -80,7 +80,10 @@ fn a_turned_blade_splits_a_board_along_its_grain_without_severing_it() {
     let notched = blow(&mut w, ada, id, 100.0, at, way).expect("the notch blow");
     assert!(notched > 0.0, "the notch blow removed nothing");
     wait(&mut w, ada, 2);
-    w.apply(&Command::TurnBlade(true), Some(ada)).unwrap();
+    // Roll the held axe a quarter turn about its haft through the hands
+    // (GS-3): the edge lies along the grain at the blows below, as the
+    // deleted blade mode once commanded. Every number under it stays.
+    super::tools_items_tests3::roll_held(&mut w, ada);
     let elements0 = w.world.bodies[w.index(id).unwrap()]
         .structure
         .element_count();

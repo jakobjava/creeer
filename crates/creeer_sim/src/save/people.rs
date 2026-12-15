@@ -71,3 +71,63 @@ pub(super) fn people_from(bytes: &[u8], version: u32) -> Result<Vec<SavedPerson>
     r.end()?;
     Ok(people)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn person() -> SavedPerson {
+        SavedPerson {
+            id: 7,
+            health: 0.4,
+            parts: Vec::new(),
+            still: 3,
+            dead_for: 0,
+            hurt: [0.1, 0.2, 0.3, 0.4],
+            ..SavedPerson::default()
+        }
+    }
+
+    /// One person as version 18..31 wrote them: hurt, then the trailing
+    /// blade byte version 32 drops (GS-3; the byte itself is discarded).
+    fn v31_bytes(p: &SavedPerson) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.varint(1);
+        w.u32(p.id);
+        w.f64(p.health);
+        w.put(&p.parts);
+        w.u32(p.still);
+        w.u32(p.dead_for);
+        for h in &p.hurt {
+            w.f64(*h);
+        }
+        w.put(&true);
+        w.finish()
+    }
+
+    #[test]
+    fn pre_32_people_still_load_their_hurt() {
+        let p = person();
+        let got = people_from(&v31_bytes(&p), 31).expect("v31 people read");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].hurt, p.hurt, "hurt survives the version gate");
+        assert_eq!(got[0].health, p.health);
+        assert_eq!(got[0].id, p.id);
+    }
+
+    #[test]
+    fn version_32_people_round_trip_without_the_blade_byte() {
+        let p = vec![person()];
+        let bytes = people_bytes(&p);
+        assert_eq!(
+            people_from(&bytes, 32).expect("v32 people read"),
+            p,
+            "v32 round-trips byte-identical in meaning"
+        );
+        assert_eq!(
+            v31_bytes(&person()).len(),
+            bytes.len() + 1,
+            "exactly one blade byte per person dropped at v32"
+        );
+    }
+}
