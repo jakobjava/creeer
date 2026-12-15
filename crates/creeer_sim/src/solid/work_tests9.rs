@@ -64,13 +64,24 @@ fn a_grained_hot_solid_dents_and_consolidates_under_a_blunt_blow() {
     let db = solid.density;
     let out = blow(&mut solid, 6.0e9).expect("hot grained bloom dents, never the wedge gate");
     assert!(
-        matches!(out.cut, SolidCut::Plane { surface: FaceSurface::Natural, .. }),
+        matches!(
+            out.cut,
+            SolidCut::Plane {
+                surface: FaceSurface::Natural,
+                ..
+            }
+        ),
         "dent cut: {:?}",
         out.cut
     );
     assert!(out.reshaped, "compaction reshaped the grained solid");
     assert!(!out.shed.is_empty(), "slag shed: {:?}", out.shed);
-    assert!(solid.density > db, "consolidated: {} -> {}", db, solid.density);
+    assert!(
+        solid.density > db,
+        "consolidated: {} -> {}",
+        db,
+        solid.density
+    );
 }
 
 #[test]
@@ -80,7 +91,10 @@ fn a_soft_head_dents_hot_metal_but_is_refused_cold() {
     // the sound-hardness chip gate refuses it exactly as today.
     let mut hot = bloom(1150.0 + 273.15, None);
     let out = blow(&mut hot, 35.0e6).expect("soft head dents hot metal");
-    assert!(out.reshaped && !out.shed.is_empty(), "soft-headed hot blow consolidates");
+    assert!(
+        out.reshaped && !out.shed.is_empty(),
+        "soft-headed hot blow consolidates"
+    );
     let mut cold = bloom(200.0 + 273.15, None);
     let refused = blow(&mut cold, 35.0e6);
     assert!(
