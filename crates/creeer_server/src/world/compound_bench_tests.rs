@@ -10,6 +10,7 @@ use super::trees_tests::{put, wait};
 use super::*;
 use creeer_math::glam::DQuat;
 
+#[allow(clippy::cast_possible_truncation)] // tick counts and percentile indexes are small
 fn measure(w: &mut ServerWorld, ada: EntityId, root: EntityId, ticks: u64, label: &str) {
     let _want = creeer_core::profile::want();
     let _ = creeer_physics::profile::take();
