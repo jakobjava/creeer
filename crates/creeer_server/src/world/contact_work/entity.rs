@@ -68,8 +68,7 @@ impl ServerWorld {
                 ..
             } = &struck
         {
-            let (piece_id, solid, hit, pose) =
-                (*piece_id, solid.clone(), *hit, frame.pose());
+            let (piece_id, solid, hit, pose) = (*piece_id, solid.clone(), *hit, frame.pose());
             return self
                 .mark_contact(by, piece_id, (solid, hit, style), pose, way)
                 .map(|_| ZERO_DONE);
