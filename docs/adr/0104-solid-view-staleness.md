@@ -1,4 +1,4 @@
-# ADR-00XX: Standing-solid staleness by cached spec bytes; tree/stress views on the shared poses sample
+# ADR-0104: Standing-solid staleness by cached spec bytes; tree/stress views on the shared poses sample
 
 Status: accepted at merge (number assigned by the lead). Source:
 `docs/audits/audit-client.md` §m14, item (c) only — the sequel ADR-0094
