@@ -15,11 +15,17 @@
 //! choices stated here.
 
 use crate::solid::SolidBody;
-use creeer_materials::Material;
+use creeer_materials::{Curve, Material, Refractory};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::det;
 use creeer_thermal::{Enthalpy, Link, Medium, Network, NodeId, Shape};
 use std::sync::Arc;
+
+mod refractory;
+pub(crate) use refractory::service_loss_from;
+pub use refractory::{
+    RefractoryObs, RefractoryState, apply_bond_damage, service_loss, strength_fraction,
+};
 
 /// Room temperature (K) a solid is born at when no one says otherwise: the
 /// enthalpy reference of `creeer_thermal` (20 degC, as built everywhere else).
@@ -187,6 +193,12 @@ pub struct Lump {
     network: Network,
     surface: NodeId,
     core: Option<NodeId>,
+    air: NodeId,
+    surroundings: Option<NodeId>,
+    refractory_row: Option<Refractory>,
+    ultimate: Arc<Curve>,
+    strength_at_ambient: f64,
+    refractory_state: RefractoryState,
 }
 
 impl Lump {
@@ -237,6 +249,7 @@ impl Lump {
             });
         }
         let air = network.add_fixed(air_k);
+        let mut surroundings = None;
         match link {
             AmbientLink::StillAir => {
                 let shape = if solid.grain.is_some() {
@@ -254,6 +267,7 @@ impl Lump {
                     pressure: pressure_pa,
                 });
                 let around = network.add_fixed(surroundings_k);
+                surroundings = Some(around);
                 network.link(Link::Radiation {
                     nodes: (surface, around),
                     factor: material.emissivity * area,
@@ -266,16 +280,51 @@ impl Lump {
                 });
             }
         }
+        let mean0 = SHELL_FRACTION * heat.surface_k + (1.0 - SHELL_FRACTION) * heat.core_k;
         Self {
             network,
             surface,
             core,
+            air,
+            surroundings,
+            refractory_row: material.refractory,
+            ultimate: Arc::new(material.ultimate_strength.clone()),
+            strength_at_ambient: material.ultimate_strength.at(AMBIENT_K),
+            refractory_state: RefractoryState::new(material.refractory, mean0),
         }
     }
 
-    /// Steps the lump by `dt` seconds (backward Euler, ledgered inside).
+    /// Steps the lump by `dt` seconds (backward Euler, ledgered inside),
+    /// then advances the refractory damage hooks at the new node
+    /// temperatures (step 7; inert without a refractory row).
     pub fn step(&mut self, dt: f64) {
         self.network.step(dt);
+        let (surface, core) = (self.surface_k(), self.core_k());
+        let hot = surface.max(core);
+        let ratio = if self.strength_at_ambient > 0.0 {
+            self.ultimate.at(hot) / self.strength_at_ambient
+        } else {
+            1.0
+        };
+        let loss = service_loss_from(self.refractory_row, ratio, hot);
+        let mean = SHELL_FRACTION * surface + (1.0 - SHELL_FRACTION) * core;
+        self.refractory_state.update(RefractoryObs {
+            row: self.refractory_row,
+            surface_k: surface,
+            core_k: core,
+            mean_k: mean,
+            service_loss: loss,
+        });
+    }
+
+    /// Sets the air and surroundings the lump trades against (K): a
+    /// rig cycling a solid's environment (inversion counting reads
+    /// the nodes that follow).
+    pub fn set_ambient_k(&mut self, t: f64) {
+        self.network.set_fixed(self.air, t);
+        if let Some(around) = self.surroundings {
+            self.network.set_fixed(around, t);
+        }
     }
 
     /// Whether this lump carries a separate core node.

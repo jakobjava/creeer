@@ -220,6 +220,7 @@ fn contact_and_support_decide_formation() {
         oxygen_mole_fraction: 0.21,
         reaction,
         emissivity: material.emissivity,
+        walls: Vec::new(),
     };
     let mut reg = EnclosureRegistry::default();
     assert_eq!(
@@ -276,6 +277,7 @@ fn sixteen_active_enclosures_step_well_inside_budget() {
         oxygen_mole_fraction: 0.21,
         reaction,
         emissivity: material.emissivity,
+        walls: Vec::new(),
     };
     let mut reg = EnclosureRegistry::default();
     assert_eq!(reg.rebuild(spec), 16);

@@ -27,7 +27,7 @@ const SEAM_EPS: f64 = 1e-6;
 /// `[1−w, 1+w]` with `w = 2·CoV·√3` has coefficient of variation exactly
 /// `CoV` (uniform width `W` has CoV `W/√12`); CoV 0.25 is the middle of the
 /// Wood Handbook 16–34 % band. `2·0.25·√3 = 0.8660254037844386…`.
-const SCATTER_HALF_WIDTH: f64 = 0.866_025_403_784_438_6;
+pub(crate) const SCATTER_HALF_WIDTH: f64 = 0.866_025_403_784_438_6;
 
 /// A body id in [`BondEnd::Body`]: the server's entity id value
 /// (`creeer_net::entity::EntityId.0`), mapped at that crate's boundary.
