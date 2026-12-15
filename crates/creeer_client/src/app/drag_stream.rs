@@ -82,3 +82,113 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod wiring_tests {
+    use super::{DragPacer, HeldUse, carried_head_engages, held_use_action, target_on_solid};
+    use creeer_net::entity::{Carried, EntityId, Kind, Look};
+    use creeer_net::message::Target;
+    use creeer_math::glam::DVec3;
+
+    fn target(body: Option<EntityId>) -> Target {
+        Target {
+            body,
+            at: DVec3::new(1.0, 2.0, 3.0),
+            seen: 10.0,
+        }
+    }
+
+    #[test]
+    fn held_use_streams_only_when_engaging_and_due() {
+        // Engagement suppresses the ordinary repeat (Stream/Hold);
+        // anything non-engaging falls through to Strike when ready.
+        assert_eq!(held_use_action(true, true, true, true), HeldUse::Stream);
+        assert_eq!(held_use_action(true, true, false, true), HeldUse::Hold);
+        assert_eq!(held_use_action(false, true, true, true), HeldUse::Strike);
+        assert_eq!(held_use_action(true, false, true, true), HeldUse::Strike);
+        assert_eq!(held_use_action(false, false, false, false), HeldUse::Hold);
+    }
+
+    #[test]
+    fn pacer_transitions_across_ticks_and_reset() {
+        let mut p = DragPacer::default();
+        let t = target(Some(EntityId(3)));
+        assert!(p.due(&t), "first aim of a tick goes");
+        assert!(!p.due(&t), "same tick, same aim: held");
+        let mut later = t;
+        later.seen = 11.0;
+        assert!(!p.due(&later), "next tick but unchanged aim: held");
+        let mut moved = later;
+        moved.at = DVec3::new(1.5, 2.0, 3.0);
+        assert!(p.due(&moved), "next tick, moved aim goes");
+        p.reset();
+        assert!(p.due(&moved), "after release reset it streams fresh");
+    }
+
+    #[test]
+    fn wiring_reads_the_replicated_facts() {
+        let mut view =
+            crate::planet_view::PlanetView::singleplayer(true).expect("a game");
+        let c = &mut view.session.connection;
+        let avatar = c.welcome.as_ref().expect("welcomed").avatar;
+        let load = EntityId(900);
+        let look = |drag_engages: bool| creeer_net::message::ItemLook {
+            word: "tool".into(),
+            parts: Vec::new(),
+            mass: 1.0,
+            grip: None,
+            swing: None,
+            drag_engages,
+        };
+        let character = |carries: Option<Carried>| {
+            Kind::Character {
+                player: "ada".into(),
+                look: Look {
+                    colour: 0,
+                    skin: 0,
+                    hair: 0,
+                    outfit: Vec::new(),
+                },
+                fallen: false,
+                carries,
+            }
+        };
+        c.kinds.insert(avatar, character(None));
+        assert!(!carried_head_engages(c), "empty hands engage nothing");
+        c.kinds.insert(
+            avatar,
+            character(Some(Carried {
+                load,
+                grip: DVec3::ZERO,
+                one_hand: true,
+            })),
+        );
+        assert!(!carried_head_engages(c), "no look yet: not engaging");
+        c.items.insert(load, look(false));
+        assert!(!carried_head_engages(c), "blunt head look: not engaging");
+        c.items.insert(load, look(true));
+        assert!(carried_head_engages(c), "saw look: engaging");
+        // Solid gate: only Kind::Solid targets stream.
+        let solid_body = EntityId(901);
+        assert!(!target_on_solid(c, Some(solid_body)), "unknown kind: not solid");
+        c.kinds.insert(
+            solid_body,
+            Kind::Solid(creeer_net::entity::SolidEntity {
+                spec: Vec::new(),
+                revision: 1,
+                matter: creeer_net::entity::Matter {
+                    mass: 1.0,
+                    friction: 0.5,
+                    restitution: 0.1,
+                    surface: [1e9, 0.3, 0.002],
+                    predicted: false,
+                    colour: None,
+                },
+                foliage_seed: None,
+                pieces: Vec::new(),
+            }),
+        );
+        assert!(target_on_solid(c, Some(solid_body)), "solid kind streams");
+        assert!(!target_on_solid(c, None), "ground never streams");
+    }
+}

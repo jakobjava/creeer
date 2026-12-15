@@ -243,3 +243,121 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
         "phase B kerfed the branch piece in its own frame"
     );
 }
+
+#[test]
+fn a_saw_stream_on_a_built_member_never_engages_but_strikes_still_sever() {
+    // Round 2 item 3: a built FEA member is not a drag target — the
+    // stream engages nothing there, and ordinary strikes still sever
+    // it at the ordinary cadence (no dead suppression).
+    use super::building_cut_tests::{board, mid_face};
+    let (mut w, ada, id) = board();
+    hold(&mut w, ada, recipe_item("bow_saw"));
+    for _ in 0..5 {
+        let (at, _way) = mid_face(&w, id);
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::DragAim {
+                target: Target {
+                    body: Some(id),
+                    at,
+                    seen: now,
+                },
+                held: true,
+            },
+            Some(ada),
+        )
+        .expect("the stream is accepted harmlessly");
+        w.steer(ada, &AvatarInput::default());
+        w.step();
+        assert!(w.drag_sessions.is_empty(), "no session engages on a built member");
+    }
+    // Ordinary strikes sever it (player path, not the test-only caller).
+    let mut severed = false;
+    for _ in 0..40 {
+        let (at, _way) = mid_face(&w, id);
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::Strike {
+                target: Target {
+                    body: Some(id),
+                    at,
+                    seen: now,
+                },
+                started: now,
+            },
+            Some(ada),
+        )
+        .expect("the strike begins");
+        for _ in 0..80 {
+            if !w.swing_active(ada) {
+                break;
+            }
+            wait(&mut w, ada, 10);
+        }
+        if w.take_notes().iter().any(|(_, n)| n == "cut through") {
+            severed = true;
+            break;
+        }
+    }
+    assert!(severed, "ordinary strikes severed the built board");
+}
+
+#[test]
+fn a_saw_stream_on_a_container_never_engages() {
+    // Round 2 item 3: a hollow container (wall > 0) is unworkable
+    // matter for strikes and drags alike — the stream engages
+    // nothing, moves nothing, and the swing still falls.
+    use super::trees_tests::axehand;
+    use creeer_sim::items::{Form, Item, Piece};
+    let (mut w, ada, _t, _tree, east) = axehand();
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    super::trees_tests::put(&mut w, ada, feet);
+    wait(&mut w, ada, 10);
+    let mut piece = Piece::solid(
+        "spruce_c24",
+        420.0,
+        Form::Block {
+            size: DVec3::new(0.4, 0.3, 0.3),
+        },
+    );
+    piece.wall = 0.018;
+    let spot = w.ground_under(feet + east * 0.55);
+    let id = w.add_item(Item::Piece(piece, Vec::new()), spot + up * 0.2, true);
+    wait(&mut w, ada, 60);
+    let beside = w.ground_under(spot - east * 0.45);
+    super::trees_tests::put(&mut w, ada, beside);
+    wait(&mut w, ada, 10);
+    let before = w.items.bodies[&id].mass();
+    hold(&mut w, ada, recipe_item("bow_saw"));
+    let (pos, _turn) = w.piece_world_pose(id).unwrap_or_else(|| {
+        let i = w.index(id).expect("container body");
+        (
+            w.world.bodies[i].structure.position[0],
+            w.world.bodies[i].structure.orientation[0],
+        )
+    });
+    for k in 0..5 {
+        let at = pos + up * 0.16 + east * ((k as f64 - 2.0) * 0.008);
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::DragAim {
+                target: Target {
+                    body: Some(id),
+                    at,
+                    seen: now,
+                },
+                held: true,
+            },
+            Some(ada),
+        )
+        .expect("the stream is accepted harmlessly");
+        w.steer(ada, &AvatarInput::default());
+        w.step();
+        assert!(w.drag_sessions.is_empty(), "no session engages on a container");
+    }
+    assert_eq!(w.items.bodies[&id].mass(), before, "the container moved nothing");
+}
