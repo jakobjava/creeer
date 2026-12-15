@@ -1,4 +1,4 @@
-# ADR-00XX: The laid-id counter survives save/load (no reissue of taken ids)
+# ADR-0102: The laid-id counter survives save/load (no reissue of taken ids)
 
 - **Status:** Proposed (fix-audit-save-net-b2 branch; renumber at merge). Fixes B2 of
   `docs/audits/audit-save-net.md` §B2 at merge base `d9a11eed`. Derivation fix only:
