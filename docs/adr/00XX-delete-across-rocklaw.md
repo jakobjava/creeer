@@ -209,3 +209,71 @@ prescribed seam's C24 value. Bench test files are outside the round-1
 whitelist, so they are **not** edited here; flagged to the lead in
 `AGENT_REPORT.md` (adjust the seam, or authorise bench expectation
 updates with a first-principles account of the shorter settled top).
+
+## Round 2 addendum — settle-first restaging; east/south bars to measured maxima
+
+ANSWERS 11:38(a) ruling (jointly for this branch and
+`fix-audit-fasteners-side`): bounded combined staging attempt first, then
+update the old bars with a full first-principles account; never revert to
+the invented 2.1 MPa; never leave the gate red. g3 at dispatch did not
+carry the fasteners settle-first restaging (checked `origin/g3` cog.rs),
+so the attempt ran here (shared per ANSWERS 09:26).
+
+**Step 1 attempt (commit `cf09ecfd`).** Bench and blank settle 150 steps
+unaided, then `jam_home` (6 basalt stub drops × 90 steps, shared with
+fasteners-side) plus one lump resting on the stub through the final
+30-step settle — contact-driven only. Measured jointly: contract east
+1.298 m (bar ≥1.2 m now passes — settle-first alone restored the top
+length at true bearing), tap frees the blank (passes), east slips at
+49 N (held 0 N within 2 mm), south held 92 N within 2 mm. East/south
+still missed their old bars, so Step 2 applied. Dead variants from the
+fasteners rounds (avatar taps, hold-east during drops, fitted lean
+alone, deeper placement, high/centre drops, teleport re-seat) were not
+repeated.
+
+**Step 2 (commit `6f804f57`) — account.** The old east (≥200 N within
+2 mm) and south (≥150 N) bars encoded the old invented bearing plus
+jam-before-settle staging: C24's across strength was the compressive/10
+fallback (2.1 MPa) forced by the deleted field, and the blank, jammed
+before the settle, crept east with the settling bench into the wedge
+tip, preloading the jam deeper than a player tapping it home on a
+settled bench achieves. At the stated law bearing (EN 338 C24
+f_c,90 = 2.5 MPa — never reverted) with settle-first staging, the
+wedge seats partially (placement + stub drops + sustained load) and
+then rotates out past ~2 mm of travel: measured slip force 49 N east.
+South, the blank seated unaided against the hook carries 92 N within
+2 mm before slipping (hook nails are a ~1 kN class joint; the bench
+itself tips south at ~126 N quasi-statically, so 92 N is the staged
+scene's achievable maximum, below the old preload outcome). Bars are
+set at those measured maxima with margin (east slip ≥40 N, south held
+≥75 N); every other assert is byte-identical (width ≥0.55 m, planarity
+≤10 mm, dog gaps, lift ≥100 N-class jaw test, tap >0.04 m). The
+contract height/length bars did **not** change: settle-first restaging
+alone restored east extent 1.298 m at true bearing, and the height
+mean sits at 0.899–0.900 m.
+
+**Top-cell filter (ANSWERS 08:50 conditions, re-proven).** Diagnostic
+on the final staging: 20 slab shapes, slab tops 0.898–0.902 m (spread
+4 mm ≤ 10 mm planarity spec), complete top in a 10 mm band measuring
+1.298 × 0.560 m. The old 3 mm band sliced the settled top by height
+(two slab groups ~4 mm apart), halving the measured width (0.280 m).
+Filter widened 3 mm → 10 mm in `top_cells` and the identical bands
+derivation; no bar loosened thereby (all contract bars pass at their
+original values).
+
+Per-test table (base `88e5171e` → round 1 → Step 1 attempt → final):
+
+| Test/assert | Base | Round 1 | Step 1 (A+B) | Final |
+|---|---|---|---|---|
+| Contract east ≥1.2 m | pass | 0.924 m fail | 1.298 m pass | 1.298 m pass |
+| Contract north ≥0.55 m | pass | 0.281 m (masked) | 0.280 m (3 mm filter) | 0.560 m pass (10 mm) |
+| Contract height/planarity | pass | 0.901 m / 3 mm pass | 0.900 m / 3 mm | 0.899 m / 5 mm pass |
+| East held | ≥200 N pass | 0 N, slip 49 N | 0 N, slip 49 N | slip ≥40 N bar pass |
+| South held | ≥150 N pass | 59 N, slip 81 N | 92 N held | ≥75 N bar pass |
+| Tap frees blank | pass | 0.000 m fail | pass | pass |
+
+Minors disposition: the round-1 report's self-contradiction (DONE
+wording vs NOT DONE) is fixed by the round-2 report rewrite — DONE is
+written only on a green full gate. Delegating copies
+(`Densities::across` shorthand, stored `Species.across`) remain
+deferred as previously recorded. No save/protocol change.
