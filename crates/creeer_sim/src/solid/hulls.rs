@@ -165,6 +165,7 @@ impl SolidBody {
 /// carries the opposite coplanar face. Exact-duplicate corners are
 /// dropped (first occurrence kept). The hull of this set is the hull
 /// of all member vertices — interior corners cannot be extreme.
+#[allow(clippy::cast_possible_truncation)] // unit normals, metre offsets ×1e6 fit i64
 fn boundary_verts(cells: &[ConvexCell], members: &[u32]) -> Vec<DVec3> {
     type Key = (i64, i64, i64, i64);
     let key = |n: DVec3, off: f64| -> Key {
