@@ -54,7 +54,8 @@ fn slab_world(material: &str) -> (ServerWorld, EntityId, EntityId, DVec3, DVec3,
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid);
     wait(&mut w, ada, 60);
-    put(&mut w, ada, w.ground_under(spot - east * 0.45));
+    let beside = w.ground_under(spot - east * 0.45);
+    put(&mut w, ada, beside);
     wait(&mut w, ada, 10);
     (w, ada, id, east, up, spot)
 }

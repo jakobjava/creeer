@@ -33,6 +33,10 @@ pub(crate) struct CachedSolid {
     pub(crate) bark: Option<MeshId>,
     pub(crate) cut: Option<MeshId>,
     pub(crate) natural: Option<MeshId>,
+    /// Scribe/prick marks on its faces (dark ribbons, `solid_marks.rs`).
+    pub(crate) marks: Option<MeshId>,
+    /// Chalk marks on its faces (pale ribbons), when any were laid.
+    pub(crate) chalk_marks: Option<MeshId>,
     /// Canonical (grain-up) frame back to the solid's: composed into every instance frame.
     pub(crate) to_mesh: DQuat,
 }
@@ -119,10 +123,16 @@ impl SolidView {
 /// Adds one instance of each of a cached solid's meshes, in its paint's materials.
 pub(crate) fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene) {
     let (paint, bark, cut, natural) = (&cached.paint, cached.bark, cached.cut, cached.natural);
+    // Marks are drawn in their matter's own colours (a dark groove, pale
+    // chalk), never the face's: plain vertices take the instance material.
+    let mark_material = Material::dielectric([0.16, 0.11, 0.08], 1.0);
+    let chalk_material = Material::dielectric([0.92, 0.91, 0.87], 1.0);
     for (mesh, material, heat) in [
         (bark, paint.bark_material, paint.bark_heat),
         (cut, paint.cut_material, paint.cut_heat),
         (natural, paint.natural_material, paint.natural_heat),
+        (cached.marks, mark_material, paint.cut_heat),
+        (cached.chalk_marks, chalk_material, paint.cut_heat),
     ] {
         if let Some(mesh) = mesh {
             scene.add(
@@ -149,12 +159,18 @@ pub(crate) fn build_cached(
     old: Option<&CachedSolid>,
 ) -> CachedSolid {
     let (bark_data, cut_data, natural_data, to_mesh) = solid_to_meshes(&solid, &paint);
+    // Marks ride the same rebuild (the spec hash already changes when a
+    // mark is laid): dark scribe/prick ribbons and pale chalk, batched.
+    let marks_data = crate::solid_marks::marks_to_mesh(&solid, &paint, false);
+    let chalk_data = crate::solid_marks::marks_to_mesh(&solid, &paint, true);
     CachedSolid {
         hash,
         paint,
         bark: put_mesh(arena, old.and_then(|o| o.bark), &bark_data),
         cut: put_mesh(arena, old.and_then(|o| o.cut), &cut_data),
         natural: put_mesh(arena, old.and_then(|o| o.natural), &natural_data),
+        marks: put_mesh(arena, old.and_then(|o| o.marks), &marks_data),
+        chalk_marks: put_mesh(arena, old.and_then(|o| o.chalk_marks), &chalk_data),
         to_mesh,
     }
 }
@@ -177,7 +193,13 @@ fn put_mesh(arena: &mut MeshArena, old: Option<MeshId>, mesh: &MeshData) -> Opti
 
 /// Frees every mesh a cached solid holds (it left view, or its stem was down).
 pub(crate) fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
-    for id in [cached.bark, cached.cut, cached.natural]
+    for id in [
+        cached.bark,
+        cached.cut,
+        cached.natural,
+        cached.marks,
+        cached.chalk_marks,
+    ]
         .into_iter()
         .flatten()
     {

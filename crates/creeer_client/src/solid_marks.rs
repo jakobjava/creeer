@@ -7,7 +7,7 @@
 //! solid's spec bytes change, as every other solid mesh).
 
 use crate::solid_meshes::{SolidPaint, grain_to_up};
-use creeer_math::glam::{DQuat, DVec3, Vec3};
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_render::{MeshData, MeshVertex};
 use creeer_sim::solid::{FaceSurface, Mark, SolidBody};
 
@@ -74,21 +74,24 @@ fn push_mark(
         creeer_sim::solid::MARK_CHALK => CHALK_HALF_M,
         _ => LINE_HALF_M,
     };
-    let quad = [
-        a - u * half - v * half,
-        a + u * half - v * half,
-        b + u * half + v * half,
-        b - u * half + v * half,
-    ];
-    // For a segment the ribbon runs corner to corner (v along it); for a
-    // dot a == b so the same four corners are the square's.
+    // A segment's ribbon runs corner to corner across its width; a dot
+    // (a == b) is the square its two in-plane axes span.
+    let quad = if mark.a == mark.b {
+        [
+            a - u * half - v * half,
+            a + u * half - v * half,
+            a + u * half + v * half,
+            a - u * half + v * half,
+        ]
+    } else {
+        [a - u * half, a + u * half, b + u * half, b - u * half]
+    };
     let base = u32::try_from(mesh.vertices.len()).unwrap_or(0);
     for p in quad {
         let pv = (turn * p).as_vec3();
         mesh.vertices.push(MeshVertex::plain(pv.to_array(), n.as_vec3().to_array()));
     }
     mesh.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-    let _ = Vec3::ZERO;
 }
 
 /// The outward normal of the face a surface point lies on: among the
@@ -96,23 +99,16 @@ fn push_mark(
 /// planes), the one whose plane it is nearest; falling back to the
 /// nearest plane of any face when float error puts it in no cell.
 fn nearest_face_normal(cells: &[creeer_sim::solid::ConvexCell], p: DVec3) -> DVec3 {
-    let containing: Vec<&creeer_sim::solid::ConvexFace> = cells
-        .iter()
-        .flat_map(|c| c.faces.iter())
-        .filter(|f| {
-            cells.iter().any(|c| {
-                c.faces.iter().all(|g| g.normal.dot(p) <= g.offset + 1e-6)
-                    && c.faces.iter().any(|g| std::ptr::eq(g, *f))
-            })
-        })
-        .collect();
-    let faces: Vec<&creeer_sim::solid::ConvexFace> = if containing.is_empty() {
+    let inside = |c: &creeer_sim::solid::ConvexCell| {
+        c.faces.iter().all(|f| f.normal.dot(p) <= f.offset + 1e-6)
+    };
+    let host: Vec<&creeer_sim::solid::ConvexCell> = cells.iter().filter(|c| inside(c)).collect();
+    let pool: Vec<&creeer_sim::solid::ConvexFace> = if host.is_empty() {
         cells.iter().flat_map(|c| c.faces.iter()).collect()
     } else {
-        containing
+        host.iter().flat_map(|c| c.faces.iter()).collect()
     };
-    faces
-        .into_iter()
+    pool.into_iter()
         .min_by(|x, y| {
             (x.normal.dot(p) - x.offset)
                 .abs()

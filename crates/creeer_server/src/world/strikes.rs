@@ -105,6 +105,7 @@ impl ServerWorld {
                 .and_then(|d| d.hardness(&head.material))
                 .unwrap_or(0.0),
             material: head.material.clone(),
+            mark_style: head.working.as_ref().and_then(|w| w.mark_style()),
         })
     }
 
