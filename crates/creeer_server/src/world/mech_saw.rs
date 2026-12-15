@@ -1,5 +1,4 @@
-//! Powered contacts (W3-6, ADR-0049 addendum): saw/cam motion sources
-//! turned into [`Contact`]s through the one `apply_contact` path.
+//! Powered contacts: saw/cam motion sources through `apply_contact`.
 
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
@@ -15,8 +14,7 @@ const HEAD_STEEL: &str = "steel_hardened";
 pub(super) enum Dust {
     HeapAt(DVec3),
     Scatter,
-    /// Lay nothing here: the caller lays the removed matter itself
-    /// (the hand strike path's flake/bark/bulk switch, item 5).
+    /// Lay nothing here: the caller lays it (hand strike switch).
     None,
 }
 
@@ -45,8 +43,7 @@ pub(super) struct Emitted {
 }
 
 impl ServerWorld {
-    /// One emitted contact (powered or hand): raycast, `apply_contact`,
-    /// dust per `dust`, commit. `Err` carries the refusal reason.
+    /// One emitted contact: raycast, apply, dust, commit; `Err` = refusal.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_contact(
         &mut self,
@@ -60,16 +57,10 @@ impl ServerWorld {
         dust: Dust,
         dust_min_kg: f64,
     ) -> Result<Emitted, &'static str> {
-        // Own the solid (staged promotions stay staged on refusal);
-        // a compound piece's pose must resolve before the take (its
-        // mass derivation reads every piece — measured miss otherwise).
-        // A compound piece stays registered during its commit (the
-        // compound re-stand derives masses/poses from every piece in
-        // the registry — taking it out first broke stem cuts: measured
-        // in the crown tests). Clone-mode for those, take-mode else.
-        // Their pose is the piece pose (centre-adjusted), never the
-        // raw body pose the root piece also sits in (measured: cuts
-        // landed offset and the stem never severed).
+        // Own the solid (staged promotions stay staged on refusal).
+        // Compound pieces stay registered (clone-mode) with their
+        // centre-adjusted piece pose resolved pre-take: taking the
+        // solid out or using the raw body pose broke stem cuts.
         let compound_piece = self.is_compound(self.compound_root_of(id));
         let piece_pose = (compound_piece || self.index(id).is_none())
             .then(|| self.piece_world_pose(id))
@@ -91,14 +82,11 @@ impl ServerWorld {
         };
         let pose = if compound_piece {
             piece_pose
+        } else if let Some(idx) = self.index(id) {
+            let s = &self.world.bodies[idx].structure;
+            Some((s.position[0], (s.orientation[0] * align).normalize()))
         } else {
-            match self.index(id) {
-                Some(idx) => {
-                    let s = &self.world.bodies[idx].structure;
-                    Some((s.position[0], (s.orientation[0] * align).normalize()))
-                }
-                None => piece_pose,
-            }
+            piece_pose
         };
         let Some((pos, turn)) = pose else {
             restore(self, solid);
@@ -228,9 +216,7 @@ impl ServerWorld {
         })
     }
 
-    /// One powered contact (the saw/cam wrapper over `emit_contact`):
-    /// the hardened-steel head, dust laid only past 0.1 g a tick, as
-    /// before the generalisation (ADR-00XX).
+    /// Powered wrapper: steel head, dust past 0.1 g a tick.
     #[allow(clippy::too_many_arguments)]
     fn powered_contact(
         &mut self,
