@@ -140,6 +140,31 @@ identical values, crafted bytes that used to over-reserve now fail with the
 same `DecodeError` type, and client sampling is internal. Save 33 /
 protocol 57 stand.
 
+## Downstream effect found by the full gate (STOP item for the lead)
+
+`cargo xtask fast` on the final tree passes file-length, banned-words,
+dependency-direction, format and clippy, and fails its release-tests step on
+exactly one test: `server::reach_tests::
+a_falling_crate_predicted_with_her_is_reached_as_it_is`
+(`creeer_server`: 337 passed, this 1 failed, 42 ignored). Verified by
+checkout comparison: the test passes on base `651d205d` and fails here, so
+the failure is this slice's intended behaviour change, not a pre-existing
+failure.
+
+Mechanism: the scenario spawns a crate beside the avatar, runs 14 ticks over
+the link's 100 ms latency / 30 ms jitter / 5% loss, then reads
+`client.poses()[&id]`. At 14 ticks the playback drawn tick still falls in
+the gap before the first snapshot containing the crate, so under Decision 1
+the crate is correctly not drawn yet; before the fix it was drawn there at
+its future pose, which is what the 14-tick timing silently relied on.
+Diagnostic (temporary, reverted): with `game.run(40, still)` instead of 14
+the whole scenario passes unchanged — aim, reach and server judgement all
+hold. Recalibrating that settle time is outside this slice's whitelist
+(`crates/creeer_server/src/server/reach_tests.rs` belongs to the server/g3
+work), so it is STOP+reported to the lead rather than edited here; no
+assertion is weakened by the longer settle, but the change is theirs to make
+(or to accept a longer scenario).
+
 ## Tests
 
 - m8 failing-first (red on base, green after):
