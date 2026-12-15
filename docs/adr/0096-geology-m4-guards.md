@@ -1,4 +1,4 @@
-# ADR-00XX — Geology load guards and layer-position deposit suppression (audit m4)
+# ADR-0096 — Geology load guards and layer-position deposit suppression (audit m4)
 
 Status: accepted (mechanism-audit fix slice; the lead renumbers this file at merge).
 Closes the three confirmed geology items of `docs/audits/audit-building-terrain.md`
