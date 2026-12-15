@@ -66,7 +66,7 @@ fn invented_materials_load_from_data_only() {
     let wood = materials.get("invented_wood").expect("invented wood");
     assert_eq!(wood.kind, Kind::Wood);
     approx(wood.density, 950.0, 1e-9);
-    approx(wood.across.expect("across"), 6.8e6, 1.0);
+    approx(wood.law.f_c_perp, 6.8e6, 1.0);
     approx(wood.youngs_modulus.at(20.0), 13.5e9, 1.0);
     approx(wood.ultimate_strength.at(20.0), 68e6, 1.0);
     approx(wood.compressive_strength.expect("compression"), 34e6, 1.0);
@@ -83,7 +83,7 @@ fn invented_materials_load_from_data_only() {
     approx(reaction.elements.carbon, 0.48, 1e-12);
     // Not a shipped wood in disguise: spruce's across-grain strength is 1.8 MPa.
     let spruce = materials.get("spruce_green").unwrap();
-    assert!((wood.across.unwrap() - spruce.across.unwrap()).abs() > 1.0);
+    assert!((wood.law.f_c_perp - spruce.law.f_c_perp).abs() > 1.0);
 
     let stone = materials.get("invented_stone").expect("invented stone");
     assert_eq!(stone.kind, Kind::Rock);
