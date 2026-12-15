@@ -13,8 +13,8 @@ use super::hull_build::{edges, merge, triangles};
 use super::hull_narrow::rectangle;
 
 mod sound;
-use sound::{mass_props, sound};
 use creeer_math::glam::{DMat3, DVec3};
+use sound::{mass_props, sound};
 
 /// A face of a hull.
 #[derive(Clone, Debug, PartialEq)]

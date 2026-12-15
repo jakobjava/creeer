@@ -133,7 +133,10 @@ pub(super) fn sound(
     // from the stored values only by the centroid shift's rounding), a floor of
     // 1e-9·scale² for spread entries that are legitimately near zero.
     let (volume_calc, _, spread_calc) = mass_props(vertices, faces);
-    if !(volume_calc > 0.0) || (volume - volume_calc).abs() > 1e-6 * volume_calc {
+    if !volume_calc.is_finite()
+        || volume_calc <= 0.0
+        || (volume - volume_calc).abs() > 1e-6 * volume_calc
+    {
         return false;
     }
     let spread_mag = spread_calc
@@ -144,7 +147,7 @@ pub(super) fn sound(
     if (spread - spread_calc)
         .to_cols_array()
         .iter()
-        .any(|d| !(d.abs() <= spread_tol))
+        .any(|d| !d.is_finite() || d.abs() > spread_tol)
     {
         return false;
     }
@@ -164,4 +167,3 @@ pub(super) fn sound(
         && minor2 >= -1e-9 * (1.0 + smax) * (1.0 + smax)
         && s.determinant() > 0.0
 }
-

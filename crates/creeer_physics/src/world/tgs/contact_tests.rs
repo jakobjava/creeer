@@ -112,5 +112,9 @@ fn clamp_friction_caps_at_the_final_normal_impulse() {
     c.jt1 = 3.0;
     c.jt2 = -4.0;
     c.clamp_friction(&mut tb);
-    assert_eq!((c.jt1, c.jt2), (0.0, 0.0), "positive friction on zero normal");
+    assert_eq!(
+        (c.jt1, c.jt2),
+        (0.0, 0.0),
+        "positive friction on zero normal"
+    );
 }

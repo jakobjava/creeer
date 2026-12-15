@@ -73,8 +73,12 @@ fn a_ray_away_from_a_shape_behind_the_origin_misses_it() {
     // Genuinely inside still answers at 0 for a plain ray (far >= 0 ahead).
     let hull = Shape::Hull(Arc::new(Hull::cuboid(half)));
     let (t, _) = hull
-        .ray(DVec3::ZERO, DQuat::IDENTITY, DVec3::new(0.1, 0.05, 0.0), DVec3::X)
+        .ray(
+            DVec3::ZERO,
+            DQuat::IDENTITY,
+            DVec3::new(0.1, 0.05, 0.0),
+            DVec3::X,
+        )
         .expect("inside answers");
     assert_eq!(t, 0.0);
 }
-
