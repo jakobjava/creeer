@@ -13,14 +13,12 @@ use creeer_sim::mech_world::{CamStrike, MechKind, MechPart, MountHost, SawHit};
 use creeer_sim::solid::work::{Contact, apply_contact};
 use creeer_sim::solid::{SolidBody, SolidCut};
 
-/// The head material of a saw blade's teeth and a trip hammer's face:
-/// heat-treated carbon tool steel (HRC 52–58), as the catalogue tool heads
-/// are (`data/tools.ron`, `data/materials/engineering.ron`).
+/// Head material of saw teeth / hammer faces: hardened tool steel.
 const HEAD_STEEL: &str = "steel_hardened";
 
 /// Where a powered contact's removed matter goes: sawdust merged into the
 /// one heap at the blade (ADR-0049), or grit scattered at the hit point.
-enum Dust {
+pub(super) enum Dust {
     HeapAt(DVec3),
     Scatter,
 }
@@ -28,7 +26,7 @@ enum Dust {
 /// How the contact's ray reaches the solid: along the feed through the disc
 /// plane, or in from just behind the strike point (the hand path's 0.45 m,
 /// falling back to 0.8 m).
-enum Ray {
+pub(super) enum Ray {
     Disc {
         centre_w: DVec3,
         into_w: DVec3,
@@ -40,31 +38,34 @@ enum Ray {
     },
 }
 
+/// What one emitted contact did: pieces, removed volume, wear, cut.
+pub(super) struct Emitted {
+    pub count: usize,
+    #[allow(dead_code)] // step 7's auger turns ledger per-tick removal here
+    pub removed_m3: f64,
+    pub wear_m3: f64,
+    pub cut: SolidCut,
+}
+
 impl ServerWorld {
-    /// One powered contact on body `id`: raycast per `ray`, then
-    /// `apply_contact` with `profile` at `energy_j` (J) and `impulse_n_s`
-    /// (N·s), the head hardened steel on the workpiece's pair friction.
-    /// Removed mass becomes dust/grit per `dust` — or its bark strip when
-    /// the applied cut is a peel, as on the hand path (GS-2: keyed on the
-    /// cut). The saw cannot reach that arm: sizing returns the Toothed
-    /// kerf before its peel branch, so this lays bark only for a powered
-    /// profile that does reach Peel (code-reviewed, not bench-proven);
-    /// a changed cut commits
-    /// (severed pieces counted, as `commit_solid` reports). `None` when
-    /// nothing was presented, the material refused the contact, or no pack
-    /// law covers head or workpiece — the motion source's impulse/loading
-    /// already happened, exactly as a refused hand blow still swings.
+    /// One emitted contact on `id` (powered or hand, ADR-00XX): raycast
+    /// per `ray`, `apply_contact` at `energy_j`/`impulse_n_s` with the
+    /// `head_material` head, removed matter laid per `dust` past
+    /// `dust_min_kg` (bark on a peel cut, GS-2), a changed cut commits.
+    /// `None` when nothing was presented or the material refused.
     #[allow(clippy::too_many_arguments)]
-    fn powered_contact(
+    pub(super) fn emit_contact(
         &mut self,
         id: EntityId,
         ray: Ray,
         profile: ContactProfile,
+        head_material: &str,
         edge_w: DVec3,
         energy_j: f64,
         impulse_n_s: f64,
         dust: Dust,
-    ) -> Option<usize> {
+        dust_min_kg: f64,
+    ) -> Option<Emitted> {
         // Take ownership of an existing solid instead of cloning it per
         // contact; a first promotion returns the clone `ensure_solid` keeps
         // staged. The staged frame alignment (`align`, audit C6/ADR-0052)
@@ -82,20 +83,25 @@ impl ServerWorld {
                 w.solids.bodies.insert(id, solid);
             }
         };
-        let Some(idx) = self.index(id) else {
+        let pose = match self.index(id) {
+            Some(idx) => {
+                let s = &self.world.bodies[idx].structure;
+                Some((s.position[0], (s.orientation[0] * align).normalize()))
+            }
+            None => self.piece_world_pose(id),
+        };
+        let Some((pos, turn)) = pose else {
             restore(self, solid);
             return None;
         };
         let (Some(work_law), Some(head_law)) = (
             self.workpiece_law(&solid.material),
-            self.workpiece_law(HEAD_STEEL),
+            self.workpiece_law(head_material),
         ) else {
             restore(self, solid);
             return None;
         };
-        let friction = self.tool_friction(HEAD_STEEL, &solid.material);
-        let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
+        let friction = self.tool_friction(head_material, &solid.material);
         let inv = turn.conjugate();
         let is_past = matches!(ray, Ray::Past { .. });
         let (origin, dir, max_t, disc) = match ray {
@@ -167,12 +173,12 @@ impl ServerWorld {
         }
         let (mat, density) = (solid.material.clone(), solid.density);
         let removed_mass = outcome.removed_m3 * density;
-        if removed_mass > 1e-4
+        if removed_mass > dust_min_kg
             && let SolidCut::Peel { radius, .. } = &outcome.cut
         {
             let hit_world = pos + turn * hit.point;
             self.lay_bark_strips(&mat, removed_mass, hit_world, *radius, Some(density));
-        } else if removed_mass > 1e-4 {
+        } else if removed_mass > dust_min_kg {
             match dust {
                 Dust::HeapAt(at) => self.lay_sawdust(&mat, density, removed_mass, at),
                 Dust::Scatter => {
@@ -192,14 +198,36 @@ impl ServerWorld {
         }
         // A chip split off after the cut is told as the whole shape (one
         // cut message follows one revision), as on the hand path.
+        let (cut, removed_m3, wear_m3) = (outcome.cut.clone(), outcome.removed_m3, outcome.wear_m3);
         let told = outcome.chips.is_empty().then_some(outcome.cut);
-        Some(self.commit_solid(id, solid, told))
+        let count = self.commit_solid(id, solid, told);
+        Some(Emitted {
+            count,
+            removed_m3,
+            wear_m3,
+            cut,
+        })
     }
 
-    /// World velocity of a mech part's centre: its host body's point
-    /// velocity at the part's mount node (mech #4: the joint the part is
-    /// bolted to, clamped to the body's last joint), or rest for a
-    /// world-mounted part.
+    /// One powered contact (the saw/cam wrapper over `emit_contact`):
+    /// the hardened-steel head, dust laid only past 0.1 g a tick, as
+    /// before the generalisation (ADR-00XX).
+    #[allow(clippy::too_many_arguments)]
+    fn powered_contact(
+        &mut self,
+        id: EntityId,
+        ray: Ray,
+        profile: ContactProfile,
+        edge_w: DVec3,
+        energy_j: f64,
+        impulse_n_s: f64,
+        dust: Dust,
+    ) -> Option<usize> {
+        self.emit_contact(id, ray, profile, HEAD_STEEL, edge_w, energy_j, impulse_n_s, dust, 1e-4)
+            .map(|e| e.count)
+    }
+
+    /// World velocity of a part's centre (host point velocity, or rest).
     fn part_centre_velocity(&self, part: &MechPart) -> DVec3 {
         match part.host {
             MountHost::World => DVec3::ZERO,
@@ -211,20 +239,11 @@ impl ServerWorld {
         }
     }
 
-    /// Powered circular sawblade (`MechKind::Saw`) cutting timber solids: each
-    /// hit becomes a toothed contact of `power_w·DT` joules (the shaft power
-    /// the sim already loads on the axle, so shaft work removed is cutting
-    /// energy delivered) along the feed — the blade centre's velocity less
-    /// the material's point velocity there, in the disc plane. Material
-    /// presented slower than the clip resolves (0.1 mm/tick) is not
-    /// presented at all: a blade spinning against stationary wood removes
-    /// nothing, however long it spins, and withdrawn wood keeps its groove.
-    /// The edge lies across the feed in the disc plane (`axis × into`, so
-    /// `into × edge = axis` is the disc plane the sizing cuts). Dust is the
-    /// kerf's removed volume at the solid's density, in the one heap at the
-    /// blade. A part still carrying its crown is refused outright (its
-    /// branches are worked by hand first, as by hand), so promoting it can
-    /// never delete branch mass.
+    /// Powered circular sawblade (`MechKind::Saw`): each hit a toothed
+    /// contact of `power_w·DT` J along the feed (blade-centre velocity
+    /// less the material's, in the disc plane; edge `axis × into`).
+    /// Feed slower than 0.1 mm/tick presents nothing. Kerf dust heaps at
+    /// the blade. Crowned parts are refused (worked by hand first).
     pub(super) fn apply_saw_hits(&mut self, hits: &[SawHit]) {
         for hit in hits {
             let id = EntityId(hit.entity);

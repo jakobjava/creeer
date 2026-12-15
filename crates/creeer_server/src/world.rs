@@ -55,8 +55,7 @@ pub struct ServerWorld {
     next_id: u32,
     /// Where avatars first appear: on land, on the ground.
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2: their players'
-    /// machines predict them in the same).
+    /// The planet's air and sea on its bodies.
     surroundings: Surroundings,
     /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -65,11 +64,9 @@ pub struct ServerWorld {
     /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// The characters' legs' reactions on what they stand on, for this step alone
-    /// (`creeer_sim::character::release`).
+    /// Legs' reactions on what they stand on, this step alone.
     reactions: Vec<character::Reaction>,
-    /// The players' characters as people (G1.2d), by their avatars, and the entities that
-    /// became something else since the sessions were last told (`people.rs`).
+    /// The players' characters as people, by their avatars.
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     /// Every entity's age (G1.3c, `ageing.rs`).
@@ -100,9 +97,10 @@ pub struct ServerWorld {
     chambers: Vec<chamber::Assembly>,
     /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
     pub creative: bool,
-    /// Its hot sites (G3.2 S2, `hot_site.rs`): crucible charges heating in built
-    /// hearths, derived and stepped at 10 Hz; derived state — saves hold the matter.
+    /// Its hot sites, derived and stepped at 10 Hz; derived state.
     hot: hot_site_discover::HotSites,
+    /// Drag-stroke sessions by avatar (streamed aim, `drag.rs`).
+    drag_sessions: drag::DragSessions,
 }
 
 impl ServerWorld {
@@ -265,6 +263,7 @@ mod contact_work_peel_tests;
 mod contact_work_tests;
 mod courses;
 mod digging;
+mod drag;
 #[cfg(test)]
 mod drag_tests;
 #[cfg(test)]

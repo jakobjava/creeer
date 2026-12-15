@@ -67,6 +67,7 @@ impl ServerWorld {
             chambers: Vec::new(),
             creative: false,
             hot: hot_site_discover::HotSites::default(),
+            drag_sessions: drag::DragSessions::new(),
         }
     }
 }

@@ -72,6 +72,60 @@ impl ServerWorld {
         self.items.densities.as_ref().and_then(|d| d.law(material))
     }
 
+    /// The piece of `id` an aim at world `at` travelling `way` meets, with
+    /// its solid (staged promotion applied, C6), world pose and the hit:
+    /// a compound crown is one entity of several solids, scored by how
+    /// close each piece's cast lands to the aimed point. Shared by the
+    /// strike handler and a dragged stroke (ADR-00XX): one aim
+    /// resolution, judged identically however the contact arrived.
+    pub(super) fn aim_hit(
+        &mut self,
+        id: EntityId,
+        at: DVec3,
+        way: DVec3,
+    ) -> Option<(SolidBody, EntityId, DVec3, DQuat, SolidHit)> {
+        if self.is_compound(id) {
+            let mut best: Option<(f64, EntityId, SolidBody, DVec3, DQuat, SolidHit)> = None;
+            for (pid, _, _) in super::solids::compound_pieces(&self.solids, id) {
+                let (Some(sol), Some((ppos, pturn))) = (
+                    self.solids.bodies.get(&pid).cloned(),
+                    self.piece_world_pose(pid),
+                ) else {
+                    continue;
+                };
+                let pinv = pturn.conjugate();
+                let p_aim = (pinv * way).normalize_or(DVec3::NEG_Z);
+                let p_at = pinv * (at - ppos);
+                let Some(h) = sol
+                    .raycast(p_at - p_aim * 0.45, p_aim, 1.5)
+                    .or_else(|| sol.raycast(p_at - p_aim * 0.8, p_aim, 2.5))
+                else {
+                    continue;
+                };
+                let score = (ppos + pturn * h.point - at).length();
+                if best.as_ref().is_none_or(|(s, _, _, _, _, _)| score < *s) {
+                    best = Some((score, pid, sol, ppos, pturn, h));
+                }
+            }
+            let (_, pid, sol, ppos, pturn, h) = best?;
+            Some((sol, pid, ppos, pturn, h))
+        } else {
+            // Staged promotion (C6): transform with the effective orientation
+            // (`body * align`); nothing persists unless a changed cut commits.
+            let (sol, align) = self.ensure_solid(id)?;
+            let idx = self.index(id)?;
+            let s = &self.world.bodies[idx].structure;
+            let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
+            let inv = turn.conjugate();
+            let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
+            let at_local = inv * (at - pos);
+            let hit = sol
+                .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
+                .or_else(|| sol.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
+            Some((sol, id, pos, turn, hit))
+        }
+    }
+
     /// The one strike handler on any dynamic body, grained or grainless
     /// alike: the struck material's law decides what the contact does
     /// through the one sizing in `apply_contact`, and what comes off is
@@ -107,50 +161,9 @@ impl ServerWorld {
             return None;
         }
 
-        // The piece struck and its world pose. A compound crown is one entity
-        // of several solids: the piece is whichever solid's surface the aimed
-        // point lies on (its own cast, as the single solid's below), scored by
-        // how close its cast lands to the aimed point.
-        let (mut solid, piece_id, pos, turn, hit) = if self.is_compound(id) {
-            let mut best: Option<(f64, EntityId, SolidBody, DVec3, DQuat, SolidHit)> = None;
-            for (pid, _, _) in super::solids::compound_pieces(&self.solids, id) {
-                let (Some(sol), Some((ppos, pturn))) = (
-                    self.solids.bodies.get(&pid).cloned(),
-                    self.piece_world_pose(pid),
-                ) else {
-                    continue;
-                };
-                let pinv = pturn.conjugate();
-                let p_aim = (pinv * way).normalize_or(DVec3::NEG_Z);
-                let p_at = pinv * (at - ppos);
-                let Some(h) = sol
-                    .raycast(p_at - p_aim * 0.45, p_aim, 1.5)
-                    .or_else(|| sol.raycast(p_at - p_aim * 0.8, p_aim, 2.5))
-                else {
-                    continue;
-                };
-                let score = (ppos + pturn * h.point - at).length();
-                if best.as_ref().is_none_or(|(s, _, _, _, _, _)| score < *s) {
-                    best = Some((score, pid, sol, ppos, pturn, h));
-                }
-            }
-            let (_, pid, sol, ppos, pturn, h) = best?;
-            (sol, pid, ppos, pturn, h)
-        } else {
-            // Staged promotion (C6): transform with the effective orientation
-            // (`body * align`); nothing persists unless a changed cut commits.
-            let (sol, align) = self.ensure_solid(id)?;
-            let idx = self.index(id)?;
-            let s = &self.world.bodies[idx].structure;
-            let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
-            let inv = turn.conjugate();
-            let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
-            let at_local = inv * (at - pos);
-            let hit = sol
-                .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-                .or_else(|| sol.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
-            (sol, id, pos, turn, hit)
-        };
+        // The piece struck and its world pose (the one aim-hit resolution
+        // `aim_hit` below shares with a dragged stroke's contact).
+        let (mut solid, piece_id, pos, turn, hit) = self.aim_hit(id, at, way)?;
         // The struck body's velocity at the piece's origin (a flake split
         // off below inherits its parent's motion there, LAWS 3).
         let (vel, spin) = match self.index(id) {
