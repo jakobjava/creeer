@@ -37,7 +37,15 @@ fn slab(o: f64, d: f64, half: f64) -> Option<(f64, f64)> {
 }
 
 /// A ray against a box of `half` extents at `centre`, turned by `turn`: distance and normal.
-fn hit_box(o: DVec3, d: DVec3, centre: DVec3, turn: DQuat, half: DVec3) -> Option<(f64, DVec3)> {
+/// With `skip_inside` an origin strictly inside does not answer (see `World::support_ray`).
+fn hit_box(
+    o: DVec3,
+    d: DVec3,
+    centre: DVec3,
+    turn: DQuat,
+    half: DVec3,
+    skip_inside: bool,
+) -> Option<(f64, DVec3)> {
     let inv = turn.conjugate();
     let (lo, ld) = (inv * (o - centre), inv * d);
     let (mut near, mut far, mut axis) = (f64::NEG_INFINITY, f64::INFINITY, 0);
@@ -52,6 +60,9 @@ fn hit_box(o: DVec3, d: DVec3, centre: DVec3, turn: DQuat, half: DVec3) -> Optio
         return None;
     }
     if near < 0.0 {
+        if skip_inside {
+            return None;
+        }
         // The origin is inside: it meets the box at once, through its nearest face
         // (the axis of least penetration), as every shape answers alike.
         let mut nearest = (f64::INFINITY, 0, 1.0);
@@ -77,6 +88,7 @@ fn hit_hull(
     centre: DVec3,
     turn: DQuat,
     hull: &super::hull::Hull,
+    skip_inside: bool,
 ) -> Option<(f64, DVec3)> {
     let inv = turn.conjugate();
     let (lo, ld) = (inv * (o - centre), inv * d);
@@ -100,7 +112,7 @@ fn hit_hull(
     }
     if near <= far && near >= 0.0 {
         Some((near, turn * normal))
-    } else if near < 0.0 && near <= far {
+    } else if near < 0.0 && near <= far && !skip_inside {
         // Inside: the face whose plane the origin is closest behind (maximal value).
         let face = hull
             .faces()
@@ -114,9 +126,18 @@ fn hit_hull(
 }
 
 /// A ray against a ball.
-fn hit_ball(o: DVec3, d: DVec3, centre: DVec3, radius: f64) -> Option<(f64, DVec3)> {
+fn hit_ball(
+    o: DVec3,
+    d: DVec3,
+    centre: DVec3,
+    radius: f64,
+    skip_inside: bool,
+) -> Option<(f64, DVec3)> {
     let m = o - centre;
     let (b, c) = (m.dot(d), m.length_squared() - radius * radius);
+    if skip_inside && c < 0.0 {
+        return None;
+    }
     let disc = b * b - c;
     if c > 0.0 && b > 0.0 || disc < 0.0 {
         return None;
@@ -179,10 +200,23 @@ impl Shape {
         origin: DVec3,
         direction: DVec3,
     ) -> Option<(f64, DVec3)> {
+        self.ray_mode(centre, turn, origin, direction, false)
+    }
+
+    /// As [`Shape::ray`], but with `skip_inside` a shape the origin lies strictly
+    /// inside does not answer (see `World::support_ray`).
+    pub(crate) fn ray_mode(
+        &self,
+        centre: DVec3,
+        turn: DQuat,
+        origin: DVec3,
+        direction: DVec3,
+        skip_inside: bool,
+    ) -> Option<(f64, DVec3)> {
         match self {
-            Self::Sphere { radius } => hit_ball(origin, direction, centre, *radius),
-            Self::Box { half } => hit_box(origin, direction, centre, turn, *half),
-            Self::Hull(hull) => hit_hull(origin, direction, centre, turn, hull),
+            Self::Sphere { radius } => hit_ball(origin, direction, centre, *radius, skip_inside),
+            Self::Box { half } => hit_box(origin, direction, centre, turn, *half, skip_inside),
+            Self::Hull(hull) => hit_hull(origin, direction, centre, turn, hull, skip_inside),
         }
     }
 
@@ -272,6 +306,33 @@ impl World {
         length: f64,
         skip: Option<usize>,
     ) -> Option<Hit> {
+        self.ray_inner(origin, direction, length, skip, false)
+    }
+
+    /// As [`World::ray`], for finding support below a point that may lie inside matter:
+    /// a character standing in a pile, or laid out with its own segments about its hips.
+    /// A shape strictly containing the origin does not answer — its nearest face is
+    /// beside or above the point, never the surface supporting the feet below it, and
+    /// answering at distance 0 there put the support at the hips. The terrain still
+    /// answers from inside, as it always has.
+    pub fn support_ray(
+        &self,
+        origin: DVec3,
+        direction: DVec3,
+        length: f64,
+        skip: Option<usize>,
+    ) -> Option<Hit> {
+        self.ray_inner(origin, direction, length, skip, true)
+    }
+
+    fn ray_inner(
+        &self,
+        origin: DVec3,
+        direction: DVec3,
+        length: f64,
+        skip: Option<usize>,
+        skip_inside: bool,
+    ) -> Option<Hit> {
         let d = direction.normalize();
         let mut best: Option<Hit> = None;
         let offer =
@@ -290,7 +351,9 @@ impl World {
                 StaticShape::Plane { normal, offset } => {
                     let side = normal.dot(origin) - offset;
                     let dn = normal.dot(d);
-                    if side <= 0.0 {
+                    if skip_inside && side < 0.0 {
+                        // Strictly inside the solid: passed through (see `support_ray`).
+                    } else if side <= 0.0 {
                         // Inside the solid (or on it): met at once, any way it points.
                         offer(&mut best, 0.0, *normal, None);
                     } else if dn < 0.0 {
@@ -305,7 +368,9 @@ impl World {
                     rotation,
                     half,
                 } => {
-                    if let Some((t, n)) = hit_box(origin, d, *center, *rotation, *half) {
+                    if let Some((t, n)) =
+                        hit_box(origin, d, *center, *rotation, *half, skip_inside)
+                    {
                         offer(&mut best, t, n, None);
                     }
                 }
@@ -315,9 +380,15 @@ impl World {
                     radius,
                     length,
                 } => {
-                    if let Some((t, n)) =
-                        hit_cylinder(origin, d, *center, *rotation, *radius, *length)
-                    {
+                    if let Some((t, n)) = hit_cylinder(
+                        origin,
+                        d,
+                        *center,
+                        *rotation,
+                        *radius,
+                        *length,
+                        skip_inside,
+                    ) {
                         offer(&mut best, t, n, None);
                     }
                 }
@@ -339,7 +410,7 @@ impl World {
                 {
                     continue;
                 }
-                if let Some((t, n)) = shape.ray(c, q, origin, d) {
+                if let Some((t, n)) = shape.ray_mode(c, q, origin, d, skip_inside) {
                     offer(&mut best, t, n, Some((b, *node)));
                 }
             }

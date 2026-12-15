@@ -13,6 +13,7 @@ pub(super) fn hit_cylinder(
     turn: DQuat,
     radius: f64,
     length: f64,
+    skip_inside: bool,
 ) -> Option<(f64, DVec3)> {
     let inv = turn.conjugate();
     let (lo, ld) = (inv * (o - centre), inv * d);
@@ -22,6 +23,9 @@ pub(super) fn hit_cylinder(
     // shape answers alike; on the axis there is no radial direction, so
     // against the ray, never zero.
     let rho = lo.truncate().length();
+    if skip_inside && rho < radius && lo.z.abs() < half {
+        return None;
+    }
     if rho <= radius && lo.z.abs() <= half {
         let n = if radius - rho <= half - lo.z.abs() {
             if rho > 0.0 {

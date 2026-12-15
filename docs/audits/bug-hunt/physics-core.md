@@ -555,3 +555,23 @@ that criterion despite their severity):
   0.07 m/s (`two_poles_carried_and_laid_across_a_gap` speed gate) — the coupled
   block solve for that is recorded in docs/future-improvements.md.
 - Planet hash pin updated in 327a0f5 for the corrected TGS physics (same hash every run).
+
+## Re-merge onto the W3-7 tree (2026-12-15, e057370e)
+
+Merged g3 (W3-7 compound crowns, save 31 / protocol 54) into this branch. Three
+conflicts, resolved keeping both behaviours: TGS friction stays split into
+`tgs/contact/friction.rs` with g3's `roll_bed` ported into the split; item decode
+keeps g3's depth-bounded `decode_item` (save-27 phase fraction) with the #2
+bulk/made refusals inside it; the planet hash was re-pinned at
+0x6f78_8efd_8c4a_a37f (W3-7 solver changes plus the fixes above; same hash every
+run). All 16 finding tests pass on the merged tree and every fix was re-grepped
+in place. No fix is obsolete-by-W3-7: the compound crown did not remove any of
+the paths above (the #5 hinge test still parks only via its joint, the #4 wake
+still fires from body removal), and `world/solids/` is untouched by this branch.
+One interaction needed a refinement: on the W3-7 tree #9's hit-at-0 answer made
+support rays (the legs' ground search, the ragdoll fold) report the nearest face
+of a crown piece containing the hips as the support, so a character standing in
+a felled pile fell over (`a_blow_on_a_down_branch...`, lumberjack bucking).
+Support queries now use `World::support_ray`, which passes through shapes
+strictly containing the origin; `World::ray`/`Shape::ray` keep the #9 contract
+for aim and direct shape queries. Both tests pass with it, as does #9's own.

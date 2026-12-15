@@ -312,6 +312,37 @@ fn a_ray_from_inside_a_shape_meets_it_at_once() {
 }
 
 #[test]
+fn a_support_ray_passes_through_the_shape_it_starts_inside() {
+    // A character's hips inside a pile piece: the containing box answers a plain
+    // ray at 0 (above), but support below the feet is the next surface ahead.
+    let half = DVec3::new(0.3, 0.2, 0.4);
+    let mut world = World::new(DT);
+    world.statics.push(StaticShape::Box {
+        center: DVec3::ZERO,
+        rotation: DQuat::IDENTITY,
+        half,
+    });
+    world.statics.push(StaticShape::Box {
+        center: DVec3::new(2.0, 0.0, 0.0),
+        rotation: DQuat::IDENTITY,
+        half,
+    });
+    let inside = DVec3::new(0.1, 0.05, 0.0);
+    let through = world
+        .support_ray(inside, DVec3::X, 10.0, None)
+        .expect("the far box");
+    assert!((through.distance - 1.6).abs() < 1e-12, "{}", through.distance);
+    assert_eq!(through.normal, DVec3::NEG_X);
+    // Outside every shape the two rays agree.
+    let outside = DVec3::new(-1.0, 0.0, 0.0);
+    let (a, b) = (
+        world.ray(outside, DVec3::X, 10.0, None).unwrap(),
+        world.support_ray(outside, DVec3::X, 10.0, None).unwrap(),
+    );
+    assert_eq!((a.distance, a.normal), (b.distance, b.normal));
+}
+
+#[test]
 fn a_shape_reaches_as_far_as_its_farthest_point() {
     let turn = DQuat::from_rotation_z(0.4);
     let half = DVec3::new(0.3, 0.2, 0.4);
