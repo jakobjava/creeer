@@ -243,3 +243,39 @@ fn a_steady_circuit_sleeps_and_still_dissipates() {
     assert_eq!(c.step(TICK).solved, 1, "woken");
     assert!((c.voltage(top) - 6.0).abs() < 1e-12);
 }
+
+/// Audit m1: a sleeping island stepped at a different dt must wake and solve at the new
+/// dt, not replay the previous step's joules. 12 V across 6 Ω is 24 W: a 1 s step books
+/// 24 J (today 0.4 J, the 1/60 s step replayed), and stepping down to 1 ms books 0.024 J
+/// (today 24 J again, a 1000× over-book).
+#[test]
+fn a_sleeping_circuit_steps_correctly_when_dt_changes() {
+    let mut c = Circuit::new();
+    let top = c.node();
+    c.voltage_source(top, GROUND, 12.0);
+    c.resistor(top, GROUND, 6.0);
+    steps(&mut c, TICK, 40);
+    assert_eq!(c.step(TICK).solved, 0, "asleep at 1/60 s");
+    let (before, _, _, _) = c.ledger().totals();
+    let report = c.step(1.0);
+    assert_eq!(report.solved, 1, "a new dt wakes the island");
+    let (after, _, _, _) = c.ledger().totals();
+    assert!(
+        ((after - before) - 24.0).abs() < 1e-9,
+        "1 s at 24 W books {} J, not 24 J",
+        after - before
+    );
+    // Back to sleep at 1 s steps, then down: 1 ms must book 24 mJ, not the replayed 24 J.
+    steps(&mut c, 1.0, 40);
+    assert_eq!(c.step(1.0).solved, 0, "asleep at 1 s");
+    let (before, _, _, _) = c.ledger().totals();
+    let report = c.step(1.0e-3);
+    assert_eq!(report.solved, 1, "a smaller dt wakes the island too");
+    let (after, _, _, _) = c.ledger().totals();
+    assert!(
+        ((after - before) - 0.024).abs() < 1e-9,
+        "1 ms at 24 W books {} J, not 0.024 J",
+        after - before
+    );
+    assert!(closes(&c) < 1e-12, "{:e}", closes(&c));
+}

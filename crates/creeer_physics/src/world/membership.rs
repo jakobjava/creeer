@@ -2,6 +2,7 @@
 //! (simulation LOD parks bodies far from every player, F7.2, ADR-0019).
 
 use super::{Body, World};
+use creeer_math::glam::DVec3;
 
 impl World {
     /// Removes the bodies `keep` refuses, the rest in their order, and returns each old
@@ -24,18 +25,57 @@ impl World {
                 })
             })
             .collect();
+        let gone = Self::balls_of_removed(&self.bodies, &map);
         let mut index = 0;
         self.bodies.retain(|_| {
             index += 1;
             map[index - 1].is_some()
         });
         self.renumber(&map);
+        self.wake_around(&gone);
         map
+    }
+
+    /// The bounding balls of the bodies `map` drops (its shapes' balls, or their node).
+    fn balls_of_removed(bodies: &[Body], map: &[Option<usize>]) -> Vec<(DVec3, f64)> {
+        let mut out = Vec::new();
+        for (body, &kept) in bodies.iter().zip(map) {
+            if kept.is_some() {
+                continue;
+            }
+            if body.shapes.is_empty() {
+                out.push((body.structure.position[0], 0.0));
+            }
+            for (node, shape) in &body.shapes {
+                out.push((body.structure.position[*node], shape.bounding_radius()));
+            }
+        }
+        out
+    }
+
+    /// Wakes sleepers near what was taken out: a body asleep on a removed body (a crate on
+    /// the segment a risen person no longer has there) has nothing under it, and would
+    /// float forever asleep if left; waking it lets gravity take it.
+    fn wake_around(&mut self, balls: &[(DVec3, f64)]) {
+        for &(centre, radius) in balls {
+            self.wake_near(centre, radius);
+        }
     }
 
     /// Takes body `index` out of the world (the bodies after it move down by one), as
     /// [`Self::retain_bodies`] does.
     pub fn remove_body(&mut self, index: usize) -> Body {
+        let gone: Vec<(DVec3, f64)> = {
+            let body = &self.bodies[index];
+            if body.shapes.is_empty() {
+                vec![(body.structure.position[0], 0.0)]
+            } else {
+                body.shapes
+                    .iter()
+                    .map(|(node, shape)| (body.structure.position[*node], shape.bounding_radius()))
+                    .collect()
+            }
+        };
         let body = self.bodies.remove(index);
         let map: Vec<Option<usize>> = (0..=self.bodies.len())
             .map(|i| match i.cmp(&index) {
@@ -45,6 +85,7 @@ impl World {
             })
             .collect();
         self.renumber(&map);
+        self.wake_around(&gone);
         body
     }
 
@@ -73,6 +114,24 @@ impl World {
         let picked: Vec<bool> = (self.bodies.iter().enumerate())
             .map(|(i, b)| pick(i, b))
             .collect();
+        let gone: Vec<(DVec3, f64)> = self
+            .bodies
+            .iter()
+            .zip(&picked)
+            .filter(|&(_, &out)| out)
+            .flat_map(|(body, _)| {
+                if body.shapes.is_empty() {
+                    vec![(body.structure.position[0], 0.0)]
+                } else {
+                    body.shapes
+                        .iter()
+                        .map(|(node, shape)| {
+                            (body.structure.position[*node], shape.bounding_radius())
+                        })
+                        .collect()
+                }
+            })
+            .collect();
         let mut taken = Vec::new();
         let mut kept = Vec::with_capacity(self.bodies.len());
         for (body, &out) in std::mem::take(&mut self.bodies).into_iter().zip(&picked) {
@@ -94,6 +153,7 @@ impl World {
             })
             .collect();
         self.renumber(&map);
+        self.wake_around(&gone);
         (taken, map)
     }
 

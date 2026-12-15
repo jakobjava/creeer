@@ -23,13 +23,32 @@ pub struct PerfInfo<'a> {
     pub adapter: &'a str,
 }
 
+/// Frames per second from a mean frame time (ms), audit m30: 0 when there is no sample, the
+/// mean is not positive and finite (all-zero samples on a coarse timer), or the rate itself
+/// would not be finite. Shipped callers (non-zero samples) read exactly as before.
+fn frames_per_second(mean_ms: Option<f64>) -> f64 {
+    match mean_ms {
+        Some(ms) if ms > 0.0 && ms.is_finite() => {
+            let fps = 1000.0 / ms;
+            if fps.is_finite() { fps } else { 0.0 }
+        }
+        _ => 0.0,
+    }
+}
+
+/// One tick's budget in ms at `tick_rate_hz` ticks per second, audit m30: `None` at 0 Hz,
+/// where `1000 / 0` would be infinite and poison both the label and the plot range.
+fn tick_budget_ms(tick_rate_hz: u32) -> Option<f64> {
+    (tick_rate_hz > 0).then(|| 1000.0 / f64::from(tick_rate_hz))
+}
+
 /// Draws the performance window.
 pub fn perf_window(ctx: &egui::Context, info: &PerfInfo<'_>) {
     egui::Window::new("Performance")
         .default_pos([12.0, 12.0])
         .resizable(false)
         .show(ctx, |ui| {
-            let fps = info.frame_times.mean_ms().map_or(0.0, |ms| 1000.0 / ms);
+            let fps = frames_per_second(info.frame_times.mean_ms());
             ui.label(format!("{fps:.0} FPS   ·   {}", info.adapter));
             ui.separator();
 
@@ -43,26 +62,36 @@ pub fn perf_window(ctx: &egui::Context, info: &PerfInfo<'_>) {
                 stat_row(ui, "tick (ms)", info.tick_times, TICK_COLOR);
             });
 
-            let budget_ms = 1000.0 / f64::from(info.tick_rate_hz);
-            ui.label(format!(
-                "tick {} at {} Hz · budget {budget_ms:.1} ms",
-                info.tick, info.tick_rate_hz
-            ));
+            let budget_ms = tick_budget_ms(info.tick_rate_hz);
+            match budget_ms {
+                Some(budget_ms) => ui.label(format!(
+                    "tick {} at {} Hz · budget {budget_ms:.1} ms",
+                    info.tick, info.tick_rate_hz
+                )),
+                None => ui.label(format!(
+                    "tick {} at {} Hz · budget -",
+                    info.tick, info.tick_rate_hz
+                )),
+            };
 
-            Plot::new("frame_times")
+            let mut plot = Plot::new("frame_times")
                 .height(110.0)
                 .width(320.0)
                 .allow_drag(false)
                 .allow_zoom(false)
                 .allow_scroll(false)
                 .include_y(0.0)
-                .include_y(budget_ms * 1.2)
-                .y_axis_label("ms")
-                .show(ui, |plot| {
-                    plot.line(series("frame", info.frame_times).color(FRAME_COLOR));
-                    plot.line(series("tick", info.tick_times).color(TICK_COLOR));
+                .y_axis_label("ms");
+            if let Some(budget_ms) = budget_ms {
+                plot = plot.include_y(budget_ms * 1.2);
+            }
+            plot.show(ui, |plot| {
+                plot.line(series("frame", info.frame_times).color(FRAME_COLOR));
+                plot.line(series("tick", info.tick_times).color(TICK_COLOR));
+                if let Some(budget_ms) = budget_ms {
                     plot.hline(HLine::new("tick budget", budget_ms).color(BUDGET_COLOR));
-                });
+                }
+            });
         });
 }
 

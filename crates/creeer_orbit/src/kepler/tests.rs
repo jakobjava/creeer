@@ -205,3 +205,82 @@ proptest! {
         prop_assert!((v2 - v).length() < 1e-9 * v.length());
     }
 }
+
+/// Audit m1: a near-parabolic hyperbola propagated a long way. The Vallado log guess
+/// fails here (its argument is ≈ 0.764 < 1), and the old linear fallback
+/// χ = √μ·dt/r₀ = 100,000 made `sinh(√|z|/2)` overflow, poisoning the iteration with
+/// NaN. The true universal anomaly of the escape is χ ≈ 82 (the parabolic cubic
+/// scale), giving |r| ≈ 3,854 m at dt = 100,000 s (v∞·dt scale, energy ≈ +1.22e-4).
+#[test]
+fn a_near_parabolic_escape_propagates_finite() {
+    let (r, v) = propagate(1.0, DVec3::X, DVec3::Y * 1.4143, 100_000.0);
+    assert!(r.is_finite(), "position {r}");
+    assert!(v.is_finite(), "velocity {v}");
+    let dist = r.length();
+    assert!(
+        (500.0..=5000.0).contains(&dist),
+        "|r| = {dist} m after 100,000 s"
+    );
+    // Specific energy is conserved by construction of the conic: ½v² − μ/r.
+    let energy = 0.5 * v.length_squared() - 1.0 / dist;
+    let expected = 0.5 * 1.4143 * 1.4143 - 1.0;
+    assert!(
+        (energy - expected).abs() < 1e-9,
+        "energy {energy} vs {expected}"
+    );
+}
+
+/// Audit m2: at e = 1 exactly the mean anomaly is Barker's function
+/// B(ν) = tan(ν/2) + ⅓·tan³(ν/2), not the hyperbolic formula (which gives 0 for
+/// every ν at e = 1). For ν = 1: tan(0.5) + tan³(0.5)/3 = 0.6006498288743456.
+/// B advances uniformly in time from periapsis (dB/dt = 2√(μ/p³), from
+/// dν/dt = h/r² with r = p(1 + tan²(ν/2))/2), so it is the parabolic analogue of M.
+#[test]
+fn parabolic_mean_anomaly_is_barkers_function() {
+    let el = Elements {
+        mu: MU,
+        p: 2.0,
+        e: 1.0,
+        inclination: 0.0,
+        node: 0.0,
+        periapsis_argument: 0.0,
+        true_anomaly: 1.0,
+    };
+    let mean = el.mean_anomaly();
+    assert!(mean.is_finite(), "mean {mean}");
+    assert!(
+        (mean - 0.600_649_828_874_345_6).abs() < 1e-15,
+        "Barker B(1) = {mean}"
+    );
+    // And back: B turns into the same true anomaly.
+    let back = el.with_mean_anomaly(mean);
+    assert!(
+        (back.true_anomaly - 1.0).abs() < 1e-12,
+        "round trip ν = {}",
+        back.true_anomaly
+    );
+    // Periapsis itself: B(0) = 0 both ways.
+    let at_periapsis = Elements {
+        true_anomaly: 0.0,
+        ..el
+    };
+    assert_eq!(at_periapsis.mean_anomaly(), 0.0);
+    assert_eq!(el.with_mean_anomaly(0.0).true_anomaly, 0.0);
+}
+
+/// Audit m2: `hyperbolic_anomaly(0, 1)` divided 0/0 (the Newton step at H = 0, e = 1)
+/// and returned NaN. H = 0 is the exact root for mean 0 at any e. At e = 1 with a
+/// nonzero mean the degenerate equation is sinh H − H = M, also solved.
+#[test]
+fn hyperbolic_anomaly_at_e_one_is_finite() {
+    assert_eq!(hyperbolic_anomaly(0.0, 1.0), 0.0);
+    for mean in [0.001, 2.0, -3.0] {
+        let h = hyperbolic_anomaly(mean, 1.0);
+        assert!(h.is_finite(), "M = {mean}: H = {h}");
+        let residual = det::sinh(h) - h - mean;
+        assert!(
+            residual.abs() < 1e-12,
+            "M = {mean}: H = {h}, residual {residual}"
+        );
+    }
+}

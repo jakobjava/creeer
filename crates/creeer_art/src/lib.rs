@@ -25,6 +25,8 @@ pub mod vision;
 pub mod wearable;
 
 #[cfg(test)]
+mod audit_fix_tests;
+#[cfg(test)]
 mod colour_tests;
 #[cfg(test)]
 mod doc_tests;

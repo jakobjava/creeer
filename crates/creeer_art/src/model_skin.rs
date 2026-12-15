@@ -8,7 +8,7 @@
 //! ignores a skinned mesh's own node's place).
 
 use creeer_math::glam::Mat4;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The regions a body or a wearable is divided into (ADR-0026 decision 7): what a wearable may
 /// hide of the body and of the layers beneath.
@@ -95,15 +95,51 @@ pub fn parse_part(name: &str) -> Result<(String, String, u8), String> {
 }
 
 /// Every node's transform in the world of the file's default scene.
-pub(crate) fn worlds(scene: &gltf::Scene) -> HashMap<usize, Mat4> {
-    let mut out = HashMap::new();
-    let mut stack: Vec<(gltf::Node, Mat4)> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
-    while let Some((node, parent)) = stack.pop() {
-        let at = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
-        out.insert(node.index(), at);
-        stack.extend(node.children().map(|c| (c, at)));
+///
+/// # Errors
+/// If the node graph cycles: a node reached again while it is still on the path from a scene
+/// root. A node reached again after its subtree is done (a shared subtree, a diamond) is
+/// visited once, so neither a cycle nor a shared subtree can loop forever or revisit
+/// exponentially.
+pub(crate) fn worlds(scene: &gltf::Scene) -> Result<HashMap<usize, Mat4>, String> {
+    enum Step<'a> {
+        Enter(gltf::Node<'a>, Mat4),
+        Exit(usize),
     }
-    out
+    let mut out = HashMap::new();
+    let mut done: HashSet<usize> = HashSet::new();
+    let mut path: Vec<usize> = Vec::new();
+    let mut stack: Vec<Step<'_>> = scene
+        .nodes()
+        .map(|n| Step::Enter(n, Mat4::IDENTITY))
+        .collect();
+    stack.reverse();
+    while let Some(step) = stack.pop() {
+        match step {
+            Step::Exit(index) => {
+                path.retain(|&i| i != index);
+                done.insert(index);
+            }
+            Step::Enter(node, parent) => {
+                let index = node.index();
+                if path.contains(&index) {
+                    return Err(format!("a cycle in the node graph at node {index}"));
+                }
+                if done.contains(&index) {
+                    continue;
+                }
+                let at = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+                out.insert(index, at);
+                path.push(index);
+                stack.push(Step::Exit(index));
+                let children: Vec<gltf::Node> = node.children().collect();
+                for child in children.into_iter().rev() {
+                    stack.push(Step::Enter(child, at));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The file's skin as bones, in its joints' order (empty without one).

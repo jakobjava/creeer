@@ -150,6 +150,11 @@ impl Decode for Piece {
             }
             _ => return Err(r.error("not a flag")),
         };
+        // A piece with no density, no dimension or a negative wall has no body to
+        // build (its hull builders expect volume): refused, never stepped.
+        if density <= 0.0 || !form.valid() || wall < 0.0 {
+            return Err(r.error("a piece without volume"));
+        }
         Ok(Self {
             material,
             density,
@@ -260,10 +265,16 @@ fn decode_item(r: &mut Reader<'_>, depth: usize) -> Result<Item, DecodeError> {
                 }
                 bulk.phase_fraction_solid = phase;
             }
+            // No mass or no density is no heap (its volume is infinite or its
+            // hull empty): refused. (Split remainders of nothing are discarded
+            // by their makers, never saved as a bulk.)
+            if bulk.mass <= 0.0 || bulk.bulk_density <= 0.0 {
+                return Err(r.error("a bulk without mass or density"));
+            }
             Item::Bulk(bulk)
         }
         2 => {
-            let parts = (0..r.count(40)?)
+            let parts: Vec<Part> = (0..r.count(40)?)
                 .map(|_| {
                     Ok(Part {
                         piece: r.get()?,
@@ -275,6 +286,9 @@ fn decode_item(r: &mut Reader<'_>, depth: usize) -> Result<Item, DecodeError> {
             let bindings = r.get()?;
             // (The most a joint holds may be unbounded: a single piece's.)
             let hold = r.f64()?;
+            if parts.is_empty() {
+                return Err(r.error("a made thing of nothing"));
+            }
             Item::Made(Box::new(Assembly {
                 parts,
                 bindings,

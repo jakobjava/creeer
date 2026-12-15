@@ -13,6 +13,8 @@
 //! and needs no storage; only player edits are stored (`edits.rs`).
 
 mod data;
+#[cfg(test)]
+mod deposit_tests;
 pub mod deposits;
 pub mod rocks;
 #[cfg(test)]
@@ -168,6 +170,18 @@ impl Geology {
     /// (1: full thickness; 0: bare bedrock, as on cliffs). The bedrock layers below it are
     /// bent by the province's folds, measured from the base of the cover.
     pub fn column_rock(&self, province: usize, p: DVec3, depth: f64, cover: f64) -> u16 {
+        self.column_rock_and_layer(province, p, depth, cover).0
+    }
+
+    /// [`Self::column_rock`] with the layer index (0 = top/cover layer), so
+    /// deposit suppression follows position in the column, not rock id.
+    fn column_rock_and_layer(
+        &self,
+        province: usize,
+        p: DVec3,
+        depth: f64,
+        cover: f64,
+    ) -> (u16, usize) {
         let province = &self.provinces[province];
         let depth = depth.max(0.0);
         let q = p.normalize() * (self.radius / self.variation);
@@ -178,11 +192,11 @@ impl Geology {
         };
         let top_layer = &province.column[0];
         if top_layer.thickness.1.is_infinite() {
-            return top_layer.rock;
+            return (top_layer.rock, 0);
         }
         let cover_base = thickness(0, top_layer) * cover.clamp(0.0, 1.0);
         if depth < cover_base {
-            return top_layer.rock;
+            return (top_layer.rock, 0);
         }
         let mut below = depth - cover_base;
         if let Some((amplitude, wavelength)) = province.folds {
@@ -192,14 +206,17 @@ impl Geology {
         let mut top = 0.0;
         for (i, layer) in province.column.iter().enumerate().skip(1) {
             if layer.thickness.1.is_infinite() {
-                return layer.rock;
+                return (layer.rock, i);
             }
             top += thickness(i, layer);
             if below < top {
-                return layer.rock;
+                return (layer.rock, i);
             }
         }
-        province.column.last().map_or(0, |l| l.rock)
+        (
+            province.column.last().map_or(0, |l| l.rock),
+            province.column.len().saturating_sub(1),
+        )
     }
 
     /// What is at `p` (m, planet-centred) under a surface `height` metres above the datum;
@@ -209,9 +226,8 @@ impl Geology {
         let up = p.normalize();
         let depth = self.datum.radius(up) + height - p.length();
         let province = self.province_at(up, height);
-        let rock = self.column_rock(province, p, depth, cover);
-        let top = self.provinces[province].column[0].rock;
-        let deposit = if rock == top {
+        let (rock, layer) = self.column_rock_and_layer(province, p, depth, cover);
+        let deposit = if layer == 0 {
             None
         } else {
             deposits.iter().find_map(|d| d.hit(p, self))

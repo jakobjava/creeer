@@ -167,8 +167,11 @@ impl Connection {
             .collect();
         let at_own = self.predicted.as_ref().and_then(|p| p.tick());
         let mut best: Option<Aimed> = None;
+        // The frame's one shared pose map (M3): the ray sweep reads it in place
+        // instead of re-cloning the whole map on every aim.
+        let poses = self.poses_shared();
         let mut shapes = (self.aim_shapes.0.lock()).unwrap_or_else(PoisonError::into_inner);
-        for (id, pose) in self.poses() {
+        for (&id, pose) in poses.iter() {
             // A built structure (G2.3): rectangular timber against its exact box, round members
             // as capsules round their axes.
             if let Some(Kind::Structure(frame)) = self.kinds.get(&id)

@@ -130,3 +130,100 @@ fn a_post_in_a_near_vertical_friction_soil_is_refused() {
     };
     assert!((friction - 54.0f64.to_radians()).abs() < 1e-12);
 }
+
+/// Audit m4 item 1: a rock listing the same graded mineral twice would sum
+/// its share twice in `composition()` (100 % of one mineral at any grade —
+/// element mass from nothing, LAWS 3). Refused at load, naming rock/mineral.
+#[test]
+fn duplicate_graded_minerals_are_refused() {
+    let minerals = r#"[(name: "alpha", formula: "SiO2", density: "2650 kg/m^3", hardness: "11.5 GPa"), (name: "beta", formula: "CaCO3", density: "2710 kg/m^3", hardness: "9 GPa")]"#;
+    let row = |graded: &str| {
+        format!(
+            r##"[(name: "test rock", color: "#888888", porosity: 0.01, strength: Some("100 MPa"), surface_modulus: "40 GPa", surface_poisson: 0.27, graded: [{graded}], minerals: [("alpha", 0.5), ("beta", 0.5)])]"##
+        )
+    };
+    for good in [r#""alpha""#, r#""alpha", "beta""#] {
+        assert!(RockTable::parse(minerals, &row(good)).is_ok(), "{good}");
+    }
+    let err = RockTable::parse(minerals, &row(r#""alpha", "alpha""#))
+        .expect_err("a repeated graded mineral must be refused")
+        .0;
+    assert!(
+        err.contains("test rock") && err.contains("alpha") && err.contains("repeated"),
+        "{err}"
+    );
+}
+
+/// Audit m4 item 2: grain (m) and fracture energy (J/m²) drive breaking
+/// physics, so zero, negative or infinite values are refused at load,
+/// naming the rock and the field. ("1e400" parses to +inf; a literal NaN
+/// token is already refused by the unit parser.) Absent pair and a valid
+/// positive pair (granite's shipped values) still load.
+#[test]
+fn non_positive_breaks_are_refused() {
+    fn row(grain: Option<&str>, fracture: Option<&str>) -> String {
+        let g = grain.map_or_else(String::new, |v| format!(r#"grain: Some("{v}"), "#));
+        let e = fracture.map_or_else(String::new, |v| {
+            format!(r#"fracture_energy: Some("{v}"), "#)
+        });
+        rock(&format!(
+            r#"surface_modulus: "40 GPa", surface_poisson: 0.27, {g}{e}"#
+        ))
+    }
+    for bad in ["0 mm", "-1 mm", "1e400 mm"] {
+        let err = RockTable::parse(MINERALS, &row(Some(bad), Some("45 J/m^2")))
+            .expect_err(&format!("grain {bad} must be refused"))
+            .0;
+        assert!(
+            err.contains("test rock") && err.contains("grain"),
+            "{bad}: {err}"
+        );
+    }
+    for bad in ["0 J/m^2", "-1 J/m^2", "1e400 J/m^2"] {
+        let err = RockTable::parse(MINERALS, &row(Some("3 mm"), Some(bad)))
+            .expect_err(&format!("fracture energy {bad} must be refused"))
+            .0;
+        assert!(
+            err.contains("test rock") && err.contains("fracture"),
+            "{bad}: {err}"
+        );
+    }
+    for bad_row in [
+        row(Some("NaN mm"), Some("45 J/m^2")),
+        row(Some("3 mm"), Some("NaN J/m^2")),
+    ] {
+        assert!(RockTable::parse(MINERALS, &bad_row).is_err(), "{bad_row}");
+    }
+    let absent = RockTable::parse(MINERALS, &row(None, None)).expect("no breaks pair loads");
+    assert_eq!(absent.rocks[0].breaks, None);
+    let valid = RockTable::parse(MINERALS, &row(Some("3 mm"), Some("45 J/m^2")))
+        .expect("a valid breaks pair loads");
+    let breaks = valid.rocks[0].breaks.expect("the pair is carried");
+    assert!((breaks.grain - 0.003).abs() < 1e-12, "{}", breaks.grain);
+    assert!(
+        (breaks.fracture_energy - 45.0).abs() < 1e-9,
+        "{}",
+        breaks.fracture_energy
+    );
+}
+
+/// Audit m4 item 2 (hardness half): +inf hardness ("1e400 GPa" parses to
+/// +inf) passed the old `is_nan() || <= 0` check. Hardness must be positive
+/// and finite, like density already is.
+#[test]
+fn infinite_hardness_is_refused() {
+    let good_rock = rock(r#"surface_modulus: "40 GPa", surface_poisson: 0.27,"#);
+    assert!(RockTable::parse(MINERALS, &good_rock).is_ok());
+    for bad in ["0 GPa", "-1 GPa", "1e400 GPa"] {
+        let minerals = format!(
+            r#"[(name: "quartz", formula: "SiO2", density: "2650 kg/m^3", hardness: "{bad}")]"#
+        );
+        let err = RockTable::parse(&minerals, &good_rock)
+            .expect_err(&format!("hardness {bad} must be refused"))
+            .0;
+        assert!(
+            err.contains("quartz") && err.contains("hardness"),
+            "{bad}: {err}"
+        );
+    }
+}

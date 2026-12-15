@@ -1,7 +1,5 @@
-//! Minerals and rocks (`data/geology/minerals.ron`, `rocks.ron`).
-//!
-//! A rock is a mixture of minerals by volume plus pore space. Its bulk density follows:
-//! ρ = (1 − φ)·Σ vᵢ·ρᵢ (dry pores), which the tests check against measured rock densities.
+//! Minerals and rocks (`data/geology/minerals.ron`, `rocks.ron`): a rock is a mixture of
+//! minerals by volume plus pore space; bulk density ρ = (1 − φ)·Σ vᵢ·ρᵢ (dry pores).
 
 use crate::planet::DataError;
 use creeer_materials::Formula;
@@ -40,16 +38,12 @@ pub struct Rock {
     pub breaks: Option<Breaks>,
     /// How hard it is to dig (G1.5).
     pub strength: Strength,
-    /// The surface's own Young's modulus (Pa): how stiff the ground itself is when
-    /// something presses on it (Hertz contact stiffness, T05a). Required data on
-    /// every row — a rock that is ground must state how it springs.
+    /// Surface Young's modulus (Pa): ground stiffness under pressure (Hertz contact, T05a); required on every row.
     pub surface_modulus: f64,
     /// The surface's Poisson's ratio ν (dimensionless, 0 < ν < 0.5).
     pub surface_poisson: f64,
-    /// A loose row's soil-spring numbers (T08, `creeer_building::soil::Soil`):
-    /// slip at ultimate as a share of a post's diameter (dimensionless), its
-    /// stiffness-proportional damping c (s) and its axial/lateral interaction
-    /// exponent e (dimensionless). `Some` exactly on loose rows (load-checked).
+    /// Loose soil-spring numbers (T08): slip share at ultimate (dimensionless), damping c (s) and
+    /// interaction exponent e (dimensionless); `Some` exactly on loose rows (load-checked).
     pub ultimate_slip_share: Option<f64>,
     pub soil_damping: Option<f64>,
     pub soil_interaction: Option<f64>,
@@ -69,8 +63,7 @@ pub enum Strength {
 /// How a rock breaks: what knapping and quarrying spend, and what edge it leaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Breaks {
-    /// Its grains' size (m): no edge is sharper than half a grain, and grains coarser than a
-    /// flake is thin crumble rather than flake.
+    /// Grain size (m): no edge sharper than half a grain; coarser than a flake is crumble.
     pub grain: f64,
     /// Its fracture energy (J/m²): what a new crack's surface costs, G_c = K_Ic²/E.
     pub fracture_energy: f64,
@@ -113,12 +106,10 @@ struct RockDef {
     cohesion: Option<String>,
     #[serde(default)]
     friction: Option<f64>,
-    // Required on every row (T05a): no default — a missing surface modulus or
-    // Poisson's ratio is a load error, never a code constant (LAWS law 2).
+    // Required every row (T05a; LAWS 2): missing surface data is a load error, never a default.
     surface_modulus: String,
     surface_poisson: f64,
-    // Loose rows only (T08): required there, refused on a solid row — the
-    // `from_defs` kind check, never a default (LAWS law 2).
+    // Loose rows only (T08): required there, refused on solid rows, never defaulted (LAWS 2).
     #[serde(default)]
     ultimate_slip_share: Option<f64>,
     #[serde(default)]
@@ -172,7 +163,7 @@ impl RockTable {
                 parse_as(&m.density, Dimension::DENSITY).map_err(|e| context(e.to_string()))?;
             let hardness =
                 parse_as(&m.hardness, Dimension::PRESSURE).map_err(|e| context(e.to_string()))?;
-            if hardness.is_nan() || hardness <= 0.0 {
+            if !(hardness > 0.0 && hardness.is_finite()) {
                 return Err(context("hardness must be positive".into()));
             }
             if !(density > 0.0 && density.is_finite()) {
@@ -226,6 +217,13 @@ impl RockTable {
                 (None, None) => None,
                 _ => return Err(context("a grain and a fracture energy, or neither".into())),
             };
+            if let Some(b) = breaks {
+                for (name, v) in [("grain", b.grain), ("fracture energy", b.fracture_energy)] {
+                    if !(v > 0.0 && v.is_finite()) {
+                        return Err(context(format!("{name} must be positive")));
+                    }
+                }
+            }
             let pressure =
                 |s: &str| parse_as(s, Dimension::PRESSURE).map_err(|e| context(e.to_string()));
             let strength = match (&r.strength, &r.cohesion, r.friction) {
@@ -260,8 +258,7 @@ impl RockTable {
                     r.surface_poisson
                 )));
             }
-            // A loose row's soil springs (T08): all three stated, positive and
-            // finite; a solid row states none (dead data is a load error).
+            // Loose soil springs (T08): all three stated, positive, finite; solid rows state none.
             let stated = |name: &str, v: Option<f64>| -> Result<f64, DataError> {
                 match v {
                     Some(v) if v > 0.0 && v.is_finite() => Ok(v),
@@ -290,6 +287,9 @@ impl RockTable {
                 let k = (minerals.iter())
                     .position(|&(m, _)| &table.minerals[m].name == name)
                     .ok_or_else(|| context(format!("graded {name:?} is not among its minerals")))?;
+                if graded.contains(&k) {
+                    return Err(context(format!("graded {name:?} is repeated")));
+                }
                 graded.push(k);
             }
             table.rocks.push(Rock {
@@ -323,9 +323,8 @@ impl RockTable {
             .map(|i| u16::try_from(i).expect("checked when loading"))
     }
 
-    /// A rock's minerals by name and mass fraction of its solid (dry), its graded minerals'
-    /// volume fractions scaled by `grade` (a deposit's, relative to the rock's average; 1
-    /// elsewhere) and the rest by what keeps the sum 1; the grade at most what fills it.
+    /// Minerals by name and mass fraction of solid (dry); graded volumes scaled by `grade`
+    /// (relative to the average; 1 elsewhere), rest keeping sum 1; grade at most what fills it.
     pub fn composition(&self, rock: u16, grade: f64) -> Vec<(String, f64)> {
         let rock = &self.rocks[usize::from(rock)];
         let share: f64 = rock.graded.iter().map(|&k| rock.minerals[k].1).sum();

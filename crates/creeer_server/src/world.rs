@@ -1,5 +1,4 @@
-//! The authoritative world: bodies on a planet's terrain, each an entity clients know.
-//! The server checks requests (plan.md §1): sandbox acts within [`REACH`], nothing non-finite.
+//! The authoritative world: bodies on terrain, each an entity clients know; requests checked within [`REACH`], nothing non-finite (plan.md §1).
 
 use crate::things::{frame, upright};
 use creeer_core::profile;
@@ -27,9 +26,7 @@ pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
 
 /// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`).
-///
-/// # Errors
-/// If the file is not there or is not a valid planet.
+/// # Errors: if the file is not there or is not a valid planet.
 pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
@@ -53,9 +50,9 @@ pub struct ServerWorld {
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
-    /// Where avatars first appear: on land, on the ground.
+    /// Where avatars first appear.
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6; characters too, G1.2).
+    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
     /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -64,8 +61,7 @@ pub struct ServerWorld {
     /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// The characters' legs' reactions on what they stand on, for this step alone
-    /// (`creeer_sim::character::release`).
+    /// The characters' legs' reactions this step (`character::release`).
     reactions: Vec<character::Reaction>,
     /// The players as people (G1.2d) and entities changed since told (`people.rs`).
     people: std::collections::BTreeMap<EntityId, people::Person>,
@@ -74,11 +70,11 @@ pub struct ServerWorld {
     ages: ageing::Ages,
     /// How each player's character looks, by name (G1.3e, `looks.rs`).
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
-    /// The hand-tool spawn recipes (`tools.ron` rows on `Command::HandTool`, W3-4).
+    /// The hand-tool spawn recipes (G1.4c, W3-4); a tool in hand is an ordinary carried item.
     tools: Vec<creeer_sim::tools::Recipe>,
     /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
-    /// Swings on their way and blows fallen (`strikes.rs`); what each player carries (`carry.rs`).
+    /// The swings on their way this tick (G1.4e, `strikes.rs`), and what each player carries (G1.4f, `carry.rs`).
     swings: Vec<strikes::Swinging>,
     started: Vec<(EntityId, u64)>,
     blows: Vec<strikes::Blow>,
@@ -87,18 +83,18 @@ pub struct ServerWorld {
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
-    /// Its trees, editable solids, dug and built matter, and site failures (`site_watch.rs`).
+    /// Its trees (G1.7), editable solids (ADR-0046), dug/built matter and site failures (`site_watch.rs`).
     trees: trees::Trees,
     solids: solids::Solids,
     digging: digging::Digging,
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// Chamber assemblies (`world/chamber.rs`); empty until formed or rig-registered.
+    /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
     /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
     pub creative: bool,
-    /// Its hot sites (`hot_site.rs`, G3.2 S2): derived state — saves hold the matter.
+    /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz; saves hold the matter.
     hot: hot_site_discover::HotSites,
 }
 
@@ -124,17 +120,15 @@ impl ServerWorld {
         self.add_unlifted_as(body, None)
     }
 
-    /// Hands out the next id without adding a body: compound pieces that are not
-    /// entities of their own (a crown's branch solids) still need ids from the
-    /// same counter, so every id in the world stays unique.
+    /// Hands out the next id without adding a body: compound pieces (a crown's
+    /// branch solids) share the counter, so every id in the world stays unique.
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         id
     }
 
-    /// Adds `body` where it is under the pre-allocated `id` (a compound piece
-    /// becoming the root of its own body keeps its solid id as its entity id).
+    /// Adds `body` under the pre-allocated `id` (a compound piece keeps its solid id).
     pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
         let idx = self.ids.len();
         self.world.add(body);
@@ -270,7 +264,12 @@ mod hands;
 mod holes;
 mod hot_site;
 mod hot_site_build;
+mod hot_site_data;
+mod hot_site_data_def;
 mod hot_site_discover;
+mod hot_site_reduce;
+mod hot_site_reduce_charge;
+mod hot_site_registry;
 mod hot_site_seat;
 pub(crate) mod item_bodies;
 mod items;

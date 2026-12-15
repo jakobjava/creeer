@@ -1,6 +1,6 @@
 //! Drawing the HUD's pieces in the game's look (`theme.rs`, `art-style.md` §10): raised panels
 //! with a light and a dark edge, keys drawn as key caps, text with a shadow so it reads on a
-//! bright sky and a dark ground alike, the crosshair and a ring filling as work goes on.
+//! bright sky and a dark ground alike, and the crosshair.
 
 use crate::theme::{BEVEL_DARK, BEVEL_LIGHT, HIGHLIGHT, INSET, RAISED, TEXT};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
@@ -85,6 +85,60 @@ fn row_height(r: &Row<'_>) -> f32 {
     r.size + if r.key.is_some() { 8.0 } else { 4.0 }
 }
 
+/// The rect the painter may draw in (points), when it is a real finite screen: the painter's
+/// clip. `None` for an unbounded painter, where nothing is capped to the screen.
+fn available(painter: &Painter) -> Option<Rect> {
+    let clip = painter.clip_rect();
+    (clip.min.x.is_finite()
+        && clip.min.y.is_finite()
+        && clip.max.x.is_finite()
+        && clip.max.y.is_finite()
+        && clip.width() > 0.0
+        && clip.height() > 0.0)
+        .then_some(clip)
+}
+
+/// `size` capped to the available rect inset by `PAD` on each side (audit m29: a plate or
+/// strip sized to its content must never run off the screen; at normal sizes this is the
+/// identity, so shipped geometry is unchanged).
+fn capped_size(painter: &Painter, size: egui::Vec2) -> egui::Vec2 {
+    available(painter).map_or(size, |screen| {
+        vec2(
+            size.x.min((screen.width() - 2.0 * PAD).max(0.0)),
+            size.y.min((screen.height() - 2.0 * PAD).max(0.0)),
+        )
+    })
+}
+
+/// `rect` shifted the least amount that puts it inside the available rect inset by `PAD` on
+/// each side (audit m29 backstop for a centred or corner-anchored plate). A rect already
+/// inside is returned unchanged.
+fn on_screen(painter: &Painter, rect: Rect) -> Rect {
+    let Some(screen) = available(painter) else {
+        return rect;
+    };
+    let mut rect = rect;
+    let span_x = screen.right() - PAD - (screen.left() + PAD);
+    if rect.width() <= span_x {
+        if rect.left() < screen.left() + PAD {
+            rect = rect.translate(vec2(screen.left() + PAD - rect.left(), 0.0));
+        }
+        if rect.right() > screen.right() - PAD {
+            rect = rect.translate(vec2(screen.right() - PAD - rect.right(), 0.0));
+        }
+    }
+    let span_y = screen.bottom() - PAD - (screen.top() + PAD);
+    if rect.height() <= span_y {
+        if rect.top() < screen.top() + PAD {
+            rect = rect.translate(vec2(0.0, screen.top() + PAD - rect.top()));
+        }
+        if rect.bottom() > screen.bottom() - PAD {
+            rect = rect.translate(vec2(0.0, screen.bottom() - PAD - rect.bottom()));
+        }
+    }
+    rect
+}
+
 /// The key caps' column on a plate of `rows`, and the plate's size.
 fn plate_layout(painter: &Painter, rows: &[Row<'_>]) -> (f32, egui::Vec2) {
     let column = (rows.iter())
@@ -108,9 +162,10 @@ pub fn plate(painter: &Painter, at: Pos2, rows: &[Row<'_>]) -> Rect {
 /// from its rows).
 pub fn plate_at(painter: &Painter, (anchor, at): (Align2, Pos2), rows: &[Row<'_>]) -> Rect {
     let (column, size) = plate_layout(painter, rows);
+    let size = capped_size(painter, size);
     let indent = |r: &Row<'_>| if r.key.is_some() { column + 8.0 } else { 0.0 };
     let height = row_height;
-    let rect = anchor.anchor_size(at, size);
+    let rect = on_screen(painter, anchor.anchor_size(at, size));
     raised(painter, rect, PLATE);
     let mut y = rect.top() + PAD;
     for r in rows {
@@ -140,6 +195,11 @@ fn item_width(painter: &Painter, r: &Row<'_>) -> f32 {
 /// need, the last line's bottom middle at `at` and the others stacked above it, in order.
 /// Returns the space they take (`at` alone when there are none).
 pub fn strips(painter: &Painter, at: Pos2, rows: &[Row<'_>], most: f32) -> Rect {
+    // Backstop (audit m29): never plan lines wider than the screen itself, whatever the
+    // caller passed as `most` (callers floor `most`, which can exceed a tiny window).
+    let most = available(painter).map_or(most, |screen| {
+        most.min((screen.width() - 2.0 * PAD).max(0.0))
+    });
     // Each row's width once, for the lines and the plates.
     let widths: Vec<f32> = rows.iter().map(|r| item_width(painter, r)).collect();
     let mut lines: Vec<std::ops::Range<usize>> = Vec::new();
@@ -176,8 +236,11 @@ fn strip_sized(painter: &Painter, at: Pos2, rows: &[Row<'_>], widths: &[f32]) ->
     let tall = rows.iter().map(|r| r.size + 8.0).fold(0.0, f32::max);
     #[allow(clippy::cast_precision_loss)] // a few rows
     let wide: f32 = widths.iter().sum::<f32>() + SPACE * rows.len().saturating_sub(1) as f32;
-    let size = vec2(wide + 2.0 * PAD, tall + 2.0 * PAD);
-    let rect = Rect::from_min_size(at - vec2(size.x * 0.5, size.y), size);
+    let size = capped_size(painter, vec2(wide + 2.0 * PAD, tall + 2.0 * PAD));
+    let rect = on_screen(
+        painter,
+        Rect::from_min_size(at - vec2(size.x * 0.5, size.y), size),
+    );
     raised(painter, rect, PLATE);
     let (mut x, middle) = (rect.left() + PAD, rect.center().y);
     for r in rows {
@@ -222,26 +285,6 @@ pub fn crosshair(painter: &Painter, centre: Pos2, cross: Cross) {
         painter.circle_stroke(centre, 13.0, Stroke::new(3.5, dark));
         painter.circle_stroke(centre, 13.0, Stroke::new(1.5, HIGHLIGHT));
     }
-}
-
-/// A ring filling clockwise from the top round `centre` as work goes on (`done`, 0 to 1): its
-/// channel dark, the part done in the highlight.
-pub fn ring(painter: &Painter, centre: Pos2, radius: f32, done: f32) {
-    painter.circle_stroke(
-        centre,
-        radius,
-        Stroke::new(5.0, Color32::from_black_alpha(150)),
-    );
-    let steps = 64;
-    let points: Vec<Pos2> = (0..=steps)
-        .map(|k| {
-            #[allow(clippy::cast_precision_loss)] // 64 steps
-            let a = std::f32::consts::TAU * done.clamp(0.0, 1.0) * (k as f32) / (steps as f32)
-                - std::f32::consts::FRAC_PI_2;
-            centre + vec2(a.cos(), a.sin()) * radius
-        })
-        .collect();
-    painter.add(egui::Shape::line(points, Stroke::new(3.0, HIGHLIGHT)));
 }
 
 /// A bar `rect` filled `share` (0 to 1) in `colour`, in a sunk channel: a pocket's fill.
