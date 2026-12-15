@@ -386,7 +386,7 @@ fn degenerate_pocket_geometry_is_refused() {
         pocket(POCKETS, POCKET_VOLUME, f64::INFINITY),
     ] {
         assert_eq!(
-            mw.attach_to_axle(axle, kind, 0.0),
+            mw.attach_to_axle(axle, kind.clone(), 0.0),
             None,
             "degenerate {kind:?} refused"
         );

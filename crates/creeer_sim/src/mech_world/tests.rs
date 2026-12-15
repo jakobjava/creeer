@@ -313,7 +313,7 @@ fn degenerate_mech_specs_are_refused() {
         },
     ] {
         assert_eq!(
-            mw.attach_to_axle(a, kind, 0.0),
+            mw.attach_to_axle(a, kind.clone(), 0.0),
             None,
             "degenerate {kind:?} refused"
         );

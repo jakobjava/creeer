@@ -276,8 +276,8 @@ fn saw_kerf_is_kept_in_the_physical_range_for_steel_blades() {
             0.1,
         )
         .unwrap();
-    let kerf_of = |id| match mw.part(id).unwrap().kind {
-        MechKind::Saw { kerf, .. } => kerf,
+    let kerf_of = |id| match &mw.part(id).unwrap().kind {
+        MechKind::Saw { kerf, .. } => *kerf,
         other => panic!("expected a saw, got {other:?}"),
     };
     assert_eq!(kerf_of(thin), 0.0015);
