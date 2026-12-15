@@ -117,7 +117,8 @@ impl<'a> PlanetGround<'a> {
             }
         }
         let mut surfaces = Vec::new();
-        for (id, pose) in connection.poses() {
+        let poses = connection.poses_shared();
+        for (&id, pose) in poses.iter() {
             if carried.contains(&id) {
                 continue;
             }
