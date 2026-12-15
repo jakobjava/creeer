@@ -27,6 +27,10 @@ mod tests_persist;
 mod tests_rotor;
 #[cfg(test)]
 mod tests_saw;
+#[cfg(test)]
+mod tests_chamber;
+#[cfg(test)]
+mod tests_chamber2;
 mod topology;
 mod topology_build;
 mod topology_edges;
