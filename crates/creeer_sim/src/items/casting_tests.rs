@@ -332,7 +332,8 @@ fn freezing_time_scales_with_modulus_squared() {
     let plate = run(DVec3::new(0.04, 0.04, 0.005));
     let ratio = cube / plate;
     // Moduli: cube V/A = 6.4e-5/0.0096 = 6.67 mm; plate 6.4e-5/0.016 = 4.0 mm.
-    let predicted = (6.67 / 4.0_f64).powi(2);
+    let aspect = 6.67 / 4.0_f64;
+    let predicted = aspect * aspect;
     println!(
         "Chvorinov: cube {cube:.1} s, plate {plate:.1} s, ratio {ratio:.2} (squared prediction {predicted:.2})"
     );

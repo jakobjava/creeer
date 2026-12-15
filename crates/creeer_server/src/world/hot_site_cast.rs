@@ -71,8 +71,6 @@ impl ServerWorld {
         let Some(densities) = self.items.densities.clone() else {
             return;
         };
-        let table = densities.materials().clone();
-        let alloys = densities.alloys().clone();
         // Discovery: hollow pieces holding a partly molten bulk, outside
         // the hot-site membership cache.
         let mut candidates: Vec<(EntityId, Piece, Bulk)> = Vec::new();
@@ -98,7 +96,7 @@ impl ServerWorld {
             .entries
             .retain(|id, _| candidates.iter().any(|(c, _, _)| c == id));
         for (id, piece, charge) in candidates {
-            if self.casts_step_one(id, &piece, &charge, dt, &densities, &table, &alloys) {
+            if self.casts_step_one(id, &piece, &charge, dt, &densities) {
                 self.casts.entries.remove(&id);
             }
         }
@@ -115,9 +113,8 @@ impl ServerWorld {
         charge: &Bulk,
         dt: f64,
         densities: &creeer_sim::items::kit::Densities,
-        table: &creeer_materials::MaterialTable,
-        alloys: &creeer_materials::AlloyTable,
     ) -> bool {
+        let (table, alloys) = (densities.materials(), densities.alloys());
         let Form::Block { size } = piece.form else {
             return false;
         };
@@ -128,10 +125,7 @@ impl ServerWorld {
         let area = 2.0 * (inner.x * inner.y + inner.y * inner.z + inner.x * inner.z);
         let volume = inner.x * inner.y * inner.z;
         // (Re)build the node where the matter moved under it.
-        let fresh = match self.casts.entries.get(&id) {
-            Some(entry) if entry.charge == *charge => false,
-            _ => true,
-        };
+        let fresh = !matches!(self.casts.entries.get(&id), Some(entry) if entry.charge == *charge);
         if fresh {
             let Some(row) = densities.material(&piece.material) else {
                 return false;

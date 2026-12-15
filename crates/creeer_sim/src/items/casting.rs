@@ -289,7 +289,7 @@ impl CastingNode {
         let shrinkage = alloys.shrinkage_linear(&composition).unwrap_or(0.0);
         let born_cells = shrink_cells(cavity_cells, shrinkage)?;
         let born_volume: f64 = born_cells.iter().map(|c| c.volume).sum();
-        if !(born_volume > 0.0) {
+        if born_volume <= 0.0 || !born_volume.is_finite() {
             return None;
         }
         let sound = alloys
@@ -356,7 +356,7 @@ impl CastingNode {
 /// centroid). `None` if every shrunk cell degenerates.
 fn shrink_cells(cells: &[ConvexCell], linear_fraction: f64) -> Option<Vec<ConvexCell>> {
     let total: f64 = cells.iter().map(|c| c.volume).sum();
-    if !(total > 0.0) {
+    if total <= 0.0 || total.is_nan() {
         return None;
     }
     let centre = cells

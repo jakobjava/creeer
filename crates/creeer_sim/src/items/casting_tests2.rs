@@ -17,6 +17,13 @@ fn densities() -> Densities {
     Densities::from_data(&Data::base()).expect("base pack loads")
 }
 
+fn bronze_kg(mass: f64, share: f64) -> Vec<(String, f64)> {
+    vec![
+        ("copper_c11000".to_owned(), 0.9 * mass * share),
+        ("tin_white".to_owned(), 0.1 * mass * share),
+    ]
+}
+
 fn bronze_pool(
     mass: f64,
     temperature_k: f64,
@@ -340,7 +347,8 @@ fn the_born_cells_are_the_cavity_shrunk_by_the_alloy_line() {
     .unwrap();
     freeze(&mut node, table, &alloys, 5000);
     let (solid, book) = node.finish(&cells, volume, table, &alloys).unwrap();
-    let expected = volume * (1.0 - s).powi(3);
+    let keep = 1.0 - s;
+    let expected = volume * keep * keep * keep;
     assert!(
         (book.born_volume_m3 - expected).abs() < 1e-9 * expected,
         "born {} vs shrunk cavity {expected}",

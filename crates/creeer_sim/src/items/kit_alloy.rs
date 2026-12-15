@@ -49,7 +49,7 @@ impl Densities {
     /// `None` if any positively-shared constituent has no law.
     fn weighted_law(&self, composition: &[(String, f64)], density_kg_m3: f64) -> Option<MatterLaw> {
         let total: f64 = composition.iter().map(|(_, f)| f).sum();
-        if !(total > 0.0) {
+        if total <= 0.0 || total.is_nan() {
             return None;
         }
         let mut laws: Vec<(f64, MatterLaw)> = Vec::with_capacity(composition.len());
