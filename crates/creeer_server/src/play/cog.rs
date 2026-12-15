@@ -393,6 +393,10 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         false,
     );
     // Settled: the jam's bite taken under the load, everything rests.
+    // (Merge seam: mat-delete-across's fixed-point `jam_home` + this lump
+    // kept over the fasteners branch's derived-stub variant — measured at
+    // the merge gate: derived drops + lump unseat lift/tap, derived drops
+    // alone slip south at 48 N < 75 N bar on the merged packs.)
     for _ in 0..30 {
         w.step();
     }
