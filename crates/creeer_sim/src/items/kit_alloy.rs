@@ -96,8 +96,10 @@ impl Densities {
             .shed
             .clone()
             .filter(|s| solid.alloy.iter().any(|(n, _)| n == s));
+        // The shed phase must carry an engineering row (the lay path
+        // reads its density/cp/melting from it and refuses without).
         let shed_density = match &shed {
-            Some(name) => self.of(name)?,
+            Some(name) => self.material(name)?.density,
             None => 0.0,
         };
         Some(HotWork {

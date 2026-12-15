@@ -71,28 +71,33 @@ impl ServerWorld {
             if *kg <= 0.0 {
                 continue;
             }
-            let row = self.items.densities.as_ref().and_then(|d| d.material(name));
-            let (density, cp, phase) = match row {
-                Some(m) => {
-                    // Liquid share across the phase's melting interval;
-                    // the bulk books the solid share.
-                    let liquid = match m.melting {
-                        Some(melt) if melt.liquidus > melt.solidus => ((surface_k - melt.solidus)
-                            / (melt.liquidus - melt.solidus))
-                            .clamp(0.0, 1.0),
-                        Some(melt) => {
-                            if surface_k < melt.solidus {
-                                0.0
-                            } else {
-                                1.0
-                            }
-                        }
-                        None => 0.0,
-                    };
-                    (m.density, m.specific_heat.at(surface_k), 1.0 - liquid)
+            // The shed phase's row is required (the resolver only sheds
+            // phases with one): a missing row refuses loudly here rather
+            // than inventing density/cp/phase (LAWS 2, round-1 minor 3).
+            let m = self
+                .items
+                .densities
+                .as_ref()
+                .and_then(|d| d.material(name))
+                .unwrap_or_else(|| {
+                    panic!("shed phase {name} has no material row: refusing to invent its density")
+                });
+            // Liquid share across the phase's melting interval; the bulk
+            // books the solid share.
+            let liquid = match m.melting {
+                Some(melt) if melt.liquidus > melt.solidus => {
+                    ((surface_k - melt.solidus) / (melt.liquidus - melt.solidus)).clamp(0.0, 1.0)
                 }
-                None => (3600.0, 900.0, 1.0),
+                Some(melt) => {
+                    if surface_k < melt.solidus {
+                        0.0
+                    } else {
+                        1.0
+                    }
+                }
+                None => 0.0,
             };
+            let (density, cp, phase) = (m.density, m.specific_heat.at(surface_k), 1.0 - liquid);
             #[allow(clippy::cast_precision_loss)]
             let offset = 0.05 + 0.04 * i as f64;
             let bulk = Item::Bulk(Bulk {
