@@ -48,6 +48,10 @@ pub struct SolidView {
     /// piece keys by its entity id; its branch pieces by their solid ids.
     pub(crate) entities: BTreeMap<(EntityId, u32), CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
+    /// The spec bytes each standing entry was built from (one clone per
+    /// rebuild, never per frame): staleness is byte equality against these,
+    /// so an unchanged solid costs a memcmp, not an FNV fold (m14(c)).
+    standing_specs: BTreeMap<u64, Vec<u8>>,
     /// Player wrist orientation (`false`: across grain, `true`: along grain / cleave).
     /// The player turns what is held (LAWS.md law 6); the server reads it as the edge's
     /// direction at the contact. It is never shown as a predicted cut (law 8, ADR-0053).
@@ -84,10 +88,17 @@ impl SolidView {
                 continue;
             };
             live.push(tree_id);
-            let h = fnv64(&cut.solid);
             let species = &forest.species[usize::from(standing.species)];
-            let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
+            // Staleness by byte equality against the spec cached at rebuild
+            // (a memcmp, m14(c)): no FNV fold over the whole spec per frame,
+            // so frame work is independent of cut history. A same-length
+            // change differs here exactly as a longer one does.
+            let stale = self
+                .standing_specs
+                .get(&tree_id)
+                .is_none_or(|s| s.as_slice() != cut.solid.as_slice());
             if stale && let Some(solid) = decode_solid(&cut.solid) {
+                let h = fnv64(&cut.solid);
                 let mut paint = standing_paint(species, &standing, &solid);
                 // A down stump's top is its sever face (cut wood, drawn); only a
                 // standing stem's top continues into the trunk above (hidden cap).
@@ -96,6 +107,7 @@ impl SolidView {
                 }
                 let old = self.standing.get(&tree_id);
                 let cached = build_cached(solid, paint, h, arena, old);
+                self.standing_specs.insert(tree_id, cut.solid.clone());
                 self.standing.insert(tree_id, cached);
             }
             let Some(cached) = self.standing.get(&tree_id) else {
@@ -113,6 +125,7 @@ impl SolidView {
             .copied()
             .collect();
         for id in dead {
+            self.standing_specs.remove(&id);
             if let Some(cached) = self.standing.remove(&id) {
                 free_cached(arena, &cached);
             }
