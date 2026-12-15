@@ -110,3 +110,6 @@ rocky) is exercised by the sim content suite in the full gate.
 - Red-first commit `8ea8c7a7` (recorded above), fix commit `a5ffa4b5`.
 - Targeted release tests: the five new tests pass; `cargo test -p creeer_terrain
   --release` — 101 passed, 4 ignored.
+- `cargo xtask fast`: **all steps passed** (file length — `planet.rs` at 398 of 400
+  lines — banned words, fmt, clippy −D warnings, release workspace tests, including
+  the sim content suite that loads the example-mod moon).
