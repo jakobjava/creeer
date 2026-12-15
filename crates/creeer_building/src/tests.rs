@@ -225,3 +225,26 @@ fn green_wood_holds_by_its_seasoned_density() {
     let green = side(m.get("spruce_green").expect("green spruce"), 0.1).expect("wood");
     assert!((green.density - 450.0).abs() < 1e-9, "{}", green.density);
 }
+
+/// T06 round-1 seam: a material whose law states no across-grain strength
+/// (`f_c_perp` 0) and no compressive fallback is refused by name — the refusal
+/// survives the deleted `across` field.
+#[test]
+fn a_wood_with_no_across_grain_strength_is_refused_by_name() {
+    let (_, m) = catalogue();
+    let mut bare = m.get("spruce_c24").unwrap().clone();
+    bare.law.f_c_perp = 0.0;
+    bare.compressive_strength = None;
+    let err = side(&bare, 0.05).expect_err("no across-grain strength is refused");
+    assert!(err.contains("spruce_c24"), "{err}");
+}
+
+/// T06 round-1 seam: C24 fastens by its law's stated across-grain strength
+/// (2.5 MPa, EN 338 f_c,90), not the old compressive/10 fallback (2.1 MPa).
+#[test]
+fn c24_fastens_by_its_laws_across_grain_strength() {
+    let (_, m) = catalogue();
+    let c24 = m.get("spruce_c24").unwrap();
+    let s = side(c24, 0.05).expect("wood");
+    assert!((s.across - 2.5e6).abs() < 1.0, "{}", s.across);
+}

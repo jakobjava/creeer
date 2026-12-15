@@ -32,6 +32,58 @@ const AMBIENT_K: f64 = 293.15;
 const AMBIENT_PA: f64 = 101_325.0;
 const OXYGEN_FRACTION: f64 = 0.21;
 
+/// One bed's discretised lumps and the per-lump numbers the shaft
+/// feeder reuses when it makes fresh base lumps (S4).
+pub(super) struct BedLumps {
+    pub(super) lumps: Vec<HearthLump>,
+    pub(super) per_lump_kg: f64,
+    pub(super) radius_m: f64,
+    pub(super) radiation_area_m2: f64,
+}
+
+/// Equal lumps summing exactly to the bulk's mass (the step-3
+/// construction): grain-sphere mass or the graded 50 g, capped.
+pub(super) fn bed_lumps(
+    bed_bulk: &creeer_sim::items::Bulk,
+    bed_row: &creeer_materials::Material,
+    exposed_m2: f64,
+) -> Option<BedLumps> {
+    let lump_kg = if bed_bulk.grain > 0.001 {
+        let r = 0.5 * bed_bulk.grain;
+        bed_row.density * 4.0 / 3.0 * std::f64::consts::PI * r * r * r
+    } else {
+        GRADED_LUMP_KG
+    };
+    let lump_kg = lump_kg.clamp(1e-9, f64::INFINITY);
+    #[allow(clippy::cast_possible_truncation)]
+    let count = ((bed_bulk.mass / lump_kg).ceil() as usize).clamp(1, MAX_LUMPS);
+    #[allow(clippy::cast_precision_loss)]
+    let per_lump_kg = bed_bulk.mass / count as f64;
+    #[allow(clippy::cast_precision_loss)]
+    let radiation_area_m2 = exposed_m2 / count as f64;
+    let radius_m = equiv_radius(per_lump_kg, bed_row.density);
+    let mut heat = SolidHeat::born(Some(bed_row));
+    heat.surface_k = bed_bulk.temperature;
+    heat.core_k = bed_bulk.temperature;
+    if !heat.valid() {
+        return None;
+    }
+    let lumps: Vec<HearthLump> = (0..count)
+        .map(|_| HearthLump {
+            lump: FuelLump::new(per_lump_kg, &heat, bed_row, radius_m),
+            radius_m,
+            radiation_area_m2,
+            velocity_scale: 1.0,
+        })
+        .collect();
+    Some(BedLumps {
+        lumps,
+        per_lump_kg,
+        radius_m,
+        radiation_area_m2,
+    })
+}
+
 /// Builds a site from discovered matter `d` (see the module docs).
 pub(super) fn build_hot_site(
     d: &Discovered,
@@ -71,38 +123,8 @@ pub(super) fn build_hot_site(
     if !reducible {
         charge.alloy_enthalpy(table)?;
     }
-    // Bed lumps: equal masses summing exactly to the bulk's mass.
-    let lump_kg = if d.bed_bulk.grain > 0.001 {
-        let r = 0.5 * d.bed_bulk.grain;
-        bed_row.density * 4.0 / 3.0 * std::f64::consts::PI * r * r * r
-    } else {
-        GRADED_LUMP_KG
-    };
-    let lump_kg = lump_kg.clamp(1e-9, f64::INFINITY);
-    // Exact multiples in every real case; the cast saturates, then clamps.
-    #[allow(clippy::cast_possible_truncation)]
-    let count = ((d.bed_bulk.mass / lump_kg).ceil() as usize).clamp(1, MAX_LUMPS);
-    #[allow(clippy::cast_precision_loss)]
-    let per_lump = d.bed_bulk.mass / count as f64;
-    // Step 4 moved the exposed area onto each lump: the bed's total
-    // exposed area split equally (the pre-step-4 per-lump share).
-    #[allow(clippy::cast_precision_loss)]
-    let radiation_area_m2 = exposed / count as f64;
-    let radius = equiv_radius(per_lump, bed_row.density);
-    let mut heat = SolidHeat::born(Some(bed_row));
-    heat.surface_k = d.bed_bulk.temperature;
-    heat.core_k = d.bed_bulk.temperature;
-    if !heat.valid() {
-        return None;
-    }
-    let lumps: Vec<HearthLump> = (0..count)
-        .map(|_| HearthLump {
-            lump: FuelLump::new(per_lump, &heat, bed_row, radius),
-            radius_m: radius,
-            radiation_area_m2,
-            velocity_scale: 1.0,
-        })
-        .collect();
+    let built = bed_lumps(&d.bed_bulk, bed_row, exposed)?;
+    let lumps = built.lumps;
     // Wall link: conduction through the hearth solid, k·A/L with the
     // solid row's conductivity at the bed temperature, its measured
     // surface and its smallest thickness as the path length.

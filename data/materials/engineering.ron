@@ -687,7 +687,8 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
     // rupture. Density is fresh: the basic density (oven-dry mass over green volume, the
     // Handbook's green specific gravity) with its water, sapwood 120–160 % and heartwood
     // 30–50 % moisture in spruce and pine (Swedish Wood), birch's about 75 %: whole-stem
-    // estimates. `across` is compression across the grain (stress at the proportional limit).
+    // estimates. Each law's `f_c_perp` is compression across the grain (stress at the
+    // proportional limit) — the one stated across-grain strength per row.
     // `damping` is the structure solver's stiffness-proportional c (s): a vibration of ω gets
     // ζ = c·ω/2, where wood's own loss is about the same at every frequency (its loss factor η,
     // green about 0.02, seasoned 0.008: Wegst 2006, and `sound/materials.ron`). So c = η/ω at
@@ -708,7 +709,6 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
         yield_strength: "41 MPa",
         ultimate_strength: "41 MPa",
         compressive_strength: Some("18.8 MPa"),
-        across: Some("1.8 MPa"),
         // Seasoned to 12 %: red spruce's specific gravity 0.40 there (Wood Handbook Table 5-3a).
         seasoned: Some("450 kg/m^3"),
         elongation: 0.0,
@@ -771,7 +771,6 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red spruce, green); Swedi
         yield_strength: "40 MPa",
         ultimate_strength: "40 MPa",
         compressive_strength: Some("18.8 MPa"),
-        across: Some("1.8 MPa"),
         // Seasoned to 12 %: red pine's specific gravity 0.46 there (Wood Handbook Table 5-3a).
         seasoned: Some("515 kg/m^3"),
         elongation: 0.0,
@@ -830,7 +829,6 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (red pine, green); Swedish
         yield_strength: "44 MPa",
         ultimate_strength: "44 MPa",
         compressive_strength: Some("16.3 MPa"),
-        across: Some("1.9 MPa"),
         // Seasoned to 12 %: paper birch's specific gravity 0.55 there (Wood Handbook Table 5-3a).
         seasoned: Some("620 kg/m^3"),
         elongation: 0.0,
@@ -898,7 +896,6 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (paper birch, green); mois
         yield_strength: "62 MPa",
         ultimate_strength: "62 MPa",
         compressive_strength: Some("28 MPa"),
-        across: Some("3.4 MPa"),
         seasoned: Some("760 kg/m^3"),
         elongation: 0.0,
         hardening_start: 0.0,

@@ -192,10 +192,13 @@ impl Fastener {
 /// If `wood` has no strength across its grain (it is no wood).
 pub fn side(wood: &Material, thickness: f64) -> Result<Side, String> {
     let s = wood.structural(ROOM);
-    let across = wood
-        .across
-        .or(wood.compressive_strength.map(|c| c / 10.0))
-        .ok_or_else(|| format!("{} has no grain to fasten into", wood.id))?;
+    let across = match wood.law.f_c_perp {
+        v if v.is_finite() && v > 0.0 => v,
+        _ => wood
+            .compressive_strength
+            .map(|c| c / 10.0)
+            .ok_or_else(|| format!("{} has no grain to fasten into", wood.id))?,
+    };
     Ok(Side {
         density: wood.seasoned.unwrap_or(wood.density),
         across,
