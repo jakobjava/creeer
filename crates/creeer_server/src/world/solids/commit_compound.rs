@@ -36,7 +36,7 @@ impl ServerWorld {
             .items
             .densities
             .as_ref()
-            .and_then(|d| d.law(&solid.material));
+            .and_then(|d| d.law_for_solid(&solid));
         let frags = solid.components_with_law(law.as_ref());
         if frags.is_empty() {
             self.drop_compound_piece(pid, root, &poses_before, snap);

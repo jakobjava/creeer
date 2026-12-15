@@ -87,7 +87,7 @@ impl ServerWorld {
             return None;
         };
         let (Some(work_law), Some(head_law)) = (
-            self.workpiece_law(&solid.material),
+            self.workpiece_law_solid(&solid),
             self.workpiece_law(HEAD_STEEL),
         ) else {
             restore(self, solid);

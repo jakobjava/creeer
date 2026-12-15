@@ -72,6 +72,19 @@ impl ServerWorld {
         self.items.densities.as_ref().and_then(|d| d.law(material))
     }
 
+    /// The workpiece law of a solid: its synthesised alloy law where it
+    /// was born from a pool (G3.2 S6), else its material row's — the one
+    /// solid-law read every strike path shares.
+    pub(super) fn workpiece_law_solid(
+        &self,
+        solid: &SolidBody,
+    ) -> Option<creeer_materials::MatterLaw> {
+        self.items
+            .densities
+            .as_ref()
+            .and_then(|d| d.law_for_solid(solid))
+    }
+
     /// The one strike handler on any dynamic body, grained or grainless
     /// alike: the struck material's law decides what the contact does
     /// through the one sizing in `apply_contact`, and what comes off is
@@ -179,7 +192,7 @@ impl ServerWorld {
             .normalize_or(hit.normal.any_orthonormal_vector());
         let edge_local = if turned { grain } else { perp_grain };
 
-        let Some(law) = self.workpiece_law(&solid.material) else {
+        let Some(law) = self.workpiece_law_solid(&solid) else {
             if let Some(by) = by {
                 self.note(by, format!("no material data for {}", solid.material));
             }

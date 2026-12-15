@@ -56,7 +56,7 @@ pub(in crate::world) fn body_for_solid_capped(
     }
     body.structure.orientation[0] = turn;
     if let Some(d) = densities {
-        d.tag(&mut body, &solid.material);
+        d.tag_solid(&mut body, solid);
     }
     body.solver.reset_history(&body.structure);
     Some(body)
@@ -333,7 +333,7 @@ pub(in crate::world) fn body_for_compound(
     if let Some(d) = densities
         && let Some(solid) = solids.bodies.get(&root)
     {
-        d.tag(&mut body, &solid.material);
+        d.tag_solid(&mut body, solid);
     }
     body.solver.reset_history(&body.structure);
     Some((body, centre))

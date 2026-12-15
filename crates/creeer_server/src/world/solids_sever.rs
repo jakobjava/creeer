@@ -29,7 +29,7 @@ impl ServerWorld {
             .items
             .densities
             .as_ref()
-            .and_then(|d| d.law(&solid.material))
+            .and_then(|d| d.law_for_solid(&solid))
         else {
             return 0;
         };

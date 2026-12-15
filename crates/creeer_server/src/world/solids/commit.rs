@@ -84,7 +84,7 @@ impl ServerWorld {
             .items
             .densities
             .as_ref()
-            .and_then(|d| d.law(&solid.material));
+            .and_then(|d| d.law_for_solid(&solid));
         let mut parts = solid.components_with_law(law.as_ref());
         if parts.is_empty() {
             self.remove_entity(id);

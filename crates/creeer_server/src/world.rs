@@ -99,6 +99,8 @@ pub struct ServerWorld {
     pub creative: bool,
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
+    /// Its mould-pool freeze nodes (G3.2 S6, `hot_site_cast.rs`).
+    casts: hot_site_cast::Castings,
 }
 
 impl ServerWorld {
@@ -124,8 +126,7 @@ impl ServerWorld {
     }
 
     /// Hands out the next id without adding a body: compound pieces that are not
-    /// entities of their own (a crown's branch solids) still need ids from the
-    /// same counter, so every id in the world stays unique.
+    /// entities of their own still need ids from the same counter, so ids stay unique.
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
@@ -151,8 +152,8 @@ impl ServerWorld {
         self.index.insert(id, idx);
         self.ids.push(id);
         if player.is_some() {
+            // Avatars are in the air and sea as every body is (ADR-0023).
             self.people.insert(id, people::Person::default());
-            // Avatars are in the air and sea as every body is (ADR-0023), as their prediction steps them.
         }
         self.players.push(player);
         id
@@ -269,6 +270,7 @@ mod hands;
 mod holes;
 mod hot_site;
 mod hot_site_build;
+mod hot_site_cast;
 mod hot_site_data;
 mod hot_site_data_def;
 mod hot_site_discover;
