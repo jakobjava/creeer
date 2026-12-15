@@ -257,3 +257,75 @@ fn a_second_lump_sharing_the_gas_oxidises_slower() {
         arm900.min_o2_fraction
     );
 }
+
+#[test]
+fn stratified_hearth_stays_finite_over_a_long_burn() {
+    // T1 (bloomery long-burn finiteness, ADR-0056 S4 addendum): the
+    // stratified rig (4 layers, 80 x 50 g born-char lumps = 4 kg bed)
+    // at 300 L/min for a full hour — the envelope the S3 sweeps
+    // measured diverging non-finite at 2381 s (bed readings past
+    // 3400 C, one exhausted lump at 12148 K, layer gas moles grown
+    // 0.2 -> 39 mol), far inside the bloomery rig's multi-hour
+    // envelope. Every step must stay finite (bed mean, gas, every
+    // lump), the bed mean must stay under the adiabatic ceiling
+    // for charcoal in air (~2270 K theoretical; 2100 K stated here
+    // with the rig's wall/radiation losses), and the energy ledger
+    // (dSolid + dGas = air - exh - rad - wall + correction, the
+    // shipped identity) must close to 1e-6 relative over the hour.
+    let mut h = build_hearth(80).with_layer_count(4);
+    let q = flow_m3_s(300.0);
+    let h_solid0 = h.solid_sensible_j();
+    let h_gas0 = h.gas_enthalpy_j();
+    let (mut air_e, mut exh_e, mut rad_e, mut wall_e, mut corr_e) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let mut peak_bed = h.bed_temperature_k();
+    for i in 0..steps_for(3600.0, DT) {
+        let out = h.step(DT, q);
+        air_e += out.air_enthalpy_j;
+        exh_e += out.exhaust_enthalpy_j;
+        rad_e += out.radiation_j;
+        wall_e += out.wall_loss_j;
+        corr_e += out.transfer_correction_j;
+        peak_bed = peak_bed.max(out.bed_temperature_k);
+        assert!(
+            out.bed_temperature_k.is_finite()
+                && out.gas_temperature_k.is_finite()
+                && h.lumps.iter().all(|x| x.lump.temperature_k().is_finite())
+                && out.bed_temperature_k <= 2100.0,
+            "long burn diverged at step {i} (t={:.0} s, bed {:.1} K)",
+            (i + 1) as f64 * DT,
+            out.bed_temperature_k
+        );
+    }
+    let d_solid = h.solid_sensible_j() - h_solid0;
+    let d_gas = h.gas_enthalpy_j() - h_gas0;
+    let actual = d_solid + d_gas;
+    let booked = air_e - exh_e - rad_e - wall_e + corr_e;
+    let scale = [actual, booked, air_e, exh_e, rad_e, wall_e, corr_e]
+        .iter()
+        .map(|v| v.abs())
+        .fold(0.0f64, f64::max)
+        .max(1.0);
+    let rel = (actual - booked).abs() / scale;
+    let max_layer_mol = h
+        .layers
+        .iter()
+        .map(|l| l.gas_moles(&h.sys))
+        .fold(0.0f64, f64::max);
+    println!(
+        "long burn: peak bed {peak_bed:.0} K, final bed {:.0} K, max layer gas {:.3} mol, \
+         energy rel residual {rel:e}",
+        h.bed_temperature_k(),
+        max_layer_mol
+    );
+    assert!(
+        rel <= 1e-6,
+        "energy ledger over the hour: state change {actual:.1} J vs booked {booked:.1} J \
+         (rel {rel:e})"
+    );
+    assert!(
+        max_layer_mol < 5.0,
+        "layer gas inventory stays bounded (max {max_layer_mol:.3} mol; the rig parcel \
+         starts at ~0.2 mol/layer and generated gas must leave, not accumulate)"
+    );
+}
+
