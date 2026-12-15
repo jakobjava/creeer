@@ -22,6 +22,10 @@ pub struct MechWorld {
     pub(super) dirty: bool,
     /// Element state restored from a save, applied at the next island rebuild.
     pub(super) pending_elem: Vec<ElemState>,
+    /// Shaft chamber assemblies (step 6): runtime registrations,
+    /// rebuilt by the provider like the step-5 chamber assemblies;
+    /// never persisted (their state derives from the build).
+    pub(super) shaft_chambers: Vec<super::work_chamber::ShaftChamber>,
     /// Monotonic counter incremented on topology/brake/hook edits (for delta network sync).
     pub revision: u64,
     /// Test instrumentation: islands built by the last rebuilds (cumulative).
@@ -130,43 +134,91 @@ impl MechWorld {
             &mut axle_brake_cap,
             &mut out,
         );
-        for (island, &active) in self.islands.iter_mut().zip(&active_islands) {
-            if !active {
+        // Shaft chambers (step 6): taken out while the island loop
+        // runs, so trials can read them beside the borrowed islands.
+        // Each assembly's load torque enters its axle's load map
+        // beside Cam's; because the torque is the trial work over
+        // the tick's travel, the island re-solves from its tick-start
+        // snapshot until applied torque and solved travel agree
+        // (fixed point, tol 1e-9 relative) — the booked shaft work
+        // is then the chamber's own boundary book at the real travel.
+        let mut chambers = std::mem::take(&mut self.shaft_chambers);
+        let (asm_site, mut asm_tau) =
+            super::work_chamber::asm_sites(&chambers, &self.islands, ctx.dt);
+        for (ii, island) in self.islands.iter_mut().enumerate() {
+            if !active_islands[ii] {
                 continue;
             }
-            for (&axle_id, &node) in &island.axle_node {
-                island
-                    .drivetrain
-                    .set_torque(node, axle_torque.get(&axle_id).copied().unwrap_or(0.0));
-                island
-                    .drivetrain
-                    .set_load(node, axle_load.get(&axle_id).copied().unwrap_or(0.0));
-                if let Some(&brake_elem) = island.node_brake.get(&axle_id) {
-                    let cap = axle_brake_cap.get(&axle_id).copied().unwrap_or(0.0);
-                    island.drivetrain.set_capacity(brake_elem, cap);
-                }
-            }
-            // A slider node's only housing inputs are its guide friction
-            // (bearing element) and its brake lock.
-            for &slider_id in island.slider_node.keys() {
-                island
-                    .drivetrain
-                    .set_torque(island.slider_node[&slider_id], 0.0);
-                island
-                    .drivetrain
-                    .set_load(island.slider_node[&slider_id], 0.0);
-                if let Some(&brake_elem) = island.node_brake.get(&slider_id) {
-                    let cap = axle_brake_cap.get(&slider_id).copied().unwrap_or(0.0);
-                    island.drivetrain.set_capacity(brake_elem, cap);
-                }
-            }
-            let spin = match island.host {
-                MountHost::Entity(e, node) => {
-                    host_pose(e, node).map_or(DVec3::ZERO, |h| h.angular_velocity)
-                }
-                MountHost::World => DVec3::ZERO,
+            let here: Vec<usize> = (0..chambers.len())
+                .filter(|&ai| asm_site[ai].is_some_and(|(i, _)| i == ii))
+                .collect();
+            let snapshot = if here.is_empty() {
+                None
+            } else {
+                Some(island.drivetrain.clone())
             };
-            island.drivetrain.step(ctx.dt, spin);
+            let rounds = if here.is_empty() { 1 } else { 8 };
+            for round in 0..rounds {
+                if round > 0 {
+                    island.drivetrain = snapshot.clone().expect("chamber snapshot");
+                }
+                for (&axle_id, &node) in &island.axle_node {
+                    island
+                        .drivetrain
+                        .set_torque(node, axle_torque.get(&axle_id).copied().unwrap_or(0.0));
+                    let chamber_load: f64 = here
+                        .iter()
+                        .filter(|&&ai| chambers[ai].axle == axle_id)
+                        .map(|&ai| asm_tau[ai])
+                        .sum();
+                    island.drivetrain.set_load(
+                        node,
+                        axle_load.get(&axle_id).copied().unwrap_or(0.0) + chamber_load,
+                    );
+                    if let Some(&brake_elem) = island.node_brake.get(&axle_id) {
+                        let cap = axle_brake_cap.get(&axle_id).copied().unwrap_or(0.0);
+                        island.drivetrain.set_capacity(brake_elem, cap);
+                    }
+                }
+                // A slider node's only housing inputs are its guide friction
+                // (bearing element) and its brake lock.
+                for &slider_id in island.slider_node.keys() {
+                    island
+                        .drivetrain
+                        .set_torque(island.slider_node[&slider_id], 0.0);
+                    island
+                        .drivetrain
+                        .set_load(island.slider_node[&slider_id], 0.0);
+                    if let Some(&brake_elem) = island.node_brake.get(&slider_id) {
+                        let cap = axle_brake_cap.get(&slider_id).copied().unwrap_or(0.0);
+                        island.drivetrain.set_capacity(brake_elem, cap);
+                    }
+                }
+                let spin = match island.host {
+                    MountHost::Entity(e, node) => {
+                        host_pose(e, node).map_or(DVec3::ZERO, |h| h.angular_velocity)
+                    }
+                    MountHost::World => DVec3::ZERO,
+                };
+                island.drivetrain.step(ctx.dt, spin);
+                if here.is_empty() {
+                    break;
+                }
+                let mut converged = true;
+                for &ai in &here {
+                    let node = island.axle_node[&chambers[ai].axle];
+                    let th0 = asm_site[ai].expect("site").1;
+                    let dth = island.drivetrain.coord(node) - th0;
+                    let tau_new = chambers[ai].trial_torque(ctx.dt, th0, dth);
+                    if (tau_new - asm_tau[ai]).abs() > 1e-9 * (1.0 + tau_new.abs()) + 1e-12 {
+                        converged = false;
+                    }
+                    asm_tau[ai] = tau_new;
+                }
+                if converged {
+                    break;
+                }
+            }
             for (&belt_id, &elem_idx) in &island.belt_elem {
                 if let Some(belt) = self.belts.get_mut(&belt_id) {
                     belt.slipping = matches!(island.drivetrain.grip(elem_idx), Grip::Slipping(_));
@@ -192,6 +244,27 @@ impl MechWorld {
                 }
             }
         }
+        // Actual chamber steps at the solved travels (frozen islands
+        // step nothing, matching the external-work freeze above).
+        for (ai, ch) in chambers.iter_mut().enumerate() {
+            let Some((ist, th0)) = asm_site[ai] else {
+                continue;
+            };
+            if !active_islands[ist] {
+                continue;
+            }
+            let node = self.islands[ist].axle_node[&ch.axle];
+            let dth = self.islands[ist].drivetrain.coord(node) - th0;
+            ch.step_actual(
+                ctx.dt,
+                th0,
+                dth,
+                asm_tau[ai],
+                u32::try_from(ai).unwrap_or(u32::MAX),
+                &mut out,
+            );
+        }
+        self.shaft_chambers = chambers;
         self.write_back_speeds(ctx.dt, &axle_torque, &axle_load, &active_islands);
         out
     }

@@ -1383,3 +1383,158 @@ crank/rod matter drives the same `ChamberDrive` force balance with a
 shaft cap in place of the grip cap, and `StepOutput` gains its
 chamber-flow record there. The reservoir is a second `Chamber`
 weighted by its top board's weight through the same bias term.
+
+## Addendum — Step 6: shaft-driven chamber (2026-12-15, agent/g3-heat-shaft)
+
+Research §8 step 6 / §6.2–6.4, on branch `agent/g3-heat-shaft` (base g3
+`654f379b`, bellows merged; save v31 / protocol 54 at brief time — **no
+save or protocol change**: assemblies are runtime registrations like
+step 5's, rebuilt by the provider, and `ChamberFlow` is per-step
+runtime output). A waterwheel turns a geared crank; pin and rod work
+the step-5 wedge's free board; the chamber lays `τ = Δp·dV/dθ` on the
+crank shaft and blows the step-3 hearth with no hands on it; a weighted
+second chamber between pump and tuyere smooths the blast. No bellows
+kind, no menu (§6.4 binding, compliance below). No server hook and no
+play scene: step 8 owns those.
+
+### Decision and API
+
+- **Registration** (`mech_world/work_chamber.rs`, beside Cam's
+  `work_cam.rs`): `MechWorld::mount_shaft_chamber(axle, geom, crank,
+  bias_n, downstream_gauge_pa, ambient_pressure_pa) -> Option<u32>`
+  registers a stated build (step-5 `ChamberGeom`, crank-rocker layout,
+  board-weight bias referred to the drive coordinate as the step-5
+  hand rig states it). Refused when the axle is absent or the rod
+  cannot assemble over a full turn (360-station sweep). Runtime only.
+- **Crank geometry — the stated gap.** `creeer_mech::crank_slider_x`
+  drives a slider on the shaft-axis line; a hinged board's grip point
+  rides its hinge arc, which that path cannot express. Smallest
+  additive adapter (no new mech kind, `creeer_mech` untouched):
+  `CrankBoardGeom::board_angle` solves pin-circle ∩ grip-circle
+  (crank radius, rod length, hinge centre in the crank plane; branch
+  = intersection nearer the closed angle, continuous over a turn for
+  any assembling layout) and `tip_gap` maps it to the drive
+  coordinate (board length × sin opening for wedges, grip lever ×
+  sin opening for piston travel). The rig's layout (70 mm crank,
+  0.80 m rod, hinge 0.65 m from the shaft at 40°) sweeps the
+  reference stroke 0.020–0.215 m (geometry test).
+- **Load torque beside Cam, interval-exact.** Each tick the assembly's
+  trial torque is `−W_shaft/Δθ` over the anticipated travel (Cam's
+  interval form; `W_shaft` = boundary pressure work − bias work from
+  a cloned chamber stepped at the anticipated volume — the shipped
+  `step_at_volume` law, not forked). Because the jam ledger must
+  close to ≤1e-6 relative, anticipation alone is not exact (the
+  solved travel differs from the anticipated by `α·dt²/2`, and jam
+  stiffness makes that a ~1e-3 relative work error — sized during
+  design, see Measured and rejected). The island therefore re-solves
+  from its tick-start drivetrain snapshot (a `Clone`) until applied
+  torque and solved travel agree to 1e-9 relative (≤8 rounds,
+  measured 2–3), after which booked shaft work `τ·Δθ` **is** the
+  chamber's boundary book at the real travel. Frozen islands skip
+  chambers exactly as they skip external work.
+- **Books.** `ChamberOutput` gains three per-step books over the
+  booked substeps: `boundary_work_j` (`−Σ p·ΔV`, J +in),
+  `intake_work_j` (`Σ p·V_in`), `stored_work_j`
+  (`Σ (p/p_amb)·Δ(p·V)`) — with the mole residual they satisfy
+  `boundary = stored + nozzle work + leak work − intake work`
+  per substep by algebra (verified to 3e-10 relative on the jam run
+  below). `Chamber::book_transfer_mol` books moles transferred in
+  from another chamber (the series composition's only new book).
+- **Record** (`types/chamber_flow.rs`, split for the 400-line gate):
+  `StepOutput.chamber_flows: Vec<ChamberFlow>` — per chamber per
+  step: nozzle/intake/leak/transfer moles, pressure, volume, drive,
+  shaft/bias/nozzle/leak/intake/stored/boundary works. Named for
+  the record, not the build (no `BellowsHit`); runtime only.
+- **Reservoir**: a second `Chamber` on the same assembly, stepped
+  with the shipped force-balance `step` under its weight bias
+  (`grip` stiffness/damping zero — the weight term alone sets
+  `p = F_weight/A_eff`-referred pressure, state which: the
+  `bias_n` generalized force of `ChamberDrive`). Each tick the pump
+  chamber's signed nozzle book transfers in (`book_transfer_mol`)
+  before the reservoir steps; the pump blows against the reservoir
+  pressure (operator split, one tick lag, stated). Its nozzle
+  record is the hearth feed. No reservoir code path: composition
+  of the one chamber law.
+- **Hearth join is rig-level** (brief): records' nozzle moles are
+  window-averaged (0.1 s) into the step-3 `Hearth::step` exactly as
+  the step-5 test joins them. No server hook.
+
+### Measured (release, `mech_world/tests_chamber{,2}`)
+
+Rig: `tests_rotor` float wheel (12 floats, R 1.0 m × 0.5 m, stream
+2.2 m/s, immersion 0.35 m), gears 0.13 m/0.12 m (13:12, crank turns
+negative through the mesh), step-5 reference wedge (L 0.75 m,
+W 0.35 m pointed, dead 0.5 L), tuyere Ø10.7 mm (Cd 0.62).
+
+| Case | Result |
+|---|---|
+| Waterwheel blast, 600 s | mean nozzle **238 L/min** (≥200), peak 0.1 s window 580 L/min, mean shaft power into chamber **76.0 W** (20–80), peak bed **1054 °C** (1050–1350), wheel ω settles with **0 sign crossings** in the final 180 s (bound stated in test: ≤4; flyweight inertia + stall torque above reflected peak load) |
+| Bed margin honesty | 1054 °C is 4 K inside the band. The rig family sits on the hearth's pulsed-ignition cliff: window-mean peaks ≥641 L/min quench the bed outright (678 °C = start, never lit), 564–600 L/min light to a 1048–1060 °C plateau. No constant was fitted to the band; nozzle Ø was chosen in development from the orifice law so chamber capacitance flattens delivery under the cliff. Recorded, not tuned away (step 5's 16 K precedent) |
+| Jammed nozzle (piston build, below) | settled max \|ω_wheel\| **0.0004 rad/s**, crank 0.0005 rad/s (true stick at 222 kPa held pressure, volume parked mid-stroke); nozzle book exactly 0; ledger shaft 639.91 J vs flow+leak−intake+stored−bias 639.91 J, **relative 4e-7** (≤1e-6 stated tolerance; shaft = boundary−bias to the same tolerance) |
+| Reservoir ripple, settled 60 s | single chamber: mean 236 L/min, stddev **261 L/min**; with reservoir (piston bore 0.09 m², Ø15 mm tuyere at 900 Pa weighted pressure): mean 254 L/min (**+7.6 %**, within ±10 %), stddev **≈0 L/min** (weight pressure is volume-independent while the board is off its stops; piston travel used 0.243 m of the 0.40 m rig stroke) — ripple more than halved |
+| Perf | worst batch (5×200 steps): mech+chamber **0.019 ms/step** vs plain mech step 0.003 ms on the same rig — 0.4 % of LAWS 11's 5 ms worst-tick budget; no threads/async |
+| No regression | step-5 sim chamber suites unchanged and green; mech_world suite 54/54 (incl. Cam/blade tests untouched) |
+
+### §6.4 compliance
+
+No `MechKind::Bellows`, no chamber branch on any part kind: the load
+asks what turns the crank and what volume its rod sweeps (`dV/dθ`
+from the build's geometry), and the same code steps wedge and piston
+builds (jam rig is a piston; blast rig a wedge). The §6.4 spawn-recipe
+fallback is not taken.
+
+### Measured and rejected
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Wedge build jammed (reference seam, leather row 1.25e-7 m³/(s·Pa·m)) | Does not stall at any gearing: settled leak-pumping at wheel 2.32 / crank 2.90 rad/s (13:12), crank 1.27 rad/s (2:1 step-down). At jam pressures (~20 kPa) the seam passes ~330 L/min — the swept volume — so the balance point is pumping speed, not stick | **Rejected as the stall rig.** The stall the research intends needs a seal; recorded here because step 5's row value is an unmeasured estimate and this is its first jam-pressure consequence |
+| Ring-sealed piston, 50 µm clearance (G ≈ 1e-8) | Crawls through dead centre every rev: settled p −104 Pa…255 kPa, mean \|ω_wheel\| 1.156 rad/s (min 0.28) — leak during the slow crawl feeds the cresting | **Rejected.** G ∝ h³: a lapped 5 µm bore (G ≈ 1e-11) sticks truly (table above) and is the shipped jam rig |
+| Anticipated-interval torque without re-solve (Cam's form alone) | Sized in design at ~1e-3 relative ledger error: solved travel differs from anticipated by `½α·dt²` per tick and jam stiffness (`dp/dV ≈ −p_abs/V`) converts that directly into work error — over the ≤1e-6 tolerance | **Rejected as the booking.** Shipped form re-solves to a fixed point (above); the jam ledger then closes at 4e-7 |
+| Quick-return crank layouts (720-station sweep, 161 candidates) | Best delivery peak per unit stroke 0.470 vs the shipped layout's 0.493 — 5 % flatter delivery peaks | **Not taken for its own sake**; the shipped layout is that sweep's best family (0.65 m hinge distance, 70 mm crank, 0.80 m rod) at the reference stroke — recorded so step 8 does not re-search it |
+| `MechKind::Bellows` primitive | Research §6.4: hand pumping fits no shaft-kind mould; volume must track built geometry | **Rejected** (compliance above) |
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- No server-side assembly formation: shaft chamber assemblies
+  register with stated geometry (step-5 pattern); detecting a
+  crank-rod-board build from matter in play, and joining its
+  reservoir outflow to a hearth, is step 8 / the step-4 registry's
+  work. Assemblies are runtime-only (not persisted); a saved world
+  rebuilds them by registration like step 5's.
+- Reservoir board end-stops are unmodelled in the law (the piston
+  travel is unbounded in `ChamberGeom`); the rig asserts its travel
+  stays inside the stated stroke. A board driven onto its stops in
+  play needs the stop booked as a volume bound at formation (step 8).
+- Pump→reservoir coupling is an operator split (reservoir pressure
+  lagged one tick into the pump's downstream); the transfer itself
+  is signed through the connecting orifice — backflow drains the
+  reservoir into the pump on its intake stroke, as a tubed build
+  would. A flap at the reservoir inlet is build matter (step 8
+  formation), not code here.
+- Board-weight bias is the step-5 constant referred force (small
+  opening angles); a wide-swing build would state `bias(θ)`.
+- Crank branch selection is by proximity to the closed angle at
+  registration; layouts whose two assembly branches pass within
+  that proximity over a turn are refused implicitly by the
+  assembled() sweep only when they fail to assemble — a layout
+  assembled on the wrong branch would need its closed angle
+  restated by the registrant.
+
+### Cost
+
+Per tick with chambers: 2–3 drivetrain re-solves of the chamber's
+island (snapshot `Clone`) + one trial chamber step per round + the
+actual step(s) — measured 0.019 ms/step worst batch on the rig
+island (plain step 0.003 ms). Islands without chambers pay one
+snapshot-free pass exactly as before (the round loop runs once).
+No chamber, no cost: the take-out is an empty vec in every current
+play scene.
+
+### What step 7/8 inherits
+
+The registration + record API above: step 8's play scene forms
+assemblies from built matter (crank pin + rod solid + hinged boards
+→ `mount_shaft_chamber` with measured stations), routes the
+reservoir stage's nozzle book into the hearth port, and persists
+nothing new (formation re-derives assemblies on load, step-5
+pattern). Kiln-wall work (step 7) consumes the same records.
