@@ -181,4 +181,53 @@ mod tests {
         assert!(outbox.is_empty(), "{} left", outbox.len());
         assert!(full > 100, "{full} full snapshots");
     }
+
+    #[test]
+    fn pacer_sends_a_large_reliable_message_after_the_bucket_drains() {
+        // Audit M1: with snapshots saturating the budget, the bucket refills only
+        // 1066 2/3 bytes a round, but approving a 2000-byte head needs
+        // min(2000, SNAPSHOT_MOST) + 6 + 326 = 1432 tokens, so it starves.
+        let mut pacer = Pacer::default();
+        let mut spent = 0usize;
+        let dt = f64::from(SEND_EVERY) / f64::from(TICK_RATE);
+        // Drain the bucket: 100 rounds of full-budget snapshots.
+        for _ in 0..100 {
+            pacer.refill(dt);
+            let budget = pacer.snapshot_budget();
+            pacer.snapshot(budget);
+            pacer.flush();
+            spent += budget + MESSAGE_OVERHEAD + PACKET_OVERHEAD;
+        }
+        // A 2000-byte reliable head, while snapshots keep filling the budget.
+        // Cap the wait at 200 rounds so a starving pacer fails instead of hanging.
+        let mut sent_in: Option<usize> = None;
+        for round in 1..=200 {
+            pacer.refill(dt);
+            if pacer.may_send(2000) {
+                pacer.send(2000);
+                let over = (2000 + MESSAGE_OVERHEAD).div_ceil(PACKET_PAYLOAD);
+                spent += 2000 + MESSAGE_OVERHEAD + over * PACKET_OVERHEAD;
+                let budget = pacer.snapshot_budget();
+                pacer.snapshot(budget);
+                pacer.flush();
+                spent += budget + MESSAGE_OVERHEAD + PACKET_OVERHEAD;
+                sent_in = Some(round);
+                break;
+            }
+            let budget = pacer.snapshot_budget();
+            pacer.snapshot(budget);
+            pacer.flush();
+            spent += budget + MESSAGE_OVERHEAD + PACKET_OVERHEAD;
+        }
+        let waited = sent_in.unwrap_or(200);
+        assert!(
+            sent_in.is_some_and(|round| round <= 60),
+            "2000-byte head waited {waited} rounds (bound 60)"
+        );
+        #[allow(clippy::cast_precision_loss)]
+        let allowed = BYTES_PER_SECOND * dt * (100 + waited) as f64 + Pacer::BURST;
+        #[allow(clippy::cast_precision_loss)]
+        let spent = spent as f64;
+        assert!(spent <= allowed, "{spent} spent, allowed {allowed}");
+    }
 }
