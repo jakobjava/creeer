@@ -5,7 +5,7 @@
 //! and the friction sizing ratio. Written red first on the S6 tip.
 
 use super::super::pool::LiquidPool;
-use super::{CastingNode, effusivity_of, merge_pour};
+use super::{CastingNode, effusivity_of};
 use crate::items::kit::Densities;
 use crate::solid::shapes;
 use crate::solid::{FaceSurface, SolidBody, SolidCut};
@@ -160,7 +160,7 @@ fn born_density_never_exceeds_sound_and_half_fill_births_half_volume() {
         )
         .unwrap();
         freeze(&mut node, table, &alloys, 5000);
-        node.finish(&[cell.clone()], volume, table, &alloys)
+        node.finish(std::slice::from_ref(&cell), volume, table, &alloys)
             .expect("the pool births")
     };
     // Full: poured at the cavity's sound mass (the server drain's book,

@@ -160,7 +160,7 @@ fn merge_pour_zero_mass_contract() {
     let merged = merge_pour(&mut dst, &empty(1200.0), table, &alloys);
     assert!(!merged, "0 + 0 pours nothing: false, per the contract");
     assert!(
-        dst.temperature_k().is_finite() && dst.temperature_k() == 900.0,
+        dst.temperature_k().is_finite() && (dst.temperature_k() - 900.0).abs() < 1e-9,
         "dst untouched, temperature {} (no NaN)",
         dst.temperature_k()
     );
