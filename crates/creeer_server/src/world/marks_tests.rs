@@ -13,7 +13,7 @@ use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody};
 
 /// A catalogue tool made through `Recipe::item` (the making path a
 /// spawned tool takes), by pack name.
-fn recipe_item(name: &str) -> creeer_sim::items::Item {
+pub(super) fn recipe_item(name: &str) -> creeer_sim::items::Item {
     let data = creeer_data::Data::base();
     let densities = creeer_sim::items::kit::Densities::from_data(&data).expect("densities");
     let tool = creeer_sim::tools::Recipe::all(&data)
@@ -27,7 +27,7 @@ fn recipe_item(name: &str) -> creeer_sim::items::Item {
 /// A 300×120×50 mm slab resting flat beside Ada, grain along its local X,
 /// top face at local z = 25 mm. Returns the world, Ada, the slab entity,
 /// east and up at the slab, and the slab's ground point.
-fn slab_world(material: &str) -> (ServerWorld, EntityId, EntityId, DVec3, DVec3, DVec3) {
+pub(super) fn slab_world(material: &str) -> (ServerWorld, EntityId, EntityId, DVec3, DVec3, DVec3) {
     let (mut w, ada, _t, _tree, east) = axehand();
     let feet = w.ground_under(w.spawn());
     let up = feet.normalize();
@@ -57,7 +57,7 @@ fn slab_world(material: &str) -> (ServerWorld, EntityId, EntityId, DVec3, DVec3,
 }
 
 /// Drops the feller's axe and takes `item` in hand.
-fn hold(w: &mut ServerWorld, ada: EntityId, item: creeer_sim::items::Item) {
+pub(super) fn hold(w: &mut ServerWorld, ada: EntityId, item: creeer_sim::items::Item) {
     w.apply(&Command::Drop, Some(ada)).unwrap();
     w.put_in_hands(ada, item).expect("in the hands");
     wait(w, ada, 30);
@@ -65,7 +65,7 @@ fn hold(w: &mut ServerWorld, ada: EntityId, item: creeer_sim::items::Item) {
 
 /// One Use-press: a Strike swing aimed at the slab's `local` point (its
 /// current pose, as a player re-aims), waited out to the blow and past.
-fn press(w: &mut ServerWorld, ada: EntityId, slab: EntityId, local: DVec3) {
+pub(super) fn press(w: &mut ServerWorld, ada: EntityId, slab: EntityId, local: DVec3) {
     let (pos, turn) = w.piece_world_pose(slab).expect("the slab's pose");
     let at = pos + turn * local;
     #[allow(clippy::cast_precision_loss)]
@@ -93,7 +93,7 @@ fn press(w: &mut ServerWorld, ada: EntityId, slab: EntityId, local: DVec3) {
 
 /// Whether `solid` carries a mark with an endpoint within 5 mm of `p`
 /// (the aim-to-server tolerance of research §3.4).
-fn near_mark(solid: &SolidBody, p: DVec3) -> bool {
+pub(super) fn near_mark(solid: &SolidBody, p: DVec3) -> bool {
     solid
         .marks
         .iter()

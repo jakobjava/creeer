@@ -9,7 +9,7 @@ use super::trees_tests::{axehand, put, wait};
 use super::*;
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::message::{AvatarInput, Target};
+use creeer_net::message::Target;
 use creeer_sim::items::Item;
 use creeer_sim::solid::{FaceSurface, MARK_PRICK, SolidBase, SolidBody};
 use std::f64::consts::{PI, TAU};
@@ -210,11 +210,10 @@ fn dividers_step_a_pitch_circle_and_close_after_one_correction() {
         closure1 > 0.002,
         "the long chord shows at closure: last gap {last_gap}, opening {opening}"
     );
-    // The §1.2 correction: shorten the opening by the closure overshoot
-    // spread over 12 steps, prick fresh datums at the corrected distance,
-    // and re-set. (Done on a fresh slab: the first pass's pricks are
-    // matter and stay; re-stepping over them would read as needle-in-prick
-    // placements, which is how the setting contact is told apart.)
+    // The §1.2 correction on the SAME slab (fix round 1 item 4): shorten
+    // the opening by the closure overshoot spread over 12 steps, prick
+    // fresh datums at the corrected distance, re-set, and re-step over
+    // the first pass's pricks (matter is matter: they stay).
     let overshoot = 12.0 * 2.0 * det::asin((opening / (2.0 * PITCH_R)).clamp(-1.0, 1.0)) - TAU;
     // §1.2's correction in length: shorten the chord by the closure
     // overshoot (arc R·overshoot) spread over the 12 steps.
@@ -223,11 +222,8 @@ fn dividers_step_a_pitch_circle_and_close_after_one_correction() {
         let held = w.carried(ada).expect("carrying the dividers");
         w.items.bodies[&held].clone()
     };
-    let (mut w, ada, slab, _e, _u, _s) = slab_world("spruce_green");
     hold(&mut w, ada, recipe_item("awl"));
-    press_at(&mut w, ada, slab, centre);
-    press_at(&mut w, ada, slab, start);
-    let da2 = DVec3::new(-0.145, 0.145, TOP);
+    let da2 = DVec3::new(-0.145, -0.145, TOP);
     let db2 = da2 + DVec3::new(s_new, 0.0, 0.0);
     press_at(&mut w, ada, slab, da2);
     press_at(&mut w, ada, slab, db2);
@@ -238,7 +234,13 @@ fn dividers_step_a_pitch_circle_and_close_after_one_correction() {
         (opening2 - s_new).abs() <= 0.0005,
         "corrected opening: {opening2} vs {s_new}"
     );
+    let pricks_before_pass2 = prick_points(&w.solids.bodies[&slab].clone()).len();
     let aimed2 = step_divisions(&mut w, ada, slab, centre, opening2);
+    assert_eq!(
+        prick_points(&w.solids.bodies[&slab].clone()).len(),
+        pricks_before_pass2 + 11,
+        "the corrected pass lays its own pricks over the first pass's"
+    );
     let solid2 = w.solids.bodies[&slab].clone();
     let closure2 = ((landed(&solid2, aimed2[10]) - start).length() - opening2).abs();
     assert!(
@@ -279,7 +281,7 @@ fn direct_layout_works_on_an_invented_material() {
 }
 
 #[test]
-fn the_prick_cap_refuses_beyond_2048_and_ticks_stay_in_budget() {
+fn the_prick_cap_refuses_beyond_2048() {
     // The cap, at the one laying entry (the cadence the server feeds).
     let mut solid = SolidBody::from_base(
         SolidBase::Box {
@@ -312,70 +314,6 @@ fn the_prick_cap_refuses_beyond_2048_and_ticks_stay_in_budget() {
         "past the cap a fresh prick is refused"
     );
     assert!(laid_us < 5_000, "3000 lays took {laid_us} µs (budget 5 ms)");
-    // The worst server tick while pricking stays inside the 5 ms budget.
-    let (mut w, ada, slab, _east, _up, _spot) = slab_world("spruce_green");
-    hold(&mut w, ada, recipe_item("awl"));
-    let mut press_worsts: Vec<u128> = Vec::new();
-    let mut press_medians: Vec<u128> = Vec::new();
-    for k in 0..8u32 {
-        let fx = f64::from(k) * 0.03;
-        let local = DVec3::new(-0.06 + fx, 0.0, TOP);
-        let (pos0, turn0) = w.piece_world_pose(slab).expect("slab pose");
-        let beside = w.ground_under(pos0 - turn0 * DVec3::X * 0.45);
-        put(&mut w, ada, beside);
-        wait(&mut w, ada, 10);
-        let (pos, turn) = w.piece_world_pose(slab).expect("slab pose");
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        w.apply(
-            &Command::Strike {
-                target: Target {
-                    body: Some(slab),
-                    at: pos + turn * local,
-                    seen: now,
-                },
-                started: now,
-            },
-            Some(ada),
-        )
-        .unwrap_or_else(|why| {
-            panic!(
-                "the press refused ({why}); carried {:?}, notes {:?}",
-                w.carried(ada),
-                w.take_notes()
-            )
-        });
-        let mut guard = 0;
-        let mut ticks_us: Vec<u128> = Vec::new();
-        while w.swing_active(ada) && guard < 600 {
-            let t = Instant::now();
-            w.steer(ada, &AvatarInput::default());
-            w.step();
-            ticks_us.push(t.elapsed().as_micros());
-            guard += 1;
-        }
-        press_worsts.push(*ticks_us.iter().max().unwrap_or(&0));
-        ticks_us.sort_unstable();
-        press_medians.push(ticks_us[ticks_us.len() / 2]);
-        assert!(!w.swing_active(ada), "the swing never fell");
-    }
-    assert_eq!(
-        prick_points(&w.solids.bodies[&slab].clone()).len(),
-        8,
-        "eight presses, eight pricks"
-    );
-    // The budget is judged on the median tick: a single wall-clock tick
-    // can eat an OS preemption on a shared machine (measured worsts past
-    // 20 ms with typical presses at ~0.7–2 ms unloaded), which is
-    // scheduling, not compute; the median tick measures the compute.
-    // Every press's worst tick is printed against the 5 ms budget.
-    press_medians.sort_unstable();
-    let median_us = press_medians[press_medians.len() / 2];
-    println!(
-        "worst pricking ticks per press (µs): {press_worsts:?}; median tick {median_us} µs (budget 5000); 3000 lays {laid_us} µs"
-    );
-    assert!(
-        median_us < 5_000,
-        "median tick {median_us} µs over the 5 ms budget"
-    );
+    // The worst-tick budget over the prick-through scan is staged in
+    // `transfer_tests3` (worst tick, not median: fix round 1 item 5).
 }

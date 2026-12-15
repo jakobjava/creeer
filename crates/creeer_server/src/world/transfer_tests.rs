@@ -103,7 +103,7 @@ fn press_at(w: &mut ServerWorld, ada: EntityId, entity: EntityId, local: DVec3) 
 }
 
 /// Puts body `id` at a pose, at rest (test staging of a laid-flat sheet).
-fn pose(w: &mut ServerWorld, id: EntityId, pos: DVec3, turn: DQuat) {
+pub(super) fn pose(w: &mut ServerWorld, id: EntityId, pos: DVec3, turn: DQuat) {
     let idx = w.index(id).expect("a body");
     let b = &mut w.world.bodies[idx];
     b.structure.position[0] = pos;
@@ -115,7 +115,7 @@ fn pose(w: &mut ServerWorld, id: EntityId, pos: DVec3, turn: DQuat) {
 
 /// Lays `paper` flat on `slab` at slab-local `(x, y)` with `yaw` about the
 /// slab's up, and lets it settle.
-fn lay_paper(
+pub(super) fn lay_paper(
     w: &mut ServerWorld,
     ada: EntityId,
     paper: EntityId,
@@ -142,7 +142,7 @@ fn paper_point_on_slab(w: &ServerWorld, paper: EntityId, slab: EntityId, plocal:
 
 /// Prints `pattern` through the player's draft-pad hand action at `at`;
 /// returns the new paper solid's entity.
-fn print_paper(w: &mut ServerWorld, ada: EntityId, at: DVec3, pattern: &RadialPattern) -> EntityId {
+pub(super) fn print_paper(w: &mut ServerWorld, ada: EntityId, at: DVec3, pattern: &RadialPattern) -> EntityId {
     let before: HashSet<EntityId> = w.solids.bodies.keys().copied().collect();
     let kind = match pattern.kind {
         PartKind::Gear => 0,
@@ -159,6 +159,9 @@ fn print_paper(w: &mut ServerWorld, ada: EntityId, at: DVec3, pattern: &RadialPa
         points: pattern.sector_points.clone(),
         at,
     };
+    // Staging: print is creative-gated (fix round 1 item 11); these
+    // worlds stand in for a creative server.
+    w.creative = true;
     w.apply(&Command::PrintPattern(print), Some(ada))
         .unwrap_or_else(|why| panic!("the print was refused ({why})"));
     wait(w, ada, 80);

@@ -257,3 +257,52 @@ fn the_bridge_sites_parts_and_loads_are_carried_by_hand() {
     }
     assert!(store.put(item("granite block").clone()).is_err());
 }
+
+/// A refused opening (unequal legs cannot stand the asked separation)
+/// leaves the legs exactly as they were: verify first, mutate only on
+/// success (fix round 1 item 7).
+#[test]
+fn a_refused_opening_leaves_the_legs_untouched() {
+    use creeer_math::glam::{DQuat, DVec3};
+    let leg = |length: f64| {
+        let mut piece = Piece::solid(
+            "steel_hardened",
+            7850.0,
+            Form::Rod {
+                radius: 0.0025,
+                length,
+            },
+        );
+        piece.working = Some(WorkingEnd::Point {
+            tip: 0.0005,
+            mark: Some(1),
+        });
+        piece
+    };
+    let mut made = Assembly {
+        parts: vec![
+            Part {
+                piece: leg(0.18),
+                at: DVec3::X * 0.09,
+                turn: DQuat::IDENTITY,
+            },
+            Part {
+                piece: leg(0.12),
+                at: DVec3::X * 0.06,
+                turn: DQuat::IDENTITY,
+            },
+        ],
+        bindings: Vec::new(),
+        hold: 50_000.0,
+    };
+    let before = made.marking_tips().expect("two legs");
+    assert!(
+        !made.set_marking_opening(0.10),
+        "unequal legs cannot stand 100 mm exactly"
+    );
+    assert_eq!(
+        made.marking_tips().expect("two legs"),
+        before,
+        "a refused opening moves nothing"
+    );
+}

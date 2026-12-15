@@ -92,3 +92,48 @@ impl Decode for PatternPrint {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{from_bytes, to_bytes};
+    use super::PatternPrint;
+    use creeer_math::det;
+    use creeer_math::glam::DVec3;
+
+    fn print_with(n: usize) -> PatternPrint {
+        let points = (0..n)
+            .map(|k| {
+                #[allow(clippy::cast_precision_loss)]
+                let a = k as f64 * std::f64::consts::TAU / 32.0;
+                let (s, c) = det::sin_cos(a);
+                [(0.09 + 0.02 * s) * c, (0.09 + 0.02 * s) * s]
+            })
+            .collect();
+        PatternPrint {
+            name: "Trip Hammer Cam".into(),
+            kind: 1,
+            symmetry: 1,
+            pitch_radius: 0.126,
+            bore_radius: 0.045,
+            thickness: 0.06,
+            points,
+            at: DVec3::new(1.0, 2.0, 3.0),
+        }
+    }
+
+    #[test]
+    fn every_allowed_pattern_roundtrips_the_wire() {
+        // The cam preset carries 32 sector points; the spec bound is 512.
+        for n in [3usize, 32, 512] {
+            let print = print_with(n);
+            let back: PatternPrint =
+                from_bytes(&to_bytes(&print)).expect("the pattern reads back whole");
+            assert_eq!(back, print, "{n} points roundtrip");
+        }
+        let too_many = print_with(513);
+        assert!(
+            from_bytes::<PatternPrint>(&to_bytes(&too_many)).is_err(),
+            "513 points is past the spec bound and refused"
+        );
+    }
+}

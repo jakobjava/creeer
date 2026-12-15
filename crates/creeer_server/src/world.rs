@@ -52,8 +52,7 @@ pub struct ServerWorld {
     next_id: u32,
     /// Where avatars first appear: on land, on the ground.
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2: their players'
-    /// machines predict them in the same).
+    /// The planet's air and sea on its bodies (F6.6; characters too, G1.2).
     surroundings: Surroundings,
     /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -65,8 +64,7 @@ pub struct ServerWorld {
     /// The characters' legs' reactions on what they stand on, for this step alone
     /// (`creeer_sim::character::release`).
     reactions: Vec<character::Reaction>,
-    /// The players' characters as people (G1.2d), by their avatars, and the entities that
-    /// became something else since the sessions were last told (`people.rs`).
+    /// The players as people (G1.2d) and entities changed since told (`people.rs`).
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     /// Every entity's age (G1.3c, `ageing.rs`).
@@ -359,6 +357,8 @@ mod tools_items_tests4;
 mod transfer_tests;
 #[cfg(test)]
 mod transfer_tests2;
+#[cfg(test)]
+mod transfer_tests3;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;
