@@ -1679,3 +1679,121 @@ staged tests above — no rewrites. Single-solid paths are untouched
   creates the unpaired state. Recorded so GS-8's birth path keeps
   writing them together (or the registry gains a constructor that
   cannot split them).
+
+## Addendum: GS-8 the fall births a compound (2026-12-15; rows 4, 5, 14)
+
+Re-baselined at `9259818b` (GS-6 merged): W3-7 had already landed the
+sever-the-played-solid fall, the born compound with branch hulls, the one
+GS-5 handler, `Kind::Tree`'s deletion (proto 53) and `tree_parts()`
+returning `solids.stems` keys. Step 0 therefore inventoried what was
+*left* and GS-8 deletes/closes exactly that; the fall itself was not
+rewritten. Proven already-generic, untouched: `go_over`'s plane sever of
+the played solid (2 µm kerf laid as chips, notch faces shared —
+`a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt`, ledger
+1e-9), `body_for_compound` with ≤2 hulls per non-root piece (GS-6),
+`spawn::tree_parts`, wire replication as `Solid` compound pieces, and
+`building_parts::part_geometry`, whose refusal is already bond state
+(hinged or joined stem/branch solids are not yet members — a physical
+state, LAWS 7; no `crowned` check exists to re-point).
+
+### Step-0 inventory and disposition
+
+| Remnant | Users at `9259818b` | Disposition |
+|---|---|---|
+| `sim::trees::Part` + `kept()`/`off()`/`cut_order` | `felling::attach_branches` (birth, empty cut list), `trees_save::migrate_saved_parts` (load), client canopy draw (empty cut list), sim oracle test | Runtime users deleted (below). Save/load kept **migration-only**: a pre-v24 save's off-counts must be honoured at load or already-cut branches resurrect with duplicated mass (`a_migrated_part_keeps_only_its_still_kept_branches`). GS-11 deletes the record with its save bump. |
+| `part_mass` | migration centre only + sim oracle test | Migration-only, documented; no runtime caller. |
+| `felling.rs` reading `chop::OPENING` for sever incline, stump ramp, hinge stop | fall path | Deleted: incline and stop are measured from the cells (below). `OPENING` survives only in the analytic notch-volume oracle, the save-replay wedge (`spawn.rs`) and the standing cast — GS-9/GS-11 deletions, not this task's files. |
+| `contact_work.rs` "compound hook lands with GS-6" | comment only; GS-5's handler + GS-6's `commit_solid_compound` already serve born compounds | Comment reconciled; no pre-emption path exists to delete (`try_limb_or_buck_crowned` &c. already gone, verified by grep). |
+| `has_kept_branches` saw refusal (`solids.rs`, `mech_saw.rs`) | powered saw | **Left for GS-13** (owns `mech_saw*` this wave; brief: do not touch). Existing refusal tests (`mech_saw_tests2`, `mech_powered_tests`) keep pinning it; the GS-5 handler path on a crowned compound is proved by the hand-blow tests below. Flagged at the merge seam. |
+| `Trees.{parts,bucks,limbing}` server fields | — | Already gone (grep-clean); nothing to delete. |
+
+### What changed
+
+- **Birth by span enumeration.** `go_over` no longer constructs a `Part`:
+  it enumerates `Tree::branches_between(cut.z, height)` (new sim fn: every
+  branch of every node in the span, record order) and `attach_branches`
+  takes that explicit `(node, branch)` list. It decides nothing about
+  attachment — the `NodeBond`s it creates are the attachment, and a blow
+  severing one parts that piece through GS-6's commit. Load migration
+  passes `grown.kept(&part)` instead: the one justified migration-only
+  use of off-counts. `Part` is now documented migration-only in
+  `trees/felled.rs`; `part_mass` likewise (its test stays as the
+  migration-centre pin, plus a new assert that `branches_between` is the
+  unfiltered span).
+- **Sever incline from the cells.** `notch_opening_from_cells`
+  (`solids/hinge.rs`): area-weighted tilt of the played solid's cut-wood
+  faces on the fall side near the cut, doubled (a wedge groove's walls
+  meet at twice each wall normal's tilt from the stem axis). Measured on
+  a played spruce notch: walls at 22.6° from vertical, opening **0.781
+  rad** after the half notch and **0.788 rad** at the fall (after the
+  back cut) — against the old constant's 0.785. The sever plane, the
+  stump-ramp height and the hinge joint's angular stop all take the
+  measured angle; unmeasured (no wall faces in the cells) the stop is
+  unbounded and the hinge tears by fibre load pricing alone (already
+  in-tree, `hinge_strength`/`release_hinges`). A notch carved by a
+  different edge now closes at its own angle.
+- **Client draw.** `tree_canopy::branches` takes a span tuple
+  `(from, to, seed)` and enumerates `branches_between`; the notched
+  standing upper (`tree_draw`) passes its span directly. No client code
+  constructs or reads a `Part`. (Down crowns already draw as `Solid`
+  compound pieces with foliage seeds via `solid_view` — verified, no
+  change needed there; the canopy fn draws only the notched upper.)
+- **Save format unchanged, byte-compatible.** `SavedTrees.parts` was
+  already written empty (born solids in `SOLI` + bonds/pieces in `TREE`
+  carry the state); no `VERSION` bump (v36 on this base; GS-11 owns the
+  bump when it deletes the legacy fields). No protocol change.
+
+### Tests (assertions unchanged; staging re-staged per blow)
+
+- New `a_crowned_stem_lands_on_its_branches` (`trees_tests_g.rs`): after
+  rest, no vertex of stem or bonded branch pieces below ground −0.02 m
+  (measured worst +0.006 m), hinge released. Passes on the base too
+  (+0.005 m) — it pins row 14 closing, it does not claim new behaviour.
+- New `the_sever_incline_is_the_notch_opening_the_cells_carry`: opening
+  measured from a played notch in band (0.6..1.0) rad ≈ twice the groove
+  walls' tilt from first principles (edge half-angle), measured 0.781.
+- Existing, unchanged assertions: `a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt`
+  (shared sever vertices, ledger 1e-9), `a_blow_on_a_down_branch_cuts_the_branch_where_it_lands`
+  (stub keeps bond, whole-tree ledger 1e-9), `a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass`
+  (ledger constant 1e-9), `a_migrated_part_keeps_only_its_still_kept_branches`.
+  The branch-blow test's *staging* now re-stands per refused blow (the
+  plan's staging lesson; on GS-8's birth order its once-staging failed —
+  `160 blows did not part it` — while the base passed; assertions
+  untouched). The piece-by-piece test passes as staged.
+- Powered saw on a crowned stem: still refused by GS-13's
+  `has_kept_branches` guard (existing tests pin it); the GS-5 handler
+  half is proved above. Saw leg flagged for the GS-13 merge seam.
+
+### Before/after numbers (this machine, shared with sibling agents)
+
+| Measure | Before (`9259818b`) | After (GS-8) |
+|---|---|---|
+| Crown-rest bench (`crown_rest_measure`, ignored): bonds, asleep | 155/155, tick 649 | 155/155, tick 455 |
+| Crown-rest worst tick | 4.50 ms (p50 0.96) | 3.30 ms clean rerun (p50 0.92); first contended run 6.22 ms — recorded miss under contention, detect-bound as in GS-6, no assert weakened (measuring bench) |
+| Lumberjack scene test | ok, 4 down | ok, 4 down (identical counts) |
+| `--play-bench fell --seconds 6` | server p50 1.94 / worst 24.86 ms, trees down 0 in 6 s | see AGENT_REPORT (same 6 s params) |
+| Crown clearance after rest | +0.0053 m | +0.0064 m |
+
+### Measured and rejected
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Keep birth order thinnest-first (`cut_order`) in `branches_between` to preserve entity-id allocation | Birth order is presentation; bonds (sorted by ids at insert) are the truth. The one staging failure it caused is the documented moving-target staging fragility, fixed by re-staging | **Rejected** — record order; staging fixed |
+| Derive the opening from one face's normal tilt (not ×2) | A groove's closing angle is wall-to-wall; measured walls tilt 22.6° from vertical on both sides, closing 45.2° ≈ the notch geometry the sever ramp was built for | **Rejected** — doubled, area-weighted |
+| Fall back to the `OPENING` constant when no wall faces are found | Reintroduces the const read this task deletes; unmeasured means no angular stop exists in the cells, so load pricing alone decides | **Rejected** — unbounded stop fallback |
+| Delete `Part` from the save format now (bump VERSION) | `parts` is already written empty; deleting the field shifts every trailing `TREE` record and belongs with GS-11's migration bump (v36 taken; renumber at that seam) | **Deferred to GS-11** — migration-only until then |
+
+### Limits (GS-8)
+
+- **Opening measurement assumes wedge-groove walls** near the cut on the
+  fall side (faces containing the hinge direction, tilt ≥0.05 rad). A
+  notch carved chiefly by splits/peels (no clean walls) measures 0: the
+  sever is horizontal and the hinge has no angular stop, tearing by load
+  alone. Recorded in `docs/future-improvements.md`.
+- **Saw on a crowned compound still refused** by `has_kept_branches`
+  until GS-13 routes powered contacts to the pieces (merge seam above).
+- **`NodeBond` naming** (`stem`/`branch`/`foliage_kg`) unchanged — GS-8
+  did not rename GS-6's record; the duality stands as GS-6 recorded it.
+- **Stump-ramp flat-top**: the down stump's fixed collision still tops
+  out at the hinge line (`cut.z`), below the ramp's front rise, as
+  before (recorded limit in `felling.rs`).
