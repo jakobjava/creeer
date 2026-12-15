@@ -78,6 +78,9 @@ pub struct Crown {
     pub outline: Outline,
     /// Its widest radius (m) = `radius.0 + radius.1 · d` (d in m).
     pub radius: (f64, f64),
+    /// Drag coefficient (dimensionless) on the crown's still-air outline area: wind
+    /// force = ½·ρ_air·drag·outline_area·|wind|² (ADR 00XX; required, no default).
+    pub drag: f64,
 }
 
 /// How it branches.
@@ -234,6 +237,11 @@ pub fn load(data: &Data) -> Result<Vec<Species>, String> {
             .map(|g| rocks.rock(g).ok_or_else(|| bad(&format!("no ground {g}"))))
             .collect::<Result<Vec<_>, _>>()?;
         let b = &s.branches;
+        // Crown drag (dimensionless, on the still-air outline area): a crown that
+        // offsets no wind or more than a bluff plate is a typo, not a species.
+        if !(s.crown.drag > 0.0 && s.crown.drag <= 2.0) {
+            return Err(bad("crown drag out of its range (0.0, 2.0]"));
+        }
         let ok = positive(s.per_m2)
             && positive(s.dbh.0)
             && s.dbh.1 >= s.dbh.0

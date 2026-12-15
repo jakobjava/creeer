@@ -51,10 +51,6 @@ pub const TREES: &str = "flora/*.ron";
 pub const TREE_CELL: f64 = 8.0;
 /// Standard gravity (m/s²) for a tree's own weight.
 const G: f64 = 9.806_65;
-/// A crown's drag coefficient, on its outline's area: Sitka spruce's, streamlined (Mayhead;
-/// in-situ Norway spruce 0.59 at 30 m/s, broadleaves 0.15–0.22 at 20 m/s, Vollsinger et al.
-/// 2005).
-const CROWN_DRAG: f64 = 0.35;
 /// Air's density (kg/m³) for the wind on a crown.
 const AIR: f64 = 1.2;
 /// Heights a stem is checked at under its own weight (m apart).
@@ -148,7 +144,8 @@ impl Tree {
             species::Outline::Ellipsoid => std::f64::consts::FRAC_PI_2,
         };
         let flat = DVec3::new(wind.x, wind.y, 0.0);
-        let force = flat * (0.5 * AIR * CROWN_DRAG * outline * length * widest * flat.length());
+        let force =
+            flat * (0.5 * AIR * species.crown.drag * outline * length * widest * flat.length());
         (force, self.crown_base + 0.5 * length)
     }
 
