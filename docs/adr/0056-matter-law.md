@@ -1499,3 +1499,64 @@ the T1 long-burn test re-measure unchanged after B1/R8.
   composition-independent in v1; bloom birth as a solid (S4 bulk
   -> solid with its 0.30 porosity and slag share) is the live
   hook's, so no play scene hammers a drawn bloom yet.
+
+### Fix round 1 (2026-12-15, REVIEW.md 19:06 FIX FIRST)
+
+- **B1 (blocker) — chips booked at post-compaction density created
+  mass.** Both laying paths computed `removed_mass` and the chips'
+  composition AFTER `apply_contact_hot` had raised density and shed
+  slag: created mass = `removed_volume x (rho_post - rho_pre)`.
+  Server ledger test (hand `work_body` and Cam
+  `apply_cam_strikes` entries, red on `6566271c`): created
+  **+0.000391 kg** per 245 J blow on both entries (parent
+  18.141317 + shed 0.122576 + chips 0.036306 vs 18.299809 kg
+  before). Fix: capture density + composition + alloy BEFORE the
+  blow in both paths (the `unbuilding.rs` pattern) and lay from
+  those; the S7 compaction sentence above is corrected to state
+  the pre-blow capture. Green: created **+0.000000 kg**, chips
+  carry pre-blow shares (0.85/0.15) on both entries.
+- **B2 (blocker) — hot dent trapped behind grain/hardness gates.**
+  The hot branch sat inside the grainless block after the chip
+  hardness gate. It now dispatches on resolved HotWork + Blunt +
+  `is_hot` BEFORE the grain block (Auger-style); hardness when hot
+  is judged against flow stress (indentation ~3x flow, Tabor) with
+  the same chip ratio. Red first: grained hot bloom refused with
+  the wedge-gate message, soft-headed (35 MPa mallet) hot blow
+  refused "too soft to chip this stone". Below the knee the
+  grainless chip gate is bit-identical (cold soft-head refusal
+  pinned in the same test).
+- **Minor 3 — invented shed fallback.** `lay_shed_droplets` fell
+  back to (3600 kg/m^3, 900 J/kgK, solid) for a rowless shed phase.
+  It now refuses loudly (panic naming the row), the resolver
+  requires an engineering row for a shed phase, and a
+  `should_panic` test pins the refusal (red first: no panic).
+- **Minor 4 — one sliver cell stalled all compaction.** A cell the
+  shrink took under `MIN_CELL_VOL` aborted the whole compaction
+  forever. Generic fix: rejected cells leave as removed matter —
+  their scaled mass returns as a removed-volume equivalent at the
+  pre-compaction density (`WorkOutcome.removed_m3`), kept density
+  re-derives from kept mass/volume, marks prune. Red first: an
+  85%-porous two-cell bloom under one 200 kJ blow aborted
+  (reshaped=false); green: density 1000 -> 7221 kg/m^3, ledger
+  closes <= 1e-9 kg.
+- **Minor 5 — standing path.** Judged unreachable-by-construction
+  and pinned rather than completed: a standing stem persists as a
+  Cut summary (notch depths) which cannot carry compaction
+  density/alloy, so hot-working it would shed in-session and
+  recreate mass on reload. The standing path now passes no hot
+  data explicitly (comment + ADR + future-improvements row);
+  a standing-strike test pins species density/no alloy/no shed.
+- **Minor 6 — one-path test strengthened.** The sim test only
+  proved impulse-independence (renamed honestly
+  `equal_blunt_contacts_ignore_the_carried_impulse`). A server
+  test now drives the actual hand and Cam entries at equal
+  delivered energy (245.25 J): density/mass/shed/chips identical
+  within 1e-9 kg (density 4719.1292522 both entries).
+- **Minor 7 — perf evidence.** New estimator over the FULL server
+  hand path on a 32-cell porous bloom (resolution + raycast +
+  sizing + compaction rebuild + commit + laying), clean-window
+  (16 batches x 25 blows): clean-window worst **0.57-0.70 ms**,
+  first-batch worst 1.03-1.43 ms, density 4668 -> 5333 kg/m^3
+  (compaction really ran), against the unchanged 5 ms budget.
+  The sim 1-cell estimator (0.0207 ms) stands as the per-blow
+  sizing/compaction floor.
