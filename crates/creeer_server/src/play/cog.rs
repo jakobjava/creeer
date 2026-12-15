@@ -392,8 +392,7 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         false,
     );
     // Settled: the jam's bite taken under the load, everything rests.
-    // (Merge seam: this fixed-point staging kept over the fasteners
-    // branch's derived-stub drops — measured worse on merged packs.)
+    // (Merge seam: fixed-point staging kept — derived drops measured worse.)
     for _ in 0..30 {
         w.step();
     }
