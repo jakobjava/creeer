@@ -254,6 +254,10 @@ mod tests {
             );
             assert_eq!(densities.across(id), Some(law.f_c_perp), "{id}");
         }
+        // Round 1: woods-only — rocks and non-woods keep no wedged split hold.
+        assert_eq!(densities.across("basalt"), None);
+        assert_eq!(densities.across("steel_s235"), None);
+        assert_eq!(densities.across("granite"), None);
         let species = crate::trees::species::load(&Data::base()).unwrap();
         for s in &species {
             assert_eq!(
