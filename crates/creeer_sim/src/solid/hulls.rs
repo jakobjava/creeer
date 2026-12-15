@@ -8,14 +8,14 @@ use creeer_physics::world::hull::Hull;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-/// Memoized hull builds (ADR-00XX round 1, item 2): a commit rebuilds
-/// merged-group hulls from their vertices every tick, but a drag
-/// changes a handful of cells — the unchanged groups' hulls are
-/// identical, so they are reused. Pure memoization of a deterministic
-/// function: hits return the identical hull, misses compute it.
+// Memoized hull builds (ADR-00XX round 1, item 2): unchanged groups'
+// hulls are identical across commits, so they are reused. Pure
+// memoization of a deterministic function: hits are identical.
+type HullKey = (u64, u64, usize);
+type HullCache = HashMap<HullKey, (Hull, DVec3)>;
+
 thread_local! {
-    static HULL_CACHE: RefCell<HashMap<(u64, u64, usize), (Hull, DVec3)>> =
-        RefCell::new(HashMap::new());
+    static HULL_CACHE: RefCell<HullCache> = RefCell::new(HashMap::new());
 }
 
 /// Two independent FNV-1a signatures of a vertex list (order-sensitive).
