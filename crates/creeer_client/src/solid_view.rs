@@ -348,11 +348,32 @@ fn species_for_material(material: &str) -> Option<&'static Species> {
 }
 
 pub(crate) fn fnv64(bytes: &[u8]) -> u64 {
+    #[cfg(test)]
+    FNV64_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
+/// Spec hashes taken (tests and benches): lets a frame's hash count be
+/// asserted (audit-client m14(c): an unchanged spec hashes never).
+#[cfg(test)]
+static FNV64_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(test)]
+pub(crate) fn fnv64_calls() -> u64 {
+    FNV64_CALLS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_fnv64_calls() {
+    FNV64_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[cfg(test)]
 #[path = "solid_view_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "solid_view_hash_tests.rs"]
+mod hash_tests;
