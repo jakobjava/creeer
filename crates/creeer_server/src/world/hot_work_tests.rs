@@ -138,6 +138,15 @@ fn steel_head(w: &ServerWorld) -> super::locked_head::LockedHead {
 }
 
 #[test]
+#[should_panic(expected = "no material row")]
+fn laying_a_shed_phase_with_no_row_refuses_loudly() {
+    // Law 2: a missing property is a gap in the data, never an invented
+    // constant — the lay path must refuse, not fall back to 3600/900/1.0.
+    let mut w = super::tests::world();
+    w.lay_shed_droplets(&[("no_such_slag".to_owned(), 0.1)], DVec3::ZERO, 1423.15);
+}
+
+#[test]
 fn a_hand_blow_on_a_hot_bloom_conserves_mass_server_side() {
     let mut w = super::tests::world();
     let ada = w.avatar_of("ada");
