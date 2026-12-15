@@ -16,23 +16,21 @@ use std::ffi::c_void;
 const DEPTH: usize = 32;
 
 /// `memory` as bytes, or why it cannot be kept: the error names the refused feature.
-/// `lua` is for Lua's own `getmetatable` (mlua has no table-metatable getter): a table
-/// with a metatable answers non-nil there, a plain table nil.
-pub(crate) fn write(lua: &Lua, memory: &Value) -> Result<Vec<u8>, String> {
+/// `getmetatable` is Lua's builtin, captured by the caller before any script code ran
+/// (round 1: never re-resolved from the script-visible global, which a script could
+/// replace with a function returning nil): a table with a metatable answers non-nil
+/// there, a plain table nil.
+pub(crate) fn write(getmetatable: &Function, memory: &Value) -> Result<Vec<u8>, String> {
     let Value::Table(t) = memory else {
         return Err(format!(
             "memory: memory is a {}, not a table; only a table can be kept in a save",
             type_name(memory)
         ));
     };
-    let getmetatable: Function = lua
-        .globals()
-        .get("getmetatable")
-        .map_err(|e| format!("memory: cannot look up getmetatable ({e})"))?;
     let mut w = Writer::new();
     let mut seen = vec![t.to_pointer()];
     let mut ancestors = vec![t.to_pointer()];
-    table(&getmetatable, t, &mut w, 0, &mut seen, &mut ancestors)?;
+    table(getmetatable, t, &mut w, 0, &mut seen, &mut ancestors)?;
     Ok(w.finish())
 }
 

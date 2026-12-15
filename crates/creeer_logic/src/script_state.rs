@@ -4,10 +4,38 @@
 
 use crate::persist;
 use crate::script::Script;
+use crate::signal::Signal;
 use mlua::Value;
 use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
 
 impl Script {
+    /// The first of the game's globals the script replaced with its own table, if any, as
+    /// seen at a tick boundary (m6b; the hook check catches replacements mid-tick too).
+    pub(crate) fn reassigned_global(&self) -> Option<&'static str> {
+        let globals = self.lua.globals();
+        for (name, held) in [
+            ("input", &self.input),
+            ("output", &self.output),
+            ("memory", &self.memory),
+        ] {
+            match globals.get::<Value>(name) {
+                Ok(Value::Table(t)) if t.to_pointer() == held.to_pointer() => {}
+                _ => return Some(name),
+            }
+        }
+        None
+    }
+
+    /// The first global the instruction hook caught replaced mid-run (m6b round 1), if any.
+    pub(crate) fn detached_global(&self) -> Option<&'static str> {
+        match self.detached.load(Ordering::Relaxed) {
+            1 => Some("input"),
+            2 => Some("output"),
+            3 => Some("memory"),
+            _ => None,
+        }
+    }
     /// Whether the network's tick instruction ceiling skipped this script last tick (m7):
     /// it did not run, kept its previous outputs, and is not halted for that alone.
     pub fn skipped_last_tick(&self) -> bool {
@@ -29,7 +57,7 @@ impl Script {
             .lua
             .globals()
             .get::<Value>("memory")
-            .map(|m| persist::write(&self.lua, &m))
+            .map(|m| persist::write(&self.getmetatable, &m))
             .unwrap_or_else(|e| Err(format!("memory: cannot read the script's memory ({e})")));
         let rng = *self.rng.lock().unwrap_or_else(PoisonError::into_inner);
         (memory, rng)
@@ -63,4 +91,22 @@ impl Script {
             }
         }
     }
+
+    /// Writes this tick's inputs into the game's `input` table.
+    pub(crate) fn pass_inputs(&self, inputs: &[Signal]) -> mlua::Result<()> {
+        for k in 0..self.inputs {
+            let value = match inputs.get(k).copied().unwrap_or_default() {
+                Signal::Bool(b) => Value::Boolean(b),
+                Signal::Number(x) => Value::Number(x),
+            };
+            self.input.raw_set(k + 1, value)?;
+        }
+        Ok(())
+    }
+}
+
+/// A stop's reason: Lua's message, without the traceback.
+pub(crate) fn stop_reason(e: &mlua::Error) -> String {
+    let text = e.to_string();
+    text.lines().next().unwrap_or("stopped").to_owned()
 }

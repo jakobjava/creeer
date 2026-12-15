@@ -67,6 +67,12 @@ pub struct Script {
     pub(crate) output: Table,
     /// The `memory` table handed to the script (its identity is checked, m6b).
     pub(crate) memory: Table,
+    /// Lua's builtin `getmetatable`, captured before any script code runs (round 1): the
+    /// metatable test in `persist.rs` uses this handle, never the script-visible global.
+    pub(crate) getmetatable: Function,
+    /// Code of the first game global a hook check caught replaced mid-run (m6b round 1):
+    /// 0 none, 1 input, 2 output, 3 memory.
+    pub(crate) detached: Arc<AtomicU64>,
     /// Whether the network's tick ceiling skipped this script last tick (m7).
     pub(crate) skipped: bool,
     /// Why it stopped, if it did.
@@ -124,6 +130,12 @@ impl Script {
     ) -> Self {
         let libs = StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
         let lua = Lua::new_with(libs, LuaOptions::default()).expect("Lua starts");
+        // Captured before the sandbox or any script code runs: a script replacing the
+        // `getmetatable` global cannot reach this handle (round 1, as the prelude does).
+        let getmetatable: Function = lua
+            .globals()
+            .get("getmetatable")
+            .expect("the builtin getmetatable");
         let (used, budget) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
         let stopped = Arc::new(AtomicBool::new(false));
         let (rng, log) = (Arc::new(Mutex::new(rng)), Arc::new(Mutex::new(Vec::new())));
@@ -133,6 +145,8 @@ impl Script {
             output: table(&lua),
             memory: table(&lua),
             lua,
+            getmetatable,
+            detached: Arc::new(AtomicU64::new(0)),
             source: source.to_owned(),
             inputs,
             outputs,
@@ -199,22 +213,6 @@ impl Script {
         Ok(())
     }
 
-    /// The first of the game's globals the script replaced with its own table, if any (m6b).
-    fn reassigned_global(&self) -> Option<&'static str> {
-        let globals = self.lua.globals();
-        for (name, held) in [
-            ("input", &self.input),
-            ("output", &self.output),
-            ("memory", &self.memory),
-        ] {
-            match globals.get::<Value>(name) {
-                Ok(Value::Table(t)) if t.to_pointer() == held.to_pointer() => {}
-                _ => return Some(name),
-            }
-        }
-        None
-    }
-
     fn start(&mut self, memory: &[u8]) -> mlua::Result<()> {
         self.prepare(memory)?;
         let globals = self.lua.globals();
@@ -223,9 +221,39 @@ impl Script {
             Arc::clone(&self.budget),
             Arc::clone(&self.stopped),
         );
+        // The hook piggyback (m6b round 1): at the budget stride's cadence — every STRIDE
+        // instructions, no extra walk — it also checks the three game globals still refer
+        // to the captured tables, faulting the run mid-tick if one was replaced (even if
+        // the script restores it before returning, and even if pcall catches the error:
+        // the detached code survives the catch and `run` faults on it).
+        let held = [
+            ("input", self.input.to_pointer() as usize),
+            ("output", self.output.to_pointer() as usize),
+            ("memory", self.memory.to_pointer() as usize),
+        ];
+        let detached = Arc::clone(&self.detached);
         self.lua.set_global_hook(
             HookTriggers::new().every_nth_instruction(STRIDE),
-            move |_, _| {
+            move |lua, _| {
+                for (i, (name, ptr)) in held.iter().enumerate() {
+                    let same = matches!(
+                        lua.globals().get::<Value>(*name),
+                        Ok(Value::Table(t)) if t.to_pointer() as usize == *ptr
+                    );
+                    if !same {
+                        let code = u64::try_from(i + 1).unwrap_or(u64::MAX);
+                        let _ = detached.compare_exchange(
+                            0,
+                            code,
+                            Ordering::Relaxed,
+                            Ordering::Relaxed,
+                        );
+                        return Err(mlua::Error::runtime(format!(
+                            "script reassigned global `{name}`; input, output and memory \
+                             are the game's tables"
+                        )));
+                    }
+                }
                 let now = used.fetch_add(u64::from(STRIDE), Ordering::Relaxed) + u64::from(STRIDE);
                 if now > budget.load(Ordering::Relaxed) {
                     stopped.store(true, Ordering::Relaxed);
@@ -260,7 +288,7 @@ impl Script {
                 ));
             }
         }
-        if let Some(name) = self.reassigned_global() {
+        if let Some(name) = self.detached_global().or_else(|| self.reassigned_global()) {
             return Err(mlua::Error::runtime(format!(
                 "script reassigned global `{name}`; input, output and memory are the game's tables"
             )));
@@ -274,6 +302,7 @@ impl Script {
         self.used.store(0, Ordering::Relaxed);
         self.budget.store(instructions, Ordering::Relaxed);
         self.stopped.store(false, Ordering::Relaxed);
+        self.detached.store(0, Ordering::Relaxed);
     }
 
     /// Runs one tick of `dt` seconds on `inputs`: each output as the script left it (`None`
@@ -290,8 +319,16 @@ impl Script {
         self.skipped = false;
         self.charge(self.limits.instructions);
         let result = self.pass_inputs(inputs).and_then(|()| tick.call::<()>(dt));
+        // A hook-caught replacement (round 1) faults the tick even if pcall caught the
+        // hook's error and the script restored the global before returning.
+        if let Some(name) = self.detached_global() {
+            self.halted = Some(format!(
+                "script reassigned global `{name}`; input, output and memory are the game's tables"
+            ));
+            return none;
+        }
         if let Err(e) = result {
-            self.halted = Some(stop_reason(&e));
+            self.halted = Some(crate::script_state::stop_reason(&e));
             return none;
         }
         if let Some(name) = self.reassigned_global() {
@@ -321,17 +358,6 @@ impl Script {
             }
         }
         set
-    }
-
-    fn pass_inputs(&self, inputs: &[Signal]) -> mlua::Result<()> {
-        for k in 0..self.inputs {
-            let value = match inputs.get(k).copied().unwrap_or_default() {
-                Signal::Bool(b) => Value::Boolean(b),
-                Signal::Number(x) => Value::Number(x),
-            };
-            self.input.raw_set(k + 1, value)?;
-        }
-        Ok(())
     }
 
     /// Why it stopped, if it did.
@@ -366,10 +392,4 @@ impl Script {
     pub fn memory_used(&self) -> usize {
         self.lua.used_memory()
     }
-}
-
-/// A stop's reason: Lua's message, without the traceback.
-fn stop_reason(e: &mlua::Error) -> String {
-    let text = e.to_string();
-    text.lines().next().unwrap_or("stopped").to_owned()
 }
