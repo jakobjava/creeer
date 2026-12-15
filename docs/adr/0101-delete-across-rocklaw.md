@@ -1,4 +1,4 @@
-# ADR-00XX: Delete the duplicated `across` field; rock-law equalities move to the pack (T06)
+# ADR-0101: Delete the duplicated `across` field; rock-law equalities move to the pack (T06)
 
 - **Status:** Proposed (branch `agent/mat-delete-across`; lead assigns the number
   at merge). Implements Row 37 of `docs/plans/material-data-tasks.md` (audit
