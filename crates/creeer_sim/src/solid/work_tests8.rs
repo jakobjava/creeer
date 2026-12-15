@@ -1,12 +1,10 @@
-//! Hot working (G3.2 S7, research section 1.4.4/section 4 S7): a porous
-//! bloom hammered above its flow-stress knee consolidates blow by blow —
-//! pores close, slag squeezes out, strength rises into the wrought band —
-//! while the same blows cold only chip. Hand and Cam emit the same blunt
-//! contact, so both take the one path. Rig (stated): a box bloom
-//! 0.20 x 0.14 x 0.14 m, mass shares iron 0.85 / slag 0.15 (S4's bloom bulk
-//! shape), porosity 0.30 (the S4 pack value, `data/shaft.ron`), struck at
-//! 1150 C by a 50 kg hammer dropping 0.5 m (245 J, the Cam rig of
-//! `mech_saw::apply_cam_strikes`).
+//! Hot working (G3.2 S7, research 1.4.4/4 S7): a porous bloom hammered
+//! above its flow-stress knee consolidates blow by blow — pores close,
+//! slag squeezes out, strength rises into the wrought band — while the
+//! same blows cold only chip. Hand and Cam emit the same blunt contact,
+//! so both take the one path. Rig (stated): box bloom 0.20 x 0.14 x 0.14 m,
+//! iron/slag 0.85/0.15 by mass (S4's bloom shape), porosity 0.30 (S4 pack
+//! value), 1150 C, 50 kg hammer dropping 0.5 m (245 J, the Cam rig).
 
 use super::*;
 use crate::items::ContactProfile;
@@ -20,8 +18,7 @@ fn base() -> &'static Densities {
     BASE.get_or_init(|| Densities::from_data(&creeer_data::Data::base()).expect("base pack"))
 }
 
-/// Sound (zero-porosity) density of a composition: the family's curve where
-/// a family matches, else volume-additive mixing of constituent densities.
+/// Sound density of a composition: family curve, else volume-additive mix.
 fn sound_of(d: &Densities, shares: &[(String, f64)]) -> f64 {
     if let Some(s) = d.alloys().sound_density(shares) {
         return s;
@@ -71,8 +68,7 @@ fn bloom(d: &Densities, temp_k: f64) -> SolidBody {
     s
 }
 
-/// The Cam trip hammer as a contact (the `mech_saw` numbers): a 50 kg steel
-/// sphere dropping 0.5 m — energy m g h, radius from the sphere's mass.
+/// The Cam trip hammer as a contact: 50 kg steel sphere, 0.5 m drop.
 fn cam_contact(d: &Densities, solid: &SolidBody) -> Contact {
     let head = d.law("steel_hardened").expect("head steel row");
     let tip_radius =
@@ -88,9 +84,7 @@ fn cam_contact(d: &Densities, solid: &SolidBody) -> Contact {
     }
 }
 
-/// One blow at top-face offset `(x, y)` (the smith turning the bloom: the
-/// rig cycles a 3 x 3 grid over the top face): fresh law + hot resolution,
-/// fresh raycast, the one contact path.
+/// One blow at top-face offset `(x, y)`: fresh law + hot data, fresh raycast.
 fn strike(d: &Densities, solid: &mut SolidBody, c: &Contact, x: f64, y: f64) -> WorkOutcome {
     let law = d.law_for_solid(solid).expect("law resolves");
     let hot = d.hot_for_solid(solid);
@@ -143,12 +137,10 @@ fn hot_blows_consolidate_a_porous_bloom_and_the_slag_books_close() {
         let shed: f64 = out.shed.iter().map(|(_, k)| *k).sum();
         dent_kg += dent;
         shed_kg += shed;
-        // The dent slab carries its slag share away in the chips: that
-        // slag left too, booked here so the slag ledger closes whole.
+        // Dent chips carry their slag share out too (ledger below).
         dent_slag_kg += dent * (slagb / mb);
-        // Per-blow books, from the states alone: mass closes, and the slag
-        // shed equals the pore volume the compaction closed (after the
-        // dent) converted at the slag density, capped by the slag there.
+        // Per-blow books from the states: mass closes; shed = pore volume
+        // the compaction closed (after the dent) x slag density, capped.
         assert!(
             (mb - dent - shed - solid.mass()).abs() <= 1e-9,
             "blow {blows}: mass {mb} - dent {dent} - shed {shed} != {}",
@@ -190,12 +182,10 @@ fn hot_blows_consolidate_a_porous_bloom_and_the_slag_books_close() {
         (m0 - dent_kg - shed_kg - solid.mass()).abs() <= 1e-9,
         "total mass ledger"
     );
-    // Strength follows consolidation through the S6 law (porosity < 3 %):
-    // the wrought band of research 1.4.4, not the row literal.
+    // Wrought band (research 1.4.4) via the S6 law, not the row literal.
     assert!((180.0..=250.0).contains(&y1), "yield {y1} MPa");
     assert!((270.0..=350.0).contains(&u1), "UTS {u1} MPa");
     assert!(y1 > 1.5 * y0, "yield rose {y0} -> {y1}");
-    // The consolidated state rides the existing spec (no new save section).
     let back = SolidBody::from_spec(solid.spec());
     assert_eq!(back.density, solid.density);
     assert_eq!(back.alloy, solid.alloy);
@@ -235,9 +225,7 @@ fn a_cold_bloom_only_chips_under_the_same_blows() {
 #[test]
 fn hand_and_cam_blows_take_the_one_path() {
     let d = base();
-    // Arm A: the Cam contact above. Arm B: a hand swing built independently
-    // (a held hammer's locked head) at the same delivered energy, profile
-    // and hardness — the same Contact, so the same numbers must come out.
+    // Arm B: a hand swing at the same delivered energy — same Contact.
     let run = |hand: bool| {
         let mut solid = bloom(d, 1150.0 + 273.15);
         let mut c = cam_contact(d, &solid);
@@ -285,8 +273,7 @@ fn cooling_through_the_knee_flips_consolidation_to_chipping() {
         !out.shed.is_empty() || probe.density > db
     };
     assert!(consolidates(&solid), "hot bloom consolidates");
-    // Idle cooling on the ordinary thermal lump (S2 node), blow probes as
-    // it cools: the flip must land at the curve's knee.
+    // Idle cooling on the S2 lump; the flip must land at the knee.
     let (mut flip_k, mut was) = (None, true);
     for _ in 0..4000 {
         let mut lump = crate::heat_state::Lump::from_solid(
@@ -323,9 +310,7 @@ fn cooling_through_the_knee_flips_consolidation_to_chipping() {
 
 #[test]
 fn an_invented_alloy_consolidates_and_a_curveless_metal_never_does() {
-    // The alloytest pack's invented Cu-Zn family carries its own hot-flow
-    // entry (test-pack data): a porous invented-brass solid consolidates
-    // with no code change (LAWS 2 genericity).
+    // Invented Cu-Zn with its own hot-flow entry (LAWS 2 genericity).
     let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let data = creeer_data::Data::open(&repo.join("data"), &[repo.join("tests/packs/alloytest")])
         .expect("invented pack loads");
@@ -352,19 +337,17 @@ fn an_invented_alloy_consolidates_and_a_curveless_metal_never_does() {
     );
     let p_before = porosity_of(&d, &brass);
     let c = cam_contact(&d, &brass);
-    for k in 0..60 {
+    for _ in 0..60 {
         let out = strike(&d, &mut brass, &c, 0.0, 0.0);
         assert!(
             out.shed.is_empty(),
             "invented brass sheds nothing (shed: None)"
         );
-        let _ = k;
     }
     let p_after = porosity_of(&d, &brass);
     println!("invented Cu-Zn: porosity {p_before:.3} -> {p_after:.3}");
     assert!(p_after < 0.7 * p_before, "invented alloy consolidated");
-    // No hot-flow entry: steel never consolidates, however hot — the
-    // documented refusal (no silent default knee).
+    // No entry: steel never consolidates (no silent default knee).
     let d0 = base();
     let mut steel = SolidBody::from_base(
         SolidBase::Box {
@@ -386,15 +369,14 @@ fn an_invented_alloy_consolidates_and_a_curveless_metal_never_does() {
 
 #[test]
 fn the_hot_blow_stays_inside_the_tick_budget() {
-    // Clean-window estimator (casting precedent): batches of blows, the
-    // minimum batch-worst is the robust per-blow worst case.
+    // Clean-window estimator (casting precedent): min batch-worst.
     let d = base();
     let c = cam_contact(d, &bloom(d, 1423.15));
     let mut best = f64::INFINITY;
     for _ in 0..24 {
         let mut solid = bloom(d, 1423.15);
         let mut worst = 0.0f64;
-        for k in 0..40 {
+        for _blow in 0..40 {
             let law = d.law_for_solid(&solid).unwrap();
             let hot = d.hot_for_solid(&solid);
             let hit = solid
@@ -403,7 +385,6 @@ fn the_hot_blow_stays_inside_the_tick_budget() {
             let t = Instant::now();
             let _ = apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &c).expect("blow");
             worst = worst.max(t.elapsed().as_secs_f64());
-            let _ = k;
         }
         best = best.min(worst);
     }
