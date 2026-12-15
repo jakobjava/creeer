@@ -121,6 +121,7 @@ fn an_auger_stream_engages_nothing_but_its_strikes_still_bore() {
 }
 
 #[test]
+#[allow(clippy::cast_possible_truncation)] // station distances ×1000 fit i64
 fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
     // Review item 6: dragging from a branch piece's side face onto the
     // root stem's upper face must judge the new piece in its own frame
