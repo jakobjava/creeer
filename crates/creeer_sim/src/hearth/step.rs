@@ -225,8 +225,7 @@ impl Hearth {
         let mut fronts: Vec<Front> = Vec::with_capacity(n_layers);
         let mut exh = vec![0.0; n_sp];
         let mut exh_h = 0.0;
-        for i in 0..n_layers {
-            let layer = &self.layers[i];
+        for (i, (layer, dead)) in self.layers.iter().zip(dead_h.iter()).enumerate() {
             let tg0 = layer.temperature_k;
             let h0 = sys.enthalpy(&layer.moles, tg0);
             let n_tot = layer.gas_moles(sys);
@@ -247,7 +246,7 @@ impl Hearth {
             for (m, a) in moles.iter_mut().zip(&in_moles) {
                 *m += *a;
             }
-            let h_feed = h0 - h_out + in_h + dead_h[i];
+            let h_feed = h0 - h_out + in_h + dead;
             let tg_mix = temp_from_enthalpy(sys, &moles, h_feed, tg0);
             fronts.push(Front {
                 moles,

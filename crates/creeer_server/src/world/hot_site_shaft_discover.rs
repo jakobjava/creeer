@@ -287,9 +287,7 @@ pub(super) fn build_shaft_site(
     let reduction = reduction?;
     let bed_row = densities.material(&d.bed_row)?;
     let reaction = bed_row.reaction.clone()?;
-    if densities.material(&params.slag_row).is_none() {
-        return None;
-    }
+    densities.material(&params.slag_row)?;
     let Form::Block { size } = d.piece.form else {
         return None;
     };

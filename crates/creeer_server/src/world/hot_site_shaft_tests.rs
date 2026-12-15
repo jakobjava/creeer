@@ -228,6 +228,7 @@ pub(super) struct ShaftRun {
     pub(super) formed_mol: f64,
 }
 
+#[allow(clippy::cast_possible_truncation)] // exact rig multiples
 pub(super) fn run_shaft(airflow_l_min: f64, seconds: f64) -> ShaftRun {
     let (mut site, d) = shaft_rig(airflow_l_min, 80, 950.0, standard_nodes());
     let table = d.materials().clone();

@@ -62,8 +62,8 @@ impl ShaftSite {
             1.0
         };
         let mut total = 0.0f64;
-        for i in 0..n {
-            let qi = if q[i] > 0.0 { q[i] * scale } else { q[i] };
+        for (i, &q_raw) in q.iter().enumerate() {
+            let qi = if q_raw > 0.0 { q_raw * scale } else { q_raw };
             total += qi;
             if qi < 0.0 && self.nodes[i].mass * self.nodes[i].specific_heat >= 1.0 {
                 self.refund_layer(self.layer_of_node(i), -qi);
@@ -192,9 +192,9 @@ impl ShaftSite {
         let before = self.nodes.clone();
         let mut remaining: Vec<Bulk> = Vec::with_capacity(n);
         let mut moves: Vec<Bulk> = Vec::with_capacity(n);
-        for i in 0..n {
-            let mut b = before[i].clone();
-            let take = dm.min(before[i].mass).max(0.0);
+        for before_i in &before {
+            let mut b = before_i.clone();
+            let take = dm.min(before_i.mass).max(0.0);
             moves.push(b.split(take));
             remaining.push(b);
         }
