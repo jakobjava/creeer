@@ -374,11 +374,8 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         east,
         north,
     };
-    // Sustained load through the final settle (round-2 bounded attempt,
-    // ANSWERS 11:38(a)): one hammerstone lump dropped a hand's breadth
-    // onto the stub's top end and left resting there, so the wedge takes
-    // its bite under a sustained contact load — the order a player's
-    // hold-and-tap works in, contact-driven only.
+    // Sustained load through the final settle (round-2 bounded attempt):
+    // a lump on the stub resting there, contact-driven only.
     let basalt = creeer_sim::items::kit::Densities::from_data(&w.data)
         .expect("densities")
         .of("basalt")
