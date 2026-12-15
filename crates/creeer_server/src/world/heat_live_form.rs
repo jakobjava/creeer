@@ -29,6 +29,7 @@ struct Candidate {
     free: EntityId,
     fixed: EntityId,
     nozzle: EntityId,
+    bag: EntityId,
     geom: ChamberGeom,
     hinge: DVec3,
     along: DVec3,
@@ -63,6 +64,19 @@ impl ServerWorld {
                 .iter()
                 .map(|(_, s)| s.bounding_radius())
                 .fold(0.1, f64::max),
+        )
+    }
+
+    /// Exact bounding radius (no 0.1 m floor): the mouth rule reads
+    /// a piece's own size, where the probe floor would blur it.
+    fn body_radius_exact(&self, entity: EntityId) -> Option<f64> {
+        let i = self.index(entity)?;
+        Some(
+            self.world.bodies[i]
+                .shapes
+                .iter()
+                .map(|(_, s)| s.bounding_radius())
+                .fold(0.0, f64::max),
         )
     }
 
@@ -164,7 +178,7 @@ impl ServerWorld {
             let hinge_axis = along.cross(normal);
             let face_offset_m = 0.5 * (fm.thickness_m + xm.thickness_m);
             // Bag: first membrane hollow piece touching both boards.
-            let mut bag: Option<BagMeasure> = None;
+            let mut bag: Option<(EntityId, BagMeasure)> = None;
             let mut seam_per_m = 0.0f64;
             for (iid, item) in &self.items.bodies {
                 let Item::Piece(p, _) = item else { continue };
@@ -172,23 +186,38 @@ impl ServerWorld {
                 let Some(mem) = &row.membrane else { continue };
                 let Some(bm) = measure_bag(&p.form, p.wall) else { continue };
                 if self.bodies_touch(*iid, ea) && self.bodies_touch(*iid, eb) {
-                    bag = Some(bm);
+                    bag = Some((*iid, bm));
                     seam_per_m = mem.seam_conductance_per_m;
                     break;
                 }
             }
-            let Some(bag) = bag else { continue };
-            // Nozzle: first hollow piece touching the fixed board at
-            // the hinge end (within 35% of the span of the hinge).
+            let Some((bag_id, bag)) = bag else { continue };
+            // Nozzle: first hollow piece at the bag mouth — touching
+            // the fixed board and the bag, its centre at the hinge
+            // end of the fixed board (along-board position from the
+            // hinge toward the tip at most its radius + band inside
+            // the span; a piece under the span is not at the mouth,
+            // however its bounding sphere reaches).
+            let x_sign = Self::tip_sign(xturn, xpos, hinge, xcent, xm.along_axis);
+            let hinge_local = axis_coord(xturn.conjugate() * (hinge - xpos), xm.along_axis);
             let mut nozzle: Option<(EntityId, f64)> = None;
             for (iid, item) in &self.items.bodies {
+                if *iid == bag_id {
+                    continue; // the bag is not its own nozzle
+                }
                 let Item::Piece(p, _) = item else { continue };
                 let Some(area) = measure_bore_area_m2(&p.form, p.wall) else { continue };
                 let Some((npos, _)) = self.pose(*iid) else { continue };
-                let Some(rn) = self.body_radius(*iid) else { continue };
+                let Some(rn) = self.body_radius_exact(*iid) else { continue };
                 let near_hinge =
                     (npos - hinge).length() <= 0.35 * fm.board_length_m + rn + CONTACT_BAND_M;
-                if near_hinge && self.bodies_touch(*iid, fixed_id) {
+                let n_local = axis_coord(xturn.conjugate() * (npos - xpos), xm.along_axis);
+                let at_mouth = (n_local - hinge_local) * x_sign <= rn + CONTACT_BAND_M;
+                if near_hinge
+                    && at_mouth
+                    && self.bodies_touch(*iid, fixed_id)
+                    && self.bodies_touch(*iid, bag_id)
+                {
                     nozzle = Some((*iid, area));
                     break;
                 }
@@ -212,6 +241,7 @@ impl ServerWorld {
                 free: free_id,
                 fixed: fixed_id,
                 nozzle: nozzle_id,
+                bag: bag_id,
                 geom,
                 hinge,
                 along,
@@ -269,6 +299,7 @@ impl ServerWorld {
                     a.normal = scan.normal;
                     a.hinge_axis = scan.hinge_axis;
                     a.face_offset_m = scan.face_offset_m;
+                    a.bag = Some(scan.bag);
                     a.hinge_in_fixed = fturn.conjugate() * (scan.hinge - fpos);
                     if free_pos != DVec3::ZERO {
                         a.prev_centre = free_pos;
@@ -303,6 +334,7 @@ impl ServerWorld {
         );
         if let Some(a) = self.chambers.last_mut() {
             a.nozzle = Some(scan.nozzle);
+            a.bag = Some(scan.bag);
             a.formed = true;
         }
     }

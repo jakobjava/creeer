@@ -22,7 +22,6 @@ use super::*;
 use creeer_math::glam::DQuat;
 use creeer_physics::world::joint::Drive;
 use creeer_sim::chamber::{Chamber, ChamberGeom, MeasuredDrive};
-
 #[path = "chamber/drive.rs"]
 mod drive;
 /// One chamber assembly: a free (gripped) board and the board it hinges
@@ -53,13 +52,13 @@ pub(super) struct Assembly {
     pub(super) nozzle: Option<EntityId>,
     /// Formed from matter by the live scan (vs rig-registered).
     pub(super) formed: bool,
-    /// Routing ledgers (live hook): moles routed into a joined site / vented unjoined.
+    /// Bag piece entity (formed assemblies; `None` on rig registrations).
+    pub(super) bag: Option<EntityId>,
+    /// Routing ledgers: routed/vented moles; nozzle book at last consumption.
     pub(super) routed_mol: f64,
     pub(super) vented_mol: f64,
-    /// Nozzle book at the last routing consumption (mol).
     pub(super) last_routed_out_mol: f64,
 }
-
 /// A board pose read for gap measurement: node-0 position and turn.
 struct Frame {
     index: usize,
@@ -100,6 +99,7 @@ impl ServerWorld {
             joint_flip: 1.0,
             chamber: Chamber::new(geom, 0.0, ambient_pressure_pa),
             nozzle: None,
+            bag: None,
             formed: false,
             routed_mol: 0.0,
             vented_mol: 0.0,

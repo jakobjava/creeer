@@ -64,6 +64,16 @@ pub(super) struct HeatLive {
 }
 
 impl ServerWorld {
+    /// Whether `id` is matter a formed chamber assembly stands on
+    /// (its nozzle or bag piece): formed chamber matter stays a
+    /// body while formed (the hot-site matter precedent in
+    /// `lay_resting`).
+    pub(super) fn chamber_matter(&self, id: EntityId) -> bool {
+        self.chambers
+            .iter()
+            .any(|a| a.formed && (a.nozzle == Some(id) || a.bag == Some(id)))
+    }
+
     /// Binds a shaft chamber assembly's nozzle piece (the join the
     /// routing reads next to the hand path's formed assemblies).
     /// Shaft *formation* from crank matter is deferred (ADR
