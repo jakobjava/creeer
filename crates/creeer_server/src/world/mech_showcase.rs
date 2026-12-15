@@ -104,6 +104,7 @@ impl ServerWorld {
                 lift: 0.34,
                 hammer_mass: 15.0,
                 arm_len: 0.72,
+                head_material: "steel_hardened".into(),
             },
             -0.15,
         ); // id 6
@@ -203,6 +204,8 @@ impl ServerWorld {
             MechSpec::Saw {
                 radius: 0.28,
                 kerf: 0.004,
+                pitch: 0.008,
+                head_material: "steel_hardened".into(),
             },
             -0.24,
         ); // id 21

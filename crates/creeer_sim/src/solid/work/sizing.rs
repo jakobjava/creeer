@@ -127,21 +127,15 @@ pub(super) fn plan(
     }
 
     // 3. Grainless brittle solid (rock/stone): requires a hard striker
-    // (the one hardness gate, in the sizing only: `CHIP_HARDNESS_RATIO`
-    // against the workpiece law's hardness — hammerstones chip chert;
-    // soft wooden sticks cannot). Below the knee (or with no hot data)
-    // behaviour here is bit-identical to before S7.
+    // (the one hardness gate: `CHIP_HARDNESS_RATIO` vs the workpiece law's hardness —
+    // hammerstones chip chert, soft sticks cannot; below the knee, bit-identical).
     if solid.grain.is_none() {
         if c.hardness_pa < CHIP_HARDNESS_RATIO * law.hardness {
             return Err("too soft to chip this stone");
         }
-        // Flake length from the crack area the blow's fracture share can
-        // create at the law's fracture energy: A = CRACK_SHARE·E/G_c over
-        // two faces of about L × 0.8 L, so L = √(A/1.6) and the flake is
-        // a fifth as thick as long — a tougher stone plans the smaller
-        // chip. Capped by the solid itself: 0.6× its longest extent, its
-        // span along the edge (the wedge's engaged logic), and a swept
-        // box (patch × thickness) of at most a third of its volume.
+        // Flake length from the crack area the blow's fracture share can create:
+        // A = CRACK_SHARE·E/G_c over two L×0.8L faces, L = √(A/1.6), a fifth as
+        // thick as long; capped by the solid (0.6× extent, edge span, swept box ≤⅓ vol).
         let mut flake = (CRACK_SHARE * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
         let vol = solid.volume();
         let ext = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
@@ -166,7 +160,7 @@ pub(super) fn plan(
     }
 
     // 4. Toothed sawblade on wood: clean planar kerf cut!
-    if let ContactProfile::Toothed { kerf, length, .. } = c.profile {
+    if let ContactProfile::Toothed { kerf, pitch, length, .. } = c.profile {
         // Saw plane contains `into` and `edge`; its normal is `across_edge`.
         let normal = across_edge;
         let bounds = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
@@ -176,6 +170,12 @@ pub(super) fn plan(
         let mut u_saw = law.u_saw;
         if solid.grain.is_some_and(|g| into.dot(g).abs() > 0.7) {
             u_saw *= law.saw_rip_factor;
+        }
+        // Tooth pitch (GS-13, research L2): coarser teeth clear more matter per joule --
+        // u_saw scales by sqrt(reference pitch / this pitch) (calibration header; the
+        // reference keeps the pinned bow saw at factor 1, a degenerate pitch plans blind).
+        if pitch > 0.0 && pitch.is_finite() {
+            u_saw *= (TOOTH_PITCH_REF_M / pitch).sqrt();
         }
         let kerf_area = (c.energy_j / u_saw.max(1.0)) / kerf.max(1e-6);
         // Characteristic side (m) of this stroke's kerf patch; no minimum.

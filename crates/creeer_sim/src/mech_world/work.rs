@@ -306,6 +306,7 @@ pub(super) fn gather_work(
                 lift,
                 hammer_mass,
                 arm_len,
+                ..
             } => {
                 let grav = gravity_for(id);
                 let g = grav.length().max(1e-6);

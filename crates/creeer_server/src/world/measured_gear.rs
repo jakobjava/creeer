@@ -362,12 +362,24 @@ pub(super) fn spec_to_kind(spec: MechSpec) -> MechKind {
             lift,
             hammer_mass,
             arm_len,
+            head_material,
         } => MechKind::Cam {
             lift,
             hammer_mass,
             arm_len,
+            head_material,
         },
-        MechSpec::Saw { radius, kerf } => MechKind::Saw { radius, kerf },
+        MechSpec::Saw {
+            radius,
+            kerf,
+            pitch,
+            head_material,
+        } => MechKind::Saw {
+            radius,
+            kerf,
+            pitch,
+            head_material,
+        },
         MechSpec::CrankPin { offset } => MechKind::CrankPin { offset },
         MechSpec::Slider { mass, pitman_len } => MechKind::Slider { mass, pitman_len },
     }

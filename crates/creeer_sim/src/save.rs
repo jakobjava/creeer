@@ -1,5 +1,6 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 37** (GS-13 powered heads): as 36, plus each `MECH` `Saw` trails its tooth pitch (m) and head material id, each `Cam` its hammer head's material id (protocol 62; entered 36/61 on the branch above g3's 35/60, renumbered at merge above g3's 36/61 -- g3's 36 is fire step 9's `HOTS`, gate `>= 37`). Older heads were catalogue hardened steel at the reference pitch, read as such.
 //! **Version 36** (fire step 9): as 35, plus optional `HOTS` — each live hearth's exact continuation state by bed entity (`save/hots.rs`); older saves carry none and rebuild from bulks (no protocol change; renumbered from branch 35 above g3's GS-3 35).
 //! **Version 35** (GS-3 edge-from-held-pose): as 34, minus each `PEOP` person's trailing blade byte (`TurnBlade` deleted; v18..34 read and discard it, `hurt` unchanged; entered as 32/55 on the branch, renumbered at merge above g3's 34/58).
 //! **Version 34** (G3.2 S6 alloy castings): as 33, plus each `SOLI` spec trails alloy composition/cooling rate (spec codec, protocol 58; entered as 33/56, renumbered above g3's 33/57, gate `>= 34`). Older specs decode empty/zero.
@@ -99,8 +100,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (36: live hearth state in `HOTS` on 35; see header).
-pub const VERSION: u32 = 36;
+/// The version this game writes (37: GS-13 `MECH` head data on 36; see header).
+pub const VERSION: u32 = 37;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

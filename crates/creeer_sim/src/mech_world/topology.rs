@@ -311,10 +311,11 @@ fn neighbours_in(
 /// guide line within tolerance of the crank centre, and the centre-to-datum
 /// distance along the guide within tolerance of the pitman datum.
 fn pin_fits_slider(pin: &MechPart, slider: &MechPart) -> bool {
-    let (MechKind::CrankPin { offset: r }, MechKind::Slider { pitman_len, .. }) =
-        (pin.kind, slider.kind)
-    else {
-        return false;
+    let (r, pitman_len) = match (&pin.kind, &slider.kind) {
+        (MechKind::CrankPin { offset: r }, MechKind::Slider { pitman_len, .. }) => {
+            (*r, *pitman_len)
+        }
+        _ => return false,
     };
     if !(r > 0.0 && pitman_len > r) {
         return false;
