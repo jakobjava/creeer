@@ -544,3 +544,77 @@ Each also lands in `docs/future-improvements.md` under its area:
 - **Audit rows outside A+B remain** (notably row 35 wedge clamps, row 18
   grainless proxy beyond GS-4's handler part, Group C/D/E items). The
   known-breach table in `LAWS.md` is updated by the lead as rows land.
+
+## Addendum: one outcome, one wear law (2026-12-15, GS-2; audit rows 17, 44)
+
+D2(a) and D2(d) landed as designed, with one calibration choice the
+measurements below forced.
+
+**Outcome labels deleted.** `sizing::plan` returns `SolidCut` only;
+`WorkKind` and `WorkOutcome.kind` are deleted (the outcome keeps the
+cut, changed flag, removed volume, wear and chip cuts). Chip release
+(`chip_out::release`) now runs after any applied `SolidCut::Wedge`
+whose change moved matter; inside, it still pays for the split from
+the blow's fracture share against `law.g_split` × split area — the
+gate moved from the label to the geometry, the arithmetic did not
+move. Server hooks key on the applied cut and the surface it leaves,
+never a label, at every caller (hand on a body, hand on a standing
+stem, hand on a built member, powered saw/cam):
+
+| Applied cut | Matter laid |
+|---|---|
+| `SolidCut::Peel` | bark strip(s) of the hit law's `bark_material` (any caller, powered included) |
+| `SolidCut::Plane { surface: Flaked }` | a flake solid of the removed volume where the law's grain holds its margin, else grit bulk |
+| anything else removing matter | bulk chips/sawdust of the workpiece material |
+
+Player notes describe what is seen, from the same keying: pieces
+lying apart (piece count ≥ 2 after commit), the groove deepening, a
+split running along the grain, the kerf deepening, a hole running
+into it, a bark strip coming off, a flake coming off, grit. The
+built-member "cut through" note is unchanged (tests pin it; it
+already names seen geometry). Compound piece resolution and the
+`commit_solid(piece_id, …)` call in `work_body` are untouched
+(W3-7/GS-2 re-baseline honoured); `strike_built_member` remains the
+pre-emption GS-5 will convert, only its peel test changed key.
+`mech_saw` had no kind reader; its powered path gains the peel arm
+above so a powered peel lays bark like a hand peel.
+
+**One wear law.** `solid::work::head_wear(energy_j, hardness_pa,
+multiplier)` is the only wear formula: wear = K · multiplier ·
+energy / hardness (m³; Archard 1953), hardness floored at 0.1 GPa
+(the former wood formula's floor). K is stated once,
+`HEAD_WEAR_K = 1e-3` in `solid/work/calibration.rs` — the former
+inline wood coefficient (`energy × 1e-12 / hardness_GPa`), so the
+wood path's wear is unchanged bit for bit. Digging passes its
+abrasive multiplier explicit (`dig::wear`: its former calibrated
+coefficient 3e-3 over K, i.e. a rate of 3.0, × fraction-weighted
+mineral abrasion × excavation specific energy / 100 MPa), so every
+digging number is also unchanged. At multiplier 1.0 the same head and
+energy wear identically on wood and ground
+(`one_wear_law_for_wood_and_ground`, to 1e-12 relative).
+
+**Measured and rejected.**
+
+| Proposal | Measurement | Verdict |
+|---|---|---|
+| K = digging's 3e-3 for both paths (multiplier = abrasion × excavation/REFERENCE) | Wood wear triples: the pinned built-board severance moved 5 → 6 axe blows (`an_axe_cuts_a_built_board_through_by_geometry`, 0.048 m seen) and the crowned-disc staging broke (`a_spinning_disc_does_not_promote…`) — edge dullness feeds back through `worn_tip` | **Rejected.** That is a calibration change (ADR-0048 pins must not move in GS-2); K kept at the wood path's 1e-3 and digging's 3e-3 folded into its multiplier instead, above. |
+| Keep `WorkOutcome` but drop only the enum (labelled struct) | — | Rejected: the label was the problem (LAWS 7); sizing returning the cut alone is the smaller honest API. |
+
+**Validation.** New: `a_wedge_groove_releases_its_chip_by_its_fracture_budget`
+(same groove via two edge lengths, energies scaled by engaged
+length: depth 0.0102 m both, chip split 0.080 m, need 16.0 J of the
+108 J fracture budget, removed volumes and final volumes equal to
+1e-9 relative) and `one_wear_law_for_wood_and_ground`. Every existing
+pin was re-pointed from `kind` to the cut variant/surface it denoted
+with its numbers untouched (ADR-0048 depths: steel 241 J spruce
+0.0153 m, oak 0.011 m; stone/steel ratio 7.13; chip spans; law-2
+invented-material cases; no expectation edited). No save/protocol
+change: `WorkKind`/`WorkOutcome` appear in no codec (grep-verified
+at step 0).
+
+**Limits.** K remains one process constant for every head/workpiece
+pair (per-material Archard data is Group C's, audit row 44's open
+half) and `dig`'s rate factor 3.0 remains its calibrated ground
+abrasion fold — both recorded in `docs/future-improvements.md`.
+Powered contacts still lay grit/sawdust bulk where a hand blow on
+rock lays a flake solid (GS-13's powered finishes own that form).
