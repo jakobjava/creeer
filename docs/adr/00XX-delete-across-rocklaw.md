@@ -46,12 +46,14 @@ no number: it forwards to the one law. `Species::across` likewise stays as
 the species loader's resolved field, now populated from `wood.law.f_c_perp`
 (`species.rs`) so its tree-code readers are untouched.
 
-One intended widening falls out of one-source: rows that stated no `across:`
-before (e.g. `spruce_c24`, whose law states `f_c_perp` 2.5 MPa) previously
-resolved `Densities::across`/`Species` across as `None`/refused; they now
-resolve the law's number. Shipped species use only green woods (which stated
-both), and the server haft callers bind green-wood rods, so shipped behaviour
-there is identical (probe below).
+One intended widening falls out of one-source, scoped by the round-1
+addendum below: seasoned woods that stated no `across:` before (e.g.
+`spruce_c24`, whose law states `f_c_perp` 2.5 MPa) previously resolved
+`Densities::across` as `None`; they now resolve the law's number. Rocks and
+non-woods do **not** widen (round 1 restricts `Densities::across` to
+wood-kind rows). Shipped species use only green woods (which stated both),
+and the server haft callers bind green-wood rods, so shipped behaviour on
+those paths is identical (probe below).
 
 **Rock equalities move to `data/rocklaw.ron`.** `kit_law.rs::rock_law()` at
 base hard-coded `hankinson_n: [2.0; 4]` (`:69`), `g_cross = g_shear = r_par =
@@ -97,7 +99,7 @@ Material-across readers (`Material.across: Option<f64>`):
 | `items/kit.rs:109` (`Densities::across`) | Delegates to `law().f_c_perp` (chosen path above). |
 | `trees/species.rs:230` (`wood.across.ok_or_else`) | `wood.law.f_c_perp`; a wood stating only its law now loads (law2 `testpine`). |
 | `law2_tests.rs:69, 86` | `wood.law.f_c_perp` / `spruce.law.f_c_perp`. |
-| `creeer_building/src/fasteners.rs:195-198` (`side()`) | **Outside whitelist — merge-seam STOP (pre-authorised by the brief's known-coupling note; `fix-audit-fasteners-side` owns it). Not edited here.** Suggested seam: take `wood.law.f_c_perp` (every row's law states it). Verified locally with that one-line patch (then reverted, uncommitted): `creeer_sim` 441 passed, `creeer_building` 60 passed — no building test pinned the old C24 fallback (`compressive/10` = 2.1 MPa), so the seam's bearing change to the law's 2.5 MPa breaks nothing there. |
+| `creeer_building/src/fasteners.rs:195-198` (`side()`) | Originally outside the round-0 whitelist (merge-seam STOP). **Landed in-branch in round 1** (lead superseded the prohibition for this hunk: g3 must be green between merges) — see Round 1 addendum. |
 
 `Densities::across` callers (method kept, delegating): `law2_tests.rs:112`
 (unchanged, green), `creeer_server/src/world/making.rs:176` and
@@ -133,3 +135,62 @@ number).
   `fix-audit-fasteners-side` seam above, not this task.
 - Per-rock anisotropy in `rocklaw.ron` (ratios keyed by rock kind) if a pack
   ever needs it.
+
+## Round 1 addendum — seam landed in-branch; `Densities::across` woods-only
+
+Round-0 review verdict FIX FIRST: the branch gate was red alone (clippy
+E0609 at `fasteners.rs:196`). The lead superseded the round-0 whitelist ban
+for that one hunk — a red-between-merges branch is not mergeable (LAWS 9).
+
+**Fasteners seam (landed).** `side()` now takes the strength from the law,
+gated on validity, with the compressive fallback only behind the
+invalid-law arm and the refusal preserved:
+
+```rust
+let across = match wood.law.f_c_perp {
+    v if v.is_finite() && v > 0.0 => v,
+    _ => wood.compressive_strength.map(|c| c / 10.0)
+        .ok_or_else(|| format!("{} has no grain to fasten into", wood.id))?,
+};
+```
+
+The round-0 report's `Some(wood.law.f_c_perp).or(...)` form was rejected by
+the lead (and is not used): it makes the fallback dead and accepts
+materials stating no across-grain strength (`f_c_perp` 0). Pinned by
+`a_wood_with_no_across_grain_strength_is_refused_by_name` (f_c_perp 0, no
+compressive → Err naming the material) and
+`c24_fastens_by_its_laws_across_grain_strength` (C24 across = 2.5 MPa law
+value, not the 2.1 MPa fallback). The running `fix-audit-fasteners-side`
+branch deletes the compressive/10 invention at its own merge; its
+`wood.across` arm adapts there.
+
+**`Densities::across` is woods-only (lead decision).** Round 0 delegated to
+`law()` for every material, widening `None -> Some(f_c_perp)` to rocks
+(full UCS), metals and every engineering row, which would have changed the
+`bind_split` wedged-hold term for non-green hafts. That wedge is a wood
+phenomenon (splitting a haft along its grain). `Densities::across` now
+returns `law.f_c_perp` only when `is_wood(material)` (wood-kind engineering
+row), else `None` — rocks and non-woods keep wedged = 0 exactly as before.
+Red first: basalt resolved `Some(180 MPa)` before the restriction.
+Probe of every row that stated `across:` on g3 (`88e5171e`) — each is
+wood-kind, so the restriction loses none of them:
+
+| Row (g3 stated `across:`) | Kind | `f_c_perp` |
+|---|---|---|
+| spruce_green | Wood | 1.8 MPa |
+| pine_green | Wood | 1.8 MPa |
+| birch_green | Wood | 1.9 MPa |
+| oak_green | Wood | 3.4 MPa |
+| example oak_green | Wood | 4.6 MPa |
+| invented_wood (law2 pack) | Wood | 6.8 MPa |
+
+**Scoped bit-identical claim (corrects round 0's overclaim).** Shipped
+behaviour is bit-identical on the green-wood paths (species loading,
+green-wood hafts, all rock synthesis numbers). Two seasoned-wood gains are
+intentional and named: (1) `Densities::across("spruce_c24")` now returns
+`Some(2.5 MPa)` — its law's stated value, previously missing; (2) building
+`side()` for C24 now bears at its law's 2.5 MPa instead of the old
+compressive/10 fallback 2.1 MPa. Rocks and non-woods are unchanged
+(`across() == None`, wedged = 0). Delegating copies (`Densities::across`
+shorthand, stored `Species.across`) stay per the lead's deferral; their
+deletion remains the recorded follow-up.
