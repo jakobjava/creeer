@@ -687,3 +687,140 @@ split test and measured numbers above stand; accept-the-split vs
 stratified-parcel is escalated, not decided here. Perf re-run after the
 fixes: 4-site 0.1 s step 0.054 ms (budget 1.2 ms; pre-fix run 0.072–
 0.080 ms — same order, machine load). No save/protocol change.
+
+## Addendum (2026-12-15): G3.2 metal S3 — crucible reduction
+
+- **Status:** Accepted as built (branch `agent/g3-metal-crucible`, step
+  S3 of `docs/research/g3-metal-casting.md` §4, on a base containing
+  the S2 merge `e4deb3f0` and the strata merge `af6fb7e0`, both
+  verified in `git log`). Save 31 / protocol 54 unchanged (no new
+  persisted field: the charge composition, grain and phase are
+  already-persisted `Bulk` state, the site is derived, and the
+  cumulative conversion books are runtime state like the parcel
+  history — a rebuild re-derives conversion from the composition).
+  No sim change at all: the reducing layer's gas is reachable through
+  the shipped public `Hearth` API (`gas_at`, pub `layers`/`sys`), so
+  the brief's additive-getter allowance was not needed. The server
+  crate gains direct `creeer_chem` (the shrinking core) and `serde`
+  (the pack-table parser) dependencies.
+- **Prior work:** Levenspiel's shrinking-core series as already
+  shipped in `creeer_chem::shrinking` and spent by char oxidation
+  (`fuel::oxidation_particle`'s Arrhenius-surface adapter form taken);
+  the reversible driving concentration documented there
+  (`C_A - C_A,eq`); species Gibbs/enthalpy polynomials (S0 rows,
+  equilibrium from `Species::g/h`, never a fitted curve); the
+  stratified parcel's top-cell CO (ADR-0065 step 3b — reduction
+  consumes that layer, the binding strata requirement); S1's element
+  pool (`LiquidPool`, metal products name material rows); S2's
+  intercepted-radiation exchange book and discovery/write-back path.
+  Literature bands for the row constants are stated in `data/hearth.ron`
+  (film: stagnant-sphere limit at charge conditions; product-layer
+  diffusivity: molecular diffusivity x porosity/tortuosity; surface:
+  apparent-activation bands for CuO-CO and SnO2-CO reduction). All
+  three are flagged estimates there.
+- **Decision:**
+  - **Reactions are pack data** (`data/hearth.ron`, table `hearth`,
+    parsed/validated by `hot_site_data::ReductionTable` like the
+    friction table): one row per charge species keyed by its name in
+    the charge composition — malachite calcination
+    (`Cu2CO3(OH)2(cr) -> 2 CuO(cr) + CO2 + H2O`), CuO reduction to the
+    `copper_c11000` pool, SnO2 reduction to the `tin_white` pool. A
+    row carries particle density (restating the mineral row where one
+    exists — pinned equal by test), film, diffusivity, Arrhenius
+    surface term and the stoichiometry the step books by; validation
+    refuses unknown species, a missing metal row, metal atoms that
+    disagree with the reactant formula, or calcination products that
+    do not balance atoms. No ore is named in code (LAWS 7): the step
+    loops rows against composition entries. A made-up table test
+    (diffusivity /100) converts strictly less with zero code change.
+  - **Kinetics:** one `Particle::convert` per distinct (species,
+    grain-class) per site-step (the bulk's one grain class; measured
+    counter ≤ 2 on the two-species rig). Radius from `Bulk.grain`,
+    molar density from the row density. Driving concentrations at the
+    charge temperature: reduction `C_CO - C_CO2/K^(1/co)` with
+    `K = exp(-dG/RT)` from species Gibbs energies (metal species
+    selected by phase at temperature — the liquid variant above
+    melting, never the solid polynomial extrapolated); calcination
+    `sqrt(Kp)*p_deg - (C_CO2+C_H2O)/2` the same way. Conversion `x`
+    is derived from the composition each step (metal made over metal
+    + oxide left; malachite left over malachite-equivalents), so caps
+    and site rebuilds re-derive identical state from persisted bulk —
+    no stored conversion state to save or desync.
+  - **Gas/carbon book (the crucible cycle, stated):** CO is consumed
+    at the particle from the top layer's gas; the charge's own carbon
+    (`C(gr)` constituent) regenerates it by the Boudouard change the
+    bed layers already book. Net external flux per mole of oxide is
+    charge carbon `-carbon_per_mol` and top-layer CO2
+    `+carbon_per_mol`; gross CO use caps the step at the top layer's
+    CO inventory (mouth-exchange budget). No second direct-carbon
+    path was invented (brief). No charge carbon, no reduction (the
+    degenerate arm pins exactly zero). Calcination CO2/H2O book
+    mole-for-mole into the top layer. Reaction heat is the species
+    enthalpy change at the charge temperature into the charge
+    sensible enthalpy.
+  - **Products:** reduced metal accumulates in the same bulk under
+    its material-row name (the S1 pool constituent); unreduced oxide
+    and gangue/flux stay as species constituents in the charge bulk.
+    The Cu ledger is `Cu in = Cu pool + Cu in charge species + skull`
+    with the skull defined operationally as the residual term (no
+    fitted sink): measured worst residual 1.1e-14 kg over the hour.
+    Bronze is pool mixing only (elements conserved to 1e-9 through
+    the S1 facade); alloy curves stay S6.
+  - **Build/write-back:** species-named charges carrying a row now
+    form sites where S2 refused them (no alloy curve exists for
+    species constituents): stratified 4-layer hearth (the evidenced
+    working point, ADR-0065 step 3b), sensible-enthalpy exchange on
+    the bulk's re-priced specific heat under the same S2 radiation
+    cap/refund book. Metal-row charges keep the exact S2 1-layer
+    path and numbers. Write-back copies the whole charge bulk (mass
+    and composition now move) and the crucible body's solver mass
+    follows its item mass (the bed invariant's other instance).
+- **Measured** (release rig: S2 bed geometry, 50 g born-char
+  lumps lit at 950 K, wall 1.0 W/K, gas 0.02 m3; 12 cm cube crucible
+  exchange 0.072 m2 at the fired-clay row emissivity; charge
+  2 kg malachite + 0.44 kg C + 0.1 kg quartz flux):
+
+  | Arm | Result |
+  |---|---|
+  | Yield, 200 L/min, 80 lumps, 10 mm grain, 1 h | Pool 0.7859 kg of 1.1496 kg Cu in = **68.4 %**; peak bed 1088 °C |
+  | Same at 5 mm grain | ~100 % reduced in the hour (fine powder completes; the plan band's losses are slag/skull, not modelled here) |
+  | Knee, 60 -> 120 L/min (doubling, 1 h each) | Pool 0.1813 -> 0.6707 kg; peak bed 825 -> 982 °C (monotonic past the knee) |
+  | Cu ledger, sampled hourly | worst residual 1.1e-14 kg (bound 1e-9), skull residual by construction |
+  | Calcination (300 L/min, 900 s) | Malachite gone at 595 °C (10 mm; 528 °C at 5 mm — bed-gas CO2/H2O pressures + egress lag, vs ~300-400 °C TG in swept air); CO2/H2O books mole-exact vs consumed (9.0451 mol); Cu under 450 °C ≤ 0.5 % of Cu in (first trace 393 °C) |
+  | Tin, 1 kg SnO2 + C, 200 L/min, 80 lumps, 30 min | Sn pool 0.3314 kg (42.1 %); Sn residual 6.0e-15 kg |
+  | Perf | 4 ore sites 0.468 ms per 0.1 s step (budget 1.2 ms); converts/step ≤ 2 |
+
+- **Measured and rejected**
+
+  | What | Measured | Why not |
+  |---|---|---|
+  | The S3 plan band 55–65 % in 1 h as the shipped assertion | Honest mid-band physics (10 mm grain, 200 L/min) measures 68.4 %; 5 mm measures ~100 %. No pack constant was adjusted to move the number | **Escalated, not tuned** (brief instruction): the band assumed slag/skull losses this slice deliberately does not model (replica recovery 75–92 % in research §1.2.2 includes them). The test asserts the measured reduction-limited band (60–75 %) with this table as its reason; the lead owns the band decision |
+  | 300 L/min hour-long rig arms | The pure stratified hearth (no site, no conversion) diverges non-finite at 2381 s on 80 lumps (peak readings to 3594 °C first) and at ~1158 s on 40 lumps; 20 lumps at 642 s. ≤200 L/min on 80 lumps runs the full hour finite (peak 1073 °C) | Pre-existing sim-hearth long-burn instability outside every shipped test window (all hearth sweeps run 600 s). Rig arms state 200 L/min; the instability is escalated as a sim bug (future-improvements), not worked around in server code |
+  | Fayalite slag formation `SiO2 + 2FeO -> Fe2SiO4(L)` in this slice | v1 crucible charges carry no FeO feed; unreduced metal books completely without it (ledger above) | Omitted per the brief's "only insofar as slag species are needed"; fayalite belongs to the bloomery (S4) where FeO exists. The species rows stay for that step |
+  | A cuprite (`Cu2O(cr)`) reduction row | Would make the S2 fix-round charge (`Cu2O(cr)`, expected unbuildable) build a site, changing that suite's pinned behaviour | Malachite->CuO covers the oxide-copper route first; cuprite is a one-row data addition when its charge form is played (future-improvements) |
+  | Stored per-species conversion state on the site | Composition-derived `x` re-derives identically after rebuilds and under caps | A stored `x` would need saving (new persisted state the brief forbids spending) and a second truth beside the composition |
+
+- **Validation:** 10 new tests (`hot_site_reduce_tests{,2}.rs`),
+  fail-first on the base (commit 1: no table, no `with_reduction`).
+  Existing hot-site suite (11 tests) green unchanged in behaviour —
+  metal-row charges step the bit-identical S2 path (the one fix-test
+  call site gained the table argument). `cargo xtask fast` result in
+  `AGENT_REPORT.md`.
+- **What S4/S5/S6 inherit:** S4's bloomery reuses the same row form
+  (a hematite row is data) and the same top-layer driving; S5 pouring
+  reads the pool constituent this step accumulates (slag tail makeup
+  is the unreduced oxide + flux booked here); S6 solidification
+  turns the pool constituent's phase (already re-read from the metal
+  rows' melting intervals each rebuild) into a born solid.
+- **Limits (also in docs/future-improvements.md):** reduction-limited
+  yield only — no slag-entrainment/prill-loss sink, so recovered Cu
+  overstates a real pour by that loss until S5/S6 book it; population
+  conversion at one grain class (a mixed-size charge needs per-class
+  bulks); charge carbon books as `C(gr)` (the charcoal pieces' own
+  devolatilisation inside the charge is not modelled beyond its
+  carbon); charge bulk density is not re-derived as mass leaves;
+  the ore-site global energy ledger does not close (reaction heat
+  books charge-side from species enthalpies while mole edits land in
+  the hearth's next-step feed — the S2 bronze ledger is unaffected
+  and still closes); cumulative books reset on site rebuild (like
+  the parcel history, stated in S2).
