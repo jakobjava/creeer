@@ -118,7 +118,7 @@ pub(crate) fn draw(
     let dt_since = c
         .mech_at
         .map_or(0.0, |t| t.elapsed().as_secs_f64().min(0.15));
-    let poses = c.poses();
+    let poses = c.poses_shared();
     // Extrapolated place: a spin angle wraps; a slider's `angle` is a
     // translation (m) and must not.
     let extrapolated = |p: &MechPartView| {

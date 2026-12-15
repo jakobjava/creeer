@@ -163,6 +163,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
     if let Some(id) = t.aimed.body {
         let kind = c.kinds.get(&id);
         if let Some(Kind::Body(shape, matter)) = kind {
+            let poses = c.poses_shared();
             let l = look(shape);
             aimed.mass = aimed.mass.or(Some(matter.mass));
             aimed.pocketable = l.volume <= POCKET;
@@ -173,7 +174,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
                 .map_or(t.what == "block" && l.length < SLENDER * l.thickness, |k| {
                     k.container
                 });
-            if let Some(pose) = c.poses().get(&id) {
+            if let Some(pose) = poses.get(&id) {
                 let axis = pose.orientation * l.axis;
                 let up = pose.position.normalize();
                 let standing = axis.dot(up).abs() > UPRIGHT;

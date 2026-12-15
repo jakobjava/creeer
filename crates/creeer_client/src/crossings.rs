@@ -73,7 +73,8 @@ fn collect_bars(
     limit: f64,
 ) -> Vec<DrawnBar> {
     let mut out = Vec::new();
-    for (id, pose) in connection.poses() {
+    let poses = connection.poses_shared();
+    for (&id, pose) in poses.iter() {
         if Some(id) == own || (pose.position - eye).length() > limit + 3.0 {
             continue;
         }

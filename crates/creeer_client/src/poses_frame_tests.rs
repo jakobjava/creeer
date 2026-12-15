@@ -17,10 +17,7 @@ fn joined_view() -> PlanetView {
     loop {
         view.session.update(0.01, zero);
         let c = &view.session.connection;
-        if c.status() == &Status::Joined
-            && c.avatar().is_some()
-            && c.poses().iter().count() >= 1
-        {
+        if c.status() == &Status::Joined && c.avatar().is_some() && c.poses().iter().count() >= 1 {
             break;
         }
         assert!(start.elapsed() < Duration::from_secs(20), "never joined");
@@ -34,7 +31,11 @@ fn joined_view() -> PlanetView {
 /// the shared map's values are the clone API's values.
 #[test]
 fn a_walking_frame_samples_poses_once() {
-    let view = joined_view();
+    let mut view = joined_view();
+    // Move the frame stamp on past the settle loop's last sample, so the asks
+    // below are the first of their stamp.
+    view.session
+        .update(1.0 / 60.0, (DVec3::ZERO, false, DVec3::ZERO));
     let c = &view.session.connection;
     let avatar = c.avatar().expect("avatar");
     let up = avatar.position.normalize();
@@ -132,7 +133,11 @@ fn things_are_built_once_per_frame_stamp() {
     taken.insert(first[0].id);
     let third = view.things(&taken, &laid, rocks);
     assert_eq!(view.things_builds(), 2, "a changed taken set rebuilds");
-    assert_eq!(third.as_slice(), &first[1..], "only the taken thing is gone");
+    assert_eq!(
+        third.as_slice(),
+        &first[1..],
+        "only the taken thing is gone"
+    );
     // The next frame stamp (a fresh update) rebuilds again, same contents.
     view.update(&terrain, spawn, (0, 0));
     let fourth = view.things(&taken, &laid, rocks);

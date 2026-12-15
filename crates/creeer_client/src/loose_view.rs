@@ -15,6 +15,17 @@ const DRAWN: f64 = 40.0;
 /// The colour branches are drawn in: the palette's `timber_weathered` (dead wood).
 const DEADWOOD: [u8; 3] = [0x5e, 0x4f, 0x3f];
 
+/// The loose things built for one availability fingerprint (m14): cells
+/// version, taken/laid fingerprints and the rock table's identity.
+#[derive(Debug)]
+struct ThingsCache {
+    version: u64,
+    taken: u64,
+    laid: u64,
+    rocks: usize,
+    things: Vec<Thing>,
+}
+
 /// The loose things near the camera.
 #[derive(Debug)]
 pub struct LooseView {
@@ -24,6 +35,12 @@ pub struct LooseView {
     cells: BTreeMap<Cell, Vec<Loose>>,
     /// The terrain's edits the cells were made with (dug ground moves what lies on it).
     edits: (u64, usize),
+    /// The things built for the current fingerprint, shared within a frame (m14).
+    cache: std::cell::RefCell<Option<ThingsCache>>,
+    /// `update` calls so far: the frame stamp the cache keys on.
+    version: std::cell::Cell<u64>,
+    /// Builds actually taken (tests and benches).
+    builds: std::cell::Cell<u64>,
 }
 
 impl LooseView {
@@ -39,11 +56,16 @@ impl LooseView {
             woods,
             cells: BTreeMap::new(),
             edits: (0, 0),
+            cache: std::cell::RefCell::new(None),
+            version: std::cell::Cell::new(0),
+            builds: std::cell::Cell::new(0),
         })
     }
 
-    /// Keeps the cells within reach of the camera at `eye`, made anew where the edits changed.
+    /// Keeps the cells within reach of the camera at `eye`, made anew where the edits changed
+    /// (and advances the frame stamp the cached things key on).
     pub fn update(&mut self, terrain: &Terrain, eye: DVec3, edits: (u64, usize)) {
+        self.version.set(self.version.get() + 1);
         if edits != self.edits {
             self.cells.clear();
             self.edits = edits;
@@ -58,8 +80,46 @@ impl LooseView {
     }
 
     /// Everything lying about: the scatter's, less what was `taken`, and the items the server
-    /// laid at rest (`laid`, G1.6). `rocks` gives a stone's colour.
+    /// laid at rest (`laid`, G1.6); `rocks` gives a stone's colour. Built once per frame
+    /// stamp (m14); a changed stamp, taken or laid set rebuilds, contents identical.
     pub fn things(
+        &self,
+        taken: &BTreeSet<u64>,
+        laid: &BTreeMap<u64, Laid>,
+        rocks: &creeer_terrain::geology::rocks::RockTable,
+    ) -> Vec<Thing> {
+        let key = (
+            self.version.get(),
+            taken_fingerprint(taken),
+            laid_fingerprint(laid),
+            std::ptr::from_ref(rocks) as usize,
+        );
+        {
+            let cache = self.cache.borrow();
+            if let Some(hit) = cache.as_ref()
+                && (hit.version, hit.taken, hit.laid, hit.rocks) == key
+            {
+                return hit.things.clone();
+            }
+        }
+        self.builds.set(self.builds.get() + 1);
+        let things = self.build_things(taken, laid, rocks);
+        *self.cache.borrow_mut() = Some(ThingsCache {
+            version: key.0,
+            taken: key.1,
+            laid: key.2,
+            rocks: key.3,
+            things: things.clone(),
+        });
+        things
+    }
+
+    /// Builds actually taken (tests and benches).
+    pub fn things_builds(&self) -> u64 {
+        self.builds.get()
+    }
+
+    fn build_things(
         &self,
         taken: &BTreeSet<u64>,
         laid: &BTreeMap<u64, Laid>,
@@ -121,6 +181,38 @@ impl LooseView {
         });
         scattered.chain(laid).collect()
     }
+}
+
+/// A cheap fingerprint of a taken set (its ids, FNV-style).
+fn taken_fingerprint(taken: &BTreeSet<u64>) -> u64 {
+    taken.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &id| {
+        (h ^ id).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// A cheap fingerprint of the laid things a build reads (id, place, turn, size,
+/// colour, mass, word). Pieces are read by `draw` from the connection, not here.
+fn laid_fingerprint(laid: &BTreeMap<u64, Laid>) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    let mut mix = |v: u64| {
+        h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
+    };
+    for (id, l) in laid {
+        mix(*id);
+        for v in [
+            l.centre.x, l.centre.y, l.centre.z, l.half.x, l.half.y, l.half.z, l.mass, l.turn.x,
+            l.turn.y, l.turn.z, l.turn.w,
+        ] {
+            mix(v.to_bits());
+        }
+        for c in l.colour {
+            mix(u64::from(c));
+        }
+        for b in l.word.bytes() {
+            mix(u64::from(b));
+        }
+    }
+    h
 }
 
 /// Something lying on the ground, as drawn and aimed at: a box about an ellipsoid.
@@ -296,60 +388,5 @@ impl LooseView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_point_on_a_loose_thing_names_its_matter() {
-        let data = crate::content::data();
-        let terrain =
-            creeer_server::world::load_terrain(&data, crate::planet_net::PLANET).expect("terrain");
-        let mut view = LooseView::new(&terrain).expect("scatter");
-        let spawn = creeer_server::world::spawn_point(&terrain);
-        view.update(&terrain, spawn, (0, 0));
-        let rocks = &terrain.planet().geology.rocks;
-        let taken = BTreeSet::new();
-        let laid = BTreeMap::new();
-        let thing = view
-            .things(&taken, &laid, rocks)
-            .into_iter()
-            .next()
-            .expect("something lying about");
-        let member = view
-            .member_at(thing.centre, &taken, &laid, rocks)
-            .expect("the thing at its centre");
-        assert!(!member.material.is_empty(), "its matter named: {member:?}");
-        assert!(member.radius > 0.0, "its radius: {}", member.radius);
-        assert!(
-            member.a.distance(thing.centre) < 0.6 && member.b.distance(thing.centre) < 0.6,
-            "about its centre {}: {member:?}",
-            thing.word
-        );
-        assert!(
-            view.member_at(thing.centre + DVec3::X * 50.0, &taken, &laid, rocks)
-                .is_none(),
-            "nothing there"
-        );
-        // A laid thing sounds on its material (its rock), not its word ("stone" rings
-        // on no matter in the library): the member names the granite it is.
-        let mut laid = BTreeMap::new();
-        laid.insert(
-            (1 << 63) | 7,
-            Laid {
-                id: (1 << 63) | 7,
-                centre: thing.centre + DVec3::X * 5.0,
-                turn: thing.turn,
-                half: thing.half,
-                colour: [128, 120, 110],
-                word: "stone".into(),
-                material: "granite".into(),
-                parts: Vec::new(),
-                mass: 1.0,
-            },
-        );
-        let member = view
-            .member_at(thing.centre + DVec3::X * 5.0, &taken, &laid, rocks)
-            .expect("the laid stone at its centre");
-        assert_eq!(member.material, "granite", "its matter, not its word");
-    }
-}
+#[path = "loose_view_tests.rs"]
+mod tests;

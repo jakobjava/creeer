@@ -245,8 +245,9 @@ impl crate::planet_view::PlanetView {
             .filter(|t| (t.centre - camera.position).length() < RADIUS + 2.0)
             .map(|t| (t.centre, t.half.max_element()))
             .collect();
+        let poses = c.poses_shared();
         things.extend(
-            (c.poses().values())
+            (poses.values())
                 .map(|p| p.position)
                 .filter(|p| (*p - camera.position).length() < RADIUS + 2.0)
                 .map(|p| (p, 0.3)),

@@ -3,19 +3,14 @@
 //! dedicated server over UDP (`--connect`). Either way the window only draws what it is
 //! told and asks for what the player does; the world is the server's.
 
-use crate::animate::Body;
-use crate::people::DrawnPerson;
-use crate::physics_sandbox::{Look, PhysicsSnapshot};
-use creeer_math::Frame64;
-use creeer_math::glam::{DQuat, DVec3};
+use crate::physics_sandbox::PhysicsSnapshot;
+use creeer_math::glam::DVec3;
 use creeer_net::channel::TICK_RATE;
-use creeer_net::entity::{EntityId, Kind, Shape};
 use creeer_net::message::Command;
 use creeer_server::client::Status;
 use creeer_server::host::{Host, read_save, write_save};
 use creeer_server::world::load_terrain;
 use creeer_server::{Connection, Server, ServerWorld};
-use creeer_sim::character::bones;
 use creeer_terrain::Terrain;
 use creeer_terrain::edits::{Edit, Edits};
 use std::net::SocketAddr;
@@ -28,6 +23,15 @@ pub const PLANET: &str = "planets/home.ron";
 /// The player's name in a singleplayer game.
 const PLAYER: &str = "player";
 
+/// The drawn snapshot built for one frame stamp (m14): the stamp it was built
+/// at (`Connection::poses_stamp` plus the counts a snapshot reads) and its
+/// vectors, kept so the next stamp refills the same allocations (clear +
+/// refill) and a second ask in the stamp does not rebuild at all.
+struct SnapshotCache {
+    stamp: u64,
+    snap: PhysicsSnapshot,
+}
+
 /// A game: the connection, and the server if this process hosts it.
 pub struct PlanetSession {
     /// The connection to the server.
@@ -37,6 +41,9 @@ pub struct PlanetSession {
     behind: f64,
     disconnected: Option<String>,
     hosted_creative: bool,
+    snapshot_cache: std::cell::RefCell<Option<SnapshotCache>>,
+    /// Snapshots actually built (tests and benches).
+    snapshot_builds: std::cell::Cell<u64>,
 }
 
 impl std::fmt::Debug for PlanetSession {
@@ -79,6 +86,8 @@ impl PlanetSession {
                 behind: 0.0,
                 disconnected: None,
                 hosted_creative: creative,
+                snapshot_cache: std::cell::RefCell::new(None),
+                snapshot_builds: std::cell::Cell::new(0),
             },
             terrain,
         ))
@@ -120,6 +129,8 @@ impl PlanetSession {
             behind: 0.0,
             disconnected: None,
             hosted_creative: false,
+            snapshot_cache: std::cell::RefCell::new(None),
+            snapshot_builds: std::cell::Cell::new(0),
         };
         Ok((session, terrain))
     }
@@ -205,173 +216,11 @@ impl PlanetSession {
     pub fn inspection(&self, shares: bool) -> Option<creeer_server::world::site::Inspection> {
         self.host.as_ref().and_then(|h| h.inspection(shares))
     }
-
-    /// What there is to draw: every entity in view where it is drawn now.
-    pub fn snapshot(&self) -> PhysicsSnapshot {
-        let c = &self.connection;
-        let mut out = PhysicsSnapshot::default();
-        let poses = c.poses();
-        // The made tools in hands, drawn in them, not as bodies (G1.10).
-        let in_hand: std::collections::BTreeSet<EntityId> = (c.kinds.values())
-            .filter_map(|k| match k {
-                Kind::Character { carries, .. } => carries.map(|c| c.load),
-                _ => None,
-            })
-            .filter(|t| c.items.get(t).is_some_and(|l| l.grip.is_some()))
-            .collect();
-        for (id, kind) in &c.kinds {
-            let Some(pose) = poses.get(id) else { continue };
-            let (p, q) = (pose.position, pose.orientation);
-            match kind {
-                Kind::Body(Shape::Box(half), matter) => {
-                    // Its age as of the moment drawn (G1.3c).
-                    let age = c.ages.get(id).map_or((0.0, 0.0), |a| {
-                        let exposure = a.exposure_at(c.drawn_at(), TICK_RATE);
-                        #[allow(clippy::cast_possible_truncation)] // years and a share
-                        let drawn = (exposure as f32, a.wear as f32);
-                        drawn
-                    });
-                    // An item (G2.11): a block of its material, as what it is (`part_view.rs`).
-                    if let Some(colour) = matter.colour {
-                        out.things.push(crate::part_view::block(
-                            id.0,
-                            (p, q),
-                            *half,
-                            colour,
-                            (age, matter.mass),
-                        ));
-                        continue;
-                    }
-                    out.boxes.push((p, q, *half));
-                    out.box_look.push(Look::Crate);
-                    out.box_age.push(age);
-                }
-                // An item (a cobble, G2.11) as a stone in its rock's colour; else the sandbox's ball.
-                Kind::Body(Shape::Sphere(radius), matter) => match matter.colour {
-                    Some(colour) => out.things.push(crate::part_view::Thing {
-                        form: crate::part_view::Form::Lump(DVec3::splat(*radius)),
-                        ..crate::part_view::block(
-                            id.0,
-                            (p, q),
-                            DVec3::ZERO,
-                            colour,
-                            ((0.0, 0.0), 0.0),
-                        )
-                    }),
-                    None => out.spheres.push((p, *radius)),
-                },
-                // A character (G1.3e): standing, its body's frame; fallen, its segments'.
-                Kind::Character {
-                    look,
-                    fallen,
-                    carries,
-                    ..
-                } => {
-                    let body = if *fallen {
-                        fallen_bones(*id, (p, q), c).map(Body::Fallen)
-                    } else {
-                        Some(Body::Standing(p, q))
-                    };
-                    // A made tool in hand (G1.10), drawn there, not as its body.
-                    let made = (carries.and_then(|t| c.items.get(&t.load)))
-                        .and_then(|l| Some((l.parts.clone(), l.grip?)));
-                    if let Some(body) = body {
-                        let look = look.clone();
-                        // Its drawn swing aims at its locked target's elevation.
-                        let swing_pitch = c.swing_aims.get(id).map(|a| {
-                            let up = q * DVec3::Y;
-                            let to = a.point - creeer_sim::reach::shoulders(p, up);
-                            creeer_math::det::atan2(to.dot(up), to.reject_from(up).length())
-                        });
-                        out.people.push(DrawnPerson {
-                            key: id.0,
-                            look,
-                            body,
-                            swing: c.swinging(*id),
-                            captured: c.captured_swing(*id),
-                            swing_pitch,
-                            holding: (carries.filter(|_| made.is_none())) // G2.10
-                                .and_then(|h| crate::held_load::load(&h, &c.kinds, &poses)),
-                            made,
-                        });
-                    }
-                }
-                // Drawn with its person.
-                Kind::Segment { .. } => {}
-                // An item's hull (a stone, a rod, a made thing's pieces: G1.6c, G2.11) as what it
-                // is (`part_view.rs`); a colourless one, a broken structure's lone piece, fitted
-                // as its member's piece (`part_fit.rs`).
-                Kind::Body(Shape::Hull(corners), matter) => {
-                    if in_hand.contains(id) {
-                        continue;
-                    }
-                    let parts = c.items.get(id).map_or(&[][..], |l| l.parts.as_slice());
-                    let at = (p, q);
-                    if !parts.is_empty() || matter.colour.is_some() {
-                        let colour = matter.colour.unwrap_or([128, 120, 110]);
-                        crate::part_view::item(&mut out.things, at, corners, colour, parts, id.0);
-                    } else {
-                        out.things.extend(crate::part_fit::piece(id.0, at, corners));
-                    }
-                }
-                // Drawn by `tree_view.rs` and `solid_view.rs`.
-                Kind::Solid(_) => {}
-                Kind::Structure(frame) => {
-                    let broken = c.broken.get(id);
-                    // Built by hand (it has fastened joints, radius 0, or rectangular timber
-                    // sections): its members as wood (`part_view::Made::Built`, G2.11), coalesced
-                    // along straight runs so subdivided planks look continuous (`member_runs.rs`);
-                    // else (a steel frame) as tubes.
-                    let built =
-                        frame.radii.contains(&0.0) || frame.boxes.iter().any(Option::is_some);
-                    #[allow(clippy::cast_possible_truncation)] // fewer than 4 billion
-                    let is_broken = |k: usize| broken.is_some_and(|set| set.contains(&(k as u32)));
-                    if built {
-                        crate::member_runs::emit(&mut out.things, id.0, frame, (p, q), is_broken);
-                    }
-                    for (k, [a, b]) in frame.members.iter().enumerate() {
-                        let (Some(na), Some(nb)) =
-                            (frame.nodes.get(*a as usize), frame.nodes.get(*b as usize))
-                        else {
-                            continue;
-                        };
-                        let gone = is_broken(k);
-                        // Each member at its own radius; fastened joints are not drawn (G2.3).
-                        let radius = frame.radii.get(k).copied().unwrap_or(frame.radius);
-                        if radius > 0.0 && (!built || gone) {
-                            let ends = (p + q * *na, p + q * *nb);
-                            out.beams.push((ends.0, ends.1, radius, 0.0, gone));
-                        }
-                    }
-                }
-            }
-        }
-        let asleep = c
-            .receiver()
-            .newest()
-            .map_or(0, |s| s.states.values().filter(|s| s.asleep).count());
-        out.counts = (c.kinds.len(), asleep, 0);
-        out.time = c.drawn_at() / f64::from(TICK_RATE);
-        out
-    }
 }
 
-/// The bones of the fallen person at `pelvis`: each segment's from its entity, none until all in view.
-fn fallen_bones(id: EntityId, pelvis: (DVec3, DQuat), c: &Connection) -> Option<Vec<Frame64>> {
-    let poses = c.poses();
-    let mut at = vec![None; bones::SEGMENT_NAMES.len()];
-    at[0] = Some(pelvis);
-    for (segment, kind) in &c.kinds {
-        if let Kind::Segment { person, index, .. } = kind
-            && *person == id
-            && let (Some(slot), Some(pose)) = (at.get_mut(usize::from(*index)), poses.get(segment))
-        {
-            *slot = Some((pose.position, pose.orientation));
-        }
-    }
-    let at: Option<Vec<(DVec3, DQuat)>> = at.into_iter().collect();
-    Some(bones::fallen_bones(&at?))
-}
+#[path = "planet_net_snapshot.rs"]
+mod snapshot_build;
+
 fn frame_ticks(behind: f64, dt: f64) -> (Vec<f64>, f64, f64) {
     let tick = 1.0 / f64::from(TICK_RATE);
     let mut left = dt.clamp(0.0, 0.25);

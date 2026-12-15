@@ -6,7 +6,7 @@ use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, PoisonError, atomic::AtomicU64};
+use std::sync::{Arc, Mutex, PoisonError, atomic::AtomicU64};
 
 /// The drawn poses sampled for the current frame stamp, per variant: the player's own load
 /// as drawn steered (`poses`) and as the server has it (`server_poses`). One sample per
@@ -19,13 +19,17 @@ pub(crate) struct PosesState {
     cache: Mutex<PosesCache>,
     generation: AtomicU64,
     taken: AtomicU64,
+    /// Shared maps built (one per stamp per variant): tests and benches.
+    shared_built: AtomicU64,
 }
 
-/// The two sampled variants' poses at their stamps.
+/// The two sampled variants' poses at their stamps, each behind one `Arc` so
+/// every caller in a frame holds the same map (audit-client M3: the owned
+/// clone API remains for callers not yet migrated).
 #[derive(Debug, Default)]
 struct PosesCache {
-    steered: Option<(u64, BTreeMap<EntityId, Pose>)>,
-    server: Option<(u64, BTreeMap<EntityId, Pose>)>,
+    steered: Option<(u64, Arc<BTreeMap<EntityId, Pose>>)>,
+    server: Option<(u64, Arc<BTreeMap<EntityId, Pose>>)>,
 }
 
 impl Connection {
@@ -46,8 +50,23 @@ impl Connection {
     }
 
     /// Every entity's pose to draw it at now (the player's own avatar where it is predicted).
+    /// An owned clone of the frame's one shared sample ([`Self::poses_shared`]); kept for
+    /// callers that need to own the map.
     pub fn poses(&self) -> BTreeMap<EntityId, Pose> {
         self.shown_poses(true)
+    }
+
+    /// The same drawn poses, shared: every caller within one sample stamp holds the same
+    /// `Arc` (one map built per stamp, not one clone per caller — the snapshot, the
+    /// crossings, the ground, the HUD and the aims of one walking frame). Values are
+    /// identical to [`Self::poses`]'s.
+    pub fn poses_shared(&self) -> Arc<BTreeMap<EntityId, Pose>> {
+        self.shown_poses_shared(true)
+    }
+
+    /// Shared pose maps built so far (one per stamp per variant; tests and benches).
+    pub fn poses_shared_builds(&self) -> u64 {
+        self.poses_state.shared_built.load(Ordering::Relaxed)
     }
 
     /// The same, with the player's own load where the server has it (no steered lead):
@@ -70,13 +89,14 @@ impl Connection {
         self.poses_state.taken.load(Ordering::Relaxed)
     }
 
-    /// A stamp of everything a sample depends on (cheap O(1) fields only): the generation
+    /// A stamp of everything a sample depends on (cheap O(1) fields only; the client's
+    /// per-frame caches key on it too): the generation
     /// above, the drawn tick and newest snapshot, who is in view (count and avatar), the
     /// prediction's tick and time since it, and the steered hold's state (which inputs the
     /// law has stepped, its grip and its live target). Equal stamps take the same sample:
     /// between the frames' updates nothing here moves, and any movement the stamp cannot
     /// see is one of the bumped entry points' doing.
-    fn poses_stamp(&self) -> u64 {
+    pub fn poses_stamp(&self) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325_u64;
         let mut mix = |v: u64| {
             h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
@@ -96,6 +116,13 @@ impl Connection {
     }
 
     fn shown_poses(&self, steered: bool) -> BTreeMap<EntityId, Pose> {
+        (*self.shown_poses_shared(steered)).clone()
+    }
+
+    /// The one shared sample for `steered` at the current stamp: a hit returns the
+    /// cached `Arc` itself; a miss samples once, wraps that map in an `Arc` and
+    /// caches it for the stamp's remaining callers.
+    fn shown_poses_shared(&self, steered: bool) -> Arc<BTreeMap<EntityId, Pose>> {
         let stamp = self.poses_stamp();
         {
             let cache = (self.poses_state.cache.lock()).unwrap_or_else(PoisonError::into_inner);
@@ -107,16 +134,19 @@ impl Connection {
             if let Some((seen, poses)) = slot
                 && *seen == stamp
             {
-                return poses.clone();
+                return Arc::clone(poses);
             }
         }
         self.poses_state.taken.fetch_add(1, Ordering::Relaxed);
-        let poses = self.sample_poses(steered);
+        let poses = Arc::new(self.sample_poses(steered));
+        self.poses_state
+            .shared_built
+            .fetch_add(1, Ordering::Relaxed);
         let mut cache = (self.poses_state.cache.lock()).unwrap_or_else(PoisonError::into_inner);
         if steered {
-            cache.steered = Some((stamp, poses.clone()));
+            cache.steered = Some((stamp, Arc::clone(&poses)));
         } else {
-            cache.server = Some((stamp, poses.clone()));
+            cache.server = Some((stamp, Arc::clone(&poses)));
         }
         poses
     }
