@@ -47,4 +47,7 @@ pub use renet;
 /// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
 /// 55, marks on solids (save v32): a `SolidSpec` trails its face marks, and
 /// a marking point's item codec gains its mark style (tag 5).)
-pub const PROTOCOL_VERSION: u32 = 55;
+/// 56, GS-7 bond fields (save v33): a `Bond` trails its anchor points,
+/// carried mass and drag area, so a drawn solid's external bonds carry
+/// them; standalone spec bytes always carry every field.)
+pub const PROTOCOL_VERSION: u32 = 56;
