@@ -56,6 +56,8 @@ fn mech_scene() -> Save {
         MechKind::Saw {
             radius: 0.28,
             kerf: 0.004,
+            pitch: 0.008,
+            head_material: "steel_hardened".into(),
         },
     );
     saw.axle = Some(9);
@@ -66,6 +68,7 @@ fn mech_scene() -> Save {
             lift: 0.34,
             hammer_mass: 15.0,
             arm_len: 0.72,
+            head_material: "steel_hardened".into(),
         },
     );
     cam.axle = Some(9);

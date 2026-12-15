@@ -65,13 +65,29 @@ pub(super) fn rod_world(height: f64) -> (super::ServerWorld, EntityId, DVec3, DV
 }
 
 /// Mounts a saw blade of `radius`/`kerf` on a world axle at `at` along
-/// `axis`, with a hand crank on the same shaft: `(saw_id, crank_id)`.
+/// `axis`, with a hand crank on the same shaft: `(saw_id, crank_id)`. The
+/// blade is the catalogue hardened steel at the reference pitch (the
+/// pre-GS-13 head, so every existing pin keeps today's numbers).
 pub(super) fn mount_blade(
     w: &mut super::ServerWorld,
     at: DVec3,
     axis: DVec3,
     radius: f64,
     kerf: f64,
+) -> (u32, u32) {
+    mount_blade_head(w, at, axis, radius, kerf, 0.008, "steel_hardened")
+}
+
+/// [`mount_blade`] with the blade's tooth pitch (m) and head material id
+/// stated (GS-13: both are mount-time spec data).
+pub(super) fn mount_blade_head(
+    w: &mut super::ServerWorld,
+    at: DVec3,
+    axis: DVec3,
+    radius: f64,
+    kerf: f64,
+    pitch: f64,
+    head_material: &str,
 ) -> (u32, u32) {
     w.apply_mech(
         &MechCommand::MountAxle {
@@ -87,7 +103,12 @@ pub(super) fn mount_blade(
     w.apply_mech(
         &MechCommand::Attach {
             axle: 1,
-            spec: MechSpec::Saw { radius, kerf },
+            spec: MechSpec::Saw {
+                radius,
+                kerf,
+                pitch,
+                head_material: head_material.to_owned(),
+            },
             along: 0.0,
         },
         None,
@@ -175,6 +196,8 @@ fn mech_parts_survive_a_save_load() {
             spec: MechSpec::Saw {
                 radius: 0.28,
                 kerf: 0.004,
+                pitch: 0.008,
+                head_material: "steel_hardened".into(),
             },
             along: -0.3,
         },

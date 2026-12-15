@@ -1,8 +1,10 @@
-//! The powered saw refuses a stem still joined to its branches (split from
-//! `mech_saw_tests` for the 400-line rule).
+//! The powered saw on a crowned stem, and tooth pitch as spec data (GS-13;
+//! split from `mech_saw_tests` for the 400-line rule).
 
 use super::building_cut_tests::total_volume;
-use super::mech_saw_tests::{dust_mass, mount_blade};
+use super::mech_saw_tests::{
+    dust_mass, mount_blade, mount_blade_head, rod_world, set_velocity, solids_mass,
+};
 use super::trees_tests::{axehand, stand, strike_until, tree_is_down, wait};
 use super::{DT, ServerWorld};
 use creeer_math::glam::DVec3;
@@ -10,70 +12,123 @@ use creeer_net::message::{MechCommand, MechSpec};
 use creeer_sim::mech_world::SawHit;
 
 #[test]
-fn power_saw_refuses_a_stem_still_joined_to_its_branches() {
+fn the_powered_saw_cuts_a_crowned_stem_by_contact_energy() {
+    // GS-13 (ADR-0071 D2f): the blade is an ordinary toothed contact on any
+    // matter -- a stem still carrying its crown is cut by the same handler
+    // and the same energy sizing as any other member, nothing refused or
+    // promoted because of its branches (the pre-fix tree refuses it whole).
     let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     let is_down = |w: &super::ServerWorld| tree_is_down(w, t.id);
     strike_until(&mut w, ada, &t, 600, is_down);
     wait(&mut w, ada, 60);
+    // Staging only: locate the freshly down crowned stem (a stem still
+    // carrying bonded branches; the GS-13 saw asks no branch question).
     let id = *w
         .solids
         .stems
         .keys()
-        .find(|&&id| w.has_kept_branches(id))
+        .find(|&&id| w.solids.bonds.iter().any(|b| b.stem == id))
         .expect("the freshly down trunk still carries its crown");
     assert!(
-        !w.is_sawable_timber(id),
-        "a crowned part is not sawable timber"
+        w.solids.bodies.contains_key(&id),
+        "premise: the crowned stem stands as a born solid (nothing to promote)"
     );
+    let branches: Vec<_> = w
+        .solids
+        .bonds
+        .iter()
+        .filter(|b| b.stem == id)
+        .map(|b| b.branch)
+        .collect();
+    assert!(!branches.is_empty(), "premise: the stem carries branches");
     let pos = w.world.bodies[w.index(id).unwrap()].structure.position[0];
-    let mass_before = w.world.bodies[w.index(id).unwrap()].structure.total_mass();
-    let laid_before: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-    // Mount a spinning-sized blade right at the trunk and strike it repeatedly, as a fed
-    // sawbench would present it.
-    w.apply_mech(
-        &MechCommand::MountAxle {
-            host: None,
-            at: pos,
-            axis: DVec3::X,
-            radius: 0.05,
-            length: 0.8,
-        },
-        None,
-    )
-    .unwrap();
-    w.apply_mech(
-        &MechCommand::Attach {
-            axle: 1,
-            spec: MechSpec::Saw {
-                radius: 0.3,
-                kerf: 0.004,
-            },
-            along: 0.0,
-        },
-        None,
-    )
-    .unwrap();
-    for _ in 0..10 {
+    let up = pos.normalize();
+    let (_, north) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let laid = |w: &ServerWorld| {
+        w.items
+            .laid
+            .values()
+            .map(|(item, ..)| item.mass())
+            .sum::<f64>()
+    };
+    let before = solids_mass(&w) + laid(&w);
+    // Blade at the trunk (disc plane containing the feed `up`), presented
+    // as a fed sawbench presents it: material carried into the disc at
+    // 0.05 m/s, shaft power 300 W a hit.
+    let (saw_id, _) = mount_blade_head(&mut w, pos, north, 0.3, 0.004, 0.008, "steel_hardened");
+    for _ in 0..40 {
+        let Some(i) = w.index(id) else { break };
+        w.world.bodies[i].structure.velocity[0] = -up * 0.05;
         w.apply_saw_hits(&[SawHit {
-            saw_id: 2,
+            saw_id,
             entity: id.0,
-            power_w: 1.0,
+            power_w: 300.0,
         }]);
     }
+    let laid_after = laid(&w);
     assert!(
-        w.solids.bodies.contains_key(&id),
-        "the stem is a born solid (the saw neither promoted nor replaced it)"
+        laid_after > 0.0,
+        "the powered blade removed matter from the crowned stem (dust laid)"
     );
+    for branch in &branches {
+        assert!(
+            w.solids.bodies.contains_key(branch),
+            "branch piece {branch:?} still stands whole after the sawing"
+        );
+    }
+    let after = solids_mass(&w) + laid_after;
     assert!(
-        w.has_kept_branches(id),
-        "the crown is still joined after the refused sawing"
+        (after - before).abs() < 1e-9,
+        "dust+pieces ledger: {before:.9} kg before = {after:.9} kg after \
+         (solids + laid), nothing refused, promoted or lost"
     );
-    let mass_after = w.world.bodies[w.index(id).unwrap()].structure.total_mass();
-    let laid_after: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
+}
+
+#[test]
+fn saw_pitch_changes_the_kerf_it_can_plan() {
+    // GS-13: tooth pitch is spec data, and the sizing reads it. Two blade
+    // rows identical but for pitch -- a very fine 2 mm tooth against a
+    // coarse 32 mm rim pitch (a 24-tooth Ø254 mm rip blade) -- fed the
+    // same contact energy take different kerf depths: the coarse teeth
+    // carry bigger chips per tooth, so a joule plans more removed volume
+    // (research L2's pitch factor in the one sizing). The head material
+    // is spec data too: a copper head's pack law resolves and cuts wood,
+    // an id no pack carries cuts nothing -- no head constant in server code.
+    fn run(pitch: f64, head_material: &str) -> f64 {
+        let (mut w, id, centre, up, north, _) = rod_world(0.9);
+        let (saw_id, _) =
+            mount_blade_head(&mut w, centre, north, 0.18, 0.004, pitch, head_material);
+        for _ in 0..25 {
+            set_velocity(&mut w, id, -up * 0.05);
+            w.apply_saw_hits(&[SawHit {
+                saw_id,
+                entity: id.0,
+                power_w: 300.0,
+            }]);
+            if w.index(id).is_none() {
+                // Severed pieces went their own way; the dust is laid.
+                break;
+            }
+        }
+        dust_mass(&w, "spruce_green").0
+    }
+    let fine = run(0.002, "steel_hardened");
+    let coarse = run(0.032, "steel_hardened");
     assert!(
-        (mass_after - mass_before).abs() < 1e-9 && (laid_after - laid_before).abs() < 1e-9,
-        "crown mass kept: body {mass_before} -> {mass_after} kg, laid dust unchanged"
+        coarse > fine * 1.25,
+        "coarse pitch plans the deeper kerf at the same energy: \
+         fine {fine:.4} kg dust vs coarse {coarse:.4} kg"
+    );
+    let copper = run(0.008, "copper_c11000");
+    assert!(
+        copper > 0.0,
+        "a copper head row from pack data cuts wood with no code change: {copper:.4} kg"
+    );
+    let unknown = run(0.008, "gs13_no_such_head_material");
+    assert_eq!(
+        unknown, 0.0,
+        "an unknown head id resolves no law and presents no contact"
     );
 }
 

@@ -63,7 +63,7 @@ fn the_version_32_fixture_reads_as_it_was_saved() {
         .map(|(_, spec)| spec)
         .expect("the fixture's marked slab survives the read");
     assert_eq!(spec.marks, fixture_marks());
-    assert_eq!(super::VERSION, 35);
+    assert_eq!(super::VERSION, 36);
     let again = Save::from_bytes(&save.to_bytes()).unwrap();
     assert_eq!(again.to_bytes(), save.to_bytes());
 }

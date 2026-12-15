@@ -297,14 +297,19 @@ fn degenerate_mech_specs_are_refused() {
             lift: 0.3,
             hammer_mass: -12.0,
             arm_len: 0.7,
+            head_material: "steel_hardened".into(),
         },
         MechKind::Saw {
             radius: 0.2,
             kerf: f64::NAN,
+            pitch: 0.008,
+            head_material: "steel_hardened".into(),
         },
         MechKind::Saw {
             radius: -0.2,
             kerf: 0.004,
+            pitch: 0.008,
+            head_material: "steel_hardened".into(),
         },
     ] {
         assert_eq!(

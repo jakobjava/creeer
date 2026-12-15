@@ -65,6 +65,10 @@ pub use renet;
 /// its pose at the blow, never by a mode.)
 /// 60, GS-14 (ADR-0071 D2g; save unchanged): `Command::Strip` (tag 20),
 /// `Bind` (21) and `BindLying` (23) are deleted — peeling is a graze
-/// `Strike` on the piece, binding is the timed joining queue entered by a
+/// `Strike` on the held piece, binding is the timed joining queue entered by a
 /// `Fasten` contact. Their tags are refused as unknown.
-pub const PROTOCOL_VERSION: u32 = 60;
+/// 61, GS-13 (entered as 61 on the branch above g3's 60; save v36):
+/// `MechSpec::Saw` trails its tooth pitch (m) and head material id, and
+/// `MechSpec::Cam` its hammer head's material id -- a powered head's law
+/// comes from its spec's pack row, never a server constant.)
+pub const PROTOCOL_VERSION: u32 = 61;

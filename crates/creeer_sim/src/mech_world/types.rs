@@ -19,8 +19,10 @@ pub enum MountHost {
     Entity(u32, u32),
 }
 
-/// The eight composable mechanical primitives (ADR-0045).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The eight composable mechanical primitives (ADR-0045). GS-13: a saw/cam
+/// head's material id rides on the kind itself (pack data named at mount,
+/// resolved by the server at the contact -- never a code constant, LAWS 2).
+#[derive(Clone, Debug, PartialEq)]
 pub enum MechKind {
     /// Journal bearing + rotating shaft of `radius` and `length` (m).
     Axle { radius: f64, length: f64 },
@@ -45,15 +47,26 @@ pub enum MechKind {
     /// Winch drum mounted on a shaft: drum `radius` and total `max_rope` length (m).
     Winch { radius: f64, max_rope: f64 },
     /// Rotating cam driving a pivoted trip hammer (`lift` m, `hammer_mass` kg, `arm_len` m).
+    /// `head_material` is the hammer head's own material id (pack data named
+    /// at mount, GS-13): strike hardness and head size read that row.
     Cam {
         lift: f64,
         hammer_mass: f64,
         arm_len: f64,
+        head_material: String,
     },
     /// Spinning circular saw blade of `radius` (m) mounted on a shaft. `kerf` (m) is the width of
     /// material the tooth set removes: for steel circular blades it runs about 2.2–3.2 mm on a
     /// 254 mm table-saw blade (plate ~2.2 mm, tooth set ~1.4x), up to ~6 mm on large mill blades.
-    Saw { radius: f64, kerf: f64 },
+    /// `pitch` (m) is the tooth pitch along the rim (a fine 80T Ø254 mm blade
+    /// ~10 mm, a coarse 24T rip blade ~33 mm) and `head_material` the teeth's
+    /// material id (pack data named at mount, GS-13).
+    Saw {
+        radius: f64,
+        kerf: f64,
+        pitch: f64,
+        head_material: String,
+    },
     /// Crank pin mounted on a shaft (g3-gate-mount, research g3-sawmill S2):
     /// a pin point `offset` (m, the crank radius r) from the shaft axis. Pure
     /// geometry on the shaft — reciprocation exists only when topology
@@ -95,7 +108,7 @@ pub enum RotorGeom {
 
 impl MechKind {
     /// Rotational inertia contribution about the shaft axis (kg·m²), based on timber/iron sizing.
-    pub fn inertia(self) -> f64 {
+    pub fn inertia(&self) -> f64 {
         const PI: f64 = std::f64::consts::PI;
         match self {
             Self::Axle { radius, length } => {
@@ -151,12 +164,12 @@ impl MechKind {
 
     /// Whether this primitive defines its own drivetrain node (a rotary shaft
     /// or a prismatic slider) rather than riding on a parent axle.
-    pub fn is_axle(self) -> bool {
+    pub fn is_axle(&self) -> bool {
         matches!(self, Self::Axle { .. } | Self::Slider { .. })
     }
 
     /// Representative visual/bounding radius for aiming and placement checks (m).
-    pub fn radius(self) -> f64 {
+    pub fn radius(&self) -> f64 {
         match self {
             Self::Axle { radius, .. } => radius.max(0.05),
             Self::Gear { radius, .. } | Self::Pulley { radius } | Self::Saw { radius, .. } => {

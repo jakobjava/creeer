@@ -9,6 +9,16 @@ use super::types::{BeltLink, MechKind, MechPart, RotorGeom};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
+/// A head-material id worth resolving against pack data (GS-13): a short
+/// printable name. Whether the packs carry the row is the server's law
+/// lookup at the contact, not this boundary's business (an unknown row
+/// simply never cuts); an empty or absurd id is refused here.
+fn checked_head(material: &str) -> Option<String> {
+    let ok =
+        !material.is_empty() && material.len() <= 64 && material.chars().all(|c| !c.is_control());
+    ok.then(|| material.to_owned())
+}
+
 /// `value` if finite and within `[lo, hi]`, else `None`.
 fn in_range(value: f64, lo: f64, hi: f64) -> Option<f64> {
     (value.is_finite() && (lo..=hi).contains(&value)).then_some(value)
@@ -94,10 +104,12 @@ pub(super) fn validated_kind(kind: MechKind) -> Option<MechKind> {
             lift,
             hammer_mass,
             arm_len,
+            head_material,
         } => MechKind::Cam {
             lift: in_range(lift, 0.01, 2.0)?,
             hammer_mass: in_range(hammer_mass, 0.1, 1000.0)?,
             arm_len: in_range(arm_len, 0.05, 5.0)?,
+            head_material: checked_head(&head_material)?,
         },
         MechKind::CrankPin { offset } => MechKind::CrankPin {
             offset: in_range(offset, 0.01, 2.0)?,
@@ -106,10 +118,20 @@ pub(super) fn validated_kind(kind: MechKind) -> Option<MechKind> {
             mass: in_range(mass, 0.1, 1000.0)?,
             pitman_len: in_range(pitman_len, 0.05, 5.0)?,
         },
-        MechKind::Saw { radius, kerf } => MechKind::Saw {
+        MechKind::Saw {
+            radius,
+            kerf,
+            pitch,
+            head_material,
+        } => MechKind::Saw {
             radius: in_range(radius, 0.01, 1.0)?,
             // A kerf is a width: any finite positive one clamps into the steel range.
             kerf: (kerf.is_finite() && kerf > 0.0).then_some(kerf.clamp(0.0015, 0.008))?,
+            // Tooth pitch (m): hand teeth are 3–8 mm, a circular blade's rim
+            // pitch runs ~10–55 mm (80T to 24T on Ø254–560 mm); 1 mm to
+            // 0.5 m covers every real blade with room, and refuses nonsense.
+            pitch: in_range(pitch, 0.001, 0.5)?,
+            head_material: checked_head(&head_material)?,
         },
     })
 }

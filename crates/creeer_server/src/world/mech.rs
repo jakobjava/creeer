@@ -115,7 +115,7 @@ impl ServerWorld {
                 if !along.is_finite() {
                     return Err("offset not finite".into());
                 }
-                let kind = spec_to_kind(*spec);
+                let kind = spec_to_kind(spec.clone());
                 self.mech
                     .world
                     .attach_to_axle(*axle, kind, *along)
@@ -266,7 +266,7 @@ impl ServerWorld {
             .parts()
             .map(|p| MechPartView {
                 id: p.id,
-                spec: kind_to_spec(p.kind),
+                spec: kind_to_spec(&p.kind),
                 axle: p.axle,
                 measured_solid: self
                     .mech
@@ -343,8 +343,8 @@ pub(super) fn pose_body_at(
     body.sleep_now();
 }
 
-fn kind_to_spec(kind: MechKind) -> MechSpec {
-    match kind {
+fn kind_to_spec(kind: &MechKind) -> MechSpec {
+    match kind.clone() {
         MechKind::Axle { radius, length } => MechSpec::Axle { radius, length },
         MechKind::Gear { radius, teeth } => MechSpec::Gear { radius, teeth },
         MechKind::Pulley { radius } => MechSpec::Pulley { radius },
@@ -370,12 +370,24 @@ fn kind_to_spec(kind: MechKind) -> MechSpec {
             lift,
             hammer_mass,
             arm_len,
+            head_material,
         } => MechSpec::Cam {
             lift,
             hammer_mass,
             arm_len,
+            head_material,
         },
-        MechKind::Saw { radius, kerf } => MechSpec::Saw { radius, kerf },
+        MechKind::Saw {
+            radius,
+            kerf,
+            pitch,
+            head_material,
+        } => MechSpec::Saw {
+            radius,
+            kerf,
+            pitch,
+            head_material,
+        },
         MechKind::CrankPin { offset } => MechSpec::CrankPin { offset },
         MechKind::Slider { mass, pitman_len } => MechSpec::Slider { mass, pitman_len },
     }

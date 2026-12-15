@@ -47,13 +47,21 @@ impl Encode for MechSpec {
                 lift,
                 hammer_mass,
                 arm_len,
+                head_material: ref head_material,
             } => {
                 w.u8(6);
                 put_f64s(w, &[lift, hammer_mass, arm_len]);
+                w.put(head_material);
             }
-            Self::Saw { radius, kerf } => {
+            Self::Saw {
+                radius,
+                kerf,
+                pitch,
+                head_material: ref head_material,
+            } => {
                 w.u8(7);
-                put_f64s(w, &[radius, kerf]);
+                put_f64s(w, &[radius, kerf, pitch]);
+                w.put(head_material);
             }
             Self::CrankPin { offset } => {
                 w.u8(8);
@@ -98,10 +106,13 @@ impl Decode for MechSpec {
                 lift: r.finite()?,
                 hammer_mass: r.finite()?,
                 arm_len: r.finite()?,
+                head_material: r.get()?,
             },
             7 => Self::Saw {
                 radius: r.finite()?,
                 kerf: r.finite()?,
+                pitch: r.finite()?,
+                head_material: r.get()?,
             },
             8 => Self::CrankPin {
                 offset: r.finite()?,

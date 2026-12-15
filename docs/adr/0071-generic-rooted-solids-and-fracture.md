@@ -1438,3 +1438,73 @@ puts render at 28 ms p50) — the unloaded ≤5 ms worst-tick re-measure
 remains the merge seam's, per the round-1 brief. Branch re-baselined
 by merging `g3` (textually clean; save 35 / protocol 59 verified
 in-tree, unchanged by this fix).
+
+## Addendum: powered contacts finish -- heads from spec data (2026-12-15, GS-13; audit row 21 remainder)
+
+**Step-0 inventory (verified at `1d60c2be`).** `HEAD_STEEL` (`world/mech_saw.rs:23`,
+used for both heads) and the hard-coded `pitch: 0.0` are deleted. `MechKind::Saw { radius, kerf }`
+and `MechKind::Cam { lift, hammer_mass, arm_len }` carried no head data; nor did their
+`MechSpec` mirrors. The crown refusal lived in **two** places, one more than the brief's
+inventory listed: the `has_kept_branches` guard in `apply_saw_hits`, and the sim engagement
+gate — `mech_body_probes` sets `is_timber` from `is_sawable_timber`, whose first check was
+the same branch refusal (`solids.rs:226`), so a full-step sawbench never even presented a
+crowned stem to the server. Both are gone (deviation flagged below).
+
+**Where the data lives now.** `MechKind::Saw` gains `pitch` (m, tooth pitch along the rim)
+and `head_material` (pack material id); `MechKind::Cam` gains `head_material` (the hammer
+head's own material id); `MechSpec` mirrors both. `MechKind`/`MechSpec`/`MechPartView` are
+`Clone`, no longer `Copy` (a material id is a string). The server resolves each head's law
+per hit from its own spec row (`workpiece_law`): an unknown id presents no contact, a
+copper blade's row cuts wood exactly as its law says — no material constant remains in
+server code for heads (LAWS 2). Defaults reproduce today's numbers: every pre-existing
+placement (palette, showcase, staging) names the catalogue hardened tool steel at the
+8 mm reference pitch, so existing saw/cam bands are unchanged.
+
+**Pitch enters the one sizing.** The `Toothed` branch of `apply_contact` ignored pitch
+everywhere (hand and powered alike). It now scales the workpiece's `u_saw` by
+√(8 mm / pitch) — coarser teeth carry bigger chips per tooth, so a joule plans more kerf
+(research `g3-hand-lumber.md` L2's pitch factor, exponent ½ = the fitted band's top,
+written as a square root for exact deterministic arithmetic; the 8 mm reference is the
+ADR-0048-pinned bow saw, at factor 1, so hand pins stand). The sim's saw load
+(`14·R` resisting torque) and disc inertia density are untouched (pre-existing rows in
+future-improvements).
+
+**Crown disposition.** `apply_saw_hits` no longer refuses branched stems, and
+`is_sawable_timber`'s branch check is deleted with it (the engagement probe then presents
+crowned grain matter like any other). `has_kept_branches` itself is **deleted**: its last
+production caller was that check, and the remaining callers were test staging, re-pointed
+to the bonds query with no band changes. (The brief expected the fn to survive for
+`solids.rs:226`; removing the check there was necessary for the player-visible goal --
+sawmills working crowned stems in full-step play, not only under direct presentation —
+and is flagged here as the deviation. `mech_step.rs` itself is untouched.)
+
+**Cam head.** The striking head is the cam part's own spec material: hardness gates the
+chip and density sizes the head from `hammer_mass`. The equivalent-sphere radius
+(`∛(3m/4πρ)`) is retained as the one stated geometric approximation — no hammer-head
+solid entity exists in the world to measure sections from, and building a measured-hammer
+mount path is future work (future-improvements, "Hammer-head data"), not a second contact
+path smuggled into this slice. ADR-0049's conservation bands are unchanged (staging names
+the same steel the bands were paid on).
+
+**Save/protocol.** Save **36** (entered as 36 on the branch above g3's 35; a sibling heat
+task in flight also takes 36 — the merge seam renumbers) and protocol **61** (above g3's
+60): `MECH` `Saw` kinds trail pitch + head id, `Cam` kinds their head id, gated `>= 36`.
+Pre-36 heads read as catalogue hardened steel at the reference pitch — the steel and
+pitch-blind behaviour those blades actually had, named in the one migration place
+(`save/mech.rs`, LAWS 12). `MechSpec` carries the same fields on the wire, hence the
+protocol bump. Decoded fixture references were renewed through the save module's own
+path and byte-verified (only the new head fields differ).
+
+**Prior work.** ADR-0049/0062 (powered contacts through the one sizing; the spherical
+hammer assumption recorded there), ADR-0045 (mech primitives as spec data), audit row 21
+(`audit-special-cases.md`), research `g3-hand-lumber.md` L2 (pitch factor model),
+`g3-sawmill.md` (powered saw energy from shaft power).
+
+**Validation.** `the_powered_saw_cuts_a_crowned_stem_by_contact_energy` (direct fed
+presentation: dust laid, branch pieces whole, solids+laid ledger to 1e-9 kg; the pre-fix
+tree refuses it whole), `a_spinning_disc_cuts_a_part_still_carrying_its_crown` (the same
+through full sim engagement — the probe gate's proof), `saw_pitch_changes_the_kerf_it_can_plan`
+(two pitch rows differ in dust at identical energy; a copper row cuts; an unknown id cuts
+nothing), and the ADR-0049 cam suites unchanged. The two pre-GS-13 crown-refusal tests are
+replaced by the first two (their staging — felling, crown location, crank reach — kept;
+their refusal assertions were the behaviour this task deletes).

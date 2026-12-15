@@ -41,6 +41,7 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
         lift: 0.35,
         hammer_mass: 12.0,
         arm_len: 0.7,
+        head_material: "steel_hardened".into(),
     };
     let cam = mw.attach_to_axle(a, cam_kind, -0.25).unwrap();
     let crank = mw
@@ -58,6 +59,8 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     let saw_kind = MechKind::Saw {
         radius: 0.28,
         kerf: 0.004,
+        pitch: 0.008,
+        head_material: "steel_hardened".into(),
     };
     let saw = mw.attach_to_axle(c_axle, saw_kind, 0.2).unwrap();
     mw.link_belt(pa, pb1, 2000.0, 1.2).unwrap();

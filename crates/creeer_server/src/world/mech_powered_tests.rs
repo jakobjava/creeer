@@ -3,7 +3,7 @@
 //! for, sized by the sizing patch (`reach` deep along the feed, the rod's
 //! chord across, the blade's kerf through), however fast the work is fed.
 
-use super::mech_saw_tests::{dust_mass, mount_blade, rod_world, set_velocity};
+use super::mech_saw_tests::{dust_mass, mount_blade, rod_world, set_velocity, solids_mass};
 use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
 use super::{DT, ServerWorld};
 use creeer_math::glam::DVec3;
@@ -26,6 +26,8 @@ fn mount_geared_saw(w: &mut ServerWorld, centre: DVec3, axis: DVec3, up: DVec3) 
             MechSpec::Saw {
                 radius: BLADE_R,
                 kerf: KERF,
+                pitch: 0.008,
+                head_material: "steel_hardened".into(),
             },
         ),
         (
@@ -245,7 +247,12 @@ fn mount_blade_at(w: &mut ServerWorld, at: DVec3, axis: DVec3) -> (u32, u32) {
 }
 
 #[test]
-fn a_spinning_disc_does_not_promote_a_part_still_carrying_its_crown() {
+fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
+    // GS-13: the refusal this test used to pin is gone end to end -- the
+    // sim engagement probe no longer turns crowned timber away and the
+    // server presents the fed stem to the one handler like any member.
+    // The direct-hit twin (exact 1e-9 ledger) is
+    // `the_powered_saw_cuts_a_crowned_stem_by_contact_energy`.
     let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
@@ -269,22 +276,37 @@ fn a_spinning_disc_does_not_promote_a_part_still_carrying_its_crown() {
         .solids
         .stems
         .keys()
-        .find(|&&id| w.has_kept_branches(id))
+        .find(|&&id| w.solids.bonds.iter().any(|b| b.stem == id))
         .expect("the freshly felled trunk still carries its crown");
+    let branches: Vec<_> = w
+        .solids
+        .bonds
+        .iter()
+        .filter(|b| b.stem == id)
+        .map(|b| b.branch)
+        .collect();
+    assert!(!branches.is_empty(), "premise: the stem carries branches");
     assert!(
-        !w.is_sawable_timber(id),
-        "a crowned part is not sawable timber"
+        w.is_sawable_timber(id),
+        "premise: crowned grain matter passes the engagement gate (GS-13)"
     );
     let pos = w.world.bodies[w.index(id).unwrap()].structure.position[0];
-    let mass_before = w.world.bodies[w.index(id).unwrap()].structure.total_mass();
-    let laid_before: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-    // A cranked blade at the trunk, spun up and then fed the trunk through
-    // it ten ticks running, as a sawbench would present it.
+    let up = pos.normalize();
+    let laid = |w: &ServerWorld| {
+        w.items
+            .laid
+            .values()
+            .map(|(item, ..)| item.mass())
+            .sum::<f64>()
+    };
+    let before = solids_mass(&w) + laid(&w);
+    // A cranked blade at the trunk, spun up, then the trunk fed down
+    // through it on the bench (nodes carried rigidly, as the built-board
+    // bench carries its board).
     let (_, crank) = mount_blade(&mut w, pos, DVec3::X, 0.3, 0.004);
     // Hands on the crank (mech #7): the felled trunk came to rest beyond
     // reach of where she stood to fell it, and a crank engagement by a
-    // player metres away is refused. Stand her at the blade first; the
-    // assertions below are unchanged.
+    // player metres away is refused. Stand her at the blade first.
     let crank_pos = w
         .mech_view()
         .parts
@@ -295,26 +317,51 @@ fn a_spinning_disc_does_not_promote_a_part_still_carrying_its_crown() {
     put(&mut w, ada, crank_pos);
     w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
         .unwrap();
+    let nodes0: Vec<DVec3> = w.world.bodies[w.index(id).unwrap()]
+        .structure
+        .position
+        .clone();
+    let carry = |w: &mut ServerWorld, fed: f64, vel: f64| {
+        let Some(i) = w.index(id) else { return };
+        let body = &mut w.world.bodies[i];
+        for (p, p0) in body.structure.position.iter_mut().zip(&nodes0) {
+            *p = *p0 + up * (0.30 - fed);
+        }
+        for v in &mut body.structure.velocity {
+            *v = -up * vel;
+        }
+        body.solver.reset_history(&body.structure);
+    };
     for _ in 0..60 {
+        carry(&mut w, 0.0, 0.0);
         w.step();
     }
-    let up = pos.normalize();
-    for _ in 0..10 {
-        set_velocity(&mut w, id, -up * 0.3);
+    let mut fed = 0.0;
+    for _ in 0..240 {
+        fed += 0.05 * DT;
+        carry(&mut w, fed, 0.05);
         w.step();
+        if w.index(id).is_none() {
+            break;
+        }
     }
+    let laid_after = laid(&w);
     assert!(
-        w.solids.bodies.contains_key(&id),
-        "the stem is a born solid (the disc neither promoted nor replaced it)"
+        laid_after > 0.0,
+        "the spinning disc removed matter fed from the crowned stem"
     );
+    for branch in &branches {
+        assert!(
+            w.solids.bodies.contains_key(branch),
+            "branch piece {branch:?} still stands whole after the sawing"
+        );
+    }
+    let after = solids_mass(&w) + laid_after;
+    // Tolerance 2e-3 rel, as on the fed-rod bench: the shared commit
+    // rebuild re-derives fragment cells at the first splits (~0.1% once);
+    // the exact 1e-9 ledger is the direct-hit twin's pin.
     assert!(
-        w.has_kept_branches(id),
-        "the crown is still joined after the refused sawing"
-    );
-    let mass_after = w.world.bodies[w.index(id).unwrap()].structure.total_mass();
-    let laid_after: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-    assert!(
-        (mass_after - mass_before).abs() < 1e-9 && (laid_after - laid_before).abs() < 1e-9,
-        "crown mass kept: body {mass_before} -> {mass_after} kg, laid dust unchanged"
+        (after - before).abs() < 2e-3 * before,
+        "crown mass conserved: {before:.4} kg = solids + laid {after:.4} kg"
     );
 }

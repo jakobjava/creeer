@@ -115,7 +115,13 @@ pub(super) fn plan(
     }
 
     // 3. Toothed sawblade on wood: clean planar kerf cut!
-    if let ContactProfile::Toothed { kerf, length, .. } = c.profile {
+    if let ContactProfile::Toothed {
+        kerf,
+        pitch,
+        length,
+        ..
+    } = c.profile
+    {
         // Saw plane contains `into` and `edge`; its normal is `across_edge`.
         let normal = across_edge;
         let bounds = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
@@ -125,6 +131,15 @@ pub(super) fn plan(
         let mut u_saw = law.u_saw;
         if solid.grain.is_some_and(|g| into.dot(g).abs() > 0.7) {
             u_saw *= law.saw_rip_factor;
+        }
+        // Tooth pitch (GS-13, research L2): a tooth clears the chip its
+        // gullet holds, so coarser teeth move more matter per joule --
+        // u_saw scales by sqrt(reference pitch / this pitch) (calibration
+        // header). The reference keeps the pinned bow saw at factor 1; a
+        // degenerate pitch datum (none/zero, as old presentations left)
+        // plans exactly as the pitch-blind sizing did.
+        if pitch > 0.0 && pitch.is_finite() {
+            u_saw *= (TOOTH_PITCH_REF_M / pitch).sqrt();
         }
         let kerf_area = (c.energy_j / u_saw.max(1.0)) / kerf.max(1e-6);
         // Characteristic side (m) of this stroke's kerf patch; no minimum.

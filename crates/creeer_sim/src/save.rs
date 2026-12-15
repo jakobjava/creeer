@@ -1,5 +1,6 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 36** (GS-13 powered heads): as 35, plus each `MECH` `Saw` trails its tooth pitch (m) and head material id, each `Cam` its hammer head's material id (protocol 61; entered 36/61 above g3's 35/60 -- a sibling heat task also takes 36, seam renumbers). Older heads were catalogue hardened steel at the reference pitch, read as such.
 //! **Version 35** (GS-3 edge-from-held-pose): as 34, minus each `PEOP` person's trailing blade byte (`TurnBlade` deleted; v18..34 read and discard it, `hurt` unchanged; entered as 32/55 on the branch, renumbered at merge above g3's 34/58).
 //! **Version 34** (G3.2 S6 alloy castings): as 33, plus each `SOLI` spec
 //! trails its alloy composition and recorded cooling rate (spec codec,
@@ -117,8 +118,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (35: GS-3 `PEOP` blade-byte drop on 34; see header).
-pub const VERSION: u32 = 35;
+/// The version this game writes (36: GS-13 `MECH` head data on 35; see header).
+pub const VERSION: u32 = 36;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

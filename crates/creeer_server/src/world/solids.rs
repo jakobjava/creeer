@@ -214,18 +214,13 @@ impl ServerWorld {
             .collect()
     }
 
-    /// Whether stem `id` still carries bonded branches. The powered saw guards on this
-    /// (W3-6 will saw by contact instead): promoting or sawing a bonded stem must never
-    /// silently delete its crown.
-    pub(super) fn has_kept_branches(&self, id: EntityId) -> bool {
-        self.solids.bonds.iter().any(|b| b.stem == id)
-    }
-
-    /// Whether `id` is sawable timber (a stem still joined to its branches is not).
+    /// Whether `id` carries sawable timber matter: a grain solid, a built
+    /// member with a grain part solid, or a loose solid wood piece. GS-13:
+    /// bonded branches no longer refuse a stem here (nor anywhere on the
+    /// saw path) -- the crowned stem is ordinary workable matter through
+    /// the one handler, and this gate only asks whether grain-bearing
+    /// matter stands behind the entity.
     pub(super) fn is_sawable_timber(&self, id: EntityId) -> bool {
-        if self.has_kept_branches(id) {
-            return false;
-        }
         if let Some(solid) = self.solids.bodies.get(&id) {
             return solid.grain.is_some();
         }
