@@ -1937,3 +1937,129 @@ with external agreement only at the Charity anchors; first LUT
 build measured **11.9 ms** single-threaded on the bench path
 (loaded machine), warmed by the bench's first lookup; no client
 startup restructure. `cargo xtask fast` passes after the round.
+
+## Addendum — Step 9: save, protocol, parked hearths (2026-12-15, agent/g3-heat-save, save v35)
+
+Research §8 step 9 (binding) on branch `agent/g3-heat-save` (base
+g3 `3959c96b`, save v34 / protocol 58 — **save 35 taken here** for
+the `HOTS` section; lead renumbers at merge if a parallel branch
+took 35 first. **Protocol stays 58**: no wire change, evidence
+below). A lit clamp/forge bed now (a) resumes bit for bit after
+save/load, (b) keeps burning at a coarse parked rate while nobody
+is near, in real time, and (c) glows on clients from the spec heat
+that already replicated. No away-time catch-up anywhere (sleep is
+the player's time-skip, hosted elsewhere); no timer anywhere (the
+parked step is the same step at dt = 1 s).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Research §8 step 9 + §5.6 (this milestone's survey) | Save: per-hot-solid enthalpies + fuel fractions, per-gas-lump moles/T/ports, migration missing→ambient/cold in one place. Protocol: quantised temperature, change-gated >5 K, 2–5 Hz. Parked: 1 Hz abstract rate, same law coarser (LAWS 4), tolerance stated | **Taken as the design.** The inventory below narrowed it: enthalpies/fractions already persist for solids; the gaps are the hearth parcel's history books |
+| ADR-0016 multi-rate + ADR-0020 measured-rate pattern | Slow islands step beside the tick at their own rate; parked rates are probed from the full step, never scripted | **Taken.** Parked hot sites accumulate the 10 Hz calls' dt and step the same `HotSite::step` at dt = 1 s |
+| ADR-0013/0065 step-3 spike (parcel equilibrium, warm-started) | The hearth step's Newton solve starts from the previous equilibrium | **Taken with its consequence:** warm starts are continuation state (a cold restart lands on a neighbour root's last bits), so they persist with the snapshot |
+| Previous steps' persistence (v26 SolidHeat, v27 bulk phase, v34 alloy) | Spec-trailing fields with `>=` gates and cold defaults — the save.rs header pattern | **Pattern taken.** `HOTS` is a new optional section instead of spec trailing fields because the bed is a `Bulk`, not a solid spec; missing section → no hearth state (rebuild from bulks), the one migration site in `save.rs`/`hots.rs` |
+
+### Persistence inventory (measured before any codec code)
+
+| State | Verdict | Evidence |
+|---|---|---|
+| `SolidHeat` (surface/core K, moisture, charred) on specs | **Already persisted** (save v26) **and replicated** (protocol 51, spec bytes) | `solid/spec_codec.rs` gate `>= 26`; `Drawn::Solid` spec bytes in `replicate.rs`. Client paint ignored it (`SURROUNDINGS`/`None`) — fixed here, no wire change |
+| `Bulk.phase_fraction_solid` | Already persisted (v27) | item codec gate `>= 27` |
+| SOLI alloy + cooling rate | Already persisted (v34) | `spec_codec.rs` gate `>= 34` |
+| Per-lump fuel books (virgin/water/char/ash, held enthalpy, peak severity, converted/pyro books, char reference) | **Gap — persisted here** (`FuelState`, 12 f64/lump in `HOTS` / enclosure snapshot) | Rebuild from `Bulk` (mass+temperature) + born fractions loses ash, peak and every telescoping book; `hot_site_build.rs` born-state construction |
+| Gas layers (moles/T/p/V per layer, path fractions, equilibrium warm starts) | **Gap — persisted here** (`HearthState`) | A rebuilt hearth starts as still ambient air; O2 depletion and gas temperature history are continuation-driving |
+| Hearth config, reaction row, emissivity | Derived (geometry measured at build; rows from packs) — config stored in the snapshot anyway so restore is exact even if discovery measures afresh | `hot_site_build.rs` (top area, wall k·A/L), registry rebuild |
+| Enclosure ports | **Stored, not re-derived**: draft pressure was fixed at rebuild from the bed mean *then*; re-deriving at restore from the reacted pile would change it | `enclosure/registry.rs` draft from `bed_mean` at rebuild |
+| Enclosure registry / hot-site cache (`entries`, `members`) | Derived, confirmed | Rebuilt from matter every 10 Hz call (`discover_hot_sites`); nothing to persist |
+| Wall island links/node masses | Derived from stated solids+rows (rebuilt at restore); node temperatures arrive exact via the solids' heat; refractory books + applied damage + retained (severed) solids persist (`WallState`) | `enclosure/wall.rs` build; step-7 deferred counter persistence discharged here |
+| Chamber (bellows) assemblies | **Not persisted (gap recorded, not built)**: assemblies are runtime-only (`world.chambers`, empty after load); formation from matter is the pending step-8 owner decision, and a chamber's mole state without its formation owner would restore into nothing | `persist.rs` (no chamber section); `register_chamber` manual/rig. Row in future-improvements |
+| S3 reduction cumulative books | Reset on load — reporting totals only; rates read charge+gas state, which persists | `hot_site_reduce.rs` book accumulation |
+| Temperature on the wire for glow | **Already replicated for solids** (exact f64 in spec, protocol 51 — finer than §5.6's u16 sketch); **not** replicated for bulk beds/charges (`Kind::Item` carries colour only); **no re-tell on heat-only change** and no live producer mutates `SolidBody.heat` in the server today (born/cut/casting only, grep-verified) | `solid_view.rs` paint (fixed here); `hot_site_cast` births solids at pool temperature → they glow at spawn now |
+
+### Decision
+
+- **Save v35, `HOTS` section** (`save/hots.rs`): per live site,
+  bed entity id + airflow/exchange/emissivity + `HearthState`
+  (config, gas layers, per-lump `FuelState` + stated geometry,
+  path fractions, warm starts). Written only when a site is live.
+  Restore is guarded: the pending snapshot applies only if the
+  persisted bed bulk still matches the snapshot's lump mass and
+  mean temperature bit for bit (`hot_site_parked.rs::apply_pending`);
+  matter moved since the save → the snapshot is stale and
+  rebuild-from-matter stands, as before. The sim-side twin is
+  `EnclosureState` (hearth + ports + centres + walls) with
+  `snapshot`/`from_snapshot` — the clamp rig's save path until the
+  live enclosure feed (formation owner's) consumes the same types.
+  Migration is missing-section-only; fixtures v1–v34 decode
+  unchanged (references renewed for the v35 stamp only, same byte
+  sizes), new v35 fixture pins a mid-burn snapshot.
+- **Protocol unchanged (58).** Temperature already replicates
+  exactly inside `SolidSpec` bytes; adding §5.6's u16 field would
+  duplicate it and cost a bump for nothing (Measured and
+  rejected). The client paint now glows from `spec.heat.surface_k`
+  through the step-8 Planck ramp (`incandescent`, strength
+  continuous from 0 at the Draper point — no pop, LAWS 4). The
+  change-gated re-tell (§5.6's >5 K band) has no live producer to
+  gate yet and is recorded as a deferral, not built speculatively.
+- **Parked stepping** (`hot_site_parked.rs`, one hook in the
+  existing hot-site step): a site whose solid pose is beyond
+  `lod::ACTIVE` (2500 m) from every live avatar accumulates the
+  10 Hz calls' dt in the entry and steps once per completed
+  second at that credit (1 s by construction) — the same
+  `HotSite::step`, no catch-up, cold sites still sleep inside it.
+  Observed (or no-parked-credit) sites step at 10 Hz as before.
+  Discovery/write-back cadence is unchanged.
+
+### Measured (release tests)
+
+| Rig | Result |
+|---|---|
+| Clamp continuation (sim, vented 18-lump pile): 300 s, snapshot→bytes→restore, +300 s vs uninterrupted 600 s | **Bit-identical**: full `EnclosureState` equality (fuel books, gas moles, ports) and codec round-trip equality (char total printed equal both arms by the assert) |
+| Forge continuation (server): staged site, 600 hot calls, save→load, resume equal; +600 calls both arms | **Bit-identical** `HearthState` at load and after continuation |
+| Migration | v34 fixture reads with empty `hearths` (and every older fixture decode equals its renewed reference); v35 fixture round-trips bytes |
+| Parked vs active 12 h (sim clamp rig: 9 lumps, 6 h vented + seal + 6 h sealed; active dt 0.1 vs parked dt 1.0, same total time) | Active char **2.3791 kg**, parked char **2.3780 kg** (dry charge 9 kg → final char fraction ≈26 % both arms; virgin 0.0000 kg both), **yield divergence 0.04 %** (band <5 %, asserted). Tolerance stated: parked-vs-active 12 h yield divergence <5 %; measured 0.04 % at plain dt = 1 s, so no substeps were needed |
+| Parked perf (clean-window estimator, strata/kiln/scene precedent) | Parked step (18-lump pile, dt 1 s): **mean 0.0500 ms/step**, raw worst 8.66 ms on the loaded machine, clean 50-step windows ≤5 ms exist every run; active second (10×0.1 s) mean **0.2716 ms** — parked costs less per second of burn. Worst-tick budget (≤5 ms) unchanged |
+| Parked cadence (server) | Unobserved site: 9 calls bit-identical, 10th steps; observed (avatar at spawn): steps every call |
+
+### Measured and rejected
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Parked substeps (dt 0.25 ×4 per second) | Plain dt = 1 s already diverges 0.04 % over 12 h on the clamp rig | **Rejected as unneeded.** The same step at dt = 1 s ships; substepping would spend tick budget against a measured non-problem |
+| §5.6 u16 temperature field on `SolidEntity` + protocol 59 | `SolidSpec` already carries exact f64 heat (protocol 51); a u16 would duplicate it coarser | **Rejected.** Paint reads the spec; no bump. Bulk-bed presentation temp remains a recorded gap (needs its own wire decision with the formation owner) |
+| Resetting parked credit on site rebuild | Deadlock measured: an unsynced bed bulk rebuilds the site every call (exact stale compare), resetting credit each time → charge stuck at 293.15 K forever in two standing tests | **Rejected and deleted.** Credit is the entry's observation clock; rebuilds keep it. (The two tests then pass: charge 293.1→365.7 K class gains restored) |
+| Re-deriving enclosure ports at restore | Draft was fixed from the bed mean at rebuild time; the reacted pile's mean differs → different draft air | **Rejected.** Ports persist in `EnclosureState` |
+| Persisting the hot-site registry/members | Rebuilt from matter every call by construction | **Rejected as derived.** Only the parcel history bulks cannot re-derive persists |
+
+### Limits (also in docs/future-improvements.md)
+
+- **Parked-island freeze:** sites whose bodies the LOD pass parks
+  (>3 km) drop out of discovery; their burn freezes with the
+  island and resumes (snapshot-exact, if the bulk still matches)
+  when a player wakes them. A clamp finishing unattended past
+  3 km needs the parked-island keep-stepping rule — recorded.
+- **Chamber assemblies are not persisted** (above): a forge blown
+  by a registered chamber in play loses the assembly on load
+  until formation exists to re-register it. The airflow a chamber
+  delivered is an input, not hot state, so no hearth book opens.
+- **Bulk presentation temperature:** a forge bed heap does not
+  glow in planet view (colour-only `Kind::Item`); solids do.
+- **Heat-change re-tell:** deferred until a live producer mutates
+  solid heat (the enclosure live feed); §5.6's >5 K change-gated
+  re-tell is the stated shape when it lands.
+- **Live clamp feed still rig-only:** no server hook forms
+  enclosures from matter yet (step-8 escalation stands); the
+  snapshot types are the seam it will persist through. The clamp
+  continuation test therefore runs at sim level; the forge bed
+  (the live path) is proven through real save bytes.
+
+### Cost
+
+Snapshot bytes ≈ 96 B/lump + gas layers (8 species × 8 B/layer):
+a 20-lump forge site ≈ 2 KB, a 512-lump capped bed ≈ 50 KB worst
+case, written only on save. Tick: parked flags are one pose lookup
+per entry per hot call (entries are few; discovery already scans
+more), and parked stepping strictly reduces unobserved step work
+(0.050 vs 0.272 ms per burn-second measured). No tick-path work
+added for observed sites.
