@@ -9,7 +9,7 @@ use super::drag_tests::{
 use super::trees_tests::wait;
 use super::*;
 use creeer_math::glam::DVec3;
-use creeer_sim::solid::FaceSurface;
+
 
 #[test]
 fn a_pushed_wedge_pares_along_a_drag_and_release_ends_it() {
@@ -248,7 +248,7 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
         }
         stream_release(&mut w, ada);
         passes += 1;
-        if passes % 10 == 0 {
+        if passes.is_multiple_of(10) {
             eprintln!(
                 "PERF carve {passes} drags: {} cells",
                 w.solids.bodies.get(&slab).map_or(0, |s| s.cells().len())

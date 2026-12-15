@@ -177,9 +177,6 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
     // felled crown creeps; stale world points miss it).
     let root_before = w.solids.bodies[&root].mass();
     let root_pith = w.solids.bodies[&root].pith.clone();
-    let tangent_local_r = (root_pith.last().copied().unwrap_or(DVec3::Z)
-        - root_pith.first().copied().unwrap_or(DVec3::ZERO))
-    .normalize_or(DVec3::Z);
     // The root station nearest the staged branch (mid-stem is out of
     // reach from the branch staging — measured).
     let near_station = root_pith
@@ -209,7 +206,7 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
         stream(&mut w, aim);
     }
     assert!(
-        w.solids.bodies.get(&root).map_or(0.0, |s| s.mass()) == root_before,
+        (w.solids.bodies.get(&root).map_or(0.0, |s| s.mass()) - root_before).abs() < 1e-6,
         "the travel-zero root aim cut nothing"
     );
     assert_eq!(
