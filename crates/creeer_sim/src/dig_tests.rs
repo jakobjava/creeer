@@ -152,7 +152,7 @@ fn a_stone_head_wears_faster_on_granite_than_on_sandstone() {
         wear(100.0, head, rocks.hardnesses(id), e_s)
     };
     assert!(wear_on("granite", chert) > wear_on("sandstone", chert));
-    // A steel pick's point loses about 0.2 mm³ a blow on granite (WEAR's calibration).
+    // A steel pick's point loses about 0.2 mm³ a blow on granite (the one Archard law's calibration).
     let steel = wear_on("granite", STEEL) * pick_blow() / 100.0;
     assert!((0.05e-9..0.5e-9).contains(&steel), "{steel} m³");
     // Soil barely wears anything.
@@ -199,6 +199,125 @@ fn a_dug_ores_composition_follows_its_grade() {
     assert_eq!(
         rocks.composition(granite, 2.0),
         rocks.composition(granite, 1.0)
+    );
+}
+
+/// GS-2 (audit row 44): one wear law for wood and ground. The same
+/// head (hardness, Pa) and blow energy (J) wear identically by the
+/// wood path (`apply_contact`'s wear, multiplier 1.0) and the ground
+/// path (`dig::wear` where its abrasive multiplier is 1.0: full
+/// abrasion at a third of the reference specific energy) — to 1e-12
+/// relative. At full abrasion on reference-strength ground digging's
+/// multiplier is its calibrated rate (3.0), so its wear there is
+/// exactly three times the bare law's — the former `WEAR` calibration,
+/// unchanged.
+#[test]
+fn one_wear_law_for_wood_and_ground() {
+    use crate::items::kit::Densities;
+    use crate::items::{ContactProfile, Edge};
+    use crate::solid::work::{Contact, apply_contact};
+    use crate::solid::{FaceSurface, SolidBase, SolidBody};
+    use creeer_math::glam::DVec3;
+
+    let energy = 241.0;
+    let head = STEEL;
+    // Ground path: minerals twice as hard as the head abrade fully
+    // (`abrasion` is 1.0 above 1.2×); at REFERENCE/3 the multiplier
+    // (rate 3.0 × abrasion 1.0 × excavation/REFERENCE) is 1.0.
+    let ground_wear = wear(
+        energy,
+        head,
+        [(2.0 * head, 1.0)].into_iter(),
+        REFERENCE / 3.0,
+    );
+    let bare = crate::solid::work::head_wear(energy, head, 1.0);
+    assert!(
+        (ground_wear - bare).abs() <= 1e-12 * bare,
+        "ground {ground_wear} vs bare law {bare}"
+    );
+    // Digging's former calibration, folded into the multiplier: full
+    // abrasion at reference strength wears exactly 3× the bare law.
+    let reference_wear = wear(energy, head, [(2.0 * head, 1.0)].into_iter(), REFERENCE);
+    assert!(
+        (reference_wear - 3.0 * bare).abs() <= 1e-12 * bare,
+        "reference ground {reference_wear} vs 3× bare {}",
+        3.0 * bare
+    );
+
+    // Shipped-ground leg (round-1 minor 3): a steel head on granite at
+    // its shipped specific energy — `dig::wear` must equal both the
+    // former dig formula computed independently here and `head_wear`
+    // at the same explicit multiplier, to 1e-12 relative.
+    let rocks = rocks();
+    let granite = rocks.rock("granite").expect("granite");
+    let (_, e_s, _) = ground(&rocks, "granite");
+    let abrasive_sum: f64 = rocks
+        .hardnesses(granite)
+        .map(|(h, f)| f * abrasion(h, head))
+        .sum();
+    let shipped = wear(energy, head, rocks.hardnesses(granite), e_s);
+    let old_formula = 3e-3 * abrasive_sum * (e_s / REFERENCE) * energy / head;
+    let via_law =
+        crate::solid::work::head_wear(energy, head, 3.0 * abrasive_sum * (e_s / REFERENCE));
+    println!(
+        "granite leg: e_s {e_s:.3e} J/m³, abrasive {abrasive_sum:.4}, \
+         dig {} m³, old formula {old_formula:.3e} m³",
+        shipped
+    );
+    assert!(
+        (shipped - old_formula).abs() <= 1e-12 * old_formula,
+        "shipped ground {shipped} vs old formula {old_formula}"
+    );
+    assert!(
+        (shipped - via_law).abs() <= 1e-12 * via_law,
+        "shipped ground {shipped} vs head_wear {via_law}"
+    );
+
+    // Wood path: one square steel blow on a grained spruce block.
+    let densities = Densities::from_data(&Data::base()).expect("base pack");
+    let law = densities.law("spruce_green").expect("spruce law");
+    let mut block = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(0.15, 0.15, 0.6),
+            surface: FaceSurface::Natural,
+        },
+        "spruce_green",
+        800.0,
+        Some(DVec3::Z),
+    );
+    let hit = block
+        .raycast(DVec3::new(0.6, 0.0, 0.0), DVec3::NEG_X, 2.0)
+        .expect("side hit");
+    let out = apply_contact(
+        &mut block,
+        &law,
+        hit,
+        &Contact {
+            profile: ContactProfile::Wedge(Edge {
+                angle: 25.0_f64.to_radians(),
+                length: 0.09,
+                radius: 1.0e-5,
+            }),
+            hardness_pa: head,
+            friction: densities
+                .friction("steel_s235", "spruce_green")
+                .expect("steel pair"),
+            aim_dir: DVec3::NEG_X,
+            edge_dir: DVec3::Y,
+            energy_j: energy,
+            impulse_n_s: 0.0,
+        },
+    )
+    .expect("the blow bites");
+    assert!(out.removed_m3 > 0.0, "matter moved: wear is charged");
+    println!(
+        "241 J steel head: wood {} m³, ground {ground_wear:.3e} m³",
+        out.wear_m3
+    );
+    assert!(
+        (out.wear_m3 - ground_wear).abs() <= 1e-12 * ground_wear,
+        "wood {} vs ground {ground_wear}",
+        out.wear_m3
     );
 }
 

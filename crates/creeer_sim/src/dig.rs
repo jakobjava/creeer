@@ -12,11 +12,14 @@
 //!   30–40 %); lessened by a blunt tip (half lost at a 2 mm radius: a point or an edge bites, a
 //!   round face crushes) and, on solid rock, by a head softer than the rock's grains, which
 //!   flattens rather than breaks them (as (H_tool/H_rock)², not measured: ADR-0032).
-//! - **Wear:** Archard's abrasive wear V = K·W/H (Archard 1953; Rabinowicz 1995: K ≈ 10⁻³–10⁻²
-//!   for three-body abrasion), each mineral abrading by its share and by its hardness against
-//!   the head's: fully when harder than 1.2× the head's, a fiftieth when softer than 0.8×
-//!   (Kruschov 1957; Richardson 1968: the soft-abrasive regime), and as the ground's strength
-//!   (Plinninger 2002's rock abrasivity index, quartz content × strength, predicts tool wear).
+//! - **Wear:** the one Archard law of `solid::work::head_wear` (K stated once
+//!   there, GS-2), with this module's abrasive multiplier passed explicit:
+//!   each mineral abrading by its share and by its hardness against the
+//!   head's — fully when harder than 1.2× the head's, a fiftieth when
+//!   softer than 0.8× (Kruschov 1957; Richardson 1968: the soft-abrasive
+//!   regime) — scaled by the ground's strength over the reference below
+//!   (Plinninger 2002's rock abrasivity index, quartz content × strength,
+//!   predicts tool wear).
 
 use crate::strike::{self, Swing};
 use creeer_math::det;
@@ -29,11 +32,22 @@ pub const EFFICIENCY: f64 = 0.35;
 pub const BLUNT: f64 = 0.002;
 /// How deep a hand tool bites loose ground (m).
 pub const BITE: f64 = 0.1;
-/// Archard's coefficient for a head's wear on the ground's grains (calibrated: a steel pick's
-/// point loses about 0.2 mm³ a blow on granite, a few cm³ over a working day).
-pub const WEAR: f64 = 3e-3;
-/// The strength wear is scaled to (Pa).
+/// The strength wear's abrasive multiplier is scaled to (Pa).
 const REFERENCE: f64 = 100e6;
+/// Digging's calibrated wear coefficient (dimensionless) against the one
+/// law's K (`solid::work::calibration::HEAD_WEAR_K` = 1e-3): ground
+/// abrasion wears a head three times the clean-severing rate at full
+/// abrasion on reference-strength ground. This was `dig`'s own Archard
+/// coefficient (3e-3: a steel pick's point loses about 0.2 mm³ a blow
+/// on granite, a few cm³ over a working day); GS-2 folds it into the
+/// abrasive multiplier below so the one law (`head_wear`, K stated
+/// once) carries both paths and every digging number is unchanged
+/// within floating-point reassociation (≤ a few ulp; pinned to 1e-12
+/// relative in `dig_tests`). Digging passes its *raw* head hardness:
+/// the severing path's 0.1 GPa floor is not in the law (round-1
+/// blocker), so soft heads (60 MPa maul, 24 MPa wood) keep their
+/// former raw-hardness rate.
+const ABRASION_RATE: f64 = 3.0;
 /// The soft-abrasive regime: wear a fiftieth below 0.8 of the head's hardness, full above 1.2.
 const SOFT: f64 = 0.02;
 const SOFT_BELOW: f64 = 0.8;
@@ -116,6 +130,12 @@ pub fn abrasion(mineral: f64, head: f64) -> f64 {
 
 /// The volume a head of hardness `head` (Pa) loses to a blow of `energy` (J) on ground of
 /// `minerals` ((hardness, volume fraction) pairs) and specific energy `excavation` (J/m³): m³.
+/// The one Archard law (`solid::work::head_wear`, K stated once there) at this ground's
+/// abrasive multiplier: [`ABRASION_RATE`] × the fraction-weighted mineral abrasion against
+/// the head, scaled by the excavation specific energy over [`REFERENCE`]. Where that
+/// product is 1.0 (full abrasion at a third of the reference strength) the wear is the
+/// bare law's — the same wear the same head and energy take on wood (GS-2, the pinned
+/// `one_wear_law_for_wood_and_ground` test).
 pub fn wear(
     energy: f64,
     head: f64,
@@ -123,7 +143,8 @@ pub fn wear(
     excavation: f64,
 ) -> f64 {
     let abrasive: f64 = minerals.map(|(h, f)| f * abrasion(h, head)).sum();
-    WEAR * abrasive * (excavation / REFERENCE) * energy.max(0.0) / head
+    let multiplier = ABRASION_RATE * abrasive * (excavation / REFERENCE);
+    crate::solid::work::head_wear(energy, head, multiplier)
 }
 
 /// The tip radius of an edge of included angle `angle` (rad) and `length` (m) that has lost
@@ -140,3 +161,6 @@ pub fn worn_tip(angle: f64, length: f64, lost: f64) -> f64 {
 #[cfg(test)]
 #[path = "dig_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "dig_tests2.rs"]
+mod tests2;

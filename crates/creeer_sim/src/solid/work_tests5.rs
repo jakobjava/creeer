@@ -112,7 +112,7 @@ fn tangential() -> DVec3 {
 fn peel_depth(plan: &WorkOutcome) -> f64 {
     match plan.cut {
         SolidCut::Peel { depth, .. } => depth,
-        _ => panic!("expected a peel cut, got kind {:?}", plan.kind),
+        _ => panic!("expected a peel cut, got {:?}", plan.cut),
     }
 }
 
@@ -136,7 +136,7 @@ fn a_spud_pass_removes_bark_to_the_species_thickness_and_no_deeper() {
         assert_eq!(hit.surface, FaceSurface::Bark, "{id} side is bark");
         let plan = contact_cut(&log, &law, hit, tangential(), DVec3::Y, spud(id, 50.0))
             .expect("a tangential spud pass must peel");
-        assert_eq!(plan.kind, WorkKind::Peel, "{id}");
+        assert!(matches!(plan.cut, SolidCut::Peel { .. }), "{id}");
         let depth = peel_depth(&plan);
         assert!(
             (depth - expect_m).abs() <= 1e-12,
@@ -186,7 +186,7 @@ fn a_tangential_blunt_contact_peels_bark() {
         spud("spruce_green", 50.0),
     )
     .expect("tangential blunt contact peels");
-    assert_eq!(blunt.kind, WorkKind::Peel);
+    assert!(matches!(blunt.cut, SolidCut::Peel { .. }));
     assert!((peel_depth(&blunt) - 0.008).abs() <= 1e-12);
     assert!(blunt.removed_m3 > 0.0);
     let wedge = contact_cut(
@@ -198,7 +198,7 @@ fn a_tangential_blunt_contact_peels_bark() {
         steel("spruce_green", 50.0),
     )
     .expect("grazing wedge peels");
-    assert_eq!(wedge.kind, WorkKind::Peel);
+    assert!(matches!(wedge.cut, SolidCut::Peel { .. }));
     assert!((peel_depth(&wedge) - 0.008).abs() <= 1e-12);
 }
 
@@ -261,7 +261,10 @@ fn zero_energy_peels_nothing() {
         DVec3::Y,
         steel("spruce_green", 241.0),
     ) {
-        assert_ne!(out.kind, WorkKind::Peel, "no bark in the law, no peel");
+        assert!(
+            !matches!(out.cut, SolidCut::Peel { .. }),
+            "no bark in the law, no peel"
+        );
     }
     if let Ok(out) = contact_cut(
         &log,
@@ -271,6 +274,9 @@ fn zero_energy_peels_nothing() {
         DVec3::Y,
         spud("spruce_green", 50.0),
     ) {
-        assert_ne!(out.kind, WorkKind::Peel, "no bark in the law, no peel");
+        assert!(
+            !matches!(out.cut, SolidCut::Peel { .. }),
+            "no bark in the law, no peel"
+        );
     }
 }

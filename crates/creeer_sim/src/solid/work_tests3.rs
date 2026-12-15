@@ -85,7 +85,7 @@ fn steel(wood: &str, energy: f64) -> Contact {
 fn notch_depth(plan: &WorkOutcome) -> f64 {
     match plan.cut {
         SolidCut::Wedge { depth, .. } => depth,
-        _ => panic!("expected a wedge notch, got {:?}", plan.kind),
+        _ => panic!("expected a wedge notch, got {:?}", plan.cut),
     }
 }
 
@@ -193,8 +193,13 @@ fn along_the_grain_it_cleaves_and_at_45_degrees_it_notches() {
         steel("spruce_green", STEEL_E),
     )
     .expect("cleave");
-    assert_eq!(cleave.kind, WorkKind::Cleave);
-    assert!(matches!(cleave.cut, SolidCut::Plane { .. }));
+    assert!(matches!(
+        cleave.cut,
+        SolidCut::Plane {
+            surface: crate::solid::FaceSurface::Split,
+            ..
+        }
+    ));
     // Edge at 45° to the grain: still a cross-grain notch, not a split.
     let diag = DVec3::new(0.0, 1.0, 1.0).normalize();
     let notch = contact_cut(
@@ -206,7 +211,7 @@ fn along_the_grain_it_cleaves_and_at_45_degrees_it_notches() {
         steel("spruce_green", STEEL_E),
     )
     .expect("45° notch");
-    assert_eq!(notch.kind, WorkKind::Notch);
+    assert!(matches!(notch.cut, SolidCut::Wedge { .. }));
 }
 
 #[test]
@@ -246,7 +251,13 @@ fn a_bow_saw_stroke_removes_a_kerf_of_the_researched_size() {
         saw,
     )
     .expect("saw stroke");
-    assert_eq!(plan.kind, WorkKind::Saw);
+    assert!(matches!(
+        plan.cut,
+        SolidCut::Plane {
+            surface: crate::solid::FaceSurface::CutWood,
+            ..
+        }
+    ));
     // The stroke's reach along `into` is its plane patch's long half-extent
     // doubled (the former guide line's length, now read off the cut itself).
     let reach = match &plan.cut {
@@ -285,7 +296,7 @@ fn stone_tool() -> Contact {
 
 /// T7 (W3-4): `apply_contact` reproduces the former `plan_cut` plans — steel
 /// penetration in ADR-0048's band, the stone/steel removed-volume ratio, the
-/// dull-edge ratio, saw-through and cleave/peel/bore kinds — entry-point-only
+/// dull-edge ratio, saw-through and the cleave/peel/bore cut shapes — entry-point-only
 /// re-pointing of the suite around this test, assertions unchanged.
 #[test]
 fn apply_contact_matches_the_old_plans() {
@@ -302,7 +313,7 @@ fn apply_contact_matches_the_old_plans() {
         steel("spruce_green", STEEL_E),
     )
     .expect("steel notch");
-    assert_eq!(steel_plan.kind, WorkKind::Notch);
+    assert!(matches!(steel_plan.cut, SolidCut::Wedge { .. }));
     let steel_depth = notch_depth(&steel_plan);
     assert!(
         (0.010..=0.020).contains(&steel_depth),
@@ -341,7 +352,13 @@ fn apply_contact_matches_the_old_plans() {
         },
     )
     .expect("saw kerf");
-    assert_eq!(saw_plan.kind, WorkKind::Saw);
+    assert!(matches!(
+        saw_plan.cut,
+        SolidCut::Plane {
+            surface: crate::solid::FaceSurface::CutWood,
+            ..
+        }
+    ));
     let cleave_plan = contact_cut(
         &log,
         &spruce,
@@ -351,7 +368,13 @@ fn apply_contact_matches_the_old_plans() {
         steel("spruce_green", STEEL_E),
     )
     .expect("cleave");
-    assert_eq!(cleave_plan.kind, WorkKind::Cleave);
+    assert!(matches!(
+        cleave_plan.cut,
+        SolidCut::Plane {
+            surface: crate::solid::FaceSurface::Split,
+            ..
+        }
+    ));
     let graze = DVec3::new(-0.2, 0.0, 0.98).normalize();
     let peel_plan = contact_cut(
         &log,
@@ -362,5 +385,5 @@ fn apply_contact_matches_the_old_plans() {
         steel("spruce_green", STEEL_E),
     )
     .expect("peel");
-    assert_eq!(peel_plan.kind, WorkKind::Peel);
+    assert!(matches!(peel_plan.cut, SolidCut::Peel { .. }));
 }

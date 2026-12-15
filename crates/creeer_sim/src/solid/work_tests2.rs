@@ -125,7 +125,13 @@ fn chip_sizing_from_fracture_energy() {
     };
     let mut struck = rock.clone();
     let out = apply_contact(&mut struck, &law, hit, &blow(20.0)).expect("chip");
-    assert_eq!(out.kind, WorkKind::Chip);
+    assert!(matches!(
+        out.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Flaked,
+            ..
+        }
+    ));
     println!("20 J on chert removes {:.3e} m³", out.removed_m3);
     assert!(
         (2.3e-6..=1.8e-5).contains(&out.removed_m3),
@@ -246,7 +252,13 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         wedge_tool(STEEL, 241.0),
     )
     .expect("50° cleave-orientation blow bites");
-    assert_eq!(biting.kind, WorkKind::Cleave);
+    assert!(matches!(
+        biting.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Split,
+            ..
+        }
+    ));
     // Near-tangential (85°) on bark peels, in this orientation too.
     let at85 = DVec3::new(
         -det::cos(85.0_f64.to_radians()),
@@ -255,7 +267,7 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
     );
     let peel =
         contact_cut(&log, &mat, hit, at85, DVec3::Z, wedge_tool(STEEL, 241.0)).expect("peel");
-    assert_eq!(peel.kind, WorkKind::Peel);
+    assert!(matches!(peel.cut, SolidCut::Peel { .. }));
     // Square cleave still cleaves, and a 2 J blow's crack is ~12 mm —
     // no 100 mm floor under the reach.
     let full = contact_cut(
@@ -267,7 +279,13 @@ fn cleave_orientation_glances_peels_and_has_no_minimum_crack() {
         wedge_tool(STEEL, 241.0),
     )
     .expect("square cleave");
-    assert_eq!(full.kind, WorkKind::Cleave);
+    assert!(matches!(
+        full.cut,
+        SolidCut::Plane {
+            surface: FaceSurface::Split,
+            ..
+        }
+    ));
     let tiny = contact_cut(
         &log,
         &mat,

@@ -28,7 +28,7 @@ pub(super) fn plan(
     law: &MatterLaw,
     hit: SolidHit,
     c: &super::Contact,
-) -> Result<(super::WorkKind, SolidCut), &'static str> {
+) -> Result<SolidCut, &'static str> {
     let aim = c.aim_dir.normalize_or_zero();
     // Drive the tool along its actual swing/aim direction (falling back to -hit.normal) so
     // repeated blows into a V-notch deepen straight inward instead of deflecting off the roof!
@@ -61,22 +61,19 @@ pub(super) fn plan(
         // depth: depth tends to 0 as the energy does.
         let depth = (c.energy_j / (area * law.u_bore).max(1.0)).clamp(0.0, 0.25);
         let p = hit.point;
-        return Ok((
-            super::WorkKind::Bore,
-            SolidCut::Bore {
-                point: p,
-                axis: into,
-                radius,
-                depth,
-                sides: 16,
-                // A bore's wall is longitudinal wood: long grain (the Split tag).
-                surface: if solid.grain.is_some() {
-                    FaceSurface::Split
-                } else {
-                    FaceSurface::Natural
-                },
+        return Ok(SolidCut::Bore {
+            point: p,
+            axis: into,
+            radius,
+            depth,
+            sides: 16,
+            // A bore's wall is longitudinal wood: long grain (the Split tag).
+            surface: if solid.grain.is_some() {
+                FaceSurface::Split
+            } else {
+                FaceSurface::Natural
             },
-        ));
+        });
     }
 
     // 2. Grainless brittle solid (rock/stone): requires a hard striker
@@ -107,17 +104,14 @@ pub(super) fn plan(
         let plane_n = (into + across_edge * 0.55).normalize();
         let p = hit.point + into * (thick * 0.4);
         let span = CHIP_EXTENT_FACTOR * flake * 0.5;
-        return Ok((
-            super::WorkKind::Chip,
-            SolidCut::Plane {
-                point: p,
-                normal: plane_n,
-                kerf: thick,
-                extent: Some(chip_extent(p, edge, plane_n, span)),
-                // The scar a chip leaves is a flaked (conchoidal) face.
-                surface: FaceSurface::Flaked,
-            },
-        ));
+        return Ok(SolidCut::Plane {
+            point: p,
+            normal: plane_n,
+            kerf: thick,
+            extent: Some(chip_extent(p, edge, plane_n, span)),
+            // The scar a chip leaves is a flaked (conchoidal) face.
+            surface: FaceSurface::Flaked,
+        });
     }
 
     // 3. Toothed sawblade on wood: clean planar kerf cut!
@@ -138,16 +132,13 @@ pub(super) fn plan(
         let half_line = (length * 0.45).min(bounds * 0.55).max(0.08);
         // Bounded patch by construction (M1): see `patch::saw_extent`.
         let extent = saw_extent(hit.point, into, edge, reach, half_line);
-        return Ok((
-            super::WorkKind::Saw,
-            SolidCut::Plane {
-                point: hit.point,
-                normal,
-                kerf,
-                extent: Some(extent),
-                surface: FaceSurface::CutWood,
-            },
-        ));
+        return Ok(SolidCut::Plane {
+            point: hit.point,
+            normal,
+            kerf,
+            extent: Some(extent),
+            surface: FaceSurface::CutWood,
+        });
     }
 
     // 4. Tangential work on bark lifts it (spud push, drawknife pull,
@@ -191,14 +182,11 @@ pub(super) fn plan(
             }
             _ => 1.0,
         };
-        return Ok((
-            super::WorkKind::Peel,
-            SolidCut::Peel {
-                point: hit.point,
-                radius,
-                depth: thickness * fraction,
-            },
-        ));
+        return Ok(SolidCut::Peel {
+            point: hit.point,
+            radius,
+            depth: thickness * fraction,
+        });
     }
 
     // 5. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.
@@ -279,17 +267,14 @@ pub(super) fn plan(
             reach,
             split_width,
         );
-        return Ok((
-            super::WorkKind::Cleave,
-            SolidCut::Plane {
-                point: hit.point,
-                normal: cleave_normal,
-                kerf: 0.0012,
-                extent: Some(extent),
-                // Cleaving opens the wood along the grain: a split face (long grain).
-                surface: FaceSurface::Split,
-            },
-        ));
+        return Ok(SolidCut::Plane {
+            point: hit.point,
+            normal: cleave_normal,
+            kerf: 0.0012,
+            extent: Some(extent),
+            // Cleaving opens the wood along the grain: a split face (long grain).
+            surface: FaceSurface::Split,
+        });
     }
 
     // Default wedge across wood grain: crisp 45° V-shaped axe notch (ADR-0031) right at `hit.point`!
@@ -314,16 +299,13 @@ pub(super) fn plan(
     let depth = (BLOW_TRANSFER * energy_useful / denom.max(1e-9))
         .sqrt()
         .clamp(0.0, 0.20);
-    Ok((
-        super::WorkKind::Notch,
-        SolidCut::Wedge {
-            point: hit.point,
-            into,
-            edge,
-            depth,
-            half_angle,
-            half_width,
-            surface: FaceSurface::CutWood,
-        },
-    ))
+    Ok(SolidCut::Wedge {
+        point: hit.point,
+        into,
+        edge,
+        depth,
+        half_angle,
+        half_width,
+        surface: FaceSurface::CutWood,
+    })
 }

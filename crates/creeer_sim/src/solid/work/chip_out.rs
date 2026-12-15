@@ -21,9 +21,11 @@ const RISE: f64 = 0.005;
 /// How far outside the groove's mouth the chip's box reaches (m): past any surface there.
 const OUT: f64 = 0.15;
 
-/// After notch `cut` (a wedge) carved `solid` with a blow of `energy` J: splits off the wood
+/// After a wedge groove `cut` carved `solid` with a blow of `energy` J: splits off the wood
 /// standing between it and any cut within [`REACH`] along the grain, each side, as the blow's
-/// fracture share pays. The cuts applied (each a box of the chip) and the volume removed (m³).
+/// fracture share pays (`law.g_split` × split area against the budget below). Keyed only on
+/// the groove's geometry and that budget (GS-2): any caller applying a wedge groove gets
+/// the same release. The cuts applied (each a box of the chip) and the volume removed (m³).
 pub(super) fn release(
     solid: &mut SolidBody,
     law: &MatterLaw,

@@ -101,7 +101,7 @@ fn stone() -> Contact {
 fn notch_depth(plan: &WorkOutcome) -> f64 {
     match plan.cut {
         SolidCut::Wedge { depth, .. } => depth,
-        _ => panic!("expected a wedge notch, got {:?}", plan.kind),
+        _ => panic!("expected a wedge notch, got {:?}", plan.cut),
     }
 }
 
@@ -214,7 +214,7 @@ fn blows_to_fell_a_30cm_spruce_are_in_the_measured_ballpark() {
             steel("spruce_green", STEEL_E),
         )
         .unwrap();
-        assert_eq!(plan.kind, WorkKind::Notch);
+        assert!(matches!(plan.cut, SolidCut::Wedge { .. }));
         log.apply(plan.cut);
         let left = log
             .slice_section(DVec3::ZERO, DVec3::Z)

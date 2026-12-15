@@ -35,31 +35,16 @@ pub struct Contact {
     pub impulse_n_s: f64,
 }
 
-/// What kind of physical action emerged from the contact geometry (used for
-/// clear HUD notes without inventing game modes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkKind {
-    /// V-notch chopping across wood grain.
-    Notch,
-    /// Longitudinal splitting along wood grain (a wedge -> planks!).
-    Cleave,
-    /// Clean planar kerf cut (hand saw / bow saw / circular sawblade).
-    Saw,
-    /// Local bark peeling along a bark face.
-    Peel,
-    /// Polygonal boring along the tool axis.
-    Bore,
-    /// Brittle rock flaking / dressing.
-    Chip,
-}
-
-/// What one contact did: the kind that emerged, the cut it applied (the
-/// change message, ARCHITECTURE §1.1 rule e), the volume it removed (m³,
-/// conserved into chips/flake by the caller) and the head wear it cost (m³
-/// of head, Archard's law below).
+/// What one contact did: the cut it applied (the change message,
+/// ARCHITECTURE §1.1 rule e), whether the solid changed, the volume it
+/// removed (m³, conserved into chips/flake/bark by the caller) and the
+/// head wear it cost (m³ of head, the one Archard law below). There is
+/// deliberately no outcome label (LAWS 7, GS-2): what came off is read
+/// by callers from the applied `cut` and the hit — a [`SolidCut::Peel`]
+/// lays bark, a plane cut whose surface is `Flaked` lays a flake or
+/// grit, any other removal lays bulk chips.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkOutcome {
-    pub kind: WorkKind,
     pub cut: SolidCut,
     /// Whether applying the cut changed the solid (its cells moved).
     pub changed: bool,
@@ -93,12 +78,41 @@ mod tests5;
 #[cfg(test)]
 #[path = "work_tests6.rs"]
 mod tests6;
+#[cfg(test)]
+#[path = "work_tests7.rs"]
+mod tests7;
+
+/// The one head-wear law (Archard 1953, GS-2 audit row 44): the volume
+/// (m³) a head of hardness `hardness_pa` (Pa) loses to a blow of
+/// `energy_j` (J) is K · multiplier · energy / hardness — pure Archard
+/// on the hardness it is given, with K stated once in
+/// `calibration::HEAD_WEAR_K`. Clean severing (wood, stone flaking)
+/// passes multiplier 1.0; digging passes its abrasive multiplier
+/// (`dig::wear`: its calibrated rate × each mineral's abrasion against
+/// the head, scaled by the ground's specific energy over its
+/// reference) — ground abrasion genuinely differs, the law does not.
+/// The same head and energy at the same multiplier therefore wear
+/// identically whatever the path (the pinned GS-2 tests). The former
+/// severing path's 0.1 GPa hardness floor is *not* in this law
+/// (round-1 blocker): `apply_contact` applies it at its call site
+/// (see `calibration::SEVERING_MIN_HARDNESS_PA`), while digging
+/// passes its raw head hardness so soft digging heads keep their
+/// former rate. Zero or non-finite inputs wear nothing.
+pub fn head_wear(energy_j: f64, hardness_pa: f64, multiplier: f64) -> f64 {
+    let gt_zero = |v: f64| v.partial_cmp(&0.0) == Some(std::cmp::Ordering::Greater);
+    if !gt_zero(energy_j) || !gt_zero(hardness_pa) || !gt_zero(multiplier) {
+        return 0.0;
+    }
+    calibration::HEAD_WEAR_K * multiplier * energy_j / hardness_pa
+}
 
 /// One contact on one solid (ARCHITECTURE §2 steps 3–4): size the cut from
 /// the workpiece's law and the contact, apply it to the solid's cells, and
-/// charge the head its Archard wear (the former server-side formula,
-/// unchanged: wear volume = energy × 1e-12 / (hardness/1e9, floored at
-/// 0.1 GPa), only where matter actually moved).
+/// charge the head its wear by [`head_wear`] (multiplier 1.0: clean
+/// severing), only where matter actually moved. A wedge groove whose
+/// fracture budget pays then splits off the strip standing beside it
+/// (`chip_out::release`, keyed on the applied wedge geometry and the
+/// law's `g_split`, never on an outcome label).
 ///
 /// Returns `Err(reason)` if the contact cannot work the material (a blunt
 /// stick on wood, a soft head on flint, a glance off a fresh face).
@@ -108,20 +122,25 @@ pub fn apply_contact(
     hit: SolidHit,
     c: &Contact,
 ) -> Result<WorkOutcome, &'static str> {
-    let (kind, cut) = sizing::plan(solid, law, hit, c)?;
+    let cut = sizing::plan(solid, law, hit, c)?;
     let res = solid.apply(cut.clone());
-    let (chips, chipped) = if kind == WorkKind::Notch && res.changed {
+    let (chips, chipped) = if res.changed && matches!(cut, SolidCut::Wedge { .. }) {
         chip_out::release(solid, law, &cut, c.energy_j)
     } else {
         (Vec::new(), 0.0)
     };
-    let wear_m3 = if c.hardness_pa > 0.0 && res.removed_volume > 0.0 {
-        c.energy_j * 1e-12 / (c.hardness_pa / 1e9).max(0.1)
+    // The severing path's former 0.1 GPa hardness floor lives here, at
+    // this call site only — not in the law (round-1 blocker fix).
+    let wear_m3 = if res.removed_volume > 0.0 {
+        head_wear(
+            c.energy_j,
+            c.hardness_pa.max(calibration::SEVERING_MIN_HARDNESS_PA),
+            1.0,
+        )
     } else {
         0.0
     };
     Ok(WorkOutcome {
-        kind,
         cut,
         changed: res.changed,
         removed_m3: res.removed_volume + chipped,
