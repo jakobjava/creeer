@@ -1,0 +1,85 @@
+// Crucible reduction rows (G3.2 S3, ADR-0056 addendum): one row per
+// charge species the hot site can transform, keyed by the species NAME
+// in a charge bulk's composition (data, not per-ore code, LAWS 2/7 — a
+// new ore is a new row here, never new code). The hot-site step reads
+// these rows and drives `creeer_chem::shrinking::Particle` per
+// (species, grain-class): `film` gas-film coefficient (m/s),
+// `diffusivity` effective diffusivity through the porous product layer
+// (m2/s), `surface_a`/`activation` the Arrhenius surface-reaction
+// velocity k(T) = a * exp(-E/(R T)) (m/s, the fuel-oxidation row form).
+// `density` is the reactant crystal density (kg/m3) the shrinking-core
+// molar density is built from; where a mineral row states the same
+// crystal the value restates it (pinned equal by test, no second truth).
+//
+// Shared parameter bands (all three rows, flagged estimates):
+// - film 0.05 m/s: stagnant-sphere Sh = 2 limit at a 5 mm grain with
+//   CO-in-N2 diffusivity ~1.2e-4 m2/s at 1400 K gives 0.05 m/s; the
+//   crucible interior's low local velocity keeps it near the stagnant
+//   limit (forced-flow packed beds reach ~0.13 m/s).
+// - diffusivity 2e-5 m2/s: molecular CO diffusivity ~3e-4 m2/s at
+//   1400 K times a porous-product-layer factor epsilon/tau ~ 0.07
+//   (porosity ~0.3, tortuosity ~4, Levenspiel product-layer band
+//   1e-5..5e-5 m2/s for cracked oxide/metal product shells).
+// Row-specific surface terms carry their apparent-activation bands.
+[
+    // Malachite calcination: Cu2CO3(OH)2(cr) -> 2 CuO(cr) + CO2 + H2O.
+    // Density restates the `malachite` mineral row (4000 kg/m3). The
+    // surface term is set inert (a huge, E = 0): powder decomposition
+    // near 300-400 C in flowing gas is product-gas-egress controlled
+    // (film + product layer), not interface-chemistry controlled; the
+    // equilibrium driving concentration (from the species Gibbs
+    // energies, ADR-0056 S0) sets the onset temperature.
+    (
+        species: "Cu2CO3(OH)2(cr)",
+        kind: "calcination",
+        density: "4000 kg/m^3",
+        film: "0.05 m/s",
+        diffusivity: "2e-5 m^2/s",
+        surface_a: 1.0e6,
+        activation: "0 kJ/mol",
+        products: [("CuO(cr)", 2.0), ("CO2", 1.0), ("H2O", 1.0)],
+    ),
+    // Copper oxide reduction: CuO(cr) + CO -> Cu + CO2 (b = 1 mol oxide
+    // per mol CO). Density is tenorite's crystal density (6310 kg/m3,
+    // CRC; no mineral row carries CuO). Apparent activation for CuO
+    // reduction by CO is reported in the 60-90 kJ/mol band (oxide
+    // reduction kinetics compendia); a = 200 m/s puts the surface
+    // velocity at ~0.04 m/s at 1000 K, between film and layer control.
+    // carbon_per_mol 0.5: the crucible CO cycle net (CuO + 1/2 C ->
+    // Cu + 1/2 CO2 through the charge-carbon Boudouard regeneration,
+    // ADR-0056 S3 addendum).
+    (
+        species: "CuO(cr)",
+        kind: "reduction",
+        density: "6310 kg/m^3",
+        film: "0.05 m/s",
+        diffusivity: "2e-5 m^2/s",
+        surface_a: 200.0,
+        activation: "70 kJ/mol",
+        metal: "copper_c11000",
+        metal_species: "Cu(cr)",
+        metal_atoms: 1.0,
+        co_per_mol: 1.0,
+        carbon_per_mol: 0.5,
+    ),
+    // Cassiterite reduction: SnO2(cr) + 2 CO -> Sn + 2 CO2 (b = 1/2).
+    // Density restates the `cassiterite` mineral row (6950 kg/m3).
+    // SnO2 reduction by CO is markedly slower than CuO's (apparent
+    // activation in the 100-140 kJ/mol band, practical onset above
+    // 700 C); a = 1e4 m/s puts k at ~0.06 m/s at 1200 K.
+    // carbon_per_mol 1.0: net SnO2 + C -> Sn + CO2 (same cycle).
+    (
+        species: "SnO2(cr)",
+        kind: "reduction",
+        density: "6950 kg/m^3",
+        film: "0.05 m/s",
+        diffusivity: "2e-5 m^2/s",
+        surface_a: 1.0e4,
+        activation: "120 kJ/mol",
+        metal: "tin_white",
+        metal_species: "Sn(cr)",
+        metal_atoms: 1.0,
+        co_per_mol: 2.0,
+        carbon_per_mol: 1.0,
+    ),
+]

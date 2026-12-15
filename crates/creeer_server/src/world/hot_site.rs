@@ -32,12 +32,15 @@
 //! enthalpy rise plus the wall and (unintercepted) radiation losses plus
 //! what the bed and gas themselves gain or lose. Units: m3/s, m2, W, J, K.
 
+use super::hot_site_data::ReductionTable;
+use super::hot_site_reduce::{ReduceOutcome, ReductionBook};
 use creeer_materials::MaterialTable;
 use creeer_math::det;
 use creeer_sim::hearth::{Hearth, HearthOutput};
 use creeer_sim::items::Bulk;
 use creeer_sim::items::pool::LiquidPool;
 use creeer_thermal::STEFAN_BOLTZMANN;
+use std::sync::Arc;
 
 /// The hot-site step (s): a 10 Hz thermal island beside the 60 Hz tick
 /// (ADR-0016 multi-rate coupling; research section 4's perf budget). The
@@ -75,6 +78,17 @@ pub struct SiteOutput {
     /// CO mole fraction of the gas parcel now (state, not a flow book): the
     /// starved-air witness when the exhaust parcel itself is near empty.
     pub gas_co_mole_fraction: f64,
+    /// Reaction heat booked into the charge this step (J, signed; S3
+    /// conversion only, zero on the S2 metal-charge path).
+    pub reaction_heat_j: f64,
+    /// Calcination moles this step (mol of reactant decomposed).
+    pub calcined_mol: f64,
+    /// Oxide moles reduced this step (mol, all reduction rows).
+    pub reduced_mol: f64,
+    /// Calcination CO2 booked into the top layer this step (mol).
+    pub co2_booked_mol: f64,
+    /// Calcination H2O booked into the top layer this step (mol).
+    pub h2o_booked_mol: f64,
 }
 
 impl SiteOutput {
@@ -94,10 +108,21 @@ impl SiteOutput {
             exhaust_co_mol: 0.0,
             exhaust_co2_mol: 0.0,
             gas_co_mole_fraction: gas_co,
+            reaction_heat_j: 0.0,
+            calcined_mol: 0.0,
+            reduced_mol: 0.0,
+            co2_booked_mol: 0.0,
+            h2o_booked_mol: 0.0,
         }
     }
 
-    fn stepped(out: &HearthOutput, exchange_j: f64, charge_k: f64, gas_co: f64) -> Self {
+    fn stepped(
+        out: &HearthOutput,
+        exchange_j: f64,
+        charge_k: f64,
+        gas_co: f64,
+        outcome: &ReduceOutcome,
+    ) -> Self {
         Self {
             asleep: false,
             bed_temperature_k: out.bed_temperature_k,
@@ -113,6 +138,11 @@ impl SiteOutput {
             exhaust_co_mol: out.exhaust_co_mol,
             exhaust_co2_mol: out.exhaust_co2_mol,
             gas_co_mole_fraction: gas_co,
+            reaction_heat_j: outcome.reaction_heat_j,
+            calcined_mol: outcome.calcined_mol,
+            reduced_mol: outcome.reduced_mol,
+            co2_booked_mol: outcome.co2_mol,
+            h2o_booked_mol: outcome.h2o_mol,
         }
     }
 }
@@ -124,8 +154,13 @@ impl SiteOutput {
 /// geometry) and its material emissivity.
 #[derive(Debug)]
 pub struct HotSite {
-    hearth: Hearth,
-    charge: LiquidPool,
+    pub(super) hearth: Hearth,
+    pub(super) charge: LiquidPool,
+    /// Reduction pack table (S3): `Some` only on species-named ore
+    /// charges; metal-row charges keep the exact S2 path.
+    pub(super) reduction: Option<Arc<ReductionTable>>,
+    /// Cumulative conversion books (S3, `hot_site_reduce.rs`).
+    pub(super) book: ReductionBook,
     airflow_m3_s: f64,
     exchange_area_m2: f64,
     crucible_emissivity: f64,
@@ -151,6 +186,8 @@ impl HotSite {
         Self {
             hearth,
             charge,
+            reduction: None,
+            book: ReductionBook::default(),
             airflow_m3_s,
             exchange_area_m2,
             crucible_emissivity,
@@ -244,12 +281,46 @@ impl HotSite {
             // The curve was just built, so the landing cannot refuse.
             let landed = self.charge.add_enthalpy_j(table, exchange_j);
             debug_assert!(landed.is_some(), "pool curve built above");
+        } else if self.reduction.is_some() {
+            // Species-named ore charge (S3): no alloy curve exists, so
+            // the same radiation exchange lands on the bulk's sensible
+            // enthalpy (mass x its stored specific heat, which the
+            // reduction step re-prices from the species curves each
+            // step). Same cap and refund book as the alloy path.
+            let q_w = self.crucible_emissivity
+                * STEFAN_BOLTZMANN
+                * self.exchange_area_m2
+                * (det::pow(out.bed_temperature_k, 4.0) - det::pow(charge0, 4.0));
+            let q_formula_j = q_w * dt;
+            exchange_j = if q_formula_j > 0.0 {
+                q_formula_j.min(out.radiation_j.max(0.0))
+            } else {
+                q_formula_j
+            };
+            if exchange_j < 0.0 {
+                self.refund_bed(-exchange_j);
+            }
+            let (mass, cp) = {
+                let b = self.charge.bulk();
+                (b.mass, b.specific_heat)
+            };
+            if mass > 0.0 && cp > 0.0 {
+                self.charge.bulk_mut().temperature += exchange_j / (mass * cp);
+            }
         }
+        // (3) Conversion at the post-exchange charge temperature (S3;
+        // a no-op without a reduction table).
+        let outcome = if self.reduction.is_some() {
+            self.reduce_step(dt, table)
+        } else {
+            ReduceOutcome::default()
+        };
         SiteOutput::stepped(
             &out,
             exchange_j,
             self.charge.temperature_k(),
             self.gas_co_fraction(),
+            &outcome,
         )
     }
 
@@ -268,11 +339,11 @@ impl HotSite {
 }
 
 #[cfg(test)]
-#[path = "hot_site_tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "hot_site_reduce_tests.rs"]
 mod reduce_tests;
 #[cfg(test)]
 #[path = "hot_site_reduce_tests2.rs"]
 mod reduce_tests2;
+#[cfg(test)]
+#[path = "hot_site_tests.rs"]
+mod tests;

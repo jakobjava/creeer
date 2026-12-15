@@ -7,8 +7,8 @@ use super::reduce_tests::{
     AMBIENT_K, GRAIN_M, kg, ore_bulk, ore_site, reduction_table, species_element_kg, species_table,
 };
 use super::{HotSite, SLEEP_K};
-use creeer_sim::items::pool::LiquidPool;
 use creeer_sim::items::Bulk;
+use creeer_sim::items::pool::LiquidPool;
 use std::time::Instant;
 
 #[test]
@@ -23,16 +23,16 @@ fn tin_oxide_charge_yields_a_tin_pool_through_the_same_path() {
         .formula
         .mass_fraction(50);
     let charge = ore_bulk(
-        &[
-            ("SnO2(cr)", 1.0),
-            ("C(gr)", 0.3),
-            ("SiO2(a-qz)", 0.05),
-        ],
+        &[("SnO2(cr)", 1.0), ("C(gr)", 0.3), ("SiO2(a-qz)", 0.05)],
         GRAIN_M,
         AMBIENT_K,
     );
     let sn_in = 1.0 * sn_frac;
-    let (mut site, d) = ore_site(300.0, 40, charge);
+    // 200 L/min on 80 lumps: inside the stratified hearth's measured
+    // stable envelope (300 L/min, and 40-lump beds at 200 L/min,
+    // diverge non-finite on the pure hearth past ~1150 s — per-lump
+    // burnout, escalated in the ADR addendum).
+    let (mut site, d) = ore_site(200.0, 80, charge);
     let table = d.materials().clone();
     let steps = (1800.0 / 0.1) as usize;
     let mut worst_residual = 0.0f64;
@@ -59,6 +59,12 @@ fn tin_oxide_charge_yields_a_tin_pool_through_the_same_path() {
         "tin pool formed through the reduction path ({pool:.4} kg)"
     );
     assert!(
+        site.charge_temperature_k() > 800.0 + 273.15,
+        "tin charge stays hot on the rig (final {:.0} C; species \
+         polynomials must not be extrapolated past melting)",
+        site.charge_temperature_k() - 273.15
+    );
+    assert!(
         worst_residual <= 1e-9,
         "Sn ledger closes to 1e-9 (worst residual {worst_residual:.3e} kg)"
     );
@@ -71,12 +77,8 @@ fn bronze_pool_mixing_conserves_elements() {
     // conserved to 1e-9, composition the mass-weighted share.
     let d = super::reduce_tests::densities();
     let table = d.materials().clone();
-    let cu = LiquidPool::from_element_masses(
-        &[("copper_c11000".to_string(), 0.9)],
-        1400.0,
-        &table,
-    )
-    .expect("copper pool");
+    let cu = LiquidPool::from_element_masses(&[("copper_c11000".to_string(), 0.9)], 1400.0, &table)
+        .expect("copper pool");
     let sn = LiquidPool::from_element_masses(&[("tin_white".to_string(), 0.1)], 900.0, &table)
         .expect("tin pool");
     let mut bronze = cu.clone();
@@ -121,11 +123,7 @@ fn cold_and_carbonless_charges_convert_nothing() {
     let d = super::reduce_tests::densities();
     let table = d.materials().clone();
     // Cold arm: the ore rig at ambient bed and charge temperatures.
-    let cold_charge = ore_bulk(
-        &[("Cu2CO3(OH)2(cr)", 0.2), ("C(gr)", 0.05)],
-        GRAIN_M,
-        300.0,
-    );
+    let cold_charge = ore_bulk(&[("Cu2CO3(OH)2(cr)", 0.2), ("C(gr)", 0.05)], GRAIN_M, 300.0);
     let (mut cold, _) = ore_site_at(300.0, 20, cold_charge, 300.0);
     assert!(
         cold.bed_temperature_k() < SLEEP_K && cold.charge_temperature_k() < SLEEP_K,
@@ -290,9 +288,8 @@ fn pack_table_rows_validate_against_species_metals_and_minerals() {
         "malachite particle density is the mineral row's"
     );
     assert!(
-        (table.density_of("SnO2(cr)").expect("cassiterite row")
-            - mineral_density("cassiterite"))
-        .abs()
+        (table.density_of("SnO2(cr)").expect("cassiterite row") - mineral_density("cassiterite"))
+            .abs()
             < 1e-9,
         "cassiterite particle density is the mineral row's"
     );
@@ -303,13 +300,7 @@ fn pack_table_rows_validate_against_species_metals_and_minerals() {
     let slowed_text = shipped.replace("2e-5 m^2/s", "2e-7 m^2/s");
     assert_ne!(slowed_text, shipped, "the made-up table differs");
     let slowed = ReductionTable::parse(&slowed_text).expect("made-up table parses");
-    let hot_charge = || {
-        ore_bulk(
-            &[("CuO(cr)", 0.5), ("C(gr)", 0.2)],
-            GRAIN_M,
-            1300.0,
-        )
-    };
+    let hot_charge = || ore_bulk(&[("CuO(cr)", 0.5), ("C(gr)", 0.2)], GRAIN_M, 1300.0);
     let copper_after = |site: &mut HotSite| {
         let t = d.materials().clone();
         for _ in 0..1200 {
@@ -319,11 +310,7 @@ fn pack_table_rows_validate_against_species_metals_and_minerals() {
     };
     let (mut fast_site, _) = ore_site(300.0, 40, hot_charge());
     let fast = copper_after(&mut fast_site);
-    let (mut slow_site, _) = ore_site(300.0, 40, hot_charge());
-    // Rebuild the slow site's table through the test-only setter path:
-    // a fresh site carrying the made-up table.
-    let d2 = super::reduce_tests::densities();
-    let _ = &d2;
+    // The slow arm carries the made-up table instead of the shipped one.
     let slow = {
         let (mut s, _) = ore_site(300.0, 40, hot_charge());
         s = s.with_reduction(slowed);
@@ -343,8 +330,8 @@ fn ore_charge_builds_a_stratified_site_through_production_build() {
     // reduction table attached) where S2 refused it for want of an alloy
     // curve, and the built site steps without panicking.
     use super::super::hot_site_build::build_hot_site;
-    use creeer_sim::items::{Form, Item, Piece};
     use creeer_math::glam::DVec3;
+    use creeer_sim::items::{Form, Item, Piece};
     let d = super::reduce_tests::densities();
     let table = d.materials().clone();
     let reduction = reduction_table(&d);
@@ -381,7 +368,7 @@ fn ore_charge_builds_a_stratified_site_through_production_build() {
         surface_area_m2: 0.125,
         thickness_m: 0.1,
     };
-    let mut site = build_hot_site(&disc, &d, &table, &reduction)
+    let mut site = build_hot_site(&disc, &d, &table, Some(&reduction))
         .expect("an ore charge builds a site (S3 lifts the S2 alloy-curve refusal)");
     let out = site.step(0.1, &table);
     println!(

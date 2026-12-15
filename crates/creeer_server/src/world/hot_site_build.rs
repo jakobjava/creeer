@@ -9,6 +9,7 @@
 //! positive area missing) — data gaps refuse, never default.
 
 use super::hot_site::HotSite;
+use super::hot_site_data::ReductionTable;
 use super::hot_site_discover::Discovered;
 use creeer_sim::fuel::{FuelLump, equiv_radius};
 use creeer_sim::hearth::{Hearth, HearthConfig, HearthLump};
@@ -36,6 +37,7 @@ pub(super) fn build_hot_site(
     d: &Discovered,
     densities: &Densities,
     table: &creeer_materials::MaterialTable,
+    reduction: Option<&ReductionTable>,
 ) -> Option<HotSite> {
     let bed_row = densities.material(&d.bed_row)?;
     let reaction = bed_row.reaction.clone()?;
@@ -56,7 +58,19 @@ pub(super) fn build_hot_site(
         return None;
     }
     let charge = LiquidPool::from_bulk(d.charge.clone());
-    charge.alloy_enthalpy(table)?;
+    // S3: a charge carrying a reduction row's species is a species-named
+    // ore charge — it forms a site on the sensible-enthalpy path (no
+    // alloy curve exists for species constituents; S2 refused these).
+    // Any other charge keeps the S2 rule (a buildable pool curve).
+    let reducible = reduction.is_some_and(|t| {
+        d.charge
+            .composition
+            .iter()
+            .any(|(name, _)| t.row(name).is_some())
+    });
+    if !reducible {
+        charge.alloy_enthalpy(table)?;
+    }
     // Bed lumps: equal masses summing exactly to the bulk's mass.
     let lump_kg = if d.bed_bulk.grain > 0.001 {
         let r = 0.5 * d.bed_bulk.grain;
@@ -107,11 +121,18 @@ pub(super) fn build_hot_site(
         wall_conductance_w_per_k: wall,
     };
     let hearth = Hearth::new(cfg, lumps, reaction, bed_row.emissivity);
-    Some(HotSite::new(
-        hearth,
-        charge,
-        exchange_area,
-        crucible_row.emissivity,
-        0.0,
-    ))
+    // Reduction reads the stratified parcel's reducing top layer
+    // (ADR-0065 step 3b, binding for S3); metal-row charges keep the
+    // shipped 1-layer parcel bit-for-bit.
+    let hearth = if reducible {
+        hearth.with_layer_count(4)
+    } else {
+        hearth
+    };
+    let site = HotSite::new(hearth, charge, exchange_area, crucible_row.emissivity, 0.0);
+    Some(if reducible {
+        site.with_reduction(reduction.expect("reducible implies a table").clone())
+    } else {
+        site
+    })
 }

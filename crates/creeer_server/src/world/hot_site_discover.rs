@@ -107,6 +107,11 @@ pub(super) struct HotSites {
     /// path runs none. No production behaviour reads it.
     #[cfg(test)]
     discoveries: std::cell::Cell<u64>,
+    /// The reduction pack table (S3), built once from the world's packs
+    /// on first use (species resolution parses the pack species once,
+    /// never per step). `None` only if the packs' table fails to load,
+    /// in which case ore charges form no site (data gaps refuse).
+    reduction: Option<super::hot_site_data::ReductionTable>,
 }
 
 /// The charge bulk discovery picks inside a crucible: the first
@@ -279,6 +284,12 @@ impl ServerWorld {
             return;
         };
         let table = densities.materials();
+        if self.hot.reduction.is_none()
+            && let Ok(built) = super::hot_site_data::ReductionTable::from_data(&self.data, table)
+        {
+            self.hot.reduction = Some(built);
+        }
+        let reduction = self.hot.reduction.as_ref();
         self.hot
             .entries
             .retain(|e| discs.iter().any(|d| d.key() == e.key()));
@@ -287,14 +298,16 @@ impl ServerWorld {
                 Some(i) => {
                     if self.hot.entries[i].stale(d)
                         && let Some(site) =
-                            super::hot_site_build::build_hot_site(d, densities, table)
+                            super::hot_site_build::build_hot_site(d, densities, table, reduction)
                     {
                         self.hot.entries[i].site = site;
                         self.hot.entries[i].bed_row = d.bed_row.clone();
                     }
                 }
                 None => {
-                    if let Some(site) = super::hot_site_build::build_hot_site(d, densities, table) {
+                    if let Some(site) =
+                        super::hot_site_build::build_hot_site(d, densities, table, reduction)
+                    {
                         self.hot.entries.push(Entry {
                             crucible: d.crucible,
                             solid: d.solid,
@@ -331,12 +344,21 @@ impl ServerWorld {
             }
         }
         for w in done {
+            // The whole charge bulk (S3: mass and composition move as
+            // reactions convert species and gases leave; the S2 fields
+            // ride along bit-for-bit on the metal-charge path).
             if let Some(Item::Piece(_, inside)) = self.items.bodies.get_mut(&w.crucible)
                 && let Some(b) = charge_bulk_mut(inside)
             {
-                b.temperature = w.charge.temperature;
-                b.specific_heat = w.charge.specific_heat;
-                b.phase_fraction_solid = w.charge.phase_fraction_solid;
+                *b = w.charge.clone();
+            }
+            // The crucible body's solver mass follows its item mass (the
+            // bed invariant's other instance: conversion changes the
+            // charge's mass, and the body must carry it).
+            if let Some(i) = self.index(w.crucible) {
+                let mass = self.items.bodies[&w.crucible].mass();
+                let body = &mut self.world.bodies[i];
+                body.solver.set_mass(&mut body.structure, 0, mass);
             }
             if let Some(Item::Bulk(b)) = self.items.bodies.get_mut(&w.bed)
                 && let Some(row) = densities.material(&w.bed_row)
