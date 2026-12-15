@@ -128,9 +128,9 @@ fn chips_off_a_casting_carry_its_alloy_and_close_the_mass() {
         edge_axis_piece: DVec3::ZERO,
         mark_style: None,
     };
-    let removed = w.work_body(Some(ada), id, (at + up * 0.4, -up), (800.0, 0.0, &axe));
+    let removed = w.work_entity(Some(ada), id, (at + up * 0.4, -up), (800.0, 0.0, &axe));
     assert!(
-        removed.is_some_and(|v| v > 0.0),
+        removed.is_some_and(|d| d.removed_m3 > 0.0),
         "the wedge must take matter off the casting, got {removed:?} (notes: {:?})",
         w.take_notes()
     );

@@ -392,9 +392,7 @@ fn a_split_posts_second_half_keeps_its_wood() {
         let mid = 0.5 * (s.position[a] + s.position[b]);
         (mid + frame.y * frame.half[0], -frame.y)
     };
-    assert!(
-        w.strike_built_member(ada, id, (at, way), (100.0, 1.0, &super::tests::fist()))
-            .is_some(),
-        "the appended half is sawn as part of the pole"
-    );
+    let fist = super::tests::fist();
+    let sawn = w.work_entity(Some(ada), id, (at, way), (100.0, 1.0, &fist));
+    assert!(sawn.is_some(), "the appended half is sawn");
 }

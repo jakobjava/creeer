@@ -164,7 +164,9 @@ fn holding_a_part_offers_the_holding_keys_by_the_hands_and_fastening_at_the_cros
 }
 
 #[test]
-fn a_stick_in_hand_strikes_strips_bark_and_binds_a_stone_aimed_at() {
+fn a_stick_in_hand_strikes_and_fastens_a_stone_aimed_at() {
+    // GS-14: no strip/bind keys remain — a graze strike peels the held stick,
+    // and fastening the aimed stone with a lashing winds it on as a head.
     let stone = Aimed {
         what: What::Thing,
         in_reach: true,
@@ -180,9 +182,9 @@ fn a_stick_in_hand_strikes_strips_bark_and_binds_a_stone_aimed_at() {
         ..walking()
     };
     let p = prompts(&seen);
-    assert_eq!(actions(&p.aimed), [Action::Use, Action::Bind]);
+    assert_eq!(actions(&p.aimed), [Action::Use, Action::Fasten]);
     let hands = actions(&p.hands);
-    assert!(hands.contains(&Action::Strip) && hands.contains(&Action::Pocket));
+    assert!(!hands.contains(&Action::Use) && hands.contains(&Action::Pocket));
     // A 25 kg granite block is not offered a pocket (G2.11 Q).
     let block = Seen {
         hands: Some("granite block".into()),

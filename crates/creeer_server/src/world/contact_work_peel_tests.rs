@@ -66,12 +66,14 @@ fn peeled_strip_material_matches_the_stem_species() {
         mark_style: None,
     };
     let way = DVec3::new(-0.2, 0.0, -0.98).normalize();
-    let removed_vol = w.work_body(
-        Some(ada),
-        id,
-        (pos + DVec3::X * 0.15, way),
-        (50.0, 0.0, &spud),
-    );
+    let removed_vol = w
+        .work_entity(
+            Some(ada),
+            id,
+            (pos + DVec3::X * 0.15, way),
+            (50.0, 0.0, &spud),
+        )
+        .map(|d| d.removed_m3);
     let removed_vol = removed_vol.expect("the tangential pass peels");
     assert!(removed_vol > 0.0, "the pass removed {removed_vol} m³");
     let removed_mass = removed_vol * 1000.0;
@@ -142,12 +144,14 @@ fn a_tiny_removal_from_a_loose_solid_still_lays_its_matter() {
         edge_axis_piece: DVec3::ZERO,
         mark_style: None,
     };
-    let removed_vol = w.work_body(
-        Some(ada),
-        id,
-        (pos + DVec3::X * 0.15, DVec3::NEG_X),
-        (1.0, 0.0, &tap),
-    );
+    let removed_vol = w
+        .work_entity(
+            Some(ada),
+            id,
+            (pos + DVec3::X * 0.15, DVec3::NEG_X),
+            (1.0, 0.0, &tap),
+        )
+        .map(|d| d.removed_m3);
     let removed_vol = removed_vol.expect("the tap lands");
     let removed_mass = removed_vol * 800.0;
     println!("1 J tap removed {removed_vol:.3e} m³ = {removed_mass:.3e} kg");

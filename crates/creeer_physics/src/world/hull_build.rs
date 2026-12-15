@@ -3,7 +3,7 @@
 
 use super::hull::{Edge, Face, HullError};
 use creeer_math::glam::DVec3;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The hull's triangles (corners counter-clockwise seen from outside), by incremental
 /// construction.
@@ -40,7 +40,7 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
         if visible.is_empty() {
             continue;
         }
-        let seen: HashSet<(usize, usize)> = visible
+        let seen: BTreeSet<(usize, usize)> = visible
             .iter()
             .flat_map(|&f| {
                 let t = faces[f];
@@ -87,7 +87,7 @@ fn visible_region(faces: &[[usize; 3]], planes: &[(DVec3, f64)], p: DVec3, eps: 
     if above(best) <= eps {
         return Vec::new();
     }
-    let mut owner = HashMap::new();
+    let mut owner = BTreeMap::new();
     for (f, t) in faces.iter().enumerate() {
         for k in 0..3 {
             owner.insert((t[k], t[(k + 1) % 3]), f);
@@ -151,7 +151,7 @@ pub(super) fn merge(
         let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]]);
         (b - a).cross(c - a).normalize()
     };
-    let mut owner = HashMap::new();
+    let mut owner = BTreeMap::new();
     for (f, t) in triangles.iter().enumerate() {
         for k in 0..3 {
             owner.insert((t[k], t[(k + 1) % 3]), f);
@@ -185,14 +185,14 @@ pub(super) fn merge(
     let mut faces = Vec::with_capacity(roots.len());
     for &r in &roots {
         let members: Vec<usize> = (0..triangles.len()).filter(|&f| groups[f] == r).collect();
-        let edges: HashSet<(usize, usize)> = members
+        let edges: BTreeSet<(usize, usize)> = members
             .iter()
             .flat_map(|&f| {
                 let t = triangles[f];
                 [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
             })
             .collect();
-        let mut next = HashMap::new();
+        let mut next = BTreeMap::new();
         for &(a, b) in &edges {
             if !edges.contains(&(b, a)) {
                 next.insert(a, b);
@@ -276,7 +276,7 @@ pub(super) fn merge(
 
 /// The edges of `faces`, each once.
 pub(super) fn edges(faces: &[Face]) -> Vec<Edge> {
-    let mut by_ends = HashMap::new();
+    let mut by_ends = BTreeMap::new();
     for (f, face) in faces.iter().enumerate() {
         let len = face.ring.len();
         for k in 0..len {

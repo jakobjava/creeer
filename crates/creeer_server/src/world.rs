@@ -1,5 +1,4 @@
 //! The authoritative world: bodies on a planet's terrain; the server checks requests (plan.md §1).
-
 use crate::things::{frame, upright};
 use creeer_core::profile;
 use creeer_data::Data;
@@ -88,7 +87,7 @@ pub struct ServerWorld {
     watch: site::Watch,
     /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
-    /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
+    /// Creative/test server ([`REACH`]): free drop/dig within 500 m; others only what they reach.
     pub creative: bool,
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
@@ -110,19 +109,16 @@ impl ServerWorld {
         self.lift_clear(index);
         id
     }
-
     /// Adds `body` where it is (a load put in the hands passes the body holding it).
     fn add_unlifted(&mut self, body: Body) -> EntityId {
         self.add_unlifted_as(body, None)
     }
-
     /// Hands out the next id without adding a body (compound pieces still need ids).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         id
     }
-
     /// Adds `body` under pre-allocated `id` (a compound piece root keeps its solid id).
     pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
         let idx = self.ids.len();
@@ -132,6 +128,7 @@ impl ServerWorld {
         self.players.push(None);
         id
     }
+
     fn add_unlifted_as(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
@@ -140,15 +137,18 @@ impl ServerWorld {
         self.index.insert(id, idx);
         self.ids.push(id);
         if player.is_some() {
-            self.people.insert(id, people::Person::default()); // in air/sea too
+            // Avatars are in the air and sea as every body is (ADR-0023).
+            self.people.insert(id, people::Person::default());
         }
         self.players.push(player);
         id
     }
-    /// `player`'s avatar: the one they left, or a new one at the spawn point.
+
+    /// `player`'s avatar: the one they left, or a new one at the spawn point (its look chosen once, G1.3e).
     pub fn avatar_of(&mut self, player: &str) -> EntityId {
-        self.look_of(player); // its look, chosen once (G1.3e)
-        self.flush(); // parked far away while gone: back with its island
+        self.look_of(player);
+        // Parked far away while its player was gone: back with its island.
+        self.flush();
         if let Some(key) = self.parked.find(|t| t.player.as_deref() == Some(player)) {
             self.unpark(key);
         }
@@ -161,7 +161,8 @@ impl ServerWorld {
         }
         let up = self.spawn.normalize();
         let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        #[allow(clippy::cast_precision_loss)] // a few, two metres apart above ground
+        // Side by side, two metres apart, a little above the ground.
+        #[allow(clippy::cast_precision_loss)] // a few
         let along = self.players.iter().flatten().count() as f64 * 2.0;
         let feet = self.ground_under(self.spawn + east * along) + up * 0.05;
         let id = self.add(character::body(feet, up, DT), Some(player.to_owned()));
@@ -175,11 +176,13 @@ impl ServerWorld {
         if input.walk.length_squared() > 0.0 || input.jump {
             self.clear_stance(id);
         }
+        // A fallen character is its ragdoll: there is nothing to steer.
         if self.people.get(&id).is_some_and(people::Person::fallen) {
-            return; // a ragdoll: nothing to steer
+            return;
         }
+        // Where the player steers what the hands hold (G2.10).
         if let Some(c) = self.carrying.get_mut(&id) {
-            c.input = input.hold; // steers what the hands hold (G2.10)
+            c.input = input.hold;
         }
         if let Some(i) = self.index(id) {
             let at = self.world.bodies[i].structure.position[0];
@@ -191,14 +194,14 @@ impl ServerWorld {
                 thrust: input.thrust,
                 load: self.items.load(id),
                 stopping: input.stopping,
-                brace: self.carrying.get(&id).map_or(DVec3::ZERO, |c| c.pull), // anticipated hands pull
+                // Brace for the hands' pull, anticipated so a sustained push holds its aim.
+                brace: self.carrying.get(&id).map_or(DVec3::ZERO, |c| c.pull),
             };
             let p = self.surroundings.pressed_along(i, up);
             character::steer(&mut self.world, i, act, (up, water), p, &mut self.reactions);
         }
     }
 }
-
 mod ageing;
 #[cfg(test)]
 mod ageing_tests;
@@ -257,6 +260,7 @@ mod hot_site_cast;
 mod hot_site_data;
 mod hot_site_data_def;
 mod hot_site_discover;
+mod hot_site_parked;
 mod hot_site_reduce;
 mod hot_site_reduce_charge;
 mod hot_site_registry;
@@ -284,6 +288,8 @@ mod machine_tests;
 pub mod machines;
 #[cfg(test)]
 mod made_tools_tests;
+#[cfg(test)]
+mod made_tools_tests2;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;

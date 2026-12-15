@@ -1,12 +1,7 @@
 //! Client-side compound-convex solid mesh cache (`docs/adr/0046-unified-solid-interactions.md`).
-//!
-//! Rebuilds GPU meshes only when an entity's or standing tree's `SolidSpec` bytes (or the
-//! paint its species dictates) change. A solid's bark faces are drawn as the uncut trunk is —
-//! its species' palette bark token through the procedural tree-bark shader, smooth normals,
-//! the tree's own tone — and its cut faces as a log's ends (`solid_meshes.rs`), so striking a
-//! tree once changes only the notch, never the bark's colour or pattern. No cut-line is
-//! previewed (LAWS.md law 8, ADR-0053): the crosshair shows where the edge lands, and the
-//! notch the player cut is the only mark.
+//! Rebuilds GPU meshes only when a `SolidSpec` byte string (or its species paint) changes:
+//! bark faces keep the uncut trunk's look and cut faces look like log ends, so one strike
+//! changes only the notch. No cut-line is previewed (law 8, ADR-0053).
 
 use crate::planet_view::PlanetView;
 use crate::solid_meshes::{
@@ -48,6 +43,9 @@ pub struct SolidView {
     /// piece keys by its entity id; its branch pieces by their solid ids.
     pub(crate) entities: BTreeMap<(EntityId, u32), CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
+    /// Spec bytes each standing entry was built from: staleness is byte equality
+    /// against these, so an unchanged solid costs a memcmp, not an FNV fold (m14(c)).
+    standing_specs: BTreeMap<u64, Vec<u8>>,
 }
 
 impl SolidView {
@@ -80,10 +78,17 @@ impl SolidView {
                 continue;
             };
             live.push(tree_id);
-            let h = fnv64(&cut.solid);
             let species = &forest.species[usize::from(standing.species)];
-            let stale = self.standing.get(&tree_id).is_none_or(|c| c.hash != h);
+            // Staleness by byte equality against the spec cached at rebuild
+            // (a memcmp, m14(c)): no FNV fold over the whole spec per frame,
+            // so frame work is independent of cut history. A same-length
+            // change differs here exactly as a longer one does.
+            let stale = self
+                .standing_specs
+                .get(&tree_id)
+                .is_none_or(|s| s.as_slice() != cut.solid.as_slice());
             if stale && let Some(solid) = decode_solid(&cut.solid) {
+                let h = fnv64(&cut.solid);
                 let mut paint = standing_paint(species, &standing, &solid);
                 // A down stump's top is its sever face (cut wood, drawn); only a
                 // standing stem's top continues into the trunk above (hidden cap).
@@ -92,6 +97,7 @@ impl SolidView {
                 }
                 let old = self.standing.get(&tree_id);
                 let cached = build_cached(solid, paint, h, arena, old);
+                self.standing_specs.insert(tree_id, cut.solid.clone());
                 self.standing.insert(tree_id, cached);
             }
             let Some(cached) = self.standing.get(&tree_id) else {
@@ -109,6 +115,7 @@ impl SolidView {
             .copied()
             .collect();
         for id in dead {
+            self.standing_specs.remove(&id);
             if let Some(cached) = self.standing.remove(&id) {
                 free_cached(arena, &cached);
             }
@@ -203,6 +210,17 @@ pub(crate) fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
     }
 }
 
+/// The material glowing at the solid's replicated surface
+/// temperature (fire step 9): the spec's heat state rode the wire
+/// since protocol 51, so the paint reads it — Planck colour and
+/// strength above the Draper point, the base material unchanged
+/// below (continuous from zero strength: no pop, LAWS 4).
+fn glowing(material: Material, solid: &SolidBody) -> Material {
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // presentation only
+    let celsius = (solid.heat.surface_k - 273.15) as f32;
+    crate::physics_view::incandescent(material, celsius)
+}
+
 pub(crate) fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
     let spec: SolidSpec = Reader::new(bytes).get().ok()?;
     Some(SolidBody::from_spec(spec))
@@ -237,11 +255,11 @@ pub(crate) fn standing_paint(
         ring_width_m: species.growth.ring_width as f32,
         sapwood_m: species.growth.sapwood as f32,
         bark_m: species.growth.bark as f32,
-        bark_material,
+        bark_material: glowing(bark_material, solid),
         bark_heat: Some(SURROUNDINGS),
-        cut_material,
+        cut_material: glowing(cut_material, solid),
         cut_heat: Some(SURROUNDINGS),
-        natural_material: cut_material,
+        natural_material: glowing(cut_material, solid),
         natural_heat: Some(SURROUNDINGS),
     }
 }
@@ -276,11 +294,11 @@ pub(crate) fn entity_paint(
             ring_width_m: species.growth.ring_width as f32,
             sapwood_m: species.growth.sapwood as f32,
             bark_m: species.growth.bark as f32,
-            bark_material: Material::tree(seed, 1.0, variation),
+            bark_material: glowing(Material::tree(seed, 1.0, variation), solid),
             bark_heat: Some(SURROUNDINGS),
-            cut_material: Material::part(tone, seed, 1.0),
+            cut_material: glowing(Material::part(tone, seed, 1.0), solid),
             cut_heat: Some(SURROUNDINGS),
-            natural_material: plain_inner,
+            natural_material: glowing(plain_inner, solid),
             natural_heat: Some(SURROUNDINGS),
         };
     }
@@ -296,15 +314,18 @@ pub(crate) fn entity_paint(
         ring_width_m: 0.0018,
         sapwood_m: 0.09,
         bark_m: 0.008,
-        bark_material,
+        bark_material: glowing(bark_material, solid),
         bark_heat: None,
-        cut_material: if wood {
-            Material::part(tone, seed, 1.0)
-        } else {
-            inner
-        },
+        cut_material: glowing(
+            if wood {
+                Material::part(tone, seed, 1.0)
+            } else {
+                inner
+            },
+            solid,
+        ),
         cut_heat: None,
-        natural_material: inner,
+        natural_material: glowing(inner, solid),
         natural_heat: None,
     }
 }
@@ -344,11 +365,35 @@ fn species_for_material(material: &str) -> Option<&'static Species> {
 }
 
 pub(crate) fn fnv64(bytes: &[u8]) -> u64 {
+    #[cfg(test)]
+    FNV64_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
+/// Spec hashes taken (tests and benches): lets a frame's hash count be
+/// asserted (audit-client m14(c): an unchanged spec hashes never).
+#[cfg(test)]
+static FNV64_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(test)]
+pub(crate) fn fnv64_calls() -> u64 {
+    FNV64_CALLS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_fnv64_calls() {
+    FNV64_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(test)]
+#[path = "solid_glow_tests.rs"]
+mod glow_tests;
 #[cfg(test)]
 #[path = "solid_view_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "solid_view_hash_tests.rs"]
+mod hash_tests;

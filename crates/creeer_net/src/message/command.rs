@@ -19,7 +19,8 @@ pub enum Command {
     Frame(DVec3),
     /// Build a powerhouse (F6.8's machine) at a point.
     Powerhouse(DVec3),
-    /// The player's chosen skin tone and hair colour (G1.3e palette indices).
+    /// The player's chosen skin tone and hair colour (G1.3e: indices into the palette's
+    /// lists; the server keeps their colour and outfit).
     Look { skin: u8, hair: u8 },
     /// Take the catalogue tool `tool` (W3-4: an index into the tools' spawn recipes,
     /// `creeer_sim::tools`) made as a real item into the hands (creative servers only;
@@ -52,16 +53,13 @@ pub enum Command {
     /// Pick up loose thing `loose` from the ground (G1.6c: a stone or a branch the scatter put
     /// there, by its id): into the hands, or into the first pocket it fits.
     Pick { loose: u64, pocket: bool },
-    /// Strip bark from the branch in the hands (G1.6d): the strip into a pocket.
-    Strip,
-    /// Bind the head the player reaches for to the haft in the hands, with a strip from a pocket.
-    Bind(Target),
-    /// Strike loose thing `loose` (G1.6, by its id) with what the hands hold, begun at `started`.
+    /// Strike loose thing `loose` on the ground (G1.6: a stone lying there, by its id) with what
+    /// the hands hold, the swing begun at the player's own tick `started`.
     StrikeLoose { loose: u64, started: f64 },
-    /// Bind the thing lying on the ground at `loose` (by its id) to the haft in the hands.
-    BindLying(u64),
-    /// Strike standing tree `tree` (G1.7, by its id) at `target` along `look`, begun at
-    /// `started`: the blow lands where the crosshair pointed (2026-12-11).
+    /// Strike standing tree `tree` (G1.7: by its id) at the aimed `target` point on its
+    /// stem, along the player's look `look` (unit, the world's frame), with what the hands
+    /// hold, the swing begun at the player's own tick `started`: the blow lands where the
+    /// crosshair pointed, on the face it pointed at (2026-12-11).
     StrikeTree {
         tree: u64,
         target: Target,
@@ -83,8 +81,12 @@ pub enum Command {
     /// shape-truth, rule e): the client's solid revision did not follow a
     /// `SolidCut` message, so it cannot apply the next one.
     WantSolid(EntityId),
-    /// Take (or leave, `on: false`) a working stance at the aimed surface (the
-    /// bench view): the server measures the top as seen and tells it back.
+    /// Take (or leave) a working stance at the surface `target` aims at (the
+    /// dedicated bench view, ADR 00XX): the server measures the aimed solid's
+    /// top as the player saw it and, if it qualifies and the hands hold no
+    /// body, records the stance (transient, no physics change) and tells it
+    /// back; `on: false` leaves it. Explicit, so a lost race between a
+    /// movement-key clear and the client's own exit cannot toggle it back on.
     Stance { target: Target, on: bool },
     /// Streamed aim while Use is held with a tool engaged (research
     /// `g3-drafting-jig` §4 step 6, ADR-00XX): the aim the crosshair rests
@@ -95,8 +97,11 @@ pub enum Command {
     DragAim { target: Target, held: bool },
 }
 
-/// A work surface as measured for a stance (the bench view's anchor),
-/// carried by [`super::ServerMessage::Stance`].
+/// A work surface as the server measured it for a player's stance (the bench
+/// view's anchor): the solid, the aim projected on its plane and the plane's
+/// normal and principal axis (world frame), and how far the surface runs
+/// along that axis either way from the point (m). Carried by
+/// [`super::ServerMessage::Stance`]; the client aims the bench camera from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StanceView {
     pub body: EntityId,
@@ -252,19 +257,10 @@ impl Encode for Command {
                 w.u64(*loose);
                 w.put(pocket);
             }
-            Self::Strip => w.u8(20),
-            Self::Bind(target) => {
-                w.u8(21);
-                w.put(target);
-            }
             Self::StrikeLoose { loose, started } => {
                 w.u8(22);
                 w.u64(*loose);
                 w.f64(*started);
-            }
-            Self::BindLying(id) => {
-                w.u8(23);
-                w.u64(*id);
             }
             Self::StrikeTree {
                 tree,
@@ -354,13 +350,10 @@ impl Decode for Command {
                 loose: r.u64()?,
                 pocket: r.get()?,
             },
-            20 => Command::Strip,
-            21 => Command::Bind(r.get()?),
             22 => Command::StrikeLoose {
                 loose: r.u64()?,
                 started: r.f64()?,
             },
-            23 => Command::BindLying(r.u64()?),
             24 => Self::StrikeTree {
                 tree: r.u64()?,
                 target: r.get()?,

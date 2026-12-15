@@ -56,9 +56,9 @@ fn a_flake_severed_from_a_hot_solid_carries_its_heat() {
         edge_axis_piece: DVec3::ZERO,
         mark_style: None,
     };
-    let removed = w.work_body(Some(ada), id, (at + up * 0.4, -up), (20.0, 0.0, &hammer));
+    let removed = w.work_entity(Some(ada), id, (at + up * 0.4, -up), (20.0, 0.0, &hammer));
     assert!(
-        removed.is_some_and(|v| v > 0.0),
+        removed.is_some_and(|d| d.removed_m3 > 0.0),
         "the hammerstone must chip the chert, got {removed:?} (notes: {:?})",
         w.take_notes()
     );

@@ -92,7 +92,7 @@ pub struct SiteOutput {
 }
 
 impl SiteOutput {
-    fn asleep(bed_k: f64, gas_k: f64, charge_k: f64, gas_co: f64) -> Self {
+    pub(super) fn asleep(bed_k: f64, gas_k: f64, charge_k: f64, gas_co: f64) -> Self {
         Self {
             asleep: true,
             bed_temperature_k: bed_k,
@@ -228,6 +228,11 @@ impl HotSite {
             + self.hearth.ash_kg
     }
 
+    /// The gas parcel temperature now (K).
+    pub(super) fn hearth_gas_temperature_k(&self) -> f64 {
+        self.hearth.gas.temperature_k
+    }
+
     /// Charge temperature now (K). Test-facing since stale compares
     /// whole bulks (fix round 1 B2); the allowance is deliberate.
     #[allow(dead_code)]
@@ -242,7 +247,7 @@ impl HotSite {
     }
 
     /// CO mole fraction of the gas parcel now (0 for an empty parcel).
-    fn gas_co_fraction(&self) -> f64 {
+    pub(super) fn gas_co_fraction(&self) -> f64 {
         match self.hearth.sys.index("CO") {
             Some(j) => self.hearth.gas.mole_fraction(&self.hearth.sys, j),
             None => 0.0,
@@ -330,6 +335,38 @@ impl HotSite {
             self.gas_co_fraction(),
             &outcome,
         )
+    }
+
+    /// The hearth parcel's exact continuation state (fire step 9:
+    /// fuel books, gas layers, warm starts — see
+    /// `creeer_sim::hearth::HearthState`).
+    pub(super) fn hearth_snapshot(&self) -> creeer_sim::hearth::HearthState {
+        self.hearth.snapshot()
+    }
+
+    /// The site fields a save keeps beside the hearth state
+    /// (airflow m3/s, exchange area m2, crucible emissivity).
+    pub(super) fn site_fields(&self) -> (f64, f64, f64) {
+        (
+            self.airflow_m3_s,
+            self.exchange_area_m2,
+            self.crucible_emissivity,
+        )
+    }
+
+    /// Restores a saved hearth and its site fields (fire step 9):
+    /// the parcel history a rebuild from bulks cannot re-derive.
+    pub(super) fn restore_hearth(
+        &mut self,
+        hearth: creeer_sim::hearth::Hearth,
+        airflow_m3_s: f64,
+        exchange_area_m2: f64,
+        crucible_emissivity: f64,
+    ) {
+        self.hearth = hearth;
+        self.airflow_m3_s = airflow_m3_s;
+        self.exchange_area_m2 = exchange_area_m2;
+        self.crucible_emissivity = crucible_emissivity;
     }
 
     /// Settles `joules` into the bed lumps by mass share (the back-radiation

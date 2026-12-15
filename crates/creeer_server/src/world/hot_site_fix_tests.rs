@@ -97,8 +97,11 @@ fn charge_write_back_hits_the_discovered_bulk() {
     );
     // No per-step stale-rebuild loop: the charge keeps climbing from the
     // previous step's state instead of resetting to the cold bulk.
+    // (Fire step 9: this staged world has no avatar, so the site is
+    // parked and steps at 1 Hz; the window covers two parked seconds
+    // instead of the 0.2 s that held ten 10 Hz steps.)
     let t0 = t_charge;
-    for _ in 0..12 {
+    for _ in 0..120 {
         w.step();
     }
     let t1 = inside_temp(&w, 1);

@@ -24,7 +24,8 @@ use std::sync::Arc;
 mod refractory;
 pub(crate) use refractory::service_loss_from;
 pub use refractory::{
-    RefractoryObs, RefractoryState, apply_bond_damage, service_loss, strength_fraction,
+    RefractoryObs, RefractorySnapshot, RefractoryState, apply_bond_damage, service_loss,
+    strength_fraction,
 };
 
 /// Room temperature (K) a solid is born at when no one says otherwise: the

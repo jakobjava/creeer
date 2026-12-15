@@ -3,8 +3,8 @@
 //! thermal-gradient shock, quartz-inversion cycling, and strength
 //! loss past the row service limit. Runtime state beside a thermal
 //! node (on the [`super::Lump`] and on enclosure wall units), never
-//! in `SolidHeat`: the persisted spec is unchanged (persistence of
-//! this state is step 9's, recorded in `docs/future-improvements.md`).
+//! in `SolidHeat`: the persisted spec is unchanged; the books ride
+//! the fire step-9 enclosure snapshot instead ([`RefractorySnapshot`]).
 //!
 //! Every limit and increment comes from the material row's
 //! `refractory` block (service limit, shock gradient, inversion
@@ -26,6 +26,7 @@ use super::{AMBIENT_K, SolidBody};
 use crate::solid::bonds::SCATTER_HALF_WIDTH;
 use crate::solid::{BondEnd, SolidCut};
 use creeer_materials::{Material, Refractory};
+use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::det;
 
 /// Gradient-episode damage scale (dimensionless, universal — not
@@ -34,6 +35,14 @@ use creeer_math::det;
 /// like step 1's two-node thickness; every material enters through
 /// its row shock gradient and its measured node gradient.
 const EPISODE_COEFF: f64 = 0.02;
+
+/// Adds two nonnegative raw books, saturating at the largest finite
+/// value: the books grow without a physical cap (only the damage()
+/// reads clamp), but a saved snapshot must always encode finite.
+fn book_add(a: f64, b: f64) -> f64 {
+    let v = a + b;
+    if v.is_finite() { v } else { f64::MAX }
+}
 
 /// Strength retained (0..1): the row strength-curve ratio at `t`
 /// times, past the row service limit, a linear fall to zero at
@@ -150,7 +159,10 @@ impl RefractoryState {
                 Some(prev) if prev != above => {
                     if self.armed {
                         self.cycles += 1;
-                        self.inversion += jump;
+                        // Raw books are unbounded above (clamped only
+                        // at the damage() reads) but saturate finite:
+                        // a wall cycling for years must still encode.
+                        self.inversion = book_add(self.inversion, jump);
                         self.armed = false;
                     } else {
                         self.armed = true;
@@ -171,10 +183,11 @@ impl RefractoryState {
             if excess > self.episode_peak_excess {
                 self.episode_peak_excess = excess;
                 let ratio = excess / row.shock_gradient;
-                self.episode_damage = EPISODE_COEFF * det::pow(ratio, 2.0);
+                let damage = EPISODE_COEFF * det::pow(ratio, 2.0);
+                self.episode_damage = if damage.is_finite() { damage } else { f64::MAX };
             }
         } else if self.episode_peak_excess > 0.0 {
-            self.gradient_banked += self.episode_damage;
+            self.gradient_banked = book_add(self.gradient_banked, self.episode_damage);
             self.episode_peak_excess = 0.0;
             self.episode_damage = 0.0;
         }
@@ -210,6 +223,124 @@ impl RefractoryState {
     pub fn cycles(&self) -> u32 {
         self.cycles
     }
+
+    /// This state's exact continuation snapshot (fire step 9: the
+    /// counters are runtime history a rebuild from `SolidHeat`
+    /// cannot re-derive, so a saved wall resumes its damage).
+    pub fn snapshot(&self) -> RefractorySnapshot {
+        RefractorySnapshot {
+            base: self.base,
+            gradient_banked: self.gradient_banked,
+            episode_peak_excess: self.episode_peak_excess,
+            episode_damage: self.episode_damage,
+            inversion: self.inversion,
+            service: self.service,
+            cycles: self.cycles,
+            armed: self.armed,
+            above: self.above,
+        }
+    }
+
+    /// Replaces this state with a snapshot's exact books.
+    pub fn restore(&mut self, s: RefractorySnapshot) {
+        self.base = s.base;
+        self.gradient_banked = s.gradient_banked;
+        self.episode_peak_excess = s.episode_peak_excess;
+        self.episode_damage = s.episode_damage;
+        self.inversion = s.inversion;
+        self.service = s.service;
+        self.cycles = s.cycles;
+        self.armed = s.armed;
+        self.above = s.above;
+    }
+}
+
+/// One [`RefractoryState`]'s exact books (see [`RefractoryState::snapshot`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RefractorySnapshot {
+    pub base: f64,
+    pub gradient_banked: f64,
+    pub episode_peak_excess: f64,
+    pub episode_damage: f64,
+    pub inversion: f64,
+    pub service: f64,
+    pub cycles: u32,
+    pub armed: bool,
+    /// Inversion side last seen (`None` before the first observation).
+    pub above: Option<bool>,
+}
+
+impl Encode for RefractorySnapshot {
+    fn encode(&self, w: &mut Writer) {
+        for v in [
+            self.base,
+            self.gradient_banked,
+            self.episode_peak_excess,
+            self.episode_damage,
+            self.inversion,
+            self.service,
+        ] {
+            w.f64(v);
+        }
+        w.u32(self.cycles);
+        w.u8(u8::from(self.armed));
+        match self.above {
+            None => w.u8(0),
+            Some(b) => w.u8(1 + u8::from(b)),
+        }
+    }
+}
+
+impl Decode for RefractorySnapshot {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let mut v = [0.0f64; 6];
+        for slot in &mut v {
+            *slot = r.finite()?;
+        }
+        let cycles = r.u32()?;
+        let armed = match r.u8()? {
+            0 => false,
+            1 => true,
+            _ => return Err(r.error("unknown armed flag")),
+        };
+        let above = match r.u8()? {
+            0 => None,
+            1 => Some(false),
+            2 => Some(true),
+            _ => return Err(r.error("unknown inversion side")),
+        };
+        let s = Self {
+            base: v[0],
+            gradient_banked: v[1],
+            episode_peak_excess: v[2],
+            episode_damage: v[3],
+            inversion: v[4],
+            service: v[5],
+            cycles,
+            armed,
+            above,
+        };
+        // Raw books are unbounded above: the producer accumulates
+        // inversion cycles and banked episodes without a cap (saturating
+        // finite) and only the damage() reads clamp to [0, 1]. The
+        // decoder therefore bounds them at finite (the `finite` reads
+        // above) and >= 0, exactly as the producer emits them; the
+        // episode excess is a temperature difference (K, >= 0).
+        let ok = [
+            s.base,
+            s.gradient_banked,
+            s.episode_damage,
+            s.inversion,
+            s.service,
+        ]
+        .iter()
+        .all(|x| *x >= 0.0)
+            && s.episode_peak_excess >= 0.0;
+        if !ok {
+            return Err(r.error("refractory snapshot out of range"));
+        }
+        Ok(s)
+    }
 }
 
 impl super::Lump {
@@ -237,14 +368,21 @@ impl super::Lump {
     pub fn inversion_cycles(&self) -> u32 {
         self.refractory_state.cycles()
     }
+
+    /// The lump's refractory books, exactly (fire step 9 snapshot).
+    pub fn refractory_snapshot(&self) -> RefractorySnapshot {
+        self.refractory_state.snapshot()
+    }
+
+    /// Restores refractory books from a snapshot.
+    pub fn restore_refractory(&mut self, s: RefractorySnapshot) {
+        self.refractory_state.restore(s);
+    }
 }
 
-/// The bond-damage hook (ADR-0059 machinery, no new damage system):
-/// a bond whose scatter tolerance `scatter_factor / (1 + w)` the
-/// stated `damage` (0..1) reaches is severed in the solid's bond
-/// derivation. Full damage severs every internal bond; zero severs
-/// none. Single-cell solids carry no internal bonds (their damage
-/// still books leak area at the registry — see ADR-0065 step 7).
+/// Bond-damage hook (ADR-0059): a bond whose scatter tolerance the stated
+/// `damage` (0..1) reaches is severed. Full damage severs all; zero none.
+/// Single-cell solids carry no internal bonds (damage still books leak).
 pub fn apply_bond_damage(solid: &mut SolidBody, damage: f64) {
     if damage.is_nan() || damage <= 0.0 {
         return;

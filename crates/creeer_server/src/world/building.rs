@@ -15,6 +15,8 @@ use creeer_sim::items::Item;
 use crossing::Against;
 use std::collections::BTreeMap;
 
+#[path = "building_bind.rs"]
+mod bind;
 #[path = "building_crossing.rs"]
 pub(super) mod crossing;
 #[cfg(test)]
@@ -48,6 +50,11 @@ pub(super) struct Building {
     pub(super) part_solids: BTreeMap<EntityId, Vec<super::building_part_solid::PartSolid>>,
     /// Fastenings under way, by the player at work.
     pub(super) under_way: BTreeMap<EntityId, UnderWay>,
+    /// Bindings under way (GS-14), by the player at work: the contact a
+    /// `Work::Bind` queue entry was begun from (its point rides in
+    /// `UnderWay.at`; direction and bast mass ride here, keyed alike and
+    /// entered/removed with it).
+    pub(super) binds: BTreeMap<EntityId, BindContact>,
     /// How a player drives nails (`data/hammering.ron`'s first), the nails being driven (by
     /// player: begun at which tick, how many blows), and the blows landed not yet told (G2.11).
     pub(super) hammering: Option<creeer_building::hammering::Hammering>,
@@ -79,6 +86,28 @@ pub(super) enum Work {
     Undo,
     /// Backfilling round it where it stands in a hole (G2.4).
     Post,
+    /// Winding bast about a head on a haft in the hands (GS-14).
+    Bind,
+}
+
+/// A head a binding contact aims at: a body, or a thing lying loose by its id.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum BindHead {
+    Body(EntityId),
+    Lying(u64),
+}
+
+/// The contact a binding under way was begun from (GS-14): the haft in the
+/// hands, the head aimed at, the contact direction (the haft's axis in the
+/// world, unit), and the bast to wind by mass (kg) from the pockets, of its
+/// material by law. The point is the queue entry's `at`.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct BindContact {
+    pub(super) haft: EntityId,
+    pub(super) head: BindHead,
+    pub(super) direction: DVec3,
+    pub(super) bast_material: String,
+    pub(super) bast_kg: f64,
 }
 
 /// A fastening under way: the part aimed at, where, with which fastener, done at which tick.
@@ -138,6 +167,13 @@ impl ServerWorld {
         at: DVec3,
         fastener: &str,
     ) -> Result<(), String> {
+        // A head aimed at while a haft is in the hands, wound with bast, is
+        // a binding contact (GS-14, `building_bind.rs`), not a structure
+        // fastening: it takes the same timed queue and ends in the
+        // bind-split assembly. Refused bindings name geometry and law.
+        if let Some(begun) = self.try_bind_contact(by, BindHead::Body(part), at, fastener) {
+            return begun;
+        }
         // In the hands, it is nailed where the crosshair rests it against something (the nail
         // where aimed, a second beside the first), or else where it touches nearest.
         let at = match self.carried(by) {
@@ -243,11 +279,20 @@ impl ServerWorld {
         for (by, u) in due {
             self.building.under_way.remove(&by);
             self.building.hammer.remove(&by);
+            if u.work == Work::Bind {
+                let note = match self.bind_due(by, &u) {
+                    Ok(done) => done,
+                    Err(why) => format!("not done: {why}"),
+                };
+                self.note(by, note);
+                continue;
+            }
             let undone = match u.work {
                 Work::Fasten | Work::Tack => None,
                 Work::Finish => Some(self.finish_due(by, &u).map(|()| "lashed fast")),
                 Work::Undo => Some(self.unfasten_due(by, &u).map(|()| "taken apart")),
                 Work::Post => Some(self.post_due(by, &u).map(|()| "set in the ground")),
+                Work::Bind => Some(Err("no binding contact".into())),
             };
             if let Some(outcome) = undone {
                 let note = outcome.map_or_else(|why| format!("not done: {why}"), str::to_owned);

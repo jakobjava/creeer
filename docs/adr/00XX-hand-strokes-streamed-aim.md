@@ -45,15 +45,18 @@
 ## Context (remapped on this base)
 
 Start gate, verified before any code: the g3-marks merge is an ancestor
-(`ce38c888`, plus its seam commits). Save `VERSION` **32**
-(`crates/creeer_sim/src/save.rs:123`) — unchanged by this slice (cuts and
+(`ce38c888`, plus its seam commits). Save `VERSION` was **32** then
+(`crates/creeer_sim/src/save.rs`) and is **36** on the merged g3 this
+branch now sits on — unchanged by this slice at every point (cuts and
 marks already replicate/save; drag-session state is ephemeral, never
-saved). Protocol `PROTOCOL_VERSION` **55** at branch start; this slice
-takes the next free number, **56**, and the next free `Command` tag,
-**34** (tags 0–33 are assigned; 28/29 were never assigned and stay
-unused).
+saved). Protocol `PROTOCOL_VERSION` was **55** at branch start; this
+slice entered it as **56** then and, after the round-8 merge of g3
+(whose GS-14 step took it to 60), as **61** above g3's 60 — the lead
+renumbers at final merge. The `Command` tag is **34** (free on g3;
+tags 28/29 were never assigned and stay unused).
 
-Today's cadence (re-mapped, not assumed):
+Today's cadence (re-mapped at branch start, not assumed; GS-5 has
+since unified the strike/power paths named here — see Decision 3):
 
 - Client: `Action::Use` press → `PlanetView::use_tool`
   (`planet_view.rs`) → one `Command::Strike` per swing cycle; holding
@@ -89,7 +92,8 @@ the tree instead (recorded here so the lead can see both):
 ## Decision
 
 1. **Transport (generic, built once).** `Command::DragAim { target:
-   Target, held: bool }` (tag 34, protocol 56): while Use is held with a
+   Target, held: bool }` (tag 34; entered as protocol 61 above g3's 60,
+   lead renumbers at final merge): while Use is held with a
    tool in hand aimed at a body, the client sends the frame's aim
    `Target` each tick, and one `held: false` on release. The shape is
    deliberately the auger step's future shape (a per-tick aim stream
@@ -112,7 +116,8 @@ the tree instead (recorded here so the lead can see both):
    is suppressed — one shared predicate (`items::engages_drag`:
    marker/toothed/wedge) judged server-side and replicated as the
    minimum fact `ItemLook::drag_engages` (the client's `Part` data
-   carries no profile; protocol stays 56, field appended pre-merge).
+   carries no profile; field appended inside this slice's protocol
+   entry, lead renumbers at final merge).
    The client streams only for engaging heads on `Kind::Solid`
    targets, paced to ≤1 aim per server tick and only on aim change.
 2. **Stroke energy (the travel-energy entry).** One sim-side helper,
@@ -153,27 +158,27 @@ the tree instead (recorded here so the lead can see both):
    (`ENTRY_FACE_COS = √2/2`, the geometric midpoint between slot
    floor 0° and slot wall 90°), refreshed only within the cone on
    the same piece; a piece switch resets it like travel.
-3. **One emission helper.** `mech_saw.rs::powered_contact`'s pipeline
-   (own the solid, raycast, `apply_contact`, lay removed matter by the
-   cut, commit) is extracted to `emit_contact`, returning the outcome
-   (count, removed volume, wear, cut). The powered saw/cam keep their
-   wrapper (hardened-steel head, heap dust, 0.1 g threshold); a hand
-   stroke calls the same helper with the locked head's material and a
-   zero dust threshold (removed matter is laid whole however small, as
-   `work_body` lays struck chips). Hand-only extras stay at the call
-   site: head wear charged to the locked item, the session's bite
-   tracking. Marker (scribe) strokes do not call it — a mark contact
-   removes nothing by definition (ADR-0089) and feeds the unchanged
-   `lay_mark_contact`. Round 1 (item 5): `work_body` itself now emits
-   through the same helper (`Dust::None` — its flake/grit/bark laying
-   switch stays hand-side, keyed on the emitted cut as before); the
-   two pipelines are one. A compound-pose ordering bug this surfaced
-   (pose resolved after taking the piece solid out read `None` and
-   the contact silently missed) is fixed by resolving the piece pose
-   before the take.
-4. **Scribe drag.** A marker point's streamed aims resolve a hit exactly
-   as `work_body` does (the hit-finding is extracted to one helper both
-   use) and call `lay_mark_contact` — successive ticks join through
+3. **One handler (GS-5).** Round 1 extracted `mech_saw.rs`'s pipeline
+   to a shared `emit_contact` (hand strikes included, `Dust::None`
+   keeping `work_body`'s flake/grit/bark switch hand-side). The round-8
+   merge of g3 superseded that helper: GS-5's one strike handler
+   (`work_entity_ray` in `contact_work/entity.rs`) now serves hand
+   blows, powered contacts and drag strokes alike, and `emit_contact`
+   is deleted. A drag tick calls it with the session's locked head, an
+   explicit world edge (the travel direction), `WorkLay::Scatter`
+   (removed matter laid whole however small, the same bulk laying) and
+   `by: None` (machine-like: no per-tick seen note; the session notes
+   severance itself). The handler charges head wear on the locked
+   item; the session keeps only its bite tracking, reading the applied
+   wedge's depth back from the handler's `wedge_depth_m`. Marker
+   (scribe) strokes do not call it — a mark contact removes nothing by
+   definition (ADR-0089) and feeds the unchanged `lay_mark_contact`.
+   Built FEA members never engage a stream (gated in `drag_tick`
+   before the handler, whose built-part resolution is for blows):
+   the stream ends there and ordinary strikes still land.
+4. **Scribe drag.** A marker point's streamed aims resolve a hit through
+   `aim_hit`, the same cast/promotion resolution a strike's blow is
+   judged by, and call `lay_mark_contact` — successive ticks join through
    `lay_mark`'s coalescing, cap and refusal rules as they stand. A
    fresh session (or piece switch) lays a dot first (`fresh`), never a
    connector from the previous stroke's end (round 1, item 4).
@@ -253,36 +258,34 @@ sever, measured) to **154 cells**, bow saw dragging at 8 mm/tick,
 isolated run (`--test-threads=1`). Every tick printed. Round 2
 (item 5) extended sampling across the whole cut — re-engaging the
 largest fragment after each severance, **31 ticks** sampled instead
-of the 3 the severance-truncated loop reached: worst tick
-**36.0 ms**, median **13.1 ms** this run (peak run 141 ms during a
-severance cascade; 18.8 ms was the pre-extension 3-tick figure;
-stream **36 bytes/tick**).
-Profile of a drag tick on this blank (phase-timed in-session):
+of the 3 the severance-truncated loop reached. Round 8 (this run,
+isolated, single-test): worst tick **31.6 ms**, median **10.7 ms**
+(a grouped run the same day measured 32.7/9.7 ms; round-2's
+36.0/13.1 ms pre-dated the engine hull fix); stream **36 bytes/tick**.
+The assert is unchanged and still **fails** — see the round-8
+addendum.
 
-- physics step: 2–4 ms (154-cell clamped blank in the contact group;
-  no-stream baseline ticks mostly 0.6–4 ms with occasional
-  severance-sweep spikes — one run to 143 ms during a cascade);
-- `apply_contact` (clip + coalesce): ~1 ms;
-- components derivation at commit: ~1.2 ms;
-- body rebuild — merged-group hulls: **dominant**. The greedy merge
-  pricing is now bbox/heap (bit-identical choices, 40–60 ms → ~17 ms
-  at 170 cells, round 0) and unchanged groups hit a thread-local
-  hull memo (identical hulls), but a saw kerf crosses most groups,
-  so several groups rebuild per tick through parry `Hull::new`
-  (~15 µs/point over ~200–400 points/group; the wrapper exposes no
-  merge/incremental API). Exact-duplicate vertex dedupe and 1 µm
-  quantised dedupe were both measured **slower** (sorted input
-  degrades the incremental hull) and reverted.
+Profile of a drag tick on this blank, refreshed round 8:
 
-Concrete engine-task proposal (future-improvements): incremental
-physics-hull maintenance in `creeer_physics::world::hull` — hull
-merge from member hulls (per-cell hulls cached by cell signature,
-group hull by merging hull vertices/1-ring expansion), so a commit
-touches only the hulls whose cells changed, plus tick-sweep
-severance cost on many-cell solids. Until that lands, any contact
-path (strike, powered, drag) pays the same commit cost on a
-≥150-cell refused-merge blank; drags do not make it worse per tick
-than a strike commit on the same blank.
+- no-stream baseline ticks (same blank, printed by the test):
+  mostly 0.4–2 ms, occasional 3.7 ms;
+- physics-hull derivation (the round-0 dominant cost): **fixed by
+  the merged engine task** (`engine-incremental-hull`, ADR-0071
+  addendum) — the sim tick-budget bench on a 162-cell bored blank
+  measures clean-window worst **1.894 ms**, overall worst 3.692 ms,
+  cut application worst 1.585 ms, this run on this tree;
+- the remaining ~8 ms median drag-tick cost is the rest of the tick
+  the hull bench does not price: aim resolution + handler resolve,
+  `apply_contact`'s clip over the blade patch, commit (body
+  rebuild, fragment/component derivation at severance), laying the
+  dust body, and the step's own severance sweep (`come_apart`) over
+  the many-cell solid. Severance ticks spike to 20–32 ms here.
+
+Remaining engine work (future-improvements): that clip/commit/sweep
+cost on many-cell solids — every contact path (strike, powered,
+drag) pays it on the same blank; drags do not make it worse per tick
+than a strike commit on the same blank. This slice does not touch
+the physics hull or handler internals (trees/engine-owned).
 
 ## Tests (red first, LAWS 12)
 
@@ -300,13 +303,13 @@ tick 3–4), which is correct bond physics, not a drag artefact.
 
 ## Save / protocol
 
-Save `VERSION` unchanged at **32** (no save-format change: cuts/marks
-already replicate and save; session state is ephemeral). Protocol
-55 → **56**: one append-only command (tag 34) carrying an existing
-`Target`, plus `ItemLook` trailing its `drag_engages` fact (round 1;
-56 is unmerged, so the field appends inside it — lead renumbers at
-merge regardless). Round-trip coverage added to the net message
-tests. Stream size measured in the perf test (36 bytes/tick).
+Save `VERSION` unchanged by this slice: **36** on the merged g3 (no
+save-format change: cuts/marks already replicate and save; session
+state is ephemeral). Protocol: entered as **61** above g3's 60 (the
+lead renumbers at final merge) — one append-only command (tag 34)
+carrying an existing `Target`, plus `ItemLook` trailing its
+`drag_engages` fact (round 1). Round-trip coverage added to the net
+message tests. Stream size measured in the perf test (36 bytes/tick).
 
 ## Measured and rejected
 
@@ -321,7 +324,7 @@ tests. Stream size measured in the perf test (36 bytes/tick).
 | Greedy hull-merge rescan / vertex-priced bloat | Replaced (perf): bbox pricing is bit-identical and a lazy heap prices each pair once. Same hulls out; commit body-build 40–60 ms → ~17 ms at 170 cells, the rest parry `Hull::new`. |
 | Bearing-down ≤0.1 mm scratch groove | Deferred: sizing plans 0.075 mm for a 0.1 mm tick but the clip culls sub-`MIN_CELL_VOL` removals (`changed = false`, pinned in `work_tests8`). Needs a sub-cell dent form in the clip, not a drag tweak. |
 | Wedge edge from grain/`blade_turned` (round-0 drag) | Rejected (round 1, item 3): the groove channel ignored hand travel. Edge now derives from travel in the workpiece frame for both profiles; sizing's grain response (cleave along an along-grain push) emerges from that edge. |
-| Median/skipped-tick perf assert (round-0 test) | Rejected (round 1, item 2): brief/LAWS 11 gate is worst tick incl. first. Restored as a worst-tick assert on a drag-carved ≥150-cell blank; it currently **fails** (18.8 ms worst after boundary-filter + memo, isolated) — escalated with profile above, not weakened. |
+| Median/skipped-tick perf assert (round-0 test) | Rejected (round 1, item 2): brief/LAWS 11 gate is worst tick incl. first. Restored as a worst-tick assert on a drag-carved ≥150-cell blank; it still **fails** after the engine hull fix merged (round 8: 31.6 ms worst, 10.7 ms median, isolated+serial, assert unchanged) — escalated with profile above, not weakened. |
 | Vertex dedupe before `Hull::new` (exact/quantised, round-1 experiment) | Measured slower (sorted input degrades the incremental hull) and reverted; the exact boundary-face vertex filter kept instead (identical hull geometry, 21.9 → 18.8 ms). |
 | HashMap group order in hull merging | Replaced with `BTreeMap` (round 1, item 8): merge order explicit and deterministic by construction, not heap accident. |
 
@@ -339,18 +342,21 @@ tests. Stream size measured in the perf test (36 bytes/tick).
   rotary strokes ride this transport in step 7.
 - Sub-cell scratch (above): the clip needs a dent form below
   `MIN_CELL_VOL` before a ≤0.1 mm groove can materialise.
-- **Worst-tick gate at ≥150 cells (escalated, item 2):** incremental
-  physics-hull maintenance in `creeer_physics::world::hull` (merge
-  member hulls; cache per-cell hulls) plus tick severance-sweep cost
-  on many-cell solids. Until then a ≥150-cell refused-merge blank
-  commits at 10–22 ms/tick on any contact path (measured).
+- **Worst-tick gate at ≥150 cells (escalated, item 2):** the
+  physics-hull derivation half is fixed (engine-incremental-hull,
+  merged; sim bench clean worst 1.894 ms). What remains is the rest
+  of a contact tick on a many-cell solid — clip over the blade
+  patch, commit/fragment derivation at severance, laid-dust body,
+  tick severance sweep — measured round 8 at 31.6 ms worst /
+  10.7 ms median over this scene's drag ticks, on any contact path.
 
 ## Consequences
 
-Protocol 56 clients/servers only. One `apply_contact` path now carries
-hand strikes, powered contacts and hand strokes; `work_body` and
-`powered_contact` share the hit/emission helpers with the drag path, so
-the next motion source (auger turns) adds a caller, not a pipeline.
+Protocol clients/servers at the merged numbering only (entered as 61
+above g3's 60; lead renumbers). One GS-5 handler path now carries hand
+strikes, powered contacts and hand strokes through the one
+`apply_contact` sizing, so the next motion source (auger turns) adds
+a caller, not a pipeline.
 
 ## Round-2 addendum (REVIEW 17:21 dispositions)
 
@@ -389,3 +395,50 @@ the next motion source (auger turns) adds a caller, not a pipeline.
   improvements figures refreshed to this round's labelled numbers
   (isolated extended-sampling worst/median above; in-gate figure in
   the agent report).
+
+## Round-8 addendum (fresh session: merge engine fix, finish minors, prove ≤5 ms)
+
+- **Merge:** `g3` at `ce096732` (engine-incremental-hull: cached
+  physics-hull derivation, ADR-0071 addendum) merged into this branch.
+  Conflicts resolved keep-both in `creeer_net/src/lib.rs` (g3's 60 +
+  DragAim entered as 61, tag 34 the only DragAim tag; save stays g3's
+  36, this slice adds no save fields),
+  `creeer_net/src/message/command.rs` (GS-14's Strip/Bind/BindLying
+  deletions kept; DragAim variant/codec kept),
+  `crates/creeer_server/src/world.rs` (g3 wording restored; drag
+  field/mods only, blank-line trims for the 400-line gate),
+  `world/contact_work.rs` (GS-5's one handler kept; this slice's
+  `aim_hit` resolution and `WorkDone::wedge_depth_m` kept),
+  `world/mech_saw.rs` (g3's GS-5 routing whole; `emit_contact`
+  deleted — drag now calls `work_entity_ray`, Decision 3),
+  `creeer_sim/src/solid/hulls.rs` (g3's engine version whole; this
+  branch's earlier memo attempt superseded, not kept), and
+  `docs/future-improvements.md` (marks row merged both ways;
+  hull-escalation row refreshed below). `agent/xtask-serial-perf`
+  (`73b893a4`) was **not** on g3 at merge time, so the tick-budget
+  lane was run manually (below), not via xtask.
+- **Minors finished:** test-module move completed (`drag_tests2–4`
+  are submodules of `drag_tests` via `#[path]`; every file ≤400
+  lines, `cargo fmt` clean); g3 comment seams restored (world.rs,
+  mech_saw.rs, contact_work.rs, command.rs, planet.rs — diff vs g3
+  in those files is the drag wiring plus blank-line trims);
+  client solid-gate pin now covers `Kind::Structure` and
+  `Kind::Body` (never engage) beside Solid/unknown/None; the
+  built-member test is renamed to what it asserts (strikes still
+  land — severance stays pinned by `building_cut_tests`).
+- **Fly-branch drain:** restored (round 3, correcting the round-2
+  addendum's "removed" above): `drain_fly_queue` seam in
+  `planet.rs`, pinned by `drag_stream`'s fly-drain test. The
+  round-2 item-7 line is superseded.
+- **Perf, this run (the point of the round):** engine bench first —
+  `many_cell_blank_cut_ticks_stay_in_tick_budget` (sim): clean-window
+  worst **1.894 ms**, overall worst 3.692 ms, p50 1.832 ms, cut
+  application worst 1.585 ms — the hull-derivation blocker is gone.
+  The drag gate itself, isolated and serial
+  (`--test-threads=1`, single test): **worst 31.6 ms, median
+  10.7 ms** over 31 ticks / 154 cells (grouped run: 32.7/9.7 ms).
+  Still above the 5 ms LAWS-11 budget; assert unchanged, blank and
+  ticks unchanged. Per the brief this is reported as the remaining
+  blocker (clip/commit/sweep cost past hull derivation), not
+  weakened away. All 15 other drag tests pass through the GS-5
+  handler (saw/wedge/scribe ledgers, built-member/container gates).

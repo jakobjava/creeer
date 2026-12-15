@@ -334,12 +334,15 @@ impl ServerWorld {
         let reduced = swing.mass * mass / (swing.mass + mass);
         let energy = 0.5 * reduced * swing.speed * swing.speed;
         let locked = s.locked.as_ref();
-        let cut = locked.and_then(|l| self.work_body(Some(s.by), id, (at, way), (energy, j, l)));
+        let done = locked.and_then(|l| self.work_entity(Some(s.by), id, (at, way), (energy, j, l)));
         // The binding bears either way: on matter worked, the peak force
         // of the energy spent; on anything else, the whole impulse
-        // stopped over the contact time.
-        let force = match cut {
-            Some(cut) => creeer_sim::dig::peak_force(energy, cut, (j, super::making::CONTACT)),
+        // stopped over the contact time. (The handler returns the volume
+        // removed; the blow charges the binding from it, as always.)
+        let force = match done {
+            Some(done) => {
+                creeer_sim::dig::peak_force(energy, done.removed_m3, (j, super::making::CONTACT))
+            }
             None => j / super::making::CONTACT,
         };
         if let Some(entity) = locked.and_then(|l| l.entity) {

@@ -101,9 +101,6 @@ fn client_messages_read_back() {
             item: 0,
         },
         Command::Open(target),
-        Command::Strip,
-        Command::Bind(target),
-        Command::BindLying(1 << 63),
         Command::StrikeLoose {
             loose: 77,
             started: 1200.5,

@@ -1,6 +1,7 @@
 //! Laying removed matter (split from `contact_work.rs` for the 400-line rule): wood
 //! chips and bark strips as loose `Bulk`/`Piece` matter at the cut.
 
+use super::resolve::WorkFrame;
 use super::*;
 
 impl ServerWorld {
@@ -152,5 +153,211 @@ impl ServerWorld {
             );
             i += 1.0;
         }
+    }
+
+    /// Lays what one handler pass removed (`removed_m3` m³, `removed_mass`
+    /// kg), conserved whole and keyed on the applied cut and the surface
+    /// it leaves (GS-2, never an outcome label), per `lay` (see
+    /// [`WorkLay`]): a peel lays its bark strip; a hand plane cut leaving
+    /// a flaked face lays a flake solid or grit; any other hand removal
+    /// lays bulk chips at the hit; a powered removal lays sawdust in the
+    /// blade heap or scattered bulk. Returns the hand path's seen note
+    /// where the laying itself names one (flake/grit), else `None`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn lay_removed_matter(
+        &mut self,
+        lay: WorkLay,
+        solid: &SolidBody,
+        cut: &SolidCut,
+        removed_m3: f64,
+        removed_mass: f64,
+        hit_world: DVec3,
+        frame: &WorkFrame,
+        hit: SolidHit,
+        edge_local: DVec3,
+        law: &creeer_materials::MatterLaw,
+        vel: DVec3,
+        spin: DVec3,
+    ) -> Option<String> {
+        let (material_name, density) = (&solid.material, solid.density);
+        match lay {
+            WorkLay::HeapAt(at) => {
+                if removed_mass > 0.0 {
+                    if let SolidCut::Peel { radius, .. } = cut {
+                        self.lay_bark_strips(
+                            material_name,
+                            removed_mass,
+                            hit_world,
+                            *radius,
+                            Some(density),
+                        );
+                    } else {
+                        self.lay_sawdust(&self.composition_of(solid), density, removed_mass, at);
+                    }
+                }
+                None
+            }
+            WorkLay::Scatter => {
+                if removed_mass > 0.0 {
+                    if let SolidCut::Peel { radius, .. } = cut {
+                        self.lay_bark_strips(
+                            material_name,
+                            removed_mass,
+                            hit_world,
+                            *radius,
+                            Some(density),
+                        );
+                    } else {
+                        self.lay_bulk_composition(
+                            &self.composition_of(solid),
+                            density,
+                            removed_mass,
+                            hit_world,
+                            0.03,
+                            0.35,
+                            2700.0,
+                            0.0,
+                        );
+                    }
+                }
+                None
+            }
+            WorkLay::Hand => {
+                if let SolidCut::Peel { radius, .. } = cut {
+                    self.lay_bark_strips(
+                        material_name,
+                        removed_mass,
+                        hit_world,
+                        *radius,
+                        Some(density),
+                    );
+                    return None;
+                }
+                if matches!(
+                    cut,
+                    SolidCut::Plane {
+                        surface: FaceSurface::Flaked,
+                        ..
+                    }
+                ) {
+                    return Some(self.lay_flake_or_grit(
+                        solid,
+                        removed_m3,
+                        removed_mass,
+                        hit_world,
+                        frame,
+                        hit,
+                        edge_local,
+                        law,
+                        vel,
+                        spin,
+                    ));
+                }
+                // Any removal lays its matter whole, however small: the
+                // solid has lost the volume either way (LAWS 3).
+                if removed_mass > 0.0 {
+                    self.lay_bulk_composition(
+                        &self.composition_of(solid),
+                        density,
+                        removed_mass,
+                        hit_world,
+                        0.03,
+                        0.35,
+                        2700.0,
+                        0.0,
+                    );
+                }
+                None
+            }
+        }
+    }
+
+    /// The hand finish of a flaked plane cut: the removed mass whole at
+    /// the hit in the (edge, across, normal) frame -- a flake solid of
+    /// exactly the removed volume where the material's grains hold its
+    /// margin, else grit bulk. Returns the seen note.
+    #[allow(clippy::too_many_arguments)]
+    fn lay_flake_or_grit(
+        &mut self,
+        solid: &SolidBody,
+        removed_m3: f64,
+        removed_mass: f64,
+        hit_world: DVec3,
+        frame: &WorkFrame,
+        hit: SolidHit,
+        edge_local: DVec3,
+        law: &creeer_materials::MatterLaw,
+        vel: DVec3,
+        spin: DVec3,
+    ) -> String {
+        use creeer_sim::solid::{SolidBase, SolidBody};
+        let (material_name, density) = (&solid.material, solid.density);
+        let n_w = frame.world_dir(hit.normal).normalize_or(DVec3::Z);
+        let e0 = frame.world_dir(edge_local);
+        let e_w = (e0 - n_w * e0.dot(n_w)).normalize_or(n_w.any_orthonormal_vector());
+        let a_w = n_w.cross(e_w);
+        let grain = law.grain_size.unwrap_or(0.0);
+        // The flake the removed volume was, L × 0.8L × 0.2L: ellipsoid
+        // volume (π/6)·0.16·L³, and a lump cell measures its
+        // ellipsoid's volume, so a lump of these proportions has
+        // exactly the removed mass.
+        let flake_len = creeer_math::det::cbrt(removed_m3 / (std::f64::consts::PI / 6.0 * 0.16));
+        let crumbles =
+            grain > 0.1 * 0.2 * flake_len || removed_m3 < creeer_sim::solid::clip::MIN_CELL_VOL;
+        let mut note = None;
+        if !crumbles {
+            let half = DVec3::new(flake_len * 0.5, flake_len * 0.4, flake_len * 0.1);
+            let mut flake = SolidBody::from_base(
+                SolidBase::Lump {
+                    half,
+                    surface: FaceSurface::Natural,
+                },
+                material_name,
+                density,
+                None,
+            );
+            // The flake is the parent's own matter severed (the cut
+            // above already removed its mass from the parent): heat
+            // state is intensive, so inheriting it unchanged scales
+            // the carried enthalpy by the flake's mass share exactly
+            // as `heat_state::enthalpy_joules` books severed matter
+            // (G3.2 step 2; a cold-born flake invented the removal).
+            flake.heat = solid.heat;
+            flake.alloy = solid.alloy.clone();
+            flake.cooling_rate_k_s = solid.cooling_rate_k_s;
+            let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
+            let fturn =
+                DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(e_w, a_w, n_w)).normalize();
+            if let Some(mut body) = super::super::solids::body_for_solid(
+                &flake,
+                spot,
+                fturn,
+                self.items.densities.as_ref(),
+            ) {
+                body.structure.velocity[0] = vel + spin.cross(spot - frame.pos);
+                body.structure.angular_velocity[0] = spin;
+                body.solver.reset_history(&body.structure);
+                let piece = creeer_sim::making::piece_of(&flake, grain);
+                let fid = self.add_unlifted(body);
+                self.solids.bodies.insert(fid, flake);
+                note = Some(format!(
+                    "a flake came off: {}",
+                    creeer_sim::items::kit::describe(&Item::Piece(piece, Vec::new()))
+                ));
+            }
+        }
+        note.unwrap_or_else(|| {
+            self.lay_bulk_composition(
+                &self.composition_of(solid),
+                density,
+                removed_mass,
+                hit_world,
+                grain,
+                0.6,
+                800.0,
+                0.12,
+            );
+            "it crumbled to grit".to_owned()
+        })
     }
 }

@@ -78,6 +78,90 @@ impl ServerWorld {
         self.mech.world.refresh_poses(&host_pose);
     }
 
+    /// The per-joint body probes of one mech tick (audit m4): one probe
+    /// for each joint a winch actually hooked, plus the node-0 probe a
+    /// cam/saw target search uses, for every body near an active part
+    /// (cam/saw/winch). A body can carry both (hooked far joint near a
+    /// cam). Extracted from `mech_before` so tests can read the probes
+    /// the sim will be stepped with.
+    pub(super) fn mech_body_probes(&self) -> Vec<BodyProbe> {
+        let active: Vec<DVec3> = (self.mech.world.parts())
+            .filter(|p| {
+                matches!(
+                    p.kind,
+                    MechKind::Cam { .. } | MechKind::Saw { .. } | MechKind::Winch { .. }
+                )
+            })
+            .map(|p| p.world_pos)
+            .collect();
+        let hooked_nodes: std::collections::HashMap<u32, Vec<u32>> =
+            self.mech.world.parts().filter_map(|p| p.hooked).fold(
+                std::collections::HashMap::new(),
+                |mut m, (e, n)| {
+                    m.entry(e).or_default().push(n);
+                    m
+                },
+            );
+        let mut bodies: Vec<BodyProbe> = Vec::new();
+        for (i, b) in self.world.bodies.iter().enumerate() {
+            if self.players[i].is_some() || b.structure.position.is_empty() {
+                continue;
+            }
+            let near_active = active
+                .iter()
+                .any(|&p| (b.structure.position[0] - p).length_squared() < 9.0);
+            let mut nodes: Vec<u32> = Vec::new();
+            if near_active {
+                nodes.push(0);
+            }
+            if let Some(hooked) = hooked_nodes.get(&self.ids[i].0) {
+                for &n in hooked {
+                    if !nodes.contains(&n) {
+                        nodes.push(n);
+                    }
+                }
+            }
+            for n in nodes {
+                let node = (n as usize).min(b.structure.position.len() - 1);
+                // The unhooked body probe rides the body's centre
+                // (GS-5): node 0 of a built structure is one arbitrary
+                // end node, which put a long member's centre a metre
+                // from its probe and hid it from a saw blade at its
+                // mid-span. A winch-hooked joint keeps its own point --
+                // joint 0 included: the rope ties there, so its probe
+                // answers for that joint (round-1 fix), never the centre.
+                let hooked0 = hooked_nodes
+                    .get(&self.ids[i].0)
+                    .is_some_and(|hooked| hooked.contains(&0));
+                let (position, velocity) = if n == 0 && !hooked0 && b.structure.position.len() > 1 {
+                    let count = b.structure.position.len() as f64;
+                    (
+                        b.structure.position.iter().sum::<DVec3>() / count,
+                        b.structure.velocity.iter().sum::<DVec3>() / count,
+                    )
+                } else {
+                    (b.structure.position[node], b.structure.velocity[node])
+                };
+                bodies.push(BodyProbe {
+                    entity: self.ids[i].0,
+                    node: n,
+                    position,
+                    velocity,
+                    // The body's whole mass (mech #10): joint 0's share would stiffen a
+                    // winch rope against a fraction of the load it must lift.
+                    mass: b.structure.total_mass(),
+                    radius: b
+                        .shapes
+                        .iter()
+                        .map(|(_, s)| s.bounding_radius())
+                        .fold(0.1, f64::max),
+                    is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
+                });
+            }
+        }
+        bodies
+    }
+
     /// Steps mechanical drivetrains before `world.step()` and applies their reactions onto bodies.
     pub(super) fn mech_before(&mut self) {
         self.prune_cranks();
@@ -133,64 +217,7 @@ impl ServerWorld {
         if self.mech.world.is_empty() {
             return;
         }
-        let active: Vec<DVec3> = (self.mech.world.parts())
-            .filter(|p| {
-                matches!(
-                    p.kind,
-                    MechKind::Cam { .. } | MechKind::Saw { .. } | MechKind::Winch { .. }
-                )
-            })
-            .map(|p| p.world_pos)
-            .collect();
-        // Probes answer per joint (audit m4): one probe for the joint a winch
-        // actually hooked, plus the node-0 probe a cam/saw target search
-        // uses. A body can carry both (hooked far joint near a cam).
-        let hooked_nodes: std::collections::HashMap<u32, Vec<u32>> =
-            self.mech.world.parts().filter_map(|p| p.hooked).fold(
-                std::collections::HashMap::new(),
-                |mut m, (e, n)| {
-                    m.entry(e).or_default().push(n);
-                    m
-                },
-            );
-        let mut bodies: Vec<BodyProbe> = Vec::new();
-        for (i, b) in self.world.bodies.iter().enumerate() {
-            if self.players[i].is_some() || b.structure.position.is_empty() {
-                continue;
-            }
-            let near_active = active
-                .iter()
-                .any(|&p| (b.structure.position[0] - p).length_squared() < 9.0);
-            let mut nodes: Vec<u32> = Vec::new();
-            if near_active {
-                nodes.push(0);
-            }
-            if let Some(hooked) = hooked_nodes.get(&self.ids[i].0) {
-                for &n in hooked {
-                    if !nodes.contains(&n) {
-                        nodes.push(n);
-                    }
-                }
-            }
-            for n in nodes {
-                let node = (n as usize).min(b.structure.position.len() - 1);
-                bodies.push(BodyProbe {
-                    entity: self.ids[i].0,
-                    node: n,
-                    position: b.structure.position[node],
-                    velocity: b.structure.velocity[node],
-                    // The body's whole mass (mech #10): joint 0's share would stiffen a
-                    // winch rope against a fraction of the load it must lift.
-                    mass: b.structure.total_mass(),
-                    radius: b
-                        .shapes
-                        .iter()
-                        .map(|(_, s)| s.bounding_radius())
-                        .fold(0.1, f64::max),
-                    is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
-                });
-            }
-        }
+        let bodies = self.mech_body_probes();
         let sample_at = self
             .mech
             .world

@@ -374,8 +374,7 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         east,
         north,
     };
-    // Sustained load through the final settle (round-2 bounded attempt):
-    // a lump on the stub resting there, contact-driven only.
+    // Sustained load through the final settle: a lump on the stub.
     let basalt = creeer_sim::items::kit::Densities::from_data(&w.data)
         .expect("densities")
         .of("basalt")
@@ -393,6 +392,7 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         false,
     );
     // Settled: the jam's bite taken under the load, everything rests.
+    // (Merge seam: fixed-point staging kept — derived drops measured worse.)
     for _ in 0..30 {
         w.step();
     }

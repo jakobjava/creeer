@@ -1,19 +1,19 @@
 //! Streamed-aim drag strokes (research `g3-drafting-jig` §4 step 6,
 //! ADR-00XX): while Use is held with a tool engaged, the client streams
 //! its aim (`Command::DragAim`); per tick the travel since the last
-//! arrived aim becomes one ordinary contact through the shared
-//! `emit_contact` (a saw's kerf, a pushed wedge's groove) or — for a
-//! marker point — one unchanged `lay_mark_contact`. No drag law lives
-//! here: `stroke_energy` prices the tick, `apply_contact` sizes the cut.
-//! This transport is the reuse point for auger turns (step 7).
+//! arrived aim becomes one ordinary contact through the one strike
+//! handler (`work_entity_ray`, GS-5: a saw's kerf, a pushed wedge's
+//! groove) or — for a marker point — one unchanged `lay_mark_contact`.
+//! No drag law lives here: `stroke_energy` prices the tick,
+//! `apply_contact` sizes the cut. This transport is the reuse point
+//! for auger turns (step 7).
 
+use super::contact_work::{WorkLay, WorkRay};
 use super::locked_head::LockedHead;
-use super::mech_saw::{Dust, Ray};
 use super::*;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Target;
 use creeer_sim::items::ContactProfile;
-use creeer_sim::solid::SolidCut;
 use std::collections::BTreeMap;
 
 /// Ticks a drag stream may fall silent before its session ends
@@ -232,10 +232,10 @@ impl ServerWorld {
             ContactProfile::Wedge(_) => drag.bite_m.max(travel),
             _ => 0.0,
         };
-        let Some(law) = self.workpiece_law(&solid.material) else {
+        let Some(law) = self.workpiece_law_solid(&solid) else {
             return true;
         };
-        let friction = self.tool_friction(&drag.locked.material, &solid.material);
+        let friction = self.tool_friction_solid(&drag.locked.material, &solid);
         let energy = creeer_sim::solid::work::stroke_energy(
             &law,
             drag.locked.profile,
@@ -248,37 +248,38 @@ impl ServerWorld {
         if energy <= 0.0 {
             return true;
         }
-        let head = drag.locked.material.clone();
-        // The emission cast runs along the engaged entry normal from
+        // Built FEA members never engage a stream: the GS-5 handler
+        // would work their part solid, but marks/drags on built members
+        // stay deferred (ADR-0089) — the stream ends, strikes still land.
+        if self.building.built.contains_key(&drag.body) {
+            return false;
+        }
+        // The handler cast runs along the engaged entry normal from
         // the aim point itself (over the kerf mouth), so its hit is
-        // the slot floor — never a grazed wall from the diagonal aim ray.
-        let emitted = match self.emit_contact(
-            piece,
-            Ray::Past {
-                at_w: at,
-                dir_w: into_w,
-            },
-            drag.locked.profile,
-            &head,
-            edge_w,
+        // the slot floor — never a grazed wall from the diagonal aim
+        // ray. `by: None` (machine-like): a drag tells pieces apart
+        // itself, never a per-tick seen note. Wear is charged by the
+        // handler on the locked head, as for every contact.
+        let done = match self.work_entity_ray(
+            None,
+            drag.body,
+            at,
+            into_w,
             energy,
             energy / travel * DT,
-            Dust::Scatter,
-            0.0,
+            &drag.locked,
+            WorkRay::Past,
+            Some(edge_w),
+            WorkLay::Scatter,
         ) {
-            Ok(e) if e.changed => e,
+            Some(d) if d.removed_m3 > 0.0 => d,
             _ => return true,
         };
-        if let Some(entity) = drag.locked.entity {
-            self.wear_head(entity, emitted.wear_m3);
+        if done.wedge_depth_m > 0.0 {
+            drag.bite_m = done.wedge_depth_m;
         }
-        if matches!(emitted.cut, SolidCut::Wedge { .. })
-            && let SolidCut::Wedge { depth, .. } = emitted.cut
-        {
-            drag.bite_m = depth;
-        }
-        if emitted.count >= 2 {
-            self.note(by, format!("{} pieces lie apart", emitted.count));
+        if done.pieces >= 2 {
+            self.note(by, format!("{} pieces lie apart", done.pieces));
         }
         true
     }

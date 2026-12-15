@@ -63,6 +63,11 @@ pub use renet;
 /// renumbered at merge above g3's 58): `Command::TurnBlade` (tag 31) is
 /// deleted — a blow's edge direction is the held tool's own edge axis in
 /// its pose at the blow, never by a mode.)
-/// Hand-work drag strokes (branch-local, renumbered at final merge):
-/// `Command::DragAim` (tag 34) + `ItemLook::drag_engages`.
-pub const PROTOCOL_VERSION: u32 = 59;
+/// 60, GS-14 (ADR-0071 D2g; save unchanged): `Command::Strip` (tag 20),
+/// `Bind` (21) and `BindLying` (23) are deleted — peeling is a graze
+/// `Strike` on the piece, binding is the timed joining queue entered by a
+/// `Fasten` contact. Their tags are refused as unknown.
+/// Hand-work drag strokes (entered as 61 above g3's 60, save unchanged
+/// from g3's 36; lead renumbers at final merge): `Command::DragAim`
+/// (tag 34) + `ItemLook::drag_engages`.
+pub const PROTOCOL_VERSION: u32 = 61;

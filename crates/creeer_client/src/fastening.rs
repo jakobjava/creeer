@@ -87,11 +87,13 @@ impl PlanetView {
         })
     }
 
-    /// What the crosshair is on within reach as a target: a body, or a point on a standing
-    /// tree's trunk (on no body: the server finds the tree there).
+    /// What the crosshair is on within reach as a target: a body, a point on a standing
+    /// tree's trunk (on no body: the server finds the tree there), or a loose thing lying
+    /// there (on no body either: the server finds what lies at the point and binds it
+    /// there by contact, GS-14).
     fn reached_or_trunk(&self, camera: &Camera) -> Option<Target> {
         let t = self.aimed_now(camera).filter(|t| t.in_reach)?;
-        (t.aimed.body.is_some() || t.tree.is_some()).then_some(Target {
+        (t.aimed.body.is_some() || t.tree.is_some() || t.loose.is_some()).then_some(Target {
             body: t.aimed.body,
             at: t.aimed.point,
             seen: t.aimed.seen,

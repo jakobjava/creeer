@@ -48,7 +48,6 @@ impl Running {
         self.screen.back = None;
         started
     }
-
     /// Opens the bridge site (G2.11, ADR-0039).
     pub(super) fn enter_bridge(&mut self) -> Result<(), String> {
         let (view, site) = crate::bridge_site::view()?;
@@ -59,7 +58,6 @@ impl Running {
         );
         Ok(())
     }
-
     fn enter_site(&mut self, view: PlanetView, cam: Camera, title: &str) {
         self.camera = cam;
         self.window.set_title(title);
@@ -67,7 +65,6 @@ impl Running {
         self.lighting_key = None;
         self.screen.back = Some(BACK);
     }
-
     /// Joins the dedicated server at `server` as `name`, walking from the start.
     pub(super) fn enter_connected(
         &mut self,
@@ -81,7 +78,6 @@ impl Running {
         self.lighting_key = None;
         Ok(())
     }
-
     /// An action of the planet game (`PlanetView::act`). Returns whether it was one.
     pub(super) fn planet_act(&mut self, action: Action) -> bool {
         if let Some(planet) = &mut self.planet {
@@ -90,12 +86,10 @@ impl Running {
             false
         }
     }
-
     /// The steering of what the hands hold, while on the planet (G2.10).
     pub(super) fn holding(&mut self) -> Option<&mut crate::holding::Holding> {
         self.planet.as_mut().map(|p| &mut p.holding)
     }
-
     /// Back to the tech demo.
     pub(super) fn leave_planet(&mut self) {
         self.planet = None;
@@ -104,15 +98,19 @@ impl Running {
         self.camera = demo::camera_preset("overview", self.scene_origin()).expect("preset exists");
         self.lighting_key = None;
     }
-
     /// One frame of the planet sandbox.
     pub(super) fn planet_frame(&mut self, dt: Duration) {
         let dt = dt.as_secs_f64();
         let Some(planet) = &mut self.planet else {
             return;
         };
+        // Whether the player's own body is not drawn: the camera at its eyes, or near them.
         let mut hide_own = false;
-        // Drafting/tape refresh once a frame (m14): walking here, flying below.
+        // 2D drafting (G3.0) and the measuring tape refresh in both walk and
+        // fly, exactly once a frame (m14): walking refreshes here, from the
+        // camera as the last frame left it (a click re-aims, so the pin is
+        // exact either way); flying refreshes only after its move, below, with
+        // the post-move camera — never twice.
         if planet.walking {
             planet
                 .draft
@@ -175,14 +173,15 @@ impl Running {
                 &planet.session.connection,
                 dt,
             );
-            // A crank stop queued by walk->fly toggle reaches the server now.
+            // Round 1/item 1: the fly branch drains too — a crank stop queued
+            // by the walk->fly toggle (or focus loss) reaches the server now,
+            // not when walking resumes.
             drain_fly_queue(planet);
             planet.session.update(dt, (DVec3::ZERO, false, DVec3::ZERO));
             planet.constrain_camera(&mut self.camera);
         }
         planet.advance_day(dt);
         planet.update_terrain(&mut self.renderer, self.camera.position);
-
         let build_start = Instant::now();
         self.scene.clear();
         self.lines.clear();
@@ -357,10 +356,15 @@ impl Running {
     }
 }
 
-/// Sends everything the mech queue holds, in order, through `send`:
-/// the ONE drain both branches call, so a queued crank stop reaches
-/// the server in the first fly frame, not when walking resumes.
-/// One fly frame's move + drafting refresh (m14), aimed post-move.
+/// Sends everything the mech queue holds, in order, through `send` (round
+/// 1/item 1: the ONE drain both the walking and fly branches call, so a
+/// crank stop queued by a toggle reaches the server in the first fly frame).
+/// One fly frame's camera move and drafting refresh (m14): flying speed
+/// follows the height above the ground (the wheel sets how many heights per
+/// second; 10 m/s base speed is one height per second at 10 m), and the stake
+/// preview and measuring tape refresh exactly once, aimed with the camera
+/// after the move — pinning never uses a preview frozen before the toggle,
+/// nor one aimed with the pre-move camera.
 pub(super) fn fly_move_and_draft_refresh(
     fly: &mut crate::fly_camera::FlyCamera,
     altitude: f64,
@@ -378,9 +382,7 @@ pub(super) fn fly_move_and_draft_refresh(
 
 /// The fly branch's queue drain (round 3 item 2, restored from g3).
 pub(super) fn drain_fly_queue(planet: &mut PlanetView) {
-    drain_mech_queue(&mut planet.mech.queue, |cmd| {
-        planet.session.command(cmd);
-    });
+    drain_mech_queue(&mut planet.mech.queue, |cmd| planet.session.command(cmd));
 }
 
 pub(super) fn drain_mech_queue(

@@ -1,66 +1,45 @@
 //! Physics collision-hull export for [`super::SolidBody`]: at most
-//! [`super::MAX_PHYSICS_HULLS`] hulls, excess cells merged by least
-//! volume bloat. Derived data, rebuilt per commit (rule d).
+//! [`super::MAX_PHYSICS_HULLS`] hulls, excess cells merged by least volume
+//! bloat. Derived data (rule d): the result is cached on the body and
+//! dropped with the other caches, never saved.
+//!
+//! Repeat calls on unchanged cells serve the cached hulls re-`about`ed
+//! (a changed `about` is one clone plus a translation per hull, never a
+//! rebuild). A cut changes the cell slice, so the derivation runs again —
+//! but it reuses each previous group hull whose input point sequence is
+//! bit-identical (that is exactly the input `Hull::new` saw, and `Hull::new`
+//! is a deterministic function of its input, so reuse is transparent: warm
+//! hulls equal a fresh body's hulls bit for bit). The grouping itself is
+//! the former greedy least-bloat merge, done with cached group boxes
+//! and each group's cheapest partner tracked instead of a full pairwise
+//! rescan per merge: the merge sequence (hence the hulls) is the same,
+//! the cost is not.
 
 use super::{ConvexCell, MAX_PHYSICS_HULLS, SolidBody};
 use creeer_math::glam::DVec3;
 use creeer_physics::world::hull::Hull;
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::sync::Arc;
 
-// Memoized hull builds (ADR-00XX round 1, item 2): unchanged groups'
-// hulls are identical across commits, so they are reused. Pure
-// memoization of a deterministic function: hits are identical.
-// Round 2 (item 6): entries store the full point list and hits
-// compare it — the hash is a pre-filter only, never identity.
-type HullKey = (u64, u64, usize);
-type HullCache = HashMap<HullKey, (Vec<DVec3>, Hull, DVec3)>;
-
-thread_local! {
-    static HULL_CACHE: RefCell<HullCache> = RefCell::new(HashMap::new());
+/// One derived group hull, centred on its centroid as `Hull::new` left it,
+/// with the exact point sequence that produced it.
+#[derive(Clone, Debug)]
+pub(crate) struct CachedGroup {
+    points: Vec<DVec3>,
+    hull: Hull,
+    centroid: DVec3,
 }
 
-/// Two independent FNV-1a signatures of a vertex list (order-sensitive).
-fn hull_sig(verts: &[DVec3]) -> (u64, u64) {
-    fn mix(mut h: u64, v: f64) -> u64 {
-        for b in v.to_bits().to_le_bytes() {
-            h ^= u64::from(b);
-            h = h.wrapping_mul(0x100_0000_01b3);
-        }
-        h
-    }
-    let (mut a, mut b) = (0xcbf2_9ce4_8422_2325u64, 0x8422_2325_cbf2_9ce4u64);
-    for p in verts {
-        a = mix(mix(mix(a, p.x), p.y), p.z);
-        b = mix(mix(mix(b, p.z), p.y), p.x);
-    }
-    (a, b)
-}
-
-/// `Hull::new(verts)` through the memo (identical hull on a hit).
-fn hull_cached(verts: &[DVec3]) -> Option<(Hull, DVec3)> {
-    let key = {
-        let (a, b) = hull_sig(verts);
-        (a, b, verts.len())
-    };
-    let hit = HULL_CACHE.with(|c| {
-        c.borrow()
-            .get(&key)
-            .filter(|(pts, _, _)| pts.as_slice() == verts)
-            .map(|(_, h, cen)| (h.clone(), *cen))
-    });
-    if let Some(h) = hit {
-        return Some(h);
-    }
-    let built = Hull::new(verts).ok()?;
-    HULL_CACHE.with(|c| {
-        let mut c = c.borrow_mut();
-        if c.len() > 8192 {
-            c.clear();
-        }
-        c.insert(key, (verts.to_vec(), built.0.clone(), built.1));
-    });
-    Some(built)
+/// The droppable hull derivation for one exact cell slice (rule d):
+/// the input snapshot it was derived from and its group hulls in
+/// derivation order. Keyed by the cells themselves (pointer, then exact
+/// contents), not by `revision`: a translation moves cells without
+/// bumping the revision, and a cut bumps it every time — neither may
+/// serve stale hulls, and a changed slice must still reuse unchanged
+/// groups. Excluded from equality like the recipe-cells cache.
+#[derive(Clone, Debug)]
+pub(crate) struct HullCache {
+    cells: Arc<[ConvexCell]>,
+    groups: Vec<CachedGroup>,
 }
 
 impl SolidBody {
@@ -70,226 +49,205 @@ impl SolidBody {
         if cells.is_empty() {
             return Vec::new();
         }
-        if cells.len() <= MAX_PHYSICS_HULLS {
-            return cells
-                .iter()
-                .filter_map(|c| {
-                    let (hull, centroid) = hull_cached(&c.vertices)?;
-                    Some(hull.about(about - centroid))
-                })
-                .collect();
+        // Unchanged slice: serve the cached groups re-abouted.
+        {
+            let cache = self.hull_cache.borrow();
+            if let Some(cached) = &*cache
+                && (Arc::ptr_eq(&cached.cells, &cells) || cached.cells == cells)
+            {
+                return cached
+                    .groups
+                    .iter()
+                    .map(|g| g.hull.clone().about(about - g.centroid))
+                    .collect();
+            }
         }
-        // Greedy pairwise merge minimizing volume bloat until within
-        // budget — the same merges the former full-rescan greedy made
-        // (bloat from group bounding boxes is bit-identical to bloat
-        // from their vertices, and ties break by group order), driven
-        // by a lazy heap so a many-cell solid costs ~O(n²) box unions
-        // once instead of a full rescan per merge (ADR-00XX perf gate:
-        // the rescan measured 40–60 ms a commit at 170 cells).
-        let mut groups: std::collections::BTreeMap<u32, Group> = std::collections::BTreeMap::new();
-        let mut order: Vec<u32> = Vec::with_capacity(cells.len());
-        for (idx, c) in cells.iter().enumerate() {
-            #[allow(clippy::cast_possible_truncation)]
-            let id = idx as u32;
+        // Changed slice: regroup (fast greedy), reuse hulls whose exact
+        // input point sequence survived the cut, rebuild the rest.
+        let previous: Vec<CachedGroup> = self
+            .hull_cache
+            .borrow_mut()
+            .take()
+            .map_or_else(Vec::new, |c| c.groups);
+        let mut built: Vec<CachedGroup> = Vec::new();
+        for points in group_points(&cells) {
+            if let Some(reused) = previous.iter().find(|g| g.points == points) {
+                built.push(reused.clone());
+            } else if let Ok((hull, centroid)) = Hull::new(&points) {
+                built.push(CachedGroup {
+                    points,
+                    hull,
+                    centroid,
+                });
+            }
+            // A group with no volume drops out, exactly as the former
+            // `filter_map` derivation dropped it.
+        }
+        let out: Vec<Hull> = built
+            .iter()
+            .map(|g| g.hull.clone().about(about - g.centroid))
+            .collect();
+        *self.hull_cache.borrow_mut() = Some(HullCache {
+            cells: cells.clone(),
+            groups: built,
+        });
+        out
+    }
+}
+
+/// The derivation's groups as point sequences, in hull order: one per cell
+/// within the cap, otherwise the least-bloat greedy merge down to it.
+fn group_points(cells: &[ConvexCell]) -> Vec<Vec<DVec3>> {
+    if cells.len() <= MAX_PHYSICS_HULLS {
+        return cells.iter().map(|c| c.vertices.clone()).collect();
+    }
+    greedy_groups(cells)
+}
+
+/// One live merge group: its member cells (in merge-append order, the
+/// order the former rescan concatenated their vertices), box, and volume.
+struct MergeGroup {
+    members: Vec<usize>,
+    lo: DVec3,
+    hi: DVec3,
+    vol: f64,
+}
+
+/// Cache-line ordering key of a pair: least bloat first, then the
+/// smallest slot pair — the former full rescan took its first minimum in
+/// slot order, so this ordering reproduces its merge sequence exactly.
+#[derive(Clone, Copy, PartialEq)]
+struct PairKey {
+    bloat: f64,
+    lo: usize,
+    hi: usize,
+}
+
+fn key_less(a: PairKey, b: PairKey) -> bool {
+    a.bloat.total_cmp(&b.bloat) == std::cmp::Ordering::Less
+        || (a.bloat.total_cmp(&b.bloat) == std::cmp::Ordering::Equal && (a.lo, a.hi) < (b.lo, b.hi))
+}
+
+/// A group's cheapest partner at some merge round: the partner, its
+/// bloat, and the partner's version then (a stale version marks the
+/// entry for recomputation).
+struct BestPartner {
+    key: PairKey,
+    partner: usize,
+    partner_ver: u32,
+}
+
+fn pair_key(groups: &[Option<MergeGroup>], a: usize, b: usize) -> PairKey {
+    PairKey {
+        bloat: pair_bloat(
+            groups[a].as_ref().expect("live group"),
+            groups[b].as_ref().expect("live group"),
+        ),
+        lo: a.min(b),
+        hi: a.max(b),
+    }
+}
+
+fn compute_best(x: usize, groups: &[Option<MergeGroup>], versions: &[u32]) -> BestPartner {
+    let mut best: Option<BestPartner> = None;
+    for (y, group) in groups.iter().enumerate() {
+        if y == x || group.is_none() {
+            continue;
+        }
+        let key = pair_key(groups, x, y);
+        if best.as_ref().is_none_or(|cur| key_less(key, cur.key)) {
+            best = Some(BestPartner {
+                key,
+                partner: y,
+                partner_ver: versions[y],
+            });
+        }
+    }
+    best.expect("at least two live groups while merging")
+}
+
+/// The least-bloat greedy merge to [`MAX_PHYSICS_HULLS`] groups, with the
+/// same merge sequence as the former O(n³) rescan. Group boxes are
+/// cached (a union box is exact min/max over the same vertices), so a
+/// pair's bloat is O(1) instead of a vertex scan. Each group caches its
+/// cheapest partner; a round takes the least cached key and recomputes
+/// only the merged survivor and groups whose cached partner moved or
+/// died. That winner is the rescan's global minimum: the least pair
+/// always appears in at least one side's fresh cache (the side that
+/// merged last recomputes against every live group). Only member indices
+/// move during the merges; vertex lists are materialised once at the
+/// end, in member order — the identical point sequences the rescan built.
+fn greedy_groups(cells: &[ConvexCell]) -> Vec<Vec<DVec3>> {
+    let n = cells.len();
+    let mut groups: Vec<Option<MergeGroup>> = cells
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
             let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
             for &p in &c.vertices {
                 lo = lo.min(p);
                 hi = hi.max(p);
             }
-            groups.insert(
-                id,
-                Group {
-                    members: vec![id],
-                    vol: c.volume,
-                    lo,
-                    hi,
-                    ver: 0,
-                },
-            );
-            order.push(id);
-        }
-        let mut heap = std::collections::BinaryHeap::new();
-        for i in 0..order.len() {
-            for j in (i + 1)..order.len() {
-                heap.push(std::cmp::Reverse(PairKey {
-                    bloat: bloat_of(&groups[&order[i]], &groups[&order[j]]),
-                    i: order[i],
-                    j: order[j],
-                    vi: 0,
-                    vj: 0,
-                }));
-            }
-        }
-        while groups.len() > MAX_PHYSICS_HULLS {
-            let Some(std::cmp::Reverse(key)) = heap.pop() else {
-                break;
-            };
-            let (Some(ga), Some(gb)) = (groups.get(&key.i), groups.get(&key.j)) else {
-                continue;
-            };
-            if ga.ver != key.vi || gb.ver != key.vj {
-                continue; // stale: a member merged since this pair was priced
-            }
-            let mut gb = groups.remove(&key.j).expect("priced group");
-            let ga = groups.get_mut(&key.i).expect("priced group");
-            ga.members.append(&mut gb.members);
-            ga.vol += gb.vol;
-            ga.lo = ga.lo.min(gb.lo);
-            ga.hi = ga.hi.max(gb.hi);
-            ga.ver += 1;
-            order.retain(|&id| id != key.j);
-            let merged_id = key.i;
-            let others: Vec<u32> = groups
-                .keys()
-                .copied()
-                .filter(|&id| id != merged_id)
-                .collect();
-            for other in others {
-                let (lo_id, hi_id) = (merged_id.min(other), merged_id.max(other));
-                heap.push(std::cmp::Reverse(PairKey {
-                    bloat: bloat_of(&groups[&lo_id], &groups[&hi_id]),
-                    i: lo_id,
-                    j: hi_id,
-                    vi: groups[&lo_id].ver,
-                    vj: groups[&hi_id].ver,
-                }));
-            }
-        }
-        order
-            .into_iter()
-            .filter_map(|id| groups.remove(&id))
-            .filter_map(|g| {
-                let pts = boundary_verts(&cells, &g.members);
-                let (hull, centroid) = hull_cached(&pts)?;
-                Some(hull.about(about - centroid))
+            Some(MergeGroup {
+                members: vec![i],
+                lo,
+                hi,
+                vol: c.volume,
             })
-            .collect()
-    }
-}
-
-/// Vertices on the union's boundary faces (every hull vertex of the
-/// union lies on one): a face is interior when another member cell
-/// carries the opposite coplanar face. Exact-duplicate corners are
-/// dropped (first occurrence kept). The hull of this set is the hull
-/// of all member vertices — interior corners cannot be extreme.
-#[allow(clippy::cast_possible_truncation)] // unit normals, metre offsets ×1e6 fit i64
-fn boundary_verts(cells: &[ConvexCell], members: &[u32]) -> Vec<DVec3> {
-    type Key = (i64, i64, i64, i64);
-    let key = |n: DVec3, off: f64| -> Key {
-        (
-            (n.x * 1e6).round() as i64,
-            (n.y * 1e6).round() as i64,
-            (n.z * 1e6).round() as i64,
-            (off * 1e6).round() as i64,
-        )
-    };
-    let mut first: HashMap<Key, u32> = HashMap::new();
-    for &ci in members {
-        for f in &cells[ci as usize].faces {
-            first.entry(key(f.normal, f.offset)).or_insert(ci);
-        }
-    }
-    let mut seen: std::collections::HashSet<(u64, u64, u64)> = std::collections::HashSet::new();
-    let mut pts = Vec::new();
-    for &ci in members {
-        let cell = &cells[ci as usize];
-        for f in &cell.faces {
-            let interior = first
-                .get(&key(-f.normal, -f.offset))
-                .is_some_and(|&other| other != ci);
-            if interior {
+        })
+        .collect();
+    let mut versions = vec![0u32; n];
+    let mut best: Vec<BestPartner> = (0..n)
+        .map(|x| compute_best(x, &groups, &versions))
+        .collect();
+    let mut live = n;
+    while live > MAX_PHYSICS_HULLS {
+        // Least cached key over live groups, refreshing stale entries.
+        let mut winner: Option<PairKey> = None;
+        for x in 0..n {
+            if groups[x].is_none() {
                 continue;
             }
-            for &vi in &f.ring {
-                let p = cell.vertices[vi];
-                if seen.insert((p.x.to_bits(), p.y.to_bits(), p.z.to_bits())) {
-                    pts.push(p);
-                }
+            let stale = groups[best[x].partner].is_none()
+                || versions[best[x].partner] != best[x].partner_ver;
+            if stale {
+                best[x] = compute_best(x, &groups, &versions);
+            }
+            if winner.is_none_or(|w| key_less(best[x].key, w)) {
+                winner = Some(best[x].key);
             }
         }
+        let PairKey { lo: a, hi: b, .. } = winner.expect("merges remain");
+        let mut other = groups[b].take().expect("winner side live");
+        {
+            let keep = groups[a].as_mut().expect("winner side live");
+            keep.members.append(&mut other.members);
+            keep.lo = keep.lo.min(other.lo);
+            keep.hi = keep.hi.max(other.hi);
+            keep.vol += other.vol;
+        }
+        versions[a] = versions[a].wrapping_add(1);
+        live -= 1;
+        best[a] = compute_best(a, &groups, &versions);
     }
-    pts
+    groups
+        .into_iter()
+        .flatten()
+        .map(|g| {
+            let mut pts = Vec::new();
+            for &member in &g.members {
+                pts.extend_from_slice(&cells[member].vertices);
+            }
+            pts
+        })
+        .collect()
 }
 
-/// One greedy-merge group: its member cell indices (for the final
-/// boundary hull), summed volume, bounding box (the bloat
-/// arithmetic) and a version stamping its heap entries.
-struct Group {
-    members: Vec<u32>,
-    vol: f64,
-    lo: DVec3,
-    hi: DVec3,
-    ver: u32,
-}
-
-/// A priced pair in the merge heap: least bloat first, ties by group
-/// id (initial cell order), the former scan's first-strictly-less win.
-struct PairKey {
-    bloat: f64,
-    i: u32,
-    j: u32,
-    vi: u32,
-    vj: u32,
-}
-
-impl PartialEq for PairKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == std::cmp::Ordering::Equal
-    }
-}
-
-impl Eq for PairKey {}
-
-impl PartialOrd for PairKey {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for PairKey {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.bloat
-            .total_cmp(&other.bloat)
-            .then_with(|| self.i.cmp(&other.i))
-            .then_with(|| self.j.cmp(&other.j))
-    }
-}
-
-/// Bloat of merging two groups: combined bounding-box volume minus
-/// the summed volumes (bit-identical to pricing from the vertices).
-fn bloat_of(a: &Group, b: &Group) -> f64 {
-    let s = (a.hi.max(b.hi) - a.lo.min(b.lo)).max(DVec3::ZERO);
+/// Least-bloat score of merging two groups: combined box volume minus
+/// their volumes (m³). Same arithmetic as the former `merged_box_volume`.
+fn pair_bloat(a: &MergeGroup, b: &MergeGroup) -> f64 {
+    let lo = a.lo.min(b.lo);
+    let hi = a.hi.max(b.hi);
+    let s = (hi - lo).max(DVec3::ZERO);
     s.x * s.y * s.z - (a.vol + b.vol)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Round 2 (item 6): two different point sets can never alias to
-    /// one cached hull — the stored list is compared on every hit.
-    #[test]
-    fn different_point_sets_never_return_the_same_cached_hull() {
-        let cube = |half: f64| -> Vec<DVec3> {
-            (0..8)
-                .map(|c| {
-                    let s = |bit: usize| if c & bit == 0 { -half } else { half };
-                    DVec3::new(s(1), s(2), s(4))
-                })
-                .collect()
-        };
-        let small = cube(0.05);
-        let big = cube(0.5);
-        let (h_small, _) = hull_cached(&small).expect("small hull");
-        let (h_big, _) = hull_cached(&big).expect("big hull");
-        assert!(
-            (h_big.volume() - h_small.volume()).abs() > 0.1,
-            "distinct sets keep distinct hulls: {} vs {}",
-            h_small.volume(),
-            h_big.volume()
-        );
-        // And the first set still returns its own hull afterwards.
-        let (h_again, _) = hull_cached(&small).expect("small hull again");
-        assert!((h_again.volume() - h_small.volume()).abs() < 1e-12);
-    }
 }

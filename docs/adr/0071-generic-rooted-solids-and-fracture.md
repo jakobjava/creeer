@@ -1130,3 +1130,403 @@ the axis does no bending here, as in `wind_on_crown`. Both deferrals
 are rows in `docs/future-improvements.md`. `Tree::load_at` is untouched
 and still live paths (dies in GS-11); nothing server-side calls the new
 functions yet — GS-6/GS-10 are their first callers.
+
+## Addendum: peel and bind as contacts (2026-12-15, GS-14; audit row 12)
+
+D2(g) landed as designed. **Prior work, adapted not invented:** the graze
+peel is the existing tangential-work sizing (`solid/work/sizing.rs` step
+4: a graze `|aim·normal| < 0.42` on a `Bark` face lifts `law.bark_thickness`
+scaled by tangential work over `law.bark_separation`, ADR-0048's integrals
+— the drawknife/spud stroke of the hand-work packs, `data/` research
+g3-hand-lumber §1.1); the laid strip is the hit law row's `bark_material`
+(already load-validated against a Wood row), laid by the GS-2 bark laying
+with mass whole. The binding is ADR-0030/G2.3's split-haft assembly
+(`bind_split`: wraps of strip strength × friction, plus across-grain
+bearing of a wedged head — the Ötzi axe's forked haft) entered through
+ADR-0033's timed joining queue at the catalogue lashing's own seconds
+(`bast_lashing`, `data/fasteners.ron`: 8.0 s). Nothing new was modelled:
+the queue, the assembly and the peel all pre-existed; only the outcome
+commands and form gates around them died.
+
+**Player-action list change (flagged for lead acceptance, GS-3 precedent).**
+LAWS law 6's list shrinks: the client's `Strip` (X) and `Bind` (B) actions
+are deleted with their rows and prompts. Peeling is now `Use` (Strike)
+aimed along the held piece — braced, crosshair on the branch in hand,
+click: the blow's shoulder-plane way grazes its bark. Binding is `Fasten`
+(J) with a lashing aimed at the head while the haft is in the hands. The
+effects are the same; the keys that named outcomes are gone. Countersign
+requested at review, as GS-3's TurnBlade deletion was.
+
+**Contact shapes.** Peel: `Command::Strike{target = held entity, point on
+its tapped side}`; no new command, no look field — the blow's way is the
+shoulder-plane way every strike carries, and a point square to that way on
+the piece's surface grazes (the test computes that point from the held
+pose; a player finds it by aiming at the branch's side). Removed bark
+cells are laid as the species' bast beside the branch (the GS-2 laying);
+the player picks strips into a pocket to wind with — nothing is pocketed
+by magic, as the old Strip did. Bind: `Command::Fasten{target = head,
+fastener = a lashing}` (or unnamed, where no fastening contact stands)
+while a haft is in the hands enters `Work::Bind` in the one timed queue:
+`UnderWay.at` is the contact point on the head, `BindContact` (keyed by
+the same player, entered and removed with the queue entry) carries the
+haft, the head (body or lying loose id), the contact direction (the haft's
+long axis under its pose) and the bast mass reserved from the pockets.
+Seam, honestly: the brief said `UnderWay` parameterised by the contact;
+its point already rides there, and direction/bast ride alongside because
+`world/unbuilding.rs` (GS-5's file this row must not touch) constructs
+`UnderWay` literals — adding fields there is GS-5's seam to sequence, not
+this row's. At due time the winding consumes whole pocket bast pieces of
+the reserved material until the reserved mass is met, merges them at
+their own section into one strip of exactly their mass, and calls
+`bind_split`; refusals at begin and due name geometry and law only
+(metres of winding against the joint's wrap, kilograms of bast gone).
+
+**Gates re-derived, no form kinds.** `making::strip` (the Rod-form peel
+with its 6 mm floor and species transmutation to spruce bast) is deleted:
+peel depth is the hit law's bark thickness, strip material the hit law's
+`bark_material`, and a peeled patch has no bark cells left — the
+repeated-strip farming guard of the bug-hunt audit is geometry, pinned
+by a second graze at the same patch removing 0 kg. `SHORTEST_HAFT`
+(0.25 m) and `is_strip` (a block 10× wider than thin) are deleted:
+`bind_split` reads haft length/diameter, head extents and strip
+length/section from the pieces' actual extents (`wrap_around`), whatever
+their forms — a rod haft's middle extent is its diameter, bit-identical
+for rods, so every existing hold number is unchanged. A bast piece is
+recognised by law (some row names it `bark_material`), never by name or
+shape. The one discrimination left is contact geometry, stated as such:
+where parts *touch* at the aimed point the generic queue fastens them to
+structures (a timber head touching its neighbour is a structure joint,
+not a tool binding); a binding contact stands where no fastening contact
+does — the aimed head touches nothing to fasten to. Held solids read as
+pieces by mass and shape (`entity_piece`), so a branch promoted by its
+own peel strike stays holdable, swingable and bindable as a haft.
+
+**Protocol 60, save unchanged (35).** Tags 20/21/23 decode-error as
+unknown (pinned beside GS-3's tag-31 test pattern). The queue is
+transient as it was (nothing saved; in-progress work is lost on load, as
+fastenings already were). No save version bump: no serialised shape
+changed — verified by the full gate below with fixtures untouched.
+
+**Measured.** Peel of a held spruce branch (r 20 mm, 0.7 m, 800 kg/m³) by
+the graze strike: 1.089×10⁻⁴ m³ removed, 0.0871 kg of `spruce_bast` laid,
+ledger drift 0.0 to 4 species swept (spruce/pine/birch/oak each laying
+its own bast, kept + laid = branch mass to <1×10⁻⁹ kg). Sim graze: depth
+= the law's 8 mm at full tangential work; second graze at the patch
+removes nothing. Bind: begun at a Fasten contact it is *not* instant —
+still a haft at +30 ticks, made at the lashing's 8.0 s (480 ticks); hold
+>1 kN on the test geometry and held its own blow into granite; refusals
+measured in metres ("winds 0.17 m … two turns (0.29 m) would hold").
+The *toolmaking* play scene (knap → peel by strike → pick bast → bind by
+fastening → dig) makes 4 tools with 48 blows; its worst-tick work gate
+passes unmodified at the scene's existing 151-iteration pin, and the
+full server suite passes (347 tests, 42 ignored as on the base).
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Keep a Strip key re-pointed to send Strike at the held piece | The brief's goal is losing the outcome keys; `Use` aimed at the held piece already strikes it (braced), so a second key would name the outcome again | **Rejected** — Strike/Fasten are the only contacts, as D2(g) says |
+| Bind only where haft physically touches head in the world | The held haft is steered by mouse in play; requiring world touch makes the step unstageable in the scene and tests without held-part steering, and the old Bind never required it. Overlap is priced where it decides the hold: head across haft end, wraps from extents | **Rejected for this row** — recorded as a limit below |
+| Add contact fields to `UnderWay` | `unbuilding.rs` (GS-5-owned, off-limits here) constructs it literally; `BindContact` keyed by player carries direction/bast beside `UnderWay.at` | **Deferred to the GS-5 seam**, stated above |
+| Pocket the peeled bast automatically (old Strip behaviour) | The graze laying is GS-2's, in GS-5-adjacent `contact_work` laying; auto-pocketing would magic mass past the player's hands. The player picks strips up, as with any laid thing | **Rejected** — pick up is the pocket path |
+
+**Limits (GS-14).** (1) A timber head *touching* its haft fastens as a
+structure joint, not a tool binding (the touching discrimination above);
+binding a wooden mallet head onto a haft by contact is future work.
+(2) The contact direction is the haft form's long axis under the held
+pose — exact for rods, best-effort for lump pieces derived from promoted
+solids (no datum states a lump haft's axis). (3) A held branch promoted
+to a solid by peeling reads in the inventory as its `piece_of` lump
+(word from shape), mass and grip exact, word imperfect. (4) Bind-queued
+bodies are shielded from laying-at-rest (`bind_involves` in
+`lay_resting`); the generic queue's small parts have no such shield and
+may lay mid-fastening — pre-existing, not this row's to fix. Each also
+lands in `docs/future-improvements.md`.
+## Addendum: one strike handler; built members are a post-commit hook (2026-12-15, GS-5; audit row 9)
+
+D2(e) and the handler half of D2(f) landed as designed. One
+`work_entity(by, id, at, way, energy, impulse, locked)` in
+`contact_work.rs` (implementation in `contact_work/entity.rs`, struck-
+solid resolution in `contact_work/resolve.rs`) now works every solid
+entity for hand and machine alike: resolve the struck solid by
+**registry membership**, cast, size through `apply_contact`, lay the
+removed matter, charge wear, commit, then the registry's hook. No
+save/protocol change (the handler is server-internal; base save 35 /
+protocol 59 untouched).
+
+### Step 0: the three chains and their duplicated blocks
+
+| Block | `work_body` (hand) | `strike_built_member` (hand, pre-empting) | `powered_contact` (machine) |
+|---|---|---|---|
+| Gate | `by.is_some()` pre-emption to the built path; loose/solid workable check | `building.built` membership | owned solid removed / `ensure_solid` (anchored refusal: built structures refused) |
+| Resolve | compound per-piece search, else `ensure_solid` clone + `body*align` frame | nearest member element, part index, chain, member frame, `at_local` | the one solid by id (compound pieces unreachable) |
+| Cast | 0.45 m / 1.5 m, fallback 0.8 m / 2.5 m | 0.45 m, outward 0.45 m, 0.8 m | disc feed line (reach = radius + diagonal) or past 0.45 + 0.8 |
+| Edge (GS-3) | locked pose via quat inverse; fallback `grain×normal` | locked pose via frame dots; own fallback (`grain×aim` when the cross degenerates) | explicit world edge, quat inverse, normalised |
+| Law / friction | `law_for_solid` / `friction_for_solid` | `law(material)` / `friction(material)` (identical values for alloy-free part solids) | `law_for_solid` + `HEAD_STEEL` law/friction |
+| Size / wear | `apply_contact` on the clone; wear after changed | `apply_contact` in place on the part solid (crosswise gap read inside); wear | `apply_contact` on the owned solid; wear to no entity |
+| Laying | peel strips (sizing radius), flake/grit, bulk chips at hit | `lay_bark_strip` (floor patch), `lay_wood_chips` — identical bulk to the hand path's | peel strips / sawdust heap / scattered bulk, only above 1e-4 kg (smaller removals vanished) |
+| Commit | `commit_solid(piece)` + seen-geometry note | store in place (no commit call), re-slice, sever or set sections + hulls, `cut through` note | `commit_solid(id)` (promotion-style: the owned removal hid `was_solid`); sawmill notes pieces apart |
+| Mark intercept | yes, before law | no (pre-empted before it) | n/a |
+
+### The handler
+
+Resolution (`resolve_struck`) dispatches on registry only: a built
+structure with part solids resolves its struck member's part solid
+(nearest element by clamped station, chain + member frame as before);
+else compound pieces (cast per piece, closest hit to the anchor); else
+the single solid / staged promotion. The handler stops asking
+`ensure_solid` about anchored structures: built ids resolve their part
+solid first, and `ensure_solid`'s anchored refusal itself is untouched
+(GS-11 deletes it with born-solid completion). Each resolution carries
+a `WorkFrame` (origin + basis matrix): plain/compound frames from the
+body quat, built frames from the member basis (section y, section z,
+chord axis), so world↔local conversions are the one transpose product
+— the built path's component dots verbatim, the plain path's quat
+inverse to rounding. Casts are preserved per presentation: past
+0.45/0.8 m (plus the built path's outward middle cast — see Limits),
+disc feed line gated to the disc radius for the saw. Edge: an explicit
+machine edge where the presentation knows one (the disc-plane edge,
+the cam's orthonormal), else GS-3's locked-pose derivation, else the
+one fallback — unified to the built path's form (`grain×normal` unless
+|grain×normal|² ≤ 0.01, then `grain×aim`): the plain pins are unchanged
+(the full gate below). Law/friction read through the solid (identical
+values on alloy-free part solids, verified against the deleted string
+forms). Mark contacts intercept on plain/compound solids exactly as
+before; on built part solids they keep the former behaviour (sized
+like any contact — marks on built members stay deferred, ADR-0089).
+
+Commit branches by registry, once: plain/compound commits through
+`commit_solid` (the compound remap inside it is GS-6's hook point —
+the `Commit::Solid` arm is where its post-commit remap joins); built
+stores the edited solid back in `part_solids`, then
+`after_part_cut(by, id, part, element, chain, hit_z, law)` (the deleted
+`strike_built_member`'s body minus its cast/edge/chip code) re-slices
+every element at mid-station and hit station, severs at a crosswise
+gap or a spent ligament via `sever_part_at`, else sets the shrunk FEA
+sections and refreshes the struck element's hulls, noting
+`cut through` to a hand striker. `by == None` takes no different
+physics branch anywhere: the same sizing, wear, laying (per the
+presentation's dust destination) and hook run for a saw on a built
+board as for an axe on it.
+
+Two presentation fixes machine-on-built needed end-to-end, both in the
+server's mech presentation (not the handler): `is_sawable_timber` now
+recognises a built member's grained part solid (the sim probe's timber
+gate previously read only the solids/items registries, so no saw hit
+was ever presented for a built board); and the mech body probe for a
+multi-node structure now rides the body's centroid instead of node 0
+(an arbitrary end node put a 2 m board's centre a metre from its
+probe, outside saw engagement at mid-span; the probe's only sim
+consumers are saw engagement and cam target choice, both centre
+semantics — the mech suites stay green).
+
+**Deletions (same branch).** `strike_built_member`, the hand-only
+pre-emption gate in `work_body`, `powered_contact` (its disc/past
+casts, owned-solid handling and dust laying live in the handler's
+`WorkRay`/`WorkLay` presentations), the now-dead string-form
+`locked_contact`, and `work_body` itself (all callers re-pointed to
+`work_entity` returning `WorkDone{removed_m3, pieces}`). Net:
+production +309 lines against tests +126 — the handler plus its
+resolution/laying split replaces three chains; the growth is the
+frame/resolution machinery the one path needs (LAWS 12 accounting in
+the task report).
+
+**SEVER_AREA derivation (flagged deviation from the brief's wording).**
+The brief says re-derive as `MIN_CELL_VOL`/0.1 m. The existing
+justification names the rule-g settled sliver volume (`SLIVER_VOL`
+2e-6 m³, ARCHITECTURE §1.1g), over a 0.1 m notch mouth: `SLIVER_VOL /
+0.1` = 2e-5 m², the value in force (`MIN_CELL_VOL` 5e-7 m³ is the
+clip dust-cull floor, a different constant; the literal brief formula
+would quarter the threshold to 5e-6 m² and move severance). The
+constant is now written as the derivation, value unchanged, comment
+keeping the sliver-rule-not-strength justification.
+
+**Binding (flagged deviation).** The brief's step-1 list charges
+binding in the handler; it remains charged in `strikes::blow` from the
+handler's returned removed volume (peak force of energy spent on
+matter worked, whole impulse otherwise). The numbers are identical on
+every path that charged it; direct handler callers (tests) are
+unchanged in this respect, as they were under `work_body`.
+
+**Powered finishing stays a presentation parameter (GS-13's row).**
+`WorkLay` carries the dust destination (heap at the blade, scattered
+bulk) because that is where the machine puts its dust; the flake-solid
+finish remains hand-only per the GS-2 future row. One powered change
+is deliberate: removals at or below the old 1e-4 kg powered threshold
+now lay their matter like every other removal (they vanished before —
+LAWS 3; the disc energy-bound pins pass unchanged).
+
+### Validation
+
+Written first and watched failing: `a_powered_blow_on_a_built_member_
+works_the_same_matter` (real cranked blade fed a built board sideways
+on the ground) severed nothing in 600 feed ticks on the base (no saw
+hit presented, and a presented hit would have met the anchored
+refusal). After: severed in **491 feed ticks**, dust **0.024238 kg in
+1 heap**, ledger residual **0.0 kg** (printed by the test; asserted
+≤ 1e-9). Re-pointed with every numeric assertion kept: the W3-10
+suites (5-blow board severance at the same 100 J staging — the fabricated
+energy stays, since a player swing's energy is tool-derived and cannot
+stage exactly 100 J; per-blow chip ledgers to 1e-9), the utilisation
+proof (virgin section holds under the 10 kN proof load, the 4-blow
+notched section at ~19% area fails; FEA section shrunk with the slice),
+the save round-trip (2 blows, save/load identity to 1e-9, 3 more blows
+to sever), turned-blade split (kerf band 1.1–1.3e-4 m³, no crosswise
+sever), set-post station landing, hull-count bound, tiny-removal chips,
+hand-sawn board, appended-half fist blow (`building_tests`), and the
+`work_body` direct suites (C6 promotion staging, peel strips, flake
+heat, no-law refusal, hot-site cast) — all green, numbers unchanged.
+`cargo xtask fast` passes in full on the committed code.
+
+**Bench (fell, this shared PC under load).** Server tick p50 3.12 ms
+then 3.10 ms on two runs; worst spikes 35–50 ms track machine
+contention (render p50 47–67 ms the same runs), not isolated to this
+change — the handler runs only per contact, and untouched-scene tick
+work is unchanged. No gate number is claimed from a loaded machine.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| `SEVER_AREA = MIN_CELL_VOL/0.1` = 5e-6 m² (brief literal) | The named rule-g volume in the existing justification is `SLIVER_VOL` 2e-6 m³ (post-settle floor); `MIN_CELL_VOL` 5e-7 m³ is the clip cull floor. 5e-6 m² quarters the spent-ligament threshold and moves severance off the W3-10 pins | **Rejected** — derived as `SLIVER_VOL/0.1` = the in-force 2e-5 m² (flagged above) |
+| Feed the board test by pinning node positions each tick (rod-bench pattern) | The FEA board shattered into pieces within ticks (phantom strain from teleport-vs-solver-history, "broke when struck" at 1.1 kN·m) even with history resets | **Rejected as staging** — the board rests on the ground and is carried sideways by whole-node translation; no production consequence |
+| Blade at mid-board with the node-0 probe | Sim engagement reads the probe at node 0 (~1 m from mid-span): no hit ever presented | **Rejected as staging** — probe rides the centroid for multi-node bodies (above); near-end staging also exposed a pre-existing apart remap loss for end pieces (recorded in the report, not this change's) |
+| Generic past cast for the saw disc (drop the disc ray) | A long workpiece fed end-on stands metres behind the disc centre along the feed; a 0.45 m cast starts inside it. The disc ray (radius + diagonal reach, radius gate) presents the same entry face the pins measure | **Rejected** — `WorkRay::Disc` retained as presentation; sizing/laying/commit are the handler's |
+| Lay a powered flake solid in GS-5 (full finish unification) | GS-2 already deferred powered finishes to GS-13 with its own row; the saw cannot reach a flaked plane and cam pins read bulk grit | **Rejected here** — `WorkLay` keeps the powered finish; GS-13 owns the flake form |
+
+**Limits.** (1) The compound post-commit remap hook is GS-6's: the
+handler resolves compound pieces and commits through
+`commit_solid_compound` today; GS-6 adds its remap at the same arm.
+(2) The built past cast keeps its outward middle cast (a swing aimed
+where wood has since been cut away grazes past the remaining surface
+on the drive ray alone; the outward cast at that station is the
+standing-stem pattern). The brief's "raycast once (0.45/0.8 m)" is met
+as one cast site per registry presentation, with this addition
+flagged. (3) Anchored structures still get no saw *presentation*
+(`mech_step`'s `!is_anchored` timber gate) though the handler resolves
+them — row in `docs/future-improvements.md`. (4) Marks on built part
+solids remain skipped by the mark intercept (former behaviour;
+carriage through the re-slice is future work, ADR-0089 row updated).
+(5) The edge fallback band changed for plain solids only where
+|grain×normal|² ≤ 0.01 (groove walls / end grain with no wedge edge):
+`grain×aim` now stands in for the normalised cross — no pin moved
+(full gate green).
+
+### Round-1 fix (2026-12-15, review VERDICT: FIX FIRST — blocker)
+
+The centroid probe above rode the body's centre for node 0 of every
+multi-node body, including when a winch rope ties at joint 0
+(`mech_hook_target` picks the joint nearest the drum, which can be 0).
+Tension/reaction then answered at the centroid instead of the tied
+joint — wrong rope geometry and torque, and against the `BodyProbe`
+contract ("the hooked joint for winches", `types.rs:288`) and the
+probe's own comment. Fixed: the centroid is ridden only when
+`(entity, 0)` is not winch-hooked (`hooked_nodes`, already built for
+probe selection); hooked nodes — joint 0 included — keep their own
+points, and the comment says so. Probe building was extracted from
+`mech_before` into `mech_body_probes` (behaviour-neutral) so the
+contract is directly testable.
+
+**Validation.** `a_winch_hooked_at_node_zero_keeps_its_joint_probe`
+written first: on the pre-fix code it fails at the hooked assertion
+(probe reports the centroid, ~1 m from joint 0, with the joint's
+distinct velocity averaged away), and pins the preserved behaviour in
+the same test — unhooked, the node-0 probe still rides the centroid
+(position and velocity). After the fix both phases pass (1e-12), and
+the GS-5 suites stay green unchanged: mech 18/18 (incl.
+`a_powered_blow_on_a_built_member_works_the_same_matter` and the winch
+hoist), building_cut 10/10. Minors 2/3/4/6 accepted as documented with
+no code change; minor 5 (perf) re-measured on the still-loaded PC
+(server p50 3.74 ms, worst spike 62.76 ms under contention that also
+puts render at 28 ms p50) — the unloaded ≤5 ms worst-tick re-measure
+remains the merge seam's, per the round-1 brief. Branch re-baselined
+by merging `g3` (textually clean; save 35 / protocol 59 verified
+in-tree, unchanged by this fix).
+## Addendum: incremental physics-hull derivation (2026-12-15, engine-incremental-hull)
+
+Answers 2026-12-15 19:35 (trees item a): the `g3-hand-strokes` 52 ms stall
+is fixed in the engine, the 5 ms worst-tick assert unweakened. No caller
+signature, save or protocol change (derived cache only, rule d).
+
+**Prior work.** Three in-tree precedents and two textbook shapes:
+the server already caches compound piece hulls keyed by piece revision
+(`world/solids/build.rs`, `body_for_compound`), but a single solid's
+`body_for_solid` re-derived from zero every commit; the droppable
+per-revision recipe-cells cache on `SolidBody` (rule d) is the pattern
+followed here. Agglomerative merging by least linkage cost is standard
+clustering: a binary-heap implementation is O(n² log n) pair operations,
+and the nearest-neighbour-chain algorithm computes the same dendrogram
+in O(n²) — but only for reducible linkages, which box-volume bloat is
+not proven to be. Quickhull here is already the incremental form
+(`world/hull_build.rs`); no new hull algorithm was needed.
+
+**Measured split (base code, 162-cell bored blank, development
+machine).** A failing-first bench
+(`many_cell_blank_cut_ticks_stay_in_tick_budget`, 7x7 bore grid on a
+0.5 m block, 162 cells rising to 207 under strokes) measured clean-window
+worst 36.5 ms, overall worst 44.6 ms, p50 36.3 ms per small cut — the
+same stall the hand-strokes scene measured at 52 ms. Instrumenting the
+base derivation split it: at 162 cells, grouping 18.0 ms vs all eight
+`Hull::new` builds 1.6 ms (~92% grouping); cut application itself stayed
+<= 2.1 ms. The grouping rescan was O(n³) with a vertex scan per pair
+evaluation, recomputed from zero on every cut tick.
+
+**Decision.** Two changes in `solid/hulls.rs`, one in the hull builder:
+
+1. **Exact greedy, best-partner scans.** The least-bloat merge sequence
+   is unchanged (same groups, same point order, bit-identical hulls —
+   verified against a replica of the former rescan on the bore blank
+   and on a 29-cell leaning stem before this landed). Group boxes are
+   cached (union box = exact min/max over the same vertices, so pair
+   bloats are the former values bit for bit); each group caches its
+   cheapest partner keyed by (bloat, slot pair) — the rescan's
+   first-minimum order. A round takes the least cached key, recomputing
+   only the merged survivor and groups whose cached partner died or
+   changed version. The winner is still the global minimum: the least
+   pair is always the fresh cache entry of the side that merged last,
+   and every entry the scan reads has an accurate key (stale partner
+   versions force recomputation). Members move as index lists during
+   merges; vertex sequences materialise once, in the former append
+   order.
+2. **Hull cache keyed by the exact cells.** `SolidBody` gains a droppable
+   `hull_cache` (rule d, excluded from equality, cleared by
+   `drop_cache`): the last derivation's cell slice plus its group hulls
+   with their exact input point sequences. Repeat calls on the same
+   slice (the common case: probe and body build in one tick) clone and
+   re-`about` — a changed `about` never rebuilds. After a cut, each
+   group whose point sequence is bit-identical to a cached group's
+   reuses that hull (typical small stroke: 5-6 of 8 groups hit; the
+   rest rebuild). Keying by exact slice contents rather than revision
+   is load-bearing: revision bumps on every cut (a revision-keyed cache
+   would rebuild from zero exactly on the stalling path), and
+   `translate_cells` moves every vertex without bumping revision (a
+   revision-keyed cache would serve stale hulls there).
+3. **Ordered maps in the hull builder.** `hull_build.rs`'s per-point
+   owner/seen maps and merge maps were `HashMap`/`HashSet` rebuilt for
+   every visible point; they are lookups only, so `BTreeMap`/`BTreeSet`
+   give identical results (verified bit-equal by the equivalence probe)
+   without SipHash cost per insert, and remove hash-iteration order
+   from the determinism argument entirely. `Hull::new` phase after a
+   small cut fell from ~1.3-3.4 ms to ~0.4-1.6 ms.
+
+**Measured after.** Same bench: clean-window worst 1.62 ms (repeat run
+1.64 ms), p50 ~1.5 ms, overall worst 2.4-2.7 ms — inside the 5 ms
+budget with ~3x margin; grouping 0.3-0.85 ms, hull phase with reuse
+0.4-1.6 ms per cut. Cold first derivation on the blank (no reuse):
+~1.0 ms total. Hull cap <= 8 asserted every stroke; warm-cache hulls
+bit-equal a fresh body's (many-cell and per-cell paths); a face-shaving
+cut moves hull volume down (no stale service); `drop_cache` round-trips
+identical hulls.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Cache keyed by `revision` only | Revision bumps on every changing cut, so the per-cut derivation rebuilds from zero — the stalling path gets nothing; and `translate_cells` shifts cells without a bump, which would serve stale hulls | **Rejected** — keyed by exact cell slice (pointer, then contents) |
+| Reuse the previous partition for unchanged cells, regroup only around changed cells | A cut can change the greedy merge sequence far from the cut, so a retained partition differs from a fresh body's groups — warm != fresh, breaking cache transparency | **Rejected** — grouping is a pure function of the cells; only bit-identical group inputs reuse hulls |
+| Hash fingerprint (e.g. FNV over vertices) as group identity | A collision serves a wrong hull silently; exact sequence compare costs ~1.6k `DVec3` compares per derivation (microseconds at blank scale) | **Rejected** — exact compare |
+| Heap agglomerative clustering (all pairs in a `BinaryHeap`) | Measured grouping 3.5-4.5 ms per cut on the blank (61k pushes/pops with stale entries) vs 0.3-0.85 ms best-partner; total derivation missed the budget | **Rejected** for best-partner scans (same merge sequence) |
+| Nearest-neighbour chain | O(n²) only under reducibility; box-volume bloat is not proven reducible, and a wrong chain assumption changes the merge sequence silently | **Rejected** — best-partner with stale-entry recomputation needs no linkage property |
+| Spatial axis-split grouping (octree/k-d slabs to 8 groups) | Near-linear and deterministic, but hulls bloat differently from the greedy blobs (slabs bridge the whole face) — a player-visible collision change to save work the exact algorithm already fits in budget | **Rejected** — unnecessary once exact greedy is O(n²) small-constant |
+
+**Limits.** Grouping initialisation is O(n²) pair evaluations (21k at
+207 cells, ~0.3 ms of the measured grouping): a hypothetical
+multi-thousand-cell solid would pay a quadratic first derivation per
+cut — no such solid exists in play today (visual coalescing and the
+hand-stroke scale sit at ~200). `translate_cells`/`recenter` shifts
+every point, so no group reuses (full eight rebuilds, ~1 ms at blank
+scale, at commit time). Both recorded in `docs/future-improvements.md`.

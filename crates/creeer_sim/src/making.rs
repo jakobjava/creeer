@@ -1,16 +1,18 @@
-//! Making by hand (G1.6d, ADR-0030): a stone's edge worked out from its shape, bark
-//! stripped from a branch, and a head bound to a haft. No recipe: each is physics on
-//! the pieces as they are. (Brittle stone is chipped through the generic contact
-//! path since W3-5 — energy into crack surface at the law's fracture energy, the
-//! flake a fifth as thick as long, crumbling where grains are coarser than a tenth
-//! of that thickness — what remains here is edge derivation, bark and binding.)
+//! Making by hand (G1.6d, ADR-0030): a stone's edge worked out from its shape, and a
+//! head bound to a haft. No recipe: each is physics on the pieces as they are.
+//! (Brittle stone is chipped through the generic contact path since W3-5 — energy
+//! into crack surface at the law's fracture energy, the flake a fifth as thick as
+//! long, crumbling where grains are coarser than a tenth of that thickness. Bark
+//! peels through the same generic contact path since GS-14: a tangential graze
+//! lifts the bark layer (sizing's `SolidCut::Peel`, depth the law's bark
+//! thickness), so no bark function remains here.)
 //! No edge is sharper than half a grain: obsidian's are nanometres, chert's microns,
 //! granite's a millimetre.
 //!
-//! **Bark** peels off a fresh branch by hand as a strip of inner bark (bast), its mass the
-//! branch's loss. **Binding** sets a head across a haft's end and winds a strip about the joint;
+//! **Binding** sets a head across a haft's end and winds a strip about the joint;
 //! what it holds is the strip's strength times its wraps and friction, and a head wedged into
 //! the haft's split end the wood's bearing across its grain besides (G2.3, `bind_split`).
+//! Lengths enter through the pieces' actual extents, never their form kind (GS-14).
 
 use crate::items::{Assembly, Edge, Form, Item, Part, Piece};
 use crate::solid::{FaceSurface, SolidBody};
@@ -88,53 +90,36 @@ pub fn piece_of(solid: &SolidBody, grain_m: f64) -> Piece {
     piece.edge = edge_of(solid, grain_m);
     piece
 }
-/// Inner bark's thickness on a branch (m), and the least branch radius it peels from (m).
+/// Inner bark's thickness on a laid strip (m): the thickness a peeled bast strip
+/// is laid at (the server's bark laying), a hand-work process constant.
 pub const BARK: f64 = 0.0015;
-const PEELS_FROM: f64 = 0.006;
 /// Bark on bark and wood, wound and pulled tight: friction.
 const FRICTION: f64 = 0.5;
 
-/// Bark peeled from `branch` (a rod of wood, fresh) as a strip of `bast` (its id and density):
-/// the branch thinner by the strip's mass. None if it is no rod or too thin to peel.
-pub fn strip(branch: &mut Piece, bast: (&str, f64)) -> Option<Piece> {
-    let Form::Rod { radius, length } = branch.form else {
-        return None;
-    };
-    if radius < PEELS_FROM
-        || !radius.is_finite()
-        || length <= 0.0
-        || branch.density <= 0.0
-        || bast.1 <= 0.0
-    {
-        return None;
-    }
-    let width = 0.5 * 2.0 * PI * radius;
-    let strip = Piece::solid(
-        bast.0,
-        bast.1,
-        Form::Block {
-            size: DVec3::new(length, width, BARK),
-        },
-    );
-    let lost = strip.mass() / (branch.density * PI * length);
-    // A strip heavier than the branch's whole section peels nothing (the remainder
-    // would be the root of a negative area): the branch keeps its radius.
-    if !lost.is_finite() || radius * radius <= lost {
-        return None;
-    }
-    branch.form = Form::Rod {
-        radius: (radius * radius - lost).sqrt(),
-        length,
-    };
-    Some(strip)
+/// One turn of binding about `haft` and `head` together (m of strip): twice
+/// across haft-plus-head and twice along the head's middle extent, from the
+/// pieces' actual extents (a rod haft's diameter is its middle extent).
+pub fn wrap_around(haft: &Piece, head: &Piece) -> f64 {
+    let (_, diameter, _) = haft_extents(haft);
+    let [_, mid, thin] = head.form.extents();
+    2.0 * (diameter + thin) + 2.0 * mid
 }
 
-/// `head` bound across the end of `haft` (a rod) with `binding` (a strip of `strength` Pa along
+/// A haft's length and diameter (m) from its actual extents, whatever its form:
+/// longest extent along it, the next across it.
+fn haft_extents(haft: &Piece) -> (f64, f64, f64) {
+    let [length, diameter, across] = haft.form.extents();
+    (length, diameter, across)
+}
+
+/// `head` bound across the end of `haft` with `binding` (a strip of `strength` Pa along
 /// it): an axe or an adze. Its grip is the haft's other end; the head stands out on the side its
-/// edge is, a quarter of its length behind.
+/// edge is, a quarter of its length behind. Lengths are the pieces' actual extents, whatever
+/// their forms (GS-14): a rod haft's diameter is its middle extent, a strip binding's length
+/// its longest.
 ///
 /// # Errors
-/// If the haft is no rod, or the binding no strip long enough for two wraps.
+/// If the haft's extents take no winding, or the binding is too short for two wraps.
 pub fn bind(haft: Piece, head: Piece, binding: Piece, strength: f64) -> Result<Assembly, String> {
     bind_split(haft, head, binding, strength, None)
 }
@@ -156,22 +141,27 @@ pub fn bind_split(
     strength: f64,
     across: Option<f64>,
 ) -> Result<Assembly, String> {
-    let Form::Rod { radius, length } = haft.form else {
-        return Err("a haft is a stick".into());
-    };
-    let Form::Block { size: strip } = binding.form else {
-        return Err("a binding is a strip".into());
-    };
+    let (length, diameter, _) = haft_extents(&haft);
+    if !(length > 0.0 && diameter > 0.0 && length.is_finite() && diameter.is_finite()) {
+        return Err(format!(
+            "a haft {length:.3} m long and {diameter:.3} m across takes no winding"
+        ));
+    }
+    let radius = 0.5 * diameter;
+    let [strip_len, strip_wid, strip_thick] = binding.form.extents();
     let [long, mid, thin] = head.form.extents();
     // Once about the haft and the head together.
-    let wrap = 2.0 * (2.0 * radius + thin) + 2.0 * mid;
-    let wraps = (strip.x / wrap).floor();
-    if wraps < 2.0 {
-        return Err(format!("too short a binding: {wraps} wraps"));
+    let wrap = wrap_around(&haft, &head);
+    let wraps = (strip_len / wrap).floor();
+    if wraps < 2.0 || !wraps.is_finite() {
+        return Err(format!(
+            "a strip of {strip_len:.2} m winds {wraps:.0} turns about the {wrap:.2} m joint: \
+             two turns ({:.2} m) would hold",
+            2.0 * wrap
+        ));
     }
-    let tension = strength * strip.y * strip.z;
+    let tension = strength * strip_wid * strip_thick;
     let lashed = 2.0 * wraps * tension * FRICTION;
-    let diameter = 2.0 * radius;
     let wedged = match across {
         Some(across) if thin < diameter => across * 2.0 * diameter * mid,
         _ => 0.0,

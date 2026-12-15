@@ -113,9 +113,9 @@ impl ServerWorld {
         let open = (self.items.open.get(&id))
             .and_then(|c| Some((*c, self.items.bodies.get(c)?.store()?)))
             .map(|(c, store)| (c, view(&store, d)));
-        let hands = (self.carried(id))
-            .and_then(|c| self.items.bodies.get(&c))
-            .map(|i| item_view(i, d));
+        // The hands' item: its item body, or the piece a held solid is
+        // (a peeled branch promoted to a solid stays in the hands, GS-14).
+        let hands = self.held_item(id).as_ref().map(|i| item_view(i, d));
         Inventory {
             pockets,
             open,

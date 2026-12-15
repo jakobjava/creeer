@@ -19,7 +19,8 @@ impl Save {
             + u64::from(!self.pits.is_empty())
             + u64::from(!self.built.is_empty())
             + u64::from(!self.mech.is_empty())
-            + u64::from(!self.solids.is_empty());
+            + u64::from(!self.solids.is_empty())
+            + u64::from(!self.hearths.is_empty());
         w.varint(sections);
         let mut meta = Writer::new();
         meta.put(&self.planet);
@@ -72,6 +73,9 @@ impl Save {
         }
         if !self.solids.is_empty() {
             section(&mut w, b"SOLI", &solids::solids_bytes(&self.solids));
+        }
+        if !self.hearths.is_empty() {
+            section(&mut w, b"HOTS", &hots::hearths_bytes(&self.hearths));
         }
         w.finish()
     }

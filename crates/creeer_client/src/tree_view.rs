@@ -135,7 +135,7 @@ impl TreeView {
         // posed with its body, in its tree's leaf material (its seed rides the
         // solid). A compound crown's branches are its pieces: each hangs at
         // the entity pose composed with the piece's local pose.
-        let poses = c.poses();
+        let poses = c.poses_shared();
         for (id, kind) in &c.kinds {
             let (creeer_net::entity::Kind::Solid(sol), Some(pose)) = (kind, poses.get(id).copied())
             else {

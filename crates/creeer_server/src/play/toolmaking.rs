@@ -2,8 +2,9 @@
 //! stations 3 m out from the spawn, each with a chert core, a basalt hammerstone and two
 //! fresh spruce branches. At each station one player holds the core fast in his hands (a
 //! loose core struck full swing skitters and rolls away) while the other knaps it three
-//! times; then each puts his load down, takes up a branch, strips its bark, binds a flake
-//! on as a head, and digs the ground before it with the axe he made, a blow every cycle.
+//! times; then each puts his load down, takes up a branch, graze-peels its bark with a
+//! strike along it, picks the bast up, fastens a flake on as a head with a lashing, and
+//! digs the ground before it with the axe he made, a blow every cycle.
 
 use super::Play;
 use super::record::Act;
@@ -27,9 +28,10 @@ const TAKE: u32 = 500;
 const KNAP: [u32; 3] = [640, 770, 900];
 const PUT_DOWN: u32 = 1040;
 const TAKE_BRANCH: u32 = 1100;
-const STRIP: u32 = 1160;
-const BIND: u32 = 1220;
-const DIG_FROM: u32 = 1300;
+const STRIP: u32 = 1120;
+const PICK_BAST: u32 = 1700;
+const BIND: u32 = 1960;
+const DIG_FROM: u32 = 2520;
 const EVERY: u32 = 125;
 
 /// Station `k`'s centre on the ground, where its players stand, and the way out. Players
@@ -99,15 +101,51 @@ fn near(
     found.first().map(|f| f.0)
 }
 
+/// How many bast strips lie within `within` m of `at`.
+fn strips_near(play: &Play, k: usize, at: DVec3, within: f64) -> usize {
+    play.client(k)
+        .laid
+        .values()
+        .filter(|l| l.word == "strip" && (l.centre - at).length() < within)
+        .count()
+}
+
+/// The nearest bast strip laid within 2 m of `at` (a peel lays its strips
+/// offset from the branch, some a metre off): its laid id.
+fn bast_near(play: &Play, k: usize, at: DVec3) -> Option<u64> {
+    play.client(k)
+        .laid
+        .values()
+        .filter(|l| l.word == "strip")
+        .min_by(|a, b| {
+            (a.centre - at)
+                .length()
+                .total_cmp(&(b.centre - at).length())
+        })
+        .filter(|l| (l.centre - at).length() < 2.0)
+        .map(|l| l.id)
+}
+
 /// Aim at the `rank`-th heaviest flake solid near `centre` (under half
 /// a kilo; the core is kilos): the ray as a player casts it, the solid
 /// itself as the fallback aim (a thin flake can slip the ray).
 fn flake_aim(play: &Play, k: usize, centre: DVec3, rank: usize) -> Option<crate::client::Aimed> {
     let client = play.client(k);
     let poses = client.poses();
+    // Held things are no flakes: a peeled branch in hand is a solid of
+    // flake-like mass and would otherwise be aimed at as its own head.
+    let held: Vec<EntityId> = (0..play.players())
+        .filter_map(|j| {
+            let avatar = play.client(j).welcome.as_ref()?.avatar;
+            play.server.world.carried(avatar)
+        })
+        .collect();
     let mut flakes: Vec<(f64, EntityId, DVec3)> = (client.kinds.iter())
         .filter_map(|(id, kind)| {
             let Kind::Solid(sol) = kind else { return None };
+            if held.contains(id) {
+                return None;
+            }
             let pos = poses.get(id)?.position;
             (sol.matter.mass < 0.5 && (pos - centre).length() < 2.5).then_some((
                 sol.matter.mass,
@@ -142,6 +180,9 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
             let side0 = out.cross(up0).normalize();
             let stand = stand + side0 * 0.9 - if holder { DVec3::ZERO } else { out * 0.9 };
             let me = play.avatar(k);
+            // The ground underfoot: laid bast lies there, ~1 m below the
+            // avatar's centre, outside a search about the centre itself.
+            let ground_me = me - me.normalize() * 0.9;
             let mut act = Act::walk(towards(me, stand, 0.1));
             if apart(me, stand) > 0.5 {
                 return act;
@@ -191,15 +232,77 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                         pocket: false,
                     })
                 }
-                STRIP => Some(Command::Strip),
-                // Each binds his own flake: the holder the largest, the
-                // striker the next.
-                BIND => flake_aim(play, k, centre, usize::from(!holder)).map(|a| {
-                    Command::Bind(Target {
+                _ if t >= STRIP
+                    && (t - STRIP).is_multiple_of(200)
+                    && strips_near(play, k, ground_me, 2.0) < 10 =>
+                {
+                    // Graze-peel the branch in hand: strike its side where
+                    // the swing's way runs along the bark (the player's aim).
+                    // The held branch sways between aim and blow, so this is
+                    // re-aimed every 200 ticks until bast lies there.
+                    let client = play.client(k);
+                    let avatar = client.welcome.as_ref().map(|w| w.avatar);
+                    let held = avatar.and_then(|id| w.carried(id));
+                    held.and_then(|hid| {
+                        let poses = client.poses();
+                        let pose = poses.get(&hid)?;
+                        let c = pose.position;
+                        let up = c.normalize();
+                        let axis = (pose.orientation * DVec3::X).normalize();
+                        let shoulders = creeer_sim::reach::shoulders(me, up);
+                        let r0 = (c - shoulders).normalize();
+                        let side = r0.cross(up).normalize();
+                        let mut way = side.cross(r0);
+                        if way.dot(up) > 0.0 {
+                            way = -way;
+                        }
+                        // The surface point square to the way (see
+                        // making_tests::graze_target), turned about the
+                        // branch by each attempt: the held branch sways
+                        // between aim and blow, and a re-aimed graze at a
+                        // new facet lands where the last bruised.
+                        #[allow(clippy::cast_precision_loss)]
+                        let turn = ((t - STRIP) / 200) as f64 * std::f64::consts::FRAC_PI_6;
+                        let normal = (DQuat::from_axis_angle(axis, turn)
+                            * way.cross(axis).normalize())
+                        .normalize();
+                        let aimed = crate::client::Aimed {
+                            body: Some(hid),
+                            point: c + normal * 0.015,
+                            distance: 0.0,
+                            seen: client.drawn_at(),
+                        };
+                        Some(client.strike_command(aimed))
+                    })
+                }
+                _ if (PICK_BAST..PICK_BAST + 200).contains(&t)
+                    && (t - PICK_BAST).is_multiple_of(10)
+                    && play
+                        .client(k)
+                        .inventory
+                        .pockets
+                        .iter()
+                        .flat_map(|p| p.items.iter())
+                        .filter(|i| i.word == "strip")
+                        .count()
+                        < 4 =>
+                {
+                    // Pick the peeled bast up into a pocket, strip by strip,
+                    // until four lie there (two turns wound from two).
+                    bast_near(play, k, ground_me).map(|id| Command::Pick {
+                        loose: id,
+                        pocket: true,
+                    })
+                }
+                // Each binds his own flake by fastening it with a lashing:
+                // the holder the largest, the striker the next.
+                BIND => flake_aim(play, k, centre, usize::from(!holder)).map(|a| Command::Fasten {
+                    target: Target {
                         body: a.body,
                         at: a.point,
                         seen: a.seen,
-                    })
+                    },
+                    fastener: "bast_lashing".into(),
                 }),
                 _ if t >= DIG_FROM && (t - DIG_FROM).is_multiple_of(EVERY) => {
                     let client = play.client(k);
