@@ -78,11 +78,18 @@ impl ServerWorld {
             .map(|(id, pockets)| (EntityId(id), pockets))
             .collect();
         this.items.taken_set = save.items.taken.iter().copied().collect();
-        this.items.taken = save.items.taken;
-        this.items.next_laid = (save.items.laid.iter())
-            .map(|l| (l.0 & !(1 << 63)) + 1)
+        // Laid ids are handed out in order and never reissued, even after the
+        // item is picked up: a picked-up laid item leaves `laid` but stays in
+        // `taken` (so clients stop drawing it), so the next id must clear
+        // both sets. Only ids carrying the laid bit count — the scatter's
+        // taken ids share `taken` but are numbered in a different range.
+        this.items.next_laid = (save.items.laid.iter().map(|l| &l.0))
+            .chain(save.items.taken.iter())
+            .filter(|id| (**id & (1 << 63)) != 0)
+            .map(|id| (*id & !(1 << 63)) + 1)
             .max()
             .unwrap_or(0);
+        this.items.taken = save.items.taken;
         for (id, item, at, turn) in save.items.laid {
             this.items.laid.insert(id, (item, at, turn));
             this.items.laid_log.push(id);
