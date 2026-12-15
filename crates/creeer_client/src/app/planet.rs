@@ -133,9 +133,7 @@ impl Running {
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
-            // Held Use: stream only for engaging heads on solids
-            // (replicated predicate, paced ≤1/tick on change); else
-            // ordinary repeat strikes. Same `aimed_now` as the bench.
+            // Held Use: stream only for engaging heads on solids, paced.
             if planet.swing_held && planet.mech.left_held && !planet.mech.wheel.open {
                 let aimed = planet
                     .carrying()
@@ -147,36 +145,17 @@ impl Running {
                         at: t.aimed.point,
                         seen: t.aimed.seen,
                     });
-                let engages = aimed.as_ref().is_some_and(|t| {
-                    let c = &planet.session.connection;
-                    let load = c
-                        .welcome
-                        .as_ref()
-                        .and_then(|w| c.kinds.get(&w.avatar))
-                        .and_then(|k| match k {
-                            creeer_net::entity::Kind::Character {
-                                carries: Some(carried),
-                                ..
-                            } => Some(carried.load),
-                            _ => None,
-                        });
-                    let head = load
-                        .and_then(|id| c.items.get(&id))
-                        .is_some_and(|l| l.drag_engages);
-                    let solid = t
-                        .body
-                        .and_then(|b| c.kinds.get(&b))
-                        .is_some_and(|k| matches!(k, creeer_net::entity::Kind::Solid(_)));
-                    drag_stream::should_stream_drag(head, solid)
-                });
-                match aimed {
-                    Some(target) if engages && self.drag_pacer.due(&target) => {
+                let c = &planet.session.connection;
+                let streamable =
+                    aimed.as_ref().is_some_and(|t| drag_stream::streamable(c, t.body));
+                let due = streamable && aimed.as_ref().is_some_and(|t| self.drag_pacer.due(t));
+                let ready = c.ready_to_swing();
+                let action = drag_stream::held_use_action(streamable, true, due, ready);
+                match (action, aimed) {
+                    (drag_stream::HeldUse::Stream, Some(target)) => {
                         planet.send(creeer_net::message::Command::DragAim { target, held: true })
                     }
-                    Some(_) if engages => {}
-                    Some(_) | None if planet.session.connection.ready_to_swing() => {
-                        planet.use_tool(&self.camera)
-                    }
+                    (drag_stream::HeldUse::Strike, _) => planet.use_tool(&self.camera),
                     _ => {}
                 }
             }

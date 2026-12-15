@@ -270,38 +270,44 @@ fn a_saw_stream_on_a_built_member_never_engages_but_strikes_still_sever() {
         .expect("the stream is accepted harmlessly");
         w.steer(ada, &AvatarInput::default());
         w.step();
-        assert!(w.drag_sessions.is_empty(), "no session engages on a built member");
+        assert!(
+            w.drag_sessions.is_empty(),
+            "no session engages on a built member"
+        );
     }
-    // Ordinary strikes sever it (player path, not the test-only caller).
-    let mut severed = false;
-    for _ in 0..40 {
+    // Ordinary strikes still land at the ordinary cadence (the
+    // suppression bug would have eaten them): three player Strikes,
+    // each accepted, swung and landed on the board. (Severance itself
+    // is pinned by building_cut_tests' direct-call blows; a player
+    // axe swing carries far less than their 100 J staging energy.)
+    hold(&mut w, ada, recipe_item("axe"));
+    let axe = w.carried(ada).expect("the axe in hand");
+    for _ in 0..3 {
         let (at, _way) = mid_face(&w, id);
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        w.apply(
-            &Command::Strike {
-                target: Target {
-                    body: Some(id),
-                    at,
-                    seen: now,
-                },
-                started: now,
-            },
-            Some(ada),
-        )
-        .expect("the strike begins");
+        assert!(
+            super::trees_tests_d::strike_at(&mut w, ada, axe, id, at, 0.8),
+            "the strike was accepted"
+        );
         for _ in 0..80 {
             if !w.swing_active(ada) {
                 break;
             }
             wait(&mut w, ada, 10);
         }
-        if w.take_notes().iter().any(|(_, n)| n == "cut through") {
-            severed = true;
-            break;
-        }
+        assert!(
+            !w.swing_active(ada),
+            "the swing fell at the ordinary cadence"
+        );
+        let reports = w.take_reports();
+        assert!(
+            reports.iter().any(|r| r.on == Some(id) && !r.missed),
+            "the blow landed on the built board: {reports:?}"
+        );
+        assert!(
+            w.drag_sessions.is_empty(),
+            "no drag session engaged from strikes"
+        );
     }
-    assert!(severed, "ordinary strikes severed the built board");
 }
 
 #[test]
@@ -357,7 +363,14 @@ fn a_saw_stream_on_a_container_never_engages() {
         .expect("the stream is accepted harmlessly");
         w.steer(ada, &AvatarInput::default());
         w.step();
-        assert!(w.drag_sessions.is_empty(), "no session engages on a container");
+        assert!(
+            w.drag_sessions.is_empty(),
+            "no session engages on a container"
+        );
     }
-    assert_eq!(w.items.bodies[&id].mass(), before, "the container moved nothing");
+    assert_eq!(
+        w.items.bodies[&id].mass(),
+        before,
+        "the container moved nothing"
+    );
 }

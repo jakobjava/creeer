@@ -5,7 +5,7 @@
 //! additionally needs a solid target and tick pacing.
 
 use creeer_math::glam::DVec3;
-use creeer_net::entity::EntityId;
+use creeer_net::entity::{EntityId, Kind};
 use creeer_net::message::Target;
 
 /// Whether to stream: the held head engages a drag (sim predicate,
@@ -13,6 +13,66 @@ use creeer_net::message::Target;
 /// Anything else keeps the ordinary strike path (never suppressed).
 pub(crate) fn should_stream_drag(head_engages: bool, on_solid: bool) -> bool {
     head_engages && on_solid
+}
+
+/// Whether the item in hand engages a drag stroke, from the facts
+/// the connection carries: the avatar's carried load's replicated
+/// engagement fact (absent look = not engaging).
+pub(crate) fn carried_head_engages(c: &creeer_server::Connection) -> bool {
+    let load = c
+        .welcome
+        .as_ref()
+        .and_then(|w| c.kinds.get(&w.avatar))
+        .and_then(|k| match k {
+            Kind::Character {
+                carries: Some(carried),
+                ..
+            } => Some(carried.load),
+            _ => None,
+        });
+    load.and_then(|id| c.items.get(&id))
+        .is_some_and(|l| l.drag_engages)
+}
+
+/// Whether this aim (on `body`) may stream: engaging head + solid.
+pub(crate) fn streamable(c: &creeer_server::Connection, body: Option<EntityId>) -> bool {
+    should_stream_drag(carried_head_engages(c), target_on_solid(c, body))
+}
+
+/// Whether `body` is a solid the server can work (built members and
+/// containers are not drag targets; ground is not either).
+pub(crate) fn target_on_solid(c: &creeer_server::Connection, body: Option<EntityId>) -> bool {
+    body.and_then(|b| c.kinds.get(&b))
+        .is_some_and(|k| matches!(k, Kind::Solid(_)))
+}
+
+/// What a held Use does this frame (item 3 wiring, pinned in tests):
+/// stream only when engaging and pacer-due; ordinary strikes are
+/// suppressed only on engaging targets (Stream and Hold alike).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HeldUse {
+    Stream,
+    Strike,
+    Hold,
+}
+
+pub(crate) fn held_use_action(
+    head_engages: bool,
+    on_solid: bool,
+    paced_due: bool,
+    swing_ready: bool,
+) -> HeldUse {
+    if should_stream_drag(head_engages, on_solid) {
+        if paced_due {
+            HeldUse::Stream
+        } else {
+            HeldUse::Hold
+        }
+    } else if swing_ready {
+        HeldUse::Strike
+    } else {
+        HeldUse::Hold
+    }
 }
 
 /// Tick pacing: at most one aim per server tick, and only when the
@@ -86,9 +146,9 @@ mod tests {
 #[cfg(test)]
 mod wiring_tests {
     use super::{DragPacer, HeldUse, carried_head_engages, held_use_action, target_on_solid};
+    use creeer_math::glam::DVec3;
     use creeer_net::entity::{Carried, EntityId, Kind, Look};
     use creeer_net::message::Target;
-    use creeer_math::glam::DVec3;
 
     fn target(body: Option<EntityId>) -> Target {
         Target {
@@ -127,10 +187,14 @@ mod wiring_tests {
 
     #[test]
     fn wiring_reads_the_replicated_facts() {
-        let mut view =
-            crate::planet_view::PlanetView::singleplayer(true).expect("a game");
+        let mut view = crate::planet_view::PlanetView::singleplayer(true).expect("a game");
         let c = &mut view.session.connection;
-        let avatar = c.welcome.as_ref().expect("welcomed").avatar;
+        let avatar = EntityId(42);
+        c.welcome = Some(creeer_server::client::Welcome {
+            client: 1,
+            avatar,
+            planet: "home".into(),
+        });
         let load = EntityId(900);
         let look = |drag_engages: bool| creeer_net::message::ItemLook {
             word: "tool".into(),
@@ -140,18 +204,16 @@ mod wiring_tests {
             swing: None,
             drag_engages,
         };
-        let character = |carries: Option<Carried>| {
-            Kind::Character {
-                player: "ada".into(),
-                look: Look {
-                    colour: 0,
-                    skin: 0,
-                    hair: 0,
-                    outfit: Vec::new(),
-                },
-                fallen: false,
-                carries,
-            }
+        let character = |carries: Option<Carried>| Kind::Character {
+            player: "ada".into(),
+            look: Look {
+                colour: 0,
+                skin: 0,
+                hair: 0,
+                outfit: Vec::new(),
+            },
+            fallen: false,
+            carries,
         };
         c.kinds.insert(avatar, character(None));
         assert!(!carried_head_engages(c), "empty hands engage nothing");
@@ -170,7 +232,10 @@ mod wiring_tests {
         assert!(carried_head_engages(c), "saw look: engaging");
         // Solid gate: only Kind::Solid targets stream.
         let solid_body = EntityId(901);
-        assert!(!target_on_solid(c, Some(solid_body)), "unknown kind: not solid");
+        assert!(
+            !target_on_solid(c, Some(solid_body)),
+            "unknown kind: not solid"
+        );
         c.kinds.insert(
             solid_body,
             Kind::Solid(creeer_net::entity::SolidEntity {

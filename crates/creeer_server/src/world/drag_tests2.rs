@@ -129,7 +129,10 @@ fn a_slow_knife_drag_plans_a_scratch_the_clip_culls() {
         0.0001,
         creeer_sim::carry::STRENGTH,
     );
-    assert!(planned_energy > 0.0, "the slow tick plans positive work: {planned_energy} J");
+    assert!(
+        planned_energy > 0.0,
+        "the slow tick plans positive work: {planned_energy} J"
+    );
     assert!(
         depth < 1e-6,
         "the planned scratch is culled below cell resolution: depth {depth} m (no groove faked)"
