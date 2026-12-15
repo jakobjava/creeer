@@ -9,7 +9,9 @@ mod save;
 mod tests;
 pub mod tools;
 use creeer_building::draft::{Folio, Sheet, SheetPlane};
-use creeer_building::radial_pattern::RadialPattern;
+use creeer_building::radial_pattern::{PartKind, RadialPattern};
+use creeer_math::glam::DVec3;
+use creeer_net::message::PatternPrint;
 use creeer_ui::egui;
 use std::path::Path;
 use tools::{DraftTool, PRESETS, SnapSettings};
@@ -66,6 +68,9 @@ pub struct DraftPad {
     /// Set by clicking "Stake on Site" or "Clear Stake" inside the pad.
     pub request_stake: bool,
     pub request_clear_stake: bool,
+    /// Set by the Carve strip's Print link: the pattern to print as a
+    /// paper sheet in the world (research §4 step 5).
+    pub request_print: Option<RadialPattern>,
 }
 impl Default for DraftPad {
     fn default() -> Self {
@@ -94,6 +99,7 @@ impl Default for DraftPad {
             starter_pattern: RadialPattern::gear_guide(12),
             request_stake: false,
             request_clear_stake: false,
+            request_print: None,
         };
         pad.refresh_saved();
         pad
@@ -150,6 +156,26 @@ impl DraftPad {
     /// pen is never silently dead — REVIEW.md round 1 item 1).
     pub(super) fn effective_pattern(&self) -> &RadialPattern {
         self.pattern().unwrap_or(&self.starter_pattern)
+    }
+    /// Takes a queued print (the Carve strip's Print link) as the wire
+    /// fields for the server to make the sheet at `at` (m, world).
+    pub fn print_request(&mut self, at: DVec3) -> Option<PatternPrint> {
+        let p = self.request_print.take()?;
+        let kind = match p.kind {
+            PartKind::Gear => 0,
+            PartKind::Cam => 1,
+            PartKind::Wheel => 2,
+        };
+        Some(PatternPrint {
+            name: p.name,
+            kind,
+            symmetry: p.symmetry,
+            pitch_radius: p.pitch_radius,
+            bore_radius: p.bore_radius,
+            thickness: p.thickness,
+            points: p.sector_points,
+            at,
+        })
     }
     /// Mutable access to the active sheet's pattern. Precondition: the
     /// sheet has an outline (see [`Self::ensure_pattern_for_edit`]).
