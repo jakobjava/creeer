@@ -69,6 +69,18 @@ pub(crate) fn draw(
     }
     crate::inventory_ui::window(ctx, planet, camera, &game.bindings);
     planet.draft.pad.window(ctx);
+    // A pattern the pad's Print link queued prints at the crosshair (the
+    // stake reach, 14 m) — and only there: no aim point, no command.
+    if planet.draft.pad.request_print.is_some() {
+        let at = planet
+            .session
+            .connection
+            .aim(camera.position, camera.forward(), 14.0)
+            .map(|h| h.point);
+        if let Some(print) = planet.draft.pad.print_at(at) {
+            planet.send(creeer_net::message::Command::PrintPattern(print));
+        }
+    }
     if let Some(choice) = planet.mech.wheel.draw(ctx) {
         apply_wheel(choice, planet, screen);
     }

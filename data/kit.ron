@@ -89,4 +89,11 @@
     (name: "holdfast shank", material: "steel_hardened", form: Rod(radius: 0.0095, length: 0.15)),
     (name: "holdfast jaw", material: "steel_hardened", form: Rod(radius: 0.0095, length: 0.03)),
     (name: "holdfast tip", material: "steel_hardened", form: Rod(radius: 0.008, length: 0.08)),
+    // The printed sheet's matter (fix round 1 item 6): the catalogue entry
+    // whose material and density the server reads to make a draft pattern
+    // a paper sheet — the matter comes from this data row and the paper
+    // material row, never a name picked in code. The form is the creative
+    // spawn size (a 12-tooth sheet); a printed sheet's own size is its
+    // pattern's (paper_sheet geometry).
+    (name: "printed sheet", material: "paper", form: Block(size: (0.36, 0.36, 0.001))),
 ]

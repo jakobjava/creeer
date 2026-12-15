@@ -10,7 +10,7 @@ use super::calibration::*;
 use super::patch::*;
 use crate::items::ContactProfile;
 use crate::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
-use creeer_materials::MatterLaw;
+use creeer_materials::{HotWork, MatterLaw};
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
@@ -26,6 +26,7 @@ use creeer_math::glam::DVec3;
 pub(super) fn plan(
     solid: &SolidBody,
     law: &MatterLaw,
+    hot: Option<&HotWork>,
     hit: SolidHit,
     c: &super::Contact,
 ) -> Result<SolidCut, &'static str> {
@@ -76,10 +77,60 @@ pub(super) fn plan(
         });
     }
 
-    // 2. Grainless brittle solid (rock/stone): requires a hard striker
+    // 2. Hot metal (S7, round-1 B2): a blunt blow above the flow-stress
+    // knee dents plastically — dispatched on the caller's resolved hot
+    // data + blunt profile + `is_hot` alone, BEFORE the grain block, so
+    // no grain/hardness proxy gates it (a grained hot solid dents too).
+    // Keyed only on the surface temperature against the hot-flow curve,
+    // never on what the solid is called. The dent is the existing
+    // plane-slab removal, sized wide and shallow from the hammer face:
+    // patch half-side from the tip radius, depth from the transferred
+    // work over the flow stress in the plastic zone (zone depth ~ patch
+    // half-side, mean strain depth/zone), so removed volume =
+    // BLOW_TRANSFER·E/σ_flow. Compaction is applied by the caller
+    // (`super::hot::compact`) from the volume this removes. Hardness is
+    // judged against the resistance met: hot indentation hardness is
+    // ~3x flow stress (Tabor 1951), so the chip ratio reads on 3 sigma.
+    if let Some(hot) = hot
+        && let ContactProfile::Blunt { tip_radius } = c.profile
+        && hot.is_hot(solid.heat.surface_k)
+    {
+        let sigma = hot.flow_at(solid.heat.surface_k).max(1.0);
+        if c.hardness_pa < CHIP_HARDNESS_RATIO * 3.0 * sigma {
+            return Err("too soft to dent this metal");
+        }
+        let normal_cos = (-into.dot(hit.normal)).clamp(0.0, 1.0);
+        let e_useful = c.energy_j * normal_cos * normal_cos;
+        let ext0 = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
+        let edge_span0 = ext0.x * edge.x.abs() + ext0.y * edge.y.abs() + ext0.z * edge.z.abs();
+        let span = (0.45 * tip_radius)
+            .min(edge_span0.max(0.0) * 0.5)
+            .min(ext0.max_element() * 0.3)
+            .max(1e-4);
+        let span_into = ext0.x * into.x.abs() + ext0.y * into.y.abs() + ext0.z * into.z.abs();
+        let area = 4.0 * span * span;
+        let mut depth = BLOW_TRANSFER * e_useful / (4.0 * sigma * span * span).max(1e-9);
+        depth = depth.clamp(0.0, span_into.max(0.0));
+        let vol0 = solid.volume();
+        if area * depth > vol0 / 3.0 && area > 0.0 {
+            depth = vol0 / 3.0 / area;
+        }
+        let p = hit.point + into * (depth * 0.4);
+        return Ok(SolidCut::Plane {
+            point: p,
+            normal: into,
+            kerf: depth,
+            extent: Some(chip_extent(p, edge, into, span)),
+            // A forged dent face, not a flaked scar.
+            surface: FaceSurface::Natural,
+        });
+    }
+
+    // 3. Grainless brittle solid (rock/stone): requires a hard striker
     // (the one hardness gate, in the sizing only: `CHIP_HARDNESS_RATIO`
-    // against the workpiece law's hardness — stone/antler/metal
-    // hammerstones chip chert; soft wooden sticks cannot).
+    // against the workpiece law's hardness — hammerstones chip chert;
+    // soft wooden sticks cannot). Below the knee (or with no hot data)
+    // behaviour here is bit-identical to before S7.
     if solid.grain.is_none() {
         if c.hardness_pa < CHIP_HARDNESS_RATIO * law.hardness {
             return Err("too soft to chip this stone");
@@ -114,7 +165,7 @@ pub(super) fn plan(
         });
     }
 
-    // 3. Toothed sawblade on wood: clean planar kerf cut!
+    // 4. Toothed sawblade on wood: clean planar kerf cut!
     if let ContactProfile::Toothed { kerf, length, .. } = c.profile {
         // Saw plane contains `into` and `edge`; its normal is `across_edge`.
         let normal = across_edge;
@@ -141,7 +192,7 @@ pub(super) fn plan(
         });
     }
 
-    // 4. Tangential work on bark lifts it (spud push, drawknife pull,
+    // 5. Tangential work on bark lifts it (spud push, drawknife pull,
     // grazing edge): the grazing seam `|aim · normal| < 0.42` with a real
     // travel direction, for a wedge edge and a blunt face alike — what
     // travels along the surface pays the cambium shear, whatever profile
@@ -189,7 +240,7 @@ pub(super) fn plan(
         });
     }
 
-    // 5. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.
+    // 6. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.
     let ContactProfile::Wedge(wedge) = c.profile else {
         return Err("it only bruised the bark: nothing sharp");
     };

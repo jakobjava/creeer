@@ -1,6 +1,6 @@
 //! The one strike handler (GS-5, ADR-0071 D2): resolve the struck solid,
 //! lay a marker if the head is a marker (plain solids), size the contact
-//! through the one `apply_contact`, lay what came off, charge wear,
+//! through the one `apply_contact_hot`, lay what came off, charge wear,
 //! commit, then the registry's post-commit hook -- a built member
 //! re-slices its FEA sections (`after_part_cut`); a plain/compound solid
 //! commits through `commit_solid` (the compound remap hook lands with
@@ -8,7 +8,7 @@
 
 use super::resolve::{Resolved, Struck};
 use super::*;
-use creeer_sim::solid::work::apply_contact;
+use creeer_sim::solid::work::apply_contact_hot;
 use creeer_sim::solid::{FaceSurface, SolidCut};
 
 /// Where a resolved strike commits (GS-6's compound hook joins the
@@ -63,13 +63,14 @@ impl ServerWorld {
             && let Struck::Solid {
                 piece_id,
                 solid,
+                frame,
                 hit,
                 ..
             } = &struck
         {
-            let (piece_id, solid, hit) = (*piece_id, solid.clone(), *hit);
+            let (piece_id, solid, hit, pose) = (*piece_id, solid.clone(), *hit, frame.pose());
             return self
-                .lay_mark_contact(by, piece_id, solid, hit, style)
+                .mark_contact(by, piece_id, (solid, hit, style), pose, way)
                 .map(|_| ZERO_DONE);
         }
         let (mut solid, frame, hit, aim_local, vel, spin, commit) = match struck {
@@ -149,7 +150,19 @@ impl ServerWorld {
         };
         let contact =
             self.locked_contact_solid(locked, energy, impulse, &solid, aim_local, edge_local);
-        let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
+        let hot = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.hot_for_solid(&solid));
+        // Leaving matter books at PRE-blow density/composition (S7 B1:
+        // hot compaction raises both; post-blow values would create mass).
+        let (density_before, composition_before, alloy_before) = (
+            solid.density,
+            self.composition_of(&solid),
+            solid.alloy.clone(),
+        );
+        let outcome = match apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &contact) {
             Ok(o) => o,
             Err(why) => {
                 if let Some(by) = by {
@@ -161,13 +174,16 @@ impl ServerWorld {
         if !outcome.changed {
             return Some(ZERO_DONE);
         }
-        // Archard wear on the working head (sized in `apply_contact`).
+        // Archard wear on the working head (sized in `apply_contact_hot`).
         if let Some(entity) = locked.entity {
             self.wear_head(entity, outcome.wear_m3);
         }
-        let removed_mass = outcome.removed_m3 * solid.density;
+        let removed_mass = outcome.removed_m3 * density_before;
         let hit_world = frame.world_point(hit.point);
-        let chip_note = self.lay_removed_matter(
+        if !outcome.shed.is_empty() {
+            self.lay_shed_droplets(&outcome.shed, hit_world, solid.heat.surface_k);
+        }
+        let mut chip_note = self.lay_removed_matter(
             lay,
             &solid,
             &outcome.cut,
@@ -180,11 +196,17 @@ impl ServerWorld {
             &law,
             vel,
             spin,
+            density_before,
+            &composition_before,
+            &alloy_before,
         );
-        // A chip split off after the cut: told as the whole shape (one cut
-        // message follows one revision). A compound piece's commit
-        // re-tells its whole kind instead.
-        let told = outcome.chips.is_empty().then_some(outcome.cut.clone());
+        if !outcome.shed.is_empty() && chip_note.is_none() {
+            chip_note = Some("slag squeezes out".into());
+        }
+        // A chip split off after the cut, or a hot compaction beyond it:
+        // told as the whole shape (one cut message follows one revision).
+        // A compound piece's commit re-tells its whole kind instead.
+        let told = (outcome.chips.is_empty() && !outcome.reshaped).then_some(outcome.cut.clone());
         let pieces = match commit {
             Commit::Solid(piece_id) => self.commit_solid(piece_id, solid, told),
             Commit::Built {

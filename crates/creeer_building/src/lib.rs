@@ -20,6 +20,7 @@ mod faces_tests;
 pub mod fasteners;
 pub mod hammering;
 pub mod law;
+pub mod paper_sheet;
 pub mod radial_pattern;
 #[cfg(test)]
 mod self_contact_tests;

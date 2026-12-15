@@ -16,7 +16,10 @@ use creeer_data::Data;
 use creeer_data::merge::Step;
 #[path = "alloy_def.rs"]
 mod def;
+#[path = "hot.rs"]
+pub mod hot;
 use def::{AlloyDef, curve_of};
+pub use hot::{HotEntry, HotWork};
 
 /// One alloy family's property curves against composition and cooling.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +116,7 @@ pub struct AlloyTable {
     families: Vec<AlloyFamily>,
     porosity: PorosityCurves,
     niyama_critical: Option<Curve>,
+    hot: Vec<HotEntry>,
 }
 
 /// The shipped alloy curves, compiled in for tests and tools (the
@@ -176,12 +180,26 @@ impl AlloyTable {
                     .map_err(|e| format!("{origin}: {e}"))?,
             );
         }
+        if let Some(entries) = def.hot_flow {
+            for entry in entries {
+                let built = entry.build().map_err(|e| format!("{origin}: {e}"))?;
+                match self.hot.iter_mut().find(|h| h.id == built.id) {
+                    Some(slot) => *slot = built,
+                    None => self.hot.push(built),
+                }
+            }
+        }
         Ok(())
     }
 
     /// The porosity curves (identity where no pack states any).
     fn porosity_curves(&self) -> &PorosityCurves {
         &self.porosity
+    }
+
+    /// The hot-flow entry of a material or family id, if packs state one.
+    pub fn hot_entry(&self, id: &str) -> Option<&HotEntry> {
+        self.hot.iter().find(|h| h.id == id)
     }
 
     /// The family a composition belongs to and its solute percent, where
