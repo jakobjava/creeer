@@ -44,6 +44,10 @@ mod fuel_tests2;
 mod fuel_tests3;
 pub mod hearth;
 #[cfg(test)]
+mod hearth_strata_tests;
+#[cfg(test)]
+mod hearth_strata_tests2;
+#[cfg(test)]
 mod hearth_tests;
 #[cfg(test)]
 mod hearth_tests2;
