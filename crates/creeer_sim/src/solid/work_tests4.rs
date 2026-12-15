@@ -10,6 +10,7 @@ use creeer_materials::MatterLaw;
 use super::*;
 use crate::items::Edge;
 use crate::solid::{FaceSurface, PlaneExtent, SolidBase, SolidHit, StemRing};
+use creeer_math::det;
 use creeer_math::glam::DVec3;
 
 use crate::items::kit::Densities;
@@ -155,7 +156,7 @@ fn gs4_log() -> SolidBody {
 
 fn gs4_blow(log: &SolidBody, hit: SolidHit, wood: &str, edge_from_grain_deg: f64) -> WorkOutcome {
     let th = edge_from_grain_deg.to_radians();
-    let edge = DVec3::new(0.0, th.sin(), th.cos());
+    let edge = DVec3::new(0.0, det::sin(th), det::cos(th));
     apply_contact(
         &mut log.clone(),
         &wood_law(wood),

@@ -10,6 +10,7 @@ use crate::solid::{
 };
 use creeer_data::Data;
 use creeer_materials::MatterLaw;
+use creeer_math::det;
 use creeer_math::glam::DVec3;
 use creeer_terrain::geology::rocks::RockTable;
 use std::path::{Path, PathBuf};
@@ -196,7 +197,7 @@ fn invented_wood_cleaves_by_its_own_energies() {
         .raycast(DVec3::new(0.5, 0.0, 0.0), DVec3::NEG_X, 2.0)
         .expect("side hit");
     let th = 30.0_f64.to_radians();
-    let edge = DVec3::new(0.0, th.sin(), th.cos());
+    let edge = DVec3::new(0.0, det::sin(th), det::cos(th));
     let blow = |law: &MatterLaw| {
         contact_cut(
             &log,
