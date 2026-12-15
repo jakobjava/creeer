@@ -1428,10 +1428,13 @@ the T1 long-burn test re-measure unchanged after B1/R8.
     pockets squeeze out, capped by the slag present), books as
     `WorkOutcome.shed` [(name, kg)]; cells shrink to the closed
     volume about their centroid (O(cells) per blow), density and
-    alloy shares re-derive from the remaining masses. Mass closes
-    by construction: before = dent chips (existing laying) + shed
-    droplets + after, per blow and cumulative (ledger <= 1e-9 kg
-    in the test).
+    alloy shares re-derive from the remaining masses. The sim-side
+    mass book closes by construction (before = dent + shed + after,
+    <= 1e-9 kg in the sim test); server-side it closes only because
+    both laying paths capture density + composition BEFORE the blow
+    and lay the dent chips from those captured values (round-1
+    blocker 1: post-blow values created +0.000391 kg per blow,
+    measured server-side; pre-blow capture closes to +0.000000 kg).
   - **Strength follows consolidation:** the weighted-constituent
     law fallback now applies the same pack porosity knockdowns as
     the family path (porosity from measured density against the

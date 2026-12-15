@@ -159,6 +159,9 @@ impl ServerWorld {
             .densities
             .as_ref()
             .and_then(|d| d.hot_for_solid(&solid));
+        // Removed matter books at the PRE-blow density/composition (S7
+        // compaction raises both; post-blow values would create mass).
+        let (density_before, composition_before) = (solid.density, self.composition_of(&solid));
         let outcome = match apply_contact_hot(&mut solid, &work_law, hot.as_ref(), hit, &contact) {
             Ok(o) => o,
             Err(_) => {
@@ -170,7 +173,7 @@ impl ServerWorld {
             restore(self, solid);
             return None;
         }
-        let (mat, density) = (solid.material.clone(), solid.density);
+        let (mat, density) = (solid.material.clone(), density_before);
         let removed_mass = outcome.removed_m3 * density;
         if !outcome.shed.is_empty() {
             let hit_w = pos + turn * hit.point;
@@ -184,12 +187,12 @@ impl ServerWorld {
         } else if removed_mass > 1e-4 {
             match dust {
                 Dust::HeapAt(at) => {
-                    self.lay_sawdust(&self.composition_of(&solid), density, removed_mass, at)
+                    self.lay_sawdust(&composition_before, density, removed_mass, at)
                 }
                 Dust::Scatter => {
                     let hit_world = pos + turn * hit.point;
                     self.lay_bulk_composition(
-                        &self.composition_of(&solid),
+                        &composition_before,
                         density,
                         removed_mass,
                         hit_world,

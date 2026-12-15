@@ -44,19 +44,17 @@ fn place_bloom(w: &mut ServerWorld) -> (EntityId, DVec3, DVec3) {
     let solid = hot_bloom(w, at);
     // Top face (+Z local) square to the strike ray, as a smith lays it.
     let turn = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, up);
-    let body = super::solids::body_for_solid(
-        &solid,
-        at,
-        turn,
-        w.items.densities.as_ref(),
-    )
-    .expect("bloom body");
+    let body = super::solids::body_for_solid(&solid, at, turn, w.items.densities.as_ref())
+        .expect("bloom body");
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid);
     (id, at, up)
 }
 
-fn laid_since(w: &ServerWorld, before: &std::collections::BTreeSet<u64>) -> (f64, f64, Vec<Vec<(String, f64)>>) {
+fn laid_since(
+    w: &ServerWorld,
+    before: &std::collections::BTreeSet<u64>,
+) -> (f64, f64, Vec<Vec<(String, f64)>>) {
     let (mut shed, mut chips, mut comps) = (0.0, 0.0, Vec::new());
     for (id, (item, _, _)) in &w.items.laid {
         if before.contains(id) {
@@ -74,12 +72,28 @@ fn laid_since(w: &ServerWorld, before: &std::collections::BTreeSet<u64>) -> (f64
     (shed, chips, comps)
 }
 
-fn ledger(w: &ServerWorld, id: EntityId, before_ids: &std::collections::BTreeSet<u64>, mass_before: f64, alloy_before: &[(String, f64)], label: &str) {
+fn ledger(
+    w: &ServerWorld,
+    id: EntityId,
+    before_ids: &std::collections::BTreeSet<u64>,
+    mass_before: f64,
+    alloy_before: &[(String, f64)],
+    label: &str,
+) {
     let parent = w
         .solids
         .bodies
         .get(&id)
-        .unwrap_or_else(|| panic!("bloom {id:?} remains (bodies: {:?})", w.solids.bodies.iter().map(|(k, s)| (*k, s.mass(), s.cells().len())).collect::<Vec<_>>()))
+        .unwrap_or_else(|| {
+            panic!(
+                "bloom {id:?} remains (bodies: {:?})",
+                w.solids
+                    .bodies
+                    .iter()
+                    .map(|(k, s)| (*k, s.mass(), s.cells().len()))
+                    .collect::<Vec<_>>()
+            )
+        })
         .mass();
     let (shed, chips, comps) = laid_since(w, before_ids);
     let created = parent + shed + chips - mass_before;
@@ -93,7 +107,11 @@ fn ledger(w: &ServerWorld, id: EntityId, before_ids: &std::collections::BTreeSet
         "{label}: mass created {created:+.6} kg (parent {parent}, shed {shed}, chips {chips}, before {mass_before})"
     );
     for comp in &comps {
-        assert_eq!(comp.as_slice(), alloy_before, "{label}: chips carry pre-blow composition");
+        assert_eq!(
+            comp.as_slice(),
+            alloy_before,
+            "{label}: chips carry pre-blow composition"
+        );
     }
 }
 

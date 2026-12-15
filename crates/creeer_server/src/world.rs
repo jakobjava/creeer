@@ -244,8 +244,6 @@ mod contact_work;
 #[cfg(test)]
 mod contact_work_flake_tests;
 #[cfg(test)]
-mod hot_work_tests;
-#[cfg(test)]
 mod contact_work_peel_tests;
 #[cfg(test)]
 mod contact_work_tests;
@@ -274,6 +272,8 @@ mod hot_site_shaft_discover;
 mod hot_site_shaft_form;
 mod hot_site_shaft_reduce;
 mod hot_site_shaft_step;
+#[cfg(test)]
+mod hot_work_tests;
 pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]

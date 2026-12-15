@@ -1,12 +1,8 @@
 //! Unified physical tool-on-matter contact work (`docs/adr/0046-unified-solid-interactions.md`).
 //!
-//! One authoritative pipeline handles standing trees, felled logs, loose wood, carved solids,
-//! brittle rocks, and powered circular saws via `apply_contact_hot`: zero mode menus; what
-//! the contact does emerges from tool profile, alignment, surface and grain, and the applied
-//! cut's geometry decides what removed matter is laid (bark, flake/grit, bulk chips, shed
-//! slag — GS-2: no outcome label is ever read). Standing trees promote their lower trunk
-//! (`mesh_turn`, zero pop) and fall when the plastic stress block is spent (ADR-0047);
-//! Archard wear and binding attenuation are consistent across every strike.
+//! One pipeline for trees, logs, solids, rocks and powered saws via `apply_contact_hot`:
+//! zero mode menus; the applied cut's geometry decides what is laid (bark, flake/grit,
+//! chips, shed slag — GS-2: no outcome label). Standing trees promote their trunk (`mesh_turn`).
 
 use super::locked_head::LockedHead;
 use super::*;
@@ -113,10 +109,9 @@ impl ServerWorld {
             .and_then(|d| d.law_for_solid(solid))
     }
 
-    /// The one strike handler on any dynamic body: the struck law (and
-    /// hot data, S7) decides through the one sizing, and what comes off
-    /// is laid by the applied cut below. `by` is the striker told of the
-    /// outcome (none for a machine blow). Returns the volume removed.
+    /// The one strike handler on any dynamic body: law + hot data decide
+    /// through the one sizing. `by` is told of the outcome (none for a
+    /// machine blow). Returns the volume removed.
     pub(super) fn work_body(
         &mut self,
         by: Option<EntityId>,
@@ -231,6 +226,12 @@ impl ServerWorld {
             .densities
             .as_ref()
             .and_then(|d| d.hot_for_solid(&solid));
+        // Leaving matter books at PRE-blow density/composition (S7 B1).
+        let (density_before, composition_before, alloy_before) = (
+            solid.density,
+            self.composition_of(&solid),
+            solid.alloy.clone(),
+        );
         let outcome = match apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &contact) {
             Ok(o) => o,
             Err(why) => {
@@ -245,7 +246,7 @@ impl ServerWorld {
         }
         let cut_msg = outcome.cut.clone();
         let material_name = solid.material.clone();
-        let density = solid.density;
+        let density = density_before;
         let removed_mass = outcome.removed_m3 * density;
 
         // Archard wear on the working head (sized in `apply_contact`).
@@ -311,7 +312,7 @@ impl ServerWorld {
                 // as `heat_state::enthalpy_joules` books severed matter
                 // (G3.2 step 2; a cold-born flake invented the removal).
                 flake.heat = solid.heat;
-                flake.alloy = solid.alloy.clone();
+                flake.alloy = alloy_before.clone();
                 flake.cooling_rate_k_s = solid.cooling_rate_k_s;
                 let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
                 let fturn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(e_w, a_w, n_w))
@@ -336,7 +337,7 @@ impl ServerWorld {
             }
             chip_note = Some(note.unwrap_or_else(|| {
                 self.lay_bulk_composition(
-                    &self.composition_of(&solid),
+                    &composition_before,
                     density,
                     removed_mass,
                     hit_world,
@@ -351,7 +352,7 @@ impl ServerWorld {
             // Any removal lays its matter whole, however small: the solid
             // has lost the volume either way (LAWS 3).
             self.lay_bulk_composition(
-                &self.composition_of(&solid),
+                &composition_before,
                 density,
                 removed_mass,
                 hit_world,
