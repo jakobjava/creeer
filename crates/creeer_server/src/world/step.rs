@@ -39,6 +39,7 @@ impl ServerWorld {
         if self.tick.is_multiple_of(6) {
             let scope = profile::scope("hot sites");
             self.hot_sites_step(hot_site::HOT_DT_S);
+            self.enclosure_live_step(hot_site::HOT_DT_S);
             self.hot_casts_step(hot_site::HOT_DT_S);
             drop(scope);
         }

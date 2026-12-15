@@ -15,10 +15,9 @@
 //! Assemblies are registered with their measured geometry (board outline
 //! stations from the actual board solids, seam conductance from the bag
 //! skin's material row, bore port) — the same stated-inputs pattern as
-//! step 3's `Hearth::new`. Automatic formation from matter adjacency
-//! (hinge + membrane body + bore body) belongs to step 4's registry;
-//! see `docs/future-improvements.md`.
-
+//! step 3's `Hearth::new`. Live formation from matter (hinge + boards +
+//! membrane bag + hollow nozzle piece) is `heat_live_form.rs`, which
+//! registers through this same path and marks the assembly formed.
 use super::*;
 use creeer_math::glam::DQuat;
 use creeer_physics::world::joint::Drive;
@@ -26,7 +25,6 @@ use creeer_sim::chamber::{Chamber, ChamberGeom, MeasuredDrive};
 
 #[path = "chamber/drive.rs"]
 mod drive;
-
 /// One chamber assembly: a free (gripped) board and the board it hinges
 /// against, in the boards' shared local frame convention (length along
 /// `along`, opening normal `normal`, width `hinge_axis`).
@@ -35,22 +33,31 @@ pub(super) struct Assembly {
     pub(super) free_board: EntityId,
     pub(super) fixed_board: EntityId,
     /// The hinge point in the fixed board's node-0 frame (m).
-    hinge_in_fixed: DVec3,
-    along: DVec3,
-    normal: DVec3,
-    hinge_axis: DVec3,
+    pub(super) hinge_in_fixed: DVec3,
+    pub(super) along: DVec3,
+    pub(super) normal: DVec3,
+    pub(super) hinge_axis: DVec3,
     /// Free board's node centre last tick (world): grip-point travel
     /// for the hand-work book is measured against it.
-    prev_centre: DVec3,
+    pub(super) prev_centre: DVec3,
     /// Centreline gap minus this is the bag's inner gap (m): the boards'
     /// half-thicknesses summed, from the built solids.
-    face_offset_m: f64,
+    pub(super) face_offset_m: f64,
     /// Ambient pressure the chamber books against (Pa).
-    ambient_pressure_pa: f64,
+    pub(super) ambient_pressure_pa: f64,
     /// Hinge-joint side order sign: +1 when the fixed board is the
     /// joint's side A (the rig/registry convention), -1 reversed.
-    joint_flip: f64,
+    pub(super) joint_flip: f64,
     pub(super) chamber: Chamber,
+    /// Nozzle piece entity (live-hook formed assemblies; `None` on rig registrations).
+    pub(super) nozzle: Option<EntityId>,
+    /// Formed from matter by the live scan (vs rig-registered).
+    pub(super) formed: bool,
+    /// Routing ledgers (live hook): moles routed into a joined site / vented unjoined.
+    pub(super) routed_mol: f64,
+    pub(super) vented_mol: f64,
+    /// Nozzle book at the last routing consumption (mol).
+    pub(super) last_routed_out_mol: f64,
 }
 
 /// A board pose read for gap measurement: node-0 position and turn.
@@ -59,7 +66,6 @@ struct Frame {
     at: DVec3,
     turn: DQuat,
 }
-
 impl ServerWorld {
     /// Registers a chamber assembly from measured parts: the hinge point
     /// in the world now, the boards' frame convention, and the geometry
@@ -93,6 +99,11 @@ impl ServerWorld {
             ambient_pressure_pa,
             joint_flip: 1.0,
             chamber: Chamber::new(geom, 0.0, ambient_pressure_pa),
+            nozzle: None,
+            formed: false,
+            routed_mol: 0.0,
+            vented_mol: 0.0,
+            last_routed_out_mol: 0.0,
         };
         let u = self
             .assembly_volume(&assembly)
@@ -125,6 +136,7 @@ impl ServerWorld {
     /// ungripped chamber's drive sits at its equilibrium with the
     /// board asleep in its group.
     pub(super) fn chambers_before(&mut self) {
+        self.refresh_formations();
         let mut drives: Vec<(usize, Drive, f64)> = Vec::new();
         let mut clears: Vec<usize> = Vec::new();
         for assembly in &self.chambers {
@@ -230,7 +242,7 @@ impl ServerWorld {
 
     /// The hinge joint joining the two boards (either side order), if
     /// the registry/rig built one.
-    fn hinge_joint(&self, assembly: &Assembly) -> Option<usize> {
+    pub(super) fn hinge_joint(&self, assembly: &Assembly) -> Option<usize> {
         let free = self.index(assembly.free_board)?;
         let fixed = self.index(assembly.fixed_board)?;
         self.world.joints().iter().position(|j| {

@@ -92,6 +92,8 @@ pub struct ServerWorld {
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
+    /// Live heat hooks: shaft routing pending/bindings + live enclosures (derived).
+    heat_live: heat_live::HeatLive,
 }
 impl ServerWorld {
     fn reindex(&mut self) {
@@ -108,19 +110,16 @@ impl ServerWorld {
         self.lift_clear(index);
         id
     }
-
     /// Adds `body` where it is (a load put in the hands passes the body holding it).
     fn add_unlifted(&mut self, body: Body) -> EntityId {
         self.add_unlifted_as(body, None)
     }
-
     /// Hands out the next id without adding a body (compound pieces still need ids).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         id
     }
-
     /// Adds `body` under pre-allocated `id` (a compound piece root keeps its solid id).
     pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
         let idx = self.ids.len();
@@ -130,7 +129,6 @@ impl ServerWorld {
         self.players.push(None);
         id
     }
-
     fn add_unlifted_as(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
@@ -145,7 +143,6 @@ impl ServerWorld {
         self.players.push(player);
         id
     }
-
     /// `player`'s avatar: the one they left, or a new one at the spawn point (its look chosen once, G1.3e).
     pub fn avatar_of(&mut self, player: &str) -> EntityId {
         self.look_of(player);
@@ -171,7 +168,6 @@ impl ServerWorld {
         self.equip(id);
         id
     }
-
     /// Steers avatar `id` by `input` for the next step.
     pub fn steer(&mut self, id: EntityId, input: &AvatarInput) {
         // Any movement key leaves the bench stance (then processed normally below).
@@ -204,7 +200,8 @@ impl ServerWorld {
         }
     }
 }
-
+#[cfg(test)]
+mod heat_live_experiment_tests;
 mod ageing;
 #[cfg(test)]
 mod ageing_tests;
@@ -252,6 +249,9 @@ mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;
 mod hands;
+mod heat_live;
+mod heat_live_enclosure;
+mod heat_live_form;
 pub mod heat_scene;
 mod holes;
 mod hot_site;
