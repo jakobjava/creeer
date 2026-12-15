@@ -55,6 +55,8 @@ pub mod hearth;
 #[cfg(test)]
 mod hearth_strata_tests;
 #[cfg(test)]
+mod state_codec_tests;
+#[cfg(test)]
 mod hearth_strata_tests2;
 #[cfg(test)]
 mod hearth_tests;

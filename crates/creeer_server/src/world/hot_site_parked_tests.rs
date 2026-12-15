@@ -126,6 +126,12 @@ fn a_saved_site_continues_bit_identically_after_load() {
         mid,
         "the loaded site resumes from the persisted hearth state"
     );
+    // Minor 6 (fix round 1): the charge bulk resumes exactly too.
+    assert_eq!(
+        loaded.hot.entries[0].site.charge_bulk(),
+        w.hot.entries[0].site.charge_bulk(),
+        "the loaded charge bulk matches bit for bit"
+    );
     for _ in 0..600 {
         w.hot_sites_step(0.1);
         loaded.hot_sites_step(0.1);
@@ -134,5 +140,136 @@ fn a_saved_site_continues_bit_identically_after_load() {
         snapshot_of(&loaded),
         snapshot_of(&w),
         "loaded and uninterrupted burns agree bit for bit"
+    );
+    assert_eq!(
+        loaded.hot.entries[0].site.charge_bulk(),
+        w.hot.entries[0].site.charge_bulk(),
+        "charge bulks agree bit for bit after continuation"
+    );
+}
+
+/// Aligns the parked credit to a completed step (credit wraps to
+/// zero only when the parked second steps).
+fn align_credit(w: &mut ServerWorld) {
+    for _ in 0..20 {
+        w.hot_sites_step(0.1);
+        if w.hot.entries[0].parked_credit_s == 0.0 {
+            return;
+        }
+    }
+    panic!("a parked step completes within twenty calls");
+}
+
+/// Minor 5 (fix round 1): crossing from parked to observed must not
+/// drop the accumulated partial second. Five parked calls bank
+/// 0.5 s; the approach call steps that credit plus its own 0.1 s —
+/// exactly the forked site stepped 0.5 s then 0.1 s by hand.
+#[test]
+fn parked_credit_is_stepped_not_dropped_on_approach() {
+    let (mut w, _, _) = lit_world();
+    align_credit(&mut w);
+    for _ in 0..20 {
+        w.hot_sites_step(0.1);
+    }
+    align_credit(&mut w);
+    for _ in 0..5 {
+        w.hot_sites_step(0.1);
+    }
+    #[allow(clippy::float_cmp)] // the credit is exactly five 0.1 calls summed
+    let credit = w.hot.entries[0].parked_credit_s;
+    assert!((credit - 0.5).abs() < 1e-9, "banked 0.5 s parked (got {credit})");
+    let before = snapshot_of(&w);
+    let fields = w.hot.entries[0].site.site_fields();
+    let _ada = w.avatar_of("ada");
+    w.hot_sites_step(0.1);
+    let after = snapshot_of(&w);
+    assert_eq!(
+        w.hot.entries[0].parked_credit_s, 0.0,
+        "the transition consumes the credit"
+    );
+    // Fork the site back to the pre-approach snapshot and step the
+    // same partition by hand: identical books, no lag, no double.
+    let densities = w.items.densities.as_ref().expect("densities");
+    let bed_row_name = w.hot.entries[0].bed_row.clone();
+    let row = densities.material(&bed_row_name).expect("bed row");
+    let table = densities.materials();
+    let (airflow, exchange, emissivity) = fields;
+    w.hot.entries[0].site.restore_hearth(
+        creeer_sim::hearth::Hearth::from_snapshot(before, row),
+        airflow,
+        exchange,
+        emissivity,
+    );
+    w.hot.entries[0].site.step(0.5, table);
+    w.hot.entries[0].site.step(0.1, table);
+    assert_eq!(
+        snapshot_of(&w),
+        after,
+        "approach stepping equals stepping the banked credit plus the call"
+    );
+}
+
+/// Minor 2 (fix round 1): a site dropped mid-game (its bed unseated,
+/// as when LOD parks the island) stashes its parcel; waking it
+/// (reseated, or after save/load while stashed) restores that
+/// parcel bit for bit instead of a fresh rebuild.
+#[test]
+fn a_dropped_site_resumes_its_stashed_parcel_on_wake() {
+    let (mut w, bed_id, _) = lit_world();
+    align_credit(&mut w);
+    for _ in 0..20 {
+        w.hot_sites_step(0.1);
+    }
+    align_credit(&mut w);
+    let before = snapshot_of(&w);
+    let (pos0, east) = {
+        let i = w.index(bed_id).expect("bed body");
+        let pos = w.world.bodies[i].structure.position[0];
+        let up = pos.normalize();
+        let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+        (pos, east)
+    };
+    let move_bed = |w: &mut ServerWorld, by: DVec3, to: DVec3| {
+        let i = w.index(bed_id).expect("bed body");
+        w.world.bodies[i].structure.position[0] = to + by;
+    };
+    // Unseat the bed: discovery drops the entry and stashes it.
+    move_bed(&mut w, east * 5.0, pos0);
+    w.hot_sites_step(0.1);
+    assert!(w.hot.entries.is_empty(), "the unseated site drops its entry");
+    assert!(
+        w.hot.pending.iter().any(|h| h.bed == bed_id.0),
+        "the dropped parcel is stashed pending"
+    );
+    // Wake in the same world: reseat, one call rebuilds + restores
+    // (credit 0.1, no step yet), so the parcel reads exactly.
+    move_bed(&mut w, DVec3::ZERO, pos0);
+    w.hot_sites_step(0.1);
+    assert_eq!(snapshot_of(&w), before, "wake resumes the stashed parcel");
+    // Drop again, save while stashed, load, wake: still exact.
+    align_credit(&mut w);
+    let before2 = snapshot_of(&w);
+    move_bed(&mut w, east * 5.0, pos0);
+    w.hot_sites_step(0.1);
+    assert!(w.hot.entries.is_empty());
+    let bytes = w.to_save().to_bytes();
+    let mut loaded = ServerWorld::from_save(
+        w.data.clone(),
+        creeer_sim::save::Save::from_bytes(&bytes).expect("reads"),
+        w.terrain.clone(),
+    );
+    assert!(
+        loaded.hot.pending.iter().any(|h| h.bed == bed_id.0),
+        "the stash survives the save"
+    );
+    {
+        let i = loaded.index(bed_id).expect("bed body after load");
+        loaded.world.bodies[i].structure.position[0] = pos0;
+    }
+    loaded.hot_sites_step(0.1);
+    assert_eq!(
+        snapshot_of(&loaded),
+        before2,
+        "load-while-parked resumes the stashed parcel on wake"
     );
 }

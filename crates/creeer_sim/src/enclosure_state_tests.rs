@@ -273,3 +273,75 @@ fn parked_step_costs_less_than_the_active_second() {
         "parked second ({parked_mean:.4} ms) must cost less than the active second ({active_second:.4} ms)"
     );
 }
+
+/// One clay wall solid (the step-7 rig's stated wall: 2 m2 face,
+/// 0.20 m thick), fresh damage stated by the caller.
+fn clay_wall(damage: f64) -> crate::enclosure::WallSolid {
+    use crate::solid::{FaceSurface, SolidBase, SolidBody};
+    let s = 2.0f64.sqrt() / 2.0;
+    let material = mat("clay_fired");
+    let solid = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(s, s, 0.10),
+            surface: FaceSurface::CutWood,
+        },
+        "clay_fired",
+        material.density,
+        None,
+    );
+    crate::enclosure::WallSolid {
+        solid,
+        material,
+        damage,
+    }
+}
+
+/// Walled continuation (fix round 1, minor 3): a clamp against a
+/// real clay wall, burned 600 s, snapshot mid-burn, restored, then
+/// 600 s more against the uninterrupted 1200 s run. The whole
+/// `EnclosureState` — hearth books, gas, ports, wall units with
+/// their retained solids — must match bit for bit (named fields:
+/// everything the snapshot carries; no tolerance).
+#[test]
+fn walled_clamp_continues_bit_identically_across_snapshot() {
+    let material = mat("spruce_c24");
+    let clay = mat("clay_fired");
+    let spec = || {
+        let mut s = pile_spec(0.10, LIT_K, false, 0.0, AIR_DRY);
+        s.walls = vec![clay_wall(0.0)];
+        s
+    };
+    let mut whole = EnclosureRegistry::default();
+    assert_eq!(whole.rebuild(spec()), 1);
+    for _ in 0..1200 {
+        whole.step(1.0);
+    }
+    let mut part = EnclosureRegistry::default();
+    assert_eq!(part.rebuild(spec()), 1);
+    for _ in 0..600 {
+        part.step(1.0);
+    }
+    let snap = part.enclosures()[0].snapshot();
+    assert!(snap.walls.is_some(), "the rig states a wall");
+    let mut resumed = EnclosureRegistry::restore(snap.clone(), &material, &[clay.clone()]);
+    assert_eq!(
+        resumed.enclosures()[0].snapshot(),
+        snap,
+        "restore reproduces the snapshot bit for bit, walls included"
+    );
+    for _ in 0..600 {
+        resumed.step(1.0);
+    }
+    assert_same(&whole, &resumed);
+    let (dw, dr) = (
+        whole.enclosures()[0].walls().expect("walls").damage(0),
+        resumed.enclosures()[0].walls().expect("walls").damage(0),
+    );
+    let (iw, ir) = (
+        whole.enclosures()[0].walls().expect("walls").inner_k(0),
+        resumed.enclosures()[0].walls().expect("walls").inner_k(0),
+    );
+    println!("walled continuation: wall damage {dw:.6} (both arms), inner {iw:.2} K (both arms)");
+    assert_eq!(dw, dr);
+    assert_eq!(iw, ir);
+}
