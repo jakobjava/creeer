@@ -1,4 +1,4 @@
-# ADR-00XX: Render audit minors m1–m9 — LOD cull bound, morph pattern, shadow frame/gate, tapered normals, heatmap scale, cap clamp, degenerate fallbacks, retained scratch
+# ADR-0086: Render audit minors m1–m9 — LOD cull bound, morph pattern, shadow frame/gate, tapered normals, heatmap scale, cap clamp, degenerate fallbacks, retained scratch
 
 - **Status:** Proposed (fix-audit-render-minors branch; renumber at merge). Closes the nine
   render-crate minors (§m1–m9) of `docs/audits/audit-render-audio-ui.md` at base `5713d4e1`
