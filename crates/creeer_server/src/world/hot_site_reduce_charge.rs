@@ -8,7 +8,7 @@ use super::hot_site_data::Row;
 use super::hot_site_reduce::part_kg;
 use creeer_materials::MaterialTable;
 use creeer_materials::elements::atomic_weight;
-use creeer_materials::species::Phase;
+use creeer_materials::species::{Phase, R};
 
 impl HotSite {
     /// Malachite-equivalent moles present (reactant left + solid
@@ -122,6 +122,45 @@ impl HotSite {
         bulk.phase_fraction_solid = (1.0 - liquid_kg / mass).clamp(0.0, 1.0);
         if denom_j_per_k > 0.0 {
             bulk.temperature = (temp_k + reaction_j / denom_j_per_k).max(1.0);
+        }
+    }
+    /// Moles of `name` in the hearth's top (reducing) layer gas now.
+    pub(super) fn top_layer_moles(&self, name: &str) -> f64 {
+        let Some(j) = self.hearth.sys.index(name) else {
+            return 0.0;
+        };
+        self.hearth
+            .layers
+            .last()
+            .map_or(0.0, |layer| layer.moles.get(j).copied().unwrap_or(0.0))
+    }
+
+    /// Concentration (mol/m3) of `name` at `temp_k` in the top layer's
+    /// composition (the crucible gas at the charge temperature).
+    pub(super) fn top_concentration(&self, name: &str, temp_k: f64) -> f64 {
+        let Some(j) = self.hearth.sys.index(name) else {
+            return 0.0;
+        };
+        let Some(layer) = self.hearth.layers.last() else {
+            return 0.0;
+        };
+        layer.mole_fraction(&self.hearth.sys, j) * layer.pressure_pa / (R * temp_k)
+    }
+
+    /// Books `moles` of `name` into the top layer gas (calcination
+    /// gases in, cycle CO2 out). The aggregate parcel re-syncs on the
+    /// hearth's next step.
+    pub(super) fn book_top_moles(&mut self, name: &str, moles: f64) {
+        if moles == 0.0 {
+            return;
+        }
+        let Some(j) = self.hearth.sys.index(name) else {
+            return;
+        };
+        if let Some(layer) = self.hearth.layers.last_mut()
+            && j < layer.moles.len()
+        {
+            layer.moles[j] = (layer.moles[j] + moles).max(0.0);
         }
     }
 }

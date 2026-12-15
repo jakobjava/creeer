@@ -11,22 +11,12 @@
 //! into. Loaded once per world (the registry caches it, like
 //! `Densities`); rows carry no tick-path cost beyond a name lookup.
 
+use super::hot_site_data_def::RowDef;
 use creeer_data::Data;
 use creeer_data::merge::{Step, ron_list};
 use creeer_materials::MaterialTable;
 use creeer_materials::species::{R, Species, SpeciesTable};
-use creeer_math::units::{Dimension, parse_as};
-use serde::Deserialize;
 use std::sync::Arc;
-
-const DENSITY: Dimension = Dimension::MASS.div(Dimension::LENGTH.pow(3));
-const VELOCITY: Dimension = Dimension::LENGTH.div(Dimension::TIME);
-const DIFFUSIVITY: Dimension = Dimension::LENGTH.pow(2).div(Dimension::TIME);
-const MOLAR_ENERGY: Dimension = Dimension::ENERGY.div(Dimension::AMOUNT);
-
-fn quantity(text: &str, dim: Dimension) -> Result<f64, String> {
-    parse_as(text, dim).map_err(|e| format!("hearth: {e}"))
-}
 
 /// One transform a charge species undergoes in the crucible.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,9 +34,12 @@ pub(super) enum Row {
     },
     /// Gas reduction to a metal pool (CuO + CO, SnO2 + 2CO): each mole
     /// of oxide makes `metal_atoms` moles of the `metal` material row's
-    /// element, consuming `co_per_mol` moles of CO through the crucible
-    /// gas cycle and `carbon_per_mol` moles of charge carbon net
-    /// (ADR-0056 S3 addendum for the cycle book).
+    /// element, consuming `co_per_mol` moles of the `reductant` gas
+    /// through the crucible gas cycle and `carbon_per_mol` moles of
+    /// the `donor` charge constituent net, exporting the `oxidised`
+    /// gas (ADR-0056 S3 addendum for the cycle book). The gas and
+    /// donor names are row data; only the shipped hearth `System`
+    /// subset lookup by those names is API-forced.
     Reduction {
         species: String,
         density: f64,
@@ -59,6 +52,9 @@ pub(super) enum Row {
         metal_atoms: f64,
         co_per_mol: f64,
         carbon_per_mol: f64,
+        reductant: String,
+        oxidised: String,
+        donor: String,
     },
 }
 
@@ -101,111 +97,6 @@ impl Row {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RowDef {
-    species: String,
-    kind: String,
-    density: String,
-    film: String,
-    diffusivity: String,
-    surface_a: f64,
-    activation: String,
-    #[serde(default)]
-    products: Vec<(String, f64)>,
-    /// Reduction-only fields: empty/zero on calcination rows (the
-    /// kind match in `build` refuses a reduction row missing them).
-    #[serde(default)]
-    metal: String,
-    #[serde(default)]
-    metal_species: String,
-    #[serde(default)]
-    metal_atoms: f64,
-    #[serde(default)]
-    co_per_mol: f64,
-    #[serde(default)]
-    carbon_per_mol: f64,
-}
-
-impl RowDef {
-    fn build(self) -> Result<Row, String> {
-        let density = quantity(&self.density, DENSITY)?;
-        let film = quantity(&self.film, VELOCITY)?;
-        let diffusivity = quantity(&self.diffusivity, DIFFUSIVITY)?;
-        let activation = quantity(&self.activation, MOLAR_ENERGY)?;
-        let check = |what: &str, v: f64, allow_zero: bool| -> Result<f64, String> {
-            let ok = v.is_finite() && (v > 0.0 || (allow_zero && v == 0.0));
-            if ok {
-                Ok(v)
-            } else {
-                Err(format!(
-                    "hearth {}: {what} {v} must be positive",
-                    self.species
-                ))
-            }
-        };
-        check("density", density, false)?;
-        check("film", film, false)?;
-        check("diffusivity", diffusivity, false)?;
-        check("surface_a", self.surface_a, false)?;
-        check("activation", activation, true)?;
-        match self.kind.as_str() {
-            "calcination" => {
-                if self.products.is_empty() {
-                    return Err(format!(
-                        "hearth {}: calcination names no products",
-                        self.species
-                    ));
-                }
-                for (_, nu) in &self.products {
-                    check("product stoichiometry", *nu, false)?;
-                }
-                Ok(Row::Calcination {
-                    species: self.species,
-                    density,
-                    film,
-                    diffusivity,
-                    surface_a: self.surface_a,
-                    activation,
-                    products: self.products,
-                })
-            }
-            "reduction" => {
-                let (metal, metal_species, metal_atoms, co, carbon) = (
-                    self.metal,
-                    self.metal_species,
-                    self.metal_atoms,
-                    self.co_per_mol,
-                    self.carbon_per_mol,
-                );
-                if metal.is_empty() || metal_species.is_empty() {
-                    return Err(format!(
-                        "hearth {}: a reduction row needs metal and metal_species",
-                        self.species
-                    ));
-                }
-                check("metal_atoms", metal_atoms, false)?;
-                check("co_per_mol", co, false)?;
-                check("carbon_per_mol", carbon, true)?;
-                Ok(Row::Reduction {
-                    species: self.species,
-                    density,
-                    film,
-                    diffusivity,
-                    surface_a: self.surface_a,
-                    activation,
-                    metal,
-                    metal_species,
-                    metal_atoms,
-                    co_per_mol: co,
-                    carbon_per_mol: carbon,
-                })
-            }
-            other => Err(format!("hearth {}: unknown kind {other:?}", self.species)),
-        }
-    }
-}
-
 /// The merged reduction rows of every pack (table `hearth`, file
 /// `hearth.ron`), with the species table they resolve against.
 #[derive(Clone, Debug)]
@@ -236,7 +127,21 @@ impl ReductionTable {
     /// # Errors
     /// As [`Self::parse`], or if a file does not parse.
     pub(super) fn from_data(data: &Data, materials: &MaterialTable) -> Result<Self, String> {
-        let species = SpeciesTable::from_data(data)?;
+        Self::from_data_with_species(data, SpeciesTable::from_data(data)?, materials)
+    }
+
+    /// As [`Self::from_data`], resolving species against an already
+    /// built species table (world construction reuses the startup
+    /// table — the tick path never re-parses the species pack,
+    /// fix round 1 B1).
+    ///
+    /// # Errors
+    /// As [`Self::from_data`].
+    pub(super) fn from_data_with_species(
+        data: &Data,
+        species: SpeciesTable,
+        materials: &MaterialTable,
+    ) -> Result<Self, String> {
         let mut rows: Vec<Row> = Vec::new();
         for step in &data.table("hearth", "hearth.ron").steps {
             match step {
@@ -292,7 +197,12 @@ impl ReductionTable {
                 Row::Calcination { products, .. } => {
                     names.extend(products.iter().map(|(n, _)| n.as_str()));
                 }
-                Row::Reduction { metal_species, .. } => names.push(metal_species),
+                Row::Reduction {
+                    metal_species,
+                    reductant,
+                    oxidised,
+                    ..
+                } => names.extend([metal_species.as_str(), reductant, oxidised]),
             }
             for name in names {
                 if self.species.get(name).is_none() {

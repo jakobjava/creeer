@@ -123,7 +123,11 @@ pub(super) fn build_hot_site(
     let hearth = Hearth::new(cfg, lumps, reaction, bed_row.emissivity);
     // Reduction reads the stratified parcel's reducing top layer
     // (ADR-0065 step 3b, binding for S3); metal-row charges keep the
-    // shipped 1-layer parcel bit-for-bit.
+    // shipped 1-layer parcel bit-for-bit. The count 4 is ADR-0065's
+    // evidenced working point (top-cell CO converges 2->4->8 with
+    // diminishing increments; peak temperatures do not) — a stated
+    // modelling constant until site layering is configurable
+    // (future-improvements, Heat).
     let hearth = if reducible {
         hearth.with_layer_count(4)
     } else {

@@ -154,8 +154,9 @@ impl HotSite {
             .filter(|(_, k)| *k > 0.0)
             .collect();
         let mut outcome = ReduceOutcome::default();
-        let mut co_budget = self.top_layer_moles("CO");
-        let carbon_mol_per_kg = 1.0 / (atomic_weight(6) * 1e-3);
+        // Gross reductant already reserved this step, per gas name
+        // (rows name their reductant; budgets are per-name, M4).
+        let mut reserved: Vec<(String, f64)> = Vec::new();
 
         // Calcination first (the oxide it makes is reducible next step
         // onward within this same step's reduction pass below).
@@ -185,8 +186,24 @@ impl HotSite {
                 .sum::<f64>()
                 - reactant.g(temp_k);
             let c_pair_eq = gibbs_exp(-dg / (2.0 * R * temp_k)) * 1.0e5 / (R * temp_k);
-            let c_actual = 0.5
-                * (self.top_concentration("CO2", temp_k) + self.top_concentration("H2O", temp_k));
+            // Actual product pressures: the row's own gas products in
+            // the top layer (generic over the products list, M4).
+            let gas_products: Vec<&str> = products
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .filter(|name| table.species(name).expect("checked").phase == Phase::Gas)
+                .collect();
+            let c_actual = if gas_products.is_empty() {
+                0.0
+            } else {
+                #[allow(clippy::cast_precision_loss)]
+                let mean = (gas_products.len() as f64).recip();
+                gas_products
+                    .iter()
+                    .map(|name| self.top_concentration(name, temp_k))
+                    .sum::<f64>()
+                    * mean
+            };
             let driving = c_pair_eq - c_actual;
             // Conversion derived from the composition: malachite left
             // over malachite-equivalents (left + oxide made + metal made).
@@ -215,6 +232,8 @@ impl HotSite {
                 let moles = delta_mol * nu;
                 if product.phase == Phase::Gas {
                     self.book_top_moles(name, moles);
+                    // Book labels (reporting fields, not physics): the
+                    // two gas streams the hearth book reports.
                     if name == "CO2" {
                         outcome.co2_mol += moles;
                     } else if name == "H2O" {
@@ -246,6 +265,9 @@ impl HotSite {
                 metal_atoms,
                 co_per_mol,
                 carbon_per_mol,
+                reductant,
+                oxidised,
+                donor,
                 ..
             } = row
             else {
@@ -260,14 +282,16 @@ impl HotSite {
             }
             let have_mol = have_kg / molar_kg;
             let metal_sp = metal_species_at(&table, metal_species, temp_k);
-            let co_sp = table.species("CO").expect("hearth species");
-            let co2_sp = table.species("CO2").expect("hearth species");
+            // Reductant/oxidised gas names are row data (M4); resolving
+            // them in the hearth `System` is the API-forced lookup.
+            let co_sp = table.species(reductant).expect("checked at load");
+            let co2_sp = table.species(oxidised).expect("checked at load");
             let dg = metal_atoms * metal_sp.g(temp_k) + co_per_mol * co2_sp.g(temp_k)
                 - oxide.g(temp_k)
                 - co_per_mol * co_sp.g(temp_k);
             let k_root = gibbs_exp(-dg / (co_per_mol * R * temp_k));
-            let driving = self.top_concentration("CO", temp_k)
-                - self.top_concentration("CO2", temp_k) / k_root;
+            let driving = self.top_concentration(reductant, temp_k)
+                - self.top_concentration(oxidised, temp_k) / k_root;
             // Conversion derived: metal made over metal + oxide left
             // (metal atoms, both sides).
             let metal_z = *metal_sp.formula.atoms.keys().next().expect("checked");
@@ -293,31 +317,46 @@ impl HotSite {
                 continue;
             }
             let mut delta_mol = have_mol * (x1 - x0) / (1.0 - x0);
-            // Mouth-exchange budget: gross CO the top layer holds now.
+            // Mouth-exchange budget: gross reductant the top layer
+            // holds now, less what earlier rows reserved this step.
+            let already = reserved
+                .iter()
+                .find(|(n, _)| n == reductant)
+                .map_or(0.0, |(_, v)| *v);
             if *co_per_mol > 0.0 {
-                let cap = (co_budget / co_per_mol).max(0.0);
-                delta_mol = delta_mol.min(cap);
+                let available = (self.top_layer_moles(reductant) - already).max(0.0);
+                delta_mol = delta_mol.min(available / co_per_mol);
             }
-            // Charge carbon regenerates the CO (net cycle book).
+            // The row's donor constituent regenerates the reductant
+            // (net cycle book). Donor moles per kg: its species molar
+            // mass where the donor is a species, else carbon's weight
+            // (an unnamed donor constituent is booked as carbon).
+            let donor_kgmol = table
+                .species(donor)
+                .map_or_else(|| atomic_weight(6) * 1e-3, |sp| sp.molar_mass);
+            let donor_mol_per_kg = 1.0 / donor_kgmol;
             if *carbon_per_mol > 0.0 {
-                let carbon_avail_mol = part_kg(&parts, "C(gr)") * carbon_mol_per_kg;
-                let cap = carbon_avail_mol / carbon_per_mol;
+                let donor_avail_mol = part_kg(&parts, donor) * donor_mol_per_kg;
+                let cap = donor_avail_mol / carbon_per_mol;
                 delta_mol = delta_mol.min(cap.max(0.0));
             }
             if delta_mol <= 0.0 {
                 continue;
             }
-            co_budget -= delta_mol * co_per_mol;
+            match reserved.iter_mut().find(|(n, _)| n == reductant) {
+                Some((_, v)) => *v += delta_mol * co_per_mol,
+                None => reserved.push((reductant.clone(), delta_mol * co_per_mol)),
+            }
             add_part(&mut parts, species, -delta_mol * molar_kg);
             add_part(&mut parts, metal, delta_mol * metal_atoms * metal_kgmol);
             if *carbon_per_mol > 0.0 {
                 add_part(
                     &mut parts,
-                    "C(gr)",
-                    -delta_mol * carbon_per_mol / carbon_mol_per_kg,
+                    donor,
+                    -delta_mol * carbon_per_mol / donor_mol_per_kg,
                 );
-                // Net CO2 export of the cycle into the top layer.
-                self.book_top_moles("CO2", delta_mol * carbon_per_mol);
+                // Net oxidised-gas export of the cycle into the top layer.
+                self.book_top_moles(oxidised, delta_mol * carbon_per_mol);
             }
             let dh = metal_atoms * metal_sp.h(temp_k) + co_per_mol * co2_sp.h(temp_k)
                 - oxide.h(temp_k)
@@ -338,45 +377,5 @@ impl HotSite {
             materials,
         );
         outcome
-    }
-
-    /// Moles of `name` in the hearth's top (reducing) layer gas now.
-    fn top_layer_moles(&self, name: &str) -> f64 {
-        let Some(j) = self.hearth.sys.index(name) else {
-            return 0.0;
-        };
-        self.hearth
-            .layers
-            .last()
-            .map_or(0.0, |layer| layer.moles.get(j).copied().unwrap_or(0.0))
-    }
-
-    /// Concentration (mol/m3) of `name` at `temp_k` in the top layer's
-    /// composition (the crucible gas at the charge temperature).
-    fn top_concentration(&self, name: &str, temp_k: f64) -> f64 {
-        let Some(j) = self.hearth.sys.index(name) else {
-            return 0.0;
-        };
-        let Some(layer) = self.hearth.layers.last() else {
-            return 0.0;
-        };
-        layer.mole_fraction(&self.hearth.sys, j) * layer.pressure_pa / (R * temp_k)
-    }
-
-    /// Books `moles` of `name` into the top layer gas (calcination
-    /// gases in, cycle CO2 out). The aggregate parcel re-syncs on the
-    /// hearth's next step.
-    fn book_top_moles(&mut self, name: &str, moles: f64) {
-        if moles == 0.0 {
-            return;
-        }
-        let Some(j) = self.hearth.sys.index(name) else {
-            return;
-        };
-        if let Some(layer) = self.hearth.layers.last_mut()
-            && j < layer.moles.len()
-        {
-            layer.moles[j] = (layer.moles[j] + moles).max(0.0);
-        }
     }
 }

@@ -33,6 +33,7 @@
 //! mover is discovered (the bellows branch feeds `airflow_m3_s`).
 
 use super::hot_site::HotSite;
+use super::hot_site_registry::Entry;
 use super::hot_site_seat::{Seat, dominant, frame, heap_half, projected};
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
@@ -64,34 +65,6 @@ impl Discovered {
     }
 }
 
-/// A cached site and the bed row its write-back heat capacity reads.
-#[derive(Debug)]
-struct Entry {
-    crucible: EntityId,
-    solid: EntityId,
-    bed: EntityId,
-    bed_row: String,
-    site: HotSite,
-}
-
-impl Entry {
-    fn key(&self) -> (EntityId, EntityId, EntityId) {
-        (self.crucible, self.solid, self.bed)
-    }
-
-    /// Whether the matter moved under this site (a pour, a feeding, a
-    /// burning correction from outside): exact compares, because the
-    /// write-back copies these values bit for bit — any difference at all
-    /// is external matter moving, by construction.
-    #[allow(clippy::float_cmp)] // bit-exact sync compares, see above
-    fn stale(&self, d: &Discovered) -> bool {
-        d.charge.mass != self.site.charge_bulk().mass
-            || d.charge.temperature != self.site.charge_temperature_k()
-            || d.bed_bulk.mass != self.site.bed_mass_kg()
-            || d.bed_bulk.temperature != self.site.bed_temperature_k()
-    }
-}
-
 /// The world's hot sites: derived each call, cached between calls.
 #[derive(Debug, Default)]
 pub(super) struct HotSites {
@@ -107,11 +80,17 @@ pub(super) struct HotSites {
     /// path runs none. No production behaviour reads it.
     #[cfg(test)]
     discoveries: std::cell::Cell<u64>,
-    /// The reduction pack table (S3), built once from the world's packs
-    /// on first use (species resolution parses the pack species once,
-    /// never per step). `None` only if the packs' table fails to load,
-    /// in which case ore charges form no site (data gaps refuse).
-    reduction: Option<super::hot_site_data::ReductionTable>,
+    /// The reduction pack table (S3): attempted once at world
+    /// construction (`hot_site_registry.rs`, fix round 1 B1) and the
+    /// outcome cached for life — outer `None` only before that
+    /// attempt (a Default registry), inner `None` is a cached load
+    /// failure (ore charges then form no site; data gaps refuse).
+    /// The step path never parses.
+    pub(super) reduction: Option<Option<super::hot_site_data::ReductionTable>>,
+    /// Test-only counter of reduction-table build attempts (B1):
+    /// proves construction attempts once and steps parse zero times.
+    #[cfg(test)]
+    pub(super) reduction_builds: std::cell::Cell<u64>,
 }
 
 /// The charge bulk discovery picks inside a crucible: the first
@@ -284,24 +263,33 @@ impl ServerWorld {
             return;
         };
         let table = densities.materials();
-        if self.hot.reduction.is_none()
-            && let Ok(built) = super::hot_site_data::ReductionTable::from_data(&self.data, table)
-        {
-            self.hot.reduction = Some(built);
+        // B1: the table was attempted at construction and its outcome
+        // cached; the step path never parses. A registry that never
+        // attempted (Default) caches a refusal here, once.
+        if self.hot.reduction.is_none() {
+            self.hot.reduction = Some(None);
         }
-        let reduction = self.hot.reduction.as_ref();
+        let reduction = self.hot.reduction.as_ref().and_then(|o| o.as_ref());
         self.hot
             .entries
             .retain(|e| discs.iter().any(|d| d.key() == e.key()));
+        let mut drop_keys: Vec<(EntityId, EntityId, EntityId)> = Vec::new();
         for d in &discs {
             match self.hot.entries.iter().position(|e| e.key() == d.key()) {
                 Some(i) => {
-                    if self.hot.entries[i].stale(d)
-                        && let Some(site) =
-                            super::hot_site_build::build_hot_site(d, densities, table, reduction)
-                    {
-                        self.hot.entries[i].site = site;
-                        self.hot.entries[i].bed_row = d.bed_row.clone();
+                    if self.hot.entries[i].stale(d) {
+                        match super::hot_site_build::build_hot_site(d, densities, table, reduction)
+                        {
+                            Some(site) => {
+                                self.hot.entries[i].site = site;
+                                self.hot.entries[i].bed_row = d.bed_row.clone();
+                            }
+                            // B2: the replacement matter cannot build
+                            // a site — drop the old one instead of
+                            // letting it keep writing its stale bulk
+                            // over the new matter.
+                            None => drop_keys.push(self.hot.entries[i].key()),
+                        }
                     }
                 }
                 None => {
@@ -318,6 +306,9 @@ impl ServerWorld {
                     }
                 }
             }
+        }
+        if !drop_keys.is_empty() {
+            self.hot.entries.retain(|e| !drop_keys.contains(&e.key()));
         }
         // Step, collecting write-backs first (the items borrow then ends
         // before the world items are mutated below).

@@ -61,6 +61,9 @@
         metal_atoms: 1.0,
         co_per_mol: 1.0,
         carbon_per_mol: 0.5,
+        reductant: "CO",
+        oxidised: "CO2",
+        donor: "C(gr)",
     ),
     // Cassiterite reduction: SnO2(cr) + 2 CO -> Sn + 2 CO2 (b = 1/2).
     // Density restates the `cassiterite` mineral row (6950 kg/m3).
@@ -81,5 +84,8 @@
         metal_atoms: 1.0,
         co_per_mol: 2.0,
         carbon_per_mol: 1.0,
+        reductant: "CO",
+        oxidised: "CO2",
+        donor: "C(gr)",
     ),
 ]

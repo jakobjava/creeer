@@ -53,7 +53,7 @@ pub struct ServerWorld {
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
-    /// Where avatars first appear: on land, on the ground.
+    /// Where avatars first appear.
     spawn: DVec3,
     /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
@@ -64,11 +64,9 @@ pub struct ServerWorld {
     /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// The characters' legs' reactions on what they stand on, for this step alone
-    /// (`creeer_sim::character::release`).
+    /// The characters' legs' reactions this step (`character::release`).
     reactions: Vec<character::Reaction>,
-    /// The players' characters as people (G1.2d), by their avatars, and the entities that
-    /// became something else since the sessions were last told (`people.rs`).
+    /// The players' characters as people (G1.2d, `people.rs`).
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     /// Every entity's age (G1.3c, `ageing.rs`).
@@ -276,9 +274,11 @@ mod holes;
 mod hot_site;
 mod hot_site_build;
 mod hot_site_data;
+mod hot_site_data_def;
 mod hot_site_discover;
 mod hot_site_reduce;
 mod hot_site_reduce_charge;
+mod hot_site_registry;
 mod hot_site_seat;
 pub(crate) mod item_bodies;
 mod items;

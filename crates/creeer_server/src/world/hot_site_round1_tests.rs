@@ -88,20 +88,19 @@ fn failed_reduction_pack_is_attempted_once_and_cached_forever() {
     // that cached failure never re-parses in the step path.
     use creeer_materials::MaterialTable;
     use creeer_materials::species::SpeciesTable;
-    let species =
-        SpeciesTable::from_data(&creeer_data::Data::base()).expect("species table loads");
+    let species = SpeciesTable::from_data(&creeer_data::Data::base()).expect("species table loads");
     let empty = MaterialTable::default();
     let mut hot = HotSites::default();
-    hot.attempt_reduction(
-        &creeer_data::Data::base(),
-        &species,
-        Some(&empty),
-    );
+    hot.attempt_reduction(&creeer_data::Data::base(), &species, Some(&empty));
     assert!(
         matches!(hot.reduction, Some(None)),
         "a bad pack caches its failure (no table, no retry state)"
     );
-    assert_eq!(hot.reduction_builds.get(), 1, "one attempt for the bad pack");
+    assert_eq!(
+        hot.reduction_builds.get(),
+        1,
+        "one attempt for the bad pack"
+    );
     let mut w = super::super::tests::world();
     w.hot.reduction = Some(None);
     w.hot.reduction_builds.set(1);
@@ -122,10 +121,7 @@ fn ore_charge_site_rebuilds_on_composition_only_change() {
     // other field identical) must rebuild the site on the new matter
     // and the new composition must survive the writeback (it is not
     // silently reverted to the old site's bulk).
-    let (mut w, staged) = stage(
-        crucible(vec![Item::Bulk(ore_bulk())]),
-        bed_bulk(),
-    );
+    let (mut w, staged) = stage(crucible(vec![Item::Bulk(ore_bulk())]), bed_bulk());
     assert_eq!(w.hot.entries.len(), 1, "the ore charge forms a site");
     assert!(
         has_species(&charge_of(&w, staged.crucible_id), "Cu2CO3(OH)2(cr)"),
@@ -142,7 +138,11 @@ fn ore_charge_site_rebuilds_on_composition_only_change() {
     for _ in 0..12 {
         w.step();
     }
-    assert_eq!(w.hot.entries.len(), 1, "the site persists on the new charge");
+    assert_eq!(
+        w.hot.entries.len(),
+        1,
+        "the site persists on the new charge"
+    );
     let site_bulk = w.hot.entries[0].site.charge_bulk().clone();
     assert!(
         has_species(&site_bulk, "SnO2(cr)"),
@@ -163,10 +163,7 @@ fn unbuildable_replacement_charge_is_not_overwritten_by_old_site() {
     // (Cu2O(cr): no reduction row, no alloy curve) drops the old site
     // instead of letting it keep writing its old bulk over the new
     // matter.
-    let (mut w, staged) = stage(
-        crucible(vec![Item::Bulk(ore_bulk())]),
-        bed_bulk(),
-    );
+    let (mut w, staged) = stage(crucible(vec![Item::Bulk(ore_bulk())]), bed_bulk());
     assert_eq!(w.hot.entries.len(), 1, "the ore charge forms a site");
     let mut replacement = charge_of(&w, staged.crucible_id);
     replacement.composition = vec![("Cu2O(cr)".to_string(), 1.0)];

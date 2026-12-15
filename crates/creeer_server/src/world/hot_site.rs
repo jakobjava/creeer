@@ -345,5 +345,8 @@ mod reduce_tests;
 #[path = "hot_site_reduce_tests2.rs"]
 mod reduce_tests2;
 #[cfg(test)]
+#[path = "hot_site_reduce_tests3.rs"]
+mod reduce_tests3;
+#[cfg(test)]
 #[path = "hot_site_tests.rs"]
 mod tests;

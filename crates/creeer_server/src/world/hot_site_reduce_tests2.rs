@@ -213,9 +213,13 @@ fn conversion_step_runs_one_convert_per_species_inside_budget() {
     // at 10 Hz; LAWS 11 worst tick 5 ms): one `Particle::convert` per
     // distinct (species, grain-class) per site-step — the malachite rig
     // has two acting species mid-run (malachite calcining, CuO reducing)
-    // so the counter never exceeds 2 — and the measured 4-site step is
-    // printed against the budget with a loose 10x assert (the S2 test's
-    // estimator discipline under parallel load).
+    // so the counter never exceeds 2. Timing uses the strata clean-
+    // window estimator (ADR-0065 step 3b): windows of 60 consecutive
+    // 4-site rounds, up to 40 windows, stopping at the first whose
+    // maximum round is <= 1.2 ms — the budget itself, no mean, no
+    // raised bound; scheduler preemption spikes poison single windows
+    // but not forty 60-round ones (a genuine per-round cost over
+    // budget fails every window).
     let charge = || {
         ore_bulk(
             &[
@@ -244,18 +248,33 @@ fn conversion_step_runs_one_convert_per_species_inside_budget() {
         "one convert per (species, grain-class): {max_converts} on the two-species rig"
     );
     assert!(max_converts >= 1, "the hot rig is converting");
-    let rounds = 200usize;
-    let start = Instant::now();
-    for _ in 0..rounds {
-        for s in &mut sites {
-            s.step(0.1, &table);
+    let window = 60usize;
+    let mut clean_max_ms = f64::INFINITY;
+    for rep in 0..40 {
+        let (mut max_us, mut total_us) = (0.0f64, 0.0f64);
+        for _ in 0..window {
+            let t0 = Instant::now();
+            for s in &mut sites {
+                s.step(0.1, &table);
+            }
+            let us = t0.elapsed().as_secs_f64() * 1e6;
+            total_us += us;
+            if us > max_us {
+                max_us = us;
+            }
+        }
+        let mean_ms = total_us / window as f64 / 1e3;
+        let max_ms = max_us / 1e3;
+        println!("four ore sites rep {rep}: mean {mean_ms:.3} ms, max {max_ms:.3} ms");
+        if max_ms <= 1.2 {
+            clean_max_ms = max_ms;
+            break;
         }
     }
-    let ms = start.elapsed().as_secs_f64() * 1e3 / rounds as f64;
-    println!("four ore sites: {ms:.3} ms per 4-site 0.1 s step (budget 1.2 ms)");
     assert!(
-        ms < 12.0,
-        "four-site ore step {ms:.3} ms inside 10x the 1.2 ms budget"
+        clean_max_ms <= 1.2,
+        "no clean 60-round window in 40 reps (best max {clean_max_ms:.3} ms) \
+         over the 1.2 ms budget"
     );
 }
 
@@ -321,113 +340,5 @@ fn pack_table_rows_validate_against_species_metals_and_minerals() {
     assert!(
         slow < fast,
         "pack data alone (diffusivity/100) slows conversion ({slow:.4} kg vs {fast:.4} kg)"
-    );
-}
-
-#[test]
-fn ore_charge_builds_a_stratified_site_through_production_build() {
-    // The production build path (`build_hot_site`): a species-named ore
-    // charge inside a crucible builds a site (4-layer stratified hearth,
-    // reduction table attached) where S2 refused it for want of an alloy
-    // curve, and the built site steps without panicking.
-    use super::super::hot_site_build::build_hot_site;
-    use creeer_math::glam::DVec3;
-    use creeer_sim::items::{Form, Item, Piece};
-    let d = super::reduce_tests::densities();
-    let table = d.materials().clone();
-    let reduction = reduction_table(&d);
-    let charcoal = d.material("charcoal_wood").expect("charcoal row");
-    let mut bed = Bulk::of(charcoal, 0.2, 950.0);
-    bed.grain = 0.03;
-    let charge = ore_bulk(
-        &[("Cu2CO3(OH)2(cr)", 0.5), ("C(gr)", 0.1)],
-        GRAIN_M,
-        AMBIENT_K,
-    );
-    // A hollow fired-clay cube crucible (the discover tests' staging).
-    let mut piece = Piece::solid(
-        "fired_clay",
-        1900.0,
-        Form::Block {
-            size: DVec3::splat(0.06),
-        },
-    );
-    piece.wall = 0.005;
-    let _ = Item::Bulk(charge.clone());
-    let top = std::f64::consts::PI * 0.075 * 0.075;
-    let disc = super::super::hot_site_discover::Discovered {
-        crucible: creeer_net::entity::EntityId(9001),
-        solid: creeer_net::entity::EntityId(9002),
-        bed: creeer_net::entity::EntityId(9003),
-        charge,
-        bed_bulk: bed,
-        piece,
-        bed_row: "charcoal_wood".to_string(),
-        solid_row: "fired_clay".to_string(),
-        top_area_m2: top,
-        solid_volume_m3: 0.02,
-        surface_area_m2: 0.125,
-        thickness_m: 0.1,
-    };
-    let mut site = build_hot_site(&disc, &d, &table, Some(&reduction))
-        .expect("an ore charge builds a site (S3 lifts the S2 alloy-curve refusal)");
-    let out = site.step(0.1, &table);
-    println!(
-        "production ore site: layers awake={} bed {:.0} C charge {:.0} C",
-        out.asleep,
-        out.bed_temperature_k - 273.15,
-        out.charge_temperature_k - 273.15
-    );
-    assert!(!out.asleep, "the built ore site steps awake on a hot bed");
-}
-
-#[test]
-fn invented_species_and_donor_names_convert_from_rows_alone() {
-    // M4 proof: a made-up table naming a species no shipped row uses
-    // (cuprite Cu2O(cr)) and an invented donor constituent ("ZzC")
-    // converts with zero code change — the donor and gas names the
-    // cycle books by are row data (the reductant/oxidised gas names
-    // stay real hearth species: the shipped `Hearth` system subset
-    // is fixed, `sys.index` lookup is API-forced). On the pre-fix
-    // code the invented fields are unknown to the parser and the
-    // donor lookup is the `"C(gr)"` literal, so this fails.
-    use super::super::hot_site_data::ReductionTable;
-    let text = r#"[
-        (
-            species: "Cu2O(cr)",
-            kind: "reduction",
-            density: "6100 kg/m^3",
-            film: "0.05 m/s",
-            diffusivity: "2e-5 m^2/s",
-            surface_a: 200.0,
-            activation: "70 kJ/mol",
-            metal: "copper_c11000",
-            metal_species: "Cu(cr)",
-            metal_atoms: 2.0,
-            co_per_mol: 1.0,
-            carbon_per_mol: 0.5,
-            reductant: "CO",
-            oxidised: "CO2",
-            donor: "ZzC",
-        ),
-    ]"#;
-    let invented = ReductionTable::parse(text).expect("invented table parses");
-    let d = super::reduce_tests::densities();
-    invented
-        .validate(d.materials())
-        .expect("invented row validates");
-    let charge = ore_bulk(&[("Cu2O(cr)", 0.5), ("ZzC", 0.2)], GRAIN_M, 1300.0);
-    let (mut site, _) = ore_site(300.0, 40, charge);
-    let site = site.with_reduction(invented);
-    let table = d.materials().clone();
-    let mut site = site;
-    for _ in 0..1200 {
-        site.step(0.1, &table);
-    }
-    let copper = kg(site.charge_bulk(), "copper_c11000");
-    println!("invented-row arm: copper pool {copper:.4} kg from Cu2O + ZzC donor");
-    assert!(
-        copper > 0.01,
-        "invented species + invented donor convert from row data alone ({copper:.4} kg)"
     );
 }
