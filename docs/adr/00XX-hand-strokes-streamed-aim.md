@@ -46,14 +46,16 @@
 
 Start gate, verified before any code: the g3-marks merge is an ancestor
 (`ce38c888`, plus its seam commits). Save `VERSION` was **32** then
-(`crates/creeer_sim/src/save.rs`) and is **36** on the merged g3 this
-branch now sits on — unchanged by this slice at every point (cuts and
-marks already replicate/save; drag-session state is ephemeral, never
-saved). Protocol `PROTOCOL_VERSION` was **55** at branch start; this
-slice entered it as **56** then and, after the round-8 merge of g3
-(whose GS-14 step took it to 60), as **61** above g3's 60 — the lead
-renumbers at final merge. The `Command` tag is **34** (free on g3;
-tags 28/29 were never assigned and stay unused).
+(`crates/creeer_sim/src/save.rs`) and is **37** on the merged g3 this
+branch now sits on (round-9 merge; GS-13 took it to 37) — unchanged by
+this slice at every point (cuts and marks already replicate/save;
+drag-session state is ephemeral, never saved). Protocol
+`PROTOCOL_VERSION` was **55** at branch start; this slice entered it as
+**56** then, as **61** after the round-8 g3 merge (GS-14 to 60), and —
+after g3 gained pattern transfer (61) and GS-13 (62) — as **63** above
+g3's 62 at the round-9 merge. The `Command` tag is **35** (next free
+at that merge: 34 is `PrintPattern`'s; tags 28/29 were never assigned
+and stay unused).
 
 Today's cadence (re-mapped at branch start, not assumed; GS-5 has
 since unified the strike/power paths named here — see Decision 3):
@@ -92,8 +94,9 @@ the tree instead (recorded here so the lead can see both):
 ## Decision
 
 1. **Transport (generic, built once).** `Command::DragAim { target:
-   Target, held: bool }` (tag 34; entered as protocol 61 above g3's 60,
-   lead renumbers at final merge): while Use is held with a
+   Target, held: bool }` (tag 35; entered as protocol 63 above g3's 62
+   at the round-9 merge — it entered as 61/tag 34 above g3's 60 in
+   round 8, before `PrintPattern` took tag 34 on g3): while Use is held with a
    tool in hand aimed at a body, the client sends the frame's aim
    `Target` each tick, and one `held: false` on release. The shape is
    deliberately the auger step's future shape (a per-tick aim stream
@@ -188,7 +191,7 @@ the tree instead (recorded here so the lead can see both):
    `depth = √(0.28·E/denom) ≈ 0.75·travel ≈ 0.075 mm ≤ 0.1 mm` — but
    the clip then culls the removal below `MIN_CELL_VOL`, so
    `apply_contact` returns `changed = false` and no groove
-   materialises (pinned in `work_tests8`:
+   materialises (pinned in `work_tests10`:
    `a_scratch_sized_wedge_is_culled_below_cell_resolution`). The
    player-facing half ships as far as physics allows today: a slow
    knife drag never gouges past the scratch band and moves no matter
@@ -276,7 +279,8 @@ Profile of a drag tick on this blank, refreshed round 8:
   addendum) — the sim tick-budget bench on a 162-cell bored blank
   measures clean-window worst **1.894 ms**, overall worst 3.692 ms,
   cut application worst 1.585 ms, this run on this tree;
-- the remaining ~8 ms median drag-tick cost is the rest of the tick
+- the remaining ~10.7 ms median drag-tick cost (round-8 isolated
+  median 10.7 ms, runs to 12.4 ms) is the rest of the tick
   the hull bench does not price: aim resolution + handler resolve,
   `apply_contact`'s clip over the blade patch, commit (body
   rebuild, fragment/component derivation at severance), laying the
@@ -305,10 +309,12 @@ tick 3–4), which is correct bond physics, not a drag artefact.
 
 ## Save / protocol
 
-Save `VERSION` unchanged by this slice: **36** on the merged g3 (no
-save-format change: cuts/marks already replicate and save; session
-state is ephemeral). Protocol: entered as **61** above g3's 60 (the
-lead renumbers at final merge) — one append-only command (tag 34)
+Save `VERSION` unchanged by this slice: **37** on the merged g3
+(round-9 merge; GS-13's 37 — no save-format change here: cuts/marks
+already replicate and save; session state is ephemeral). Protocol:
+entered as **63** above g3's 62 at the round-9 merge (61 in round 8,
+before pattern transfer's 61 and GS-13's 62 landed on g3) — one
+append-only command (tag 35, next free after `PrintPattern`'s 34)
 carrying an existing `Target`, plus `ItemLook` trailing its
 `drag_engages` fact (round 1). Round-trip coverage added to the net
 message tests. Stream size measured in the perf test (36 bytes/tick).
@@ -323,11 +329,11 @@ message tests. Stream size measured in the perf test (36 bytes/tick).
 | Press-drag-release stroke events (research fallback) instead of the stream | Rejected by the lead decision; the stream also serves scribe drags and step-7 auger turns, and per-tick travel is what makes feed rate emergent. |
 | Per-tick player notes from strokes | Rejected: a note per tick is HUD spam for a non-event; severance notes (existing wording) still fire. Stroke sound/dust client prediction beyond the press swing is deferred (below). |
 | Travel measured in the world frame | Rejected after measuring: a settling workpiece skews successive world aims (a 22° kerf-plane yaw from one 4 mm settle pop). Travel is judged in the workpiece frame (`last_local`), where the blade actually moves relative to the work. |
-| Greedy hull-merge rescan / vertex-priced bloat | Replaced (perf): bbox pricing is bit-identical and a lazy heap prices each pair once. Same hulls out; commit body-build 40–60 ms → ~17 ms at 170 cells, the rest parry `Hull::new`. |
-| Bearing-down ≤0.1 mm scratch groove | Deferred: sizing plans 0.075 mm for a 0.1 mm tick but the clip culls sub-`MIN_CELL_VOL` removals (`changed = false`, pinned in `work_tests8`). Needs a sub-cell dent form in the clip, not a drag tweak. |
+| Greedy hull-merge rescan / vertex-priced bloat | Replaced (perf, pre-merge hull code — superseded round 9 by the engine-cut hull kernel, ADR-0071 addendum; figures below are that superseded code's, not this tree's): bbox pricing is bit-identical and a lazy heap prices each pair once. Same hulls out; commit body-build measured 40–60 ms → ~17 ms at 170 cells then, the rest parry `Hull::new`. |
+| Bearing-down ≤0.1 mm scratch groove | Deferred: sizing plans 0.075 mm for a 0.1 mm tick but the clip culls sub-`MIN_CELL_VOL` removals (`changed = false`, pinned in `work_tests10`). Needs a sub-cell dent form in the clip, not a drag tweak. |
 | Wedge edge from grain/`blade_turned` (round-0 drag) | Rejected (round 1, item 3): the groove channel ignored hand travel. Edge now derives from travel in the workpiece frame for both profiles; sizing's grain response (cleave along an along-grain push) emerges from that edge. |
 | Median/skipped-tick perf assert (round-0 test) | Rejected (round 1, item 2): brief/LAWS 11 gate is worst tick incl. first. Restored as a worst-tick assert on a drag-carved ≥150-cell blank; it still **fails** after the engine hull fix merged (round 8: 31.6 ms worst, 10.7 ms median, isolated+serial, assert unchanged) — escalated with profile above, not weakened. |
-| Vertex dedupe before `Hull::new` (exact/quantised, round-1 experiment) | Measured slower (sorted input degrades the incremental hull) and reverted; the exact boundary-face vertex filter kept instead (identical hull geometry, 21.9 → 18.8 ms). |
+| Vertex dedupe before `Hull::new` (exact/quantised, round-1 experiment on the superseded pre-merge hull code) | Measured slower then (sorted input degrades the incremental hull) and reverted; the exact boundary-face vertex filter kept instead (identical hull geometry; 21.9 → 18.8 ms on that superseded code — not this tree's hull numbers, which are the engine-cut kernel's, ADR-0071 addendum). |
 | HashMap group order in hull merging | Replaced with `BTreeMap` (round 1, item 8): merge order explicit and deterministic by construction, not heap accident. |
 
 ## Limits / deferrals (also in `docs/future-improvements.md`)

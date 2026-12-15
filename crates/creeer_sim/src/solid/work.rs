@@ -69,10 +69,14 @@ mod chip_out;
 mod hot;
 mod patch;
 mod sizing;
+mod stroke;
 
 #[cfg(test)]
 #[path = "work_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "work_tests10.rs"]
+mod tests10;
 #[cfg(test)]
 #[path = "work_tests2.rs"]
 mod tests2;
@@ -97,12 +101,9 @@ mod tests8;
 #[cfg(test)]
 #[path = "work_tests9.rs"]
 mod tests9;
-#[cfg(test)]
-#[path = "work_tests10.rs"]
-mod tests10;
 
 /// One tick of a dragged/pushed stroke's delivered energy (J): see
-/// `sizing::stroke_energy` (ADR-00XX). The motion source (a hand
+/// `stroke::stroke_energy` (ADR-00XX). The motion source (a hand
 /// dragging a saw or pushing a wedge) prices its tick here and emits
 /// the resulting [`Contact`] into [`apply_contact`] exactly as a
 /// powered source does — one cut path, priced at the source.
@@ -115,7 +116,7 @@ pub fn stroke_energy(
     travel_m: f64,
     arm_n: f64,
 ) -> f64 {
-    sizing::stroke_energy(
+    stroke::stroke_energy(
         law,
         profile,
         friction,

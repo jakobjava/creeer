@@ -74,13 +74,11 @@ pub struct ServerWorld {
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// Chamber assemblies (`world/chamber.rs`); empty until formed.
-    chambers: Vec<chamber::Assembly>,
+    chambers: Vec<chamber::Assembly>, // chamber assemblies; empty until formed
     /// Creative/test server ([`REACH`]): free drop/dig within 500 m; others only what they reach.
     pub creative: bool,
-    /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
-    hot: hot_site_discover::HotSites,
-    casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
+    hot: hot_site_discover::HotSites, // hot sites (G3.2 S2/S3): derived, stepped at 10 Hz
+    casts: hot_site_cast::Castings,   // mould-pool freeze nodes (G3.2 S6)
     drag_sessions: drag::DragSessions, // streamed-aim drag sessions by avatar
 }
 impl ServerWorld {
@@ -98,16 +96,14 @@ impl ServerWorld {
         self.lift_clear(index);
         id
     }
-    /// Adds `body` where it is (a load put in the hands passes the body holding it).
     fn add_unlifted(&mut self, body: Body) -> EntityId {
         self.add_unlifted_as(body, None)
-    }
-    /// Hands out the next id without adding a body (compound pieces still need ids).
+    } // adds where it is
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         id
-    }
+    } // hands out the next id without adding a body
     /// Adds `body` under pre-allocated `id` (a compound piece root keeps its solid id).
     pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
         let idx = self.ids.len();

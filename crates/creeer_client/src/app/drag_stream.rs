@@ -119,6 +119,34 @@ impl DragPacer {
     }
 }
 
+/// One frame of held Use on the planet (the planet frame's seam): stream
+/// the aim (`Command::DragAim`) only for engaging heads on solids,
+/// paced; otherwise the ordinary strike path, never suppressed. The
+/// caller gates on swing-held, left-held and the wheel being closed.
+pub(crate) fn held_use(
+    planet: &mut crate::planet_view::PlanetView,
+    camera: &creeer_render::Camera,
+    pacer: &mut DragPacer,
+) {
+    let aimed = planet
+        .carrying()
+        .then(|| planet.aimed_now(camera))
+        .flatten()
+        .filter(|t| t.aimed.body.is_some())
+        .map(|t| net_target(t));
+    let c = &planet.session.connection;
+    let streamable = aimed.as_ref().is_some_and(|t| streamable(c, t.body));
+    let due = streamable && aimed.as_ref().is_some_and(|t| pacer.due(t));
+    let action = held_use_action(streamable, true, due, c.ready_to_swing());
+    match (action, aimed) {
+        (HeldUse::Stream, Some(target)) => {
+            planet.send(creeer_net::message::Command::DragAim { target, held: true })
+        }
+        (HeldUse::Strike, _) => planet.use_tool(camera),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{drag_due, should_stream_drag};

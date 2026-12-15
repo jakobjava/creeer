@@ -48,6 +48,7 @@ impl Running {
         self.screen.back = None;
         started
     }
+
     /// Opens the bridge site (G2.11, ADR-0039).
     pub(super) fn enter_bridge(&mut self) -> Result<(), String> {
         let (view, site) = crate::bridge_site::view()?;
@@ -58,6 +59,7 @@ impl Running {
         );
         Ok(())
     }
+
     fn enter_site(&mut self, view: PlanetView, cam: Camera, title: &str) {
         self.camera = cam;
         self.window.set_title(title);
@@ -65,6 +67,7 @@ impl Running {
         self.lighting_key = None;
         self.screen.back = Some(BACK);
     }
+
     /// Joins the dedicated server at `server` as `name`, walking from the start.
     pub(super) fn enter_connected(
         &mut self,
@@ -78,6 +81,7 @@ impl Running {
         self.lighting_key = None;
         Ok(())
     }
+
     /// An action of the planet game (`PlanetView::act`). Returns whether it was one.
     pub(super) fn planet_act(&mut self, action: Action) -> bool {
         if let Some(planet) = &mut self.planet {
@@ -86,10 +90,12 @@ impl Running {
             false
         }
     }
+
     /// The steering of what the hands hold, while on the planet (G2.10).
     pub(super) fn holding(&mut self) -> Option<&mut crate::holding::Holding> {
         self.planet.as_mut().map(|p| &mut p.holding)
     }
+
     /// Back to the tech demo.
     pub(super) fn leave_planet(&mut self) {
         self.planet = None;
@@ -98,6 +104,7 @@ impl Running {
         self.camera = demo::camera_preset("overview", self.scene_origin()).expect("preset exists");
         self.lighting_key = None;
     }
+
     /// One frame of the planet sandbox.
     pub(super) fn planet_frame(&mut self, dt: Duration) {
         let dt = dt.as_secs_f64();
@@ -128,26 +135,7 @@ impl Running {
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
             // Held Use: stream only for engaging heads on solids, paced.
             if planet.swing_held && planet.mech.left_held && !planet.mech.wheel.open {
-                let aimed = planet
-                    .carrying()
-                    .then(|| planet.aimed_now(&self.camera))
-                    .flatten()
-                    .filter(|t| t.aimed.body.is_some())
-                    .map(|t| drag_stream::net_target(&t));
-                let c = &planet.session.connection;
-                let streamable = aimed
-                    .as_ref()
-                    .is_some_and(|t| drag_stream::streamable(c, t.body));
-                let due = streamable && aimed.as_ref().is_some_and(|t| self.drag_pacer.due(t));
-                let ready = c.ready_to_swing();
-                let action = drag_stream::held_use_action(streamable, true, due, ready);
-                match (action, aimed) {
-                    (drag_stream::HeldUse::Stream, Some(target)) => {
-                        planet.send(creeer_net::message::Command::DragAim { target, held: true })
-                    }
-                    (drag_stream::HeldUse::Strike, _) => planet.use_tool(&self.camera),
-                    _ => {}
-                }
+                drag_stream::held_use(planet, &self.camera, &mut self.drag_pacer);
             }
             drain_mech_queue(&mut planet.mech.queue, |cmd| {
                 planet.session.command(cmd);
@@ -182,6 +170,7 @@ impl Running {
         }
         planet.advance_day(dt);
         planet.update_terrain(&mut self.renderer, self.camera.position);
+
         let build_start = Instant::now();
         self.scene.clear();
         self.lines.clear();
