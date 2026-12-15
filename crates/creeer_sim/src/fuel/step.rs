@@ -42,7 +42,30 @@ fn shrinking_rate(p: &Particle, x: f64, c: f64) -> f64 {
     }
 }
 
+/// Retarget validity bounds (K) for the row enthalpy curve: a lump's
+/// temperature saturates at these bounds instead of extrapolating a
+/// vanishing-mass specific enthalpy without bound (burnout spike;
+/// the `heat_j` book itself is never clamped, ADR-0056 S4 addendum).
+pub(crate) const CURVE_T_MIN_K: f64 = 50.0;
+pub(crate) const CURVE_T_MAX_K: f64 = 4000.0;
+
 impl FuelLump {
+    fn retarget(&mut self) {
+        let mass = self.mass_kg();
+        if mass > 0.0 {
+            let specific = self.heat_j / mass;
+            self.temp_k = if specific <= self.h_lo_j_kg {
+                CURVE_T_MIN_K
+            } else if specific >= self.h_hi_j_kg {
+                CURVE_T_MAX_K
+            } else {
+                self.enthalpy
+                    .temperature(specific, self.temp_k)
+                    .clamp(CURVE_T_MIN_K, CURVE_T_MAX_K)
+            };
+        }
+    }
+
     /// Steps the lump `dt` seconds against `env` under `reaction`.
     /// Order (operator split, stated): external heat and drying first
     /// (drying is paid from the step's external heat, so a wet lump's

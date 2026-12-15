@@ -357,8 +357,12 @@ impl Hearth {
         )
     }
 
-    /// Mean temperature of the fuel lumps now (K).
+    /// Mean temperature of the fuel lumps now (K); an empty bed (all
+    /// lumps retired spent) reads the gas parcel temperature.
     pub fn bed_temperature_k(&self) -> f64 {
+        if self.lumps.is_empty() {
+            return self.gas.temperature_k;
+        }
         let n = self.lumps.len() as f64;
         self.lumps
             .iter()

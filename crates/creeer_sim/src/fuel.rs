@@ -18,20 +18,14 @@ use creeer_thermal::Enthalpy;
 use std::sync::Arc;
 
 /// Global pyrolysis rate `k = A exp(-Ea/RT)` (1/s) on the virgin dry mass:
-/// fitted process constants, labelled as such (the rows carry onset and
-/// yield, no Arrhenius pair). Ea = 180 kJ/mol sits in the global wood
-/// decomposition band (Di Blasi 2008: single-step fits run roughly
-/// 150-250 kJ/mol by component); A is set so k(773 K) = 0.02/s, a small
-/// lump held at 500 degC pyrolysing with a ~50 s time constant, and the pair
-/// then puts k(553 K, the FAO onset) near 3e-7/s — onset is an emergent
-/// cliff, the row gate below only forbids rates under it outright.
+/// fitted process constants, labelled (rows carry onset/yield, no Arrhenius
+/// pair). Ea = 180 kJ/mol is in the global wood decomposition band (Di Blasi
+/// 2008: ~150-250 by component); A sets k(773 K) = 0.02/s (~50 s at 500 C).
 const PYROLYSIS_A: f64 = 2.9e10;
 const PYROLYSIS_EA: f64 = 180_000.0;
 /// Water vaporisation (J/kg) and liquid specific heat (J/(kg K)): universal
-/// constants of water (IAPWS values, as the ice row carries), not fitted
-/// game data. 2.44 MJ/kg is the research's evaporation cost at room
-/// temperature (Appendix B.1), so sensible heating to boiling is added on
-/// top of it only below 373.15 K, never double-counted past it.
+/// constants of water (IAPWS), not fitted game data. Sensible heating to
+/// boiling is added only below 373.15 K, never double-counted past it.
 const LATENT_WATER: f64 = 2.44e6;
 const WATER_CP: f64 = 4181.0;
 const BOIL_K: f64 = 373.15;
@@ -86,11 +80,8 @@ impl FuelEnvironment {
 
 /// What left (and what heat moved) in one step. Element masses close by
 /// construction: volatiles carry exactly the consumed virgin's elements
-/// less what stayed as char (pure C) and ash — the row's proxy species
-/// fractions are a rounded fit (validator band 0.01 kg/kg), far too coarse
-/// for a 1e-9 ledger, so `volatile_species` reports them as the reference
-/// split of the primary volatile mass for step 3's gas lump while
-/// `volatile_elements` is the exact book.
+/// less char (pure C) and ash; `volatile_species` is the row proxy's
+/// rounded split (reference only), `volatile_elements` the exact book.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StepOutput {
     /// Steam leaving (kg water).
@@ -198,14 +189,17 @@ pub struct FuelLump {
     pyro_produced_kg: f64,
     /// Of the oxidised char, how much was pyrolysis-born (kg).
     pyro_oxidised_kg: f64,
-    /// Char inventory the oxidation conversion refers to: born char plus
-    /// pyrolysis production less secondary loss (kg). Present char plus
-    /// oxidised char always equals it.
+    /// Oxidation-conversion inventory (kg): born char plus pyrolysis
+    /// production less secondary loss; present plus oxidised always equals it.
     char_ref_kg: f64,
     /// Equivalent outer radius (m) of the char particle (geometry input:
     /// step 3 derives it from the solid's cells; here it is stated).
     radius_m: f64,
     enthalpy: Arc<Enthalpy>,
+    /// Curve specific enthalpies at the retarget validity bounds
+    /// (`step.rs` CURVE_T_MIN/MAX_K), cached at birth.
+    h_lo_j_kg: f64,
+    h_hi_j_kg: f64,
 }
 
 fn carbon_molar_kg() -> f64 {
@@ -230,11 +224,8 @@ pub fn oxidation_surface(reaction: &Reaction, temp_k: f64) -> f64 {
 }
 impl FuelLump {
     /// A lump of `mass_kg` in heat state `heat` of `material`, char
-    /// particle radius `radius_m`. Partitions the mass as the state reads
-    /// (research 5.2 state): dry = mass/(1+moisture), char = dry *
-    /// charred fraction, virgin = the rest of the dry fuel (its ash is
-    /// still inside it; separated ash starts at zero and grows only as
-    /// pyrolysis consumes virgin). Charred 1.0 is a fully charred lump.
+    /// particle radius `radius_m`. Partitions per the state (research
+    /// 5.2): dry = mass/(1+moisture); virgin ash separates only on pyrolysis.
     pub fn new(mass_kg: f64, heat: &SolidHeat, material: &Material, radius_m: f64) -> Self {
         assert!(
             material.reaction.is_some(),
@@ -253,6 +244,8 @@ impl FuelLump {
         let temp_k = heat.enthalpy_mean_k(material);
         let enthalpy = Arc::new(Enthalpy::new(&material.specific_heat, material.melting));
         let heat_j = mass_kg * enthalpy.at(temp_k);
+        let h_lo_j_kg = enthalpy.at(step::CURVE_T_MIN_K);
+        let h_hi_j_kg = enthalpy.at(step::CURVE_T_MAX_K);
         Self {
             virgin_kg: virgin,
             water_kg: water,
@@ -267,6 +260,8 @@ impl FuelLump {
             char_ref_kg: char,
             radius_m,
             enthalpy,
+            h_lo_j_kg,
+            h_hi_j_kg,
         }
     }
 
@@ -327,8 +322,7 @@ impl FuelLump {
         }
     }
 
-    /// The lump's state as a [`SolidHeat`]: both temperatures at the single
-    /// node, moisture on the dry basis now, charred over the dry matter now.
+    /// The lump's state as a [`SolidHeat`] (single node, fractions now).
     pub fn heat_state(&self) -> SolidHeat {
         let dry = self.dry_kg();
         SolidHeat {
@@ -350,9 +344,7 @@ impl FuelLump {
     }
 
     /// Carbon molar density of the char particle (mol/m3) *now*: the char
-    /// inventory (`char_ref_kg`) over the particle volume, computed per call
-    /// and never frozen at first formation (fix round 1; a born-char lump's
-    /// inventory is constant under oxidation, so its density is unchanged).
+    /// inventory (`char_ref_kg`) over the particle volume, per call.
     fn molar_density_now(&self) -> f64 {
         if self.char_ref_kg > 0.0 {
             (self.char_ref_kg / carbon_molar_kg()) / sphere_volume(self.radius_m)
@@ -387,13 +379,6 @@ impl FuelLump {
         }
     }
 
-    fn retarget(&mut self) {
-        let mass = self.mass_kg();
-        if mass > 0.0 {
-            let specific = self.heat_j / mass;
-            self.temp_k = self.enthalpy.temperature(specific, self.temp_k);
-        }
-    }
 }
 
 mod step;

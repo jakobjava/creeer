@@ -224,7 +224,11 @@ impl Hearth {
     fn output(&self, totals: &Totals, q_wall: f64, dt: f64) -> HearthOutput {
         let (i_o2, _, i_co, i_co2, _, i_h2, i_ch4) = self.indices();
         let bed: Vec<f64> = self.lumps.iter().map(|h| h.lump.temperature_k()).collect();
-        let mean = bed.iter().sum::<f64>() / bed.len() as f64;
+        let mean = if bed.is_empty() {
+            self.gas.temperature_k
+        } else {
+            bed.iter().sum::<f64>() / bed.len() as f64
+        };
         let unburned = totals.exh[i_co] + totals.exh[i_ch4] + totals.exh[i_h2];
         HearthOutput {
             bed_temperatures_k: bed,

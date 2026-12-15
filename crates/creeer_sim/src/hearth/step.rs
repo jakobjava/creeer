@@ -138,7 +138,11 @@ impl Hearth {
     /// touched, so a sleeping hearth is bit-identical across steps.
     pub(crate) fn idle_output(&self) -> HearthOutput {
         let bed: Vec<f64> = self.lumps.iter().map(|h| h.lump.temperature_k()).collect();
-        let mean = bed.iter().sum::<f64>() / bed.len() as f64;
+        let mean = if bed.is_empty() {
+            self.gas.temperature_k
+        } else {
+            bed.iter().sum::<f64>() / bed.len() as f64
+        };
         let (i_o2, _, i_co, _, _, _, _) = self.indices();
         HearthOutput {
             bed_temperatures_k: bed,
@@ -176,8 +180,29 @@ impl Hearth {
         }
     }
 
-    fn front(&mut self, dt: f64, air_flow_m3_s: f64) -> (Vec<Front>, Totals) {
+    /// Retires spent lumps (virgin/char/water all spent): their sensible
+    /// heat transfers into their layer's gas feed this step, so no
+    /// zero-mass lump keeps a temperature in the bed mean (long-burn
+    /// fix, ADR-0056 S4 addendum). Carbon is zero here by construction.
+    fn retire_dead_lumps(&mut self) -> Vec<f64> {
         self.reconcile_parallel_vecs();
+        let mut dead_h = vec![0.0; self.layers.len()];
+        let mut i = 0;
+        while i < self.lumps.len() {
+            let lump = &self.lumps[i].lump;
+            if lump.virgin_kg() <= 0.0 && lump.char_kg() <= 0.0 && lump.water_kg() <= 0.0 {
+                dead_h[self.lump_layer(i)] += lump.sensible_joules();
+                self.lumps.remove(i);
+                self.lump_fractions.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        dead_h
+    }
+
+    fn front(&mut self, dt: f64, air_flow_m3_s: f64) -> (Vec<Front>, Totals) {
+        let dead_h = self.retire_dead_lumps();
         let (i_o2, i_n2, i_co, i_co2, i_h2o, i_h2, i_ch4) = self.indices();
         let cfg = self.cfg;
         let sys = &self.sys;
@@ -222,7 +247,7 @@ impl Hearth {
             for (m, a) in moles.iter_mut().zip(&in_moles) {
                 *m += *a;
             }
-            let h_feed = h0 - h_out + in_h;
+            let h_feed = h0 - h_out + in_h + dead_h[i];
             let tg_mix = temp_from_enthalpy(sys, &moles, h_feed, tg0);
             fronts.push(Front {
                 moles,
