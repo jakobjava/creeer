@@ -4,7 +4,10 @@
 //!   body as a character, the others as wearables);
 //! - a skinned model's weights: none negative, each vertex's summing to one;
 //! - its bounding box as the manifest says, within a centimetre (size, scale and origin);
-//! - unit normals and no degenerate triangles;
+//! - unit normals and no degenerate triangles; vertex data finite, with every baked mask
+//!   (occlusion, wear, tone, height) inside 0–1 and skin weights finite;
+//! - manifest level errors finite, non-negative and in order, and every piece present at
+//!   every level a sibling piece has; no edge shared by three or more triangles;
 //! - smooth curves: across every smoothly shaded edge, the facets stray from the curve they
 //!   stand for by at most 1 % of its radius or 1 mm, whichever is more (at the close-up level:
 //!   the others are drawn only where their facets are under half a pixel).
@@ -14,8 +17,8 @@ use crate::model::Class;
 use crate::model::{Entry, Model};
 use creeer_math::det;
 use creeer_math::glam::Vec3;
-use std::collections::BTreeMap;
-use std::collections::HashMap;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How far the bounding box may differ from the manifest's (m).
 pub const BOUNDS_TOLERANCE: f64 = 0.01;
@@ -25,6 +28,15 @@ pub const SAGITTA_SHARE: f64 = 0.01;
 pub const SAGITTA_FLOOR: f64 = 0.001;
 /// The smallest triangle (m²).
 pub const SMALLEST_AREA: f64 = 1e-10;
+
+/// `x` within `tol` of zero. False when the values are incomparable (a NaN `x`): written with
+/// `partial_cmp` so a NaN fails the test instead of evading a negated comparison.
+fn near(x: f64, tol: f64) -> bool {
+    matches!(
+        x.abs().partial_cmp(&tol),
+        Some(Ordering::Less | Ordering::Equal)
+    )
+}
 
 /// What is wrong with `model` as `entry` describes it; empty when nothing is.
 pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
@@ -40,7 +52,10 @@ pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
         }
     } else {
         problems.extend(levels(model));
+        problems.extend(missing_levels(model));
     }
+    problems.extend(manifest_levels(entry));
+    problems.extend(finite_vertices(model));
     problems.extend(weights(model));
     let (lo, hi) = model.bounds();
     let (want_lo, want_hi) = entry.bounds;
@@ -49,7 +64,7 @@ pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
             (lo[axis], want_lo[axis], "least"),
             (hi[axis], want_hi[axis], "most"),
         ] {
-            if (f64::from(got) - want).abs() > BOUNDS_TOLERANCE {
+            if !near(f64::from(got) - want, BOUNDS_TOLERANCE) {
                 problems.push(format!(
                     "its {side} {} is {got:.3} m, the manifest says {want:.3} m",
                     ["x", "y", "z"][axis]
@@ -60,7 +75,7 @@ pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
     if let Some(v) = model
         .vertices
         .iter()
-        .find(|v| (Vec3::from(v.normal).length() - 1.0).abs() > 1e-3)
+        .find(|v| !near(f64::from(Vec3::from(v.normal).length()) - 1.0, 1e-3))
     {
         problems.push(format!(
             "a normal that is not a unit vector at {:?}",
@@ -68,12 +83,19 @@ pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
         ));
     }
     let degenerate = (model.indices.as_chunks::<3>().0.iter())
-        .filter(|t| f64::from(area(model, t.as_slice())) < SMALLEST_AREA)
+        .filter(|t| {
+            !matches!(
+                f64::from(area(model, t.as_slice())).partial_cmp(&SMALLEST_AREA),
+                Some(Ordering::Greater | Ordering::Equal)
+            )
+        })
         .count();
     if degenerate > 0 {
         problems.push(format!("{degenerate} degenerate triangles"));
     }
-    if let Some((stray, limit, at)) = worst_facet(&close_up(model)) {
+    let close = close_up(model);
+    let edges = shared_edges(&close);
+    if let Some((stray, limit, at)) = worst_facet(&close, &edges) {
         problems.push(format!(
             "a smoothly shaded edge at {at:?} strays {:.1} mm from its curve, more than {:.1} mm: \
              it needs more segments (art-style.md §7)",
@@ -81,6 +103,7 @@ pub fn check(model: &Model, entry: &Entry) -> Vec<String> {
             limit * 1e3
         ));
     }
+    problems.extend(non_manifold(&close));
     problems
 }
 
@@ -108,6 +131,99 @@ fn levels(model: &Model) -> Vec<String> {
     out
 }
 
+/// The manifest's level errors, when it keeps any: each finite, non-negative, and no less
+/// than the finer level's (a coarser level is never closer to the close-up one).
+fn manifest_levels(entry: &Entry) -> Vec<String> {
+    let Some(levels) = entry.levels else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if levels.iter().any(|l| !l.is_finite()) {
+        out.push(format!("its manifest levels {levels:?} are not finite"));
+    }
+    if levels.iter().any(|&l| l < 0.0) {
+        out.push(format!(
+            "its manifest levels {levels:?} include a negative error"
+        ));
+    }
+    if !(levels[0] <= levels[1] && levels[1] <= levels[2]) {
+        out.push(format!(
+            "its manifest levels {levels:?} fall as the level coarsens"
+        ));
+    }
+    out
+}
+
+/// A piece missing a level its siblings have: at that distance the runtime draws nothing of
+/// it (no close-up piece) or measures no error for it, so it vanishes mid-range.
+fn missing_levels(model: &Model) -> Vec<String> {
+    let mut by_piece: BTreeMap<&str, BTreeSet<u8>> = BTreeMap::new();
+    for part in &model.parts {
+        by_piece
+            .entry(part.piece.as_str())
+            .or_default()
+            .insert(part.level);
+    }
+    let all: BTreeSet<u8> = by_piece.values().flatten().copied().collect();
+    let mut out = Vec::new();
+    for (piece, have) in by_piece {
+        for level in &all {
+            if !have.contains(level) {
+                out.push(format!(
+                    "{piece} has no level {level}: its siblings have one, \
+                     so it is dropped at that distance"
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Vertex data a crafted file could make non-finite or out of range, checked with predicates
+/// a NaN fails (every `>` comparison is false for NaN, so none of these uses one): positions
+/// and grain finite, weights finite, and each baked mask inside its 0–1 range.
+fn finite_vertices(model: &Model) -> Vec<String> {
+    let bad_position = model
+        .vertices
+        .iter()
+        .filter(|v| v.position.iter().any(|x| !x.is_finite()))
+        .count();
+    let bad_grain = model
+        .vertices
+        .iter()
+        .filter(|v| v.grain.iter().any(|x| !x.is_finite()))
+        .count();
+    let bad_weight = model
+        .vertices
+        .iter()
+        .filter(|v| v.weights.iter().any(|w| !w.is_finite()))
+        .count();
+    let bad_mask = model
+        .vertices
+        .iter()
+        .filter(|v| {
+            [v.occlusion, v.wear, v.tone, v.height]
+                .iter()
+                .any(|x| !(0.0..=1.0).contains(x))
+        })
+        .count();
+    let mut out = Vec::new();
+    for (bad, what) in [
+        (bad_position, "a non-finite position"),
+        (bad_grain, "a non-finite grain coordinate"),
+        (bad_weight, "a non-finite weight"),
+        (
+            bad_mask,
+            "a baked mask outside 0-1 (occlusion, wear, tone or height)",
+        ),
+    ] {
+        if bad > 0 {
+            out.push(format!("{bad} vertices with {what}"));
+        }
+    }
+    out
+}
+
 /// A skinned model's weights: none negative, each vertex's summing to one.
 fn weights(model: &Model) -> Vec<String> {
     if model.bones.is_empty() {
@@ -115,7 +231,9 @@ fn weights(model: &Model) -> Vec<String> {
     }
     let bad = (model.vertices.iter())
         .filter(|v| {
-            v.weights.iter().any(|&w| w < 0.0) || (v.weights.iter().sum::<f32>() - 1.0).abs() > 1e-3
+            // Negated range tests: a NaN weight fails here instead of evading both tests.
+            v.weights.iter().any(|&w| !(0.0..=1.0).contains(&w))
+                || !near(f64::from(v.weights.iter().sum::<f32>() - 1.0), 1e-3)
         })
         .count();
     if bad == 0 {
@@ -168,13 +286,13 @@ fn key(model: &Model, i: u32) -> [i32; 6] {
     ]
 }
 
-/// The smoothly shaded edge whose facets stray furthest beyond their limit: (stray, limit,
-/// where), if any does.
-fn worst_facet(model: &Model) -> Option<(f64, f64, [f32; 3])> {
-    // Edges by their two ends' shading keys: two triangles that share both share a smooth
-    // edge. Each with the triangle and the edge's two vertices.
-    type Shared = Vec<(usize, u32, u32)>;
-    let mut edges: HashMap<([i32; 6], [i32; 6]), Shared> = HashMap::new();
+/// Triangles sharing an edge, each with the triangle and the edge's two vertices.
+type Shared = Vec<(usize, u32, u32)>;
+
+/// Edges by their two ends' shading keys: two triangles that share both keys share a smooth
+/// edge. A sorted map, so every pass over the edges visits them in the same order.
+fn shared_edges(model: &Model) -> BTreeMap<([i32; 6], [i32; 6]), Shared> {
+    let mut edges: BTreeMap<([i32; 6], [i32; 6]), Shared> = BTreeMap::new();
     for (k, t) in model.indices.as_chunks::<3>().0.iter().enumerate() {
         for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
             let (ka, kb) = (key(model, a), key(model, b));
@@ -182,6 +300,38 @@ fn worst_facet(model: &Model) -> Option<(f64, f64, [f32; 3])> {
             edges.entry(id).or_default().push((k, a, b));
         }
     }
+    edges
+}
+
+/// Edges shared by three or more triangles, by their exact vertex pair: not a surface two
+/// facets can be smooth across. (By shading key instead, the shipped engineer's sliver
+/// triangles put distinct vertices in one 0.1 mm key and read as shared edges; that quantised
+/// key is the facet check's known residue, recorded in ADR-00XX.)
+fn non_manifold(model: &Model) -> Vec<String> {
+    let mut counts: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+    for t in model.indices.as_chunks::<3>().0 {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let pair = if a < b { (a, b) } else { (b, a) };
+            *counts.entry(pair).or_default() += 1;
+        }
+    }
+    let bad = counts.values().filter(|&&n| n >= 3).count();
+    if bad == 0 {
+        Vec::new()
+    } else {
+        vec![format!(
+            "{bad} non-manifold edges, each shared by three or more triangles"
+        )]
+    }
+}
+
+/// The smoothly shaded edge whose facets stray furthest beyond their limit: (stray, limit,
+/// where), if any does. Ties (exactly equal excess) report the lexicographically smallest
+/// reported point, so the answer is the same on every run.
+fn worst_facet(
+    model: &Model,
+    edges: &BTreeMap<([i32; 6], [i32; 6]), Shared>,
+) -> Option<(f64, f64, [f32; 3])> {
     let tri = |k: usize| &model.indices[3 * k..3 * k + 3];
     let normal = |k: usize| {
         let [a, b, c] = [tri(k)[0], tri(k)[1], tri(k)[2]].map(|i| corner(model, i));
@@ -206,8 +356,17 @@ fn worst_facet(model: &Model) -> Option<(f64, f64, [f32; 3])> {
         let radius = chord / (2.0 * det::sin(theta / 2.0));
         let stray = chord / 2.0 * det::tan(theta / 4.0);
         let limit = (SAGITTA_SHARE * radius).max(SAGITTA_FLOOR);
-        if stray > limit && worst.is_none_or(|(s, l, _)| stray - limit > s - l) {
-            worst = Some((stray, limit, e0.to_array()));
+        let at = e0.to_array();
+        let wins = match worst {
+            None => true,
+            Some((s, l, best_at)) => {
+                let best = s - l;
+                let excess = stray - limit;
+                excess > best || (excess.to_bits() == best.to_bits() && at < best_at)
+            }
+        };
+        if stray > limit && wins {
+            worst = Some((stray, limit, at));
         }
     }
     worst
