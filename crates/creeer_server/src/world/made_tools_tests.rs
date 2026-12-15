@@ -171,17 +171,38 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             wait(&mut w, ada, 60);
         }
         wait(&mut w, ada, 10);
-        // Aim last, from the stem's pose now (it settles between blows).
+        // GS-3 round-2 staging: hold the haft across the stem's grain
+        // (the notch pose the deleted flag played from), steered through
+        // the hands and held through the swing below. Under the merged
+        // hull physics the stem settles differently and the relaxed
+        // diagonal carry grazes (normal_cos 0.43 measured) where the
+        // across-grain presentation bites square.
+        let grain = super::tools_items_tests3::grain_world(&w, stem_id);
+        let axis_now = w
+            .piece_world_pose(stem_id)
+            .map(|(p, t)| p + t * mid)
+            .expect("the stem a piece pose");
+        let haft_turn = super::tools_items_tests3::steer_haft_along(
+            &mut w,
+            ada,
+            grain.cross(axis_now.normalize()),
+        );
+        // Aim last, from the stem's pose now (it settles between blows):
+        // cast the stem from her shoulder line toward its axis, so the
+        // swing meets the face it aims at squarely.
         let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece pose");
         let axis = pos + turn * mid;
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        let outward = (me - axis)
-            .reject_from(axis.normalize())
-            .normalize_or(DVec3::X);
-        // Aim at the upper face facing Ada so a downward swing meets the
-        // fallen stem squarely instead of glancing down its vertical bark.
-        let aim_side = (outward + axis.normalize()).normalize();
-        let at = super::trees_tests_d::surface_point(&w, stem_id, axis, aim_side);
+        let shoulders = creeer_sim::reach::shoulders(me, axis.normalize());
+        let at = {
+            let solid = &w.solids.bodies[&stem_id];
+            let inv = turn.conjugate();
+            let origin = inv * (shoulders - pos);
+            let dir = (inv * (axis - shoulders)).normalize_or(DVec3::NEG_X);
+            solid
+                .raycast(origin, dir, (axis - shoulders).length() + 1.0)
+                .map_or(axis, |h| pos + turn * h.point)
+        };
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = Target {
@@ -201,7 +222,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             continue;
         }
         landed += 1;
-        wait(&mut w, ada, 120);
+        super::tools_items_tests3::steer_held_turn(&mut w, ada, haft_turn, 120);
         assert!(
             w.carried(ada).is_some(),
             "the made axe came apart: {:?}",
