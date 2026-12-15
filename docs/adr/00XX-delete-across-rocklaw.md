@@ -194,3 +194,18 @@ compressive/10 fallback 2.1 MPa. Rocks and non-woods are unchanged
 (`across() == None`, wedged = 0). Delegating copies (`Densities::across`
 shorthand, stored `Species.across`) stay per the lead's deferral; their
 deletion remains the recorded follow-up.
+
+**Correction (round-1 gate run):** the C24 bearing change (2.1 → 2.5 MPa)
+moves four server bench-scene tests that pass on base `88e5171e`
+(`bench_contract_tests::the_built_bench_top_meets_the_contract`,
+`bench_holding_tests::{a_hammer_tap_on_the_holdfast_frees_the_blank,
+the_blank_is_held_east_and_south_by_hook_and_holdfast,
+the_blank_is_held_south_by_the_hook_batten}`; built top east extent
+0.924 m against the ≥1.2 m contract). Bisected locally (uncommitted
+hacks, reverted): restoring base `Densities::across` semantics alone
+leaves all four failing; restoring only C24's old fallback bearing in
+`side()` makes all nine bench tests pass. Cause isolated to the
+prescribed seam's C24 value. Bench test files are outside the round-1
+whitelist, so they are **not** edited here; flagged to the lead in
+`AGENT_REPORT.md` (adjust the seam, or authorise bench expectation
+updates with a first-principles account of the shorter settled top).
