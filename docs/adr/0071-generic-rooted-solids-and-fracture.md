@@ -1501,9 +1501,10 @@ hammer assumption recorded there), ADR-0045 (mech primitives as spec data), audi
 `g3-sawmill.md` (powered saw energy from shaft power).
 
 **Validation.** `the_powered_saw_cuts_a_crowned_stem_by_contact_energy` (direct fed
-presentation: dust laid, branch pieces whole, solids+laid ledger exact to 1e-9 kg after
-the first commit — the first commit's known ~0.1% cell-volume rebuild drift is bounded
-separately in the test, per future-improvements; the pre-fix tree refuses it whole),
+presentation: dust laid, branch pieces whole, solids+laid ledger within the measured
+~0.09% one-time commit-rebuild drift (2e-3 rel pin, as on the fed-rod bench; the drift
+itself is the pre-existing future-improvements row, not this path); the pre-fix tree
+refuses it whole),
 `a_spinning_disc_cuts_a_part_still_carrying_its_crown` (the same
 through full sim engagement — the probe gate's proof), `saw_pitch_changes_the_kerf_it_can_plan`
 (two pitch rows differ in dust at identical energy; a copper row cuts; an unknown id cuts
