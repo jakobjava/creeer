@@ -38,8 +38,8 @@ fn disc_slice(r: f64) -> CrossSection {
         normal: DVec3::Z,
         area: std::f64::consts::PI * r * r,
         centroid: DVec2::ZERO,
-        i_uu: std::f64::consts::FRAC_PI_4 * r.powi(4),
-        i_vv: std::f64::consts::FRAC_PI_4 * r.powi(4),
+        i_uu: std::f64::consts::FRAC_PI_4 * r * r * r * r,
+        i_vv: std::f64::consts::FRAC_PI_4 * r * r * r * r,
         i_uv: 0.0,
         polygons: vec![vertices.clone()],
         vertices,
@@ -54,7 +54,7 @@ fn disc_junction_matches_the_closed_form() {
     let r = 0.15;
     let slice = disc_slice(r);
     let area = std::f64::consts::PI * r * r;
-    let w = std::f64::consts::FRAC_PI_4 * r.powi(3);
+    let w = std::f64::consts::FRAC_PI_4 * r * r * r;
     let force = 40_000.0;
     let got = junction_utilisation(&law, &slice, DVec3::ZERO, DVec3::new(force, 0.0, 0.0), 0.0);
     let want = force / area / law.f_m_par;
@@ -73,7 +73,10 @@ fn disc_junction_matches_the_closed_form() {
         DVec3::ZERO,
         moment,
     );
-    assert!((got / want - 1.0).abs() < 1e-9, "offset moment: {got} vs {want}");
+    assert!(
+        (got / want - 1.0).abs() < 1e-9,
+        "offset moment: {got} vs {want}"
+    );
 }
 
 #[test]
@@ -90,24 +93,28 @@ fn twin_laws_bracket_the_hinge() {
     let weight = 0.01 * law.f_c_par * area;
     let load_at = DVec3::new(0.10, 0.0, 0.0);
     let (base, (pivot, way)) = hinge_utilisation(&law, &slice, DVec3::ZERO, weight, load_at);
-    let direct = slice.utilisation(
-        weight,
-        DVec2::new(0.10, 0.0),
-        law.f_m_par,
-        law.f_c_par,
+    let direct = slice.utilisation(weight, DVec2::new(0.10, 0.0), law.f_m_par, law.f_c_par);
+    assert!(
+        (base - direct).abs() < 1e-12 * direct.max(1.0),
+        "wrapper: {base} vs {direct}"
     );
-    assert!((base - direct).abs() < 1e-12 * direct.max(1.0), "wrapper: {base} vs {direct}");
     assert!(way.dot(DVec3::X) > 1.0 - 1e-12, "way {way}");
-    assert!((pivot.x + 0.15).abs() < 1e-9 && pivot.y.abs() < 1e-9, "pivot {pivot}");
+    assert!(
+        (pivot.x + 0.15).abs() < 1e-9 && pivot.y.abs() < 1e-9,
+        "pivot {pivot}"
+    );
 
-    let mut both = law.clone();
+    let mut both = law;
     both.f_m_par *= 2.0;
     both.f_c_par *= 2.0;
     let (halved, _) = hinge_utilisation(&both, &slice, DVec3::ZERO, weight, load_at);
     let ratio = halved / base;
-    assert!((ratio - 0.5).abs() < 0.02, "both plateaus doubled: ratio {ratio}");
+    assert!(
+        (ratio - 0.5).abs() < 0.02,
+        "both plateaus doubled: ratio {ratio}"
+    );
 
-    let mut tension_only = law.clone();
+    let mut tension_only = law;
     tension_only.f_m_par *= 2.0;
     let (less, _) = hinge_utilisation(&tension_only, &slice, DVec3::ZERO, weight, load_at);
     assert!(
@@ -244,15 +251,31 @@ fn compound_load_matches_the_tree_gravity_wind_algebra() {
     let flat = DVec2::new(8.0, -3.0);
     let force = flat * (0.5 * 1.2 * 0.35 * 3.7 * flat.length());
     let shift = force * (7.0 / want_weight);
-    assert!((weight - want_weight).abs() < 1e-9 * want_weight, "weight {weight}");
-    assert!((at.x - (cx + shift.x)).abs() < 1e-9, "x {} vs {}", at.x, cx + shift.x);
-    assert!((at.y - (cy + shift.y)).abs() < 1e-9, "y {} vs {}", at.y, cy + shift.y);
+    assert!(
+        (weight - want_weight).abs() < 1e-9 * want_weight,
+        "weight {weight}"
+    );
+    assert!(
+        (at.x - (cx + shift.x)).abs() < 1e-9,
+        "x {} vs {}",
+        at.x,
+        cx + shift.x
+    );
+    assert!(
+        (at.y - (cy + shift.y)).abs() < 1e-9,
+        "y {} vs {}",
+        at.y,
+        cy + shift.y
+    );
     assert_eq!(at.z, 2.0);
 
     // No wind: the line is the mass centre's, met at the station plane.
     let (weight0, at0) = compound_load(&masses, &carried, &drags, station, DVec3::Z, DVec3::ZERO);
     assert_eq!(weight0, weight);
-    assert!((at0.x - cx).abs() < 1e-12 && (at0.y - cy).abs() < 1e-12, "calm {at0}");
+    assert!(
+        (at0.x - cx).abs() < 1e-12 && (at0.y - cy).abs() < 1e-12,
+        "calm {at0}"
+    );
 }
 
 #[test]
@@ -276,7 +299,8 @@ fn pricing_endpoint_guards_do_not_divide_by_zero() {
         0.0
     );
     assert!(
-        junction_utilisation(&law, &empty, DVec3::ZERO, DVec3::new(10.0, 0.0, 0.0), 0.0).is_infinite(),
+        junction_utilisation(&law, &empty, DVec3::ZERO, DVec3::new(10.0, 0.0, 0.0), 0.0)
+            .is_infinite(),
         "positive force on a zero-area slice prices +inf, never NaN"
     );
     let slice = disc_slice(0.15);

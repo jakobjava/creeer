@@ -9,6 +9,7 @@
 
 use super::CrossSection;
 use creeer_materials::MatterLaw;
+use creeer_math::det;
 use creeer_math::glam::{DVec2, DVec3};
 
 /// Standard gravity (m/s²), as in `trees.rs` (`G`, trees.rs:53).
@@ -76,7 +77,7 @@ pub fn junction_utilisation(
         return f64::INFINITY;
     }
     let area = slice.area;
-    if !(area > 0.0) || !area.is_finite() {
+    if area <= 0.0 || !area.is_finite() {
         return f64::INFINITY;
     }
     let anchor2 = project(anchor, slice);
@@ -88,34 +89,30 @@ pub fn junction_utilisation(
         slice.i_uu + area * d.y * d.y,
     );
     let trace_half = 0.5 * (a + c);
-    let disc = (0.5 * (a - c)).hypot(b);
+    let disc = det::hypot(0.5 * (a - c), b);
     let lambda_min = trace_half - disc;
     let mut stress = force / area;
     if moment > 0.0 {
-        if !(lambda_min > 0.0) || !lambda_min.is_finite() {
+        if lambda_min <= 0.0 || !lambda_min.is_finite() {
             return f64::INFINITY;
         }
         // Eigenvector for lambda_min (stress-gradient direction), the
         // larger of the two adjugate candidates; isotropic fallback X.
         let cand1 = DVec2::new(b, lambda_min - a);
         let cand2 = DVec2::new(lambda_min - c, b);
-        let grad = if cand1.length_squared() >= cand2.length_squared() && cand1.length_squared() > 0.0
-        {
-            cand1.normalize()
-        } else if cand2.length_squared() > 0.0 {
-            cand2.normalize()
-        } else {
-            DVec2::X
-        };
+        let grad =
+            if cand1.length_squared() >= cand2.length_squared() && cand1.length_squared() > 0.0 {
+                cand1.normalize()
+            } else if cand2.length_squared() > 0.0 {
+                cand2.normalize()
+            } else {
+                DVec2::X
+            };
         let mut farthest = 0.0f64;
-        for p in slice
-            .vertices
-            .iter()
-            .chain(slice.polygons.iter().flatten())
-        {
+        for p in slice.vertices.iter().chain(slice.polygons.iter().flatten()) {
             farthest = farthest.max((*p - anchor2).dot(grad).abs());
         }
-        if !(farthest > 0.0) || !farthest.is_finite() {
+        if farthest <= 0.0 || !farthest.is_finite() {
             return f64::INFINITY;
         }
         stress += moment * farthest / lambda_min;
@@ -123,7 +120,7 @@ pub fn junction_utilisation(
     if stress == 0.0 {
         return 0.0;
     }
-    if !(law.f_m_par > 0.0) || !law.f_m_par.is_finite() {
+    if law.f_m_par <= 0.0 || !law.f_m_par.is_finite() {
         return f64::INFINITY;
     }
     stress / law.f_m_par
@@ -197,13 +194,9 @@ pub fn compound_load(
         }
     }
     let weight = total * GRAVITY_M_S2;
-    let centre = if total > 0.0 {
-        moment / total
-    } else {
-        station
-    };
+    let centre = if total > 0.0 { moment / total } else { station };
     let on_plane = centre - axis * (centre - station).dot(axis);
-    if !(weight > 0.0) {
+    if weight <= 0.0 || !weight.is_finite() {
         return (0.0, on_plane);
     }
     let across = wind - axis * wind.dot(axis);

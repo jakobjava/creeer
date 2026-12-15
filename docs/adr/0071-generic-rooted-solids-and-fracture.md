@@ -840,3 +840,83 @@ mixed-mode fracture law (a Benzeggagh–Kenane law would need per-law
 mixed-mode data that no pack states). The unchanged `sizing.rs:56`
 hardness gate (`hardness_pa < 0.75·law.hardness`, auger branch) is a
 different gate and was not touched.
+
+## Addendum: GS-7 bond fields + generic pricing (2026-12-15)
+
+Prior work adapted, nothing invented: elastic fibre stress
+`σ = |F|/A + |M|/W` with `W = I/c` is the textbook bending formula
+(Timoshenko, strength of materials) already carried by `CrossSection`'s
+exact slice integrals (`section.rs`); the hinge price is ADR-0047's
+plastic block exactly as `structural_severances` calls it
+(`bonds_tick.rs`); the compound load mirrors `Tree::load_at` /
+`wind_on_crown` (`trees.rs:142,160`) term for term, with piece lists in
+place of species integrals. Wind constants are those files' own
+(`G = 9.80665` m/s², `AIR = 1.2` kg/m³, `CROWN_DRAG = 0.35`), restated
+in `bonds_load.rs` with the same values because sim modules do not
+share them today; mirroring `wind_on_crown`, `drag_area` (m²) replaces
+its species outline area, so `F = ½·AIR·C_d·drag_area·|wind|²` along
+the wind across the axis, and the line of action shifts by
+`F·h/weight` for a drag centre `h` above the station.
+
+**Bond fields.** `Bond` trails `a_at`, `b_at` (body-local anchor points
+per end, m), `carried_kg` (kg riding the bond) and `drag_area` (m²) in
+the codec. Internal derivation and every hand-built site set anchors at
+the centroid and masses at zero, so no derived bond changes value.
+Save **33** / protocol **56**: `Bond::decode` gates the trailing fields
+on `r.version() >= 33` (standalone bytes read `u32::MAX` and always
+carry them); pre-33 SOLI bytes decode anchors at the centroid and zeros
+— the internal-derivation defaults, never fabricated carried load.
+Decoded save references were renewed by the prescribed writer and
+byte-verified against the parent: every reference differs only at byte
+8 (version 32 → 33), except `v20`/`v21` (the fixtures carrying one
+external bond), which also grow by exactly 64 bytes — one bond's
+trailing `2×DVec3 + 2×f64`. Four tests asserting `VERSION == 32` now
+assert 33; that is the bump's own stamp, no expected physics moved.
+
+**Pricing (`solid/bonds_load.rs`, all pure, no allocation).**
+`junction_utilisation(law, slice, anchor, force_n, moment_nm)` prices
+elastic `σ` against `law.f_m_par`. `I` transfers to the anchor by
+parallel axis (`J_anchor = J_centroid + A·d·dᵀ`); a scalar moment has
+no bending axis, so the weakest principal direction about the anchor
+prices it (`W = I_min/c`, `c` the farthest vertex along that gradient).
+For a disc this is exact at any anchor on the axis of symmetry tested:
+`A = πr²`, `W = πr³/4`, pinned to 1e-9 relative at pure force and pure
+moment on an analytic disc section (a faceted stem slice differs at
+O(1/n²) and cannot state a circle to 1e-9). `hinge_utilisation(law,
+slice, anchor, weight_n, load_at)` returns the plastic utilisation and
+`(pivot, way)` body-local, the same call `structural_severances` makes
+per station; the anchor is the slice reference point (translation in
+the plane cancels). `compound_load(masses, carried, drags, station,
+axis, wind)` returns `(weight_n, load_at)` above a station: weight
+`Σm·g` over pieces plus per-bond `carried_kg` at their anchors, gravity
+line through the mass centre, wind shift as above. Lean/bow/crown
+asymmetry stay out — in a compound they are piece geometry.
+
+**Plan correction (`twin_laws_bracket_the_hinge`).** The tasks file
+says doubling `f_m_par` halves hinge utilisation. For the mandated
+plastic wrapper that is not so: the compression plateau (`f_c_par`)
+still prices its share, so doubling `f_m_par` alone only lowers the
+utilisation (measured ratio 0.82 in the test's bending-dominated regime
+— 1% of the crushing resultant — by direct disc-segment integration).
+Doubling both plateaus the block reads does halve it there (the block
+is homogeneous in `(f_t, f_c)` in the pure-bending limit; measured
+ratio 0.50 within 2%). The test pins all three relations; no expected
+value of any existing test changed.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Price the junction moment about the centroidal `I`, anchor only shifting the line | An offset anchor's moment stresses fibres about the anchor; ignoring the transfer understates `I` on the far side | **Rejected** — parallel-axis transfer is one line of the same tensor |
+| Mean/polar `I` for the scalar moment | No bending axis exists to average over; a disc hides the error, a blade section would not | **Rejected** — weakest principal direction is the honest scalar price |
+| Collapse carried mass into piece masses at the call site | GS-6's caller would re-derive "which mass rides which bond" per piece; the bond record already states it | **Rejected** — `carried` is an explicit input, priced at the bond anchor |
+| Exact resultant reduction (gravity + wind vectors, moment-solved line) | `structural_severances` prices an axial resultant along the grain axis; `Tree::load_at`'s shift algebra is the proven in-tree form and the equivalence test pins it | **Rejected** for this slice — transverse gravity is recorded below |
+
+**Limits (GS-7).** Guards, stated: zero force and moment price 0 at any
+slice; a positive load on a zero-area slice (or non-positive `f_m_par`)
+prices `+∞`, mirroring the plastic block, never NaN. `compound_load`
+assumes the gravity line runs parallel to `axis` (the `load_at`
+algebra): a compound leaned in the world frame must be handed its
+resultant in the axis frame by the GS-6/GS-10 caller, and wind along
+the axis does no bending here, as in `wind_on_crown`. Both deferrals
+are rows in `docs/future-improvements.md`. `Tree::load_at` is untouched
+and still live paths (dies in GS-11); nothing server-side calls the new
+functions yet — GS-6/GS-10 are their first callers.

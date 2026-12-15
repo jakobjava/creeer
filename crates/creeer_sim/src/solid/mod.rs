@@ -3,13 +3,13 @@
 
 mod body;
 pub mod bonds;
+mod bonds_load;
+#[cfg(test)]
+mod bonds_load_tests;
 #[cfg(test)]
 mod bonds_tests;
 #[cfg(test)]
 mod bonds_tests2;
-mod bonds_load;
-#[cfg(test)]
-mod bonds_load_tests;
 mod bonds_tick;
 mod cavity;
 #[cfg(test)]
