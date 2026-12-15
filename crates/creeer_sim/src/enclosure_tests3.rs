@@ -18,7 +18,7 @@ use creeer_math::glam::DVec3;
 const AMBIENT: f64 = 293.15;
 
 fn clay_wall(damage: f64) -> WallSolid {
-    let s = det::sqrt(2.0) / 2.0;
+    let s = det::pow(2.0, 0.5) / 2.0;
     let material = mat("clay_fired");
     let solid = SolidBody::from_base(
         SolidBase::Box {
@@ -52,21 +52,25 @@ fn driven_damage() -> f64 {
             cavity_k: Some(1473.15),
         },
     );
-    for _ in 0..20000 {
+    // Drive until the service damage itself is substantial (the
+    // inner node approaches the 1473 K cavity; loss at 1450 K is
+    // (1450-1323)/1323 ~ 0.096 by the stated mapping).
+    for _ in 0..30000 {
         island.step(10.0, None);
-        if island.inner_k(0) > 1050.0 + 273.15 && island.damage(0) > 0.0 {
+        if island.damage(0) >= 0.09 {
             break;
         }
     }
     let d = island.damage(0);
     assert!(
-        island.inner_k(0) > 1323.15 && d > 0.0,
+        island.inner_k(0) > 1323.15 && d > 0.05,
         "inner node past the service limit damages the wall: inner {:.0} K damage {d:.4}",
         island.inner_k(0)
     );
     d
 }
 
+#[allow(clippy::cast_possible_truncation)] // whole steps at dt 1 s (hearth rigs' pattern)
 fn run_pile(wall_damage: f64, seconds: f64) -> (EnclosureRegistry, f64, f64) {
     let mut spec = pile_spec(0.0, 425.0 + 273.15, false, 0.0, 0.0);
     spec.walls = vec![clay_wall(wall_damage)];
@@ -83,7 +87,9 @@ fn run_pile(wall_damage: f64, seconds: f64) -> (EnclosureRegistry, f64, f64) {
         (h.solid_sensible_j(), h.gas_enthalpy_j())
     };
     let steps = (seconds / 1.0).round() as usize;
+    let mut peak_bed = 0.0f64;
     for _ in 0..steps {
+        peak_bed = peak_bed.max(reg.enclosures()[0].hearth().bed_temperature_k());
         let out = reg.step(1.0);
         air_e += out[0].hearth.air_enthalpy_j;
         exh_e += out[0].hearth.exhaust_enthalpy_j;
@@ -96,13 +102,15 @@ fn run_pile(wall_damage: f64, seconds: f64) -> (EnclosureRegistry, f64, f64) {
     // cavity-to-wall joules are internal (bed deduction = wall
     // receipt), so they cancel; what leaves is air in, exhaust out
     // and the wall's own loss to ambient.
-    let actual = (enc.hearth().solid_sensible_j() - solid0) + (enc.hearth().gas_enthalpy_j() - gas0)
+    let actual = (enc.hearth().solid_sensible_j() - solid0)
+        + (enc.hearth().gas_enthalpy_j() - gas0)
         + (enc.walls().expect("walls").stored_joules() - wall0);
     let booked = air_e - exh_e + corr_e - amb_e;
     let scale = air_e.abs() + exh_e.abs() + corr_e.abs() + amb_e.abs();
     let rel = (actual - booked).abs() / scale.max(1.0);
     println!(
-        "wall damage seed {wall_damage:.4}: leak port {leak:.4} m2, final bed {bed_c:.0} C, combined energy rel {rel:.1e}"
+        "wall damage seed {wall_damage:.4}: leak port {leak:.4} m2, final bed {bed_c:.0} C, peak bed {:.0} C, combined energy rel {rel:.1e}",
+        peak_bed - 273.15
     );
     assert!(
         rel <= 1e-6,

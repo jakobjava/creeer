@@ -13,8 +13,12 @@ use creeer_materials::reaction::Reaction;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
+mod crucible;
 mod registry;
+mod wall;
+pub use crucible::{Crucible, CrucibleSpec};
 pub use registry::EnclosureRegistry;
+pub use wall::{WallBuild, WallIsland, WallSolid, wall_face_area_m2};
 
 /// A sample on a lump surface counts as covered when a cover surface
 /// lies within this distance outside it (research 7.2: 10 cm).
@@ -81,6 +85,12 @@ pub struct EnclosureSpec {
     pub oxygen_mole_fraction: f64,
     pub reaction: Reaction,
     pub emissivity: f64,
+    /// Bounding wall solids (step 7; empty states none). Where
+    /// stated, their measured links replace the stated cover
+    /// conductance and the bed-to-ambient radiation shortcut on
+    /// the same hearth path (registry rebuild); where empty, the
+    /// step-4 stated path runs bit-identically.
+    pub walls: Vec<WallSolid>,
 }
 
 /// Coverage measured from geometry (research 7.2 sample method): the
@@ -228,6 +238,13 @@ pub struct EnclosureOutput {
     pub steam_mol_s: f64,
     /// True when the enclosure slept this step (cold and sealed).
     pub sleeping: bool,
+    /// Cavity radiation booked bed->wall this step (J; 0 with no
+    /// walls stated — the step-4 radiation book rides inside the
+    /// hearth output then).
+    pub cavity_to_wall_j: f64,
+    /// Wall-node loss to the surroundings this step (J; 0 with no
+    /// walls stated — the hearth's wall loss rides in its output).
+    pub wall_to_ambient_j: f64,
 }
 
 /// One formed enclosure: a hearth over a contact component, its
@@ -238,6 +255,7 @@ pub struct Enclosure {
     ports: PortSet,
     centres: Vec<DVec3>,
     ambient_k: f64,
+    walls: Option<WallIsland>,
 }
 
 impl Enclosure {
@@ -261,6 +279,12 @@ impl Enclosure {
         &self.centres
     }
 
+    /// The wall island when the rebuild stated wall solids (step
+    /// 7); `None` on the step-4 stated-conductance path.
+    pub fn walls(&self) -> Option<&WallIsland> {
+        self.walls.as_ref()
+    }
+
     /// Cold and sealed: no port through which matter or draft can
     /// move, and nothing hot enough to react or radiate above noise.
     /// Such an enclosure sleeps (bookkeeping only, research 5.6).
@@ -273,6 +297,10 @@ impl Enclosure {
             .lumps
             .iter()
             .any(|h| h.lump.temperature_k() > self.ambient_k + 1.0);
-        !hot && self.hearth.gas.temperature_k <= self.ambient_k + 1.0
+        let walls_hot = self
+            .walls
+            .as_ref()
+            .is_some_and(|w| w.hottest_k() > self.ambient_k + 1.0);
+        !hot && !walls_hot && self.hearth.gas.temperature_k <= self.ambient_k + 1.0
     }
 }

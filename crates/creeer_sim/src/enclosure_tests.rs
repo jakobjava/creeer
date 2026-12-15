@@ -163,6 +163,7 @@ pub(crate) fn pile_spec(
         oxygen_mole_fraction: 0.21,
         reaction,
         emissivity: material.emissivity,
+        walls: Vec::new(),
     }
 }
 

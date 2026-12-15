@@ -4,12 +4,14 @@
 
 use super::{
     Enclosure, EnclosureOutput, EnclosureSpec, GRAVITY, LEAK_DISCHARGE_COEFF, PortSet, StackLump,
-    VentOpening, combine_port, measure_coverage,
+    VentOpening, WallBuild, WallIsland, combine_port, measure_coverage,
 };
 use crate::hearth::{Hearth, HearthConfig, HearthLump};
 use creeer_materials::elements::atomic_weight;
 use creeer_materials::species::R;
+use creeer_math::det;
 use creeer_math::glam::DVec3;
+use creeer_thermal::STEFAN_BOLTZMANN;
 
 impl Enclosure {
     fn step(&mut self, dt: f64) -> EnclosureOutput {
@@ -19,7 +21,46 @@ impl Enclosure {
                 smoke_mol_s: 0.0,
                 steam_mol_s: 0.0,
                 sleeping: true,
+                cavity_to_wall_j: 0.0,
+                wall_to_ambient_j: 0.0,
             };
+        }
+        // Step-7 cavity coupling (operator split, Jacobi at
+        // start-of-step temperatures): the contents radiate to the
+        // wall inner nodes through the lumped-cavity factors; those
+        // exact joules leave the bed lumps (pro-rata lump surface)
+        // and are credited to the walls, so the combined
+        // solid+gas+wall book closes (see EnclosureOutput).
+        let bed_mean = self.hearth.bed_temperature_k();
+        let lump_areas: Vec<f64> = self
+            .hearth
+            .lumps
+            .iter()
+            .map(|h| 4.0 * std::f64::consts::PI * h.radius_m * h.radius_m)
+            .collect();
+        let total_area: f64 = lump_areas.iter().sum();
+        let mut cavity_j = 0.0;
+        let mut per_unit: Vec<f64> = Vec::new();
+        if let Some(walls) = &self.walls {
+            let bed4 = det::pow(bed_mean, 4.0);
+            for i in 0..walls.unit_count() {
+                let q = STEFAN_BOLTZMANN
+                    * walls.cavity_factor(i)
+                    * (bed4 - det::pow(walls.inner_k(i), 4.0))
+                    * dt;
+                cavity_j += q;
+                per_unit.push(q);
+            }
+        }
+        if total_area > 0.0 && cavity_j != 0.0 {
+            for (h, a) in self.hearth.lumps.iter_mut().zip(&lump_areas) {
+                h.lump.add_sensible_j(-cavity_j * a / total_area);
+            }
+        }
+        if let Some(walls) = &mut self.walls {
+            for (i, q) in per_unit.iter().enumerate() {
+                walls.receive(i, *q);
+            }
         }
         let out = self.hearth.step_ports(
             dt,
@@ -27,6 +68,10 @@ impl Enclosure {
             &self.ports.outlet,
             self.ports.draft_pressure_pa,
         );
+        let mut wall_j = 0.0;
+        if let Some(walls) = &mut self.walls {
+            wall_j = walls.step(dt, None);
+        }
         let steam_mol_s = out.steam_mol / dt;
         let smoke_mol_s = out.smoke_proxy_mol_s;
         EnclosureOutput {
@@ -34,6 +79,8 @@ impl Enclosure {
             smoke_mol_s,
             steam_mol_s,
             sleeping: false,
+            cavity_to_wall_j: cavity_j,
+            wall_to_ambient_j: wall_j,
         }
     }
 }
@@ -74,6 +121,7 @@ impl EnclosureRegistry {
             oxygen_mole_fraction,
             reaction,
             emissivity,
+            walls,
         } = spec;
         let n = lumps.len();
         // Contact components, first-appearance order (deterministic).
@@ -147,6 +195,34 @@ impl EnclosureRegistry {
                 members.iter().map(|&i| per_lump_open[i]).sum::<f64>() / members.len() as f64;
             let covered_area = (1.0 - comp_open) * comp_surface;
             let wall_g = k_cover * covered_area / cover_thickness_m;
+            // Step 7: stated wall solids replace the stated cover
+            // conductance above (the measured links book the loss;
+            // the hearth's own wall/radiation books zero — one path,
+            // never both). No walls stated: `wall_g` stands exactly
+            // as shipped in step 4. (Several components would each
+            // build an island from the same stated walls — v1 limit,
+            // like the shared vents.)
+            let walls_present = !walls.is_empty();
+            let bed_area: f64 = members
+                .iter()
+                .map(|&i| 4.0 * std::f64::consts::PI * radii[i] * radii[i])
+                .sum();
+            let mut island = if walls_present {
+                Some(WallIsland::new(
+                    &walls,
+                    &WallBuild {
+                        ambient_k,
+                        pressure_pa,
+                        gravity: GRAVITY,
+                        contents_area_m2: bed_area.max(1e-9),
+                        contents_emissivity: emissivity,
+                        cavity_k: None,
+                    },
+                ))
+            } else {
+                None
+            };
+            let wall_leak = island.as_ref().map_or(0.0, |w| w.leak_area_m2());
             // Draft: buoyancy over the vent height, hot column at the
             // bed mean temperature now (rebuild-time v1 stated limit).
             let vent_h = if !inlet_vents.is_empty() && !outlet_vents.is_empty() {
@@ -168,8 +244,12 @@ impl EnclosureRegistry {
             } else {
                 0.0
             };
-            let leak_in = coverage.leak_inlet_area_m2 * share;
-            let leak_out = coverage.leak_outlet_area_m2 * share;
+            // Wall damage books a through-wall leak (step 7): half
+            // admits air low, half exhausts high — the crack path in
+            // the draft loop, monotone in the damaged fraction and
+            // bounded by the total wall face (WallIsland::leak_area_m2).
+            let leak_in = coverage.leak_inlet_area_m2 * share + 0.5 * wall_leak;
+            let leak_out = coverage.leak_outlet_area_m2 * share + 0.5 * wall_leak;
             let inlet = combine_port(
                 vent_in_area,
                 if vent_in_area > 0.0 {
@@ -201,7 +281,7 @@ impl EnclosureRegistry {
                 pressure_pa,
                 oxygen_mole_fraction,
                 bed_cross_section_m2: bed_cross,
-                wall_conductance_w_per_k: wall_g,
+                wall_conductance_w_per_k: if walls_present { 0.0 } else { wall_g },
             };
             // This component's lumps move into its hearth (order kept).
             let mut hlumps: Vec<HearthLump> = Vec::with_capacity(members.len());
@@ -214,11 +294,11 @@ impl EnclosureRegistry {
                     bed_cross / (4.0 * std::f64::consts::PI * d_inlet * d_inlet)
                 };
                 hlumps.push(HearthLump {
-                    radiation_area_m2: per_lump_open[i]
-                        * 2.0
-                        * std::f64::consts::PI
-                        * s.radius_m
-                        * s.radius_m,
+                    radiation_area_m2: if walls_present {
+                        0.0
+                    } else {
+                        per_lump_open[i] * 2.0 * std::f64::consts::PI * s.radius_m * s.radius_m
+                    },
                     velocity_scale,
                     lump: s.lump,
                     radius_m: s.radius_m,
@@ -230,6 +310,7 @@ impl EnclosureRegistry {
                 hearth,
                 ports,
                 ambient_k,
+                walls: island.take(),
             });
         }
         self.enclosures = enclosures;

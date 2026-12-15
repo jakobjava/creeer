@@ -28,6 +28,8 @@ mod content_tests;
 pub mod controls;
 #[cfg(test)]
 mod controls_tests;
+#[cfg(test)]
+mod crucible_tests;
 pub mod dig;
 pub mod drive;
 #[cfg(test)]
@@ -66,8 +68,6 @@ mod heat_state_collapse_tests;
 mod heat_state_tests;
 #[cfg(test)]
 mod heat_tests;
-#[cfg(test)]
-mod wall_tests;
 pub mod hydro;
 #[cfg(test)]
 mod hydro_tests;
@@ -102,6 +102,8 @@ mod surroundings_tests;
 pub mod tools;
 pub mod trees;
 pub mod universe;
+#[cfg(test)]
+mod wall_tests;
 
 pub use planet::{TerrainGround, planet_gravity};
 pub use universe::Universe;
