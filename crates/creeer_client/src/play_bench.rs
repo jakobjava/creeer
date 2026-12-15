@@ -1,4 +1,4 @@
-//! `creeer_client --play-bench <knap|fell|bridge|aim|cog> [--seconds <s>] [--each-second] [--gate]`
+//! `creeer_client --play-bench <knap|fell|bridge|aim|cog|heat> [--seconds <s>] [--each-second] [--gate]`
 //! (2026-10-28): a singleplayer game as the window plays it, headless, its frames timed phase
 //! by phase. The server is hosted on its own thread in real time (`host.rs`); each frame does
 //! what `app/planet.rs` does while walking (the session's ticks and its prediction, the player's
@@ -16,6 +16,9 @@
 //! - `cog` (G3.1 phase 2): the cog bench staged (`creeer_server::play::cog`: nailed bench,
 //!   gear blank against the hook, holdfast jammed past it), the player standing at its front
 //!   looking at the clamped blank, ready for hand work;
+//! - `heat` (G3.2 step 8): the rig-composed fire scene bypassing the hosted world
+//!   (no player build/pump in play; `creeer_server::world::heat_scene`); `--seconds`
+//!   does not apply, `--gate` fails outside the research bands and tick gates;
 //! - `aim` (2026-12-11): *lumberjack*'s feller in first person with the steel axe held, the
 //!   crosshair's target computed every frame, the real aimed-hold update
 //!   (`holding.update_with_draft`) each frame and the solids (the notched stem, then its parts)
@@ -71,6 +74,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             "cog" => 20.0,
             _ => 16.0,
         });
+    if what == "heat" {
+        let gate = args.iter().any(|a| a == "--gate");
+        return crate::play_scripts::heat_bench(gate);
+    }
     let data = crate::content::data();
     let terrain = creeer_server::world::load_terrain(&data, crate::planet_net::PLANET)?;
     let mut cog_site = None;
@@ -100,7 +107,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             (world, None)
         }
         other => {
-            return Err(format!("no play bench `{other}` (knap, fell, bridge, aim, cog)").into());
+            return Err(
+                format!("no play bench `{other}` (knap, fell, bridge, aim, cog, heat)").into(),
+            );
         }
     };
     let mut view = PlanetView::hosting(world)?;

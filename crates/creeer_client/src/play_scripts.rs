@@ -7,6 +7,88 @@ use creeer_net::entity::Kind;
 use creeer_net::message::Command;
 use creeer_server::client::Aimed;
 
+/// The fire play scene bench (`--play-bench heat`, G3.2 step 8): runs the
+/// scripted scene headless at bench-tick speed (the burns are hour-scale;
+/// a real-time frame bench cannot wait them out) and prints the outcome
+/// bands, the tick distribution and the replay hash. `--gate` fails
+/// outside the research bands (forge peak, melt-ready pool, clamp yield)
+/// or the tick gates under the unified estimator (R2, fix round 1).
+///
+/// Honesty (R1): the scene is rig-composed — it steps the landed sim
+/// rigs directly and bypasses the hosted world; no player build,
+/// charge, stack or pump in play is exercised (the live formation/
+/// routing hook is pending the lead engineer's decision).
+///
+/// # Errors
+/// Under `--gate`, when an outcome band or tick gate is missed.
+pub(crate) fn heat_bench(gate: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use creeer_server::world::heat_scene::{SCENE_TICK_WINDOW, tick_gates_pass};
+    // First glow lookup builds the 2048-entry LUT on this bench path
+    // (reported number, R8 — not a wall-clock assert).
+    let lut_t0 = std::time::Instant::now();
+    let _ = creeer_art::blackbody::glow_srgb(1000.0);
+    let lut_ms = lut_t0.elapsed().as_secs_f64() * 1e3;
+    let r = creeer_server::world::heat_scene::run();
+    let worst = r.tick_ms.iter().copied().fold(0.0, f64::max);
+    let p99 = creeer_server::world::heat_scene::percentile(&r.tick_ms, 99.0);
+    let p50 = creeer_server::world::heat_scene::percentile(&r.tick_ms, 50.0);
+    let scaled = r.char_per_200kg_airdry();
+    println!(
+        "heat scene: forge peak bed {:.0} C (band 1050-1350), final bed {:.0} C, \
+         crucible charge {:.0} K, pool solid fraction min {:.3} (melt-ready < 1), \
+         hand blast mean {:.0} L/min",
+        r.forge.peak_bed_c,
+        r.forge.final_bed_c,
+        r.forge.final_charge_k,
+        r.forge.min_fraction_solid,
+        r.forge.mean_l_min,
+    );
+    println!(
+        "clamp: char {:.3} kg = {:.1} kg per 200 kg air-dry (band 33-50; charge {:.1} kg dry), \
+         virgin {:.3} kg, ash {:.3} kg, peak {:.0} C",
+        r.clamp.char_kg,
+        scaled,
+        r.clamp.dry_kg,
+        r.clamp.virgin_kg,
+        r.clamp.ash_kg,
+        r.clamp.peak_bed_c,
+    );
+    let gates_pass = tick_gates_pass(&r.tick_ms, SCENE_TICK_WINDOW);
+    println!(
+        "ticks ({} forge + {} clamp): p50 {p50:.3} ms, raw p99 {p99:.3} ms, raw worst {worst:.2} ms; \
+         tick_gates_pass({SCENE_TICK_WINDOW}) = {gates_pass} (gates: worst <= 5 ms, p99 <= 2 ms in \
+         a clean window); glow LUT first build {lut_ms:.1} ms; glow ramp colours: {}",
+        r.forge_ticks,
+        r.clamp_ticks,
+        creeer_art::blackbody::ramp()
+            .iter()
+            .map(|(k, c)| format!("{k:.0}K {c}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    println!("outcome hash {:016x}", r.outcome_hash());
+    if gate {
+        if !(1050.0..=1350.0).contains(&r.forge.peak_bed_c) {
+            return Err(
+                format!("forge peak {:.0} C outside 1050-1350 C", r.forge.peak_bed_c).into(),
+            );
+        }
+        if r.forge.min_fraction_solid >= 1.0 {
+            return Err("crucible pool never went partly molten".into());
+        }
+        if !(33.0..=50.0).contains(&scaled) {
+            return Err(format!("clamp char {scaled:.1} kg/200 kg outside 33-50").into());
+        }
+        if !gates_pass {
+            return Err(format!(
+                "tick gates fail under the unified estimator (raw p99 {p99:.2} ms worst {worst:.2} ms)"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 /// What the scripted player does next.
 #[derive(Debug, Default)]
 pub(crate) struct Player {

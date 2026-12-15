@@ -308,21 +308,23 @@ pub(crate) fn add_box(
 }
 
 /// `base` glowing at `celsius`: steel shows a dull red from the Draper point (798 K), orange
-/// by 900 °C, yellow-white past 1300 °C (blackbody colours, Charity's table); the
-/// brightness rises steeply with temperature, as visible radiance does.
+/// by 900 °C, yellow-white past 1300 °C. The colour is the blackbody
+/// chromaticity at the temperature (Planck integration cached in a LUT,
+/// `creeer_art::blackbody`, fire step 8 — replacing the ad-hoc ramp
+/// that interpolated three cited table values). The LUT holds
+/// chromaticity only: this sandbox applies its own ad-hoc strength
+/// curve below, and planet glow from replicated temperature waits
+/// for step 9 (fix round 1, R7).
 fn incandescent(base: Material, celsius: f32) -> Material {
-    let t = celsius + 273.15;
+    let t = f64::from(celsius) + 273.15;
     // Below the Draper point, or no temperature at all (NaN).
-    if t.is_nan() || t <= 798.0 {
+    let Some(colour) = creeer_art::blackbody::glow_srgb(t) else {
         return base;
-    }
-    let colour = |k: f32| {
-        // Charity's blackbody sRGB: 1000 K #ff3800, 1500 K #ff6d00, 2000 K #ff8912.
-        let f = ((k - 1000.0) / 1000.0).clamp(0.0, 1.0);
-        [1.0, 0.22 + 0.32 * f, 0.07 * f * f]
     };
-    let glow = ((t - 798.0) / 800.0).clamp(0.0, 1.0);
-    Material::emissive(colour(t), 8.0 * glow * glow * glow.sqrt())
+    #[allow(clippy::cast_possible_truncation)] // presentation strength in f32
+    let glow = ((t - 798.0) / 800.0).clamp(0.0, 1.0) as f32;
+    let rgb = colour.0.map(|c| f32::from(c) / 255.0);
+    Material::emissive(rgb, 8.0 * glow * glow * glow.sqrt())
 }
 
 /// A fire's bed: its glow follows its gas temperature.
