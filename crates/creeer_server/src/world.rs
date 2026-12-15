@@ -256,6 +256,8 @@ mod grip_told_tests;
 mod hands;
 pub mod heat_scene;
 mod holes;
+#[cfg(test)]
+mod hot_perf_tests;
 mod hot_site;
 mod hot_site_build;
 mod hot_site_cast;
