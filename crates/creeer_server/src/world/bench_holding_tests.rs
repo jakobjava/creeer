@@ -136,10 +136,9 @@ fn push(w: &mut ServerWorld, ada: EntityId, site: &CogSite, dir: DVec3) -> (f64,
 }
 
 /// East into the jam (round-2 bar, ANSWERS 11:38(a)): the old ≥200 N held
-/// within 2 mm encoded the invented 2.1 MPa C24 bearing (compressive/10
-/// fallback) with jam-before-settle preload. At the stated law bearing
-/// (2.5 MPa) with settle-first staging the wedge seats partially, then
-/// rotates out past ~2 mm; measured slip force 49 N, so the bar is 40 N.
+/// within 2 mm encoded the invented 2.1 MPa bearing with jam-before-settle
+/// preload; at stated 2.5 MPa settle-first the wedge rotates out past
+/// ~2 mm (measured slip 49 N), so the bar is slip force ≥40 N.
 #[test]
 fn the_blank_is_held_east_and_south_by_hook_and_holdfast() {
     let (mut w, ada, site) = bench_side();
@@ -151,9 +150,9 @@ fn the_blank_is_held_east_and_south_by_hook_and_holdfast() {
     );
 }
 
-/// South into the hook (round-2 bar): old ≥150 N encoded the same 2.1 MPa
-/// + jam-before-settle preload; settle-first at stated 2.5 MPa measures
-/// held force 92 N within 2 mm (hook nails ~1 kN class; bench tips ~126 N).
+/// South into the hook (round-2 bar): old ≥150 N encoded the same
+/// invented 2.1 MPa bearing with jam-before-settle preload; settle-first
+/// at stated 2.5 MPa measures held force 92 N within 2 mm (nails ~1 kN).
 #[test]
 fn the_blank_is_held_south_by_the_hook_batten() {
     let (mut w, ada, site) = bench_side();
