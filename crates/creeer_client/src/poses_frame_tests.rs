@@ -17,7 +17,7 @@ fn joined_view() -> PlanetView {
     loop {
         view.session.update(0.01, zero);
         let c = &view.session.connection;
-        if c.status() == &Status::Joined && c.avatar().is_some() && c.poses().iter().count() >= 1 {
+        if c.status() == &Status::Joined && c.avatar().is_some() && !c.poses().is_empty() {
             break;
         }
         assert!(start.elapsed() < Duration::from_secs(20), "never joined");
