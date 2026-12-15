@@ -38,10 +38,10 @@ pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_hulls;
-#[cfg(test)]
 #[path = "tests_contact.rs"]
 mod tests_contact;
+#[cfg(test)]
+mod tests_hulls;
 pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
@@ -220,6 +220,10 @@ pub struct SolidBody {
     /// Droppable derived cache (rule d): a recipe's cells, keyed by revision.
     /// Never truth — rebuilt on demand, excluded from equality.
     cache: std::cell::RefCell<Option<(u32, std::sync::Arc<[ConvexCell]>)>>,
+    /// Droppable derived cache (rule d): the physics-hull derivation for
+    /// one exact cell slice (`solid/hulls.rs`). Never truth — rebuilt on
+    /// demand, excluded from equality, dropped by `drop_cache`.
+    hull_cache: std::cell::RefCell<Option<hulls::HullCache>>,
 }
 
 impl PartialEq for SolidBody {
@@ -267,6 +271,7 @@ impl SolidBody {
             cooling_rate_k_s: 0.0,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
+            hull_cache: std::cell::RefCell::new(None),
         }
     }
 
@@ -292,6 +297,7 @@ impl SolidBody {
             cooling_rate_k_s: 0.0,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
+            hull_cache: std::cell::RefCell::new(None),
         }
     }
 
@@ -314,9 +320,11 @@ impl SolidBody {
         }
     }
 
-    /// Drops the derived recipe-cells cache (rule d: droppable when far).
+    /// Drops the derived caches (rule d: droppable when far): the recipe
+    /// cells and the physics-hull derivation alike.
     pub fn drop_cache(&mut self) {
         *self.cache.borrow_mut() = None;
+        *self.hull_cache.borrow_mut() = None;
     }
 
     /// Turns a recipe into its cells in place (the first change does this).

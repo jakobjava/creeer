@@ -16,6 +16,8 @@
 //! test measured clean-window worst 36.5 ms, overall worst 44.6 ms, p50
 //! 36.3 ms derivation per small cut on the 162-cell blank (cf. the 52 ms
 //! g3-hand-strokes stall), while cut application itself stayed <= 2.1 ms.
+//! With the fix (best-partner grouping + exact-input hull reuse): clean
+//! worst ~1.6 ms, p50 ~1.5 ms on the same blank (ADR-0071 addendum).
 
 use super::*;
 use std::time::Instant;
@@ -98,7 +100,10 @@ fn many_cell_blank_cut_ticks_stay_in_tick_budget() {
             let t_apply = Instant::now();
             let res = blank.apply(stroke(z, depth));
             let laid = t_apply.elapsed().as_secs_f64() * 1e3;
-            assert!(res.changed, "stroke {i} at z={z:.3} depth={depth:.4} removed nothing");
+            assert!(
+                res.changed,
+                "stroke {i} at z={z:.3} depth={depth:.4} removed nothing"
+            );
             let (_, centroid, _) = blank.mass_properties();
             let t0 = Instant::now();
             let hulls = blank.physics_hulls(centroid);
@@ -150,7 +155,10 @@ fn hull_cache_warm_matches_fresh_body() {
         blank.grain,
     );
     let fresh = hulls_now(&fresh_body);
-    assert_eq!(warm, fresh, "warm-cache hulls differ from a fresh body's hulls");
+    assert_eq!(
+        warm, fresh,
+        "warm-cache hulls differ from a fresh body's hulls"
+    );
 
     // Per-cell path (cells within the cap): same transparency after a cut.
     let mut small = SolidBody::from_base(
@@ -162,7 +170,19 @@ fn hull_cache_warm_matches_fresh_body() {
         450.0,
         Some(DVec3::Z),
     );
-    assert!(small.apply(stroke(0.0, 0.05)).changed);
+    assert!(
+        small
+            .apply(SolidCut::Wedge {
+                point: DVec3::new(0.2, 0.0, 0.0),
+                into: DVec3::NEG_X,
+                edge: DVec3::Y,
+                depth: 0.05,
+                half_angle: std::f64::consts::FRAC_PI_6,
+                half_width: 0.06,
+                surface: FaceSurface::CutWood,
+            })
+            .changed
+    );
     let warm = hulls_now(&small);
     let fresh_body = SolidBody::from_cells(
         small.cells().to_vec(),
@@ -177,7 +197,10 @@ fn hull_cache_warm_matches_fresh_body() {
 fn stale_hulls_are_never_served_after_a_cut() {
     let mut blank = bored_blank();
     let before = hulls_now(&blank);
-    let vol_before: f64 = before.iter().map(creeer_physics::world::hull::Hull::volume).sum();
+    let vol_before: f64 = before
+        .iter()
+        .map(creeer_physics::world::hull::Hull::volume)
+        .sum();
     // Shave a 2 cm slab off the whole +X face: the extreme geometry the
     // hulls must follow is gone, so stale hulls would keep the old extent.
     let res = blank.apply(SolidCut::Plane {
@@ -189,7 +212,10 @@ fn stale_hulls_are_never_served_after_a_cut() {
     });
     assert!(res.changed && res.removed_volume > 0.0);
     let after = hulls_now(&blank);
-    let vol_after: f64 = after.iter().map(creeer_physics::world::hull::Hull::volume).sum();
+    let vol_after: f64 = after
+        .iter()
+        .map(creeer_physics::world::hull::Hull::volume)
+        .sum();
     assert_ne!(before, after, "hulls kept the pre-cut shape");
     assert!(
         vol_after < vol_before,
