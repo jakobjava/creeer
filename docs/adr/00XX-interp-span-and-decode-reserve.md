@@ -28,10 +28,15 @@ base save 33 / protocol 57 stand (rationale at the end).
 - The existing guard in `Reader::count` is the precedent: a count is a sanity
   bound on element number, and anything sized from untrusted input is capped
   by the bytes actually remaining. This slice extends that principle from
-  element count to reserved bytes. Decoders in this codebase already decode
-  by pushing for snapshot entries (`crates/creeer_net/src/snapshot.rs`
-  `Receiver::read`); the two sites below were the remaining trust-the-count
-  reservations.
+  element count to reserved bytes at the two sites below. It is not the last
+  count-sized reservation in the codebase: `crates/creeer_net/src/message/
+  plastic.rs` (`Plastic::decode`, `count(4)` / `count(2)` / `count(1)`) and
+  the stale-id list in `crates/creeer_net/src/snapshot.rs` `Receiver::read`
+  (`count(1)`, `Vec::with_capacity(count)`) still reserve from the count,
+  bounded there by `count`'s minimum-wire-bytes argument to at most ~8× the
+  bytes remaining. Those siblings are tracked but out of scope here (owned
+  by the parallel save-net slices); the claim of this slice is scoped to
+  `Vec<T>::decode` and `read_inputs`.
 
 ## Decision 1 (m8): between two snapshots, draw exactly the earlier snapshot's bodies
 
