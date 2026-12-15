@@ -160,8 +160,8 @@ impl ServerWorld {
                     self.solids.stems.insert(frag_pids[fi], tree);
                 }
             } else {
-                self.lay_chips(
-                    &frag.material,
+                self.lay_chips_composition(
+                    &self.composition_of(&frag),
                     frag.density,
                     frag.mass(),
                     root_origin + root_turn * shifts[fi],

@@ -182,10 +182,12 @@ fn poured_bronze_freezes_in_the_mould_and_is_born_a_hot_solid() {
         "born density {:.1} must not exceed sound {sound:.1}",
         casting.density
     );
+    // Porosity in [0, 0.20] up to the born-volume rounding (the cell
+    // scale's cube vs the target volume differs by ~1e-13 relative).
     let porosity = 1.0 - casting.density / sound;
     assert!(
-        (0.0..=0.20).contains(&porosity),
-        "born porosity {porosity} in [0, 0.20]"
+        (-1e-9..=0.20).contains(&porosity),
+        "born porosity {porosity} in [0, 0.20] (to rounding)"
     );
     assert!(
         (casting.density - casting.mass() / casting.volume()).abs() < 1e-6,

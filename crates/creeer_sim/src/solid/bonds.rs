@@ -19,9 +19,8 @@ use creeer_math::det;
 use creeer_math::glam::{DVec2, DVec3};
 use std::collections::VecDeque;
 
-/// Seam tolerance (m): cells from one split share their plane to ~1e-12 m,
-/// so 1 µm matches opposing faces without bridging a real kerf (the old
-/// `TOUCH_EPS`, renamed for seams; kerf floor in `ops.rs` stays above it).
+/// Seam tolerance (m): split cells share their plane to ~1e-12 m, so
+/// 1 µm matches opposing faces without bridging a real kerf.
 const SEAM_EPS: f64 = 1e-6;
 /// Per-bond strength scatter (ADR-0059): a uniform factor in
 /// `[1−w, 1+w]` with `w = 2·CoV·√3` has coefficient of variation exactly
@@ -71,10 +70,8 @@ pub struct Bond {
     pub slip: DVec3,
 }
 
-/// One pair of faces, one in each of two cells, sharing positive area on a
-/// common plane: the per-face statement of what [`Bond`] aggregates per cell
-/// pair. The client mesher culls exactly these faces (an internal bond face is
-/// never a drawn surface), so drawn and bonded faces cannot disagree (LAWS 4).
+/// One pair of faces sharing positive area on a common plane: what
+/// [`Bond`] aggregates per cell pair (drawn/bonded faces agree, LAWS 4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SharedFace {
     /// Cell and face indices of the pair's first face.
@@ -219,6 +216,9 @@ impl SolidBody {
                 // about the same axis); their recenter translates it with the cells.
                 frag.pith = self.pith.clone();
                 frag.heat = self.heat;
+                // Halves keep alloy law inputs (item 1), like heat/marks.
+                frag.alloy = self.alloy.clone();
+                frag.cooling_rate_k_s = self.cooling_rate_k_s;
                 // Marks inherit the same way: only those on this fragment's
                 // own wood (parent frame; the recenter translates them).
                 frag.marks = inherited;
