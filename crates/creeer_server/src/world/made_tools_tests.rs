@@ -1,5 +1,4 @@
-//! Working trees with a made tool (G2.3, G2.8): a flake as knapping gives it (a fifth as thick
-//! as long), split-hafted and bound with bast, cuts a standing tree and a felled stem.
+//! Working trees with a made tool (G2.3, G2.8): a flake as knapping gives it (a fifth as thick as long), split-hafted and bound with bast, cuts a standing tree and a felled stem.
 
 use super::strike_aim_tests::strike_tree_command;
 use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
@@ -7,8 +6,7 @@ use super::*;
 use creeer_net::message::Target;
 use creeer_sim::items::{Assembly, Edge, Form, Item, Piece};
 
-/// A 10 cm chert flake as knapping gives it, in a 36 mm green spruce haft's split end, bound
-/// with bast (green spruce across its grain), as the game binds it.
+/// A 10 cm chert flake as knapping gives it, in a 36 mm green spruce haft's split end, bound with bast (green spruce across its grain), as the game binds it.
 pub(super) fn made_axe() -> Assembly {
     let haft = Piece::solid(
         "spruce_green",
@@ -40,8 +38,7 @@ pub(super) fn made_axe() -> Assembly {
     creeer_sim::making::bind_split(haft, flake, bast, 20e6, Some(1.8e6)).expect("binds")
 }
 
-/// Struck at a standing tree, a made axe holds together (every blow broke one off its haft: the
-/// flake was thicker than the haft's radius, so only lashed on).
+/// Struck at a standing tree, a made axe holds together (every blow broke one off its haft: the flake was thicker than the haft's radius, so only lashed on).
 #[test]
 fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
     let (mut w, ada, t, tree, east) = axehand();
@@ -63,15 +60,13 @@ fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
     }
 }
 
-/// A felled stem cut through with a made axe: its binding holds (an edge cutting in stops over
-/// the depth it cuts, not in a millisecond: taken so, every blow on a felled part broke it).
+/// A felled stem cut through with a made axe: its binding holds (an edge cutting in stops over the depth it cuts, not in a millisecond: taken so, every blow on a felled part broke it).
 #[test]
 fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
-    // Notch, then back cut (a one-sided notch can hang in the neighbours now that the
-    // crown collides; the fall itself is not this test's subject).
+    // Notch, then back cut (a one-sided notch can hang in the neighbours now that the crown collides; the fall itself is not this test's subject).
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
@@ -171,25 +166,9 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             wait(&mut w, ada, 60);
         }
         wait(&mut w, ada, 10);
-        // GS-3 round-2 staging: hold the haft across the stem's grain
-        // (the notch pose the deleted flag played from), steered through
-        // the hands and held through the swing below. Under the merged
-        // hull physics the stem settles differently and the relaxed
-        // diagonal carry grazes (normal_cos 0.43 measured) where the
-        // across-grain presentation bites square.
-        let grain = super::tools_items_tests3::grain_world(&w, stem_id);
-        let axis_now = w
-            .piece_world_pose(stem_id)
-            .map(|(p, t)| p + t * mid)
-            .expect("the stem a piece pose");
-        let haft_turn = super::tools_items_tests3::steer_haft_along(
-            &mut w,
-            ada,
-            grain.cross(axis_now.normalize()),
-        );
-        // Aim last, from the stem's pose now (it settles between blows):
-        // cast the stem from her shoulder line toward its axis, so the
-        // swing meets the face it aims at squarely.
+        // GS-3 round-2 staging: haft across the stem's grain, held through the swing (ADR round-2 note).
+        let haft_turn = super::tools_items_tests3::haft_across_grain(&mut w, ada, stem_id);
+        // Aim last, from the stem's pose now: cast it from her shoulder line toward its axis, so the swing meets the face squarely.
         let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece pose");
         let axis = pos + turn * mid;
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];

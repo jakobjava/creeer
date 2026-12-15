@@ -181,6 +181,17 @@ pub(super) fn steer_haft_along(w: &mut ServerWorld, ada: EntityId, want: DVec3) 
     turn
 }
 
+/// Steer what ada holds haft-across solid `id`'s grain (the notch pose),
+/// settling there and returning the meant turn for steering through a swing.
+pub(super) fn haft_across_grain(w: &mut ServerWorld, ada: EntityId, id: EntityId) -> DQuat {
+    let grain = grain_world(w, id);
+    let up = w.world.bodies[w.index(id).expect("the solid")]
+        .structure
+        .position[0]
+        .normalize();
+    steer_haft_along(w, ada, grain.cross(up))
+}
+
 /// A single solid body's grain axis in the world (its body orientation
 /// composed with its local grain; the test logs are single solids).
 pub(super) fn grain_world(w: &ServerWorld, id: EntityId) -> DVec3 {
