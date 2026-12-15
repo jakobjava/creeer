@@ -1776,23 +1776,28 @@ the player will play:
   `Clone` derive for exactly this state-preserving rebuild, API
   only, no physics change) for 3 h, then opened and read out.
 
-The scene is rig-composed, not a `Play` Acts scene, for a measured
-reason: the live server hooks these rigs will eventually hang on
-do not exist yet (chamber formation from matter and nozzle-to-site
-routing, enclosure live feed — `docs/future-improvements.md`
-rows). The server grip path that does exist (step 5's houseside
-rig steers a gripped board on a 12 s cycle sweeping about
-12.7 L, about 63 L/min at best) cannot reach the sustained
-260-340 L/min the forge band needs, so driving the forge through
-it would prove nothing; the scripted hand at the chamber's drive
-coordinate is step 5's own player-action model and is what the
-scene uses. Shaft-driven blast (step 6) remains the recorded
-variant, per the brief's preference. `--play-bench heat` in the
-client runs the same runner headless (hour-scale burns cannot be
-paced at 60 fps in a frame bench) and prints the table; `--gate`
-fails outside the bands. Save 32 / protocol 55 unchanged: no
-temperature replicates yet (step 9 owns that; planet glow from
-replicated T is deferred there, recorded below).
+The scene is rig-composed, not a `Play` Acts scene: stated plainly,
+the bench bypasses the hosted world entirely and no player build,
+charge, stack or pump in play is exercised. The live server hooks
+these rigs will eventually hang on do not exist yet (chamber
+formation from matter and nozzle-to-site routing, enclosure live
+feed — `docs/future-improvements.md` rows; owner pending the lead
+engineer's decision, ESCALATE.md 2026-12-15 — research step 9
+assigns save/protocol/parked, not formation). Fix round 1 measured
+the existing server grip path at the scene's player cadence
+(26 strokes/min, `chamber_tests2::pump_at_player_cadence`):
+**60 L/min mean** (about 2.5 L/cycle steady, peak grip 265 N near
+the 287 N cap, energy books closing; sealed twin delivers 0 at the
+cap) — below the sustained 260-340 L/min forge band, so the scene
+core stays on the scripted hand at the chamber's drive coordinate
+(step 5's player-action model). Shaft-driven blast (step 6)
+remains the recorded variant, per the brief's preference.
+`--play-bench heat` in the client runs the same runner headless
+(hour-scale burns cannot be paced at 60 fps in a frame bench) and
+prints the table; `--gate` fails outside the bands. Save 32 /
+protocol 55 unchanged: no temperature replicates yet (step 9 owns
+save/protocol/parked and replication; planet glow from replicated
+T is deferred there, recorded below).
 
 ### Measured outcomes (bands vs sources)
 
@@ -1816,8 +1821,9 @@ separate outcome failure — recorded as a limit, not tuned.
 
 ### Perf gate (T2) and determinism (T3)
 
-Scene ticks (68,400 master ticks: 36,000 forge at 60 Hz with four
-sites stepping at 10 Hz amortized, 32,400 clamp island steps):
+Scene ticks (72,600 master ticks: 36,000 forge at 60 Hz with four
+sites stepping at 10 Hz amortized, 36,600 clamp island steps
+including the fix-round cool/open segments):
 p50 0.018 ms, **p99 0.122 ms, raw worst 1.24 ms** in the
 unloaded bench run quoted at the gate (a later loaded-suite run
 of the same code recorded raw worst 26.54 ms with p99 unchanged
@@ -1873,17 +1879,20 @@ printed by `--play-bench heat`, table in the validation report).
 | Clamp vent 3 h then seal 3 h | 50.6 kg/200 kg | Still over; vent extended to 6 h (step-4 sweep length): 47.0 kg, in band |
 | Charity 1000 K anchor (#ff3800) as ramp oracle | CIE Planck integration gives #ff1700, DeltaE00 3.33; 1500/2000 K anchors agree (1.88/0.52) | Rejected at 1000 K only; ramp follows the integration, discrepancy recorded here and in the test |
 | Analytic Gaussian CMF approximation (Wyman et al. coefficients as remembered) | DeltaE00 2.5-4.5 against the Charity anchors at 1000-2000 K | Rejected: memory-typed coefficients; shipped CIE table instead (source stated in code) |
-| Forge driven through the server grip path (12 s cycle rig) | Swept volume about 12.7 L/cycle bounds delivery near 63 L/min, below the 260-340 L/min band | Rejected for the scene core; recorded for the step-9 hook (formation/routing), scripted hand used per step 5's model |
+| Forge driven through the server grip path at player cadence (fix round 1 measured; originally an unproved rig-constant claim, corrected) | At 26 strokes/min the gripped board delivers about 2.5 L/cycle, **60 L/min mean**, peak grip 265 N, books closing (hand+bias 7.9 J vs delivered+leak 5.5 J); sealed twin delivers 0 at the 287 N cap. The 12 s rig's 12.5 L/cycle does not transfer to cadence | Measured bound replaces the claim: below the 260-340 L/min band, so rejected for the scene core this round; formation/routing owner pending the lead engineer's decision, scripted hand used per step 5's model |
 
-### Limits (deferrals to step 9 unless noted)
+### Limits (formation owner pending the lead engineer's decision; save/protocol/parked/replication to step 9)
 
 - No live server hook: chamber formation from matter, nozzle-to-
   hearth routing in play, enclosure live feed and wall feed all
   remain rig-stated (future-improvements rows carried forward;
-  this scene feeds the site through step 5's stated seam).
+  this scene feeds the site through step 5's stated seam). The
+  bench bypasses the hosted world; no player build/charge/stack/
+  pump in play is exercised by this scene.
 - Planet glow is not drawn from replicated temperature in play
-  (step 9 owns replication); the LUT proves the ramp and the
-  sandbox reads it, the planet path still shows no temperature.
+  (step 9 owns save/protocol replication); the LUT proves the
+  ramp and the sandbox reads it, the planet path still shows no
+  temperature.
 - Clamp brands read 0.000 kg (see above); the one-node lump's
   sealed-virgin exotherm (peak 755 degC here) is the step-4
   recorded limit, unchanged.
@@ -1892,3 +1901,39 @@ printed by `--play-bench heat`, table in the validation report).
   3-4 state theirs.
 - `cargo xtask ci` style-board will report `glow-ramp` missing
   its golden until the user approves and saves it (11.5).
+
+### Fix round 1 dispositions (2026-12-15, REVIEW.md 13:44 FIX FIRST @ `81c26502`)
+
+Red tests first (`8570d93c` cadence parametrisation + measurement;
+`bef3c9ee` estimator/hash/clamp-ticks reds — 8 compile errors on
+`81c26502`), then the fix (`6efd9bff`), then this note.
+R1 (escalated, fenced): no hook built this round; the grip-path
+claim is now measured (Decision above; table row corrected).
+R2: one estimator `heat_scene::tick_gates_pass` (clean window,
+both gates inside it; windows 600 scene / 60 forest as named
+constants) now backs the scene test, the forest test and
+`--play-bench heat --gate` — the bench's former raw-worst/p99
+gate is removed in favour of it (recorded here, not silent);
+synthetic-vector tests pin sustained-6 ms false, one-spike true,
+sustained-3 ms false, short-input false. Bench rerun after the
+fix (loaded machine): exit 0, raw worst 4.08 ms, raw p99
+0.110 ms, estimator true. R3: clamp gains stepped COOL (3600 x
+1 s sealed; measured decay seal-end 254 degC -> 209 degC) and
+OPEN (600 x 1 s vented read-out; final bed 175 degC, char
+unchanged at 4.868 kg = 47.0 kg/200 kg — yield re-measured
+inside the band, no retune). R4: `ForgeOutcome` records pool
+mass at the minimum-fraction point and at segment end from the
+pool bulk (0.3 kg both, bronze charge mass conserved); the hash
+mixes both pool masses and both tick counts — new recorded hash
+**`3ecfdaf9a8ebd430`** (supersedes `f345535cffaae174`).
+R5: hand/chamber rig extracted to `heat_scene_rig.rs` (sources
+per constant; sim test helpers untouched — cross-crate promotion
+deferred in future-improvements). R6: dead oxidised-carbon book
+removed from `run_clamp` (totals unchanged). R7: blackbody docs
+corrected (LUT is chromaticity only; sandbox keeps its own
+strength; planet glow waits for step 9). R8: T4 labelled as
+quantisation/interpolation proof sharing CMF/matrix/formula
+with external agreement only at the Charity anchors; first LUT
+build measured **11.9 ms** single-threaded on the bench path
+(loaded machine), warmed by the bench's first lookup; no client
+startup restructure. `cargo xtask fast` passes after the round.

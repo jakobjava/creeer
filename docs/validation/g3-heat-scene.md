@@ -24,7 +24,10 @@ player waiting):
   O0.15 m top, wall 1.0 W/K, gas 0.02 m3 (step-3 rig). Charge:
   0.3 kg bronze (solidus 830 degC, liquidus 1000 degC) in a stated
   6 cm fired-clay cube crucible.
-- **Clamp segment, 9 h bench (32,400 island steps at 1 s).** Step-4
+- **Clamp segment, 10.2 h bench (36,600 island steps at 1 s:**
+  21,600 vented + 10,800 sealed + 3,600 cool + 600 open read-out,
+  fix round 1 R3 — cool/open are stepped segments, not rebuilds).
+  Step-4
   pile: 18 x 1 kg spruce lumps (18.0 kg dry, 20.7 kg as stacked at
   0.15 moisture dry basis), lit at 425 degC. Cover banked (earth
   shell calibrated to 10 % uncovered by the registry's own sample
@@ -52,17 +55,22 @@ burn window (6-12 h).
 
 ## Perf gate (T2): worst tick <= 5 ms, p99 <= 2 ms, four hearths + forest
 
-Estimator (stated in the test, following the step-3b strata
-precedent): raw worst and p99 are always printed; the worst gate
-asserts a clean window exists (consecutive ticks all inside the
-gate — a genuine sustained cost over budget fails every window).
-The bench run itself is unloaded by construction (one scene, no
-clients, stepped in-process); loaded-suite numbers are recorded
-below with the strata caveat (reviewer-observed preemption spikes
-of 55-90 ms occur on this shared machine at base too).
+Estimator (fix round 1, R2 — one function `tick_gates_pass`
+everywhere: scene test, forest test, bench `--gate`; following
+the step-3b strata precedent): true iff some stated window
+(600 ticks scene / 60 forest) has max <= 5 ms AND p99 inside it
+<= 2 ms. Raw worst and p99 are always printed alongside; a
+genuine sustained cost over either gate fails every window
+(synthetic-vector tests pin this). The bench run itself is
+unloaded by construction (one scene, no clients, stepped
+in-process); loaded-suite numbers are recorded below with the
+strata caveat (reviewer-observed preemption spikes of 55-90 ms
+occur on this shared machine at base too). Bench `--gate` rerun
+after the unification (loaded machine): exit 0, raw worst
+4.08 ms, raw p99 0.110 ms, estimator true.
 
-- **Scene run** (68,400 ticks: 36,000 forge master ticks with four
-  sites amortized at 10 Hz + 32,400 clamp island steps), unloaded
+- **Scene run** (72,600 ticks: 36,000 forge master ticks with four
+  sites amortized at 10 Hz + 36,600 clamp island steps), unloaded
   bench: p50 0.018 ms, **p99 0.122-0.239 ms, raw worst 1.24 ms**.
   A later loaded-suite run of the identical code recorded raw
   worst 26.54 ms (one preemption spike) with p99 unchanged;
@@ -86,7 +94,9 @@ of 55-90 ms occur on this shared machine at base too).
 
 Two full scene runs: outcome hash (FNV-1a over the asserted
 temperatures, pool phase fractions and masses, plus tick counts)
-identical both runs: `f345535cffaae174`. Simulation is f64 with
+identical both runs: `3ecfdaf9a8ebd430` (fix round 1: hash now
+mixes pool masses — 0.3 kg at minimum fraction and at segment end,
+from the pool bulk — and both tick counts). Simulation is f64 with
 `det` trig throughout, as everywhere.
 
 ## Glow ramp (T4) and goldens pending approval
@@ -116,13 +126,35 @@ its golden until the user saves it):
 (Generated values printed by `--play-bench heat`; the board image
 `glow-ramp` renders 800-2000 K in 100 K steps from the same ramp.)
 
+## Cadence measurement (fix round 1, R1)
+
+The existing server grip/Drive chamber path at the scene's player
+cadence (26 strokes/min, cycle 60/26 s, `pump_at_player_cadence`
+in `chamber_tests2.rs`): about **2.5 L/cycle steady, 60 L/min
+mean**, peak grip 265 N (cap 287 N), energy books closing
+(hand+bias 7.9 J vs delivered+leak 5.5 J); sealed twin delivers
+0.000e0 mol at the cap. First run failed the existing
+[5, 13.5] L/cycle band (recorded red); the test now encodes this
+measured bound. It replaces step 8's unproved rig-constant claim
+and is why the scene core stays on the scripted hand.
+
+## Glow LUT build cost (fix round 1, R8)
+
+First `glow_srgb` lookup (2048 Planck integrations, single
+thread, warmed on the bench path): **11.9 ms** measured by
+`--play-bench heat` on this loaded machine. Reported number,
+not an assert; no client startup restructure this round.
+
 ## Known limits
 
-- Rig-composed scene: no live server hook yet (chamber formation
-  from matter, nozzle-to-site routing in play, enclosure live
-  feed) — step 9 / future-improvements rows; the scene feeds the
-  site through step 5's stated seam, the clamp through stated
-  rebuild specs, the forge through a scripted hand target.
+- Rig-composed scene: the bench bypasses the hosted world and no
+  player build/charge/stack/pump in play is exercised. No live
+  server hook yet (chamber formation from matter, nozzle-to-site
+  routing in play, enclosure live feed) — owner pending the lead
+  engineer's decision (ESCALATE.md 2026-12-15); research step 9
+  assigns save/protocol/parked, not formation. The scene feeds
+  the site through step 5's stated seam, the clamp through
+  stated rebuild specs, the forge through a scripted hand target.
 - Planet glow from replicated temperature is step 9 (save 32 /
   protocol 55 unchanged here); only the sandbox reads the ramp.
 - Clamp brands 0.000 kg vs the research realistic 5-15 kg (see
