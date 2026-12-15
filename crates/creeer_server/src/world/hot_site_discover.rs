@@ -296,7 +296,11 @@ impl ServerWorld {
                                     densities.material(&d.bed_row),
                                 );
                                 self.hot.entries[i].site = site;
-                                self.hot.entries[i].parked_credit_s = 0.0;
+                                // The parked credit is the entry's
+                                // observation clock, not site state: a
+                                // rebuild (matter moved) does not reset
+                                // it, or an unsynced bulk rebuilding
+                                // every call would never step at all.
                                 self.hot.entries[i].bed_row = d.bed_row.clone();
                             }
                             // B2: the replacement matter cannot build
