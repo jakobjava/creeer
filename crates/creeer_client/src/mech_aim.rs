@@ -9,7 +9,7 @@ use creeer_server::client::Connection;
 use std::f64::consts::TAU;
 
 /// Result of aiming at a mounted mechanical part or belt.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum MechHit {
     Part { part: MechPartView },
     Belt { belt: MechBeltView },
@@ -29,21 +29,23 @@ pub(crate) fn aim_mech(camera: &Camera, c: &Connection) -> Option<MechHit> {
         .map_or(0.0, |t| t.elapsed().as_secs_f64().min(0.15));
     let mut best_attach: Option<(f64, MechHit)> = None;
     let mut best_axle: Option<(f64, MechHit)> = None;
-    for &part in &c.mech.parts {
-        match part.spec {
+    for part in &c.mech.parts {
+        match &part.spec {
             MechSpec::Axle { radius, length } => {
+                let (radius, length) = (*radius, *length);
                 let half = 0.5 * length;
                 let a = part.pos - part.axis * half;
                 let b = part.pos + part.axis * half;
                 let hit_r = (radius + 0.055).max(0.09);
                 if let Some((t, _)) = ray_segment(origin, dir, a, b, hit_r)
                     && t <= MECH_REACH
-                    && best_axle.is_none_or(|(bt, _)| t < bt)
+                    && best_axle.as_ref().is_none_or(|(bt, _)| t < *bt)
                 {
-                    best_axle = Some((t, MechHit::Part { part }));
+                    best_axle = Some((t, MechHit::Part { part: part.clone() }));
                 }
             }
             MechSpec::Crank { arm_radius } => {
+                let arm_radius = *arm_radius;
                 // Hit-test both the crank hub and the live spinning handle grip.
                 let angle = (part.angle + part.speed * dt_since).rem_euclid(TAU);
                 let (u, _, w) = spin_frame(part.axis, angle);
@@ -57,18 +59,18 @@ pub(crate) fn aim_mech(camera: &Camera, c: &Connection) -> Option<MechHit> {
                 };
                 if let Some(t) = t
                     && t <= MECH_REACH
-                    && best_attach.is_none_or(|(bt, _)| t < bt)
+                    && best_attach.as_ref().is_none_or(|(bt, _)| t < *bt)
                 {
-                    best_attach = Some((t, MechHit::Part { part }));
+                    best_attach = Some((t, MechHit::Part { part: part.clone() }));
                 }
             }
             _ => {
-                let hit_r = hit_radius(part.spec);
+                let hit_r = hit_radius(&part.spec);
                 if let Some((t, _)) = ray_sphere(origin, dir, part.pos, hit_r)
                     && t <= MECH_REACH
-                    && best_attach.is_none_or(|(bt, _)| t < bt)
+                    && best_attach.as_ref().is_none_or(|(bt, _)| t < *bt)
                 {
-                    best_attach = Some((t, MechHit::Part { part }));
+                    best_attach = Some((t, MechHit::Part { part: part.clone() }));
                 }
             }
         }
@@ -80,7 +82,7 @@ pub(crate) fn aim_mech(camera: &Camera, c: &Connection) -> Option<MechHit> {
     for &belt in &c.mech.belts {
         if let Some((t, _)) = ray_segment(origin, dir, belt.a_pos, belt.b_pos, 0.08)
             && t <= MECH_REACH
-            && best.is_none_or(|(bt, _)| t < bt)
+            && best.as_ref().is_none_or(|(bt, _)| t < *bt)
         {
             best = Some((t, MechHit::Belt { belt }));
         }
@@ -94,21 +96,22 @@ pub(crate) fn aim_axle(camera: &Camera, c: &Connection) -> Option<(MechPartView,
     let origin = camera.position;
     let dir = camera.forward();
     let mut best: Option<(f64, MechPartView, f64)> = None;
-    for &part in &c.mech.parts {
-        let MechSpec::Axle { radius, length } = part.spec else {
+    for part in &c.mech.parts {
+        let MechSpec::Axle { radius, length } = &part.spec else {
             continue;
         };
+        let (radius, length) = (*radius, *length);
         let half = 0.5 * length;
         let a = part.pos - part.axis * half;
         let b = part.pos + part.axis * half;
         if let Some((t, pt)) = ray_segment(origin, dir, a, b, (radius + 0.14).max(0.18))
             && t <= MECH_REACH
-            && best.is_none_or(|(bt, ..)| t < bt)
+            && best.as_ref().is_none_or(|(bt, ..)| t < *bt)
         {
             let along = (pt - part.pos).dot(part.axis).clamp(-half, half);
             // Snap axial offset to 5 cm increments for clean gear/pulley alignment.
             let along = (along * 20.0).round() / 20.0;
-            best = Some((t, part, along));
+            best = Some((t, part.clone(), along));
         }
     }
     best.map(|(_, p, along)| (p, along))
@@ -123,10 +126,11 @@ pub(crate) fn meshes_with(
     axis: DVec3,
     radius: f64,
 ) -> Option<MechPartView> {
-    for &g in &c.mech.parts {
-        let MechSpec::Gear { radius: rb, .. } = g.spec else {
+    for g in &c.mech.parts {
+        let MechSpec::Gear { radius: rb, .. } = &g.spec else {
             continue;
         };
+        let rb = *rb;
         if g.axle == Some(axle_id) {
             continue;
         }
@@ -137,7 +141,7 @@ pub(crate) fn meshes_with(
         let axial = diff.dot(axis).abs();
         let radial = (diff - axis * diff.dot(axis)).length();
         if axial <= 0.10 && (radial - (radius + rb)).abs() <= 0.035 {
-            return Some(g);
+            return Some(g.clone());
         }
     }
     None
@@ -213,18 +217,18 @@ pub(crate) fn describe(hit: MechHit) -> String {
     }
 }
 
-fn hit_radius(spec: MechSpec) -> f64 {
+fn hit_radius(spec: &MechSpec) -> f64 {
     match spec {
-        MechSpec::Axle { radius, .. } => (radius + 0.055).max(0.09),
+        MechSpec::Axle { radius, .. } => (*radius + 0.055).max(0.09),
         MechSpec::Gear { radius, .. }
         | MechSpec::Pulley { radius }
         | MechSpec::Saw { radius, .. } => radius.max(0.14),
-        MechSpec::Crank { arm_radius } => (arm_radius + 0.08).max(0.28),
+        MechSpec::Crank { arm_radius } => (*arm_radius + 0.08).max(0.28),
         MechSpec::Blades { .. } => 0.32,
-        MechSpec::Winch { radius, .. } => (radius + 0.14).max(0.24),
+        MechSpec::Winch { radius, .. } => (*radius + 0.14).max(0.24),
         MechSpec::Cam { .. } => 0.24,
-        MechSpec::CrankPin { offset } => (offset + 0.08).max(0.2),
-        MechSpec::Slider { pitman_len, .. } => (0.5 * pitman_len).max(0.2),
+        MechSpec::CrankPin { offset } => (*offset + 0.08).max(0.2),
+        MechSpec::Slider { pitman_len, .. } => (0.5 * *pitman_len).max(0.2),
     }
 }
 
