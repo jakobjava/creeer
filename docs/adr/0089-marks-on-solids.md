@@ -1,7 +1,7 @@
-# ADR-00XX: Marks on solids — scribe/awl as made items (research §4 step 1)
+# ADR-0089: Marks on solids — scribe/awl as made items (research §4 step 1)
 
-- **Status:** Implemented on `agent/g3-marks` (2026-12-15). The lead assigns
-  the number at merge (parallel ADRs use the literal `00XX` name).
+- **Status:** Implemented on `agent/g3-marks` (2026-12-15); number assigned
+  at merge (ADR-0089).
 - **Authority:** `LAWS.md` laws 2, 3, 4, 5, 6, 7, 8, 11, 12;
   `docs/research/g3-drafting-jig.md` §1.3–§1.4, §3.1, §3.3, §3.7, §4 step 1;
   `docs/milestones/g3-plan.md` "Decided with the user (2026-12-12)": no
