@@ -188,10 +188,10 @@ they now read their stated law values.
 | Wood | `across` Pa before → after | `across_stiffness` Pa before → after |
 |---|---|---|
 | spruce_c24 | 2,100,000 (21 MPa/10) → 2,500,000 | 366,666,667 (11 GPa/30) → 370,000,000 |
-| spruce_bast | refused → 1,000,000 | 50,000,000 → 150,000,000 |
-| pine_bast | refused → 800,000 | 40,000,000 → 120,000,000 |
-| birch_bast | refused → 1,200,000 | 60,000,000 → 180,000,000 |
-| oak_bast | refused → 1,000,000 | 33,333,333 → 100,000,000 |
+| spruce_bast | refused → 1,000,000 | (refused; hypothetical E/30 = 50,000,000) → 150,000,000 |
+| pine_bast | refused → 800,000 | (refused; hypothetical E/30 = 40,000,000) → 120,000,000 |
+| birch_bast | refused → 1,200,000 | (refused; hypothetical E/30 = 60,000,000) → 180,000,000 |
+| oak_bast | refused → 1,000,000 | (refused; hypothetical E/30 = 33,333,333) → 100,000,000 |
 | spruce_green | 1,800,000 → 1,800,000 | 306,666,667 → 900,000,000 |
 | pine_green | 1,800,000 → 1,800,000 | 293,333,333 → 880,000,000 |
 | birch_green | 1,900,000 → 1,900,000 | 270,000,000 → 800,000,000 |
@@ -240,3 +240,56 @@ whitelist) must decide whether the bench build's fastener selection or the
 contract numbers were tuned to the invented C24 values; the stated pack
 values themselves are not in question (EN 338 C24: f_c,90 2.5 MPa,
 E₉₀,mean 0.37 GPa).
+
+---
+
+## Round-2 addendum (2026-12-15): bench diagnosis, STOP sustained
+
+Round 2 (REVIEW 02:12, FIX FIRST) put the four bench tests in whitelist,
+diagnose-don't-loosen. Diagnosis (temporary diagnostic dump, since
+removed; numbers from `--nocapture` runs):
+
+- **Contract (top width 0.280 m, need ≥ 0.55 m).** The bench body is
+  intact on the branch (99 elements, 0 broken; all 20 top-slab shapes
+  present, tops 0.898–0.902 m vs base 0.899–0.902 m). The north row sits
+  ~1 mm lower than on base, so its vertices fall outside `top_cells`'
+  3 mm-from-maximum surface filter (`bench_contract_tests.rs:47-68`) and
+  only the south row is measured. Physically the top is complete and
+  level to ~4 mm either way; the width number encodes the base settle
+  trajectory landing inside a 3 mm measurement band, not a physical
+  requirement the stated values violate.
+- **East (held 0 N, slips ~49–69 N).** The holdfast's diagonal shank
+  wedge forms only while `cog_world` settles bench+blank+jam together
+  from nominal (`play/cog.rs:361-374`, outside the round-2 whitelist).
+  Under the stated C24 axial bearing (2.5 vs invented 2.1 MPa; stiffness
+  366.7 → 370 MPa) the blank creeps ~2 mm east during that settle
+  (centre −0.0789 vs base −0.0801 m), the jam is laid asleep loose, and
+  pushes tip it out at friction force. Six staging variants in
+  `bench_side` (re-seat blank, re-jam, fitted lean, jaw/stub hammer
+  taps) all leave the east slip at 49–95 N: on a settled static bench
+  placement alone cannot wedge the jam — the wedging motion was the
+  bench's own settle. Fix belongs in cog staging order (settle bench,
+  then jam it home dynamically), which is `cog.rs`/`cog_jam.rs`.
+- **South (held 65 N, need ≥ 150 N).** Same settle shift (blank ~1 mm
+  north/east of nominal, front face off the hook batten): nominal
+  re-seat staging raised it to 96 N but not past the bar; it depends on
+  the same jam/settle geometry as east.
+- **Tap (blank lifted 0.000 m).** The one test a staging change did
+  fix: re-seating the blank and re-jamming in `bench_side` (the tap
+  test's own T05a pattern) passed it in isolation. Not retained: with
+  east/south/contract STOP-listed the gate stays red either way, and
+  the teleport re-seat severed the bench structure in a later variant
+  (99 → 96 elements, root husk) — too fragile to ship half-green.
+
+`law.rs` application of the stated values was audited and is correct
+(bearing strength from `across`, axial stiffness the harmonic
+`across_stiffness`, `law.rs:101-106`; lateral slip density-driven).
+No expectation was loosened. Per the brief's STOP rule these remain
+STOP+reported for a cog-staging follow-up; the gate is red on exactly
+these four (server 281 passed / 4 failed in round 1; re-run below).
+
+Minor 2 (validation): `side()` now refuses any across-grain source that
+is not finite and > 0 Pa — row `across`, law `f_c_perp`, law `e_perp`
+each validated (commits `e79ed646` tests, `87873996` fix). Shipped rows
+all state valid values (probe green). Minor 3: bast rows above relabelled
+hypothetical E/30 (they were refused before; no `Side` existed).
