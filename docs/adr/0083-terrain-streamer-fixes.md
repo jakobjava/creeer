@@ -1,4 +1,4 @@
-# Terrain streamer fixes: B1 descent, M5 edit-log scaling, M6 chunk ids
+# ADR-0083: Terrain streamer fixes: B1 descent, M5 edit-log scaling, M6 chunk ids
 
 Status: accepted at merge (number assigned by the lead). Source:
 `docs/audits/audit-building-terrain.md` §B1, §M5, §M6 on g3. Scope:
