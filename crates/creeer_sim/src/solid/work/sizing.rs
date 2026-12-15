@@ -31,8 +31,7 @@ pub(super) fn plan(
     c: &super::Contact,
 ) -> Result<SolidCut, &'static str> {
     let aim = c.aim_dir.normalize_or_zero();
-    // Drive the tool along its actual swing/aim direction (falling back to -hit.normal) so
-    // repeated blows into a V-notch deepen straight inward instead of deflecting off the roof!
+    // Drive along the actual swing/aim direction (fallback -hit.normal) so V-notch blows deepen straight, not off the roof.
     let into = if aim != DVec3::ZERO {
         aim
     } else {
@@ -127,15 +126,12 @@ pub(super) fn plan(
     }
 
     // 3. Grainless brittle solid (rock/stone): requires a hard striker
-    // (the one hardness gate: `CHIP_HARDNESS_RATIO` vs the workpiece law's hardness —
-    // hammerstones chip chert, soft sticks cannot; below the knee, bit-identical).
+    // (the one hardness gate: `CHIP_HARDNESS_RATIO` vs the workpiece law's hardness — hammerstones chip chert, soft sticks cannot).
     if solid.grain.is_none() {
         if c.hardness_pa < CHIP_HARDNESS_RATIO * law.hardness {
             return Err("too soft to chip this stone");
         }
-        // Flake length from the crack area the blow's fracture share can create:
-        // A = CRACK_SHARE·E/G_c over two L×0.8L faces, L = √(A/1.6), a fifth as
-        // thick as long; capped by the solid (0.6× extent, edge span, swept box ≤⅓ vol).
+        // Flake length: crack area A = CRACK_SHARE·E/G_c over two L×0.8L faces gives L = √(A/1.6) (a fifth as thick); capped by the solid (0.6× extent, edge span, swept box ≤⅓ vol).
         let mut flake = (CRACK_SHARE * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
         let vol = solid.volume();
         let ext = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
@@ -160,7 +156,13 @@ pub(super) fn plan(
     }
 
     // 4. Toothed sawblade on wood: clean planar kerf cut!
-    if let ContactProfile::Toothed { kerf, pitch, length, .. } = c.profile {
+    if let ContactProfile::Toothed {
+        kerf,
+        pitch,
+        length,
+        ..
+    } = c.profile
+    {
         // Saw plane contains `into` and `edge`; its normal is `across_edge`.
         let normal = across_edge;
         let bounds = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
@@ -171,9 +173,7 @@ pub(super) fn plan(
         if solid.grain.is_some_and(|g| into.dot(g).abs() > 0.7) {
             u_saw *= law.saw_rip_factor;
         }
-        // Tooth pitch (GS-13, research L2): coarser teeth clear more matter per joule --
-        // u_saw scales by sqrt(reference pitch / this pitch) (calibration header; the
-        // reference keeps the pinned bow saw at factor 1, a degenerate pitch plans blind).
+        // Tooth pitch (GS-13, research L2): coarser teeth clear more matter per joule; u_saw scales by sqrt(reference pitch / pitch) (calibration header; degenerate pitch plans blind).
         if pitch > 0.0 && pitch.is_finite() {
             u_saw *= (TOOTH_PITCH_REF_M / pitch).sqrt();
         }
