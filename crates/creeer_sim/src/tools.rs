@@ -368,8 +368,7 @@ pub fn problems(
                 if let Some((leg_len, leg_r)) = t.legs
                     && let Some(rho_leg) = d.of(&t.haft_material)
                 {
-                    let legs_mass =
-                        2.0 * std::f64::consts::PI * leg_r * leg_r * leg_len * rho_leg;
+                    let legs_mass = 2.0 * std::f64::consts::PI * leg_r * leg_r * leg_len * rho_leg;
                     let stated = t.mass - t.head;
                     if stated > 0.0 && (legs_mass - stated).abs() > HEAD_MASS_TOLERANCE * stated {
                         out.push(format!(

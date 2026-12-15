@@ -11,7 +11,7 @@ use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{AvatarInput, Target};
 use creeer_sim::items::Item;
-use creeer_sim::solid::{MARK_PRICK, FaceSurface, SolidBase, SolidBody};
+use creeer_sim::solid::{FaceSurface, MARK_PRICK, SolidBase, SolidBody};
 use std::f64::consts::{PI, TAU};
 use std::time::Instant;
 
@@ -192,7 +192,10 @@ fn dividers_step_a_pitch_circle_and_close_after_one_correction() {
     let pricks_before = prick_points(&w.solids.bodies[&slab].clone()).len();
     set_opening(&mut w, ada, slab, da, db);
     let opening = held_opening(&w, ada);
-    assert!((opening - s_bad).abs() <= 0.0005, "opening set from two aims: {opening} vs datum {s_bad}");
+    assert!(
+        (opening - s_bad).abs() <= 0.0005,
+        "opening set from two aims: {opening} vs datum {s_bad}"
+    );
     assert_eq!(
         prick_points(&w.solids.bodies[&slab].clone()).len(),
         pricks_before,
@@ -203,7 +206,10 @@ fn dividers_step_a_pitch_circle_and_close_after_one_correction() {
     let solid = w.solids.bodies[&slab].clone();
     let last_gap = (landed(&solid, aimed[10]) - start).length();
     let closure1 = (last_gap - opening).abs();
-    assert!(closure1 > 0.002, "the long chord shows at closure: last gap {last_gap}, opening {opening}");
+    assert!(
+        closure1 > 0.002,
+        "the long chord shows at closure: last gap {last_gap}, opening {opening}"
+    );
     // The §1.2 correction: shorten the opening by the closure overshoot
     // spread over 12 steps, prick fresh datums at the corrected distance,
     // and re-set. (Done on a fresh slab: the first pass's pricks are
@@ -228,13 +234,22 @@ fn dividers_step_a_pitch_circle_and_close_after_one_correction() {
     hold(&mut w, ada, dividers);
     set_opening(&mut w, ada, slab, da2, db2);
     let opening2 = held_opening(&w, ada);
-    assert!((opening2 - s_new).abs() <= 0.0005, "corrected opening: {opening2} vs {s_new}");
+    assert!(
+        (opening2 - s_new).abs() <= 0.0005,
+        "corrected opening: {opening2} vs {s_new}"
+    );
     let aimed2 = step_divisions(&mut w, ada, slab, centre, opening2);
     let solid2 = w.solids.bodies[&slab].clone();
     let closure2 = ((landed(&solid2, aimed2[10]) - start).length() - opening2).abs();
-    assert!(closure2 <= 0.001, "after one correction the circle closes within 1 mm (got {closure2} m)");
+    assert!(
+        closure2 <= 0.001,
+        "after one correction the circle closes within 1 mm (got {closure2} m)"
+    );
     let opening3 = held_opening(&w, ada);
-    assert!((opening3 - opening2).abs() <= 0.0005, "stepping does not drift the opening: {opening3} vs {opening2}");
+    assert!(
+        (opening3 - opening2).abs() <= 0.0005,
+        "stepping does not drift the opening: {opening3} vs {opening2}"
+    );
 }
 
 #[test]
@@ -289,7 +304,11 @@ fn the_prick_cap_refuses_beyond_2048_and_ticks_stay_in_budget() {
     assert_eq!(solid.marks.len(), 2048, "the cap refuses beyond 2048");
     assert_eq!(solid.marks[0].a, first, "nothing is ever evicted");
     assert!(
-        !solid.lay_mark(DVec3::new(0.17, 0.17, TOP), DVec3::new(0.17, 0.17, TOP), MARK_PRICK),
+        !solid.lay_mark(
+            DVec3::new(0.17, 0.17, TOP),
+            DVec3::new(0.17, 0.17, TOP),
+            MARK_PRICK
+        ),
         "past the cap a fresh prick is refused"
     );
     assert!(laid_us < 5_000, "3000 lays took {laid_us} µs (budget 5 ms)");
@@ -320,7 +339,11 @@ fn the_prick_cap_refuses_beyond_2048_and_ticks_stay_in_budget() {
             Some(ada),
         )
         .unwrap_or_else(|why| {
-            panic!("the press refused ({why}); carried {:?}, notes {:?}", w.carried(ada), w.take_notes())
+            panic!(
+                "the press refused ({why}); carried {:?}, notes {:?}",
+                w.carried(ada),
+                w.take_notes()
+            )
         });
         let mut guard = 0;
         let mut ticks_us: Vec<u128> = Vec::new();
@@ -336,7 +359,11 @@ fn the_prick_cap_refuses_beyond_2048_and_ticks_stay_in_budget() {
         press_medians.push(ticks_us[ticks_us.len() / 2]);
         assert!(!w.swing_active(ada), "the swing never fell");
     }
-    assert_eq!(prick_points(&w.solids.bodies[&slab].clone()).len(), 8, "eight presses, eight pricks");
+    assert_eq!(
+        prick_points(&w.solids.bodies[&slab].clone()).len(),
+        8,
+        "eight presses, eight pricks"
+    );
     // The budget is judged on the median tick: a single wall-clock tick
     // can eat an OS preemption on a shared machine (measured worsts past
     // 20 ms with typical presses at ~0.7–2 ms unloaded), which is
@@ -347,5 +374,8 @@ fn the_prick_cap_refuses_beyond_2048_and_ticks_stay_in_budget() {
     println!(
         "worst pricking ticks per press (µs): {press_worsts:?}; median tick {median_us} µs (budget 5000); 3000 lays {laid_us} µs"
     );
-    assert!(median_us < 5_000, "median tick {median_us} µs over the 5 ms budget");
+    assert!(
+        median_us < 5_000,
+        "median tick {median_us} µs over the 5 ms budget"
+    );
 }

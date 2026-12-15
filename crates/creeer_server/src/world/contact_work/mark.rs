@@ -111,7 +111,10 @@ impl ServerWorld {
         way: DVec3,
     ) -> Option<f64> {
         if style == MARK_PRICK {
-            if self.divider_placement(by, piece_id, &solid, hit, pose).is_some() {
+            if self
+                .divider_placement(by, piece_id, &solid, hit, pose)
+                .is_some()
+            {
                 return Some(0.0);
             }
             if is_thin_sheet(&solid) {
@@ -151,7 +154,9 @@ impl ServerWorld {
             .marks
             .iter()
             .filter(|m| m.style == MARK_PRICK)
-            .any(|m| (m.a - hit.point).length() <= SET_TOL_M || (m.b - hit.point).length() <= SET_TOL_M);
+            .any(|m| {
+                (m.a - hit.point).length() <= SET_TOL_M || (m.b - hit.point).length() <= SET_TOL_M
+            });
         if !near_prick {
             self.solids.divider_aims.remove(&by);
             return None;
@@ -213,9 +218,10 @@ impl ServerWorld {
             if id == piece_id {
                 continue;
             }
-            let (Some(sol), Some((ppos, pturn))) =
-                (self.solids.bodies.get(&id).cloned(), self.piece_world_pose(id))
-            else {
+            let (Some(sol), Some((ppos, pturn))) = (
+                self.solids.bodies.get(&id).cloned(),
+                self.piece_world_pose(id),
+            ) else {
                 continue;
             };
             let inv = pturn.conjugate();
@@ -310,9 +316,8 @@ impl ServerWorld {
         let up = creeer_sim::character::plumb(&self.world, print.at);
         let turn = DQuat::from_rotation_arc(DVec3::Z, up);
         let pos = print.at + up * top;
-        let body =
-            super::super::solids::body_for_solid(&solid, pos, turn, Some(densities))
-                .ok_or("the sheet cannot lie in the world")?;
+        let body = super::super::solids::body_for_solid(&solid, pos, turn, Some(densities))
+            .ok_or("the sheet cannot lie in the world")?;
         let id = self.add_body(body, None);
         self.solids.bodies.insert(id, solid);
         self.note(by, "a sheet printed from the drawing".into());

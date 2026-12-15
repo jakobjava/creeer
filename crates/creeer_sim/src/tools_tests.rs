@@ -139,36 +139,36 @@ fn recipes_build_their_working_ends_and_refuse_unknown_materials() {
             )
         } else {
             match (tool.edge, tool.teeth, tool.auger) {
-            (Some((deg, len)), None, None) => head.edge.is_some_and(|e| {
-                (e.angle - deg.to_radians()).abs() < 1e-12
-                    && (e.length - len).abs() < 1e-12
-                    && (e.radius - tool.tip.max(1e-5)).abs() < 1e-12
-            }),
-            (None, Some((kerf, pitch, length)), None) => matches!(
-                head.working,
-                Some(crate::items::WorkingEnd::Toothed { kerf: k, pitch: p, length: l, tip })
-                if (k - kerf).abs() < 1e-12
-                    && (p - pitch).abs() < 1e-12
-                    && (l - length).abs() < 1e-12
-                    && (tip - tool.tip).abs() < 1e-12
-            ),
-            (None, None, Some((radius, pitch))) => matches!(
-                head.working,
-                Some(crate::items::WorkingEnd::Auger { radius: r, pitch: p })
-                if (r - radius).abs() < 1e-12 && (p - pitch).abs() < 1e-12
-            ),
-            (None, None, None) => {
-                head.edge.is_none()
-                    && matches!(
-                        head.working,
-                        Some(crate::items::WorkingEnd::Point { tip, mark }) if (tip - tool.tip).abs() < 1e-12 && mark == tool.mark
-                    )
-                    && matches!(
-                        head.form,
-                        crate::items::Form::Block { size } if size == creeer_math::glam::DVec3::new(tool.head_dims.0, tool.head_dims.1, tool.head_dims.2)
-                    )
-            }
-            _ => false,
+                (Some((deg, len)), None, None) => head.edge.is_some_and(|e| {
+                    (e.angle - deg.to_radians()).abs() < 1e-12
+                        && (e.length - len).abs() < 1e-12
+                        && (e.radius - tool.tip.max(1e-5)).abs() < 1e-12
+                }),
+                (None, Some((kerf, pitch, length)), None) => matches!(
+                    head.working,
+                    Some(crate::items::WorkingEnd::Toothed { kerf: k, pitch: p, length: l, tip })
+                    if (k - kerf).abs() < 1e-12
+                        && (p - pitch).abs() < 1e-12
+                        && (l - length).abs() < 1e-12
+                        && (tip - tool.tip).abs() < 1e-12
+                ),
+                (None, None, Some((radius, pitch))) => matches!(
+                    head.working,
+                    Some(crate::items::WorkingEnd::Auger { radius: r, pitch: p })
+                    if (r - radius).abs() < 1e-12 && (p - pitch).abs() < 1e-12
+                ),
+                (None, None, None) => {
+                    head.edge.is_none()
+                        && matches!(
+                            head.working,
+                            Some(crate::items::WorkingEnd::Point { tip, mark }) if (tip - tool.tip).abs() < 1e-12 && mark == tool.mark
+                        )
+                        && matches!(
+                            head.form,
+                            crate::items::Form::Block { size } if size == creeer_math::glam::DVec3::new(tool.head_dims.0, tool.head_dims.1, tool.head_dims.2)
+                        )
+                }
+                _ => false,
             }
         };
         assert!(stated, "{}: working end", tool.name);
@@ -275,7 +275,11 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
                     )
                 })
                 .expect("the hinge block");
-            assert_eq!(hinge.at, creeer_math::glam::DVec3::ZERO, "{name}: hinge at the grip");
+            assert_eq!(
+                hinge.at,
+                creeer_math::glam::DVec3::ZERO,
+                "{name}: hinge at the grip"
+            );
             let legs: Vec<_> = made
                 .parts
                 .iter()

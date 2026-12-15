@@ -13,7 +13,7 @@ use creeer_building::radial_pattern::{PartKind, RadialPattern};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{PatternPrint, Target};
 use creeer_sim::items::Item;
-use creeer_sim::solid::{MARK_LINE, MARK_PRICK, FaceSurface, SolidBase, SolidBody};
+use creeer_sim::solid::{FaceSurface, MARK_LINE, MARK_PRICK, SolidBase, SolidBody};
 use std::collections::HashSet;
 
 /// Slab top (m, local z of the 350×350×50 mm test slab's upper face).
@@ -205,7 +205,11 @@ fn print_lays_a_paper_sheet_matching_the_pattern() {
             .iter()
             .filter(|m| m.style == MARK_LINE)
             .any(|m| (m.a - want).length() <= 0.001 || (m.b - want).length() <= 0.001);
-        assert!(found, "contour point {want} is marked on the paper: {:?}", solid.marks);
+        assert!(
+            found,
+            "contour point {want} is marked on the paper: {:?}",
+            solid.marks
+        );
     }
     assert!(
         solid
@@ -218,7 +222,11 @@ fn print_lays_a_paper_sheet_matching_the_pattern() {
     // Paper mass is matter data: the sheet's datum, exactly.
     let datum = solid.density * (2.0 * sheet.half.x) * (2.0 * sheet.half.y) * (2.0 * sheet.half.z);
     let rel = ((solid.mass() - datum) / datum).abs();
-    assert!(rel < 1e-12, "printed mass {} vs datum {datum} (rel {rel})", solid.mass());
+    assert!(
+        rel < 1e-12,
+        "printed mass {} vs datum {datum} (rel {rel})",
+        solid.mass()
+    );
     let printed_mass = solid.mass();
     // Laying on the slab and lifting again moves no matter.
     lay_paper(&mut w, ada, paper, slab, (0.0, 0.0), 0.0);
@@ -269,7 +277,11 @@ fn pricking_through_a_laid_sheet_marks_the_slab_only() {
         "the slab is pricked at the aim {expected}: {:?}",
         slab_solid.marks
     );
-    assert_eq!(prick_points(&slab_solid).len(), 1, "one prick, nowhere else");
+    assert_eq!(
+        prick_points(&slab_solid).len(),
+        1,
+        "one prick, nowhere else"
+    );
     let rel = ((slab_solid.mass() - slab_mass) / slab_mass).abs();
     assert!(rel < 1e-9, "pricking removes no slab matter (rel {rel})");
     let paper_after = w.solids.bodies[&paper].clone();
@@ -280,7 +292,11 @@ fn pricking_through_a_laid_sheet_marks_the_slab_only() {
         paper_after.marks,
         paper_before.marks
     );
-    assert_eq!(prick_points(&paper_after).len(), 1, "only the printed centre prick is on the paper");
+    assert_eq!(
+        prick_points(&paper_after).len(),
+        1,
+        "only the printed centre prick is on the paper"
+    );
     let rel = ((paper_after.mass() - paper_before.mass()) / paper_before.mass()).abs();
     assert!(rel < 1e-12, "the paper is not cut by the press (rel {rel})");
 }
@@ -301,7 +317,10 @@ fn pricking_paper_overhanging_the_slab_pricks_air() {
         .expect("a contour");
     let plocal = DVec3::new(pt[0], pt[1], sheet.half.z);
     let expected = paper_point_on_slab(&w, paper, slab, plocal);
-    assert!(expected.x > 0.175, "the aim {expected} overhangs the slab (half 175 mm)");
+    assert!(
+        expected.x > 0.175,
+        "the aim {expected} overhangs the slab (half 175 mm)"
+    );
     let paper_marks = w.solids.bodies[&paper].marks.len();
     hold(&mut w, ada, recipe_item("awl"));
     press_at(&mut w, ada, paper, plocal);
@@ -339,7 +358,18 @@ fn lifting_and_relaying_the_sheet_pricks_again_at_the_new_lay() {
     let second = paper_point_on_slab(&w, paper, slab, plocal);
     press_at(&mut w, ada, paper, plocal);
     let slab_solid = w.solids.bodies[&slab].clone();
-    assert_eq!(prick_points(&slab_solid).len(), 2, "both lays pricked: {:?}", slab_solid.marks);
-    assert!(near_prick(&slab_solid, first, 0.005), "the first pricks remain");
-    assert!(near_prick(&slab_solid, second, 0.005), "the second lay pricks at its own aim {second}");
+    assert_eq!(
+        prick_points(&slab_solid).len(),
+        2,
+        "both lays pricked: {:?}",
+        slab_solid.marks
+    );
+    assert!(
+        near_prick(&slab_solid, first, 0.005),
+        "the first pricks remain"
+    );
+    assert!(
+        near_prick(&slab_solid, second, 0.005),
+        "the second lay pricks at its own aim {second}"
+    );
 }

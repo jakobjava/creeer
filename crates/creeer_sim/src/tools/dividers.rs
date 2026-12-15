@@ -18,7 +18,10 @@ pub(super) fn divider_item(
     leg_r: f64,
 ) -> Result<Item, String> {
     if !(leg_len > 0.0 && leg_r > 0.0 && leg_len.is_finite() && leg_r.is_finite()) {
-        return Err(format!("{}: legs {leg_len} m by {leg_r} m are no legs", row.name));
+        return Err(format!(
+            "{}: legs {leg_len} m by {leg_r} m are no legs",
+            row.name
+        ));
     }
     let leg_rho = densities
         .of(&row.haft_material)
