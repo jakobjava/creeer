@@ -123,12 +123,17 @@ impl ServerWorld {
             }
             for n in nodes {
                 let node = (n as usize).min(b.structure.position.len() - 1);
-                // The body probe rides the body's centre (GS-5): node 0
-                // of a built structure is one arbitrary end node, which
-                // put a long member's centre a metre from its probe and
-                // hid it from a saw blade at its mid-span. Hooked nodes
-                // keep their own points.
-                let (position, velocity) = if n == 0 && b.structure.position.len() > 1 {
+                // The unhooked body probe rides the body's centre
+                // (GS-5): node 0 of a built structure is one arbitrary
+                // end node, which put a long member's centre a metre
+                // from its probe and hid it from a saw blade at its
+                // mid-span. A winch-hooked joint keeps its own point --
+                // joint 0 included: the rope ties there, so its probe
+                // answers for that joint (round-1 fix), never the centre.
+                let hooked0 = hooked_nodes
+                    .get(&self.ids[i].0)
+                    .is_some_and(|hooked| hooked.contains(&0));
+                let (position, velocity) = if n == 0 && !hooked0 && b.structure.position.len() > 1 {
                     let count = b.structure.position.len() as f64;
                     (
                         b.structure.position.iter().sum::<DVec3>() / count,
