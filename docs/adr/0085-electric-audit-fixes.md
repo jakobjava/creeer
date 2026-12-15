@@ -1,4 +1,4 @@
-# ADR-00XX: Electric audit fixes (B1, B3, M1, M2, M3)
+# ADR-0085: Electric audit fixes (B1, B3, M1, M2, M3)
 
 - **Status:** Proposed (branch `fix-audit-electric`; lead assigns the number at
   merge). Implements the CONFIRMED findings B1, B3, M1, M2, M3 of
