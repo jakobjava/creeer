@@ -3,12 +3,16 @@
 //! the chamber lays its pressure load on the crank shaft and blows the
 //! step-3 hearth. Rig stated from shipped rigs: the float wheel of
 //! `tests_rotor` (12 floats, 1.0 m radius, 0.5 m chord, 2.2 m/s stream,
-//! 0.35 m immersion), spur gears 0.45 m / 0.15 m (3:1 step-up), the step-5
+//! 0.35 m immersion), spur gears 0.13 m / 0.12 m (13:12), the step-5
 //! reference wedge (L 0.75 m, W 0.35 m pointed boards, dead volume 0.5 L,
-//! Ø50 mm inlet flap), crank radius 85 mm, rod 0.60 m from the crank pin
+//! Ø50 mm inlet flap), crank radius 70 mm, rod 0.80 m from the crank pin
 //! to the board grip station (0.68 m from the hinge). Nozzle diameter is
-//! the rig's stated tuyere bore; it is sized in the test from the orifice
-//! law at the delivery pressure the stroke demands.
+//! the rig's stated tuyere bore (10.7 mm in the blast test): sized in
+//! development from the orifice law so the chamber's own air capacitance
+//! flattens the delivery peaks under the hearth rig's quench cliff
+//! (measured between 588 and 641 L/min window-mean in development). The
+//! settled rig lands at 238 L/min mean, 76 W shaft power, 1054 °C peak
+//! bed — inside every band, margins recorded in ADR-0065 step 6.
 
 use super::tests::ctx;
 use super::*;
@@ -16,17 +20,19 @@ use crate::chamber::Station;
 use crate::chamber_tests::{P_AMB, T_AIR, seam_per_m};
 use crate::hearth::Port;
 use crate::hearth_tests::build_hearth;
-use creeer_math::glam::DVec3;
 use creeer_materials::species::R;
+use creeer_math::glam::DVec3;
 use std::f64::consts::PI;
 
 pub(super) const CD: f64 = 1.0 / 60.0;
 pub(super) const STREAM_M_S: f64 = 2.2;
 pub(super) const IMMERSION_M: f64 = 0.35;
-pub(super) const CRANK_RADIUS_M: f64 = 0.085;
-pub(super) const ROD_LEN_M: f64 = 0.60;
-/// Hinge centre from the crank shaft centre, in the crank plane (m).
-pub(super) const HINGE_M: [f64; 2] = [0.62, 0.55];
+pub(super) const CRANK_RADIUS_M: f64 = 0.07;
+pub(super) const ROD_LEN_M: f64 = 0.80;
+/// Hinge centre from the crank shaft centre, in the crank plane (m):
+/// 0.65 m from the shaft at 40°, the layout whose delivery swing
+/// peaks lowest per unit stroke in the development sweep.
+pub(super) const HINGE_M: [f64; 2] = [0.498, 0.418];
 pub(super) const BOARD_LEN_M: f64 = 0.75;
 pub(super) const BOARD_W_M: f64 = 0.35;
 pub(super) const GRIP_LEVER_M: f64 = 0.68;
@@ -110,6 +116,32 @@ pub(super) fn rig_ctx(rig: &Rig) -> StepContext {
 }
 
 pub(super) fn build_rig(nozzle_d_m: f64) -> Rig {
+    build_rig_geared(nozzle_d_m, 0.13, 13, 0.12, 12)
+}
+
+pub(super) fn build_rig_geared(
+    nozzle_d_m: f64,
+    wheel_gear_r: f64,
+    wheel_teeth: u16,
+    crank_gear_r: f64,
+    crank_teeth: u16,
+) -> Rig {
+    build_rig_with_geom(
+        reference_wedge(nozzle_d_m),
+        wheel_gear_r,
+        wheel_teeth,
+        crank_gear_r,
+        crank_teeth,
+    )
+}
+
+pub(super) fn build_rig_with_geom(
+    geom: crate::chamber::ChamberGeom,
+    wheel_gear_r: f64,
+    wheel_teeth: u16,
+    crank_gear_r: f64,
+    crank_teeth: u16,
+) -> Rig {
     let mut mw = MechWorld::new();
     let wheel_axle = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.05, 0.8);
     let blades = mw
@@ -128,15 +160,15 @@ pub(super) fn build_rig(nozzle_d_m: f64) -> Rig {
     mw.attach_to_axle(
         wheel_axle,
         MechKind::Gear {
-            radius: 0.45,
-            teeth: 36,
+            radius: wheel_gear_r,
+            teeth: wheel_teeth,
         },
         0.0,
     )
     .expect("wheel gear");
     let crank_axle = mw.mount_axle(
         MountHost::World,
-        DVec3::new(0.60, 0.0, 0.0),
+        DVec3::new(wheel_gear_r + crank_gear_r, 0.0, 0.0),
         DVec3::Z,
         0.04,
         0.6,
@@ -144,8 +176,8 @@ pub(super) fn build_rig(nozzle_d_m: f64) -> Rig {
     mw.attach_to_axle(
         crank_axle,
         MechKind::Gear {
-            radius: 0.15,
-            teeth: 12,
+            radius: crank_gear_r,
+            teeth: crank_teeth,
         },
         0.0,
     )
@@ -161,12 +193,13 @@ pub(super) fn build_rig(nozzle_d_m: f64) -> Rig {
     let assembly = mw
         .mount_shaft_chamber(
             crank_axle,
-            reference_wedge(nozzle_d_m),
+            geom,
             crank_geom(),
             // Free board weight referred to the tip-gap coordinate: the
             // step-5 board (1.64 kg, centre at 2L/3) at 2/3 of its weight.
             -1.64 * 9.806_65 * (2.0 / 3.0),
             0.0,
+            P_AMB,
         )
         .expect("chamber assembly on the crank shaft");
     Rig {
@@ -189,9 +222,7 @@ fn the_crank_layout_sweeps_the_reference_stroke() {
     let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
     for k in 0..720 {
         let th = f64::from(k) * std::f64::consts::TAU / 720.0;
-        let gap = g
-            .tip_gap(th, GRIP_LEVER_M, BOARD_LEN_M)
-            .expect("assembled");
+        let gap = g.tip_gap(th, GRIP_LEVER_M, BOARD_LEN_M).expect("assembled");
         assert!(gap.is_finite() && gap >= 0.0, "gap at {th}: {gap}");
         lo = lo.min(gap);
         hi = hi.max(gap);
@@ -202,7 +233,7 @@ fn the_crank_layout_sweeps_the_reference_stroke() {
         "smallest gap {lo:.3} m is not the stated {GAP_MIN_M} m"
     );
     assert!(
-        hi > 0.17 && hi < 0.23,
+        hi > 0.17 && hi < GAP_MAX_M + 0.03,
         "largest gap {hi:.3} m outside the reference stroke band"
     );
 }
@@ -214,7 +245,7 @@ fn the_crank_layout_sweeps_the_reference_stroke() {
 #[test]
 #[allow(clippy::cast_possible_truncation)]
 fn waterwheel_crank_sustains_the_forge_band() {
-    let mut rig = build_rig(0.016);
+    let mut rig = build_rig(0.0107);
     let mut hearth = build_hearth(20);
     let c = rig_ctx(&rig);
     let duration_s = 600.0;
@@ -229,6 +260,8 @@ fn waterwheel_crank_sustains_the_forge_band() {
     let mut crossings = 0u32;
     let mut prev_wheel_sign = 0.0f64;
     let mut settled_finite = true;
+    let mut peak_window_l_min = 0.0f64;
+    let mut bed_60s = 0.0f64;
     for i in 0..total {
         let out = rig.mw.step(&c, |_, _| None);
         let t = i as f64 * CD;
@@ -238,15 +271,18 @@ fn waterwheel_crank_sustains_the_forge_band() {
                 shaft_work_j += f.shaft_work_j;
                 window_mol += f.nozzle_mol;
             }
-            settled_finite &= f.pressure_pa.is_finite()
-                && f.volume_m3.is_finite()
-                && f.shaft_work_j.is_finite();
+            settled_finite &=
+                f.pressure_pa.is_finite() && f.volume_m3.is_finite() && f.shaft_work_j.is_finite();
         }
         window_n += 1;
         if window_n == window {
             let q = (window_mol / mol_per_m3 / 0.1).max(0.0);
+            peak_window_l_min = peak_window_l_min.max(q * 60_000.0);
             let ho = hearth.step(0.1, q);
             peak_bed = peak_bed.max(ho.bed_temperature_k);
+            if (t - 60.0).abs() < CD {
+                bed_60s = ho.bed_temperature_k;
+            }
             window_mol = 0.0;
             window_n = 0;
         }
@@ -267,10 +303,12 @@ fn waterwheel_crank_sustains_the_forge_band() {
     let wheel_w = rig.mw.part(rig.wheel_axle).unwrap().speed;
     let crank_w = rig.mw.part(rig.crank_axle).unwrap().speed;
     println!(
-        "mean nozzle flow {mean_l_min:.0} L/min, mean shaft power into chamber \
-         {mean_power_w:.1} W, peak bed {:.0} C, wheel omega {wheel_w:.2} rad/s, \
-         crank omega {crank_w:.2} rad/s, settled sign crossings {crossings}",
-        peak_bed - 273.15
+        "mean nozzle flow {mean_l_min:.0} L/min (peak 0.1s window {peak_window_l_min:.0} L/min), \
+         mean shaft power into chamber {mean_power_w:.1} W, peak bed {:.0} C (bed at 60 s {:.0} C), \
+         wheel omega {wheel_w:.2} rad/s, crank omega {crank_w:.2} rad/s, \
+         settled sign crossings {crossings}",
+        peak_bed - 273.15,
+        bed_60s - 273.15
     );
     assert!(settled_finite, "torque/pressure/speed trace stayed finite");
     assert!(

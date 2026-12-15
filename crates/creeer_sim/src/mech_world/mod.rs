@@ -16,6 +16,10 @@ mod tests_audit2;
 #[cfg(test)]
 mod tests_audit3;
 #[cfg(test)]
+mod tests_chamber;
+#[cfg(test)]
+mod tests_chamber2;
+#[cfg(test)]
 mod tests_gate;
 #[cfg(test)]
 mod tests_hosts;
@@ -27,10 +31,6 @@ mod tests_persist;
 mod tests_rotor;
 #[cfg(test)]
 mod tests_saw;
-#[cfg(test)]
-mod tests_chamber;
-#[cfg(test)]
-mod tests_chamber2;
 mod topology;
 mod topology_build;
 mod topology_edges;
@@ -38,15 +38,17 @@ mod types;
 mod validate;
 mod work;
 mod work_cam;
+mod work_chamber;
 
 pub use rotor::{float_wheel_torque, flume_flow_sample, pocket_wheel_torque};
 pub use solver::MechWorld;
 pub use types::{
-    BeltLink, BodyProbe, CamStrike, ElemKey, ElemState, HostPose, MechId, MechKind, MechPart,
-    MechReaction, MountHost, RotorFlow, RotorGeom, SawHit, StepContext, StepOutput,
+    BeltLink, BodyProbe, CamStrike, ChamberFlow, ElemKey, ElemState, HostPose, MechId, MechKind,
+    MechPart, MechReaction, MountHost, RotorFlow, RotorGeom, SawHit, StepContext, StepOutput,
     belt_loop_length,
 };
 pub use work::{
     CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, crank_torque, winch_rope_force,
 };
 pub use work_cam::cam_phase;
+pub use work_chamber::CrankBoardGeom;

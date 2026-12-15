@@ -2,6 +2,9 @@
 
 use creeer_math::glam::{DQuat, DVec3};
 
+mod chamber_flow;
+pub use chamber_flow::ChamberFlow;
+
 /// Stable identifier of a mounted mechanical part.
 pub type MechId = u32;
 
@@ -380,4 +383,5 @@ pub struct StepOutput {
     pub reactions: Vec<MechReaction>,
     pub strikes: Vec<CamStrike>,
     pub saw_hits: Vec<SawHit>,
+    pub chamber_flows: Vec<ChamberFlow>,
 }

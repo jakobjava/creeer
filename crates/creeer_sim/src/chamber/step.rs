@@ -19,6 +19,7 @@ impl Chamber {
         let mol_per_m3 = drive.ambient_pressure_pa / (R * t);
         let r = g.drive_ratio;
         let (u_prev, n_prev) = (self.drive_m, self.moles);
+        let p_prev_gauge = self.pressure_pa;
         // Grip force at the grip point (+opening) and the gauge pressure
         // the balance earns, both as functions of the new coordinate `u`.
         let grip = |u: f64| {
@@ -85,6 +86,10 @@ impl Chamber {
         self.bias_work_j += drive.bias_n * (u - u_prev);
         self.nozzle_work_j += p * out * dt;
         self.leak_work_j += p * leak * dt;
+        // Single-rectangle work books (see `ChamberOutput`): the mole
+        // residual makes boundary = stored + flow works exact here too.
+        let v_end = g.volume_m3(u);
+        let v_prev = g.volume_m3(u_prev);
         ChamberOutput {
             drive_m: u,
             pressure_pa: p,
@@ -92,8 +97,11 @@ impl Chamber {
             nozzle_flow_m3_s: out,
             intake_flow_m3_s: intake,
             leak_flow_m3_s: leak,
-            volume_m3: g.volume_m3(u),
+            volume_m3: v_end,
             moles: self.moles,
+            boundary_work_j: -p * (v_end - v_prev),
+            intake_work_j: p * intake * dt,
+            stored_work_j: (p / drive.ambient_pressure_pa) * (p * v_end - p_prev_gauge * v_prev),
         }
     }
 
@@ -142,6 +150,9 @@ impl Chamber {
         // Booked-average flows (Σ flow·dt_sub / dt), matching the mole
         // books accumulated below — never the last substep's rates.
         let mut avg = (0.0, 0.0, 0.0);
+        // Work books over the booked substeps (see `ChamberOutput`).
+        let (mut boundary_j, mut intake_j, mut stored_j) = (0.0f64, 0.0f64, 0.0f64);
+        let (mut p_prev_sub, mut v_prev_sub) = (self.pressure_pa, v_start);
         for i in 1..=n_sub {
             let v_i = v_start + (volume_m3 - v_start) * (i as f64 / n_sub as f64);
             let n_before = self.moles;
@@ -182,6 +193,11 @@ impl Chamber {
             avg.0 += f.0 * dt_sub;
             avg.1 += f.1 * dt_sub;
             avg.2 += f.2 * dt_sub;
+            boundary_j += -p * (v_i - v_prev_sub);
+            intake_j += p * f.1 * dt_sub;
+            stored_j += (p / amb) * (p * v_i - p_prev_sub * v_prev_sub);
+            p_prev_sub = p;
+            v_prev_sub = v_i;
         }
         let (out, intake, leak) = (avg.0 / dt, avg.1 / dt, avg.2 / dt);
         let u = ((volume_m3 - g.dead_volume_m3) / g.volume_per_drive_m2).max(0.0);
@@ -199,6 +215,20 @@ impl Chamber {
             leak_flow_m3_s: leak,
             volume_m3,
             moles: self.moles,
+            boundary_work_j: boundary_j,
+            intake_work_j: intake_j,
+            stored_work_j: stored_j,
         }
+    }
+
+    /// Book moles transferred in from another chamber (step 6's
+    /// series composition: a pump chamber's nozzle book feeding a
+    /// reservoir volume). The moles enter before the next step's
+    /// mole residual, so the receiving chamber's ports book out
+    /// from the new inventory exactly as if they had flowed in.
+    pub fn book_transfer_mol(&mut self, mol: f64) {
+        assert!(mol.is_finite(), "a transfer book must be finite");
+        self.moles += mol;
+        self.transfer_in_mol += mol;
     }
 }

@@ -289,6 +289,18 @@ pub struct ChamberOutput {
     pub volume_m3: f64,
     /// Air held in the chamber after the step (mol).
     pub moles: f64,
+    /// Boundary work done by the drive on the air this step at gauge
+    /// pressure (J, +in; `−Σ p·ΔV` over the step's booked substeps).
+    pub boundary_work_j: f64,
+    /// Work of the inlet flow this step (J, `Σ p·V_in` booked; negative
+    /// under suction, when the intake runs).
+    pub intake_work_j: f64,
+    /// Stored-air work increment this step (J): the exact remainder of
+    /// the isothermal gauge books, `Σ (p/p_amb)·Δ(p·V)` over the booked
+    /// substeps, so per step
+    /// `boundary = stored + nozzle work + leak work + intake work`
+    /// to the mole-book solver's tolerance (step 6's shaft ledger).
+    pub stored_work_j: f64,
 }
 
 /// Chamber state and cumulative books. Volumes, moles and joules are
@@ -317,6 +329,10 @@ pub struct Chamber {
     pub nozzle_work_j: f64,
     /// Cumulative pressure work lost at the seams (J).
     pub leak_work_j: f64,
+    /// Cumulative moles booked in by direct transfer from another
+    /// chamber (step 6's series composition: a pump chamber's nozzle
+    /// book feeding a reservoir chamber). Signed, +in.
+    pub transfer_in_mol: f64,
 }
 
 mod step;
@@ -339,6 +355,7 @@ impl Chamber {
             bias_work_j: 0.0,
             nozzle_work_j: 0.0,
             leak_work_j: 0.0,
+            transfer_in_mol: 0.0,
         }
     }
 
