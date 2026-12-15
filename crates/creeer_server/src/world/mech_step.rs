@@ -78,61 +78,13 @@ impl ServerWorld {
         self.mech.world.refresh_poses(&host_pose);
     }
 
-    /// Steps mechanical drivetrains before `world.step()` and applies their reactions onto bodies.
-    pub(super) fn mech_before(&mut self) {
-        self.prune_cranks();
-        if self.mech.world.is_empty() {
-            return;
-        }
-        // A parked (or returning) host is absent for a while, not destroyed: its machine
-        // stays mounted and resumes when the island comes back (mech #1).
-        let hosts: Vec<u32> = self
-            .mech
-            .world
-            .parts()
-            .filter_map(|p| match p.host {
-                MountHost::Entity(e, _) => Some(e),
-                MountHost::World => None,
-            })
-            .collect();
-        let present: std::collections::HashMap<u32, bool> = hosts
-            .into_iter()
-            .map(|e| {
-                (
-                    e,
-                    self.index(EntityId(e)).is_some() || self.is_parked(EntityId(e)),
-                )
-            })
-            .collect();
-        self.mech
-            .world
-            .retain_hosts(|e| present.get(&e).copied().unwrap_or(false));
-        // A hooked load that exists nowhere (not live, not parked) is let go: no ghost
-        // rope drawn to it, and the drum stops holding against an absent end (mech #12).
-        let hooked_now: Vec<u32> = self
-            .mech
-            .world
-            .parts()
-            .filter_map(|p| p.hooked.map(|(e, _)| e))
-            .collect();
-        let hooked_present: std::collections::HashMap<u32, bool> = hooked_now
-            .into_iter()
-            .map(|e| {
-                (
-                    e,
-                    self.index(EntityId(e)).is_some() || self.is_parked(EntityId(e)),
-                )
-            })
-            .collect();
-        self.mech
-            .world
-            .retain_hooks(|e| hooked_present.get(&e).copied().unwrap_or(false));
-        // Measured gears whose solids moved since their measure follow their
-        // cells (or come off); orphans of removed gears are laid loose.
-        self.refresh_measured_gears();
-        if self.mech.world.is_empty() {
-            return;
-        }
+    /// The per-joint body probes of one mech tick (audit m4): one probe
+    /// for each joint a winch actually hooked, plus the node-0 probe a
+    /// cam/saw target search uses, for every body near an active part
+    /// (cam/saw/winch). A body can carry both (hooked far joint near a
+    /// cam). Extracted from `mech_before` so tests can read the probes
+    /// the sim will be stepped with.
+    pub(super) fn mech_body_probes(&self) -> Vec<BodyProbe> {
         let active: Vec<DVec3> = (self.mech.world.parts())
             .filter(|p| {
                 matches!(
@@ -142,9 +94,6 @@ impl ServerWorld {
             })
             .map(|p| p.world_pos)
             .collect();
-        // Probes answer per joint (audit m4): one probe for the joint a winch
-        // actually hooked, plus the node-0 probe a cam/saw target search
-        // uses. A body can carry both (hooked far joint near a cam).
         let hooked_nodes: std::collections::HashMap<u32, Vec<u32>> =
             self.mech.world.parts().filter_map(|p| p.hooked).fold(
                 std::collections::HashMap::new(),
@@ -205,6 +154,65 @@ impl ServerWorld {
                 });
             }
         }
+        bodies
+    }
+
+    /// Steps mechanical drivetrains before `world.step()` and applies their reactions onto bodies.
+    pub(super) fn mech_before(&mut self) {
+        self.prune_cranks();
+        if self.mech.world.is_empty() {
+            return;
+        }
+        // A parked (or returning) host is absent for a while, not destroyed: its machine
+        // stays mounted and resumes when the island comes back (mech #1).
+        let hosts: Vec<u32> = self
+            .mech
+            .world
+            .parts()
+            .filter_map(|p| match p.host {
+                MountHost::Entity(e, _) => Some(e),
+                MountHost::World => None,
+            })
+            .collect();
+        let present: std::collections::HashMap<u32, bool> = hosts
+            .into_iter()
+            .map(|e| {
+                (
+                    e,
+                    self.index(EntityId(e)).is_some() || self.is_parked(EntityId(e)),
+                )
+            })
+            .collect();
+        self.mech
+            .world
+            .retain_hosts(|e| present.get(&e).copied().unwrap_or(false));
+        // A hooked load that exists nowhere (not live, not parked) is let go: no ghost
+        // rope drawn to it, and the drum stops holding against an absent end (mech #12).
+        let hooked_now: Vec<u32> = self
+            .mech
+            .world
+            .parts()
+            .filter_map(|p| p.hooked.map(|(e, _)| e))
+            .collect();
+        let hooked_present: std::collections::HashMap<u32, bool> = hooked_now
+            .into_iter()
+            .map(|e| {
+                (
+                    e,
+                    self.index(EntityId(e)).is_some() || self.is_parked(EntityId(e)),
+                )
+            })
+            .collect();
+        self.mech
+            .world
+            .retain_hooks(|e| hooked_present.get(&e).copied().unwrap_or(false));
+        // Measured gears whose solids moved since their measure follow their
+        // cells (or come off); orphans of removed gears are laid loose.
+        self.refresh_measured_gears();
+        if self.mech.world.is_empty() {
+            return;
+        }
+        let bodies = self.mech_body_probes();
         let sample_at = self
             .mech
             .world
