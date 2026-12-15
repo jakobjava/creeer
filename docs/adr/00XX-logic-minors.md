@@ -184,3 +184,46 @@ unbounded tick into a stated, measured one (LAWS 11).
   pointer-identity scan (save-time only; memory tables are bounded by the script's own
   memory limit). Per-tick added cost is O(scripts) admission arithmetic and, for scripts,
   one identity check of three globals per tick.
+
+## Round 1 addendum (REVIEW.md FIX FIRST, 2026-12-15)
+
+Two review probes against the round-0 slice, both written red first, then fixed:
+
+1. **Blocker — the metatable check was hijackable.** Round 0's `persist::write` resolved
+   the script-visible global `getmetatable` on every write, so a script reassigning it
+   (`getmetatable = function() return nil end`) saved a metatable with the metatable
+   silently dropped. Fix (the reviewer's): `Script::build` captures the *builtin*
+   `getmetatable` Function handle from the fresh Lua state, before the sandbox prelude
+   or any script code runs — the same capture pattern the prelude uses for its locals —
+   and `persist::write` takes that handle, never re-resolving the global. The probe
+   `a_script_cannot_hijack_the_metatable_check_by_replacing_getmetatable` failed on
+   round 0 (`try_to_bytes()` returned `Ok` bytes) and refuses naming the metatable after
+   the fix. Every other m2 refusal is unchanged, and no persisted byte changes for any
+   previously-keepable memory (the flat round-trip and saved-network tests pass
+   byte-identical; the captured handle is the same builtin the global used to name).
+2. **Minor — the m6b identity check was boundary-only.** A script capturing the real
+   `output` table in a local, reassigning the global mid-tick and restoring it before
+   returning lost that tick's output silently (`[None]`, no fault). Fix: the existing
+   instruction hook now piggybacks the check at its existing cadence — **every STRIDE
+   (100) instructions**, the same firing that charges the budget, three global pointer
+   comparisons per firing, no per-instruction walk. On mismatch the hook records the
+   first detached global (an atomic code surviving a `pcall` catch) and errors; `run()`
+   faults the tick on that code even when `pcall` caught the hook error and the script
+   restored the global. The boundary checks (after start and after each tick) remain as
+   backstop for windows the hook cadence cannot see: detection granularity is one stride,
+   the same granularity as budget enforcement (m6d) — a replace-and-restore wholly inside
+   a single stride window with no hook firing between can still slip past, and that is
+   the stated limit of this cadence. The probe
+   `reassigning_the_output_global_mid_tick_faults_instead_of_dropping_output` (plain and
+   `pcall`-caught shapes, each running hundreds of instructions while the fake global is
+   in place) failed on round 0 (silent `[None]`, `halted() == None`) and faults naming
+   `output` after the fix. Perf: the m7 capped-tick probe reran at 1.05–1.29 ms under
+   compile-queue load (0.77 ms was the reviewer's pre-fix-load number; 0.572 ms quiet
+   pre-hook) — same order of magnitude, far inside the 5 ms worst-tick budget; the
+   superseded "one identity check per tick" cost line above is replaced by this cadence.
+
+Minors 3–4 verified, no code change: (3) legacy `to_bytes()` still panics on unkeepable
+memory — the panic remains until the follow-up slice migrates its one shipped caller
+(sim powerhouse `machine.rs`, outside this whitelist) to `try_to_bytes()`. (4) the tick
+budget is not persisted (above, m7: a loaded network takes the 120,000 default) and
+belongs with the held format work.
