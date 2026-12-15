@@ -1,4 +1,4 @@
-# ADR-00XX: Degenerate building inputs are refused, not panics or phantom physics
+# ADR-0082: Degenerate building inputs are refused, not panics or phantom physics
 
 - **Status:** Implemented on `agent/fix-audit-building` (base g3 `5713d4e1`,
   save 30 / protocol 53 unchanged). The lead assigns the number at merge
